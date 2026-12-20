@@ -1,0 +1,3 @@
+        # The worst of its points, as the hub shows it: "Inspect before the next match" is the
+        # gate's word for a robot whose next occasion is not inspected yet, not a status.
+        if clearance is None:

@@ -1,0 +1,1 @@
+return self.point_missing if !key and !point

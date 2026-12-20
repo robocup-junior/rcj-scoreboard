@@ -1,0 +1,2 @@
+        if chosen is None:
+            return []

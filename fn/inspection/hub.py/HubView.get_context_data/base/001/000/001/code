@@ -1,0 +1,1 @@
+        if values.get("mac") and self.scan_sports():

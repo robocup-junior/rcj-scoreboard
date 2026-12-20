@@ -1,0 +1,1 @@
+            return f"Before {words}" if words else "Before an earlier occasion"

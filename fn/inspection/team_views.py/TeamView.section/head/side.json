@@ -1,0 +1,164 @@
+{
+ "path": "inspection/team_views.py",
+ "blob": "1bb73de4bff79648ee48645f9f84fab308e7586b",
+ "s": 368,
+ "e": 433,
+ "sig": "def TeamView.section(self, request, robot, clearance, today)",
+ "lines": {
+  "0": {
+   "s": 371,
+   "e": 380,
+   "fixed": true
+  },
+  "0.0": {
+   "s": 371,
+   "e": 380,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 371,
+   "e": 378
+  },
+  "0.0.1": {
+   "s": 379,
+   "e": 380
+  },
+  "1": {
+   "s": 381,
+   "e": 395,
+   "fixed": true
+  },
+  "1.0": {
+   "s": 381,
+   "e": 383,
+   "fixed": true
+  },
+  "1.0.0": {
+   "s": 381,
+   "e": 381
+  },
+  "1.0.1": {
+   "s": 382,
+   "e": 383
+  },
+  "1.1": {
+   "s": 384,
+   "e": 394,
+   "fixed": true
+  },
+  "1.1.0": {
+   "s": 384,
+   "e": 386
+  },
+  "1.1.1": {
+   "s": 387,
+   "e": 387
+  },
+  "1.1.2": {
+   "s": 388,
+   "e": 388
+  },
+  "1.1.3": {
+   "s": 389,
+   "e": 394
+  },
+  "1.2": {
+   "s": 395,
+   "e": 395,
+   "fixed": true
+  },
+  "1.2.0": {
+   "s": 395,
+   "e": 395
+  },
+  "2": {
+   "s": 396,
+   "e": 404,
+   "delta": [
+    "open_block.inspection",
+    "robot",
+    "live"
+   ]
+  },
+  "2.0": {
+   "s": 396,
+   "e": 399,
+   "delta": [
+    "open_block",
+    "live",
+    "inspection__robot"
+   ]
+  },
+  "2.0.0": {
+   "s": 396,
+   "e": 399,
+   "delta": [
+    "open_block",
+    "live",
+    "inspection__robot"
+   ]
+  },
+  "2.1": {
+   "s": 400,
+   "e": 401,
+   "delta": [
+    "open_block.inspection",
+    "replaced_at__isnull"
+   ]
+  },
+  "2.1.0": {
+   "s": 400,
+   "e": 400,
+   "deltaCode": "if open_block is not None:"
+  },
+  "2.1.1": {
+   "s": 401,
+   "e": 401,
+   "delta": [
+    "open_block.inspection",
+    "past",
+    "replaced_at__isnull"
+   ]
+  },
+  "2.2": {
+   "s": 402,
+   "e": 404,
+   "delta": [
+    "order_by",
+    "met_by"
+   ]
+  },
+  "2.2.0": {
+   "s": 402,
+   "e": 404,
+   "delta": [
+    "order_by",
+    "met_by"
+   ]
+  },
+  "3": {
+   "s": 405,
+   "e": 433,
+   "delta": [
+    "occasion_title",
+    "occasion_action"
+   ]
+  },
+  "3.0": {
+   "s": 405,
+   "e": 433,
+   "delta": [
+    "occasion_title",
+    "occasion_action"
+   ]
+  },
+  "3.0.0": {
+   "s": 405,
+   "e": 433,
+   "delta": [
+    "occasion_title",
+    "occasion_action"
+   ]
+  }
+ }
+}

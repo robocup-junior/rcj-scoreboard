@@ -1,0 +1,2 @@
+            status = point_status(point, history, today, self.next_occasion)
+            points.append({"point": point, "status": status, "text": STATUS_WORDS[status]})

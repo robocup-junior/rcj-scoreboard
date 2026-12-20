@@ -1,0 +1,1 @@
+!BEFORE_EACH: return next(point_list, InspectionPoint)

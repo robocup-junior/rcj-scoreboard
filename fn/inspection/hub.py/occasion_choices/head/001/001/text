@@ -1,0 +1,1 @@
+collect hooks.occasions_on(teams, day) into choices

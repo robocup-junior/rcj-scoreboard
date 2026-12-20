@@ -1,0 +1,3 @@
+                # The conditions stay, marked replaced, among the robot's past conditions; the
+                # answers go (the audit log keeps them). One row at a time, so each is audited.
+                now = timezone.now()

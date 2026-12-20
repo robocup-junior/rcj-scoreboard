@@ -1,0 +1,1 @@
+if open_block is not None: exclude open_block from past

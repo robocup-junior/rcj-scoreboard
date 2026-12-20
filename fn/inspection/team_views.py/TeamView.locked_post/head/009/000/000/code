@@ -1,0 +1,1 @@
+                for condition in previous.current_conditions():

@@ -1,0 +1,3 @@
+        due = values.get("due") == "1"
+        day = datetime.date.fromisoformat(values["day"]) if "day" in values and not due else None
+        chosen = values.get("league")

@@ -1,0 +1,645 @@
+{
+ "engine": "pseudo-v3",
+ "binary": "f7469947b0fc",
+ "model": "sonnet",
+ "prompts": "445b17582110",
+ "rule3": "fn",
+ "base": "b3d0484f6e0712660f5c6626f258fc4dad0a3548",
+ "head": "84d2a895effd4e50ab646037f5d8411d662b469e",
+ "pr": {
+  "host": "github.com",
+  "owner": "robocup-junior",
+  "repo": "rcj-scoreboard",
+  "number": 779,
+  "title": "feat(inspection): cite the rules on the 2v2 checklists, add the communication module item",
+  "body": "## Summary\n\nThis branch builds on #778 (#735), which builds on #774 (#733). Its diff against main includes both until they merge. Its own commits change the bundled Soccer checklists:\n\n```diff\n Vision and Infrared (2v2) checklists\n+  every item cites its Soccer rules 2026 section (voltage cites General rules 1.3.2, like Entry)\n+  new item \"Communication module fitted\" (Soccer rules 3.2, 7.1)\n Entry\n   keeps \"Not a 2v2 robot\"\n\n ChecklistItem\n+  pending_review (bool), set on every Soccer default\n+    follows the library into tournament copies and \"update from library\"\n+    shows as a \"Pending review\" pill in the checklist editor\n+    not checklist content, so it adds no version\n```\n\nAn earlier commit let a host switch off an item per league. `4394a0a15` removes it again: the owner decided on 17 Dec that league checklists are editable already.\n\nCloses #736\n\n## Evidence\n\nTests added or changed: `inspection/tests/test_library.py` (citations, the new item, the pending-review mark in copies and updates), `test_inspection_pass_needs_answers.py`, `factories.py`. `84d2a895e` clears the mark through a reviewed bundle loaded with `import_bundled` instead of a bulk update, which the audit guard rejects.\n\nI did not run them locally for this PR. CI results are on the checks tab.\n\n## Merge Danger\n\n**Door:** one-way, once the migrations run\n\nMigration `inspection/0003_checklistitem_pending_review` adds a boolean with default False and depends on `0002_inspectioncondition_replaced_at` from #778. Main has only `inspection/0001_initial` today. `inspection/0002_alter_inspection_cleared_how` exists on `feat/683-role-rules`, not on main. Both migrations get regenerated at this PR's turn if main's inspection migrations have moved by then.\n\n**Blast Radius:** Soccer inspection checklists\n",
+  "url": "https://github.com/robocup-junior/rcj-scoreboard/pull/779",
+  "state": "open"
+ },
+ "functions": [
+  {
+   "name": "items",
+   "file": "inspection/todo.py",
+   "status": "new",
+   "changed": 33
+  },
+  {
+   "name": "rows",
+   "file": "inspection/status.py",
+   "status": "changed",
+   "changed": 32
+  },
+  {
+   "name": "TeamView.new_links",
+   "file": "inspection/team_views.py",
+   "status": "changed",
+   "changed": 25
+  },
+  {
+   "name": "TeamView.occasions",
+   "file": "inspection/team_views.py",
+   "status": "changed",
+   "changed": 24
+  },
+  {
+   "name": "load",
+   "file": "inspection/todo.py",
+   "status": "new",
+   "changed": 20
+  },
+  {
+   "name": "occasion_choices",
+   "file": "inspection/hub.py",
+   "status": "new",
+   "changed": 19
+  },
+  {
+   "name": "TeamView.section",
+   "file": "inspection/team_views.py",
+   "status": "changed",
+   "changed": 14
+  },
+  {
+   "name": "TeamView.locked_post",
+   "file": "inspection/team_views.py",
+   "status": "changed",
+   "changed": 14
+  },
+  {
+   "name": "TeamView.recording_point",
+   "file": "inspection/team_views.py",
+   "status": "changed",
+   "changed": 13
+  },
+  {
+   "name": "HubView.get_context_data",
+   "file": "inspection/hub.py",
+   "status": "changed",
+   "changed": 11
+  },
+  {
+   "name": "TeamView.entry_label",
+   "file": "inspection/team_views.py",
+   "status": "changed",
+   "changed": 11
+  },
+  {
+   "name": "OccasionKind.occasions_on",
+   "file": "inspection/occasions.py",
+   "status": "new",
+   "changed": 9
+  },
+  {
+   "name": "OccasionKind.occasion_teams",
+   "file": "inspection/occasions.py",
+   "status": "new",
+   "changed": 7
+  },
+  {
+   "name": "TeamView.before_each_point",
+   "file": "inspection/team_views.py",
+   "status": "new",
+   "changed": 7
+  },
+  {
+   "name": "_cell_url",
+   "file": "inspection/status.py",
+   "status": "new",
+   "changed": 6
+  }
+ ],
+ "skipped": [
+  {
+   "name": "test_the_match_filter_keeps_the_two_teams_of_a_match_of_the_day",
+   "file": "inspection/tests/test_hub.py",
+   "status": "new",
+   "changed": 32,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_chosen_match_keeps_its_teams_judged_for_it",
+   "file": "inspection/tests/test_status.py",
+   "status": "new",
+   "changed": 30,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_before_each_row_not_passed_needs_and_links_the_form_for_its_next_match",
+   "file": "inspection/tests/test_status.py",
+   "status": "new",
+   "changed": 21,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_past_conditions_list_earlier_and_same_day_replaced_conditions",
+   "file": "inspection/tests/test_team_page.py",
+   "status": "new",
+   "changed": 20,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_todo_counts_the_robots_not_inspected_for_their_next_match",
+   "file": "inspection/tests/test_todo.py",
+   "status": "new",
+   "changed": 20,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_pending_review_mark_follows_the_library_into_copies_and_their_editor",
+   "file": "inspection/tests/test_library.py",
+   "status": "new",
+   "changed": 17,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestPregame.test_an_extra_inspection_counts_for_no_match",
+   "file": "soccer/tests/test_inspection_pregame.py",
+   "status": "new",
+   "changed": 13,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_cleared_conditional_robot_reads_cleared_and_may_play",
+   "file": "soccer/tests/test_api_match_detail.py",
+   "status": "new",
+   "changed": 12,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_answer_and_condition_lines_still_name_the_team_after_it_is_removed",
+   "file": "soccer/tests/test_inspection_audit_reconstruction.py",
+   "status": "new",
+   "changed": 12,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestConditionsAndKicker.test_a_new_inspection_carries_no_condition_over",
+   "file": "soccer/tests/test_inspection_views.py",
+   "status": "changed",
+   "changed": 12,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestPregame.test_a_full_inspection_for_the_next_match",
+   "file": "soccer/tests/test_inspection_pregame.py",
+   "status": "changed",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestHistoryAndCorrections.test_a_plain_save_is_just_saved_and_listed_in_the_history",
+   "file": "soccer/tests/test_inspection_pregame.py",
+   "status": "deleted",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestRecording.test_save_lands_on_the_robot_overview_with_its_history",
+   "file": "soccer/tests/test_inspection_views.py",
+   "status": "deleted",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_only_the_2v2_leagues_ask_for_the_communication_module",
+   "file": "inspection/tests/test_library.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestPlainRobotLink.test_a_record_today_shows_the_list_and_the_matches_still_to_inspect_not_a_form",
+   "file": "soccer/tests/test_inspection_pregame.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_every_soccer_default_cites_its_rule_and_ships_pending_review",
+   "file": "inspection/tests/test_library.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_conditional_keeps_its_conditions_and_the_committee_clears_them",
+   "file": "inspection/tests/test_team_page.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "inspection_items",
+   "file": "inspection/tests/test_todo.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestRecording.test_save_lands_on_the_saved_record_read_only",
+   "file": "soccer/tests/test_inspection_views.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_error_names_the_first_five_unanswered_items_then_how_many_more",
+   "file": "inspection/tests/test_inspection_pass_needs_answers.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_before_each_league_records_new_inspections_for_the_next_match",
+   "file": "inspection/tests/test_team_page.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_before_each_league_with_no_next_match_offers_only_an_extra_inspection",
+   "file": "inspection/tests/test_team_page.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "rebuild",
+   "file": "soccer/tests/test_inspection_audit_reconstruction.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestHistoryAndCorrections.test_a_plain_save_is_the_daily_points_record",
+   "file": "soccer/tests/test_inspection_pregame.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestPlainRobotLink.test_a_record_today_shows_the_list_and_new_inspection_not_a_form",
+   "file": "soccer/tests/test_inspection_pregame.py",
+   "status": "deleted",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_todays_record_is_marked_today_and_an_earlier_day_cannot_start_a_new_inspection",
+   "file": "soccer/tests/test_inspection_readonly.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "bundled_items",
+   "file": "inspection/tests/test_library.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_before_each_league_with_no_next_match_offers_no_new_inspection",
+   "file": "inspection/tests/test_team_page.py",
+   "status": "deleted",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "snapshot",
+   "file": "soccer/tests/test_inspection_audit_reconstruction.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_resaving_the_same_day_leaves_the_first_save_fully_in_the_log",
+   "file": "soccer/tests/test_inspection_audit_reconstruction.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_first_saves_checklist_version_is_recoverable_when_the_second_pins_a_newer_one",
+   "file": "soccer/tests/test_inspection_audit_reconstruction.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_new_inspection_opens_empty_and_replaces_the_record",
+   "file": "soccer/tests/test_inspection_readonly.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestConditionsAndKicker.test_conditional_without_a_note_is_saved_open",
+   "file": "soccer/tests/test_inspection_views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestConditionsAndKicker.test_recording_pass_afterwards_no_longer_counts_the_conditions",
+   "file": "soccer/tests/test_inspection_views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_read_only_page_renders_an_open_cleared_or_match_met_condition",
+   "file": "soccer/tests/test_inspection_readonly.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TeamView.form_page",
+   "file": "inspection/team_views.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "copy_checklist",
+   "file": "inspection/checklists.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Inspection.is_cleared",
+   "file": "inspection/models.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "InspectionCondition.__str__",
+   "file": "inspection/models.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "OccasionKind.heading",
+   "file": "inspection/occasions.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "OccasionKind.occasions_today",
+   "file": "inspection/occasions.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "OccasionKind.occasion_heading",
+   "file": "inspection/occasions.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RobotClearance.cleared",
+   "file": "inspection/rules.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "TeamView.noun",
+   "file": "inspection/team_views.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "TeamView.saved_message",
+   "file": "inspection/team_views.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "update_from_library",
+   "file": "inspection/templates_lib.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_match_payload",
+   "file": "soccer/api/views.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "league_todo",
+   "file": "core/setup/todo.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Inspection.current_conditions",
+   "file": "inspection/models.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "occasion_heading",
+   "file": "inspection/sports.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Row.inspect_url",
+   "file": "inspection/status.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "TodoContext.load",
+   "file": "core/setup/todo.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_clean_occasion",
+   "file": "inspection/hub.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "InspectionResult.__str__",
+   "file": "inspection/models.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "occasion_clearances",
+   "file": "inspection/rules.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "sync_conditions",
+   "file": "inspection/service.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "clear_if_all_met",
+   "file": "inspection/service.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "TeamView.record_page",
+   "file": "inspection/team_views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "SoccerOccasions.heading",
+   "file": "soccer/inspection_gate.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "HubView.filter_spec",
+   "file": "inspection/hub.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "TeamView.overview",
+   "file": "inspection/team_views.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  }
+ ],
+ "outside": [
+  {
+   "file": "inspection/hub.py",
+   "lines": 3
+  },
+  {
+   "file": "inspection/library/__init__.py",
+   "lines": 8
+  },
+  {
+   "file": "inspection/migrations/0002_inspectioncondition_replaced_at.py",
+   "lines": 13
+  },
+  {
+   "file": "inspection/migrations/0003_checklistitem_pending_review.py",
+   "lines": 13
+  },
+  {
+   "file": "inspection/models.py",
+   "lines": 6
+  },
+  {
+   "file": "inspection/status.py",
+   "lines": 12
+  },
+  {
+   "file": "inspection/team_views.py",
+   "lines": 5
+  },
+  {
+   "file": "inspection/templates_lib.py",
+   "lines": 2
+  },
+  {
+   "file": "inspection/tests/factories.py",
+   "lines": 1
+  },
+  {
+   "file": "inspection/tests/test_library.py",
+   "lines": 1
+  },
+  {
+   "file": "inspection/tests/test_team_page.py",
+   "lines": 3
+  },
+  {
+   "file": "inspection/tests/test_todo.py",
+   "lines": 10
+  },
+  {
+   "file": "inspection/todo.py",
+   "lines": 13
+  },
+  {
+   "file": "soccer/tests/test_api_match_detail.py",
+   "lines": 1
+  },
+  {
+   "file": "soccer/tests/test_inspection_pregame.py",
+   "lines": 3
+  },
+  {
+   "file": "soccer/tests/test_inspection_views.py",
+   "lines": 1
+  }
+ ],
+ "unsupported": [
+  {
+   "file": "inspection/library/rcj-templates.json",
+   "lines": 241
+  },
+  {
+   "file": "static/css/rcj-pages.css",
+   "lines": 1
+  },
+  {
+   "file": "templates/inspection/_checklist_item_row.html",
+   "lines": 1
+  },
+  {
+   "file": "templates/inspection/_inspections_filter_controls.html",
+   "lines": 8
+  },
+  {
+   "file": "templates/inspection/inspections.html",
+   "lines": 2
+  },
+  {
+   "file": "templates/inspection/team.html",
+   "lines": 25
+  },
+  {
+   "file": "templates/inspection/team_form.html",
+   "lines": 2
+  },
+  {
+   "file": "templates/inspection/team_record.html",
+   "lines": 4
+  }
+ ],
+ "calls": 32,
+ "cached": 162,
+ "frozen": 0,
+ "cost": 0.8634435000000001,
+ "created": "2026-12-20T01:38:18Z"
+}

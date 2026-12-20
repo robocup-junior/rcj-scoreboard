@@ -1,0 +1,5 @@
+                InspectionResult.objects.update_or_create(
+                    inspection=inspection,
+                    criterion_key=crit.key,
+                    defaults={**values, "passed": passed, "inputs": inputs},
+                )

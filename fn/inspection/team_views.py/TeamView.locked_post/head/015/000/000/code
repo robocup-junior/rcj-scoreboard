@@ -1,0 +1,2 @@
+            # Adopt photos taken earlier today; per-row save() so auditlog sees it.
+            day_start, day_end = day_bounds(day, tournament_tz(self.tournament))

@@ -1,0 +1,1 @@
+                    old.delete()  # one by one, so each removal is audited

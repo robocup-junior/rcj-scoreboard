@@ -1,0 +1,1 @@
+past_conditions = past, exclude open_block if set

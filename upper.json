@@ -1,0 +1,960 @@
+{
+  "version": "upper-v1",
+  "prompts": "d1287f21bd39",
+  "pr": [
+    {
+      "src": "PR title",
+      "text": "feat(inspection): cite the rules on the 2v2 checklists, add the communication module item"
+    }
+  ],
+  "intro": "this PR cites Soccer rules on the 2v2 checklists, adds a communication module item, and marks shipped defaults \"Pending review\".",
+  "sources": [
+    {
+      "id": "S1",
+      "name": "PR title",
+      "text": "feat(inspection): cite the rules on the 2v2 checklists, add the communication module item"
+    },
+    {
+      "id": "S2",
+      "name": "PR description",
+      "text": "## Summary\n\nThis branch builds on #778 (#735), which builds on #774 (#733). Its diff against main includes both until they merge. Its own commits change the bundled Soccer checklists:\n\n```diff\n Vision and Infrared (2v2) checklists\n+  every item cites its Soccer rules 2026 section (voltage cites General rules 1.3.2, like Entry)\n+  new item \"Communication module fitted\" (Soccer rules 3.2, 7.1)\n Entry\n   keeps \"Not a 2v2 robot\"\n\n ChecklistItem\n+  pending_review (bool), set on every Soccer default\n+    follows the library into tournament copies and \"update from library\"\n+    shows as a \"Pending review\" pill in the checklist editor\n+    not checklist content, so it adds no version\n```\n\nAn earlier commit let a host switch off an item per league. `4394a0a15` removes it again: the owner decided on 17 Dec that league checklists are editable already.\n\nCloses #736\n\n## Evidence\n\nTests added or changed: `inspection/tests/test_library.py` (citations, the new item, the pending-review mark in copies and updates), `test_inspection_pass_needs_answers.py`, `factories.py`. `84d2a895e` clears the mark through a reviewed bundle loaded with `import_bundled` instead of a bulk update, which the audit guard rejects.\n\nI did not run them locally for this PR. CI results are on the checks tab.\n\n## Merge Danger\n\n**Door:** one-way, once the migrations run\n\nMigration `inspection/0003_checklistitem_pending_review` adds a boolean with default False and depends on `0002_inspectioncondition_replaced_at` from #778. Main has only `inspection/0001_initial` today. `inspection/0002_alter_inspection_cleared_how` exists on `feat/683-role-rules`, not on main. Both migrations get regenerated at this PR's turn if main's inspection migrations have moved by then.\n\n**Blast Radius:** Soccer inspection checklists"
+    },
+    {
+      "id": "S3",
+      "name": "commit 84d2a89",
+      "text": "test(inspection): clear the pending-review mark through a reviewed bundle\n\nThe test cleared the mark with row.items.update(), a bulk write the\naudit guard rejects. It now loads a bundled file without the mark\nthrough import_bundled, which saves each item and so logs it."
+    },
+    {
+      "id": "S4",
+      "name": "commit c920c28",
+      "text": "test(inspection): drop the read-only page's Pass pill check for a cleared Conditional\n\nA cleared Conditional reads Cleared since 274d5da52 (IN-088), and\ntest_team_page pins that through data-record-result. The read-only test\nstill expected the older \"✓ Pass\" pill."
+    },
+    {
+      "id": "S5",
+      "name": "commit 4394a0a",
+      "text": "refactor(inspection): drop the per-league item switch-off\n\nThe owner decided on 17 Dec that the league checklists are already\neditable, so a separate switch-off is not needed. LeagueInspection keeps\nno switched_off list. Migration 0003 now adds only pending_review.\n\nRefs #736"
+    },
+    {
+      "id": "S6",
+      "name": "commit e18069e",
+      "text": "feat(inspection): cite the rules on the 2v2 checklists, add the communication module item, let a host switch off an item per league\n\nEvery item of the bundled Vision and Infrared checklists now cites its\nSoccer rules 2026 section (voltage cites General rules 1.3.2, like Entry).\nVision and Infrared get a \"Communication module fitted\" item (Soccer rules\n3.2, 7.1); Entry keeps \"Not a 2v2 robot\".\n\nEvery Soccer default ships with a pending_review mark. It follows the\nlibrary into tournament copies and \"update from library\", shows as a\n\"Pending review\" pill in the checklist editor, and is not part of the\nchecklist's content, so it adds no version.\n\nA host can switch off a checklist item for one league from the inspection\nsetup page, after a red box naming it, and switch it on again. The list\nlives on LeagueInspection.switched_off, so the change is in the audit log.\nThe recording form leaves those items out and names them.\n\nMigration 0003 adds both fields and depends on 0002 from #735.\n\nCloses #736"
+    },
+    {
+      "id": "S7",
+      "name": "commit 274d5da",
+      "text": "feat(inspection): name the team on activity lines, show Cleared, keep replaced conditions\n\n- Answer and condition rows read \"Team — robot N: ...\", so their Activity\n  lines name the team even after the team is removed (IN-066).\n- A Conditional whose conditions were met or cleared reads Cleared in the\n  team page history, on the record page and as the per-robot \"cleared\"\n  status in the match payload; the team status still counts it as ok (IN-088).\n- Re-saving a robot's record no longer deletes its conditions: they are\n  marked replaced (new field InspectionCondition.replaced_at, migration\n  inspection/0002) and listed with the earlier records' conditions under\n  Past conditions on the team page (IN-092).\n\nCloses #735"
+    },
+    {
+      "id": "S8",
+      "name": "commit a6654cf",
+      "text": "feat(inspection): links to the saved record and to the next match's inspection\n\n- After saving, the page lands on the read-only record with \"Checklist saved for\n  robot N (\u003cResult\u003e).\". The \"Saved.\" line and the saved= query are gone.\n- Today's record carries a \"today\" tag beside its name and date.\n- The team page lists the matches or runs still to inspect today, plus the next\n  one, each with \"Inspect for this match\". A failed or open record stays offered.\n  Records made for a match are headed \"Before match #N (home vs away)\".\n- An \"Extra inspection\" link records a check at the before-each point that\n  counts for no match.\n- The hub's robot links and Inspect button open the form for the next match\n  when its inspection is still needed. The Next column shows the need.\n- The hub gets a match (or run) filter that keeps the teams of the chosen one\n  and judges them for it.\n- The dashboard to-do counts the robots that still need an inspection before\n  their next match or run.\n\nCloses #733"
+    },
+    {
+      "id": "S9",
+      "name": "comment added in TeamView.section",
+      "text": "Every condition of the robot's earlier records and the ones a re-save replaced; the\nopen Conditional's current conditions are shown above them.",
+      "fn": "inspection/team_views.py\u0000TeamView.section"
+    },
+    {
+      "id": "S10",
+      "name": "comment added in TeamView.locked_post",
+      "text": "The conditions stay, marked replaced, among the robot's past conditions; the\nanswers go (the audit log keeps them). One row at a time, so each is audited.",
+      "fn": "inspection/team_views.py\u0000TeamView.locked_post"
+    }
+  ],
+  "fns": [
+    {
+      "id": "F1",
+      "file": "inspection/todo.py",
+      "fn": "items",
+      "status": "new"
+    },
+    {
+      "id": "F2",
+      "file": "inspection/status.py",
+      "fn": "rows"
+    },
+    {
+      "id": "F3",
+      "file": "inspection/team_views.py",
+      "fn": "TeamView.new_links"
+    },
+    {
+      "id": "F4",
+      "file": "inspection/team_views.py",
+      "fn": "TeamView.occasions"
+    },
+    {
+      "id": "F5",
+      "file": "inspection/todo.py",
+      "fn": "load",
+      "status": "new"
+    },
+    {
+      "id": "F6",
+      "file": "inspection/hub.py",
+      "fn": "occasion_choices",
+      "status": "new"
+    },
+    {
+      "id": "F7",
+      "file": "inspection/team_views.py",
+      "fn": "TeamView.section"
+    },
+    {
+      "id": "F8",
+      "file": "inspection/team_views.py",
+      "fn": "TeamView.locked_post"
+    },
+    {
+      "id": "F9",
+      "file": "inspection/team_views.py",
+      "fn": "TeamView.recording_point"
+    },
+    {
+      "id": "F10",
+      "file": "inspection/hub.py",
+      "fn": "HubView.get_context_data"
+    },
+    {
+      "id": "F11",
+      "file": "inspection/team_views.py",
+      "fn": "TeamView.entry_label"
+    },
+    {
+      "id": "F12",
+      "file": "inspection/occasions.py",
+      "fn": "OccasionKind.occasions_on",
+      "status": "new"
+    },
+    {
+      "id": "F13",
+      "file": "inspection/occasions.py",
+      "fn": "OccasionKind.occasion_teams",
+      "status": "new"
+    },
+    {
+      "id": "F14",
+      "file": "inspection/team_views.py",
+      "fn": "TeamView.before_each_point",
+      "status": "new"
+    },
+    {
+      "id": "F15",
+      "file": "inspection/status.py",
+      "fn": "_cell_url",
+      "status": "new"
+    }
+  ],
+  "misses": [
+    "`Inspection.current_conditions` is not in the code",
+    "`inspection.todo.load` is not in the code",
+    "no citation: \"In short: this PR cites Soccer rules on the 2v2 checklists, adds a \\\"Co\" — end it with the level-1 entries, diff lines or sources it rests on",
+    "no citation: \"Those changes appear below as well.\" — end it with the level-1 entries, diff lines or sources it rests on",
+    "the quote \"needs answers\" is not word for word in the sources or the code",
+    "these changed level-1 entries are cited nowhere: F4#2 — cite them in a section or list them under Other changes"
+  ],
+  "kind": "summary",
+  "summary": {
+    "intro": {
+      "kind": "text",
+      "text": "this PR cites Soccer rules on the 2v2 checklists, adds a communication module item, and marks shipped defaults \"Pending review\".",
+      "cites": [
+        {
+          "source": "S1"
+        },
+        {
+          "source": "S2"
+        }
+      ]
+    },
+    "sections": [
+      {
+        "kind": "theme",
+        "heading": "",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The description says this branch builds on #778 and #774, so its diff against main also includes their changes until they merge. Those changes appear in the sections below.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The 2v2 checklists cite their rules and gain a communication module item",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The bundled file `rcj-templates.json` now fills the `rule` field of the Vision and Infrared items with a Soccer rules section. The voltage items cite `General rules 1.3.2`.",
+            "cites": [
+              {
+                "path": "inspection/library/rcj-templates.json",
+                "start": 31,
+                "end": 300
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Both checklists also get a new item with the key `comm_module`, labelled \"Communication module fitted, at least 1 cm from the outside, protected\", citing `Soccer rules 3.2, 7.1`. Entry keeps its own items.",
+            "cites": [
+              {
+                "path": "inspection/library/rcj-templates.json",
+                "start": 125,
+                "end": 145
+              },
+              {
+                "path": "inspection/library/rcj-templates.json",
+                "start": 296,
+                "end": 316
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "these items had `\"rule\": \"\"`.",
+            "cites": [
+              {
+                "path": "inspection/library/rcj-templates.json",
+                "start": 31,
+                "end": 300
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "each item names its rule section.",
+            "cites": [
+              {
+                "path": "inspection/library/rcj-templates.json",
+                "start": 31,
+                "end": 300
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The test fixture `FULL_PASS` answers the new item with `crit_comm_module`. The test of the error for unanswered items now expects 10 labels and 5 more unanswered items instead of 9 and 4.",
+            "cites": [
+              {
+                "path": "inspection/tests/factories.py",
+                "start": 185,
+                "end": 190
+              },
+              {
+                "path": "inspection/tests/test_inspection_pass_needs_answers.py",
+                "start": 71,
+                "end": 76
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Shipped defaults carry a \"Pending review\" mark into copies",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "`ChecklistItem` has a new boolean `pending_review`, which defaults to false. A comment says it is not checklist content, so it is not in `ITEM_FIELDS` and is never versioned or hashed. Migration `0003_checklistitem_pending_review` adds the field and depends on `0002_inspectioncondition_replaced_at`.",
+            "cites": [
+              {
+                "path": "inspection/models.py",
+                "start": 282,
+                "end": 288
+              },
+              {
+                "path": "inspection/migrations/0003_checklistitem_pending_review.py",
+                "start": 1,
+                "end": 18
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The bundled file sets the mark to true on the Soccer defaults, and to false on the remaining templates. The library's `ITEM_FIELDS` tuple now adds `pending_review` explicitly.",
+            "cites": [
+              {
+                "path": "inspection/library/rcj-templates.json",
+                "start": 350,
+                "end": 1023
+              },
+              {
+                "path": "inspection/library/__init__.py",
+                "start": 17,
+                "end": 25
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`copy_checklist` and `update_from_library` copy the mark, so it follows the library into tournament copies. The checklist editor shows a \"Pending review\" pill for each marked item.",
+            "cites": [
+              {
+                "path": "inspection/checklists.py",
+                "start": 198,
+                "end": 204
+              },
+              {
+                "path": "inspection/templates_lib.py",
+                "start": 65,
+                "end": 74
+              },
+              {
+                "path": "templates/inspection/_checklist_item_row.html",
+                "start": 4,
+                "end": 8
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "a copy carried only the checklist fields.",
+            "cites": [
+              {
+                "path": "inspection/checklists.py",
+                "start": 198,
+                "end": 204
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "a copy also carries `pending_review`, and the editor shows it.",
+            "cites": [
+              {
+                "path": "inspection/checklists.py",
+                "start": 198,
+                "end": 204
+              },
+              {
+                "path": "templates/inspection/_checklist_item_row.html",
+                "start": 4,
+                "end": 8
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The team page offers \"Inspect for this match\" and \"Extra inspection\"",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "`TeamView.before_each_point` returns the league's first \"before each\" point, or `None`. `recording_point` now uses it for an occasion. It also accepts any active point by id, not only standing points.",
+            "cites": [
+              {
+                "fn": "F14",
+                "entry": 0
+              },
+              {
+                "fn": "F9",
+                "entry": 0
+              },
+              {
+                "fn": "F9",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`new_links` now builds a primary \"New inspection\" button per standing point. When the league has a \"before each\" point, it adds an outline \"Extra inspection\" button. An Extra inspection is a record made at that point for no match, and the form says so.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 1
+              },
+              {
+                "fn": "F3",
+                "entry": 2
+              },
+              {
+                "fn": "F3",
+                "entry": 3
+              },
+              {
+                "path": "inspection/team_views.py",
+                "start": 505,
+                "end": 512
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`entry_label` calls such a record \"Extra inspection\". With `full=True` it heads a record \"Before match #N (home vs away)\". Soccer supplies that text through a new `heading` method.",
+            "cites": [
+              {
+                "fn": "F11",
+                "entry": 1
+              },
+              {
+                "fn": "F11",
+                "entry": 2
+              },
+              {
+                "path": "soccer/inspection_gate.py",
+                "start": 120,
+                "end": 124
+              },
+              {
+                "path": "inspection/occasions.py",
+                "start": 82,
+                "end": 87
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`occasions` now returns today's occasions plus the next one when it is later. It hides only occasions that are passed or cleared, so a failed or open record stays offered.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 0
+              },
+              {
+                "fn": "F4",
+                "entry": 1
+              },
+              {
+                "fn": "F4",
+                "entry": 2
+              },
+              {
+                "fn": "F4",
+                "entry": 3
+              },
+              {
+                "fn": "F4",
+                "entry": 4
+              },
+              {
+                "fn": "F4",
+                "entry": 5
+              },
+              {
+                "fn": "F4",
+                "entry": 6
+              },
+              {
+                "fn": "F4",
+                "entry": 7
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "only occasions with no record of any result were offered.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 6
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "a failed or open record keeps its occasion on offer.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 6
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "After a save, the page redirects to the saved record with `inspection=inspection.pk`. The `saved=` query and the \"Saved.\" line are gone. The message now reads \"Checklist saved for …\".",
+            "cites": [
+              {
+                "fn": "F8",
+                "entry": 7
+              },
+              {
+                "path": "inspection/team_views.py",
+                "start": 603,
+                "end": 612
+              },
+              {
+                "path": "templates/inspection/team.html",
+                "start": 24,
+                "end": 30
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "`redirect_to_team(robot, saved=robot.number)`.",
+            "cites": [
+              {
+                "fn": "F8",
+                "entry": 7
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "`redirect_to_team(robot, inspection=inspection.pk)`.",
+            "cites": [
+              {
+                "fn": "F8",
+                "entry": 7
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The hub filters by match or run, and the dashboard counts what is still needed",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "`occasion_choices` builds the new Match filter: the day's matches and runs, in time order, with the league abbreviation when several leagues show. `HubView` reads an `occasion` value, validated by `_clean_occasion`, and passes it to `rows` as `occasion_key`. The filter appears only when there are choices.",
+            "cites": [
+              {
+                "fn": "F6",
+                "entry": 0
+              },
+              {
+                "fn": "F6",
+                "entry": 1
+              },
+              {
+                "fn": "F6",
+                "entry": 2
+              },
+              {
+                "fn": "F6",
+                "entry": 3
+              },
+              {
+                "fn": "F10",
+                "entry": 1
+              },
+              {
+                "fn": "F10",
+                "entry": 3
+              },
+              {
+                "path": "inspection/hub.py",
+                "start": 48,
+                "end": 50
+              },
+              {
+                "path": "templates/inspection/_inspections_filter_controls.html",
+                "start": 1,
+                "end": 17
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`rows` keeps the teams of the chosen occasion and judges them for it instead of for their next one. An unknown key gives no rows. The new `OccasionKind.occasions_on` and `occasion_teams` supply the occasions and teams.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 0
+              },
+              {
+                "fn": "F2",
+                "entry": 3
+              },
+              {
+                "fn": "F12",
+                "entry": 0
+              },
+              {
+                "fn": "F12",
+                "entry": 1
+              },
+              {
+                "fn": "F12",
+                "entry": 2
+              },
+              {
+                "fn": "F12",
+                "entry": 3
+              },
+              {
+                "fn": "F13",
+                "entry": 0
+              },
+              {
+                "fn": "F13",
+                "entry": 1
+              },
+              {
+                "fn": "F13",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Each \"before each\" row that is not passed gets a `need` text. The robot marker links to the form for that occasion through `_cell_url`. The Next column shows the need.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 7
+              },
+              {
+                "fn": "F15",
+                "entry": 0
+              },
+              {
+                "fn": "F15",
+                "entry": 1
+              },
+              {
+                "path": "templates/inspection/inspections.html",
+                "start": 29,
+                "end": 33
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "On the dashboard, the new `load` function in `inspection/todo.py` collects the rows that have a need, and `items` turns them into one to-do item per league. The core to-do context calls both.",
+            "cites": [
+              {
+                "fn": "F5",
+                "entry": 0
+              },
+              {
+                "fn": "F5",
+                "entry": 1
+              },
+              {
+                "fn": "F5",
+                "entry": 2
+              },
+              {
+                "fn": "F5",
+                "entry": 3
+              },
+              {
+                "fn": "F1",
+                "entry": 0
+              },
+              {
+                "fn": "F1",
+                "entry": 1
+              },
+              {
+                "fn": "F1",
+                "entry": 2
+              },
+              {
+                "path": "core/setup/todo.py",
+                "start": 212,
+                "end": 266
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "A re-save keeps old conditions, and a cleared Conditional reads \"Cleared\"",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "`InspectionCondition` gets a nullable `replaced_at`, added by migration `0002_inspectioncondition_replaced_at`. The new `current_conditions` method on `Inspection` excludes replaced ones. The sync, clearance and record code now read from it.",
+            "cites": [
+              {
+                "path": "inspection/models.py",
+                "start": 552,
+                "end": 558
+              },
+              {
+                "path": "inspection/migrations/0002_inspectioncondition_replaced_at.py",
+                "start": 1,
+                "end": 18
+              },
+              {
+                "path": "inspection/models.py",
+                "start": 525,
+                "end": 535
+              },
+              {
+                "path": "inspection/service.py",
+                "start": 68,
+                "end": 92
+              },
+              {
+                "path": "inspection/rules.py",
+                "start": 251,
+                "end": 256
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "When a record is saved again, `locked_post` marks each current condition as replaced, one row at a time. It still deletes the old answers. The code comment says \"the answers go (the audit log keeps them). One row at a time, so each is audited.\"",
+            "cites": [
+              {
+                "fn": "F8",
+                "entry": 5
+              },
+              {
+                "source": "S10"
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "a re-save deleted the conditions.",
+            "cites": [
+              {
+                "fn": "F8",
+                "entry": 5
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "a re-save keeps them, marked replaced.",
+            "cites": [
+              {
+                "fn": "F8",
+                "entry": 5
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`TeamView.section` builds `past_conditions` from the robot's earlier and replaced conditions, shown in a \"Past conditions\" disclosure.",
+            "cites": [
+              {
+                "fn": "F7",
+                "entry": 2
+              },
+              {
+                "fn": "F7",
+                "entry": 3
+              },
+              {
+                "path": "templates/inspection/team.html",
+                "start": 58,
+                "end": 72
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "A Conditional that was met or cleared now reads \"Cleared\" in the history and on the record page. In the match payload, such a robot's status is `\"cleared\"`, while the team status still counts it as ok.",
+            "cites": [
+              {
+                "path": "inspection/models.py",
+                "start": 525,
+                "end": 535
+              },
+              {
+                "path": "templates/inspection/team.html",
+                "start": 104,
+                "end": 108
+              },
+              {
+                "path": "templates/inspection/team_record.html",
+                "start": 15,
+                "end": 18
+              },
+              {
+                "path": "inspection/rules.py",
+                "start": 72,
+                "end": 77
+              },
+              {
+                "path": "soccer/api/views.py",
+                "start": 263,
+                "end": 270
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "review",
+        "heading": "Review points",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "`update_from_library` now compares every key in `fields`, which includes `pending_review`. Check that `as_dict()` never contains that key, or the loop would version it.",
+            "cites": [
+              {
+                "path": "inspection/templates_lib.py",
+                "start": 65,
+                "end": 74
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`recording_point` now accepts any point in `point_list` for a raw id, including the \"before each\" one. Check that a posted id of a point that is not active still returns `None`.",
+            "cites": [
+              {
+                "fn": "F9",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`locked_post` saves each replaced condition separately for the audit log. Check that `update_fields=[\"replaced_at\"]` produces the log entry the reconstruction test expects.",
+            "cites": [
+              {
+                "fn": "F8",
+                "entry": 5
+              },
+              {
+                "path": "soccer/tests/test_inspection_audit_reconstruction.py",
+                "start": 200,
+                "end": 280
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The match payload now returns `\"cleared\"` as a robot status. Check that API consumers accept the new value.",
+            "cites": [
+              {
+                "path": "soccer/api/views.py",
+                "start": 263,
+                "end": 270
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Migration `0002` is also generated in this PR and depends on `0001_initial`. The description says both migrations are regenerated if main's inspection migrations move first.",
+            "cites": [
+              {
+                "path": "inspection/migrations/0003_checklistitem_pending_review.py",
+                "start": 1,
+                "end": 18
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "other",
+        "heading": "Other changes",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "The commit that added a per-league item switch-off was reverted. The description gives the reason: \"league checklists are editable already\". The final diff adds only `pending_review` in migration 0003.",
+            "cites": [
+              {
+                "source": "S2"
+              },
+              {
+                "source": "S5"
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`__str__` of `InspectionCondition` and `InspectionResult` now starts with the robot, so Activity lines name the team.",
+            "cites": [
+              {
+                "path": "inspection/models.py",
+                "start": 560,
+                "end": 565
+              },
+              {
+                "path": "inspection/models.py",
+                "start": 616,
+                "end": 620
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The CSS rule `.just-saved` is removed, because the \"Saved.\" line is gone.",
+            "cites": [
+              {
+                "path": "static/css/rcj-pages.css",
+                "start": 313,
+                "end": 316
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The commit \"drop the read-only page's Pass pill check\" removes the old `✓ Pass` assertion for a cleared Conditional.",
+            "cites": [
+              {
+                "source": "S4"
+              },
+              {
+                "path": "soccer/tests/test_inspection_readonly.py",
+                "start": 333,
+                "end": 338
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Tests were added or updated for the library, hub filter, status rows, team page, to-do, audit log and API.",
+            "cites": [
+              {
+                "path": "inspection/tests/test_library.py",
+                "start": 14,
+                "end": 60
+              },
+              {
+                "path": "inspection/tests/test_hub.py",
+                "start": 177,
+                "end": 215
+              },
+              {
+                "path": "inspection/tests/test_status.py",
+                "start": 82,
+                "end": 140
+              },
+              {
+                "path": "inspection/tests/test_todo.py",
+                "start": 1,
+                "end": 47
+              },
+              {
+                "path": "soccer/tests/test_api_match_detail.py",
+                "start": 217,
+                "end": 232
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The author did not run the tests locally.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "stats": {
+    "calls": 2,
+    "cached": 0,
+    "frozen": 0,
+    "cost": 0.45771
+  }
+}

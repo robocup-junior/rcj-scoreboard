@@ -1,0 +1,8 @@
+        history = list(
+            robot.inspections.select_related("point", "inspected_by", "checklist_version").order_by(
+                "-inspection_date", "-pk"
+            )
+        )
+        attach_occasion_starts(history, {self.league.league_type})
+        todays = next((i for i in history if i.inspection_date == today), None)
+        plan = plan_of(todays, self.plan)  # a recorded inspection keeps the slots it asked

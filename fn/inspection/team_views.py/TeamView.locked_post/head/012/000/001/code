@@ -1,0 +1,3 @@
+            # Set here, not left to auto_now: auditlog compares before auto_now applies, so a
+            # new inspection with the same values as the old one would leave no entry.
+            defaults["updated_at"] = timezone.now()

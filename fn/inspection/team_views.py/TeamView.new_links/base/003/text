@@ -1,0 +1,1 @@
+url = team_url(new=1, next_occasion.key)

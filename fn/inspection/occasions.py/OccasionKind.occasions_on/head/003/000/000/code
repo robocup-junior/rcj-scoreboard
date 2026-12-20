@@ -1,0 +1,1 @@
+        return [built[obj.pk] for obj in rows]

@@ -1,0 +1,2 @@
+        found = hooks.occasions_today(self.team, today)
+        upcoming = self.next_occasion

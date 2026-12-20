@@ -1,0 +1,6 @@
+            status = (
+                worst_status(p["status"] for p in points)
+                if points
+                else clearance.robots[robot.number - 1].status
+            )
+            status_text = STATUS_WORDS[status]

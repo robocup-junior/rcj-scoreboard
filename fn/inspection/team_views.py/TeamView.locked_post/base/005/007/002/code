@@ -1,0 +1,2 @@
+                photo.inspection = inspection
+                photo.save(update_fields=["inspection"])

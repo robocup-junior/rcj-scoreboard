@@ -1,0 +1,1 @@
+ctx.update(shown, filter_bar_context(spec))

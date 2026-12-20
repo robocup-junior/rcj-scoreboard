@@ -1,0 +1,2 @@
+                sync_conditions(inspection, form.condition_lines())
+                clear_if_all_met(inspection, user=request.user)

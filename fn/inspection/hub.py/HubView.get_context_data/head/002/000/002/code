@@ -1,0 +1,2 @@
+            team_pk, scan_error = self.scanned_team(values["mac"])
+            team_ids = {team_pk} if team_pk else set()

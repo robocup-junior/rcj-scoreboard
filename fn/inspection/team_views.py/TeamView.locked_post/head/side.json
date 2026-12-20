@@ -1,0 +1,338 @@
+{
+ "path": "inspection/team_views.py",
+ "blob": "1bb73de4bff79648ee48645f9f84fab308e7586b",
+ "s": 531,
+ "e": 605,
+ "sig": "def TeamView.locked_post(self, request, *args, **kwargs)",
+ "lines": {
+  "0": {
+   "s": 532,
+   "e": 534,
+   "fixed": true
+  },
+  "0.0": {
+   "s": 532,
+   "e": 534,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 532,
+   "e": 534
+  },
+  "1": {
+   "s": 535,
+   "e": 536,
+   "fixed": true
+  },
+  "1.0": {
+   "s": 535,
+   "e": 536,
+   "fixed": true
+  },
+  "1.0.0": {
+   "s": 535,
+   "e": 536
+  },
+  "10": {
+   "s": 562,
+   "e": 563,
+   "delta": [
+    "condition.replaced_at"
+   ]
+  },
+  "10.0": {
+   "s": 562,
+   "e": 563,
+   "delta": [
+    "condition.replaced_at"
+   ]
+  },
+  "10.0.0": {
+   "s": 562,
+   "e": 563,
+   "delta": [
+    "condition.replaced_at"
+   ]
+  },
+  "11": {
+   "s": 564,
+   "e": 565,
+   "deltaCode": "for old in previous.results.all():…"
+  },
+  "11.0": {
+   "s": 564,
+   "e": 565,
+   "deltaCode": "for old in previous.results.all():…"
+  },
+  "11.0.0": {
+   "s": 564,
+   "e": 564,
+   "deltaCode": "for old in previous.results.all():"
+  },
+  "11.0.1": {
+   "s": 565,
+   "e": 565,
+   "deltaCode": "old.delete()"
+  },
+  "12": {
+   "s": 566,
+   "e": 587
+  },
+  "12.0": {
+   "s": 566,
+   "e": 577,
+   "fixed": true
+  },
+  "12.0.0": {
+   "s": 566,
+   "e": 574
+  },
+  "12.0.1": {
+   "s": 575,
+   "e": 577
+  },
+  "12.1": {
+   "s": 578,
+   "e": 587,
+   "fixed": true
+  },
+  "12.1.0": {
+   "s": 578,
+   "e": 578
+  },
+  "12.1.1": {
+   "s": 579,
+   "e": 583
+  },
+  "12.1.2": {
+   "s": 584,
+   "e": 584
+  },
+  "12.1.3": {
+   "s": 585,
+   "e": 587
+  },
+  "13": {
+   "s": 588,
+   "e": 593
+  },
+  "13.0": {
+   "s": 588,
+   "e": 593,
+   "fixed": true
+  },
+  "13.0.0": {
+   "s": 588,
+   "e": 588
+  },
+  "13.0.1": {
+   "s": 589,
+   "e": 593
+  },
+  "14": {
+   "s": 594,
+   "e": 596
+  },
+  "14.0": {
+   "s": 594,
+   "e": 596,
+   "fixed": true
+  },
+  "14.0.0": {
+   "s": 594,
+   "e": 594
+  },
+  "14.0.1": {
+   "s": 595,
+   "e": 596
+  },
+  "15": {
+   "s": 597,
+   "e": 603
+  },
+  "15.0": {
+   "s": 597,
+   "e": 603,
+   "fixed": true
+  },
+  "15.0.0": {
+   "s": 597,
+   "e": 598
+  },
+  "15.0.1": {
+   "s": 599,
+   "e": 601
+  },
+  "15.0.2": {
+   "s": 602,
+   "e": 603
+  },
+  "16": {
+   "s": 604,
+   "e": 604,
+   "fixed": true
+  },
+  "16.0": {
+   "s": 604,
+   "e": 604,
+   "fixed": true
+  },
+  "16.0.0": {
+   "s": 604,
+   "e": 604
+  },
+  "17": {
+   "s": 605,
+   "e": 605,
+   "deltaCode": "return self.redirect_to_team(robot, ins…"
+  },
+  "17.0": {
+   "s": 605,
+   "e": 605,
+   "deltaCode": "return self.redirect_to_team(robot, ins…"
+  },
+  "17.0.0": {
+   "s": 605,
+   "e": 605,
+   "deltaCode": "return self.redirect_to_team(robot, ins…"
+  },
+  "2": {
+   "s": 537,
+   "e": 546,
+   "fixed": true
+  },
+  "2.0": {
+   "s": 537,
+   "e": 542,
+   "fixed": true
+  },
+  "2.0.0": {
+   "s": 537,
+   "e": 540
+  },
+  "2.0.1": {
+   "s": 541,
+   "e": 541
+  },
+  "2.0.2": {
+   "s": 542,
+   "e": 542
+  },
+  "2.1": {
+   "s": 543,
+   "e": 546,
+   "fixed": true
+  },
+  "2.1.0": {
+   "s": 543,
+   "e": 544
+  },
+  "2.1.1": {
+   "s": 545,
+   "e": 545
+  },
+  "2.1.2": {
+   "s": 546,
+   "e": 546
+  },
+  "3": {
+   "s": 547,
+   "e": 548,
+   "fixed": true
+  },
+  "3.0": {
+   "s": 547,
+   "e": 548,
+   "fixed": true
+  },
+  "3.0.0": {
+   "s": 547,
+   "e": 548
+  },
+  "4": {
+   "s": 549,
+   "e": 550,
+   "fixed": true
+  },
+  "4.0": {
+   "s": 549,
+   "e": 550,
+   "fixed": true
+  },
+  "4.0.0": {
+   "s": 549,
+   "e": 550
+  },
+  "5": {
+   "s": 551,
+   "e": 551
+  },
+  "5.0": {
+   "s": 551,
+   "e": 551,
+   "fixed": true
+  },
+  "5.0.0": {
+   "s": 551,
+   "e": 551
+  },
+  "6": {
+   "s": 552,
+   "e": 556
+  },
+  "6.0": {
+   "s": 552,
+   "e": 556,
+   "fixed": true
+  },
+  "6.0.0": {
+   "s": 552,
+   "e": 556
+  },
+  "7": {
+   "s": 557,
+   "e": 557,
+   "deltaCode": "if previous is not None: # a new inspec…"
+  },
+  "7.0": {
+   "s": 557,
+   "e": 557,
+   "deltaCode": "if previous is not None: # a new inspec…"
+  },
+  "7.0.0": {
+   "s": 557,
+   "e": 557,
+   "deltaCode": "if previous is not None: # a new inspec…"
+  },
+  "8": {
+   "s": 558,
+   "e": 560,
+   "deltaCode": "now = timezone.now()"
+  },
+  "8.0": {
+   "s": 558,
+   "e": 560,
+   "deltaCode": "now = timezone.now()"
+  },
+  "8.0.0": {
+   "s": 558,
+   "e": 560,
+   "deltaCode": "now = timezone.now()"
+  },
+  "9": {
+   "s": 561,
+   "e": 561,
+   "deltaCode": "for condition in previous.current_condi…"
+  },
+  "9.0": {
+   "s": 561,
+   "e": 561,
+   "deltaCode": "for condition in previous.current_condi…"
+  },
+  "9.0.0": {
+   "s": 561,
+   "e": 561,
+   "deltaCode": "for condition in previous.current_condi…"
+  }
+ }
+}

@@ -1,0 +1,1 @@
+        if upcoming is not None and all(o.key != upcoming.key for o in found):

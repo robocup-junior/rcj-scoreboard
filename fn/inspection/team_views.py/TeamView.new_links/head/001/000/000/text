@@ -1,0 +1,1 @@
+links = team_url(new=1), before_each_point  # self.before_each_point is not None  # text,  if named else 

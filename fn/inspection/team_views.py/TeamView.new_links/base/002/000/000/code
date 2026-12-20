@@ -1,0 +1,2 @@
+        if self.next_occasion is None:
+            return []

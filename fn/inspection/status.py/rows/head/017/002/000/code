@@ -1,0 +1,2 @@
+                robot = robots.get((team.pk, number))
+                inspections = history.get(robot.pk, []) if robot else []

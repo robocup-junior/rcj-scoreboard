@@ -1,0 +1,1 @@
+if raw given: return next(standing_points by pk, None)

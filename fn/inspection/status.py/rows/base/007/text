@@ -1,0 +1,1 @@
+add Row with RobotCell(number, team_url(slug)) to out, out.append, cells

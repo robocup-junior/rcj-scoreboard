@@ -1,0 +1,2 @@
+        # No error means a point: an occasion needs a "before each" point (occasion_error).
+        missing = missing_required(robot, point.checklist, day) if valid and not error else []

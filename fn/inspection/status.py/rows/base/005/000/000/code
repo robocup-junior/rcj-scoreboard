@@ -1,0 +1,2 @@
+            occasion = occasions.get(team.pk)
+            statuses = {p.pk: [] for p in points}

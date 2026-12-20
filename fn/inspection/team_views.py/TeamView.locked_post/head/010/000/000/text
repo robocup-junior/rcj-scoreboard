@@ -1,0 +1,1 @@
+condition.save(update_fields=[replaced_at = now])

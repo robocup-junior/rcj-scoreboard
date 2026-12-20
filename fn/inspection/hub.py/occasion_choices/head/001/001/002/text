@@ -1,0 +1,1 @@
+choices += hooks.occasions_on(teams, day)

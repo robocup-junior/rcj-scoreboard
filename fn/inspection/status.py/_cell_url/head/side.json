@@ -1,0 +1,33 @@
+{
+ "path": "inspection/status.py",
+ "blob": "3aa05e9c174d78b0e988e64ac1649f9233cdb91e",
+ "s": 141,
+ "e": 146,
+ "sig": "def _cell_url(tournament, team, number, point, status, occasion) -\u003e str",
+ "lines": {
+  "0": {
+   "s": 144,
+   "e": 145
+  },
+  "0.0": {
+   "s": 144,
+   "e": 145
+  },
+  "0.0.0": {
+   "s": 144,
+   "e": 145
+  },
+  "1": {
+   "s": 146,
+   "e": 146
+  },
+  "1.0": {
+   "s": 146,
+   "e": 146
+  },
+  "1.0.0": {
+   "s": 146,
+   "e": 146
+  }
+ }
+}

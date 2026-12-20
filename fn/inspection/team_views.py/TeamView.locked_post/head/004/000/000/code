@@ -1,0 +1,2 @@
+        result = form.cleaned_data["result"]
+        conditional = result == Inspection.Result.CONDITIONAL

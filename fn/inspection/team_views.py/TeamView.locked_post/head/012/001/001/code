@@ -1,0 +1,5 @@
+                inspection, _ = Inspection.objects.update_or_create(
+                    robot=robot,
+                    occasion=key,
+                    defaults={**defaults, "inspection_date": day},
+                )

@@ -1,0 +1,2 @@
+    choices.sort(key=lambda c: c[0])  # every occasion of a day has a start time
+    out = [(key, label) for _, key, label in choices]

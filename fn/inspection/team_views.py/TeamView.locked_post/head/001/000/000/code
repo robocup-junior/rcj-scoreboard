@@ -1,0 +1,2 @@
+        if not key and point is None:
+            return self.point_missing(robot)

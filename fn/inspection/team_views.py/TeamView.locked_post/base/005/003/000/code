@@ -1,0 +1,9 @@
+            defaults = {
+                "result": result,
+                "notes": form.cleaned_data.get("notes", ""),
+                "inspected_by": request.user,
+            }
+            # What was asked stays as it was, whatever is edited later.
+            defaults["checklist_version"] = point.checklist.current_version()
+            defaults["point"] = point
+            defaults.update(cleared_at=None, cleared_by=None, cleared_how="", clear_note="")

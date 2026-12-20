@@ -1,0 +1,4 @@
+        nouns.add(hooks.noun)
+        prefix = f"{league.abbrev} · " if len(leagues) > 1 else ""
+        teams = league.teams.select_related("league__tournament")
+        choices += [(o.starts_at, o.key, prefix + o.label) for o in hooks.occasions_on(teams, day)]

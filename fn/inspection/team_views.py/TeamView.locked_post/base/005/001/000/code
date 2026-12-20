@@ -1,0 +1,5 @@
+            previous = (
+                robot.inspections.filter(occasion=key).first()
+                if key
+                else robot.inspections.filter(point=point, inspection_date=day, occasion="").first()
+            )

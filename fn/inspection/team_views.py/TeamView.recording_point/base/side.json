@@ -1,0 +1,86 @@
+{
+ "path": "inspection/team_views.py",
+ "blob": "f34f6dfb51a246967c8c44136c5293e519dfd8d4",
+ "s": 280,
+ "e": 293,
+ "sig": "def TeamView.recording_point(self, key, raw)",
+ "lines": {
+  "0": {
+   "s": 285,
+   "e": 289,
+   "delta": [
+    "InspectionPoint.Moment.BEFORE_EACH",
+    "p.moment",
+    "self.point_list"
+   ]
+  },
+  "0.0": {
+   "s": 285,
+   "e": 289,
+   "delta": [
+    "InspectionPoint.Moment.BEFORE_EACH",
+    "p.moment",
+    "self.point_list"
+   ]
+  },
+  "0.0.0": {
+   "s": 285,
+   "e": 289,
+   "named": true,
+   "delta": [
+    "point_list",
+    "InspectionPoint",
+    "InspectionPoint.Moment.BEFORE_EACH"
+   ]
+  },
+  "1": {
+   "s": 290,
+   "e": 292,
+   "delta": [
+    "self.standing_points"
+   ]
+  },
+  "1.0": {
+   "s": 290,
+   "e": 290
+  },
+  "1.0.0": {
+   "s": 290,
+   "e": 290
+  },
+  "1.1": {
+   "s": 291,
+   "e": 291
+  },
+  "1.1.0": {
+   "s": 291,
+   "e": 291
+  },
+  "1.2": {
+   "s": 292,
+   "e": 292,
+   "delta": [
+    "self.standing_points"
+   ]
+  },
+  "1.2.0": {
+   "s": 292,
+   "e": 292,
+   "delta": [
+    "self.standing_points"
+   ]
+  },
+  "2": {
+   "s": 293,
+   "e": 293
+  },
+  "2.0": {
+   "s": 293,
+   "e": 293
+  },
+  "2.0.0": {
+   "s": 293,
+   "e": 293
+  }
+ }
+}

@@ -1,0 +1,1 @@
+            history.setdefault(inspection.robot_id, []).append(inspection)

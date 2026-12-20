@@ -1,0 +1,1 @@
+if moment != BEFORE_EACH: return self.before_each_point

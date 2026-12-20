@@ -1,0 +1,1 @@
+                    statuses[point.pk].append(point_status(point, inspections, day, occasion))
