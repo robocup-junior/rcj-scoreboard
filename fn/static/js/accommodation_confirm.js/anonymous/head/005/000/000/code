@@ -1,0 +1,11 @@
+  function mark() {
+    var lines = over();
+    override.value = lines.join("; ");
+    if (lines.length) {
+      save.setAttribute("data-confirm-button", map.question + " " + lines.join("; ") + ".");
+      save.setAttribute("data-confirm-label", "Confirm anyway");
+    } else {
+      save.removeAttribute("data-confirm-button");
+      save.removeAttribute("data-confirm-label");
+    }
+  }

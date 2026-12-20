@@ -1,0 +1,1 @@
+form = ConfirmForm(request.POST, ledger.blocks)

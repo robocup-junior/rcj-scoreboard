@@ -1,0 +1,2 @@
+                beds = form.beds_on(key)
+                pk = parent.pk

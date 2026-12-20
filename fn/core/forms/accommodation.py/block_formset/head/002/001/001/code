@@ -1,0 +1,1 @@
+        form.depth, form.inner = (depth[inside] + 1 if inside else 0), None

@@ -1,0 +1,11 @@
+    });
+    var lines = [];
+    nights.forEach(function (night) {
+      var left = total[night] === null ? 0 : total[night] - held[night];
+      if (left > 0) lines.push(left + " on " + labels[night]);
+    });
+    said.hidden = !lines.length;
+    said.textContent = lines.length
+      ? "Beds in no block: " + and(lines) + ". Give them to a block, or lower the total."
+      : "";
+  }

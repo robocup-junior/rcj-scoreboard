@@ -1,0 +1,14 @@
+    formset = BlockFormSet(
+        data,
+        queryset=blocks,
+        prefix="blocks",
+        initial=[{"parent": inside}] if inside else None,
+        form_kwargs={
+            "roles": Role.objects.filter(tournament=tournament).select_related("league"),
+            "blocks": blocks,
+            "nights": offered_nights(tournament),
+        },
+    )
+    rank = {block.pk: index for index, block in enumerate(tree)}
+    depth = {block.pk: block.depth for block in tree}
+    inner: dict[int, int] = {}

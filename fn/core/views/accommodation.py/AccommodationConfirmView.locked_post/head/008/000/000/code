@@ -1,0 +1,11 @@
+                was = bed.block_id
+                done = confirm(
+                    bed,
+                    side=side,
+                    by=request.user,
+                    nights=data["nights"],
+                    block=form.block_id,
+                    note=data["note"],
+                    ledger=ledger,
+                    override=data["override"],
+                )

@@ -1,0 +1,1 @@
+    chain(pick.block).forEach(function (pk) {

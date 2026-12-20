@@ -1,0 +1,2 @@
+                block_id = self.block_of[request.pk]
+                self._count(self.pending, self.pending_total, block_id, request.nights)

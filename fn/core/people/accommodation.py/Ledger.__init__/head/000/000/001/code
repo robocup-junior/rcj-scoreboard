@@ -1,0 +1,4 @@
+        self.names = {block.pk: block.name for block in self.blocks}
+        self.parent = {block.pk: block.parent_id for block in self.blocks}
+        self.default = next((block.pk for block in self.blocks if block.is_default), None)
+        self.rank = role_rank(tournament)

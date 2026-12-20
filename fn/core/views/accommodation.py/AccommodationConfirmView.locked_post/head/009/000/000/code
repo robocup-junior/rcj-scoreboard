@@ -1,0 +1,2 @@
+                if done.moved:
+                    return self._moved(bed, was)

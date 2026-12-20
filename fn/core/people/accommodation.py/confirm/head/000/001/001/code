@@ -1,0 +1,2 @@
+    if lines and override != "; ".join(lines):
+        raise NeedsConfirm(lines)

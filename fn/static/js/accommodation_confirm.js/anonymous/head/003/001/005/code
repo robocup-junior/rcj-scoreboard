@@ -1,0 +1,1 @@
+        lines = lines.concat(line("Total", night, map.total[night] || 0, map.totalBeds[night]));

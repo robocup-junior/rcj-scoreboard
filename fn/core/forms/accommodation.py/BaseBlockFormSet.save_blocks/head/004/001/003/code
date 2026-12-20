@@ -1,0 +1,2 @@
+                role.accommodation_block_id = block_id
+                role.save(update_fields=["accommodation_block"])

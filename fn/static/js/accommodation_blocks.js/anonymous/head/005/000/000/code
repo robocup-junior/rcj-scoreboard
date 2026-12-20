@@ -1,0 +1,4 @@
+      var prefix = row.getAttribute("data-prefix") + "-";
+      var own = beds(prefix, "beds");
+      var name = field(prefix + "name");
+      var gone = field(prefix + "DELETE");

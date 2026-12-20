@@ -1,0 +1,1 @@
+extend last stay or stays.push([i, i + 1])

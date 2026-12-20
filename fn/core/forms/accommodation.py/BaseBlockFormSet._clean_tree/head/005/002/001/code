@@ -1,0 +1,1 @@
+                form.add_error("parent", "A block cannot be inside itself.")

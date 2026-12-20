@@ -1,0 +1,1 @@
+form = VolunteerAccommodationForm(POST, FILES, bed)

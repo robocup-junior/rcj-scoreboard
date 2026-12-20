@@ -1,0 +1,2 @@
+                send_back(bed, side=side, by=request.user, note=data["note"])
+                messages.success(request, f"Sent {name}'s request back.")

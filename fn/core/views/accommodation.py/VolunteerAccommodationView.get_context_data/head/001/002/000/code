@@ -1,0 +1,3 @@
+            form = VolunteerAccommodationForm(
+                tournament=self.tournament, request=bed, initial=initial
+            )

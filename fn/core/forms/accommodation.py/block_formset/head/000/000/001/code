@@ -1,0 +1,1 @@
+    if inside is not None and inside not in {block.pk for block in tree}:

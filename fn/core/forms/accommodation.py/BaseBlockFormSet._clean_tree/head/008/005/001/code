@@ -1,0 +1,7 @@
+                    own = key is not None and key in form.night_beds()
+                    form.add_error(
+                        f"night_{key}" if own else "beds",
+                        f"At most {cap.beds_on(key)}"
+                        f"{'' if key is None else f' on {night_label(key)}'}"
+                        f": the beds of {cap.cleaned_data['name']}.",
+                    )

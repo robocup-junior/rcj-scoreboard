@@ -1,0 +1,11 @@
+        kwargs.update(
+            tabs=_tabs(self, "overview"),
+            ledger=ledger,
+            night_rows=ledger.rows(),
+            alerts=ledger.alerts(),
+            rows=rows,
+            waiting=to_confirm(ledger, side),
+            side=side,
+            max_files=MAX_FILES,
+            max_file_mb=MAX_FILE_MB,
+        )

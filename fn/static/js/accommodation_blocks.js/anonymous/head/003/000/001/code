@@ -1,0 +1,4 @@
+  function number(input) {
+    var n = input ? parseInt(input.value, 10) : NaN;
+    return isNaN(n) ? null : n;
+  }

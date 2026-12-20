@@ -1,0 +1,3 @@
+            # The nearest block around it with beds of its own caps it, night by night. A night
+            # is checked only where a number of its own makes it differ from the usual check.
+            usual = None

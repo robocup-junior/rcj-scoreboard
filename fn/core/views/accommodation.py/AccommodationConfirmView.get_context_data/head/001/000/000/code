@@ -1,0 +1,38 @@
+        different = bed.confirmed_nights != bed.nights
+        form = kwargs["form"]
+        kwargs.update(
+            bed=bed,
+            roles=roles_label(bed.person),
+            nights=night_words(bed.nights),
+            confirmed=night_words(bed.confirmed_nights)
+            if final and (changing or different)
+            else "",
+            proposed=night_words(bed.confirmed_nights)
+            if bed.state in PROVISIONAL_STATES and different
+            else "",
+            change=night_words(bed.change_nights) if changing else "",
+            change_block=ledger.names.get(bed.change_block_id, "") if changing else "",
+            final_at=final_at(bed, self.tournament) if changing else None,
+            change_rule=self._change_rule(bed, ledger, block_id) if final and local else "",
+            days=night_days(form["nights"], {} if final else dict.fromkeys(bed.nights, "asked")),
+            final_nights=bed.confirmed_nights if final else [],
+            block_name=ledger.names.get(block_id, ""),
+            full=[]
+            if bed.state == State.CONFIRMED
+            else ledger.over(bed, block_id, current_nights(bed)),
+            local=local,
+            ask=ask,
+            beds_map=_beds_map(ledger, bed) if local and not ask else None,
+            waits=_waits(ledger, bed),
+            files=list(bed.files.all()),
+            proof=has_proof(bed),
+            pill=STATE_PILLS[bed.state],
+            frozen=bed.state in CONFIRMED_STATES,
+            astray=next(
+                (
+                    (astray_where(found, block), names)
+                    for found, block, names in beds_astray(self.tournament, [bed.person])
+                ),
+                None,
+            ),
+        )

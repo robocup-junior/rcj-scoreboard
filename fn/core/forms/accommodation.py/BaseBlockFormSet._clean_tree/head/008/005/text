@@ -1,0 +1,1 @@
+add_error(form, cap message) if beds > cap.beds_on(key)

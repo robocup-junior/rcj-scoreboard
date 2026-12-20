@@ -1,0 +1,2 @@
+        if bed is None:
+            return self._none()

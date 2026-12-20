@@ -1,0 +1,1 @@
+locked = side != LOCAL and CONFIRMED

@@ -1,0 +1,1 @@
+                    form.add_error("beds", "A top-level block needs its beds.")

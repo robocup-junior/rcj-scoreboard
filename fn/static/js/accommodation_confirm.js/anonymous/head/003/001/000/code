@@ -1,0 +1,5 @@
+  function over() {
+    var pick = picked();
+    if (!pick) return [];
+    var lines = [];
+    chain(pick.block).forEach(function (pk) {

@@ -1,0 +1,17 @@
+        self.requests = list(
+            AccommodationRequest.objects.filter(person__tournament=tournament)
+            .select_related("person", "international_by", "decided_by", "changed_by")
+            .prefetch_related(
+                "files",
+                Prefetch(
+                    "person__assignments",
+                    queryset=RoleAssignment.objects.select_related("role__league"),
+                ),
+            )
+            .order_by("person__last_name", "person__first_name", "pk")
+        )
+        by_person = role_blocks(tournament, rank=self.rank)
+        self.block_of = {
+            request.pk: block_of(request, by_person, self.default) for request in self.requests
+        }
+        self.taken: Counter = Counter()

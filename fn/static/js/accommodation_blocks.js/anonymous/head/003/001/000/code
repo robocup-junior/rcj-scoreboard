@@ -1,0 +1,6 @@
+  // The beds of each night: its own number while "Nights differ" is ticked, else the one per night.
+  function beds(prefix, name) {
+    var usual = number(field(prefix + name));
+    var differ = field(prefix + "nights_differ");
+    var out = {};
+    nights.forEach(function (night) {

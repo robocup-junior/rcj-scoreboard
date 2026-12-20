@@ -1,0 +1,5 @@
+        # Read the stored files under the tournament lock so two uploads cannot use one slot.
+        bed = request_of(person)
+        form = VolunteerAccommodationForm(
+            request.POST, request.FILES, tournament=self.tournament, request=bed
+        )

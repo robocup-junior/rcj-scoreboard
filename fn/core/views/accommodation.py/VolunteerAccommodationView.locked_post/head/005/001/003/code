@@ -1,0 +1,1 @@
+                messages.info(request, 'Nothing saved. Tick "I need a bed" to ask for one.')

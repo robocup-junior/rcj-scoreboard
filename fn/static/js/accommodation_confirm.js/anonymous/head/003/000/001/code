@@ -1,0 +1,6 @@
+  function line(name, night, taken, beds) {
+    if (beds === null || beds === undefined || taken + 1 <= beds) return [];
+    var excess = taken + 1 - beds;
+    return [name + ", " + map.labels[night] + ": " + excess + " bed" + (excess === 1 ? "" : "s") +
+      " over (" + (taken + 1) + " of " + beds + ")"];
+  }

@@ -1,0 +1,1 @@
+        self.pending_total: Counter = Counter()

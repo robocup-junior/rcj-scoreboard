@@ -1,0 +1,1 @@
+      bars.forEach(function (bar, i) {

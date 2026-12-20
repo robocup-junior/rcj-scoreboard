@@ -1,0 +1,2 @@
+                undo(bed, side=side)
+                messages.success(request, f"{name}'s request is open again.")

@@ -1,0 +1,2 @@
+    blocks = AccommodationBlock.objects.filter(tournament=tournament)
+    tree = block_tree(tournament)

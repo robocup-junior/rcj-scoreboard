@@ -1,0 +1,4 @@
+        by_pk = {form.instance.pk: form for form in kept if form.instance.pk}
+        deleted = {
+            form.instance.pk: form.instance for form in self.deleted_forms if form.instance.pk
+        }

@@ -1,0 +1,4 @@
+            changing = _changing(request)
+            tone, label = CHANGE_PILL if changing else STATE_PILLS[request.state]
+            locked = side != Side.LOCAL and request.state == State.CONFIRMED
+            nights = current_nights(request)

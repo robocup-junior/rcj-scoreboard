@@ -1,0 +1,3 @@
+      var text = ticked.length
+        ? (lead ? lead + " " : "") + count(ticked.length) + ": " + words(ticked) + "."
+        : "No night ticked.";

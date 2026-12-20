@@ -1,0 +1,3 @@
+        ledger = Ledger(self.tournament)
+        side = self.side
+        rows = []

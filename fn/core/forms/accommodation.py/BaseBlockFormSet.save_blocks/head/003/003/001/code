@@ -1,0 +1,2 @@
+                person.accommodation_block_id = target
+                person.save(update_fields=["accommodation_block"])

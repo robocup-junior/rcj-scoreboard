@@ -1,0 +1,1 @@
+if not data["need_bed"]:

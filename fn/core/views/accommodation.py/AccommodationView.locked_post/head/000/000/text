@@ -1,0 +1,1 @@
+bed = find request, if bed is None: error, return back

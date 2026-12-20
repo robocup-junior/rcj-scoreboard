@@ -1,0 +1,1 @@
+pill = STATE_PILLS[bed.state] or provisional pill

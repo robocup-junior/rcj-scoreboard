@@ -1,0 +1,4 @@
+        self.total: Counter = Counter()
+        self.allocated: Counter = Counter()
+        self.allocated_total: Counter = Counter()
+        self.pending: Counter = Counter()

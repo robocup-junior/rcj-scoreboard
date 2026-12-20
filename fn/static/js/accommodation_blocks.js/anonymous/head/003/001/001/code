@@ -1,0 +1,2 @@
+      var box = field(prefix + "night_" + night);
+      var own = differ && differ.checked ? number(box) : null;

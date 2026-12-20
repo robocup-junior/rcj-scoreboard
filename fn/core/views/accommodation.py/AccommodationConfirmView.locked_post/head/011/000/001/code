@@ -1,0 +1,9 @@
+                done = confirm(
+                    bed,
+                    side=side,
+                    by=request.user,
+                    note=data["note"],
+                    ledger=ledger,
+                    override=data["override"],
+                )
+                _said(request, done, name, side, hold_hours=hold_hours)

@@ -1,0 +1,3 @@
+        request.international_by, request.international_at = by, now
+        final = was == State.CONFIRMED_LOCAL and same
+        request.state = State.CONFIRMED if final else State.CONFIRMED_INTERNATIONAL

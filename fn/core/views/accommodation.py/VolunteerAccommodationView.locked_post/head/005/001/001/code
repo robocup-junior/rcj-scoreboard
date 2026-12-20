@@ -1,0 +1,3 @@
+                messages.success(
+                    request, "You need no bed: your request and its proof are deleted."
+                )

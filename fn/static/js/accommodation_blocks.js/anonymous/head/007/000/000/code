@@ -1,0 +1,3 @@
+      nights.forEach(function (night) {
+        held[night] += own[night] || 0;
+      });

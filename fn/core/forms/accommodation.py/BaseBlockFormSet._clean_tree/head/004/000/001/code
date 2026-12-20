@@ -1,0 +1,3 @@
+                form.add_error(
+                    "parent", f"{parent.name} is deleted: delete this block too, or move it out."
+                )

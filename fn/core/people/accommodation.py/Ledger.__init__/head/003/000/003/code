@@ -1,0 +1,1 @@
+                self._count(self.pending, self.pending_total, *taking)

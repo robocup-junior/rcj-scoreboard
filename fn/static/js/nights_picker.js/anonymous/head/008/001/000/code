@@ -1,0 +1,5 @@
+      var ticked = nights.filter(function (night, i) {
+        return bars[i].querySelector("input").checked;
+      });
+      var first = nights.indexOf(ticked[0]);
+      var last = nights.indexOf(ticked[ticked.length - 1]);

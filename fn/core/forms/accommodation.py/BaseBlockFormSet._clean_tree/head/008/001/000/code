@@ -1,0 +1,1 @@
+                while pk in by_pk and by_pk[pk].beds_on(key) is None:

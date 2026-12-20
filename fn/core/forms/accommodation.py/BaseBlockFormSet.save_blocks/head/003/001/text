@@ -1,0 +1,1 @@
+set request.block_id = target or default.pk

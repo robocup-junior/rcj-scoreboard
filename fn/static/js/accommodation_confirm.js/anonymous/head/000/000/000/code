@@ -1,0 +1,3 @@
+  "use strict";
+  var data = document.getElementById("accommodation-beds-data");
+  var form = document.getElementById("accommodation-decision-form");

@@ -1,0 +1,4 @@
+        block_id = ledger.block_of[bed.pk]
+        local = self.side == Side.LOCAL
+        final = bed.state == State.CONFIRMED
+        changing = _changing(bed)

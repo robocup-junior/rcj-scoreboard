@@ -1,0 +1,2 @@
+    if lines and side != Side.LOCAL:
+        raise Refused(f"{'; '.join(lines)}. Only the LOC can confirm more beds than there are.")

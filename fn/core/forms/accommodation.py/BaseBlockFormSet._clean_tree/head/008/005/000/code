@@ -1,0 +1,1 @@
+                if cap is not None and beds is not None and beds > cap.beds_on(key):

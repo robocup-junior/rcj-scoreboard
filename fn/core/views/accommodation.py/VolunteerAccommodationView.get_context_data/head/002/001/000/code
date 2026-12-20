@@ -1,0 +1,15 @@
+        kwargs.update(
+            person=person,
+            bed=bed,
+            form=form,
+            days=night_days(form["nights"]) if form else [],
+            files=list(bed.files.all()) if bed else [],
+            proof=bool(bed) and has_proof(bed),
+            pill=pill,
+            # While a change waits, confirmed_nights still holds the last final stay.
+            confirmed=night_words(bed.confirmed_nights, long=True)
+            if bed and bed.state == State.CONFIRMED and bed.confirmed_nights != bed.nights
+            else "",
+            asked=night_words(bed.nights, long=True) if bed else "",
+            approved=person is not None and person.status == Person.Status.APPROVED,
+        )

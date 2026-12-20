@@ -1,0 +1,1 @@
+held[night] += own[night] || 0 per night

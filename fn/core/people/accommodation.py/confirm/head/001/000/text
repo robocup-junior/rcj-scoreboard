@@ -1,0 +1,1 @@
+if side == Side.LOCAL: role_blocks_seen = role_block_ids(person)

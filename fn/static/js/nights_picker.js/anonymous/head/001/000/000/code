@@ -1,0 +1,13 @@
+  function setUp(picker) {
+    var days = picker.querySelectorAll(".nights-day");
+    var bars = Array.prototype.slice.call(picker.querySelectorAll(".nights-bar"));
+    var said = picker.querySelector(".nights-said");
+    var lead = picker.getAttribute("data-lead");
+    var asked = keys(picker, "data-asked") || [];
+    var final = keys(picker, "data-final");
+    // Bar i is the night between days[i] and days[i + 1].
+    var nights = bars.map(function (bar) {
+      return bar.querySelector("input").value;
+    });
+
+    function words(picked) {

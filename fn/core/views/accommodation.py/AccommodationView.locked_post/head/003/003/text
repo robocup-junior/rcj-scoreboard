@@ -1,0 +1,1 @@
+done = confirm_change(bed, side, request.user)

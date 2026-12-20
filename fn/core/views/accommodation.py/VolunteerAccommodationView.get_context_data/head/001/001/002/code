@@ -1,0 +1,8 @@
+                initial.update(
+                    nights=bed.nights,
+                    note=bed.note,
+                    arrival_at=bed.arrival_at,
+                    departure_at=bed.departure_at,
+                    proof_link=bed.proof_link,
+                    proof_note=bed.proof_note,
+                )

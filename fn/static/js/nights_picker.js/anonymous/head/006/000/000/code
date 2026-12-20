@@ -1,0 +1,1 @@
+        var last = stays[stays.length - 1];

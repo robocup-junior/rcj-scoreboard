@@ -1,0 +1,2 @@
+    if request.state == State.CONFIRMED:
+        return _change(request, ledger, by=by, nights=nights, block_id=block_id, note=note)

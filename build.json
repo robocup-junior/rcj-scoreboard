@@ -1,0 +1,2186 @@
+{
+ "engine": "pseudo-v3",
+ "binary": "f7469947b0fc",
+ "model": "sonnet",
+ "prompts": "445b17582110",
+ "rule3": "fn",
+ "base": "6bc7420af22494aad47cf202e40e1eaf0267ed19",
+ "head": "7621381a93d966b33712e8fcfc219eb9402f4d6d",
+ "pr": {
+  "host": "github.com",
+  "owner": "robocup-junior",
+  "repo": "rcj-scoreboard",
+  "number": 752,
+  "title": "feat(people): volunteer accommodation with bed blocks and proof of travel",
+  "body": "Builds [Shape 4](https://prehistoriq.com/robocup-junior/rcj-scoreboard/shapes/4): volunteers ask for a bed on the nights they need one, and the organizers confirm it against blocks of beds.\n\nRefs #611\n\nDepends on #723 and targets its branch, `feat/volunteer-todo`, so the diff shows only this PR's lines (see #723).\n\n## Summary\n\nA tournament turns accommodation on under People → Accommodation → Blocks. An accepted volunteer then gets an Accommodation page and a checklist step: they pick nights, and they can add arrival and departure times, a note and a proof of travel (files, a link, or both). Proof is asked only of those who want a bed, and a missing proof only shows a warning.\n\n```text\nTournament\n  accommodation_enabled, accommodation_total_beds        (hard limit for everyone)\n  accommodation_night_beds                               (the total on a night of its own)\n  availability_days_before / _after                      (set under Volunteer applications)\n  approval_hold_hours                                    (also how long a bed change waits)\nAccommodationBlock  name, beds (empty = shares the beds around it), night_beds, parent, is_default\nRole                accommodation_block, beds_loc_only\nPerson              accommodation_block (picked on acceptance; empty = the role's block)\nAccommodationRequest  nights (asked), confirmed_nights, state, block, proof link/note,\n                      change_nights, change_block, changed_at/_by, change_note (a change waiting),\n                      role_blocks_seen (the blocks of the roles when the LOC confirmed)\nProofFile           at most 10 per request, 50 MB each, served by an access-checked view\n```\n\nWhich block a volunteer sleeps in, and who may confirm:\n\n```text\nblock   = once a side confirmed: the block it confirmed (a waiting change's block)\n          else the block picked when they were accepted, else the block of their first role\n          that names one, else the default block\nbeds    = a block's or the total's number, or the number of its own on a night (\"Nights differ\")\ncounted = confirmed beds only (by either side), their confirmed nights in their block\n          (a block counts the beds of the blocks inside it)\n\nconfirm(side)\n  a block at any level, or the total, would go over\n      international side -\u003e refused: \"Soccer, Sat 10 – Sun 11 Apr: 1 bed over (31 of 30). Only the LOC can confirm more beds than there are.\"\n      LOC                -\u003e asked first, saved only after \"Confirm anyway\"\n  regular mode, or the role of the volunteer's block says \"LOC confirms beds alone\"\n      LOC confirms -\u003e final, the volunteer gets the e-mail (its text is editable)\n  international mode otherwise: both sides confirm, in either order\n      the second confirmation -\u003e final, sends the e-mail\n      the second side confirms other nights or another block -\u003e the first side confirms again\n\nchange(LOC), once the bed is final\n  same nights and block       -\u003e any waiting change is dropped\n  same nights, another block  -\u003e final at once, no e-mail; the LOC lands on a message to the volunteer\n  the LOC alone confirms it   -\u003e final at once; new nights send the e-mail again\n  else                        -\u003e the new nights and block take the beds from the save on,\n                                 the old ones are free; the international side can only \"Confirm now\";\n                                 final on its own after the hold hours, then the e-mail goes out\n```\n\nNights read as stays everywhere: \"Thu 8 – Fri 9 Apr\" is the night from Thursday evening to Friday morning. The nights offered are the nights of the days volunteers can help, from the first day to the last. They are first ticked from the volunteer's availability: the night of each day they can help. The picker shows the days as boxes, with each night's checkbox on the bar between its two days, so a gap shows. A volunteer who changes the nights or times of a decided request asks again, and the confirmed nights are cleared.\n\nOn the confirm page the picker marks the nights a change drops or adds, and says what is confirmed now. The volunteer's page shows only final nights: while a change waits, it shows the nights confirmed before, and the volunteer learns of the change from the e-mail.\n\nThe Accept dialog and the approvals card on the dashboard show an Accommodation block picker under the roles while beds are offered. It starts on \"The role's block\", which stores nothing and follows the volunteer's roles, so a later role change moves a bed nobody has confirmed yet. A confirmed bed stays in its block. When a role change leaves a bed in a block that none of the volunteer's roles names, the People pages warn and the LOC gets the \"Bed blocks to check\" to-do. This covers beds picked by hand that the LOC has not confirmed, one the international side confirmed included, and beds the LOC confirmed whose roles changed since.\n\nWhen the LOC's confirmation would go over a block, a block around it or the total, the Save button asks first in the app's confirm dialog. The question names each block (or the total), the night and how many beds over. Without JavaScript, or when the page's numbers are out of date, the server asks instead: the page shows the same list with a \"Confirm anyway\" button. The bed is saved only when the LOC presses it.\n\nPages:\n\n- Overview: beds per night per block and in total, with \"+N pending confirmation\" for the beds not final yet (asked, confirmed by one side, or a change waiting out its hold hours), and \"N over\" in red when those would not fit; then the requests, with a waiting change's nights, its final time, and \"Confirm now\" for the international side.\n- Confirm: nights, block, note, proof.\n- Blocks: the tree with Inside, Roles and Default, \"Nights differ\" on each block and on the total, the switch and the e-mail text. Below the blocks, the page says on which nights the total has beds that no top-level block holds (\"Beds in no block: 1 on Thu 8 – Fri 9 Apr. Give them to a block, or lower the total.\"). The check runs in the browser and saves nothing.\n- The volunteer's page.\n\nArrival, departure and \"final on its own\" times name the tournament's zone (\"Thu 8 Apr, 14:00 CEST\"), and the volunteer's time inputs name it (\"Time zone: Europe/Berlin.\").\n\nMockups: blocks, overview, confirm, the role setting, the block picker in the Accept dialog and on the dashboard, and the second round with beds per night, \"+N pending confirmation\", the picker and the change.\n\n## Evidence\n\nOn Postgres:\n\n- At the head, `a5bc7241b`: the whole suite ran 12414 tests, 4 skipped, none failed, and the browser suite ran 468, none failed.\n- `test_a_copied_builtin_role_keeps_who_confirms_its_beds`: copying a setup now carries \"LOC confirms beds alone\" over to the target's built-in roles (referee and inspector), which the copy updates in place instead of creating. Before `a5bc7241b` the test failed with `(False, False)`.\n- The whole suite at `8bc7f4116`: 12331 passed, 3 skipped. `748f62d95`, the commit after it, changes only a browser test. The suite includes `core/tests/test_accommodation.py` (77 cases), `test_accommodation_change.py` (19), `test_volunteer_todo.py`, `test_role_assignment.py`, `test_people_views.py`, `test_volunteer_mail_texts.py`, `test_volunteer_forms.py`, `test_audit_migrations.py`, `test_regular_notifications.py`, `test_setup_copy.py`, `test_setup_copy_field_types.py` and `test_archive.py`.\n- The whole browser suite at `8bc7f4116`, `tests/browser/test_accommodation.py` and `tests/browser/test_people.py` included: 465 passed, 2 failed. The two failures were one test, run at two widths. The test opened the \"Roles they get\" panel of a held application on the dashboard, but since #723 was merged, the dashboard card of a held application opens the Accept dialog instead. `748f62d95` rewrites the test for the dialog. At that commit, `tests/browser/test_people.py` passed: 19 passed.\n- Folding `0014_accommodation_delete` into `0013_accommodation` leaves the schema as it was. A database migrated at `140f21efc` (before the fold) and one migrated at `544b4a7cb` (after it) give the same `pg_dump -s`, and all 297 foreign keys have the same delete action. Both still match after migrating each database back to `0012_volunteer_todo` and forward again. `sqlmigrate core 0013_accommodation` prints the old 0013's SQL followed by the old 0014's step.\n- `test_a_group_member_who_can_give_none_of_the_roles_asked_for_is_told_why`: a member of a local approval group opens the Accept dialog of an applicant who asked only for the soccer committee. The group gives no committee role and the member has no role to pass on, so the dialog offers no role and says \"They asked for no role you can give. The LOC gives roles on the People pages.\" Without the template fix it shows an empty role list instead, and the test fails.\n- `test_the_previous_release_still_adds_rows_without_the_columns_0013_adds` inserts a tournament and a role with raw SQL that leaves out every column `0013_accommodation` adds, as the previous release does. With the database defaults taken out of 0013 and the models, both cases fail: `null value in column \"accommodation_enabled\"` and `\"beds_loc_only\"`.\n- `test_the_loc_s_message_is_sent_and_logged_like_any_other`: a local approver without `mail.send` sends to a volunteer, and the mail is a sent `OutboundEmail` of a sent `Mailing`, listed in the host's Outgoing messages. The PR already behaved this way at `66fbe203d`, and the test passes against that code too.\n\nThe review round at `38e018ac5` found four problems, fixed in `66fbe203d` with three tests (the first covers two). Each test fails with its fix taken back:\n\n- `test_the_audit_log_keeps_neither_a_waiting_change_s_note_nor_a_ticket_s_name`: without the fix, an audit entry holds the file name `Jane-Doe-LH123.pdf` or the change note.\n- `test_the_loc_without_mail_rights_neither_opens_nor_sends_a_draft`: without the fix, the LOC member's compose page opens their draft.\n- `test_the_travel_times_name_the_tournament_s_zone`: without the fix, the confirm page shows the arrival without its zone.\n\nSome of the cases:\n\n```text\nover the beds (Soccer 2 beds; Referees inside, no beds; Field inside, 2 beds), 2 referees confirmed, a field volunteer asks:\n  international side   -\u003e Refused \"Only the LOC can confirm more beds than there are\", nothing saved\n  LOC, no total        -\u003e asked about \"Soccer, \u003cnight\u003e: 1 bed over (3 of 2)\", nothing saved; saved after the yes\n  LOC, total 2         -\u003e asked about Soccer and Total; a yes to Soccer alone is asked again\nConfirm page, LOC posts without the yes (or with a stale one) -\u003e the question again, the bed still asked, no e-mail;\n                      with the yes from that page -\u003e confirmed, one e-mail\neither order:         international then LOC, or LOC then international -\u003e the second is final and sends the one e-mail;\n                      the second side confirms other nights -\u003e it waits for the first side again\nLOC confirms alone:   on, international mode -\u003e the LOC's confirmation alone is final; off -\u003e waits for the international side;\n                      regular mode -\u003e final; several roles -\u003e the role naming the bed's block decides, else the role naming the nearest block around it, else the first role in the role list\n                      no role, international mode -\u003e waits for the international side\n                      international side confirmed first, LOC confirms the same nights and block -\u003e the LOC's confirmation is final, on or off\nbeds held:            asked, sent back and declined requests hold none; a bed one side confirmed holds one\nbeds per night:       Everyone else 2, 3 on Thu -\u003e \"Everyone else, Thu 8 – Fri 9 Apr: 1 bed over (3 of 2)\";\n                      total 1 on Sat -\u003e \"Total, Sat 10 – Sun 11 Apr: 1 bed over (2 of 1)\"\nOverview:             1 bed free, one bed only the LOC confirmed and one asked -\u003e \"+2 pending confirmation, 1 over\"\na change:             takes its beds at once; after the hold hours it is final and queues one e-mail\n                      \"is confirmed for 2 nights: Fri 9 – Sun 11 Apr.\"; the LOC can take it back;\n                      the international side can confirm it now, the LOC side cannot\nthe volunteer's page: a bed confirmed for Thu 8 – Sun 11, changed to Thu 8 – Fri 9 -\u003e the page says\n                      \"Confirmed: Thu 8 – Fri 9 Apr. You asked for Thu 8 – Sun 11 Apr.\" only once the change is final\nrole change:          a bed the LOC confirmed in Soccer, roles now Rescue -\u003e the to-do says \"Their bed is in Soccer,\n                      where the LOC confirmed it; their roles name Rescue.\"; the LOC confirms it again -\u003e the to-do goes\nblock on acceptance:  \"The role's block\" -\u003e stored empty; a block -\u003e stored\nnights offered:       days before/after 0/0 -\u003e start .. end;  2/1 -\u003e start-2 .. end+1\nBlocks tab refuses:   same name, a role in two blocks, a top-level block without beds, more beds than\n                      the block around (on any night), a block inside itself, deleting a block that holds others,\n                      two defaults, no default\ndeleting blocks:      a confirmed bed moves to the block around it, else to the default block;\n                      a volunteer picked for it moves to the block around it, else back to the role's block\n```\n\nThe browser tests check that the Blocks tab's \"Beds in no block\" line follows the per-night numbers and the total as they change, and that the picker's text follows the nights clicked. The first run of the Blocks test found that the per-night boxes never showed: the form renderer replaces a widget's class, so the CSS could not find the \"Nights differ\" box. It now finds it by a data attribute. The picker test also caught the volunteer page's own \"asked\" text leaking into the picker.\n\n## Merge Danger\n\n**Door:** two-way for the code and the bookings, which survive a rollback. Uploaded proofs are a one-way door: a rollback deletes them all (below). Sent e-mails can't be recalled; that one-way door is accepted (AGENTS.md).\n\n**A rollback deletes every uploaded travel proof.** `python manage.py prepare_accommodation_rollback --apply` permanently deletes every uploaded travel proof: the proof files, links and notes (such as a link's password) of every tournament. Run it before the previous app starts. Bookings, nights and blocks stay. Without `--apply` the command only counts the files. Run it only with approval to erase all proofs: they are not backed up, so nothing brings them back.\n\nThe PR adds one migration, `0013_accommodation`. It depends on #723's `0012_volunteer_todo`, which depends on `0013_archive_registration`, #724's last migration, so the core migrations run in this order, each after the one before it: `0013_archive_registration`, `0012_volunteer_todo`, `0013_accommodation`. Each migration has one parent, so the stack needs no merge migration. `0013_accommodation` has to run after `0012_volunteer_todo` because it sets delete actions on the to-do keys. The numbers are out of order (`0012_volunteer_todo` runs after `0013_archive_registration`), but `0012_volunteer_todo` keeps the name #723 gave it. No deployed database has these migrations yet (main is at `0006`), so the order does not affect a deploy. #750's `0014_artwork_files` depends on `0013_accommodation`.\n\n`0013_accommodation` adds tables and columns and drops nothing. Of the columns it adds to tournaments and roles, each one that can't be empty has a database default, so the previous release can still create tournaments and roles. On PostgreSQL, the last step of `0013_accommodation` sets the database's delete actions on the new foreign keys, #723's to-do keys included. The previous release can then delete a volunteer with a booking, an account that handled one, or a tournament with bed blocks, as long as no booking still has a proof file. The bookings go with their volunteer, and references to the account are cleared. `0013_accommodation` sets no delete action on proof files, because deleting their rows in SQL would leave the files on disk, so the database refuses to delete a booking that still has one. `prepare_accommodation_rollback` deletes the proofs first.\n\nTo go back on PostgreSQL, keep the schema (`docs/deploy.md`): `0013_accommodation` has already set the delete actions the previous release needs. Stop web writes and scheduled jobs, run `prepare_accommodation_rollback` without `--apply` to count the files, then with `--apply`. Do not start the old app until it succeeds. The old app cannot clean up uploaded files. Keep archiving paused until this release is back. A later roll-forward revert has to keep the migrations, the models and `proof_file_path`. Redeploying then restores the surviving bookings, not the erased proofs. `docs/deploy.md` also lists the nginx block to remove.\n\nUploaded proof is not backed up until the artwork-files PR (#750, on top of this one) lands.\n\n**Blast Radius:** volunteers\n\n- Volunteer availability now accepts the days before and after the tournament that the organizer adds. Both are 0 by default, which keeps the tournament's own days. The referee CSV import uses the same check.\n- Readers of the audit log now see the nights of a request. Notes (a waiting change's note included), times, link and file names stay masked, and an uploaded file's entry is named \"Proof of travel\" instead of its file name.\n- Send a message: a member of the LOC (whoever confirms beds for the local side, see decision 3) can write to any of the tournament's volunteers, one, several or all, without `mail.send` and without sign-off. While beds are offered, every approver group counts as the LOC in regular mode. They can only send at once: drafts, opening an older draft and scheduled sends still need `mail.send`. Peers who decide applications, international approvers in international mode, and local approvers while the tournament offers no beds get 403. The owner accepted this access as long as the mails take the regular send path and show in the send log. They do (`test_the_loc_s_message_is_sent_and_logged_like_any_other`), and `docs/data-protection.md` now names the access.\n- Accepting a volunteer: while beds are offered, the Accept dialog and the dashboard's approvals card also post the picked block. Peers who approve do not see the picker.\n- Copying a tournament copies the blocks (nesting and default), which role uses which, and the role setting, built-in roles included. It does not copy the switch, the total, the beds per night or any request.\n- The regular notifications job also makes waiting bed changes final once their hold hours are over.\n- The \"Accommodation confirmed\" text now names the nights. Texts a tournament has already saved keep their old body.\n\n## Differences from the VMS\n\nIn the VMS the applicant asks for help with accommodation on the application form, before acceptance. Staff see only accepted volunteers' cases, and the booking form opens once staff start working on the case. Here only accepted volunteers can ask, and they enter the details at the same time.\n\n## Decisions\n\nThe owner answered these on sheets 15, 19 and 20.\n\n1. Nights offered and first ticked: the night of each availability day, from the first day to the last.\n2. Only accepted volunteers can ask for a bed (the VMS takes the wish before acceptance).\n3. Who confirms: whoever manages all volunteers counts as the LOC. In international mode, the members of an approver group confirm for their group's side.\n4. Archive: proof is deleted for everyone. Without \"Retain my data\", the note and the times are blanked too. The nights and the state stay.\n5. Members of an approver group see the Accommodation item in the sidebar while beds are offered.\n6. A declined volunteer cannot hold a bed. Only accepted volunteers can ask, nothing moves an accepted volunteer back, and a retracted application deletes its request. A request that nobody has confirmed takes no bed either. Nothing closes a request on its own.\n7. Beds per night: a block has one number for every night, and \"Nights differ\" gives a night a number of its own. The total works the same way. The Blocks tab lists the nights on which the total has beds that no top-level block holds, with the number of those beds.\n8. \"LOC confirms beds alone\" on a role, in international mode: when it is off, a bed needs the LOC and the international side, in either order; when it is on, the LOC's confirmation alone is final for that role's volunteers. For a volunteer with several roles, the role naming the bed's block decides, else the role naming the nearest block around it, else the first role in the role list.\n9. Deleting a block moves its confirmed beds to the block around it, else to the default block. Volunteers picked for it move to the block around it, else back to their role's block.\n10. The block is picked once, on acceptance. \"The role's block\" is the default and follows later role changes until a side confirms the bed. Changing a volunteer's roles later does not show the picker. When a role change leaves a bed in a block that none of the volunteer's roles names, the People pages warn, the confirm page says so, and the LOC gets a \"Bed blocks to check\" to-do. This covers beds picked by hand that the LOC has not confirmed, and beds the LOC confirmed; those stay in their block until the LOC moves them.\n11. Only confirmed nights count against the beds, a bed confirmed by one side included. Two volunteers can ask for the last bed; the confirmation that would go over is refused for the international side and asked about for the LOC. The Overview shows the beds not final yet (asked, confirmed by one side, or a change waiting out its hold hours) as \"+N pending confirmation\", and \"N over\" in red when they would not fit.\n12. Before every confirmation over the beds, the LOC is asked about each block, night and number of beds over. The bed is saved only after the LOC says yes, and no note is added afterwards.\n13. When the second side confirms other nights or another block than the first, the first side's confirmation is cleared and that side confirms again.\n14. Once a bed is final, only the LOC can change it. Only the new nights count, from the moment the LOC saves. The change goes to the international side, which can only \"Confirm now\"; there is no veto. Without a \"Confirm now\", the change is final on its own after the tournament's hold hours (48 by default), and the volunteer then gets \"Accommodation confirmed\" with the new nights. A change to a bed the LOC confirms alone is final at once. A change of only the block is final at once and sends no e-mail.\n15. The international side cannot undo the LOC's confirmation. It can still decline the bed.\n16. When a member of an approver group accepts a volunteer, the Accept dialog ticks every role the volunteer wished for, and they may untick any. It never offers a committee role, and a wished role with permissions is offered but not ticked.\n17. The nights picker shows the days as boxes, with each night's checkbox between its two days, so a gap shows. Nights read as stays: \"Thu 5 – Fri 6\".\n18. The volunteer sees only final nights. A change shows on their page once it is final, and the e-mail tells them.\n\n\n\n## Known gaps\n\n- A bed in the role's block that only the international side has confirmed stays in that block when the volunteer's roles change, and the LOC gets no to-do for it.\n\n\n\n",
+  "url": "https://github.com/robocup-junior/rcj-scoreboard/pull/752",
+  "state": "open"
+ },
+ "functions": [
+  {
+   "name": "anonymous",
+   "file": "static/js/nights_picker.js",
+   "status": "new",
+   "changed": 68
+  },
+  {
+   "name": "anonymous",
+   "file": "static/js/accommodation_blocks.js",
+   "status": "new",
+   "changed": 66
+  },
+  {
+   "name": "anonymous",
+   "file": "static/js/accommodation_confirm.js",
+   "status": "new",
+   "changed": 65
+  },
+  {
+   "name": "AccommodationView.get_context_data",
+   "file": "core/views/accommodation.py",
+   "status": "new",
+   "changed": 58
+  },
+  {
+   "name": "AccommodationConfirmView.locked_post",
+   "file": "core/views/accommodation.py",
+   "status": "new",
+   "changed": 51
+  },
+  {
+   "name": "BaseBlockFormSet._clean_tree",
+   "file": "core/forms/accommodation.py",
+   "status": "new",
+   "changed": 49
+  },
+  {
+   "name": "BaseBlockFormSet.save_blocks",
+   "file": "core/forms/accommodation.py",
+   "status": "new",
+   "changed": 48
+  },
+  {
+   "name": "AccommodationConfirmView.get_context_data",
+   "file": "core/views/accommodation.py",
+   "status": "new",
+   "changed": 44
+  },
+  {
+   "name": "VolunteerAccommodationView.locked_post",
+   "file": "core/views/accommodation.py",
+   "status": "new",
+   "changed": 44
+  },
+  {
+   "name": "Ledger.__init__",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 42
+  },
+  {
+   "name": "confirm",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 42
+  },
+  {
+   "name": "Ledger.rows",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 36
+  },
+  {
+   "name": "block_formset",
+   "file": "core/forms/accommodation.py",
+   "status": "new",
+   "changed": 35
+  },
+  {
+   "name": "VolunteerAccommodationView.get_context_data",
+   "file": "core/views/accommodation.py",
+   "status": "new",
+   "changed": 35
+  },
+  {
+   "name": "AccommodationView.locked_post",
+   "file": "core/views/accommodation.py",
+   "status": "new",
+   "changed": 34
+  }
+ ],
+ "skipped": [
+  {
+   "name": "test_saving_the_blocks_points_the_roles_and_a_deleted_block_hands_on_its_beds_and_people",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 55,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_confirm_now_on_a_held_card_sits_beside_the_name_and_opens_the_hold_s_roles",
+   "file": "tests/browser/test_people.py",
+   "status": "new",
+   "changed": 50,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_blocks_are_refused_unless_they_make_one_tree_with_one_default",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 37,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_rollback_removes_travel_evidence_but_keeps_the_booking",
+   "file": "core/tests/test_accommodation_rollback.py",
+   "status": "new",
+   "changed": 32,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_only_the_loc_confirms_more_beds_than_there_are_and_only_after_it_said_yes",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 31,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_archive_deletes_every_proof_and_the_unretained_notes_and_times",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 30,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_bed_needs_both_sides_in_either_order_and_the_last_yes_sends_the_email",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 29,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_previous_release_still_adds_rows_without_the_columns_0013_adds",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 29,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_bed_the_loc_confirmed_stays_in_its_block_when_the_roles_move_and_is_a_to_do",
+   "file": "core/tests/test_accommodation_change.py",
+   "status": "new",
+   "changed": 28,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_decided_request_is_asked_again_when_its_nights_or_times_change",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 25,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_night_with_beds_of_its_own_holds_that_many_and_the_others_keep_the_usual",
+   "file": "core/tests/test_accommodation_change.py",
+   "status": "new",
+   "changed": 25,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_blocks_tab_says_the_beds_of_the_total_no_block_holds_night_by_night",
+   "file": "tests/browser/test_accommodation.py",
+   "status": "new",
+   "changed": 25,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_change_takes_its_beds_at_once_and_is_final_on_its_own_after_the_hold_hours",
+   "file": "core/tests/test_accommodation_change.py",
+   "status": "new",
+   "changed": 22,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_previous_app_can_delete_a_confirmer_volunteer_and_tournament",
+   "file": "core/tests/test_accommodation_rollback.py",
+   "status": "new",
+   "changed": 22,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_an_approval_group_is_offered_every_wish_ticked_but_no_committee_or_permission_tick",
+   "file": "core/tests/test_applications.py",
+   "status": "new",
+   "changed": 22,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_checklist_step_follows_the_request",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 21,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_role_change_that_leaves_a_picked_block_astray_is_a_to_do_for_the_loc_alone",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 20,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_nights_start_ticked_from_the_days_the_volunteer_can_help",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 20,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_only_confirmed_requests_hold_beds_and_one_sides_yes_is_enough",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 19,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_two_uploads_cannot_both_take_the_last_slot",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 19,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_shorter_stay_is_only_proposed_until_both_sides_agree",
+   "file": "core/tests/test_accommodation_change.py",
+   "status": "new",
+   "changed": 19,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "tour",
+   "file": "tests/browser/test_accommodation.py",
+   "status": "new",
+   "changed": 19,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_astray",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 18,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_role_change_warns_that_the_picked_block_is_astray",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 18,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_nobody_else_without_mail_rights_opens_send_a_message",
+   "file": "core/tests/test_accommodation_change.py",
+   "status": "new",
+   "changed": 18,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_nights_picker_says_the_ticked_nights_as_stays_and_marks_a_night_between",
+   "file": "tests/browser/test_accommodation.py",
+   "status": "new",
+   "changed": 18,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_an_approver_group_confirms_for_its_side_while_beds_are_offered",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 17,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_volunteers_can_help_on_the_days_before_the_tournament_the_organizer_adds",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 17,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_repeating_one_removal_does_not_make_room_for_two_uploads",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 17,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_copied_setup_has_the_blocks_and_their_roles_but_no_request",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 17,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_overview_shows_the_beds_pending_confirmation_beside_the_allocated_ones",
+   "file": "core/tests/test_accommodation_change.py",
+   "status": "new",
+   "changed": 17,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_change_of_only_the_block_is_final_at_once_and_opens_a_message_to_the_volunteer",
+   "file": "core/tests/test_accommodation_change.py",
+   "status": "new",
+   "changed": 17,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_loc_without_mail_rights_neither_opens_nor_sends_a_draft",
+   "file": "core/tests/test_accommodation_change.py",
+   "status": "new",
+   "changed": 17,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_locs_yes_is_final_with_one_side_or_for_a_role_the_loc_confirms_alone",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 16,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_international_side_cannot_stop_a_change_only_confirm_it_now",
+   "file": "core/tests/test_accommodation_change.py",
+   "status": "new",
+   "changed": 16,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_role_of_the_volunteers_block_says_whether_the_loc_confirms_alone",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 15,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_loc_is_asked_before_going_over_the_beds_and_an_unconfirmed_post_saves_nothing",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 15,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_loc_confirms_other_nights_than_asked_and_only_those_hold_beds",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 15,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_loc_without_mail_rights_writes_to_the_volunteer_whose_bed_moved",
+   "file": "core/tests/test_accommodation_change.py",
+   "status": "new",
+   "changed": 15,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_loc_s_message_is_sent_and_logged_like_any_other",
+   "file": "core/tests/test_accommodation_change.py",
+   "status": "new",
+   "changed": 15,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_approval_that_accepts_a_volunteer_picks_the_block_of_their_bed",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 14,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_volunteer_who_needs_no_bed_loses_the_request_and_its_files",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 14,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_proof_file_is_served_to_its_volunteer_and_the_confirmers_only",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 14,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_loc_without_mail_rights_writes_to_a_group_of_volunteers_but_saves_no_draft",
+   "file": "core/tests/test_accommodation_change.py",
+   "status": "new",
+   "changed": 14,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_audit_log_keeps_neither_a_waiting_change_s_note_nor_a_ticket_s_name",
+   "file": "core/tests/test_accommodation_change.py",
+   "status": "new",
+   "changed": 14,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_group_member_who_can_give_none_of_the_roles_asked_for_is_told_why",
+   "file": "core/tests/test_application_screens.py",
+   "status": "new",
+   "changed": 14,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_blocks_post",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 13,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_ask",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 12,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_soccer",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 12,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_travel_times_name_the_tournament_s_zone",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 12,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_request_holds_at_most_ten_files",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 12,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_stale_removal_explains_the_failed_save_even_when_no_files_remain",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 12,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_row",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 12,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "tour",
+   "file": "core/tests/test_accommodation_change.py",
+   "status": "new",
+   "changed": 12,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_to_volunteers",
+   "file": "core/tests/test_accommodation_change.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_copied_builtin_role_keeps_who_confirms_its_beds",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 10,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "tour",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_single_block_is_the_default_and_a_new_block_can_start_inside_another",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_loc_takes_a_change_back_by_saving_the_confirmed_nights_again",
+   "file": "core/tests/test_accommodation_change.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_volunteer_sees_only_the_final_nights_while_a_change_waits",
+   "file": "core/tests/test_accommodation_change.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_block_items",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_nights_run_from_the_first_day_volunteers_help_to_the_last",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_in_group",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_role_form_offers_loc_alone_only_with_two_sides",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_setup",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_confirmed",
+   "file": "core/tests/test_accommodation_change.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_confirm_page_names_the_block_the_bed_counts_in",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_decided",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_form",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_file_over_the_size_limit_is_refused",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "reach_world",
+   "file": "core/tests/test_reachability.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "media",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_accepted",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_member",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_change_mails",
+   "file": "core/tests/test_accommodation_change.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "everyone",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_checklist_has_no_accommodation_step_without_beds",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestInternationalDecisions.test_a_confirmer_keeps_the_roles_of_the_hold_though_she_cannot_give_them",
+   "file": "core/tests/test_approval_rules.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestInternationalDecisions.test_a_junior_exec_who_gives_no_role_gets_a_note_instead_of_an_empty_hold_dialog",
+   "file": "core/tests/test_approval_rules.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_keys",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_bed",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_upload",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_url",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_day",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_keys_at",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_whoever_manages_all_volunteers_is_the_loc_even_without_beds",
+   "file": "core/tests/test_accommodation.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_url",
+   "file": "tests/browser/test_accommodation.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "astray",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 30,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_change",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 30,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Command.handle",
+   "file": "core/management/commands/prepare_accommodation_rollback.py",
+   "status": "new",
+   "changed": 28,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "beds_astray",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 27,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "save_request",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 27,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_beds_map",
+   "file": "core/views/accommodation.py",
+   "status": "new",
+   "changed": 25,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "BaseBlockFormSet.clean",
+   "file": "core/forms/accommodation.py",
+   "status": "new",
+   "changed": 24,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "BlockForm.__init__",
+   "file": "core/forms/accommodation.py",
+   "status": "new",
+   "changed": 23,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "moved_message",
+   "file": "core/people/accommodation_change.py",
+   "status": "new",
+   "changed": 23,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_blocks",
+   "file": "core/people/todo.py",
+   "status": "new",
+   "changed": 22,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_copy_accommodation",
+   "file": "core/setup/copy_tournament.py",
+   "status": "new",
+   "changed": 22,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "AccommodationBlocksView.get_context_data",
+   "file": "core/views/accommodation.py",
+   "status": "new",
+   "changed": 22,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "prefilled_roles",
+   "file": "core/people/applications.py",
+   "status": "changed",
+   "changed": 21,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "AccommodationConfirmView._change_rule",
+   "file": "core/views/accommodation.py",
+   "status": "new",
+   "changed": 21,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "NightBedsMixin.add_night_beds",
+   "file": "core/forms/accommodation.py",
+   "status": "new",
+   "changed": 19,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_accommodation",
+   "file": "core/people/checklist.py",
+   "status": "new",
+   "changed": 19,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "night_days",
+   "file": "core/forms/accommodation.py",
+   "status": "new",
+   "changed": 18,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "confirm_side",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 18,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Ledger.over",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 18,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "AccommodationFileView.get",
+   "file": "core/views/accommodation.py",
+   "status": "new",
+   "changed": 18,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_LocMailMixin._scope",
+   "file": "core/mail/compose_views.py",
+   "status": "changed",
+   "changed": 17,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "MailComposeView._bed_moved_initial",
+   "file": "core/mail/compose_views.py",
+   "status": "new",
+   "changed": 17,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "role_blocks",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 17,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Ledger.alerts",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 17,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "AccommodationConfirmView._moved",
+   "file": "core/views/accommodation.py",
+   "status": "new",
+   "changed": 17,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_remaining_files",
+   "file": "core/management/commands/prepare_accommodation_rollback.py",
+   "status": "new",
+   "changed": 16,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "block_tree",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 16,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_said",
+   "file": "core/views/accommodation.py",
+   "status": "new",
+   "changed": 16,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Ledger.loc_alone",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 15,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "settle_changes",
+   "file": "core/people/accommodation_change.py",
+   "status": "new",
+   "changed": 15,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "add_role_picks",
+   "file": "core/people/applications.py",
+   "status": "changed",
+   "changed": 15,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VolunteerAccommodationForm.clean",
+   "file": "core/forms/accommodation.py",
+   "status": "new",
+   "changed": 13,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Ledger.waits_for",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 13,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "confirmed_mail",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 13,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "AccommodationBlocksView.locked_post",
+   "file": "core/views/accommodation.py",
+   "status": "new",
+   "changed": 12,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "AccommodationSettingsForm.__init__",
+   "file": "core/forms/accommodation.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "apply_change",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "confirm_change",
+   "file": "core/people/accommodation_change.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "AccommodationConfirmView.get",
+   "file": "core/views/accommodation.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "NightBedsMixin.night_beds",
+   "file": "core/forms/accommodation.py",
+   "status": "new",
+   "changed": 10,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "night_words",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 10,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "block_choices",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 10,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Ledger.full_nights",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 10,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_over_line",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 10,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "check_window_in_tournament",
+   "file": "core/people/availability.py",
+   "status": "changed",
+   "changed": 10,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_style",
+   "file": "core/forms/accommodation.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VolunteerAccommodationForm.__init__",
+   "file": "core/forms/accommodation.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "held",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "block_of",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "role_block_ids",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "astray_warnings",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "undo",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "proofs_to_delete",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "delete_proofs",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "people_links",
+   "file": "core/web/context_processors.py",
+   "status": "changed",
+   "changed": 9,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "BaseBlockFormSet.kept_forms",
+   "file": "core/forms/accommodation.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VolunteerAccommodationForm.clean_files",
+   "file": "core/forms/accommodation.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ConfirmForm.clean",
+   "file": "core/forms/accommodation.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "may_ask",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_span",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "set_block",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "withdraw",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "blank_unretained_people",
+   "file": "core/people/retention.py",
+   "status": "changed",
+   "changed": 8,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_copy_roles",
+   "file": "core/setup/copy_tournament.py",
+   "status": "changed",
+   "changed": 8,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "AccommodationConfirmView.bed",
+   "file": "core/views/accommodation.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "MailRecipientsView.post",
+   "file": "core/mail/compose_views.py",
+   "status": "changed",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "compose",
+   "file": "core/mail/volunteer_texts.py",
+   "status": "changed",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_chain",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "total_beds",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_clear",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_availability_bounds",
+   "file": "core/people/availability.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_waits",
+   "file": "core/views/accommodation.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "availability_days",
+   "file": "core/calendar/hours.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "request_of",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_bed_block",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Ledger._count",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_decide",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "offered_roles",
+   "file": "core/people/applications.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VolunteerAccommodationView.person",
+   "file": "core/views/accommodation.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ApplicationDecideView._decide",
+   "file": "core/views/applications.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_tournament_context",
+   "file": "core/web/context_processors.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "AccommodationSettingsForm.save",
+   "file": "core/forms/accommodation.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "MultipleFileField.clean",
+   "file": "core/forms/accommodation.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ConfirmForm.__init__",
+   "file": "core/forms/accommodation.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_LocMailMixin.loc",
+   "file": "core/mail/compose_views.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "evaluate",
+   "file": "core/mail/recipients.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "prefilled_nights",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "current_nights",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_and",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "astray_where",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Cell.after_over",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "blank_details",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "final_at",
+   "file": "core/people/accommodation_change.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "proof_file_path",
+   "file": "core/people/accommodation_models.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_delete_proof_file",
+   "file": "core/people/accommodation_models.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_int",
+   "file": "core/views/accommodation.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "BlockForm.clean",
+   "file": "core/forms/accommodation.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "BlockForm.beds_on",
+   "file": "core/forms/accommodation.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ConfirmForm.block_id",
+   "file": "core/forms/accommodation.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_LocMailMixin.mails_teams",
+   "file": "core/mail/compose_views.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "MailComposeView.post",
+   "file": "core/mail/compose_views.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Night.label",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Night.short",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "role_rank",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "block_beds",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Cell.full",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Cell.free_after",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_day_edits",
+   "file": "core/people/availability.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "save_days",
+   "file": "core/people/availability.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_tournament_date_bounds",
+   "file": "core/people/availability.py",
+   "status": "deleted",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Purged.summary",
+   "file": "core/teams/contact_retention.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_tabs",
+   "file": "core/views/accommodation.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ApplicationListView.days",
+   "file": "core/views/applications.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "NightBedsMixin.night_fields",
+   "file": "core/forms/accommodation.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "MultipleFileField.__init__",
+   "file": "core/forms/accommodation.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VolunteerAccommodationForm.clean_remove",
+   "file": "core/forms/accommodation.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "NeedsConfirm.__init__",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "NeedsConfirm.text",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "has_proof",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Night.key",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "night_label",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "offered_nights",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "nights_count",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "astray_pks",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Cell.over",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Ledger.chain",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Ledger.beds_on",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Ledger.total_on",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "roles_label",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_drop_change",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_guard",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "send_back",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "decline",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "to_confirm",
+   "file": "core/people/accommodation.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ProofFile.__str__",
+   "file": "core/people/accommodation_models.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_changing",
+   "file": "core/views/accommodation.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "BedConfirmersGate.side",
+   "file": "core/views/accommodation.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "BedConfirmersGate.manages",
+   "file": "core/views/accommodation.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "AccommodationConfirmView._none",
+   "file": "core/views/accommodation.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VolunteerAccommodationView.dispatch",
+   "file": "core/views/accommodation.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "AccommodationFileView.dispatch",
+   "file": "core/views/accommodation.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ApplicationDecideView._picked",
+   "file": "core/views/applications.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_PersonFormMixin.form_valid",
+   "file": "core/views/people.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "PersonUpdateView.form_valid",
+   "file": "core/views/person_page.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ApplicationRulesForm.clean_availability_days_before",
+   "file": "core/forms/application_rules.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ApplicationRulesForm.clean_availability_days_after",
+   "file": "core/forms/application_rules.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "AvailabilityFieldsMixin.add_availability_fields",
+   "file": "core/forms/availability.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "MailDirectory.volunteers",
+   "file": "core/forms/mail.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "MailDirectory.volunteer_leagues",
+   "file": "core/forms/mail.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VolunteerRoleForm.__init__",
+   "file": "core/forms/volunteer.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VolunteerForm.sync_related",
+   "file": "core/forms/volunteer.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_LocMailMixin.has_required_role",
+   "file": "core/mail/compose_views.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "MailComposeView._draft",
+   "file": "core/mail/compose_views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "MailComposeView._initial",
+   "file": "core/mail/compose_views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Command.add_arguments",
+   "file": "core/management/commands/prepare_accommodation_rollback.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "forwards",
+   "file": "core/migrations/0013_accommodation.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "backwards",
+   "file": "core/migrations/0013_accommodation.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "AccommodationBlock.__str__",
+   "file": "core/people/accommodation_models.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "AccommodationRequest.__str__",
+   "file": "core/people/accommodation_models.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_changes",
+   "file": "core/people/todo.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "BedConfirmersGate.has_required_role",
+   "file": "core/views/accommodation.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VolunteerAccommodationView.get",
+   "file": "core/views/accommodation.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "PeopleInlineAssignView.locked_post",
+   "file": "core/views/people.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "MailDirectory.__init__",
+   "file": "core/forms/mail.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "MailComposeView._context",
+   "file": "core/mail/compose_views.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "run_timed_work",
+   "file": "core/management/commands/generate_regular_notifications.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "people_to_blank",
+   "file": "core/people/retention.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "copy_setup",
+   "file": "core/setup/copy_tournament.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "TournamentArchiveView.get_context_data",
+   "file": "core/views/tournament.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  }
+ ],
+ "outside": [
+  {
+   "file": "core/activity/tags.py",
+   "lines": 3
+  },
+  {
+   "file": "core/forms/accommodation.py",
+   "lines": 127
+  },
+  {
+   "file": "core/forms/application_rules.py",
+   "lines": 9
+  },
+  {
+   "file": "core/forms/availability.py",
+   "lines": 2
+  },
+  {
+   "file": "core/forms/volunteer.py",
+   "lines": 5
+  },
+  {
+   "file": "core/mail/compose_views.py",
+   "lines": 12
+  },
+  {
+   "file": "core/mail/models.py",
+   "lines": 1
+  },
+  {
+   "file": "core/mail/texts.py",
+   "lines": 12
+  },
+  {
+   "file": "core/mail/volunteer_texts.py",
+   "lines": 1
+  },
+  {
+   "file": "core/management/commands/generate_regular_notifications.py",
+   "lines": 7
+  },
+  {
+   "file": "core/management/commands/prepare_accommodation_rollback.py",
+   "lines": 12
+  },
+  {
+   "file": "core/migrations/0013_accommodation.py",
+   "lines": 136
+  },
+  {
+   "file": "core/models/__init__.py",
+   "lines": 32
+  },
+  {
+   "file": "core/models/tournament.py",
+   "lines": 40
+  },
+  {
+   "file": "core/people/accommodation.py",
+   "lines": 106
+  },
+  {
+   "file": "core/people/accommodation_change.py",
+   "lines": 19
+  },
+  {
+   "file": "core/people/accommodation_models.py",
+   "lines": 134
+  },
+  {
+   "file": "core/people/applications.py",
+   "lines": 1
+  },
+  {
+   "file": "core/people/checklist.py",
+   "lines": 12
+  },
+  {
+   "file": "core/people/models.py",
+   "lines": 27
+  },
+  {
+   "file": "core/people/retention.py",
+   "lines": 18
+  },
+  {
+   "file": "core/people/retract.py",
+   "lines": 5
+  },
+  {
+   "file": "core/people/todo.py",
+   "lines": 22
+  },
+  {
+   "file": "core/setup/copy_tournament.py",
+   "lines": 5
+  },
+  {
+   "file": "core/setup/tournament_export.py",
+   "lines": 8
+  },
+  {
+   "file": "core/teams/contact_retention.py",
+   "lines": 5
+  },
+  {
+   "file": "core/tests/access_matrix_declarations/accommodation.py",
+   "lines": 33
+  },
+  {
+   "file": "core/tests/access_matrix_declarations/general.py",
+   "lines": 17
+  },
+  {
+   "file": "core/tests/test_accommodation.py",
+   "lines": 64
+  },
+  {
+   "file": "core/tests/test_accommodation_change.py",
+   "lines": 34
+  },
+  {
+   "file": "core/tests/test_accommodation_rollback.py",
+   "lines": 10
+  },
+  {
+   "file": "core/tests/test_applications.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tests/test_archive.py",
+   "lines": 5
+  },
+  {
+   "file": "core/tests/test_archive_lock.py",
+   "lines": 5
+  },
+  {
+   "file": "core/tests/test_audit_migrations.py",
+   "lines": 3
+  },
+  {
+   "file": "core/tests/test_no_db_only.py",
+   "lines": 2
+  },
+  {
+   "file": "core/tests/test_reachability.py",
+   "lines": 6
+  },
+  {
+   "file": "core/tests/test_volunteer_mail_texts.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tournament_urls.py",
+   "lines": 22
+  },
+  {
+   "file": "core/views/accommodation.py",
+   "lines": 98
+  },
+  {
+   "file": "core/views/applications.py",
+   "lines": 3
+  },
+  {
+   "file": "core/views/people.py",
+   "lines": 7
+  },
+  {
+   "file": "core/views/tournament.py",
+   "lines": 1
+  },
+  {
+   "file": "core/web/context_processors.py",
+   "lines": 1
+  },
+  {
+   "file": "core/web/nav_sections.py",
+   "lines": 1
+  },
+  {
+   "file": "static/js/accommodation_blocks.js",
+   "lines": 4
+  },
+  {
+   "file": "static/js/accommodation_confirm.js",
+   "lines": 4
+  },
+  {
+   "file": "static/js/nights_picker.js",
+   "lines": 4
+  },
+  {
+   "file": "tests/browser/test_accommodation.py",
+   "lines": 12
+  },
+  {
+   "file": "tests/browser/test_people.py",
+   "lines": 1
+  },
+  {
+   "file": "tests/test_urls.py",
+   "lines": 15
+  }
+ ],
+ "unsupported": [
+  {
+   "file": "docker-compose.portainer.yml",
+   "lines": 4
+  },
+  {
+   "file": "docs/GLOSSARY.md",
+   "lines": 4
+  },
+  {
+   "file": "docs/data-protection.md",
+   "lines": 28
+  },
+  {
+   "file": "docs/deploy.md",
+   "lines": 35
+  },
+  {
+   "file": "static/css/rcj-pages.css",
+   "lines": 69
+  },
+  {
+   "file": "templates/_role_ticks.html",
+   "lines": 4
+  },
+  {
+   "file": "templates/mail/compose.html",
+   "lines": 6
+  },
+  {
+   "file": "templates/people/_accept_dialog.html",
+   "lines": 9
+  },
+  {
+   "file": "templates/people/_block_pick.html",
+   "lines": 5
+  },
+  {
+   "file": "templates/people/_night_beds.html",
+   "lines": 5
+  },
+  {
+   "file": "templates/people/_nights_picker.html",
+   "lines": 8
+  },
+  {
+   "file": "templates/people/accommodation.html",
+   "lines": 101
+  },
+  {
+   "file": "templates/people/accommodation_blocks.html",
+   "lines": 74
+  },
+  {
+   "file": "templates/people/accommodation_confirm.html",
+   "lines": 69
+  },
+  {
+   "file": "templates/people/volunteer_accommodation.html",
+   "lines": 78
+  },
+  {
+   "file": "templates/people/volunteer_form.html",
+   "lines": 2
+  },
+  {
+   "file": "templates/tournament/archive_confirm.html",
+   "lines": 5
+  }
+ ],
+ "calls": 81,
+ "cached": 7,
+ "frozen": 0,
+ "cost": 2.05732,
+ "created": "2026-12-20T01:52:08Z"
+}

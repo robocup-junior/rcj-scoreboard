@@ -1,0 +1,2 @@
+        data, name, side = form.cleaned_data, bed.person.full_name, self.side
+        hold_hours = self.tournament.approval_hold_hours if bed.state == State.CONFIRMED else None

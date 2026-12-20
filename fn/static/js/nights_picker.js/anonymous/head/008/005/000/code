@@ -1,0 +1,5 @@
+        bar.classList.toggle("new", kind === "new");
+        bar.classList.toggle("dropped", kind === "dropped");
+        bar.classList.toggle("gap", kind === "gap");
+        bar.querySelector(".nights-mark").textContent =
+          kind === "gap" ? "no bed" : kind || bar.getAttribute("data-mark");

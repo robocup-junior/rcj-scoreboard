@@ -1,0 +1,1 @@
+      out[night] = own === null ? usual : own;

@@ -1,0 +1,2 @@
+                seen.add(pk)
+                pk = parent_of(pk)

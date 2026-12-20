@@ -1,0 +1,4 @@
+        request.decided_by, request.decided_at = by, now
+        other = was == State.CONFIRMED_INTERNATIONAL and same
+        final = other or ledger.loc_alone(request, block_id)
+        request.state = State.CONFIRMED if final else State.CONFIRMED_LOCAL

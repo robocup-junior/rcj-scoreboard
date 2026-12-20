@@ -1,0 +1,2 @@
+                decline(bed, side=side, by=request.user)
+                messages.success(request, f"Declined {name}'s bed.")

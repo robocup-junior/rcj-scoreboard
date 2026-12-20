@@ -1,0 +1,4 @@
+    formset.rows = [
+        *sorted(formset.initial_forms, key=lambda form: rank.get(form.instance.pk, len(rank))),
+        *formset.extra_forms,
+    ]

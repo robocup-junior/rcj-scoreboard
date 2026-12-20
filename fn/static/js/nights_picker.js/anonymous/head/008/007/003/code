@@ -1,0 +1,1 @@
+        text += " Asked for " + asked.length + ": " + words(asked) + ".";

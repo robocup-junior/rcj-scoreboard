@@ -1,0 +1,1 @@
+return Confirmed(True, send_now(confirmed_mail))

@@ -1,0 +1,1 @@
+if night not in map.held.nights:

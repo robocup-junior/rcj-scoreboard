@@ -1,0 +1,1 @@
+            initial = {"need_bed": bed is not None, "nights": prefilled_nights(person)}

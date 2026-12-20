@@ -1,0 +1,5 @@
+            messages.warning(
+                request,
+                "Your proof of travel is missing. The organizers see this when they confirm "
+                "your bed.",
+            )

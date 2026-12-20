@@ -1,0 +1,2 @@
+                cap = by_pk.get(pk)
+                check = (beds, pk, cap.beds_on(key) if cap else None)

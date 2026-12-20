@@ -1,0 +1,33 @@
+        keys = [night.key for night in self.nights]
+        rows = [
+            {
+                "name": block.name,
+                "depth": block.depth,
+                "default": block.is_default,
+                "cells": [
+                    Cell(
+                        self.allocated[block.pk, key],
+                        block_beds(block, key),
+                        self.pending[block.pk, key],
+                        self.taken[block.pk, key],
+                    )
+                    for key in keys
+                ],
+            }
+            for block in self.blocks
+        ]
+        rows.append(
+            {
+                "name": "Total",
+                "total": True,
+                "cells": [
+                    Cell(
+                        self.allocated_total[key],
+                        self.total_on(key),
+                        self.pending_total[key],
+                        self.total[key],
+                    )
+                    for key in keys
+                ],
+            }
+        )

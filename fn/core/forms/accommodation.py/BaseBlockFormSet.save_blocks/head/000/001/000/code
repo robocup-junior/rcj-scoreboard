@@ -1,0 +1,6 @@
+        default = next((form.instance for form in kept if form.instance.is_default), None)
+        deleted = [form.instance for form in self.deleted_forms if form.instance.pk]
+        gone = {block.pk for block in deleted}
+        parents = dict(
+            AccommodationBlock.objects.filter(tournament=tournament).values_list("pk", "parent_id")
+        )

@@ -1,0 +1,37 @@
+            by, at = (
+                (request.changed_by, request.changed_at)
+                if changing
+                else (request.decided_by, request.decided_at)
+            )
+            rows.append(
+                {
+                    "request": request,
+                    "roles": roles_label(request.person),
+                    "block": ledger.names.get(ledger.block_of[request.pk], ""),
+                    "nights": night_words(nights),
+                    "asked": night_words(request.nights) if nights != request.nights else "",
+                    "confirmed_now": night_words(request.confirmed_nights) if changing else "",
+                    "final_at": final_at(request, self.tournament) if changing else None,
+                    "by": by,
+                    "at": at,
+                    "files": list(request.files.all()),
+                    "proof": has_proof(request),
+                    "tone": tone,
+                    "label": label,
+                    "full": night_words(ledger.full_nights(request))
+                    if request.state != State.DECLINED
+                    else "",
+                    "waits": _waits(ledger, request),
+                    "can_confirm": not locked
+                    and (
+                        ledger.waits_for(request, side)
+                        or request.state in (State.REWORK, State.DECLINED)
+                    ),
+                    "can_change": side == Side.LOCAL and request.state == State.CONFIRMED,
+                    "can_confirm_change": changing and side == Side.INTERNATIONAL,
+                    "can_decline": not locked and request.state != State.DECLINED,
+                    "can_undo": not locked
+                    and request.state != State.ASKED
+                    and not (side != Side.LOCAL and request.state == State.CONFIRMED_LOCAL),
+                }
+            )

@@ -1,0 +1,1 @@
+if action == decline: decline(bed, side, request.user)

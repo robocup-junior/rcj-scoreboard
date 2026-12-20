@@ -1,0 +1,10 @@
+  function picked() {
+    var decision = form.querySelector("input[name=decision]:checked");
+    if (!decision || decision.value === "rework") return null;
+    if (decision.value === "approve") return map.asIs;
+    var block = form.querySelector("input[name=block]:checked");
+    var nights = Array.prototype.map.call(form.querySelectorAll("input[name=nights]:checked"), function (box) {
+      return box.value;
+    });
+    return { block: block ? block.value : null, nights: nights.sort() };
+  }

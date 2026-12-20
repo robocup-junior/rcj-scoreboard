@@ -1,0 +1,4 @@
+                request.change_block_id = (
+                    target if target is not None else getattr(default, "pk", None)
+                )
+                request.save(update_fields=["change_block", "updated_at"])

@@ -1,0 +1,2 @@
+        person = self.person()
+        back = redirect(self.url("tournament:volunteer_accommodation"))

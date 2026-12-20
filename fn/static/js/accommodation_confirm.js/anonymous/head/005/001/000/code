@@ -1,0 +1,3 @@
+  form.addEventListener("change", mark);
+  form.addEventListener("input", mark);
+  mark();

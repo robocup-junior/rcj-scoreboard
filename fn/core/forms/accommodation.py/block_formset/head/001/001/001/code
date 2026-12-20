@@ -1,0 +1,1 @@
+            inner[block.parent_id] = inner.get(block.parent_id, 0) + block.beds

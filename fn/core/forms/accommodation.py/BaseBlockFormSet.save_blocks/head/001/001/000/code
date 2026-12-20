@@ -1,0 +1,1 @@
+            return 0 if parents.get(pk) is None else 1 + depth(parents[pk])

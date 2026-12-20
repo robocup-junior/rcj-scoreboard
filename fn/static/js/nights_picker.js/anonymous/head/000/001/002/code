@@ -1,0 +1,4 @@
+  function keys(picker, name) {
+    var value = picker.getAttribute(name);
+    return value === null ? null : value.split(" ").filter(Boolean);
+  }

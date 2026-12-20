@@ -1,0 +1,1 @@
+chain(pk) = block pk and parent ancestors

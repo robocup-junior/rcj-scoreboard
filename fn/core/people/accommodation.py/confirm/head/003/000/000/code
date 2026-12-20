@@ -1,0 +1,4 @@
+    was = request.state
+    same = (nights, block_id) == (request.confirmed_nights, request.block_id)
+    request.confirmed_nights, request.block_id, request.decision_note = nights, block_id, note
+    now = timezone.now()

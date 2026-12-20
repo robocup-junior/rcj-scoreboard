@@ -1,0 +1,15 @@
+        bed, reopened = save_request(
+            person,
+            nights=data["nights"],
+            note=data["note"],
+            arrival_at=data["arrival_at"],
+            departure_at=data["departure_at"],
+            proof_link=data["proof_link"],
+            proof_note=data["proof_note"],
+            uploads=data["files"],
+            remove=data["remove"],
+        )
+        messages.success(
+            request,
+            "Saved. It goes to the organizers again." if reopened else "Saved your request.",
+        )

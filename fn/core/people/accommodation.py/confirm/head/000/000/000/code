@@ -1,0 +1,4 @@
+    _guard(request, side)
+    ledger = ledger or Ledger(request.person.tournament)
+    nights = current_nights(request) if nights is None else sorted(nights)
+    block_id = ledger.block_of.get(request.pk) if block is _KEEP else block

@@ -1,0 +1,2 @@
+        box.placeholder = usual === null ? "" : String(usual);
+        box.classList.toggle("own", own !== null);

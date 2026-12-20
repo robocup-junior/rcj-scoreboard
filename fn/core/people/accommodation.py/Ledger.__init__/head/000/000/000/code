@@ -1,0 +1,4 @@
+        self.tournament = tournament
+        self.nights = offered_nights(tournament)
+        self.blocks = block_tree(tournament)
+        self.by_pk = {block.pk: block for block in self.blocks}

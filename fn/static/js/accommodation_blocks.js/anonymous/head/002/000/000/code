@@ -1,0 +1,2 @@
+  var labels = JSON.parse(data.textContent);
+  var nights = Object.keys(labels).sort();

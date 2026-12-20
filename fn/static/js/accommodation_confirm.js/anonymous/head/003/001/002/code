@@ -1,0 +1,4 @@
+      pick.nights.forEach(function (night) {
+        if (heldIn.indexOf(pk) >= 0 && map.held.nights.indexOf(night) >= 0) return;
+        lines = lines.concat(line(map.blocks[pk].name, night, map.taken[pk + " " + night] || 0, map.blocks[pk].beds[night]));
+      });

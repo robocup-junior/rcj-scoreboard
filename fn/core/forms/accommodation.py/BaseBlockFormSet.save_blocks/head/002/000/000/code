@@ -1,0 +1,1 @@
+        for block in sorted(deleted, key=lambda block: -depth(block.pk)):

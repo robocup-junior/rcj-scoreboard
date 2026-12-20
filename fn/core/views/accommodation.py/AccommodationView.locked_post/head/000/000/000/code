@@ -1,0 +1,8 @@
+        back = redirect(safe_next_url(request) or self.url("tournament:accommodation"))
+        bed = (
+            AccommodationRequest.objects.filter(
+                person__tournament=self.tournament, pk=_int(request.POST.get("request"))
+            )
+            .select_related("person")
+            .first()
+        )

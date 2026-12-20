@@ -1,0 +1,1 @@
+            messages.error(request, "You cannot ask for a bed at this tournament.")

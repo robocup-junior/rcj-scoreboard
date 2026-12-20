@@ -1,0 +1,5 @@
+            # Nothing is saved: the same decision again, with the beds over to say yes to.
+            post = request.POST.copy()
+            post["override"] = exc.text
+            form = ConfirmForm(post, tournament=self.tournament, blocks=ledger.blocks)
+            form.is_valid()

@@ -1,0 +1,1 @@
+check = beds vs cap.beds_on(key), add_error if over

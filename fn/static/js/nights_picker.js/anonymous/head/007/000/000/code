@@ -1,0 +1,3 @@
+      return and(stays.map(function (stay) {
+        return days[stay[0]].getAttribute("data-short") + " – " + days[stay[1]].getAttribute("data-short");
+      }));

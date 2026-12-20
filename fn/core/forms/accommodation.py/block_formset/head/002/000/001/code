@@ -1,0 +1,2 @@
+        pk = form.instance.pk
+        form.depth, form.inner = depth.get(pk, 0), inner.get(pk)

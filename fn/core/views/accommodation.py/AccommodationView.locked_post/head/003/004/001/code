@@ -1,0 +1,4 @@
+                    messages.warning(
+                        request,
+                        f"Confirmed the change to {name}'s bed, but the e-mail could not be sent.",
+                    )

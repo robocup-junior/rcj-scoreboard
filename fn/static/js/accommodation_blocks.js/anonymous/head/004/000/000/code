@@ -1,0 +1,7 @@
+  function check() {
+    var total = beds("", "accommodation_total_beds");
+    var held = {};
+    nights.forEach(function (night) {
+      held[night] = 0;
+    });
+    form.querySelectorAll("[data-block-row]").forEach(function (row) {

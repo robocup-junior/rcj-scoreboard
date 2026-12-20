@@ -1,0 +1,8 @@
+  function chain(pk) {
+    var out = [];
+    while (pk !== null && pk !== undefined && map.blocks[pk]) {
+      out.push(String(pk));
+      pk = map.blocks[pk].parent;
+    }
+    return out;
+  }

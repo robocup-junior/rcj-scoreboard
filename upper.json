@@ -1,0 +1,1633 @@
+{
+  "version": "upper-v1",
+  "prompts": "d1287f21bd39",
+  "pr": [
+    {
+      "src": "PR title",
+      "text": "feat(people): volunteer accommodation with bed blocks and proof of travel"
+    }
+  ],
+  "intro": "Volunteers can ask for beds on chosen nights, and organizers confirm them against nested blocks of beds, with a proof of travel and a hold on later changes.",
+  "sources": [
+    {
+      "id": "S1",
+      "name": "PR title",
+      "text": "feat(people): volunteer accommodation with bed blocks and proof of travel"
+    },
+    {
+      "id": "S2",
+      "name": "PR description",
+      "text": "Builds [Shape 4](https://prehistoriq.com/robocup-junior/rcj-scoreboard/shapes/4): volunteers ask for a bed on the nights they need one, and the organizers confirm it against blocks of beds.\n\nRefs #611\n\nDepends on #723 and targets its branch, `feat/volunteer-todo`, so the diff shows only this PR's lines (see #723).\n\n## Summary\n\nA tournament turns accommodation on under People → Accommodation → Blocks. An accepted volunteer then gets an Accommodation page and a checklist step: they pick nights, and they can add arrival and departure times, a note and a proof of travel (files, a link, or both). Proof is asked only of those who want a bed, and a missing proof only shows a warning.\n\n```text\nTournament\n  accommodation_enabled, accommodation_total_beds        (hard limit for everyone)\n  accommodation_night_beds                               (the total on a night of its own)\n  availability_days_before / _after                      (set under Volunteer applications)\n  approval_hold_hours                                    (also how long a bed change waits)\nAccommodationBlock  name, beds (empty = shares the beds around it), night_beds, parent, is_default\nRole                accommodation_block, beds_loc_only\nPerson              accommodation_block (picked on acceptance; empty = the role's block)\nAccommodationRequest  nights (asked), confirmed_nights, state, block, proof link/note,\n                      change_nights, change_block, changed_at/_by, change_note (a change waiting),\n                      role_blocks_seen (the blocks of the roles when the LOC confirmed)\nProofFile           at most 10 per request, 50 MB each, served by an access-checked view\n```\n\nWhich block a volunteer sleeps in, and who may confirm:\n\n```text\nblock   = once a side confirmed: the block it confirmed (a waiting change's block)\n          else the block picked when they were accepted, else the block of their first role\n          that names one, else the default block\nbeds    = a block's or the total's number, or the number of its own on a night (\"Nights differ\")\ncounted = confirmed beds only (by either side), their confirmed nights in their block\n          (a block counts the beds of the blocks inside it)\n\nconfirm(side)\n  a block at any level, or the total, would go over\n      international side -\u003e refused: \"Soccer, Sat 10 – Sun 11 Apr: 1 bed over (31 of 30). Only the LOC can confirm more beds than there are.\"\n      LOC                -\u003e asked first, saved only after \"Confirm anyway\"\n  regular mode, or the role of the volunteer's block says \"LOC confirms beds alone\"\n      LOC confirms -\u003e final, the volunteer gets the e-mail (its text is editable)\n  international mode otherwise: both sides confirm, in either order\n      the second confirmation -\u003e final, sends the e-mail\n      the second side confirms other nights or another block -\u003e the first side confirms again\n\nchange(LOC), once the bed is final\n  same nights and block       -\u003e any waiting change is dropped\n  same nights, another block  -\u003e final at once, no e-mail; the LOC lands on a message to the volunteer\n  the LOC alone confirms it   -\u003e final at once; new nights send the e-mail again\n  else                        -\u003e the new nights and block take the beds from the save on,\n                                 the old ones are free; the international side can only \"Confirm now\";\n                                 final on its own after the hold hours, then the e-mail goes out\n```\n\nNights read as stays everywhere: \"Thu 8 – Fri 9 Apr\" is the night from Thursday evening to Friday morning. The nights offered are the nights of the days volunteers can help, from the first day to the last. They are first ticked from the volunteer's availability: the night of each day they can help. The picker shows the days as boxes, with each night's checkbox on the bar between its two days, so a gap shows. A volunteer who changes the nights or times of a decided request asks again, and the confirmed nights are cleared.\n\nOn the con"
+    },
+    {
+      "id": "S3",
+      "name": "commit 969613c",
+      "text": "fix(accommodation): preserve archive triggers when SQLite rebuilds tournaments"
+    },
+    {
+      "id": "S4",
+      "name": "commit c5eca2e",
+      "text": "fix(accommodation): use the shared delete rules and the current mail labels"
+    },
+    {
+      "id": "S5",
+      "name": "commit a5bc724",
+      "text": "fix(setup): copy the beds flag onto built-in roles\n\n- Copying a tournament now sets beds_loc_only on the target's built-in roles (the referee role and the permission roles) from the source role, as it already did for the other roles."
+    },
+    {
+      "id": "S6",
+      "name": "commit c2f085a",
+      "text": "test(people): start the hold the way the dashboard does"
+    },
+    {
+      "id": "S7",
+      "name": "commit 748f62d",
+      "text": "test(people): open the held card's roles in the Confirm now dialog\n\nSince #723 the dashboard card opens the approval dialog instead of an inline \"Roles they get\" panel, so the browser test looked for a panel that is gone. It now checks Confirm now beside the name and the hold's ticked role and the block picker in the dialog."
+    },
+    {
+      "id": "S8",
+      "name": "commit 8bc7f41",
+      "text": "fix(people): say why the Accept dialog offers no role\n\n- Since #723 the dashboard opens the shared Accept dialog. An approver who can give none\n  of the roles asked for saw an empty role list there. The dialog says again: \"They asked\n  for no role you can give. The LOC gives roles on the People pages.\""
+    },
+    {
+      "id": "S9",
+      "name": "commit 544b4a7",
+      "text": "refactor(migrations): fold 0014_accommodation_delete into 0013_accommodation\n\n- #752 now has one migration of its own. 0013_accommodation ends with the RunPython\n  that sets the PostgreSQL delete actions, after it runs the deferred foreign keys of\n  its new tables.\n- 0012_volunteer_todo depends on 0013_archive_registration, so the core migrations run\n  in one line: 0013_archive_registration, 0012_volunteer_todo, 0013_accommodation.\n  No deployed database has them yet (main is at 0006).\n- pg_dump --schema-only and every foreign key's delete action match the two-migration\n  version."
+    },
+    {
+      "id": "S10",
+      "name": "commit 140f21e",
+      "text": "test(archive): classify prepare_accommodation_rollback\n\n- b805439a2 added the command without an archive rule, so\n  test_every_management_command_has_an_archive_rule failed. It clears\n  travel proofs of archived tournaments too, on purpose."
+    },
+    {
+      "id": "S11",
+      "name": "commit b805439",
+      "text": "fix(accommodation): keep bookings and clear travel proofs before rollback\n\nProvide a dry-run command with explicit --apply for removing proof files, links and notes. Mirror deletion rules in PostgreSQL for older workers and retain the accommodation sidebar link alongside Cvent."
+    },
+    {
+      "id": "S12",
+      "name": "commit 211717e",
+      "text": "fix(accommodation): distinguish proposed nights and count removed files once"
+    },
+    {
+      "id": "S13",
+      "name": "commit c43febd",
+      "text": "docs(deploy): take the volunteer to-dos note from #723\n\n- The note is now the one on feat/volunteer-todo (#723): going back rolls\n  forward with a core migration, instead of migrating core back to\n  0011_registration, and the heading cites PR #723, not issue #721.\n- The stack carries one version of it. The migration number in it stays\n  0010 until the renumbering pass."
+    },
+    {
+      "id": "S14",
+      "name": "commit ba04d49",
+      "text": "docs(deploy): delete the proof folder by hand after the 0013 drop\n\nOnly this release writes to MEDIA_ROOT/accommodation/, so deleting the folder removes nothing\nelse. The roll-forward PR keeps proof_file_path, which 0013 names as the proof files' upload_to.\nA tournament with a volunteer who asked for a bed can't be deleted by the old code either."
+    },
+    {
+      "id": "S15",
+      "name": "commit 0e00443",
+      "text": "docs(people): name every account and setting a bed drop touches\n\n- docs/deploy.md: the accounts that block a deletion are those that\n  confirmed, declined, sent back or changed a bed; the drop also loses\n  the roles' \"LOC confirms beds alone\" and the block picked for roles\n  and people; only a change of nights sends a mail.\n- docs/data-protection.md: only the organizers see the LOC's mails in\n  Outgoing messages, the sender does not; the full name of the right.\n- Tests: the INSERT test fails when it finds no 0013 column; the LOC\n  mail test reads earlier days of Outgoing messages too."
+    },
+    {
+      "id": "S16",
+      "name": "commit 61dd637",
+      "text": "docs(people): bed confirmers can mail volunteers through the normal send path\n\n- docs/data-protection.md: the local side's bed confirmers write to the\n  tournament's volunteers from Mail without \"Email teams of the sport\";\n  their mails take the normal send path and are listed in Outgoing\n  messages. The owner accepted this access on #752."
+    },
+    {
+      "id": "S17",
+      "name": "commit 9959a0c",
+      "text": "fix(people): previous release can still add tournaments and roles\n\n- Every NOT NULL column 0013_accommodation adds to an existing table\n  gets a database default equal to its Django default: beds_loc_only on\n  roles; accommodation_enabled, accommodation_night_beds and the two\n  availability day counts on tournaments. 0013 is edited in place (not\n  on main yet), so the PR keeps one core migration.\n- Test: a raw INSERT without those columns, as the previous release\n  writes it, succeeds for tournaments and roles.\n- Test: the LOC's message without mail.send is an OutboundEmail of its\n  Mailing and shows in the host's Outgoing messages.\n- docs/deploy.md: notes for going back by rolling forward (the drop\n  migration, the proof files left on disk, the nginx block, mail\n  already sent)."
+    },
+    {
+      "id": "S18",
+      "name": "commit 66fbe20",
+      "text": "fix(people): mask bed change notes and ticket names, name the zone of bed times\n\n- The audit log masks change_note, and a proof file's audit entry is named\n  \"Proof of travel\" instead of the uploaded file name.\n- Send a message ignores drafts for the LOC without mail.send, so they can\n  neither open nor send one.\n- Arrival, departure and \"final on its own\" times name the tournament's zone,\n  and the volunteer's page shows the zone under the time inputs."
+    },
+    {
+      "id": "S19",
+      "name": "commit 38e018a",
+      "text": "test(people): held dashboard card offers the hold's roles\n\n- Since f30ac28c8 a hold's confirmer gets the roles the hold started with, ticked, so the card no longer says there is no role to give."
+    },
+    {
+      "id": "S20",
+      "name": "commit 95f9e22",
+      "text": "test(approvals): a hold's confirmer from a group also sees the applicant's wishes, unticked"
+    },
+    {
+      "id": "S21",
+      "name": "commit 9f5b53c",
+      "text": "docs(volunteers): name the to-dos migration by its new number, 0012"
+    },
+    {
+      "id": "S22",
+      "name": "commit b93cc33",
+      "text": "feat(accommodation): the LOC writes to a group of volunteers; only bed confirmers of the local side count as the LOC\n\n- The LOC may send to several volunteers at once, without sign-off (dbscoach, 17 Dec 2026);\n  the sign-off by both sides is Prehistoriq Shape 43. Drops the one-at-a-time refusal, the\n  \"one\" scope value and Recipients.volunteer_group.\n- Who counts as the LOC on Send a message is now confirm_side(...) == Side.LOCAL, the bed\n  confirmation rule: a volunteer who decides applications as a peer, an international approver,\n  or a local approver while the tournament offers no beds gets 403.\n- Drafts and scheduled sends still need mail.send."
+    },
+    {
+      "id": "S23",
+      "name": "comment added in anonymous",
+      "text": "Bar i is the night between days[i] and days[i + 1].",
+      "fn": "static/js/nights_picker.js\u0000anonymous"
+    },
+    {
+      "id": "S24",
+      "name": "doc comment of anonymous, added in this PR",
+      "text": "The nights picker (people/_nights_picker.html). Says the ticked nights below the days as stays,\neach from its first evening to its last morning, as core.people.accommodation.night_words\ndoes; marks an unticked night between two ticked ones \"no bed\"; and, while a confirmed bed is\nchanged (data-final), marks each night \"new\" or \"dropped\". Without JS the ticks still work.",
+      "fn": "static/js/nights_picker.js\u0000anonymous"
+    },
+    {
+      "id": "S25",
+      "name": "comment added in anonymous",
+      "text": "The beds of each night: its own number while \"Nights differ\" is ticked, else the one per night.",
+      "fn": "static/js/accommodation_blocks.js\u0000anonymous"
+    },
+    {
+      "id": "S26",
+      "name": "doc comment of anonymous, added in this PR",
+      "text": "Accommodation, Blocks tab (people/accommodation_blocks.html). Says, night by night as the form\nstands, the beds of the total that no block holds: the total less the beds of the top-level\nblocks, where there are more. An empty night box shows the number per night it keeps, and a\nbox with a number of its own is tinted.",
+      "fn": "static/js/accommodation_blocks.js\u0000anonymous"
+    },
+    {
+      "id": "S27",
+      "name": "doc comment of anonymous, added in this PR",
+      "text": "Asks the LOC before a bed goes over the beds (people/accommodation_confirm.html). Counts as\ncore.people.accommodation.Ledger.over does, from the map the page ships, and marks the Save\nbutton for confirm_forms.js, which asks with the shared dialog; the hidden override carries\nthe yes. Without JS (or when the counts moved meanwhile) the server asks on the page itself.",
+      "fn": "static/js/accommodation_confirm.js\u0000anonymous"
+    },
+    {
+      "id": "S28",
+      "name": "comment added in AccommodationConfirmView.locked_post",
+      "text": "Nothing is saved: the same decision again, with the beds over to say yes to.",
+      "fn": "core/views/accommodation.py\u0000AccommodationConfirmView.locked_post"
+    },
+    {
+      "id": "S29",
+      "name": "comment added in BaseBlockFormSet._clean_tree",
+      "text": "The nearest block around it with beds of its own caps it, night by night. A night\nis checked only where a number of its own makes it differ from the usual check.",
+      "fn": "core/forms/accommodation.py\u0000BaseBlockFormSet._clean_tree"
+    },
+    {
+      "id": "S30",
+      "name": "comment added in VolunteerAccommodationView.locked_post",
+      "text": "Read the stored files under the tournament lock so two uploads cannot use one slot.",
+      "fn": "core/views/accommodation.py\u0000VolunteerAccommodationView.locked_post"
+    },
+    {
+      "id": "S31",
+      "name": "comment added in VolunteerAccommodationView.get_context_data",
+      "text": "While a change waits, confirmed_nights still holds the last final stay.",
+      "fn": "core/views/accommodation.py\u0000VolunteerAccommodationView.get_context_data"
+    }
+  ],
+  "fns": [
+    {
+      "id": "F1",
+      "file": "static/js/nights_picker.js",
+      "fn": "anonymous",
+      "status": "new"
+    },
+    {
+      "id": "F2",
+      "file": "static/js/accommodation_blocks.js",
+      "fn": "anonymous",
+      "status": "new"
+    },
+    {
+      "id": "F3",
+      "file": "static/js/accommodation_confirm.js",
+      "fn": "anonymous",
+      "status": "new"
+    },
+    {
+      "id": "F4",
+      "file": "core/views/accommodation.py",
+      "fn": "AccommodationView.get_context_data",
+      "status": "new"
+    },
+    {
+      "id": "F5",
+      "file": "core/views/accommodation.py",
+      "fn": "AccommodationConfirmView.locked_post",
+      "status": "new"
+    },
+    {
+      "id": "F6",
+      "file": "core/forms/accommodation.py",
+      "fn": "BaseBlockFormSet._clean_tree",
+      "status": "new"
+    },
+    {
+      "id": "F7",
+      "file": "core/forms/accommodation.py",
+      "fn": "BaseBlockFormSet.save_blocks",
+      "status": "new"
+    },
+    {
+      "id": "F8",
+      "file": "core/views/accommodation.py",
+      "fn": "AccommodationConfirmView.get_context_data",
+      "status": "new"
+    },
+    {
+      "id": "F9",
+      "file": "core/views/accommodation.py",
+      "fn": "VolunteerAccommodationView.locked_post",
+      "status": "new"
+    },
+    {
+      "id": "F10",
+      "file": "core/people/accommodation.py",
+      "fn": "Ledger.__init__",
+      "status": "new"
+    },
+    {
+      "id": "F11",
+      "file": "core/people/accommodation.py",
+      "fn": "confirm",
+      "status": "new"
+    },
+    {
+      "id": "F12",
+      "file": "core/people/accommodation.py",
+      "fn": "Ledger.rows",
+      "status": "new"
+    },
+    {
+      "id": "F13",
+      "file": "core/forms/accommodation.py",
+      "fn": "block_formset",
+      "status": "new"
+    },
+    {
+      "id": "F14",
+      "file": "core/views/accommodation.py",
+      "fn": "VolunteerAccommodationView.get_context_data",
+      "status": "new"
+    },
+    {
+      "id": "F15",
+      "file": "core/views/accommodation.py",
+      "fn": "AccommodationView.locked_post",
+      "status": "new"
+    }
+  ],
+  "misses": [
+    "`_LocMailMixin.has_required_role` is not in the code",
+    "no citation: \"In short: Volunteers can ask for beds on chosen nights, and organizers\" — end it with the level-1 entries, diff lines or sources it rests on",
+    "no citation: \"`docker-compose.portainer.yml`, the docs, the views, URLs and the new \" — end it with the level-1 entries, diff lines or sources it rests on"
+  ],
+  "kind": "summary",
+  "summary": {
+    "intro": {
+      "kind": "text",
+      "text": "Volunteers can ask for beds on chosen nights, and organizers confirm them against nested blocks of beds, with a proof of travel and a hold on later changes.",
+      "cites": [
+        {
+          "source": "S1"
+        },
+        {
+          "source": "S2"
+        }
+      ]
+    },
+    "sections": [
+      {
+        "kind": "theme",
+        "heading": "A volunteer asks for a bed on the nights they need",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "An accepted volunteer of a tournament that offers beds gets an Accommodation page. On it they tick nights and may add arrival and departure times, a note, files, a link and a note on the proof.",
+            "cites": [
+              {
+                "path": "core/people/accommodation.py",
+                "start": 1,
+                "end": 934
+              },
+              {
+                "path": "core/forms/accommodation.py",
+                "start": 1,
+                "end": 521
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The page's `locked_post` first checks that the person may ask. It then validates the form, and if \"I need a bed\" is unticked it withdraws the request. Otherwise it saves the request.",
+            "cites": [
+              {
+                "fn": "F9",
+                "entry": 0
+              },
+              {
+                "fn": "F9",
+                "entry": 1
+              },
+              {
+                "fn": "F9",
+                "entry": 2
+              },
+              {
+                "fn": "F9",
+                "entry": 3
+              },
+              {
+                "fn": "F9",
+                "entry": 4
+              },
+              {
+                "fn": "F9",
+                "entry": 5
+              },
+              {
+                "fn": "F9",
+                "entry": 6
+              },
+              {
+                "fn": "F9",
+                "entry": 7
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The page's `get_context_data` adds the person, their request, the form (only if they may ask) and a status pill.",
+            "cites": [
+              {
+                "fn": "F14",
+                "entry": 0
+              },
+              {
+                "fn": "F14",
+                "entry": 1
+              },
+              {
+                "fn": "F14",
+                "entry": 2
+              },
+              {
+                "fn": "F14",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The authors say: \"Proof is asked only of those who want a bed, and a missing proof only shows a warning.\"",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "A volunteer who changes the nights or times of a decided request asks again, and a request that was sent back asks again on the next save.",
+            "cites": [
+              {
+                "path": "core/people/accommodation.py",
+                "start": 1,
+                "end": 934
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`static/js/nights_picker.js` builds the stay words under the picker. It joins ticked neighbouring nights into one stay and prints them as short day ranges.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 0
+              },
+              {
+                "fn": "F1",
+                "entry": 1
+              },
+              {
+                "fn": "F1",
+                "entry": 2
+              },
+              {
+                "fn": "F1",
+                "entry": 3
+              },
+              {
+                "fn": "F1",
+                "entry": 4
+              },
+              {
+                "fn": "F1",
+                "entry": 5
+              },
+              {
+                "fn": "F1",
+                "entry": 6
+              },
+              {
+                "fn": "F1",
+                "entry": 7
+              },
+              {
+                "fn": "F1",
+                "entry": 8
+              },
+              {
+                "fn": "F1",
+                "entry": 9
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "the availability form offered `tournament_days(tournament)`.",
+            "cites": [
+              {
+                "path": "core/forms/availability.py",
+                "start": 7,
+                "end": 30
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "it offers `availability_days(tournament)`, which adds `availability_days_before` and `availability_days_after` around the tournament's own days.",
+            "cites": [
+              {
+                "path": "core/forms/availability.py",
+                "start": 7,
+                "end": 30
+              },
+              {
+                "path": "core/calendar/hours.py",
+                "start": 46,
+                "end": 57
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The offered nights follow those days.",
+            "cites": [
+              {
+                "path": "core/people/accommodation.py",
+                "start": 1,
+                "end": 934
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "A new \"Accommodation\" checklist step shows only when `accommodation_enabled` is on, and it is not `required`.",
+            "cites": [
+              {
+                "path": "core/people/checklist.py",
+                "start": 113,
+                "end": 175
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Confirmers decide against blocks of beds",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "`confirm_side` decides which side a user confirms for. Users who manage all volunteers are the LOC (the local organizing committee). Approver-group members count only while the tournament offers beds.",
+            "cites": [
+              {
+                "path": "core/people/accommodation.py",
+                "start": 1,
+                "end": 934
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`Ledger` reads the blocks and requests once. For each block and for the total, it counts taken, allocated and pending beds per night, and a block counts the beds of the blocks inside it.",
+            "cites": [
+              {
+                "fn": "F10",
+                "entry": 0
+              },
+              {
+                "fn": "F10",
+                "entry": 1
+              },
+              {
+                "fn": "F10",
+                "entry": 2
+              },
+              {
+                "fn": "F10",
+                "entry": 3
+              },
+              {
+                "fn": "F12",
+                "entry": 0
+              },
+              {
+                "fn": "F12",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`confirm` first asks the ledger which blocks or nights would go over. If the international side is over, it refuses. If the LOC is over without an `override`, it raises `NeedsConfirm`.",
+            "cites": [
+              {
+                "fn": "F11",
+                "entry": 0
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`confirm` then records which role blocks the LOC saw. A bed already confirmed goes to `_change`. Otherwise it saves the confirmed nights, note and side. When the bed is not yet final it returns `Confirmed(final=False)`. When it is final it sends the mail.",
+            "cites": [
+              {
+                "fn": "F11",
+                "entry": 1
+              },
+              {
+                "fn": "F11",
+                "entry": 2
+              },
+              {
+                "fn": "F11",
+                "entry": 3
+              },
+              {
+                "fn": "F11",
+                "entry": 4
+              },
+              {
+                "fn": "F11",
+                "entry": 5
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`AccommodationConfirmView.locked_post` handles the decision form. It sends a request back for rework, applies \"Approve with changes\", or confirms as asked. It re-renders with the lines when `NeedsConfirm` is raised, and shows a form error when `Refused` is raised.",
+            "cites": [
+              {
+                "fn": "F5",
+                "entry": 0
+              },
+              {
+                "fn": "F5",
+                "entry": 1
+              },
+              {
+                "fn": "F5",
+                "entry": 2
+              },
+              {
+                "fn": "F5",
+                "entry": 3
+              },
+              {
+                "fn": "F5",
+                "entry": 4
+              },
+              {
+                "fn": "F5",
+                "entry": 5
+              },
+              {
+                "fn": "F5",
+                "entry": 6
+              },
+              {
+                "fn": "F5",
+                "entry": 7
+              },
+              {
+                "fn": "F5",
+                "entry": 8
+              },
+              {
+                "fn": "F5",
+                "entry": 9
+              },
+              {
+                "fn": "F5",
+                "entry": 10
+              },
+              {
+                "fn": "F5",
+                "entry": 11
+              },
+              {
+                "fn": "F5",
+                "entry": 12
+              },
+              {
+                "fn": "F5",
+                "entry": 13
+              },
+              {
+                "fn": "F5",
+                "entry": 14
+              },
+              {
+                "fn": "F5",
+                "entry": 15
+              },
+              {
+                "fn": "F5",
+                "entry": 16
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The page's context adds the bed, its roles, nights, any waiting change and the days.",
+            "cites": [
+              {
+                "fn": "F8",
+                "entry": 0
+              },
+              {
+                "fn": "F8",
+                "entry": 1
+              },
+              {
+                "fn": "F8",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The overview page builds rows, alerts and the viewer's side. Its `locked_post` runs decline, undo or confirm-change and reports a `Refused` as an error.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 0
+              },
+              {
+                "fn": "F4",
+                "entry": 1
+              },
+              {
+                "fn": "F4",
+                "entry": 2
+              },
+              {
+                "fn": "F4",
+                "entry": 3
+              },
+              {
+                "fn": "F15",
+                "entry": 0
+              },
+              {
+                "fn": "F15",
+                "entry": 1
+              },
+              {
+                "fn": "F15",
+                "entry": 2
+              },
+              {
+                "fn": "F15",
+                "entry": 3
+              },
+              {
+                "fn": "F15",
+                "entry": 4
+              },
+              {
+                "fn": "F15",
+                "entry": 5
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`static/js/accommodation_confirm.js` counts the same overs in the browser from the map the page ships. It marks the Save button so the shared dialog can ask the LOC first.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 0
+              },
+              {
+                "fn": "F3",
+                "entry": 1
+              },
+              {
+                "fn": "F3",
+                "entry": 2
+              },
+              {
+                "fn": "F3",
+                "entry": 3
+              },
+              {
+                "fn": "F3",
+                "entry": 4
+              },
+              {
+                "fn": "F3",
+                "entry": 5
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The Blocks tab keeps beds consistent",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The Blocks tab edits blocks that nest, plus the tournament's total beds and nights that differ.",
+            "cites": [
+              {
+                "path": "core/forms/accommodation.py",
+                "start": 1,
+                "end": 521
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`_clean_tree` requires beds on a top-level block and rejects a parent that is being deleted or a cycle. It also caps each block by the nearest block around it that has its own beds, night by night.",
+            "cites": [
+              {
+                "fn": "F6",
+                "entry": 0
+              },
+              {
+                "fn": "F6",
+                "entry": 1
+              },
+              {
+                "fn": "F6",
+                "entry": 2
+              },
+              {
+                "fn": "F6",
+                "entry": 3
+              },
+              {
+                "fn": "F6",
+                "entry": 4
+              },
+              {
+                "fn": "F6",
+                "entry": 5
+              },
+              {
+                "fn": "F6",
+                "entry": 6
+              },
+              {
+                "fn": "F6",
+                "entry": 7
+              },
+              {
+                "fn": "F6",
+                "entry": 8
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`save_blocks` saves the kept blocks and deletes the removed ones, deepest first. Before deleting a block it moves its requests and people to the block around it. Last it syncs each role's block.",
+            "cites": [
+              {
+                "fn": "F7",
+                "entry": 0
+              },
+              {
+                "fn": "F7",
+                "entry": 1
+              },
+              {
+                "fn": "F7",
+                "entry": 2
+              },
+              {
+                "fn": "F7",
+                "entry": 3
+              },
+              {
+                "fn": "F7",
+                "entry": 4
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`block_formset` builds the formset and sets each form's depth and inner beds.",
+            "cites": [
+              {
+                "fn": "F13",
+                "entry": 0
+              },
+              {
+                "fn": "F13",
+                "entry": 1
+              },
+              {
+                "fn": "F13",
+                "entry": 2
+              },
+              {
+                "fn": "F13",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`static/js/accommodation_blocks.js` runs the same check as the form changes, from the page's data.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 0
+              },
+              {
+                "fn": "F2",
+                "entry": 1
+              },
+              {
+                "fn": "F2",
+                "entry": 2
+              },
+              {
+                "fn": "F2",
+                "entry": 3
+              },
+              {
+                "fn": "F2",
+                "entry": 4
+              },
+              {
+                "fn": "F2",
+                "entry": 5
+              },
+              {
+                "fn": "F2",
+                "entry": 6
+              },
+              {
+                "fn": "F2",
+                "entry": 7
+              },
+              {
+                "fn": "F2",
+                "entry": 8
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "When a tournament is copied, the blocks (nesting and default kept) and the roles that use them are copied, not the switch or the total.",
+            "cites": [
+              {
+                "path": "core/setup/copy_tournament.py",
+                "start": 159,
+                "end": 165
+              },
+              {
+                "path": "core/setup/copy_tournament.py",
+                "start": 537,
+                "end": 562
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "for built-in roles, only `description` was saved, and only when the source role had one.",
+            "cites": [
+              {
+                "path": "core/setup/copy_tournament.py",
+                "start": 509,
+                "end": 520
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "`beds_loc_only` is copied onto them as well, and the save always covers both fields. A commit message gives the reason: \"Copying a tournament now sets beds_loc_only on the target's built-in roles (the referee role and the permission roles) from the source role, as it already did for the other roles.\"",
+            "cites": [
+              {
+                "path": "core/setup/copy_tournament.py",
+                "start": 509,
+                "end": 520
+              },
+              {
+                "source": "S5"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "A change the LOC makes to a final bed waits, then settles",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "For a bed already confirmed, `_change` drops an unchanged change. A move to another block with the same nights is final at once with no e-mail. A change the LOC confirms alone is final at once. Otherwise the new nights and block take their beds from the save and wait.",
+            "cites": [
+              {
+                "path": "core/people/accommodation.py",
+                "start": 1,
+                "end": 934
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The international side can only \"Confirm now\" (`confirm_change`). Otherwise the change is final after `approval_hold_hours`. Either way \"Accommodation confirmed\" is sent again when the nights changed.",
+            "cites": [
+              {
+                "path": "core/people/accommodation_change.py",
+                "start": 1,
+                "end": 84
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The timed job `run_timed_work` now calls `settle_changes`.",
+            "cites": [
+              {
+                "path": "core/management/commands/generate_regular_notifications.py",
+                "start": 46,
+                "end": 50
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The new mail purpose `ACCOMMODATION_CONFIRMED` has a default text with a `${nights}` variable.",
+            "cites": [
+              {
+                "path": "core/mail/models.py",
+                "start": 398,
+                "end": 402
+              },
+              {
+                "path": "core/mail/texts.py",
+                "start": 107,
+                "end": 117
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The LOC can mail volunteers without `mail.send`",
+        "lines": [
+          {
+            "kind": "before",
+            "text": "the compose and recipients pages required `mail.send`, and a rule's `people` scope key also allowed volunteers.",
+            "cites": [
+              {
+                "path": "core/tests/access_matrix_declarations/general.py",
+                "start": 230,
+                "end": 235
+              },
+              {
+                "path": "core/mail/recipients.py",
+                "start": 196,
+                "end": 203
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "the new `_LocMailMixin` class overrides `has_required_role`, so bed confirmers of the local side (`confirm_side(...) == Side.LOCAL`) can also open the pages. Their scope has a separate `volunteers` key, and a rule saved before that key existed falls back to `people`.",
+            "cites": [
+              {
+                "path": "core/mail/compose_views.py",
+                "start": 86,
+                "end": 122
+              },
+              {
+                "path": "core/mail/recipients.py",
+                "start": 196,
+                "end": 203
+              },
+              {
+                "path": "core/forms/mail.py",
+                "start": 25,
+                "end": 60
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The authors say: \"The LOC may send to several volunteers at once, without sign-off (dbscoach, 17 Dec 2026)\".",
+            "cites": [
+              {
+                "source": "S22"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Without `mail.send`, saving a draft or scheduling a send raises `PermissionDenied`. The send ends on the same page rather than in Outgoing messages.",
+            "cites": [
+              {
+                "path": "core/mail/compose_views.py",
+                "start": 562,
+                "end": 566
+              },
+              {
+                "path": "core/mail/compose_views.py",
+                "start": 646,
+                "end": 651
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "A `?bed_moved=` link prefills a message to a volunteer whose bed moved block.",
+            "cites": [
+              {
+                "path": "core/mail/compose_views.py",
+                "start": 247,
+                "end": 268
+              },
+              {
+                "path": "core/people/accommodation_change.py",
+                "start": 1,
+                "end": 84
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Travel proofs are private and erased at the end",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The audit log masks the request's notes, times, link and change note, and the proof file's name.",
+            "cites": [
+              {
+                "path": "core/models/__init__.py",
+                "start": 341,
+                "end": 368
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Archiving deletes every proof of travel and blanks the note and times of people who did not tick \"Retain my data\".",
+            "cites": [
+              {
+                "path": "core/people/retention.py",
+                "start": 1,
+                "end": 115
+              },
+              {
+                "path": "core/people/accommodation.py",
+                "start": 1,
+                "end": 934
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The new `prepare_accommodation_rollback` command is a dry run unless `--apply` is given. When applied, it removes proofs, links and notes but keeps the bookings.",
+            "cites": [
+              {
+                "path": "core/management/commands/prepare_accommodation_rollback.py",
+                "start": 1,
+                "end": 68
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "review",
+        "heading": "Review points",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "`confirm` compares `override` with `\"; \".join(lines)` exactly. Check that the JS lines in `accommodation_confirm.js` and the server's `Ledger.over` lines stay identical, or the LOC is asked twice.",
+            "cites": [
+              {
+                "fn": "F11",
+                "entry": 0
+              },
+              {
+                "fn": "F3",
+                "entry": 0
+              },
+              {
+                "fn": "F3",
+                "entry": 1
+              },
+              {
+                "fn": "F3",
+                "entry": 2
+              },
+              {
+                "fn": "F3",
+                "entry": 3
+              },
+              {
+                "fn": "F3",
+                "entry": 4
+              },
+              {
+                "fn": "F3",
+                "entry": 5
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`_clean_tree` skips a night whose check equals the usual check. Check that this cannot hide a night whose own cap is lower than its parent's.",
+            "cites": [
+              {
+                "fn": "F6",
+                "entry": 6
+              },
+              {
+                "fn": "F6",
+                "entry": 7
+              },
+              {
+                "fn": "F6",
+                "entry": 8
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`save_blocks` re-points `block`, `change_block` and `accommodation_block` before `block.delete()`. Check the order against the delete rules in migration `0013_accommodation`.",
+            "cites": [
+              {
+                "fn": "F7",
+                "entry": 2
+              },
+              {
+                "fn": "F7",
+                "entry": 3
+              },
+              {
+                "path": "core/migrations/0013_accommodation.py",
+                "start": 1,
+                "end": 152
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`has_required_role` in `_LocMailMixin` now lets the LOC in, and `_scope` gives it `volunteers`. Check that teams, referees and accounts are still limited to `mail.send` holders.",
+            "cites": [
+              {
+                "path": "core/mail/compose_views.py",
+                "start": 86,
+                "end": 122
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`delete_proofs` runs inside `blank_unretained_people`, and the rollback command locks tournaments with `refuse_archived=False`. Check that archived tournaments are covered both ways.",
+            "cites": [
+              {
+                "path": "core/people/retention.py",
+                "start": 1,
+                "end": 115
+              },
+              {
+                "path": "core/management/commands/prepare_accommodation_rollback.py",
+                "start": 1,
+                "end": 68
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "other",
+        "heading": "Other changes",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "Migration `0013_accommodation` adds the fields and models and gives NOT NULL columns on existing tables a database default. It ends with `set_delete_actions`.",
+            "cites": [
+              {
+                "path": "core/migrations/0013_accommodation.py",
+                "start": 1,
+                "end": 152
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The new models are `AccommodationBlock`, `AccommodationRequest` and `ProofFile`, and a `post_delete` receiver removes the stored file.",
+            "cites": [
+              {
+                "path": "core/people/accommodation_models.py",
+                "start": 1,
+                "end": 178
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The models are registered in `core/models/__init__.py`, which also adds the activity tags.",
+            "cites": [
+              {
+                "path": "core/models/__init__.py",
+                "start": 58,
+                "end": 62
+              },
+              {
+                "path": "core/activity/tags.py",
+                "start": 227,
+                "end": 233
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The tournament export lists the new settings and models as left out.",
+            "cites": [
+              {
+                "path": "core/setup/tournament_export.py",
+                "start": 109,
+                "end": 115
+              },
+              {
+                "path": "core/setup/tournament_export.py",
+                "start": 201,
+                "end": 207
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "A retracted application now deletes its request and proof files.",
+            "cites": [
+              {
+                "path": "core/people/retract.py",
+                "start": 33,
+                "end": 58
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "A new \"Bed blocks to check\" to-do shows the LOC beds whose block no longer matches the roles.",
+            "cites": [
+              {
+                "path": "core/people/todo.py",
+                "start": 80,
+                "end": 84
+              },
+              {
+                "path": "core/people/todo.py",
+                "start": 441,
+                "end": 468
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The Accept dialog gets a block picker. Group approvers are offered the roles the applicant wished for, and `prefilled_roles` takes `every_wish`.",
+            "cites": [
+              {
+                "path": "core/people/applications.py",
+                "start": 281,
+                "end": 300
+              },
+              {
+                "path": "core/people/applications.py",
+                "start": 381,
+                "end": 410
+              },
+              {
+                "path": "core/people/applications.py",
+                "start": 449,
+                "end": 500
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`VolunteerRoleForm` shows `beds_loc_only` only in the international approval mode. `VolunteerForm` warns after a role change leaves a bed astray.",
+            "cites": [
+              {
+                "path": "core/forms/volunteer.py",
+                "start": 153,
+                "end": 170
+              },
+              {
+                "path": "core/forms/volunteer.py",
+                "start": 383,
+                "end": 390
+              },
+              {
+                "path": "core/forms/volunteer.py",
+                "start": 771,
+                "end": 780
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The application rules form gains optional `availability_days_before` and `availability_days_after`, which become 0 when empty.",
+            "cites": [
+              {
+                "path": "core/forms/application_rules.py",
+                "start": 21,
+                "end": 65
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Availability bounds now use `availability_days`.",
+            "cites": [
+              {
+                "path": "core/people/availability.py",
+                "start": 23,
+                "end": 50
+              },
+              {
+                "path": "core/people/availability.py",
+                "start": 210,
+                "end": 235
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Access-matrix declarations cover the new pages, and `test_archive.py` classifies the rollback command.",
+            "cites": [
+              {
+                "path": "core/tests/access_matrix_declarations/accommodation.py",
+                "start": 1,
+                "end": 38
+              },
+              {
+                "path": "core/tests/test_archive.py",
+                "start": 483,
+                "end": 490
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Commit messages also record changes to the deploy and data-protection docs, such as the notes for going back by rolling forward.",
+            "cites": [
+              {
+                "source": "S13"
+              },
+              {
+                "source": "S14"
+              },
+              {
+                "source": "S15"
+              },
+              {
+                "source": "S16"
+              },
+              {
+                "source": "S17"
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The views in `core/views/accommodation.py` appear here only through their level-1 entries, because their diff is not shown.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 0
+              },
+              {
+                "fn": "F4",
+                "entry": 1
+              },
+              {
+                "fn": "F4",
+                "entry": 2
+              },
+              {
+                "fn": "F4",
+                "entry": 3
+              },
+              {
+                "fn": "F5",
+                "entry": 0
+              },
+              {
+                "fn": "F5",
+                "entry": 1
+              },
+              {
+                "fn": "F5",
+                "entry": 2
+              },
+              {
+                "fn": "F5",
+                "entry": 3
+              },
+              {
+                "fn": "F5",
+                "entry": 4
+              },
+              {
+                "fn": "F5",
+                "entry": 5
+              },
+              {
+                "fn": "F5",
+                "entry": 6
+              },
+              {
+                "fn": "F5",
+                "entry": 7
+              },
+              {
+                "fn": "F5",
+                "entry": 8
+              },
+              {
+                "fn": "F5",
+                "entry": 9
+              },
+              {
+                "fn": "F5",
+                "entry": 10
+              },
+              {
+                "fn": "F5",
+                "entry": 11
+              },
+              {
+                "fn": "F5",
+                "entry": 12
+              },
+              {
+                "fn": "F5",
+                "entry": 13
+              },
+              {
+                "fn": "F5",
+                "entry": 14
+              },
+              {
+                "fn": "F5",
+                "entry": 15
+              },
+              {
+                "fn": "F5",
+                "entry": 16
+              },
+              {
+                "fn": "F8",
+                "entry": 0
+              },
+              {
+                "fn": "F8",
+                "entry": 1
+              },
+              {
+                "fn": "F8",
+                "entry": 2
+              },
+              {
+                "fn": "F9",
+                "entry": 0
+              },
+              {
+                "fn": "F9",
+                "entry": 1
+              },
+              {
+                "fn": "F9",
+                "entry": 2
+              },
+              {
+                "fn": "F9",
+                "entry": 3
+              },
+              {
+                "fn": "F9",
+                "entry": 4
+              },
+              {
+                "fn": "F9",
+                "entry": 5
+              },
+              {
+                "fn": "F9",
+                "entry": 6
+              },
+              {
+                "fn": "F9",
+                "entry": 7
+              },
+              {
+                "fn": "F14",
+                "entry": 0
+              },
+              {
+                "fn": "F14",
+                "entry": 1
+              },
+              {
+                "fn": "F14",
+                "entry": 2
+              },
+              {
+                "fn": "F14",
+                "entry": 3
+              },
+              {
+                "fn": "F15",
+                "entry": 0
+              },
+              {
+                "fn": "F15",
+                "entry": 1
+              },
+              {
+                "fn": "F15",
+                "entry": 2
+              },
+              {
+                "fn": "F15",
+                "entry": 3
+              },
+              {
+                "fn": "F15",
+                "entry": 4
+              },
+              {
+                "fn": "F15",
+                "entry": 5
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "leftOut": [
+      "core/tests/test_accommodation.py",
+      "core/tests/test_accommodation_change.py",
+      "core/tests/test_accommodation_rollback.py",
+      "core/tests/test_application_screens.py",
+      "core/tests/test_applications.py",
+      "core/tests/test_approval_rules.py",
+      "core/tests/test_archive_lock.py",
+      "core/tests/test_audit_migrations.py",
+      "core/tests/test_no_db_only.py",
+      "core/tests/test_reachability.py",
+      "core/tests/test_volunteer_mail_texts.py",
+      "core/tournament_urls.py",
+      "core/views/accommodation.py",
+      "core/views/applications.py",
+      "core/views/people.py",
+      "core/views/person_page.py",
+      "core/views/tournament.py",
+      "core/web/context_processors.py",
+      "core/web/nav_sections.py",
+      "docker-compose.portainer.yml",
+      "docs/GLOSSARY.md",
+      "docs/data-protection.md",
+      "docs/deploy.md",
+      "static/css/rcj-pages.css",
+      "static/js/accommodation_blocks.js",
+      "static/js/accommodation_confirm.js",
+      "static/js/nights_picker.js",
+      "templates/_role_ticks.html",
+      "templates/mail/compose.html",
+      "templates/people/_accept_dialog.html",
+      "templates/people/_block_pick.html",
+      "templates/people/_night_beds.html",
+      "templates/people/_nights_picker.html",
+      "templates/people/accommodation.html",
+      "templates/people/accommodation_blocks.html",
+      "templates/people/accommodation_confirm.html",
+      "templates/people/volunteer_accommodation.html",
+      "templates/people/volunteer_form.html",
+      "templates/tournament/archive_confirm.html",
+      "tests/browser/test_accommodation.py",
+      "tests/browser/test_people.py",
+      "tests/test_urls.py"
+    ]
+  },
+  "stats": {
+    "calls": 2,
+    "cached": 0,
+    "frozen": 0,
+    "cost": 0.662292
+  }
+}

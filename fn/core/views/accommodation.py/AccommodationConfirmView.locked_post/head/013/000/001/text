@@ -1,0 +1,1 @@
+context = get_context_data(ask=exc.lines)

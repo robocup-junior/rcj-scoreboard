@@ -1,0 +1,1 @@
+done = confirm(bed, nights, form.block_id)

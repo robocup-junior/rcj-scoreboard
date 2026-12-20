@@ -1,0 +1,1 @@
+return _change if state == State.CONFIRMED
