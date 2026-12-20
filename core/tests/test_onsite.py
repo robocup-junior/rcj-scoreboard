@@ -8,6 +8,7 @@ import datetime
 import zoneinfo
 
 import pytest
+from django.db import connection
 from django.urls import reverse
 
 from core.forms.join import VolunteerForm as JoinForm
@@ -26,7 +27,7 @@ from core.people.onsite import (
 )
 from core.people.onsite_models import Checkin, CheckinPoint, VoucherIssue
 from core.setup.copy_tournament import copy_setup
-from core.tests.factories import PersonFactory, TournamentFactory
+from core.tests.factories import PersonFactory, TournamentFactory, UserFactory, make_applicant
 from core.tests.person_page_helpers import opened_page, person_url, post_person_page
 from core.tests.retract_helpers import make_volunteer, signed_in
 from core.tests.volunteer_form_helpers import TICK
@@ -397,3 +398,30 @@ def test_the_copied_setup_has_the_points_but_nobody_checked_in(tour, volunteer):
     [copied] = target.checkin_points.all()
     assert (copied.name, copied.day) == ("Training", None)  # its day is not in the target
     assert not copied.checkins.exists()
+
+
+def test_the_join_form_starts_from_an_approved_volunteers_dietary_answers(client, tour):
+    volunteer = make_applicant(
+        tournament=tour, user=UserFactory(), status="approved", referee=False
+    )
+    volunteer.dietary, volunteer.dietary_note = ["vegan"], "no nuts"
+    volunteer.save()
+    link = JoinLink.create_for(tour, label="Helpers")
+    client.force_login(volunteer.user)
+    response = client.get(reverse("core:join_code", args=[link.code]))
+    assert response.status_code == 200, response.get("Location")
+    form = response.context["form"]
+    assert (form.initial["dietary"], form.initial["dietary_note"]) == (["vegan"], "no nuts")
+
+
+def test_the_database_deletes_on_site_rows_with_the_person_for_the_previous_release(
+    tour,
+):
+    volunteer = PersonFactory(tournament=tour)
+    point = CheckinPoint.objects.create(tournament=tour, name="Gate")
+    Checkin.objects.create(point=point, person=volunteer, day=tour.start_date)
+    VoucherIssue.objects.create(person=volunteer, day=tour.start_date)
+    with connection.cursor() as cursor:  # no Django collector, as the previous release deletes
+        cursor.execute("DELETE FROM core_person WHERE id = %s", [volunteer.pk])
+    assert not Checkin.objects.exists()
+    assert not VoucherIssue.objects.exists()
