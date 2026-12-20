@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING
 
 from core.people.approval_models import ApprovalMode
 from core.roles import ROLES, Cap, Sport
+from core.tests.access_matrix_rescue_judge import RESCUE_JUDGE_CAPABILITIES
+from core.tests.access_matrix_rules import CapabilityRule
 
 if TYPE_CHECKING:
     from core.tests.access_matrix_helpers import Caller, Route, World
@@ -77,24 +79,8 @@ INTERVIEW_PK_ROUTES = frozenset(
 )
 
 
-@dataclass(frozen=True)
-class CapabilityRule:
-    """Reviewed route policy, independent of the view declaration being tested."""
-
-    get: Cap
-    scope: str | None = "league"  # URL/object league, a fixed sport, or tournament-wide
-    post: Cap | None = None
-
-    def cap(self, method: str) -> Cap:
-        return self.get if method == "GET" else (self.post or self.get)
-
-
 # Pin every capability route: changing a view must not change its own expected access.
 # Keep these literal policies separate from required_caps / capability_sport on the views.
-JUDGE_PAGES = (  # the url names after ``stage_run_judge_`` (a name split here is not a list for ruff)
-    "start scoring review map_png team_photo robot_photo draft preview "
-    "advance no_show sign unsign_captain submit"
-)
 CAPABILITIES = {
     "tournament:edit": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:schedule_settings": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
@@ -370,8 +356,6 @@ CAPABILITIES = {
     "rescue:rule_set_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_rules": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_rescore": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
-    "rescue:stage_judge_screen": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
-    "rescue:stage_judge_screen_data": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_map_element_types": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_map_element_type_new": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_map_element_type_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
@@ -436,13 +420,7 @@ CAPABILITIES = {
     "rescue:stage_technical_challenge": CapabilityRule(Cap.RESULTS_ENTER, "league"),
     "rescue:stage_map_save_as": CapabilityRule(Cap.TOURNAMENT_MAPS_COPY, "league"),
     "rescue:stage_maps_pdf": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
-    # The judge pages of a Line or Maze run (the seated judge gets in too: judge_views tests).
-    **{
-        f"rescue:stage_run_judge_{name}": CapabilityRule(Cap.RESULTS_ENTER, "league")
-        for name in JUDGE_PAGES.split()
-    },
-    "rescue:stage_run_reopen": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
-    "rescue:stage_run_judge": CapabilityRule(Cap.RESULTS_ENTER, "league"),
+    **RESCUE_JUDGE_CAPABILITIES,
     "rescue:stage_run_judge_simulation": CapabilityRule(Cap.RESULTS_ENTER, "league"),
     "rescue:stage_run_judge_maze": CapabilityRule(Cap.RESULTS_ENTER, "league"),
     "rescue:stage_run_inspection_confirm": CapabilityRule(Cap.RESULTS_ENTER, "league"),
