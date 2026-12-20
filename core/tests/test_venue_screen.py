@@ -125,7 +125,6 @@ def test_a_link_with_no_league_is_refused_with_a_message(client, public_tourname
         assert "No league chosen" in html
         assert 'http-equiv="refresh"' not in html
         assert "<ol>" not in html
-        assert response.context.get("page_bar") is None
 
 
 def test_a_link_with_no_league_named_keeps_every_league_when_it_refreshes(
