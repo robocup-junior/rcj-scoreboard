@@ -144,8 +144,6 @@ def test_archiving_in_the_django_admin_blanks_too_and_says_so(admin_client, tour
         "external_ref": "{}",
     }
     url = reverse("admin:core_tournament_change", args=[tournament.pk])
-    assert "Unarchiving brings none of it back." in admin_client.get(url).content.decode()
-
     response = admin_client.post(url, data, follow=True)
     assert response.redirect_chain, response.content.decode()[:2000]
     _assert_blanked(plain)
@@ -156,6 +154,12 @@ def test_archiving_in_the_django_admin_blanks_too_and_says_so(admin_client, tour
         'Blanked the personal details of 1 volunteer who did not tick "Retain my data". '
         "Deleted 1 unsent application draft.",
     ) in said
+
+    del data["is_archived"]
+    admin_client.post(url, data, follow=True)
+    tournament.refresh_from_db()
+    assert not tournament.is_archived
+    _assert_blanked(plain)  # unarchiving brings none of it back
 
 
 def test_a_field_added_to_the_blanked_ones_is_looked_for_too(monkeypatch, tournament):
