@@ -353,7 +353,9 @@ def test_wiring_a_loop_to_a_new_group_grows_its_tile_so_the_preview_is_accepted(
     with page.expect_response(PREVIEW) as preview:
         block.get_by_role("button", name="Connect").click()
     dialog.get_by_role("button", name="Done").click()
-    assert api(page, tile_h) == once + 1  # the heading row of a group drawn per stretch
+    page.wait_for_function(  # the heading row of a group drawn per stretch
+        f"() => {{ const a = window.RCJDesigner.App.api; return {tile_h} === {once + 1}; }}"
+    )
     assert preview.value.status == 200, preview.value.text()  # the server accepts the arrangement
     preview.value.finished()
     expect(page.locator("#jd-save")).to_have_text("Save judge screen")
