@@ -11,13 +11,16 @@ from django.shortcuts import redirect, render
 
 from core.concurrency import Stale, check_token
 
+NOTE_MAX = 2000
+
 
 class TeamDecision(forms.Form):
     decision = forms.ChoiceField(widget=forms.RadioSelect, label="What carries forward?")
+    # Its length is checked only for a kept note: the field starts out as the whole comment,
+    # which may be longer, and is not saved for any other decision.
     note = forms.CharField(
-        widget=forms.Textarea(attrs={"rows": 3, "class": "form-control"}),
+        widget=forms.Textarea(attrs={"rows": 3, "class": "form-control", "maxlength": NOTE_MAX}),
         required=False,
-        max_length=2000,
     )
 
     def __init__(self, data, *, team, conditions, review, words, marked=False, comment=""):
@@ -44,8 +47,14 @@ class TeamDecision(forms.Form):
 
     def clean(self):
         data = super().clean()
-        if data.get("decision") == "note" and "note" in data and not data["note"]:
-            self.add_error("note", f"Write the note the next {self.readers} should see.")
+        if data.get("decision") == "note" and "note" in data:
+            if not data["note"]:
+                self.add_error("note", f"Write the note the next {self.readers} should see.")
+            elif len(data["note"]) > NOTE_MAX:
+                self.add_error(
+                    "note",
+                    f"Keep the note to {NOTE_MAX} characters (it has {len(data['note'])}).",
+                )
         return data
 
     def save(self, occasion, user):

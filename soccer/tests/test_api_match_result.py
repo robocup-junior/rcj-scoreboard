@@ -234,6 +234,7 @@ def test_same_key_replay_returns_the_stored_response(submit, token, extra):
             {"home_confirmed": True, "away_confirmed": False},
         ),
         ({"actual_modules": _modules_report(OLD_MAC)}, {"actual_modules": _modules_report()}),
+        ({"comment": "Loose bumper"}, {"comment": "Loose bumper", "comment_teams": [1]}),
     ],
 )
 def test_same_key_different_payload_is_409_reuse(submit, first, second):
@@ -249,6 +250,9 @@ def test_same_key_different_payload_is_409_reuse(submit, first, second):
         (_legacy_request_hash(2, 1, ""), {}, True),
         (_legacy_request_hash(2, 1, ""), {"home_confirmed": True}, False),
         (_request_hash(2, 1, "", False, False), {"actual_modules": _modules_report()}, True),
+        (_request_hash(2, 1, "", False, False), {"comment_teams": []}, True),
+        (_request_hash(2, 1, "", False, False), {"comment_teams": [1]}, False),
+        (_legacy_request_hash(2, 1, ""), {"comment_teams": [1]}, False),
     ],
 )
 def test_historical_hash_shapes(submit, token, stored_hash, extra, replayed):
@@ -442,6 +446,16 @@ def test_own_committed_but_unrecorded_write_is_recovered(submit, match, token, s
     assert body["propagation_failed"] is True
     token.refresh_from_db()
     assert token.consumed_at is not None
+
+
+@pytest.mark.parametrize("marked, recovered", [("away", True), ("home", False)])
+def test_recovery_needs_the_saved_comment_marks(submit, match, token, scorer, marked, recovered):
+    _complete(match, scorer, comment="Loose bumper", comment_about_away=True)
+    team = match.away_team_id if marked == "away" else match.home_team_id
+    resp = submit(comment="Loose bumper", comment_teams=[team])
+    assert (resp.status_code == 200) is recovered
+    token.refresh_from_db()
+    assert (token.consumed_at is not None) is recovered
 
 
 def test_recovery_still_records_a_committed_result_after_archive(

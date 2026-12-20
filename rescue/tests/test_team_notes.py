@@ -98,6 +98,25 @@ def test_nothing_from_the_run_shows_no_note(committee, scored):
     assert scored.note_reviews.get().note == ""
 
 
+def test_a_long_comment_only_limits_a_kept_note(committee, scored):
+    long = "The robot lost a wheel. " * 100
+    run = _simulation_run(
+        scored.stage,
+        team=TeamFactory(league=scored.stage.league),
+        status=RescueRun.Status.SCORED,
+        comment=long,
+    )
+
+    response = committee.post(review_url(run), decision(run, "note", long, review_revision=""))
+    assert response.status_code == 200
+    assert "Keep the note to 2000 characters" in response.content.decode()
+    assert not run.note_reviews.exists()
+
+    response = committee.post(review_url(run), decision(run, "none", long, review_revision=""))
+    assert response.status_code == 302
+    assert run.note_reviews.get().note == ""
+
+
 def test_stale_run_is_refused(committee, scored):
     stale = decision(scored, review_revision="")
     scored.comment = "Changed while the committee read it."
