@@ -27,7 +27,6 @@
   const J = (root.RCJJudge = root.RCJJudge || {});
   const M = () => J.Model;
 
-  const SCORE = ["set", "add", "raise"];
   const EVENT = ["advance", "back", "switch"];
   const LOOP = { stretches: "stretch", tiles: "tile", once: "once" };
 

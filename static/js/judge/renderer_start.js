@@ -31,15 +31,20 @@
     return key === "team" ? photo(run.team_photo, "Team photo") : photo(run.robot_photo, "Robot photo");
   }
 
+  // A card that blocks the run: red head, what is wrong, who fixes it, and Check again.
+  function blockedCard(ctx, title, badge, body, lines, again) {
+    return `<div class="rj-card is-bad"><h3>${title} ${pill(badge, "danger")}</h3>${body}${lines}${btn(ctx, "Check again", again, "rj-main", { always: true })}</div>`;
+  }
+
   function checkCard(ctx, key, title) {
     const st = (ctx.s.start.checks || {})[key];
     const body = checkBody(ctx, key);
     const act = (a) => ({ a, k: key });
     if (photoMissing(ctx.run, key)) {
-      return `<div class="rj-card is-bad"><h3>${title} ${pill("✕ No photo", "danger")}</h3>${body}<p><b>The run is blocked.</b> Ask the inspection desk to add the photo, then press Check again.</p>${btn(ctx, "Check again", { a: "insp-again" }, "rj-main", { always: true })}</div>`;
+      return blockedCard(ctx, title, "✕ No photo", body, `<p><b>The run is blocked.</b> Ask the inspection desk to add the photo, then press Check again.</p>`, { a: "insp-again" });
     }
     if (st === "bad") {
-      return `<div class="rj-card is-bad"><h3>${title} ${pill("✕ Not correct", "danger")}</h3>${body}<p><b>${esc((ctx.s.start.reasons || {})[key] || "")}</b></p><p><b>The run is blocked.</b> Ask the registration desk to fix it, then press Check again. A judge cannot override this.</p>${btn(ctx, "Check again", act("check-again"), "rj-main", { always: true })}</div>`;
+      return blockedCard(ctx, title, "✕ Not correct", body, `<p><b>${esc((ctx.s.start.reasons || {})[key] || "")}</b></p><p><b>The run is blocked.</b> Ask the registration desk to fix it, then press Check again. A judge cannot override this.</p>`, act("check-again"));
     }
     if (ctx.s.ui && ctx.s.ui.asking === key) {
       const reasons = REASONS[key].map((text, i) => btn(ctx, esc(text), { a: "check-bad", k: key, i }, "rj-wide")).join("");

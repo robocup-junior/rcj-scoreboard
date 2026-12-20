@@ -137,10 +137,7 @@
 .rj-x { align-self: stretch; flex: none; width: 44px; min-height: 0; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--ink-2); font-size: 18px; line-height: 1; }
 .rj-x:hover { background: var(--surface-2); color: var(--ink); }
 .rj-x:disabled { background: none; border: 0; color: var(--ink-2); opacity: 0.5; }
-/* the stretch heading of a group: previous, the stretches, next */
-.rj-nav { margin-bottom: 4px; }
-.rj-nav .rj-gh { margin: 0; flex: none; }
-.rj-nav .rj-note { margin-top: 0; }
+/* the stretch heading of a group: a row of the stretches */
 .rj-navrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .rj-navrow .rj-sq { flex: none; }
 .rj-rounds { flex: 1; display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
