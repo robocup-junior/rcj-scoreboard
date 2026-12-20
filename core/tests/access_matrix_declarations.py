@@ -369,6 +369,7 @@ CAPABILITIES = {
     "rescue:stage_map_element_type_new": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_map_element_type_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:map_tiles": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:map_tiles_pdf": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:map_tile_new": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:map_tile_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:map_tile_preview": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),

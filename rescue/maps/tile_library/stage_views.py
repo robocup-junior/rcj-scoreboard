@@ -9,11 +9,13 @@ writes one summary entry (:mod:`rescue.maps.tile_library.stage_tiles`).
 from __future__ import annotations
 
 from functools import cached_property
+from urllib.parse import urlencode
 
 from django.contrib import messages
-from django.http import Http404, HttpResponseBadRequest
+from django.http import Http404, HttpResponse, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
+from django.utils.http import content_disposition_header
 from django.views import View
 from django.views.generic import FormView, TemplateView
 
@@ -21,9 +23,9 @@ from core.archive_views import TournamentLockedPostMixin
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
 from core.roles import Cap
 from core.web.library_copy import update_plan_text
-from core.web.saved_filters import filter_bar_context, resolve_filters
+from core.web.saved_filters import ONCE_PARAM, filter_bar_context, resolve_filters
 from rescue.constants import RESCUE_STAGE_TYPE_LINE
-from rescue.maps.tile_library import drawing, library, sets, stage_tiles
+from rescue.maps.tile_library import drawing, library, sets, stage_tiles, tile_set_pdf
 from rescue.maps.tile_library.views import (
     IMAGE_URL,
     KINDS,
@@ -31,6 +33,7 @@ from rescue.maps.tile_library.views import (
     filter_spec,
     preview_response,
     preview_svg,
+    read_picture,
     relabel_response,
     shown_designs,
 )
@@ -150,6 +153,9 @@ class StageTilesView(StageTilesMixin, TemplateView):
             relink=sum(1 for r in rows if r["lost"]),
             rules_name=link.rule_set.name if link else "",
             new_url=self.page_url("rescue:map_tile_new"),
+            pdf_url=f"{self.page_url('rescue:map_tiles_pdf')}?"
+            # every field is named, so an emptied one is not read as "not asked" (the start label)
+            + urlencode({**dict.fromkeys(spec.fields, ""), **state.raw, ONCE_PARAM: 1}),
             tabs_label="Map builder",
             **filter_bar_context(
                 spec,
@@ -262,3 +268,18 @@ class StageTilePreviewView(LineStageMixin, View):
         if self.line_stage is None:
             raise Http404
         return preview_response(request)
+
+
+class StageTilesPdfView(StageTilesView):
+    """The tiles the tab shows (same filter) as a PDF to print, each drawn to scale."""
+
+    def get(self, request, *args, **kwargs):
+        _spec, state, _known = self.spec_and_state()
+        shown = shown_designs(stage_tiles.rows(self.line_stage), state.values)
+        response = HttpResponse(
+            tile_set_pdf.render(shown, read_picture), content_type="application/pdf"
+        )
+        response["Content-Disposition"] = content_disposition_header(
+            as_attachment=True, filename=f"line-tiles-{self.line_stage.pk}.pdf"
+        )
+        return response

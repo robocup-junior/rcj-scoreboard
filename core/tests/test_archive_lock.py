@@ -347,6 +347,7 @@ LOCKED = frozenset(
         "rescue:stage_map_element_type_new",
         "rescue:stage_map_element_type_edit",
         "rescue:map_tiles",
+        "rescue:map_tiles_pdf",
         "rescue:map_tile_new",
         "rescue:map_tile_edit",
         "rescue:map_tile_preview",
