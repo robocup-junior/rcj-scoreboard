@@ -11,7 +11,8 @@ interview templates and each league's interview (settings and rubric), the role
 list (names, descriptions, sports, leagues, permission sets, the referee mark, which roles are
 defaults), and the qualifications with what each role asks for (never anyone's values).
 Dates map by day index (the source's day 1 is the target's day 1); a window or block on
-a day the target does not have is dropped and reported.
+a day the target does not have is dropped and reported. A check-in point on such a day is not
+dropped: it becomes a point on any day, and nothing is reported.
 
 NEVER copied (a test pins this): teams and their contacts, referees, volunteers and their
 requests, who holds which role, memberships, matches, runs, maps, submissions, sent mail,
@@ -480,12 +481,7 @@ def _copy_checkin_points(source, target, shift, report) -> None:
     not have is on any day."""
     for point in source.checkin_points.all():
         CheckinPoint.objects.create(
-            tournament=target,
-            source=point.source,
-            name=point.name,
-            daily=point.daily,
-            day=shift(point.day) if point.day else None,
-            position=point.position,
+            **_values(point, tournament_id=target.pk, day=shift(point.day) if point.day else None)
         )
         report.add("check-in points")
 

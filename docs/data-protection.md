@@ -230,8 +230,11 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     tournaments they worked at, their availability, their custom qualifications and the warnings kept with their decisions
     (they quote the age, the level and the qualification values). Kept: the
     name, the sign-in account, the status and roles, the referee record and its matches, the
-    decisions and comments on the application, the Cvent registration, and the two answers. Match records do not
-    change. Archiving also deletes every application draft of the tournament that nobody sent,
+    decisions and comments on the application, the Cvent registration, the check-ins on site
+    and the food vouchers collected, and the two answers. A database trigger also clears the
+    dietary answers when a tournament changes to archived, even when something other than the
+    app writes the change. Match records do not change. Archiving also deletes every
+    application draft of the tournament that nobody sent,
     with "Retain my data" ticked or not: a draft was never sent, so its tick was never given.
     The archive page says how many volunteers it will blank and how many drafts it will
     delete, and the message after archiving says how many it did. Archiving in the Django
