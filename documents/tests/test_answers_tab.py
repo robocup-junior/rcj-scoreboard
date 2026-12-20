@@ -163,9 +163,10 @@ def test_the_question_search_and_the_document_filter(client, tournament, host, s
 def test_cards_are_ordered_by_league_then_document_and_the_league_filter_works(
     client, tournament, host, soccer
 ):
-    rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue", order=0)
+    # Move soccer off its sequence `order` first: it may be 0, which rescue takes.
     soccer.order = 1
     soccer.save()
+    rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue", order=0)
     for league, name in ((soccer, "B doc"), (soccer, "A doc"), (rescue, "Z doc")):
         DocumentFactory(league=league, name=name, blocks=[_block("b", "Blk", _choice("q", "Q"))])
     cards = client.get(_url(tournament)).context["cards"]

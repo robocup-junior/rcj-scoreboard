@@ -31,7 +31,7 @@ from core.models.league import (
     default_tiebreak_order,
     validate_tiebreak_order,
 )
-from core.models.screens import Screen, ScreenConfig, ScreenGroup
+from core.models.screens import HiddenReadyDisplay, Screen, ScreenConfig, ScreenGroup
 from core.models.stage import PlaceOverride, QualifyOverride, Stage, StageEntry, StageRound
 from core.models.team import (
     ContactKind,
@@ -63,9 +63,13 @@ __all__ = [
     "CalendarExportLink",
     "ContactKind",
     "CustomBadge",
+    "Enquiry",
+    "EnquiryMailbox",
+    "EnquiryMessage",
     "EventCategory",
     "Field",
     "FieldType",
+    "HiddenReadyDisplay",
     "JoinLink",
     "League",
     "LeagueScoring",
@@ -81,12 +85,15 @@ __all__ = [
     "PendingToast",
     "Person",
     "PersonAvailability",
+    "PersonQualification",
     "PlaceOverride",
+    "Qualification",
     "QualifyOverride",
     "RegionAdmin",
     "ReminderRule",
     "Role",
     "RoleAssignment",
+    "RoleRequirement",
     "Screen",
     "ScreenConfig",
     "ScreenGroup",
@@ -146,6 +153,7 @@ audit_register(Field, tournament="tournament", m2m_fields={"leagues"})
 audit_register(ScreenConfig, tournament="tournament", m2m_fields={"leagues"})
 audit_register(ScreenGroup, tournament="tournament", m2m_fields={"configs"})
 audit_register(Screen, tournament="tournament", m2m_fields={"configs"})
+audit_register(HiddenReadyDisplay, tournament="tournament")
 # The code is a credential, so it never reaches the log.
 audit_register(JoinLink, tournament="tournament", exclude_fields=["code"], m2m_fields={"roles"})
 audit_register(Tournament, tournament="self", m2m_fields={"default_roles"})
@@ -159,6 +167,7 @@ audit_register_site(OrganizerRequest)
 
 # Bare imports so migration autodetection sees models living in feature modules.
 from core.badges.models import BadgeKind, BadgeLayout, CustomBadge  # noqa: E402
+from core.enquiries.models import Enquiry, EnquiryMailbox, EnquiryMessage  # noqa: E402
 from core.ical.models import (  # noqa: E402
     CalendarExportLink,
 )
@@ -172,6 +181,13 @@ from core.notifications.models import (  # noqa: E402
     ReminderRule,
     TeamFollow,
 )
+from core.people.approval_models import (  # noqa: E402
+    ApplicationDecision,
+    ApplicationDraft,
+    ApprovalGroup,
+    ApprovalGroupMember,
+    PersonComment,
+)
 from core.people.models import (  # noqa: E402
     ApplicationMarker,
     Person,
@@ -179,6 +195,11 @@ from core.people.models import (  # noqa: E402
     Role,
     RoleAssignment,
     VolunteerEvent,
+)
+from core.people.qualifications import (  # noqa: E402
+    PersonQualification,
+    Qualification,
+    RoleRequirement,
 )
 from core.shorturl import ShortLink  # noqa: E402
 from core.standings_pdf.models import StandingsTemplate  # noqa: E402
@@ -197,6 +218,33 @@ audit_register_site(ShortLink, exclude_fields=["click_count"])
 # Message templates are audited per tournament (user OK 2026-11-07, ML-09 b). The built-in rows
 # without a tournament write no entry; W3-M2-fu copies them into every tournament.
 audit_register(MailTemplate, tournament="tournament", unscoped_rows=True)
+# An enquiry: who wrote and their subject are masked, like a volunteer's personal fields; the
+# messages' text is never logged. The mailbox's last-run fields are the fetch command's notes,
+# not a change anyone made.
+audit_register(
+    Enquiry,
+    tournament="tournament",
+    mask_fields=["from_name", "from_email", "subject"],
+    mask_callable="core.activity.audit.redact_for_audit",
+)
+audit_register(
+    EnquiryMessage,
+    tournament="enquiry__tournament",
+    exclude_fields=["body", "message_id"],
+    mask_fields=["from_email"],
+    mask_callable="core.activity.audit.redact_for_audit",
+)
+audit_register(
+    EnquiryMailbox,
+    tournament="tournament",
+    exclude_fields=[
+        "last_checked_at",
+        "last_fetched",
+        "last_error",
+        "set_aside",
+        "set_aside_reason",
+    ],
+)
 # A visitor following a team: the address is masked, like a volunteer's personal fields; the
 # manage token is a bearer secret and ``events`` is the follow's own trail (user OK 2026-11-07,
 # ML-09 b).
@@ -235,9 +283,29 @@ audit_register(TeamEventReferee, tournament="teamevent__tournament")
 audit_register(TeamEventUser, tournament="teamevent__tournament")
 audit_register(FieldType, tournament="tournament")
 audit_register(Role, tournament="tournament")
+audit_register(Qualification, tournament="tournament")
+audit_register(RoleRequirement, tournament="role__tournament")
+# A person's qualification is personal data, masked like their age.
+audit_register(
+    PersonQualification,
+    tournament="person__tournament",
+    mask_fields=["value"],
+    mask_callable="core.activity.audit.redact_for_audit",
+)
 audit_register(VolunteerEvent, tournament="tournament")
 audit_register(RoleAssignment, tournament="person__tournament")
 audit_register(PersonAvailability, tournament="person__tournament")
+# A decision's warnings quote the person's values (an age, a level), masked like the values.
+audit_register(
+    ApplicationDecision,
+    tournament="person__tournament",
+    mask_fields=["warnings"],
+    mask_callable="core.activity.audit.redact_for_audit",
+)
+audit_register(PersonComment, tournament="person__tournament", exclude_fields=["body"])
+audit_register(ApprovalGroup, tournament="tournament")
+audit_register(ApprovalGroupMember, tournament="group__tournament")
+audit_register(ApplicationDraft, tournament="tournament", exclude_fields=["data"])
 # The marker of a deleted application: its reason is masked like a person's notes.
 audit_register(
     ApplicationMarker,
@@ -245,10 +313,10 @@ audit_register(
     mask_fields=["reason"],
     mask_callable="core.activity.audit.redact_for_audit",
 )
-# A person's personal data (gender, age, country, languages, the ID in the source system) and
-# free text (notes, preferences, application note, the referee card's answers and the copies the
-# deciders last decided on) is masked like a referee's notes: the trail says it was set,
-# changed or cleared, never what it says, so the log holds no more of it than the name and
+# A person's personal data (gender, age, country, English level, languages, the ID in the source
+# system) and free text (notes, preferences, application note, the referee card's answers and the
+# copies the deciders last decided on) is masked like a referee's notes: the trail says it was
+# set, changed or cleared, never what it says, so the log holds no more of it than the name and
 # contact a host already sees.
 audit_register(
     Person,
@@ -258,6 +326,7 @@ audit_register(
         "gender",
         "age",
         "country",
+        "english_proficiency",
         "notes",
         "preferences",
         "external_id",

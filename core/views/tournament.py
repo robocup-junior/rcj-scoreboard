@@ -16,6 +16,8 @@ from django.views.generic.edit import FormView, UpdateView
 from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.calendar.public import page_context, public_data
+from core.calendar.ready_displays import public_choices
+from core.changelog.loader import latest_release
 from core.forms.schedule_template import ScheduleTemplateForm
 from core.forms.tournament import TournamentCreateForm, TournamentUpdateForm
 from core.mixins import (
@@ -25,7 +27,6 @@ from core.mixins import (
     archived_response,
 )
 from core.models import (
-    League,
     NotificationSettings,
     Team,
     Tournament,
@@ -33,9 +34,13 @@ from core.models import (
     tournament_tz,
 )
 from core.notifications.archive import purge_for_archive as purge_notifications_for_archive
-from core.people.applications import decidable_count, decidable_requests
+from core.people.applications import (
+    WAITING,
+    decidable_count,
+    decidable_requests,
+    liftable_vetoes,
+)
 from core.people.join_links import shown_join_links
-from core.people.models import Person
 from core.people.peers import may_manage_peers, peer_rows, viewer_columns
 from core.referees.schedule import (
     partition_assignments,
@@ -55,6 +60,7 @@ from core.setup.todo import TodoContext, build_panel, tournament_todo
 from core.sports import SPORTS_BY_KEY
 from core.teams.contact_retention import archive_tournament, contacts_to_purge
 from core.teams.contacts import linked_teams
+from core.views.application_panels import mark_rows
 from core.views.join import join_link_context
 from core.views.league import dashboard_leagues
 from core.views.venue_screen import share_links
@@ -104,6 +110,7 @@ class HomeView(TemplateView):
         ctx["can_create_tournament"] = can_create_tournaments(user)
         if not user.is_authenticated:
             return ctx
+        ctx["changelog_latest"] = latest_release()
         if ctx["can_create_tournament"]:
             ctx["requests_to_review"] = reviewable_requests(user).count()
         else:
@@ -113,7 +120,7 @@ class HomeView(TemplateView):
         ctx["interview_todo"] = interview_todo_lines(user)
         # A request someone has not decided yet stays visible here (W-24).
         ctx["pending_requests"] = list(
-            user.person_records.filter(status=Person.Status.APPLIED)
+            user.person_records.filter(status__in=WAITING)
             .select_related("tournament")
             .order_by("-applied_at")
         )
@@ -217,10 +224,12 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
                 self.request.user, self.tournament.slug, self.staff
             )
         elif self.request.user.is_authenticated:
-            # Committees and other volunteers who may decide requests see them here.
-            ctx["decidable_requests"] = decidable_requests(
-                self.request.user, self.tournament, self.staff
-            )
+            # Committees and other volunteers who may decide requests see them here, with the
+            # steps open to them and the comments: an approval group member has no other page.
+            requests = decidable_requests(self.request.user, self.tournament, self.staff)
+            mark_rows(self, requests, "waiting")
+            ctx["decidable_requests"] = requests
+            ctx["liftable_vetoes"] = liftable_vetoes(self.request.user, self.tournament, self.staff)
             if may_manage_peers(self.request.user, self.tournament, self.staff):
                 ctx["peer_rows"] = peer_rows(self.request.user, self.tournament)
                 ctx["peer_columns"] = viewer_columns(self.request.user, self.tournament)
@@ -273,8 +282,8 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
                 (SPORTS_BY_KEY[key], count) for key, count in chips.items() if key in SPORTS_BY_KEY
             ],
             "league_cards": leagues,
-            # The Displays card's Next matches menu (Soccer only), as in the sidebar.
-            "next_matches_leagues": [lg for lg in leagues if lg.league_type == League.Type.SOCCER],
+            # The Displays card's pick list: the public displays by group; none: no card.
+            "public_displays": public_choices(tournament) if tournament.is_public else [],
             "team_total": sum(league.team_count for league in leagues),
             # "Help at this tournament" is for people who hold no role or link here yet.
             "show_help": self.public_caller,
@@ -301,7 +310,7 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             linked_teams(user).filter(league__tournament=tournament).order_by("name")
         )
         tasks["pending_request"] = user.person_records.filter(
-            tournament=tournament, status=Person.Status.APPLIED
+            tournament=tournament, status__in=WAITING
         ).exists()
         return tasks
 

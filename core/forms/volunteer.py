@@ -14,12 +14,15 @@ from django.contrib.auth import get_user_model
 
 from core.activity.audit import created_changes, log_bulk
 from core.forms.availability import DAYS_FIELD, AvailabilityFieldsMixin
+from core.forms.qualification_fields import QualificationFieldsMixin
 from core.forms.team import PinnedParentUniqueMixin
+from core.mail.models import MailTemplate
 from core.models import League, Person, Role, VolunteerEvent
 from core.people.applications import HOST_OR_COMMITTEE, offered_roles
 from core.people.availability import availability_problems, save_days, uncovered_assignments
 from core.people.default_roles import default_keys_given_by, may_move_account
 from core.people.models import next_external_id
+from core.people.qualification_service import save_values
 from core.people.referee_loss import referee_loss_to_confirm
 from core.people.service import (
     BUILTIN_BY_LABEL,
@@ -69,7 +72,63 @@ SPORT_HELP = (
 )
 
 
-class VolunteerRoleForm(_TournamentPinnedForm):
+ACCEPTANCE_HELP = (
+    "This role's own acceptance e-mail: a person who gets the role receives it instead of the "
+    "general text. Written as HTML, with the placeholders of Messages, Templates, such as "
+    "${first_name}, ${role_names} and ${my_page_url}. Leave subject and text empty to send the "
+    "general text."
+)
+
+
+class _AcceptanceTextMixin:
+    """Puts the role's own acceptance e-mail (``Role.acceptance_template``) on a role form: a
+    subject and a text, kept as a message template of the tournament. Both empty: the role
+    sends the general text, and a text only this role had is deleted."""
+
+    def _add_acceptance_text(self):
+        text = self.instance.acceptance_template if self.instance.pk else None
+        self.fields["acceptance_subject"] = forms.CharField(
+            label="Acceptance e-mail: subject",
+            required=False,
+            max_length=255,
+            initial=text.subject if text else "",
+        )
+        self.fields["acceptance_body"] = forms.CharField(
+            label="Acceptance e-mail: text",
+            required=False,
+            widget=forms.Textarea(attrs={"rows": 6}),
+            initial=text.html_body if text else "",
+            help_text=ACCEPTANCE_HELP,
+        )
+
+    def clean(self):
+        cleaned = super().clean()
+        subject = (cleaned.get("acceptance_subject") or "").strip()
+        body = (cleaned.get("acceptance_body") or "").strip()
+        if bool(subject) != bool(body):
+            self.add_error(
+                "acceptance_subject" if body else "acceptance_body",
+                "An acceptance e-mail needs a subject and a text.",
+            )
+        return cleaned
+
+    def save(self, commit=True):
+        role = self.instance
+        subject = (self.cleaned_data.get("acceptance_subject") or "").strip()
+        body = (self.cleaned_data.get("acceptance_body") or "").strip()
+        text = stale = role.acceptance_template
+        if subject and body:
+            text, stale = text or MailTemplate(tournament=role.tournament), None
+            text.name, text.subject, text.html_body = f"Role: {role.label}"[:120], subject, body
+            text.save()
+        role.acceptance_template = None if stale else text
+        saved = super().save(commit)
+        if stale is not None and not Role.objects.filter(acceptance_template=stale).exists():
+            stale.delete()
+        return saved
+
+
+class VolunteerRoleForm(_AcceptanceTextMixin, _TournamentPinnedForm):
     """Edit one role. New roles go through :class:`VolunteerRoleCreateForm`.
 
     A custom role that means one of the staff roles can be replaced by it
@@ -92,12 +151,16 @@ class VolunteerRoleForm(_TournamentPinnedForm):
 
     class Meta:
         model = Role
-        fields = ["league", "sport", "name", "position"]
+        fields = ["league", "sport", "name", "position", "description"]
         help_texts = {"sport": SPORT_HELP}
-        widgets = {"sport": PickList(single=True, label="Sport")}
+        widgets = {
+            "sport": PickList(single=True, label="Sport"),
+            "description": forms.Textarea(attrs={"rows": 3}),
+        }
 
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, tournament=tournament, **kwargs)
+        self._add_acceptance_text()
         if self.instance.is_referee or self.instance.permission:
             for name in ("league", "sport", "merge_into"):
                 del self.fields[name]
@@ -111,7 +174,7 @@ class VolunteerRoleForm(_TournamentPinnedForm):
         league_field = self.fields["league"]
         league_field.widget = PickList(single=True, label="League")
         league_field.queryset = tournament.leagues.all()
-        league_field.empty_label = "— general role (no league) —"
+        league_field.empty_label = "— General Volunteers (no league) —"
         league_field.label_from_instance = league_label
 
     def clean(self):
@@ -126,6 +189,26 @@ class VolunteerRoleForm(_TournamentPinnedForm):
             except forms.ValidationError as exc:
                 self.add_error("name", exc)
         return cleaned
+
+
+class RoleDescriptionForm(_TournamentPinnedForm):
+    """What a junior exec changes on any role: its description (``core.people.role_edit``)."""
+
+    class Meta:
+        model = Role
+        fields = ["description"]
+        widgets = {"description": forms.Textarea(attrs={"rows": 3})}
+
+
+class RoleRulesForm(_AcceptanceTextMixin, RoleDescriptionForm):
+    """What a committee member changes on a role of their sport: its description and its own
+    acceptance e-mail (its requirements are the view's formset, ``core.forms.role_requirements``).
+    Organizers use :class:`VolunteerRoleForm`, which also renames, moves and merges the role.
+    """
+
+    def __init__(self, *args, tournament, **kwargs):
+        super().__init__(*args, tournament=tournament, **kwargs)
+        self._add_acceptance_text()
 
 
 def _custom_name(name: str, tournament, *, exclude=None) -> str:
@@ -180,6 +263,11 @@ class VolunteerRoleCreateForm(forms.Form):
     sport = forms.ChoiceField(
         required=False, help_text=SPORT_HELP, widget=PickList(single=True, label="Sport")
     )
+    description = forms.CharField(
+        required=False,
+        widget=forms.Textarea(attrs={"rows": 3}),
+        help_text=Role._meta.get_field("description").help_text,
+    )
 
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, **kwargs)
@@ -217,6 +305,7 @@ class VolunteerRoleCreateForm(forms.Form):
                 sport=league.league_type if league else data.get("sport", ""),
                 name=data["name"],
                 position=data["position"],
+                description=data["description"],
             )
             for league in (list(data["leagues"]) or [None])
         )
@@ -231,7 +320,9 @@ class VolunteerEventForm(_TournamentPinnedForm):
         fields = ["name", "year"]
 
 
-class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinnedForm):
+class VolunteerForm(
+    QualificationFieldsMixin, ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinnedForm
+):
     disciplines = forms.MultipleChoiceField(
         required=False,
         label="Which of Soccer, Rescue and OnStage do they help with?",
@@ -346,13 +437,23 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
             and self.instance.pk is not None
             and not may_move_account(actor, self.instance)
         )
+        if not tournament.tshirts_enabled:
+            del self.fields["tshirt_size"]  # the tournament gives no T-shirt: nothing to ask
+        elif self.is_bound and (size := self.add_prefix("tshirt_size")) not in self.data:
+            # A page opened while the tournament gave no T-shirt posts no size: read it as the
+            # stored size (the size list shows that one ticked), never as a blank one.
+            self.data = self.data.copy()
+            self.data[size] = self.instance.tshirt_size
         for name in ("gender", "country", "english_proficiency", "tshirt_size"):
+            if name not in self.fields:
+                continue
             # An empty single pick names its none row, never Django's "---------".
             choices = list(self.fields[name].choices)
             if choices and choices[0][0] == "":
                 self.fields[name].choices = [("", "Not given"), *choices[1:]]
         self.fields["experience"].queryset = tournament.volunteer_events.all()
         self.add_availability_fields(tournament, self.instance)
+        self.add_qualification_fields(tournament, self.instance)
         self.fields[DAYS_FIELD].label = "Days they can help"
         self.fields[DAYS_FIELD].help_text = (
             "Tick the days they can help. Referee planning and the referee calendar read these. "
@@ -653,6 +754,7 @@ class VolunteerForm(ReviewCountsMixin, AvailabilityFieldsMixin, _TournamentPinne
             if self.unassign_match_ids:
                 self.unassigned = unassign_from(referee, self.unassign_match_ids)
         save_offers(volunteer, self.review_values(self.review_documents))
+        save_values(volunteer, self.qualification_values())
         newly_granted = assign_roles(
             volunteer, data["assigned_roles"], by=granted_by, shown=self._shown, scope=self._scope
         )

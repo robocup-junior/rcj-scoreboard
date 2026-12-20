@@ -6,8 +6,9 @@ An application is a ``Person`` who applied (``applied_at``): waiting with status
 own sport (``Person.wished_sports``: the wished leagues' and roles' sports and the join link's
 disciplines), and any with no wishes and no link discipline; one wishing only for roles of no
 sport is the organizers' alone (Ruling AM). If the tournament allows it
-(``volunteers_may_decide_requests``, on by default), an approved volunteer of the tournament
-decides the applications of their own sport too: those whose wished sports include a sport of a
+(``volunteers_may_decide_requests``, on by default and turned off when the organizers choose the
+international mode), an approved volunteer of the tournament decides the applications of their
+own sport too: those whose wished sports include a sport of a
 role they hold (a referee holds the Referee role, so soccer), and gives only roles of that sport
 they hold themselves (Ruling AW). Nobody decides their own application.
 
@@ -20,11 +21,15 @@ page (which clears it); a changed note waits to be marked as read (``core.people
 
 from functools import cache
 
-from django.db.models import F, Q
+from django.db.models import F, Q, prefetch_related_objects
 from django.utils import timezone
 
 from core.calendar.hours import day_label
 from core.models import Tournament
+from core.models.hours import tournament_tz
+from core.people.approval import Rejected, hold_roles, hold_steps
+from core.people.approval_models import ApplicationDecision, ApprovalMode
+from core.people.approvers import committee_decides, group_sides, may_move
 from core.people.availability import (
     availability_blocks,
     availability_problems,
@@ -39,19 +44,24 @@ from core.people.default_roles import (
     is_committee,
 )
 from core.people.models import REFEREE_WISH, Person, Role, share_leagues
+from core.people.qualification_service import save_values
+from core.people.role_rules import prefetch_requirements, role_warnings
 from core.people.service import REFEREE_ROLE, assignable_roles, set_account
 from core.people.updates import note_unread, referee_updated_ids, snapshot
 from core.roles import ROLES, Cap, Sport
 
 HOST_OR_COMMITTEE = "host_or_committee"
 PEER = "peer"
+GROUP = "group"
 
 #: Approved, and their wishes or join link changed since the last decision.
 CHANGED = Q(status=Person.Status.APPROVED, wishes_changed_at__isnull=False) & (
     Q(decided_at__isnull=True) | Q(wishes_changed_at__gt=F("decided_at"))
 )
+#: The statuses a decider still acts on: waiting, or held for the other side to confirm.
+WAITING = (Person.Status.APPLIED, Person.Status.HELD)
 #: Every application a decider still has to act on (the sidebar badge).
-AWAITING = Q(status=Person.Status.APPLIED) | CHANGED
+AWAITING = Q(status__in=WAITING) | CHANGED
 
 
 def wishes_changed(person) -> bool:
@@ -65,7 +75,7 @@ def wishes_changed(person) -> bool:
 
 def awaits_decision(person) -> bool:
     """:data:`AWAITING` for one person."""
-    return person.status == Person.Status.APPLIED or wishes_changed(person)
+    return person.status in WAITING or wishes_changed(person)
 
 
 def shown_wishes(person) -> list[dict]:
@@ -78,16 +88,23 @@ def shown_wishes(person) -> list[dict]:
     ]
 
 
-def decider_kind(user, tournament, staff, applicant, *, peer=None) -> str | None:
-    """``HOST_OR_COMMITTEE``, ``PEER`` or ``None``: how ``user`` may decide ``applicant``.
-    ``peer`` answers :func:`peer_sports` when a caller deciding many asks it once (a callable)."""
+def decider_kind(user, tournament, staff, applicant, *, peer=None, groups=None) -> str | None:
+    """``HOST_OR_COMMITTEE``, ``GROUP``, ``PEER`` or ``None``: how ``user`` may decide
+    ``applicant``. The first two are approvers (``core.people.approvers``); a fellow volunteer
+    (``PEER``) approves a waiting application and settles an approved one's update, and has no
+    say on a held or rejected one. ``peer`` answers :func:`peer_sports` and ``groups``
+    ``core.people.approvers.group_sides`` when a caller deciding many asks them once
+    (callables)."""
     if not user.is_authenticated or user.pk == applicant.user_id:
         return None
-    if Cap.TOURNAMENT_SETTINGS in staff.caps() or _committee_decides(staff, applicant):
+    if Cap.TOURNAMENT_SETTINGS in staff.caps() or committee_decides(staff, applicant):
         return HOST_OR_COMMITTEE
-    sports = peer() if peer is not None else peer_sports(user, tournament)
-    if sports & applicant.wished_sports():
-        return PEER
+    if groups() if groups is not None else group_sides(user, tournament):
+        return GROUP
+    if applicant.status in (Person.Status.APPLIED, Person.Status.APPROVED):
+        sports = peer() if peer is not None else peer_sports(user, tournament)
+        if sports & applicant.wished_sports():
+            return PEER
     return None
 
 
@@ -96,15 +113,6 @@ def link_sports(link) -> frozenset[str]:
     sports is shown (the dashboard's Invite people card) only to people who hold all of them, so
     no volunteer who holds one sport can pass it on (:func:`join_summary`)."""
     return frozenset(sport for role in link.roles.all() if (sport := role.decided_by_sport))
-
-
-def _committee_decides(staff, applicant) -> bool:
-    sports = applicant.wished_sports()
-    if not sports:
-        if applicant.preferred_roles:
-            return False  # only roles of no sport: the organizers decide (Ruling AM)
-        sports = Sport  # no wishes and no link discipline: any committee
-    return any(Cap.VOLUNTEERS_MANAGE in staff.caps(None, sport) for sport in sports)
 
 
 def person_sports(person) -> set[str]:
@@ -126,7 +134,7 @@ def scope_sports(staff, person) -> list[str]:
     """The sports of ``person`` whose people ``staff`` manages (``volunteers.manage`` there), in
     the order of the sports: the committee's way to the person's page. Someone of no sport is any
     committee's, unless their wishes name only roles of no sport: then the organizers' alone
-    (the rule of :func:`_committee_decides`, Ruling AM)."""
+    (the rule of :func:`core.people.approvers.committee_decides`, Ruling AM)."""
     sports = person_sports(person)
     if not sports:
         if person.preferred_roles:
@@ -147,8 +155,13 @@ def person_in_scope(staff, person) -> bool:
 
 def peer_roles(user, tournament):
     """The roles of a sport ``user`` holds as an approved volunteer of ``tournament``, when the
-    tournament lets volunteers decide: what they decide for and may give (Ruling AW)."""
+    tournament lets volunteers decide, from its ``peer_approval_from`` date: what they decide for
+    and may give (Ruling AW)."""
     if not user.is_authenticated or not tournament.volunteers_may_decide_requests:
+        return Role.objects.none()
+    if tournament.peer_approval_from and (
+        timezone.localdate(timezone=tournament_tz(tournament)) < tournament.peer_approval_from
+    ):
         return Role.objects.none()
     return (
         Role.objects.filter(
@@ -182,8 +195,10 @@ def decidable_count(user, slug, staff, where=AWAITING) -> int:
         awaiting.select_related("join_link").prefetch_related("join_link__roles"), tournament
     )
     sports = cache(lambda: peer_sports(user, tournament))
+    groups = cache(lambda: group_sides(user, tournament))
     return sum(
-        decider_kind(user, tournament, staff, person, peer=sports) is not None for person in people
+        decider_kind(user, tournament, staff, person, peer=sports, groups=groups) is not None
+        for person in people
     )
 
 
@@ -192,16 +207,18 @@ def decidable_applications(user, tournament, staff, people) -> list[Person]:
     may decide, in the queryset's order. Each gets ``wishes_changed``, ``referee_updated``,
     ``note_unread`` and ``updated`` (any of the three: the marker), and ``awaits_decision``
     (still applied: the Approved tab decides nothing); those awaiting a decision also get
-    ``role_picks`` (:func:`add_role_picks`)."""
+    ``step`` and ``role_picks`` (:func:`add_role_picks`)."""
     people = share_leagues(
         people.select_related("user", "join_link", "decided_by").prefetch_related(
-            "join_link__roles", "availability"
+            "join_link__roles", "availability", "qualification_values", "review_offers"
         ),
         tournament,
     )
     peer = cache(lambda: peer_sports(user, tournament))  # asked once, if at all
+    groups = cache(lambda: group_sides(user, tournament))
     kinds = {
-        person.pk: decider_kind(user, tournament, staff, person, peer=peer) for person in people
+        person.pk: decider_kind(user, tournament, staff, person, peer=peer, groups=groups)
+        for person in people
     }
     people = [person for person in people if kinds[person.pk]]
     # An organizer or the Soccer committee also has an update to settle when the referee's answers
@@ -214,7 +231,7 @@ def decidable_applications(user, tournament, staff, people) -> list[Person]:
         person.referee_updated = person.pk in referee_updated
         person.note_unread = note_unread(person)
         person.updated = person.wishes_changed or person.referee_updated or person.note_unread
-        person.awaits_decision = person.status == Person.Status.APPLIED
+        person.awaits_decision = person.status in WAITING
     add_role_picks(user, tournament, [person for person in people if person.awaits_decision], kinds)
     return people
 
@@ -225,8 +242,36 @@ def decidable_requests(user, tournament, staff) -> list[Person]:
         user,
         tournament,
         staff,
-        tournament.people.filter(status=Person.Status.APPLIED).order_by("applied_at", "id"),
+        tournament.people.filter(status__in=WAITING).order_by("applied_at", "id"),
     )
+
+
+def liftable_vetoes(user, tournament, staff) -> list[Person]:
+    """The rejected applications whose veto ``user`` may lift as a member of an approval group,
+    oldest first: in the international mode those their group's side vetoed, in the regular mode
+    every one. The dashboard lists them; a group member opens no applications list. Each gets
+    ``can_lift`` for ``templates/people/_approval_actions.html``."""
+    groups = group_sides(user, tournament)
+    if not groups:
+        return []
+    now = timezone.now()
+    rejected = tournament.people.filter(status=Person.Status.DECLINED, applied_at__isnull=False)
+    liftable = [
+        person
+        for person in rejected.order_by("applied_at", "id")
+        if may_move(
+            user,
+            tournament,
+            staff,
+            person,
+            ApplicationDecision.Action.LIFT_VETO,
+            now=now,
+            groups=lambda: groups,
+        )
+    ]
+    for person in liftable:
+        person.can_lift = True
+    return liftable
 
 
 def offered_roles(user, tournament, kind, applicant=None) -> list[Role]:
@@ -354,28 +399,68 @@ def decision_defaults(tournament, kind) -> list[Role]:
     return default_roles_for(tournament, self_added=kind == PEER)
 
 
-def picked_roles(posted, roles) -> list[Role]:
-    """The roles of ``roles`` (what the decider is offered) whose ids were posted: a crafted
-    post cannot add one the picker did not offer."""
-    ids = {int(value) for value in posted if str(value).isdecimal()}
-    return [role for role in roles if role.pk in ids]
+def approval_step(person, tournament, kind) -> str:
+    """The step an approval of ``kind`` takes on ``person``, as its button posts it
+    (``core.people.approval.step_name``): ``confirm`` on a held application, ``approve`` when
+    it accepts at once (a peer's, or an approver's in regular mode), else ``hold``: it starts
+    the hold, and its picked roles are given if the hold runs out."""
+    if person.status == Person.Status.HELD:
+        return "confirm"
+    if kind == PEER or tournament.approval_mode != ApprovalMode.INTERNATIONAL:
+        return "approve"
+    return "hold"
+
+
+def picked_roles(posted, roles) -> list[Role] | None:
+    """The roles of ``roles`` (what the decider is offered) whose ids were posted; ``None``
+    when a posted id is none of them: the picker no longer offers a role it ticked (deleted, or
+    no longer the decider's to give), or a crafted post adds one it never offered."""
+    offered = {str(role.pk) for role in roles}
+    ids = set(posted)
+    if not ids <= offered:
+        return None
+    return [role for role in roles if str(role.pk) in ids]
+
+
+def confirm_offer(roles, held) -> list[Role]:
+    """What a decider confirming a hold is offered: ``roles``, those they may give, and
+    ``held``, those the approval that started the hold picked
+    (:func:`core.people.approval.hold_roles`), which they may keep even when they could not give
+    them themselves."""
+    known = {role.pk for role in roles}
+    return in_role_order([*roles, *(role for role in held if role.pk not in known)])
 
 
 def add_role_picks(user, tournament, people, kinds) -> list[Person]:
-    """Give each of ``people`` ``role_picks`` (``RoleTick`` rows keyed by role id, for
-    ``_role_ticks.html``): the roles ``user`` may give (:func:`offered_roles`), pre-ticked by
-    :func:`prefilled_roles`; and ``role_idp``, the ids' prefix. ``kinds`` maps each person's pk
-    to how ``user`` decides it; a peer's offer also depends on the person's wished sports."""
+    """Give each of ``people`` ``role_picks`` (``RoleTick`` rows keyed by role id, for the Accept
+    dialog's pick list): the roles ``user`` may give (:func:`offered_roles`), pre-ticked by
+    :func:`prefilled_roles`; on a Held application the confirmer is offered the roles its hold
+    started with too, which are the ones pre-ticked (:func:`confirm_offer`); ``role_warnings``,
+    what the pre-ticked roles ask that the person falls short of (for the approvers: a fellow
+    volunteer sees no age, English level or qualification value); ``role_idp``, the ids'
+    prefix; ``step`` (:func:`approval_step`: the step the approval button posts); and
+    ``cannot_hold``, an approval that would start a hold though ``user`` gives no role, which
+    a hold needs (a junior exec holds none): the page offers no dialog, which could only refuse.
+    ``kinds`` maps each person's pk to how ``user`` decides it; a peer's offer also depends on
+    the person's wished sports."""
     offered, defaults = {}, {}
+    prefetch_related_objects(list(people), "qualification_values")
+    held = hold_roles(tournament, hold_steps(people).values())
+    prefetch_requirements([role for roles in held.values() for role in roles])
     for person in people:
         kind = kinds[person.pk]
         key = (kind, frozenset(person.wished_sports())) if kind == PEER else kind
         if key not in offered:
             offered[key] = offered_roles(user, tournament, kind, person)
+            prefetch_requirements(offered[key])
         if kind not in defaults:
             defaults[kind] = decision_defaults(tournament, kind)
         roles = offered[key]
-        ticked = {role.pk for role in prefilled_roles(person, roles, defaults[kind])}
+        if picked := held.get(person.pk):
+            roles = confirm_offer(roles, picked)
+            ticked = {role.pk for role in picked}
+        else:
+            ticked = {role.pk for role in prefilled_roles(person, roles, defaults[kind])}
         person.role_picks = [
             RoleTick(
                 key=str(role.pk),
@@ -386,12 +471,34 @@ def add_role_picks(user, tournament, people, kinds) -> list[Person]:
             )
             for role in roles
         ]
+        shown = [] if kind == PEER else [role for role in roles if role.pk in ticked]
+        person.role_warnings = role_warnings(person, shown)
         person.role_idp = f"application-{person.pk}-role"
+        person.step = approval_step(person, tournament, kind)
+        person.cannot_hold = person.step == "hold" and not roles
     return list(people)
 
 
 #: The application fields a volunteer fills in besides names and wishes, stored as sent.
-DETAILS = ("gender", "age", "tshirt_size", "languages", "application_note")
+DETAILS = ("gender", "age", "english_proficiency", "tshirt_size", "languages", "application_note")
+
+
+def applications_closed(tournament, now=None) -> bool:
+    """Whether the tournament's closing date (``volunteer_applications_close_on``) has passed on
+    the tournament's own calendar. The form still takes applications then, marked late
+    (``applied_late``); drafts get no more reminders (``core.people.drafts``)."""
+    close_on = tournament.volunteer_applications_close_on
+    return bool(close_on) and timezone.localdate(now, timezone=tournament_tz(tournament)) > close_on
+
+
+def applicant_person(tournament, user) -> Person | None:
+    """The person an application by ``user`` updates in ``tournament``: theirs by account, else
+    the unlinked person with their e-mail (one an organizer added by hand); None for a new one."""
+    person = tournament.people.filter(user=user).first()
+    email = (user.email or "").strip().lower()
+    if person is None and email:
+        person = tournament.people.filter(email__iexact=email, user=None).first()
+    return person
 
 
 def record_application(
@@ -408,6 +515,7 @@ def record_application(
     review_counts=None,
     referee_answers=None,
     availability=None,
+    qualifications=None,
 ) -> Person:
     """``user``'s person at ``tournament``, now waiting with this application (``applied``).
 
@@ -420,13 +528,17 @@ def record_application(
     they can review, or None (``documents.review_offers``). ``referee_answers`` is the referee
     card (``core.people.referee_answers``), None when it was not asked; ``availability`` maps
     each day they can help to None (the whole day) or a ``(from, to)`` pair, None when it was
-    not asked (``core.people.availability``).
+    not asked (``core.people.availability``). ``qualifications`` maps custom qualifications to
+    their values (``core.forms.qualification_fields``), ``""`` where not given.
 
-    A declined person is back to ``applied`` with what they sent now. An approved person stays
+    A declined (vetoed) person raises :class:`Rejected`: they apply again only once an approver
+    lifts the veto. A held person stays held,
+    with its hold and approval (only its details and wishes change). An approved person stays
     approved, with name, decision, ``applied_at`` and roles unchanged: the application only adds
-    to their wishes and replaces the details (with the note), referee answers, availability and
-    review numbers they filled in (a blank one keeps the stored value, so a review number is
-    withdrawn by entering 0). Details, days and review numbers are saved at once; when the wishes
+    to their wishes and replaces the details (with the note), referee answers, availability,
+    review numbers and qualification values they filled in (a blank one keeps the stored value,
+    so a review number is withdrawn by entering 0; an unticked yes/no qualification is a no).
+    Details, days and review numbers are saved at once; when the wishes
     or the referee answers change, ``wishes_changed_at`` marks it for a decider
     (:func:`wishes_changed`, Rulings G and AE), and a changed note is marked by the copy taken
     here (``core.people.updates``). The caller holds the tournament lock.
@@ -436,18 +548,21 @@ def record_application(
     picks = [role_wish(role) for role in wishes]
     offer = referee or any(pick["role_name"] == REFEREE_WISH for pick in picks)
     details = details or {}
-    person = tournament.people.filter(user=user).first()
-    email = (user.email or "").strip().lower()
-    if person is None and email:
-        person = tournament.people.filter(email__iexact=email, user=None).first()
+    person = applicant_person(tournament, user)
     if person is None:
         # The address may belong to another account's person here: then this one has none.
+        email = (user.email or "").strip().lower()
         taken = bool(email) and tournament.people.filter(email__iexact=email).exists()
         person = Person(
             tournament=tournament,
             user=user,
             email="" if taken else email,
             status=Person.Status.APPLIED,
+        )
+    if person.status == Person.Status.DECLINED:
+        raise Rejected(
+            "The organizers declined your earlier application to volunteer at this tournament, "
+            "so it can't be sent again. Contact the organizers."
         )
     if person.status == Person.Status.APPROVED:
         before = _application_state(person)
@@ -471,9 +586,12 @@ def record_application(
         )
     else:
         person.first_name, person.last_name = first_name, last_name
-        person.status = Person.Status.APPLIED
-        person.decided_by = person.decided_at = person.wishes_changed_at = None
-        person.applied_at = timezone.now()
+        if person.status != Person.Status.HELD:
+            # A held one keeps its hold and approval; a waiting one starts over.
+            person.status = Person.Status.APPLIED
+            person.decided_by = person.decided_at = person.wishes_changed_at = None
+            person.applied_at = timezone.now()
+            person.applied_late = applications_closed(tournament)
         person.preferred_roles = [{**pick, "rank": n} for n, pick in enumerate(picks, start=1)]
         if leagues or referee:
             # ``offer``, not ``referee``: a Soccer referee wish ticked on a link that enlists no
@@ -511,6 +629,8 @@ def record_application(
                 else:
                     writable.add(day)
         save_days(person, availability, days=writable)
+    if qualifications:
+        save_values(person, qualifications, keep_blank=approved)
     counts = review_counts or {}
     if approved:
         counts = {doc: count for doc, count in counts.items() if count is not None}

@@ -1,6 +1,6 @@
 """A map embeds the element types it uses (spec R8-2, D69): the type in the map file is the only
 source of truth for scoring and for effects. An embedded type remembers where it came from
-(``source``: ``library:<id>`` or ``tournament:<id>``) and the hash of what it was (``hash``), so a
+(``source``: ``library:<id>`` or ``stage:<id>``) and the hash of what it was (``hash``), so a
 map can list which of its types changed at the source and take the new version once the host
 confirms.
 
@@ -28,7 +28,7 @@ class MapLocked(Exception):
 
 def ref(row: RescueElementType) -> str:
     """The ``source`` an embedded copy of ``row`` carries."""
-    return f"{'library' if row.tournament_id is None else 'tournament'}:{row.pk}"
+    return f"{'library' if row.stage_id is None else 'stage'}:{row.pk}"
 
 
 def embedded(row: RescueElementType) -> dict:
@@ -134,18 +134,16 @@ def update_embedded(doc: dict, type_id: str, source_doc: dict, *, locked: bool =
     return _replaced(doc, type_id, source_doc)
 
 
-def sources_of(doc: dict, tournament) -> dict[str, dict]:
+def sources_of(doc: dict, stage) -> dict[str, dict]:
     """The type documents ``doc``'s embedded types come from now, by ``source``: site library rows
-    and ``tournament``'s own rows only (a file may name any id; another tournament's rows stay
-    unseen)."""
-    wanted = {"library": set(), "tournament": set()}
+    and ``stage``'s own rows only (a file may name any id; another stage's rows stay unseen)."""
+    wanted = {"library": set(), "stage": set()}
     for t in doc["types"]:
         kind, _, pk = t["source"].partition(":")
         if kind in wanted and pk.isdigit():
             wanted[kind].add(int(pk))
     rows = RescueElementType.objects.filter(
-        Q(pk__in=wanted["library"], tournament=None)
-        | Q(pk__in=wanted["tournament"], tournament=tournament)
+        Q(pk__in=wanted["library"], stage=None) | Q(pk__in=wanted["stage"], stage=stage)
     )
     return {ref(row): row.document for row in rows}
 
@@ -157,8 +155,7 @@ def map_diff(map_row: RescueMap) -> list[dict]:
         doc = map_format.read(map_row.definition)
     except map_format.MapFormatError:
         return []
-    tournament = map_row.stage.league.tournament
-    return diff_embedded(doc, sources_of(doc, tournament))
+    return diff_embedded(doc, sources_of(doc, map_row.stage))
 
 
 def rescore_candidates(stage) -> list[dict]:
@@ -173,7 +170,7 @@ def rescore_candidates(stage) -> list[dict]:
 
 def _brought_up_to_date(map_row: RescueMap) -> tuple[dict, list[dict]]:
     doc = map_format.read(map_row.definition)
-    sources = sources_of(doc, map_row.stage.league.tournament)
+    sources = sources_of(doc, map_row.stage)
     changes = diff_embedded(doc, sources)
     for change in changes:
         doc = _replaced(doc, change["id"], sources[change["source"]])

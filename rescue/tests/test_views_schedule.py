@@ -228,7 +228,11 @@ def test_the_preview_writes_nothing_until_save(client):
     assert not RescueRun.objects.exists() and LogEntry.objects.count() == entries
     response = w.save(items)
     assert response.status_code == 302
-    assert RescueRun.objects.filter(stage=w.stage).count() == 8
+    runs = RescueRun.objects.filter(stage=w.stage).order_by("pk")
+    # Preview rolled back both reservations.
+    assert list(runs.values_list("number", "code")) == [
+        (i, f"{w.stage.league.abbrev}#{w.stage.order}:{i:02d}") for i in range(1, 9)
+    ]
 
 
 def test_the_preview_calendar_has_only_this_leagues_fields(client):
@@ -289,7 +293,8 @@ def test_a_dragged_run_saves_where_it_was_dropped(client):
     moved["table"] = next(f.pk for f in w.fields if f.pk != moved["table"])
 
     checked = client.post(w.url, {"action": "save", "probe": "1", "items": json.dumps(items)})
-    assert checked.status_code == 200 and checked.json()["items"][0]["when"].endswith("15:00-15:12")
+    assert checked.status_code == 200
+    assert checked.json()["items"][0]["when"].endswith("15:00-15:12 BST")  # July in London
     assert not RescueRun.objects.exists()  # a check writes nothing
 
     w.save(items)
@@ -346,7 +351,7 @@ def test_csv_import_is_previewed_then_saved_and_unknown_names_are_refused(client
     assert "unknown round" in response.content.decode()
 
 
-def test_the_calendar_shows_a_run_by_round_and_team_not_its_number(client):
+def test_the_calendar_shows_the_run_number_round_and_team(client):
     w = World(client)
     run = RescueRunFactory(
         stage=w.stage, round=w.rounds[1], team=w.teams[0], field=w.fields[0], start_time=w.at(9)
@@ -354,8 +359,7 @@ def test_the_calendar_shows_a_run_by_round_and_team_not_its_number(client):
     host = _staff(w.t, "rescue.committee")
     data = build_calendar_data(w.t, staff_snapshot(host, w.t))
     item = next(m for m in data["matches"] if m["kind"] == "run" and m["id"] == run.pk)
-    assert (item["code"], item["home"]) == ("R2", "Team 0")
-    assert str(run.pk) not in item["code"]
+    assert (item["code"], item["home"]) == (f"#{run.reference} · R2", "Team 0")
 
 
 def test_the_seated_judge_opens_the_judge_screen_of_their_run_only(client):

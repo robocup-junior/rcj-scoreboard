@@ -17,6 +17,7 @@ from django.utils import timezone
 from core.activity.audit import log_bulk, updated_changes
 from core.archive import lock_tournament
 from core.models import League
+from rescue.models import RescueRun
 from soccer.fixtures.single_elim import RUNNERUP_PREFIX, WINNER_PREFIX
 from soccer.models import Match
 
@@ -24,12 +25,13 @@ _PLACEHOLDERS = ("home_placeholder", "away_placeholder")
 
 
 class MatchCodeTaken(Exception):
-    """A renamed match code already belongs to another match of the tournament."""
+    """A renamed match code already belongs to another match or a Rescue run of the
+    tournament."""
 
     def __init__(self, code):
         super().__init__(
             f"With this code, a match of this league would be {code}, a code another match "
-            "of this tournament already has. Pick another code."
+            "or Rescue run of this tournament already has. Pick another code."
         )
 
 
@@ -65,8 +67,9 @@ def rename_league(league, old: str):
 
     Rewrites the match codes, the placeholders and their published copies. Codes that do
     not start with ``old`` (typed by hand) stay as they are. Raises ``MatchCodeTaken`` when
-    a new code already belongs to another match of the tournament; call it in the
-    transaction that saves the rename, so that undoes it.
+    a new code already belongs to another match or a Rescue run of the tournament (runs
+    keep their codes when their league is renamed); call it in the transaction that saves
+    the rename, so that undoes it.
 
     Writes with ``update()``, not ``Match.save()``: save validates the whole row, and a
     result stored under the league's earlier scoring (a forfeit 3:0 after points per win
@@ -95,12 +98,16 @@ def rename_league(league, old: str):
             renamed.append((match, values))
 
     codes = {values["code"]: match.pk for match, values in renamed if "code" in values}
-    taken = (
-        Match.objects.filter(tournament_id=league.tournament_id, code__in=codes)
-        .exclude(pk__in=codes.values())
-        .order_by("code")
-        .values_list("code", flat=True)
-        .first()
+    taken = min(
+        (
+            *Match.objects.filter(tournament_id=league.tournament_id, code__in=codes)
+            .exclude(pk__in=codes.values())
+            .values_list("code", flat=True),
+            *RescueRun.objects.filter(
+                tournament_id=league.tournament_id, code__in=codes
+            ).values_list("code", flat=True),
+        ),
+        default=None,
     )
     if taken is not None:
         raise MatchCodeTaken(taken)

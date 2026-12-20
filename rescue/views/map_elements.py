@@ -1,6 +1,6 @@
 """The map builder pages' side of the Python: the document and environment the browser editor draws
 from, and the two cards (what the judge taps on the map, the checks). A map embeds its element types,
-so the cards read the document alone; the types a page offers are the tournament's copies."""
+so the cards read the document alone; the types a page offers are the stage's own."""
 
 import copy
 
@@ -17,7 +17,7 @@ from rescue.maps.checks import RULES_TODO, check_line, check_maze
 from rescue.maps.elements import LINE, MAZE
 from rescue.maps.path_checks import maze_path_problems
 from rescue.maps.taps import judge_taps
-from rescue.maps.tile_library import connections, palette
+from rescue.maps.tile_library import connections, palette, stage_tiles
 from rescue.rules.layout import model as layout_model
 from rescue.rules.layout.check import MUST, NOTE, TODO
 from rescue.rules.service import NoRuleSet, rule_set_for, unusable_reason, wanted_variant
@@ -118,8 +118,8 @@ def map_cards(stage, document, kind) -> dict:
 
 def _library(stage, doc: dict) -> dict:
     """The element types a page offers for the map ``doc`` of ``stage``: ``defaults`` (what a fresh
-    map starts with: the tournament's own copies for the stage's league) and ``library`` (every copy
-    by group, every type the palette lists). A stage whose tournament has no copy yet gets the site's
+    map starts with: the stage's own types) and ``library`` (every copy
+    by group, every type the palette lists). A stage that has no type yet gets the site's
     seed types."""
     return _grouped(types_for_stage(stage)["library"], doc["league"])
 
@@ -243,6 +243,7 @@ def maze_builder_context(stage, document, *, map_row, locked) -> dict:
         ),
         "cards": cards,
         **_group_picker(page, library),
+        "builder_tabs": stage_tiles.builder_tabs(stage, map_row, "map"),
     }
 
 
@@ -251,31 +252,29 @@ def _palette_entry(d: dict) -> dict:
     return {
         **{k: d[k] for k in ("id", "name", "kind", "role", "image", "shapes", "edges", "links")},
         "paths": d["paths"],
-        "tagged": d["tagged"],
+        "labels": d["labels"],
         "routes": connections.design_routes(connections.document_design(d)),
     }
 
 
 def line_builder_context(stage, document, *, map_row, locked, user) -> dict:
     """Context of the Line builder page for its map ``document``: the Maze builder's, plus the tile
-    set (the designs the rule set is tagged on, the notes of the links it has no input for, the link
-    to the tile library for a site admin)."""
+    set (the stage's own tiles with a label filter that starts on the label the stage loaded them
+    with, the notes of the links the rules have no input for and of tiles to relink, the link to
+    the tile library for a site admin). The rules never pick a tile."""
     rule_set, layout, graph, _why = _stage_rules(stage)
     cards = _line_cards(stage, document, rule_set, layout, graph)
     library = _library(stage, document)
     page = _page_document(document, library)
-    designs = palette.designs_for(document, rule_set)
-    chosen = palette.chosen(document, rule_set)
-    choices = [(palette.ALL, "All tiles usable")]
-    if rule_set is not None:
-        choices.append((palette.TAGGED, f"Tagged for {rule_set.name}"))
+    designs = palette.designs_for(document, stage)
+    start = [label] if (label := stage_tiles.stage_label(stage)) else []
     by_id = {d["id"]: _palette_entry(d) for d in designs}
     environment = _environment(
         stage, document, rule_set, layout, graph, cards, locked, library, map_row
     )
     environment.update(
         {
-            "tileSet": chosen,
+            "tileLabels": start,
             "palette": by_id,
             "notes": palette.notes_for(designs, layout),
             "tileBase": static(palette.TILE_PICTURES),
@@ -287,10 +286,18 @@ def line_builder_context(stage, document, *, map_row, locked, user) -> dict:
         "builder_environment": environment,
         "cards": cards,
         **_group_picker(page, library),
-        "tile_set_choices": choices,
-        "tile_set": chosen,
+        **_label_picker(designs, start),
         "tiles_url": reverse("rescue_tiles:library") if user.is_superuser else "",
+        "builder_tabs": (tabs := stage_tiles.builder_tabs(stage, map_row, "map")),
+        "tile_set_url": tabs[1]["url"],
     }
+
+
+def _label_picker(designs: list[dict], start: list[str]) -> dict:
+    """The context of the Map tab's label filter pick list: every label of the tiles offered, ticked
+    on ``start``."""
+    names = sorted({*start, *(label for d in designs for label in d["labels"])}, key=str.lower)
+    return {"tile_label_choices": [(n, n) for n in names], "tile_labels": start}
 
 
 def _public_library(league: str) -> dict:
@@ -342,9 +349,10 @@ def public_builder_context(kind: str) -> dict:
         designs = palette.designs_for(document, None)
         if not any(d["library"] for d in designs):  # the site library was never loaded
             designs = [*palette.bundled_designs(), *designs]
+        context.update(_label_picker(designs, []))
         environment.update(
             {
-                "tileSet": palette.ALL,
+                "tileLabels": [],
                 "palette": {d["id"]: _palette_entry(d) for d in designs},
                 "notes": {},
                 "tileBase": static(palette.TILE_PICTURES),

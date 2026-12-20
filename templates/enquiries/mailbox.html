@@ -1,0 +1,76 @@
+{% extends "tournament/_base_tournament.html" %}
+{# The enquiry mailbox of a tournament (core.enquiries.views.EnquiryMailboxView). The page names a mailbox by its address only: the server, the user name and the password are in the deployment's settings and are never shown or stored here. #}
+
+{% block title %}Enquiry mailbox · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+
+{% block tournament_content %}
+<p class="mb-3"><a class="link-secondary" href="{% url 'tournament:mail_enquiries' slug=tournament.slug %}">&larr; Enquiries</a></p>
+<div class="page" style="max-width:760px">
+  <h2 class="h4 mb-2">Enquiry mailbox</h2>
+  <p>An e-mail to the mailbox opens an enquiry. An answer to a reply you sent from an enquiry lands on that enquiry.</p>
+  {% if revoked %}
+    <div class="alert alert-warning py-2">The saved mailbox is unavailable for this tournament. Ask the server operator to check access or change your selection below.</div>
+  {% elif not configured %}
+    <div class="alert alert-info py-2">No mailbox is available for this tournament. Ask the server operator to give this tournament access to one.</div>
+  {% endif %}
+
+  <form method="post" novalidate class="mb-4">
+    {% csrf_token %}
+    {% include "_error_summary.html" %}
+    {% include "tournament/_form_field.html" with field=form.address %}
+    <div class="form-check mb-3">
+      {{ form.takes_unknown_senders }}
+      <label class="form-check-label" for="{{ form.takes_unknown_senders.id_for_label }}">{{ form.takes_unknown_senders.label }}</label>
+      <div class="form-text">{{ form.takes_unknown_senders.help_text }}</div>
+    </div>
+    {% if shared %}
+      <p class="form-text">Also read by: {% for row in shared %}{{ row.tournament.name }}{% if row.takes_unknown_senders %} (takes unknown senders){% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}. An e-mail from a volunteer goes to the tournament that volunteer is in.</p>
+    {% endif %}
+    <div class="d-flex gap-2">
+      <button type="submit" name="action" value="save" class="btn btn-primary">Save</button>
+      <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_enquiries' slug=tournament.slug %}">Cancel</a>
+    </div>
+  </form>
+
+  {% if mailbox.address %}
+  <h3 class="h5 mb-2">Last run</h3>
+  <p data-mailbox-run>
+    {% if not mailbox.last_checked_at %}The mailbox has not been read yet. The server reads it every few minutes.
+    {% elif mailbox.last_error %}<span class="pill danger">failed</span> {{ mailbox.last_checked_at|date:"j M Y, H:i T" }}: {{ mailbox.last_error }} The next run tries again.
+    {% else %}<span class="pill ok">read</span> {{ mailbox.last_checked_at|date:"j M Y, H:i T" }}: {{ mailbox.last_fetched }} new e-mail{{ mailbox.last_fetched|pluralize }}.{% endif %}
+  </p>
+  {% if mailbox.set_aside %}
+  <div class="alert alert-warning py-2" data-mailbox-set-aside>
+    <strong>{{ mailbox.set_aside }} e-mail{{ mailbox.set_aside|pluralize }} could not be processed.</strong>
+    {% if mailbox.set_aside_reason %}The latest reason: {{ mailbox.set_aside_reason }}{% endif %}
+    Each one is still in the mailbox, unread and flagged, and is not tried again. Read it in an e-mail program. To have the server try it again, remove its flag there.
+  </div>
+  {% endif %}
+  <form method="post" class="mb-4">
+    {% csrf_token %}
+    <button type="submit" name="action" value="test" class="btn btn-outline-secondary">Test the connection</button>
+    <span class="form-text ms-2">Signs in to {{ mailbox.address }} and counts the unread e-mails. Nothing is fetched.</span>
+  </form>
+  {% endif %}
+
+  <h3 class="h5 mb-2">What is kept of an e-mail</h3>
+  <ul>
+    <li>The text only. An e-mail written as a web page is turned into text.</li>
+    <li>No attachment. The enquiry says how many were not kept.</li>
+    <li>A long e-mail is cut.</li>
+    <li>The sender gets no automatic answer.</li>
+    <li>An e-mail that cannot be processed stays in the mailbox, unread and flagged. This page counts them.</li>
+  </ul>
+
+  <h3 class="h5 mb-2">Who sees which enquiries</h3>
+  <div class="table-wrap">
+    <table class="table table-sm align-middle">
+      <thead><tr><th scope="col">Enquiry</th><th scope="col">Who sees it</th></tr></thead>
+      <tbody>
+        {% for what, who in who_sees %}<tr><td>{{ what }}</td><td>{{ who }}</td></tr>{% endfor %}
+        <tr><td>Every enquiry</td><td>The organizers</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
