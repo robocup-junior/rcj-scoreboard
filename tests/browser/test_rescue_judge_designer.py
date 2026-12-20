@@ -151,7 +151,7 @@ def test_a_dragged_chip_places_a_group_where_it_is_dropped_and_undo_takes_it_bac
     expect(chip).to_have_class(re.compile("is-placed"))
     assert arrangement(page)[ref][:2] == free[:2]
     assert problems(page) == []
-    expect(page.locator("#jd-undo")).to_contain_text("Place")
+    expect(page.locator("#jd-undo")).to_have_attribute("title", re.compile("Place"))
     page.locator("#jd-undo").click()
     expect(tile(page, ref)).to_have_count(0)
 
@@ -195,7 +195,7 @@ def test_shift_arrows_resize_a_tile_and_delete_removes_a_group_but_never_a_locke
     tile(page, MAP).focus()
     page.keyboard.press("Shift+ArrowLeft")
     assert arrangement(page)[MAP][2] == before[2] - 1
-    expect(page.locator("#jd-undo")).to_contain_text("Resize")
+    expect(page.locator("#jd-undo")).to_have_attribute("title", re.compile("Resize"))
 
     page.keyboard.press("Delete")
     expect(tile(page, MAP)).to_have_count(1)
@@ -207,7 +207,7 @@ def test_shift_arrows_resize_a_tile_and_delete_removes_a_group_but_never_a_locke
     tile(page, ref).focus()
     page.keyboard.press("Delete")
     expect(tile(page, ref)).to_have_count(0)
-    expect(page.locator("#jd-undo")).to_contain_text("Remove")
+    expect(page.locator("#jd-undo")).to_have_attribute("title", re.compile("Remove"))
 
 
 def test_copying_the_tablet_landscape_arrangement_gives_a_valid_phone_arrangement(designer):
@@ -226,8 +226,8 @@ def test_copying_the_tablet_landscape_arrangement_gives_a_valid_phone_arrangemen
 def test_fit_shows_a_tablet_whole_but_a_phone_fits_by_width_and_scrolls(designer):
     page = designer
     measure = """() => {
-        const box = document.querySelector('#jd-preview'), dev = box.querySelector('.rj-dev');
-        return {z: Number(dev.style.getPropertyValue('--z')), room: box.clientWidth, whole: dev.getBoundingClientRect().bottom <= box.getBoundingClientRect().bottom + 1,
+        const room = document.querySelector('#jd-preview'), box = room.querySelector('.rj-stage'), dev = box.querySelector('.rj-dev');
+        return {z: Number(dev.style.getPropertyValue('--z')), room: room.clientWidth, whole: dev.getBoundingClientRect().bottom <= box.getBoundingClientRect().bottom + 1,
                 scrolls: box.scrollHeight > box.clientHeight + 1};
     }"""
     tablet = page.evaluate(measure)
@@ -243,7 +243,7 @@ def test_a_change_in_the_scrolled_phone_preview_keeps_where_it_was_scrolled(desi
     page = designer
     page.get_by_role("button", name="Phone").click()
     page.get_by_role("button", name="Copy from tablet landscape").click()
-    box = page.locator("#jd-preview")
+    box = page.locator("#jd-preview .rj-stage")  # the preview card scrolls
     box.evaluate("e => { e.scrollTop = e.scrollHeight; }")
     placed = arrangement(page)
     lowest = max(placed, key=lambda ref: placed[ref][1] + placed[ref][3])
@@ -270,6 +270,33 @@ def test_a_change_in_the_scrolled_phone_preview_keeps_where_it_was_scrolled(desi
             break
     assert arrangement(page)[lowest] != placed[lowest]  # the frame was drawn again
     assert box.evaluate("e => e.scrollTop") == before_scroll
+
+
+@pytest.mark.parametrize(
+    ("device", "zoom"), [("Tablet landscape", "Fit"), ("Tablet portrait", "Fit"), ("Phone", "100%")]
+)
+def test_the_preview_card_is_as_big_as_its_frame_and_the_inspector_is_left_of_it(
+    designer, device, zoom
+):
+    """No empty area: the card is the frame plus its padding at Fit and at 100%, next to the inspector."""
+    page = designer
+    page.get_by_role("button", name=device, exact=True).click()
+    page.get_by_role("button", name=zoom, exact=True).click()
+    expect(page.locator("#jd-preview .jd-ot").first).to_be_visible()
+    box = page.evaluate(
+        """() => {
+        const card = document.querySelector('#jd-preview .rj-stage'), dev = card.querySelector('.rj-dev');
+        const c = card.getBoundingClientRect(), d = dev.getBoundingClientRect(), i = document.querySelector('.jd-insp').getBoundingClientRect();
+        const n = document.querySelector('#jd-cards').getBoundingClientRect();
+        return {pad: parseFloat(getComputedStyle(card).paddingLeft), left: d.left - c.left, top: d.top - c.top,
+                right: c.right - d.right, bottom: c.bottom - d.bottom, gap: c.left - i.right,
+                cardsBelow: n.top >= i.bottom && n.left === i.left};
+    }"""
+    )
+    for side in ("left", "top", "right", "bottom"):
+        assert box[side] == pytest.approx(box["pad"], abs=1.5), side
+    assert 0 <= box["gap"] < 24  # directly right of the inspector
+    assert box["cardsBelow"]  # Not placed and Checks sit in the same column under the inspector
 
 
 def test_try_it_opens_the_page_full_screen_closes_with_escape_and_a_tap_works(designer):
@@ -342,10 +369,13 @@ def test_the_map_picker_redraws_the_preview_and_try_it_on_another_map_inside_the
     db, context, live_server, page
 ):
     page = open_designer(context, live_server, page, second_map=True)
-    picker = page.locator("#jd-map")
-    expect(picker.locator("option")).to_have_count(2)
-    first_name = picker.locator("option").first.inner_text()  # the stage's first map is drawn first
-    expect(picker.locator("option:checked")).to_have_text(first_name)
+    picker = page.locator(
+        "#jd-map"
+    )  # the app's pick list, one choice: every map of the stage, by name
+    first_name = picker.locator("[data-pl-row] label").first.inner_text()  # drawn first
+    expect(picker.locator("[data-pl-row] label")).to_have_text([first_name, "Short"])
+    pick = page.get_by_role("button", name=re.compile("^Map:"))
+    expect(pick).to_have_text(f"Map: {first_name}")
     page.get_by_role("button", name="Scoring").click()
 
     def dots(root):
@@ -358,19 +388,25 @@ def test_the_map_picker_redraws_the_preview_and_try_it_on_another_map_inside_the
     first = page.evaluate(frame)
     assert dots(overlay) == 3
 
-    overlay.get_by_label("Map").select_option(label="Short")  # the picker of the overlay's header
+    overlay.get_by_role(
+        "button", name=re.compile("^Map:")
+    ).click()  # the pick list of the overlay's header
+    overlay.get_by_label("Short").check()
     expect(overlay.locator(".rj-rounds .rj-dot")).to_have_count(2)
     assert page.evaluate(frame) == first  # the frame does not move or resize
     page.keyboard.press("Escape")
-    expect(picker).to_have_value(
-        page.evaluate(
-            "() => localStorage.getItem(Object.keys(localStorage).find(k => k.includes('judge-designer:map')))"
-        )
-    )
+    expect(pick).to_have_text("Map: Short")  # the toolbar's pick list follows the overlay's
     expect(page.locator("#jd-preview .rj-rounds .rj-dot")).to_have_count(2)  # the preview follows
 
+    pick.click()  # and the toolbar's own pick redraws too
+    picker.get_by_label(first_name).check()
+    expect(page.locator("#jd-preview .rj-rounds .rj-dot")).to_have_count(3)
+    pick.click()
+    picker.get_by_label("Short").check()
+    expect(page.locator("#jd-preview .rj-rounds .rj-dot")).to_have_count(2)
+
     page.reload()  # the choice is kept for this stage in this browser
-    expect(picker.locator("option:checked")).to_have_text("Short")
+    expect(pick).to_have_text("Map: Short")
     expect(page.locator("#jd-preview .rj-tile").first).to_be_visible()
     page.get_by_role("button", name="Scoring").click()
     expect(page.locator("#jd-preview .rj-rounds .rj-dot")).to_have_count(2)
@@ -378,10 +414,63 @@ def test_the_map_picker_redraws_the_preview_and_try_it_on_another_map_inside_the
     page.get_by_role("button", name="Review and sign").click()
     page.get_by_role("button", name="Try it").click()
     short_rows = overlay.locator(".rj-t-rv_list .rj-item").count()
-    overlay.get_by_label("Map").select_option(label=first_name)
+    overlay.get_by_role("button", name=re.compile("^Map:")).click()
+    overlay.get_by_label(first_name).check()
     expect(overlay.locator(".rj-t-rv_list .rj-item")).not_to_have_count(
         short_rows
     )  # more stretches, more rows
+
+
+def test_the_toolbar_is_one_row_from_the_left_with_icon_buttons(designer):
+    page = designer
+    undo = page.locator("#jd-undo")
+    assert undo.inner_text().strip() == "↶"  # no visible text naming the step
+    expect(undo).to_have_attribute("aria-label", "Undo")
+    expect(page.locator("#jd-redo")).to_have_attribute("aria-label", "Redo")
+    pick_buttons = page.locator(".jd-topbar [data-pl-pop-btn]")
+    parts = [
+        undo,
+        page.locator("#jd-redo"),
+        pick_buttons.nth(0),
+        pick_buttons.nth(1),
+        page.locator("#jd-save"),
+    ]
+    boxes = [box_of(part) for part in parts]
+    bar = box_of(page.locator("#jd-topbar"))
+    assert max(b["y"] for b in boxes) - min(b["y"] for b in boxes) < 12  # one row
+    assert [b["x"] for b in boxes] == sorted(
+        b["x"] for b in boxes
+    )  # Undo, Redo, Map, Template, Save
+    assert (
+        boxes[-1]["x"] + boxes[-1]["width"] < bar["x"] + bar["width"] * 0.7
+    )  # no right-aligned group
+
+
+def test_choosing_the_empty_screen_in_the_template_list_asks_then_replaces_the_screen_and_undo_takes_it_back(
+    designer,
+):
+    page = designer
+    template = page.get_by_role("button", name=re.compile("^Template: Rescue Line"))
+    blocks = "() => RCJDesigner.App.api.doc().blocks.length"
+    before = page.evaluate(blocks)
+    assert before > 0
+
+    template.click()
+    page.locator("#jd-template").get_by_label("Empty judge screen").check()
+    dialog = page.locator("dialog[open]")
+    expect(dialog).to_contain_text("flows")  # what changes: blocks, groups, arrangement, flows
+    dialog.locator("[data-rcj=action]").click()
+
+    expect(page.locator("#jd-undo")).to_have_attribute("title", re.compile("empty screen"))
+    expect(
+        page.get_by_role("button", name=re.compile("^Template: Empty judge screen"))
+    ).to_be_visible()
+    assert page.evaluate(blocks) < before
+    expect(page.locator("#jd-save")).to_be_enabled()
+    page.locator("#jd-undo").click()
+    assert page.evaluate(blocks) == before
+    expect(template).to_have_text(re.compile("Rescue Line"))
+    expect(page.locator("#jd-save")).to_be_disabled()  # back to what is saved
 
 
 def test_the_clock_tile_lists_the_time_inputs_and_the_choice_is_one_for_the_screen(designer):
@@ -391,7 +480,7 @@ def test_the_clock_tile_lists_the_time_inputs_and_the_choice_is_one_for_the_scre
     expect(picker).to_have_value("")  # the default: the rules' first Time input
     expect(picker.locator("option")).to_have_count(2)  # the default and the world's one Time input
     picker.select_option(index=1)
-    expect(page.locator("#jd-undo")).to_contain_text("Link the clock to")
+    expect(page.locator("#jd-undo")).to_have_attribute("title", re.compile("Link the clock to"))
     assert page.evaluate("() => RCJDesigner.App.api.doc().clock.link.input") == "time1"
     tile(page, "f:sc_runctl").click()
     tile(page, CLOCK).click()
@@ -514,12 +603,16 @@ def test_a_templates_score_actions_and_what_feeds_them_cannot_be_changed(library
         page.evaluate("() => RCJDesigner.App.api.doc().flows.sc_stretch.links.length") == total
     )  # a link into the rule set's nodes cannot be deleted
     expect(panel.get_by_role("button", name=re.compile("Link from .* to Raise"))).to_have_count(1)
+    dialog = page.locator("#rg-dialog")
     for text in ("Raise", "Checkpoint reached"):  # the score action and the answer that decides it
-        nodes.filter(has_text=text).first.locator(".rg-node-head").click()
-        expect(panel.get_by_role("button", name="Delete node")).to_have_count(0)
-        expect(panel.locator(".fw-insp fieldset[disabled]")).to_have_count(1)
-    nodes.filter(has_text="Advance to next stretch").first.locator(".rg-node-head").click()
-    expect(panel.get_by_role("button", name="Delete node")).to_have_count(
+        nodes.filter(has_text=text).first.locator(".rg-node-head").dblclick()
+        expect(dialog).to_contain_text("belong to the rule set")
+        expect(dialog.get_by_role("button", name="Remove node")).to_have_count(0)
+        dialog.get_by_role("button", name="Apply").click()
+        expect(dialog.locator(".rg-js-alert")).to_contain_text("belong to the rule set")
+        dialog.get_by_role("button", name="Cancel").click()
+    nodes.filter(has_text="Advance to next stretch").first.locator(".rg-node-head").dblclick()
+    expect(dialog.get_by_role("button", name="Remove node")).to_have_count(
         1
     )  # a screen action stays yours
 

@@ -19,7 +19,7 @@
   "use strict";
   var D = (window.RCJDesigner = window.RCJDesigner || {});
   var M, S, csrf, url, timer = null, seq = 0, saved = null, saving = false, sayTimer = null;
-  var tab = "screen", tabs = {}, facts = null, saveLabel = "";
+  var tab = "screen", tabs = {}, facts = null, saveLabel = "", plQuiet = false, leaving = false, libraryHome = "", templateTouched = false;
   var MAP_KEY = "rcj:judge-designer:map:" + location.pathname;
   var $ = function (id) { return document.getElementById(id); };
   var TAB_OF = { tile: "screen", blk: "blocks", grp: "blocks", chip: "blocks", np: "blocks", node: "flow", flow: "flow" };
@@ -62,8 +62,6 @@
       renderToolbar();
       return sync();
     },
-    // Fill a <select> with the stage's maps (or the template sample when it has none).
-    fillMaps: fillMaps,
   };
 
   function say(text) {
@@ -90,28 +88,35 @@
     if (card) { card.scrollIntoView({ behavior: "smooth", block: "center" }); say(mustCount() + " problem" + (mustCount() === 1 ? "" : "s") + " to fix before saving. They are listed under Checks."); }
   }
 
-  function fillMaps(select) {
-    var maps = (S.data.maps || []), sig = JSON.stringify([maps, S.map]);
-    if (select.dataset.sig === sig) return;
-    select.dataset.sig = sig;
-    select.textContent = "";
-    (maps.length ? maps : [{ id: "", name: "Template sample" }]).forEach(function (m) {
-      var o = document.createElement("option");
-      o.value = m.id;
-      o.textContent = m.name;
-      o.selected = String(m.id) === String(S.map);
-      select.appendChild(o);
-    });
-    select.disabled = !maps.length;
+  // The Map and Template pick lists (the house widget, one choice each). A change fires picklist:change
+  // whoever makes it, so the page's own sets are quiet.
+  function plOf(id) {
+    var node = $(id);
+    if (!node) return null;
+    if (!node.picklist && window.RCJPickList) window.RCJPickList.init(node.closest("[data-pl-popover]") || node);
+    return node.picklist || null;
   }
 
+  function plShow(id, value) {
+    var list = plOf(id);
+    if (!list || String(list.values()[0]) === String(value)) return;
+    plQuiet = true;
+    list.set([String(value)]);
+    plQuiet = false;
+  }
+
+  function currentTemplate() { return S.mode === "library" ? libraryHome : S.template; }
+
   function renderToolbar() {
-    if ($("jd-map")) fillMaps($("jd-map"));
+    if ($("jd-map")) plShow("jd-map", S.map);
+    if ($("jd-template")) plShow("jd-template", currentTemplate());
     var undo = M.nextUndo(), redo = M.nextRedo(), dirty = M.dirty(), status;
     $("jd-undo").disabled = !undo;
-    $("jd-undo").textContent = undo ? "↶ Undo · " + undo : "↶ Undo";
+    $("jd-undo").title = (undo ? "Undo: " + undo : "Undo") + " (Ctrl+Z)";
     $("jd-redo").disabled = !redo;
-    $("jd-redo").textContent = redo ? "↷ Redo · " + redo : "↷ Redo";
+    $("jd-redo").title = (redo ? "Redo: " + redo : "Redo") + " (Ctrl+Y)";
+    var update = document.querySelector(".jd-update"); // "Update available" is about the template the screen was saved from
+    if (update) update.hidden = templateTouched;
     var must = mustCount();
     $("jd-save").disabled = !dirty || saving;
     $("jd-save").setAttribute("aria-disabled", String(!dirty || saving || must > 0)); // a blocked Save still takes the click: it lists the problems
@@ -122,6 +127,75 @@
     else status = '<span class="pill mute">No changes</span>';
     if (S.data.readonly) status = '<span class="pill mute">Archived: read only</span>';
     $("jd-status").innerHTML = status;
+  }
+
+  // --- the Template pick list ----------------------------------------------------------------------
+
+  function pickedLabel(id) {
+    var box = document.querySelector("#" + id + " input:checked");
+    var row = box && box.closest("[data-pl-row]");
+    return row ? row.textContent.replace(/\s+/g, " ").trim() : "";
+  }
+
+  // "Save this screen as a new template…" (a tournament's) or "Save as a copy…" (library): asks a name, saves, and the list shows it.
+  function saveTemplate() {
+    var library = S.mode === "library", league = S.data.bundle.league === "maze" ? "Rescue Maze" : "Rescue Line";
+    return window.rcj.dialog.ask({
+      title: library ? "Save as a copy" : "Save this screen as a new template",
+      body: library
+        ? "Makes a new library template from this screen as it is now, saved or not. The template you are editing stays as it was saved."
+        : "Saves this screen as it is now as a template of this tournament. Its other " + league + " stages can choose it from the Template list; it never shows in the site library. A template links nothing, so its links are cleared.",
+      text: { label: "Template name", value: library ? "Copy of " + (document.querySelector("[data-jd]").dataset.template || "") : "", max: 120 },
+      action: "Save template",
+    }).then(function (answer) {
+      plShow("jd-template", currentTemplate());
+      if (!answer.ok) return;
+      return post(Object.assign({ action: library ? "copy" : "save_template", name: answer.value }, M.payload())).then(function (r) {
+        if (!r.ok) { notice(r.json.error || "The template could not be saved.", "danger"); return; }
+        notice("", "info");
+        if (library) { leaving = true; window.location.assign(r.json.url); return; }
+        plQuiet = true;
+        plOf("jd-template").add(r.json.id, r.json.name, "This tournament");
+        plQuiet = false;
+        plShow("jd-template", currentTemplate());
+        say("Saved “" + r.json.name + "” as a template of this tournament. Its other " + league + " stages offer it in their Template list.");
+      });
+    });
+  }
+
+  // Another template (or an empty screen): after a confirm, the draft's presentation is replaced as one Undo step; Save writes it and the score rules with it.
+  function chooseTemplate(value, name) {
+    var others = (S.data.shared_with || []), what = value === "empty" ? "an empty judge screen" : "“" + name + "”";
+    window.rcj.dialog.ask({
+      title: "Replace this judge screen?",
+      body: [
+        "Replaces this stage's blocks, groups, arrangement on each page and device, and flows with " + what + ". Blocks and groups come back from the template, linked again by id; what the rules do not have stays Not linked. Your changes to the presentation that you have not saved are replaced too.",
+        "Its score actions write through to the score rules" + (others.length ? " and to " + others.join(", ") + ", which score with them" : "") + ". If a stage cannot take them, the Save is refused and nothing changes. Undo takes it back until you save.",
+      ],
+      action: "Use " + (value === "empty" ? "an empty screen" : name),
+    }).then(function (answer) {
+      if (!answer.ok) { plShow("jd-template", S.template); return; }
+      return post({ action: "template", template: value, layout: S.doc }).then(function (r) {
+        if (!r.ok) { plShow("jd-template", S.template); notice(r.json.error || "That template could not be used.", "danger"); return; }
+        notice("", "info");
+        templateTouched = true;
+        api.commit("Use " + (value === "empty" ? "an empty screen" : "template “" + name + "”"), function () {
+          S.doc = r.json.layout;
+          S.template = value;
+          S.sel = null;
+        });
+        say("Using " + what + ". Save to keep it, or Undo.");
+      });
+    }).catch(function () { plShow("jd-template", currentTemplate()); notice("Could not reach the server. Nothing was changed.", "danger"); });
+  }
+
+  function onTemplatePick() {
+    if (plQuiet) return;
+    var value = String(plOf("jd-template").values()[0]), now = currentTemplate();
+    if (!value || value === now) return;
+    if (value === "new" || value === "copy") { saveTemplate(); return; }
+    if (S.data.readonly || S.mode === "library") { plShow("jd-template", now); return; }
+    chooseTemplate(value, pickedLabel("jd-template"));
   }
 
   function renderTab(afterServer) {
@@ -330,10 +404,17 @@
     $("jd-redo").addEventListener("click", function () { undoRedo(true); });
     saveLabel = $("jd-save").textContent;
     $("jd-save").addEventListener("click", function () { if (!M.dirty()) return; save(); });
-    if ($("jd-map")) $("jd-map").addEventListener("change", function () { api.setMap($("jd-map").value); });
+    if ($("jd-map")) $("jd-map").addEventListener("picklist:change", function () {
+      var id = plOf("jd-map").values()[0];
+      if (!plQuiet && id && String(id) !== String(S.map)) api.setMap(id);
+    });
+    if ($("jd-template")) {
+      libraryHome = S.mode === "library" ? String(plOf("jd-template").values()[0]) : "";
+      $("jd-template").addEventListener("picklist:change", onTemplatePick);
+    }
     document.addEventListener("keydown", onKey);
     window.addEventListener("hashchange", function () { var h = location.hash.slice(1); if (tabs[h] && h !== tab) setTab(h, true); });
-    window.addEventListener("beforeunload", function (e) { if (M.dirty()) { e.preventDefault(); e.returnValue = ""; } });
+    window.addEventListener("beforeunload", function (e) { if (M.dirty() && !leaving) { e.preventDefault(); e.returnValue = ""; } });
     if (data.readonly) document.querySelectorAll("[data-jd-edit]").forEach(function (n) { n.hidden = true; });
     setTab(tabs[location.hash.slice(1)] ? location.hash.slice(1) : "screen", true);
     renderCards();

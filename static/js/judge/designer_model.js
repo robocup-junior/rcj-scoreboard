@@ -19,6 +19,7 @@
       controls: {},
       stored: {}, // control id -> its `per` as the server stores it
       tokens: data.tokens,
+      template: data.template || "", // stage: the Template pick list's value ("empty" or a template id); a library template has none
       sel: null, // {t: "blk"|"grp"|"tile"|"chip"|"node"|"np", id}
       past: [],
       future: [],
@@ -33,17 +34,19 @@
       S.stored[cid] = c.per;
     });
     S.savedSnap = snapshot();
+    S.templateSaved = S.template;
     return S;
   }
 
   function state() { return S; }
-  function snapshot() { return JSON.stringify({ doc: S.doc, controls: S.controls, facts: S.facts }); }
+  function snapshot() { return JSON.stringify({ doc: S.doc, controls: S.controls, facts: S.facts, template: S.template }); }
   function dirty() { return snapshot() !== S.savedSnap; }
   // `snap` is the draft as the request left: what was typed while it was out stays unsaved.
   function markSaved(tokens, snap) {
     var saved = JSON.parse(snap).controls, stored = {};
     S.tokens = tokens;
     S.savedSnap = snap;
+    S.templateSaved = JSON.parse(snap).template;
     Object.keys(saved || {}).forEach(function (cid) { stored[cid] = cid in S.stored ? S.stored[cid] : saved[cid].per; });
     S.stored = stored;
   }
@@ -56,7 +59,10 @@
       var c = S.controls[cid];
       controls[cid] = { label: c.label, kind: "yesno", per: c.per };
     });
-    return S.mode === "library" ? { layout: S.doc, facts: S.facts } : { layout: S.doc, controls: controls };
+    if (S.mode === "library") return { layout: S.doc, facts: S.facts };
+    var body = { layout: S.doc, controls: controls };
+    if (S.template !== S.templateSaved) body.template = S.template; // only a changed template is sent: Save writes it
+    return body;
   }
 
   // --- history: a change names itself; the same key typed within two seconds is one step -----------
@@ -78,6 +84,7 @@
     S.doc = o.doc;
     S.controls = o.controls;
     S.facts = o.facts;
+    S.template = o.template;
     S.rev += 1;
     var sel = S.sel;
     if (sel && ((sel.t === "blk" && !findBlock(sel.id)) || (sel.t === "grp" && !findGroup(sel.id)) || (sel.t === "chip" && !findChip(sel.id)))) S.sel = null;

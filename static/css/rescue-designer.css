@@ -1,40 +1,41 @@
 /* The stage's judge screen designer (templates/rescue/judge/designer.html): top bar, tabs, the Screen tab
    (palette, live preview drawn by judge/renderer.js, editing overlay, tile inspector) and the Not placed and
    Checks cards. Organizer tools: targets of at least 32 px, text on the app's tokens. */
-/* The toolbar under the tabs: Undo and Redo, the status, the menu and Save, as in the map builders (.map-editor-topbar). */
-.jd-topbar { margin-bottom: 12px; }
-.jd-topbar .jd-status { flex: 1 1 auto; margin: 0; }
-.jd-menu { position: relative; }
-.jd-menu > summary { list-style: none; cursor: pointer; }
-.jd-menu > summary::-webkit-details-marker { display: none; }
-.jd-meta { padding-left: 0; padding-right: 0; }
-.jd-menu-body { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; min-width: 260px; padding: 10px; background: var(--surface); border: 1px solid var(--line-2); border-radius: 8px; box-shadow: 0 8px 24px rgb(44 26 16 / 16%); display: grid; gap: 6px; }
-.jd-menu-h { margin: 0; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-2); }
-.jd-menu-body form { margin: 0; }
-.jd-menu-body .btn { width: 100%; justify-content: flex-start; }
+/* The toolbar under the tabs, all on the left as in the map builders (.map-editor-topbar): Undo and Redo (icons), the Map and Template pick lists, Save, then the status. */
+.jd-topbar { margin-bottom: 12px; justify-content: flex-start; }
+.jd-topbar .jd-status { flex: 0 1 auto; margin: 0; }
+.jd-topbar .jd-icon { min-width: 36px; font-size: 18px; line-height: 1; }
+.jd-meta { padding-left: 0; padding-right: 0; padding-bottom: 6px; }
 .jd-update form { margin-left: 8px; }
+/* Compact page: the toolbar sits close under the Page and Device row and the preview. */
+.jd .jd-topbar { margin-bottom: 8px; padding: 6px 10px; }
 
 /* Tabs: Screen, Blocks, Flow (the app's .page-tabs, on buttons). */
 button.page-tab { background: none; font-family: inherit; cursor: pointer; }
 button.page-tab.active { background: var(--surface); }
 .jd-panel[hidden] { display: none; }
-.jd-say { min-height: 20px; margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+/* The tab row: the tabs on the left, the designer's one-line status ("Moved the tile…") at its right end. */
+.jd-tabrow { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 12px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
+.jd-tabrow .page-tabs { flex: none; margin: 0; border-bottom: 0; }
+.jd-say { flex: 1 1 12rem; min-width: 0; margin: 0 0 8px; text-align: right; font-size: 13px; font-weight: 600; color: var(--ink-2); }
 .jd-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; align-items: start; margin-top: 14px; }
+/* Docked in the left column (Screen and Blocks tabs): one column of cards under the inspector. */
+[data-jd-cards] > .jd-cards { grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 0; }
 .jd-cards .panel, .jd-insp.panel { margin: 0; }
 /* The designer wants the whole width: the preview is the point of the page. */
 .page:has(.jd) { max-width: none; }
 
 /* The Screen tab: tools, palette, preview and the inspector of the selected tile. */
-.jd-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin-bottom: 10px; }
+.jd-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-bottom: 6px; }
 .jd-trow { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .jd-lbl, .jd-pal-t { margin: 0; }
 .jd-stack-note { flex-basis: 100%; margin: 0; }
-.jd-split { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; align-items: start; }
-.jd-col { min-width: 0; display: grid; gap: 10px; }
-.jd-insp { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }
-@media (max-width: 1500px) { .jd-split { grid-template-columns: minmax(0, 1fr) 270px; } }
-@media (max-width: 1100px) { .jd-split { grid-template-columns: minmax(0, 1fr); } .jd-insp { position: static; max-height: none; } }
-.jd-pal { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+/* Inspector (with the Not placed and Checks cards under it) on the left, the palette and the preview card right of it. */
+.jd-split { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 10px; align-items: start; }
+.jd-col { min-width: 0; display: grid; gap: 8px; }
+.jd-left { display: grid; gap: 10px; min-width: 0; position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow: auto; }
+@media (max-width: 1100px) { .jd-split { grid-template-columns: minmax(0, 1fr); } .jd-left { order: 2; position: static; max-height: none; } }
+.jd-pal { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
 .jd-pal[hidden] { display: none; }
 .jd-pal-t:not(:first-child) { margin-left: 12px; }
 .jd-pchip { cursor: grab; touch-action: none; user-select: none; min-height: 36px; }
@@ -45,6 +46,13 @@ button.page-tab.active { background: var(--surface); }
 .jd-pvbox { position: relative; min-width: 0; }
 .jd-tpl { margin-left: auto; }
 .jd-preview { min-width: 0; }
+/* The preview card is the renderer's .rj-stage: exactly the device frame it shows (at Fit or 100%) plus 4 px of padding.
+   designer_grid.js sets --jd-w and --jd-h (the frame scaled by the renderer's --z, plus the padding); the frame sits
+   at the card's top left. The renderer's own centring and 14 px of air are overridden here, in the designer only.
+   A phone at Fit is taller than the window: its card stops at --jd-max and scrolls. */
+.jd-preview .rj-stage { box-sizing: border-box; padding: 4px; border: 0; width: var(--jd-w, 0); height: var(--jd-h, 0) !important; max-width: 100%; }
+.jd-preview.jd-scrolls .rj-stage { max-height: var(--jd-max); overflow-y: auto; }
+.jd-preview .rj-dev { left: 4px !important; top: 4px; transform: scale(var(--z, 1)) !important; transform-origin: top left !important; }
 
 /* The editing overlay over the renderer's grid (judge/renderer.js design mode: 12 columns, rows of 56 px, gap 8 px). */
 .jd-preview .rj-grid { position: relative; }
@@ -104,12 +112,13 @@ button.jd-check:hover, .jd-check.is-selected { background: var(--accent-soft); }
 /* Try it: the page full screen, as the judge sees it. Nothing of the designer shows or takes input. */
 .jd-try { position: fixed; inset: 0; z-index: 2000; overflow: hidden; background: var(--bg, #f6f2ee); }
 .jd-try-host { position: absolute; inset: 56px 0 0; overflow-y: auto; }
-.jd-try-map { position: absolute; top: 8px; left: 8px; z-index: 2; display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 600; }
-.jd-map { display: inline-flex; align-items: center; gap: 8px; }
-.jd-map select { width: auto; max-width: 16rem; }
+.jd-try-map { position: absolute; top: 8px; left: 8px; z-index: 2; margin: 0; }
 .jd-try-close { position: absolute; top: 8px; right: 8px; z-index: 2; min-width: 44px; min-height: 44px; padding: 0 18px; background: var(--surface); box-shadow: 0 2px 10px rgb(44 26 16 / 25%); font-weight: 600; }
 .jd-try .btn:focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
 
 /* Library mode: the template's facts card. */
-.jd-facts-card { margin-bottom: 14px; }
-.jd-facts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 16px; }
+.jd-facts-card { margin-bottom: 8px; }
+.jd-facts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0 12px; }
+.jd-facts-grid .mb-3 { margin-bottom: 8px !important; }
+.jd-facts-grid > :has(#jd-f-notes) { grid-column: 1 / -1; }
+.jd > p.mb-3 { margin-bottom: 8px !important; }

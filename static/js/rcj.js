@@ -519,6 +519,7 @@
 
   // opts: title, body (text or array of paragraphs), lines (bullets), tone ("amber"|"red"|"info"),
   // action, cancel, danger, anchor, frame, ticks [{key,label,required}], select {label,options:[[v,t]]},
+  // text {label,value,max} (one required line, answered in value),
   // warnings [{kind,level,text}] with suppressible, single (one button: info),
   // modal (blocks the page, Tab stays inside), requiredAnswer (Escape does not dismiss it).
   // -> Promise<{ok, ticks:{key:bool}, value, suppress:[kind]}>
@@ -619,6 +620,18 @@
       if (root.RCJPickList) root.RCJPickList.init(pick);
     }
 
+    var line = null;
+    if (opts.text) {
+      var field = el("label", "rcj-select");
+      field.appendChild(el("div", "form-label", opts.text.label));
+      line = el("input", "form-control");
+      line.type = "text";
+      line.value = opts.text.value || "";
+      if (opts.text.max) line.maxLength = opts.text.max;
+      field.appendChild(line);
+      extras.appendChild(field);
+    }
+
     var action = $("action"), cancel = $("cancel");
     action.textContent = opts.action || (opts.single ? "OK" : "Continue");
     action.className = "btn " + (danger ? "btn-danger" : "btn-primary");
@@ -672,6 +685,7 @@
           ticks[k] = tickBoxes[k].cb.checked;
           if (tickBoxes[k].required && !ticks[k] && !missing) missing = tickBoxes[k];
         });
+        if (line && !line.value.trim()) { line.focus(); return; }
         if (missing) { // refused without the required tick
           missing.label.classList.add("rcj-need");
           missing.cb.focus();
@@ -680,7 +694,7 @@
         var suppress = [];
         muteBoxes.forEach(function (m) { if (m[1].checked) { suppress.push(m[0]); dialog.mute(m[0]); } });
         var picked = pick && pick.querySelector("input:checked");
-        finish({ ok: true, ticks: ticks, value: picked ? picked.value : null, suppress: suppress });
+        finish({ ok: true, ticks: ticks, value: line ? line.value.trim() : picked ? picked.value : null, suppress: suppress });
       }
       function onKey(e) {
         if (modal && e.key === "Tab") {
@@ -710,7 +724,7 @@
       action.addEventListener("click", accept);
       cancel.addEventListener("click", function () { finish(none); });
       doc.addEventListener("keydown", onKey, true);
-      (danger || action.disabled ? cancel : action).focus({ preventScroll: true });
+      (line || (danger || action.disabled ? cancel : action)).focus({ preventScroll: true });
     });
   };
   dialog.confirm = function (opts) {
