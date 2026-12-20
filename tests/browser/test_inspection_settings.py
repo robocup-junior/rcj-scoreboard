@@ -194,7 +194,7 @@ def test_remove_a_point_without_records_asks_then_removes_at_once(host_page, wor
     assert not InspectionPoint.objects.filter(league=world.se, name="Check-in").exists()
 
 
-def test_remove_a_point_with_records_says_the_records_stay(host_page, world):
+def test_removing_a_point_with_records_asks_and_keeps_the_records(host_page, world):
     page = host_page
     open_page(page, world)
     row = block(page, "SIR").locator("tbody tr").first

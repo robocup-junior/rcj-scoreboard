@@ -194,3 +194,22 @@ def test_picking_another_checklist_after_the_add_rows_warning_asks_again(host_cl
     assert again.status_code == 200
     assert "Maze rules is a Rescue checklist." in again.content.decode()
     assert not sir.inspection_points.filter(name="After repairs").exists()
+
+
+def test_an_error_after_the_hosts_yes_keeps_the_yes(host_client, tournament):
+    """A name error after the host accepted the other-sport warning does not ask again."""
+    sir = LeagueFactory(
+        tournament=tournament, abbrev="SIR", name="Soccer Infrared", league_type="soccer"
+    )
+    LeagueInspectionFactory(league=sir, mode=None)
+    line = seed_checklist(tournament, "rescue_line", "Line rules")
+    url = reverse("inspection:setup", kwargs={"slug": tournament.slug})
+    data = {"action": "add_point", "league": "SIR", "moment": "once", "checklist": str(line.pk)}
+
+    error = host_client.post(url, {**data, "name": "", "confirm": str(line.pk)}).content.decode()
+
+    assert "Give the point a name." in error and "Add it anyway?" not in error
+    assert f'name="confirm" value="{line.pk}"' in error
+    named = {**data, "name": "After repairs", "confirm": str(line.pk)}
+    assert host_client.post(url, named).status_code == 302
+    assert sir.inspection_points.get(name="After repairs").checklist == line

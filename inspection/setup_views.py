@@ -232,14 +232,18 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
         moment = request.POST.get("moment", "")
         checklist = request.POST.get("checklist", "")
         add = {"abbrev": league.abbrev, "name": name, "moment": moment, "checklist": checklist}
-        chosen = ChecklistTemplate.objects.filter(
-            pk=parse_pk(checklist) or 0, tournament=self.tournament, archived=False
-        ).first()
-        warning = points.sport_warning(league, chosen)
+        try:
+            chosen = points._checklist(league, checklist)
+        except points.PointError:
+            chosen = None  # add_point says "Pick a checklist."
         # Another sport's checklist: the add row asks first. The confirm names the checklist it
-        # warned about, so picking a different one after the warning asks again.
-        if warning and request.POST.get("confirm") != str(chosen.pk):
-            return self._render(add={**add, "warning": warning, "warned": chosen.pk})
+        # warned about, so picking a different one after the warning asks again, and an error
+        # after the yes keeps it.
+        warning = points.sport_warning(league, chosen)
+        if warning:
+            add["warned"] = chosen.pk
+            if request.POST.get("confirm") != str(chosen.pk):
+                return self._render(add={**add, "warning": warning})
         try:
             point = points.add_point(league, name=name, moment=moment, checklist_id=checklist)
         except points.PointError as exc:

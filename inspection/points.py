@@ -125,10 +125,9 @@ def sport_warning(league, checklist: ChecklistTemplate | None) -> str:
     e.g. "Line rules is a Rescue checklist. SIR is a Soccer league."; "" for its own sport."""
     if checklist is None or checklist.sport == league.league_type:
         return ""
-    sports = dict(League.Type.choices)
     return (
-        f"{checklist.name} is a {sports.get(checklist.sport, checklist.sport)} checklist. "
-        f"{league.abbrev} is a {sports.get(league.league_type, league.league_type)} league."
+        f"{checklist.name} is a {checklist.get_sport_display()} checklist. "
+        f"{league.abbrev} is a {league.get_league_type_display()} league."
     )
 
 
