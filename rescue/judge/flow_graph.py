@@ -7,12 +7,10 @@ designer's Checks that sit on a node) and ``connect`` (whether a wire may be mad
 and ``{from, to}``; the editor's graph holds the same flow as nodes ``{id, type, label, pos, settings}``
 (``settings`` is the flow node without id and position) and links ``{id, type, from, to}``. The browser
 (``designer_flow_graph.js``) turns one into the other; nothing here reads or writes a stored screen.
-:func:`handle` answers the editor's form posts; the designer's data views call it.
+The pop-ups (``node_form``, ``link_form``, ``apply``) and the dispatch of the editor's form posts are :mod:`rescue.judge.flow_editor`.
 """
 
 from __future__ import annotations
-
-import json
 
 from rescue.judge import flows
 
@@ -299,6 +297,20 @@ def _source_kind(settings: dict) -> str | None:
     return source["type"] if source else None
 
 
+def wire_problem(a: dict, b: dict) -> str | None:
+    """Why the output of flow node ``a`` cannot feed flow node ``b`` (kinds and sources only), or ``None`` when it can."""
+    out, port = OUT.get(a.get("type")), IN.get(b.get("type"))
+    if out is None:
+        return "An action has nothing to connect to."
+    if port is None or out[0] not in port[0]:
+        return _why_not(a)
+    if a["type"] == "src" and b["type"] == "cond" and _source_kind(a) != "enum":
+        return _why_not(a)
+    if a["type"] == "src" and b["type"] == "cmp" and _source_kind(a) != "num":
+        return _why_not(a)
+    return None
+
+
 def connect(graph: dict, wanted: dict, *, library: bool) -> dict:
     """May the output port ``wanted["from_node"]``/``from_port`` be wired to the input ``to_node``/``to_port``? ``{"ok": True}`` or ``{"ok": False, "reason"}``."""
     nodes = _nodes(graph)
@@ -307,19 +319,13 @@ def connect(graph: dict, wanted: dict, *, library: bool) -> dict:
         return _no("Wire an output port to an input port of another node.")
     if wanted.get("from_port") != "out" or wanted.get("to_port") != "in":
         return _no("Wire an output port to an input port.")
-    out, port = OUT.get(a.get("type")), IN.get(b.get("type"))
-    if out is None:
-        return _no("An action has nothing to connect to.")
-    if port is None or out[0] not in port[0]:
-        return _no(_why_not(a))
-    if a["type"] == "src" and b["type"] == "cond" and _source_kind(a) != "enum":
-        return _no(_why_not(a))
-    if a["type"] == "src" and b["type"] == "cmp" and _source_kind(a) != "num":
-        return _no(_why_not(a))
+    if reason := wire_problem(a, b):
+        return _no(reason)
     taken = [link for link in graph.get("links", []) if link["to"]["node"] == wanted["to_node"]]
     if any(link["from"]["node"] == wanted["from_node"] for link in taken):
         return _no("Those two are already wired.")
-    if port[2] is not None and len(taken) >= port[2]:
+    most = IN[b["type"]][2]
+    if most is not None and len(taken) >= most:
         return _no("That input already has a link. Remove it first.")
     if library and wanted["to_node"] in locked(graph):
         return _no("Score actions belong to the rule set: edit them on a stage.")
@@ -337,33 +343,3 @@ def _why_not(a: dict) -> str:
     if base == "src":
         return "A source connects to a logic node: is / is not for a choice, compare for a number."
     return "A logic node connects to another logic node (and, or, not) or to an action."
-
-
-def _read_graph(text) -> dict:
-    graph = json.loads(text)
-    nodes, links = graph["nodes"], graph["links"]
-    if len(nodes) > flows.MAX_NODES or len(links) > flows.MAX_LINKS:
-        raise ValueError("too large")
-    for n in nodes:
-        str(n["id"])
-    for link in links:
-        str(link["from"]["node"]), str(link["to"]["node"])
-    return graph
-
-
-def handle(post, checks_of, *, library: bool = False) -> tuple[dict, int]:
-    """The editor's form post (``post``: ``action``, ``graph``, and for a check the ``flow`` key and the designer's ``payload``)
-    as ``(answer, status)``. ``checks_of(payload)`` is the designer's Checks of that draft (``[]`` when it is refused)."""
-    try:
-        graph = _read_graph(post.get("graph"))
-        action = post.get("action")
-        if action == "connect":
-            wanted = {k: post.get(k) for k in ("from_node", "from_port", "to_node", "to_port")}
-            return connect(graph, wanted, library=library), 200
-        if action == "check":
-            payload = json.loads(post.get("payload") or "{}")
-            found = checks_of(payload) if isinstance(payload, dict) else []
-            return check(graph, str(post.get("flow", "")), found), 200
-    except ValueError, KeyError, TypeError, RecursionError:
-        pass
-    return {"error": "That request could not be read."}, 400

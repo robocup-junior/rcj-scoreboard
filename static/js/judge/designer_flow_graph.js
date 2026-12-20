@@ -8,7 +8,7 @@
  * `act_<action>`.
  *   toGraph(c, key, prev, seen)  the graph of flow `key`; link ids and the positions the editor moved on its own are kept
  *   sig(graph)                   what makes two graphs the same flow (not the link ids); `toGraph` keeps a position the editor chose itself, so a position here is the flow's or that
- *   diff(c, key, graph, lib)     what the editor changed against the flow: {added, removed, moved, linksAdded, linksRemoved}
+ *   diff(c, key, graph, lib)     what the editor changed against the flow: {added, removed, moved, changed (a node's settings, from its pop-up), linksAdded, linksRemoved}
  *   apply(c, key, d)             make the flow what the editor drew (inside api.commit) */
 (function () {
   "use strict";
@@ -24,6 +24,12 @@
     var s = JSON.parse(JSON.stringify(n));
     delete s.id; delete s.x; delete s.y;
     return s;
+  }
+
+  // The settings as text with sorted keys: two nodes with the same settings read the same.
+  function same(a, b) {
+    function text(o) { return JSON.stringify(Object.keys(o).sort().map(function (k) { return [k, o[k]]; })); }
+    return text(a) === text(b);
   }
 
   function pos(n) { return { x: Math.round(Number(n.x)) || 0, y: Math.round(Number(n.y)) || 0 }; }
@@ -54,13 +60,16 @@
   }
 
   function diff(c, key, graph, lib) {
-    var f = F.flowOf(c.doc, key), have = {}, drawn = {}, lockedIds = lib ? F.lockedSet(f) : {}, d = { added: [], removed: [], moved: [], linksAdded: [], linksRemoved: [] };
+    var f = F.flowOf(c.doc, key), have = {}, drawn = {}, lockedIds = lib ? F.lockedSet(f) : {}, d = { added: [], removed: [], moved: [], changed: [], linksAdded: [], linksRemoved: [] };
     f.nodes.forEach(function (n) { have[n.id] = n; });
     graph.nodes.forEach(function (n) {
       drawn[n.id] = n;
       var x = have[n.id];
       if (!x) { if (!(lib && F.isScore(n.settings.do))) d.added.push(n); }
-      else if (pos(x).x !== n.pos.x || pos(x).y !== n.pos.y) d.moved.push(n);
+      else {
+        if (pos(x).x !== n.pos.x || pos(x).y !== n.pos.y) d.moved.push(n);
+        if (!lockedIds[n.id] && !same(settings(x), n.settings)) d.changed.push(n);
+      }
     });
     f.nodes.forEach(function (n) { if (!drawn[n.id] && !lockedIds[n.id]) d.removed.push(n.id); });
     graph.links.forEach(function (l) {
@@ -75,6 +84,13 @@
 
   function apply(c, key, d) {
     var f = F.ensureFlow(c.doc, key);
+    d.changed.forEach(function (n) {
+      var x = F.node(f, n.id), keep = { id: x.id, x: x.x, y: x.y };
+      Object.keys(x).forEach(function (k) { delete x[k]; });
+      Object.assign(x, n.settings, keep);
+      F.fixNode(c.doc, x, c.data);
+    });
+    if (d.changed.length) F.fixConds(c, f);
     d.linksRemoved.forEach(function (l) { F.disconnect(f, l[0], l[1]); });
     d.removed.forEach(function (id) { F.removeNode(f, id); });
     d.added.forEach(function (n) { F.addNode(c, key, Object.assign({}, n.settings), { id: n.id, x: n.pos.x, y: n.pos.y }); });
