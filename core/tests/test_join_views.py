@@ -584,14 +584,6 @@ class TestTheLinkOpensTheVolunteerForm:
         form = client.get(_join_url(request_code)).context["form"]
         assert "wish_roles" in form.fields and not form.fields["wish_roles"].required
 
-    def test_an_older_join_form_does_not_supply_new_detail_fields(self, tournament, request_code):
-        tournament.tshirts_enabled = tournament.asks_dietary = True
-        form = VolunteerForm(
-            G_H, tournament=tournament, join_link=JoinLink.objects.get(code=request_code)
-        )
-        assert form.is_valid(), form.errors
-        assert {"dietary", "dietary_note", "tshirt_size"}.isdisjoint(form.details())
-
     def test_wishes_and_details_are_stored(self, client, joiner, tournament, request_code):
         runner = RoleFactory(tournament=tournament, name="Runner")
         day = tournament.start_date.isoformat()

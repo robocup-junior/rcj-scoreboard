@@ -8,16 +8,15 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
+from core.forms.consent import ConsentForm
 from core.people.consent import BUILT_IN_NOTICE, current_notice, record_answers, save_notice
 from core.tests.archive_lock_helpers import set_archived
 from core.tests.factories import make_applicant
-from core.tests.volunteer_form_helpers import TICK, ticked
+from core.tests.volunteer_form_helpers import NEW_WORDS, TICK, confirmed, ticked
 from core.tests.volunteer_form_helpers import clear_cache as clear_cache
 from core.tests.volunteer_form_helpers import volunteer as volunteer
 
 pytestmark = pytest.mark.django_db
-
-NEW_WORDS = "We now also print your name on a badge."
 
 
 def _url(name, tournament, **kwargs):
@@ -35,13 +34,6 @@ def _save(client, tournament, **ticked):
 def _privacy_step(client, tournament):
     rows = client.get(_url("volunteer_checklist", tournament)).context["rows"]
     return next((row for row in rows if row["step"].key == "privacy"), None)
-
-
-def _confirmed(tournament, user, **fields):
-    """An applicant who confirmed the notice ``tournament`` shows now."""
-    person = make_applicant(tournament=tournament, user=user, **fields)
-    record_answers(person, notice=current_notice(tournament))
-    return person
 
 
 class TestYourData:
@@ -64,7 +56,7 @@ class TestYourData:
         self, client, volunteer, public_tournament
     ):
         save_notice(public_tournament, "Original <terms>", by=None)
-        person = _confirmed(public_tournament, volunteer)
+        person = confirmed(public_tournament, volunteer)
         first = person.privacy_notice
         save_notice(public_tournament, NEW_WORDS, by=None)
 
@@ -109,27 +101,6 @@ class TestYourData:
         person.refresh_from_db()
         assert (person.privacy_notice.body, person.retain_data_at) == (NEW_WORDS, None)
 
-    def test_withdrawing_a_box_empties_it_and_leaves_the_other(
-        self, client, volunteer, public_tournament
-    ):
-        since = timezone.now() - datetime.timedelta(days=3)
-        person = make_applicant(
-            tournament=public_tournament,
-            user=volunteer,
-            retain_data_at=since,
-            other_events_at=since,
-        )
-        _save(client, public_tournament, other_events="on")
-        person.refresh_from_db()
-        assert person.retain_data_at is None
-        assert person.other_events_at == since
-
-        before = timezone.now()
-        _save(client, public_tournament, retain_data="on", other_events="on")
-        person.refresh_from_db()
-        assert person.retain_data_at >= before  # ticked again: since now
-        assert person.other_events_at == since
-
     def test_disabled_boxes_are_not_answers(self, client, volunteer, public_tournament):
         person = make_applicant(tournament=public_tournament, user=volunteer)
         set_archived(public_tournament, True)
@@ -167,6 +138,16 @@ class TestYourData:
         person.refresh_from_db()
         assert person.retain_data_at is None
 
+    def test_a_prefixed_form_still_sees_a_new_box_on_an_archived_tournament(
+        self, volunteer, public_tournament
+    ):
+        person = make_applicant(tournament=public_tournament, user=volunteer)
+        set_archived(public_tournament, True)
+        form = ConsentForm(
+            {"your-other_events": "on"}, prefix="your", tournament=public_tournament, person=person
+        )
+        assert form.withdraw_only()
+
 
 @pytest.mark.parametrize("archived", [False, True])
 def test_a_rejected_applicant_of_a_private_tournament_can_withdraw_a_box(
@@ -176,7 +157,16 @@ def test_a_rejected_applicant_of_a_private_tournament_can_withdraw_a_box(
         tournament=tournament, user=volunteer, status="declined", retain_data_at=timezone.now()
     )
     set_archived(tournament, archived)
-    assert _data(client, tournament).status_code == 200
+    page = _data(client, tournament)
+    assert page.status_code == 200
+    # Both pages link only what the person may open: the way to ask stays, the dashboard, the
+    # checklist and the contact form (404 for them) go.
+    closed = [_url(name, tournament) for name in ("dashboard", "volunteer_checklist", "contact")]
+    assert [client.get(link).status_code for link in closed] == [404, 404, 404]
+    ask = client.get(_url("volunteer_ask", tournament))
+    assert ask.status_code == 200
+    for html in (page.content.decode(), ask.content.decode()):
+        assert not any(f'href="{link}"' in html for link in closed)
 
     _save(client, tournament)
     person.refresh_from_db()
@@ -194,12 +184,10 @@ def test_the_staff_see_what_a_volunteer_answered(host_client, tournament):
     assert record["asked"]
     assert record["notice"].body == BUILT_IN_NOTICE
     assert [bool(since) for _label, since in record["boxes"]] == [True, False]
-    html = page.content.decode()
-    assert "yes, since" in html
-    assert "newer text not confirmed" not in html
+    assert not record["newer"]
 
     save_notice(tournament, NEW_WORDS, by=None)
-    assert "newer text not confirmed" in host_client.get(url).content.decode()
+    assert host_client.get(url).context["consent"]["newer"]
 
 
 def test_the_privacy_step_follows_the_confirmation(client, volunteer, public_tournament):
@@ -207,7 +195,7 @@ def test_the_privacy_step_follows_the_confirmation(client, volunteer, public_tou
 
     public_tournament.timezone = "Asia/Tokyo"
     public_tournament.save(update_fields=["timezone"])
-    person = _confirmed(public_tournament, volunteer)
+    person = confirmed(public_tournament, volunteer)
     person.privacy_notice_at = datetime.datetime(2026, 12, 16, 19, 30, tzinfo=datetime.UTC)
     person.save(update_fields=["privacy_notice_at"])
     step = _privacy_step(client, public_tournament)

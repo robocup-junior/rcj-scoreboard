@@ -616,3 +616,25 @@ def test_the_applications_page_links_to_the_viewers_volunteer_items(tournament, 
     assert page.context["todo_count"] == 2
     link = f'href="{_url("dashboard", tournament)}?todo=volunteers&amp;once=1#todo-dashboard"'
     assert link in page.content.decode()
+
+
+def test_a_follow_up_on_a_tournament_day_keeps_the_assignee(tournament):
+    tz = ZoneInfo(tournament.timezone)
+    now = timezone.now()
+    tournament.start_date = timezone.localdate(timezone=tz) - timedelta(days=1)
+    tournament.end_date = tournament.start_date + timedelta(days=3)
+    tournament.save(update_fields=["start_date", "end_date"])
+    soccer = make_caller("soccer.committee", tournament)
+    enquiry = _question(tournament)
+    message = enquiry.messages.get()
+    message.created_at = now - timedelta(minutes=30)
+    message.save(update_fields=["created_at"])
+    enquiry.assignee, enquiry.assigned_at = soccer, now - timedelta(minutes=20)
+    enquiry.save(update_fields=["assignee", "assigned_at"])
+    EnquiryMessage.objects.create(
+        enquiry=enquiry, kind=EnquiryMessage.Kind.INBOUND, body="Any news?"
+    )
+
+    assert release_overdue_assignments(tournament, now + timedelta(minutes=1)) == 0
+    enquiry.refresh_from_db()
+    assert enquiry.assignee == soccer

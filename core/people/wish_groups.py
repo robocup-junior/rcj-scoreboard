@@ -7,7 +7,6 @@ role of no sport, or that has no wish, is in the group "General Volunteers".
 
 from dataclasses import dataclass
 
-from core.people.models import REFEREE_WISH
 from core.people.service import GENERAL_GROUP_LABEL
 from core.roles import SPORTS_ORDERED, Sport
 
@@ -21,9 +20,7 @@ def first_wish_sport(person) -> str:
     if wish["league"]:
         league = person.leagues_by_name.get(wish["league"].strip().casefold())
         return league.league_type if league is not None else ""
-    if wish["role_name"] == REFEREE_WISH:
-        return Sport.SOCCER.value
-    return person.role_sports.get(wish["role_name"].casefold()) or ""
+    return person.role_wish_sport(wish)
 
 
 @dataclass

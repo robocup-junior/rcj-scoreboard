@@ -711,6 +711,7 @@ EXCEPTIONS: dict[str, Rule] = {
 # Root-mounted routes: name -> how they are gated (the G_* gates in vocabulary.py).
 GLOBAL = {
     "healthz": G_PUBLIC,
+    "favicon": G_PUBLIC,  # the static icon redirect, no login
     "metrics": G_DJANGO_ADMIN,
     "core:home": G_PUBLIC,
     "core:ical_feed": G_PUBLIC,  # the export token in the URL is the credential

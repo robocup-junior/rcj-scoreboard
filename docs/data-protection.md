@@ -40,7 +40,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   requirements, the symposium answer, the wishes, the application note, the retraction reason), the past tournaments they worked at, the days and
   times they can help, the person's values of the tournament's own qualifications
   (`PersonQualification.value`), `Person.external_id`, and the e-mail and reason of a deleted
-  application's marker. Since 2026-12-15 (#692) that covers everything archiving blanks; a
+  application's marker. From the release of #692 on, that covers everything archiving blanks; a
   past tournament or a time to help is logged as `[redacted]`, and an entry about when a
   person can help is named by the person alone. Entries written before stay as they are. A
   person's application status and other audited fields are stored as written.
@@ -227,17 +227,21 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     level, languages, T-shirt size, dietary requirements, the symposium answer, notes,
     preferences, the application
     note, the retraction reason, the wishes, the referee answers (and the copies a decider last saw), the past
-    tournaments they worked at, their availability and their custom qualifications. Kept: the
+    tournaments they worked at, their availability, their custom qualifications and the warnings kept with their decisions
+    (they quote the age, the level and the qualification values). Kept: the
     name, the sign-in account, the status and roles, the referee record and its matches, the
-    decisions and comments on the application, the Cvent registration, and the two answers. Match records do not
-    change. Archiving also deletes every application draft of the tournament that nobody sent,
+    decisions and comments on the application, the Cvent registration, the check-ins on site
+    and the food vouchers collected, and the two answers. A database trigger also clears the
+    dietary answers when a tournament changes to archived, even when something other than the
+    app writes the change. Match records do not change. Archiving also deletes every
+    application draft of the tournament that nobody sent,
     with "Retain my data" ticked or not: a draft was never sent, so its tick was never given.
     The archive page says how many volunteers it will blank and how many drafts it will
     delete, and the message after archiving says how many it did. Archiving in the Django
     admin gives the same counts as a warning after saving. Unarchiving does not bring anything
     back. Nobody is e-mailed. The activity log records that each field was cleared
     and who archived (`archive_purge`), never a value before or after: every blanked field is
-    masked there (decided 2026-12-15). Entries written before that date keep what they held
+    masked there (decided 15 Dec 2026). Entries written before the release keep what they held
     (see "Audit log and deleted people" under Open). Those who ticked "Retain my data" keep
     everything. Withdrawing that tick after the archive blanks nothing; the volunteer asks the
     organizers, as for any deletion.
