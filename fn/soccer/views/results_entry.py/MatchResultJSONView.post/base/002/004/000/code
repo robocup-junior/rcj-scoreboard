@@ -1,0 +1,14 @@
+        # Informational only: a score is never refused for an inspection (a team that cannot
+        # meet its conditions forfeits instead).
+        blocks = KIND.block(match)
+        payload = completion_payload(
+            match,
+            home,
+            away,
+            comment,
+            request.user,
+            home_points=home_points,
+            away_points=away_points,
+            device_submitted_at=parse_device_time(body.get("device_submitted_at")),
+        )
+        model_errors = shadow_validate_match_payload(match, payload)

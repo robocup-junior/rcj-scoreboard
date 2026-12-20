@@ -1,0 +1,1 @@
+return { ok: response.ok, data } or { ok: false }

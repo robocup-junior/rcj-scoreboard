@@ -1,0 +1,1 @@
+            roles = assigned_tokens([obj])[obj.pk]

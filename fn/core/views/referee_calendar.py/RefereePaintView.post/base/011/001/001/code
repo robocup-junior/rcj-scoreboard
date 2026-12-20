@@ -1,0 +1,15 @@
+            days = sorted({d.isoformat() for d in data["dates"]})
+            undo = {
+                "mode": RESTORE,
+                "fields": [r.pk for r in referees],
+                "digests": json.dumps(digests),
+                "snapshot": json.dumps(
+                    {
+                        str(r.pk): {
+                            day: [[_clock(a), _clock(b)] for a, b in before[r.pk].get(day, [])]
+                            for day in days
+                        }
+                        for r in referees
+                    }
+                ),
+            }

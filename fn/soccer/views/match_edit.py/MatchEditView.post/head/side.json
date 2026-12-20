@@ -1,0 +1,208 @@
+{
+ "path": "soccer/views/match_edit.py",
+ "blob": "1edf03e57ea81907d0938f2fcfe990c060c91d48",
+ "s": 237,
+ "e": 272,
+ "sig": "def MatchEditView.post(self, request, *args, **kwargs)",
+ "lines": {
+  "0": {
+   "s": 238,
+   "e": 238,
+   "fixed": true
+  },
+  "0.0": {
+   "s": 238,
+   "e": 238,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 238,
+   "e": 238
+  },
+  "1": {
+   "s": 239,
+   "e": 242,
+   "deltaCode": "resolution = request.POST.get(\"resoluti…"
+  },
+  "1.0": {
+   "s": 239,
+   "e": 242,
+   "delta": [
+    "logger",
+    "warning"
+   ]
+  },
+  "1.0.0": {
+   "s": 239,
+   "e": 239,
+   "deltaCode": "resolution = request.POST.get(\"resoluti…"
+  },
+  "1.0.1": {
+   "s": 240,
+   "e": 240,
+   "deltaCode": "if resolution not in RESOLUTIONS:"
+  },
+  "1.0.2": {
+   "s": 241,
+   "e": 242,
+   "named": true,
+   "delta": [
+    "logger",
+    "warning"
+   ]
+  },
+  "2": {
+   "s": 243,
+   "e": 246,
+   "delta": [
+    "Keep mine",
+    "instance",
+    "resolution"
+   ]
+  },
+  "2.0": {
+   "s": 243,
+   "e": 246,
+   "delta": [
+    "Keep mine",
+    "instance",
+    "resolution"
+   ]
+  },
+  "2.0.0": {
+   "s": 243,
+   "e": 246,
+   "delta": [
+    "Keep mine",
+    "instance",
+    "resolution"
+   ]
+  },
+  "3": {
+   "s": 248,
+   "e": 256,
+   "deltaCode": "if form.stale:"
+  },
+  "3.0": {
+   "s": 248,
+   "e": 250
+  },
+  "3.0.0": {
+   "s": 248,
+   "e": 250
+  },
+  "3.1": {
+   "s": 251,
+   "e": 252,
+   "deltaCode": "if form.stale:"
+  },
+  "3.1.0": {
+   "s": 251,
+   "e": 252,
+   "deltaCode": "if form.stale:"
+  },
+  "3.2": {
+   "s": 253,
+   "e": 256
+  },
+  "3.2.0": {
+   "s": 253,
+   "e": 256
+  },
+  "4": {
+   "s": 258,
+   "e": 260,
+   "fixed": true
+  },
+  "4.0": {
+   "s": 258,
+   "e": 260,
+   "fixed": true
+  },
+  "4.0.0": {
+   "s": 258,
+   "e": 258
+  },
+  "4.0.1": {
+   "s": 259,
+   "e": 259
+  },
+  "4.0.2": {
+   "s": 260,
+   "e": 260
+  },
+  "5": {
+   "s": 261,
+   "e": 267
+  },
+  "5.0": {
+   "s": 261,
+   "e": 261,
+   "fixed": true
+  },
+  "5.0.0": {
+   "s": 261,
+   "e": 261
+  },
+  "5.1": {
+   "s": 262,
+   "e": 263,
+   "fixed": true
+  },
+  "5.1.0": {
+   "s": 262,
+   "e": 263
+  },
+  "5.2": {
+   "s": 264,
+   "e": 267,
+   "fixed": true
+  },
+  "5.2.0": {
+   "s": 264,
+   "e": 267
+  },
+  "6": {
+   "s": 268,
+   "e": 269,
+   "deltaCode": "if form.stale:"
+  },
+  "6.0": {
+   "s": 268,
+   "e": 269,
+   "deltaCode": "if form.stale:"
+  },
+  "6.0.0": {
+   "s": 268,
+   "e": 269,
+   "deltaCode": "if form.stale:"
+  },
+  "7": {
+   "s": 270,
+   "e": 271
+  },
+  "7.0": {
+   "s": 270,
+   "e": 271,
+   "fixed": true
+  },
+  "7.0.0": {
+   "s": 270,
+   "e": 271
+  },
+  "8": {
+   "s": 272,
+   "e": 272,
+   "fixed": true
+  },
+  "8.0": {
+   "s": 272,
+   "e": 272,
+   "fixed": true
+  },
+  "8.0.0": {
+   "s": 272,
+   "e": 272
+  }
+ }
+}

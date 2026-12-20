@@ -1,0 +1,13 @@
+                if form.stale:
+                    return render(
+                        request,
+                        "crud/conflict.html",
+                        {
+                            "error": " ".join(form.non_field_errors()),
+                            "settings": {"File to import": request.FILES["file"].name}
+                            if "file" in request.FILES
+                            else {},
+                            "latest_url": _editor_url(self.tournament, stage, map_),
+                        },
+                        status=409,
+                    )

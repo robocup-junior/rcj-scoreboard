@@ -1,0 +1,2 @@
+        # Grants protected by shown_roles are merged independently.
+        values = super().token_values(obj)

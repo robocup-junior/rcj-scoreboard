@@ -1,0 +1,12 @@
+            return render(
+                request,
+                "crud/conflict.html",
+                {
+                    "error": FORM_STALE,
+                    "settings": draft,
+                    "latest_url": reverse(
+                        self.back_url_name, kwargs={"slug": self.tournament.slug}
+                    ),
+                },
+                status=409,
+            )

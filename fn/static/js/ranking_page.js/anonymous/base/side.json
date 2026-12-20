@@ -1,0 +1,456 @@
+{
+ "path": "static/js/ranking_page.js",
+ "blob": "0f7ff7ff9c0076e95a6dddc3b5259aa06343b396",
+ "s": 10,
+ "e": 96,
+ "sig": "const anonymous = () =\u003e",
+ "lines": {
+  "0": {
+   "s": 11,
+   "e": 13,
+   "deltaCode": "var root = document.querySelector(\"[dat…"
+  },
+  "0.0": {
+   "s": 11,
+   "e": 13,
+   "deltaCode": "var root = document.querySelector(\"[dat…"
+  },
+  "0.0.0": {
+   "s": 11,
+   "e": 11
+  },
+  "0.0.1": {
+   "s": 13,
+   "e": 13,
+   "deltaCode": "var root = document.querySelector(\"[dat…"
+  },
+  "1": {
+   "s": 14,
+   "e": 14,
+   "deltaCode": "if (root.hasAttribute(\"data-rank-bound\"…"
+  },
+  "1.0": {
+   "s": 14,
+   "e": 14,
+   "deltaCode": "if (root.hasAttribute(\"data-rank-bound\"…"
+  },
+  "1.0.0": {
+   "s": 14,
+   "e": 14,
+   "deltaCode": "if (root.hasAttribute(\"data-rank-bound\"…"
+  },
+  "10": {
+   "s": 59,
+   "e": 62,
+   "delta": [
+    "result.data.message",
+    "key",
+    "Saved"
+   ]
+  },
+  "10.0": {
+   "s": 59,
+   "e": 59,
+   "deltaCode": "if (result.ok) {"
+  },
+  "10.0.0": {
+   "s": 59,
+   "e": 59,
+   "deltaCode": "if (result.ok) {"
+  },
+  "10.1": {
+   "s": 60,
+   "e": 62,
+   "delta": [
+    "result.data.message",
+    "key",
+    "Saved"
+   ]
+  },
+  "10.1.0": {
+   "s": 60,
+   "e": 62,
+   "named": true,
+   "delta": [
+    "result",
+    "result.data.message",
+    "Saved"
+   ]
+  },
+  "11": {
+   "s": 63,
+   "e": 64,
+   "deltaCode": "} else {…"
+  },
+  "11.0": {
+   "s": 63,
+   "e": 64,
+   "deltaCode": "} else {…"
+  },
+  "11.0.0": {
+   "s": 63,
+   "e": 63,
+   "deltaCode": "} else {"
+  },
+  "11.0.1": {
+   "s": 64,
+   "e": 64,
+   "deltaCode": "toast(result.data.error || \"Could not s…"
+  },
+  "12": {
+   "s": 66,
+   "e": 68,
+   "deltaCode": "})…"
+  },
+  "12.0": {
+   "s": 66,
+   "e": 68,
+   "deltaCode": "})…"
+  },
+  "12.0.0": {
+   "s": 66,
+   "e": 68,
+   "deltaCode": "})…"
+  },
+  "13": {
+   "s": 70,
+   "e": 77,
+   "deltaCode": "var form = event.target \u0026\u0026 event.target…"
+  },
+  "13.0": {
+   "s": 70,
+   "e": 73,
+   "deltaCode": "var form = event.target \u0026\u0026 event.target…"
+  },
+  "13.0.0": {
+   "s": 70,
+   "e": 73,
+   "deltaCode": "var form = event.target \u0026\u0026 event.target…"
+  },
+  "13.1": {
+   "s": 75,
+   "e": 77,
+   "deltaCode": "sent.set(form, serialize(form));"
+  },
+  "13.1.0": {
+   "s": 75,
+   "e": 77,
+   "deltaCode": "sent.set(form, serialize(form));"
+  },
+  "14": {
+   "s": 79,
+   "e": 79
+  },
+  "14.0": {
+   "s": 79,
+   "e": 79
+  },
+  "14.0.0": {
+   "s": 79,
+   "e": 79
+  },
+  "15": {
+   "s": 80,
+   "e": 81,
+   "deltaCode": "if (!form || event.target.type !== \"num…"
+  },
+  "15.0": {
+   "s": 80,
+   "e": 80
+  },
+  "15.0.0": {
+   "s": 80,
+   "e": 80
+  },
+  "15.1": {
+   "s": 81,
+   "e": 81,
+   "deltaCode": "if (!form || event.target.type !== \"num…"
+  },
+  "15.1.0": {
+   "s": 81,
+   "e": 81,
+   "deltaCode": "if (!form || event.target.type !== \"num…"
+  },
+  "16": {
+   "s": 82,
+   "e": 83,
+   "deltaCode": "timers.set(form, window.setTimeout(func…"
+  },
+  "16.0": {
+   "s": 82,
+   "e": 83,
+   "deltaCode": "timers.set(form, window.setTimeout(func…"
+  },
+  "16.0.0": {
+   "s": 82,
+   "e": 82
+  },
+  "16.0.1": {
+   "s": 83,
+   "e": 83,
+   "deltaCode": "timers.set(form, window.setTimeout(func…"
+  },
+  "17": {
+   "s": 85,
+   "e": 85
+  },
+  "17.0": {
+   "s": 85,
+   "e": 85
+  },
+  "17.0.0": {
+   "s": 85,
+   "e": 85
+  },
+  "18": {
+   "s": 86,
+   "e": 87,
+   "deltaCode": "if (!form) { return; }"
+  },
+  "18.0": {
+   "s": 86,
+   "e": 86
+  },
+  "18.0.0": {
+   "s": 86,
+   "e": 86
+  },
+  "18.1": {
+   "s": 87,
+   "e": 87,
+   "deltaCode": "if (!form) { return; }"
+  },
+  "18.1.0": {
+   "s": 87,
+   "e": 87,
+   "deltaCode": "if (!form) { return; }"
+  },
+  "19": {
+   "s": 88,
+   "e": 88,
+   "deltaCode": "save(form);"
+  },
+  "19.0": {
+   "s": 88,
+   "e": 88,
+   "deltaCode": "save(form);"
+  },
+  "19.0.0": {
+   "s": 88,
+   "e": 88,
+   "deltaCode": "save(form);"
+  },
+  "2": {
+   "s": 15,
+   "e": 20,
+   "deltaCode": "var DEBOUNCE_MS = 500;…"
+  },
+  "2.0": {
+   "s": 15,
+   "e": 15
+  },
+  "2.0.0": {
+   "s": 15,
+   "e": 15
+  },
+  "2.1": {
+   "s": 17,
+   "e": 20,
+   "deltaCode": "var DEBOUNCE_MS = 500;…"
+  },
+  "2.1.0": {
+   "s": 17,
+   "e": 17,
+   "deltaCode": "var DEBOUNCE_MS = 500;"
+  },
+  "2.1.1": {
+   "s": 18,
+   "e": 18
+  },
+  "2.1.2": {
+   "s": 19,
+   "e": 19,
+   "deltaCode": "var latest = new Map();"
+  },
+  "2.1.3": {
+   "s": 20,
+   "e": 20
+  },
+  "20": {
+   "s": 90,
+   "e": 90
+  },
+  "20.0": {
+   "s": 90,
+   "e": 90
+  },
+  "20.0.0": {
+   "s": 90,
+   "e": 90
+  },
+  "21": {
+   "s": 91,
+   "e": 92,
+   "deltaCode": "if (!form) { return; }"
+  },
+  "21.0": {
+   "s": 91,
+   "e": 91
+  },
+  "21.0.0": {
+   "s": 91,
+   "e": 91
+  },
+  "21.1": {
+   "s": 92,
+   "e": 92,
+   "deltaCode": "if (!form) { return; }"
+  },
+  "21.1.0": {
+   "s": 92,
+   "e": 92,
+   "deltaCode": "if (!form) { return; }"
+  },
+  "22": {
+   "s": 93,
+   "e": 94
+  },
+  "22.0": {
+   "s": 93,
+   "e": 94
+  },
+  "22.0.0": {
+   "s": 93,
+   "e": 94
+  },
+  "3": {
+   "s": 22,
+   "e": 24,
+   "deltaCode": "function toast(message, level) {…"
+  },
+  "3.0": {
+   "s": 22,
+   "e": 24,
+   "deltaCode": "function toast(message, level) {…"
+  },
+  "3.0.0": {
+   "s": 22,
+   "e": 24,
+   "deltaCode": "function toast(message, level) {…"
+  },
+  "4": {
+   "s": 26,
+   "e": 29,
+   "deltaCode": "function refresh() {…"
+  },
+  "4.0": {
+   "s": 26,
+   "e": 29,
+   "deltaCode": "function refresh() {…"
+  },
+  "4.0.0": {
+   "s": 26,
+   "e": 29,
+   "deltaCode": "function refresh() {…"
+  },
+  "5": {
+   "s": 31,
+   "e": 35,
+   "deltaCode": "function serialize(form) {…"
+  },
+  "5.0": {
+   "s": 31,
+   "e": 35,
+   "deltaCode": "function serialize(form) {…"
+  },
+  "5.0.0": {
+   "s": 31,
+   "e": 35,
+   "deltaCode": "function serialize(form) {…"
+  },
+  "6": {
+   "s": 37,
+   "e": 51,
+   "delta": [
+    "0",
+    "1"
+   ]
+  },
+  "6.0": {
+   "s": 37,
+   "e": 51,
+   "named": true,
+   "delta": [
+    "0",
+    "1",
+    "latest"
+   ]
+  },
+  "6.0.0": {
+   "s": 37,
+   "e": 51,
+   "named": true,
+   "delta": [
+    "0",
+    "1",
+    "latest"
+   ]
+  },
+  "7": {
+   "s": 51,
+   "e": 55,
+   "deltaCode": ".then(function (response) {…"
+  },
+  "7.0": {
+   "s": 51,
+   "e": 55,
+   "deltaCode": ".then(function (response) {…"
+  },
+  "7.0.0": {
+   "s": 51,
+   "e": 51,
+   "plain": true,
+   "deltaCode": ".then(function (response) {"
+  },
+  "7.0.1": {
+   "s": 52,
+   "e": 55,
+   "deltaCode": "return response.json().then(…"
+  },
+  "8": {
+   "s": 57,
+   "e": 57,
+   "deltaCode": ".then(function (result) {"
+  },
+  "8.0": {
+   "s": 57,
+   "e": 57,
+   "deltaCode": ".then(function (result) {"
+  },
+  "8.0.0": {
+   "s": 57,
+   "e": 57,
+   "named": true,
+   "plain": true,
+   "delta": [
+    "latest"
+   ]
+  },
+  "9": {
+   "s": 58,
+   "e": 58,
+   "deltaCode": "if (latest.get(form) !== seq) { return;…"
+  },
+  "9.0": {
+   "s": 58,
+   "e": 58,
+   "deltaCode": "if (latest.get(form) !== seq) { return;…"
+  },
+  "9.0.0": {
+   "s": 58,
+   "e": 58,
+   "deltaCode": "if (latest.get(form) !== seq) { return;…"
+  }
+ }
+}

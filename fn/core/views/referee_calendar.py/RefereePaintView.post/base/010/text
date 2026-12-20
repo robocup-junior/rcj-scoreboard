@@ -1,0 +1,1 @@
+transaction.atomic: lock_tournament, paint, unassign, self._by_day, MatchReferee

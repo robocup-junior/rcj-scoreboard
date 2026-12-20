@@ -1,0 +1,1 @@
+return self._back() after messages.success(request, team.name text)

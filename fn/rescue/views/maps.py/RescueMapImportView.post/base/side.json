@@ -1,0 +1,95 @@
+{
+ "path": "rescue/views/maps.py",
+ "blob": "381e9bb31bedea503cdc5ae41bd3bfea4dce1b1a",
+ "s": 346,
+ "e": 369,
+ "sig": "@transaction.atomic def RescueMapImportView.post(self, request, *args, **kwargs)",
+ "lines": {
+  "0": {
+   "s": 348,
+   "e": 352
+  },
+  "0.0": {
+   "s": 348,
+   "e": 352
+  },
+  "0.0.0": {
+   "s": 348,
+   "e": 352
+  },
+  "1": {
+   "s": 353,
+   "e": 362,
+   "aligned": true
+  },
+  "1.0": {
+   "s": 353,
+   "e": 353
+  },
+  "1.0.0": {
+   "s": 353,
+   "e": 353
+  },
+  "1.1": {
+   "s": 354,
+   "e": 354
+  },
+  "1.1.0": {
+   "s": 354,
+   "e": 354
+  },
+  "1.2": {
+   "s": 355,
+   "e": 362,
+   "aligned": true
+  },
+  "1.2.0": {
+   "s": 355,
+   "e": 355
+  },
+  "1.2.1": {
+   "s": 356,
+   "e": 356
+  },
+  "1.2.2": {
+   "s": 357,
+   "e": 357
+  },
+  "1.2.3": {
+   "s": 358,
+   "e": 360
+  },
+  "1.2.4": {
+   "s": 361,
+   "e": 361
+  },
+  "1.2.5": {
+   "s": 362,
+   "e": 362
+  },
+  "2": {
+   "s": 363,
+   "e": 369,
+   "delta": [
+    "stage.league.abbrev",
+    "self.tournament.slug"
+   ]
+  },
+  "2.0": {
+   "s": 363,
+   "e": 369,
+   "delta": [
+    "stage.league.abbrev",
+    "self.tournament.slug"
+   ]
+  },
+  "2.0.0": {
+   "s": 363,
+   "e": 369,
+   "delta": [
+    "stage.league.abbrev",
+    "self.tournament.slug"
+   ]
+  }
+ }
+}

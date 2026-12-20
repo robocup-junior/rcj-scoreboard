@@ -1,0 +1,6 @@
+        return {
+            **values,
+            "days": sorted((row.starts_at, row.ends_at) for row in obj.availability.all()),
+            "reviews": sorted(offer_counts(obj).items()),
+            "qualifications": initial_values(obj),
+        }

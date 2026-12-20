@@ -1,0 +1,2 @@
+        if body is None:
+            return invalid_response({"__all__": ["malformed body"]})

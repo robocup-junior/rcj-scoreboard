@@ -1,0 +1,1 @@
+self.store(request, current, graph)

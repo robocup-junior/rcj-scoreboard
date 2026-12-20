@@ -1,0 +1,4 @@
+  function refresh() {
+    var bar = document.querySelector("form[data-saved-filter]");
+    if (bar && bar.requestSubmit) { bar.requestSubmit(); }
+  }

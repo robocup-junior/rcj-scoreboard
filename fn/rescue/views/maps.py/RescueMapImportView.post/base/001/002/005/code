@@ -1,0 +1,1 @@
+                self._import(request, stage, map_, form.cleaned_data["file"])

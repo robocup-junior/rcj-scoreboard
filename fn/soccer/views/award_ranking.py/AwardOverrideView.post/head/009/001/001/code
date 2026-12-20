@@ -1,0 +1,1 @@
+                messages.error(request, f"The {self.value_word} must be a number from 0 up.")

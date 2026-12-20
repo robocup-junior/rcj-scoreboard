@@ -1,0 +1,1 @@
+                    saved += self._write(row, team, criterion, value)

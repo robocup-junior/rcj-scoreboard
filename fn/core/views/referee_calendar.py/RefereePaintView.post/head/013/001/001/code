@@ -1,0 +1,1 @@
+                for day, spans in data["snapshot"].get(str(r.pk), {}).items():

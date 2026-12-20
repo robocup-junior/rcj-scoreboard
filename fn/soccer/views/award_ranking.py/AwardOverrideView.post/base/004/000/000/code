@@ -1,0 +1,1 @@
+            if overrides.pop(str(team.pk), None) is None:

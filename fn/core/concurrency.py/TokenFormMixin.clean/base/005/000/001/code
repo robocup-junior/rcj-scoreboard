@@ -1,0 +1,1 @@
+                raise forms.ValidationError(FORM_STALE) from exc

@@ -1,0 +1,1 @@
+if match missing home_team_id or away_team_id: return invalid_response

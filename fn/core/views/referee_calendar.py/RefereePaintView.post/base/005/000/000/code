@@ -1,0 +1,1 @@
+        stale = [rc.rname(r) for r in referees if rc.digest(r) != data["digests"].get(str(r.pk))]

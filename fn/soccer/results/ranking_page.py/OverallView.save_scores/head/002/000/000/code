@@ -1,0 +1,2 @@
+            if team_id in conflicts and blocked:
+                continue

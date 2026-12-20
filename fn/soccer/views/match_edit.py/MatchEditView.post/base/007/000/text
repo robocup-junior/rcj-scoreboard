@@ -1,0 +1,1 @@
+form = MatchResultForm(POST, match)

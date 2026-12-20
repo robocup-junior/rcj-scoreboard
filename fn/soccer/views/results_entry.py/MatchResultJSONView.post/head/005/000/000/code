@@ -1,0 +1,11 @@
+        # The WHERE clause repeats the pre-checks so a row that changed under us
+        # cannot be silently overwritten.
+        if not commit_match_result_cas(
+            match=match,
+            payload=payload,
+            submitted_version=version,
+            actor=request.user,
+            extra_filters=SCHEDULED_WITH_TEAMS,
+            audit_extra=confirmation_audit([w["code"] for w in warnings]),
+        ):
+            return self._conflict(Match.objects.get(pk=match.pk), edit_url)

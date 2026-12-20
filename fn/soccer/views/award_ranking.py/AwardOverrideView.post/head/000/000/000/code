@@ -1,0 +1,2 @@
+        if self.league.league_type != League.Type.SOCCER:
+            raise Http404

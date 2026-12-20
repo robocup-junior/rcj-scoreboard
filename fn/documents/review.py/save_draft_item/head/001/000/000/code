@@ -1,0 +1,2 @@
+    review.save()
+    scored = sum(1 for row in rows if str(row["question"].id) in review.scores)

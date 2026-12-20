@@ -1,0 +1,1 @@
+form = MatchResultForm(strict_choices=False)

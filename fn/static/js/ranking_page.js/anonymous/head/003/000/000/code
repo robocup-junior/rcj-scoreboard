@@ -1,0 +1,3 @@
+  function serialize(data) {
+    return new URLSearchParams(data).toString();
+  }

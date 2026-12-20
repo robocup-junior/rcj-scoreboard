@@ -1,0 +1,1 @@
+            rows = rows.select_for_update(of=("self",))

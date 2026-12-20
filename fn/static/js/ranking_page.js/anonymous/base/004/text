@@ -1,0 +1,1 @@
+refresh() calls bar.requestSubmit via querySelector

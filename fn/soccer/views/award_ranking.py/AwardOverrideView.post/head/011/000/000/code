@@ -1,0 +1,2 @@
+        stored[self.store_key] = overrides
+        self.tournament.award_scoring = stored

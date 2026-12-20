@@ -1,0 +1,1 @@
+current = rows(select_for_update).filter(pk).first()

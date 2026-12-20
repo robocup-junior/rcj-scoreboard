@@ -1,0 +1,1 @@
+before = {r.pk: self._by_day(r, tz)}

@@ -1,0 +1,1 @@
+match, edit_url = get_match(), edit_url(match)

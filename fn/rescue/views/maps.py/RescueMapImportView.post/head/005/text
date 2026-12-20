@@ -1,0 +1,1 @@
+if form.stale: return render crud/conflict.html

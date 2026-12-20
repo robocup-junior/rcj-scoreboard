@@ -1,0 +1,2 @@
+                found = self.problems_of(rule_set, graph)
+                refusal = {"found": found} if errors(found) else None

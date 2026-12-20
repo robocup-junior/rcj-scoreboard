@@ -1,0 +1,1326 @@
+{
+  "version": "upper-v1",
+  "prompts": "d1287f21bd39",
+  "pr": [
+    {
+      "src": "PR title",
+      "text": "fix(forms): keep drafts when someone saves a newer edit"
+    }
+  ],
+  "intro": "A save made from an out-of-date page is now refused with a 409 that keeps the draft and links the newest copy.",
+  "sources": [
+    {
+      "id": "S1",
+      "name": "PR title",
+      "text": "fix(forms): keep drafts when someone saves a newer edit"
+    },
+    {
+      "id": "S2",
+      "name": "PR description",
+      "text": "## Summary\n\nAn older tab could overwrite an edit that another staff member had just saved. Staff can now compare their draft with the saved copy in a second tab.\n\n```text\nOpen the editor → remember the values on the page\nSave → compare with the current record\n  ├─ unchanged → save the edit\n  └─ changed → keep the draft and offer a link to the saved copy\n```\n\nProject ModelForms compare the original values even after a validation error. Some editors also check related records. For example, the person page checks roles and availability, and the calendar asks again before removing a shift that appeared after the first warning.\n\n## Evidence\n\n- **Before:** On `0f04a3e0a`, saving “Berlin Bolts Juniors” from an older tab replaced “Berlin Bolts Seniors”.\n  **After:** On `ddafbfb02`, the same save returned HTTP 409. The draft still said “Juniors”. The link opened “Seniors” in a new tab.\n- **Before:** A Rescue ranking refresh could discard a draft if the conflict arrived while the refresh was loading. Restoring a map draft could also overwrite a newer map.\n  **After:** Chromium kept the ranking draft whether the refresh succeeded or failed. The map editor refused to save the restored draft over a newer map.\n\n[Compare the draft and the saved team in Chrome](https://prehistoriq.com/r/kbxa3y33sw)\n\nOn PostgreSQL 16, 158 focused tests passed. Seven access checks and six browser cases also passed. I did not run the full suites.\n\n## Merge Danger\n\n**Door:** Two-way. Reverting the code removes the checks. The database schema stays the same.\n\n**Blast Radius:** Broad. A tab opened before deployment may need to reload. Two people editing different fields on the same form can still get a conflict. The calendar checks all reminder rules in the tournament, so even an unrelated reminder edit can require a reload.\n\nHandwritten editors need an explicit check. Django admin, deletes and programmatic submissions without a page marker or token do not get automatic protection. The remaining editors are still in scope for #599.\n\nRefs #599"
+    },
+    {
+      "id": "S3",
+      "name": "commit 4b8caa5",
+      "text": "test(join): a double submit racing the first lands on the link, not a 409"
+    },
+    {
+      "id": "S4",
+      "name": "commit 345de5f",
+      "text": "fix(forms): redirect a join double submit before the stale check\n\n- core/views/join.py: a second POST racing the first now redirects to the link's page\n  before the stale check, as volunteer_form.py does, instead of answering 409.\n- Tests that mock lock_tournament now wrap the real one, so the view gets the\n  tournament it returns."
+    },
+    {
+      "id": "S5",
+      "name": "commit ddafbfb",
+      "text": "fix(forms): compare edits against the values the page showed\n\nKeep the original version with a restored map and check related reminders, roles, shifts, schedule defaults and scoring overrides before replacing them.\n\nShow conflicts where the editor can see them. Save a correction typed while a ranking request was still validating."
+    },
+    {
+      "id": "S6",
+      "name": "commit 18feb23",
+      "text": "fix(forms): keep the original draft across saves and ranking redraws\n\nCheck the graph, Rescue map imports and reminder editor against what the host opened. Read referee shifts only after taking the tournament lock.\n\nCarry the guard over to the new display and map forms. Refresh ranking tokens after each save and leave the page in place if a second card has unsaved changes."
+    },
+    {
+      "id": "S7",
+      "name": "commit 58315de",
+      "text": "docs(agents): every form that saves an edit uses the shared check\n\n- AGENTS.md gets a rule: every form or page that saves an edit uses the check in core/concurrency.py, and so must new ones. A save over a newer edit gets a 409 that keeps the draft and links the newest version. Game events from the referee app keep their own check."
+    },
+    {
+      "id": "S8",
+      "name": "commit 30b4589",
+      "text": "fix(soccer): the Enter results grid uses the shared stale-save check\n\n- Before a save writes, the grid compares the row's version with `check_token` from core/concurrency.py. A match that changed, or that is no longer scheduled, gets a 409 with reason \"stale\" and the shared sentence: \"\u003cmatch\u003e was changed by \u003cperson\u003e \u003cwhen\u003e. Nothing was saved.\"\n- The row keeps the typed score and links the newest version in a new tab. The messages \"Match is terminal\" and \"Updated elsewhere\" are gone.\n- The version check in the UPDATE stays. When that check fails, the row shows the same sentence.\n- New test: two people save the same row, and the second save gets a 409 with the first person's name."
+    },
+    {
+      "id": "S9",
+      "name": "commit 93e890f",
+      "text": "fix(soccer): the match conflict page offers only Keep mine and Use theirs\n\n- The conflict page for a match result no longer has an editable form and Save button below the two buttons. The entry goes along in hidden fields, so \"Keep mine\" still saves it with the clock of the first press.\n- To change the entry instead, open the current state from the page's link and press Edit there.\n- Deleted the test for the device time of the merge save, which no longer exists."
+    },
+    {
+      "id": "S10",
+      "name": "commit 5da61a7",
+      "text": "docs(agents): migration rules and the writing pass for agents (from #730)"
+    },
+    {
+      "id": "S11",
+      "name": "commit 99cdc5b",
+      "text": "test(forms): fail a form that turns off the token check without a reason\n\nThe shared-guard test now walks every ModelForm subclass and refuses a\nTokenFormMixin form with check_in_clean off unless it is listed with the\nview that checks it under its lock."
+    },
+    {
+      "id": "S12",
+      "name": "commit 2453a8f",
+      "text": "fix(stages): open Groups and seeds when its save was refused\n\nThe panel came back collapsed, hiding the Not saved box and the kept values."
+    },
+    {
+      "id": "S13",
+      "name": "commit 9ae35cd",
+      "text": "fix(referees): compare the painted hours under the tournament lock\n\nTwo paints from one page both passed the digest check before either wrote,\nso the second merged over the first. The referees are read and checked again\nunder the lock."
+    },
+    {
+      "id": "S14",
+      "name": "commit 982de51",
+      "text": "fix(ranking): keep a stale card through the redraw after another save\n\nA save on one card redraws the page, which replaced a card refused as stale\nwith a fresh copy and lost its draft and the newest-version link. The\nrefused card is marked and put back in place of its redrawn copy."
+    },
+    {
+      "id": "S15",
+      "name": "commit f86b4da",
+      "text": "fix(stages): move the group and seed guard onto the shared token\n\nThe inline group and seed rows posted orig_group and orig_seed. Their token\nnow holds a digest per field: a field whose posted value still has its\ndigest was left alone, and an edited field whose stored value lost it\nchanged meanwhile. The row-by-row merge stays. TokenFormMixin gains\nposted_parts and check_in_clean for a view that checks parts itself. The\nreferee calendar 409 now carries the stale flag, so the calendar shows the\nnewest-version link, and a hand-built refusal can pass stale to the error\nsummary."
+    },
+    {
+      "id": "S16",
+      "name": "commit 2419302",
+      "text": "fix(reminders): refuse a reminder level saved by someone else meanwhile\n\nThe Reminders step hands out a token of the rows in effect at the level and\nwhere they come from; a save with an older one answers 409 with the stale\nflag, keeps the typed rows and offers the newest version in a new tab."
+    },
+    {
+      "id": "S17",
+      "name": "commit bc3f0bf",
+      "text": "fix(documents): check the editor token under the row lock\n\nsave_editor validated before its transaction, so the site template editors,\nwhich have no tournament lock, compared against a row another save could\nstill change before the write."
+    },
+    {
+      "id": "S18",
+      "name": "commit 2e94cb6",
+      "text": "fix(maps): a refused map save keeps the drafted tiles\n\nThe editor rebuilt the grid from the saved map after a 409 or another error,\nso the tiles drawn since opening it were gone."
+    },
+    {
+      "id": "S19",
+      "name": "commit ba2c201",
+      "text": "fix(match): a save that loses the race offers the current version\n\nThe conflict page after a lost conditional update took the version from the\nentry, so Save or Keep mine from it conflicted again."
+    },
+    {
+      "id": "S20",
+      "name": "commit a7c4f56",
+      "text": "fix(ranking): hand each prefixed settings form its new token after an autosave\n\nThe Rescue Runs and Publishing cards prefix their token (stage-\u003cpk\u003e-token),\nso the page never found it and a second save in the same visit was refused.\nThe reply now carries tokens by input name and ranking_page.js writes each\none into its input. A card whose settings were never saved renders an empty\ntoken, so its first save hands back the one the next save needs."
+    },
+    {
+      "id": "S21",
+      "name": "commit 618b5ea",
+      "text": "fix(standings): guard the tournament template and sign batches with the shared token\n\nThe template editor and the sign page posted the artwork digest and compared\nit by hand, and a refused save answered 400 with \"Reload\". They now post a\nsnapshot_token of what the page showed: the artwork and the placement on the\ntemplate editor, the artwork on the sign page, which only reads it. A\ntemplate that changed since the page opened, including a new upload or\nremoval, answers 409 with the stale flag. The page keeps the placement and\nthe upload on screen but locks them, and the shared dialog offers the newest\nversion in a new tab."
+    },
+    {
+      "id": "S22",
+      "name": "commit 2b1da4e",
+      "text": "test(people): drop person page stale tests the shared guard covers\n\nThe resend test repeated the refused stale save test in\ntest_person_stale_page.py, and the resend after an error repeated the team\neditor's test that a failed save keeps the first token."
+    },
+    {
+      "id": "S23",
+      "name": "comment added in anonymous",
+      "text": "Soccer scores are outside the form, linked to it by their form attribute.",
+      "fn": "static/js/ranking_page.js\u0000anonymous"
+    },
+    {
+      "id": "S24",
+      "name": "doc comment of anonymous, changed in this PR",
+      "text": "Ranking settings and scores save on change, or 500 ms after the last keystroke.\nA second edit on a card needs the token returned by its first save. Another card\nmay save independently, but its redraw must not replace an unsaved draft.",
+      "fn": "static/js/ranking_page.js\u0000anonymous"
+    },
+    {
+      "id": "S25",
+      "name": "comment added in RefereePaintView.post",
+      "text": "Read both the hours and any shifts to unassign under the same tournament lock.",
+      "fn": "core/views/referee_calendar.py\u0000RefereePaintView.post"
+    },
+    {
+      "id": "S26",
+      "name": "comment added in MatchEditView.post",
+      "text": "On \"Keep mine\" the re-posted status may be illegal now; shadow validation decides.",
+      "fn": "soccer/views/match_edit.py\u0000MatchEditView.post"
+    },
+    {
+      "id": "S27",
+      "name": "comment added in VolunteerForm.token_values",
+      "text": "Grants protected by shown_roles are merged independently.",
+      "fn": "core/forms/volunteer.py\u0000VolunteerForm.token_values"
+    },
+    {
+      "id": "S28",
+      "name": "comment added in MatchResultJSONView.post",
+      "text": "The grid offers Save on scheduled rows only, so another status means the row changed.",
+      "fn": "soccer/views/results_entry.py\u0000MatchResultJSONView.post"
+    },
+    {
+      "id": "S29",
+      "name": "comment added in MatchResultJSONView.post",
+      "text": "A stale score needs the current row, not a confirmation for the old one.",
+      "fn": "soccer/views/results_entry.py\u0000MatchResultJSONView.post"
+    },
+    {
+      "id": "S30",
+      "name": "comment added in save_draft_item",
+      "text": "Accept a retry whose response was lost when the saved value already matches.",
+      "fn": "documents/review.py\u0000save_draft_item"
+    }
+  ],
+  "fns": [
+    {
+      "id": "F1",
+      "file": "static/js/ranking_page.js",
+      "fn": "anonymous"
+    },
+    {
+      "id": "F2",
+      "file": "core/views/referee_calendar.py",
+      "fn": "RefereePaintView.post"
+    },
+    {
+      "id": "F3",
+      "file": "core/concurrency.py",
+      "fn": "TokenFormMixin.clean"
+    },
+    {
+      "id": "F4",
+      "file": "core/views/team.py",
+      "fn": "TeamRemindersView.locked_post",
+      "status": "new"
+    },
+    {
+      "id": "F5",
+      "file": "soccer/results/ranking_page.py",
+      "fn": "OverallView.save_scores"
+    },
+    {
+      "id": "F6",
+      "file": "rescue/views/maps.py",
+      "fn": "RescueMapImportView.post"
+    },
+    {
+      "id": "F7",
+      "file": "soccer/views/award_ranking.py",
+      "fn": "AwardOverrideView.post"
+    },
+    {
+      "id": "F8",
+      "file": "soccer/views/match_edit.py",
+      "fn": "MatchEditView.post"
+    },
+    {
+      "id": "F9",
+      "file": "core/forms/join.py",
+      "fn": "VolunteerForm.application_token",
+      "status": "new"
+    },
+    {
+      "id": "F10",
+      "file": "core/forms/volunteer.py",
+      "fn": "VolunteerForm.token_values",
+      "status": "new"
+    },
+    {
+      "id": "F11",
+      "file": "soccer/views/results_entry.py",
+      "fn": "MatchResultJSONView.post"
+    },
+    {
+      "id": "F12",
+      "file": "core/forms/volunteer.py",
+      "fn": "VolunteerForm._clean_stale_details",
+      "status": "deleted"
+    },
+    {
+      "id": "F13",
+      "file": "core/notifications/reminders.py",
+      "fn": "edit_token",
+      "status": "new"
+    },
+    {
+      "id": "F14",
+      "file": "documents/review.py",
+      "fn": "save_draft_item",
+      "status": "new"
+    },
+    {
+      "id": "F15",
+      "file": "core/rule_graph/editor_views.py",
+      "fn": "EditorMixin.do_save"
+    }
+  ],
+  "misses": [
+    "no citation: \"In short: Saving an edit from a page that is out of date is now refuse\" — end it with the level-1 entries, diff lines or sources it rests on",
+    "these changed level-1 entries are cited nowhere: F14#1, F14#2, F14#3 — cite them in a section or list them under Other changes"
+  ],
+  "kind": "summary",
+  "summary": {
+    "intro": {
+      "kind": "text",
+      "text": "A save made from an out-of-date page is now refused with a 409 that keeps the draft and links the newest copy.",
+      "cites": [
+        {
+          "source": "S2"
+        },
+        {
+          "source": "S7"
+        }
+      ]
+    },
+    "sections": [
+      {
+        "kind": "theme",
+        "heading": "Model forms compare the values the page showed",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The shared guard in `core/concurrency.py` now compares each posted token with the stored row, under the view's write lock, before the form changes its instance. `TokenFormMixin.clean` used to fetch the row and call `check_token`. It now returns early when `check_in_clean` is off or the form has no token field. Otherwise it reads the row with `select_for_update`, rebuilds the token parts from the stored row, and raises a `ValidationError` with code `stale` when any part differs. The new `ModelForm` base class in that file builds tokens from field values, and its tokens are keyed digests, so private values never reach the browser.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 1
+              },
+              {
+                "fn": "F3",
+                "entry": 2
+              },
+              {
+                "fn": "F3",
+                "entry": 3
+              },
+              {
+                "fn": "F3",
+                "entry": 4
+              },
+              {
+                "fn": "F3",
+                "entry": 5
+              },
+              {
+                "fn": "F3",
+                "entry": 6
+              },
+              {
+                "fn": "F3",
+                "entry": 7
+              },
+              {
+                "fn": "F3",
+                "entry": 8
+              },
+              {
+                "fn": "F3",
+                "entry": 9
+              },
+              {
+                "fn": "F3",
+                "entry": 10
+              },
+              {
+                "fn": "F3",
+                "entry": 11
+              },
+              {
+                "fn": "F3",
+                "entry": 12
+              },
+              {
+                "path": "core/concurrency.py",
+                "start": 60,
+                "end": 234
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The PR description states the reason: \"An older tab could overwrite an edit that another staff member had just saved.\"",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "a bare `forms.ModelForm` saved whatever was posted, and the old `TokenFormMixin` only compared a version or timestamp.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 1
+              },
+              {
+                "fn": "F3",
+                "entry": 2
+              },
+              {
+                "fn": "F3",
+                "entry": 3
+              },
+              {
+                "fn": "F3",
+                "entry": 4
+              },
+              {
+                "fn": "F3",
+                "entry": 5
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "forms that inherit `core.concurrency.ModelForm` refuse a stale post, and `invalid_status` makes the view answer 409 instead of 400.",
+            "cites": [
+              {
+                "path": "core/concurrency.py",
+                "start": 60,
+                "end": 234
+              },
+              {
+                "path": "core/web/crud.py",
+                "start": 14,
+                "end": 18
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Many forms now inherit the shared base. Some add their own token values, such as related rows, schedule overrides or the artwork digest. The inline group and seed rows move from `orig_group` and `orig_seed` fields to one token holding a digest per field, and the view checks only the fields the host edited. Several views now lock the tournament on POST or wrap the save in a transaction, so the check runs under a lock.",
+            "cites": [
+              {
+                "path": "core/forms/badges.py",
+                "start": 1,
+                "end": 150
+              },
+              {
+                "path": "core/forms/league.py",
+                "start": 207,
+                "end": 480
+              },
+              {
+                "path": "core/forms/referee.py",
+                "start": 135,
+                "end": 260
+              },
+              {
+                "path": "core/forms/stage.py",
+                "start": 55,
+                "end": 180
+              },
+              {
+                "path": "core/forms/team.py",
+                "start": 46,
+                "end": 380
+              },
+              {
+                "path": "core/forms/stage.py",
+                "start": 391,
+                "end": 460
+              },
+              {
+                "source": "S15"
+              },
+              {
+                "path": "core/views/league.py",
+                "start": 527,
+                "end": 540
+              },
+              {
+                "path": "core/views/tournament.py",
+                "start": 516,
+                "end": 522
+              },
+              {
+                "path": "core/mail/template_views.py",
+                "start": 140,
+                "end": 155
+              },
+              {
+                "path": "core/shorturl.py",
+                "start": 86,
+                "end": 192
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The person page and join form compare a snapshot of what the page showed",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The person page used to compare one `shown_details` digest, and `VolunteerForm._clean_stale_details` is now deleted. `VolunteerForm.token_values` now covers the person's fields, assigned roles (excluding guarded ones), disciplines, account, days, review counts and qualifications. A source comment says: \"Grants protected by shown_roles are merged independently.\" The referee card form is guarded too, and a refused card gives a 409.",
+            "cites": [
+              {
+                "fn": "F12",
+                "entry": 0
+              },
+              {
+                "fn": "F12",
+                "entry": 1
+              },
+              {
+                "fn": "F12",
+                "entry": 2
+              },
+              {
+                "fn": "F10",
+                "entry": 0
+              },
+              {
+                "fn": "F10",
+                "entry": 1
+              },
+              {
+                "fn": "F10",
+                "entry": 2
+              },
+              {
+                "fn": "F10",
+                "entry": 3
+              },
+              {
+                "source": "S27"
+              },
+              {
+                "path": "core/forms/referee.py",
+                "start": 236,
+                "end": 250
+              },
+              {
+                "path": "core/views/person_referee.py",
+                "start": 64,
+                "end": 100
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The join page gets its own snapshot. `VolunteerForm.application_token` hashes the tournament alone when there is no person, or the person's details otherwise. `check_application` runs under the tournament lock in `JoinView` and returns 409 when the token differs. Join links and the three join switches get small guarded forms of their own.",
+            "cites": [
+              {
+                "fn": "F9",
+                "entry": 0
+              },
+              {
+                "fn": "F9",
+                "entry": 1
+              },
+              {
+                "path": "core/forms/join.py",
+                "start": 118,
+                "end": 150
+              },
+              {
+                "path": "core/views/join.py",
+                "start": 229,
+                "end": 290
+              },
+              {
+                "path": "core/forms/join.py",
+                "start": 64,
+                "end": 103
+              },
+              {
+                "path": "core/views/join.py",
+                "start": 466,
+                "end": 485
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "A double submit is handled before the stale check. A commit message says: \"a second POST racing the first now redirects to the link's page before the stale check, as volunteer_form.py does, instead of answering 409.\"",
+            "cites": [
+              {
+                "source": "S4"
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "the join view redirected a repeated POST only after the application check, in the `elif` branch.",
+            "cites": [
+              {
+                "path": "core/views/join.py",
+                "start": 257,
+                "end": 276
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "it redirects when the person already has an applied status and the link does not approve at once, before it calls `check_application`.",
+            "cites": [
+              {
+                "path": "core/views/join.py",
+                "start": 257,
+                "end": 276
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Reminder edits carry a token of the rules they read",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "`edit_token` snapshots the reminder rules, including their selectors and the minimum. The calendar reminder panel returns `reminder_token`, and `CalendarRemindersView` answers 409 with `stale` when the token no longer matches. The Reminders step hands out a `token` with each level, and a write with an older one is refused under the tournament lock. A commit message says a refused save \"keeps the typed rows and offers the newest version in a new tab.\"",
+            "cites": [
+              {
+                "fn": "F13",
+                "entry": 0
+              },
+              {
+                "path": "core/notifications/reminders_describe.py",
+                "start": 322,
+                "end": 330
+              },
+              {
+                "path": "core/views/calendar_api.py",
+                "start": 575,
+                "end": 585
+              },
+              {
+                "path": "core/views/setup_reminders.py",
+                "start": 6,
+                "end": 90
+              },
+              {
+                "source": "S16"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The team Reminders page moves its work into `TeamRemindersView.locked_post`. That method renders `conflict.html` with a 409 when the token is stale and otherwise saves or resets the team's rule. The \"Back to the suggested reminders\" button on notification settings is guarded the same way.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 0
+              },
+              {
+                "fn": "F4",
+                "entry": 1
+              },
+              {
+                "fn": "F4",
+                "entry": 2
+              },
+              {
+                "fn": "F4",
+                "entry": 3
+              },
+              {
+                "fn": "F4",
+                "entry": 4
+              },
+              {
+                "fn": "F4",
+                "entry": 5
+              },
+              {
+                "fn": "F4",
+                "entry": 6
+              },
+              {
+                "fn": "F4",
+                "entry": 7
+              },
+              {
+                "fn": "F4",
+                "entry": 8
+              },
+              {
+                "fn": "F4",
+                "entry": 9
+              },
+              {
+                "path": "core/notifications/views.py",
+                "start": 747,
+                "end": 800
+              },
+              {
+                "path": "core/notifications/views.py",
+                "start": 878,
+                "end": 925
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Referee calendar paints read and check under one lock",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "`RefereePaintView.post` now runs under `locks_tournament`, so the tournament lock is held before anything is read. Referees are loaded through `_referees`, the digest check moves into `_refuse_stale`, and the method returns early when that refuses. The shifts to unassign are also read under the lock, and a source comment explains: \"Read both the hours and any shifts to unassign under the same tournament lock.\"",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 0
+              },
+              {
+                "path": "core/archive.py",
+                "start": 46,
+                "end": 50
+              },
+              {
+                "fn": "F2",
+                "entry": 4
+              },
+              {
+                "fn": "F2",
+                "entry": 5
+              },
+              {
+                "fn": "F2",
+                "entry": 6
+              },
+              {
+                "source": "S25"
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "`unassign` was a plain flag, and the lock was taken only around the write.",
+            "cites": [
+              {
+                "path": "core/views/referee_calendar.py",
+                "start": 93,
+                "end": 125
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "the clashing shifts are hashed into `assignment_token`, and the shifts are deleted only if `unassign` carries a token that still matches, or the old flag path was not taken.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 10
+              },
+              {
+                "fn": "F2",
+                "entry": 11
+              },
+              {
+                "fn": "F2",
+                "entry": 12
+              },
+              {
+                "path": "core/views/referee_calendar.py",
+                "start": 81,
+                "end": 122
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The 409 now carries `stale`, so the calendar can offer the newest-version link.",
+            "cites": [
+              {
+                "path": "core/views/calendar.py",
+                "start": 440,
+                "end": 452
+              },
+              {
+                "source": "S15"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Soccer scores, award overrides and the ranking page use the shared check",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The Enter results grid compares the row with `check_token` and answers 409 through `_conflict` instead of the old \"Match is terminal\" and \"Updated elsewhere\" messages. A source comment explains: \"The grid offers Save on scheduled rows only, so another status means the row changed.\" The match edit view builds a `MatchResultForm` and uses `form.stale` to choose the conflict page. The conflict page for a match result offers only \"Keep mine\" and \"Use theirs\". Award overrides check an `override_token` before saving. `save_scores` compares each score with `token_matches`, collects stale scores, and returns an error that names them.",
+            "cites": [
+              {
+                "fn": "F11",
+                "entry": 1
+              },
+              {
+                "fn": "F11",
+                "entry": 2
+              },
+              {
+                "fn": "F11",
+                "entry": 3
+              },
+              {
+                "fn": "F11",
+                "entry": 4
+              },
+              {
+                "source": "S8"
+              },
+              {
+                "source": "S28"
+              },
+              {
+                "fn": "F8",
+                "entry": 1
+              },
+              {
+                "fn": "F8",
+                "entry": 2
+              },
+              {
+                "fn": "F8",
+                "entry": 3
+              },
+              {
+                "fn": "F8",
+                "entry": 4
+              },
+              {
+                "fn": "F8",
+                "entry": 6
+              },
+              {
+                "fn": "F8",
+                "entry": 7
+              },
+              {
+                "fn": "F8",
+                "entry": 8
+              },
+              {
+                "source": "S9"
+              },
+              {
+                "fn": "F7",
+                "entry": 2
+              },
+              {
+                "fn": "F7",
+                "entry": 3
+              },
+              {
+                "fn": "F5",
+                "entry": 4
+              },
+              {
+                "fn": "F5",
+                "entry": 9
+              },
+              {
+                "fn": "F5",
+                "entry": 11
+              },
+              {
+                "fn": "F5",
+                "entry": 12
+              },
+              {
+                "fn": "F5",
+                "entry": 13
+              },
+              {
+                "fn": "F5",
+                "entry": 14
+              },
+              {
+                "fn": "F5",
+                "entry": 15
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "On the page, `ranking_page.js` tracks unsaved cards in `dirty` and redraws only when `canRedraw()` is true. It builds a conflict link on a refused card and autosaves 500 ms after the last keystroke. The doc comment says: \"A second edit on a card needs the token returned by its first save. Another card may save independently, but its redraw must not replace an unsaved draft.\"",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 0
+              },
+              {
+                "fn": "F1",
+                "entry": 1
+              },
+              {
+                "fn": "F1",
+                "entry": 2
+              },
+              {
+                "fn": "F1",
+                "entry": 3
+              },
+              {
+                "fn": "F1",
+                "entry": 4
+              },
+              {
+                "fn": "F1",
+                "entry": 5
+              },
+              {
+                "fn": "F1",
+                "entry": 7
+              },
+              {
+                "fn": "F1",
+                "entry": 8
+              },
+              {
+                "fn": "F1",
+                "entry": 9
+              },
+              {
+                "fn": "F1",
+                "entry": 11
+              },
+              {
+                "fn": "F1",
+                "entry": 13
+              },
+              {
+                "source": "S24"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Rule graphs, map imports and the standings template answer 409",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The rule graph editor now compares with `token_matches` and uses the locked row for validation. Before, a stale save came back as a 400 with a `STALE` page error. Now the page is returned with status 409 and `base_hash`.",
+            "cites": [
+              {
+                "fn": "F15",
+                "entry": 2
+              },
+              {
+                "fn": "F15",
+                "entry": 3
+              },
+              {
+                "fn": "F15",
+                "entry": 4
+              },
+              {
+                "fn": "F15",
+                "entry": 5
+              },
+              {
+                "fn": "F15",
+                "entry": 6
+              },
+              {
+                "fn": "F15",
+                "entry": 7
+              },
+              {
+                "fn": "F15",
+                "entry": 8
+              },
+              {
+                "fn": "F15",
+                "entry": 9
+              },
+              {
+                "path": "core/rule_graph/editor_views.py",
+                "start": 279,
+                "end": 395
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The Rescue map import builds a `RescueMapImportForm` and renders `crud/conflict.html` when `form.stale` is set. The standings template editor and the sign page post a `snapshot_token` and no longer compare the artwork digest by hand. A changed template answers 409 with `stale`.",
+            "cites": [
+              {
+                "fn": "F6",
+                "entry": 1
+              },
+              {
+                "fn": "F6",
+                "entry": 2
+              },
+              {
+                "path": "core/standings_pdf/views.py",
+                "start": 22,
+                "end": 230
+              },
+              {
+                "source": "S21"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "review",
+        "heading": "Review points",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "`TokenFormMixin.clean` raises stale when `posted_parts` returns `None`, and the token is built with `\"|\".join`. Check that a form whose parts can be empty never produces a token that `posted_parts` rejects, because it requires every part to be non-empty.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 10
+              },
+              {
+                "fn": "F3",
+                "entry": 11
+              },
+              {
+                "path": "core/concurrency.py",
+                "start": 60,
+                "end": 234
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`ModelForm` sets `token_required = False`, so a post with neither a token nor `csrfmiddlewaretoken` skips the check. Confirm that each programmatic path the PR description says is unprotected is acceptable.",
+            "cites": [
+              {
+                "path": "core/concurrency.py",
+                "start": 60,
+                "end": 234
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`JoinView` now returns 409 from inside the transaction, after `lock_tournament`. Check that `check_application` and the new double-submit branch cover every link type, including links that approve at once.",
+            "cites": [
+              {
+                "path": "core/views/join.py",
+                "start": 257,
+                "end": 276
+              },
+              {
+                "fn": "F9",
+                "entry": 0
+              },
+              {
+                "fn": "F9",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`RefereePaintView.post` deletes clashing shifts when `clashes` is set and `keep` is absent, rather than testing `unassign`. Check that a token matched earlier cannot delete shifts the user never saw.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 11
+              },
+              {
+                "fn": "F2",
+                "entry": 12
+              },
+              {
+                "path": "core/views/referee_calendar.py",
+                "start": 81,
+                "end": 122
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Level 1 shows no function-level entries for the many view changes that set `status=form.invalid_status`. Check that each of those views still returns 400 for ordinary validation errors.",
+            "cites": [
+              {
+                "path": "core/web/crud.py",
+                "start": 14,
+                "end": 18
+              },
+              {
+                "path": "core/views/badge_setup.py",
+                "start": 59,
+                "end": 65
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "other",
+        "heading": "Other changes",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "`AGENTS.md` gains a rule that every form or page that saves an edit uses the shared check, with only referee game events keeping their own.",
+            "cites": [
+              {
+                "path": "AGENTS.md",
+                "start": 19,
+                "end": 26
+              },
+              {
+                "source": "S7"
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`save_draft_item` in `documents/review.py` is new. It returns `draft_changed()` when the revision changed before the save, otherwise saves the review, counts the scored rows, and returns `saved`, `scored`, `total` and the new revision. A source comment says: \"Accept a retry whose response was lost when the saved value already matches.\"",
+            "cites": [
+              {
+                "fn": "F14",
+                "entry": 0
+              },
+              {
+                "fn": "F14",
+                "entry": 1
+              },
+              {
+                "fn": "F14",
+                "entry": 2
+              },
+              {
+                "source": "S30"
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`lock_tournament` now assigns its result back to `self.tournament` in two wrappers.",
+            "cites": [
+              {
+                "path": "core/archive.py",
+                "start": 46,
+                "end": 50
+              },
+              {
+                "path": "core/archive_views.py",
+                "start": 20,
+                "end": 24
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The `STALE` string in the rule graph editor is removed.",
+            "cites": [
+              {
+                "path": "core/rule_graph/editor_views.py",
+                "start": 50,
+                "end": 55
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`JoinSettingsForm` is used for the decision switch on the application settings page.",
+            "cites": [
+              {
+                "path": "core/views/applications.py",
+                "start": 279,
+                "end": 285
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "New and updated tests cover editors, reminders, team forms, the referee calendar, the standings template and the person page. One test walks every `ModelForm` subclass and fails a form that turns the token check off without a listed reason.",
+            "cites": [
+              {
+                "path": "core/tests/test_concurrency.py",
+                "start": 127,
+                "end": 220
+              },
+              {
+                "source": "S11"
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Two person-page stale tests are dropped because the shared guard covers them.",
+            "cites": [
+              {
+                "path": "core/tests/test_person_stale_page.py",
+                "start": 42,
+                "end": 60
+              },
+              {
+                "source": "S22"
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Test helpers now post tokens.",
+            "cites": [
+              {
+                "path": "core/tests/notification_settings_helpers.py",
+                "start": 1,
+                "end": 15
+              },
+              {
+                "path": "core/tests/person_page_helpers.py",
+                "start": 112,
+                "end": 118
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The diff left out many changed files, including `docs/ARCHITECTURE.md`, `core/views/team.py` and `core/views/volunteer_form.py`. I describe them only as far as level 1 shows.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 0
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "leftOut": [
+      "core/views/staff.py",
+      "core/views/stage_entry.py",
+      "core/views/team.py",
+      "core/views/team_event.py",
+      "core/views/team_event_confirm.py",
+      "core/views/team_event_publish.py",
+      "core/views/volunteer_form.py",
+      "docs/ARCHITECTURE.md",
+      "documents/forms.py",
+      "documents/items.py",
+      "documents/ranking_page.py",
+      "documents/review.py",
+      "documents/tabs.py",
+      "documents/tests/test_editor_flow.py",
+      "documents/tests/test_review_saves.py",
+      "inspection/checklist_views.py",
+      "inspection/editor.py",
+      "inspection/forms.py",
+      "inspection/site_views.py",
+      "inspection/tests/test_editor.py",
+      "interviews/editor_views.py",
+      "interviews/forms.py",
+      "interviews/score_views.py",
+      "interviews/tests/test_interviewer_scoring.py",
+      "rescue/calendar_moves.py",
+      "rescue/forms.py",
+      "rescue/judging_views.py",
+      "rescue/ranking_page.py",
+      "rescue/run_page.py",
+      "rescue/run_writes.py",
+      "rescue/technical_challenge.py",
+      "rescue/tests/test_bulk_status.py",
+      "rescue/tests/test_judging_simulation.py",
+      "rescue/tests/test_ranking_overall.py",
+      "rescue/tests/test_rules_graph_editor.py",
+      "rescue/tests/test_views_maps.py",
+      "rescue/tests/test_views_runs.py",
+      "rescue/views/maps.py",
+      "rescue/views/runs.py",
+      "rescue/views/schedule.py",
+      "rescue/views/setup.py",
+      "soccer/forms.py",
+      "soccer/module_forms.py",
+      "soccer/results/award_ranking.py",
+      "soccer/results/ranking_page.py",
+      "soccer/tests/test_affiliation_confirm.py",
+      "soccer/tests/test_award_ranking.py",
+      "soccer/tests/test_award_scores.py",
+      "soccer/tests/test_inspection_blocking.py",
+      "soccer/tests/test_inspection_housekeeping.py",
+      "soccer/tests/test_match_edit_view.py",
+      "soccer/tests/test_match_result_form.py",
+      "soccer/tests/test_match_results_entry.py",
+      "soccer/views/award_ranking.py",
+      "soccer/views/inspection.py",
+      "soccer/views/match_edit.py",
+      "soccer/views/results_entry.py",
+      "static/js/calendar_app.js",
+      "static/js/locations_page.js",
+      "static/js/match_results_entry.js",
+      "static/js/match_stepper.js",
+      "static/js/ranking_page.js",
+      "static/js/rcj.js",
+      "static/js/reminder_step.js",
+      "static/js/rescue_editor_draft.js",
+      "static/js/review_form.js",
+      "static/js/scroll-keep.js",
+      "static/js/standings_pdf.js",
+      "static/js/tab_swap.js",
+      "templates/_error_summary.html",
+      "templates/_latest_link.html",
+      "templates/_stale_form.html",
+      "templates/badges/setup.html",
+      "templates/calendar/paint_refused.html",
+      "templates/crud/conflict.html",
+      "templates/crud/form.html",
+      "templates/documents/_review_scores.html",
+      "templates/documents/editor.html",
+      "templates/documents/teams.html",
+      "templates/inspection/_checklist_editor.html",
+      "templates/interviews/editor.html",
+      "templates/locations/page.html",
+      "templates/mail/template_form.html",
+      "templates/notifications/_reminder_editor.html",
+      "templates/notifications/_team_reminders.html",
+      "templates/people/_application_cards.html",
+      "templates/people/applications_settings.html",
+      "templates/people/form.html",
+      "templates/people/join_link_edit.html",
+      "templates/rescue/_judge_base.html",
+      "templates/rescue/_map_builder.html",
+      "templates/rescue/judge_line.html",
+      "templates/rescue/judge_maze.html",
+      "templates/rescue/judge_simulation.html",
+      "templates/rescue/ranking_page/_token.html",
+      "templates/rescue/ranking_page/runs.html",
+      "templates/rescue/run.html",
+      "templates/rescue/run_edit.html",
+      "templates/rescue/run_overview.html",
+      "templates/rescue/stage.html",
+      "templates/rescue/technical_challenge.html",
+      "templates/rule_graph/editor.html",
+      "templates/screens/_form_page.html",
+      "templates/shorturl/form.html",
+      "templates/soccer/inspection/module_edit.html",
+      "templates/soccer/match_edit_conflict.html",
+      "templates/soccer/ranking_page/matches.html",
+      "templates/soccer/ranking_page/overall.html",
+      "templates/staff/_join_panel.html",
+      "templates/stage_entry/_teams_panel.html",
+      "templates/stage_entry/list.html",
+      "templates/standings_pdf/export.html",
+      "templates/standings_pdf/signs.html",
+      "templates/team/form.html",
+      "templates/team_events/add_events.html",
+      "templates/team_events/confirm.html",
+      "templates/team_events/publish_fallback.html",
+      "templates/tournament/edit.html",
+      "templates/tournament/schedule_settings.html",
+      "tests/browser/test_calendar_items_cancel.py",
+      "tests/browser/test_rescue_map_builder.py",
+      "tests/browser/test_standings_pdf.py",
+      "tests/browser/test_teams.py",
+      "tests/browser/test_tournament_settings.py",
+      "tests/helpers.py"
+    ]
+  },
+  "stats": {
+    "calls": 2,
+    "cached": 0,
+    "frozen": 0,
+    "cost": 0.672254
+  }
+}

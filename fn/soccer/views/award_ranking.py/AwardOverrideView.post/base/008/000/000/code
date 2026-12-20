@@ -1,0 +1,3 @@
+            overrides[str(team.pk)] = {self.value_field: float(total), "reason": reason[:200]}
+            note = {"override": f"{team.name} {self.value_word}: {total:g} ({reason[:200]})"}
+            text = f"is overridden to {total:g}."

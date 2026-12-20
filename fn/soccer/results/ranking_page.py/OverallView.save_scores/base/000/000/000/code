@@ -1,0 +1,4 @@
+        maxima = maxima_of(overall.graph_of(league))
+        teams = {team.pk: team for team in league.teams.all()}
+        conflicts = conflict_reasons(request.user, league, list(teams.values()))
+        blocked = not self.staff.everything

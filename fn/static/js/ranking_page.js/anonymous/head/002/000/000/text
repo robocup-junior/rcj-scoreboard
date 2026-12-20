@@ -1,0 +1,1 @@
+canRedraw() = root.isConnected and !dirty.size

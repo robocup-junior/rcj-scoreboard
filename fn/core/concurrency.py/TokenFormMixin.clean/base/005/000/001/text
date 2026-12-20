@@ -1,0 +1,1 @@
+throw ValidationError(FORM_STALE) from exc

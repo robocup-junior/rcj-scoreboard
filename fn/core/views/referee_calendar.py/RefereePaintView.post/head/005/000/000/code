@@ -1,0 +1,2 @@
+        # Read both the hours and any shifts to unassign under the same tournament lock.
+        refused = self._refuse_stale(referees, data["digests"])

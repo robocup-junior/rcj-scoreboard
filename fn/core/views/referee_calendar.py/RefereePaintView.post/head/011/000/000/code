@@ -1,0 +1,24 @@
+            if (
+                clashes
+                and not request.POST.get("keep")
+                and not token_matches(assignments, request.POST.get("unassign"))
+            ):
+                return JsonResponse(
+                    {
+                        "ok": False,
+                        "assignment_token": assignments,
+                        "assigned": [
+                            {
+                                "referee": rc.rname(c["referee"]),
+                                "code": c["code"],
+                                "start": c["when"],
+                            }
+                            for c in clashes
+                        ],
+                        "errors": [
+                            f"{rc.rname(c['referee'])} is assigned to {c['code']} at {c['when']}."
+                            for c in clashes
+                        ],
+                    },
+                    status=409,
+                )

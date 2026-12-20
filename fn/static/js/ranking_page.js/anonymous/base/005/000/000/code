@@ -1,0 +1,5 @@
+  function serialize(form) {
+    return Array.from(new FormData(form).entries())
+      .map(function (pair) { return pair[0] + "=" + pair[1]; })
+      .join("&");
+  }

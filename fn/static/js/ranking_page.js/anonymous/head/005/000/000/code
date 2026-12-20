@@ -1,0 +1,49 @@
+  async function save(form) {
+    window.clearTimeout(timers.get(form));
+    timers.delete(form);
+    if (!root.isConnected || saving.has(form) || form.hasAttribute("data-rank-stale")) return;
+    var body = new FormData(form);
+    var key = serialize(body);
+    if (key === sent.get(form)) {
+      dirty.delete(form);
+      return;
+    }
+    dirty.add(form);
+    saving.add(form);
+    var response, data;
+    try {
+      response = await fetch(form.getAttribute("action") || window.location.href, {
+        method: "POST",
+        body: body,
+        credentials: "same-origin",
+        headers: { Accept: "application/json", "X-CSRFToken": window.rcj.csrf(), "X-Requested-With": "fetch" },
+      });
+      data = await response.json();
+    } catch (error) {
+      window.rcj.toast("Could not save.", { level: "error" });
+      return;
+    } finally {
+      saving.delete(form);
+    }
+    if (!root.isConnected) return;
+    var edited = serialize(new FormData(form)) !== key;
+    if (!response.ok) {
+      if (data.stale) conflict(form, data.error);
+      else if (response.status === 400 && edited) {
+        if (!timers.has(form)) save(form);
+      } else window.rcj.toast(data.error || "Could not save.", { level: "error" });
+      return;
+    }
+    Object.entries(data.tokens || {}).forEach(function (pair) {
+      form.elements[pair[0]].value = pair[1];
+      body.set(pair[0], pair[1]);
+    });
+    sent.set(form, serialize(body));
+    if (edited) {
+      if (!timers.has(form)) save(form);
+      return;
+    }
+    dirty.delete(form);
+    window.rcj.toast(data.message || "Saved", { level: "success" });
+    if (canRedraw()) window.rcj.refresh(canRedraw);
+  }

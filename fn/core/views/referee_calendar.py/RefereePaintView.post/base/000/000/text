@@ -1,0 +1,1 @@
+if tournament is_archived: return archived_response, MatchReferee

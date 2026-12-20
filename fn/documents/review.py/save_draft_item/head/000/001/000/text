@@ -1,0 +1,1 @@
+if revision given and before changed, no token_matches: return draft_changed()

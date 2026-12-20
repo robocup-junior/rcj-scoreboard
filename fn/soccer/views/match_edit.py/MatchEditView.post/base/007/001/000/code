@@ -1,0 +1,2 @@
+        if not form.is_valid():
+            return self._render_form(request, match, form)

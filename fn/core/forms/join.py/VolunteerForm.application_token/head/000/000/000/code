@@ -1,0 +1,2 @@
+        if person is None:
+            return snapshot_token(tournament, None)

@@ -1,0 +1,362 @@
+{
+ "path": "core/views/referee_calendar.py",
+ "blob": "5563b0f3fa527218377c4c96df32607a9790710c",
+ "s": 57,
+ "e": 159,
+ "sig": "def RefereePaintView.post(self, request, *args, **kwargs)",
+ "lines": {
+  "0": {
+   "s": 58,
+   "e": 61,
+   "aligned": true,
+   "delta": [
+    "self.tournament.is_archived",
+    "request"
+   ]
+  },
+  "0.0": {
+   "s": 58,
+   "e": 61,
+   "aligned": true,
+   "delta": [
+    "self.tournament.is_archived",
+    "request"
+   ]
+  },
+  "0.0.0": {
+   "s": 58,
+   "e": 58
+  },
+  "0.0.1": {
+   "s": 60,
+   "e": 61,
+   "delta": [
+    "self.tournament.is_archived",
+    "request"
+   ]
+  },
+  "1": {
+   "s": 62,
+   "e": 62
+  },
+  "1.0": {
+   "s": 62,
+   "e": 62
+  },
+  "1.0.0": {
+   "s": 62,
+   "e": 62
+  },
+  "10": {
+   "s": 114,
+   "e": 131,
+   "aligned": true,
+   "delta": [
+    "self.tournament.pk",
+    "django.db"
+   ]
+  },
+  "10.0": {
+   "s": 114,
+   "e": 114,
+   "deltaCode": "from django.db import transaction"
+  },
+  "10.0.0": {
+   "s": 114,
+   "e": 114,
+   "deltaCode": "from django.db import transaction"
+  },
+  "10.1": {
+   "s": 116,
+   "e": 116,
+   "deltaCode": "with transaction.atomic():"
+  },
+  "10.1.0": {
+   "s": 116,
+   "e": 116,
+   "deltaCode": "with transaction.atomic():"
+  },
+  "10.2": {
+   "s": 117,
+   "e": 117,
+   "deltaCode": "lock_tournament(self.tournament.pk)"
+  },
+  "10.2.0": {
+   "s": 117,
+   "e": 117,
+   "deltaCode": "lock_tournament(self.tournament.pk)"
+  },
+  "10.3": {
+   "s": 118,
+   "e": 118
+  },
+  "10.3.0": {
+   "s": 118,
+   "e": 118
+  },
+  "10.4": {
+   "s": 119,
+   "e": 123
+  },
+  "10.4.0": {
+   "s": 119,
+   "e": 119
+  },
+  "10.4.1": {
+   "s": 120,
+   "e": 120
+  },
+  "10.4.2": {
+   "s": 121,
+   "e": 121
+  },
+  "10.4.3": {
+   "s": 122,
+   "e": 122
+  },
+  "10.4.4": {
+   "s": 123,
+   "e": 123
+  },
+  "10.5": {
+   "s": 124,
+   "e": 129
+  },
+  "10.5.0": {
+   "s": 124,
+   "e": 124
+  },
+  "10.5.1": {
+   "s": 125,
+   "e": 125
+  },
+  "10.5.2": {
+   "s": 126,
+   "e": 126
+  },
+  "10.5.3": {
+   "s": 127,
+   "e": 128
+  },
+  "10.5.4": {
+   "s": 129,
+   "e": 129
+  },
+  "10.6": {
+   "s": 130,
+   "e": 131,
+   "deltaCode": "if request.POST.get(\"unassign\") and cla…"
+  },
+  "10.6.0": {
+   "s": 130,
+   "e": 130,
+   "deltaCode": "if request.POST.get(\"unassign\") and cla…"
+  },
+  "10.6.1": {
+   "s": 131,
+   "e": 131
+  },
+  "11": {
+   "s": 132,
+   "e": 155
+  },
+  "11.0": {
+   "s": 132,
+   "e": 139
+  },
+  "11.0.0": {
+   "s": 132,
+   "e": 139
+  },
+  "11.1": {
+   "s": 140,
+   "e": 155
+  },
+  "11.1.0": {
+   "s": 140,
+   "e": 140
+  },
+  "11.1.1": {
+   "s": 141,
+   "e": 155
+  },
+  "12": {
+   "s": 156,
+   "e": 159
+  },
+  "12.0": {
+   "s": 156,
+   "e": 159
+  },
+  "12.0.0": {
+   "s": 156,
+   "e": 156
+  },
+  "12.0.1": {
+   "s": 157,
+   "e": 159
+  },
+  "2": {
+   "s": 63,
+   "e": 65
+  },
+  "2.0": {
+   "s": 63,
+   "e": 65
+  },
+  "2.0.0": {
+   "s": 63,
+   "e": 63
+  },
+  "2.0.1": {
+   "s": 64,
+   "e": 64
+  },
+  "2.0.2": {
+   "s": 65,
+   "e": 65
+  },
+  "3": {
+   "s": 66,
+   "e": 67
+  },
+  "3.0": {
+   "s": 66,
+   "e": 67
+  },
+  "3.0.0": {
+   "s": 66,
+   "e": 67
+  },
+  "4": {
+   "s": 68,
+   "e": 75,
+   "delta": [
+    "self.tournament",
+    "person",
+    "prefetch_related"
+   ]
+  },
+  "4.0": {
+   "s": 68,
+   "e": 73,
+   "delta": [
+    "self.tournament",
+    "person",
+    "prefetch_related"
+   ]
+  },
+  "4.0.0": {
+   "s": 68,
+   "e": 73,
+   "named": true,
+   "delta": [
+    "select_related",
+    "self.tournament",
+    "person"
+   ]
+  },
+  "4.1": {
+   "s": 74,
+   "e": 75
+  },
+  "4.1.0": {
+   "s": 74,
+   "e": 75
+  },
+  "5": {
+   "s": 76,
+   "e": 86,
+   "delta": [
+    "status"
+   ]
+  },
+  "5.0": {
+   "s": 76,
+   "e": 76,
+   "deltaCode": "stale = [rc.rname(r) for r in referees …"
+  },
+  "5.0.0": {
+   "s": 76,
+   "e": 76,
+   "deltaCode": "stale = [rc.rname(r) for r in referees …"
+  },
+  "5.1": {
+   "s": 77,
+   "e": 86,
+   "deltaCode": "if stale:…"
+  },
+  "5.1.0": {
+   "s": 77,
+   "e": 86,
+   "deltaCode": "if stale:…"
+  },
+  "6": {
+   "s": 87,
+   "e": 92
+  },
+  "6.0": {
+   "s": 87,
+   "e": 91
+  },
+  "6.0.0": {
+   "s": 87,
+   "e": 88
+  },
+  "6.0.1": {
+   "s": 89,
+   "e": 89
+  },
+  "6.0.2": {
+   "s": 90,
+   "e": 91
+  },
+  "6.1": {
+   "s": 92,
+   "e": 92
+  },
+  "6.1.0": {
+   "s": 92,
+   "e": 92
+  },
+  "7": {
+   "s": 93,
+   "e": 93
+  },
+  "7.0": {
+   "s": 93,
+   "e": 93
+  },
+  "7.0.0": {
+   "s": 93,
+   "e": 93
+  },
+  "8": {
+   "s": 94,
+   "e": 94
+  },
+  "8.0": {
+   "s": 94,
+   "e": 94
+  },
+  "8.0.0": {
+   "s": 94,
+   "e": 94
+  },
+  "9": {
+   "s": 95,
+   "e": 113,
+   "deltaCode": "if clashes and not (request.POST.get(\"u…"
+  },
+  "9.0": {
+   "s": 95,
+   "e": 113,
+   "deltaCode": "if clashes and not (request.POST.get(\"u…"
+  },
+  "9.0.0": {
+   "s": 95,
+   "e": 113,
+   "deltaCode": "if clashes and not (request.POST.get(\"u…"
+  }
+ }
+}

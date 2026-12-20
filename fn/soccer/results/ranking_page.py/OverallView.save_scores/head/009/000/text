@@ -1,0 +1,1 @@
+if not token_matches(_plain(now), _plain(orig)):

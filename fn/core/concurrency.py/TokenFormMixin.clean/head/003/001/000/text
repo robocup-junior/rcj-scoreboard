@@ -1,0 +1,1 @@
+current = rows.filter(instance pk).first()

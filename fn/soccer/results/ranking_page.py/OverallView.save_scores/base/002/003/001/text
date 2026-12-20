@@ -1,0 +1,1 @@
+orig, value = parse_points(request.POST values, None)

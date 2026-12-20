@@ -1,0 +1,2 @@
+        if errors:
+            return invalid_response(errors)

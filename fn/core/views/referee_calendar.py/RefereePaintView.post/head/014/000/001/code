@@ -1,0 +1,1 @@
+            MatchReferee.objects.filter(pk__in=[c["pk"] for c in clashes]).delete()

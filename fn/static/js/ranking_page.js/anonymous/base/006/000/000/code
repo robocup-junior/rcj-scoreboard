@@ -1,0 +1,15 @@
+  function save(form) {
+    window.clearTimeout(timers.get(form));
+    timers.delete(form);
+    var body = new FormData(form);
+    var key = serialize(form);
+    if (key === sent.get(form)) { return; }
+    var seq = (latest.get(form) || 0) + 1;
+    latest.set(form, seq);
+    fetch(form.getAttribute("action") || window.location.href, {
+      method: "POST",
+      body: body,
+      credentials: "same-origin",
+      headers: { Accept: "application/json", "X-CSRFToken": window.rcj.csrf(), "X-Requested-With": "fetch" },
+    })
+      .then(function (response) {

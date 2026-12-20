@@ -1,0 +1,2 @@
+            logger.warning("Unknown resolution %r on MatchEditView POST; using manual.", resolution)
+            resolution = "manual"

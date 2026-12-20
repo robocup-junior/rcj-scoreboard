@@ -1,0 +1,1 @@
+refusal = {page_errors: [STALE]} if stale

@@ -1,0 +1,1 @@
+        body["unlocked"] = self._enterable_codes(request.user, unlocked)

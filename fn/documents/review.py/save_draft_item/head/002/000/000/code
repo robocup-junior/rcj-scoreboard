@@ -1,0 +1,1 @@
+    return JsonResponse({"saved": True, "scored": scored, "total": len(rows), "revision": after})

@@ -1,0 +1,1 @@
+                    stale.append(f"{team.name} ({AwardScore.Criterion(criterion).label})")

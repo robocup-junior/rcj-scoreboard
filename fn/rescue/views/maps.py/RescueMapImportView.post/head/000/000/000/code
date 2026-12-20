@@ -1,0 +1,5 @@
+        stage = _require_map_stage(_require_rescue_stage(self.stage))
+        lock_tournament(self.tournament.pk)  # re-checks the archive (#213)
+        map_ = get_object_or_404(
+            RescueMap.objects.select_for_update(), pk=kwargs["map_pk"], stage=stage
+        )

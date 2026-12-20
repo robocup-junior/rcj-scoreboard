@@ -1,0 +1,2 @@
+        match = self.get_match()
+        edit_url = self.edit_url(match)

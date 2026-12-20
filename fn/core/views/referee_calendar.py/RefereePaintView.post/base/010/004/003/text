@@ -1,0 +1,1 @@
+rc.write_day(r, day, span minutes, tz)

@@ -1,0 +1,1 @@
+                    if value != orig:  # an unchanged cell may predate a lowered maximum

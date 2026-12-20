@@ -1,0 +1,1 @@
+before = review_revisions(review).get(field)

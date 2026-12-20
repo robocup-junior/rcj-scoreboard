@@ -1,0 +1,3 @@
+  function toast(message, level) {
+    if (window.rcj && window.rcj.toast) { window.rcj.toast(message, { level: level }); }
+  }

@@ -1,0 +1,2 @@
+        if stale:
+            return self.page(current, graph=graph, status=409, base_hash=posted)

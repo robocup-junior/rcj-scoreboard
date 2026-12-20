@@ -1,0 +1,1 @@
+team = get league team, else return self._back()

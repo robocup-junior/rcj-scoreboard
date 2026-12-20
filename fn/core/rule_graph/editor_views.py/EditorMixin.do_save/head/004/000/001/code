@@ -1,0 +1,1 @@
+                found = self.problems_of(current, graph)

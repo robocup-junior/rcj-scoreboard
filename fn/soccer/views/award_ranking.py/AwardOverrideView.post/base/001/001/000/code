@@ -1,0 +1,1 @@
+            team = self.league.teams.get(pk=int(request.POST.get("team", "")))

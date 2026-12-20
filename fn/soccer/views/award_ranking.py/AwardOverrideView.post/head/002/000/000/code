@@ -1,0 +1,3 @@
+        if not posted_token_matches(
+            override_token(team, self.tournament, self.store_key), request.POST
+        ):

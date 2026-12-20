@@ -1,0 +1,2 @@
+                reasons = conflicts.get(team.pk)
+                note = {"conflict": "; ".join(reasons)} if reasons else None

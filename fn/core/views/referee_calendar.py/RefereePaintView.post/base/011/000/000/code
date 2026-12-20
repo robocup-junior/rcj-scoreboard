@@ -1,0 +1,8 @@
+        fresh = {
+            r.pk: r
+            for r in Referee.objects.filter(pk__in=[r.pk for r in referees])
+            .select_related("person")
+            .prefetch_related("person__availability")
+        }
+        digests = {str(pk): rc.digest(r) for pk, r in fresh.items()}
+        undo = None

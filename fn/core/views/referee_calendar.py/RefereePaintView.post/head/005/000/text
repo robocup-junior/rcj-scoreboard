@@ -1,0 +1,1 @@
+refused = self._refuse_stale(referees, data[digests])

@@ -1,0 +1,2 @@
+            # The re-posted status may be illegal now; shadow validation decides instead.
+            form = MatchResultForm(request.POST, instance=match, strict_choices=False)

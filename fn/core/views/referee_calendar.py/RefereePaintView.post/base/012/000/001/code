@@ -1,0 +1,3 @@
+        return JsonResponse(
+            {"ok": True, "message": message, "stranded": kept, "undo": undo, "digests": digests}
+        )

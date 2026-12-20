@@ -1,0 +1,1 @@
+return if instance.pk is None or posted is None

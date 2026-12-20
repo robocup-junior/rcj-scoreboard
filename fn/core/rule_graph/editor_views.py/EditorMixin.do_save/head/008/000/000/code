@@ -1,0 +1,1 @@
+        return self.page(current, graph=graph, status=400, found=found, base_hash=posted)

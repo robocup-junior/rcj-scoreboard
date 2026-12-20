@@ -1,0 +1,242 @@
+{
+ "path": "core/concurrency.py",
+ "blob": "48a277c24a9740679e80bcbece1f63d353c567d7",
+ "s": 159,
+ "e": 185,
+ "sig": "def TokenFormMixin.clean(self)",
+ "lines": {
+  "0": {
+   "s": 160,
+   "e": 160,
+   "fixed": true
+  },
+  "0.0": {
+   "s": 160,
+   "e": 160,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 160,
+   "e": 160
+  },
+  "1": {
+   "s": 161,
+   "e": 162,
+   "delta": [
+    "self.check_in_clean",
+    "self.fields",
+    "self.token_field"
+   ]
+  },
+  "1.0": {
+   "s": 161,
+   "e": 162,
+   "delta": [
+    "self.check_in_clean",
+    "self.fields",
+    "self.token_field"
+   ]
+  },
+  "1.0.0": {
+   "s": 161,
+   "e": 162,
+   "delta": [
+    "self.check_in_clean",
+    "self.fields",
+    "self.token_field"
+   ]
+  },
+  "2": {
+   "s": 163,
+   "e": 166,
+   "delta": [
+    "self.token_field",
+    "self.data",
+    "self.token_required"
+   ]
+  },
+  "2.0": {
+   "s": 163,
+   "e": 166,
+   "delta": [
+    "self.token_field",
+    "self.data",
+    "self.token_required"
+   ]
+  },
+  "2.0.0": {
+   "s": 163,
+   "e": 166,
+   "delta": [
+    "self.token_field",
+    "self.data",
+    "self.token_required"
+   ]
+  },
+  "3": {
+   "s": 167,
+   "e": 170,
+   "delta": [
+    "connection.in_atomic_block",
+    "self.instance",
+    "_default_manager"
+   ]
+  },
+  "3.0": {
+   "s": 167,
+   "e": 169,
+   "delta": [
+    "connection.in_atomic_block",
+    "self.instance",
+    "_default_manager"
+   ]
+  },
+  "3.0.0": {
+   "s": 167,
+   "e": 167,
+   "deltaCode": "rows = type(self.instance)._default_man…"
+  },
+  "3.0.1": {
+   "s": 168,
+   "e": 168,
+   "deltaCode": "if connection.in_atomic_block:"
+  },
+  "3.0.2": {
+   "s": 169,
+   "e": 169,
+   "deltaCode": "rows = rows.select_for_update(of=(\"self…"
+  },
+  "3.1": {
+   "s": 170,
+   "e": 170,
+   "delta": [
+    "self.instance.pk"
+   ]
+  },
+  "3.1.0": {
+   "s": 170,
+   "e": 170,
+   "delta": [
+    "self.instance.pk"
+   ]
+  },
+  "4": {
+   "s": 171,
+   "e": 172,
+   "delta": [
+    "FORM_STALE"
+   ]
+  },
+  "4.0": {
+   "s": 171,
+   "e": 172,
+   "delta": [
+    "FORM_STALE"
+   ]
+  },
+  "4.0.0": {
+   "s": 171,
+   "e": 172,
+   "delta": [
+    "FORM_STALE"
+   ]
+  },
+  "5": {
+   "s": 173,
+   "e": 176,
+   "delta": [
+    "code",
+    ", code="
+   ]
+  },
+  "5.0": {
+   "s": 173,
+   "e": 174,
+   "deltaCode": "parts = self._parts(current)…"
+  },
+  "5.0.0": {
+   "s": 173,
+   "e": 174,
+   "deltaCode": "parts = self._parts(current)…"
+  },
+  "5.1": {
+   "s": 175,
+   "e": 176,
+   "delta": [
+    ", code="
+   ]
+  },
+  "5.1.0": {
+   "s": 175,
+   "e": 176,
+   "delta": [
+    ", code="
+   ]
+  },
+  "6": {
+   "s": 177,
+   "e": 184,
+   "delta": [
+    "self.use_version",
+    "current",
+    "message"
+   ]
+  },
+  "6.0": {
+   "s": 177,
+   "e": 177,
+   "delta": [
+    "key"
+   ]
+  },
+  "6.0.0": {
+   "s": 177,
+   "e": 177,
+   "delta": [
+    "key"
+   ]
+  },
+  "6.1": {
+   "s": 178,
+   "e": 184,
+   "delta": [
+    "self.use_version",
+    "current",
+    "token_for"
+   ]
+  },
+  "6.1.0": {
+   "s": 178,
+   "e": 178,
+   "deltaCode": "if changed:"
+  },
+  "6.1.1": {
+   "s": 179,
+   "e": 183,
+   "delta": [
+    "self.use_version",
+    "token_for"
+   ]
+  },
+  "6.1.2": {
+   "s": 184,
+   "e": 184,
+   "deltaCode": "raise forms.ValidationError(message, co…"
+  },
+  "7": {
+   "s": 185,
+   "e": 185,
+   "deltaCode": "return cleaned"
+  },
+  "7.0": {
+   "s": 185,
+   "e": 185,
+   "deltaCode": "return cleaned"
+  },
+  "7.0.0": {
+   "s": 185,
+   "e": 185,
+   "deltaCode": "return cleaned"
+  }
+ }
+}

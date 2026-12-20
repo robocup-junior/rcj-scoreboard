@@ -1,0 +1,8 @@
+            rows = ", ".join(
+                f"{value} {unit}"
+                for value, unit in zip(
+                    request.POST.getlist("own__value"),
+                    request.POST.getlist("own__unit"),
+                    strict=False,
+                )
+            )

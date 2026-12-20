@@ -1,0 +1,1 @@
+    timers.set(form, window.setTimeout(function () { save(form); }, 500));

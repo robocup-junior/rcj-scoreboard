@@ -1,0 +1,1 @@
+stale if (None if now is None else Decimal(now)) != orig

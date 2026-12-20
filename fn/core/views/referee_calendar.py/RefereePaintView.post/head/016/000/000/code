@@ -1,0 +1,1 @@
+        kept = len(clashes) if request.POST.get("keep") else 0

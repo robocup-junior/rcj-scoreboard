@@ -1,0 +1,1 @@
+else: write_day(r, day, paint_day(current, mode)), set message

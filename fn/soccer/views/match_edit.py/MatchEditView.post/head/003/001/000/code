@@ -1,0 +1,2 @@
+            if form.stale:
+                return self._render_conflict(request, match, _raw_user_submission(request.POST))

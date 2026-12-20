@@ -1,0 +1,6 @@
+            draft = {"Team": team.name, "Reason": request.POST.get("reason", "")}
+            draft[self.value_word.capitalize()] = (
+                "Reset"
+                if request.POST.get("action") == "reset"
+                else request.POST.get(self.value_field)
+            )

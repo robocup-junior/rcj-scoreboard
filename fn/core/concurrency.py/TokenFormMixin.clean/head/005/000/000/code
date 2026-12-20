@@ -1,0 +1,2 @@
+        parts = self._parts(current)
+        posted = self.posted_parts(parts)

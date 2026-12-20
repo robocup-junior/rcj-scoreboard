@@ -1,0 +1,9 @@
+            return JsonResponse(
+                {
+                    "ok": False,
+                    "reason": "conflict",
+                    "edit_url": edit_url,
+                    "current": current_state(current),
+                },
+                status=409,
+            )

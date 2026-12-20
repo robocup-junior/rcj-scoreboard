@@ -1,0 +1,151 @@
+{
+ "path": "rescue/views/maps.py",
+ "blob": "89ae0353ad62d81392a60048dc32a6532ec9cefe",
+ "s": 362,
+ "e": 392,
+ "sig": "@transaction.atomic def RescueMapImportView.post(self, request, *args, **kwargs)",
+ "lines": {
+  "0": {
+   "s": 364,
+   "e": 368,
+   "fixed": true
+  },
+  "0.0": {
+   "s": 364,
+   "e": 368,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 364,
+   "e": 368
+  },
+  "1": {
+   "s": 369,
+   "e": 370
+  },
+  "1.0": {
+   "s": 369,
+   "e": 369,
+   "fixed": true
+  },
+  "1.0.0": {
+   "s": 369,
+   "e": 369
+  },
+  "1.1": {
+   "s": 370,
+   "e": 370,
+   "fixed": true
+  },
+  "1.1.0": {
+   "s": 370,
+   "e": 370
+  },
+  "2": {
+   "s": 371,
+   "e": 371
+  },
+  "2.0": {
+   "s": 371,
+   "e": 371
+  },
+  "2.0.0": {
+   "s": 371,
+   "e": 371
+  },
+  "3": {
+   "s": 372,
+   "e": 372
+  },
+  "3.0": {
+   "s": 372,
+   "e": 372
+  },
+  "3.0.0": {
+   "s": 372,
+   "e": 372
+  },
+  "4": {
+   "s": 373,
+   "e": 373
+  },
+  "4.0": {
+   "s": 373,
+   "e": 373
+  },
+  "4.0.0": {
+   "s": 373,
+   "e": 373
+  },
+  "5": {
+   "s": 374,
+   "e": 386,
+   "delta": [
+    "self.tournament",
+    "request.FILES",
+    "file"
+   ]
+  },
+  "5.0": {
+   "s": 374,
+   "e": 386,
+   "delta": [
+    "self.tournament",
+    "request.FILES",
+    "file"
+   ]
+  },
+  "5.0.0": {
+   "s": 374,
+   "e": 386,
+   "delta": [
+    "self.tournament",
+    "request.FILES",
+    "file"
+   ]
+  },
+  "6": {
+   "s": 387,
+   "e": 389
+  },
+  "6.0": {
+   "s": 387,
+   "e": 389
+  },
+  "6.0.0": {
+   "s": 387,
+   "e": 389
+  },
+  "7": {
+   "s": 390,
+   "e": 391
+  },
+  "7.0": {
+   "s": 390,
+   "e": 391
+  },
+  "7.0.0": {
+   "s": 390,
+   "e": 390
+  },
+  "7.0.1": {
+   "s": 391,
+   "e": 391
+  },
+  "8": {
+   "s": 392,
+   "e": 392,
+   "deltaCode": "return redirect(_editor_url(self.tourna…"
+  },
+  "8.0": {
+   "s": 392,
+   "e": 392,
+   "deltaCode": "return redirect(_editor_url(self.tourna…"
+  },
+  "8.0.0": {
+   "s": 392,
+   "e": 392,
+   "deltaCode": "return redirect(_editor_url(self.tourna…"
+  }
+ }
+}

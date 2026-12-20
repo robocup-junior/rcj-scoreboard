@@ -1,0 +1,1 @@
+if status != SCHEDULED: return self._conflict

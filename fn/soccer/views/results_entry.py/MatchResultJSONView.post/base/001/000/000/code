@@ -1,0 +1,4 @@
+        if match.status != Match.Status.SCHEDULED:
+            return JsonResponse(
+                {"ok": False, "reason": "terminal", "edit_url": edit_url}, status=409
+            )

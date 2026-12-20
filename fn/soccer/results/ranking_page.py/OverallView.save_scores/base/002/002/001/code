@@ -1,0 +1,2 @@
+                if name not in request.POST:
+                    continue

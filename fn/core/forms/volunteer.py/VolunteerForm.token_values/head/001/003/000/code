@@ -1,0 +1,1 @@
+            roles = set(self.fields["assigned_roles"].initial)

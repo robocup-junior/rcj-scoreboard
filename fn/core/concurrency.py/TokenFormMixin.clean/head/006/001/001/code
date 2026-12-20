@@ -1,0 +1,5 @@
+            message = (
+                self.version_conflict(current)
+                if self.use_version and token_for(current) is not None
+                else self.conflict_message(current, changed)
+            )

@@ -1,0 +1,125 @@
+{
+ "path": "core/concurrency.py",
+ "blob": "72bd84be91894cea71f8eb46dec851f4c6cce5e1",
+ "s": 72,
+ "e": 80,
+ "sig": "def TokenFormMixin.clean(self)",
+ "lines": {
+  "0": {
+   "s": 73,
+   "e": 73
+  },
+  "0.0": {
+   "s": 73,
+   "e": 73
+  },
+  "0.0.0": {
+   "s": 73,
+   "e": 73
+  },
+  "1": {
+   "s": 74,
+   "e": 74,
+   "delta": [
+    "self.instance.pk"
+   ]
+  },
+  "1.0": {
+   "s": 74,
+   "e": 74,
+   "delta": [
+    "self.instance.pk"
+   ]
+  },
+  "1.0.0": {
+   "s": 74,
+   "e": 74,
+   "delta": [
+    "self.instance.pk"
+   ]
+  },
+  "2": {
+   "s": 75,
+   "e": 75,
+   "delta": [
+    "self.instance"
+   ]
+  },
+  "2.0": {
+   "s": 75,
+   "e": 75,
+   "delta": [
+    "self.instance"
+   ]
+  },
+  "2.0.0": {
+   "s": 75,
+   "e": 75,
+   "delta": [
+    "self.instance"
+   ]
+  },
+  "3": {
+   "s": 76,
+   "e": 76,
+   "deltaCode": "try:"
+  },
+  "3.0": {
+   "s": 76,
+   "e": 76,
+   "deltaCode": "try:"
+  },
+  "3.0.0": {
+   "s": 76,
+   "e": 76,
+   "deltaCode": "try:"
+  },
+  "4": {
+   "s": 77,
+   "e": 77,
+   "deltaCode": "check_token(current, cleaned.get(\"token…"
+  },
+  "4.0": {
+   "s": 77,
+   "e": 77,
+   "deltaCode": "check_token(current, cleaned.get(\"token…"
+  },
+  "4.0.0": {
+   "s": 77,
+   "e": 77,
+   "deltaCode": "check_token(current, cleaned.get(\"token…"
+  },
+  "5": {
+   "s": 78,
+   "e": 79,
+   "deltaCode": "except Stale as exc:…"
+  },
+  "5.0": {
+   "s": 78,
+   "e": 79,
+   "deltaCode": "except Stale as exc:…"
+  },
+  "5.0.0": {
+   "s": 78,
+   "e": 78,
+   "deltaCode": "except Stale as exc:"
+  },
+  "5.0.1": {
+   "s": 79,
+   "e": 79,
+   "deltaCode": "raise forms.ValidationError(FORM_STALE)…"
+  },
+  "6": {
+   "s": 80,
+   "e": 80
+  },
+  "6.0": {
+   "s": 80,
+   "e": 80
+  },
+  "6.0.0": {
+   "s": 80,
+   "e": 80
+  }
+ }
+}

@@ -1,0 +1,2 @@
+                    current = rc.day_windows(r.person.availability.all(), day, tz)
+                    rc.write_day(r, day, rc.paint_day(current, start, end, mode), tz)

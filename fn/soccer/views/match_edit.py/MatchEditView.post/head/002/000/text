@@ -1,0 +1,1 @@
+form = MatchResultForm(match, strict_choices)

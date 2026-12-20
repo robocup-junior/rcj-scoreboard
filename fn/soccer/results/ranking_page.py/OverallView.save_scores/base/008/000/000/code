@@ -1,0 +1,2 @@
+                row = existing.get((team.pk, criterion))
+                now = None if row is None else row.points

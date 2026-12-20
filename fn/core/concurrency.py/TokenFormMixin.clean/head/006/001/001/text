@@ -1,0 +1,1 @@
+message = conflict_message(current, changed)

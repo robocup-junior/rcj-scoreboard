@@ -1,0 +1,1 @@
+else: import file if RescueMapImportForm is valid, self._import, POST

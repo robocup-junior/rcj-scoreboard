@@ -1,0 +1,3 @@
+        errors = {}
+        home, away, version, comment = parse_score_fields(body, errors)
+        home_points, away_points = parse_optional_points(body, errors)

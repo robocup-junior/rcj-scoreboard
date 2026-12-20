@@ -1,0 +1,7 @@
+    # Accept a retry whose response was lost when the saved value already matches.
+    if (
+        ("revision" in body or "X-CSRFToken" in request.headers)
+        and before != after
+        and not token_matches(before, body.get("revision"))
+    ):
+        return draft_changed()

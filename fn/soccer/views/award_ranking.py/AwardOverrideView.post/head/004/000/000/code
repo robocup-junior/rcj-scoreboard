@@ -1,0 +1,2 @@
+        stored = dict(self.tournament.award_scoring or {})
+        overrides = dict(stored.get(self.store_key) or {})

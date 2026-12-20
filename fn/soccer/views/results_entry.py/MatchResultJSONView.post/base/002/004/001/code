@@ -1,0 +1,2 @@
+        if model_errors:
+            return invalid_response({f: list(msgs) for f, msgs in model_errors.items()})

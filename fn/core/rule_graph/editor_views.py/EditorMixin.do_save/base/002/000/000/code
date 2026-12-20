@@ -1,0 +1,3 @@
+            # The library editor has no tournament lock: two Saves at the same moment must not both
+            # pass the check against the row they read, so the row is locked and read again here.
+            current = type(rule_set).objects.select_for_update().get(pk=rule_set.pk)

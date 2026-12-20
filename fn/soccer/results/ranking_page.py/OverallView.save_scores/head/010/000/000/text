@@ -1,0 +1,1 @@
+stale_scores[label] = _plain(value)  # value is not None

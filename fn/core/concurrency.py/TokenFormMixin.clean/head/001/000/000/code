@@ -1,0 +1,2 @@
+        if self.token_field not in self.fields or not self.check_in_clean:
+            return cleaned

@@ -1,0 +1,2 @@
+        if not (match.home_team_id and match.away_team_id):
+            return invalid_response({"__all__": ["match has unresolved placeholders"]})

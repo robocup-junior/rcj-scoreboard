@@ -1,0 +1,1 @@
+        resolution = request.POST.get("resolution", "manual")

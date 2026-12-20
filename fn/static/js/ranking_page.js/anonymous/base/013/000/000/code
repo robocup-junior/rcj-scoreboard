@@ -1,0 +1,4 @@
+  function formOf(event) {
+    var form = event.target && event.target.form;
+    return form && form.matches("form[data-rank-form]") ? form : null;
+  }

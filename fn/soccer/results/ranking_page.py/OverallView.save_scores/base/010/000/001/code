@@ -1,0 +1,1 @@
+                with audit_context(additional_data=note) if note else nullcontext():

@@ -1,0 +1,1 @@
+if use_theirs: message, return self.dashboard()

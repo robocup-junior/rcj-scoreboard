@@ -1,0 +1,1 @@
+errors[name] = str(exc)

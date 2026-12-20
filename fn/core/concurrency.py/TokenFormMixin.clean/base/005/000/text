@@ -1,0 +1,1 @@
+catch Stale as exc: throw ValidationError(FORM_STALE)

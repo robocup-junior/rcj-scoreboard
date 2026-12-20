@@ -1,0 +1,3 @@
+        # Checked before the resolution flag: a forged keep_mine must not bump the
+        # version of a terminal row via cancelled->cancelled.
+        if match.status in TERMINAL_STATUSES:

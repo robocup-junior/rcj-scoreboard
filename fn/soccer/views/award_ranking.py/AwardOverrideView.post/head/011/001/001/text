@@ -1,0 +1,1 @@
+tournament.save(update_fields=[award_scoring])

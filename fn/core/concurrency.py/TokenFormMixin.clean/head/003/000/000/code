@@ -1,0 +1,1 @@
+        rows = type(self.instance)._default_manager

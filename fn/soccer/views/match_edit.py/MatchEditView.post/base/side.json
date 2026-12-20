@@ -1,0 +1,230 @@
+{
+ "path": "soccer/views/match_edit.py",
+ "blob": "15ccdc3431879dc6789db7aa1aee1b5287b151d3",
+ "s": 237,
+ "e": 273,
+ "sig": "def MatchEditView.post(self, request, *args, **kwargs)",
+ "lines": {
+  "0": {
+   "s": 238,
+   "e": 238
+  },
+  "0.0": {
+   "s": 238,
+   "e": 238
+  },
+  "0.0.0": {
+   "s": 238,
+   "e": 238
+  },
+  "1": {
+   "s": 239,
+   "e": 240,
+   "delta": [
+    "stale",
+    "match.version"
+   ]
+  },
+  "1.0": {
+   "s": 239,
+   "e": 240,
+   "delta": [
+    "match.version"
+   ]
+  },
+  "1.0.0": {
+   "s": 239,
+   "e": 240,
+   "named": true,
+   "delta": [
+    "stale",
+    "match.version"
+   ]
+  },
+  "2": {
+   "s": 242,
+   "e": 250,
+   "deltaCode": "if stale:"
+  },
+  "2.0": {
+   "s": 242,
+   "e": 244
+  },
+  "2.0.0": {
+   "s": 242,
+   "e": 244
+  },
+  "2.1": {
+   "s": 245,
+   "e": 250,
+   "deltaCode": "if stale:"
+  },
+  "2.1.0": {
+   "s": 245,
+   "e": 246,
+   "deltaCode": "if stale:"
+  },
+  "2.1.1": {
+   "s": 247,
+   "e": 250
+  },
+  "3": {
+   "s": 252,
+   "e": 255,
+   "named": true,
+   "delta": [
+    "RESOLUTIONS"
+   ]
+  },
+  "3.0": {
+   "s": 252,
+   "e": 255,
+   "deltaCode": "resolution = request.POST.get(\"resoluti…"
+  },
+  "3.0.0": {
+   "s": 252,
+   "e": 252,
+   "deltaCode": "resolution = request.POST.get(\"resoluti…"
+  },
+  "3.0.1": {
+   "s": 253,
+   "e": 253,
+   "deltaCode": "if resolution not in RESOLUTIONS:"
+  },
+  "3.0.2": {
+   "s": 254,
+   "e": 255,
+   "deltaCode": "logger.warning(\"Unknown resolution %r o…"
+  },
+  "4": {
+   "s": 256,
+   "e": 258
+  },
+  "4.0": {
+   "s": 256,
+   "e": 258
+  },
+  "4.0.0": {
+   "s": 256,
+   "e": 256
+  },
+  "4.0.1": {
+   "s": 257,
+   "e": 257
+  },
+  "4.0.2": {
+   "s": 258,
+   "e": 258
+  },
+  "5": {
+   "s": 259,
+   "e": 267,
+   "delta": [
+    "request.POST",
+    "MatchResultForm",
+    "instance"
+   ]
+  },
+  "5.0": {
+   "s": 259,
+   "e": 259
+  },
+  "5.0.0": {
+   "s": 259,
+   "e": 259
+  },
+  "5.1": {
+   "s": 260,
+   "e": 261,
+   "delta": [
+    "request.POST",
+    "instance"
+   ]
+  },
+  "5.1.0": {
+   "s": 260,
+   "e": 261,
+   "delta": [
+    "request.POST",
+    "instance"
+   ]
+  },
+  "5.2": {
+   "s": 262,
+   "e": 263
+  },
+  "5.2.0": {
+   "s": 262,
+   "e": 263
+  },
+  "5.3": {
+   "s": 264,
+   "e": 267
+  },
+  "5.3.0": {
+   "s": 264,
+   "e": 267
+  },
+  "6": {
+   "s": 268,
+   "e": 269,
+   "deltaCode": "if stale:"
+  },
+  "6.0": {
+   "s": 268,
+   "e": 269,
+   "aligned": true,
+   "deltaCode": "if stale:"
+  },
+  "6.0.0": {
+   "s": 268,
+   "e": 269,
+   "deltaCode": "if stale:"
+  },
+  "7": {
+   "s": 270,
+   "e": 272,
+   "delta": [
+    "request.POST",
+    "MatchResultForm",
+    "instance"
+   ]
+  },
+  "7.0": {
+   "s": 270,
+   "e": 270,
+   "delta": [
+    "request.POST",
+    "instance"
+   ]
+  },
+  "7.0.0": {
+   "s": 270,
+   "e": 270,
+   "delta": [
+    "request.POST",
+    "instance"
+   ]
+  },
+  "7.1": {
+   "s": 271,
+   "e": 272
+  },
+  "7.1.0": {
+   "s": 271,
+   "e": 272
+  },
+  "8": {
+   "s": 273,
+   "e": 273
+  },
+  "8.0": {
+   "s": 273,
+   "e": 273
+  },
+  "8.0.0": {
+   "s": 273,
+   "e": 273
+  }
+ }
+}

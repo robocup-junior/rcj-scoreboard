@@ -1,0 +1,4 @@
+        return response.json().then(
+          function (data) { return { ok: response.ok, data: data }; },
+          function () { return { ok: false, data: {} }; }
+        );

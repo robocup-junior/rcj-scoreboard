@@ -1,0 +1,5 @@
+        # Soft checks (#433): the client shows the messages and resends with ``confirm``.
+        warnings = result_warnings(
+            match.stage.league.scoring(), home, away, home_points, away_points
+        )
+        confirmed = parse_confirmed(body)

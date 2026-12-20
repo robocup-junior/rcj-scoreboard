@@ -1,0 +1,6 @@
+            messages.warning(
+                request,
+                "Changed by someone else meanwhile, so not overwritten: "
+                + ", ".join(stale)
+                + ". Check the values shown now and enter yours again if needed.",
+            )

@@ -1,0 +1,6 @@
+        unlocked = []
+        propagation_failed = not resolve_downstream_placeholders_best_effort(
+            match, actor=request.user, expected_feeder_version=match.version, unlocked=unlocked
+        )
+        auto_pair_next_round(match, actor=request.user)
+        body = result_body(match, propagation_failed)

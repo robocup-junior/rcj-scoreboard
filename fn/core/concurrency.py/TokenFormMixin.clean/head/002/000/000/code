@@ -1,0 +1,4 @@
+        if not self.token_required and not page_submitted(
+            self.data, self.add_prefix(self.token_field)
+        ):
+            return cleaned

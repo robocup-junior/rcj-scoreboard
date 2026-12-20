@@ -1,0 +1,78 @@
+{
+ "file": "core/forms/join.py",
+ "fn": "VolunteerForm.application_token",
+ "rule3": "fn",
+ "status": "new",
+ "fallbacks": [],
+ "ruleMisses": [],
+ "added": [
+  122,
+  123,
+  124,
+  125,
+  126,
+  127,
+  128,
+  129,
+  130,
+  131,
+  132,
+  133,
+  134,
+  135,
+  136,
+  137,
+  138,
+  139,
+  140,
+  141
+ ],
+ "deleted": [],
+ "hunks": [
+  {
+   "os": 6,
+   "oc": 0,
+   "ns": 7,
+   "nc": 1
+  },
+  {
+   "os": 8,
+   "oc": 1,
+   "ns": 9,
+   "nc": 1
+  },
+  {
+   "os": 10,
+   "oc": 1,
+   "ns": 11,
+   "nc": 2
+  },
+  {
+   "os": 17,
+   "oc": 0,
+   "ns": 20,
+   "nc": 1
+  },
+  {
+   "os": 62,
+   "oc": 0,
+   "ns": 66,
+   "nc": 39
+  },
+  {
+   "os": 77,
+   "oc": 0,
+   "ns": 120,
+   "nc": 31
+  }
+ ],
+ "h2b": {},
+ "p2b": {},
+ "aligned": [],
+ "stats": {
+  "calls": 1,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.007654
+ }
+}

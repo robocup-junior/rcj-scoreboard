@@ -1,0 +1,3 @@
+        saved = 0
+        self.stale_scores = {}
+        self.saved_tokens = {}

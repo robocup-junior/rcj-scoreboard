@@ -1,0 +1,1 @@
+total = Decimal(POST value_field)

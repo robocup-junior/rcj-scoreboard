@@ -1,0 +1,4 @@
+        # On "Keep mine" the re-posted status may be illegal now; shadow validation decides.
+        form = MatchResultForm(
+            request.POST, instance=match, strict_choices=resolution != "keep_mine"
+        )

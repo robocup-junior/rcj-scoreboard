@@ -1,0 +1,2 @@
+                    orig = parse_points(request.POST.get(f"orig_{team_id}_{criterion}", ""), None)
+                    value = parse_points(request.POST[name], None)

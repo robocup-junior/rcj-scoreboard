@@ -1,0 +1,2 @@
+        if self.tournament.is_archived:
+            return archived_response(request, self.tournament)

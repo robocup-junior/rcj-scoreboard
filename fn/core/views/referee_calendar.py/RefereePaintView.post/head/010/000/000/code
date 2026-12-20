@@ -1,0 +1,3 @@
+            assignments = snapshot_token(
+                self.tournament, sorted((c["pk"], c["referee"].pk, c["start"]) for c in clashes)
+            )

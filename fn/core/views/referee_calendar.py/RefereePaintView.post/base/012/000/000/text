@@ -1,0 +1,1 @@
+kept = len(clashes) if keep else 0

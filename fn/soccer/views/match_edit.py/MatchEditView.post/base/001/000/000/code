@@ -1,0 +1,2 @@
+        submitted = parse_version(request.POST)
+        stale = submitted is not None and submitted != match.version

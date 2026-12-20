@@ -1,0 +1,10 @@
+            ReminderRule.objects.update_or_create(
+                tournament=self.tournament,
+                category=reminders.MATCH,
+                discipline="",
+                league=None,
+                team=team,
+                item_key="",
+                defaults={"reminders": reminders.as_entries(own), "set_by": request.user},
+            )
+            message = f"Saved the match reminders of {team.name}."

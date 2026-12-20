@@ -1,0 +1,4 @@
+    kind, key = body.get("kind"), str(body.get("key", ""))
+    field = ("q:" if kind == "score" else "c:") + key
+    before = review_revisions(review).get(field, "")
+    save_review_item(review, rows, allowed_block_ids, kind, key, body.get("value"))

@@ -1,0 +1,1 @@
+terminal: return _render_conflict if stale else reopen

@@ -1,0 +1,4 @@
+            return self.dashboard(
+                f"{match.code} is {match.get_status_display()!s}. A committee member or host "
+                f"must reopen it before a new result can be entered."
+            )

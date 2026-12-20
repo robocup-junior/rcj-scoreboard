@@ -1,0 +1,1 @@
+assigned_roles = sorted(roles - guarded_tokens)

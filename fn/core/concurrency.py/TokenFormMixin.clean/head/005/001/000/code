@@ -1,0 +1,2 @@
+        if posted is None:
+            raise forms.ValidationError("Reload the page before saving this edit.", code="stale")

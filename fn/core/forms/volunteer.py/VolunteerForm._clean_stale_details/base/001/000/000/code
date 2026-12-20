@@ -1,0 +1,2 @@
+        if self.instance.pk is None or posted is None:
+            return

@@ -1,0 +1,1 @@
+return redirect(stage_map_editor, slug, map_pk)

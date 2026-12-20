@@ -1,0 +1,2 @@
+  var saving = new Set();
+  var dirty = new Set();

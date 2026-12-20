@@ -1,0 +1,19 @@
+            if clashes and not (request.POST.get("unassign") or request.POST.get("keep")):
+                return JsonResponse(
+                    {
+                        "ok": False,
+                        "assigned": [
+                            {
+                                "referee": rc.rname(c["referee"]),
+                                "code": c["code"],
+                                "start": c["when"],
+                            }
+                            for c in clashes
+                        ],
+                        "errors": [
+                            f"{rc.rname(c['referee'])} is assigned to {c['code']} at {c['when']}."
+                            for c in clashes
+                        ],
+                    },
+                    status=409,
+                )

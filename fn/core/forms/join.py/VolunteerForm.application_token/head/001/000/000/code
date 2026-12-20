@@ -1,0 +1,16 @@
+        return snapshot_token(
+            person,
+            {
+                **{name: getattr(person, name) for name in DETAILS},
+                "status": person.status,
+                "first_name": person.first_name,
+                "last_name": person.last_name,
+                "preferred_roles": person.preferred_roles,
+                "referee_answers": person.referee_answers,
+                "availability": list(
+                    person.availability.order_by("pk").values_list("starts_at", "ends_at")
+                ),
+                "offers": offer_counts(person),
+                "qualifications": initial_values(person),
+            },
+        )

@@ -1,0 +1,1 @@
+catch reminders.ReminderError as exc:

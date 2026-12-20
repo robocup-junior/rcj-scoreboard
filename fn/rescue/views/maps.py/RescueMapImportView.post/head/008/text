@@ -1,0 +1,1 @@
+return redirect(_editor_url(tournament, stage, map_))

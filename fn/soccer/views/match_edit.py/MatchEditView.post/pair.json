@@ -1,0 +1,133 @@
+{
+ "file": "soccer/views/match_edit.py",
+ "fn": "MatchEditView.post",
+ "rule3": "fn",
+ "fallbacks": [],
+ "ruleMisses": [
+  "base s1: hides what changed inside a line: show stale and submitted (the old value, in place, e.g. as the argument it is)",
+  "base P2: line 3 (\"resolution = POST resolution ?? manual\") drops the operator of changed code \"no ?? in the code\": Python has no \"??\"; write \"or\", or the check the code has (e.g. \"x if set\")"
+ ],
+ "added": [
+  239,
+  240,
+  241,
+  242,
+  243,
+  244,
+  245,
+  246,
+  251,
+  268,
+  284,
+  287,
+  288,
+  289
+ ],
+ "deleted": [
+  239,
+  240,
+  245,
+  252,
+  253,
+  254,
+  255,
+  260,
+  261,
+  268,
+  270,
+  285,
+  288
+ ],
+ "hunks": [
+  {
+   "os": 239,
+   "oc": 2,
+   "ns": 239,
+   "nc": 8
+  },
+  {
+   "os": 245,
+   "oc": 1,
+   "ns": 251,
+   "nc": 1
+  },
+  {
+   "os": 252,
+   "oc": 4,
+   "ns": 257,
+   "nc": 0
+  },
+  {
+   "os": 260,
+   "oc": 2,
+   "ns": 261,
+   "nc": 0
+  },
+  {
+   "os": 268,
+   "oc": 1,
+   "ns": 268,
+   "nc": 1
+  },
+  {
+   "os": 270,
+   "oc": 1,
+   "ns": 269,
+   "nc": 0
+  },
+  {
+   "os": 285,
+   "oc": 1,
+   "ns": 284,
+   "nc": 1
+  },
+  {
+   "os": 288,
+   "oc": 1,
+   "ns": 287,
+   "nc": 3
+  }
+ ],
+ "h2b": {
+  "237": 237,
+  "238": 238,
+  "247": 241,
+  "248": 242,
+  "249": 243,
+  "250": 244,
+  "252": 246,
+  "253": 247,
+  "254": 248,
+  "255": 249,
+  "256": 250,
+  "257": 251,
+  "258": 256,
+  "259": 257,
+  "260": 258,
+  "261": 259,
+  "262": 262,
+  "263": 263,
+  "264": 264,
+  "265": 265,
+  "266": 266,
+  "267": 267,
+  "269": 269,
+  "270": 271,
+  "271": 272,
+  "272": 273
+ },
+ "p2b": {
+  "239": 239,
+  "251": 245,
+  "268": 268
+ },
+ "aligned": [
+  "base L2: self._render_conflict"
+ ],
+ "stats": {
+  "calls": 12,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.26149200000000006
+ }
+}

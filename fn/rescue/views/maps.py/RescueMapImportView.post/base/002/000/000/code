@@ -1,0 +1,7 @@
+        return redirect(
+            "rescue:stage_map_editor",
+            slug=self.tournament.slug,
+            abbrev=stage.league.abbrev,
+            pk=stage.pk,
+            map_pk=map_.pk,
+        )

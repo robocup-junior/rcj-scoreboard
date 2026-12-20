@@ -1,0 +1,2875 @@
+{
+ "engine": "pseudo-v3",
+ "binary": "f7469947b0fc",
+ "model": "sonnet",
+ "prompts": "445b17582110",
+ "rule3": "fn",
+ "base": "c5c0acc4f0ad7fe07cbf7dfbb223661e4deb34d4",
+ "head": "d571bd4ee5d428dbb8d4f955cdbcdfdeec5c30aa",
+ "pr": {
+  "host": "github.com",
+  "owner": "robocup-junior",
+  "repo": "rcj-scoreboard",
+  "number": 657,
+  "title": "fix(forms): keep drafts when someone saves a newer edit",
+  "body": "## Summary\n\nAn older tab could overwrite an edit that another staff member had just saved. Staff can now compare their draft with the saved copy in a second tab.\n\n```text\nOpen the editor → remember the values on the page\nSave → compare with the current record\n  ├─ unchanged → save the edit\n  └─ changed → keep the draft and offer a link to the saved copy\n```\n\nProject ModelForms compare the original values even after a validation error. Some editors also check related records. For example, the person page checks roles and availability, and the calendar asks again before removing a shift that appeared after the first warning.\n\n## Evidence\n\n- **Before:** On `0f04a3e0a`, saving “Berlin Bolts Juniors” from an older tab replaced “Berlin Bolts Seniors”.\n  **After:** On `ddafbfb02`, the same save returned HTTP 409. The draft still said “Juniors”. The link opened “Seniors” in a new tab.\n- **Before:** A Rescue ranking refresh could discard a draft if the conflict arrived while the refresh was loading. Restoring a map draft could also overwrite a newer map.\n  **After:** Chromium kept the ranking draft whether the refresh succeeded or failed. The map editor refused to save the restored draft over a newer map.\n\n[Compare the draft and the saved team in Chrome](https://prehistoriq.com/r/kbxa3y33sw)\n\nOn PostgreSQL 16, 158 focused tests passed. Seven access checks and six browser cases also passed. I did not run the full suites.\n\n## Merge Danger\n\n**Door:** Two-way. Reverting the code removes the checks. The database schema stays the same.\n\n**Blast Radius:** Broad. A tab opened before deployment may need to reload. Two people editing different fields on the same form can still get a conflict. The calendar checks all reminder rules in the tournament, so even an unrelated reminder edit can require a reload.\n\nHandwritten editors need an explicit check. Django admin, deletes and programmatic submissions without a page marker or token do not get automatic protection. The remaining editors are still in scope for #599.\n\nRefs #599",
+  "url": "https://github.com/robocup-junior/rcj-scoreboard/pull/657",
+  "state": "open"
+ },
+ "functions": [
+  {
+   "name": "anonymous",
+   "file": "static/js/ranking_page.js",
+   "status": "changed",
+   "changed": 114
+  },
+  {
+   "name": "RefereePaintView.post",
+   "file": "core/views/referee_calendar.py",
+   "status": "changed",
+   "changed": 40
+  },
+  {
+   "name": "TokenFormMixin.clean",
+   "file": "core/concurrency.py",
+   "status": "changed",
+   "changed": 30
+  },
+  {
+   "name": "TeamRemindersView.locked_post",
+   "file": "core/views/team.py",
+   "status": "new",
+   "changed": 24
+  },
+  {
+   "name": "OverallView.save_scores",
+   "file": "soccer/results/ranking_page.py",
+   "status": "changed",
+   "changed": 22
+  },
+  {
+   "name": "RescueMapImportView.post",
+   "file": "rescue/views/maps.py",
+   "status": "changed",
+   "changed": 21
+  },
+  {
+   "name": "AwardOverrideView.post",
+   "file": "soccer/views/award_ranking.py",
+   "status": "changed",
+   "changed": 21
+  },
+  {
+   "name": "MatchEditView.post",
+   "file": "soccer/views/match_edit.py",
+   "status": "changed",
+   "changed": 21
+  },
+  {
+   "name": "VolunteerForm.application_token",
+   "file": "core/forms/join.py",
+   "status": "new",
+   "changed": 20
+  },
+  {
+   "name": "VolunteerForm.token_values",
+   "file": "core/forms/volunteer.py",
+   "status": "new",
+   "changed": 20
+  },
+  {
+   "name": "MatchResultJSONView.post",
+   "file": "soccer/views/results_entry.py",
+   "status": "changed",
+   "changed": 19
+  },
+  {
+   "name": "VolunteerForm._clean_stale_details",
+   "file": "core/forms/volunteer.py",
+   "status": "deleted",
+   "changed": 18
+  },
+  {
+   "name": "edit_token",
+   "file": "core/notifications/reminders.py",
+   "status": "new",
+   "changed": 18
+  },
+  {
+   "name": "save_draft_item",
+   "file": "documents/review.py",
+   "status": "new",
+   "changed": 18
+  },
+  {
+   "name": "EditorMixin.do_save",
+   "file": "core/rule_graph/editor_views.py",
+   "status": "changed",
+   "changed": 17
+  }
+ ],
+ "skipped": [
+  {
+   "name": "test_a_late_conflict_keeps_the_draft_during_a_ranking_redraw",
+   "file": "tests/browser/test_tournament_settings.py",
+   "status": "new",
+   "changed": 35,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_contact_edit_blocks_the_whole_stale_team_save",
+   "file": "core/tests/test_team_views.py",
+   "status": "new",
+   "changed": 31,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_editors_refuse_a_draft_over_a_concurrent_update",
+   "file": "core/tests/test_concurrency.py",
+   "status": "new",
+   "changed": 30,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_runs_keep_an_edit_typed_while_saving",
+   "file": "tests/browser/test_tournament_settings.py",
+   "status": "new",
+   "changed": 30,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_project_model_forms_use_the_shared_guard",
+   "file": "core/tests/test_concurrency.py",
+   "status": "new",
+   "changed": 29,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_stale_template_save_keeps_the_placement_on_screen_and_locks_it",
+   "file": "tests/browser/test_standings_pdf.py",
+   "status": "new",
+   "changed": 29,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_old_team_form_cannot_restore_an_opted_out_address",
+   "file": "core/tests/test_notifications_optin.py",
+   "status": "new",
+   "changed": 27,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_concurrent_edit_to_either_half_refuses_the_whole_person_page",
+   "file": "core/tests/test_person_stale_page.py",
+   "status": "new",
+   "changed": 26,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_stale_map_save_keeps_the_drafted_tiles_on_the_page",
+   "file": "rescue/tests/test_views_maps.py",
+   "status": "new",
+   "changed": 26,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_two_autosaves_of_a_runs_card_in_one_visit_both_save",
+   "file": "rescue/tests/test_ranking_overall.py",
+   "status": "new",
+   "changed": 25,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_stale_review_cannot_overwrite_a_score_or_submit_unseen_changes",
+   "file": "documents/tests/test_review_saves.py",
+   "status": "new",
+   "changed": 23,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_save_that_loses_the_race_offers_the_current_version",
+   "file": "soccer/tests/test_match_edit_view.py",
+   "status": "new",
+   "changed": 23,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_calendar_reminder_change_refuses_an_older_event_edit",
+   "file": "core/tests/test_event_edit_screen.py",
+   "status": "new",
+   "changed": 22,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_page_opened_before_a_resend_never_writes_the_old_details_and_days_back",
+   "file": "core/tests/test_person_updates.py",
+   "status": "deleted",
+   "changed": 21,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_level_saved_by_someone_else_meanwhile_refuses_the_older_rows",
+   "file": "core/tests/test_setup_reminders.py",
+   "status": "new",
+   "changed": 21,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_failed_team_edit_keeps_the_first_token_and_the_draft",
+   "file": "core/tests/test_team_views.py",
+   "status": "new",
+   "changed": 19,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_real_reminder_scope_save_then_continue_and_finish_retains_rule",
+   "file": "core/tests/test_wizard_api_save.py",
+   "status": "changed",
+   "changed": 19,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_real_saved_reminders_survive_confirmation_without_enabling_early",
+   "file": "core/tests/test_wizard_confirmation_save.py",
+   "status": "changed",
+   "changed": 19,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_saving_from_the_bottom_keeps_the_conflict_in_view",
+   "file": "tests/browser/test_teams.py",
+   "status": "new",
+   "changed": 19,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_remove_all_clears_own_floor_and_keeps_other_levels",
+   "file": "core/tests/test_setup_reminder_minimum_removal.py",
+   "status": "changed",
+   "changed": 18,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_replace_at_the_items_level_writes_item_rules",
+   "file": "core/tests/test_calendar_reminders.py",
+   "status": "changed",
+   "changed": 17,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_browser_tab_opened_before_the_guard_cannot_overwrite_a_role",
+   "file": "core/tests/test_concurrency.py",
+   "status": "new",
+   "changed": 17,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_conflict_merge_stores_the_merge_saves_own_device_time",
+   "file": "soccer/tests/test_match_edit_view.py",
+   "status": "deleted",
+   "changed": 17,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_unassign_keeps_a_shift_moved_out_of_the_painted_hours",
+   "file": "core/tests/test_referee_calendar.py",
+   "status": "new",
+   "changed": 16,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_bulk_update_reports_a_concurrent_edit_and_writes_nothing",
+   "file": "core/tests/test_stage_entry_views.py",
+   "status": "changed",
+   "changed": 16,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_site_template_save_waits_for_a_concurrent_save_and_keeps_it",
+   "file": "documents/tests/test_editor_flow.py",
+   "status": "new",
+   "changed": 16,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_interview_autosaves_are_independent_but_same_comment_is_guarded",
+   "file": "interviews/tests/test_interviewer_scoring.py",
+   "status": "new",
+   "changed": 16,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestListAndEdit.test_changing_only_roles_blocks_an_old_link_save",
+   "file": "core/tests/test_join_links_page.py",
+   "status": "new",
+   "changed": 15,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestGeneralSection.test_only_the_edited_switch_participates_in_the_guard",
+   "file": "core/tests/test_join_links_page.py",
+   "status": "new",
+   "changed": 15,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestStatus.test_an_old_application_cannot_replace_updated_availability",
+   "file": "core/tests/test_volunteer_form.py",
+   "status": "new",
+   "changed": 15,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_stale_import_does_not_replace_an_edited_map",
+   "file": "rescue/tests/test_views_maps.py",
+   "status": "new",
+   "changed": 15,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_json_save_over_a_newer_one_names_who_saved_it",
+   "file": "soccer/tests/test_match_results_entry.py",
+   "status": "new",
+   "changed": 15,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_old_checklist_save_keeps_new_item_edit_and_unsaved_draft",
+   "file": "inspection/tests/test_editor.py",
+   "status": "new",
+   "changed": 14,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestJoinThroughALink.test_a_double_submit_racing_the_first_lands_on_the_link_not_a_409",
+   "file": "core/tests/test_join_views.py",
+   "status": "new",
+   "changed": 13,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_placement_from_an_editor_opened_before_a_replacement_is_refused",
+   "file": "core/tests/test_standings_template.py",
+   "status": "deleted",
+   "changed": 13,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_stale_item_edit_keeps_the_original_token_and_draft",
+   "file": "core/tests/test_team_events_views.py",
+   "status": "new",
+   "changed": 13,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_signs_refuse_artwork_replaced_after_the_page_opened",
+   "file": "core/tests/test_venue_signs.py",
+   "status": "changed",
+   "changed": 13,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_break_inside_a_day_counts_as_a_change",
+   "file": "core/tests/test_person_stale_page.py",
+   "status": "new",
+   "changed": 12,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_stale_judge_retains_the_draft_after_another_judge_scores",
+   "file": "rescue/tests/test_judging_simulation.py",
+   "status": "new",
+   "changed": 12,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_json_single_elim_tie_is_checked_only_for_the_current_version",
+   "file": "soccer/tests/test_match_results_entry.py",
+   "status": "new",
+   "changed": 12,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_an_older_page_cannot_turn_a_changed_default_into_an_override",
+   "file": "core/tests/test_league_forms.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_page_shown_again_after_an_error_still_refuses_a_resend_it_never_showed",
+   "file": "core/tests/test_person_stale_page.py",
+   "status": "deleted",
+   "changed": 11,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_second_paint_from_the_same_page_waits_and_is_refused",
+   "file": "core/tests/test_referee_calendar.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_an_editor_opened_before_another_save_is_refused",
+   "file": "core/tests/test_standings_template.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "runs_page",
+   "file": "tests/browser/test_tournament_settings.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_team_page_saves_the_teams_own_list",
+   "file": "core/tests/test_reminders.py",
+   "status": "changed",
+   "changed": 10,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_referee_role_is_renamed_but_never_moved_or_deleted",
+   "file": "core/tests/test_role_assignment.py",
+   "status": "changed",
+   "changed": 10,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_bulk_body",
+   "file": "core/tests/test_stage_entry_views.py",
+   "status": "changed",
+   "changed": 10,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_run_edit_rejects_form_opened_before_the_run_was_scored",
+   "file": "rescue/tests/test_views_runs.py",
+   "status": "changed",
+   "changed": 10,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_json_stale_version_is_409_conflict",
+   "file": "soccer/tests/test_match_results_entry.py",
+   "status": "deleted",
+   "changed": 10,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_an_unsaved_map_warns_before_leaving_and_the_draft_comes_back",
+   "file": "tests/browser/test_rescue_map_builder.py",
+   "status": "changed",
+   "changed": 10,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_painting_over_a_shift_asks_then_unassigns_or_keeps",
+   "file": "core/tests/test_referee_calendar.py",
+   "status": "changed",
+   "changed": 9,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_an_old_tab_without_a_reminder_token_cannot_replace_the_current_rows",
+   "file": "core/tests/test_setup_reminders.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_refused_stale_save_offers_the_current_details_and_saving_from_there_works",
+   "file": "core/tests/test_person_stale_page.py",
+   "status": "changed",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_back_to_the_defaults",
+   "file": "core/tests/test_reminders.py",
+   "status": "changed",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_add_and_remove_verbs_and_the_preview_writes_nothing",
+   "file": "core/tests/test_setup_reminders.py",
+   "status": "changed",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "post_reminders",
+   "file": "core/tests/notification_settings_helpers.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_person_edit_does_not_remove_a_new_custom_role",
+   "file": "core/tests/test_person_stale_page.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_unusable_version_is_a_form_error_not_a_conflict",
+   "file": "soccer/tests/test_match_edit_view.py",
+   "status": "deleted",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "unchanged_post",
+   "file": "tests/helpers.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_an_organizer_renames_a_built_in_role_but_not_what_it_carries",
+   "file": "core/tests/test_people_views.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_permission_roles_are_renamed_but_never_deleted_on_the_role_pages",
+   "file": "core/tests/test_role_assignment.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_host_creates_edits_and_deletes_displays_tv_groups_and_tvs",
+   "file": "core/tests/test_screens.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_team_edit_needs_the_original_snapshot",
+   "file": "core/tests/test_team_views.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_stale_cell_is_not_overwritten",
+   "file": "soccer/tests/test_award_scores.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_conflicted_team_is_read_only_for_the_committee_but_not_the_host",
+   "file": "soccer/tests/test_award_scores.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "stage_entry_tokens",
+   "file": "tests/helpers.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_update_collision_rerenders",
+   "file": "core/tests/test_team_views.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_save_and_cancel_ignore_an_unsafe_next",
+   "file": "core/tests/test_team_views.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_page_holds_the_stored_hash_and_a_save_after_another_editors_is_refused",
+   "file": "rescue/tests/test_rules_graph_editor.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_organizer_override_needs_a_reason_shows_and_resets",
+   "file": "soccer/tests/test_award_ranking.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_unusable_version_on_terminal_match_redirects",
+   "file": "soccer/tests/test_match_edit_view.py",
+   "status": "deleted",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_stale_cancel_keeps_what_is_typed_and_updates_the_page_in_place",
+   "file": "tests/browser/test_calendar_items_cancel.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_seed_one_entry",
+   "file": "core/tests/test_archive_lock_writes.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_discipline_and_the_tournament_save_on_their_own",
+   "file": "core/tests/test_setup_reminders.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_bad_input_is_refused_with_nothing_written",
+   "file": "core/tests/test_setup_reminders.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_first_save_creates_review_with_reviewed_version",
+   "file": "documents/tests/test_review_saves.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_set_status_skips_a_run_changed_since_the_list_was_shown",
+   "file": "rescue/tests/test_bulk_status.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestMatchPage.test_confirming_runs_under_the_tournament_lock",
+   "file": "soccer/tests/test_inspection_blocking.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestCommitteeClear.test_clearing_and_the_inspectors_save_run_under_the_tournament_lock",
+   "file": "soccer/tests/test_inspection_blocking.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_json_single_elim_tie_fails_shadow_validation",
+   "file": "soccer/tests/test_match_results_entry.py",
+   "status": "deleted",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_upload_sheet",
+   "file": "tests/browser/test_standings_pdf.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "team_edit_token",
+   "file": "tests/helpers.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "shown_inputs",
+   "file": "core/tests/person_page_helpers.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "stage_entry_writes",
+   "file": "core/tests/test_archive_under_lock.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_page_shown_again_after_an_error_keeps_a_referee_role_given_meanwhile",
+   "file": "core/tests/test_person_stale_page.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_command_applies_state_on_stale_and_offers_the_latest_version",
+   "file": "core/tests/test_rcj_js.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_command_sends_the_token_from_the_store_and_applies_state_on_stale_with_a_reload_dialog",
+   "file": "core/tests/test_rcj_js.py",
+   "status": "deleted",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_bulk_update_does_not_conflict_on_an_untouched_row_edited_meanwhile",
+   "file": "core/tests/test_stage_entry_views.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_opened",
+   "file": "core/tests/test_standings_template.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_save_and_cancel_go_back_to_a_safe_next",
+   "file": "core/tests/test_team_views.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_second_of_two_library_saves_is_refused_as_stale",
+   "file": "rescue/tests/test_rules_graph_editor.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_conflict_page_shows_and_keeps_my_awarded_points",
+   "file": "soccer/tests/test_match_edit_view.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "post",
+   "file": "core/tests/test_calendar_reminders.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_form_uses_fresh_database_row",
+   "file": "core/tests/test_concurrency.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_stale_page_and_a_foreign_referee_are_refused",
+   "file": "core/tests/test_referee_calendar.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_saving_a_league_writes_one_league_rule_and_says_what_it_did",
+   "file": "core/tests/test_setup_reminders.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_team_level_writes_a_team_rule_that_wins_and_matches_the_team_page",
+   "file": "core/tests/test_setup_reminders.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_back_to_the_suggested_reminders_calls_restore_suggested",
+   "file": "core/tests/test_setup_reminders.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_post",
+   "file": "core/tests/test_setup_reminders.py",
+   "status": "deleted",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_saving_a_league_in_the_walk_goes_on_to_the_next_league",
+   "file": "core/tests/test_setup_wizard.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_saving_a_league_outside_the_walk_behaves_as_before",
+   "file": "core/tests/test_setup_wizard.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_tournament_of_any_length_is_accepted",
+   "file": "core/tests/test_setup_wizard.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_saving_the_basics_in_the_wizard_stays_on_the_step",
+   "file": "core/tests/test_setup_wizard.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_failed_template_download_returns_to_the_export_page",
+   "file": "core/tests/test_standings_template.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_update_prefills_and_saves",
+   "file": "core/tests/test_team_views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_room_and_league_use_saved_artwork_or_a_one_off_upload",
+   "file": "core/tests/test_venue_signs.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_library_save_compares_the_hash_on_the_row_it_locked",
+   "file": "rescue/tests/test_rules_graph_editor.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_only_save_and_try_take_the_tournament_lock",
+   "file": "rescue/tests/test_rules_graph_editor.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_save_after_try_is_still_refused_when_someone_else_saved_in_between",
+   "file": "rescue/tests/test_rules_graph_editor.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_rename_and_surplus_posts_run_under_the_tournament_lock",
+   "file": "soccer/tests/test_inspection_housekeeping.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_conflict_page_drops_a_bad_device_time",
+   "file": "soccer/tests/test_match_edit_view.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_unbound_form_fields",
+   "file": "soccer/tests/test_match_result_form.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_json_non_scheduled_at_the_same_version_is_stale",
+   "file": "soccer/tests/test_match_results_entry.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_json_non_scheduled_is_409_terminal",
+   "file": "soccer/tests/test_match_results_entry.py",
+   "status": "deleted",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_sheet",
+   "file": "tests/browser/test_standings_pdf.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_post",
+   "file": "core/tests/team_contact_messaging_helpers.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_host_edits_a_team_affiliation_through_the_form",
+   "file": "core/tests/test_affiliation_views.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "edit_person",
+   "file": "core/tests/test_contact_import_preview_identity.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "team_post",
+   "file": "core/tests/test_notifications_optin.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_changing_a_contacts_email_needs_the_consent_tick_for_the_new_address",
+   "file": "core/tests/test_notifications_optin.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_contact_form_saves_and_deletes_with_team",
+   "file": "core/tests/test_team_contacts_portals.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_invalid_contact_does_not_save_team",
+   "file": "core/tests/test_team_contacts_portals.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_contact_form_rejects_duplicate_emails_and_rolls_back",
+   "file": "core/tests/test_team_contacts_portals.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_contact_form_race_rolls_back_team_update",
+   "file": "core/tests/test_team_contacts_portals.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_contact_form_existing_duplicate_has_readable_error",
+   "file": "core/tests/test_team_contacts_portals.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_contact_form_can_replace_deleted_address",
+   "file": "core/tests/test_team_contacts_portals.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_site_template_save_goes_to_next_or_the_library",
+   "file": "documents/tests/test_editor_flow.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_team_post",
+   "file": "soccer/tests/test_affiliation_confirm.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_conflict_page_carries_the_device_time_through_keep_mine",
+   "file": "soccer/tests/test_match_edit_view.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "anonymous",
+   "file": "static/js/review_form.js",
+   "status": "changed",
+   "changed": 29,
+   "reason": "459 lines, over --max-lines 300"
+  },
+  {
+   "name": "anonymous",
+   "file": "static/js/calendar_app.js",
+   "status": "changed",
+   "changed": 16,
+   "reason": "2365 lines, over --max-lines 300"
+  },
+  {
+   "name": "anonymous",
+   "file": "static/js/rcj.js",
+   "status": "changed",
+   "changed": 16,
+   "reason": "742 lines, over --max-lines 300"
+  },
+  {
+   "name": "anonymous",
+   "file": "static/js/match_results_entry.js",
+   "status": "changed",
+   "changed": 9,
+   "reason": "317 lines, over --max-lines 300"
+  },
+  {
+   "name": "JoinLinkActionView._apply",
+   "file": "core/views/join.py",
+   "status": "changed",
+   "changed": 17,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RefereePaintView._refuse_stale",
+   "file": "core/views/referee_calendar.py",
+   "status": "new",
+   "changed": 17,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RankingPageMixin.post",
+   "file": "documents/ranking_page.py",
+   "status": "changed",
+   "changed": 17,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "anonymous",
+   "file": "static/js/tab_swap.js",
+   "status": "changed",
+   "changed": 17,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "TeamEditForm.token_values",
+   "file": "core/forms/team.py",
+   "status": "new",
+   "changed": 16,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "StageEntryBulkUpdateView.rebuild_formset",
+   "file": "core/views/stage_entry.py",
+   "status": "changed",
+   "changed": 16,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "JudgeRunViewBase._conflict",
+   "file": "rescue/judging_views.py",
+   "status": "new",
+   "changed": 16,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RescueRunEditView.post",
+   "file": "rescue/views/runs.py",
+   "status": "changed",
+   "changed": 16,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "TeamEditForm.last_edit",
+   "file": "core/forms/team.py",
+   "status": "new",
+   "changed": 14,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_Api.check_items",
+   "file": "core/views/calendar_api.py",
+   "status": "changed",
+   "changed": 14,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "JoinSettingsView.post",
+   "file": "core/views/staff.py",
+   "status": "changed",
+   "changed": 14,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "anonymous",
+   "file": "static/js/standings_pdf.js",
+   "status": "changed",
+   "changed": 14,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_details",
+   "file": "core/people/updates.py",
+   "status": "deleted",
+   "changed": 13,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RunsView.act",
+   "file": "rescue/ranking_page.py",
+   "status": "changed",
+   "changed": 13,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RescueMapEditorView.post",
+   "file": "rescue/views/maps.py",
+   "status": "changed",
+   "changed": 13,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RescueRunsView._bulk_conflict",
+   "file": "rescue/views/schedule.py",
+   "status": "new",
+   "changed": 13,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RescueRunsView.set_status",
+   "file": "rescue/views/schedule.py",
+   "status": "changed",
+   "changed": 13,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "MatchResultJSONView._conflict",
+   "file": "soccer/views/results_entry.py",
+   "status": "new",
+   "changed": 13,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "NotificationRemindersView.locked_post",
+   "file": "core/notifications/views.py",
+   "status": "new",
+   "changed": 12,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ReviewSaveView.post",
+   "file": "documents/review.py",
+   "status": "changed",
+   "changed": 12,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ScoreSaveView.post",
+   "file": "interviews/score_views.py",
+   "status": "changed",
+   "changed": 12,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RescueRunsView.assign_judge",
+   "file": "rescue/views/schedule.py",
+   "status": "changed",
+   "changed": 12,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "TokenFormMixin.token_values",
+   "file": "core/concurrency.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "TokenFormMixin.last_edit",
+   "file": "core/concurrency.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RefereeCardForm.token_values",
+   "file": "core/forms/referee.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "StageEntryBulkForm.changed_fields",
+   "file": "core/forms/stage.py",
+   "status": "changed",
+   "changed": 11,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "JoinView.form_valid",
+   "file": "core/views/join.py",
+   "status": "changed",
+   "changed": 11,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "LocationsView._save",
+   "file": "core/views/locations.py",
+   "status": "changed",
+   "changed": 11,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "MatchesView.get_context_data",
+   "file": "soccer/results/ranking_page.py",
+   "status": "changed",
+   "changed": 11,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "field_tokens",
+   "file": "core/concurrency.py",
+   "status": "new",
+   "changed": 10,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "LeagueForm.token_values",
+   "file": "core/forms/league.py",
+   "status": "new",
+   "changed": 10,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "StageForm.token_values",
+   "file": "core/forms/stage.py",
+   "status": "new",
+   "changed": 10,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RescueTechnicalChallengeScoreView.locked_post",
+   "file": "rescue/technical_challenge.py",
+   "status": "new",
+   "changed": 10,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_editor_url",
+   "file": "rescue/views/maps.py",
+   "status": "new",
+   "changed": 10,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RescueStageStatusView.locked_post",
+   "file": "rescue/views/setup.py",
+   "status": "new",
+   "changed": 10,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "TeamEventPublishView.post",
+   "file": "core/views/team_event_publish.py",
+   "status": "changed",
+   "changed": 9,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "review_revisions",
+   "file": "documents/review.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "anonymous",
+   "file": "static/js/reminder_step.js",
+   "status": "changed",
+   "changed": 9,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "TokenFormMixin.__init__",
+   "file": "core/concurrency.py",
+   "status": "changed",
+   "changed": 8,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "TokenFormMixin.conflict_message",
+   "file": "core/concurrency.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "panel",
+   "file": "core/notifications/reminders_describe.py",
+   "status": "changed",
+   "changed": 8,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "reminder_context",
+   "file": "core/notifications/views.py",
+   "status": "changed",
+   "changed": 8,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RefereePaintView._referees",
+   "file": "core/views/referee_calendar.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RefereePaintView._assigned",
+   "file": "core/views/referee_calendar.py",
+   "status": "changed",
+   "changed": 8,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "TeamEventUpdateView.locked_post",
+   "file": "core/views/team_event.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_EventConfirmView.apply_if_current",
+   "file": "core/views/team_event_confirm.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RescueRankingConfigForm.token_values",
+   "file": "rescue/forms.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RescueTechnicalChallengeScoreView.get",
+   "file": "rescue/technical_challenge.py",
+   "status": "changed",
+   "changed": 8,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RescueMapSaveAsView.post",
+   "file": "rescue/views/maps.py",
+   "status": "changed",
+   "changed": 8,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "TokenFormMixin.posted_parts",
+   "file": "core/concurrency.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "JoinSettingsForm.__init__",
+   "file": "core/forms/join.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VolunteerForm.check_application",
+   "file": "core/forms/join.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "PersonRefereeCardMixin.post",
+   "file": "core/views/person_referee.py",
+   "status": "changed",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "StageEntryBulkUpdateView.post",
+   "file": "core/views/stage_entry.py",
+   "status": "changed",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VolunteerFormView.get_initial",
+   "file": "core/views/volunteer_form.py",
+   "status": "changed",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "save_editor",
+   "file": "documents/tabs.py",
+   "status": "changed",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "FieldForm.token_values",
+   "file": "core/forms/field.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "JoinLinkForm.__init__",
+   "file": "core/forms/join.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "StageEntryBulkForm.__init__",
+   "file": "core/forms/stage.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "EditEventForm.clean",
+   "file": "core/forms/team_event.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_token",
+   "file": "core/standings_pdf/views.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "StandingsPDFView.post",
+   "file": "core/standings_pdf/views.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_PaintWriter.post",
+   "file": "core/views/calendar.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_PaintWriter._refuse",
+   "file": "core/views/calendar.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_shown",
+   "file": "core/views/setup_reminders.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "JoinLinksView._join_panel",
+   "file": "core/views/staff.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "TeamEventUpdateView.reminders_now",
+   "file": "core/views/team_event.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_EventConfirmView.command",
+   "file": "core/views/team_event_confirm.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ChecklistEditor.__init__",
+   "file": "inspection/editor.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ScoreSubmitView.post",
+   "file": "interviews/score_views.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RescueStageStatusView.post",
+   "file": "rescue/views/setup.py",
+   "status": "deleted",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "MatchEditView._render_conflict",
+   "file": "soccer/views/match_edit.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "anonymous",
+   "file": "static/js/scroll-keep.js",
+   "status": "changed",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "check_tokens",
+   "file": "core/concurrency.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "TokenFormMixin._parts",
+   "file": "core/concurrency.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "FieldForm.location_token",
+   "file": "core/forms/field.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "MailTemplateEditView.post",
+   "file": "core/mail/template_views.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "reminder_reset_text",
+   "file": "core/notifications/views.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VenueSignsView.post",
+   "file": "core/standings_pdf/views.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "CalendarRemindersView.post",
+   "file": "core/views/calendar_api.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "PersonRefereeCardMixin.referee_form",
+   "file": "core/views/person_referee.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "SetupRemindersView.post",
+   "file": "core/views/setup_reminders.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_FixturesPageMixin.get_context_data",
+   "file": "core/views/stage_entry.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_team_reminder_token",
+   "file": "core/views/team.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "draft_is_current",
+   "file": "documents/review.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ReviewSubmitView.post",
+   "file": "documents/review.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "LibraryEditView.checklist",
+   "file": "inspection/site_views.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "LibraryEditView.post",
+   "file": "inspection/site_views.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RescueTechnicalChallengeScoreView._form",
+   "file": "rescue/technical_challenge.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RescueMapEditorView._context",
+   "file": "rescue/views/maps.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "anonymous",
+   "file": "static/js/rescue_editor_draft.js",
+   "status": "changed",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "page_submitted",
+   "file": "core/concurrency.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "BadgeKindForm.token_values",
+   "file": "core/forms/badges.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "StageEntryBulkForm._shown",
+   "file": "core/forms/stage.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "StageEntryBulkForm.stale_fields",
+   "file": "core/forms/stage.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "NotificationRemindersView.post",
+   "file": "core/notifications/views.py",
+   "status": "deleted",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "shown_details",
+   "file": "core/people/updates.py",
+   "status": "deleted",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "BadgeSetupView.locked_post",
+   "file": "core/views/badge_setup.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "PersonUpdateView.get_context_data",
+   "file": "core/views/person_page.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_EventConfirmView.post",
+   "file": "core/views/team_event_confirm.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ItemSettingsView._save",
+   "file": "documents/items.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ChecklistEditView.locked_post",
+   "file": "inspection/checklist_views.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "JudgeRunViewBase.post",
+   "file": "rescue/judging_views.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RescueRunsView._seen",
+   "file": "rescue/views/schedule.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "token_matches",
+   "file": "core/concurrency.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "check_token",
+   "file": "core/concurrency.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "snapshot_token",
+   "file": "core/concurrency.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_TokenField.has_changed",
+   "file": "core/concurrency.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "TokenFormMixin.stale",
+   "file": "core/concurrency.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "TokenFormMixin.invalid_status",
+   "file": "core/concurrency.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "BadgeLayoutForm.__init__",
+   "file": "core/forms/badges.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ShortLinkEditView.post",
+   "file": "core/shorturl.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ApplicationSettingsView.get_context_data",
+   "file": "core/views/applications.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "DocumentForm.token_values",
+   "file": "documents/forms.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "draft_changed",
+   "file": "documents/review.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "InterviewForm.token_values",
+   "file": "interviews/forms.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "commit_run_move",
+   "file": "rescue/calendar_moves.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RescueRankingConfigForm.__init__",
+   "file": "rescue/forms.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RescueTechnicalChallengeScoreForm.__init__",
+   "file": "rescue/technical_challenge.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RescueTechnicalChallengeScoreView.post",
+   "file": "rescue/technical_challenge.py",
+   "status": "deleted",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RescueRunsView.get_context_data",
+   "file": "rescue/views/schedule.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "override_token",
+   "file": "soccer/results/award_ranking.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "locks_tournament",
+   "file": "core/archive.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "TournamentLockedPostMixin.post",
+   "file": "core/archive_views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "posted_token_matches",
+   "file": "core/concurrency.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "TokenFormMixin.initial_token",
+   "file": "core/concurrency.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "TokenFormMixin.version_conflict",
+   "file": "core/concurrency.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "EditEventForm.version_conflict",
+   "file": "core/forms/team_event.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VolunteerForm.__init__",
+   "file": "core/forms/volunteer.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VolunteerForm.stale_changes",
+   "file": "core/forms/volunteer.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_reset_token",
+   "file": "core/notifications/views.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "shown_state",
+   "file": "core/people/updates.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_saved",
+   "file": "core/standings_pdf/views.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_stale_reply",
+   "file": "core/standings_pdf/views.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_template_data",
+   "file": "core/standings_pdf/views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "StandingsPDFView._current",
+   "file": "core/standings_pdf/views.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "LocationsView._refused",
+   "file": "core/views/locations.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "SetupRemindersView._read",
+   "file": "core/views/setup_reminders.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "JoinLinkEditView.get_context_data",
+   "file": "core/views/staff.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "TeamEventUpdateView.post",
+   "file": "core/views/team_event.py",
+   "status": "deleted",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VolunteerFormView.form_valid",
+   "file": "core/views/volunteer_form.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "FailedSaveStatusMixin.form_invalid",
+   "file": "core/web/crud.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "DocumentTeamsView.post",
+   "file": "documents/items.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_EditPage.save",
+   "file": "documents/type_views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ChecklistEditor.is_valid",
+   "file": "inspection/editor.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "EditorMixin.save",
+   "file": "interviews/editor_views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RescueMapImportForm.__init__",
+   "file": "rescue/forms.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RescueRunForm.version_conflict",
+   "file": "rescue/forms.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RunPageForm.__init__",
+   "file": "rescue/run_page.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RescueRunView.post",
+   "file": "rescue/run_page.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "run_version",
+   "file": "rescue/run_writes.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RescueTechnicalChallengeScoreForm.token_values",
+   "file": "rescue/technical_challenge.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RescueRunEditView._context",
+   "file": "rescue/views/runs.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RescueRunsView.edit_round",
+   "file": "rescue/views/schedule.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_ModuleFormView.render_form",
+   "file": "soccer/views/inspection.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "anonymous",
+   "file": "static/js/match_stepper.js",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "EditEventForm.__init__",
+   "file": "core/forms/team_event.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "EditEventForm._read_reminders",
+   "file": "core/forms/team_event.py",
+   "status": "new",
+   "changed": 1,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VolunteerForm.clean",
+   "file": "core/forms/volunteer.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VolunteerForm._differing_values",
+   "file": "core/forms/volunteer.py",
+   "status": "deleted",
+   "changed": 1,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "EditorMixin.page",
+   "file": "core/rule_graph/editor_views.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "StandingsPDFView.get",
+   "file": "core/standings_pdf/views.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VenueSignsView.get",
+   "file": "core/standings_pdf/views.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "JoinView.get_initial",
+   "file": "core/views/join.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "LocationsView.get_context_data",
+   "file": "core/views/locations.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "team_reminder_context",
+   "file": "core/views/team.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "TeamRemindersView.post",
+   "file": "core/views/team.py",
+   "status": "deleted",
+   "changed": 1,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "TeamEventUpdateView.render",
+   "file": "core/views/team_event.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_EventConfirmView.get_context_data",
+   "file": "core/views/team_event_confirm.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "TeamEventPublishView.plain_page",
+   "file": "core/views/team_event_publish.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ReviewFormView._render",
+   "file": "documents/review.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ScoreFormView.get",
+   "file": "interviews/score_views.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RunsView.get_context_data",
+   "file": "rescue/ranking_page.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "MatchResultForm.__init__",
+   "file": "soccer/forms.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "OverallView.get_context_data",
+   "file": "soccer/results/ranking_page.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_ModuleFormView.post",
+   "file": "soccer/views/inspection.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "anonymous",
+   "file": "static/js/locations_page.js",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  }
+ ],
+ "outside": [
+  {
+   "file": "core/concurrency.py",
+   "lines": 26
+  },
+  {
+   "file": "core/forms/badges.py",
+   "lines": 8
+  },
+  {
+   "file": "core/forms/field.py",
+   "lines": 3
+  },
+  {
+   "file": "core/forms/join.py",
+   "lines": 26
+  },
+  {
+   "file": "core/forms/league.py",
+   "lines": 3
+  },
+  {
+   "file": "core/forms/mail.py",
+   "lines": 3
+  },
+  {
+   "file": "core/forms/referee.py",
+   "lines": 7
+  },
+  {
+   "file": "core/forms/schedule_template.py",
+   "lines": 4
+  },
+  {
+   "file": "core/forms/screens.py",
+   "lines": 3
+  },
+  {
+   "file": "core/forms/stage.py",
+   "lines": 18
+  },
+  {
+   "file": "core/forms/team.py",
+   "lines": 15
+  },
+  {
+   "file": "core/forms/team_event.py",
+   "lines": 4
+  },
+  {
+   "file": "core/forms/tournament.py",
+   "lines": 5
+  },
+  {
+   "file": "core/forms/volunteer.py",
+   "lines": 12
+  },
+  {
+   "file": "core/mail/template_views.py",
+   "lines": 1
+  },
+  {
+   "file": "core/notifications/forms.py",
+   "lines": 3
+  },
+  {
+   "file": "core/notifications/reminders.py",
+   "lines": 1
+  },
+  {
+   "file": "core/notifications/views.py",
+   "lines": 1
+  },
+  {
+   "file": "core/rule_graph/editor_views.py",
+   "lines": 5
+  },
+  {
+   "file": "core/shorturl.py",
+   "lines": 6
+  },
+  {
+   "file": "core/standings_pdf/views.py",
+   "lines": 3
+  },
+  {
+   "file": "core/tests/notification_settings_helpers.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tests/team_contact_messaging_helpers.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tests/test_affiliation_views.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tests/test_archive_lock_writes.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tests/test_archive_under_lock.py",
+   "lines": 2
+  },
+  {
+   "file": "core/tests/test_contact_import_preview_identity.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tests/test_notifications_optin.py",
+   "lines": 2
+  },
+  {
+   "file": "core/tests/test_person_updates.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tests/test_referee_calendar.py",
+   "lines": 3
+  },
+  {
+   "file": "core/tests/test_role_assignment.py",
+   "lines": 2
+  },
+  {
+   "file": "core/tests/test_setup_reminder_minimum_removal.py",
+   "lines": 3
+  },
+  {
+   "file": "core/tests/test_setup_reminders.py",
+   "lines": 2
+  },
+  {
+   "file": "core/tests/test_setup_wizard.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tests/test_stage_entry_views.py",
+   "lines": 2
+  },
+  {
+   "file": "core/tests/test_team_contacts_portals.py",
+   "lines": 2
+  },
+  {
+   "file": "core/tests/test_team_views.py",
+   "lines": 2
+  },
+  {
+   "file": "core/tests/test_wizard_api_save.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tests/test_wizard_confirmation_save.py",
+   "lines": 3
+  },
+  {
+   "file": "core/views/applications.py",
+   "lines": 1
+  },
+  {
+   "file": "core/views/calendar.py",
+   "lines": 1
+  },
+  {
+   "file": "core/views/calendar_api.py",
+   "lines": 4
+  },
+  {
+   "file": "core/views/join.py",
+   "lines": 2
+  },
+  {
+   "file": "core/views/league.py",
+   "lines": 7
+  },
+  {
+   "file": "core/views/locations.py",
+   "lines": 1
+  },
+  {
+   "file": "core/views/people.py",
+   "lines": 2
+  },
+  {
+   "file": "core/views/person_page.py",
+   "lines": 1
+  },
+  {
+   "file": "core/views/referee_calendar.py",
+   "lines": 5
+  },
+  {
+   "file": "core/views/role_gates.py",
+   "lines": 6
+  },
+  {
+   "file": "core/views/setup_reminders.py",
+   "lines": 7
+  },
+  {
+   "file": "core/views/staff.py",
+   "lines": 8
+  },
+  {
+   "file": "core/views/team.py",
+   "lines": 6
+  },
+  {
+   "file": "core/views/team_event.py",
+   "lines": 7
+  },
+  {
+   "file": "core/views/team_event_confirm.py",
+   "lines": 2
+  },
+  {
+   "file": "core/views/team_event_publish.py",
+   "lines": 2
+  },
+  {
+   "file": "core/views/tournament.py",
+   "lines": 4
+  },
+  {
+   "file": "documents/forms.py",
+   "lines": 6
+  },
+  {
+   "file": "documents/ranking_page.py",
+   "lines": 2
+  },
+  {
+   "file": "documents/review.py",
+   "lines": 1
+  },
+  {
+   "file": "documents/tests/test_editor_flow.py",
+   "lines": 2
+  },
+  {
+   "file": "inspection/editor.py",
+   "lines": 1
+  },
+  {
+   "file": "inspection/forms.py",
+   "lines": 3
+  },
+  {
+   "file": "inspection/site_views.py",
+   "lines": 1
+  },
+  {
+   "file": "interviews/forms.py",
+   "lines": 4
+  },
+  {
+   "file": "interviews/score_views.py",
+   "lines": 9
+  },
+  {
+   "file": "rescue/calendar_moves.py",
+   "lines": 2
+  },
+  {
+   "file": "rescue/forms.py",
+   "lines": 29
+  },
+  {
+   "file": "rescue/judging_views.py",
+   "lines": 1
+  },
+  {
+   "file": "rescue/run_page.py",
+   "lines": 2
+  },
+  {
+   "file": "rescue/run_writes.py",
+   "lines": 1
+  },
+  {
+   "file": "rescue/technical_challenge.py",
+   "lines": 10
+  },
+  {
+   "file": "rescue/tests/test_ranking_overall.py",
+   "lines": 1
+  },
+  {
+   "file": "rescue/tests/test_rules_graph_editor.py",
+   "lines": 1
+  },
+  {
+   "file": "rescue/tests/test_views_runs.py",
+   "lines": 1
+  },
+  {
+   "file": "rescue/views/maps.py",
+   "lines": 2
+  },
+  {
+   "file": "rescue/views/runs.py",
+   "lines": 2
+  },
+  {
+   "file": "rescue/views/schedule.py",
+   "lines": 4
+  },
+  {
+   "file": "rescue/views/setup.py",
+   "lines": 8
+  },
+  {
+   "file": "soccer/forms.py",
+   "lines": 11
+  },
+  {
+   "file": "soccer/module_forms.py",
+   "lines": 3
+  },
+  {
+   "file": "soccer/results/award_ranking.py",
+   "lines": 2
+  },
+  {
+   "file": "soccer/results/ranking_page.py",
+   "lines": 4
+  },
+  {
+   "file": "soccer/tests/test_affiliation_confirm.py",
+   "lines": 1
+  },
+  {
+   "file": "soccer/tests/test_inspection_blocking.py",
+   "lines": 1
+  },
+  {
+   "file": "soccer/tests/test_inspection_housekeeping.py",
+   "lines": 1
+  },
+  {
+   "file": "soccer/tests/test_match_results_entry.py",
+   "lines": 1
+  },
+  {
+   "file": "soccer/views/award_ranking.py",
+   "lines": 5
+  },
+  {
+   "file": "soccer/views/results_entry.py",
+   "lines": 1
+  },
+  {
+   "file": "static/js/ranking_page.js",
+   "lines": 12
+  },
+  {
+   "file": "tests/browser/test_standings_pdf.py",
+   "lines": 2
+  },
+  {
+   "file": "tests/browser/test_teams.py",
+   "lines": 1
+  },
+  {
+   "file": "tests/browser/test_tournament_settings.py",
+   "lines": 2
+  }
+ ],
+ "unsupported": [
+  {
+   "file": "AGENTS.md",
+   "lines": 4
+  },
+  {
+   "file": "docs/ARCHITECTURE.md",
+   "lines": 19
+  },
+  {
+   "file": "templates/_error_summary.html",
+   "lines": 9
+  },
+  {
+   "file": "templates/_latest_link.html",
+   "lines": 1
+  },
+  {
+   "file": "templates/_stale_form.html",
+   "lines": 2
+  },
+  {
+   "file": "templates/badges/setup.html",
+   "lines": 4
+  },
+  {
+   "file": "templates/calendar/paint_refused.html",
+   "lines": 2
+  },
+  {
+   "file": "templates/crud/conflict.html",
+   "lines": 21
+  },
+  {
+   "file": "templates/crud/form.html",
+   "lines": 6
+  },
+  {
+   "file": "templates/documents/_review_scores.html",
+   "lines": 4
+  },
+  {
+   "file": "templates/documents/editor.html",
+   "lines": 2
+  },
+  {
+   "file": "templates/documents/teams.html",
+   "lines": 2
+  },
+  {
+   "file": "templates/inspection/_checklist_editor.html",
+   "lines": 10
+  },
+  {
+   "file": "templates/interviews/editor.html",
+   "lines": 2
+  },
+  {
+   "file": "templates/locations/page.html",
+   "lines": 2
+  },
+  {
+   "file": "templates/mail/template_form.html",
+   "lines": 4
+  },
+  {
+   "file": "templates/notifications/_reminder_editor.html",
+   "lines": 2
+  },
+  {
+   "file": "templates/notifications/_team_reminders.html",
+   "lines": 1
+  },
+  {
+   "file": "templates/people/_application_cards.html",
+   "lines": 3
+  },
+  {
+   "file": "templates/people/applications_settings.html",
+   "lines": 1
+  },
+  {
+   "file": "templates/people/form.html",
+   "lines": 5
+  },
+  {
+   "file": "templates/people/join_link_edit.html",
+   "lines": 1
+  },
+  {
+   "file": "templates/rescue/_judge_base.html",
+   "lines": 9
+  },
+  {
+   "file": "templates/rescue/_map_builder.html",
+   "lines": 4
+  },
+  {
+   "file": "templates/rescue/judge_line.html",
+   "lines": 1
+  },
+  {
+   "file": "templates/rescue/judge_maze.html",
+   "lines": 1
+  },
+  {
+   "file": "templates/rescue/judge_simulation.html",
+   "lines": 1
+  },
+  {
+   "file": "templates/rescue/ranking_page/_token.html",
+   "lines": 2
+  },
+  {
+   "file": "templates/rescue/ranking_page/runs.html",
+   "lines": 4
+  },
+  {
+   "file": "templates/rescue/run.html",
+   "lines": 2
+  },
+  {
+   "file": "templates/rescue/run_edit.html",
+   "lines": 6
+  },
+  {
+   "file": "templates/rescue/run_overview.html",
+   "lines": 2
+  },
+  {
+   "file": "templates/rescue/stage.html",
+   "lines": 2
+  },
+  {
+   "file": "templates/rescue/technical_challenge.html",
+   "lines": 3
+  },
+  {
+   "file": "templates/rule_graph/editor.html",
+   "lines": 7
+  },
+  {
+   "file": "templates/screens/_form_page.html",
+   "lines": 2
+  },
+  {
+   "file": "templates/shorturl/form.html",
+   "lines": 4
+  },
+  {
+   "file": "templates/soccer/inspection/module_edit.html",
+   "lines": 2
+  },
+  {
+   "file": "templates/soccer/match_edit_conflict.html",
+   "lines": 18
+  },
+  {
+   "file": "templates/soccer/ranking_page/matches.html",
+   "lines": 1
+  },
+  {
+   "file": "templates/soccer/ranking_page/overall.html",
+   "lines": 1
+  },
+  {
+   "file": "templates/staff/_join_panel.html",
+   "lines": 2
+  },
+  {
+   "file": "templates/stage_entry/_teams_panel.html",
+   "lines": 4
+  },
+  {
+   "file": "templates/stage_entry/list.html",
+   "lines": 5
+  },
+  {
+   "file": "templates/standings_pdf/export.html",
+   "lines": 2
+  },
+  {
+   "file": "templates/standings_pdf/signs.html",
+   "lines": 2
+  },
+  {
+   "file": "templates/team/form.html",
+   "lines": 9
+  },
+  {
+   "file": "templates/team_events/add_events.html",
+   "lines": 4
+  },
+  {
+   "file": "templates/team_events/confirm.html",
+   "lines": 4
+  },
+  {
+   "file": "templates/team_events/publish_fallback.html",
+   "lines": 4
+  },
+  {
+   "file": "templates/tournament/edit.html",
+   "lines": 2
+  },
+  {
+   "file": "templates/tournament/schedule_settings.html",
+   "lines": 4
+  }
+ ],
+ "calls": 111,
+ "cached": 19,
+ "frozen": 0,
+ "cost": 2.9039350000000006,
+ "created": "2026-12-20T01:18:54Z"
+}

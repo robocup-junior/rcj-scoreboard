@@ -1,0 +1,1 @@
+        posted = self.data.get("shown_details")

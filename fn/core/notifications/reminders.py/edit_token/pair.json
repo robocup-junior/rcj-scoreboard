@@ -1,0 +1,52 @@
+{
+ "file": "core/notifications/reminders.py",
+ "fn": "edit_token",
+ "rule3": "fn",
+ "status": "new",
+ "fallbacks": [],
+ "ruleMisses": [],
+ "added": [
+  92,
+  93,
+  94,
+  95,
+  96,
+  97,
+  98,
+  99,
+  100,
+  101,
+  102,
+  103,
+  104,
+  105,
+  106,
+  107,
+  108,
+  109
+ ],
+ "deleted": [],
+ "hunks": [
+  {
+   "os": 26,
+   "oc": 0,
+   "ns": 27,
+   "nc": 2
+  },
+  {
+   "os": 89,
+   "oc": 0,
+   "ns": 92,
+   "nc": 20
+  }
+ ],
+ "h2b": {},
+ "p2b": {},
+ "aligned": [],
+ "stats": {
+  "calls": 1,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.00701
+ }
+}

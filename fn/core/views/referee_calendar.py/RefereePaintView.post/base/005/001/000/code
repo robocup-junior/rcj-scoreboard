@@ -1,0 +1,10 @@
+        if stale:
+            return JsonResponse(
+                {
+                    "ok": False,
+                    "errors": [
+                        f"The hours of {', '.join(stale)} changed since you loaded the page. Nothing was saved."
+                    ],
+                },
+                status=409,
+            )

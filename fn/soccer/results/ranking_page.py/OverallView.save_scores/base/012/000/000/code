@@ -1,0 +1,1 @@
+        return None, f"Saved {saved} score{'s' if saved != 1 else ''}."

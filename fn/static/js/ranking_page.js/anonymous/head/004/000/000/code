@@ -1,0 +1,15 @@
+  function conflict(form, message) {
+    form.setAttribute("data-rank-stale", "");
+    // Soccer scores are outside the form, linked to it by their form attribute.
+    Array.from(form.elements).forEach(function (field) { field.disabled = true; });
+    var link = document.createElement("a");
+    link.href = window.location.href;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.textContent = "Open latest version in a new tab";
+    var warning = document.createElement("div");
+    warning.className = "alert alert-danger";
+    warning.setAttribute("role", "alert");
+    warning.append(message + " ", link);
+    form.append(warning);
+  }

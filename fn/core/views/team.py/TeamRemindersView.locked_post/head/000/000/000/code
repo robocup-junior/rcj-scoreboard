@@ -1,0 +1,6 @@
+        team = get_object_or_404(self.get_queryset(), pk=self.kwargs["pk"])
+        edit = reverse(
+            "tournament:team_edit",
+            kwargs={"slug": self.tournament.slug, "abbrev": self.league.abbrev, "pk": team.pk},
+        )
+        rules = reminders.load_rules(self.tournament)

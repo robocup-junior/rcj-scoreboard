@@ -1,0 +1,1 @@
+        values["assigned_roles"] = sorted(roles - guarded_tokens(self.options))

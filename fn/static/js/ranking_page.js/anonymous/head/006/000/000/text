@@ -1,0 +1,1 @@
+formOf(event) = event form if data-rank-form else null

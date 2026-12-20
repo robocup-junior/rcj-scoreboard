@@ -1,0 +1,1 @@
+rows = manager rows, select_for_update if in_atomic_block

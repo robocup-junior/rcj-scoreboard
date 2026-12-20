@@ -1,0 +1,4 @@
+            note, text = (
+                {"override": f"reset {team.name} {self.value_word} to computed"},
+                "is back to the computed value.",
+            )

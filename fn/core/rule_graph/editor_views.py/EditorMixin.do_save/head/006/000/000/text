@@ -1,0 +1,1 @@
+return redirect(request.get_full_path())

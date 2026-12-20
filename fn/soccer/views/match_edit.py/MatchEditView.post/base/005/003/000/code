@@ -1,0 +1,4 @@
+            # "Keep mine" keeps my submission's clock (the lost press), not this click's.
+            return self._commit(
+                request, match, form, request.POST.get("my_device_submitted_at", "")
+            )

@@ -1,0 +1,33 @@
+{
+ "path": "core/forms/join.py",
+ "blob": "e9f627628fcd3cbdf54e098c985aff38c5fa4d72",
+ "s": 122,
+ "e": 141,
+ "sig": "@staticmethod def VolunteerForm.application_token(tournament, person)",
+ "lines": {
+  "0": {
+   "s": 124,
+   "e": 125
+  },
+  "0.0": {
+   "s": 124,
+   "e": 125
+  },
+  "0.0.0": {
+   "s": 124,
+   "e": 125
+  },
+  "1": {
+   "s": 126,
+   "e": 141
+  },
+  "1.0": {
+   "s": 126,
+   "e": 141
+  },
+  "1.0.0": {
+   "s": 126,
+   "e": 141
+  }
+ }
+}

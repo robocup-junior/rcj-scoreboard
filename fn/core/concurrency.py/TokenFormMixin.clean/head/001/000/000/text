@@ -1,0 +1,1 @@
+if token_field not in fields or not check_in_clean: return cleaned

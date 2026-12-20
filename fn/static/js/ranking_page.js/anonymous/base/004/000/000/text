@@ -1,0 +1,1 @@
+refresh() = bar = querySelector(form[data-saved-filter]); bar.requestSubmit()

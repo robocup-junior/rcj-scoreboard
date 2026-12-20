@@ -1,0 +1,155 @@
+{
+ "path": "core/rule_graph/editor_views.py",
+ "blob": "f8be11659d5ab8e26109fd80ecbb0b3f6fb140a5",
+ "s": 382,
+ "e": 398,
+ "sig": "def EditorMixin.do_save(self, request, rule_set, graph)",
+ "lines": {
+  "0": {
+   "s": 383,
+   "e": 383
+  },
+  "0.0": {
+   "s": 383,
+   "e": 383
+  },
+  "0.0.0": {
+   "s": 383,
+   "e": 383
+  },
+  "1": {
+   "s": 384,
+   "e": 384
+  },
+  "1.0": {
+   "s": 384,
+   "e": 384
+  },
+  "1.0.0": {
+   "s": 384,
+   "e": 384
+  },
+  "2": {
+   "s": 385,
+   "e": 389,
+   "delta": [
+    "base_hash"
+   ]
+  },
+  "2.0": {
+   "s": 385,
+   "e": 387
+  },
+  "2.0.0": {
+   "s": 385,
+   "e": 387
+  },
+  "2.1": {
+   "s": 388,
+   "e": 389,
+   "deltaCode": "if posted != content_hash(current.defin…"
+  },
+  "2.1.0": {
+   "s": 388,
+   "e": 388,
+   "deltaCode": "if posted != content_hash(current.defin…"
+  },
+  "2.1.1": {
+   "s": 389,
+   "e": 389,
+   "deltaCode": "refusal = {\"page_errors\": [STALE], \"bas…"
+  },
+  "3": {
+   "s": 390,
+   "e": 393,
+   "delta": [
+    "refusal"
+   ]
+  },
+  "3.0": {
+   "s": 390,
+   "e": 393,
+   "delta": [
+    "refusal"
+   ]
+  },
+  "3.0.0": {
+   "s": 390,
+   "e": 390,
+   "deltaCode": "else:"
+  },
+  "3.0.1": {
+   "s": 391,
+   "e": 391
+  },
+  "3.0.2": {
+   "s": 392,
+   "e": 393,
+   "named": true,
+   "delta": [
+    "refusal"
+   ]
+  },
+  "4": {
+   "s": 394,
+   "e": 395,
+   "deltaCode": "if refusal is None:"
+  },
+  "4.0": {
+   "s": 394,
+   "e": 395,
+   "deltaCode": "if refusal is None:"
+  },
+  "4.0.0": {
+   "s": 394,
+   "e": 394,
+   "deltaCode": "if refusal is None:"
+  },
+  "4.0.1": {
+   "s": 395,
+   "e": 395
+  },
+  "5": {
+   "s": 396,
+   "e": 397,
+   "delta": [
+    "current",
+    "graph",
+    "status"
+   ]
+  },
+  "5.0": {
+   "s": 396,
+   "e": 397,
+   "delta": [
+    "current",
+    "graph",
+    "status"
+   ]
+  },
+  "5.0.0": {
+   "s": 396,
+   "e": 397,
+   "delta": [
+    "current",
+    "graph",
+    "status"
+   ]
+  },
+  "6": {
+   "s": 398,
+   "e": 398,
+   "deltaCode": "return redirect(request.get_full_path())"
+  },
+  "6.0": {
+   "s": 398,
+   "e": 398,
+   "deltaCode": "return redirect(request.get_full_path())"
+  },
+  "6.0.0": {
+   "s": 398,
+   "e": 398,
+   "deltaCode": "return redirect(request.get_full_path())"
+  }
+ }
+}

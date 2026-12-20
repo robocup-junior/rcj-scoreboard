@@ -1,0 +1,2 @@
+                    label = f"{team.name} ({AwardScore.Criterion(criterion).label})"
+                    self.stale_scores[label] = _plain(value) if value is not None else "Clear score"

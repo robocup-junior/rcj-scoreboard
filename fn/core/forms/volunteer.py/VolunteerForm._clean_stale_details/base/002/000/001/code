@@ -1,0 +1,7 @@
+            self.stale_details, self.stale_changes = True, self._differing_values()
+            self.add_error(
+                None,
+                f"{self.instance.first_name}'s details, days or review numbers changed while "
+                "you had this page open. Nothing was saved: open the current details (the link "
+                "below) and enter your changes again.",
+            )

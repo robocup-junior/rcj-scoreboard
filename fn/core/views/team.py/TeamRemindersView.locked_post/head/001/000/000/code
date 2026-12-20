@@ -1,0 +1,1 @@
+        if not posted_token_matches(_team_reminder_token(team, rules), request.POST):

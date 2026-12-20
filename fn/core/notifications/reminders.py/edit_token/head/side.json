@@ -1,0 +1,21 @@
+{
+ "path": "core/notifications/reminders.py",
+ "blob": "70b07ae690f9aae7471e8181a7b692623d07112a",
+ "s": 92,
+ "e": 109,
+ "sig": "def edit_token(tournament, rules) -\u003e str",
+ "lines": {
+  "0": {
+   "s": 94,
+   "e": 109
+  },
+  "0.0": {
+   "s": 94,
+   "e": 109
+  },
+  "0.0.0": {
+   "s": 94,
+   "e": 109
+  }
+ }
+}

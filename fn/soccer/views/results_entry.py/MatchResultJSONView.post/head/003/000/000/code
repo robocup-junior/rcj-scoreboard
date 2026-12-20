@@ -1,0 +1,3 @@
+        # A stale score needs the current row, not a confirmation for the old one.
+        if not token_matches(token_for(match), version):
+            return self._conflict(match, edit_url)

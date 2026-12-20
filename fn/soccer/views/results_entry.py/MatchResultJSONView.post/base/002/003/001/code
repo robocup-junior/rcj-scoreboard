@@ -1,0 +1,2 @@
+        if pending := unconfirmed(warnings, confirmed):
+            return JsonResponse({"ok": False, "reason": "confirm", "warnings": pending}, status=409)

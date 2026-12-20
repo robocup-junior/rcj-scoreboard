@@ -1,0 +1,192 @@
+{
+ "path": "soccer/views/results_entry.py",
+ "blob": "5f5e5bdf047b0463887c51dbfd8abef517414836",
+ "s": 254,
+ "e": 318,
+ "sig": "def MatchResultJSONView.post(self, request, *args, **kwargs)",
+ "lines": {
+  "0": {
+   "s": 255,
+   "e": 256,
+   "fixed": true
+  },
+  "0.0": {
+   "s": 255,
+   "e": 256,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 255,
+   "e": 256
+  },
+  "1": {
+   "s": 257,
+   "e": 259,
+   "deltaCode": "return self._conflict(match, edit_url)"
+  },
+  "1.0": {
+   "s": 257,
+   "e": 259,
+   "deltaCode": "return self._conflict(match, edit_url)"
+  },
+  "1.0.0": {
+   "s": 257,
+   "e": 259,
+   "deltaCode": "return self._conflict(match, edit_url)"
+  },
+  "2": {
+   "s": 260,
+   "e": 269
+  },
+  "2.0": {
+   "s": 260,
+   "e": 261,
+   "fixed": true
+  },
+  "2.0.0": {
+   "s": 260,
+   "e": 261
+  },
+  "2.1": {
+   "s": 262,
+   "e": 264,
+   "fixed": true
+  },
+  "2.1.0": {
+   "s": 262,
+   "e": 262
+  },
+  "2.1.1": {
+   "s": 263,
+   "e": 264
+  },
+  "2.2": {
+   "s": 265,
+   "e": 269,
+   "fixed": true
+  },
+  "2.2.0": {
+   "s": 265,
+   "e": 267
+  },
+  "2.2.1": {
+   "s": 268,
+   "e": 269
+  },
+  "3": {
+   "s": 270,
+   "e": 272,
+   "delta": [
+    "token_for",
+    "version",
+    "edit_url"
+   ]
+  },
+  "3.0": {
+   "s": 270,
+   "e": 272,
+   "delta": [
+    "edit_url"
+   ]
+  },
+  "3.0.0": {
+   "s": 270,
+   "e": 272,
+   "delta": [
+    "edit_url"
+   ]
+  },
+  "4": {
+   "s": 274,
+   "e": 297
+  },
+  "4.0": {
+   "s": 274,
+   "e": 280,
+   "fixed": true
+  },
+  "4.0.0": {
+   "s": 274,
+   "e": 278
+  },
+  "4.0.1": {
+   "s": 279,
+   "e": 280
+  },
+  "4.1": {
+   "s": 282,
+   "e": 297,
+   "fixed": true
+  },
+  "4.1.0": {
+   "s": 282,
+   "e": 295
+  },
+  "4.1.1": {
+   "s": 296,
+   "e": 297
+  },
+  "5": {
+   "s": 298,
+   "e": 308,
+   "aligned": true,
+   "deltaCode": "return self._conflict(Match.objects.get…"
+  },
+  "5.0": {
+   "s": 298,
+   "e": 308,
+   "aligned": true,
+   "deltaCode": "return self._conflict(Match.objects.get…"
+  },
+  "5.0.0": {
+   "s": 298,
+   "e": 308,
+   "named": true,
+   "plain": true,
+   "aligned": true,
+   "delta": [
+    "edit_url"
+   ]
+  },
+  "6": {
+   "s": 309,
+   "e": 317,
+   "fixed": true
+  },
+  "6.0": {
+   "s": 309,
+   "e": 317,
+   "fixed": true
+  },
+  "6.0.0": {
+   "s": 309,
+   "e": 314
+  },
+  "6.0.1": {
+   "s": 315,
+   "e": 315
+  },
+  "6.0.2": {
+   "s": 316,
+   "e": 316
+  },
+  "6.0.3": {
+   "s": 317,
+   "e": 317
+  },
+  "7": {
+   "s": 318,
+   "e": 318,
+   "fixed": true
+  },
+  "7.0": {
+   "s": 318,
+   "e": 318,
+   "fixed": true
+  },
+  "7.0.0": {
+   "s": 318,
+   "e": 318
+  }
+ }
+}

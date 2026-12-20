@@ -1,0 +1,2 @@
+        data = form.cleaned_data
+        tz = zoneinfo.ZoneInfo(self.tournament.timezone)

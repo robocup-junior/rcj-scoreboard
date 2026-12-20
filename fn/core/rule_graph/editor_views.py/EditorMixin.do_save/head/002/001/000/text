@@ -1,0 +1,1 @@
+stale = !token_matches(current, posted)

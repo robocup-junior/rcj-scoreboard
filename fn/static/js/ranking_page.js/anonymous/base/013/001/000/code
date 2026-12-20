@@ -1,0 +1,3 @@
+  root.querySelectorAll("form[data-rank-form]").forEach(function (form) {
+    sent.set(form, serialize(form));
+  });

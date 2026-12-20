@@ -1,0 +1,16 @@
+    return snapshot_token(
+        tournament,
+        sorted(
+            (
+                r.pk,
+                r.category,
+                r.discipline,
+                r.league_id,
+                r.team_id,
+                r.item_key,
+                r.reminders,
+                r.minimum,
+            )
+            for r in rules
+        ),
+    )

@@ -1,0 +1,1 @@
+            error = "Someone else changed these scores: " + ", ".join(self.stale_scores) + "."

@@ -1,0 +1,1 @@
+if refusal is None: self.store(request, current, graph)

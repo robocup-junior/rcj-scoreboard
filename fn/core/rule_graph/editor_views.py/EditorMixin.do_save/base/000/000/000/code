@@ -1,0 +1,1 @@
+        posted = request.POST.get("base_hash", "")

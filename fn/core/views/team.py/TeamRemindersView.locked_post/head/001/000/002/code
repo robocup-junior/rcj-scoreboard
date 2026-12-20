@@ -1,0 +1,14 @@
+            return render(
+                request,
+                "crud/conflict.html",
+                {
+                    "error": FORM_STALE,
+                    "latest_url": edit,
+                    "settings": {
+                        "Match reminders": "Use default"
+                        if request.POST.get("action") == "default"
+                        else rows
+                    },
+                },
+                status=409,
+            )

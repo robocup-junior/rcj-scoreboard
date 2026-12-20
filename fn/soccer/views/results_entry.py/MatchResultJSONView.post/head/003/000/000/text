@@ -1,0 +1,1 @@
+if not token_matches(token_for(match), version): return self._conflict
