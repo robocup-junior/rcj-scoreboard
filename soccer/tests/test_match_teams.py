@@ -256,3 +256,20 @@ def test_a_result_before_publish_waits_for_publish_with_the_teams(world):
     assert (_listed(world.rival), _listed(world.mine)) == (True, False)  # still to play
     publish(world, match)
     assert public_side() == (world.mine.name, 3)
+
+
+def test_a_published_placeholder_filled_by_its_feeder_keeps_the_result(world):
+    match = world.match(
+        1,
+        home_team=None,
+        away_team=None,
+        home_placeholder=f"{WINNER_PREFIX}SO#1:08",
+        away_placeholder=f"{WINNER_PREFIX}SO#1:09",
+    )
+    publish(world, match)
+    match.refresh_from_db()
+    match.home_team, match.away_team = world.mine, world.rival  # as the feeders' results do
+    match.save()
+    report_match(match, 3, 1)
+    (view,) = published_view([Match.objects.get(pk=match.pk)])
+    assert (view.status, view.home_goals) == (Match.Status.COMPLETED, 3)

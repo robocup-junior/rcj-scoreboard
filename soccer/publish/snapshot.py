@@ -9,9 +9,9 @@ In the snapshot: start, the duration override and effective duration, field, bot
 placeholders, ``hide_placeholders``, whether the match is cancelled and the referee assignments
 (``[referee id, role]`` pairs; the referees' own notices, V8-10, and the full schedule read
 them). Not in it: results and status (standings and results stay public and live). A result
-shows only while the teams that played are the published ones: after an unpublished team change
-the match shows as published and still to play, so a score never stands next to a team that did
-not play it.
+shows only while each published team played it: after an unpublished team change the match
+shows as published and still to play, so a score never stands next to a team that did not play
+it. A published placeholder that a feeder result filled in keeps the score.
 
 States (``publish_state``): ``internal`` (never published, or unpublished), ``published`` (the
 snapshot equals the working values) and ``changed`` (they differ); their words are a calendar
@@ -224,9 +224,12 @@ def published_view(matches) -> list:
         view.home_placeholder = snap.get("home_placeholder", "")
         view.away_placeholder = snap.get("away_placeholder", "")
         view.hide_placeholders = bool(snap.get("hide_placeholders"))
+        # A published placeholder ("Winner of SF1") resolved to the team that played is no swap.
+        published = (view.home_team_id, view.away_team_id)
         played_by = (match.home_team_id, match.away_team_id)
-        if view.status in match.REPORTED_STATUSES and (
-            (view.home_team_id, view.away_team_id) != played_by
+        if view.status in match.REPORTED_STATUSES and any(
+            shown is not None and shown != played
+            for shown, played in zip(published, played_by, strict=True)
         ):
             view.status = match.Status.SCHEDULED
             for name in match._RESULT_FIELDS:

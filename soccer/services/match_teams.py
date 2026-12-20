@@ -84,10 +84,16 @@ def _changed_sides(match, picks: dict) -> list[str]:
     return [side for side in SIDES if getattr(match, f"{side}_team") != picks[side]]
 
 
+def _newcomers(match, picks: dict) -> list:
+    """The picked teams that are not in ``match`` now."""
+    current = {match.home_team_id, match.away_team_id}
+    return [t for t in picks.values() if t is not None and t.pk not in current]
+
+
 def _warnings(match, picks: dict) -> list[str]:
     found = []
     current = {match.home_team_id, match.away_team_id}
-    newcomers = [t for t in picks.values() if t is not None and t.pk not in current]
+    newcomers = _newcomers(match, picks)
     if match.scheduled_start is not None:
         start = match.scheduled_start
         end = start + effective_match_duration(match)
@@ -142,10 +148,7 @@ def change_teams(match, home, away, *, version, confirmed=False) -> list | None:
             return None
         if not confirmed and (warnings := _warnings(current, picks)):
             raise TeamChangeNeedsConfirmation(warnings)
-        newcomers = {t.pk for t in picks.values() if t is not None} - {
-            current.home_team_id,
-            current.away_team_id,
-        }
+        newcomers = [team.pk for team in _newcomers(current, picks)]
         for side in changed:
             setattr(current, f"{side}_team", picks[side])
             if getattr(current, f"{side}_placeholder").startswith(FEEDER_PREFIXES):
