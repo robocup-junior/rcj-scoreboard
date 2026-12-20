@@ -2,8 +2,11 @@
 
 - accept each Held application whose hold ran out into the approval that started it, give the
   roles picked with that approval, and queue their mail;
+- make final each change of a confirmed bed that waited its hold hours, and queue its
+  accommodation mail (``core.people.accommodation_change``);
 - queue the pending digest to the approvers, once per day of the tournament;
-- queue the reminder for each draft that is due.
+- queue the reminder for each draft that is due;
+- unassign each enquiry whose reply is overdue (``core.enquiries.overdue``).
 
 It sends nothing: ``send_due_notifications`` sends what it queues, so schedule both, each as its
 own job: a failure here never holds back the sending. A tournament whose pass fails is logged
@@ -21,9 +24,11 @@ from django.db import transaction
 from django.utils import timezone
 
 from core.archive import TournamentArchived, lock_tournament
+from core.enquiries.overdue import release_overdue_assignments
 from core.mail.volunteer_texts import acceptance_mails, queue
 from core.models import Tournament
 from core.models.hours import tournament_tz
+from core.people.accommodation_change import settle_changes
 from core.people.approval import expire_holds
 from core.people.approvers import queue_pending_digest
 from core.people.drafts import remind_due_drafts
@@ -40,15 +45,20 @@ def run_timed_work(tournament, now) -> None:
         for n, mail in enumerate(acceptance_mails(outcome.person, outcome.newly)):
             mail.dedupe_key = f"hold-expired:{outcome.decision.pk}:{n}"
             queue(mail)
+    settle_changes(tournament, now)
     today = timezone.localdate(now, timezone=tournament_tz(tournament))
     if tournament.pending_digest_sent_on != today and queue_pending_digest(tournament, now):
         tournament.pending_digest_sent_on = today
         tournament.save(update_fields=["pending_digest_sent_on"])
     remind_due_drafts(tournament, now)
+    release_overdue_assignments(tournament, now)
 
 
 class Command(BaseCommand):
-    help = "Expire application holds and queue the timed volunteer mail (idempotent)."
+    help = (
+        "Expire application holds and waiting bed changes, queue the timed volunteer mail and "
+        "unassign overdue enquiries (idempotent)."
+    )
 
     def handle(self, *args, **options):
         now = timezone.now()

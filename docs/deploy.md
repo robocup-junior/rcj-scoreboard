@@ -92,6 +92,7 @@ House style matches `rcj-slot-manager`.
      | `leagues/<abbrev>/documents/<pk>/files/` (Cabinet picker upload in the description editor) | 100 MB | `105m` |
      | `team/<pk>/documents/<pk>/answer-file/` (portal file answer, one file per request: the largest `max_file_mb` an organizer sets on a question; the shipped templates go up to 500 MB, the default is 20 MB) | the largest `max_file_mb` set on a question (500 MB in the shipped templates) | that size plus 20 MB headroom (`520m` for 500 MB) |
      | `team/<pk>/documents/<pk>/upload-image/` (answer images) | 5 MB | default |
+     | `volunteer/accommodation/` (a volunteer's proof of travel: up to 10 files of 50 MB in one request) | 50 MB, 500 MB per request | `520m` |
 
      Each cap is the largest file on that route plus headroom for the
      multipart encoding and the form's text fields. Django's own limits in
@@ -109,6 +110,10 @@ House style matches `rcj-slot-manager`.
      location ~ ^/t/[^/]+/team/\d+/documents/\d+/answer-file/$ {
          client_max_body_size 520m;
          proxy_pass http://127.0.0.1:8000;   # same proxy_* headers as below
+     }
+     location ~ ^/t/[^/]+/volunteer/accommodation/$ {
+         client_max_body_size 520m;       # proof of travel: 10 files of 50 MB
+         proxy_pass http://127.0.0.1:8000;
      }
      location ~ ^/t/[^/]+/cabinet/(everyone|sport/[^/]+|league/[^/]+|team/\d+)/$ {
          client_max_body_size 105m;
@@ -172,6 +177,36 @@ House style matches `rcj-slot-manager`.
 Some of the release notes below say a change lives in core `0001_initial` until the first production deploy.
 That was the old practice. Now a PR with model changes adds one new migration per app, and migrations on `main`
 stay as they are (AGENTS.md § Migrations).
+
+## Notes for the accommodation release (Prehistoriq shape 4, migration core 0013_accommodation)
+
+This release lets volunteers ask for a bed and give a proof of travel, and those who confirm
+beds confirm them against blocks of beds. Migration core `0013_accommodation` adds the
+`core_accommodationblock`, `core_accommodationrequest` and `core_prooffile` tables, a block
+column on `core_person` and `core_role`, `beds_loc_only` on `core_role`, and the bed and
+availability settings on `core_tournament`. The new columns that can't be empty have a default in
+the database, so code that does not know them can still add tournaments and roles.
+
+- **Mail:** a confirmed bed, or a change of its nights, sends its volunteer a mail, and the LOC
+  can write to the volunteers from Mail. Going back does not take back a mail already sent:
+  before going back, tell the volunteers with a confirmed bed whether it still holds.
+- **Going back on PostgreSQL:** keep the schema. `0013_accommodation` has already set the
+  delete rules the previous app needs. Stop web writes and scheduled jobs. On the web container
+  with the production media volume mounted, run `python manage.py prepare_accommodation_rollback`
+  to count files.
+  Once you have approval to **permanently erase all travel proofs**, repeat with `--apply`.
+  This removes files, links and passwords for every tournament. It keeps bookings, dates and
+  blocks. If the command fails, keep writes paused, correct the storage problem and run it
+  again. Do not start the old app until it succeeds.
+- The previous app can now delete a volunteer with a booking or a tournament with blocks.
+  PostgreSQL removes the bookings with their owners and clears staff references when an
+  account is deleted. Do not run the old app alongside uploads: it cannot clean up files.
+  Pause archiving until the accommodation-aware archive job is back. Do not mix releases
+  on SQLite.
+- Keep the migrations, models and `proof_file_path` in any roll-forward revert PR.
+  Redeploying restores access to the surviving bookings, not to the erased proofs.
+- **Proxy:** remove the `location ~ ^/t/[^/]+/volunteer/accommodation/$` block from the nginx
+  config (see the upload size table above).
 
 ## Notes for the Cvent registration release (Prehistoriq shape 7)
 
@@ -581,6 +616,33 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   approval groups and their members, comments, decisions, drafts, the late flag on each person
   and each tournament's approval settings. Mail templates with the new purposes and outbound
   mail of kind `volunteer` stay in the database, with values the old code does not list.
+
+## Notes for the volunteer to-dos release (#723, migration core 0012)
+
+- **Deploy:** core `0012_volunteer_todo` adds response times, skip notes and timestamps for changes and
+  assignments. It dates existing assignments to the deploy. The scheduled job releases an
+  assignment only if the reply falls due after that time.
+- **Going back:** roll forward (AGENTS.md § Migrations). A revert PR restores the old code but
+  keeps this release's `templates/enquiries/detail.html`: the scheduled job writes staff notes
+  without an author, and the previous template fails on those notes. The revert also adds a
+  core migration that drops the columns `0012_volunteer_todo` adds; `makemigrations core` on the restored
+  models writes it. The `migrate` that `scripts/start-web.sh` runs at container start applies
+  it, and gunicorn starts only after it, so no page request runs the old code while the dropped
+  columns still exist. That migration deletes the skip notes, the change and assignment times
+  and the tournaments' response times. A command run in the web container before `migrate`
+  finishes does run the old code against those columns: a cron `docker exec` job, or a
+  `manage.py` command typed by hand. So does a separate worker container, if one runs the same
+  image. Their inserts still work, because the skip note is the only new column that cannot be
+  empty, and it has a database default. Deleting a user also works: on PostgreSQL, 0012 has the
+  database clear the three user links it adds, which the old code doesn't know about.
+- **Assignees:** the drop also deletes who the scheduled job took an overdue enquiry from. To
+  give the enquiries nobody has claimed since back to that person, run this in `psql` with
+  writes paused, before the revert is deployed:
+
+  ```sql
+  UPDATE core_enquiry SET assignee_id = unassigned_from_id
+  WHERE assignee_id IS NULL AND unassigned_from_id IS NOT NULL;
+  ```
 
 ## Notes for the On site release (#722)
 

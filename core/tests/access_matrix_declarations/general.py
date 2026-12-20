@@ -229,8 +229,6 @@ CAPABILITIES = {
     "tournament:screen_config_delete": CapabilityRule(Cap.SCREENS_MANAGE, None),
     "tournament:activity": CapabilityRule(Cap.TOURNAMENT_ACTIVITY_VIEW, None),
     "tournament:activity_csv": CapabilityRule(Cap.TOURNAMENT_ACTIVITY_VIEW, None),
-    "tournament:mail_compose": CapabilityRule(Cap.MAIL_SEND, None),
-    "tournament:mail_recipients": CapabilityRule(Cap.MAIL_SEND, None),
     "tournament:mail_template_save_text": CapabilityRule(Cap.MAIL_TEMPLATES_MANAGE, None),
     "tournament:mail_sent_log": CapabilityRule(Cap.MAIL_SEND, None),
     "tournament:mail_outgoing": CapabilityRule(Cap.MAIL_SEND, None),
@@ -508,9 +506,10 @@ NEEDS_HUB_SPORT = frozenset(
     }
 )
 
-# Capability views whose gate is any of several capabilities, which a one-capability
-# ``CapabilityRule`` cannot say: they are pinned by an EXCEPTIONS rule instead.
-ANY_OF_CAPS = frozenset({"inspection:hub"})
+# Capability views whose gate is any of several capabilities, or a capability or something
+# else (the LOC on the mail pages), which a one-capability ``CapabilityRule`` cannot say: they
+# are pinned by an EXCEPTIONS rule instead.
+ANY_OF_CAPS = frozenset({"inspection:hub", "tournament:mail_compose", "tournament:mail_recipients"})
 
 # Saved-screen rows read by their id. The world's display shows a soccer and a rescue league, so
 # past the gate it is a 404 for a caller who sets up screens in only one of those sports
@@ -619,7 +618,16 @@ _INSPECTION_HUB = Rule(
 )
 
 
+# mail.send, or the LOC writing to volunteers (core.mail.compose_views._LocMailMixin); no
+# caller in the world sits in a local approvers group (test_accommodation_change.py has one).
+_MAIL_COMPOSE = Rule(
+    lambda c, w: holds(c, Cap.MAIL_SEND, None),
+    "mail.send holders, and the LOC for volunteers",
+)
+
 EXCEPTIONS: dict[str, Rule] = {
+    "tournament:mail_compose": _MAIL_COMPOSE,
+    "tournament:mail_recipients": _MAIL_COMPOSE,
     "soccer:dashboard_jump_to_match": Rule(
         lambda c, w: (
             holds(c, Cap.RESULTS_ENTER, SOCCER)

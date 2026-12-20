@@ -47,6 +47,7 @@ VOLUNTEER_LOG_PURPOSES = (
     Purpose.DRAFT_REMINDER,
     Purpose.NOTICE_CHANGED,
     Purpose.CVENT_REGISTERED,
+    Purpose.ACCOMMODATION_CONFIRMED,
 )
 #: A rejection notice nobody has sent yet.
 OPEN_NOTICES = (NoticeState.PENDING, NoticeState.SKIPPED)
@@ -108,13 +109,15 @@ def compose(
     role_names: str = "",
     page: str = VOLUNTEER_PAGE,
     waiting: str = "",
+    nights: str = "",
     dedupe_key: str | None = None,
 ) -> OutboundEmail:
     """An unsaved volunteer mail with its text filled in. ``${first_name}`` and ``${last_name}``
     are ``applicant``'s, empty for no applicant; ``${role_names}`` names the roles the mail is
     about, ``${my_page_url}`` is the address of ``page``, the reader's own page in the
-    tournament, and ``${waiting}`` is what the approval digest says waits. ``html`` is cleaned
-    here, so a caller may pass what a staff member typed."""
+    tournament, ``${waiting}`` is what the approval digest says waits and ``${nights}`` the
+    nights of a confirmed bed. ``html`` is cleaned here, so a caller may pass what a staff
+    member typed."""
     variables = {
         "first_name": getattr(applicant, "first_name", ""),
         "last_name": getattr(applicant, "last_name", ""),
@@ -123,6 +126,7 @@ def compose(
         "role_names": role_names,
         "my_page_url": page_url(tournament, page),
         "waiting": waiting,
+        "nights": nights,
     }
     return OutboundEmail(
         tournament=tournament,
@@ -352,10 +356,19 @@ def send_rejection_notice(decision, subject: str, body: str, by) -> bool:
     return True
 
 
-def skip_rejection_notice(decision, by) -> bool:
+def skip_rejection_notice(decision, by, *, note: str = "", asked=None) -> bool:
     """Leave ``decision``'s rejection unsent, as the organizer chose; it stays in
-    :func:`open_rejection_notices` and can still be sent. False when it was not pending."""
-    skipped = _move_notice(decision, [NoticeState.PENDING], notice_state=NoticeState.SKIPPED)
+    :func:`open_rejection_notices` and can still be sent. ``note`` says why and ``asked`` is
+    the approver asked to look; the to-do shows both. Skipping a skipped notice again replaces
+    them. False when it was no longer open."""
+    skipped = _move_notice(
+        decision,
+        OPEN_NOTICES,
+        notice_state=NoticeState.SKIPPED,
+        skip_note=note,
+        skip_asked=asked,
+        skipped_by=by,
+    )
     if skipped:
         logger.info("Rejection notice for person %s skipped by user %s", decision.person_id, by.pk)
     return skipped

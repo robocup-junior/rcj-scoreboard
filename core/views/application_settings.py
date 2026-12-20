@@ -1,7 +1,7 @@
 """The changes the Settings tab of Volunteer applications posts: the decision rules, the
-groups, approvers or junior execs, the privacy notice and the mail about its change
-(organizers), and the draft reminder (anyone who manages volunteers). Each change runs under the
-tournament lock and an archived tournament refuses it."""
+response times of the volunteer to-dos, the groups, approvers or junior execs, the privacy
+notice and the mail about its change (organizers), and the draft reminder (anyone who manages
+volunteers). Each change runs under the tournament lock and an archived tournament refuses it."""
 
 from django.contrib import messages
 from django.contrib.auth import get_user_model
@@ -12,6 +12,7 @@ from django.views.generic import View
 
 from core.archive import TournamentArchived, lock_tournament
 from core.forms.application_rules import ApplicationRulesForm
+from core.forms.response_times import ResponseTimesForm
 from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, Side
@@ -74,6 +75,26 @@ class ApplicationRulesView(_SettingsWrite):
                 )
         else:
             errors = [error for errs in form.errors.values() for error in errs]
+            messages.error(request, " ".join(errors))
+
+
+class ResponseTimesView(_SettingsWrite):
+    """When the volunteer to-dos are due (``core.people.response_times``): per kind, the days
+    after what started the wait and a date."""
+
+    required_caps = Cap.TOURNAMENT_SETTINGS
+
+    def _apply(self, request, tournament):
+        form = ResponseTimesForm(request.POST, instance=tournament)
+        if form.is_valid():
+            form.save()
+            messages.success(request, "Saved the response times.")
+        else:
+            errors = [
+                f"{form.fields[name].label}: {error}"
+                for name, errs in form.errors.items()
+                for error in errs
+            ]
             messages.error(request, " ".join(errors))
 
 

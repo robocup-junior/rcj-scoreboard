@@ -10,6 +10,7 @@ from core.mail import template_views as mail_template_views
 from core.notifications import views as notification_views
 from core.standings_pdf import views as standings_pdf
 from core.views import (
+    accommodation,
     activity,
     application_pages,
     application_retract,
@@ -234,6 +235,17 @@ people_patterns = [
     path("", people.PeopleListView.as_view(), name="people"),
     path("badges.pdf", badge_pdfs.PeopleBadgesPdfView.as_view(), name="people_badges_pdf"),
     path("new/", people.PersonCreateView.as_view(), name="person_create"),
+    path("accommodation/", accommodation.AccommodationView.as_view(), name="accommodation"),
+    path(
+        "accommodation/blocks/",
+        accommodation.AccommodationBlocksView.as_view(),
+        name="accommodation_blocks",
+    ),
+    path(
+        "<int:pk>/accommodation/",
+        accommodation.AccommodationConfirmView.as_view(),
+        name="accommodation_confirm",
+    ),
     path("<int:pk>/edit/", person_page.PersonUpdateView.as_view(), name="person_edit"),
     path(
         "<int:pk>/delete/",
@@ -336,6 +348,11 @@ people_patterns = [
         "applications/rules/",
         application_settings.ApplicationRulesView.as_view(),
         name="applications_rules",
+    ),
+    path(
+        "applications/response-times/",
+        application_settings.ResponseTimesView.as_view(),
+        name="applications_response_times",
     ),
     path(
         "applications/groups/",
@@ -774,6 +791,16 @@ urlpatterns = [
         "volunteer/checklist/",
         volunteer_checklist.VolunteerChecklistView.as_view(),
         name="volunteer_checklist",
+    ),
+    path(
+        "volunteer/accommodation/",
+        accommodation.VolunteerAccommodationView.as_view(),
+        name="volunteer_accommodation",
+    ),
+    path(
+        "volunteer/accommodation/files/<int:file_pk>/",
+        accommodation.AccommodationFileView.as_view(),
+        name="accommodation_file",
     ),
     path("volunteer/data/", volunteer_data.VolunteerDataView.as_view(), name="volunteer_data"),
     path(

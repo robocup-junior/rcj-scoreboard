@@ -482,6 +482,11 @@ COMMANDS = {
         "allowed: reads archive state itself: it reads no mailbox for an archived tournament "
         "(core/enquiries/tests/test_imap.py)"
     ),
+    "prepare_accommodation_rollback": (
+        "allowed: a rollback step run with writes paused; it removes the travel proofs of "
+        "archived tournaments too (lock_tournament(refuse_archived=False)), as the previous "
+        "release cannot manage them (core/tests/test_accommodation_rollback.py)"
+    ),
 }
 
 
