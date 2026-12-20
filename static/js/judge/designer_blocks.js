@@ -53,16 +53,24 @@
       return panel("Groups", c.doc.groups.length, "new-group", "+ New group", rows, "No groups yet.");
     }
 
-    // The Checks and Not placed cards are the shell's (D.Cards), docked into the left column.
+    // The Checks card is the shell's (D.Cards), docked under the lists.
     var shown = "", refocus = ""; // refocus: the row head to put the focus on after the next paint
+    // A Check named a rule input no block reaches (selection "np"): the form for a new block starts linked to it.
+    function formFor(c, input) {
+      var ch = c.data.choices.filter(function (k) { return k.link.input === input && !k.link.field; })[0];
+      var kind = (ch && U.KIND_ORDER.filter(function (k) { return (c.data.fits[k] || []).indexOf(ch.what) >= 0; })[0]) || "checkbox";
+      return { t: "block", kind: kind, label: ch ? ch.title : "", link: ch ? ch.key : "__pick", hidden: false, err: "" };
+    }
+
     function render() {
       var c = ctx(), s = api.sel(), key, open, held = document.activeElement;
+      if (s && s.t === "np") { form = formFor(c, s.id); api.select(null); return; }
       if (held && main && main.contains(held) && held.dataset.toggle) refocus = held.dataset.toggle; // the repaint replaces the head the organizer is on
       if (form && s) form = null; // a Check or a tile picked something else: the unsaved form goes
       key = form ? "new-" + form.t : s ? s.t + ":" + s.id : "";
       if (!main) {
         el.classList.add("bk");
-        el.innerHTML = '<div class="bk-left" data-jd-cards></div><div class="bk-main"></div>';
+        el.innerHTML = '<div class="bk-main"></div><div class="bk-foot" data-jd-cards></div>';
         main = el.querySelector(".bk-main");
       }
       U.paint(main, blocksCard(c) + groupsCard(c));

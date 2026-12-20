@@ -90,7 +90,7 @@ def test_a_row_is_a_button_that_opens_in_place_one_at_a_time_and_a_check_opens_i
     expect(other).to_have_attribute("aria-expanded", "true")
     expect(other).to_be_focused()
 
-    # a Check about the unlinked block (left column) opens the block's row
+    # a Check about the unlinked block opens the block's row
     page.locator("#jd-cards .jd-check", has_text="Gate open").first.click()
     expect(gate).to_have_attribute("aria-expanded", "true")
     expect(panel.locator(".bk-row.is-open").get_by_label("Label", exact=True)).to_have_value(
@@ -144,3 +144,32 @@ def test_a_block_joining_a_placed_group_leaves_its_own_tile_and_the_group_tile_s
     assert result["own"] is False
     assert result["h"] is None or result["h"] >= result["min"]
     assert result["overlaps"] is False
+
+
+def test_the_checks_card_sits_below_the_lists_and_an_input_no_block_reaches_opens_a_linked_new_block(
+    designer,
+):
+    page = designer
+    panel = blocks_tab(page)
+    row = panel.locator('[data-row="blk:in_exit"]')
+    row.locator(".bk-head").click()
+    row.get_by_role("button", name="Delete block").click()
+
+    checks = page.locator("#jd-cards .jd-card[data-card=checks]")
+    lists = panel.locator(".bk-main .panel")
+    expect(lists).to_have_count(2)  # Blocks, Groups
+    assert box(checks)["y"] >= box(lists.last)["y"] + box(lists.last)["height"]
+    assert box(checks)["width"] == box(lists.last)["width"]  # not a side column
+
+    todo = checks.locator(".jd-check", has_text="in_exit")
+    expect(todo).to_have_text(
+        "To doExit bonus reached (in_exit) is not on the judge screen → add a block linked to it."
+    )
+    todo.click()
+    form = panel.locator('[data-row="new-block"]')
+    expect(form.get_by_label("Linked to")).to_have_value("in_exit|||")
+    expect(form.get_by_label("Label", exact=True)).to_have_value("Exit bonus reached")
+
+
+def box(locator):
+    return locator.bounding_box()

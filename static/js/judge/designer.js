@@ -1,5 +1,5 @@
 /* The judge screen designer page: the shell around three tabs (Screen, Blocks, Flow), the top
- * bar (Undo and Redo, the Map and Template pick lists, Save), the Not placed and Checks cards and the talk to the server.
+ * bar (Undo and Redo, the Map and Template pick lists, Save), the Checks card and the talk to the server.
  * The draft and its history live in designer_model.js; the server draws what a draft looks like
  * (`preview`: the bundle, the links an id names, the Checks) and is the judge of what may be saved.
  *
@@ -8,7 +8,7 @@
  * the open one, and given this `api`:
  *   doc()        the screen document (version 3: blocks, groups, flows, layouts), live: change it only inside commit
  *   controls()   the registry of the rule set's Yes/No questions as the draft holds them
- *   data()       what the server sent: bundle, choices, fits, entries, rule_targets, todos, checks...
+ *   data()       what the server sent: bundle, choices, fits, entries, rule_targets, checks...
  *   commit(label, fn, key?)  fn changes doc/controls; one named Undo step (the same key within two
  *                seconds is one step), marks the draft unsaved, draws again, asks the server for a preview
  *   select(sel) / sel()      {t: "blk"|"grp"|"tile"|"chip"|"node"|"np", id}; selecting opens the tab it lives in

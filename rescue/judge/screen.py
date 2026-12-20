@@ -695,7 +695,8 @@ def todos(layout: dict, targets: Targets) -> Todos:
             continue
         if ident not in used:
             label = node.get("label") or ident
-            out.inputs.append({"id": ident, "label": label, "text": f"{label} is on no page."})
+            text = f"{label} ({ident}) is not on the judge screen → add a block linked to it."
+            out.inputs.append({"id": ident, "label": label, "text": text})
     for b in layout["blocks"]:
         if b["kind"] not in NO_LINK and not b["link"]:
             label = b["label"] or "A block"

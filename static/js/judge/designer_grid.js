@@ -64,7 +64,7 @@
     }
 
     function skeleton() {
-      // The left column holds the inspector and, under it, the Not placed and Checks cards (docked by D.Cards); the preview card sits right of it.
+      // The left column holds the inspector and, under it, the Checks card (docked by D.Cards); the preview card sits right of it.
       el.innerHTML = '<div class="jd-tools" role="toolbar" aria-label="Screen"></div>'
         + '<div class="jd-split"><div class="jd-left" data-jd-cards>'
         + '<aside class="jd-insp panel" aria-label="Inspector"><div class="panel-head"><div class="panel-title">Inspector</div></div><div class="panel-body" id="jd-insp"></div></aside></div>'

@@ -5,6 +5,8 @@ same To dos (:func:`rescue.judge.screen.todos`)."""
 
 from __future__ import annotations
 
+from django.urls import reverse
+
 from core.rule_graph.catalogue import list_fields
 from rescue.judge import bundle, flow_checks, flow_share, flows, review_fit, screen, tiles
 from rescue.judge.flow_share import bare_rules
@@ -231,16 +233,6 @@ def review_checks(stage, layout: dict, targets: screen.Targets) -> list[dict]:
     return review_fit.checks(layout, targets, bundle.review_facts(stage, targets, layout))
 
 
-def todos_json(todos: screen.Todos) -> dict:
-    return {
-        "count": todos.count,
-        "sentence": todos.sentence(),
-        "inputs": todos.inputs,
-        "blocks": todos.blocks,
-        "chips": todos.chips,
-    }
-
-
 def facts_info(built: dict) -> dict:
     """What facts of the map the stage has for the flows to read: ``{"kind": bool (tiles have a kind),
     "stretches": n | None (Line: the stretches of the route), "tiles": bool (Maze: the judge picks a
@@ -305,9 +297,21 @@ def state(stage, draft: dict | None = None, map_pk: int | None = None) -> dict:
     read screen, "controls": clean controls, "score_rules": what its flows compile to}``) in its
     place, on the stage's map ``map_pk`` (default: its first)."""
     built = bundle.build(stage, draft=draft, map_pk=map_pk)
+    if built["map"]:  # the preview and Try it lay the map builder's picture under the tiles
+        built["map"]["png"] = (
+            reverse(
+                "rescue:stage_map_png",
+                kwargs={
+                    "slug": stage.league.tournament.slug,
+                    "abbrev": stage.league.abbrev,
+                    "pk": stage.pk,
+                    "map_pk": built["map"]["id"],
+                },
+            )
+            + "?detail=2"  # sharp on a tablet, as the judge's page draws it
+        )
     targets = screen.targets_for(stage)
     targets.controls = built["controls"]
-    found = screen.todos(built["screen"], targets)
     return {
         "bundle": built,
         "maps": [
@@ -319,7 +323,6 @@ def state(stage, draft: dict | None = None, map_pk: int | None = None) -> dict:
         "time_inputs": time_inputs(targets),
         "rounds": targets.rounds(),
         "rule_targets": rule_targets(targets),
-        "todos": todos_json(found),
         "checks": checks(built["screen"], targets, built["league"])
         + review_checks(stage, built["screen"], targets)
         + _others_note(stage, built["screen"], targets, built["score_rules"])
@@ -345,7 +348,6 @@ def library_state(rule_set, league: str, entry: bool, layout: dict) -> dict:
         "time_inputs": time_inputs(targets),
         "rounds": targets.rounds(),
         "rule_targets": rule_targets(targets),
-        "todos": todos_json(screen.Todos()),
         "checks": label_checks(layout)
         + flow_checks.flow_checks(layout, league=league, linked=False)
         + review_fit.checks(screen.link(layout, targets), targets, []),

@@ -1,18 +1,13 @@
 /* The judge screen designer's Blocks and Flow tabs (static/js/judge/designer_blocks.js,
    designer_flow.js). The graph's nodes, ports and lines are rule_graph.css (`rg-*`), loaded
    with this file; the panels and fields are the designer's (rescue-designer.css). */
-/* Blocks: the Not placed and Checks cards on the left, the Blocks and Groups lists right of them. A row is a button head; the open row shows its settings under it. */
-.bk { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 10px; align-items: start; }
-.bk-left { display: grid; gap: 10px; min-width: 0; position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow: auto; }
+/* Blocks: the Blocks and Groups lists, the Checks card under them. A row is a button head; the open row shows its settings under it. */
+.bk { display: grid; gap: 10px; min-width: 0; align-content: start; }
 .bk-main { display: grid; gap: 10px; min-width: 0; align-content: start; }
-.bk-main .panel { margin: 0; }
-@media (max-width: 1100px) {
-  .bk { grid-template-columns: minmax(0, 1fr); }
-  .bk-left { order: 2; position: static; max-height: none; }
-}
+.bk-main .panel, .bk-foot .panel { margin: 0; }
 
 .bk-row { border-top: 1px solid var(--line); }
-.bk-row.is-open { background: var(--accent-soft); }
+.bk-row.is-open { background: var(--surface-2); }
 .bk-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; width: 100%; min-height: 40px; padding: 6px 16px 6px 34px; position: relative; border: 0; background: none; text-align: left; font: inherit; font-size: 13px; color: inherit; cursor: pointer; }
 .bk-head:hover { background: var(--surface-2); }
 .bk-head::before { content: ""; position: absolute; left: 16px; top: 50%; width: 7px; height: 7px; margin-top: -6px; border-right: 2px solid var(--ink-2); border-bottom: 2px solid var(--ink-2); transform: rotate(-45deg); transition: transform .12s; }

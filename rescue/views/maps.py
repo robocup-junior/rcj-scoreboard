@@ -9,7 +9,7 @@ from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Count, ProtectedError
-from django.http import Http404, HttpResponse
+from django.http import Http404, HttpResponse, HttpResponseNotModified
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.http import content_disposition_header
 from django.views.generic import TemplateView, View
@@ -314,7 +314,9 @@ class RescueMapExportView(CapabilityRequiredMixin, StageScopedMixin, View):
 
 class RescueMapPngView(CapabilityRequiredMixin, StageScopedMixin, View):
     """The saved map as a PNG, one floor (``?floor=0``, counted from 0): what the page's PNG button
-    downloads. Drawn on the server from the document (:mod:`rescue.map_render`)."""
+    downloads and the judge screen designer draws its preview on (``?detail=2``: twice the pixels, as
+    the judge's page). Drawn on the server from the document (:mod:`rescue.map_render`); the browser
+    asks again each time and gets a 304 until the map is saved."""
 
     required_caps = Cap.LEAGUE_CONFIGURE
 
@@ -328,10 +330,16 @@ class RescueMapPngView(CapabilityRequiredMixin, StageScopedMixin, View):
             raise Http404 from None
         if not 0 <= floor < document["size"]["floors"]:
             raise Http404("This map has no such floor.")
+        detail = 2 if request.GET.get("detail") == "2" else 1
+        tag = f'"{map_.pk}-{map_.updated_at.timestamp()}-{floor}-{detail}"'
+        if request.headers.get("If-None-Match") == tag:
+            return HttpResponseNotModified()
         renderer = render_maze_map_png if _is_maze_stage(stage) else render_line_map_png
         buffer = io.BytesIO()
-        renderer(document, floor=floor).save(buffer, format="PNG")
+        renderer(document, floor=floor, detail=detail).save(buffer, format="PNG")
         response = HttpResponse(buffer.getvalue(), content_type="image/png")
+        response["ETag"] = tag
+        response["Cache-Control"] = "private, no-cache"
         response["Content-Disposition"] = content_disposition_header(
             as_attachment=True, filename=f"{map_.name}-floor-{floor + 1}.png"
         )

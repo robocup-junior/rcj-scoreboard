@@ -55,6 +55,9 @@ def test_the_judge_screen_tile_shows_to_whoever_sees_rules_for_line_and_maze_wit
 def test_the_to_do_count_is_the_same_on_the_tile_the_rules_strip_and_the_designer(client):
     stage = _run_stage()
     row = screen.for_stage(stage)
+    row.layout["blocks"] = [b for b in row.layout["blocks"] if b["id"] != "in_exit"]
+    for group in row.layout["groups"]:
+        group["members"] = [m for m in group["members"] if m != "in_exit"]
     row.layout["blocks"].append(
         {"id": "el_1", "kind": "checkbox", "label": "Silver strip crossed", "link": None}
     )
@@ -64,7 +67,11 @@ def test_the_to_do_count_is_the_same_on_the_tile_the_rules_strip_and_the_designe
     strip = client.get(stage_url("rescue:stage_rules", stage)).context["judge_todos"]
     design = client.get(stage_url(DESIGNER, stage)).context["design"]
     todo_checks = [c for c in design["checks"] if c["level"] == "todo"]
-    assert tile.count == strip.count == design["todos"]["count"] == len(todo_checks) > 0
+    assert tile.count == strip.count == len(todo_checks) == 2
+    assert {"level": "todo", "sel": "np:in_exit"}.items() <= todo_checks[0].items()
+    assert todo_checks[0]["text"] == (
+        "Exit bonus reached (in_exit) is not on the judge screen → add a block linked to it."
+    )
     page = client.get(stage_url("rescue:stage_rules", stage)).content.decode()
     assert f"Judge screen:</strong> {tile.sentence()}" in page
 
@@ -440,7 +447,7 @@ def test_a_block_placed_on_some_devices_only_is_a_note_in_the_checks(client):
     preview = post_json(client, stage, {**body, "action": "preview"}).json()
     notes = [c for c in preview["checks"] if c["sel"] == "grp:sc_last"]
     assert [c["level"] for c in notes] == ["note"] and "Phone" in notes[0]["text"]
-    assert preview["todos"]["count"] == design_count(stage)
+    assert sum(c["level"] == "todo" for c in preview["checks"]) == design_count(stage)
 
 
 def design_count(stage):
@@ -514,5 +521,7 @@ def test_the_preview_is_drawn_on_the_map_asked_for_else_the_stages_first(client)
     body = {**save_body(design), "action": "preview"}
     asked = post_json(client, stage, {**body, "map": second.pk}).json()
     assert asked["bundle"]["map"]["id"] == second.pk
+    # the picture under the tiles is the map builder's own PNG of that map
+    assert f"/rescue/maps/{second.pk}/png/?detail=2" in asked["bundle"]["map"]["png"]
     odd = post_json(client, stage, {**body, "map": "not a number"}).json()
     assert odd["bundle"]["map"]["id"] == first.pk

@@ -84,7 +84,7 @@ def test_the_designer_gets_every_bundled_template_and_its_preview_has_no_to_dos(
     )
     for shown in (design, preview):
         assert shown["bundle"]["map"] is None and shown["bundle"]["screen"]["blocks"]
-        assert shown["choices"] == [] and shown["checks"] == [] and shown["todos"]["count"] == 0
+        assert shown["choices"] == [] and shown["checks"] == []
 
 
 def test_a_review_list_too_short_for_the_template_sample_blocks_the_save(admin_client):

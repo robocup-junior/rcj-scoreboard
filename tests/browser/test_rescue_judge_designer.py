@@ -319,7 +319,7 @@ def test_the_preview_card_is_as_big_as_its_frame_and_the_inspector_is_left_of_it
     for side in ("left", "top", "right", "bottom"):
         assert box[side] == pytest.approx(box["pad"], abs=1.5), side
     assert 0 <= box["gap"] < 24  # directly right of the inspector
-    assert box["cardsBelow"]  # Not placed and Checks sit in the same column under the inspector
+    assert box["cardsBelow"]  # the Checks card sits in the same column under the inspector
 
 
 def test_try_it_opens_the_page_full_screen_closes_with_escape_and_a_tap_works(designer):
@@ -406,10 +406,21 @@ def test_the_map_picker_redraws_the_preview_and_try_it_on_another_map_inside_the
 
     frame = "() => { const d = document.querySelector('.jd-try .rj-dev'); return [d.offsetWidth, d.offsetHeight, d.style.transform]; }"
     assert dots(page.locator("#jd-preview")) == 3
+    # the map is drawn as the map builder draws it (its PNG), not as an empty grid
+    picture = page.locator("#jd-preview .rj-img")
+    expect(picture).to_have_attribute(
+        "src", re.compile(r"/rescue/maps/\d+/png/\?detail=2&floor=0$")
+    )
+    page.wait_for_function(
+        "() => { const i = document.querySelector('#jd-preview .rj-img'); return i && i.complete && i.naturalWidth > 0; }"
+    )
     page.get_by_role("button", name="Try it").click()
     overlay = page.get_by_role("dialog")
     first = page.evaluate(frame)
     assert dots(overlay) == 3
+    expect(overlay.locator(".rj-img")).to_have_attribute(
+        "src", re.compile(r"/png/\?detail=2&floor=0$")
+    )
 
     overlay.get_by_role(
         "button", name=re.compile("^Map:")

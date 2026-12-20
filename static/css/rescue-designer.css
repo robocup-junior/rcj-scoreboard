@@ -1,6 +1,6 @@
 /* The stage's judge screen designer (templates/rescue/judge/designer.html): top bar, tabs, the Screen tab
-   (palette, live preview drawn by judge/renderer.js, editing overlay, tile inspector) and the Not placed and
-   Checks cards. Organizer tools: targets of at least 32 px, text on the app's tokens. */
+   (palette, live preview drawn by judge/renderer.js, editing overlay, tile inspector) and the
+   Checks card. Organizer tools: targets of at least 32 px, text on the app's tokens. */
 /* The toolbar under the tabs, all on the left as in the map builders (.map-editor-topbar): Undo and Redo (icons), the Map and Template pick lists, Save, then the status. */
 .jd-topbar { margin-bottom: 12px; justify-content: flex-start; }
 .jd-topbar .jd-status { flex: 0 1 auto; margin: 0; }
@@ -19,7 +19,7 @@ button.page-tab.active { background: var(--surface); }
 .jd-tabrow .page-tabs { flex: none; margin: 0; border-bottom: 0; }
 .jd-say { flex: 1 1 12rem; min-width: 0; margin: 0 0 8px; text-align: right; font-size: 13px; font-weight: 600; color: var(--ink-2); }
 .jd-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; align-items: start; margin-top: 14px; }
-/* Docked in the left column (Screen and Blocks tabs): one column of cards under the inspector. */
+/* Docked in a slot (Screen tab: under the inspector; Blocks tab: under the lists): the one card at the slot's width. */
 [data-jd-cards] > .jd-cards { grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 0; }
 .jd-cards .panel, .jd-insp.panel { margin: 0; }
 
@@ -28,7 +28,7 @@ button.page-tab.active { background: var(--surface); }
 .jd-trow { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .jd-lbl, .jd-pal-t { margin: 0; }
 .jd-stack-note { flex-basis: 100%; margin: 0; }
-/* Inspector (with the Not placed and Checks cards under it) on the left, the palette and the preview card right of it. */
+/* Inspector (with the Checks card under it) on the left, the palette and the preview card right of it. */
 .jd-split { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 10px; align-items: start; }
 .jd-col { min-width: 0; display: grid; gap: 8px; }
 .jd-left { display: grid; gap: 10px; min-width: 0; position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow: auto; }
@@ -97,9 +97,6 @@ button.page-tab.active { background: var(--surface); }
 .jd-fields .btn { min-height: 32px; }
 .jd-num { width: 72px; min-height: 32px; }
 
-.jd-np { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); }
-.jd-np:first-child { border-top: 0; }
-.jd-np.is-selected { background: var(--accent-soft); }
 .jd-check { display: flex; gap: 8px; align-items: flex-start; width: 100%; min-height: 32px; padding: 6px 4px; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; font: inherit; color: inherit; }
 button.jd-check { cursor: pointer; }
 button.jd-check:hover, .jd-check.is-selected { background: var(--accent-soft); }

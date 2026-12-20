@@ -1,6 +1,6 @@
-/* The judge screen designer: the Not placed and Checks cards under the tabs. Both read what
- * the server sent (`todos`, `checks`: one function on the server, so these words and counts are
- * the tile's and the Rules page's). Each row is a button that selects the region. */
+/* The judge screen designer's Checks card, under the tabs. It reads what the server sent (`checks`; the To dos in it come
+ * from the one function the Judge screen tile and the Rules page's strip use, so the lists are the same). Each row is a
+ * button that selects the region. */
 (function () {
   "use strict";
   var D = (window.RCJDesigner = window.RCJDesigner || {});
@@ -16,18 +16,6 @@
   }
 
   function isSel(sel, text) { return !!sel && sel.t + ":" + sel.id === text; }
-
-  function notPlaced(S) {
-    var inputs = S.data.todos.inputs;
-    return card("np", 'Not placed <span class="muted">· ' + inputs.length + "</span>", "<div class=\"panel-body\">"
-      + (inputs.length
-        ? inputs.map(function (i) {
-          return '<div class="jd-np' + (isSel(S.sel, "np:" + i.id) ? " is-selected" : "") + '"><span><b>' + esc(i.label) + '</b><br><span class="jd-hint">' + esc(i.text) + '</span></span>'
-            + '<button type="button" class="btn btn-sm btn-outline-secondary" data-sel="np:' + esc(i.id) + '">Add a block…</button></div>';
-        }).join("")
-        : '<p class="jd-hint">Every input of the rules is on a page.</p>')
-      + "</div>", inputs.length > 0);
-  }
 
   function checks(S) {
     var list = S.data.checks.slice();
@@ -56,7 +44,7 @@
   if (document.querySelector("[data-jd]")) new MutationObserver(dock).observe(document.querySelector("[data-jd]"), { attributes: true, attributeFilter: ["hidden"], subtree: true });
 
   D.Cards = {
-    html: function (S) { return (S.mode === "library" ? "" : notPlaced(S)) + checks(S); }, // a template links nothing: no inputs to place
+    html: checks,
     remember: function (key, open) { chosen[key] = open; },
     dock: dock,
   };

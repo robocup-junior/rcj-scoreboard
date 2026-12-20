@@ -143,16 +143,17 @@
     const { w, h } = geo.aspect(map);
     const overlay = geo.overlay ? geo.overlay(ctx, map, z) : "";
     const lines = `<div class="rj-maplines" style="--w:${map.width};--h:${map.length}" aria-hidden="true"></div>`;
+    // The picture the map builder draws: the run's own on the judge's page, the map's (the designer's pick) in a frame.
+    const png = ctx.run.urls.map_png || map.png;
+    const img = png ? `<img class="rj-img" src="${ctx.esc(png)}${png.includes("?") ? "&" : "?"}floor=${z}" alt="The map${(map.floors || 1) > 1 ? `, floor ${z + 1}` : ""}" draggable="false">` : lines;
     let layer, pop = "";
     if (design) {
-      layer = `${lines}${overlay}${designTiles(ctx, map, geo)}`;
+      layer = `${img}${overlay}${designTiles(ctx, map, geo)}`;
     } else {
       const cur = M.round(b, s);
       // A tile has a button when something is scored on it or a flow shows blocks on it (a blue tile's visits).
       const flowed = Object.keys((map && map.tiles) || {}).filter((k) => J.Flow.tileGroups(b, s, k).length);
       const keys = [...new Set([...M.chipRows(b).map((x) => x.row.tile), ...flowed])].filter((k) => tileOf(k)[2] === z);
-      const png = ctx.run.urls.map_png;
-      const img = png ? `<img class="rj-img" src="${ctx.esc(png)}${png.includes("?") ? "&" : "?"}floor=${z}" alt="The map${(map.floors || 1) > 1 ? `, floor ${z + 1}` : ""}" draggable="false">` : lines;
       layer = `${img}${overlay}${keys.map((k) => tileHtml(ctx, geo, map, k, cur)).join("")}`;
       if (s.selected_row && tileOf(s.selected_row)[2] === z) pop = popup(ctx, s.selected_row);
     }
