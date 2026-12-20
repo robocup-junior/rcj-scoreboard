@@ -439,6 +439,11 @@ class VolunteerForm(
         )
         if not tournament.tshirts_enabled:
             del self.fields["tshirt_size"]  # the tournament gives no T-shirt: nothing to ask
+        elif self.is_bound and (size := self.add_prefix("tshirt_size")) not in self.data:
+            # A page opened while the tournament gave no T-shirt posts no size: read it as the
+            # stored size (the size list shows that one ticked), never as a blank one.
+            self.data = self.data.copy()
+            self.data[size] = self.instance.tshirt_size
         for name in ("gender", "country", "english_proficiency", "tshirt_size"):
             if name not in self.fields:
                 continue
