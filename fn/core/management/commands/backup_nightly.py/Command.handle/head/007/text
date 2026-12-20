@@ -1,0 +1,1 @@
+delete stale_media dirs with shutil.rmtree

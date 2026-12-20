@@ -1,0 +1,1 @@
+        with field_file.open("rb") as handle:

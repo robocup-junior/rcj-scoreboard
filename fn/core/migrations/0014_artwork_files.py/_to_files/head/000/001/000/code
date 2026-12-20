@@ -1,0 +1,1 @@
+    for kind in kinds.iterator(chunk_size=CHUNK):

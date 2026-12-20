@@ -1,0 +1,71 @@
+{
+ "file": "core/storage.py",
+ "fn": "delete_storage_folder_on_commit",
+ "rule3": "fn",
+ "status": "new",
+ "fallbacks": [],
+ "ruleMisses": [],
+ "added": [
+  33,
+  34,
+  35,
+  36,
+  37,
+  38,
+  39,
+  40,
+  41,
+  42,
+  43,
+  44,
+  45,
+  46,
+  47,
+  48,
+  49,
+  50,
+  51
+ ],
+ "deleted": [],
+ "hunks": [
+  {
+   "os": 1,
+   "oc": 1,
+   "ns": 1,
+   "nc": 1
+  },
+  {
+   "os": 2,
+   "oc": 0,
+   "ns": 3,
+   "nc": 1
+  },
+  {
+   "os": 3,
+   "oc": 0,
+   "ns": 5,
+   "nc": 1
+  },
+  {
+   "os": 4,
+   "oc": 0,
+   "ns": 7,
+   "nc": 1
+  },
+  {
+   "os": 27,
+   "oc": 0,
+   "ns": 31,
+   "nc": 21
+  }
+ ],
+ "h2b": {},
+ "p2b": {},
+ "aligned": [],
+ "stats": {
+  "calls": 4,
+  "cached": 1,
+  "frozen": 0,
+  "cost": 0.042806
+ }
+}

@@ -1,0 +1,1 @@
+        return render(request, "standings_pdf/export.html", ctx)

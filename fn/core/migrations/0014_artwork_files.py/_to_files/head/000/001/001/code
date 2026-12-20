@@ -1,0 +1,3 @@
+        path = core.artwork_files.badge_path(kind, "artwork.png")
+        name = default_storage.save(path, ContentFile(bytes(kind.artwork)))
+        BadgeKind.objects.filter(pk=kind.pk).update(artwork_file=name)

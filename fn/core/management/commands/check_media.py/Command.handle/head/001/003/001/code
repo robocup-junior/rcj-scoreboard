@@ -1,0 +1,1 @@
+                rows = model._base_manager.filter(**{f"{field.attname}__gt": ""})

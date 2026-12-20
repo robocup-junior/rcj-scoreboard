@@ -1,0 +1,2 @@
+    if not media_root.is_dir():
+        raise CommandError(f"Cannot back up uploads: missing media directory {media_root}")

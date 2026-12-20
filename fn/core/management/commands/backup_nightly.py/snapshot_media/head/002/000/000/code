@@ -1,0 +1,1 @@
+        for folder, _, files in os.walk(media_root):

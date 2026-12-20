@@ -1,0 +1,6 @@
+        ctx.update(
+            saved=saved,
+            tables=tables,
+            overall=self.overall,
+            coordinates=_coordinates(saved),
+        )

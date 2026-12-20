@@ -1,0 +1,4 @@
+        if not (
+            _copy_artwork_file(kind.artwork, copy.artwork, "artwork")
+            and _copy_artwork_file(kind.artwork_original, copy.artwork_original, "original")
+        ):

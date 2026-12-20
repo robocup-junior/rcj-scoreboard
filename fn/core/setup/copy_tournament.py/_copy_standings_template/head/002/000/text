@@ -1,0 +1,1 @@
+if !(copy background and original artwork files): report.dropped, return

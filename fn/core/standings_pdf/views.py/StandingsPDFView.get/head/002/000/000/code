@@ -1,0 +1,2 @@
+        if mode == "artwork" and saved:
+            return _artwork_response(saved)

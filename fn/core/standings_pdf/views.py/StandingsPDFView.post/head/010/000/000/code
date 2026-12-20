@@ -1,0 +1,3 @@
+            # Checked again under the lock: another host may have saved since the read above.
+            if pdf is None and not templates.filter(digest=digest).exists():
+                return JsonResponse({"error": STALE}, status=400)

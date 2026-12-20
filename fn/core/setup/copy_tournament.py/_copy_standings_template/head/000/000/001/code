@@ -1,0 +1,2 @@
+    if saved is None:
+        return

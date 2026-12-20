@@ -1,0 +1,1 @@
+if action not preview or save: return JsonResponse

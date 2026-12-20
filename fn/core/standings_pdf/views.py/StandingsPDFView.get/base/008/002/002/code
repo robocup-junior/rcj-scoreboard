@@ -1,0 +1,2 @@
+                # Leave the download address, so the editor's reload after a save shows the page.
+                return redirect(append_next(request.path, ctx["next_url"]))

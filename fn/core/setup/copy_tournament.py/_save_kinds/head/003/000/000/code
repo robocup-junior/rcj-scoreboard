@@ -1,0 +1,2 @@
+        blocked = {key: holders.get(copy.name.lower(), key) for key, copy in pending.items()}
+        ready = [key for key, holder in blocked.items() if holder == key]

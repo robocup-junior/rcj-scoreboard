@@ -1,0 +1,1 @@
+if no FILES artwork, unknown digest: return JsonResponse

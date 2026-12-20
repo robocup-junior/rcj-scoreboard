@@ -1,0 +1,2 @@
+        if missing:
+            raise CommandError(f"{missing} file(s) missing.")

@@ -1,0 +1,76 @@
+{
+ "file": "core/setup/copy_tournament.py",
+ "fn": "_copy_artwork_file",
+ "rule3": "fn",
+ "status": "new",
+ "fallbacks": [],
+ "ruleMisses": [],
+ "added": [
+  507,
+  508,
+  509,
+  510,
+  511,
+  512,
+  513,
+  514,
+  515,
+  516,
+  517,
+  518
+ ],
+ "deleted": [],
+ "hunks": [
+  {
+   "os": 14,
+   "oc": 1,
+   "ns": 14,
+   "nc": 3
+  },
+  {
+   "os": 34,
+   "oc": 0,
+   "ns": 37,
+   "nc": 3
+  },
+  {
+   "os": 36,
+   "oc": 0,
+   "ns": 42,
+   "nc": 1
+  },
+  {
+   "os": 38,
+   "oc": 0,
+   "ns": 45,
+   "nc": 1
+  },
+  {
+   "os": 45,
+   "oc": 0,
+   "ns": 53,
+   "nc": 1
+  },
+  {
+   "os": 162,
+   "oc": 0,
+   "ns": 171,
+   "nc": 2
+  },
+  {
+   "os": 496,
+   "oc": 0,
+   "ns": 507,
+   "nc": 88
+  }
+ ],
+ "h2b": {},
+ "p2b": {},
+ "aligned": [],
+ "stats": {
+  "calls": 4,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.042755999999999995
+ }
+}

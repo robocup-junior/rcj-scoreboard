@@ -1,0 +1,3 @@
+    BadgeKind = apps.get_model("core", "BadgeKind")
+    StandingsTemplate = apps.get_model("core", "StandingsTemplate")
+    kinds = BadgeKind.objects.exclude(artwork=b"").only("tournament_id", "key", "artwork")

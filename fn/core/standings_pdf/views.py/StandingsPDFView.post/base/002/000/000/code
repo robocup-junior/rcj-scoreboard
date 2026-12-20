@@ -1,0 +1,2 @@
+        if action not in ("preview", "save"):
+            return JsonResponse({"error": "Choose a template action."}, status=400)

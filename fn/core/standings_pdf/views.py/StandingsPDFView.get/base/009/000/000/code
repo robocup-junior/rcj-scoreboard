@@ -1,0 +1,2 @@
+            label = self.stage.name if self.stage else ("overall" if self.overall else "standings")
+            name = slugify(f"{self.league.abbrev}-{label}") or "standings"

@@ -1,0 +1,2 @@
+    copy.save()
+    report.add("standings template")

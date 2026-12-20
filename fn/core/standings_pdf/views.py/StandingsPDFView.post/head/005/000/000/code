@@ -1,0 +1,2 @@
+            if action == "preview":
+                return HttpResponse(image, content_type="image/png")

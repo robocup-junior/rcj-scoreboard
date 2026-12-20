@@ -1,0 +1,1 @@
+delete files in folder, rmdir(default_storage.path(folder))

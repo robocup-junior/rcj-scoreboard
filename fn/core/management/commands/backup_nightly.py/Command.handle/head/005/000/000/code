@@ -1,0 +1,3 @@
+        # After the dump: a file uploaded in between is an extra file in the snapshot, never a
+        # file the dump names that the snapshot lacks.
+        media = path.with_suffix(".media")

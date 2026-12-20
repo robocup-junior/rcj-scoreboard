@@ -1,0 +1,1 @@
+name = slugify(league.abbrev and label) or standings

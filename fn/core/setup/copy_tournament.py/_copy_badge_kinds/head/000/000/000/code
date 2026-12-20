@@ -1,0 +1,4 @@
+    badge_kinds.ensure(target)
+    existing = {kind.key: kind for kind in BadgeKind.objects.filter(tournament=target)}
+    holders = {kind.name.lower(): key for key, kind in existing.items()}
+    kinds = BadgeKind.objects.filter(tournament=source).order_by("-built_in", "order", "pk")

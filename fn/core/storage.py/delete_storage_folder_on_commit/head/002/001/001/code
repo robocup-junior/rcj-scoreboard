@@ -1,0 +1,1 @@
+                default_storage.delete(f"{folder}/{name}")

@@ -1,0 +1,1 @@
+document = render_pdf(tables, options)

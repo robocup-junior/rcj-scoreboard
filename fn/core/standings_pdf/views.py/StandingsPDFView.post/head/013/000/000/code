@@ -1,0 +1,2 @@
+            saved.filename, saved.digest, saved.box = name, digest, box
+            saved.save()

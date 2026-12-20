@@ -1,0 +1,2 @@
+    rows = BadgeKind.objects.filter(tournament=tournament)
+    rows = list(rows if artwork else rows.defer("artwork"))

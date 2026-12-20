@@ -1,0 +1,4 @@
+            StandingsTemplate.objects.update_or_create(
+                tournament=self.tournament,
+                defaults={"filename": name, "background": image, "digest": digest, "box": box},
+            )

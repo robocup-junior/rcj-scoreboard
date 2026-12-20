@@ -1,0 +1,1 @@
+            saved = templates.first() or StandingsTemplate(tournament=self.tournament)

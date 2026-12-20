@@ -1,0 +1,2 @@
+    if not field_file:
+        return b""

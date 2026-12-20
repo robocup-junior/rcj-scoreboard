@@ -1,0 +1,2 @@
+            suffix = PurePosixPath(source_file.name).suffix
+            target_file.save(f"{stem}{suffix}", File(handle), save=False)

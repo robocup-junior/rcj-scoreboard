@@ -1,0 +1,1 @@
+options = {background: read(saved.background), box} if branded

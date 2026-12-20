@@ -1,0 +1,2 @@
+        ctx = self.get_context_data()
+        mode = request.GET.get("download")

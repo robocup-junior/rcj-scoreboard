@@ -1,0 +1,1 @@
+return _artwork_response(saved) if artwork and saved

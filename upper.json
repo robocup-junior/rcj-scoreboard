@@ -1,0 +1,1005 @@
+{
+  "version": "upper-v1",
+  "prompts": "d1287f21bd39",
+  "pr": [
+    {
+      "src": "PR title",
+      "text": "feat(media): store badge and standings artwork as files"
+    }
+  ],
+  "intro": "this PR moves badge kind artwork and the standings template background from database blobs to files under `MEDIA_ROOT`, with download, copy and backup support.",
+  "sources": [
+    {
+      "id": "S1",
+      "name": "PR title",
+      "text": "feat(media): store badge and standings artwork as files"
+    },
+    {
+      "id": "S2",
+      "name": "PR description",
+      "text": "Closes #748\n\nBadge kind artwork (`core.BadgeKind.artwork`) and the standings template background (`core.StandingsTemplate.background`) move from database blobs to files under MEDIA_ROOT. Each model also keeps the file the host uploaded (PDF, PNG or JPEG) in a second field, `artwork_original` and `original`. Rows stored before this change have no original. The PNG stays what the badge and standings PDFs draw.\n\nRescue element icons, mail texts and enquiry attachments still sit in the database; they are out of scope here.\n\n## File names and history\n\nEvery file goes into its tournament's folder, `badges/\u003ctournament pk\u003e/` or `standings/\u003ctournament pk\u003e/`, under a name with a fresh UUID (`badges/12/press-\u003cuuid\u003e.png`, `badges/12/press-\u003cuuid\u003e-original.pdf`). Nothing overwrites or deletes a file in those folders while the tournament exists:\n\n- Replacing artwork stores the new file under a new name and puts that name on the row. Removing artwork empties the field. The old file stays on disk either way.\n- The audit exclusions for the two fields are gone, so the Activity entry for the change records the old and the new name.\n- Activity shows a value that names one of the tournament's artwork files as a download link to the new route `tournament:artwork_file`. Readers without `Cap.TOURNAMENT_SETTINGS` see the name without a link.\n- The long file names wrap anywhere in the Change column and in the open Before and After lists (`static/css/rcj-pages.css`), so at 1280 px the table fits its box and both buttons stay in view. `tests/browser/test_activity_artwork.py` opens Before and After beside two uploads at 1280 px; without the CSS it failed with \"Before open: the table scrolls\".\n- When a tournament is deleted, its two folders are deleted once the transaction commits.\n\nSo every file in a tournament's folders is that tournament's artwork, current or replaced. The download view checks the name against one pattern, `badges|standings/\u003cthis tournament's pk\u003e/\u003cletters, digits, _ or -\u003e.\u003cpng|jpg|pdf\u003e`, and does not need a table of past files. I picked this over a history table because the Activity entries already hold the old names, and a second record of the same thing could drift from them.\n\nA rolled-back upload or a copy that fails halfway can leave a file in the folder that no row or Activity entry names. It is harmless and goes with the tournament.\n\n## Security notes\n\n- The original upload is only ever a download. `tournament:artwork_file` sends every file with `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`, with the content type taken from the extension (`image/png`, `image/jpeg`, `application/pdf`). Nothing renders an original inline, and the PDFs keep drawing the PNG made at upload.\n- The route requires `Cap.TOURNAMENT_SETTINGS` and serves a name only when it matches the tournament's own folders (no `..`, no subfolders, no other tournament's pk). Anything else is a 404, as is a file that is not on disk.\n- There is no public MEDIA_URL. Badge artwork is still only read on the server, to draw the badge PDFs. The standings artwork download (`?download=artwork`) is now a `FileResponse` behind the same capability as before, with a 404 when the file is missing.\n- A missing file on the badge sample or a badge PDF gives a 400 with \"The artwork file is missing on the server. Upload the artwork again.\" instead of a server error.\n\n## Tournament copy\n\n`copy_setup` copies the badge kinds and the standings template. A built-in kind, which the new tournament already has, is matched by key and takes the source's name, colour, order and artwork; other kinds are added. Each file is copied under a new name in the new tournament's folder, so deleting either tournament leaves the other's files alone. A file missing on disk is left out and listed in the copy report.\n\nBadge kind names are unique per tournament. When the source swapped the names of two built-in kinds, the copy parks one under `~\u003ckey\u003e` first, so the target's Activity shows that"
+    },
+    {
+      "id": "S3",
+      "name": "commit 5b332a3",
+      "text": "fix(activity): wrap long file names so an open record fits\n\n- At 1280 px an open Before or After record beside two artwork file names\n  pushed the table past its box and hid the After button.\n- Browser test opens each record at 1280 px and checks the table does not scroll."
+    },
+    {
+      "id": "S4",
+      "name": "commit 2927044",
+      "text": "docs(backup): say what to do with media snapshots after going back\n\n- A release from before the snapshots expires only dumps, so the .media\n  directories would stay. The runbook now says to delete them."
+    },
+    {
+      "id": "S5",
+      "name": "commit acf2418",
+      "text": "test(media): name the migration the previous-release tests leave out\n\n- The two tests said 0015; the columns they leave out come from 0014_artwork_files."
+    },
+    {
+      "id": "S6",
+      "name": "commit 1b03e92",
+      "text": "refactor(media): number the artwork migration 0014 after #752's 0013\n\n- #752 folded 0014_accommodation_delete into 0013_accommodation, so the artwork\n  migration becomes 0014_artwork_files and depends on 0013_accommodation."
+    },
+    {
+      "id": "S7",
+      "name": "commit 4b9080f",
+      "text": "refactor(media): number the artwork migration 0015 after #752's 0014\n\n- 0014_artwork_files and #752's 0014_accommodation_delete both followed\n  0013_accommodation: two leaves stop migrate at container start. The\n  artwork migration becomes 0015_artwork_files on 0014_accommodation_delete\n  (AGENTS.md § Migrations: renumber, no merge migration).\n- Its migration test starts from 0014_accommodation_delete; the\n  previous-release test and the migration audit name 0015."
+    },
+    {
+      "id": "S8",
+      "name": "commit cc0c557",
+      "text": "fix(media): previous release can still add badge kinds and standings sheets\n\n- The file columns 0014_artwork_files adds get db_default '': badgekind\n  artwork_file and artwork_original, standingstemplate background_file and\n  original. The model fields also get default '' (what Django used for\n  them already), so new instances keep a plain empty name rather than a\n  DatabaseDefault. 0014 is edited in place (not on main yet); background_file\n  drops preserve_default=False, since its default now stays.\n- Test: a raw INSERT of a badge kind and of a standings template that\n  writes the blob column and leaves out the file columns, as the previous\n  release does during a deploy or a rollback, succeeds and gets ''."
+    },
+    {
+      "id": "S9",
+      "name": "commit a4ff2c8",
+      "text": "test(artwork): name the artwork migration by its new number, 0014"
+    },
+    {
+      "id": "S10",
+      "name": "commit f19b480",
+      "text": "fix(artwork): the artwork migration follows 0012_accommodation\n\nThe volunteer migrations were renumbered (0011 to-dos, 0012 accommodation), so the merge\nmigration this one depended on is gone."
+    },
+    {
+      "id": "S11",
+      "name": "commit cca85b6",
+      "text": "test(archive): classify check_media in the command rules\n\ncheck_media only reads file names and storage, so an archived tournament allows it."
+    },
+    {
+      "id": "S12",
+      "name": "commit ddcadba",
+      "text": "fix(media): copy badge kinds whose names were swapped\n\nThe copy read the target's kind names after overwriting them with the\nsource's, so a swap still hit the unique name constraint. The names are\nnow read first.\n\nThe access matrix world gives the press kind a PNG that decodes: the\nold constant had a wrong IDAT length, and the badge sample failed with\na 500 once it drew that artwork."
+    },
+    {
+      "id": "S13",
+      "name": "commit bbe6580",
+      "text": "feat(media): keep the artwork blob columns for a later merge\n\nMigration 0012 now leaves core_badgekind.artwork and\ncore_standingstemplate.background in the database with a database\ndefault, and the file fields keep their own columns. A rolled-back\nrelease still finds the columns; dropping them comes in a later merge\n(see #751).\n\nCopying a tournament whose built-in badge kinds swapped names no longer\nhits the unique name constraint: one kind is parked under its key first."
+    },
+    {
+      "id": "S14",
+      "name": "commit d963710",
+      "text": "feat(media): add the artwork migration and its tests\n\nMigration 0012 writes each badge kind's artwork and each standings\nbackground to a file and drops the blob columns. Going back reads the\nfiles into the blobs again and stops on a missing file.\n\nTests cover the file names, the download view, Activity links to replaced\nfiles, deleting and copying a tournament, check_media, the media snapshots\nand the migration in both directions."
+    },
+    {
+      "id": "S15",
+      "name": "commit f5192d8",
+      "text": "feat(media): store badge and standings artwork as files\n\nBadge kind artwork and the standings template background move from database blobs to files under MEDIA_ROOT, next to the uploaded original. Activity links old files through a download view, tournament copy duplicates them, and the nightly backup takes a media snapshot beside each dump. The migration follows."
+    },
+    {
+      "id": "S16",
+      "name": "comment added in Command.handle",
+      "text": "After the dump: a file uploaded in between is an extra file in the snapshot, never a\nfile the dump names that the snapshot lacks.",
+      "fn": "core/management/commands/backup_nightly.py\u0000Command.handle"
+    }
+  ],
+  "fns": [
+    {
+      "id": "F1",
+      "file": "core/management/commands/backup_nightly.py",
+      "fn": "snapshot_media",
+      "status": "new"
+    },
+    {
+      "id": "F2",
+      "file": "core/setup/copy_tournament.py",
+      "fn": "_save_kinds",
+      "status": "new"
+    },
+    {
+      "id": "F3",
+      "file": "core/setup/copy_tournament.py",
+      "fn": "_copy_badge_kinds",
+      "status": "new"
+    },
+    {
+      "id": "F4",
+      "file": "core/management/commands/check_media.py",
+      "fn": "Command.handle",
+      "status": "new"
+    },
+    {
+      "id": "F5",
+      "file": "core/storage.py",
+      "fn": "delete_storage_folder_on_commit",
+      "status": "new"
+    },
+    {
+      "id": "F6",
+      "file": "core/setup/copy_tournament.py",
+      "fn": "_copy_standings_template",
+      "status": "new"
+    },
+    {
+      "id": "F7",
+      "file": "core/standings_pdf/views.py",
+      "fn": "StandingsPDFView.post"
+    },
+    {
+      "id": "F8",
+      "file": "core/views/artwork_files.py",
+      "fn": "ArtworkFileView.get",
+      "status": "new"
+    },
+    {
+      "id": "F9",
+      "file": "core/forms/badges.py",
+      "fn": "BadgeKindForm.save"
+    },
+    {
+      "id": "F10",
+      "file": "core/migrations/0014_artwork_files.py",
+      "fn": "_to_files",
+      "status": "new"
+    },
+    {
+      "id": "F11",
+      "file": "core/standings_pdf/views.py",
+      "fn": "StandingsPDFView.get"
+    },
+    {
+      "id": "F12",
+      "file": "core/artwork_files.py",
+      "fn": "read",
+      "status": "new"
+    },
+    {
+      "id": "F13",
+      "file": "core/setup/copy_tournament.py",
+      "fn": "_copy_artwork_file",
+      "status": "new"
+    },
+    {
+      "id": "F14",
+      "file": "core/badges/kinds.py",
+      "fn": "kinds_of"
+    },
+    {
+      "id": "F15",
+      "file": "core/management/commands/backup_nightly.py",
+      "fn": "Command.handle"
+    }
+  ],
+  "misses": [
+    "`badges/\u003cpk\u003e/` is not in the code",
+    "`standings/\u003cpk\u003e/` is not in the code",
+    "no citation: \"The standings save follows the same pattern.\" — end it with the level-1 entries, diff lines or sources it rests on"
+  ],
+  "kind": "summary",
+  "summary": {
+    "intro": {
+      "kind": "text",
+      "text": "this PR moves badge kind artwork and the standings template background from database blobs to files under `MEDIA_ROOT`, with download, copy and backup support.",
+      "cites": [
+        {
+          "source": "S1"
+        },
+        {
+          "source": "S2"
+        }
+      ]
+    },
+    "sections": [
+      {
+        "kind": "theme",
+        "heading": "Artwork is stored as files, and the upload is kept beside it",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "`BadgeKind.artwork` and `StandingsTemplate.background` are now `FileField`s that keep their old blob-era column names `artwork_file` and `background_file`. Each model gains a second field for the host's upload: `artwork_original` and `original`.",
+            "cites": [
+              {
+                "path": "core/badges/models.py",
+                "start": 41,
+                "end": 60
+              },
+              {
+                "path": "core/standings_pdf/models.py",
+                "start": 3,
+                "end": 29
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "both values were database blobs (`BinaryField`), and the badge form wrote the PNG bytes into `kind.artwork`.",
+            "cites": [
+              {
+                "path": "core/badges/models.py",
+                "start": 41,
+                "end": 60
+              },
+              {
+                "fn": "F9",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "the form saves the PNG and the uploaded original as two new files, and removing artwork empties both fields.",
+            "cites": [
+              {
+                "fn": "F9",
+                "entry": 1
+              },
+              {
+                "fn": "F9",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The standings save also stores files now."
+          },
+          {
+            "kind": "before",
+            "text": "it called `update_or_create` with the image as `background`.",
+            "cites": [
+              {
+                "fn": "F7",
+                "entry": 7
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "it writes new files only when a PDF was uploaded, and otherwise updates just the file name, digest and box on the existing row.",
+            "cites": [
+              {
+                "fn": "F7",
+                "entry": 3
+              },
+              {
+                "fn": "F7",
+                "entry": 6
+              },
+              {
+                "fn": "F7",
+                "entry": 7
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Badge kinds no longer need a flag to leave the artwork out of a query. `kinds_of` and `by_key` lose their `artwork` parameter and always load whole rows. The standings view stops deferring `background` too.",
+            "cites": [
+              {
+                "fn": "F14",
+                "entry": 0
+              },
+              {
+                "fn": "F14",
+                "entry": 1
+              },
+              {
+                "fn": "F11",
+                "entry": 1
+              },
+              {
+                "fn": "F11",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The migration writes each existing row's blob to a file. Its reverse reads the files back into the blobs.",
+            "cites": [
+              {
+                "fn": "F10",
+                "entry": 0
+              },
+              {
+                "fn": "F10",
+                "entry": 1
+              },
+              {
+                "path": "core/migrations/0014_artwork_files.py",
+                "start": 1,
+                "end": 161
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The blob columns stay in the database with a database default. The commit message says: \"A rolled-back release still finds the columns; dropping them comes in a later merge (see #751).\"",
+            "cites": [
+              {
+                "source": "S13"
+              },
+              {
+                "path": "core/migrations/0014_artwork_files.py",
+                "start": 1,
+                "end": 161
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "A replaced file stays, and Activity links to it",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "Every file goes into its tournament's folder, `badges/\u003ctournament pk\u003e/` or `standings/\u003ctournament pk\u003e/`, under a name with a fresh UUID. Nothing overwrites or deletes a file there.",
+            "cites": [
+              {
+                "path": "core/artwork_files.py",
+                "start": 1,
+                "end": 84
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "both artwork fields were excluded from the audit log.",
+            "cites": [
+              {
+                "path": "core/models/__init__.py",
+                "start": 227,
+                "end": 232
+              },
+              {
+                "path": "core/models/__init__.py",
+                "start": 291,
+                "end": 296
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "the name change appears in Activity. A name that matches the tournament's own pattern becomes a download link, and only for readers with `Cap.TOURNAMENT_SETTINGS`.",
+            "cites": [
+              {
+                "path": "core/templatetags/artwork_tags.py",
+                "start": 1,
+                "end": 20
+              },
+              {
+                "path": "core/views/activity.py",
+                "start": 181,
+                "end": 188
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The new route `tournament:artwork_file` serves those files. It returns a 404 unless the name matches the tournament's pattern, and a 404 if the file is not on disk. Otherwise it sends the file as an attachment with `nosniff`.",
+            "cites": [
+              {
+                "fn": "F8",
+                "entry": 0
+              },
+              {
+                "fn": "F8",
+                "entry": 1
+              },
+              {
+                "fn": "F8",
+                "entry": 2
+              },
+              {
+                "fn": "F8",
+                "entry": 3
+              },
+              {
+                "path": "core/tournament_urls.py",
+                "start": 587,
+                "end": 591
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The authors rejected a history table, saying \"the Activity entries already hold the old names, and a second record of the same thing could drift from them.\"",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "When a tournament is deleted, its two folders are removed after the transaction commits.",
+            "cites": [
+              {
+                "fn": "F5",
+                "entry": 0
+              },
+              {
+                "fn": "F5",
+                "entry": 1
+              },
+              {
+                "fn": "F5",
+                "entry": 2
+              },
+              {
+                "fn": "F5",
+                "entry": 3
+              },
+              {
+                "path": "core/artwork_files.py",
+                "start": 78,
+                "end": 84
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "A CSS rule lets long file names wrap in the Change column and the open Before and After lists. The browser test opens each record at 1280 px and checks the table does not scroll.",
+            "cites": [
+              {
+                "path": "static/css/rcj-pages.css",
+                "start": 547,
+                "end": 552
+              },
+              {
+                "source": "S3"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "A missing file gives a clear message",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "`read` returns empty bytes when the field has no file. If the file is absent, it logs a warning and raises `ValueError` with the `MISSING` text.",
+            "cites": [
+              {
+                "fn": "F12",
+                "entry": 0
+              },
+              {
+                "fn": "F12",
+                "entry": 1
+              },
+              {
+                "fn": "F12",
+                "entry": 2
+              },
+              {
+                "fn": "F12",
+                "entry": 3
+              },
+              {
+                "fn": "F12",
+                "entry": 4
+              },
+              {
+                "fn": "F12",
+                "entry": 5
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The badge sample and the badge PDF catch that error and return a 400.",
+            "cites": [
+              {
+                "path": "core/views/badge_setup.py",
+                "start": 69,
+                "end": 85
+              },
+              {
+                "path": "core/views/badges.py",
+                "start": 72,
+                "end": 85
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "the standings PDF read the branded background outside its `try`.",
+            "cites": [
+              {
+                "fn": "F11",
+                "entry": 8
+              },
+              {
+                "fn": "F11",
+                "entry": 9
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "the read happens inside the `try`, so a missing file takes the same redirect path as other `ValueError`s.",
+            "cites": [
+              {
+                "fn": "F11",
+                "entry": 7
+              },
+              {
+                "fn": "F11",
+                "entry": 8
+              },
+              {
+                "fn": "F11",
+                "entry": 9
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "the standings artwork download is a `FileResponse`, and a missing file gives a 404.",
+            "cites": [
+              {
+                "path": "core/standings_pdf/views.py",
+                "start": 37,
+                "end": 61
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The badge PDF face reads its artwork through `read`.",
+            "cites": [
+              {
+                "path": "core/badges/pdf.py",
+                "start": 128,
+                "end": 132
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Copying a tournament copies the artwork",
+        "lines": [
+          {
+            "kind": "before",
+            "text": "`copy_setup` did not copy badge kinds or the standings template.",
+            "cites": [
+              {
+                "path": "core/setup/copy_tournament.py",
+                "start": 169,
+                "end": 172
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "it calls `_copy_badge_kinds` and `_copy_standings_template`.",
+            "cites": [
+              {
+                "path": "core/setup/copy_tournament.py",
+                "start": 169,
+                "end": 172
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`_copy_artwork_file` saves each source file under a new name in the target's folder. It returns `False` if the source file is missing.",
+            "cites": [
+              {
+                "fn": "F13",
+                "entry": 0
+              },
+              {
+                "fn": "F13",
+                "entry": 1
+              },
+              {
+                "fn": "F13",
+                "entry": 2
+              },
+              {
+                "fn": "F13",
+                "entry": 3
+              },
+              {
+                "fn": "F13",
+                "entry": 4
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "For badge kinds, built-in ones are matched by key and others are added. A kind with a missing file loses its artwork and is listed in the report.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 0
+              },
+              {
+                "fn": "F3",
+                "entry": 1
+              },
+              {
+                "fn": "F3",
+                "entry": 2
+              },
+              {
+                "fn": "F3",
+                "entry": 3
+              },
+              {
+                "fn": "F3",
+                "entry": 4
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`_save_kinds` orders the saves so two kinds never share a name. When the source swapped two names, it parks one kind under `~\u003ckey\u003e` first. It drops and reports a kind whose name is held by a target kind the source lacks.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 0
+              },
+              {
+                "fn": "F2",
+                "entry": 1
+              },
+              {
+                "fn": "F2",
+                "entry": 2
+              },
+              {
+                "fn": "F2",
+                "entry": 3
+              },
+              {
+                "fn": "F2",
+                "entry": 4
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "A missing standings file drops the whole template and reports it.",
+            "cites": [
+              {
+                "fn": "F6",
+                "entry": 0
+              },
+              {
+                "fn": "F6",
+                "entry": 1
+              },
+              {
+                "fn": "F6",
+                "entry": 2
+              },
+              {
+                "fn": "F6",
+                "entry": 3
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Nightly backups include a media snapshot",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "After each dump, `backup_nightly` copies `MEDIA_ROOT` into a `.media` directory. A file unchanged since the previous snapshot is hard-linked instead of copied.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 0
+              },
+              {
+                "fn": "F1",
+                "entry": 1
+              },
+              {
+                "fn": "F1",
+                "entry": 2
+              },
+              {
+                "fn": "F1",
+                "entry": 3
+              },
+              {
+                "fn": "F1",
+                "entry": 4
+              },
+              {
+                "fn": "F15",
+                "entry": 5
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Snapshots whose dump has expired are deleted. A new `--media-root` option overrides the source directory.",
+            "cites": [
+              {
+                "fn": "F15",
+                "entry": 7
+              },
+              {
+                "path": "core/management/commands/backup_nightly.py",
+                "start": 135,
+                "end": 145
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The new `check_media` command lists every stored file name that has no file in storage, and fails if there is one.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 0
+              },
+              {
+                "fn": "F4",
+                "entry": 1
+              },
+              {
+                "fn": "F4",
+                "entry": 2
+              },
+              {
+                "fn": "F4",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The runbook explains restoring a dump together with its snapshot. It also says what to delete after going back to a release without snapshots.",
+            "cites": [
+              {
+                "path": "docs/runbook-restore.md",
+                "start": 2,
+                "end": 12
+              },
+              {
+                "source": "S4"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "review",
+        "heading": "Review points",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "`_to_blobs` in the migration reads `background_file` for every standings template, while the badge loop skips empty names. Check what happens for a template whose file name is empty.",
+            "cites": [
+              {
+                "path": "core/migrations/0014_artwork_files.py",
+                "start": 1,
+                "end": 161
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`_save_kinds` restores `pending[holder].name` after parking a kind under `~\u003ckey\u003e`. Check that the loop always ends, and that a parked name never reaches the database permanently.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 2
+              },
+              {
+                "fn": "F2",
+                "entry": 3
+              },
+              {
+                "fn": "F2",
+                "entry": 4
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The standings save writes files inside `transaction.atomic()`. A rollback can leave unnamed files, which the authors say is harmless. Check that no later step depends on those files being absent.",
+            "cites": [
+              {
+                "fn": "F7",
+                "entry": 5
+              },
+              {
+                "fn": "F7",
+                "entry": 7
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`ArtworkFileView` indexes `CONTENT_TYPES[path.suffix]` after `owned` passes. Check that the pattern admits only the three suffixes that have an entry, in lower case.",
+            "cites": [
+              {
+                "fn": "F8",
+                "entry": 0
+              },
+              {
+                "fn": "F8",
+                "entry": 2
+              },
+              {
+                "path": "core/artwork_files.py",
+                "start": 1,
+                "end": 84
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The badge setup and standings export pages link the original through `tournament:artwork_file`. Check that every user who sees those pages holds `Cap.TOURNAMENT_SETTINGS`.",
+            "cites": [
+              {
+                "path": "templates/badges/setup.html",
+                "start": 32,
+                "end": 36
+              },
+              {
+                "path": "templates/standings_pdf/export.html",
+                "start": 31,
+                "end": 35
+              },
+              {
+                "fn": "F8",
+                "entry": 0
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "other",
+        "heading": "Other changes",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "New tests cover file names, downloads, Activity links, tournament deletion, `check_media`, tournament copy, backup snapshots, and the migration in both directions.",
+            "cites": [
+              {
+                "path": "core/tests/test_artwork_files.py",
+                "start": 1,
+                "end": 171
+              },
+              {
+                "path": "core/tests/test_artwork_files_migration.py",
+                "start": 1,
+                "end": 66
+              },
+              {
+                "path": "core/tests/test_setup_copy_artwork.py",
+                "start": 1,
+                "end": 100
+              },
+              {
+                "path": "core/tests/test_backup_nightly.py",
+                "start": 138,
+                "end": 190
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Another test checks that the previous release's raw `INSERT` still works without the new columns.",
+            "cites": [
+              {
+                "path": "core/tests/test_artwork_files_previous_release.py",
+                "start": 1,
+                "end": 70
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Existing tests now save artwork as files, and the test that checked deferred artwork loading is removed.",
+            "cites": [
+              {
+                "path": "core/tests/test_badges.py",
+                "start": 288,
+                "end": 300
+              },
+              {
+                "path": "core/tests/test_venue_signs.py",
+                "start": 23,
+                "end": 33
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The access matrix gains an `artwork` declaration and a PNG that decodes. The archive, URL-gate and audit-migration tests register the new command, route and migration.",
+            "cites": [
+              {
+                "path": "core/tests/access_matrix_declarations/artwork.py",
+                "start": 1,
+                "end": 11
+              },
+              {
+                "path": "core/tests/access_matrix_helpers.py",
+                "start": 288,
+                "end": 296
+              },
+              {
+                "path": "core/tests/test_archive.py",
+                "start": 442,
+                "end": 448
+              },
+              {
+                "path": "core/tests/test_archive_lock.py",
+                "start": 67,
+                "end": 70
+              },
+              {
+                "path": "tests/test_urls.py",
+                "start": 461,
+                "end": 465
+              },
+              {
+                "path": "core/tests/test_audit_migrations.py",
+                "start": 45,
+                "end": 50
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`scripts/check-backup.sh` now snapshots one test file and compares it with the original.",
+            "cites": [
+              {
+                "path": "scripts/check-backup.sh",
+                "start": 12,
+                "end": 30
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "A browser test checks the Activity layout at 1280 px.",
+            "cites": [
+              {
+                "path": "tests/browser/test_activity_artwork.py",
+                "start": 1,
+                "end": 48
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "problems": [
+      "no citation: \"The standings save also stores files now.\" — end it with the level-1 entries, diff lines or sources it rests on"
+    ]
+  },
+  "stats": {
+    "calls": 2,
+    "cached": 0,
+    "frozen": 0,
+    "cost": 0.47557
+  }
+}

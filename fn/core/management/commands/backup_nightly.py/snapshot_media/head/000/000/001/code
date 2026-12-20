@@ -1,0 +1,7 @@
+    stamps = {
+        m[2]: path
+        for path in target.parent.iterdir()
+        if (m := _MEDIA.fullmatch(path.name)) and not m[3]
+    }
+    previous = stamps[max(stamps)] if stamps else None
+    partial = target.with_name(f"{target.name}.partial")

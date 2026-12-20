@@ -1,0 +1,1 @@
+        elif self.cleaned_data.get("remove_artwork"):

@@ -1,0 +1,5 @@
+            return HttpResponse(
+                document,
+                content_type="application/pdf",
+                headers={"Content-Disposition": f'attachment; filename="{name}.pdf"'},
+            )

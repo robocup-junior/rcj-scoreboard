@@ -1,0 +1,2 @@
+                source, copy = Path(folder, name), partial / relative / name
+                old = previous / relative / name if previous else None

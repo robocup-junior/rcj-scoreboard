@@ -1,0 +1,1 @@
+            messages.success(request, "Removed the tournament's standings template.")

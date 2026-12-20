@@ -1,0 +1,1 @@
+set tournament, key, order if kind.pk is None

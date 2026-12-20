@@ -1,0 +1,3 @@
+        tables = standings_tables(
+            self.league, self.stage, self.staff.caps(self.league), overall=self.overall
+        )

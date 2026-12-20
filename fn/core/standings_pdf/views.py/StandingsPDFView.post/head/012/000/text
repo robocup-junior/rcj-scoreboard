@@ -1,0 +1,1 @@
+if pdf is not None: saved.background.save(ContentFile(image))

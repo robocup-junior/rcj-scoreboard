@@ -1,0 +1,1 @@
+        artwork = self.cleaned_data.get("artwork_file")

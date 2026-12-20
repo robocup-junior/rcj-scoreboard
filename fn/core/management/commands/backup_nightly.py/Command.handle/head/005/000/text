@@ -1,0 +1,1 @@
+snapshot_media(MEDIA_ROOT, media), throw CommandError on failure

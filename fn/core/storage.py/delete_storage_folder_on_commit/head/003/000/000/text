@@ -1,0 +1,1 @@
+transaction.on_commit(_delete_folder)

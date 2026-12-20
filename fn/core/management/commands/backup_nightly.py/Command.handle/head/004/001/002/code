@@ -1,0 +1,1 @@
+        except (OSError, subprocess.CalledProcessError) as exc:

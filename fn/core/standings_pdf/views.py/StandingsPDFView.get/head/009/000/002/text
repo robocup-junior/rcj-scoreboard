@@ -1,0 +1,1 @@
+return redirect(append_next(request.path, ctx next_url))

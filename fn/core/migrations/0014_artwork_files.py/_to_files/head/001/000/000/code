@@ -1,0 +1,1 @@
+    templates = StandingsTemplate.objects.only("tournament_id", "background")

@@ -1,0 +1,1 @@
+    saved = StandingsTemplate.objects.filter(tournament=source).first()

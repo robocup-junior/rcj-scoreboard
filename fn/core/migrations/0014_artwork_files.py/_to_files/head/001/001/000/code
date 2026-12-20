@@ -1,0 +1,1 @@
+    for template in templates.iterator(chunk_size=CHUNK):

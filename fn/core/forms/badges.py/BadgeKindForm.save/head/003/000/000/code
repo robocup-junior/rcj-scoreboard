@@ -1,0 +1,5 @@
+            png, data = artwork
+            kind.artwork.save("artwork.png", ContentFile(png), save=False)
+            kind.artwork_original.save(
+                f"original{original_ext(data)}", ContentFile(data), save=False
+            )

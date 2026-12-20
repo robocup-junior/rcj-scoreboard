@@ -1,0 +1,2 @@
+            if model._meta.proxy:
+                continue

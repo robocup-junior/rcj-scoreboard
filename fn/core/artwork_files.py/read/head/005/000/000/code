@@ -1,0 +1,1 @@
+        logger.warning("Missing artwork file %s", field_file.name)

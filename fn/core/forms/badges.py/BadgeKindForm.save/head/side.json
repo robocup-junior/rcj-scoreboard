@@ -1,0 +1,134 @@
+{
+ "path": "core/forms/badges.py",
+ "blob": "aed4f6e98711623a748d8bfa4ed150a5f47ce4f9",
+ "s": 119,
+ "e": 136,
+ "sig": "def BadgeKindForm.save(self, commit)",
+ "lines": {
+  "0": {
+   "s": 120,
+   "e": 124,
+   "fixed": true
+  },
+  "0.0": {
+   "s": 120,
+   "e": 120,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 120,
+   "e": 120
+  },
+  "0.1": {
+   "s": 121,
+   "e": 124,
+   "fixed": true
+  },
+  "0.1.0": {
+   "s": 121,
+   "e": 121
+  },
+  "0.1.1": {
+   "s": 122,
+   "e": 124
+  },
+  "1": {
+   "s": 125,
+   "e": 125,
+   "deltaCode": "artwork = self.cleaned_data.get(\"artwor…"
+  },
+  "1.0": {
+   "s": 125,
+   "e": 125,
+   "deltaCode": "artwork = self.cleaned_data.get(\"artwor…"
+  },
+  "1.0.0": {
+   "s": 125,
+   "e": 125,
+   "deltaCode": "artwork = self.cleaned_data.get(\"artwor…"
+  },
+  "2": {
+   "s": 126,
+   "e": 126,
+   "deltaCode": "if artwork:"
+  },
+  "2.0": {
+   "s": 126,
+   "e": 126,
+   "deltaCode": "if artwork:"
+  },
+  "2.0.0": {
+   "s": 126,
+   "e": 126,
+   "deltaCode": "if artwork:"
+  },
+  "3": {
+   "s": 127,
+   "e": 132,
+   "delta": [
+    "artwork.png"
+   ]
+  },
+  "3.0": {
+   "s": 127,
+   "e": 132,
+   "delta": [
+    "artwork.png"
+   ]
+  },
+  "3.0.0": {
+   "s": 127,
+   "e": 131,
+   "delta": [
+    "artwork.png"
+   ]
+  },
+  "3.0.1": {
+   "s": 132,
+   "e": 132
+  },
+  "4": {
+   "s": 133,
+   "e": 135,
+   "delta": [
+    "kind.artwork_original"
+   ]
+  },
+  "4.0": {
+   "s": 133,
+   "e": 133
+  },
+  "4.0.0": {
+   "s": 133,
+   "e": 133
+  },
+  "4.1": {
+   "s": 134,
+   "e": 135,
+   "delta": [
+    "kind.artwork_original"
+   ]
+  },
+  "4.1.0": {
+   "s": 134,
+   "e": 135,
+   "delta": [
+    "kind.artwork_original"
+   ]
+  },
+  "5": {
+   "s": 136,
+   "e": 136,
+   "fixed": true
+  },
+  "5.0": {
+   "s": 136,
+   "e": 136,
+   "fixed": true
+  },
+  "5.0.0": {
+   "s": 136,
+   "e": 136
+  }
+ }
+}

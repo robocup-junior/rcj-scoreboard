@@ -1,0 +1,1 @@
+            name, image, digest, pdf = _template_data(request, templates.first())

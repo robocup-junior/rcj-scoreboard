@@ -1,0 +1,4 @@
+        # Resolve the full scope before changing the tournament-wide template.
+        self.scope_context()
+        action = request.POST.get("action")
+        templates = StandingsTemplate.objects.filter(tournament=self.tournament)

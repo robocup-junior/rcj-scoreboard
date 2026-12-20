@@ -1,0 +1,2 @@
+        # Cron mails any output, so stay silent on success unless asked.
+        verbose = options["verbosity"] >= 2

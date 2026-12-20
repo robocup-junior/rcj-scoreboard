@@ -1,0 +1,3 @@
+        holders.pop(next((n for n, key in holders.items() if key == copy.key), None), None)
+        copy.name, holders[name.lower()] = name, copy.key
+        copy.save()

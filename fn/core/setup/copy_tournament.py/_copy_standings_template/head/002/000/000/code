@@ -1,0 +1,4 @@
+    if not (
+        _copy_artwork_file(saved.background, copy.background, "artwork")
+        and _copy_artwork_file(saved.original, copy.original, "original")
+    ):

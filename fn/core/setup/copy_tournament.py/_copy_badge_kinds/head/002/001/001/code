@@ -1,0 +1,2 @@
+            copy.artwork = copy.artwork_original = copy.artwork_name = ""
+            report.dropped.append(f"the artwork of the badge kind {kind.name} (file missing)")

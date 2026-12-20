@@ -1,0 +1,1 @@
+            handle = default_storage.open(name, "rb")

@@ -1,0 +1,2 @@
+            relative = Path(folder).relative_to(media_root)
+            (partial / relative).mkdir(mode=0o700, parents=True)

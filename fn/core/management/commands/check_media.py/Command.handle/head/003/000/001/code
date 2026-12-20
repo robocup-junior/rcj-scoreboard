@@ -1,0 +1,1 @@
+            self.stdout.write("Every file is there.")

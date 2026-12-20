@@ -1,0 +1,2 @@
+                lock_tournament(self.tournament.pk)
+                templates.delete()

@@ -1,0 +1,1 @@
+        messages.success(request, "Saved the standings template for all leagues and stages.")

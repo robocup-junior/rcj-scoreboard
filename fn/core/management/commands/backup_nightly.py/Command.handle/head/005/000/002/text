@@ -1,0 +1,1 @@
+snapshot_media(options.media_root or MEDIA_ROOT, media)

@@ -1,0 +1,5 @@
+        path = PurePosixPath(name)
+        response = FileResponse(
+            handle, as_attachment=True, filename=path.name, content_type=CONTENT_TYPES[path.suffix]
+        )
+        response["X-Content-Type-Options"] = "nosniff"

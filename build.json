@@ -1,0 +1,718 @@
+{
+ "engine": "pseudo-v3",
+ "binary": "f7469947b0fc",
+ "model": "sonnet",
+ "prompts": "445b17582110",
+ "rule3": "fn",
+ "base": "7621381a93d966b33712e8fcfc219eb9402f4d6d",
+ "head": "e317f00e66372e4d3559e47a8bb7dc90c8b898d0",
+ "pr": {
+  "host": "github.com",
+  "owner": "robocup-junior",
+  "repo": "rcj-scoreboard",
+  "number": 750,
+  "title": "feat(media): store badge and standings artwork as files",
+  "body": "Closes #748\n\nBadge kind artwork (`core.BadgeKind.artwork`) and the standings template background (`core.StandingsTemplate.background`) move from database blobs to files under MEDIA_ROOT. Each model also keeps the file the host uploaded (PDF, PNG or JPEG) in a second field, `artwork_original` and `original`. Rows stored before this change have no original. The PNG stays what the badge and standings PDFs draw.\n\nRescue element icons, mail texts and enquiry attachments still sit in the database; they are out of scope here.\n\n## File names and history\n\nEvery file goes into its tournament's folder, `badges/\u003ctournament pk\u003e/` or `standings/\u003ctournament pk\u003e/`, under a name with a fresh UUID (`badges/12/press-\u003cuuid\u003e.png`, `badges/12/press-\u003cuuid\u003e-original.pdf`). Nothing overwrites or deletes a file in those folders while the tournament exists:\n\n- Replacing artwork stores the new file under a new name and puts that name on the row. Removing artwork empties the field. The old file stays on disk either way.\n- The audit exclusions for the two fields are gone, so the Activity entry for the change records the old and the new name.\n- Activity shows a value that names one of the tournament's artwork files as a download link to the new route `tournament:artwork_file`. Readers without `Cap.TOURNAMENT_SETTINGS` see the name without a link.\n- The long file names wrap anywhere in the Change column and in the open Before and After lists (`static/css/rcj-pages.css`), so at 1280 px the table fits its box and both buttons stay in view. `tests/browser/test_activity_artwork.py` opens Before and After beside two uploads at 1280 px; without the CSS it failed with \"Before open: the table scrolls\".\n- When a tournament is deleted, its two folders are deleted once the transaction commits.\n\nSo every file in a tournament's folders is that tournament's artwork, current or replaced. The download view checks the name against one pattern, `badges|standings/\u003cthis tournament's pk\u003e/\u003cletters, digits, _ or -\u003e.\u003cpng|jpg|pdf\u003e`, and does not need a table of past files. I picked this over a history table because the Activity entries already hold the old names, and a second record of the same thing could drift from them.\n\nA rolled-back upload or a copy that fails halfway can leave a file in the folder that no row or Activity entry names. It is harmless and goes with the tournament.\n\n## Security notes\n\n- The original upload is only ever a download. `tournament:artwork_file` sends every file with `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`, with the content type taken from the extension (`image/png`, `image/jpeg`, `application/pdf`). Nothing renders an original inline, and the PDFs keep drawing the PNG made at upload.\n- The route requires `Cap.TOURNAMENT_SETTINGS` and serves a name only when it matches the tournament's own folders (no `..`, no subfolders, no other tournament's pk). Anything else is a 404, as is a file that is not on disk.\n- There is no public MEDIA_URL. Badge artwork is still only read on the server, to draw the badge PDFs. The standings artwork download (`?download=artwork`) is now a `FileResponse` behind the same capability as before, with a 404 when the file is missing.\n- A missing file on the badge sample or a badge PDF gives a 400 with \"The artwork file is missing on the server. Upload the artwork again.\" instead of a server error.\n\n## Tournament copy\n\n`copy_setup` copies the badge kinds and the standings template. A built-in kind, which the new tournament already has, is matched by key and takes the source's name, colour, order and artwork; other kinds are added. Each file is copied under a new name in the new tournament's folder, so deleting either tournament leaves the other's files alone. A file missing on disk is left out and listed in the copy report.\n\nBadge kind names are unique per tournament. When the source swapped the names of two built-in kinds, the copy parks one under `~\u003ckey\u003e` first, so the target's Activity shows that step.\n\n## Backups\n\n- `backup_nightly` takes a media snapshot after each dump: `rcj-\u003ckind\u003e-\u003ctimestamp\u003e.media` next to `rcj-\u003ckind\u003e-\u003ctimestamp\u003e.dump`. A file with the same path, size and modification time as in the previous snapshot is hard-linked to that snapshot's copy instead of copied, so a snapshot only stores what changed. It never links to the live file.\n- A snapshot is deleted when its dump expires, so both follow the same retention. A half-made snapshot (`.media.partial`) is cleaned up the same way.\n- A missing media directory fails the run after the dump is written; the dump is kept. The S3 upload still carries dumps only. rclone stays optional and `scripts/backup.cron` is unchanged.\n- New command `check_media` lists each stored file name (in any FileField) whose file is missing and fails when there is one. The runbook says to run it after a restore.\n- `scripts/check-backup.sh` (run in CI) now passes a test upload directory and compares the file in the snapshot.\n- Going back to a release from before the snapshots leaves them in `/backups`, because the older job expires only `.dump` files. `docs/runbook-restore.md` now says so: keep the snapshots a restore still needs and delete the others, and it gives the command that deletes them all.\n\n## Migration\n\nThe PR adds one migration, `core/migrations/0014_artwork_files.py`, which runs after #752's `0013_accommodation`. It adds the file fields and writes each blob to a file: it reads the rows with `.only()` and `.iterator()` and saves each blob with `default_storage.save`. The blob columns `core_badgekind.artwork` and `core_standingstemplate.background` stay in the database. The code no longer reads or writes them, and each gets a database default so new rows can be inserted. The new fields take the old field names in Python and keep their own columns, `artwork_file` and `background_file`.\n\nThe migration has a reverse. It reads each file back into the blob and fails with a message naming the file when one is missing. The originals' columns are dropped on the way back, and the files stay on disk.\n\nThe migration is listed in `EXEMPT_DATA_MIGRATIONS` in `core/tests/test_audit_migrations.py`: it moves the same bytes from a column into a file, and what a host sees does not change.\n\n## Merge danger\n\nAGENTS.md asks for a dropped or renamed column to change over two merges. This PR is the first: after a rollback, the previous release still finds the blob columns, though artwork uploaded in the meantime is not in them. Dropping the blob columns and renaming `artwork_file` and `background_file` to the old names comes in a later merge (see #751). `core/tests/test_artwork_files_previous_release.py` checks that the previous release still adds badge kinds and standings templates without the columns 0014 adds.\n\n## Route checks and base branch\n\n- The new route has its access matrix part, its archive-lock classification and its gate in `tests/test_urls.py`. It needs no entry in `WRITERS` in `core/tests/test_no_db_only.py`, because it writes no model and adds no model.\n- This PR targets `feat/volunteer-accommodation` because its migration goes after `0013_accommodation`.\n- At `5b332a3e1` the whole suite ran 12436 tests on Postgres, 4 skipped, none failed, and the browser suite ran 469, none failed.\n\n\n",
+  "url": "https://github.com/robocup-junior/rcj-scoreboard/pull/750",
+  "state": "open"
+ },
+ "functions": [
+  {
+   "name": "snapshot_media",
+   "file": "core/management/commands/backup_nightly.py",
+   "status": "new",
+   "changed": 27
+  },
+  {
+   "name": "_save_kinds",
+   "file": "core/setup/copy_tournament.py",
+   "status": "new",
+   "changed": 26
+  },
+  {
+   "name": "_copy_badge_kinds",
+   "file": "core/setup/copy_tournament.py",
+   "status": "new",
+   "changed": 24
+  },
+  {
+   "name": "Command.handle",
+   "file": "core/management/commands/check_media.py",
+   "status": "new",
+   "changed": 17
+  },
+  {
+   "name": "delete_storage_folder_on_commit",
+   "file": "core/storage.py",
+   "status": "new",
+   "changed": 17
+  },
+  {
+   "name": "_copy_standings_template",
+   "file": "core/setup/copy_tournament.py",
+   "status": "new",
+   "changed": 16
+  },
+  {
+   "name": "StandingsPDFView.post",
+   "file": "core/standings_pdf/views.py",
+   "status": "changed",
+   "changed": 14
+  },
+  {
+   "name": "ArtworkFileView.get",
+   "file": "core/views/artwork_files.py",
+   "status": "new",
+   "changed": 14
+  },
+  {
+   "name": "BadgeKindForm.save",
+   "file": "core/forms/badges.py",
+   "status": "changed",
+   "changed": 13
+  },
+  {
+   "name": "_to_files",
+   "file": "core/migrations/0014_artwork_files.py",
+   "status": "new",
+   "changed": 13
+  },
+  {
+   "name": "StandingsPDFView.get",
+   "file": "core/standings_pdf/views.py",
+   "status": "changed",
+   "changed": 13
+  },
+  {
+   "name": "read",
+   "file": "core/artwork_files.py",
+   "status": "new",
+   "changed": 12
+  },
+  {
+   "name": "_copy_artwork_file",
+   "file": "core/setup/copy_tournament.py",
+   "status": "new",
+   "changed": 12
+  },
+  {
+   "name": "kinds_of",
+   "file": "core/badges/kinds.py",
+   "status": "changed",
+   "changed": 11
+  },
+  {
+   "name": "Command.handle",
+   "file": "core/management/commands/backup_nightly.py",
+   "status": "changed",
+   "changed": 11
+  }
+ ],
+ "skipped": [
+  {
+   "name": "test_the_artwork_moves_into_files_and_back",
+   "file": "core/tests/test_artwork_files_migration.py",
+   "status": "new",
+   "changed": 31,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_badge_kinds_and_the_standings_template_copy_with_files_of_their_own",
+   "file": "core/tests/test_setup_copy_artwork.py",
+   "status": "new",
+   "changed": 30,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_an_open_record_beside_artwork_file_names_fits_the_table",
+   "file": "tests/browser/test_activity_artwork.py",
+   "status": "new",
+   "changed": 30,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_insert_copy",
+   "file": "core/tests/test_artwork_files_previous_release.py",
+   "status": "new",
+   "changed": 24,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_missing_file_is_named_rather_than_a_server_error",
+   "file": "core/tests/test_artwork_files.py",
+   "status": "new",
+   "changed": 23,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_artwork_whose_file_is_missing_is_left_out_and_reported",
+   "file": "core/tests/test_setup_copy_artwork.py",
+   "status": "new",
+   "changed": 22,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_changed_artwork_keeps_the_old_file_and_activity_links_it",
+   "file": "core/tests/test_artwork_files.py",
+   "status": "new",
+   "changed": 19,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_media_snapshot_shares_unchanged_files_with_the_one_before",
+   "file": "core/tests/test_backup_nightly.py",
+   "status": "new",
+   "changed": 19,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_deleting_a_tournament_deletes_its_artwork_folders_only",
+   "file": "core/tests/test_artwork_files.py",
+   "status": "new",
+   "changed": 16,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_previous_release_still_adds_standings_templates_without_the_columns_0014_adds",
+   "file": "core/tests/test_artwork_files_previous_release.py",
+   "status": "new",
+   "changed": 15,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_other_names_are_not_the_tournaments_artwork",
+   "file": "core/tests/test_artwork_files.py",
+   "status": "new",
+   "changed": 13,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_built_in_kinds_whose_names_were_swapped_copy_with_their_names",
+   "file": "core/tests/test_setup_copy_artwork.py",
+   "status": "new",
+   "changed": 13,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_check_media_lists_each_name_without_a_file",
+   "file": "core/tests/test_artwork_files.py",
+   "status": "new",
+   "changed": 12,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_media_snapshot_expires_with_its_dump",
+   "file": "core/tests/test_backup_nightly.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_new_names_are_unique_and_belong_to_their_tournament_only",
+   "file": "core/tests/test_artwork_files.py",
+   "status": "new",
+   "changed": 10,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_missing_media_directory_fails_after_the_dump",
+   "file": "core/tests/test_backup_nightly.py",
+   "status": "new",
+   "changed": 10,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_file_downloads_as_an_attachment_the_browser_does_not_sniff",
+   "file": "core/tests/test_artwork_files.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_file_that_is_not_this_tournaments_is_not_found",
+   "file": "core/tests/test_artwork_files.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_hosts_add_a_kind_with_artwork_and_an_other_badge",
+   "file": "core/tests/test_badges.py",
+   "status": "changed",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "build_world",
+   "file": "core/tests/access_matrix_helpers.py",
+   "status": "changed",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_previous_release_still_adds_badge_kinds_without_the_columns_0014_adds",
+   "file": "core/tests/test_artwork_files_previous_release.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "postgres_dump",
+   "file": "core/tests/test_backup_nightly.py",
+   "status": "changed",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_migrate",
+   "file": "core/tests/test_artwork_files_migration.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_only_the_pdf_lookups_load_the_kind_artwork",
+   "file": "core/tests/test_badges.py",
+   "status": "deleted",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "kind",
+   "file": "core/tests/test_badges.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_save_with_artwork",
+   "file": "core/tests/test_setup_copy_artwork.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "media",
+   "file": "core/tests/test_artwork_files.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_png_upload",
+   "file": "core/tests/test_artwork_files.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_png",
+   "file": "core/tests/test_artwork_files_migration.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_png",
+   "file": "tests/browser/test_activity_artwork.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_artwork_covers_the_badge_without_a_band",
+   "file": "core/tests/test_badges.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "media",
+   "file": "core/tests/test_setup_copy_artwork.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "media",
+   "file": "core/tests/test_standings_template.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "media",
+   "file": "core/tests/test_venue_signs.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_download_url",
+   "file": "core/tests/test_artwork_files.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_background",
+   "file": "core/tests/test_venue_signs.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_room_and_league_use_saved_artwork_or_a_one_off_upload",
+   "file": "core/tests/test_venue_signs.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_signs_refuse_artwork_replaced_after_the_page_opened",
+   "file": "core/tests/test_venue_signs.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "route_kwargs",
+   "file": "core/tests/access_matrix_helpers.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_between_hour_dumps_follow_the_tournament_window",
+   "file": "core/tests/test_backup_nightly.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_stage_download_in_another_league_uses_the_same_sheet",
+   "file": "core/tests/test_standings_template.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_read",
+   "file": "core/migrations/0014_artwork_files.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_template_data",
+   "file": "core/standings_pdf/views.py",
+   "status": "changed",
+   "changed": 9,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "artwork_link",
+   "file": "core/templatetags/artwork_tags.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_to_blobs",
+   "file": "core/migrations/0014_artwork_files.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_unchanged",
+   "file": "core/management/commands/backup_nightly.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "stale_media",
+   "file": "core/management/commands/backup_nightly.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Command.add_arguments",
+   "file": "core/management/commands/backup_nightly.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_name",
+   "file": "core/artwork_files.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "original_ext",
+   "file": "core/artwork_files.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "owned",
+   "file": "core/artwork_files.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_artwork_response",
+   "file": "core/standings_pdf/views.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "BadgeSampleView.get",
+   "file": "core/views/badge_setup.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "badge_pdf",
+   "file": "core/views/badges.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "badge_path",
+   "file": "core/artwork_files.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_delete_tournament_files",
+   "file": "core/artwork_files.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "by_key",
+   "file": "core/badges/kinds.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "BadgeKindForm.clean_artwork_file",
+   "file": "core/forms/badges.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ActivityListView.get_context_data",
+   "file": "core/views/activity.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "standings_path",
+   "file": "core/artwork_files.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_Face.__init__",
+   "file": "core/badges/pdf.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "copy_setup",
+   "file": "core/setup/copy_tournament.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VenueSignsView.get",
+   "file": "core/standings_pdf/views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VenueSignsView.post",
+   "file": "core/standings_pdf/views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  }
+ ],
+ "outside": [
+  {
+   "file": "core/artwork_files.py",
+   "lines": 24
+  },
+  {
+   "file": "core/badges/models.py",
+   "lines": 20
+  },
+  {
+   "file": "core/badges/pdf.py",
+   "lines": 1
+  },
+  {
+   "file": "core/forms/badges.py",
+   "lines": 5
+  },
+  {
+   "file": "core/management/commands/backup_nightly.py",
+   "lines": 7
+  },
+  {
+   "file": "core/management/commands/check_media.py",
+   "lines": 9
+  },
+  {
+   "file": "core/migrations/0014_artwork_files.py",
+   "lines": 118
+  },
+  {
+   "file": "core/models/__init__.py",
+   "lines": 6
+  },
+  {
+   "file": "core/setup/copy_tournament.py",
+   "lines": 9
+  },
+  {
+   "file": "core/standings_pdf/models.py",
+   "lines": 22
+  },
+  {
+   "file": "core/standings_pdf/views.py",
+   "lines": 4
+  },
+  {
+   "file": "core/storage.py",
+   "lines": 5
+  },
+  {
+   "file": "core/templatetags/artwork_tags.py",
+   "lines": 6
+  },
+  {
+   "file": "core/tests/access_matrix_declarations/artwork.py",
+   "lines": 8
+  },
+  {
+   "file": "core/tests/access_matrix_helpers.py",
+   "lines": 5
+  },
+  {
+   "file": "core/tests/test_archive.py",
+   "lines": 4
+  },
+  {
+   "file": "core/tests/test_archive_lock.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tests/test_artwork_files.py",
+   "lines": 15
+  },
+  {
+   "file": "core/tests/test_artwork_files_migration.py",
+   "lines": 11
+  },
+  {
+   "file": "core/tests/test_artwork_files_previous_release.py",
+   "lines": 14
+  },
+  {
+   "file": "core/tests/test_audit_migrations.py",
+   "lines": 4
+  },
+  {
+   "file": "core/tests/test_backup_nightly.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tests/test_badges.py",
+   "lines": 2
+  },
+  {
+   "file": "core/tests/test_setup_copy_artwork.py",
+   "lines": 8
+  },
+  {
+   "file": "core/tests/test_venue_signs.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tournament_urls.py",
+   "lines": 2
+  },
+  {
+   "file": "core/views/artwork_files.py",
+   "lines": 13
+  },
+  {
+   "file": "core/views/badge_setup.py",
+   "lines": 2
+  },
+  {
+   "file": "tests/browser/test_activity_artwork.py",
+   "lines": 7
+  },
+  {
+   "file": "tests/test_urls.py",
+   "lines": 1
+  }
+ ],
+ "unsupported": [
+  {
+   "file": "docs/runbook-restore.md",
+   "lines": 54
+  },
+  {
+   "file": "scripts/check-backup.sh",
+   "lines": 7
+  },
+  {
+   "file": "static/css/rcj-pages.css",
+   "lines": 2
+  },
+  {
+   "file": "templates/activity/_record_cell.html",
+   "lines": 3
+  },
+  {
+   "file": "templates/activity/list.html",
+   "lines": 6
+  },
+  {
+   "file": "templates/badges/setup.html",
+   "lines": 2
+  },
+  {
+   "file": "templates/standings_pdf/export.html",
+   "lines": 2
+  }
+ ],
+ "calls": 85,
+ "cached": 19,
+ "frozen": 0,
+ "cost": 1.6454199999999994,
+ "created": "2026-12-20T01:58:26Z"
+}

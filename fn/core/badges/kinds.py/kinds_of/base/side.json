@@ -1,0 +1,39 @@
+{
+ "path": "core/badges/kinds.py",
+ "blob": "4c88adccbdfc9b02c795dfac5b1d52f85827137b",
+ "s": 72,
+ "e": 78,
+ "sig": "def kinds_of(tournament, *, artwork) -\u003e list[BadgeKind]",
+ "lines": {
+  "0": {
+   "s": 76,
+   "e": 77,
+   "deltaCode": "rows = BadgeKind.objects.filter(tournam…"
+  },
+  "0.0": {
+   "s": 76,
+   "e": 77,
+   "deltaCode": "rows = BadgeKind.objects.filter(tournam…"
+  },
+  "0.0.0": {
+   "s": 76,
+   "e": 77,
+   "deltaCode": "rows = BadgeKind.objects.filter(tournam…"
+  },
+  "1": {
+   "s": 78,
+   "e": 78,
+   "deltaCode": "return rows or seed_rows(tournament.pk)"
+  },
+  "1.0": {
+   "s": 78,
+   "e": 78,
+   "deltaCode": "return rows or seed_rows(tournament.pk)"
+  },
+  "1.0.0": {
+   "s": 78,
+   "e": 78,
+   "deltaCode": "return rows or seed_rows(tournament.pk)"
+  }
+ }
+}

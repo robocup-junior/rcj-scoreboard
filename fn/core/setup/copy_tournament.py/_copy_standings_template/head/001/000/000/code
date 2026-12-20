@@ -1,0 +1,3 @@
+    copy = StandingsTemplate(
+        tournament=target, filename=saved.filename, digest=saved.digest, box=deepcopy(saved.box)
+    )

@@ -1,0 +1,5 @@
+        copy = existing.get(kind.key) or BadgeKind(
+            tournament=target, key=kind.key, built_in=kind.built_in
+        )
+        copy.name, copy.colour, copy.order = kind.name, kind.colour, kind.order
+        copy.artwork_name = kind.artwork_name

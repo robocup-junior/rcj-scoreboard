@@ -1,0 +1,1 @@
+    pending = {copy.key: copy for copy in copies}

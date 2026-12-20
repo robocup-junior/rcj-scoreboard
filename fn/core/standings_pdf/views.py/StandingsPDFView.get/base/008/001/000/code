@@ -1,0 +1,1 @@
+                document = render_pdf(self.tournament.name, tables, **options)

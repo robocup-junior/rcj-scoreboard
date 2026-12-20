@@ -1,0 +1,2 @@
+            if not tournament_requested(now):
+                return

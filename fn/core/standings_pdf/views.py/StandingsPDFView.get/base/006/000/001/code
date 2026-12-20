@@ -1,0 +1,1 @@
+                messages.error(request, "The tournament has no saved template.")

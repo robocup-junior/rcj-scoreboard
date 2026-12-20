@@ -1,0 +1,1 @@
+            if pdf is not None:  # new files beside the old ones, which Activity still links

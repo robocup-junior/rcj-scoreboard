@@ -1,0 +1,3 @@
+            copy = pending.pop(key)
+            save(copy, copy.name)
+            report.add("badge kinds")

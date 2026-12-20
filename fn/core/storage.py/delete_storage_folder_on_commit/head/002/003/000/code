@@ -1,0 +1,1 @@
+            logger.warning("Failed to delete %s folder %r", label, folder, exc_info=True)

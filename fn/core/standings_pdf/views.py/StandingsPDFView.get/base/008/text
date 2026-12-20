@@ -1,0 +1,1 @@
+try render_pdf(tables, options) else return redirect

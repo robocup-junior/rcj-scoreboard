@@ -1,0 +1,226 @@
+{
+ "path": "core/standings_pdf/views.py",
+ "blob": "b5d6e8ff35c4789e945b5bc2a5ff8b2767ce72cc",
+ "s": 70,
+ "e": 108,
+ "sig": "def StandingsPDFView.get(self, request, **kwargs)",
+ "lines": {
+  "0": {
+   "s": 71,
+   "e": 72
+  },
+  "0.0": {
+   "s": 71,
+   "e": 72
+  },
+  "0.0.0": {
+   "s": 71,
+   "e": 72
+  },
+  "1": {
+   "s": 73,
+   "e": 75,
+   "deltaCode": "templates = StandingsTemplate.objects.f…"
+  },
+  "1.0": {
+   "s": 73,
+   "e": 73,
+   "deltaCode": "templates = StandingsTemplate.objects.f…"
+  },
+  "1.0.0": {
+   "s": 73,
+   "e": 73,
+   "deltaCode": "templates = StandingsTemplate.objects.f…"
+  },
+  "1.1": {
+   "s": 74,
+   "e": 75,
+   "deltaCode": "if mode not in (\"artwork\", \"branded\"):…"
+  },
+  "1.1.0": {
+   "s": 74,
+   "e": 74,
+   "deltaCode": "if mode not in (\"artwork\", \"branded\"):"
+  },
+  "1.1.1": {
+   "s": 75,
+   "e": 75,
+   "deltaCode": "templates = templates.defer(\"background…"
+  },
+  "10": {
+   "s": 102,
+   "e": 107
+  },
+  "10.0": {
+   "s": 102,
+   "e": 107
+  },
+  "10.0.0": {
+   "s": 102,
+   "e": 107
+  },
+  "11": {
+   "s": 108,
+   "e": 108
+  },
+  "11.0": {
+   "s": 108,
+   "e": 108
+  },
+  "11.0.0": {
+   "s": 108,
+   "e": 108
+  },
+  "2": {
+   "s": 76,
+   "e": 76,
+   "deltaCode": "saved = templates.first()"
+  },
+  "2.0": {
+   "s": 76,
+   "e": 76,
+   "deltaCode": "saved = templates.first()"
+  },
+  "2.0.0": {
+   "s": 76,
+   "e": 76,
+   "deltaCode": "saved = templates.first()"
+  },
+  "3": {
+   "s": 77,
+   "e": 78
+  },
+  "3.0": {
+   "s": 77,
+   "e": 78
+  },
+  "3.0.0": {
+   "s": 77,
+   "e": 78
+  },
+  "4": {
+   "s": 79,
+   "e": 81
+  },
+  "4.0": {
+   "s": 79,
+   "e": 81
+  },
+  "4.0.0": {
+   "s": 79,
+   "e": 81
+  },
+  "5": {
+   "s": 82,
+   "e": 82
+  },
+  "5.0": {
+   "s": 82,
+   "e": 82
+  },
+  "5.0.0": {
+   "s": 82,
+   "e": 82
+  },
+  "6": {
+   "s": 83,
+   "e": 85
+  },
+  "6.0": {
+   "s": 83,
+   "e": 85
+  },
+  "6.0.0": {
+   "s": 83,
+   "e": 83
+  },
+  "6.0.1": {
+   "s": 84,
+   "e": 84
+  },
+  "6.0.2": {
+   "s": 85,
+   "e": 85
+  },
+  "7": {
+   "s": 86,
+   "e": 88,
+   "deltaCode": "options = {}…"
+  },
+  "7.0": {
+   "s": 86,
+   "e": 88,
+   "deltaCode": "options = {}…"
+  },
+  "7.0.0": {
+   "s": 86,
+   "e": 86,
+   "deltaCode": "options = {}"
+  },
+  "7.0.1": {
+   "s": 87,
+   "e": 87,
+   "deltaCode": "if mode == \"branded\":"
+  },
+  "7.0.2": {
+   "s": 88,
+   "e": 88,
+   "deltaCode": "options = {\"background\": bytes(saved.ba…"
+  },
+  "8": {
+   "s": 89,
+   "e": 94,
+   "deltaCode": "try:"
+  },
+  "8.0": {
+   "s": 89,
+   "e": 89,
+   "deltaCode": "try:"
+  },
+  "8.0.0": {
+   "s": 89,
+   "e": 89,
+   "deltaCode": "try:"
+  },
+  "8.1": {
+   "s": 90,
+   "e": 90
+  },
+  "8.1.0": {
+   "s": 90,
+   "e": 90
+  },
+  "8.2": {
+   "s": 91,
+   "e": 94
+  },
+  "8.2.0": {
+   "s": 91,
+   "e": 91
+  },
+  "8.2.1": {
+   "s": 92,
+   "e": 92
+  },
+  "8.2.2": {
+   "s": 93,
+   "e": 94
+  },
+  "9": {
+   "s": 95,
+   "e": 101
+  },
+  "9.0": {
+   "s": 95,
+   "e": 101
+  },
+  "9.0.0": {
+   "s": 95,
+   "e": 96
+  },
+  "9.0.1": {
+   "s": 97,
+   "e": 101
+  }
+ }
+}

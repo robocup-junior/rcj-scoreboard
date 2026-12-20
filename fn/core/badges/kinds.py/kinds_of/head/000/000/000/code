@@ -1,0 +1,1 @@
+    return list(BadgeKind.objects.filter(tournament=tournament)) or seed_rows(tournament.pk)

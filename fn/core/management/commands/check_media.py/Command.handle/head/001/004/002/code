@@ -1,0 +1,2 @@
+                        missing += 1
+                        self.stdout.write(f"{model._meta.label}.{field.name} {pk}: {name}")

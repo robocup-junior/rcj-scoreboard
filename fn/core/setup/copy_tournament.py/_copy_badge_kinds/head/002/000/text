@@ -1,0 +1,1 @@
+copy = existing.get(kind.key) or BadgeKind(...)

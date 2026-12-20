@@ -1,0 +1,1 @@
+            kind.artwork_name = self.cleaned_data["artwork_file_name"]

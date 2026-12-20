@@ -1,0 +1,1 @@
+for folder, files in os.walk(media_root): copy files

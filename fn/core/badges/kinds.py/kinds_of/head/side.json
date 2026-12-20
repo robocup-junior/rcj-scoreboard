@@ -1,0 +1,24 @@
+{
+ "path": "core/badges/kinds.py",
+ "blob": "4dd6683fb945c79a9e3f0fe91c4357b1ebe2318f",
+ "s": 72,
+ "e": 75,
+ "sig": "def kinds_of(tournament) -\u003e list[BadgeKind]",
+ "lines": {
+  "0": {
+   "s": 75,
+   "e": 75,
+   "deltaCode": "return list(BadgeKind.objects.filter(to…"
+  },
+  "0.0": {
+   "s": 75,
+   "e": 75,
+   "deltaCode": "return list(BadgeKind.objects.filter(to…"
+  },
+  "0.0.0": {
+   "s": 75,
+   "e": 75,
+   "deltaCode": "return list(BadgeKind.objects.filter(to…"
+  }
+ }
+}

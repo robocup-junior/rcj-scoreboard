@@ -1,0 +1,1 @@
+if not owned(name, self.tournament.pk): throw

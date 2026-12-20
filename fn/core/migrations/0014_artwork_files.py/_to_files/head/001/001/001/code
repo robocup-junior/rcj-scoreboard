@@ -1,0 +1,3 @@
+        path = core.artwork_files.standings_path(template, "artwork.png")
+        name = default_storage.save(path, ContentFile(bytes(template.background)))
+        StandingsTemplate.objects.filter(pk=template.pk).update(background_file=name)

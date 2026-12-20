@@ -1,0 +1,1 @@
+update kind.artwork, artwork_name from png, remove_artwork

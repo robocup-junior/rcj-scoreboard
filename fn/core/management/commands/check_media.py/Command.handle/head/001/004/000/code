@@ -1,0 +1,1 @@
+                for pk, name in rows.values_list("pk", field.attname).iterator():

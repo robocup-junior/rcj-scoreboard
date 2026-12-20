@@ -1,0 +1,1 @@
+                options = {"background": bytes(saved.background), "box": _fractions(saved.box)}

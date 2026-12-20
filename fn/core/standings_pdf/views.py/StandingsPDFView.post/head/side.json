@@ -1,0 +1,294 @@
+{
+ "path": "core/standings_pdf/views.py",
+ "blob": "6157d84dc335f3e14ecab10c81ee382a75ecbfab",
+ "s": 115,
+ "e": 147,
+ "sig": "def StandingsPDFView.post(self, request, **kwargs)",
+ "lines": {
+  "0": {
+   "s": 116,
+   "e": 119,
+   "fixed": true
+  },
+  "0.0": {
+   "s": 116,
+   "e": 119,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 116,
+   "e": 119
+  },
+  "1": {
+   "s": 120,
+   "e": 125,
+   "fixed": true
+  },
+  "1.0": {
+   "s": 120,
+   "e": 120,
+   "fixed": true
+  },
+  "1.0.0": {
+   "s": 120,
+   "e": 120
+  },
+  "1.1": {
+   "s": 121,
+   "e": 123,
+   "fixed": true
+  },
+  "1.1.0": {
+   "s": 121,
+   "e": 121
+  },
+  "1.1.1": {
+   "s": 122,
+   "e": 123
+  },
+  "1.2": {
+   "s": 124,
+   "e": 124,
+   "fixed": true
+  },
+  "1.2.0": {
+   "s": 124,
+   "e": 124
+  },
+  "1.3": {
+   "s": 125,
+   "e": 125,
+   "fixed": true
+  },
+  "1.3.0": {
+   "s": 125,
+   "e": 125
+  },
+  "10": {
+   "s": 137,
+   "e": 139,
+   "deltaCode": "if pdf is None and not templates.filter…"
+  },
+  "10.0": {
+   "s": 137,
+   "e": 139,
+   "deltaCode": "if pdf is None and not templates.filter…"
+  },
+  "10.0.0": {
+   "s": 137,
+   "e": 139,
+   "deltaCode": "if pdf is None and not templates.filter…"
+  },
+  "11": {
+   "s": 140,
+   "e": 140,
+   "deltaCode": "saved = templates.first() or StandingsT…"
+  },
+  "11.0": {
+   "s": 140,
+   "e": 140,
+   "deltaCode": "saved = templates.first() or StandingsT…"
+  },
+  "11.0.0": {
+   "s": 140,
+   "e": 140,
+   "deltaCode": "saved = templates.first() or StandingsT…"
+  },
+  "12": {
+   "s": 141,
+   "e": 143,
+   "delta": [
+    "original.pdf",
+    "artwork.png"
+   ]
+  },
+  "12.0": {
+   "s": 141,
+   "e": 143,
+   "delta": [
+    "original.pdf",
+    "artwork.png"
+   ]
+  },
+  "12.0.0": {
+   "s": 141,
+   "e": 141,
+   "deltaCode": "if pdf is not None: # new files beside …"
+  },
+  "12.0.1": {
+   "s": 142,
+   "e": 143,
+   "delta": [
+    "original.pdf",
+    "artwork.png"
+   ]
+  },
+  "13": {
+   "s": 144,
+   "e": 145,
+   "delta": [
+    "saved.filename"
+   ]
+  },
+  "13.0": {
+   "s": 144,
+   "e": 145,
+   "delta": [
+    "saved.filename"
+   ]
+  },
+  "13.0.0": {
+   "s": 144,
+   "e": 145,
+   "delta": [
+    "saved.filename"
+   ]
+  },
+  "14": {
+   "s": 146,
+   "e": 146,
+   "fixed": true
+  },
+  "14.0": {
+   "s": 146,
+   "e": 146,
+   "fixed": true
+  },
+  "14.0.0": {
+   "s": 146,
+   "e": 146
+  },
+  "15": {
+   "s": 147,
+   "e": 147,
+   "fixed": true
+  },
+  "15.0": {
+   "s": 147,
+   "e": 147,
+   "fixed": true
+  },
+  "15.0.0": {
+   "s": 147,
+   "e": 147
+  },
+  "2": {
+   "s": 126,
+   "e": 127,
+   "fixed": true
+  },
+  "2.0": {
+   "s": 126,
+   "e": 127,
+   "fixed": true
+  },
+  "2.0.0": {
+   "s": 126,
+   "e": 127
+  },
+  "3": {
+   "s": 128,
+   "e": 128
+  },
+  "3.0": {
+   "s": 128,
+   "e": 128,
+   "fixed": true
+  },
+  "3.0.0": {
+   "s": 128,
+   "e": 128
+  },
+  "4": {
+   "s": 129,
+   "e": 129,
+   "deltaCode": "name, image, digest, pdf = _template_da…"
+  },
+  "4.0": {
+   "s": 129,
+   "e": 129,
+   "deltaCode": "name, image, digest, pdf = _template_da…"
+  },
+  "4.0.0": {
+   "s": 129,
+   "e": 129,
+   "deltaCode": "name, image, digest, pdf = _template_da…"
+  },
+  "5": {
+   "s": 130,
+   "e": 131
+  },
+  "5.0": {
+   "s": 130,
+   "e": 131,
+   "fixed": true
+  },
+  "5.0.0": {
+   "s": 130,
+   "e": 131
+  },
+  "6": {
+   "s": 132,
+   "e": 132
+  },
+  "6.0": {
+   "s": 132,
+   "e": 132,
+   "fixed": true
+  },
+  "6.0.0": {
+   "s": 132,
+   "e": 132
+  },
+  "7": {
+   "s": 133,
+   "e": 134,
+   "fixed": true
+  },
+  "7.0": {
+   "s": 133,
+   "e": 133,
+   "fixed": true
+  },
+  "7.0.0": {
+   "s": 133,
+   "e": 133
+  },
+  "7.1": {
+   "s": 134,
+   "e": 134,
+   "fixed": true
+  },
+  "7.1.0": {
+   "s": 134,
+   "e": 134
+  },
+  "8": {
+   "s": 135,
+   "e": 135,
+   "fixed": true
+  },
+  "8.0": {
+   "s": 135,
+   "e": 135,
+   "fixed": true
+  },
+  "8.0.0": {
+   "s": 135,
+   "e": 135
+  },
+  "9": {
+   "s": 136,
+   "e": 136
+  },
+  "9.0": {
+   "s": 136,
+   "e": 136,
+   "fixed": true
+  },
+  "9.0.0": {
+   "s": 136,
+   "e": 136
+  }
+ }
+}

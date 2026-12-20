@@ -1,0 +1,1 @@
+handle = default_storage.open(name), Http404 if missing

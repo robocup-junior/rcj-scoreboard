@@ -1,0 +1,1 @@
+            snapshot_media(Path(options["media_root"] or settings.MEDIA_ROOT), media)
