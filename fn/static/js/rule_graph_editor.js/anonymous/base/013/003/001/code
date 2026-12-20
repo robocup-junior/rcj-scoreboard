@@ -1,0 +1,4 @@
+          var remove = document.createElement("button");
+          remove.type = "button";
+          remove.className = "btn btn-sm btn-outline-danger ms-2";
+          remove.dataset.rgRemoveLink = problem.links[0];

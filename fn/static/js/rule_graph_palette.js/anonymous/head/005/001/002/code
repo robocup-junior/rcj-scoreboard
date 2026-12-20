@@ -1,0 +1,7 @@
+    body.appendChild(paragraph("In", help.inputs));
+    body.appendChild(paragraph("Out", help.output));
+    help.examples.forEach(function (example, index) {
+      body.appendChild(el("strong", "", help.examples.length > 1 ? "Example " + (index + 1) : "Example"));
+      body.appendChild(exampleTable(example));
+    });
+    tip.appendChild(summary);

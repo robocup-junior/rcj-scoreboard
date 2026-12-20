@@ -1,0 +1,11 @@
+    });
+    if (changes.length > CHANGE_LINES) {
+      var more = document.createElement("li");
+      more.textContent = "and " + (changes.length - CHANGE_LINES) + " more.";
+      bannerList.appendChild(more);
+    }
+    banner.hidden = !changes.length;
+    // Moving a node is not a change: the guard follows what the server counts.
+    if (changes.length) form.dataset.unsaved = "";
+    else delete form.dataset.unsaved;
+  }

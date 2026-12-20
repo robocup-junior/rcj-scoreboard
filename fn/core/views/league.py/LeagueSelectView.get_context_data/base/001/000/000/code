@@ -1,0 +1,9 @@
+        return super().get_context_data(
+            rows=rows,
+            custom_leagues=custom,
+            errors=list(errors),
+            wizard_mode=wizard.on_step(self.request, self.tournament, "leagues"),
+            wizard_preticked=bool(preticked),
+            template_label=self._template_label() if preticked else "",
+            **kwargs,
+        )

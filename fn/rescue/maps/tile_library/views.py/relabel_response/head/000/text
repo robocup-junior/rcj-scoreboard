@@ -1,0 +1,1 @@
+label = clean_label(existing_label or label), action

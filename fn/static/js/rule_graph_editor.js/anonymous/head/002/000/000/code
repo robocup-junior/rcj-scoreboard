@@ -1,0 +1,4 @@
+  var CHECK_DELAY = 200;
+  var CHANGE_LINES = 12;
+  var data = JSON.parse(dataEl.textContent);
+  var listeners = { change: [], problems: [], select: [], open: [] };

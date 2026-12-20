@@ -1,0 +1,4 @@
+    }).catch(function (error) {
+      if (mine === sequence) announce(error.message);
+    });
+  }

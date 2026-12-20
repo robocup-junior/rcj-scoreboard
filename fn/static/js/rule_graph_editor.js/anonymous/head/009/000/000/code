@@ -1,0 +1,10 @@
+    return fetch(form.dataset.rgEndpoint, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {
+        "X-CSRFToken": token ? token.value : "",
+        "X-Requested-With": "XMLHttpRequest",
+        Accept: "application/json, text/html",
+      },
+      body: body,
+    }).then(function (response) {

@@ -1,0 +1,1 @@
+result = mutator(RG.state.graph)

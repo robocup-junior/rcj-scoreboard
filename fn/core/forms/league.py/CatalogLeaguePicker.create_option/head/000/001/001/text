@@ -1,0 +1,1 @@
+text = format_html(text, row.also_called)

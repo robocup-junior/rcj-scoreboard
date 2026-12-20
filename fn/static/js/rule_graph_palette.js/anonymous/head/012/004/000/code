@@ -1,0 +1,3 @@
+      var box = el("span", "rg-chipbox");
+      box.appendChild(button);
+      var tip = RG.helpTip(type);

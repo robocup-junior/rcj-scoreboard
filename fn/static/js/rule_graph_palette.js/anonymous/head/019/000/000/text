@@ -1,0 +1,1 @@
+RG.addNode(type, toGraph(clientX, clientY))

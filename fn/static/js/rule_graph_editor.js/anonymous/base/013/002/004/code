@@ -1,0 +1,1 @@
+          if (problem.links && problem.links.length) button.dataset.link = problem.links[0];

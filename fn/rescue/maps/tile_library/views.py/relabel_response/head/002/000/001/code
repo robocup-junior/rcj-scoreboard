@@ -1,0 +1,7 @@
+        add = action == "label_add"
+        changed = library.relabel(designs, label, add=add)
+        messages.success(
+            request,
+            f"{'Added' if add else 'Removed'} the label {label} "
+            f"{'to' if add else 'from'} {changed} tile{'s' if changed != 1 else ''}.",
+        )

@@ -1,0 +1,6 @@
+      });
+    }
+    announce(problems.length ? problems.length + " problem" + (problems.length === 1 ? "" : "s") : "No problems");
+    if (jump) jump.disabled = !problems.length;
+    if (arrow) arrow.hidden = !problems.length;
+  }

@@ -1,0 +1,3 @@
+      var tr = el("tr", example.total && index === example.rows.length - 1 ? "fw-bold" : "");
+      row.forEach(function (text) { tr.appendChild(el("td", "", text)); });
+      tbody.appendChild(tr);

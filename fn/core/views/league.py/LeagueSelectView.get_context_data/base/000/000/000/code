@@ -1,0 +1,2 @@
+        preticked = self._template_ticks() if ticked is None else None
+        rows, custom = _picker_rows(self.tournament, ticked if preticked is None else preticked)

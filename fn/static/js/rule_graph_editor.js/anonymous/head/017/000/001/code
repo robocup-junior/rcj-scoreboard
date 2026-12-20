@@ -1,0 +1,3 @@
+      var item = document.createElement("li");
+      item.textContent = text;
+      bannerList.appendChild(item);

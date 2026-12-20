@@ -1,0 +1,4 @@
+  RG.on = function (name, fn) {
+    if (!listeners[name]) throw new Error("RuleGraph has no event " + name);
+    listeners[name].push(fn);
+  };

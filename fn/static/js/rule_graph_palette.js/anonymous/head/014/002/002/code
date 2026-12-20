@@ -1,0 +1,3 @@
+    item.appendChild(swatch);
+    item.appendChild(document.createTextNode(linkTypes[type].label));
+    legend.appendChild(item);

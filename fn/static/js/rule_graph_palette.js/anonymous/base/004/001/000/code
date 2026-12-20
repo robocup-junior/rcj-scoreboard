@@ -1,0 +1,2 @@
+  // The "i" button of a kind of node: a <details> (docs/DESIGN.md .info-tip) with the kind's help.
+  RG.helpTip = function (type) {

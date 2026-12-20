@@ -1,0 +1,1 @@
+  RG.select = function (kind, id, add, mode) {

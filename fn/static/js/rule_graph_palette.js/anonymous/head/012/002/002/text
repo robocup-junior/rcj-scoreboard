@@ -1,0 +1,1 @@
+describe button by blurb, click calls RG.addNode(type)

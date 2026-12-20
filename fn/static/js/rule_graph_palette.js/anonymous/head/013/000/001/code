@@ -1,0 +1,3 @@
+      var there = RG.state.graph.nodes.some(function (n) { return n.type === f.type; });
+      f.button.disabled = there;
+      f.button.title = there ? "The graph already has its " + types[f.type].label.toLowerCase() : types[f.type].blurb;

@@ -1,0 +1,6 @@
+  function paragraph(title, text) {
+    var p = el("p", "mb-2");
+    p.appendChild(el("strong", "", title + ": "));
+    p.appendChild(document.createTextNode(text));
+    return p;
+  }

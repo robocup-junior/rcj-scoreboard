@@ -1,0 +1,1 @@
+    var element = document.getElementById("rg-" + last.kind + "-" + last.id);

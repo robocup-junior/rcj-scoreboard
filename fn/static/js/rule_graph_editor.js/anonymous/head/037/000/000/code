@@ -1,0 +1,2 @@
+  // ---- leaving with unsaved changes --------------------------------------------------------
+  form.addEventListener("submit", function () { submitting = true; });

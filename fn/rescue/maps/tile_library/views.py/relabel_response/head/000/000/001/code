@@ -1,0 +1,1 @@
+    label = clean_label(request.POST.get("existing_label") or request.POST.get("label"))

@@ -1,0 +1,4 @@
+    remember(RG.state.graph);
+    writeField();
+    form.dataset.unsaved = "";
+    emit("change", RG.state.graph);

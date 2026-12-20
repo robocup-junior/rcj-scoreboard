@@ -1,0 +1,22 @@
+  var RG = {
+    state: {
+      graph: parse(field.value),
+      selection: { kind: null, id: "" },
+      selected: [],
+      problems: data.problems || [],
+      ports: data.ports || {},
+      rowNodes: data.rowNodes || [], // the nodes whose output is a value per row: their links are Rows
+      summaries: data.summaries || {},
+      typeLines: data.typeLines || {},
+    },
+    palette: data.palette || { groups: [], types: {}, linkTypes: {} },
+    DRAG_AFTER: 4, // px a pointer moves before a press becomes a drag
+    findNode: function (graph, id) {
+      for (var i = 0; i < graph.nodes.length; i += 1) if (graph.nodes[i].id === id) return graph.nodes[i];
+      return null;
+    },
+    plural: function (n, word) {
+      return n + " " + word + (n === 1 ? "" : "s");
+    },
+  };
+  window.RuleGraph = RG;

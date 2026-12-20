@@ -1,0 +1,2 @@
+        option = super().create_option(name, value, text, selected, index, subindex, attrs)
+        option["attrs"].update(id=f"league-{value}", disabled=row.disabled)

@@ -1,0 +1,4 @@
+  RG.open = function (kind, id, field, mode) {
+    RG.select(kind, id);
+    emit("open", { kind: kind, id: id, field: field || "", mode: mode || "" });
+  };

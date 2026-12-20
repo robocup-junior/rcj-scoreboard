@@ -1,0 +1,1 @@
+RG.open = (kind, id, field, mode)

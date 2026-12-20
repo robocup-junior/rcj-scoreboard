@@ -1,0 +1,2 @@
+  var banner = form.querySelector("[data-rg-changes]");
+  var bannerList = form.querySelector("[data-rg-changes-list]");

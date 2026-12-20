@@ -1,0 +1,2 @@
+  // ---- drop a button on the canvas ------------------------------------------------------------------
+  canvas.addEventListener("dragover", function (ev) {

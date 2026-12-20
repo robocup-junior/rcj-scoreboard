@@ -1,0 +1,2 @@
+        row = label
+        text = format_html("<strong>{}</strong> — {}", row.abbrev, row.name)

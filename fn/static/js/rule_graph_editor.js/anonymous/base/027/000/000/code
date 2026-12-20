@@ -1,0 +1,1 @@
+      var link = event.target.closest("a[data-rg-node], a[data-rg-link]");

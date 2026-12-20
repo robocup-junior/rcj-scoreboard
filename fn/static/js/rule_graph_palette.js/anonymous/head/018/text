@@ -1,0 +1,1 @@
+type = getData(MIME), return if !types[type]

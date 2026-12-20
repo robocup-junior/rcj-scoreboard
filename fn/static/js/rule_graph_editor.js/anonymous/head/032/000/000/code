@@ -1,0 +1,2 @@
+  // The toolbar's "N problems" button takes the keyboard to the Problems card under the canvas (when there is one).
+  if (jump) {

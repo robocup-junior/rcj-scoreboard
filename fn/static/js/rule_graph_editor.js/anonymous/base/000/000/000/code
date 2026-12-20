@@ -1,0 +1,4 @@
+  "use strict";
+  var form = document.querySelector("form[data-rg-editor]");
+  var field = document.getElementById("rg-graph");
+  var dataEl = document.getElementById("rg-data");

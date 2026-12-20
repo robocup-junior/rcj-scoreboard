@@ -1,0 +1,1 @@
+if MIME not in ev.dataTransfer.types: return

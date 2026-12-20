@@ -1,0 +1,12 @@
+  // The Problems card exists only while there is a problem: the page renders it then, the script clones it from the
+  // <template> when the first one appears, and hides it again when the last is fixed.
+  function problemList(wanted) {
+    var found = document.querySelector("[data-rg-problems]");
+    if (!found && wanted && template) {
+      template.parentNode.insertBefore(document.importNode(template.content, true), template);
+      found = document.querySelector("[data-rg-problems]");
+    }
+    var card = document.getElementById("rg-problems-card");
+    if (card) card.hidden = !wanted;
+    return found;
+  }

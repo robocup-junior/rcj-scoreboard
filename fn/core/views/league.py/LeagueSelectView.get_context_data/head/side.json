@@ -1,0 +1,75 @@
+{
+ "path": "core/views/league.py",
+ "blob": "4d7fe8d51c61731a27f324ac4f2aac3eee94d7cf",
+ "s": 819,
+ "e": 836,
+ "sig": "def LeagueSelectView.get_context_data(self, ticked, errors, **kwargs)",
+ "lines": {
+  "0": {
+   "s": 820,
+   "e": 821
+  },
+  "0.0": {
+   "s": 820,
+   "e": 821
+  },
+  "0.0.0": {
+   "s": 820,
+   "e": 821
+  },
+  "1": {
+   "s": 822,
+   "e": 824,
+   "delta": [
+    "row.entry.abbrev",
+    "rows",
+    "Leagues"
+   ]
+  },
+  "1.0": {
+   "s": 822,
+   "e": 824,
+   "delta": [
+    "row.entry.abbrev",
+    "rows",
+    "Leagues"
+   ]
+  },
+  "1.0.0": {
+   "s": 822,
+   "e": 824,
+   "delta": [
+    "row.entry.abbrev",
+    "rows",
+    "Leagues"
+   ]
+  },
+  "2": {
+   "s": 825,
+   "e": 836,
+   "delta": [
+    "row.checked",
+    "row.entry.abbrev",
+    "league_picker"
+   ]
+  },
+  "2.0": {
+   "s": 825,
+   "e": 836,
+   "delta": [
+    "row.checked",
+    "row.entry.abbrev",
+    "league_picker"
+   ]
+  },
+  "2.0.0": {
+   "s": 825,
+   "e": 836,
+   "delta": [
+    "row.checked",
+    "row.entry.abbrev",
+    "league_picker"
+   ]
+  }
+ }
+}

@@ -1,0 +1,2 @@
+          remove.textContent = "Remove link";
+          item.appendChild(remove);

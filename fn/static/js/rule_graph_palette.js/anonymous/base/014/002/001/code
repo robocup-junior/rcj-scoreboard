@@ -1,0 +1,4 @@
+    var item = document.createElement("li");
+    var swatch = el("span", "rg-swatch" + (/_rows$/.test(type) ? " is-rows" : ""), "");
+    swatch.style.setProperty("--c", linkTypes[type].color);
+    swatch.setAttribute("aria-hidden", "true");

@@ -1,0 +1,1 @@
+RG = {state, palette, findNode, plural}, remember graph, RG.on, RG.state.graph

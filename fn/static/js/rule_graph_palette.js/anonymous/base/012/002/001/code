@@ -1,0 +1,4 @@
+      button.style.setProperty("--c", types[type].color);
+      button.title = types[type].blurb;
+      var blurb = el("span", "visually-hidden", types[type].blurb);
+      blurb.id = "rg-blurb-" + type;

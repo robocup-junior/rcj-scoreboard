@@ -1,0 +1,3 @@
+  // A graph has exactly one Final score: its button waits until the node is gone.
+  function syncFinals() {
+    finals.forEach(function (f) {

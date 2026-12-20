@@ -1,0 +1,1 @@
+return fetch(rgEndpoint, request) payload, throw if not ok

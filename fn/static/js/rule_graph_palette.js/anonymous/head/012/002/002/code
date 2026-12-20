@@ -1,0 +1,2 @@
+      button.setAttribute("aria-describedby", blurb.id);
+      button.addEventListener("click", function () { RG.addNode(type); });

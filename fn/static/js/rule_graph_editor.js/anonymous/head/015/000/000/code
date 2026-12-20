@@ -1,0 +1,8 @@
+  function renderProblems() {
+    var problems = RG.state.problems.slice().sort(function (a, b) {
+      return (a.level !== "error") - (b.level !== "error");
+    });
+    var list = problemList(problems.length > 0);
+    if (list) {
+      list.textContent = "";
+      problems.forEach(function (problem) {

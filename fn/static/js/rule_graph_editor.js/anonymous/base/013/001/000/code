@@ -1,0 +1,3 @@
+        var item = document.createElement("li");
+        item.className = "rg-problem is-" + problem.level;
+        item.dataset.level = problem.level;

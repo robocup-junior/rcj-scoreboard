@@ -1,0 +1,1 @@
+  canvas.addEventListener("drop", function (ev) {

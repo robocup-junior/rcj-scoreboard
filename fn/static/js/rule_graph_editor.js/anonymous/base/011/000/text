@@ -1,0 +1,1 @@
+.catch(announce error.message if latest)

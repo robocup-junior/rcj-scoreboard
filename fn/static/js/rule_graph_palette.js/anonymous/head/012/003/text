@@ -1,0 +1,1 @@
+on button dragstart set drag data to type

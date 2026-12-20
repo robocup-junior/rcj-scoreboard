@@ -1,0 +1,1 @@
+el(tag, cls, text) = create element with class and text

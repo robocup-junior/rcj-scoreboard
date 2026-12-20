@@ -1,0 +1,3 @@
+  function emit(name, payload) {
+    listeners[name].forEach(function (fn) { fn(payload); });
+  }

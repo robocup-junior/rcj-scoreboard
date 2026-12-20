@@ -1,0 +1,1 @@
+type = ev.dataTransfer.getData(MIME)

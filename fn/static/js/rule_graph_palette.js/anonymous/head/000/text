@@ -1,0 +1,1 @@
+RG, canvas, host = ..., return if !RG.view

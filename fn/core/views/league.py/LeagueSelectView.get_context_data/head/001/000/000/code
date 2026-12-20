@@ -1,0 +1,3 @@
+        picker = CatalogLeaguePicker(
+            choices=[(row.entry.abbrev, row) for row in rows], label="Leagues"
+        )

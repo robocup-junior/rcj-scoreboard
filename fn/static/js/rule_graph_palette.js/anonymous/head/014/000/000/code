@@ -1,0 +1,5 @@
+  // ---- the legend of the link colours --------------------------------------------------------------
+  // At the bottom of the palette: the kinds of link this graph's catalogue can make (the server lists them).
+  var legendBox = el("div", "rg-pgroup rg-legend-box", "");
+  legendBox.appendChild(el("h3", "rg-palette-title", "Links"));
+  var legend = el("ul", "rg-legend list-unstyled", "");

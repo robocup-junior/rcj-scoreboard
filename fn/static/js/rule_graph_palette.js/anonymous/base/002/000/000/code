@@ -1,0 +1,9 @@
+  function exampleTable(example) {
+    var wrap = el("div", "rg-example");
+    wrap.appendChild(el("p", "mb-1", example.steps));
+    var table = el("table", "table table-sm table-borderless mb-2");
+    var head = el("tr", "");
+    example.head.forEach(function (text) { head.appendChild(el("th", "", text)); });
+    var thead = el("thead", ""); thead.appendChild(head); table.appendChild(thead);
+    var tbody = el("tbody", "");
+    example.rows.forEach(function (row, index) {

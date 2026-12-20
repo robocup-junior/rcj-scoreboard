@@ -1,0 +1,1 @@
+if !row.entry.selectable and !row.league:

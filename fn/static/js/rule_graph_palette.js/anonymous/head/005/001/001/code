@@ -1,0 +1,4 @@
+    summary.title = label;
+    var body = el("div", "info-tip-body rg-info");
+    body.appendChild(el("strong", "", types[type].label));
+    body.appendChild(el("p", "mb-2", help.what));

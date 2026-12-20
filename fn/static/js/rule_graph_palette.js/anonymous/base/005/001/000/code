@@ -1,0 +1,4 @@
+    var label = "About " + types[type].label;
+    var tip = el("details", "info-tip");
+    var summary = el("summary", "", "i");
+    summary.setAttribute("aria-label", label);

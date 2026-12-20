@@ -1,0 +1,4 @@
+  var MIME = "application/x-rg-node-type";
+  var types = (RG.palette && RG.palette.types) || {};
+  var linkTypes = (RG.palette && RG.palette.linkTypes) || {};
+  var finals = []; // {button, type}: kinds a graph holds exactly one of

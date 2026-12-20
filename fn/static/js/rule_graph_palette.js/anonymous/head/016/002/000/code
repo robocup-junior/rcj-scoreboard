@@ -1,0 +1,2 @@
+    ev.preventDefault(); // this is a drop target for palette buttons only
+    ev.dataTransfer.dropEffect = "copy";

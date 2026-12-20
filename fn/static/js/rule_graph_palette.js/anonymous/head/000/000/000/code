@@ -1,0 +1,4 @@
+  "use strict";
+  var RG = window.RuleGraph;
+  var canvas = document.querySelector("[data-rg-canvas]");
+  var host = document.querySelector("[data-rg-palette]");

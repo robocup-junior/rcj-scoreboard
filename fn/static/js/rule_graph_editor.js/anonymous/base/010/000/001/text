@@ -1,0 +1,1 @@
+RG.state.typeLines = result.type_lines || {}

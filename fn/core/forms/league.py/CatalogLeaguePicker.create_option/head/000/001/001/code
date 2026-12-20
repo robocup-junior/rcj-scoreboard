@@ -1,0 +1,5 @@
+            text = format_html(
+                '{} <span class="small text-muted">&middot; also called {}</span>',
+                text,
+                row.also_called,
+            )

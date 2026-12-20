@@ -1,0 +1,1 @@
+help = types[type].help, return null if !help

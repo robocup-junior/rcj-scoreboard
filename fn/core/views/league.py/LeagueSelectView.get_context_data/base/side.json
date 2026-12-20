@@ -1,0 +1,33 @@
+{
+ "path": "core/views/league.py",
+ "blob": "ab393a32e27f2fe57c1931e6f96e6ae1df0cdc56",
+ "s": 819,
+ "e": 830,
+ "sig": "def LeagueSelectView.get_context_data(self, ticked, errors, **kwargs)",
+ "lines": {
+  "0": {
+   "s": 820,
+   "e": 821
+  },
+  "0.0": {
+   "s": 820,
+   "e": 821
+  },
+  "0.0.0": {
+   "s": 820,
+   "e": 821
+  },
+  "1": {
+   "s": 822,
+   "e": 830
+  },
+  "1.0": {
+   "s": 822,
+   "e": 830
+  },
+  "1.0.0": {
+   "s": 822,
+   "e": 830
+  }
+ }
+}

@@ -1,0 +1,1 @@
+    if (Array.prototype.indexOf.call(ev.dataTransfer.types, MIME) === -1) return;

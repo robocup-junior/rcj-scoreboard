@@ -1,0 +1,4 @@
+      openTips.forEach(function (other) { if (other !== tip) other.open = false; });
+      openTips = openTips.filter(function (other) { return other.open; });
+      openTips.push(tip);
+      body.style.left = body.style.right = ""; // flip to the other side when it would leave the window

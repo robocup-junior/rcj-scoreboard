@@ -1,0 +1,4 @@
+      RG.state.typeLines = result.type_lines || {};
+      renderProblems();
+      renderChanges(result.changes || []);
+      emit("problems", RG.state);

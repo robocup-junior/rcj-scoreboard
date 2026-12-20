@@ -1,0 +1,1 @@
+body.style left, right = auto, 0 if overflowing

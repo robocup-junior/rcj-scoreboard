@@ -1,0 +1,4 @@
+      RG.state.problems = result.problems || [];
+      RG.state.ports = result.ports || {};
+      RG.state.rowNodes = result.row_nodes || [];
+      RG.state.summaries = result.summaries || {};

@@ -1,0 +1,2 @@
+        // A missing port leaves no wire on the canvas to select and remove.
+        if (problem.code === "port-missing") {

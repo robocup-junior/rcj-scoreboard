@@ -1,0 +1,2 @@
+      var rest = chosen.filter(function (item) { return item.kind !== kind || item.id !== id; });
+      chosen = rest.length === chosen.length ? chosen.concat({ kind: kind, id: id }) : rest;

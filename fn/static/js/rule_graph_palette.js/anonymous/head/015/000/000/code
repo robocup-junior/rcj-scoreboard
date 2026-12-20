@@ -1,0 +1,2 @@
+  legendBox.appendChild(legend);
+  host.appendChild(legendBox);

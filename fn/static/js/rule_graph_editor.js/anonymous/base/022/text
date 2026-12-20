@@ -1,0 +1,1 @@
+RG.select = (kind, id, add, mode): RG.setSelection(chosen, mode)

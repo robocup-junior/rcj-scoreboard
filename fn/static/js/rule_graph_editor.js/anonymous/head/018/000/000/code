@@ -1,0 +1,2 @@
+  // ---- selection and the problem list ------------------------------------------------------
+  RG.setSelection = function (items, mode) {

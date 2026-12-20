@@ -1,0 +1,2 @@
+      list.focus({ preventScroll: true });
+      list.scrollIntoView({ block: "nearest", behavior: "instant" });

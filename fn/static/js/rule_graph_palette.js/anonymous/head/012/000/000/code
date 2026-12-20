@@ -1,0 +1,4 @@
+    var box = el("div", "rg-pgroup");
+    box.setAttribute("role", "group");
+    var title = el("h3", "rg-palette-title", group);
+    title.id = "rg-palette-group-" + index;

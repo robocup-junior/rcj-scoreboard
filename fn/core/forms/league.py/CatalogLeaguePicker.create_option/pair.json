@@ -1,0 +1,48 @@
+{
+ "file": "core/forms/league.py",
+ "fn": "CatalogLeaguePicker.create_option",
+ "rule3": "fn",
+ "status": "new",
+ "fallbacks": [],
+ "ruleMisses": [],
+ "added": [
+  98,
+  99,
+  100,
+  101,
+  102,
+  103,
+  104,
+  105,
+  106,
+  107,
+  108,
+  109,
+  110,
+  111,
+  112,
+  113,
+  114,
+  115,
+  116,
+  117
+ ],
+ "deleted": [],
+ "hunks": [
+  {
+   "os": 94,
+   "oc": 0,
+   "ns": 95,
+   "nc": 25
+  }
+ ],
+ "h2b": {},
+ "p2b": {},
+ "aligned": [],
+ "stats": {
+  "calls": 4,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.04581
+ }
+}

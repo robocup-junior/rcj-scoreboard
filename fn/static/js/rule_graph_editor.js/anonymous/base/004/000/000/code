@@ -1,0 +1,3 @@
+  function writeField() {
+    field.value = JSON.stringify(RG.state.graph);
+  }

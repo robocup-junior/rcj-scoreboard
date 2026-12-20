@@ -1,0 +1,2 @@
+        var error = new Error((payload && payload.error) || "The editor could not do that. Try again.");
+        error.payload = payload;

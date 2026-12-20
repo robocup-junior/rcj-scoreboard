@@ -1,0 +1,671 @@
+{
+  "version": "upper-v1",
+  "prompts": "d1287f21bd39",
+  "pr": [
+    {
+      "src": "PR title",
+      "text": "fix: repair nightly route checks and use shared pick lists"
+    }
+  ],
+  "intro": "This PR repairs nightly route checks, moves four kinds of choice to shared pick lists, and renames the badge color label.",
+  "sources": [
+    {
+      "id": "S1",
+      "name": "PR title",
+      "text": "fix: repair nightly route checks and use shared pick lists"
+    },
+    {
+      "id": "S2",
+      "name": "PR description",
+      "text": "## Summary\n\n```diff\n- Ranking graph lists accept POST but return 404\n+ Lists accept reads. The editors still handle changes.\n- The sweep expects a login redirect on POST /metrics/\n+ It checks for 405 before authentication.\n- The badge check posts an empty form\n+ It requests a PDF and checks that no records changed.\n```\n\nThe navigation check now follows Rescue map tabs and starts with an unused badge kind. The badge, league, font and tile controls use shared pick lists. The wording fixes include the badge color label in the activity log.\n\n## Evidence\n\n**Before:** 54 sweep failures on the head merged in #689.\n\n**After:** The affected sweeps on this branch had 103 passes, 37 expected failures and no unexpected failures. Another 503 related tests passed. Ruff, formatting, file size and migration checks passed. I also ran 156 browser tests with these fixes and the consent link applied together on #724. All passed. These were targeted runs, not a full nightly rerun.\n\n## Merge Danger\n\n**Door:** Two-way, through a forward migration. The color label and validator message change, not the database column or its values.\n\n**Blast Radius:** Shared. The pick list script serves other pages too.\n\nBoth this branch and #691 have a core migration numbered 0008. Land #691 first, then renumber this migration and point it at the latest core migration on main before merging."
+    },
+    {
+      "id": "S3",
+      "name": "commit e32c5d6",
+      "text": "fix: repair nightly route checks and use shared pick lists\n\nCheck the read-only ranking and metrics routes, submit a valid badge request and follow Rescue map links. Use the shared controls for league, badge, font and tile choices.\n\nUse the glossary labels on screen and in the export. The badge field keeps its database name."
+    }
+  ],
+  "fns": [
+    {
+      "id": "F1",
+      "file": "core/forms/league.py",
+      "fn": "CatalogLeaguePicker.create_option",
+      "status": "new"
+    },
+    {
+      "id": "F2",
+      "file": "core/views/league.py",
+      "fn": "LeagueSelectView.get_context_data"
+    },
+    {
+      "id": "F3",
+      "file": "rescue/maps/tile_library/views.py",
+      "fn": "relabel_response"
+    },
+    {
+      "id": "F4",
+      "file": "static/js/rule_graph_editor.js",
+      "fn": "anonymous"
+    },
+    {
+      "id": "F5",
+      "file": "static/js/rule_graph_palette.js",
+      "fn": "anonymous"
+    }
+  ],
+  "misses": [
+    "`BadgeKind.colour` is not in the code",
+    "`choices=[(row.entry.abbrev, row) ...]` is not in the code",
+    "`tournament:entry_withdraw` is not in the code",
+    "no citation: \"In short: this PR repairs nightly route checks, moves league, badge, f\" — end it with the level-1 entries, diff lines or sources it rests on",
+    "no citation: \"Other wording moves to US spelling or glossary terms:\" — end it with the level-1 entries, diff lines or sources it rests on",
+    "no citation: \"The same pick list replaces other controls:\" — end it with the level-1 entries, diff lines or sources it rests on",
+    "no citation: \"The shared script `picklist.js` changes in three ways:\" — end it with the level-1 entries, diff lines or sources it rests on",
+    "no citation: \"`relabel_response` read the label only from the `label` POST value.\" — end it with the level-1 entries, diff lines or sources it rests on"
+  ],
+  "kind": "summary",
+  "summary": {
+    "intro": {
+      "kind": "text",
+      "text": "This PR repairs nightly route checks, moves four kinds of choice to shared pick lists, and renames the badge color label.",
+      "cites": [
+        {
+          "source": "S1"
+        },
+        {
+          "source": "S2"
+        }
+      ]
+    },
+    "sections": [
+      {
+        "kind": "theme",
+        "heading": "Ranking graph lists accept reads only, and the sweeps expect that",
+        "lines": [
+          {
+            "kind": "before",
+            "text": "`ScoringGraphListMixin` set no list of allowed HTTP methods.",
+            "cites": [
+              {
+                "path": "documents/graphs/tab.py",
+                "start": 257,
+                "end": 260
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "it sets `http_method_names` to `get`, `head` and `options`, with a comment that only the league editor takes graph POSTs.",
+            "cites": [
+              {
+                "path": "documents/graphs/tab.py",
+                "start": 257,
+                "end": 261
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The PR description puts the intent this way: \"Lists accept reads. The editors still handle changes.\"",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The archive-lock test moves `soccer:ranking_graph` and `rescue:ranking_graph` from the `LOCKED` set to the `READ_ONLY` set.",
+            "cites": [
+              {
+                "path": "core/tests/test_archive_lock.py",
+                "start": 152,
+                "end": 372
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The access-matrix test now expects status 405 for a POST to the `metrics` route, because `require_safe` rejects writes before the credential check.",
+            "cites": [
+              {
+                "path": "core/tests/test_access_matrix.py",
+                "start": 473,
+                "end": 480
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The authors describe this as: \"It checks for 405 before authentication.\"",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The badge print check submits a real request",
+        "lines": [
+          {
+            "kind": "before",
+            "text": "the archive-lock write test posted an empty form for every public write. It expected 302, or 423 when archived.",
+            "cites": [
+              {
+                "path": "core/tests/test_archive_lock_writes.py",
+                "start": 231,
+                "end": 282
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "for `tournament:team_badges_pdf` it posts `picks`, `badge_width`, `badge_height` and `one_per_page`. It expects a 200 response with the content type `application/pdf` and no changed files, whether or not the tournament is archived.",
+            "cites": [
+              {
+                "path": "core/tests/test_archive_lock_writes.py",
+                "start": 258,
+                "end": 281
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The authors say the check now \"requests a PDF and checks that no records changed.\"",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The unused `_FORM_PAGES` set is removed.",
+            "cites": [
+              {
+                "path": "core/tests/test_archive_lock_writes.py",
+                "start": 231,
+                "end": 234
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The badge color label changes, with a migration",
+        "lines": [
+          {
+            "kind": "before",
+            "text": "the `colour` field of `BadgeKind` had no display name, and the validator message read \"Use a colour like #1f6fb2.\"",
+            "cites": [
+              {
+                "path": "core/badges/models.py",
+                "start": 16,
+                "end": 42
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "the field has the label `\"color\"` and the validator message reads \"Use a color like #1f6fb2.\"",
+            "cites": [
+              {
+                "path": "core/badges/models.py",
+                "start": 16,
+                "end": 42
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The migration `0008_badge_color_label.py` alters the field to carry this label and message. It depends on `0007_application_flow`.",
+            "cites": [
+              {
+                "path": "core/migrations/0008_badge_color_label.py",
+                "start": 1,
+                "end": 19
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The PR description says: \"The color label and validator message change, not the database column or its values.\"",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Other wording moves to US spelling or glossary terms:"
+          },
+          {
+            "kind": "item",
+            "text": "The badge form help text now says \"color\", and the `line2` help text now says \"a role or title\".",
+            "cites": [
+              {
+                "path": "core/forms/badges.py",
+                "start": 70,
+                "end": 148
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The legend's `aria-label` in the rule graph palette now reads \"Link colors\".",
+            "cites": [
+              {
+                "fn": "F5",
+                "entry": 14
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Some strings in the tournament export and a few templates are reworded.",
+            "cites": [
+              {
+                "path": "core/setup/tournament_export.py",
+                "start": 72,
+                "end": 142
+              },
+              {
+                "path": "templates/soccer/match_note_review.html",
+                "start": 41,
+                "end": 48
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "League, badge, font and tile choices use shared pick lists",
+        "lines": [
+          {
+            "kind": "before",
+            "text": "the league selection page rendered a hand-made checkbox list from `rows`, and the context carried `rows`, `custom`, `errors` and the wizard flag.",
+            "cites": [
+              {
+                "path": "templates/league/select.html",
+                "start": 50,
+                "end": 77
+              },
+              {
+                "fn": "F2",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "the view builds a `CatalogLeaguePicker` and passes its rendered output to the template as `league_picker`. The template keeps only the hidden `shown` and `removable` inputs and then prints the picker.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 1
+              },
+              {
+                "fn": "F2",
+                "entry": 2
+              },
+              {
+                "path": "templates/league/select.html",
+                "start": 50,
+                "end": 63
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`CatalogLeaguePicker` is a new `PickList` subclass. It builds each option's text from the league abbreviation and name, adds the \"also called\" note and a \"coming soon\" pill, and sets `id` and `disabled`. When a row has a note, it also links the note with `aria-describedby`.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 0
+              },
+              {
+                "fn": "F1",
+                "entry": 1
+              },
+              {
+                "fn": "F1",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The same pick list replaces other controls:"
+          },
+          {
+            "kind": "item",
+            "text": "The `kind` field of `CustomBadgeForm` now uses `PickList(single=True, label=\"Kind\")`.",
+            "cites": [
+              {
+                "path": "core/forms/badges.py",
+                "start": 137,
+                "end": 139
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The font choice on the print-signs page now uses a `picklist` tag instead of a `select`.",
+            "cites": [
+              {
+                "path": "templates/standings_pdf/signs.html",
+                "start": 1,
+                "end": 27
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The tile bulk bar now offers an `existing_label` pick list, shown when `label_choices` is not empty. The free-text `label` input is revealed only when that list has no value.",
+            "cites": [
+              {
+                "path": "templates/rescue/_tile_bulk_bar.html",
+                "start": 1,
+                "end": 17
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "`relabel_response` read the label only from the `label` POST value.",
+            "cites": [
+              {
+                "path": "rescue/maps/tile_library/views.py",
+                "start": 80,
+                "end": 83
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "it reads `existing_label` first and falls back to `label`.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 0
+              },
+              {
+                "path": "rescue/maps/tile_library/views.py",
+                "start": 80,
+                "end": 83
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The shared script `picklist.js` changes in three ways:"
+          },
+          {
+            "kind": "item",
+            "text": "It fires a new `picklist:search` event after the search input filters the rows, and `add_events.js` listens for that event.",
+            "cites": [
+              {
+                "path": "static/js/picklist.js",
+                "start": 40,
+                "end": 258
+              },
+              {
+                "path": "static/js/add_events.js",
+                "start": 302,
+                "end": 305
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Clear and `clear()` now go through a new `clearSelection`, which keeps disabled and locked ticks.",
+            "cites": [
+              {
+                "path": "static/js/picklist.js",
+                "start": 267,
+                "end": 372
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The Clear button is disabled when no enabled, non-empty value is checked, and arrow-down skips disabled rows.",
+            "cites": [
+              {
+                "path": "static/js/picklist.js",
+                "start": 207,
+                "end": 262
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The PR description notes: \"Blast Radius: Shared. The pick list script serves other pages too.\"",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The navigation check follows Rescue map tabs",
+        "lines": [
+          {
+            "kind": "before",
+            "text": "the crawl stopped at depth `_DEPTH` and did not open anything past the third click.",
+            "cites": [
+              {
+                "path": "core/tests/test_reachability.py",
+                "start": 664,
+                "end": 700
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "a page matching `_MAP_PAGE` (a Rescue map's `edit`, `check`, `tiles` or `element-types` page) is crawled further. The crawl stays inside that map's path.",
+            "cites": [
+              {
+                "path": "core/tests/test_reachability.py",
+                "start": 60,
+                "end": 700
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The link pattern also matches `data-tick-url`. The test world creates an unused `guest` badge kind and sets the stage tile's labels.",
+            "cites": [
+              {
+                "path": "core/tests/test_reachability.py",
+                "start": 60,
+                "end": 590
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The authors say the check \"starts with an unused badge kind.\"",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Several callers are dropped from the `KNOWN_GAPS` entry that holds `GAP-entry_withdraw`, and its description is shortened.",
+            "cites": [
+              {
+                "path": "core/tests/test_reachability.py",
+                "start": 458,
+                "end": 468
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "review",
+        "heading": "Review points",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "The PR description says both this branch and #691 have a core migration numbered 0008. It asks to \"Land #691 first, then renumber this migration and point it at the latest core migration on main before merging.\" Check `dependencies` in `0008_badge_color_label.py`.",
+            "cites": [
+              {
+                "source": "S2"
+              },
+              {
+                "path": "core/migrations/0008_badge_color_label.py",
+                "start": 9,
+                "end": 11
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check that the league page still submits the same `leagues`, `shown` and `removable` values now that the checkboxes come from `CatalogLeaguePicker`. The picker is built from the catalog rows, keyed by `row.entry.abbrev`, and rendered with the checked rows.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 1
+              },
+              {
+                "path": "core/views/league.py",
+                "start": 820,
+                "end": 830
+              },
+              {
+                "path": "templates/league/select.html",
+                "start": 50,
+                "end": 63
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`clearSelection` skips disabled boxes and name-less `data-pl-tick` boxes on every pick list. Check that no other page relies on Clear unchecking a disabled box.",
+            "cites": [
+              {
+                "path": "static/js/picklist.js",
+                "start": 267,
+                "end": 372
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "In `relabel_response`, an `existing_label` value now wins over `label`. Check that the bulk bar's \"Type a label\" none row sends an empty `existing_label`, so typed labels still work.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 0
+              },
+              {
+                "path": "templates/rescue/_tile_bulk_bar.html",
+                "start": 7,
+                "end": 12
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The `http_method_names` change affects every view that uses `ScoringGraphListMixin`. Check that no other view or test posts to a graph list.",
+            "cites": [
+              {
+                "path": "documents/graphs/tab.py",
+                "start": 257,
+                "end": 261
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "other",
+        "heading": "Other changes",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "A new `_library_name_filter.html` partial replaces four copies of the name search input in the filter bars. The choosers test updates its allowed-text entry and drops the `C-15` known gap.",
+            "cites": [
+              {
+                "path": "templates/_library_name_filter.html",
+                "start": 1,
+                "end": 4
+              },
+              {
+                "path": "core/tests/test_choosers_are_picklists.py",
+                "start": 125,
+                "end": 210
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The error text in `RG.on` changes to \"Unknown RuleGraph listener key: \".",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 2
+              },
+              {
+                "path": "static/js/rule_graph_editor.js",
+                "start": 76,
+                "end": 80
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The calendar export dialog gets reworded text and an \"Export choices\" label.",
+            "cites": [
+              {
+                "path": "templates/calendar/_export.html",
+                "start": 3,
+                "end": 9
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The \"Save template\" button on the standings placement page becomes \"Save\". The browser test now uses the new `pick` helper for the font and checks the hint's font family.",
+            "cites": [
+              {
+                "path": "templates/standings_pdf/_placement.html",
+                "start": 17,
+                "end": 20
+              },
+              {
+                "path": "tests/browser/test_standings_pdf.py",
+                "start": 8,
+                "end": 62
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "problems": [
+      "no citation: \"Other wording moves to US spelling or glossary terms:\" — end it with the level-1 entries, diff lines or sources it rests on",
+      "no citation: \"The same pick list replaces other controls:\" — end it with the level-1 entries, diff lines or sources it rests on",
+      "no citation: \"The shared script `picklist.js` changes in three ways:\" — end it with the level-1 entries, diff lines or sources it rests on"
+    ]
+  },
+  "stats": {
+    "calls": 2,
+    "cached": 0,
+    "frozen": 0,
+    "cost": 0.250694
+  }
+}

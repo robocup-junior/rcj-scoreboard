@@ -1,0 +1,2 @@
+      items.appendChild(box);
+      items.appendChild(blurb);

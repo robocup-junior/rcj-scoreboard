@@ -1,0 +1,3 @@
+    tip.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape" && tip.open) { tip.open = false; summary.focus(); ev.stopPropagation(); }
+    });

@@ -1,0 +1,9 @@
+  function pick(button, byKeyboard) {
+    var link = button.dataset.link || button.dataset.rgLink || "";
+    var node = button.dataset.node || button.dataset.rgNode || "";
+    var kind = node ? "node" : "link";
+    var id = node || link;
+    // Enter on a button clicks it with detail 0: that is the "open its pop-up" path.
+    if (byKeyboard) RG.open(kind, id, button.dataset.field || button.dataset.rgField || "");
+    else RG.select(kind, id, false, "page");
+  }

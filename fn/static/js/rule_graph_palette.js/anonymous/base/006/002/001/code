@@ -1,0 +1,1 @@
+      if (body.getBoundingClientRect().right > window.innerWidth - 8) { body.style.left = "auto"; body.style.right = "0"; }

@@ -1,0 +1,7 @@
+  function parse(text) {
+    try {
+      var graph = JSON.parse(text);
+      if (graph && Array.isArray(graph.nodes) && Array.isArray(graph.links)) return graph;
+    } catch (e) { /* the server renders the field, so this only guards a hand-edited page */ }
+    return { nodes: [], links: [] };
+  }

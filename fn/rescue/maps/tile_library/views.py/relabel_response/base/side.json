@@ -1,0 +1,84 @@
+{
+ "path": "rescue/maps/tile_library/views.py",
+ "blob": "2418c84bbd6e1617c8c39b12889cf9211d88cb6e",
+ "s": 78,
+ "e": 95,
+ "sig": "def relabel_response(request, designs, *, redirect_to)",
+ "lines": {
+  "0": {
+   "s": 81,
+   "e": 82,
+   "deltaCode": "label = clean_label(request.POST.get(\"l…"
+  },
+  "0.0": {
+   "s": 81,
+   "e": 82,
+   "deltaCode": "label = clean_label(request.POST.get(\"l…"
+  },
+  "0.0.0": {
+   "s": 81,
+   "e": 81
+  },
+  "0.0.1": {
+   "s": 82,
+   "e": 82,
+   "deltaCode": "label = clean_label(request.POST.get(\"l…"
+  },
+  "1": {
+   "s": 83,
+   "e": 86
+  },
+  "1.0": {
+   "s": 83,
+   "e": 84
+  },
+  "1.0.0": {
+   "s": 83,
+   "e": 83
+  },
+  "1.0.1": {
+   "s": 84,
+   "e": 84
+  },
+  "1.1": {
+   "s": 85,
+   "e": 86
+  },
+  "1.1.0": {
+   "s": 85,
+   "e": 85
+  },
+  "1.1.1": {
+   "s": 86,
+   "e": 86
+  },
+  "2": {
+   "s": 87,
+   "e": 94
+  },
+  "2.0": {
+   "s": 87,
+   "e": 94
+  },
+  "2.0.0": {
+   "s": 87,
+   "e": 87
+  },
+  "2.0.1": {
+   "s": 88,
+   "e": 94
+  },
+  "3": {
+   "s": 95,
+   "e": 95
+  },
+  "3.0": {
+   "s": 95,
+   "e": 95
+  },
+  "3.0.0": {
+   "s": 95,
+   "e": 95
+  }
+ }
+}

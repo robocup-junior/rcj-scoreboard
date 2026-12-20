@@ -1,0 +1,4 @@
+  var template = document.querySelector("[data-rg-problems-template]");
+  var count = document.getElementById("rg-problem-count");
+  var jump = document.querySelector("[data-rg-problems-jump]");
+  var arrow = document.querySelector("[data-rg-jump-arrow]");

@@ -1,0 +1,1 @@
+    if (result && typeof result === "object") RG.state.graph = result;

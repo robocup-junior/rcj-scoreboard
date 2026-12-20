@@ -1,0 +1,6 @@
+  // Any [data-rg-problem] button in the form selects its node: the Problems list's, the League parts card's.
+  form.addEventListener("click", function (event) {
+    var button = event.target.closest("[data-rg-problem]");
+    if (button) pick(button, event.detail === 0);
+  });
+  var summary = document.getElementById("rg-not-saved");

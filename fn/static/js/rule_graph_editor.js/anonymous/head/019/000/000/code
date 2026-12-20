@@ -1,0 +1,4 @@
+    RG.state.selected = items;
+    var last = items[items.length - 1];
+    RG.state.selection = last ? { kind: last.kind, id: last.id } : { kind: null, id: "" };
+    emit("select", RG.state.selection);

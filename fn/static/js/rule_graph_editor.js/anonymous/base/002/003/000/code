@@ -1,0 +1,4 @@
+  function remember(graph) {
+    graph.nodes.concat(graph.links).forEach(function (item) { used[item.id] = true; });
+  }
+  remember(RG.state.graph);

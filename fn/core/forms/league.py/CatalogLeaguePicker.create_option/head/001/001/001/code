@@ -1,0 +1,5 @@
+            note_id = f"league-{value}-note"
+            option["attrs"]["aria-describedby"] = note_id
+            option["label"] = format_html(
+                '{} <span class="d-block form-text" id="{}">{}</span>', text, note_id, row.note
+            )

@@ -1,0 +1,1 @@
+on tip toggle, return if !tip.open, else align body

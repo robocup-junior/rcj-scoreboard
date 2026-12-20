@@ -1,0 +1,4 @@
+  function renderChanges(changes) {
+    if (!banner || !bannerList) return;
+    bannerList.textContent = "";
+    changes.slice(0, CHANGE_LINES).forEach(function (text) {

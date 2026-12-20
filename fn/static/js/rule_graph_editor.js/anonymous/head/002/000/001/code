@@ -1,0 +1,4 @@
+  var used = {};
+  var timer = null;
+  var sequence = 0;
+  var submitting = false;

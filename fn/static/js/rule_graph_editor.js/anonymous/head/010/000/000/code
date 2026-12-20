@@ -1,0 +1,4 @@
+  // ---- live check -------------------------------------------------------------------------
+  function check() {
+    var mine = ++sequence;
+    RG.post("check", {}).then(function (result) {

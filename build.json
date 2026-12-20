@@ -1,0 +1,214 @@
+{
+ "engine": "pseudo-v3",
+ "binary": "f7469947b0fc",
+ "model": "sonnet",
+ "prompts": "445b17582110",
+ "rule3": "fn",
+ "base": "25e1cf93519f62425af3879759163030ce14004b",
+ "head": "e32c5d62c7ec428ef917a6c1635494247c81382b",
+ "pr": {
+  "host": "github.com",
+  "owner": "robocup-junior",
+  "repo": "rcj-scoreboard",
+  "number": 783,
+  "title": "fix: repair nightly route checks and use shared pick lists",
+  "body": "## Summary\n\n```diff\n- Ranking graph lists accept POST but return 404\n+ Lists accept reads. The editors still handle changes.\n- The sweep expects a login redirect on POST /metrics/\n+ It checks for 405 before authentication.\n- The badge check posts an empty form\n+ It requests a PDF and checks that no records changed.\n```\n\nThe navigation check now follows Rescue map tabs and starts with an unused badge kind. The badge, league, font and tile controls use shared pick lists. The wording fixes include the badge color label in the activity log.\n\n## Evidence\n\n**Before:** 54 sweep failures on the head merged in #689.\n\n**After:** The affected sweeps on this branch had 103 passes, 37 expected failures and no unexpected failures. Another 503 related tests passed. Ruff, formatting, file size and migration checks passed. I also ran 156 browser tests with these fixes and the consent link applied together on #724. All passed. These were targeted runs, not a full nightly rerun.\n\n## Merge Danger\n\n**Door:** Two-way, through a forward migration. The color label and validator message change, not the database column or its values.\n\n**Blast Radius:** Shared. The pick list script serves other pages too.\n\nBoth this branch and #691 have a core migration numbered 0008. Land #691 first, then renumber this migration and point it at the latest core migration on main before merging.",
+  "url": "https://github.com/robocup-junior/rcj-scoreboard/pull/783",
+  "state": "open"
+ },
+ "functions": [
+  {
+   "name": "CatalogLeaguePicker.create_option",
+   "file": "core/forms/league.py",
+   "status": "new",
+   "changed": 20
+  },
+  {
+   "name": "LeagueSelectView.get_context_data",
+   "file": "core/views/league.py",
+   "status": "changed",
+   "changed": 6
+  },
+  {
+   "name": "relabel_response",
+   "file": "rescue/maps/tile_library/views.py",
+   "status": "changed",
+   "changed": 2
+  },
+  {
+   "name": "anonymous",
+   "file": "static/js/rule_graph_editor.js",
+   "status": "changed",
+   "changed": 2
+  },
+  {
+   "name": "anonymous",
+   "file": "static/js/rule_graph_palette.js",
+   "status": "changed",
+   "changed": 2
+  }
+ ],
+ "skipped": [
+  {
+   "name": "test_a_public_write_keeps_its_403_when_archived",
+   "file": "core/tests/test_archive_lock_writes.py",
+   "status": "changed",
+   "changed": 25,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_crawl",
+   "file": "core/tests/test_reachability.py",
+   "status": "changed",
+   "changed": 9,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "reach_world",
+   "file": "core/tests/test_reachability.py",
+   "status": "changed",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_root_routes_by_caller",
+   "file": "core/tests/test_access_matrix.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_sign_download_keeps_the_upload_for_another_batch",
+   "file": "tests/browser/test_standings_pdf.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_drag_from_bottom_right_sets_relative_coordinates",
+   "file": "tests/browser/test_standings_pdf.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "anonymous",
+   "file": "static/js/picklist.js",
+   "status": "changed",
+   "changed": 24,
+   "reason": "535 lines, over --max-lines 300"
+  },
+  {
+   "name": "anonymous",
+   "file": "static/js/add_events.js",
+   "status": "changed",
+   "changed": 3,
+   "reason": "414 lines, over --max-lines 300"
+  }
+ ],
+ "outside": [
+  {
+   "file": "core/badges/models.py",
+   "lines": 4
+  },
+  {
+   "file": "core/forms/badges.py",
+   "lines": 7
+  },
+  {
+   "file": "core/forms/league.py",
+   "lines": 2
+  },
+  {
+   "file": "core/migrations/0008_badge_color_label.py",
+   "lines": 14
+  },
+  {
+   "file": "core/setup/tournament_export.py",
+   "lines": 8
+  },
+  {
+   "file": "core/tests/test_archive_lock.py",
+   "lines": 4
+  },
+  {
+   "file": "core/tests/test_archive_lock_writes.py",
+   "lines": 2
+  },
+  {
+   "file": "core/tests/test_choosers_are_picklists.py",
+   "lines": 11
+  },
+  {
+   "file": "core/tests/test_reachability.py",
+   "lines": 13
+  },
+  {
+   "file": "core/views/league.py",
+   "lines": 2
+  },
+  {
+   "file": "documents/graphs/tab.py",
+   "lines": 1
+  },
+  {
+   "file": "static/js/picklist.js",
+   "lines": 1
+  },
+  {
+   "file": "tests/browser/test_standings_pdf.py",
+   "lines": 1
+  }
+ ],
+ "unsupported": [
+  {
+   "file": "templates/_library_name_filter.html",
+   "lines": 4
+  },
+  {
+   "file": "templates/calendar/_export.html",
+   "lines": 4
+  },
+  {
+   "file": "templates/documents/_type_filter_controls.html",
+   "lines": 5
+  },
+  {
+   "file": "templates/documents/scoring_graphs_filters.html",
+   "lines": 5
+  },
+  {
+   "file": "templates/inspection/_checklist_filter_controls.html",
+   "lines": 5
+  },
+  {
+   "file": "templates/league/select.html",
+   "lines": 35
+  },
+  {
+   "file": "templates/rescue/_rule_set_filter_controls.html",
+   "lines": 5
+  },
+  {
+   "file": "templates/rescue/_tile_bulk_bar.html",
+   "lines": 8
+  },
+  {
+   "file": "templates/soccer/match_note_review.html",
+   "lines": 4
+  },
+  {
+   "file": "templates/standings_pdf/_placement.html",
+   "lines": 2
+  },
+  {
+   "file": "templates/standings_pdf/signs.html",
+   "lines": 8
+  }
+ ],
+ "calls": 40,
+ "cached": 0,
+ "frozen": 0,
+ "cost": 1.2060220000000001,
+ "created": "2026-12-20T01:51:20Z"
+}

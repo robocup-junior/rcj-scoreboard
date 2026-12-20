@@ -1,0 +1,1 @@
+if !RG or !canvas or !host or !RG.view: return

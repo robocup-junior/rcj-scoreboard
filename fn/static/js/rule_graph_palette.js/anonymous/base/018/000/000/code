@@ -1,0 +1,2 @@
+    ev.preventDefault();
+    RG.addNode(type, RG.view.toGraph(ev.clientX, ev.clientY));

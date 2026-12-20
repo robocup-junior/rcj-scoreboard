@@ -1,0 +1,4 @@
+      var button = el("button", "btn btn-sm btn-outline-secondary rg-chip", types[type].label);
+      button.type = "button";
+      button.draggable = true;
+      button.dataset.type = type;

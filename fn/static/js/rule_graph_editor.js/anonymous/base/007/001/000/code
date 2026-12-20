@@ -1,0 +1,1 @@
+      var json = (response.headers.get("Content-Type") || "").indexOf("json") !== -1;

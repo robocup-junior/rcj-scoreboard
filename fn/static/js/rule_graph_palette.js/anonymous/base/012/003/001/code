@@ -1,0 +1,3 @@
+        ev.dataTransfer.setData(MIME, type);
+        ev.dataTransfer.setData("text/plain", types[type].label);
+        ev.dataTransfer.effectAllowed = "copy";
