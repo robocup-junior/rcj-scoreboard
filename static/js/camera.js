@@ -89,6 +89,11 @@
     var self = this;
     if (this.stream) { stopTracks(this.stream); this.stream = null; }
     var video = deviceId ? { deviceId: { exact: deviceId } } : { facingMode: { ideal: "environment" } };
+    if (this.opts.mode === "photo") {
+      // A browser opens a camera at 640x480 unless asked for more: a photo asks for the most.
+      video.width = { ideal: 4096 };
+      video.height = { ideal: 3072 };
+    }
     navigator.mediaDevices.getUserMedia({ video: video, audio: false }).then(function (stream) {
       if (self.closed) return stopTracks(stream);
       self.stream = stream;

@@ -661,10 +661,10 @@ class PhotoUploadView(_TeamMixin, View):
             if not is_other and photo.slot not in asked and photo.slot not in self.plan.keys:
                 return self.fail("that photo is not asked for on this team's checklists.", robot)
             # The label the page showed: a point's or occasion's form lists its point's
-            # checklist, and two checklists may label one key differently.
+            # checklist as it is now, and two checklists may label one key differently.
             form_point = (
                 self.recording_point(occasion, request.POST.get("point"))
-                if recorded is None and (occasion or point is not None)
+                if occasion or point is not None
                 else None
             )
             shown = form_point.checklist.photo_slots if form_point else asked_plan.slots

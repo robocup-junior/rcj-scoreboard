@@ -32,15 +32,6 @@ SPORT_OF = {
 }
 
 
-def blank_photo_slots() -> list[dict]:
-    """The robot photos a checklist made blank offers: the three the library's checklists ask for
-    (IN-108), none required, since a blank checklist asks for nothing yet."""
-    return [
-        {"key": label.lower(), "label": label, "required": False}
-        for label in ("Top", "Front", "Bottom")
-    ]
-
-
 def default_name(template_key: str) -> str:
     return LeagueInspection.Category(template_key).label
 
@@ -112,7 +103,6 @@ def seed_checklist(tournament, template_key: str, name: str = "") -> ChecklistTe
         name=_free_name(tournament, name),
         sport=sport,
         template_key=template_key,
-        photo_slots=blank_photo_slots(),
     )
 
 
@@ -223,9 +213,7 @@ def create_checklist(tournament, *, name, sport, copy_of=None):
         return copy_checklist(copy_of, tournament, name, sport=sport)
     if sport not in League.Type.values:
         raise ValueError("Choose what the league plays.")
-    return ChecklistTemplate.objects.create(
-        tournament=tournament, name=name, sport=sport, photo_slots=blank_photo_slots()
-    )
+    return ChecklistTemplate.objects.create(tournament=tournament, name=name, sport=sport)
 
 
 def copy_name(tournament, original: ChecklistTemplate) -> str:

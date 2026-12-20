@@ -18,6 +18,7 @@ from inspection.photos import ROBOT_PHOTO_THUMB_EDGE
 from inspection.service import tournament_today
 from inspection.tests.factories import (
     ChecklistTemplateFactory,
+    InspectionFactory,
     InspectionPointFactory,
     PhotoFactory,
     RobotFactory,
@@ -147,7 +148,7 @@ class TestUploadAndServe:
 
     def test_a_points_form_names_the_slot_as_its_checklist_does(self, inspector_client, team):
         """Two checklists may label one slot key differently: the message uses the label of
-        the checklist whose form the photo came from."""
+        the checklist whose form the photo came from, as the form shows it now."""
         _ask_slots(team)  # the league's first point: "front" is "Front"
         wiring = ChecklistTemplateFactory(
             tournament=team.league.tournament,
@@ -155,14 +156,25 @@ class TestUploadAndServe:
             photo_slots=[{"key": "front", "label": "Wiring", "required": False}],
         )
         point = InspectionPointFactory(league=team.league, checklist=wiring, name="Repairs")
-        body = inspector_client.post(
-            _url(team, "photo_upload"),
-            {"image": png(), "robot": 1, "slot": "front", "point": point.pk},
-            headers={"X-Requested-With": "fetch"},
-        ).json()
-        assert body["message"] == "Wiring photo saved."
 
-    # clause: IN-108
+        def saved():
+            return inspector_client.post(
+                _url(team, "photo_upload"),
+                {"image": png(), "robot": 1, "slot": "front", "point": point.pk},
+                headers={"X-Requested-With": "fetch"},
+            ).json()["message"]
+
+        assert saved() == "Wiring photo saved."
+        # Recorded there today, then relabelled: a new inspection's form shows the new label.
+        robot = team.robots.get(number=1)
+        InspectionFactory(
+            robot=robot, point=point, inspection_date=tournament_today(team.league.tournament)
+        )
+        wiring.photo_slots = [{"key": "front", "label": "Wiring harness", "required": False}]
+        wiring.save()
+        assert saved() == "Wiring harness photo saved."
+
+    # clause: IN-109
     def test_every_robot_photo_shows_its_number(self, inspector_client, team):
         _ask_slots(team)
         _post(inspector_client, team, slot="top")

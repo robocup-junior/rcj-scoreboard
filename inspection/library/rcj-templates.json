@@ -723,18 +723,8 @@
    "team_photo": true,
    "photo_slots": [
     {
-     "key": "top",
-     "label": "Top",
-     "required": true
-    },
-    {
-     "key": "front",
-     "label": "Front",
-     "required": true
-    },
-    {
-     "key": "bottom",
-     "label": "Bottom",
+     "key": "robot",
+     "label": "Robot",
      "required": true
     }
    ],
@@ -820,18 +810,8 @@
    "team_photo": true,
    "photo_slots": [
     {
-     "key": "top",
-     "label": "Top",
-     "required": true
-    },
-    {
-     "key": "front",
-     "label": "Front",
-     "required": true
-    },
-    {
-     "key": "bottom",
-     "label": "Bottom",
+     "key": "robot",
+     "label": "Robot",
      "required": true
     }
    ],
@@ -915,23 +895,7 @@
    "sport": "rescue",
    "template_key": "rescue_simulation",
    "team_photo": true,
-   "photo_slots": [
-    {
-     "key": "top",
-     "label": "Top",
-     "required": false
-    },
-    {
-     "key": "front",
-     "label": "Front",
-     "required": false
-    },
-    {
-     "key": "bottom",
-     "label": "Bottom",
-     "required": false
-    }
-   ],
+   "photo_slots": [],
    "items": [
     {
      "key": "official_version",
