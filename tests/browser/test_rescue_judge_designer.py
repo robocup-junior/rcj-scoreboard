@@ -28,7 +28,19 @@ def open_designer(context, live_server, page, archived=False, second_map=False):
     if archived:
         stage.league.tournament.is_archived = True
         stage.league.tournament.save()
-    RescueMapFactory(stage=stage, definition=_map_with_two_checkpoints())
+    first = _map_with_two_checkpoints()
+    if second_map:  # a speed bump on it, so the preview has a scoring element to draw
+        first = line_doc(
+            ["t0* t1 t2 t3 t4", ". . . . .", ". . . . ."],
+            {
+                (1, 0): {"checkpoint": True},
+                (3, 0): {"speedbump": True},
+                (4, 0): {"checkpoint": True},
+            },
+            extra_designs={f"t{n}": {"paths": {"west": "east", "east": "west"}} for n in range(5)},
+        )
+        first = {**first, "name": "CMS Final", "finished": True}
+    RescueMapFactory(stage=stage, definition=first)
     if second_map:  # one checkpoint fewer: two stretches instead of three
         short = line_doc(
             ["t0* t1 t2 t3 t4", ". . . . ."],
