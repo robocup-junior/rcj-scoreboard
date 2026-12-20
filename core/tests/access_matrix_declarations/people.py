@@ -174,7 +174,8 @@ EXCEPTIONS: dict[str, Rule] = {
         name: Rule(
             lambda c, w: c.sees(w.tournament.is_public),
             "Only the caller's own data. A record also grants access to volunteer_data in a "
-            "private tournament after rejection (test_consent_pages.py). Each route's own rules: "
+            "private tournament after rejection, and so does volunteer_ask "
+            "(test_consent_pages.py). Each route's own rules: "
             "core/tests/test_retract.py, core/tests/test_volunteer_checklist.py, "
             "core/enquiries/tests/test_ask.py.",
             denied=Outcome.NOT_FOUND,
