@@ -1,5 +1,5 @@
 /* The judge screen designer page: the shell around three tabs (Screen, Blocks, Flow), the top
- * bar (Undo, Redo, Save, the More menu), the Not placed and Checks cards and the talk to the server.
+ * bar (Undo and Redo, the Map and Template pick lists, Save), the Not placed and Checks cards and the talk to the server.
  * The draft and its history live in designer_model.js; the server draws what a draft looks like
  * (`preview`: the bundle, the links an id names, the Checks) and is the judge of what may be saved.
  *
