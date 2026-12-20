@@ -53,7 +53,7 @@ _UNPLACED_REASON_LABELS = {
 
 
 SESSION_KEY_PREFIX = "autoplace_report_"
-TIME_FORMAT = "D j M H:i"  # as on Progress: "Fri 1 May 10:30"
+TIME_FORMAT = "D j M H:i T"  # as on Progress: "Fri 1 May 10:30 CEST"
 
 # ``action`` values the confirm page can post besides a plain Auto-place.
 ACTION_RESET = "reset"

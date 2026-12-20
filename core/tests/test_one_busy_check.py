@@ -96,7 +96,7 @@ def assert_warns(response, text):
 
 
 def test_a_referee_who_judges_and_staffs_is_busy_in_every_drag_path(host_client, w):
-    run = f"run {w.run.pk} (Ann)"
+    run = f"run {w.run.reference} (Ann)"
     # The match onto her run, then onto her calendar item.
     assert_warns(move_match(host_client, w, w.match, "11:05", w.table), f"runs {run}")
     assert_warns(move_match(host_client, w, w.match, "13:10", w.table), "runs Briefing")

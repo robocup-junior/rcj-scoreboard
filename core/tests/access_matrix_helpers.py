@@ -23,6 +23,9 @@ from core.models import (
     JoinLink,
     League,
     Mailing,
+    MailTemplate,
+    OutboundEmail,
+    Qualification,
     Screen,
     ScreenConfig,
     ScreenGroup,
@@ -214,6 +217,7 @@ class Caller:
     assigned_referee: bool = False
     site_admin: bool = False
     any_region_admin: bool = False
+    junior_exec: bool = False  # in the tournament's junior execs group, and nothing else
 
     @property
     def linked(self) -> bool:
@@ -270,6 +274,7 @@ CALLERS = {
         Caller("reviewer_row", reviewer_rows=True),
         Caller("referee", referee_linked=True),
         Caller("assigned_referee", referee_linked=True, assigned_referee=True),
+        Caller("junior_exec", junior_exec=True),
         Caller("host", everything=True),
         Caller("region_admin", everything=True, any_region_admin=True),
         Caller("superuser", everything=True, site_admin=True, any_region_admin=True),
@@ -318,7 +323,9 @@ class World:
     volunteer: object
     volunteer_role: object
     volunteer_event: object
+    qualification: object
     volunteer_request: object
+    volunteer_mail: object  # a mail of the volunteer mail record
     export_link: dict  # sport -> an active calendar link of that sport's league
     team_event: dict  # sport -> a team event for that sport's league
     inspection_checklist: object
@@ -344,6 +351,7 @@ class World:
     rule_set: object  # the line stage's Rescue rule set (the tournament's copy)
     site_rule_set: object  # the site library rule set that copy was made from
     site_tile: object  # a design of the site Line tile library
+    stage_tile: object  # a tile of the line stage's own tile set
     element_type: object  # the tournament's copy of a Line element type
     site_element: object  # the site library type that copy was made from
     site_scoring_graph: object  # a library scoring graph
@@ -423,7 +431,7 @@ def build_world(public: bool) -> World:
         stored.submission.record_version()  # the submitted version holds the file reviewers get
 
     line_rules = RescueStageRules.objects.get(stage=line).rule_set
-    line_element = RescueElementType.objects.filter(tournament=tournament, league="line").first()
+    line_element = RescueElementType.objects.filter(stage=line, league="line").first()
     site_graph = ScoringGraph.objects.create(
         league_kind="soccer_infrared",
         year=2026,
@@ -473,7 +481,13 @@ def build_world(public: bool) -> World:
         volunteer=PersonFactory(tournament=tournament),
         volunteer_role=RoleFactory(tournament=tournament),
         volunteer_event=VolunteerEventFactory(tournament=tournament),
+        qualification=Qualification.objects.create(tournament=tournament, name="First aid"),
         volunteer_request=make_applicant(tournament=tournament),
+        volunteer_mail=OutboundEmailFactory(  # the record lists only the mail to volunteers
+            tournament=tournament,
+            team=None,
+            types=[OutboundEmail.Kind.VOLUNTEER, MailTemplate.Purpose.APPLICATION_RECEIVED],
+        ),
         export_link={
             SOCCER: get_or_create_link(tournament, "league", league=so)[0],
             RESCUE: get_or_create_link(tournament, "league", league=rl)[0],
@@ -510,6 +524,9 @@ def build_world(public: bool) -> World:
         site_tile=RescueTileDesign.objects.create(
             name="Tile", kind="drawing", shapes=EMPTY_DRAWING
         ),
+        stage_tile=RescueTileDesign.objects.create(
+            stage=line, name="Stage tile", kind="drawing", shapes=EMPTY_DRAWING
+        ),
         site_scoring_graph=site_graph,
         answer_image=SubmissionImage.objects.create(
             submission=review_file[RESCUE].submission,
@@ -531,6 +548,7 @@ _PK_KINDS = [
     ("/inspection/checklists/<int:pk>/", "inspection_checklist"),
     ("/calendar/links/<int:pk>/", "export_link"),
     ("/team-events/<int:pk>/", "team_event"),
+    ("/people/applications/mail/<int:pk>/", "volunteer_mail"),
     ("/people/applications/<int:pk>/", "volunteer_request"),
     ("/referees/join-links/<int:pk>/", "join_link"),
     ("/people/join-links/<int:pk>/", "join_link"),
@@ -540,6 +558,7 @@ _PK_KINDS = [
     ("/badges/kinds/<int:pk>/", "badge_kind"),
     ("/badges/other/<int:pk>/", "custom_badge"),
     ("/people/roles/<int:pk>/", "volunteer_role"),
+    ("/people/qualifications/<int:pk>/", "qualification"),
     ("/people/past-tournaments/<int:pk>/", "volunteer_event"),
     ("/people/<int:pk>/", "volunteer"),
     ("/stages/<int:pk>/", "stage"),
@@ -580,7 +599,9 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "volunteer": world.volunteer,
             "volunteer_role": world.volunteer_role,
             "volunteer_event": world.volunteer_event,
+            "qualification": world.qualification,
             "volunteer_request": world.volunteer_request,
+            "volunteer_mail": world.volunteer_mail,
             "join_link": world.tournament.join_links.get(),
             "export_link": world.export_link[sport],
             "team_event": world.team_event[sport],
@@ -622,6 +643,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
         "number": world.match.number if "/matches/" in path else world.robot.number,
         "rule_set": world.rule_set.pk,
         "element": world.element_type.pk,
+        "tile": world.stage_tile.pk,
         "module_pk": world.module.pk,
         "photo_pk": world.photo.pk,
         "key": world.answer_image.access_key,
@@ -774,7 +796,11 @@ def _gate_outcome(
         return Outcome.NOT_FOUND
     if not caller.sees(public):
         return Outcome.LOGIN if caller.anonymous else Outcome.NOT_FOUND
-    if route.name in ("tournament:venue_screen", "tournament:saved_screen") and not public:
+    if (
+        route.name
+        in ("tournament:venue_screen", "tournament:saved_screen", "tournament:show_display")
+        and not public
+    ):
         # Even a TV signed in as a host stops showing a tournament that goes private.
         return Outcome.NOT_FOUND
     if klass == "member" and not caller.linked:

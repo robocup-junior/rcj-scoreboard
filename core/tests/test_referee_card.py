@@ -32,6 +32,7 @@ from core.tests.volunteer_form_helpers import volunteer_url, wishes
 from soccer.referees.conflicts import conflict_map
 from soccer.referees.experience import fill_level_if_blank, suggested_level
 from soccer.tests.factories import RefereeFactory
+from tests.helpers import decide_data
 
 pytestmark = pytest.mark.django_db
 
@@ -258,12 +259,12 @@ def test_the_wished_role_filter_of_the_applications_is_grouped_by_sport(
     assert all("Soccer: Referee" not in group for group in names.values())
 
 
-def test_asking_again_after_a_decline_starts_from_the_card(
+def test_changing_an_accepted_application_starts_from_the_card(
     client, volunteer, public_tournament, setup
 ):
     _post(client, public_tournament, referee_role(public_tournament), **_card(setup))
     person = Person.objects.get(user=volunteer)
-    person.status = Person.Status.DECLINED
+    person.status = Person.Status.APPROVED
     person.save(update_fields=["status"])
     initial = client.get(volunteer_url(public_tournament)).context["form"].initial
     assert initial["organizations"] == ["Gymnasium Nord", "Robo Club"]
@@ -284,7 +285,7 @@ def test_approval_carries_every_answer_to_the_referee(
             "tournament:application_decide",
             kwargs={"slug": public_tournament.slug, "pk": person.pk},
         ),
-        {"decision": "approve"},
+        decide_data(person, "approve"),
     )
     assert response.status_code == 302
     referee = public_tournament.referees.get(person=person)
@@ -307,7 +308,7 @@ def test_an_organization_match_still_flags_a_conflict(
             "tournament:application_decide",
             kwargs={"slug": public_tournament.slug, "pk": person.pk},
         ),
-        {"decision": "approve"},
+        decide_data(person, "approve"),
     )
     referee = public_tournament.referees.get(person=person)
     found = conflict_map([referee.pk], [setup["alpha"].pk], tournament_id=public_tournament.pk)
@@ -391,7 +392,7 @@ def referee_state(referee) -> dict:
 def test_a_new_application_never_changes_an_existing_referee(
     host_client, public_tournament, setup, reapplied
 ):
-    from core.views.volunteer_form import make_referee
+    from core.people.approval import make_referee
 
     referee, _match = reapplied
     person = referee.person
@@ -416,7 +417,7 @@ def _decide(client, tournament, person, roles=None):
             "tournament:application_decide",
             kwargs={"slug": tournament.slug, "pk": person.pk},
         ),
-        {"decision": "approve", **({"roles_shown": "1"} if roles is not None else {})},
+        decide_data(person, "approve", **({"roles_shown": "1"} if roles is not None else {})),
     )
 
 
@@ -512,7 +513,7 @@ def test_a_referee_only_update_is_cleared_by_the_save_of_the_persons_page(
     [row] = page.context["people"]
     html = page.content.decode()
     assert row.updated and not row.awaits_decision and not row.wishes_changed
-    assert "(1 updated)" in html and "Updated</span>" in html and ">Save</button>" not in html
+    assert "1 updated)" in html and "Updated</span>" in html and ">Save</button>" not in html
 
     response = post_person_page(client_for("soccer.committee"), public_tournament, person)
 
@@ -522,7 +523,7 @@ def test_a_referee_only_update_is_cleared_by_the_save_of_the_persons_page(
     assert _rows(referee) == {}
     page = client_for("soccer.committee").get(approved)
     assert not page.context["people"][0].updated
-    assert "(1 updated)" not in page.content.decode()
+    assert "1 updated)" not in page.content.decode()
 
 
 def test_a_rescue_committee_takes_its_own_wishes_and_leaves_the_referee_side_for_soccer(

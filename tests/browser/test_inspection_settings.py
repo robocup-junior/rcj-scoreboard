@@ -20,10 +20,12 @@ def world(smoke):
     """SE (inspected, two points), SIR (one point with 14 recorded inspections) and RSIM
     (a Rescue league with no point)."""
     t = smoke.tournament
-    se = LeagueFactory(tournament=t, abbrev="SE", name="Soccer Entry", order=1)
-    sir = LeagueFactory(tournament=t, abbrev="SIR", name="Soccer Open", order=2)
+    # No explicit `order`: the smoke league took one from the factory sequence, and a fixed
+    # number could equal it (unique per tournament).
+    se = LeagueFactory(tournament=t, abbrev="SE", name="Soccer Entry")
+    sir = LeagueFactory(tournament=t, abbrev="SIR", name="Soccer Open")
     rsim = LeagueFactory(
-        tournament=t, abbrev="RSIM", name="Rescue Simulation", league_type="rescue", order=3
+        tournament=t, abbrev="RSIM", name="Rescue Simulation", league_type="rescue"
     )
     se_list = seed_checklist(t, "entry_sk", "SE checklist")
     sir_list = seed_checklist(t, "infrared", "SIR checklist")

@@ -56,6 +56,7 @@ WRITERS: dict[str, str] = {
     "core.StageRound": "tournament:stage_next_round",
     "core.StandingsTemplate": "tournament:league_standings_pdf",
     "core.TodoDismissal": "tournament:todo_dismiss",
+    "core.HiddenReadyDisplay": "tournament:screen_ready_public",  # the Public tick of a ready-made display
     "core.PlaceOverride": "soccer:place_override",
     "core.QualifyOverride": "soccer:place_override",
     "core.CalendarExportLink": "tournament:ical_link_create",
@@ -74,6 +75,11 @@ WRITERS: dict[str, str] = {
     "core.TeamEventReferee": "tournament:team_event_create",  # the People rows of the form
     "core.TeamEventUser": "tournament:team_event_create",
     "core.PendingToast": "tournament:application_decide",  # tells the requester the outcome
+    "core.ApplicationDecision": "tournament:application_decide",  # the decide view records it
+    "core.ApplicationDraft": "tournament:volunteer_form",  # the form saves and clears it
+    "core.PersonComment": "tournament:application_comment",  # the comment form
+    "core.ApprovalGroup": "tournament:applications_groups",
+    "core.ApprovalGroupMember": "tournament:applications_groups",
     "core.UserPreference": "tournament:referee_list",  # list filters are saved by core.web.saved_filters._save
     "soccer.AwardScore": "soccer:ranking_overall",
     "soccer.SoccerStageConfig": "tournament:stage_series",
@@ -90,7 +96,10 @@ WRITERS: dict[str, str] = {
     "interviews.InterviewAssignment": "interviews:assignments",
     "interviews.InterviewScore": "interviews:score_save",
     "core.PersonAvailability": "tournament:calendar_referees_paint",
+    "core.PersonQualification": "tournament:person_edit",  # the person form's fields
+    "core.RoleRequirement": "tournament:role_edit",  # the role form's Requirements
     "soccer.RefereeLeagueEligibility": "tournament:referee_edit",
+    "soccer.MatchNoteReview": "soccer:match_note_review",
     "soccer.MatchReferee": "soccer:match_referee_assign",
     "soccer.ResultSubmission": "soccer_api:match_result",
     "soccer.RefereePlanDraft": "soccer:referee_plan",
@@ -99,10 +108,11 @@ WRITERS: dict[str, str] = {
     "soccer.LeagueScheduleOverrides": "tournament:league_edit",
     "rescue.RescueLeagueConfig": "tournament:league_create",  # provisioning of a Rescue league
     "rescue.RescueTechnicalChallengeScore": "rescue:stage_technical_challenge",
+    "rescue.RescueRunCounter": "rescue:stage_runs",  # saving the schedule assigns codes
     "rescue.RunPerson": "rescue:stage_run",  # the run page's Judge picker
     "rescue.RescuePublishedRound": "rescue:ranking_runs",
     "rescue.RescueRuleSet": "rescue:rule_set_edit",
-    "rescue.RescueElementType": "rescue:stage_element_type_edit",
+    "rescue.RescueElementType": "rescue:stage_map_element_type_edit",
     "rescue.RescueTileDesign": "rescue_tiles:library_edit",
     "rescue.RescueStageRules": "rescue:stage_rules",
 }

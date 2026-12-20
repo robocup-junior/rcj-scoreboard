@@ -30,8 +30,14 @@ def lock_tournament(tournament_id, *, refuse_archived=True) -> Tournament:
     Call inside ``transaction.atomic()``: the lock lasts until that transaction ends.
     ``refuse_archived=False`` is for the Django admin only: site admins may change an
     archived tournament there, but their writes still serialise on the lock.
+
+    ``FOR NO KEY UPDATE``: writers that take it still wait for each other, but a transaction
+    that adds a row pointing at the tournament does not wait at commit, when its foreign key
+    check runs. One that holds another row while it adds such a row (a rejection e-mail sent
+    under its notice's row lock) would otherwise deadlock with a writer that holds the
+    tournament and waits for that row.
     """
-    tournament = Tournament.objects.select_for_update().get(pk=tournament_id)
+    tournament = Tournament.objects.select_for_update(no_key=True).get(pk=tournament_id)
     if refuse_archived and tournament.is_archived:
         raise TournamentArchived(tournament)
     return tournament

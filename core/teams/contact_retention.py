@@ -11,6 +11,7 @@ from django.db.models import Q
 
 from core.activity.audit import audit_context
 from core.archive import lock_tournament
+from core.mail.volunteer_texts import lock_rejection_notices_for_archive
 from core.models import TeamContact
 
 
@@ -57,6 +58,7 @@ def archive_tournament(tournament_id, *, actor=None, archived=True, refuse_archi
     tournament.archive_changed = tournament.is_archived != archived
     if tournament.archive_changed:
         if archived:
+            lock_rejection_notices_for_archive(tournament)
             purged = purge_unconsented_messaging(tournament, actor)
         tournament.is_archived = archived
         tournament.save(update_fields=["is_archived", "updated_at"])

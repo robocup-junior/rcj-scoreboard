@@ -1,13 +1,19 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load ui %}
-{# Volunteer applications: three tabs (each its own URL, core.people.nav), one saved filter for all three. #}
+{% load ui static %}
+{# Volunteer applications: one tab per status (each its own URL, core.people.nav), one saved filter for all of them. #}
 
 {% block tournament_content %}
 {% include "_back_link.html" %}
 <h2 class="h4 mb-3">Volunteer applications</h2>
 {% page_tabs tabs label="Volunteer applications" %}
+{% if international %}
+  <div class="alert alert-info py-2">International mode. An approval starts a hold of {{ tournament.approval_hold_hours }} hours. In that time the other side can confirm or veto.</div>
+{% endif %}
+{% if tab == "held" %}
+  <p class="small mb-2">One side approved these people. Each one is accepted with the roles ticked on that approval when the hold ends, unless the other side confirms or vetoes first.</p>
+{% endif %}
 {% if tab == "waiting" and changed_count %}
-  <p class="small mb-2">{{ changed_count }} approved {{ changed_count|pluralize:"person,people" }} updated their application: <a href="{% url 'tournament:applications_approved' slug=tournament.slug %}">see Approved</a>.</p>
+  <p class="small mb-2">{{ changed_count }} accepted {{ changed_count|pluralize:"person,people" }} updated their application: <a href="{% url 'tournament:applications_approved' slug=tournament.slug %}">see Accepted</a>.</p>
 {% endif %}
 {% if retract_count %}
   <p class="small mb-2">{{ retract_count }} {{ retract_count|pluralize:"person,people" }} on this tab asked to retract their application: marked <span class="pill danger">Asked to retract</span>.{% if is_organizer %} Delete it on their page.{% endif %}</p>
@@ -24,10 +30,13 @@
         <th scope="col">Name</th>
         <th scope="col">Wishes <span class="muted">(best first)</span></th>
         <th scope="col">Days available</th>
-        <th scope="col">T-shirt size</th>
         <th scope="col">Languages</th>
-        <th scope="col">Note</th>
-        <th scope="col">Assigned roles</th>
+        <th scope="col">Warnings</th>
+        <th scope="col">Comments</th>
+        {% if tab == "held" %}
+          <th scope="col">Approved by</th>
+          <th scope="col">Hold ends</th>
+        {% endif %}
         <th scope="col" class="text-end">Decision</th>
       </tr>
     </thead>
@@ -36,13 +45,22 @@
     </tbody>
   </table>
 </div>
+{% if tab == "waiting" or tab == "held" %}
+  <p class="form-text">Approve and Veto are about the person. The step that accepts someone also picks their roles: only the roles you leave ticked are given. An approval that starts a hold picks them too, at least one: they are given if the hold runs out. A warning never blocks a decision.</p>
+{% endif %}
 {% elif state.values %}
   <p class="text-muted">No application matches this filter.</p>
 {% elif tab == "waiting" %}
   <p class="text-muted">Nobody is waiting for approval.</p>
+{% elif tab == "held" %}
+  <p class="text-muted">Nobody is held.</p>
 {% elif tab == "approved" %}
-  <p class="text-muted">No approved applications.</p>
+  <p class="text-muted">No accepted applications.</p>
 {% else %}
   <p class="text-muted">No declined applications.</p>
 {% endif %}
+{% if manages_volunteers %}
+  <p class="small mt-3"><a href="{% url 'tournament:applications_mail' slug=tournament.slug %}">Messages sent to volunteers</a></p>
+{% endif %}
+<script src="{% static 'js/dialogs.js' %}"></script>
 {% endblock %}
