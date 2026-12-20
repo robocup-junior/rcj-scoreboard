@@ -253,10 +253,12 @@
 
   // Once the camera view could not open here (blocked permission, no camera, camera in use),
   // "Take photo" goes back to the capture input: the device's own camera needs no permission.
+  // Allowing the camera for the page brings the camera view back.
   var cameraFailed = false;
   if (root.navigator.permissions && root.navigator.permissions.query) {
     root.navigator.permissions.query({ name: "camera" }).then(function (status) {
-      if (status.state === "denied") cameraFailed = true;
+      cameraFailed = status.state === "denied";
+      status.addEventListener("change", function () { cameraFailed = status.state === "denied"; });
     }, function () {}); // a browser that cannot be asked about "camera"
   }
 
@@ -277,6 +279,8 @@
       if (cameraFailed) return;
       event.preventDefault();
       root.RCJCamera.photo({
+        hint: photoForm.querySelector('input[name="robot"]')
+          ? "" : "Frame the team, then press Take photo.",
         onPhoto: function (file) { upload(photoForm, file, capture); },
         onFail: function () { cameraFailed = true; },
         fallback: "use Take photo again or Choose a file",

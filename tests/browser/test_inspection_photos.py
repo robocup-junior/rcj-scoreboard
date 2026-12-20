@@ -122,6 +122,25 @@ def test_take_photo_falls_back_to_the_capture_input_when_no_camera_opens(
     assert Photo.objects.count() == 1
 
 
+def test_take_photo_uses_the_capture_input_when_the_camera_is_blocked(
+    host_page, context, robot_url, tmp_path
+):
+    host_page.add_init_script(
+        "navigator.permissions.query = () =>"
+        " Promise.resolve({state: 'denied', addEventListener() {}});"
+    )
+    _open(host_page, context, robot_url)
+    block = host_page.locator("[data-photo-block]").first
+    with host_page.expect_file_chooser() as chooser:
+        block.locator("[data-photo-camera]").click()
+    expect(host_page.locator(".camera-overlay")).to_have_count(0)
+    chooser.value.set_files(str(_png(tmp_path)))
+    expect(block.locator("[data-photo-status]")).to_have_text("Photo 1 saved.")
+    thumb = block.locator("[data-photo-newest] img")
+    expect(thumb).to_have_js_property("complete", True)
+    expect(thumb).not_to_have_js_property("naturalWidth", 0)
+
+
 def test_upload_a_chosen_photo_in_place_on_a_phone(
     browser, live_server, smoke, robot_url, tmp_path
 ):
