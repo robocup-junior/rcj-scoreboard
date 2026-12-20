@@ -1,0 +1,41 @@
+{% load static ui %}{# The approver's panels on a person's page (core.views.application_panels.person_panels): the hold and its steps, the decision log and the comments. Needs approval, person (with the steps of core.views.application_panels.mark_steps), tournament. Forms post to their own views, so this sits outside the page's form. The steps are people/_approval_actions.html. #}
+{% if person.hold or person.can_approve or person.can_veto or person.can_lift or approval.open_notice %}
+  <div class="alert alert-info py-2" data-application-steps>
+    {% if person.hold %}Held until {{ person.hold.until|date:"j M, H:i T" }}. {% if person.hold.side %}{{ person.hold.side }} approved. {% endif %}{% if person.can_approve %}You can confirm now or veto.{% else %}It waits for {{ person.hold.waits_for }}.{% endif %}
+    {% elif person.can_approve %}This application waits for approval.
+    {% elif approval.open_notice %}Vetoed. The rejection e-mail is not sent yet.
+    {% elif person.can_lift %}Vetoed. They cannot apply again unless the veto is lifted.{% endif %}
+    {% include "people/_approval_actions.html" with actions_class="ms-2" %}
+    {% if approval.open_notice %}
+      <a class="btn btn-sm btn-outline-secondary ms-2" href="{% url 'tournament:application_rejection' slug=tournament.slug pk=person.pk %}?next={{ request.get_full_path|urlencode }}">Send the e-mail</a>
+    {% endif %}
+  </div>
+  {% if person.can_approve %}<script src="{% static 'js/dialogs.js' %}"></script>{% endif %}
+{% endif %}
+{% card title="Decisions" id="decisions" flush=True %}
+  <p class="card-intro">Every approval and veto, with who made it and when.</p>
+  {% if approval.decisions %}
+  <div class="table-wrap">
+    <table class="table table-sm align-middle stack mb-0">
+      <thead>
+        <tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">Side</th><th scope="col">What</th><th scope="col">Warnings shown</th></tr>
+      </thead>
+      <tbody>
+        {% for decision in approval.decisions %}
+          <tr data-decision="{{ decision.action }}">
+            <td class="stack-title">{{ decision.created_at|date:"j M Y, H:i T" }}</td>
+            <td data-label="Who">{% firstof decision.actor.email "—" %}</td>
+            <td data-label="Side">{{ decision.side_name|default:"—" }}</td>
+            <td data-label="What">{{ decision.what }}</td>
+            <td data-label="Warnings shown">{% for text in decision.warnings %}<div><span class="pill warn">{{ text }}</span></div>{% empty %}—{% endfor %}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}{% card_empty "No decision yet." %}{% endif %}
+{% endcard %}
+{% card title="Comments" id="comments" count=approval.comments|length %}
+  <p class="card-intro">Only people who can approve see comments. The volunteer never sees them. Everyone who commented before gets an e-mail about a new comment.</p>
+  {% include "people/_application_comments.html" with comments=approval.comments choices=approval.comment_choices idp="page" %}
+{% endcard %}

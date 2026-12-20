@@ -329,6 +329,10 @@ EXPECTED_GATES = {
         "tournament:people",
     },
     "CapabilityRequiredMixin(VOLUNTEERS_MANAGE)": {
+        "tournament:applications_remind_drafts",
+        "tournament:applications_drafts",
+        "tournament:applications_mail",
+        "tournament:applications_mail_detail",
         "tournament:person_create",
         "tournament:people_inline_assign",
         "tournament:people_badges_pdf",
@@ -337,6 +341,7 @@ EXPECTED_GATES = {
         "tournament:applications",
         "tournament:applications_approved",
         "tournament:applications_declined",
+        "tournament:applications_held",
     },
     "CapabilityRequiredMixin(MAIL_SEND)": {
         "tournament:notification_log",
@@ -423,6 +428,8 @@ EXPECTED_GATES = {
         "tournament:screen_config_delete",
     },
     "CapabilityRequiredMixin(TOURNAMENT_SETTINGS)": {
+        "tournament:applications_rules",
+        "tournament:applications_groups",
         "tournament:join_links",
         "tournament:join_link_new",
         "tournament:join_link_edit",
@@ -486,6 +493,10 @@ EXPECTED_GATES = {
     },
     "_ApplicationDeciderMixin": {
         "tournament:application_decide",
+    },
+    "_ApplicationDeciderMixin(has_required_role=_ApplicationApproverMixin)": {
+        "tournament:application_comment",
+        "tournament:application_rejection",
     },
     "_PeerRolesGate": {
         "tournament:people_peer_roles",

@@ -544,6 +544,23 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   longer public after deploy: the committee ticks the rounds to publish on the Ranking page's
   Runs tab and publishes the Overall ranking on its Overall tab.
 
+## Notes for the volunteer applications release (migration core 0007)
+
+- **Mail:** volunteers get an e-mail when they apply, are accepted, are declined or get a role,
+  and approvers get a daily digest. Going back does not recall mail already sent.
+- **Going back:** roll forward, as AGENTS.md § Migrations says. A revert PR restores the old
+  code and adds one core migration. `makemigrations` writes the drop of what `0007` added (the
+  approval groups, group members, comments, decisions and drafts tables, and the new columns on
+  person, role and tournament). Add by hand, as its first operation, a `RunPython` step that
+  moves every Held person back to Waiting (`held` to `applied`) and writes its audit entry.
+  Container-start `migrate` applies it. The old code also runs before that migration: the
+  columns `0007` adds to person and tournament that cannot be empty (`applied_late`,
+  `held_side`, `vetoed_side`, `approval_mode`, `approval_hold_hours`) have database defaults,
+  so its inserts still work. The revert loses what those tables and columns hold:
+  approval groups and their members, comments, decisions, drafts, the late flag on each person
+  and each tournament's approval settings. Mail templates with the new purposes and outbound
+  mail of kind `volunteer` stay in the database, with values the old code does not list.
+
 ## Prometheus metrics
 
 Staff can sign in to Django and open `/metrics/`. Other visitors go to the
@@ -612,6 +629,15 @@ In addition to Django request counts and latencies, use these PromQL queries.
   `* * * * * docker exec <web> python manage.py send_due_notifications`, or a task queue;
   discussed on #184) and no worker is deployed yet: until something calls the command,
   messages stay queued and the Notifications settings page shows "Not running".
+  Volunteer application timers (a hold that ran out, the daily list of pending applications,
+  draft reminders) are queued by `python manage.py generate_regular_notifications`, which sends
+  nothing itself. Run it every few minutes as its own cron entry, not chained to
+  `send_due_notifications` on one line (for example
+  `*/5 * * * * docker exec <web> python manage.py generate_regular_notifications`), so that a
+  failure in one never stops the other; each mail is queued once, so repeated runs are safe. A
+  tournament whose run fails is logged with its id and skipped; the others still get theirs.
+  Until something calls it, held applications stay held past their hold and none of these
+  mails go out.
   **Test mode:** unless `RCJ_PRODUCTION=1` is set, no mail is delivered: outgoing mail is
   marked sent with the reason "would have been sent (test mode)" and every signed-in user
   sees a "Test mode" strip. Without `PUBLIC_BASE_URL`, links in mail and calendar feeds use

@@ -148,18 +148,15 @@ def test_a_number_above_50_is_refused(client, volunteer, world):
     assert response.context["form"].errors[f"review_{world['tdp'].pk}"]
 
 
-def test_a_new_application_replaces_the_numbers_sent_before(client, volunteer, world):
+def test_a_declined_volunteer_cannot_replace_the_numbers_sent_before(client, volunteer, world):
     _post(client, world, world["rescue_reviewer"], tdp=3, poster=3)
     person = Person.objects.get(user=volunteer)
     person.status = Person.Status.DECLINED
     person.save()
 
-    page = client.get(_url(world["tournament"]))
-    assert page.context["form"][f"review_{world['tdp'].pk}"].value() == 3  # starts from them
-
     _post(client, world, world["soccer_reviewer"], soccer_tdp=6)
     offers = dict(ReviewOffer.objects.filter(person=person).values_list("document__name", "count"))
-    assert offers == {"Soccer TDP": 6}
+    assert offers == {"TDP": 3, "Poster": 3}  # the refused application changes nothing
 
 
 def test_an_auto_approve_link_giving_the_reviewer_role_asks_the_numbers(client, volunteer, world):
