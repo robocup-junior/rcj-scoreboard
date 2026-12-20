@@ -572,13 +572,16 @@ data" keep their answers. Current workers log the changes in Activity with the v
 Older workers do not log the fields that the database clears. They also omit volunteers with
 only dietary data from the count, but the database still clears those answers.
 
-For tournaments already archived, `0011` clears any remaining dietary answers from volunteers
-who did not tick "Retain my data". Activity records the count for each affected tournament.
-There is no need to reopen them.
+`0010` installs the database trigger that does this. It fires only when a tournament changes
+from not archived to archived, so it never touches tournaments that were archived before. Those
+hold no dietary answers: the fields are new in `0010` and start empty. There is no need to
+reopen them.
 
-If you roll back to the previous application, leave both migrations in place. Reversing
-`0011` removes the database trigger. Do not let older workers archive tournaments on `0010`
-alone. Reversing `0010` drops all dietary data, check-in points, check-ins and voucher records.
+If you roll back to the previous application, leave `0010` in place. The previous release can
+still add tournaments and people, and the trigger keeps clearing dietary answers when it
+archives a tournament. Reversing `0010` removes the trigger, the check-in, food voucher and
+dietary question switches, every volunteer's dietary choices and notes, and all check-in
+points, check-ins and voucher records.
 Neither rollback nor unarchiving restores cleared answers.
 
 ## Prometheus metrics
