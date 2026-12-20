@@ -9,7 +9,7 @@ designer picked, else the stage's first, if it has one); a judge page gets :func
     {"league": "line" | "maze", "entry": bool, "limit": seconds | None,
      "clock": {"input": the Time input the clock fills | None, "label": its name | ""},
      "screen": <rescue.judge.screen layout, linked: a block linked to an element type also names its input>,
-     "tiles": {"grid": {"snap", "width", "height", "review_height": {device: px}, "safe_height": {device: px}}, "fixed": {id: {page, name, why, min, max, def}},
+     "tiles": {"grid": {"width", "height", "review_height": {device: px}, "safe_height": {device: px}}, "fixed": {id: {page, name, why, min, max, def}},
                "kinds": {kind: {min, max, def}},                        # rescue.judge.tiles
                "css": {"--rj-row": "56px", ...}},                      # rescue.judge.review_fit.css_vars: the sizes the renderer sets on .rj
      "inputs": {input id: {"label", "type", "enter", "rows", "fields": {key: {"label", "kind", "side",
@@ -18,11 +18,11 @@ designer picked, else the stage's first, if it has one); a judge page gets :func
      "score_rules": [the rule set's score rules: rescue.rules.layout],
      "flow": [input ids Advance sets to yes],
      "map": None | {"id", "name", "width", "length", "floors",
-                    "rounds": [{"id", "input", "tiles": [tile keys], "count", "zone": bool, "last": bool}],
+                    "rounds": [{"id", "input", "tiles": [tile keys], "zone": bool, "last": bool}],
                     "facts": {"victims": n},                                  # what the flows read
                     "tiles": {"x,y,z": {"kind": "normal|blue|black", "linear": bool}},   # Maze
                     "chips": {chip id: [{"id", "input", "tile", "wall", "type", "name", "round",
-                                         "values", "state", "weight"}]}}}
+                                         "values"}]}}}
 
 A row's ``id`` is the key the judge's entry uses (``inputs[input][id]``); ``tile`` is ``"x,y,z"``;
 ``wall`` the edge a Maze victim sits on; ``round`` the Line stretch (``cp:<n>`` or ``last``) the tile
@@ -34,7 +34,7 @@ from __future__ import annotations
 from core.rule_graph.catalogue import list_fields
 from rescue.elements.schema import effect
 from rescue.judge import review_fit, screen, tiles
-from rescue.judge.rows import Placed, line_stretches, maze_victims
+from rescue.judge.rows import Placed, maze_victims
 from rescue.maps import line_zone, maze_linear
 from rescue.maps import model as map_model
 from rescue.rules.service import clock_node, limit_of, rule_set_for, wanted_variant
@@ -147,7 +147,6 @@ def _map_part(
     placed = Placed(league, doc, {i: e for i, e in targets.inputs.items()}, entry=entry)
     rounds, round_of = [], {}
     if league == "line":
-        stretches = {r["id"]: r for r in line_stretches(doc, entry=entry)}
         by_input = {}
         for ident in targets.rounds():
             by_input[targets.inputs[ident]["rows"]] = ident
@@ -159,7 +158,6 @@ def _map_part(
                     "id": rid,
                     "input": by_input.get(source),
                     "tiles": tiles,
-                    "count": stretches[rid]["tiles"],
                     "zone": rid == zone,
                     "last": rid == "last",
                 }
@@ -201,8 +199,6 @@ def _map_part(
                         or chip["label"],
                         "round": round_of.get(r["tile"]),
                         "values": r["values"],
-                        "state": r["values"].get("state") or r["facts"].get("state"),
-                        "weight": r["weight"],
                     }
                 )
         shown[chip["id"]] = rows

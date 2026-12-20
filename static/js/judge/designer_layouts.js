@@ -6,7 +6,7 @@
 (function () {
   "use strict";
   var D = (window.RCJDesigner = window.RCJDesigner || {});
-  var SNAP = 8;
+  var SNAP = 8; // repeats tiles.SNAP (rescue/judge/tiles.py)
   var DEVICES = ["land", "port", "phone"];
   var PAGES = ["start", "scoring", "review"];
 

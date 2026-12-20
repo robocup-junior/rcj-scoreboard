@@ -235,7 +235,6 @@ def bundle_part() -> dict:
     """What the browser reads as ``bundle["tiles"]``."""
     return {
         "grid": {
-            "snap": SNAP,
             "width": dict(WIDTH),
             "height": dict(HEIGHT),
             "review_height": dict(REVIEW_HEIGHT),
