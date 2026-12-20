@@ -1,7 +1,7 @@
-"""Opening an enquiry, adding to it, answering it. Every caller holds the tournament's lock
-(``core.archive.lock_tournament``), so an archived tournament takes none of this. The one
-exception is ``deliver_reply``: it talks to the e-mail server, so it runs after the lock is
-released."""
+"""Opening an enquiry, adding to it, answering it. Callers hold the tournament's lock
+(``core.archive.lock_tournament``), so an archived tournament takes none of this. The exceptions
+run without it: ``deliver_reply`` (it talks to the e-mail server) and ``record_sent_reply``
+(called from the mail views, ``deliver_reply`` and the outbox drain)."""
 
 from django.db import transaction
 from django.db.models import Q
