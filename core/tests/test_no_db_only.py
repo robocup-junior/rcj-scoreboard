@@ -80,6 +80,7 @@ WRITERS: dict[str, str] = {
     "core.PersonComment": "tournament:application_comment",  # the comment form
     "core.ApprovalGroup": "tournament:applications_groups",
     "core.ApprovalGroupMember": "tournament:applications_groups",
+    "core.PrivacyNotice": "tournament:applications_notice",  # a tournament's own text
     "core.EnquiryMessage": "tournament:mail_enquiry_detail",  # replies and staff notes
     "core.UserPreference": "tournament:referee_list",  # list filters are saved by core.web.saved_filters._save
     "soccer.AwardScore": "soccer:ranking_overall",

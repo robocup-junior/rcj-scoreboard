@@ -194,6 +194,8 @@ LOCKED = frozenset(
         "tournament:screen_config_delete",
         "tournament:volunteer_retract",
         "tournament:volunteer_ask",
+        "tournament:applications_notice",
+        "tournament:applications_notice_mail",
         "tournament:contact",
         "tournament:mail_enquiry_detail",
         "tournament:mail_enquiry_mailbox",
@@ -462,6 +464,7 @@ LOCKED = frozenset(
 ALLOWED = {
     "tournament:archive": "the archive switch itself: an organizer must be able to unarchive",
     "tournament:volunteer_form": 'answers "closed" itself on an archived tournament; a late request is refused under the lock',
+    "tournament:volunteer_data": "a volunteer can still withdraw a consent answer; a new answer is not taken (test_consent_pages)",
     "soccer:match_code_redirect": "redirects an old match code to its number; writes nothing",
     "soccer:match_code_redirect_path": "redirects an old match code to its number; writes nothing",
     "soccer:dashboard_jump_to_match": "looks a match code up and redirects; writes nothing",

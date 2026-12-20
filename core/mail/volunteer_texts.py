@@ -44,6 +44,7 @@ VOLUNTEER_LOG_PURPOSES = (
     Purpose.ROLE_ASSIGNED,
     Purpose.REJECTED,
     Purpose.DRAFT_REMINDER,
+    Purpose.NOTICE_CHANGED,
 )
 #: A rejection notice nobody has sent yet.
 OPEN_NOTICES = (NoticeState.PENDING, NoticeState.SKIPPED)
@@ -134,10 +135,17 @@ def compose(
 
 
 def volunteer_mail(
-    tournament, purpose, *, to: str, applicant=None, dedupe_key: str | None = None, **fill
+    tournament,
+    purpose,
+    *,
+    to: str,
+    applicant=None,
+    page: str = VOLUNTEER_PAGE,
+    dedupe_key: str | None = None,
+    **fill,
 ):
-    """An unsaved mail of the tournament's saved text for ``purpose``, greeting ``applicant``
-    (``fill``: the other values :func:`compose` fills in)."""
+    """An unsaved mail of the tournament's saved text for ``purpose``, greeting ``applicant``;
+    ``${my_page_url}`` links ``page`` (``fill``: the other values :func:`compose` fills in)."""
     text = ensure_volunteer_texts(tournament)[purpose]
     return compose(
         tournament,
@@ -146,6 +154,7 @@ def volunteer_mail(
         subject=text.subject,
         html=text.html_body,
         applicant=applicant,
+        page=page,
         dedupe_key=dedupe_key,
         **fill,
     )

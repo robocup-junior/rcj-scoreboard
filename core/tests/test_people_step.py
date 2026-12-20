@@ -12,6 +12,7 @@ from core.people.models import Role
 from core.people.service import give_role, link_people, permission_role, referee_role
 from core.roles import ROLES
 from core.tests.factories import TournamentFactory, UserFactory, make_applicant
+from core.tests.volunteer_form_helpers import TICK
 from soccer.tests.factories import RefereeFactory
 from tests.helpers import decide_data, give_permission, held_keys, permission_assignments
 
@@ -324,7 +325,7 @@ def test_rescue_join_request_is_decidable_by_rescue_committee_only(client, tourn
     client.force_login(joiner)
     response = client.post(
         reverse("core:join_code", args=[link.code]),
-        {"first_name": "Ava", "last_name": "Helper"},
+        {"first_name": "Ava", "last_name": "Helper", **TICK},
     )
     assert response.status_code == 302
     request = tournament.people.get(user=joiner)

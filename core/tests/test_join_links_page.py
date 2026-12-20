@@ -11,6 +11,7 @@ from core.models import JoinLink, Tournament
 from core.people.models import Person, Role
 from core.people.service import referee_role
 from core.tests.factories import LeagueFactory, UserFactory, make_applicant
+from core.tests.volunteer_form_helpers import TICK
 from core.views.join import link_role_labels
 from soccer.models import Referee
 from tests.helpers import decide_data, give_permission, link_keys, roles
@@ -203,7 +204,7 @@ class TestAutoApproveReferee:
     def _join(self, client, link, **extra):
         return client.post(
             reverse("core:join_code", args=[link.code]),
-            {"first_name": "Grace", "last_name": "Hopper", **extra},
+            {"first_name": "Grace", "last_name": "Hopper", **TICK, **extra},
         )
 
     def test_with_the_referee_role_ticked_they_are_a_referee_at_once(

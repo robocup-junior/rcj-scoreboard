@@ -433,6 +433,8 @@ EXPECTED_GATES = {
         "tournament:mail_enquiry_mailbox",
         "tournament:applications_rules",
         "tournament:applications_groups",
+        "tournament:applications_notice",
+        "tournament:applications_notice_mail",
         "tournament:join_links",
         "tournament:join_link_new",
         "tournament:join_link_edit",
@@ -518,6 +520,7 @@ EXPECTED_GATES = {
         "tournament:volunteer_form",
         "tournament:volunteer_retract",
         "tournament:volunteer_checklist",
+        "tournament:volunteer_data",
         "tournament:volunteer_ask",
     },
     "CapabilityRequiredMixin(VOLUNTEERS_MANAGE; has_required_role=_PersonPageMixin)": {

@@ -42,6 +42,7 @@ from core.people.applications import (
 )
 from core.people.join_links import shown_join_links
 from core.people.peers import may_manage_peers, peer_rows, viewer_columns
+from core.people.retention import drafts_to_delete, people_to_blank
 from core.referees.schedule import (
     partition_assignments,
     published_assignments,
@@ -601,6 +602,8 @@ class TournamentArchiveView(CapabilityRequiredMixin, TemplateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["purge_count"] = contacts_to_purge(self.tournament).count()
+        ctx["blank_count"] = people_to_blank(self.tournament).count()
+        ctx["draft_count"] = drafts_to_delete(self.tournament).count()
         return ctx
 
     def post(self, request, *args, **kwargs):
@@ -614,9 +617,7 @@ class TournamentArchiveView(CapabilityRequiredMixin, TemplateView):
             if target and tournament.archive_changed:
                 purge_notifications_for_archive(tournament)
         if target:
-            message = "Tournament archived; it is now read-only."
-            if purged:
-                message += f" Deleted the Discord handles and phone numbers of {purged} contacts."
+            message = f"Tournament archived; it is now read-only. {purged.summary()}".rstrip()
         else:
             message = "Tournament unarchived; editing is enabled again."
         messages.success(request, message)

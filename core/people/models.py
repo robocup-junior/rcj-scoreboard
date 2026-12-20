@@ -12,8 +12,6 @@ Lives beside ``core.models`` (which imports it, so Django registers these under 
 this module never imports ``core.models`` back at import time.
 """
 
-import zoneinfo
-
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import (
@@ -381,6 +379,43 @@ class Person(models.Model):
     retraction_reason = models.TextField(
         blank=True, default="", max_length=1000, validators=[MaxLengthValidator(1000)]
     )
+    privacy_notice = models.ForeignKey(
+        "core.PrivacyNotice",
+        on_delete=models.RESTRICT,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text=(
+            "The privacy notice text they confirmed last (core.people.consent); empty: they "
+            "were not asked, or confirmed none."
+        ),
+    )
+    privacy_notice_at = models.DateTimeField(null=True, blank=True)
+    retain_data_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text=(
+            "Since when they agree that their data and volunteering record are retained for a "
+            "later sign-up; empty: they do not, and archiving the tournament blanks their "
+            "personal details (core.people.retention)."
+        ),
+    )
+    other_events_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text=(
+            "Since when they want to hear of other RoboCup and related volunteering; empty: they "
+            "do not."
+        ),
+    )
+    answered_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text=(
+            "When they last changed their answers here: confirmed the notice, or ticked or "
+            "withdrew a box. A new application elsewhere starts from the answers changed last."
+        ),
+    )
     wishes_changed_at = models.DateTimeField(
         null=True,
         blank=True,
@@ -689,11 +724,9 @@ class PersonAvailability(models.Model):
         ]
 
     def __str__(self):
-        from core.people.availability import format_window
-
-        # Rows read from the database carry UTC; show the tournament's wall clock.
-        tz = zoneinfo.ZoneInfo(self.person.tournament.timezone)
-        return f"{self.person} {format_window(self.starts_at, self.ends_at, tz)}"
+        # The person alone: the activity log names a row by this, and when someone can help
+        # is masked there (#692).
+        return str(self.person)
 
     def clean(self):
         super().clean()
