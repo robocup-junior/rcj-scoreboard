@@ -8,6 +8,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
+from core.forms.consent import ConsentForm
 from core.people.consent import BUILT_IN_NOTICE, current_notice, record_answers, save_notice
 from core.tests.archive_lock_helpers import set_archived
 from core.tests.factories import make_applicant
@@ -166,6 +167,16 @@ class TestYourData:
         _save(client, public_tournament)
         person.refresh_from_db()
         assert person.retain_data_at is None
+
+    def test_a_prefixed_form_still_sees_a_new_box_on_an_archived_tournament(
+        self, volunteer, public_tournament
+    ):
+        person = make_applicant(tournament=public_tournament, user=volunteer)
+        set_archived(public_tournament, True)
+        form = ConsentForm(
+            {"your-other_events": "on"}, prefix="your", tournament=public_tournament, person=person
+        )
+        assert form.withdraw_only()
 
 
 @pytest.mark.parametrize("archived", [False, True])

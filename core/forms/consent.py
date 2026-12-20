@@ -102,9 +102,9 @@ class ConsentForm(ConsentFieldsMixin, forms.Form):
         tick goes, and a box that is not ticked cannot be. Returns whether the post asked for
         one of those."""
         tick = self.fields.pop(NOTICE_FIELD, None)
-        asked = tick is not None and bool(self.data.get(NOTICE_FIELD))
+        asked = tick is not None and bool(self.data.get(self.add_prefix(NOTICE_FIELD)))
         for name in BOX_FIELDS:
             if not self.initial[name]:
                 self.fields[name].disabled = True
-                asked = asked or bool(self.data.get(name))
+                asked = asked or bool(self.data.get(self.add_prefix(name)))
         return asked
