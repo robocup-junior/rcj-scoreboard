@@ -1,7 +1,9 @@
-"""Volunteer application settings: approval mode, dates, draft reminders and T-shirts.
+"""Volunteer application settings: approval mode, dates, draft reminders, T-shirts and the On site
+switches (check-in, food vouchers, dietary requirements).
 
 Choosing international mode turns peer approval off. An organizer may turn it back on later.
-A hold lasts at least an hour and a reminder waits at least a day. The tournament token
+A hold lasts at least an hour and a reminder waits at least a day. Turning check-in on gives a
+tournament without check-in points a copy of the site's default points. The tournament token
 prevents an older settings page from overwriting another organizer's changes.
 """
 
@@ -10,6 +12,7 @@ from django import forms
 from core.concurrency import TokenFormMixin
 from core.models import Tournament
 from core.people.approval_models import ApprovalMode
+from core.people.onsite import copy_site_points
 from core.web.widgets import PickList
 
 
@@ -27,6 +30,9 @@ class ApplicationRulesForm(TokenFormMixin, forms.ModelForm):
             "volunteer_applications_close_on",
             "draft_reminder_days",
             "tshirts_enabled",
+            "checkin_enabled",
+            "vouchers_enabled",
+            "asks_dietary",
         )
         widgets = {
             "approval_mode": PickList(single=True, label="Approval mode"),
@@ -55,4 +61,7 @@ class ApplicationRulesForm(TokenFormMixin, forms.ModelForm):
     def save(self, commit=True):
         if self.peer_approval_turned_off:
             self.instance.volunteers_may_decide_requests = False  # saved with the rest
-        return super().save(commit=commit)
+        tournament = super().save(commit=commit)
+        if commit and "checkin_enabled" in self.changed_data and tournament.checkin_enabled:
+            copy_site_points(tournament)
+        return tournament

@@ -138,6 +138,10 @@
       {% for field in form.qualification_fields %}{% include "tournament/_form_field.html" with field=field %}{% endfor %}
       {% if "tshirt_size" in form.fields %}{% include "tournament/_form_field.html" with field=form.tshirt_size %}{% endif %}
       {% include "tournament/_form_field.html" with field=form.languages %}
+      {% if "dietary" in form.fields %}
+        {% include "tournament/_form_field.html" with field=form.dietary %}
+        {% include "tournament/_form_field.html" with field=form.dietary_note %}
+      {% endif %}
     </div>
   {% endcard %}
 

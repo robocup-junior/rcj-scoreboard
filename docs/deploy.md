@@ -173,6 +173,27 @@ Some of the release notes below say a change lives in core `0001_initial` until 
 That was the old practice. Now a PR with model changes adds one new migration per app, and migrations on `main`
 stay as they are (AGENTS.md § Migrations).
 
+## Notes for the Cvent registration release (Prehistoriq shape 7)
+
+This release tracks where an accepted volunteer of an international tournament stands with their
+RoboCup registration in Cvent, one registration case per volunteer. Migration core
+`0011_registration` adds the `core_registrationcase` table and two columns on `core_person`
+(`registration_support`, `symposium_attending`). Both columns default to false in the database,
+so code that does not know them can still add people.
+
+Apply `0011_registration` with the new image before running the previous application on
+PostgreSQL. When older workers archive a tournament, the database clears symposium
+attendance for volunteers without retention consent.
+It keeps registration cases and requests for registration support.
+Leave the schema and migration history in place. Do not drop the registration
+table or the two answers. The previous application ignores them, and they will be available
+again when you redeploy. Keep the migration files and models in a roll-forward revert PR.
+
+Deleting a volunteer or tournament also deletes the corresponding cases, even from the previous
+application. Deleting a staff account clears its name from the case without deleting the case.
+These database rules are PostgreSQL-only. Do not run mixed releases on SQLite. A rollback cannot
+recall a registration email or a CSV already shared.
+
 ## Notes for the tournament export release (#646)
 
 Archive reminders are sent as a new message kind (`OutboundEmail.kind` `archive_prompt`), added by
@@ -560,6 +581,33 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   approval groups and their members, comments, decisions, drafts, the late flag on each person
   and each tournament's approval settings. Mail templates with the new purposes and outbound
   mail of kind `volunteer` stay in the database, with values the old code does not list.
+
+## Notes for the On site release (#722)
+
+Let `manage.py migrate` finish core `0010_onsite` before starting workers that collect
+dietary requirements. The web container does this at startup.
+
+When a host archives a tournament from the Archive page or Django admin, the database clears
+any dietary choices and notes that an older worker missed. Volunteers who ticked "Retain my
+data" keep their answers. Current workers log the changes in Activity with the values hidden.
+Older workers do not log the fields that the database clears. They also omit volunteers with
+only dietary data from the count, but the database still clears those answers.
+
+`0010` installs the database trigger that does this. It fires only when a tournament changes
+from not archived to archived, so it never touches tournaments that were archived before. Those
+hold no dietary answers: the fields are new in `0010` and start empty. There is no need to
+reopen them.
+
+Going back is a roll forward (AGENTS.md § Migrations). A revert PR restores the old code and
+adds one core migration that undoes `0010`. `0010` stays on `main`. The previous release can
+still add tournaments and people before that migration runs, and the trigger keeps clearing
+dietary answers when it archives a tournament. In the new migration, drop the
+`core_archive_diet` trigger and its function first (what `remove_guard` in `0010` does), then
+the columns. A plpgsql function keeps naming a dropped column, so archiving a tournament would
+fail if the function outlived `dietary` and `dietary_note`. Undoing `0010` removes the trigger,
+the check-in, food voucher and dietary question switches, every volunteer's dietary choices
+and notes, and all check-in points, check-ins and voucher records. Neither going back nor
+unarchiving restores cleared answers.
 
 ## Prometheus metrics
 
