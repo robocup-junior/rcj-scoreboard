@@ -2,6 +2,8 @@
 
 from django.urls import include, path
 
+from core.enquiries import public_views as enquiry_public_views
+from core.enquiries import views as enquiry_views
 from core.ical import views as ical_views
 from core.mail import compose_views as mail_compose_views
 from core.mail import template_views as mail_template_views
@@ -54,6 +56,7 @@ from core.views import (
     todo,
     tournament,
     venue_screen,
+    volunteer_checklist,
     volunteer_form,
     volunteer_peers,
 )
@@ -744,5 +747,27 @@ urlpatterns = [
         "volunteer/retract/",
         application_retract.VolunteerRetractView.as_view(),
         name="volunteer_retract",
+    ),
+    path(
+        "volunteer/checklist/",
+        volunteer_checklist.VolunteerChecklistView.as_view(),
+        name="volunteer_checklist",
+    ),
+    path(
+        "volunteer/ask/",
+        enquiry_public_views.VolunteerAskView.as_view(),
+        name="volunteer_ask",
+    ),
+    path("contact/", enquiry_public_views.ContactView.as_view(), name="contact"),
+    path("mail/enquiries/", enquiry_views.EnquiryListView.as_view(), name="mail_enquiries"),
+    path(
+        "mail/enquiries/mailbox/",
+        enquiry_views.EnquiryMailboxView.as_view(),
+        name="mail_enquiry_mailbox",
+    ),
+    path(
+        "mail/enquiries/<int:pk>/",
+        enquiry_views.EnquiryDetailView.as_view(),
+        name="mail_enquiry_detail",
     ),
 ]

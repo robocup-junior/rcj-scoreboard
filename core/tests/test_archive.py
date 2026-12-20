@@ -476,6 +476,10 @@ COMMANDS = {
         "refused: only leagues of non-archived tournaments; the apply step re-checks under "
         "lock_tournament (soccer/tests/test_rename_retired_soccer_leagues.py)"
     ),
+    "fetch_enquiry_mail": (
+        "allowed: reads archive state itself: it reads no mailbox for an archived tournament "
+        "(core/enquiries/tests/test_imap.py)"
+    ),
 }
 
 

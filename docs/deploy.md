@@ -638,6 +638,63 @@ In addition to Django request counts and latencies, use these PromQL queries.
   tournament whose run fails is logged with its id and skipped; the others still get theirs.
   Until something calls it, held applications stay held past their hold and none of these
   mails go out.
+
+  **Enquiries by e-mail** (#690). Use a dedicated inbox. Keep `ENQUIRY_MAILBOXES` in the
+  deployment's private environment. For each address, put the tournament's numeric database
+  ID in `tournament_ids` (see `.env.portainer.example`). To find the IDs, run
+  `python manage.py shell -c "from core.models import Tournament; print(list(Tournament.objects.values_list('id', 'slug')))"`.
+  Use IDs from this deployment, not slugs. A missing, empty or invalid list disables the
+  address even if an organizer selected it before. Add the IDs to existing entries before
+  upgrading. Restart the web and mail processes after changing access.
+
+  To share one inbox, list only tournaments whose organizers agree to share incoming mail,
+  for example `"tournament_ids": [42, 57]`. Each organizer then selects that address on
+  **Enquiry mailbox**. Agree which tournament takes mail from unknown senders. If several
+  or none opt in, the one with the latest start date takes it. Before assigning an inbox to
+  another event, stop fetching and move the previous event's mail out of the selected
+  folder. A signed answer that cannot reach its original enquiry stays flagged in the inbox.
+
+  `python manage.py fetch_enquiry_mail` stores unread mail as enquiries and marks it read.
+  It sends nothing. **Test mode does not prevent IMAP changes.** If the server refuses to mark
+  a message read, the next run retries without storing it twice. For mail without a usable
+  Message-ID, the command uses the folder's IMAP UIDVALIDITY and the message UID.
+  Run it every few minutes on a cron line of its own, for
+  example `*/5 * * * * docker exec <web> python manage.py fetch_enquiry_mail`, not chained to
+  either command above: a mail server that hangs (each call gives up after 20 s)
+  must not delay the notifications. A mailbox that cannot be read is noted on the
+  tournament's "Enquiry mailbox" page and tried again on the next run; the next mailbox is
+  still read. An e-mail that cannot be processed (it names no sender address, or storing it
+  fails) is set aside: it stays in the mailbox, unread, with the IMAP flag `\Flagged` (a
+  star or a flag in a mail program), and later runs skip it. The same page shows how many
+  are set aside and why. Removing the flag in a mail program makes the next run try the
+  e-mail again. The command also skips an unread e-mail that a person flagged by hand.
+
+  Before rolling back enquiries, stop new replies and pause `fetch_enquiry_mail` and
+  `send_due_notifications`. Check pending replies against the mail server's delivery log.
+  Finish or cancel them on this version so the old worker cannot send them without their
+  reply headers. Back up the database to keep the enquiries and T-shirt settings.
+
+  Going back is a roll forward (AGENTS.md § Migrations). A revert PR restores the
+  application-flow code and adds a core migration that drops what `0008` adds: the tables of
+  enquiries, their messages and the tournaments' enquiry mailboxes, and the column
+  `tshirts_enabled`. `makemigrations core` on the restored models writes it. The `migrate` that
+  `scripts/start-web.sh` runs at container start applies it before gunicorn starts. It deletes
+  every enquiry with its messages, the mailbox each tournament selected, and whether a
+  tournament's volunteers get a T-shirt. Sent answers stay in the outbox with the kind
+  `enquiry`, a value the old code does not list.
+
+  Apply `core.0008_enquiries` before accepting enquiries. PostgreSQL then handles
+  deletes even for workers that do not know about the enquiry tables.
+  The database supplies the default for `tshirts_enabled`. Deleting a person
+  removes their enquiries and messages. Deleting a tournament also removes its mailbox
+  settings and all its enquiries, including those from unknown senders. Deleting a user
+  account or an outbox entry clears the links to it without deleting the conversation.
+  On SQLite, stop older workers before accepting enquiries.
+
+  Remove the fetch cron entry and `ENQUIRY_MAILBOXES`, then restart the notification worker.
+  A rollback cannot recall sent mail or restore IMAP flags.
+  Check the inbox in a mail client before handing it back to other readers.
+
   **Test mode:** unless `RCJ_PRODUCTION=1` is set, no mail is delivered: outgoing mail is
   marked sent with the reason "would have been sent (test mode)" and every signed-in user
   sees a "Test mode" strip. Without `PUBLIC_BASE_URL`, links in mail and calendar feeds use
