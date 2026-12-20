@@ -43,7 +43,7 @@ def restore_guards(apps, editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0013_accommodation'),
+        ('core', '0014_artwork_files'),
     ]
 
     operations = [
