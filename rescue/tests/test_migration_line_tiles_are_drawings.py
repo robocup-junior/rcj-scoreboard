@@ -11,6 +11,7 @@ from django.db.migrations.executor import MigrationExecutor
 
 from core.tests.factories import TournamentFactory
 from rescue.league_provisioning import provision_rescue_league
+from rescue.maps.tile_library.library import content_hash
 from rescue.models import RescueTileDesign
 from rescue.tests.views_helpers import _rescue_league
 
@@ -35,17 +36,31 @@ def test_pictures_become_blank_drawings_and_it_goes_back():
         old = migrate(BEFORE)
         Tile = old.get_model("rescue", "RescueTileDesign")
         RescueTileDesign.objects.filter(stage=stage).delete()
-        for where in ({}, {"stage_id": stage.pk}):
-            Tile.objects.create(
-                name="Pic", kind="picture", image="tile-58.png", paths={"left": "right"}, **where
-            )
-            Tile.objects.create(name="Drawn", kind="drawing", shapes=[ACROSS], **where)
+        site = Tile.objects.create(
+            name="Pic", kind="picture", image="tile-58.png", paths={"left": "right"}, bundled_id="x"
+        )
+        Tile.objects.create(name="Drawn", kind="drawing", shapes=[ACROSS])
+        Tile.objects.create(
+            name="Pic",
+            kind="picture",
+            image="tile-58.png",
+            stage_id=stage.pk,
+            source_id=site.pk,
+            source_hash="old",
+        )
+        Tile.objects.create(name="Drawn", kind="drawing", shapes=[ACROSS], stage_id=stage.pk)
 
         migrate(latest)
         for where in ({"stage": None}, {"stage": stage}):
             rows = {t.name: t for t in RescueTileDesign.objects.filter(**where)}
             assert (rows["Pic"].kind, rows["Pic"].shapes, rows["Pic"].edges) == ("drawing", [], [])
             assert rows["Drawn"].shapes == [ACROSS]
+        blank = content_hash(
+            {"name": "Pic", "kind": "drawing", "role": "normal", "shapes": [], "links": []}
+        )
+        library_pic = RescueTileDesign.objects.get(stage=None, name="Pic")
+        assert library_pic.bundled_hash == blank  # not "edited", and its stage copy not "newer"
+        assert RescueTileDesign.objects.get(stage=stage, name="Pic").source_hash == blank
         entry = LogEntry.objects.get(
             additional_data__migration="rescue.0006_line_tiles_are_drawings"
         )

@@ -300,9 +300,9 @@ def _page(chunk: list[RescueTileDesign], layout: Layout, number: int, pages: int
         x, y = layout.slot(i)
         out.append(_tile(design, x, y, layout, height))
         if layout.format is SHEET:
-            size, cell_w = layout.name_size, layout.cell[0]
+            size, room = layout.name_size, layout.tile
             base = height - (y + layout.tile) * MM_PT
-            out += _label(design, x * MM_PT, base - 1.2 * size, base - 2.2 * size, size, cell_w - 1)
+            out += _label(design, x * MM_PT, base - 1.2 * size, base - 2.2 * size, size, room)
         elif layout.format is A3:
             out += _a3_extras(design, layout, height)
     if layout.format is SHEET:

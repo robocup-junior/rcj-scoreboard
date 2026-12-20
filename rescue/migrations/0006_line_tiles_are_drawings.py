@@ -13,6 +13,7 @@ not kept, and the old code reads a drawing with no shapes without a problem).
 from django.db import migrations, models
 
 from core.activity.migration_audit import summary
+from rescue.maps.tile_library.library import content_hash
 
 MIGRATION = "rescue.0006_line_tiles_are_drawings"
 
@@ -21,10 +22,21 @@ def blank_the_pictures(apps, schema_editor):
     Tile = apps.get_model("rescue", "RescueTileDesign")
     Stage = apps.get_model("core", "Stage")
     pictures = Tile.objects.filter(kind="picture")
+    ids = list(pictures.values_list("pk", flat=True))
     per_stage: dict[int, int] = {}
     for stage_id in pictures.filter(stage__isnull=False).values_list("stage_id", flat=True):
         per_stage[stage_id] = per_stage.get(stage_id, 0) + 1
     pictures.update(kind="drawing", image="", shapes=[], edges=[], paths={})
+    # The stored hashes of what a tile was loaded with or copied from: make them the blank tile's, so
+    # a former bundled picture is not "edited" and its stage copies are not "newer".
+    hashes = {}
+    for row in Tile.objects.filter(pk__in=ids):
+        hashes[row.pk] = content_hash(
+            {"name": row.name, "kind": "drawing", "role": row.role, "shapes": [], "links": row.links}
+        )
+    for pk, digest in hashes.items():
+        Tile.objects.filter(pk=pk).exclude(bundled_id="").update(bundled_hash=digest)
+        Tile.objects.filter(source_id=pk).update(source_hash=digest)
     per_tournament: dict[int, int] = {}
     for stage in Stage.objects.filter(pk__in=per_stage).select_related("league"):
         tournament_id = stage.league.tournament_id

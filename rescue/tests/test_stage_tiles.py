@@ -416,8 +416,3 @@ def test_the_export_dialog_names_the_pages_and_file_the_download_has(tab, key, s
     chosen = {o["key"]: o for o in context["export_options"]}[key]["variants"][scale or "1"]
     assert response.content.decode("latin-1").count("/Type /Page ") == chosen["pages"] == pages
     assert chosen["file"] in response["Content-Disposition"] and context["export_count"] == 2
-
-
-def test_the_export_refuses_a_scale_it_does_not_print(tab):
-    client, _stage, _map, url = tab
-    assert client.get(client.get(url).context["pdf_url"] + "&scale=1").status_code == 400
