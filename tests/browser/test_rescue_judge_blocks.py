@@ -40,50 +40,75 @@ def blocks_tab(page):
 
 
 def add_block(panel, label, kind, link):
-    panel.locator(".bk-main").get_by_role("button", name="+ New block").click()
-    inspector = panel.locator(".bk-insp")
-    inspector.get_by_label("Kind").select_option(kind)
-    inspector.get_by_label("Label", exact=True).fill(label)
-    inspector.get_by_label("Linked to").select_option(label=link)
-    inspector.get_by_role("button", name="Add block").click()
-    return inspector
+    """Fills the New block row and adds it; the new block's row stays open. Returns that row."""
+    panel.get_by_role("button", name="+ New block").click()
+    form = panel.locator('[data-row="new-block"]')
+    form.get_by_label("Kind").select_option(kind)
+    form.get_by_label("Label", exact=True).fill(label)
+    form.get_by_label("Linked to").select_option(label=link)
+    form.get_by_role("button", name="Add block").click()
+    return panel.locator(".bk-row.is-open")
 
 
 def test_a_new_block_is_linked_marked_as_added_here_and_renamed(designer):
     page = designer
     panel = blocks_tab(page)
-    inspector = add_block(panel, "Robot touched the wall", "counter", LOP)
+    row = add_block(panel, "Robot touched the wall", "counter", LOP)
 
-    row = panel.locator("tr", has_text="Robot touched the wall")
     expect(row).to_contain_text("Added in this stage")
     expect(row).to_contain_text(LOP)
     assert api(page, "a.doc().blocks.at(-1).link") == {"input": "in_stretches", "field": "lop"}
     assert api(page, "a.doc().blocks.at(-1).origin") == "stage"
 
-    inspector.get_by_label("Label", exact=True).fill("Robot touched a wall")
-    expect(panel.locator("tr", has_text="Robot touched a wall")).to_have_count(1)
+    row.get_by_label("Label", exact=True).fill("Robot touched a wall")
+    expect(panel.locator(".bk-row", has_text="Robot touched a wall")).to_have_count(1)
     expect(page.locator("#jd-save")).to_be_enabled()
     page.locator("#jd-undo").click()
     page.locator("#jd-undo").click()  # the rename, then the new block
-    expect(panel.locator("tr", has_text="Robot touched")).to_have_count(0)
+    expect(panel.locator(".bk-row", has_text="Robot touched")).to_have_count(0)
+
+
+def test_a_row_is_a_button_that_opens_in_place_one_at_a_time_and_a_check_opens_its_row(designer):
+    page = designer
+    panel = blocks_tab(page)
+    add_block(panel, "Gate open", "checkbox", "Not linked")
+    heads = panel.locator(".bk-head")
+    gate = panel.locator(".bk-head", has_text="Gate open")
+    expect(gate).to_have_attribute("aria-expanded", "true")  # a new block opens expanded
+
+    other = panel.locator(".bk-head", has_text="Exit bonus reached")
+    other.click()
+    expect(other).to_have_attribute("aria-expanded", "true")
+    expect(gate).to_have_attribute("aria-expanded", "false")
+    expect(heads.and_(page.locator('[aria-expanded="true"]'))).to_have_count(1)
+    other.click()
+    expect(other).to_have_attribute("aria-expanded", "false")
+
+    # a Check about the unlinked block (left column) opens the block's row
+    page.locator("#jd-cards .jd-check", has_text="Gate open").first.click()
+    expect(gate).to_have_attribute("aria-expanded", "true")
+    expect(panel.locator(".bk-row.is-open").get_by_label("Label", exact=True)).to_have_value(
+        "Gate open"
+    )
 
 
 def test_a_group_takes_blocks_and_deleting_it_leaves_them_unplaced_in_a_valid_arrangement(designer):
     page = designer
     panel = blocks_tab(page)
     add_block(panel, "Gate open", "checkbox", "Not linked")
-    panel.locator(".bk-main").get_by_role("button", name="+ New group").click()
-    inspector = panel.locator(".bk-insp")
-    inspector.get_by_label("Label", exact=True).fill("Gate")
-    inspector.get_by_label("Gate open").check()
-    inspector.get_by_role("button", name="Add group").click()
-    expect(panel.locator('tr[data-sel^="grp:"]', has_text="Gate")).to_have_count(1)
+    panel.get_by_role("button", name="+ New group").click()
+    form = panel.locator('[data-row="new-group"]')
+    form.get_by_label("Label", exact=True).fill("Gate")
+    form.get_by_label("Gate open").check()
+    form.get_by_role("button", name="Add group").click()
+    expect(panel.locator('[data-row^="grp:"]', has_text="Gate")).to_have_count(1)
     assert api(page, "a.doc().groups.at(-1).members.length") == 1
 
     # a placed group goes with its tile; its members stay as blocks, placed nowhere
     evacuation = api(page, "a.doc().groups.find(g => g.label === 'Evacuation zone').id")
-    panel.locator('tr[data-sel^="grp:"]', has_text="Evacuation zone").locator(".bk-pick").click()
-    inspector.get_by_role("button", name="Delete group").click()
+    row = panel.locator('[data-row^="grp:"]', has_text="Evacuation zone")
+    row.locator(".bk-head").click()
+    row.get_by_role("button", name="Delete group").click()
     assert api(page, "a.doc().groups.map(g => g.label)") == ["Stretch", "Gate"]
     assert api(page, "a.doc().blocks.some(b => b.label === 'Exit bonus reached')")
     assert not api(

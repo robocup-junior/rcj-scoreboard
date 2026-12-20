@@ -1,10 +1,9 @@
 /* The judge screen designer's Blocks and Flow tabs (static/js/judge/designer_blocks.js,
    designer_flow.js). The graph's nodes, ports and lines are rule_graph.css (`rg-*`), loaded
    with this file; the panels and fields are the designer's (rescue-designer.css). */
-/* Blocks: the inspector (with the Not placed and Checks cards under it) on the left, the tables right of it. */
+/* Blocks: the Not placed and Checks cards on the left, the Blocks and Groups lists right of them. A row is a button head; the open row shows its settings under it. */
 .bk { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 10px; align-items: start; }
 .bk-left { display: grid; gap: 10px; min-width: 0; position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow: auto; }
-.bk-insp { margin: 0; }
 .bk-main { display: grid; gap: 10px; min-width: 0; align-content: start; }
 .bk-main .panel { margin: 0; }
 @media (max-width: 1100px) {
@@ -12,14 +11,17 @@
   .bk-left { order: 2; position: static; max-height: none; }
 }
 
-.bk-table { margin: 0; font-size: 13px; }
-.bk-table th { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-2); white-space: nowrap; }
-.bk-table td { vertical-align: top; }
-.bk-table tbody tr { cursor: pointer; }
-.bk-table tbody tr:hover { background: var(--surface-2); }
-.bk-table tr.is-selected { background: var(--accent-soft); }
-.bk-pick { min-height: 32px; padding: 0; border: 0; background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; }
-.bk-pick:focus-visible, .bk-table :focus-visible, .fw :focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
+.bk-row { border-top: 1px solid var(--line); }
+.bk-row.is-open { background: var(--accent-soft); }
+.bk-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; width: 100%; min-height: 40px; padding: 6px 16px 6px 34px; position: relative; border: 0; background: none; text-align: left; font: inherit; font-size: 13px; color: inherit; cursor: pointer; }
+.bk-head:hover { background: var(--surface-2); }
+.bk-head::before { content: ""; position: absolute; left: 16px; top: 50%; width: 7px; height: 7px; margin-top: -6px; border-right: 2px solid var(--ink-2); border-bottom: 2px solid var(--ink-2); transform: rotate(-45deg); transition: transform .12s; }
+.bk-head[aria-expanded="true"]::before { transform: rotate(45deg); margin-top: -7px; }
+.bk-name { flex: 1 1 14rem; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.bk-part { flex: none; color: var(--ink-2); }
+.bk-body { max-width: 44rem; padding: 4px 16px 16px 34px; }
+.bk-empty { padding: 10px 16px; margin: 0; }
+.bk-head:focus-visible, .bk-main :focus-visible, .fw :focus-visible { outline: 3px solid #1d4ed8; outline-offset: -3px; }
 .bk-chip { display: inline-block; margin: 1px 4px 1px 0; padding: 1px 8px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--surface-2); font-size: 12px; }
 .bk-member { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); font-size: 13px; }
 .bk-member-btns { display: inline-flex; gap: 4px; flex: none; }

@@ -1,6 +1,6 @@
-/* The judge screen designer, Blocks tab: the inspector (right column) as HTML. `ctx = {api, doc,
- * controls, data}`; `ui.form` is the "New block" / "New group" form being filled in (session only).
- * The events are bound in designer_blocks.js. */
+/* The judge screen designer, Blocks tab: the settings of a block or group, and the "New block" /
+ * "New group" forms, as HTML for the body of an expanded row. `ctx = {api, doc, controls, data}`.
+ * The row heads and the events are in designer_blocks.js. */
 (function () {
   "use strict";
   var D = (window.RCJDesigner = window.RCJDesigner || {});
@@ -67,8 +67,7 @@
     var F = D.Flow, uses = F.usesOfBlock(ctx.doc, b.id), grp = O.groupOf(ctx.doc, b.id);
     var kinds = U.KIND_ORDER.filter(function (k) { return k === b.kind || O.fits(ctx.data, k, b.link); });
     var linkValue = !b.link ? "" : b.link.control ? "none" : O.linkKey(b.link);
-    out = '<h3 class="jd-h">' + esc(b.label || "Untitled block") + '</h3><div class="jd-pills">' + pill(U.KIND[b.kind]) + (cid ? pill("Question", "accent") : "") + (b.start_hidden ? pill("Hidden until a flow shows it") : "")
-      + srcTag(ctx, b) + (b.kind !== "text" && b.kind !== "button" && !b.link && !ctx.api.library() ? pill("To do · Not linked", "warn") : "") + "</div>";
+    out = "";
     out += field(b.kind === "text" ? "Text" : "Label", "bk-label", '<input class="form-control" id="bk-label" data-f="b-label" data-id="' + id + '" value="' + esc(b.label) + '" maxlength="' + U.LABEL_MAX + '">'
       + (b.label.trim() ? "" : problem("Give it " + (b.kind === "text" ? "text." : "a label."))));
     out += field("Kind", "bk-kind", '<select class="form-select" id="bk-kind" data-f="b-kind" data-id="' + id + '">'
@@ -102,7 +101,7 @@
 
   function groupInspector(ctx, g) {
     var F = D.Flow, id = esc(g.id), avail = ctx.doc.blocks.filter(function (b) { return !O.groupOf(ctx.doc, b.id); }), rules = F.ruleSentences(ctx, g.id);
-    var out = '<h3 class="jd-h">' + esc(g.label || "Untitled group") + '</h3><div class="jd-pills">' + pill("Group") + srcTag(ctx, g) + "</div>";
+    var out = "";
     out += field("Label", "bk-g-label", '<input class="form-control" id="bk-g-label" data-f="g-label" data-id="' + id + '" value="' + esc(g.label) + '" maxlength="' + U.LABEL_MAX + '">'
       + (g.label.trim() ? "" : problem("Give it a label.")));
     out += '<div class="jd-field"><span class="form-label">Repeats and shows</span><div class="jd-ro">' + repeatCell(ctx, g) + '</div><div class="jd-hint">One place decides this: the Run flow.</div></div>';
@@ -135,7 +134,7 @@
 
   function newBlock(ctx, f) {
     var kinds = U.KIND_ORDER;
-    return '<h3 class="jd-h">New block</h3><p class="jd-hint">' + (ctx.api.library() ? "Added to this template." : "Added to this stage only.") + '</p>'
+    return '<p class="jd-hint">' + (ctx.api.library() ? "Added to this template." : "Added to this stage only.") + '</p>'
       + field("Kind", "bk-n-kind", '<select class="form-select" id="bk-n-kind" data-f="nb-kind">' + kinds.map(function (k) { return option(k, U.KIND[k], k === f.kind); }).join("") + "</select>")
       + field(f.kind === "text" ? "Text" : "Label", "bk-n-label", '<input class="form-control" id="bk-n-label" data-f="nb-label" value="' + esc(f.label) + '" maxlength="' + U.LABEL_MAX + '">')
       + (f.kind === "button" ? '<p class="jd-hint">A screen button scores nothing. A flow decides what its press does.</p>' : "")
@@ -148,7 +147,7 @@
 
   function newGroup(ctx, f) {
     var avail = ctx.doc.blocks.filter(function (b) { return !O.groupOf(ctx.doc, b.id); });
-    return '<h3 class="jd-h">New group</h3><p class="jd-hint">A group is made of blocks and is placed on a page as one tile. It gets its own flow; the Run flow decides when it shows.</p>'
+    return '<p class="jd-hint">A group is made of blocks and is placed on a page as one tile. It gets its own flow; the Run flow decides when it shows.</p>'
       + field("Label", "bk-ng-label", '<input class="form-control" id="bk-ng-label" data-f="ng-label" value="' + esc(f.label) + '" maxlength="' + U.LABEL_MAX + '">')
       + '<fieldset class="jd-field"><legend class="form-label">Made of</legend>' + (avail.map(function (b) {
         return '<label class="form-check"><input type="checkbox" data-f="ng-m" data-id="' + esc(b.id) + '"' + (f.members.indexOf(b.id) >= 0 ? " checked" : "") + "> " + esc(b.label) + ' <span class="jd-hint">' + esc(U.KIND[b.kind]) + "</span></label>";
@@ -157,20 +156,8 @@
       + '<div class="jd-actions"><button type="button" class="btn btn-primary btn-sm" data-act="ng-save">Add group</button><button type="button" class="btn btn-sm btn-outline-secondary" data-act="ng-cancel">Cancel</button></div>';
   }
 
-  function intro() {
-    return '<h3 class="jd-h">Blocks and groups</h3><p class="jd-hint">Blocks are what the judge fills in. Choose a block or a group to change it, or make a new one. Where they sit on the pages is set on the Screen tab.</p>'
-      + '<div class="jd-actions"><button type="button" class="btn btn-sm btn-primary" data-act="new-block">+ New block</button><button type="button" class="btn btn-sm btn-outline-secondary" data-act="new-group">+ New group</button></div>';
-  }
-
   D.BlockInspector = {
     srcTag: srcTag, whereChips: whereChips, linkWords: linkWords, repeatCell: repeatCell,
-    html: function (ctx, sel, form) {
-      var found;
-      if (form && form.t === "block") return newBlock(ctx, form);
-      if (form && form.t === "group") return newGroup(ctx, form);
-      if (sel && sel.t === "blk" && (found = O.block(ctx.doc, sel.id))) return block(ctx, found);
-      if (sel && sel.t === "grp" && (found = O.group(ctx.doc, sel.id))) return groupInspector(ctx, found);
-      return intro();
-    },
+    block: block, group: groupInspector, newBlock: newBlock, newGroup: newGroup,
   };
 })();

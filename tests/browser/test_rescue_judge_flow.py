@@ -284,10 +284,11 @@ def test_save_waits_for_a_must_fix_and_the_checks_list_it(designer):
 def test_a_groups_repeat_is_read_from_the_run_flow_and_select_it_opens_the_node(designer):
     page = designer
     page.locator("#jd-tab-blocks").click()
-    row = page.locator("#jd-panel-blocks tr", has_text="Stretch").filter(
+    row = page.locator('#jd-panel-blocks [data-row^="grp:"]', has_text="Stretch").filter(
         has_text="Once per stretch"
     )
     expect(row).to_have_count(1)
+    row.locator(".bk-head").click()
     expect(row.get_by_text("from the Run flow")).to_be_visible()
     expect(page.locator("#jd-panel-blocks select[data-f=g-repeat]")).to_have_count(0)
     row.get_by_role("button", name="Select it").click()
@@ -302,8 +303,8 @@ def test_a_screen_button_can_be_hidden_until_a_flow_shows_it(designer):
     page = designer
     page.locator("#jd-tab-blocks").click()
     panel = page.locator("#jd-panel-blocks")
-    panel.locator(".bk-main").get_by_role("button", name="+ New block").click()
-    inspector = panel.locator(".bk-insp")
+    panel.get_by_role("button", name="+ New block").click()
+    inspector = panel.locator('[data-row="new-block"]')
     inspector.get_by_label("Kind").select_option("button")
     inspector.get_by_label("Label", exact=True).fill("Danger zone")
     inspector.get_by_label("Hidden until a flow shows it").check()
@@ -318,13 +319,14 @@ def test_wiring_a_loop_to_a_new_group_grows_its_tile_so_the_preview_is_accepted(
     page = designer
     page.locator("#jd-tab-blocks").click()
     blocks = page.locator("#jd-panel-blocks")
-    blocks.locator(".bk-main").get_by_role("button", name="+ New block").click()
-    inspector = blocks.locator(".bk-insp")
+    blocks.get_by_role("button", name="+ New block").click()
+    inspector = blocks.locator('[data-row="new-block"]')
     inspector.get_by_label("Kind").select_option("counter")
     inspector.get_by_label("Label", exact=True).fill("Gate count")
     inspector.get_by_label("Linked to").select_option(label="Not linked")
     inspector.get_by_role("button", name="Add block").click()
-    blocks.locator(".bk-main").get_by_role("button", name="+ New group").click()
+    blocks.get_by_role("button", name="+ New group").click()
+    inspector = blocks.locator('[data-row="new-group"]')
     inspector.get_by_label("Label", exact=True).fill("Gate")
     inspector.get_by_label("Gate count").check()
     inspector.get_by_role("button", name="Add group").click()
@@ -492,7 +494,7 @@ def test_an_id_with_markup_is_escaped_in_the_flow_and_blocks_tabs(designer):
     expect(panel.locator(".rg-node.is-selected")).to_contain_text("Once for the whole run")
     page.evaluate("(evil) => window.RCJDesigner.App.api.select({t: 'blk', id: evil})", EVIL)
     expect(
-        page.locator("#jd-panel-blocks .bk-insp").get_by_label("Label", exact=True)
+        page.locator("#jd-panel-blocks .bk-row.is-open").get_by_label("Label", exact=True)
     ).to_have_value("Evil block")
     assert page.evaluate("() => window.__xss === undefined")
     assert page.locator("#jd-panel-flow img[src=x], #jd-panel-blocks img[src=x]").count() == 0

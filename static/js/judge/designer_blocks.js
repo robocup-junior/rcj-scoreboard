@@ -1,5 +1,5 @@
-/* The judge screen designer, Blocks tab: the table of blocks and of groups, the Checks about them
- * and the inspector of the selected one (designer_block_inspector.js). Mounted by the shell:
+/* The judge screen designer, Blocks tab: the lists of blocks and of groups. A row opens in place to
+ * its settings (designer_block_inspector.js); the selection says which row is open. Mounted by the shell:
  * `D.Blocks.mount(el, api)` returns `{render(), destroy()}`. Every change goes through
  * `api.commit(label, fn)`, so it is one step of Undo; the forms for a new block or group are
  * session state until Add. */
@@ -10,53 +10,68 @@
   var esc = U.esc;
 
   function mount(el, api) {
-    var form = null, main, insp;
+    var form = null, main;
 
     function ctx() { return { api: api, doc: api.doc(), controls: api.controls(), data: api.data() }; }
     function isSel(t, id) { var s = api.sel(); return !!s && s.t === t && s.id === id; }
 
-    // --- the lists ---------------------------------------------------------------------------------
+    // --- the lists: one row per block or group, the open one shows its settings in place ------------
 
-    function blocksTable(c) {
-      return '<div class="panel"><div class="panel-head"><div class="panel-title">Blocks <span class="muted">· ' + c.doc.blocks.length + "</span></div>"
-        + '<button type="button" class="btn btn-sm btn-primary" data-act="new-block"' + (api.readonly() ? " disabled" : "") + ">+ New block</button></div>"
-        + '<div class="table-wrap"><table class="table table-sm bk-table"><thead><tr><th scope="col">Block</th><th scope="col">Kind</th>' + (api.library() ? "" : '<th scope="col">Linked to</th>') + '<th scope="col">On screen</th>' + (api.library() ? "" : '<th scope="col">Source</th>') + '</tr></thead><tbody>'
-        + (c.doc.blocks.map(function (b) {
-          var g = O.groupOf(c.doc, b.id);
-          return '<tr class="' + (isSel("blk", b.id) ? "is-selected" : "") + '" data-sel="blk:' + esc(b.id) + '"><td><button type="button" class="bk-pick" data-sel="blk:' + esc(b.id) + '"><b>' + esc(b.label || "Untitled block") + "</b></button>"
-            + (g ? '<div class="jd-hint">in group ' + esc(g.label) + "</div>" : "") + "</td>"
-            + "<td>" + esc(U.KIND[b.kind]) + (O.controlOf(c, b) ? " " + U.pill("Question", "accent") : "") + "</td>" + (api.library() ? "" : "<td>" + I.linkWords(c, b) + "</td>") + "<td>" + I.whereChips(O.whereRef(c.doc, b.id)) + "</td>" + (api.library() ? "" : "<td>" + I.srcTag(c, b) + "</td>") + "</tr>";
-        }).join("") || '<tr><td colspan="' + (api.library() ? 3 : 5) + '" class="jd-hint">No blocks yet.</td></tr>') + "</tbody></table></div></div>";
+    function head(key, open, name, parts) {
+      return '<button type="button" class="bk-head" data-toggle="' + esc(key) + '" aria-expanded="' + open + '"><span class="bk-name">' + esc(name) + '</span>' + parts.join("") + "</button>";
     }
 
-    function groupsTable(c) {
-      return '<div class="panel"><div class="panel-head"><div class="panel-title">Groups <span class="muted">· ' + c.doc.groups.length + "</span></div>"
-        + '<button type="button" class="btn btn-sm btn-primary" data-act="new-group"' + (api.readonly() ? " disabled" : "") + ">+ New group</button></div>"
-        + '<div class="table-wrap"><table class="table table-sm bk-table"><thead><tr><th scope="col">Group</th><th scope="col">Made of</th><th scope="col">Repeats and shows</th><th scope="col">On screen</th>' + (api.library() ? "" : '<th scope="col">Source</th>') + '</tr></thead><tbody>'
-        + (c.doc.groups.map(function (g) {
-          return '<tr class="' + (isSel("grp", g.id) ? "is-selected" : "") + '" data-sel="grp:' + esc(g.id) + '"><td><button type="button" class="bk-pick" data-sel="grp:' + esc(g.id) + '"><b>' + esc(g.label || "Untitled group") + "</b></button></td><td>"
-            + (g.members.map(function (m) { var b = O.block(c.doc, m); return b ? '<span class="pill mute bk-chip">' + esc(b.label) + "</span>" : ""; }).join("") || '<span class="jd-hint">Nothing yet</span>')
-            + "</td><td>" + I.repeatCell(c, g) + "</td><td>" + I.whereChips(O.where(c.doc, "g:" + g.id)) + "</td>" + (api.library() ? "" : "<td>" + I.srcTag(c, g) + "</td>") + "</tr>";
-        }).join("") || '<tr><td colspan="' + (api.library() ? 4 : 5) + '" class="jd-hint">No groups yet.</td></tr>') + "</tbody></table></div></div>";
+    function row(key, open, headHtml, bodyHtml) {
+      return '<div class="bk-row' + (open ? " is-open" : "") + '" data-row="' + esc(key) + '">' + headHtml
+        + (open ? '<fieldset class="jd-fields bk-body"' + (api.readonly() ? " disabled" : "") + ">" + bodyHtml + "</fieldset>" : "") + "</div>";
     }
 
-    function checksPanel(c) {
-      var list = c.data.checks.filter(function (k) { return /^(blk|grp):/.test(k.sel || ""); });
-      return '<div class="panel"><div class="panel-head"><div class="panel-title">Checks about blocks</div></div><div class="panel-body">' + U.checks(list, "Nothing to fix.") + "</div></div>";
+    function part(html) { return '<span class="bk-part">' + html + "</span>"; }
+
+    function panel(title, count, newAct, newLabel, rows, empty) {
+      return '<div class="panel"><div class="panel-head"><div class="panel-title">' + title + ' <span class="muted">· ' + count + "</span></div>"
+        + '<button type="button" class="btn btn-sm btn-primary" data-act="' + newAct + '"' + (api.readonly() ? " disabled" : "") + ">" + newLabel + "</button></div>"
+        + '<div class="bk-rows">' + (rows || '<p class="jd-hint bk-empty">' + empty + "</p>") + "</div></div>";
     }
 
+    function blocksCard(c) {
+      var rows = (form && form.t === "block" ? row("new-block", true, head("new-block", true, "New block", []), I.newBlock(c, form)) : "")
+        + c.doc.blocks.map(function (b) {
+          var key = "blk:" + b.id, open = isSel("blk", b.id), g = O.groupOf(c.doc, b.id), todo = b.kind !== "text" && b.kind !== "button" && !b.link && !api.library();
+          return row(key, open, head(key, open, b.label || "Untitled block", [part(esc(U.KIND[b.kind]) + (O.controlOf(c, b) ? " " + U.pill("Question", "accent") : "")),
+            api.library() ? "" : part(I.linkWords(c, b)), g ? part("in " + esc(g.label)) : "", api.library() ? "" : part(I.srcTag(c, b)), todo ? part(U.pill("To do", "warn")) : ""]), I.block(c, b));
+        }).join("");
+      return panel("Blocks", c.doc.blocks.length, "new-block", "+ New block", rows, "No blocks yet.");
+    }
+
+    function groupsCard(c) {
+      var F = D.Flow, rows = (form && form.t === "group" ? row("new-group", true, head("new-group", true, "New group", []), I.newGroup(c, form)) : "")
+        + c.doc.groups.map(function (g) {
+          var key = "grp:" + g.id, open = isSel("grp", g.id), n = g.members.length;
+          return row(key, open, head(key, open, g.label || "Untitled group", [part(n + (n === 1 ? " block" : " blocks")), part(esc(F.REPEAT_WORDS[F.repeatOf(c.doc, g.id)])), api.library() ? "" : part(I.srcTag(c, g))]), I.group(c, g));
+        }).join("");
+      return panel("Groups", c.doc.groups.length, "new-group", "+ New group", rows, "No groups yet.");
+    }
+
+    // The Checks and Not placed cards are the shell's (D.Cards), docked into the left column.
+    var shown = "";
     function render() {
-      var c = ctx();
+      var c = ctx(), s = api.sel(), key, open;
+      if (form && s) form = null; // a Check or a tile picked something else: the unsaved form goes
+      key = form ? "new-" + form.t : s ? s.t + ":" + s.id : "";
       if (!main) {
         el.classList.add("bk");
-        // the inspector on the left, the Not placed and Checks cards under it (docked by D.Cards), the tables right of it
-        el.innerHTML = '<div class="bk-left" data-jd-cards><aside class="bk-insp panel" aria-label="Block inspector"><div class="panel-body"></div></aside></div><div class="bk-main"></div>';
+        el.innerHTML = '<div class="bk-left" data-jd-cards></div><div class="bk-main"></div>';
         main = el.querySelector(".bk-main");
-        insp = el.querySelector(".bk-insp .panel-body");
       }
-      U.paint(main, blocksTable(c) + groupsTable(c) + checksPanel(c));
-      U.paint(insp, '<fieldset class="jd-fields"' + (api.readonly() ? " disabled" : "") + ">" + I.html(c, api.sel(), form) + "</fieldset>");
+      U.paint(main, blocksCard(c) + groupsCard(c));
       D.Cards.dock();
+      open = key && main.querySelector('[data-row="' + CSS.escape(key) + '"]');
+      if (key !== shown && open && open.offsetParent) {
+        shown = key;
+        open.scrollIntoView({ block: "nearest" });
+        if (form) { var first = open.querySelector("input[data-f]"); if (first) first.focus({ preventScroll: true }); }
+      } else if (!key) shown = "";
     }
 
     function select(sel) {
@@ -125,11 +140,15 @@
     }
 
     function onClick(e) {
-      var pick = e.target.closest("[data-sel]"), chk = e.target.closest("[data-chk]"), a = e.target.closest("[data-act]");
+      var t = e.target.closest("[data-toggle]"), a = e.target.closest("[data-act]");
       if (!el.contains(e.target)) return;
       if (a) return act(a);
-      if (chk) return select(U.selOf(chk.dataset.chk));
-      if (pick) select(U.selOf(pick.dataset.sel));
+      if (t) {
+        var open = t.getAttribute("aria-expanded") === "true";
+        if (form && t.dataset.toggle.indexOf("new-") === 0) { form = null; return render(); }
+        form = null;
+        select(open ? null : U.selOf(t.dataset.toggle));
+      }
     }
 
     function act(a) {
