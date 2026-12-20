@@ -1,0 +1,46 @@
+{
+ "engine": "pseudo-v3",
+ "binary": "f7469947b0fc",
+ "model": "sonnet",
+ "prompts": "445b17582110",
+ "rule3": "fn",
+ "base": "16a0ae8e2264e25e9e9b86732e49f5d04b95152f",
+ "head": "702c5535d6b218cafe9b95eb37c9ce400ac829d7",
+ "pr": {
+  "host": "github.com",
+  "owner": "robocup-junior",
+  "repo": "rcj-scoreboard",
+  "number": 784,
+  "title": "fix(people): keep Your data reachable without the application link",
+  "body": "## Summary\n\n```diff\n Tournament sidebar\n   Account\n+    Your data\n     Sign out\n```\n\nPeople who can see the tournament can now reach their own privacy page even when the sidebar has no application link. Access rules stay the same. The page also leads to the checklist and enquiry form for volunteers with records.\n\n## Evidence\n\n**Before:** The navigation check failed for a Rescue judge on a private tournament in #693. It also failed on #724.\n\n**After:** On this branch, 65 sidebar and consent tests passed. Both navigation cases reached Your data and reported only known gaps. With the shared sweep repairs applied on #724, the affected sweeps had 103 passes and 37 expected failures. I removed the obsolete checklist and enquiry entries for 13 private-tournament roles.\n\n## Merge Danger\n\n**Door:** Two-way. Removing the link restores the previous navigation.\n\n**Blast Radius:** Tournament sidebar. This targets #693, where the privacy page first appears.",
+  "url": "https://github.com/robocup-junior/rcj-scoreboard/pull/784",
+  "state": "open"
+ },
+ "functions": [],
+ "skipped": [],
+ "outside": [
+  {
+   "file": "core/tests/test_reachability.py",
+   "lines": 13
+  }
+ ],
+ "unsupported": [
+  {
+   "file": "templates/_sidebar.html",
+   "lines": 2
+  },
+  {
+   "file": "templates/accounts/_account_row.html",
+   "lines": 5
+  },
+  {
+   "file": "templates/people/volunteer_data.html",
+   "lines": 2
+  }
+ ],
+ "calls": 2,
+ "cached": 0,
+ "frozen": 0,
+ "cost": 0.061072,
+ "created": "2026-12-20T01:27:05Z"
+}

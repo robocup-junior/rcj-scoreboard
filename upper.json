@@ -1,0 +1,268 @@
+{
+  "version": "upper-v1",
+  "prompts": "d1287f21bd39",
+  "pr": [
+    {
+      "src": "PR title",
+      "text": "fix(people): keep Your data reachable without the application link"
+    }
+  ],
+  "intro": "The PR adds a \"Your data\" link to the tournament account menu, so the privacy page stays reachable when the sidebar has no application link.",
+  "sources": [
+    {
+      "id": "S1",
+      "name": "PR title",
+      "text": "fix(people): keep Your data reachable without the application link"
+    },
+    {
+      "id": "S2",
+      "name": "PR description",
+      "text": "## Summary\n\n```diff\n Tournament sidebar\n   Account\n+    Your data\n     Sign out\n```\n\nPeople who can see the tournament can now reach their own privacy page even when the sidebar has no application link. Access rules stay the same. The page also leads to the checklist and enquiry form for volunteers with records.\n\n## Evidence\n\n**Before:** The navigation check failed for a Rescue judge on a private tournament in #693. It also failed on #724.\n\n**After:** On this branch, 65 sidebar and consent tests passed. Both navigation cases reached Your data and reported only known gaps. With the shared sweep repairs applied on #724, the affected sweeps had 103 passes and 37 expected failures. I removed the obsolete checklist and enquiry entries for 13 private-tournament roles.\n\n## Merge Danger\n\n**Door:** Two-way. Removing the link restores the previous navigation.\n\n**Blast Radius:** Tournament sidebar. This targets #693, where the privacy page first appears."
+    },
+    {
+      "id": "S3",
+      "name": "commit 702c553",
+      "text": "fix(people): hide the application link when the form is closed\n\nUse the same application URL as the sidebar so a judge can review privacy choices without following a link to a 404."
+    },
+    {
+      "id": "S4",
+      "name": "commit 72e3e54",
+      "text": "fix(people): link Your data from the tournament account menu\n\nKeep privacy choices reachable when the application link is absent. Remove the checklist and enquiry gaps that the new path closes."
+    }
+  ],
+  "fns": [],
+  "misses": [
+    "no citation: \"**In short:** The PR adds a \\\"Your data\\\" link to the tournament account\" — end it with the level-1 entries, diff lines or sources it rests on"
+  ],
+  "kind": "summary",
+  "summary": {
+    "intro": {
+      "kind": "text",
+      "text": "The PR adds a \"Your data\" link to the tournament account menu, so the privacy page stays reachable when the sidebar has no application link.",
+      "cites": [
+        {
+          "path": "templates/accounts/_account_row.html",
+          "start": 4,
+          "end": 12
+        },
+        {
+          "source": "S2"
+        }
+      ]
+    },
+    "sections": [
+      {
+        "kind": "theme",
+        "heading": "Your data is linked from the account menu",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The account row template now shows a \"Your data\" link whenever a `tournament` is in context. The link points to `tournament:volunteer_data` and is marked active on that page.",
+            "cites": [
+              {
+                "path": "templates/accounts/_account_row.html",
+                "start": 4,
+                "end": 12
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "The only sidebar link that marked the privacy page as active was \"Your checklist\", which treated `tournament:volunteer_data` as one of its pages.",
+            "cites": [
+              {
+                "path": "templates/_sidebar.html",
+                "start": 55,
+                "end": 59
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "\"Your data\" has its own entry, placed above \"Sign out\", and \"Your checklist\" is active only for `tournament:volunteer_checklist` and `tournament:volunteer_ask`.",
+            "cites": [
+              {
+                "path": "templates/accounts/_account_row.html",
+                "start": 4,
+                "end": 12
+              },
+              {
+                "path": "templates/_sidebar.html",
+                "start": 55,
+                "end": 59
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The PR description gives the purpose: \"People who can see the tournament can now reach their own privacy page even when the sidebar has no application link.\" It also says \"Access rules stay the same.\"",
+            "cites": [
+              {
+                "source": "S2"
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The privacy page no longer links to a missing application",
+        "lines": [
+          {
+            "kind": "before",
+            "text": "The privacy page always linked \"your application\" to `tournament:volunteer_form`.",
+            "cites": [
+              {
+                "path": "templates/people/volunteer_data.html",
+                "start": 17,
+                "end": 21
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "The page shows the sentence about the application only when `nav_my_application_url` is set, and it uses that value as the link target.",
+            "cites": [
+              {
+                "path": "templates/people/volunteer_data.html",
+                "start": 17,
+                "end": 21
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "A commit message gives the reason: \"Use the same application URL as the sidebar so a judge can review privacy choices without following a link to a 404.\"",
+            "cites": [
+              {
+                "source": "S3"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Reachability test exclusions shrink",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The `_WITHOUT_APPLICATION` list in the reachability tests no longer contains the private-tournament entries for the onstage, rescue and soccer roles, nor `scorer-private`.",
+            "cites": [
+              {
+                "path": "core/tests/test_reachability.py",
+                "start": 334,
+                "end": 354
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "A commit message explains this: \"Remove the checklist and enquiry gaps that the new path closes.\" The PR description says the author removed \"the obsolete checklist and enquiry entries for 13 private-tournament roles\".",
+            "cites": [
+              {
+                "source": "S4"
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "review",
+        "heading": "Review points",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "Check that `tournament` is set in every context that renders `_account_row.html`. The new link appears only inside `{% if tournament %}`, so a page without it would show no link.",
+            "cites": [
+              {
+                "path": "templates/accounts/_account_row.html",
+                "start": 4,
+                "end": 12
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check that `nav_my_application_url` is available in the context of `volunteer_data.html`. If it is missing, the application sentence silently disappears.",
+            "cites": [
+              {
+                "path": "templates/people/volunteer_data.html",
+                "start": 17,
+                "end": 21
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check that the removed `volunteer_data` condition on \"Your checklist\" leaves no page with two active items. The new row uses the same view name.",
+            "cites": [
+              {
+                "path": "templates/_sidebar.html",
+                "start": 55,
+                "end": 59
+              },
+              {
+                "path": "templates/accounts/_account_row.html",
+                "start": 4,
+                "end": 12
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check the removed exclusions against the description's count of 13 roles. The diff removes 3 onstage, 5 rescue, 1 scorer and 4 soccer entries, which adds up to 13.",
+            "cites": [
+              {
+                "path": "core/tests/test_reachability.py",
+                "start": 334,
+                "end": 354
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check that `request.resolver_match.view_name` is reliable in the template. The row reads it directly from `request`.",
+            "cites": [
+              {
+                "path": "templates/accounts/_account_row.html",
+                "start": 4,
+                "end": 12
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "other",
+        "heading": "Other changes",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "The PR description reports 65 sidebar and consent tests passing on this branch. It also reports 103 passes and 37 expected failures in the affected sweeps once the shared repairs from #724 are applied.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "stats": {
+    "calls": 2,
+    "cached": 0,
+    "frozen": 0,
+    "cost": 0.061072
+  }
+}
