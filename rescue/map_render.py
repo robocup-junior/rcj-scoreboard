@@ -2,26 +2,20 @@
 
 The map builders' PNG button (``rescue.views.maps.RescueMapPngView``) and the stage's map PDF
 (``rescue.views.maps.RescueStageMapsPdfView``, laid out by :mod:`rescue.maps.maps_pdf`) need the maps as
-pictures with no browser involved, so this module draws them with Pillow from the map document: a Line map (pictures
-and drawn designs with their colours and areas), a Maze map (tile fills, walls, holes).
+pictures with no browser involved, so this module draws them with Pillow from the map document: a Line map (its tiles'
+drawings with their colours and areas), a Maze map (tile fills, walls, holes).
 
 Only the floor asked for (default 0, the ground floor) is rendered; the PDF prints floor 0.
 """
 
 from __future__ import annotations
 
-import functools
-from pathlib import Path
-
-from django.conf import settings
 from PIL import Image, ImageDraw, ImageFont
 
 from rescue.elements.schema import effect, role_tiles
 from rescue.maps import line_zone
 from rescue.maps import model as map_model
 from rescue.maps.tile_library import drawing
-
-_LINE_TILE_DIR = Path(settings.BASE_DIR) / "static" / "images" / "rescue" / "line" / "tiles"
 
 # The Line builder's PNG export: 64 px a tile, a light grid, the zone's walls 6 px thick.
 _LINE_CELL_PX = 64
@@ -39,22 +33,6 @@ _MAZE_EMPTY_COLOR = (248, 250, 252)  # "#f8fafc"
 
 _TEXT_COLOR = (17, 24, 39)  # ctx.fillStyle = "#111827"
 _BG = (255, 255, 255)
-
-
-@functools.lru_cache(maxsize=256)
-def _tile_image(filename):
-    """Load+cache one Line tile PNG asset. Returns ``None`` for a missing
-    or unreadable asset so a bad/legacy tile name degrades to a blank cell
-    instead of raising -- the editor's own canvas renderer degrades the
-    same way when ``img.decode()`` fails."""
-    path = _LINE_TILE_DIR / (filename or "tile-0.png")
-    if not path.is_file():
-        return None
-    try:
-        with Image.open(path) as img:
-            return img.convert("RGBA")
-    except OSError:
-        return None
 
 
 def _rgba(colour):
@@ -95,17 +73,14 @@ def _drawn_tile(shapes, size):
 
 
 def _design_image(design, size):
-    """The picture of an embedded design at ``size`` px: its file, or its strokes drawn; None for a
-    design with neither (a missing picture)."""
-    if design.get("shapes"):
-        return _drawn_tile(design["shapes"], size)
-    tile = _tile_image(design.get("image"))
-    return None if tile is None else tile.resize((size, size))
+    """The picture of an embedded design at ``size`` px: its strokes drawn; None for a design with
+    none (a blank tile: a picture tile of an older map reads so)."""
+    return _drawn_tile(design["shapes"], size) if design.get("shapes") else None
 
 
 def render_line_map_png(doc, floor=0, detail=1):
     """Render one floor (default 0) of a Rescue Line map document to a flattened RGB image: the grid,
-    each tile's design (a picture or a drawing) turned as placed, the evacuation zone's walls and the
+    each tile's drawing turned as placed, the evacuation zone's walls and the
     CP / S labels, and the zone's entrance (IN) and exit (OUT). ``detail`` multiplies every pixel size
     (a print asks for more than the 64 px a tile has on screen); a tile is ``64 * detail`` px."""
     width, length = doc["size"]["width"], doc["size"]["length"]

@@ -155,7 +155,7 @@ def test_a_tile_copied_in_under_rules_made_from_scratch_arrives_without_links():
 
 def test_update_adds_missing_tiles_updates_unchanged_copies_and_keeps_edited_ones():
     one, two, three = (site_tile(n, [LINE]) for n in ("One", "Two", "Three"))
-    picture = site_tile("Pic", ["Other"], kind="picture", image="tile-0.png")
+    other = site_tile("Pic", ["Other"])
     stage = main_stage(TournamentFactory())
     two_copy = mine(stage).get(name="Two")
     two_copy.name, two_copy.edited = "Mine", True
@@ -177,9 +177,8 @@ def test_update_adds_missing_tiles_updates_unchanged_copies_and_keeps_edited_one
     assert names(stage) == ["Four", "Mine", "Three", "Uno"]
     assert not mine(stage).get(name="Uno").edited and mine(stage).get(name="Three").source == three
     assert stage_tiles.plan(stage, [LINE], []).changes == 0
-    # only the labels and kinds filtered: another label, and a kind that matches nothing there
-    assert stage_tiles.plan(stage, ["Other"], []).add == [picture]
-    assert stage_tiles.plan(stage, ["Other"], ["drawing"]).changes == 0
+    # only the labels filtered: another label
+    assert stage_tiles.plan(stage, ["Other"], []).add == [other]
     assert stage_tiles.plan(stage, ["Nothing"], []).changes == 0
     assert (
         entries(RescueTileDesign).count() == logged
@@ -402,3 +401,23 @@ def test_the_export_downloads_a_pdf_of_the_tiles_the_tab_shows(tab):
     assert "(Straight) Tj" in body and "(Gap) Tj" in body and "(Other kind) Tj" not in body
     everything = client.get(client.get(url, {"label": ""}).context["pdf_url"])
     assert "(Other kind) Tj" in everything.content.decode("latin-1")
+
+
+@pytest.mark.parametrize(
+    ("key", "scale", "pages"),
+    [("sheet", "5", 1), ("sheet", "2", 2), ("full", "", 2), ("a3", "", 2)],
+)
+def test_the_export_dialog_names_the_pages_and_file_the_download_has(tab, key, scale, pages):
+    client, _stage, _map, url = tab
+    client.post(url, {"action": "update_all", "label": "Other"})  # 3 tiles, the tab shows 2
+    context = client.get(url).context
+    query = f"&format={key}" + (f"&scale={scale}" if scale else "")
+    response = client.get(context["pdf_url"] + query)
+    chosen = {o["key"]: o for o in context["export_options"]}[key]["variants"][scale or "1"]
+    assert response.content.decode("latin-1").count("/Type /Page ") == chosen["pages"] == pages
+    assert chosen["file"] in response["Content-Disposition"] and context["export_count"] == 2
+
+
+def test_the_export_refuses_a_scale_it_does_not_print(tab):
+    client, _stage, _map, url = tab
+    assert client.get(client.get(url).context["pdf_url"] + "&scale=1").status_code == 400

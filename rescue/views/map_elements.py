@@ -4,7 +4,6 @@ so the cards read the document alone; the types a page offers are the stage's ow
 
 import copy
 
-from django.templatetags.static import static
 from django.urls import reverse
 
 from rescue.elements import embed
@@ -250,7 +249,7 @@ def maze_builder_context(stage, document, *, map_row, locked) -> dict:
 def _palette_entry(d: dict) -> dict:
     """A tile design as the browser's palette draws and places it."""
     return {
-        **{k: d[k] for k in ("id", "name", "kind", "role", "image", "shapes", "edges", "links")},
+        **{k: d[k] for k in ("id", "name", "kind", "role", "shapes", "edges", "links")},
         "paths": d["paths"],
         "labels": d["labels"],
         "routes": connections.design_routes(connections.document_design(d)),
@@ -277,7 +276,6 @@ def line_builder_context(stage, document, *, map_row, locked, user) -> dict:
             "tileLabels": start,
             "palette": by_id,
             "notes": palette.notes_for(designs, layout),
-            "tileBase": static(palette.TILE_PICTURES),
         }
     )
     return {
@@ -355,12 +353,11 @@ def public_builder_context(kind: str) -> dict:
                 "tileLabels": [],
                 "palette": {d["id"]: _palette_entry(d) for d in designs},
                 "notes": {},
-                "tileBase": static(palette.TILE_PICTURES),
             }
         )
     return context
 
 
 def check_environment(document) -> dict:
-    """What the read-only grid of the course check page needs: where the tile pictures are."""
-    return {"league": document["league"], "tileBase": static(palette.TILE_PICTURES)}
+    """What the read-only grid of the course check page needs."""
+    return {"league": document["league"]}

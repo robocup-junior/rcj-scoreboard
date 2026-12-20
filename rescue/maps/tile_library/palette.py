@@ -25,7 +25,6 @@ from rescue.maps.tile_library import connections, drawing, library, sets, stage_
 from rescue.models import RescueTileDesign
 
 SIDE = {"left": "west", "top": "north", "right": "east", "bottom": "south"}
-TILE_PICTURES = "images/rescue/line/tiles/"
 
 
 def key_of(design: RescueTileDesign) -> str:
@@ -37,21 +36,17 @@ def document_paths(paths: dict) -> dict:
     return {SIDE[a]: SIDE[b] for a, b in paths.items() if a in SIDE and b in SIDE}
 
 
-def _entry(
-    key: str, name: str, design: dict, *, image: str, library: bool, labels=(), lost_links=()
-) -> dict:
+def _entry(key: str, name: str, design: dict, *, library: bool, labels=(), lost_links=()) -> dict:
     shapes = drawing.canonical_shapes(design.get("shapes", []))
-    is_drawing = design["kind"] == RescueTileDesign.Kind.DRAWING
     return {
         "id": key,
         "name": name,
-        "kind": design["kind"],
+        "kind": RescueTileDesign.Kind.DRAWING,
         "role": design.get("role", "normal"),
-        "image": image,
         "shapes": shapes,
         "edges": connections.design_edges({**design, "shapes": shapes}),
         "links": sets.canonical_links(design.get("links", [])),
-        "svg": drawing.to_svg(shapes) if is_drawing else "",
+        "svg": drawing.to_svg(shapes),
         "paths": document_paths(connections.design_paths({**design, "shapes": shapes})),
         "labels": list(labels),
         "lost_links": list(lost_links),
@@ -64,14 +59,7 @@ def entry(design: RescueTileDesign) -> dict:
     return _entry(
         key_of(design),
         design.name,
-        {
-            "kind": design.kind,
-            "role": design.role,
-            "shapes": design.shapes,
-            "paths": design.paths,
-            "links": design.links,
-        },
-        image=design.image,
+        {"role": design.role, "shapes": design.shapes, "links": design.links},
         library=True,
         labels=design.labels,
         lost_links=design.lost_links,
@@ -80,21 +68,14 @@ def entry(design: RescueTileDesign) -> dict:
 
 def from_document(key: str, design: dict) -> dict:
     """The palette design of one a map file carries."""
-    shapes = design.get("shapes") or []
-    kind = "drawing" if shapes else "picture"
     return _entry(
         key,
         design.get("name") or key,
         {
-            "kind": kind,
             "role": design.get("role", "normal"),
-            "shapes": shapes,
-            "paths": {
-                connections.LEGACY[a]: connections.LEGACY[b] for a, b in design["paths"].items()
-            },
+            "shapes": design.get("shapes") or [],
             "links": design.get("links") or [],
         },
-        image=design.get("image", ""),
         library=False,
     )
 
@@ -116,12 +97,9 @@ def _read_bundled() -> list[dict]:
     data = json.loads(library.BUNDLED.read_text(encoding="utf-8"))
     found = []
     for tile in data["tiles"]:
-        drawn = "shapes" in tile
         design = {
-            "kind": "drawing" if drawn else "picture",
             "role": tile.get("role", "normal"),
-            "shapes": tile.get("shapes", []),
-            "paths": {} if drawn else tile["paths"],
+            "shapes": tile["shapes"],
             "links": tile["links"],
         }
         found.append(
@@ -129,7 +107,6 @@ def _read_bundled() -> list[dict]:
                 f"bundled-{tile['id']}",
                 tile["name"],
                 design,
-                image="" if drawn else tile["image"],
                 library=True,
                 labels=data["rule_sets"],
             )

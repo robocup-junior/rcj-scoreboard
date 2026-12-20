@@ -27,13 +27,11 @@ from core.web.saved_filters import ONCE_PARAM, filter_bar_context, resolve_filte
 from rescue.constants import RESCUE_STAGE_TYPE_LINE
 from rescue.maps.tile_library import drawing, library, sets, stage_tiles, tile_set_pdf
 from rescue.maps.tile_library.views import (
-    IMAGE_URL,
     KINDS,
     DesignFormPage,
     filter_spec,
     preview_response,
     preview_svg,
-    read_picture,
     relabel_response,
     shown_designs,
 )
@@ -129,7 +127,7 @@ class StageTilesView(StageTilesMixin, TemplateView):
             rows.append(
                 {
                     "design": d,
-                    "svg": preview_svg(d) if d.kind == d.Kind.DRAWING else "",
+                    "svg": preview_svg(d),
                     "links": link_text(d.links),
                     "lost": link_text(d.lost_links),
                     "newer": newer,
@@ -143,7 +141,6 @@ class StageTilesView(StageTilesMixin, TemplateView):
             **kwargs,
             **self.frame(),
             rows=rows,
-            image_url=IMAGE_URL,
             kind_choices=list(KINDS.items()),
             label_choices=list(known.items()),
             start_label=stage_tiles.stage_label(stage),
@@ -156,6 +153,8 @@ class StageTilesView(StageTilesMixin, TemplateView):
             pdf_url=f"{self.page_url('rescue:map_tiles_pdf')}?"
             # every field is named, so an emptied one is not read as "not asked" (the start label)
             + urlencode({**dict.fromkeys(spec.fields, ""), **state.raw, ONCE_PARAM: 1}),
+            export_options=tile_set_pdf.options(len(rows), f"line-tiles-{stage.pk}"),
+            export_count=len(rows),
             tabs_label="Map builder",
             **filter_bar_context(
                 spec,
@@ -271,17 +270,20 @@ class StageTilePreviewView(LineStageMixin, View):
 
 
 class StageTilesPdfView(StageTilesView):
-    """The tiles the tab shows (same filter) as a PDF to print, each drawn to scale."""
+    """The tiles the tab shows (same filter) as a PDF to print: ``format`` (``sheet``, ``full`` or
+    ``a3``) and, for the overview, its ``scale`` (the number N of 1:N) come with the tab's filter."""
 
     http_method_names = ["get", "head", "options"]  # not the tab's bulk actions
 
     def get(self, request, *args, **kwargs):
+        try:
+            layout = tile_set_pdf.parse(request.GET.get("format"), request.GET.get("scale"))
+        except ValueError as error:
+            return HttpResponseBadRequest(str(error))
         state = self.spec_and_state()[1]
         shown = shown_designs(stage_tiles.rows(self.line_stage), state.values)
-        response = HttpResponse(
-            tile_set_pdf.render(shown, read_picture), content_type="application/pdf"
-        )
+        response = HttpResponse(tile_set_pdf.render(shown, layout), content_type="application/pdf")
         response["Content-Disposition"] = content_disposition_header(
-            as_attachment=True, filename=f"line-tiles-{self.line_stage.pk}.pdf"
+            as_attachment=True, filename=layout.file_name(f"line-tiles-{self.line_stage.pk}")
         )
         return response
