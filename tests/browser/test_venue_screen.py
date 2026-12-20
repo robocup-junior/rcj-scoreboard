@@ -131,8 +131,9 @@ def test_the_page_bar_fills_along_the_bottom_edge_from_where_the_page_is(
             const [fill] = bar.getAnimations();
             fill.pause();
             const box = bar.getBoundingClientRect();
+            // currentTime counts from the page load; the negative delay is the time already gone.
             return [
-                fill.currentTime / 1000,
+                (fill.currentTime - fill.effect.getTiming().delay) / 1000,
                 fill.effect.getComputedTiming().duration / 1000,
                 box.width / bar.offsetWidth,
                 [box.left, box.bottom, document.documentElement.clientHeight],
