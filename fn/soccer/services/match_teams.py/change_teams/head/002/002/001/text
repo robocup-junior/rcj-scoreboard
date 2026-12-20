@@ -1,0 +1,1 @@
+if refusal = _refusal(current, picks) is set: throw

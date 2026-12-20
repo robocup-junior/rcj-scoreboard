@@ -1,0 +1,2 @@
+    allowed = set(team_choices(match).values_list("pk", flat=True))
+    where = f"group {match.group} of {match.stage.name}" if match.group else match.stage.name

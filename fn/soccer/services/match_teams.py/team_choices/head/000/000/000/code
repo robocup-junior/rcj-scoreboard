@@ -1,0 +1,1 @@
+    entries = StageEntry.objects.filter(stage_id=match.stage_id, status=StageEntry.Status.ACTIVE)

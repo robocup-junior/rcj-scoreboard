@@ -1,0 +1,4 @@
+    planner = _PLANNERS[stage.stage_type]
+    checks = Checklist()
+    edits = edits or FixtureEdits()
+    roster, roster_error = roster_for_checks(stage, edits)

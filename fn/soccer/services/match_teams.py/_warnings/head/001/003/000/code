@@ -1,0 +1,1 @@
+            hits = holds(tournament, start, end, team_ids=[team.pk], exclude_matches=[match.pk])

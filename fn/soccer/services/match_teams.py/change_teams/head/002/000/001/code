@@ -1,0 +1,1 @@
+            lock_tournament(match.stage.league.tournament_id)

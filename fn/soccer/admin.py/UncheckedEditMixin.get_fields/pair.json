@@ -1,0 +1,49 @@
+{
+ "file": "soccer/admin.py",
+ "fn": "UncheckedEditMixin.get_fields",
+ "rule3": "fn",
+ "status": "new",
+ "fallbacks": [],
+ "ruleMisses": [],
+ "added": [
+  77,
+  78,
+  79
+ ],
+ "deleted": [],
+ "hunks": [
+  {
+   "os": 3,
+   "oc": 0,
+   "ns": 4,
+   "nc": 1
+  },
+  {
+   "os": 60,
+   "oc": 0,
+   "ns": 62,
+   "nc": 32
+  },
+  {
+   "os": 104,
+   "oc": 1,
+   "ns": 137,
+   "nc": 1
+  },
+  {
+   "os": 229,
+   "oc": 1,
+   "ns": 262,
+   "nc": 1
+  }
+ ],
+ "h2b": {},
+ "p2b": {},
+ "aligned": [],
+ "stats": {
+  "calls": 1,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.006738
+ }
+}

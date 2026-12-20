@@ -1,0 +1,1 @@
+return super().delete_view(request, object_id, extra_context)

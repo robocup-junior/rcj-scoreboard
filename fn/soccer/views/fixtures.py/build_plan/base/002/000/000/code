@@ -1,0 +1,9 @@
+    detail = _EXISTING_MATCHES_DETAIL.get(
+        stage.stage_type, "{n} match(es) already exist; unlock the team list to regenerate."
+    )
+    checks.check(
+        existing == 0,
+        "No existing matches",
+        fail_detail=detail.format(n=existing),
+        **fix_link(stage, "tournament:stage_unfreeze", "Unlock the team list"),
+    )

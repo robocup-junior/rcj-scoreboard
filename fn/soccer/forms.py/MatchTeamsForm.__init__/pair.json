@@ -1,0 +1,39 @@
+{
+ "file": "soccer/forms.py",
+ "fn": "MatchTeamsForm.__init__",
+ "rule3": "fn",
+ "status": "new",
+ "fallbacks": [],
+ "ruleMisses": [],
+ "added": [
+  35,
+  36,
+  37,
+  38,
+  39
+ ],
+ "deleted": [],
+ "hunks": [
+  {
+   "os": 2,
+   "oc": 0,
+   "ns": 3,
+   "nc": 1
+  },
+  {
+   "os": 17,
+   "oc": 0,
+   "ns": 19,
+   "nc": 23
+  }
+ ],
+ "h2b": {},
+ "p2b": {},
+ "aligned": [],
+ "stats": {
+  "calls": 1,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.006908
+ }
+}

@@ -1,0 +1,2 @@
+    if match.stage_round_id is not None and match.stage_round.paired_at is None:
+        return f"Round {match.stage_round.index} is not paired yet: the pairing sets its teams."

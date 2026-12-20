@@ -1,0 +1,1 @@
+if match.stage_round_id defined and stage_round not paired: return

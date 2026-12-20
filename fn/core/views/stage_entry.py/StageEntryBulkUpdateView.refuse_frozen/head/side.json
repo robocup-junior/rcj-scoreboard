@@ -1,0 +1,36 @@
+{
+ "path": "core/views/stage_entry.py",
+ "blob": "29b0ff60b177f3029c5b04e1c6982161070ea908",
+ "s": 259,
+ "e": 265,
+ "sig": "def StageEntryBulkUpdateView.refuse_frozen(self)",
+ "lines": {
+  "0": {
+   "s": 260,
+   "e": 264,
+   "deltaCode": "\"This stage's team list is locked, so n…"
+  },
+  "0.0": {
+   "s": 260,
+   "e": 264,
+   "deltaCode": "\"This stage's team list is locked, so n…"
+  },
+  "0.0.0": {
+   "s": 260,
+   "e": 264,
+   "deltaCode": "\"This stage's team list is locked, so n…"
+  },
+  "1": {
+   "s": 265,
+   "e": 265
+  },
+  "1.0": {
+   "s": 265,
+   "e": 265
+  },
+  "1.0.0": {
+   "s": 265,
+   "e": 265
+  }
+ }
+}

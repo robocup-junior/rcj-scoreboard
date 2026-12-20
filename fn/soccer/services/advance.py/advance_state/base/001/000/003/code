@@ -1,0 +1,4 @@
+    if source.league_id != target.league_id:
+        return state.block(
+            Reason.TARGET_SOURCE_INVARIANTS_BROKEN, "Source and target are in different leagues."
+        )

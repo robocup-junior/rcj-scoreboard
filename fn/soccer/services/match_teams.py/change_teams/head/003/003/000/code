@@ -1,0 +1,4 @@
+        newcomers = {t.pk for t in picks.values() if t is not None} - {
+            current.home_team_id,
+            current.away_team_id,
+        }

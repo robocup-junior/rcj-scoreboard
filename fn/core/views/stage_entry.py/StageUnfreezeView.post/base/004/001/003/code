@@ -1,0 +1,3 @@
+            messages.success(
+                request, f"Unfroze {count} entry/entries. Regenerate fixtures from Fixtures."
+            )

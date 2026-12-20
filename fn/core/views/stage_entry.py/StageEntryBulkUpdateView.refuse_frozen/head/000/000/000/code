@@ -1,0 +1,5 @@
+        messages.error(
+            self.request,
+            "This stage's team list is locked, so no changes were saved. To change groups or seeds, "
+            "delete all matches of this stage first.",
+        )

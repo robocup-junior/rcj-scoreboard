@@ -1,0 +1,1 @@
+except TeamChangeError: return redirect to edit_url(match)

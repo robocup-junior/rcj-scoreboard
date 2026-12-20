@@ -1,0 +1,2 @@
+        removed = unassign_conflicted_referees(current, newcomers)
+        current.save()

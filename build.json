@@ -1,0 +1,522 @@
+{
+ "engine": "pseudo-v3",
+ "binary": "f7469947b0fc",
+ "model": "sonnet",
+ "prompts": "445b17582110",
+ "rule3": "fn",
+ "base": "32285b8fb76ebf4b30ef84d11cf5dc38737d3bba",
+ "head": "f485a2ee573d6402e5af7020bc3c8f401f318a0f",
+ "pr": {
+  "host": "github.com",
+  "owner": "robocup-junior",
+  "repo": "rcj-scoreboard",
+  "number": 776,
+  "title": "feat(soccer): change a paired match's teams on the match page, and warn in Django admin",
+  "body": "## Summary\n\nA Teams card on the match page lets someone with `schedule.edit` change a paired match's teams.\n\n```text\nPOST match_teams (soccer/views/match_edit.py)\n  change_teams(match, home, away, version, confirmed)   soccer/services/match_teams.py\n    lock tournament; reload match FOR UPDATE; stale version -\u003e refuse\n    refuse: bye, not scheduled (Reopen first), unpaired Swiss round,\n            same team both sides, team not active in the stage/group\n    no side changed -\u003e nothing\n    ask first (\"Change anyway\"): new team busy then, Swiss rematch,\n            knockout side stops following its feeder (placeholder cleared)\n    unassign referees with a new conflict of interest\n    save  (waits for Publish like other edits)\n```\n\nAlso in this branch:\n\n- \"Unlock the team list\" is renamed \"Delete all matches of this stage\" (PA-01).\n- Django admin for Match and MatchReferee shows a red banner, needs a ticked box to save or delete, and has no bulk delete.\n\nCloses #713\n\n## Evidence\n\nTests added: `soccer/tests/test_match_teams.py` (refusals, warnings, referee unassignment) and `soccer/tests/test_admin.py` (banner, tick box, no bulk delete). Core tests are updated for the rename.\n\nI did not run them locally for this PR. CI results are on the checks tab.\n\n## Merge Danger\n\n**Door:** two-way\n\nNo migrations. A team change only reaches the public pages on Publish. The referee unassignment it does is a data change; reverting the PR does not put those referees back.\n\n**Blast Radius:** match page, Django admin\n",
+  "url": "https://github.com/robocup-junior/rcj-scoreboard/pull/776",
+  "state": "open"
+ },
+ "functions": [
+  {
+   "name": "change_teams",
+   "file": "soccer/services/match_teams.py",
+   "status": "new",
+   "changed": 39
+  },
+  {
+   "name": "MatchTeamsView.post",
+   "file": "soccer/views/match_edit.py",
+   "status": "new",
+   "changed": 31
+  },
+  {
+   "name": "_warnings",
+   "file": "soccer/services/match_teams.py",
+   "status": "new",
+   "changed": 26
+  },
+  {
+   "name": "StageUnfreezeView.post",
+   "file": "core/views/stage_entry.py",
+   "status": "changed",
+   "changed": 17
+  },
+  {
+   "name": "_refusal",
+   "file": "soccer/services/match_teams.py",
+   "status": "new",
+   "changed": 15
+  },
+  {
+   "name": "match_refusal",
+   "file": "soccer/services/match_teams.py",
+   "status": "new",
+   "changed": 11
+  },
+  {
+   "name": "UncheckedEditMixin.delete_view",
+   "file": "soccer/admin.py",
+   "status": "new",
+   "changed": 6
+  },
+  {
+   "name": "team_choices",
+   "file": "soccer/services/match_teams.py",
+   "status": "new",
+   "changed": 6
+  },
+  {
+   "name": "MatchTeamsForm.__init__",
+   "file": "soccer/forms.py",
+   "status": "new",
+   "changed": 5
+  },
+  {
+   "name": "build_plan",
+   "file": "soccer/views/fixtures.py",
+   "status": "changed",
+   "changed": 5
+  },
+  {
+   "name": "StageEntryBulkUpdateView.refuse_frozen",
+   "file": "core/views/stage_entry.py",
+   "status": "changed",
+   "changed": 4
+  },
+  {
+   "name": "_ResetToSourceBase.refusal",
+   "file": "core/views/stage_entry.py",
+   "status": "changed",
+   "changed": 4
+  },
+  {
+   "name": "UncheckedEditMixin.get_actions",
+   "file": "soccer/admin.py",
+   "status": "new",
+   "changed": 4
+  },
+  {
+   "name": "UncheckedEditMixin.get_fields",
+   "file": "soccer/admin.py",
+   "status": "new",
+   "changed": 3
+  },
+  {
+   "name": "advance_state",
+   "file": "soccer/services/advance.py",
+   "status": "changed",
+   "changed": 3
+  }
+ ],
+ "skipped": [
+  {
+   "name": "test_teams_see_and_hear_of_a_change_only_on_publish",
+   "file": "soccer/tests/test_match_teams.py",
+   "status": "new",
+   "changed": 26,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_PostedForm.handle_starttag",
+   "file": "soccer/tests/test_admin.py",
+   "status": "new",
+   "changed": 20,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_an_admin_delete_needs_the_tick_and_there_is_no_bulk_delete",
+   "file": "soccer/tests/test_admin.py",
+   "status": "new",
+   "changed": 17,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_match_admin_save_needs_the_tick",
+   "file": "soccer/tests/test_admin.py",
+   "status": "new",
+   "changed": 14,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_referee_with_a_conflict_against_the_new_team_is_unassigned",
+   "file": "soccer/tests/test_match_teams.py",
+   "status": "new",
+   "changed": 12,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_feeder_side",
+   "file": "soccer/tests/test_match_teams.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_unfreeze_get_confirms_without_mutating",
+   "file": "core/tests/test_stage_entry_views.py",
+   "status": "changed",
+   "changed": 10,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_warning_changes_nothing_until_change_anyway",
+   "file": "soccer/tests/test_match_teams.py",
+   "status": "new",
+   "changed": 10,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_busy",
+   "file": "soccer/tests/test_match_teams.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_after_change_anyway_reporting_the_feeder_leaves_the_side_alone",
+   "file": "soccer/tests/test_match_teams.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_PostedForm.handle_endtag",
+   "file": "soccer/tests/test_admin.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_refused_change_writes_nothing",
+   "file": "soccer/tests/test_match_teams.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_swiss_rematch",
+   "file": "soccer/tests/test_match_teams.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_match_page_asks_before_a_warning_and_changes_after_change_anyway",
+   "file": "soccer/tests/test_match_teams.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "reach_world",
+   "file": "core/tests/test_reachability.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_change_from_a_stale_page_is_refused",
+   "file": "soccer/tests/test_match_teams.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_PostedForm.__init__",
+   "file": "soccer/tests/test_admin.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_played",
+   "file": "soccer/tests/test_match_teams.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_outside_the_group",
+   "file": "soccer/tests/test_match_teams.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_post",
+   "file": "soccer/tests/test_match_teams.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_post_without_teams_goes_back_to_the_match_page",
+   "file": "soccer/tests/test_match_teams.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_PostedForm.handle_data",
+   "file": "soccer/tests/test_admin.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_change",
+   "file": "soccer/tests/test_match_teams.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_teams",
+   "file": "soccer/tests/test_match_teams.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_bye",
+   "file": "soccer/tests/test_match_teams.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_the_same_team_twice",
+   "file": "soccer/tests/test_match_teams.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_listed",
+   "file": "soccer/tests/test_match_teams.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_unfreeze",
+   "file": "core/tests/test_autoplace_views_confirm.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_detail_unfreeze_button",
+   "file": "core/tests/test_league_views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_unfreeze_clears_frozen_at_with_one_audit_row_per_entry",
+   "file": "core/tests/test_stage_entry_views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_unfreeze_deletes_matches_and_rounds",
+   "file": "core/tests/test_stage_entry_views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_unfreeze_with_nothing_frozen_is_a_noop",
+   "file": "core/tests/test_stage_entry_views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_third_place_choice_is_locked_once_fixtures_exist",
+   "file": "core/tests/test_stage_forms.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_source_and_cut_are_locked_once_the_receiving_stage_has_matches",
+   "file": "core/tests/test_stage_views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_entered",
+   "file": "soccer/tests/test_match_teams.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TeamChangeNeedsConfirmation.__init__",
+   "file": "soccer/services/match_teams.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "StageForm.__init__",
+   "file": "core/forms/stage.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "StageForm._set_up_source",
+   "file": "core/forms/stage.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "StageUnfreezeView.get",
+   "file": "core/views/stage_entry.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "save_seed_order",
+   "file": "soccer/services/advance.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_assert_target_empty",
+   "file": "soccer/services/auto_seed.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_changed_sides",
+   "file": "soccer/services/match_teams.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "MatchEditView.get_context_data",
+   "file": "soccer/views/match_edit.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "MatchTeamsView.capability_league",
+   "file": "soccer/views/match_edit.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  }
+ ],
+ "outside": [
+  {
+   "file": "core/tests/access_matrix_declarations.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tests/test_archive_lock.py",
+   "lines": 1
+  },
+  {
+   "file": "soccer/admin.py",
+   "lines": 14
+  },
+  {
+   "file": "soccer/forms.py",
+   "lines": 15
+  },
+  {
+   "file": "soccer/services/match_teams.py",
+   "lines": 24
+  },
+  {
+   "file": "soccer/tests/test_admin.py",
+   "lines": 4
+  },
+  {
+   "file": "soccer/tests/test_match_teams.py",
+   "lines": 21
+  },
+  {
+   "file": "soccer/urls.py",
+   "lines": 1
+  },
+  {
+   "file": "soccer/views/fixtures.py",
+   "lines": 2
+  },
+  {
+   "file": "soccer/views/match_edit.py",
+   "lines": 14
+  }
+ ],
+ "unsupported": [
+  {
+   "file": "docs/DESIGN.md",
+   "lines": 6
+  },
+  {
+   "file": "templates/admin/soccer/_unchecked_banner.html",
+   "lines": 4
+  },
+  {
+   "file": "templates/admin/soccer/unchecked_change_form.html",
+   "lines": 15
+  },
+  {
+   "file": "templates/admin/soccer/unchecked_delete_confirmation.html",
+   "lines": 26
+  },
+  {
+   "file": "templates/league/detail.html",
+   "lines": 4
+  },
+  {
+   "file": "templates/soccer/_match_teams.html",
+   "lines": 23
+  },
+  {
+   "file": "templates/soccer/advance/generate.html",
+   "lines": 4
+  },
+  {
+   "file": "templates/soccer/match_edit.html",
+   "lines": 4
+  },
+  {
+   "file": "templates/soccer/match_teams_confirm.html",
+   "lines": 30
+  },
+  {
+   "file": "templates/stage/generate_fixtures_confirm.html",
+   "lines": 4
+  },
+  {
+   "file": "templates/stage_entry/_fixtures_page.html",
+   "lines": 2
+  },
+  {
+   "file": "templates/stage_entry/list.html",
+   "lines": 7
+  },
+  {
+   "file": "templates/stage_entry/unfreeze_confirm.html",
+   "lines": 30
+  }
+ ],
+ "calls": 63,
+ "cached": 2,
+ "frozen": 0,
+ "cost": 1.1014040000000003,
+ "created": "2026-12-20T01:26:26Z"
+}

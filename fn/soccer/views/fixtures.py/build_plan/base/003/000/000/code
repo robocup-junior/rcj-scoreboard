@@ -1,0 +1,1 @@
+    preview = build_preview(stage, edits, checks) if checks.passes else None

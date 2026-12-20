@@ -1,0 +1,875 @@
+{
+  "version": "upper-v1",
+  "prompts": "d1287f21bd39",
+  "pr": [
+    {
+      "src": "PR title",
+      "text": "feat(soccer): change a paired match's teams on the match page, and warn in Django admin"
+    }
+  ],
+  "intro": "a Teams card lets someone with `schedule.edit` change a paired match's teams, Django admin warns on Match edits, and \"Unlock the team list\" becomes \"Delete all matches of this stage\".",
+  "sources": [
+    {
+      "id": "S1",
+      "name": "PR title",
+      "text": "feat(soccer): change a paired match's teams on the match page, and warn in Django admin"
+    },
+    {
+      "id": "S2",
+      "name": "PR description",
+      "text": "## Summary\n\nA Teams card on the match page lets someone with `schedule.edit` change a paired match's teams.\n\n```text\nPOST match_teams (soccer/views/match_edit.py)\n  change_teams(match, home, away, version, confirmed)   soccer/services/match_teams.py\n    lock tournament; reload match FOR UPDATE; stale version -\u003e refuse\n    refuse: bye, not scheduled (Reopen first), unpaired Swiss round,\n            same team both sides, team not active in the stage/group\n    no side changed -\u003e nothing\n    ask first (\"Change anyway\"): new team busy then, Swiss rematch,\n            knockout side stops following its feeder (placeholder cleared)\n    unassign referees with a new conflict of interest\n    save  (waits for Publish like other edits)\n```\n\nAlso in this branch:\n\n- \"Unlock the team list\" is renamed \"Delete all matches of this stage\" (PA-01).\n- Django admin for Match and MatchReferee shows a red banner, needs a ticked box to save or delete, and has no bulk delete.\n\nCloses #713\n\n## Evidence\n\nTests added: `soccer/tests/test_match_teams.py` (refusals, warnings, referee unassignment) and `soccer/tests/test_admin.py` (banner, tick box, no bulk delete). Core tests are updated for the rename.\n\nI did not run them locally for this PR. CI results are on the checks tab.\n\n## Merge Danger\n\n**Door:** two-way\n\nNo migrations. A team change only reaches the public pages on Publish. The referee unassignment it does is a data change; reverting the PR does not put those referees back.\n\n**Blast Radius:** match page, Django admin"
+    },
+    {
+      "id": "S3",
+      "name": "commit f485a2e",
+      "text": "feat(soccer): change a paired match's teams on the match page, and warn in Django admin\n\nCloses #713. Refs #151, #396.\n\n- Teams card on the match page (schedule.edit): change_teams in soccer/services/match_teams.py, with refusals, Change anyway warnings, referee unassignment, waits for Publish.\n- Rename Unlock the team list to Delete all matches of this stage (PA-01).\n- Django admin Match and MatchReferee: red banner, ticked box to save or delete, no bulk delete."
+    },
+    {
+      "id": "S4",
+      "name": "comment added in UncheckedEditMixin.delete_view",
+      "text": "Empty POST data makes Django render the confirmation page again, not delete.",
+      "fn": "soccer/admin.py\u0000UncheckedEditMixin.delete_view"
+    },
+    {
+      "id": "S5",
+      "name": "comment added in UncheckedEditMixin.get_fields",
+      "text": "The tick stays on the form; the template shows it next to Save, not in a fieldset.",
+      "fn": "soccer/admin.py\u0000UncheckedEditMixin.get_fields"
+    }
+  ],
+  "fns": [
+    {
+      "id": "F1",
+      "file": "soccer/services/match_teams.py",
+      "fn": "change_teams",
+      "status": "new"
+    },
+    {
+      "id": "F2",
+      "file": "soccer/views/match_edit.py",
+      "fn": "MatchTeamsView.post",
+      "status": "new"
+    },
+    {
+      "id": "F3",
+      "file": "soccer/services/match_teams.py",
+      "fn": "_warnings",
+      "status": "new"
+    },
+    {
+      "id": "F4",
+      "file": "core/views/stage_entry.py",
+      "fn": "StageUnfreezeView.post"
+    },
+    {
+      "id": "F5",
+      "file": "soccer/services/match_teams.py",
+      "fn": "_refusal",
+      "status": "new"
+    },
+    {
+      "id": "F6",
+      "file": "soccer/services/match_teams.py",
+      "fn": "match_refusal",
+      "status": "new"
+    },
+    {
+      "id": "F7",
+      "file": "soccer/admin.py",
+      "fn": "UncheckedEditMixin.delete_view",
+      "status": "new"
+    },
+    {
+      "id": "F8",
+      "file": "soccer/services/match_teams.py",
+      "fn": "team_choices",
+      "status": "new"
+    },
+    {
+      "id": "F9",
+      "file": "soccer/forms.py",
+      "fn": "MatchTeamsForm.__init__",
+      "status": "new"
+    },
+    {
+      "id": "F10",
+      "file": "soccer/views/fixtures.py",
+      "fn": "build_plan"
+    },
+    {
+      "id": "F11",
+      "file": "core/views/stage_entry.py",
+      "fn": "StageEntryBulkUpdateView.refuse_frozen"
+    },
+    {
+      "id": "F12",
+      "file": "core/views/stage_entry.py",
+      "fn": "_ResetToSourceBase.refusal"
+    },
+    {
+      "id": "F13",
+      "file": "soccer/admin.py",
+      "fn": "UncheckedEditMixin.get_actions",
+      "status": "new"
+    },
+    {
+      "id": "F14",
+      "file": "soccer/admin.py",
+      "fn": "UncheckedEditMixin.get_fields",
+      "status": "new"
+    },
+    {
+      "id": "F15",
+      "file": "soccer/services/advance.py",
+      "fn": "advance_state"
+    }
+  ],
+  "misses": [
+    "no citation: \"In short: a Teams card lets someone with `schedule.edit` change a pair\" — end it with the level-1 entries, diff lines or sources it rests on",
+    "no citation: \"Several other texts follow the new wording:\" — end it with the level-1 entries, diff lines or sources it rests on",
+    "the quote \"delete selected\" is not word for word in the sources or the code",
+    "these changed level-1 entries are cited nowhere: F1#1, F2#2, F2#5 — cite them in a section or list them under Other changes"
+  ],
+  "kind": "summary",
+  "summary": {
+    "intro": {
+      "kind": "text",
+      "text": "a Teams card lets someone with `schedule.edit` change a paired match's teams, Django admin warns on Match edits, and \"Unlock the team list\" becomes \"Delete all matches of this stage\".",
+      "cites": [
+        {
+          "source": "S1"
+        },
+        {
+          "source": "S2"
+        },
+        {
+          "fn": "F1",
+          "entry": 1
+        },
+        {
+          "fn": "F1",
+          "entry": 2
+        },
+        {
+          "fn": "F1",
+          "entry": 3
+        },
+        {
+          "fn": "F1",
+          "entry": 4
+        },
+        {
+          "fn": "F1",
+          "entry": 5
+        },
+        {
+          "fn": "F1",
+          "entry": 6
+        },
+        {
+          "fn": "F7",
+          "entry": 0
+        },
+        {
+          "fn": "F7",
+          "entry": 1
+        },
+        {
+          "fn": "F7",
+          "entry": 2
+        }
+      ]
+    },
+    "sections": [
+      {
+        "kind": "theme",
+        "heading": "The match page can change the teams of a paired match",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The match page has a new Teams card with two team pickers and a \"Change teams\" button. It appears only when the user has `schedule.edit` and the match is not refused.",
+            "cites": [
+              {
+                "path": "templates/soccer/_match_teams.html",
+                "start": 1,
+                "end": 23
+              },
+              {
+                "path": "templates/soccer/match_edit.html",
+                "start": 65,
+                "end": 72
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The card posts to a new `match_teams` route, handled by `MatchTeamsView.post`. The view first checks the form, and if it is invalid it goes back to the match page.",
+            "cites": [
+              {
+                "path": "soccer/urls.py",
+                "start": 32,
+                "end": 32
+              },
+              {
+                "fn": "F2",
+                "entry": 0
+              },
+              {
+                "fn": "F2",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The pickers list the stage's active teams. In a group stage they list only that group's teams.",
+            "cites": [
+              {
+                "fn": "F8",
+                "entry": 0
+              },
+              {
+                "fn": "F8",
+                "entry": 1
+              },
+              {
+                "fn": "F8",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The form accepts only teams from the stage's league. A blank pick means a side that is still waiting.",
+            "cites": [
+              {
+                "fn": "F9",
+                "entry": 0
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`change_teams` does the work inside one transaction, and it starts by building a dictionary of the two picked teams. It locks and checks the match, and it returns `None` if no side changed. Otherwise it sets the new teams and returns the referee assignments it removed.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 0
+              },
+              {
+                "fn": "F1",
+                "entry": 1
+              },
+              {
+                "fn": "F1",
+                "entry": 2
+              },
+              {
+                "fn": "F1",
+                "entry": 3
+              },
+              {
+                "fn": "F1",
+                "entry": 4
+              },
+              {
+                "fn": "F1",
+                "entry": 5
+              },
+              {
+                "fn": "F1",
+                "entry": 6
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The view reports the outcome in a message. It wraps the call in a `try` block, so a refusal or a request for confirmation is handled separately. A repeat of the same teams gets an info message. A success message says the teams changed. If the match is already published, the message adds that Publish tells the teams.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 1
+              },
+              {
+                "fn": "F2",
+                "entry": 5
+              },
+              {
+                "fn": "F2",
+                "entry": 6
+              },
+              {
+                "fn": "F2",
+                "entry": 7
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The PR description says the save \"waits for Publish like other edits\".",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Some changes are refused and some ask first",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "A match is refused outright if it is a bye, if it is not `SCHEDULED`, or if it belongs to a Swiss round that is not yet paired. For a played match, the message says to reopen it first.",
+            "cites": [
+              {
+                "fn": "F6",
+                "entry": 0
+              },
+              {
+                "fn": "F6",
+                "entry": 1
+              },
+              {
+                "fn": "F6",
+                "entry": 2
+              },
+              {
+                "fn": "F6",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Further refusals apply to a missing pick for a side that already had a team, the same team on both sides, and a team outside the allowed list.",
+            "cites": [
+              {
+                "fn": "F5",
+                "entry": 0
+              },
+              {
+                "fn": "F5",
+                "entry": 1
+              },
+              {
+                "fn": "F5",
+                "entry": 2
+              },
+              {
+                "fn": "F5",
+                "entry": 3
+              },
+              {
+                "fn": "F5",
+                "entry": 4
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`change_teams` also refuses when the posted `version` no longer matches the match, which means someone else changed it.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Other problems do not refuse the change but ask first. These are a new team that is busy at the match time, a Swiss rematch, and a knockout side that stops following its feeder match.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 0
+              },
+              {
+                "fn": "F3",
+                "entry": 1
+              },
+              {
+                "fn": "F3",
+                "entry": 2
+              },
+              {
+                "fn": "F3",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "no screen changed the teams of a single paired match. The only route was to unlock the stage and delete its matches.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 4
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "the view catches `TeamChangeNeedsConfirmation` and renders a confirmation page that lists the warnings.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "That page posts the same picks back with `confirm=1`, and the button reads \"Change anyway\".",
+            "cites": [
+              {
+                "path": "templates/soccer/match_teams_confirm.html",
+                "start": 1,
+                "end": 30
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "When a changed side was following a feeder match, the placeholder is cleared on save, so reporting the feeder no longer sets that side.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 4
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Referees who have a new conflict of interest with a new team are unassigned, and the view shows a warning that names them.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 5
+              },
+              {
+                "fn": "F2",
+                "entry": 6
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Django admin warns before Match and MatchReferee edits",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "`MatchAdmin` and `MatchRefereeAdmin` now use `UncheckedEditMixin`. The templates show a red banner on the add, change and delete pages.",
+            "cites": [
+              {
+                "path": "soccer/admin.py",
+                "start": 62,
+                "end": 92
+              },
+              {
+                "path": "templates/admin/soccer/_unchecked_banner.html",
+                "start": 1,
+                "end": 4
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Saving needs a ticked `understood` box. The mixin hides that field from the field list, and the template shows it next to Save instead.",
+            "cites": [
+              {
+                "fn": "F14",
+                "entry": 0
+              },
+              {
+                "path": "templates/admin/soccer/unchecked_change_form.html",
+                "start": 1,
+                "end": 15
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "A comment in the code gives the reason: \"The tick stays on the form; the template shows it next to Save, not in a fieldset.\"",
+            "cites": [
+              {
+                "source": "S5"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Deleting also needs the tick. On a POST without it, `delete_view` swaps in an empty `QueryDict` and sets `understood_missing`.",
+            "cites": [
+              {
+                "fn": "F7",
+                "entry": 0
+              },
+              {
+                "fn": "F7",
+                "entry": 1
+              },
+              {
+                "fn": "F7",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "A comment in the code explains the trick: \"Empty POST data makes Django render the confirmation page again, not delete.\"",
+            "cites": [
+              {
+                "source": "S4"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The bulk delete action, `delete_selected`, is removed from both admins.",
+            "cites": [
+              {
+                "fn": "F13",
+                "entry": 0
+              },
+              {
+                "fn": "F13",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "both admins used a plain `admin.ModelAdmin`.",
+            "cites": [
+              {
+                "path": "soccer/admin.py",
+                "start": 135,
+                "end": 141
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "both admins show the banner and require the tick to save or delete.",
+            "cites": [
+              {
+                "fn": "F7",
+                "entry": 0
+              },
+              {
+                "fn": "F7",
+                "entry": 1
+              },
+              {
+                "fn": "F7",
+                "entry": 2
+              },
+              {
+                "fn": "F14",
+                "entry": 0
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "\"Unlock the team list\" is now \"Delete all matches of this stage\"",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The PR description lists this rename as PA-01.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "the buttons, messages and help texts said \"Unlock the team list\", and the confirm page used a warning style.",
+            "cites": [
+              {
+                "path": "templates/stage_entry/unfreeze_confirm.html",
+                "start": 1,
+                "end": 31
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "the buttons say \"Delete all matches of this stage…\" and use the danger style. The confirm page is red and says every match in every round goes. The submit label shows the match count.",
+            "cites": [
+              {
+                "path": "templates/league/detail.html",
+                "start": 202,
+                "end": 206
+              },
+              {
+                "path": "templates/stage_entry/list.html",
+                "start": 25,
+                "end": 30
+              },
+              {
+                "path": "templates/stage_entry/unfreeze_confirm.html",
+                "start": 1,
+                "end": 31
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`StageUnfreezeView.post` now sends one of three messages: no matches to delete, matches deleted, or \"had no matches\".",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 4
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Several other texts follow the new wording:"
+          },
+          {
+            "kind": "item",
+            "text": "The fixture-plan failure link now reads \"Delete all matches of this stage\".",
+            "cites": [
+              {
+                "fn": "F10",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The locked team list message reads \"delete all matches of this stage first\".",
+            "cites": [
+              {
+                "fn": "F11",
+                "entry": 0
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The reset refusal and the advance block message use the new wording.",
+            "cites": [
+              {
+                "fn": "F12",
+                "entry": 1
+              },
+              {
+                "fn": "F15",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Several hints now point to the match page for single-match changes.",
+            "cites": [
+              {
+                "path": "templates/stage_entry/_fixtures_page.html",
+                "start": 141,
+                "end": 144
+              },
+              {
+                "path": "templates/stage/generate_fixtures_confirm.html",
+                "start": 4,
+                "end": 9
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "review",
+        "heading": "Review points",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "In `_refusal`, a side that already has a team cannot be blanked, because it returns \"Pick a {side} team.\" Check that this fits how the Teams card sends blank picks.",
+            "cites": [
+              {
+                "fn": "F5",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`_warnings` checks busy teams only when `scheduled_start` is set, and checks rematches only for matches in a stage round. Check that both guards fit the cases you care about.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 1
+              },
+              {
+                "fn": "F3",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check the `delete_view` replacement of `request.POST` with an empty `QueryDict`. Confirm that it still blocks deletion for both models and that the confirmation page shows \"Tick the box to delete.\"",
+            "cites": [
+              {
+                "fn": "F7",
+                "entry": 1
+              },
+              {
+                "path": "templates/admin/soccer/unchecked_delete_confirmation.html",
+                "start": 1,
+                "end": 26
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The PR description says that reverting does not put unassigned referees back. Check that the view's warning gives hosts enough to reassign them.",
+            "cites": [
+              {
+                "source": "S2"
+              },
+              {
+                "fn": "F2",
+                "entry": 6
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The PR description says the new tests were not run locally. Check the CI results for `soccer/tests/test_match_teams.py` and `soccer/tests/test_admin.py`.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "other",
+        "heading": "Other changes",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "`core/forms/stage.py` help texts, `soccer/services/auto_seed.py` and `soccer/services/advance.py` error messages, and the `soccer/views/fixtures.py` detail strings use the new wording.",
+            "cites": [
+              {
+                "path": "core/forms/stage.py",
+                "start": 188,
+                "end": 233
+              },
+              {
+                "path": "soccer/services/auto_seed.py",
+                "start": 632,
+                "end": 636
+              },
+              {
+                "path": "soccer/views/fixtures.py",
+                "start": 256,
+                "end": 290
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`docs/DESIGN.md` button examples are updated for the rename.",
+            "cites": [
+              {
+                "path": "docs/DESIGN.md",
+                "start": 401,
+                "end": 584
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The access matrix and archive-lock tests list `soccer:match_teams`.",
+            "cites": [
+              {
+                "path": "core/tests/access_matrix_declarations.py",
+                "start": 333,
+                "end": 336
+              },
+              {
+                "path": "core/tests/test_archive_lock.py",
+                "start": 288,
+                "end": 291
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Existing core tests are updated for the rename.",
+            "cites": [
+              {
+                "path": "core/tests/test_stage_entry_views.py",
+                "start": 552,
+                "end": 596
+              },
+              {
+                "path": "core/tests/test_league_views.py",
+                "start": 506,
+                "end": 508
+              },
+              {
+                "path": "core/tests/test_stage_forms.py",
+                "start": 216,
+                "end": 220
+              },
+              {
+                "path": "core/tests/test_stage_views.py",
+                "start": 321,
+                "end": 324
+              },
+              {
+                "path": "core/tests/test_autoplace_views_confirm.py",
+                "start": 104,
+                "end": 107
+              },
+              {
+                "path": "core/tests/test_reachability.py",
+                "start": 549,
+                "end": 554
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "New tests cover refusals, warnings, referee unassignment and publishing in `soccer/tests/test_match_teams.py`. Admin banner, tick and bulk-delete tests are in `soccer/tests/test_admin.py`.",
+            "cites": [
+              {
+                "path": "soccer/tests/test_match_teams.py",
+                "start": 1,
+                "end": 215
+              },
+              {
+                "path": "soccer/tests/test_admin.py",
+                "start": 1,
+                "end": 256
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "problems": [
+      "no citation: \"Several other texts follow the new wording:\" — end it with the level-1 entries, diff lines or sources it rests on",
+      "these changed level-1 entries are cited nowhere: F2#5 — cite them in a section or list them under Other changes"
+    ]
+  },
+  "stats": {
+    "calls": 2,
+    "cached": 0,
+    "frozen": 0,
+    "cost": 0.300248
+  }
+}

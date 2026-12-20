@@ -1,0 +1,1 @@
+            return render(request, "soccer/match_teams_confirm.html", context)

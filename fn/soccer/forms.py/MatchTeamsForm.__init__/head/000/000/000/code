@@ -1,0 +1,4 @@
+        super().__init__(*args, **kwargs)
+        teams = Team.objects.filter(league_id=match.stage.league_id)
+        self.fields["home_team"].queryset = teams
+        self.fields["away_team"].queryset = teams

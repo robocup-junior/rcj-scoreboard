@@ -1,0 +1,1 @@
+if match.is_bye: return

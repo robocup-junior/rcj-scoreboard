@@ -1,0 +1,4 @@
+        if current.version != version:
+            raise TeamChangeError(
+                f"{current.code} was changed meanwhile. Check it and pick the teams again."
+            )

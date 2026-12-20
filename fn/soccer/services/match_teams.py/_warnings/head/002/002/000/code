@@ -1,0 +1,1 @@
+        placeholder = getattr(match, f"{side}_placeholder")

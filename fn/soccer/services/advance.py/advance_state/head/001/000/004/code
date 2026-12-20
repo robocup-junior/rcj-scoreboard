@@ -1,0 +1,5 @@
+    # A bracket planned ahead (rows without teams) is filled by Advance.
+    if any(not is_planned_row(m) for m in Match.objects.filter(stage=target)):
+        return state.block(
+            Reason.TARGET_HAS_MATCHES, "Target already has fixtures. Cannot re-advance."
+        )

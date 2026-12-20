@@ -1,0 +1,1 @@
+        return f"{match.code} is {status}: only a match still to play can change teams.{reopen}"

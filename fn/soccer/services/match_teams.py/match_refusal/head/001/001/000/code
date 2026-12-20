@@ -1,0 +1,2 @@
+        status = match.get_status_display().lower()
+        reopen = " Reopen it first." if match.is_reopenable else ""

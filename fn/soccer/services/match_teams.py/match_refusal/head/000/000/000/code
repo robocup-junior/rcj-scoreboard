@@ -1,0 +1,2 @@
+    if match.is_bye:
+        return f"{match.code} is a bye: there is no opponent to change."

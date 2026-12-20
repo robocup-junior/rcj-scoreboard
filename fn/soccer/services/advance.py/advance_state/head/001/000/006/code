@@ -1,0 +1,5 @@
+    if target.entries.filter(frozen_at__isnull=False).exists():
+        return state.block(
+            Reason.TARGET_FROZEN,
+            "Target has locked teams. Delete all matches of the target stage first.",
+        )

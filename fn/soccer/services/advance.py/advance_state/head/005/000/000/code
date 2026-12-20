@@ -1,0 +1,5 @@
+    state.plan = plan
+    state.rows = plan.rows
+    # Fewer qualifiers than places never blocks: the host picks replacements or continues.
+    state.under_supply = bool(plan.note)
+    ticked = tuple(row.team.pk for row in plan.suggested)

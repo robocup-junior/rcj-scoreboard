@@ -1,0 +1,2 @@
+    if refusal := match_refusal(match):
+        return refusal

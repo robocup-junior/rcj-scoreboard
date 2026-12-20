@@ -1,0 +1,4 @@
+            found.append(
+                f"The {side} side stops following “{placeholder}”: reporting that match no "
+                "longer sets it."
+            )

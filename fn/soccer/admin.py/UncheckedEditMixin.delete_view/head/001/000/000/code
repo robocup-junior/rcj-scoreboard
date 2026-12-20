@@ -1,0 +1,3 @@
+            # Empty POST data makes Django render the confirmation page again, not delete.
+            request.POST = QueryDict()
+            extra_context = {**(extra_context or {}), "understood_missing": True}

@@ -1,0 +1,5 @@
+            deleted = (
+                f"Deleted all {match_count} match{pluralize(match_count, 'es')} of {stage.name}."
+                if match_count
+                else f"{stage.name} had no matches."
+            )

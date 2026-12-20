@@ -1,0 +1,3 @@
+    found = []
+    current = {match.home_team_id, match.away_team_id}
+    newcomers = [t for t in picks.values() if t is not None and t.pk not in current]

@@ -1,0 +1,6 @@
+    # Swiss rounds planned ahead and never paired are not outstanding: advancing drops them.
+    state.blocking_count = (
+        Match.objects.filter(stage=source, is_bye=False, status=Match.Status.SCHEDULED)
+        .exclude(stage_round__isnull=False, stage_round__paired_at__isnull=True)
+        .count()
+    )

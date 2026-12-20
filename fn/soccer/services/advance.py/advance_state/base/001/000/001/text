@@ -1,0 +1,1 @@
+if single elim target and no config.se_bracket_size: return state.block

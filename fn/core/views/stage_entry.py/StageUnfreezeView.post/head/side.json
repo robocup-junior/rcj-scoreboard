@@ -1,0 +1,158 @@
+{
+ "path": "core/views/stage_entry.py",
+ "blob": "29b0ff60b177f3029c5b04e1c6982161070ea908",
+ "s": 710,
+ "e": 736,
+ "sig": "def StageUnfreezeView.post(self, request, *args, **kwargs)",
+ "lines": {
+  "0": {
+   "s": 711,
+   "e": 711,
+   "fixed": true
+  },
+  "0.0": {
+   "s": 711,
+   "e": 711,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 711,
+   "e": 711
+  },
+  "1": {
+   "s": 712,
+   "e": 712,
+   "fixed": true
+  },
+  "1.0": {
+   "s": 712,
+   "e": 712,
+   "fixed": true
+  },
+  "1.0.0": {
+   "s": 712,
+   "e": 712
+  },
+  "2": {
+   "s": 713,
+   "e": 717,
+   "fixed": true
+  },
+  "2.0": {
+   "s": 713,
+   "e": 717,
+   "fixed": true
+  },
+  "2.0.0": {
+   "s": 713,
+   "e": 717
+  },
+  "3": {
+   "s": 718,
+   "e": 722,
+   "fixed": true
+  },
+  "3.0": {
+   "s": 718,
+   "e": 719,
+   "fixed": true
+  },
+  "3.0.0": {
+   "s": 718,
+   "e": 719
+  },
+  "3.1": {
+   "s": 720,
+   "e": 722,
+   "fixed": true
+  },
+  "3.1.0": {
+   "s": 720,
+   "e": 720
+  },
+  "3.1.1": {
+   "s": 721,
+   "e": 722
+  },
+  "4": {
+   "s": 724,
+   "e": 724,
+   "deltaCode": "if not entries and match_count == 0:"
+  },
+  "4.0": {
+   "s": 724,
+   "e": 724,
+   "deltaCode": "if not entries and match_count == 0:"
+  },
+  "4.0.0": {
+   "s": 724,
+   "e": 724,
+   "deltaCode": "if not entries and match_count == 0:"
+  },
+  "5": {
+   "s": 725,
+   "e": 725,
+   "deltaCode": "messages.info(request, f\"{stage.name} h…"
+  },
+  "5.0": {
+   "s": 725,
+   "e": 725,
+   "deltaCode": "messages.info(request, f\"{stage.name} h…"
+  },
+  "5.0.0": {
+   "s": 725,
+   "e": 725,
+   "deltaCode": "messages.info(request, f\"{stage.name} h…"
+  },
+  "6": {
+   "s": 726,
+   "e": 735,
+   "delta": [
+    "es",
+    "match_count"
+   ]
+  },
+  "6.0": {
+   "s": 726,
+   "e": 726
+  },
+  "6.0.0": {
+   "s": 726,
+   "e": 726
+  },
+  "6.1": {
+   "s": 727,
+   "e": 735,
+   "delta": [
+    "es",
+    "match_count"
+   ]
+  },
+  "6.1.0": {
+   "s": 727,
+   "e": 731,
+   "delta": [
+    "es"
+   ]
+  },
+  "6.1.1": {
+   "s": 732,
+   "e": 735,
+   "deltaCode": "f\"{deleted} Its team list is unlocked: …"
+  },
+  "7": {
+   "s": 736,
+   "e": 736,
+   "fixed": true
+  },
+  "7.0": {
+   "s": 736,
+   "e": 736,
+   "fixed": true
+  },
+  "7.0.0": {
+   "s": 736,
+   "e": 736
+  }
+ }
+}

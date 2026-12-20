@@ -1,0 +1,1 @@
+return state.block if config, source or target invalid

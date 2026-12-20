@@ -1,0 +1,2 @@
+            # Per-row save, not update(), so auditlog records who unfroze what.
+            entries = list(stage.entries.select_for_update().filter(frozen_at__isnull=False))

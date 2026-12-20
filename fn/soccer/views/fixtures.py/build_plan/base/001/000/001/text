@@ -1,0 +1,1 @@
+group_sizes = Counter(row.group for roster)

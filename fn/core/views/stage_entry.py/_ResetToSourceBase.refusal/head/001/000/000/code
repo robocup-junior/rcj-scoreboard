@@ -1,0 +1,5 @@
+        if _stage_has_frozen_entries(self.stage) or has_fixtures:
+            return (
+                "This stage has fixtures, so its teams can no longer be reset. Delete all matches of "
+                "this stage first if you intend to generate the fixtures again."
+            )

@@ -1,0 +1,3 @@
+    matches, rounds = planner(stage, getattr(stage, "soccer_config", None), group_sizes, checks)
+    # A knockout planned ahead is filled in by Generate, so its rows are not "existing".
+    existing = sum(not is_planned_row(m) for m in Match.objects.filter(stage=stage))

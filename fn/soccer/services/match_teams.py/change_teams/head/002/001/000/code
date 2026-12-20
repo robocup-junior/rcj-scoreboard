@@ -1,0 +1,5 @@
+        current = (
+            Match.objects.select_for_update(of=("self",))
+            .select_related("stage__league__tournament", "stage_round", "home_team", "away_team")
+            .get(pk=match.pk)
+        )

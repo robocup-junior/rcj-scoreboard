@@ -1,0 +1,3 @@
+        start = match.scheduled_start
+        end = start + effective_match_duration(match)
+        tournament = match.stage.league.tournament

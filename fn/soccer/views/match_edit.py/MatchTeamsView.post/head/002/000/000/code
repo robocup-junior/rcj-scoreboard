@@ -1,0 +1,3 @@
+            removed = change_teams(
+                match, home, away, version=version, confirmed=request.POST.get("confirm") == "1"
+            )

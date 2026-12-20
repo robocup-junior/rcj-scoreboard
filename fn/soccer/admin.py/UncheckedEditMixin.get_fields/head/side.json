@@ -1,0 +1,21 @@
+{
+ "path": "soccer/admin.py",
+ "blob": "36ed624cf4e0fd9e44e02dd99d8dd65a5a24d71c",
+ "s": 77,
+ "e": 79,
+ "sig": "def UncheckedEditMixin.get_fields(self, request, obj)",
+ "lines": {
+  "0": {
+   "s": 78,
+   "e": 79
+  },
+  "0.0": {
+   "s": 78,
+   "e": 79
+  },
+  "0.0.0": {
+   "s": 78,
+   "e": 79
+  }
+ }
+}

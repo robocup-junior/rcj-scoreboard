@@ -1,0 +1,8 @@
+    state.cut = CutInfo(
+        capacity=plan.capacity or len(ticked),
+        qualifying_team_ids=ticked,
+        nonqualifying_team_ids=tuple(row.team.pk for row in plan.rows if row.team.pk not in ticked),
+        tied_team_ids=tuple(t.pk for t in plan.tied_run) if plan.snapshot else (),
+        tie_at_cut=plan.snapshot is not None,
+    )
+    state.is_eligible = True

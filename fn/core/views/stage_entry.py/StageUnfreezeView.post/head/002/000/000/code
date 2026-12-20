@@ -1,0 +1,5 @@
+            _lock_stage_for_write(stage)
+            match_count = Match.objects.filter(stage=stage).count()
+            # StageRound does not cascade from Match (the FK points the other way).
+            Match.objects.filter(stage=stage).delete()
+            StageRound.objects.filter(stage=stage).delete()

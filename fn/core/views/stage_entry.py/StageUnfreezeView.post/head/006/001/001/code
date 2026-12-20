@@ -1,0 +1,4 @@
+            messages.success(
+                request,
+                f"{deleted} Its team list is unlocked: generate the fixtures again from Fixtures.",
+            )

@@ -1,0 +1,2 @@
+        match = self.get_match()
+        form = MatchTeamsForm(request.POST, match=match)

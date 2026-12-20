@@ -1,0 +1,2 @@
+                entry.frozen_at = None
+                entry.save(update_fields=["frozen_at"])

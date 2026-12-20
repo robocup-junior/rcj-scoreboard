@@ -1,0 +1,2 @@
+        if refusal := _refusal(current, picks):
+            raise TeamChangeError(refusal)

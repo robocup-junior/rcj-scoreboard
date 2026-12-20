@@ -1,0 +1,10 @@
+    detail = _EXISTING_MATCHES_DETAIL.get(
+        stage.stage_type,
+        "{n} match(es) already exist; delete all matches of this stage to generate again.",
+    )
+    checks.check(
+        existing == 0,
+        "No existing matches",
+        fail_detail=detail.format(n=existing),
+        **fix_link(stage, "tournament:stage_unfreeze", "Delete all matches of this stage"),
+    )

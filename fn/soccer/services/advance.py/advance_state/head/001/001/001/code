@@ -1,0 +1,5 @@
+    if state.blocking_count:
+        return state.block(
+            Reason.SOURCE_INCOMPLETE,
+            f"Source stage has {state.blocking_count} matches outstanding.",
+        )

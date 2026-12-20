@@ -1,0 +1,1 @@
+entries = entries.filter(group=match.group)

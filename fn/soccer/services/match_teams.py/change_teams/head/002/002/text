@@ -1,0 +1,1 @@
+throw if version mismatch or _refusal(current, picks)

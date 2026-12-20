@@ -1,0 +1,2 @@
+        wait = " Publish it to tell the teams." if match.is_published else ""
+        messages.success(request, f"Teams of {match.code} changed.{wait}")

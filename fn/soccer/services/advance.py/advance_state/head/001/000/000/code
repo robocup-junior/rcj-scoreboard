@@ -1,0 +1,2 @@
+    if config is None:
+        return state.block(Reason.TARGET_NO_CONFIG, "Target stage has no SoccerStageConfig.")

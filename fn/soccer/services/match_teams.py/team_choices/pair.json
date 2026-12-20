@@ -1,0 +1,27 @@
+{
+ "file": "soccer/services/match_teams.py",
+ "fn": "team_choices",
+ "rule3": "fn",
+ "status": "new",
+ "fallbacks": [],
+ "ruleMisses": [],
+ "added": [
+  40,
+  41,
+  42,
+  43,
+  44,
+  45
+ ],
+ "deleted": [],
+ "hunks": [],
+ "h2b": {},
+ "p2b": {},
+ "aligned": [],
+ "stats": {
+  "calls": 3,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.027048000000000003
+ }
+}

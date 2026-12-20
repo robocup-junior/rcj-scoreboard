@@ -1,0 +1,1 @@
+teams = filter Team by match.stage.league_id

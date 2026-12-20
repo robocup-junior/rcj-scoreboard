@@ -1,0 +1,2 @@
+        # The tick stays on the form; the template shows it next to Save, not in a fieldset.
+        return [name for name in super().get_fields(request, obj) if name != UNDERSTOOD]

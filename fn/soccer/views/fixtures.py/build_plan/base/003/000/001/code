@@ -1,0 +1,8 @@
+    return FixturePlan(
+        stage_type_display=stage_type_label(stage),
+        preview=preview,
+        active_entry_count=sum(group_sizes.values()),
+        predicted_match_count=matches,
+        predicted_round_count=rounds,
+        preconditions=checks,
+    )

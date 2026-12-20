@@ -1,0 +1,1 @@
+if team is None and match side team id not None: return f"Pick a {side} team."

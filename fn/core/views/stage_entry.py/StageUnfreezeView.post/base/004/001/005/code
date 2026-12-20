@@ -1,0 +1,5 @@
+            messages.success(
+                request,
+                f"Unfroze {count} entry/entries and removed {match_count} "
+                f"match{pluralize(match_count, 'es')}. Regenerate fixtures from Fixtures.",
+            )

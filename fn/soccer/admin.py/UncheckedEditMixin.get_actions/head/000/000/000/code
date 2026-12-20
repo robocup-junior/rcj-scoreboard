@@ -1,0 +1,2 @@
+        actions = super().get_actions(request)
+        actions.pop("delete_selected", None)

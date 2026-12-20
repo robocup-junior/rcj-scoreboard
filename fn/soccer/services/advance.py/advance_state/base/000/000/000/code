@@ -1,0 +1,3 @@
+    config = getattr(target, "soccer_config", None)
+    source = config.seed_source_stage if config else None
+    state = AdvanceState(source=source)

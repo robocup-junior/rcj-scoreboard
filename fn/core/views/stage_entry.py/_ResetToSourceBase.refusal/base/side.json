@@ -1,0 +1,48 @@
+{
+ "path": "core/views/stage_entry.py",
+ "blob": "3d2a027188ca4d6e9cccb1fb1930af6579f20275",
+ "s": 543,
+ "e": 551,
+ "sig": "def _ResetToSourceBase.refusal(self)",
+ "lines": {
+  "0": {
+   "s": 544,
+   "e": 545
+  },
+  "0.0": {
+   "s": 544,
+   "e": 545
+  },
+  "0.0.0": {
+   "s": 544,
+   "e": 545
+  },
+  "1": {
+   "s": 546,
+   "e": 550,
+   "deltaCode": "\"This stage has fixtures, so its teams …"
+  },
+  "1.0": {
+   "s": 546,
+   "e": 550,
+   "deltaCode": "\"This stage has fixtures, so its teams …"
+  },
+  "1.0.0": {
+   "s": 546,
+   "e": 550,
+   "deltaCode": "\"This stage has fixtures, so its teams …"
+  },
+  "2": {
+   "s": 551,
+   "e": 551
+  },
+  "2.0": {
+   "s": 551,
+   "e": 551
+  },
+  "2.0.0": {
+   "s": 551,
+   "e": 551
+  }
+ }
+}

@@ -1,0 +1,1 @@
+return state.block(TARGET_SOURCE_INVARIANTS_BROKEN, str(exc))

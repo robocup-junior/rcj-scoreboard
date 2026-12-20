@@ -1,0 +1,1 @@
+if _stage_has_frozen_entries(self.stage) or has_fixtures: return

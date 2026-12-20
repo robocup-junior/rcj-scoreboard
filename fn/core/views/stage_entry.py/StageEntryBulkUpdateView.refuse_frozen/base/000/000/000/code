@@ -1,0 +1,5 @@
+        messages.error(
+            self.request,
+            "This stage's team list is locked. Unlock the team list first if you intend to change groups or "
+            "seeds; no changes were saved.",
+        )

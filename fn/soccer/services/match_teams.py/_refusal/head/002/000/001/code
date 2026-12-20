@@ -1,0 +1,2 @@
+    if home is not None and home == away:
+        return f"{home.name} cannot play itself: pick two different teams."

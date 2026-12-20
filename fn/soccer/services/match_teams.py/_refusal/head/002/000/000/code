@@ -1,0 +1,1 @@
+    home, away = picks["home"], picks["away"]

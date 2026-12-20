@@ -1,0 +1,2 @@
+        if team is not None and team.pk not in allowed:
+            return f"{team.name} is not an active team of {where}."

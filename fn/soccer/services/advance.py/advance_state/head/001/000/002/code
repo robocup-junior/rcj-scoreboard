@@ -1,0 +1,2 @@
+    if source is None:
+        return state.block(Reason.TARGET_NO_SEED_SOURCE, "Target stage has no seed source.")

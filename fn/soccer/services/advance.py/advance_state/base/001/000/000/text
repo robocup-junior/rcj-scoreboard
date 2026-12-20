@@ -1,0 +1,1 @@
+if config is None: return state.block

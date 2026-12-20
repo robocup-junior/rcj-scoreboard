@@ -1,0 +1,1 @@
+    return Team.objects.filter(pk__in=entries.values("team_id")).order_by("name")

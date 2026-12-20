@@ -1,0 +1,2 @@
+        home, away = form.cleaned_data["home_team"], form.cleaned_data["away_team"]
+        version = form.cleaned_data["version"]

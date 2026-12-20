@@ -1,0 +1,1 @@
+checks.fail("Edits", edit_error or roster_error)

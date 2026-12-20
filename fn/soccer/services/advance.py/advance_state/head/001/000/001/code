@@ -1,0 +1,2 @@
+    if target.stage_type == STAGE_TYPE_SINGLE_ELIM and config.se_bracket_size is None:
+        return state.block(Reason.TARGET_NO_BRACKET_SIZE, "Target stage has no bracket size set.")

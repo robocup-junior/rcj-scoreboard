@@ -1,0 +1,1 @@
+            messages.error(request, "Pick the teams from the lists on the match page.")

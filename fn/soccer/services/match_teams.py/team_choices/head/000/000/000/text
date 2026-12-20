@@ -1,0 +1,1 @@
+entries = StageEntry active filter(match.stage_id)

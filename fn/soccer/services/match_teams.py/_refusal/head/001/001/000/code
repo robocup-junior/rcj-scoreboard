@@ -1,0 +1,2 @@
+        if team is None and getattr(match, f"{side}_team_id") is not None:
+            return f"Pick a {side} team."

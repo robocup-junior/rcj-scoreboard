@@ -1,0 +1,4 @@
+            names = ", ".join(str(row.referee) for row in removed)
+            messages.warning(
+                request, f"Unassigned {names}: a conflict of interest with the new team."
+            )

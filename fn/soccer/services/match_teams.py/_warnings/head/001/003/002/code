@@ -1,0 +1,2 @@
+                labels = ", ".join(hold.label for hold in hits)
+                found.append(f"{team.name} is already busy at this time ({labels}).")

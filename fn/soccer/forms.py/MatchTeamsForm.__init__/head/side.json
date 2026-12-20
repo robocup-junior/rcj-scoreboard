@@ -1,0 +1,21 @@
+{
+ "path": "soccer/forms.py",
+ "blob": "8b3e98cad02a99b1b28938feae0fdb031e1f14e0",
+ "s": 35,
+ "e": 39,
+ "sig": "def MatchTeamsForm.__init__(self, *args, match, **kwargs)",
+ "lines": {
+  "0": {
+   "s": 36,
+   "e": 39
+  },
+  "0.0": {
+   "s": 36,
+   "e": 39
+  },
+  "0.0.0": {
+   "s": 36,
+   "e": 39
+  }
+ }
+}

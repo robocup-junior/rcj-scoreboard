@@ -1,0 +1,1 @@
+                setattr(current, f"{side}_placeholder", "")

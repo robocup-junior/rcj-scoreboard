@@ -1,0 +1,1 @@
+return FixturePlan(preview, counts, preconditions)

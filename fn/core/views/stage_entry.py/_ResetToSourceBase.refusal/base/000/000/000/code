@@ -1,0 +1,2 @@
+        # Rows planned ahead (no teams yet) are not fixtures: Advance treats them as empty too.
+        has_fixtures = any(not is_planned_row(m) for m in Match.objects.filter(stage=self.stage))

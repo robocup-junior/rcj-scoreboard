@@ -1,0 +1,4 @@
+        plan = FixturePlan(stage_type_display=stage_type_label(stage) or stage.stage_type)
+        plan.preconditions.fail(
+            "Supported stage type", f"stage_type={stage.stage_type!r} is not recognised."
+        )

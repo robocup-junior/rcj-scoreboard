@@ -1,0 +1,3 @@
+    home, away = picks["home"], picks["away"]
+    pair = frozenset(t.pk for t in (home, away) if t is not None)
+    rematch = match.stage_round_id is not None and len(pair) == 2 and pair != current

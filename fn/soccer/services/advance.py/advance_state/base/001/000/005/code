@@ -1,0 +1,6 @@
+    if target.entries.filter(
+        status__in=[StageEntry.Status.ADVANCED, StageEntry.Status.ELIMINATED]
+    ).exists():
+        return state.block(
+            Reason.TARGET_HAS_PIPELINE_ENTRIES, "Target already has advanced/eliminated entries."
+        )

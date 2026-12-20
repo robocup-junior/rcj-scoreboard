@@ -1,0 +1,1 @@
+return state.block if no source_played_matches(source)
