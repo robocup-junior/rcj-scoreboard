@@ -4,7 +4,7 @@
 
 {% block confirm_heading %}{% if tournament.is_archived %}Unarchive{% else %}Archive{% endif %} {{ tournament.name }}?{% endblock %}
 
-{# "Delete kept data": an archive made while ARCHIVE_DELETES_DATA was off kept these (#692). #}
+{# "Delete kept data": an archive made while the site switch archive_deletes_data was off kept these (#692). #}
 {% block confirm_lead %}
   {% with kept_text=kept.listing %}
     {% if tournament.is_archived and deletes_data and kept_text %}

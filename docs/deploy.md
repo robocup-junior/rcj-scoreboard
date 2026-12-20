@@ -808,13 +808,16 @@ In addition to Django request counts and latencies, use these PromQL queries.
   **Archive deletion:** archiving a tournament deletes personal data (team contacts' Discord
   and phone, the details of volunteers without "Retain my data", unsent application drafts,
   proofs of travel, the addresses of visitors who follow teams, and those addresses in the
-  audit log) only when `ARCHIVE_DELETES_DATA=1` is set. Without it, archiving only makes the
-  tournament read-only and drops its queued mail, and the Archive page says so. After setting
-  it, an archived tournament's Archive page offers "Delete kept data" for what its archive
-  kept (`docs/data-protection.md`, 2026-12-17). Apply `0015_archive_policy` and restart
-  all web workers before archiving. Older workers do not know the switch and can still
-  delete data. The database uses the policy recorded at archive time for dietary and
-  symposium answers. Changing the setting later does not delete those answers by itself.
+  audit log) only when a site admin switches it on in Django admin (`/admin/`) → Site settings
+  → "Archiving deletes personal data". It is off until then; there is no environment variable
+  for it. A change applies to the next archive on every worker at once, and the audit log keeps
+  each change as a site entry. While it is off, archiving only makes the tournament read-only
+  and drops its queued mail, and the Archive page says so. After switching it on, an archived
+  tournament's Archive page offers "Delete kept data" for what its archive kept
+  (`docs/data-protection.md`, 2026-12-17). Apply `0015_archive_policy` and restart all web
+  workers before archiving. Older workers do not know the switch and can still delete data.
+  The database uses the policy recorded at archive time for dietary and symposium answers.
+  Changing the setting later does not delete those answers by itself.
   `PUBLIC_BASE_URL` should be set (links in mails cannot come from a request; without it
   mail waits in the outbox, marked "PUBLIC_BASE_URL is not set"); the
   `NOTIFY_*` and `FOLLOW_EMAILS_PER_HOUR` limits are in `.env.portainer.example`.

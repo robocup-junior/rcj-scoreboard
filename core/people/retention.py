@@ -1,6 +1,6 @@
 """Archiving a tournament blanks the personal details of its volunteers who did not tick "Retain
-my data" (#692), when the server switch ``ARCHIVE_DELETES_DATA`` is on. Those who ticked it keep
-everything.
+my data" (#692), when the site switch ``archive_deletes_data`` is on (``core.retention_switch``).
+Those who ticked it keep everything.
 
 What goes: the contact address and the id of the system a CSV came from, gender, age, country,
 English level, languages, T-shirt size, dietary requirements, the symposium answer, the notes,

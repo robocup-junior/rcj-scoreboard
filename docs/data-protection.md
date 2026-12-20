@@ -6,8 +6,10 @@ open. Add an entry (with its date) whenever a decision is made or changed.
 ## Decided
 
 - **Archiving deletes no personal data for now** ([#692](https://github.com/robocup-junior/rcj-scoreboard/issues/692)).
-  Decided 2026-12-17: deleting on archive is switched off on the server (`ARCHIVE_DELETES_DATA`,
-  off unless set; see `docs/deploy.md`). Archiving makes the tournament read-only and drops its
+  Decided 2026-12-17: deleting on archive is switched off. Since 2026-12-20 (#753) the switch is
+  a site setting: Django admin (`/admin/`) → Site settings → "Archiving deletes personal data",
+  off until a site admin ticks it, and each change is a site entry in the audit log (see
+  `docs/deploy.md`). Archiving makes the tournament read-only and drops its
   queued mail, nothing more. Every archive deletion below (team contacts' Discord and phone,
   volunteers' details, unsent drafts, proofs of travel, visitors' follow addresses) runs only
   with the switch on. While it is off, archiving rewrites or deletes no audit log entry either.
@@ -27,7 +29,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     `consent_source`) records consent to store the Discord handle and phone at all; a database
     constraint refuses a handle or phone without it. `keep_after_archive` is a separate
     opt-in to keep them after the archive (it needs consent too).
-  - **Archive** (only with `ARCHIVE_DELETES_DATA` on, see 2026-12-17): archiving a tournament
+  - **Archive** (only with the site switch on, see 2026-12-17): archiving a tournament
     (the Archive page or the Django admin) deletes the
     handle, phone and consent of every contact without `keep_after_archive`, under the
     tournament row lock, in the same transaction. Unarchiving does not bring them back. The
@@ -142,7 +144,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   limits are 10 per hour per client, 3 per day per address and `FOLLOW_EMAILS_PER_HOUR` site
   wide. Follow records are not audit-logged (a stranger's address, like volunteers; they carry
   their own events trail), only organizers see follower addresses, and they are deleted when the
-  tournament is archived (with `ARCHIVE_DELETES_DATA` on, see 2026-12-17). Follow mails are
+  tournament is archived (with the site switch on, see 2026-12-17). Follow mails are
   tracked like all notification mail.
 - **Sport committees see volunteers' age, gender and preferences** on their sport's volunteer
   page. Decided 2026-10-29, intended: they plan the volunteers.
@@ -233,7 +235,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   - *How long:* the answers are part of the application: deleting it deletes them, and the
     marker of a deleted application (#590) keeps none of them. A tournament's notice texts stay
     until the tournament is deleted, the site's for good.
-  - *Archive* (only with `ARCHIVE_DELETES_DATA` on, see 2026-12-17): archiving a tournament
+  - *Archive* (only with the site switch on, see 2026-12-17): archiving a tournament
     (the Archive page or the Django admin) blanks the
     personal details of every volunteer there without "Retain my data", including people the
     organizers entered or imported, under the tournament row lock in the same transaction.
@@ -357,7 +359,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     deletes any of them at any time.
   - *Deleted:* the proof (files, link and its note) when the volunteer no longer needs a bed,
     when the application is retracted or deleted, and at the archive for everyone, "Retain my
-    data" or not (with `ARCHIVE_DELETES_DATA` on, see 2026-12-17). The archive also blanks the
+    data" or not (with the site switch on, see 2026-12-17). The archive also blanks the
     free note and the times for those without
     "Retain my data"; the nights and the decision stay as a record of the tournament.
   - *Audit log:* the notes, times, link and file names are masked: the entry says who asked
@@ -403,7 +405,7 @@ deletions on the server cannot change a copy a host has downloaded.
   are kept with the tournament and are not purged by the archive. Whether and when to delete
   them is open. A visitor's follow-by-email address is deleted on archive, and so is the
   address in the mail rows sent to it (confirmation, reminders, change notices); the rows
-  stay without an address. Both only with `ARCHIVE_DELETES_DATA` on (see Decided,
+  stay without an address. Both only with the site switch on (see Decided,
   2026-12-17).
 - **Self-service team accounts.** "Anyone may start a team" does not exist yet; to be designed
   later.

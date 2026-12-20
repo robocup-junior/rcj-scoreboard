@@ -19,6 +19,7 @@ from core.models import (
     OrganizerRequest,
     PrivacyNotice,
     RegionAdmin,
+    SiteSettings,
     Stage,
     StageEntry,
     Team,
@@ -83,6 +84,18 @@ class OrganizerRequestModelAdmin(admin.ModelAdmin):
     readonly_fields = ("created_at",)
 
 
+@admin.register(SiteSettings)
+class SiteSettingsModelAdmin(admin.ModelAdmin):
+    """The one row of site settings: added once, never deleted (deleting it would reset
+    every setting to its default)."""
+
+    def has_add_permission(self, request):
+        return super().has_add_permission(request) and not SiteSettings.objects.exists()
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
 @admin.register(Tournament)
 class TournamentModelAdmin(admin.ModelAdmin):
     list_display = ("name", "slug", "region", "start_date", "end_date", "is_public", "is_archived")
@@ -111,7 +124,7 @@ class TournamentModelAdmin(admin.ModelAdmin):
         else:
             archive_help = (
                 "Archiving makes the tournament read-only. Deleting personal data is switched "
-                "off on this server (ARCHIVE_DELETES_DATA), so archiving deletes nothing."
+                "off in the site settings, so archiving deletes nothing."
             )
         kwargs["help_texts"] = {"is_archived": archive_help}
         return super().get_form(request, obj, **kwargs)

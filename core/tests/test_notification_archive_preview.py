@@ -60,7 +60,7 @@ def world(request, client, settings):
     assert tournament.is_archived == request.param
     assert conf.enabled and NotificationOptIn.objects.get(pk=consent.pk).active
     assert OutboundEmail.objects.filter(pk=history.pk).values().get() == history_before
-    # ARCHIVE_DELETES_DATA is off: archiving keeps the planner bookkeeping.
+    # The site switch archive_deletes_data is off: archiving keeps the planner bookkeeping.
     assert NotifiedItemState.objects.filter(tournament=tournament).count() == 1
     return SimpleNamespace(
         now=now,

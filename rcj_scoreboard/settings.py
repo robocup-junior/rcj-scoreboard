@@ -256,11 +256,6 @@ PUBLIC_BASE_URL = env("PUBLIC_BASE_URL", default="").rstrip("/")
 # The variable name is to be confirmed with mrshu (docs/deploy.md, "Test mode").
 MAIL_TEST_MODE = not env.bool("RCJ_PRODUCTION", default=False)
 MAIL_TEST_BASE_URL = "http://localhost:8000"
-# Archive deletion (#692): archiving a tournament deletes personal data (team contacts'
-# Discord and phone, the details of volunteers without "Retain my data", unsent drafts,
-# proofs of travel, visitors' follows) only when this is set. Off, archiving only locks the
-# tournament and drops its queued mail (core/retention_switch.py, docs/deploy.md).
-ARCHIVE_DELETES_DATA = env.bool("ARCHIVE_DELETES_DATA", default=False)
 # Sends per rolling minute across the site (the pass counts what already went out).
 NOTIFY_SEND_PER_MINUTE = env.int("NOTIFY_SEND_PER_MINUTE", default=30)
 # Runaway fuse on reminder and change mail per rolling hour. Welcome mails (a host just

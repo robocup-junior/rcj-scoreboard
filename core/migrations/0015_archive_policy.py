@@ -54,4 +54,16 @@ class Migration(migrations.Migration):
             field=models.BooleanField(db_default=False, default=False, editable=False),
         ),
         migrations.RunPython(install_guards, drop_guards),
+        migrations.CreateModel(
+            name='SiteSettings',
+            fields=[
+                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('archive_deletes_data', models.BooleanField(db_default=False, default=False, help_text='On: archiving a tournament deletes for good the Discord handles and phone numbers of team contacts who did not agree to keep them, the personal details of volunteers who did not tick "Retain my data", unsent application drafts, proofs of travel and the e-mail addresses of visitors who follow teams, and the Archive page offers to delete what an earlier archive kept. Off: archiving only makes the tournament read-only and drops its queued mail.', verbose_name='archiving deletes personal data')),
+            ],
+            options={
+                'verbose_name': 'site settings',
+                'verbose_name_plural': 'site settings',
+                'constraints': [models.CheckConstraint(condition=models.Q(('pk', 1)), name='core_sitesettings_one_row')],
+            },
+        ),
     ]
