@@ -6,6 +6,7 @@ import subprocess
 import sys
 from datetime import UTC, date, datetime, timedelta
 from io import StringIO
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -74,11 +75,12 @@ def test_rotation_keeps_latest_per_day_and_month(tmp_path):
 
 
 @pytest.fixture
-def postgres_dump(monkeypatch):
-    settings = {"NAME": "test_db", "PASSWORD": "test_password", "OPTIONS": {"sslmode": "require"}}
-    connection = Mock(vendor="postgresql", settings_dict=settings, client=DatabaseClient)
+def postgres_dump(monkeypatch, settings, tmp_path_factory):
+    database = {"NAME": "test_db", "PASSWORD": "test_password", "OPTIONS": {"sslmode": "require"}}
+    connection = Mock(vendor="postgresql", settings_dict=database, client=DatabaseClient)
     monkeypatch.setattr(backup_nightly, "connection", connection)
     monkeypatch.delenv("BACKUP_S3_BUCKET", raising=False)
+    settings.MEDIA_ROOT = tmp_path_factory.mktemp("media")
     return Mock()
 
 
@@ -91,6 +93,7 @@ def test_between_hour_dumps_follow_the_tournament_window(
     out = StringIO()
     call_command("backup_nightly", "--live", directory=tmp_path, stdout=out)
     assert len(list(tmp_path.glob("rcj-live-*.dump"))) == int(requested)
+    assert len(list(tmp_path.glob("rcj-live-*.media"))) == int(requested)
     # Cron mails any output: skipped and successful runs print nothing by default.
     assert out.getvalue() == ""
     if requested:
@@ -132,6 +135,55 @@ def test_offsite_failure_preserves_private_local_dump(tmp_path, postgres_dump, m
     assert path.stat().st_mode & 0o077 == 0
     postgres_dump.client.assert_called_once_with("s3", endpoint_url="https://s3.example.test")
     store.upload_file.assert_called_once_with(str(path), "backups", path.name)
+
+
+def test_a_media_snapshot_shares_unchanged_files_with_the_one_before(tmp_path):
+    media = tmp_path / "media"
+    (media / "badges/1").mkdir(parents=True)
+    (media / "badges/1/kept.png").write_bytes(b"kept")
+    (media / "changed.png").write_bytes(b"old")
+    first = tmp_path / "rcj-daily-20270301T020000.000000Z.media"
+    backup_nightly.snapshot_media(media, first)
+    (media / "changed.png").write_bytes(b"newer")
+    (media / "badges/1/added.png").write_bytes(b"added")
+    second = tmp_path / "rcj-daily-20270302T020000.000000Z.media"
+    backup_nightly.snapshot_media(media, second)
+
+    kept = (first / "badges/1/kept.png").stat()
+    assert (second / "badges/1/kept.png").stat().st_ino == kept.st_ino
+    # Snapshots link to each other only: writing to an upload never changes one.
+    assert (media / "badges/1/kept.png").stat().st_nlink == 1
+    assert (first / "changed.png").read_bytes() == b"old"
+    assert (second / "changed.png").read_bytes() == b"newer"
+    assert (second / "badges/1/added.png").read_bytes() == b"added"
+    assert not (first / "badges/1/added.png").exists()
+
+
+def test_a_media_snapshot_expires_with_its_dump(tmp_path, postgres_dump, monkeypatch, settings):
+    (Path(settings.MEDIA_ROOT) / "kept.png").write_bytes(b"kept")
+    old = "rcj-hourly-20250315T030000.000000Z"
+    (tmp_path / f"{old}.dump").write_bytes(b"old")
+    backup_nightly.snapshot_media(Path(settings.MEDIA_ROOT), tmp_path / f"{old}.media")
+    (tmp_path / "rcj-live-20250316T030000.000000Z.media.partial").mkdir()  # a crashed run
+    monkeypatch.setattr(backup_nightly, "dump", lambda path: path.write_bytes(b"dump"))
+
+    call_command("backup_nightly", directory=tmp_path)
+
+    (dump,) = tmp_path.glob("rcj-daily-*.dump")
+    assert sorted(path.name for path in tmp_path.iterdir()) == [dump.name, f"{dump.stem}.media"]
+    assert (tmp_path / f"{dump.stem}.media/kept.png").read_bytes() == b"kept"
+
+
+def test_a_missing_media_directory_fails_after_the_dump(
+    tmp_path, postgres_dump, monkeypatch, settings
+):
+    settings.MEDIA_ROOT = tmp_path / "missing"
+    backups = tmp_path / "backups"
+    backups.mkdir()
+    monkeypatch.setattr(backup_nightly, "dump", lambda path: path.write_bytes(b"dump"))
+    with pytest.raises(CommandError, match="missing media directory"):
+        call_command("backup_nightly", directory=backups)
+    assert [path.suffix for path in backups.iterdir()] == [".dump"]
 
 
 @pytest.fixture

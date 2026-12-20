@@ -460,6 +460,7 @@ EXPECTED_GATES = {
         "tournament:contact_kinds",
         "tournament:badge_setup",
         "tournament:badge_sample",
+        "tournament:artwork_file",
         "tournament:badge_kind_create",
         "tournament:badge_kind_edit",
         "tournament:badge_kind_delete",

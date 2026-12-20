@@ -66,6 +66,7 @@ READ_ONLY = frozenset(
         "tournament:qualifications",
         "tournament:onsite_catering",  # the caterer's counts
         "tournament:badge_sample",
+        "tournament:artwork_file",
         "tournament:show_display",
         "soccer:match_entry_row",
         "soccer:referee_plan_preview",
