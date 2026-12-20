@@ -437,7 +437,11 @@ class VolunteerForm(
             and self.instance.pk is not None
             and not may_move_account(actor, self.instance)
         )
+        if not tournament.tshirts_enabled:
+            del self.fields["tshirt_size"]  # the tournament gives no T-shirt: nothing to ask
         for name in ("gender", "country", "english_proficiency", "tshirt_size"):
+            if name not in self.fields:
+                continue
             # An empty single pick names its none row, never Django's "---------".
             choices = list(self.fields[name].choices)
             if choices and choices[0][0] == "":
