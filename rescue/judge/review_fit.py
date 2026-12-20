@@ -217,6 +217,16 @@ def scale_at(device: str, bottom: int, page: str = "scoring") -> float:
     return min(width / SCREEN_W[device], room / frame)
 
 
+def safe_height(device: str) -> int:
+    """How far down a Scoring tile area can reach before the smallest tablet shows a 44 px control under 36 px
+    (what the designer puts new tiles within); the whole area for a phone, which scrolls."""
+    if device not in VIEWPORTS:
+        return tiles.HEIGHT[device]
+    room = VIEWPORTS[device][1] - PAGE_ABOVE - PAGE_BELOW
+    bottom = int(room * TARGET / LEAST_TARGET) - FRAME_CHROME - BANNER_SLOT
+    return min(tiles.HEIGHT[device], bottom // tiles.SNAP * tiles.SNAP)
+
+
 def scale_checks(layout: dict) -> list[dict]:
     """A Must fix for each page and tablet where the lowest tile reaches so far down that the frame, scaled to the
     smallest supported tablet, would show a 44 px control smaller than 36 px."""

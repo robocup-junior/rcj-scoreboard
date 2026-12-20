@@ -205,6 +205,24 @@ def test_a_dragged_chip_places_a_group_where_it_is_dropped_undo_takes_it_back_an
     assert problems(page) == []
 
 
+def test_a_new_tile_takes_a_smaller_size_above_the_safe_height_before_its_default_below_it(
+    designer,
+):
+    """The tablet's smallest screen shows a tile area only so tall (`grid.safe_height`): a tile that fits above it at
+    its least size goes there rather than at its default size below."""
+    placed = designer.evaluate(
+        """() => {
+          const L = window.RCJDesigner.Layouts, full = [{ ref: "x", x: 0, y: 0, w: 1016, h: 540 }];
+          const lim = { def: [328, 184], min: [248, 120] };
+          return [L.spot(full, lim, { w: 1016, h: 760, safe: 704 }), L.spot(full, lim, { w: 1016, h: 760 })];
+        }"""
+    )
+    assert placed == [
+        {"x": 0, "y": 544, "w": 248, "h": 120},
+        {"x": 0, "y": 544, "w": 328, "h": 184},
+    ]
+
+
 def test_a_move_onto_another_tile_is_refused_and_nothing_changes(designer):
     page = designer
     before = arrangement(page)

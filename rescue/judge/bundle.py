@@ -9,7 +9,7 @@ designer picked, else the stage's first, if it has one); a judge page gets :func
     {"league": "line" | "maze", "entry": bool, "limit": seconds | None,
      "clock": {"input": the Time input the clock fills | None, "label": its name | ""},
      "screen": <rescue.judge.screen layout, linked: a block linked to an element type also names its input>,
-     "tiles": {"grid": {"snap", "width", "height", "review_height": {device: px}}, "fixed": {id: {page, name, why, min, max, def}},
+     "tiles": {"grid": {"snap", "width", "height", "review_height": {device: px}, "safe_height": {device: px}}, "fixed": {id: {page, name, why, min, max, def}},
                "kinds": {kind: {min, max, def}},                        # rescue.judge.tiles
                "css": {"--rj-row": "56px", ...}},                      # rescue.judge.review_fit.css_vars: the sizes the renderer sets on .rj
      "inputs": {input id: {"label", "type", "enter", "rows", "fields": {key: {"label", "kind", "side",
@@ -291,7 +291,14 @@ def _assemble(rule_set, targets, layout, league, entry, map_row, score_rules) ->
         "limit": limit,
         "clock": {"input": (node or {}).get("id"), "label": (node or {}).get("label") or ""},
         "screen": layout,
-        "tiles": {**tiles.bundle_part(), "css": review_fit.css_vars()},
+        "tiles": {
+            **(part := tiles.bundle_part()),
+            "grid": {
+                **part["grid"],
+                "safe_height": {d: review_fit.safe_height(d) for d in tiles.DEVICES},
+            },
+            "css": review_fit.css_vars(),
+        },
         "inputs": inputs_part(targets, doc),
         "controls": targets.controls,
         "score_rules": score_rules,

@@ -334,11 +334,14 @@ def test_wiring_a_loop_to_a_new_group_grows_its_tile_so_the_preview_is_accepted(
     inspector.get_by_role("button", name="Add group").click()
 
     page.locator("#jd-tab-screen").click()
+    page.get_by_role(
+        "button", name="Start", exact=True
+    ).click()  # the Scoring page of a Line screen has no room left
     chip = page.locator("#jd-pal [data-pal^='g:']", has_text="Gate")
     chip.focus()
     page.keyboard.press("Enter")
     gate = api(page, "a.doc().groups.at(-1).id")
-    tile_h = f"a.doc().layouts.scoring.land.find(t => t.ref === 'g:{gate}').h"
+    tile_h = f"a.doc().layouts.start.land.find(t => t.ref === 'g:{gate}').h"
     once = api(page, tile_h)
 
     panel = flow_tab(page)
@@ -362,6 +365,9 @@ def test_wiring_a_loop_to_a_new_group_grows_its_tile_so_the_preview_is_accepted(
     )
     assert preview.value.status == 200, preview.value.text()  # the server accepts the arrangement
     preview.value.finished()
+    expect(page.locator("#jd-save")).to_have_text(
+        "Save judge screen"
+    )  # a new group is put where the tablet still shows it big enough
 
 
 def test_a_score_actions_pop_up_offers_only_its_scopes_and_refuses_a_decimal_number(designer):

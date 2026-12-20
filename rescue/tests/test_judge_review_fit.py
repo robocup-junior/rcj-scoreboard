@@ -126,3 +126,14 @@ def test_a_screen_so_tall_that_a_button_would_shrink_under_36_px_on_the_smallest
     checks = review_fit.scale_checks({"layouts": {"scoring": {device: arranged}}})
     assert [c["level"] for c in checks] == ["must"] * found
     assert all(c["sel"] == f"tile:f:sc_map@{device}" for c in checks)
+
+
+@pytest.mark.parametrize("device", ["land", "port"])
+def test_the_safe_height_is_the_lowest_a_tile_may_end_without_a_must_fix(device):
+    safe = review_fit.safe_height(device)
+
+    def musts(bottom):
+        arranged = [{"ref": "f:sc_map", "x": 0, "y": bottom - 64, "w": 400, "h": 64}]
+        return review_fit.scale_checks({"layouts": {"scoring": {device: arranged}}})
+
+    assert musts(safe) == [] and len(musts(safe + 8)) == 1

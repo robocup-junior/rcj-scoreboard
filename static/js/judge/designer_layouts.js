@@ -21,8 +21,10 @@
   function snap(n) { return Math.round(n / SNAP) * SNAP; }
 
   // The tile area {w, h} of a page on a device, in reference px (`grid` is `bundle.tiles.grid`).
+  // `safe` (not on the Review page): how far down new tiles are put, so a tablet shows the screen big enough.
   function area(grid, page, device) {
-    return { w: grid.width[device], h: (page === "review" ? grid.review_height : grid.height)[device] };
+    var review = page === "review";
+    return { w: grid.width[device], h: (review ? grid.review_height : grid.height)[device], safe: review ? 0 : grid.safe_height[device] };
   }
 
   // Does the rectangle `c` leave the tile area or sit on a tile other than `ignore`? `gap` keeps that much air around it.
@@ -35,13 +37,19 @@
   }
 
   // The first spot (reading order, on the 8 px grid) for a w x h tile, from row `fromY` down.
-  function firstFree(arr, w, h, box, fromY, gap) {
+  function scan(arr, w, h, box, fromY, gap) {
     for (var y = fromY || 0; y + h <= box.h; y += SNAP) {
       for (var x = 0; x + w <= box.w; x += SNAP) {
         if (!blocked(arr, { x: x, y: y, w: w, h: h }, box, null, gap)) return { x: x, y: y };
       }
     }
     return null;
+  }
+
+  // Within the safe height of the area first, then anywhere in it.
+  function firstFree(arr, w, h, box, fromY, gap) {
+    var safe = box.safe && box.safe < box.h ? scan(arr, w, h, { w: box.w, h: box.safe }, fromY, gap) : null;
+    return safe || scan(arr, w, h, box, fromY, gap);
   }
 
   // The arrangement of a page for a device; null when it has none (the judge then stacks the landscape one).
@@ -93,7 +101,7 @@
   // tile that cannot grow where it sits goes from that arrangement (the Checks note it).
   function fitRef(doc, ref, lim, grid) {
     eachArrangement(doc, function (arr, page, device) {
-      var t = find(arr, ref), box = area(grid, page, device), c;
+      var t = find(arr, ref), box = area(grid, page, device), c, free;
       if (!t) return;
       c = {
         x: t.x, y: t.y,
@@ -102,11 +110,15 @@
       };
       if (c.x + c.w > box.w) c.x = box.w - c.w;
       if (c.y + c.h > box.h) c.y = box.h - c.h;
-      if (blocked(arr, c, box, ref)) {
-        arr.splice(arr.indexOf(t), 1); // grow it where it stands, else in the first free spot, else it leaves
-        var free = firstFree(arr, c.w, c.h, box);
-        if (free) arr.push({ ref: ref, x: free.x, y: free.y, w: c.w, h: c.h });
-      } else { t.x = c.x; t.y = c.y; t.w = c.w; t.h = c.h; }
+      // grow it where it stands while that stays above the safe height, else in the first free spot (above it
+      // first), else where it stands when that is free, else it leaves
+      if (c.x === t.x && c.y === t.y && c.w === t.w && c.h === t.h) return; // nothing to fit
+      var safe = box.safe && box.safe < box.h ? { w: box.w, h: box.safe } : box;
+      if (!blocked(arr, c, safe, ref)) { t.x = c.x; t.y = c.y; t.w = c.w; t.h = c.h; return; }
+      arr.splice(arr.indexOf(t), 1);
+      free = firstFree(arr, c.w, c.h, box);
+      if (free) arr.push({ ref: ref, x: free.x, y: free.y, w: c.w, h: c.h });
+      else if (!blocked(arr, c, box, ref)) arr.push({ ref: ref, x: c.x, y: c.y, w: c.w, h: c.h });
     });
   }
 
@@ -118,13 +130,20 @@
     });
   }
 
-  // Where a new tile of `ref` goes in `arr`: its default size in the first free spot, else its smallest.
-  function spot(arr, lim, box) {
-    var s = firstFree(arr, lim.def[0], lim.def[1], box);
-    if (s) return { x: s.x, y: s.y, w: lim.def[0], h: lim.def[1] };
-    s = firstFree(arr, lim.min[0], lim.min[1], box);
-    return s ? { x: s.x, y: s.y, w: lim.min[0], h: lim.min[1] } : null;
+  // Where a new tile goes in `arr`: each of `sizes` (default, then least) in the first free spot above the
+  // safe height of the area (what a tablet still shows big enough); only when none is there, the same below it.
+  function place(arr, sizes, box, fromY, gap) {
+    var tops = box.safe && box.safe < box.h ? [{ w: box.w, h: box.safe }, box] : [box], i, j, s;
+    for (i = 0; i < tops.length; i++) {
+      for (j = 0; j < sizes.length; j++) {
+        s = scan(arr, sizes[j][0], sizes[j][1], tops[i], fromY, gap);
+        if (s) return { x: s.x, y: s.y, w: sizes[j][0], h: sizes[j][1] };
+      }
+    }
+    return null;
   }
+
+  function spot(arr, lim, box) { return place(arr, [lim.def, lim.min], box); }
 
   // The landscape arrangement packed into another device's tile area `box`. The tiles keep their reading order
   // (top to bottom, left to right), their limits and 8 px of air between them; on a phone (`full`) each gets the
@@ -142,11 +161,10 @@
         w = clamp(full ? lim.max[0] : t.w, lim.min[0], Math.min(lim.max[0], box.w));
         h = clamp(t.h, lim.min[1], lim.max[1]);
         for (from = cursor; from >= 0 && !s; from = from > 0 ? 0 : -1) {
-          s = firstFree(out, w, h, box, from, 8);
-          if (!s && (s = firstFree(out, lim.min[0], lim.min[1], box, from, 8))) { w = lim.min[0]; h = lim.min[1]; }
+          s = place(out, [[w, h], lim.min], box, from, 8);
         }
         if (!s) { left.push(t.ref); return; }
-        out.push({ ref: t.ref, x: s.x, y: s.y, w: w, h: h });
+        out.push({ ref: t.ref, x: s.x, y: s.y, w: s.w, h: s.h });
         if (!fixedFirst) cursor = s.y;
       });
       return { tiles: out, left: left };
