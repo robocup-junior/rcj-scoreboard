@@ -1,0 +1,21 @@
+{
+ "path": "core/backups/models.py",
+ "blob": "11c7c7bae4808a81d3861f4b33b2140ccbe0c437",
+ "s": 59,
+ "e": 63,
+ "sig": "def BackupRun.finish(self, error) -\u003e None",
+ "lines": {
+  "0": {
+   "s": 60,
+   "e": 63
+  },
+  "0.0": {
+   "s": 60,
+   "e": 63
+  },
+  "0.0.0": {
+   "s": 60,
+   "e": 63
+  }
+ }
+}

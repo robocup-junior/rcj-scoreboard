@@ -1,0 +1,1 @@
+yield path if not keep_day and not keep_month

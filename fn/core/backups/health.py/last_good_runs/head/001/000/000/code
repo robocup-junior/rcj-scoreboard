@@ -1,0 +1,1 @@
+    return {row["kind"]: row["last"] for row in rows.annotate(last=Max("started_at"))}

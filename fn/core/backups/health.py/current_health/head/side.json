@@ -1,0 +1,21 @@
+{
+ "path": "core/backups/health.py",
+ "blob": "5dc710705ba5f6afe705b2c7e6c8c79b0ef544d0",
+ "s": 54,
+ "e": 60,
+ "sig": "def current_health(now) -\u003e Health",
+ "lines": {
+  "0": {
+   "s": 55,
+   "e": 60
+  },
+  "0.0": {
+   "s": 55,
+   "e": 60
+  },
+  "0.0.0": {
+   "s": 55,
+   "e": 60
+  }
+ }
+}

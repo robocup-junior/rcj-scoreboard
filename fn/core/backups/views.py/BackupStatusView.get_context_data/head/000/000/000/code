@@ -1,0 +1,4 @@
+        now = timezone.now()
+        close_stuck_runs(now)
+        runs = list(BackupRun.objects.select_related("started_by")[:RECENT_RUNS])
+        last_good = last_good_runs()

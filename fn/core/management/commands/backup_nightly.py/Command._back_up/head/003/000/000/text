@@ -1,0 +1,1 @@
+for old in expired(directory.glob("rcj-*.dump"), now):

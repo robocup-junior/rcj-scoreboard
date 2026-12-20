@@ -1,0 +1,1 @@
+message = str(exc) or type: exc text

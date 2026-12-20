@@ -1,0 +1,1 @@
+    rows = BackupRun.objects.filter(status=BackupRun.Status.OK).order_by().values("kind")

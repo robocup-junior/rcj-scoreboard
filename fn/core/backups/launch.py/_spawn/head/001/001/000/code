@@ -1,0 +1,7 @@
+        subprocess.Popen(
+            [*command, "--run", str(run.pk)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,  # the command records its outcome on the run
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,  # outlives a restart of the web worker
+        )

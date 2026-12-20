@@ -1,0 +1,6 @@
+        window.add_argument(
+            "--run",
+            type=int,
+            metavar="ID",
+            help="The manual run the backup page started (BackupRun id). Keep for 7 days.",
+        )

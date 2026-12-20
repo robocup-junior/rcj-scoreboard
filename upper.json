@@ -1,0 +1,855 @@
+{
+  "version": "upper-v1",
+  "prompts": "d1287f21bd39",
+  "pr": [
+    {
+      "src": "PR title",
+      "text": "feat(ops): backup status page and a manual backup button"
+    }
+  ],
+  "intro": "the PR adds a site-admin Backups page with a \"Back up now\" button, and makes `backup_nightly` record every run in a new `BackupRun` table.",
+  "sources": [
+    {
+      "id": "S1",
+      "name": "PR title",
+      "text": "feat(ops): backup status page and a manual backup button"
+    },
+    {
+      "id": "S2",
+      "name": "PR description",
+      "text": "Closes #769\nRefs #39\n\n## Summary\n\nSite admins get a **Backups** page at `/backups/` (sidebar, outside a tournament) with a **Back up now** button. Each run of `backup_nightly` now leaves a `BackupRun` row, and the page reads those rows.\n\n```text\ncron (host) ── docker exec web: manage.py backup_nightly [--hourly|--live]\n                 creates BackupRun(kind, running) → pg_dump → rotate → S3\n                 → finish(): Saved, or Failed with the pg_dump / upload error\n\nBack up now (POST /backups/start/)\n  BackupRun(kind=manual, running, started_by=admin)   one at a time (partial unique constraint)\n  on commit: Popen(manage.py backup_nightly --run ID)  detached, in the same web container\n  4 an hour per admin (django-ratelimit)\n\nGET /backups/\n  close runs still running after an hour (container restarted mid-dump) as Failed\n  health:\n    no run at all                                → amber \"No backups yet\"\n    last good daily \u003e 26 h                       → red\n    tournament window: no snapshot in 15 min     → red\n    tournament window: no hourly one in 2 h      → red\n  last good backup per kind, last 50 runs\n```\n\nWhen the page is red, a site admin's home page lists the first problem under \"Your tasks\". Manual dumps are named `rcj-manual-\u003cUTC stamp\u003e.dump` and kept for 7 days. The runbook (`docs/runbook-restore.md`) describes the page and the button.\n\nThe web service already mounts `backup_data:/backups` and has the PostgreSQL client tools (the cron job runs `docker exec` in it), so the button runs the dump there and this PR changes no compose file.\n\n## Evidence\n\n**Before:** there was no page. Backups showed up only as files in `/backups` and in cron mail.\n\n**After**, all on time:\n\n![Backups page, up to date](https://github.com/robocup-junior/rcj-scoreboard/releases/download/pr-575-images/backup-status-769-green.png)\n\n**After**, the last good daily dump is 30 hours old, the next daily failed and a manual dump was saved but not uploaded:\n\n![Backups page, behind](https://github.com/robocup-junior/rcj-scoreboard/releases/download/pr-575-images/backup-status-769-red.png)\n\nThe same state on a site admin's home page:\n\n![Home page task](https://github.com/robocup-junior/rcj-scoreboard/releases/download/pr-575-images/backup-status-769-home-task.png)\n\nThe screenshots come from a local Postgres with seeded `BackupRun` rows. The button was not pressed against a real dump there.\n\nTests, run on PostgreSQL:\n\n- `core/tests/test_backups.py` (new): health rules per schedule, a run stuck for 59 vs 61 minutes, two presses start one manual run and log one entry with the admin as actor, the fifth press in an hour starts nothing, a `Popen` that raises leaves the run Failed, the home task shows for red and not for amber.\n- `core/tests/test_backup_nightly.py`: rows for live runs, the pg_dump error in a failed run, the upload failure with the saved file name, `--run ID` filling the page's row, and 7-day rotation of manual dumps.\n- Passing: those two files with `test_audit_scope.py` (89 passed), `test_audit_migrations.py`, `test_tournament_export.py`, `test_home.py` (24 passed), `test_shorturl.py` (21 passed), the access matrix's `test_every_route_is_classified`, `makemigrations --check` (no changes), ruff and `check_file_size.py`.\n- `test_root_routes_by_caller` (`-m sweep`) fails for 23 callers, and every mismatch is `POST /metrics/` expecting a sign-in and getting a 200. A run of main from 17 December shows the same mismatch. The two backup routes show none.\n\n## Merge Danger\n\n**Door:** two-way\n\nMigration `core/0007_backuprun` adds one table. Reverting means migrating back to 0006, which drops the run history and nothing else.\n\n**Blast Radius:** backups\n\n`backup_nightly` now writes a row before it dumps. If that write fails, the dump does not run. The web container runs `migrate` on start, so the table is there before cron calls the command.\n\nA restored database contains the running row of the backup it came from. The page closes it a"
+    },
+    {
+      "id": "S3",
+      "name": "commit 9249077",
+      "text": "feat(ops): backup status page and a manual backup button\n\nSite admins get a Backups page at /backups/. It lists the last 50 runs of\nbackup_nightly with when each started, how long it took, its size, whether\nit reached S3 and the error of a failed run. The page turns red when the\nlast good daily dump is more than 26 hours old, and inside a tournament\nwindow when no snapshot started in the last 15 minutes or no hourly one in\nthe last 2 hours. A site admin's home page then lists the problem under\n\"Your tasks\".\n\n\"Back up now\" creates a manual BackupRun row and starts\n`manage.py backup_nightly --run ID` in the web container. A partial unique\nconstraint allows one running manual backup at a time, and each admin can\nstart four an hour. A run without a result after an hour is marked failed.\nManual dumps are kept for 7 days.\n\nbackup_nightly now writes a BackupRun row for each run it does not skip, with\nthe pg_dump error output when the dump fails. BackupRun is audited at site\nlevel, and only the manual start creates a log entry; the command's own\nwrites run with auditing off.\n\nCloses #769\nRefs #39"
+    },
+    {
+      "id": "S4",
+      "name": "comment added in Command.handle",
+      "text": "BackupRun is the record of each run; the audit log only gets the site admin's\n\"Back up now\" (written by the page when it creates the manual run).",
+      "fn": "core/management/commands/backup_nightly.py\u0000Command.handle"
+    },
+    {
+      "id": "S5",
+      "name": "comment added in Command._back_up",
+      "text": "Cron mails any output, so stay silent on success unless asked.",
+      "fn": "core/management/commands/backup_nightly.py\u0000Command._back_up"
+    },
+    {
+      "id": "S6",
+      "name": "comment added in close_stuck_runs",
+      "text": "The runs table is itself the record of what the system did; the audit log only gets the\nsite admin's \"Back up now\".",
+      "fn": "core/backups/launch.py\u0000close_stuck_runs"
+    }
+  ],
+  "fns": [
+    {
+      "id": "F1",
+      "file": "core/management/commands/backup_nightly.py",
+      "fn": "Command.handle"
+    },
+    {
+      "id": "F2",
+      "file": "core/management/commands/backup_nightly.py",
+      "fn": "Command._back_up",
+      "status": "new"
+    },
+    {
+      "id": "F3",
+      "file": "core/backups/health.py",
+      "fn": "backup_health",
+      "status": "new"
+    },
+    {
+      "id": "F4",
+      "file": "core/backups/views.py",
+      "fn": "BackupStatusView.get_context_data",
+      "status": "new"
+    },
+    {
+      "id": "F5",
+      "file": "core/backups/launch.py",
+      "fn": "_spawn",
+      "status": "new"
+    },
+    {
+      "id": "F6",
+      "file": "core/backups/views.py",
+      "fn": "BackupStartView.post",
+      "status": "new"
+    },
+    {
+      "id": "F7",
+      "file": "core/backups/launch.py",
+      "fn": "start_manual_backup",
+      "status": "new"
+    },
+    {
+      "id": "F8",
+      "file": "core/backups/launch.py",
+      "fn": "close_stuck_runs",
+      "status": "new"
+    },
+    {
+      "id": "F9",
+      "file": "core/backups/health.py",
+      "fn": "current_health",
+      "status": "new"
+    },
+    {
+      "id": "F10",
+      "file": "core/management/commands/backup_nightly.py",
+      "fn": "Command._run",
+      "status": "new"
+    },
+    {
+      "id": "F11",
+      "file": "core/management/commands/backup_nightly.py",
+      "fn": "Command.add_arguments"
+    },
+    {
+      "id": "F12",
+      "file": "core/backups/models.py",
+      "fn": "BackupRun.finish",
+      "status": "new"
+    },
+    {
+      "id": "F13",
+      "file": "core/management/commands/backup_nightly.py",
+      "fn": "expired"
+    },
+    {
+      "id": "F14",
+      "file": "core/management/commands/backup_nightly.py",
+      "fn": "_describe",
+      "status": "new"
+    },
+    {
+      "id": "F15",
+      "file": "core/backups/health.py",
+      "fn": "last_good_runs",
+      "status": "new"
+    }
+  ],
+  "misses": [
+    "`manage.py backup_nightly --run \u003cid\u003e` is not in the code",
+    "no citation: \"Inside a tournament window, it is also `danger` when there is no good \" — end it with the level-1 entries, diff lines or sources it rests on",
+    "no citation: \"Manual runs are not counted towards any of these checks.\" — end it with the level-1 entries, diff lines or sources it rests on",
+    "no citation: \"The level is `danger` when there is no good daily run in the last 26 h\" — end it with the level-1 entries, diff lines or sources it rests on",
+    "no citation: \"With no run at all, the level is `warn` and the problem is \\\"No backup \" — end it with the level-1 entries, diff lines or sources it rests on",
+    "these changed level-1 entries are cited nowhere: F6#3 — cite them in a section or list them under Other changes"
+  ],
+  "kind": "summary",
+  "summary": {
+    "intro": {
+      "kind": "text",
+      "text": "the PR adds a site-admin Backups page with a \"Back up now\" button, and makes `backup_nightly` record every run in a new `BackupRun` table.",
+      "cites": [
+        {
+          "source": "S1"
+        },
+        {
+          "source": "S2"
+        }
+      ]
+    },
+    "sections": [
+      {
+        "kind": "theme",
+        "heading": "Every backup run leaves a row",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "`BackupRun` is a new model in `core/backups/models.py`. It stores the run's kind (`daily`, `hourly`, `live` or `manual`), its status (`running`, `ok` or `failed`), its start and finish times, the file name, the size, whether the file reached S3, and the error text. Migration `core/0007_backuprun` creates the table.",
+            "cites": [
+              {
+                "path": "core/backups/models.py",
+                "start": 1,
+                "end": 63
+              },
+              {
+                "path": "core/migrations/0007_backuprun.py",
+                "start": 1,
+                "end": 36
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "`Command.handle` dumped the database, rotated old files and uploaded to S3 directly, and kept no record of the run.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 5
+              },
+              {
+                "fn": "F1",
+                "entry": 6
+              },
+              {
+                "fn": "F1",
+                "entry": 7
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "`handle` creates a row first (or loads the row the page created), calls the new `_back_up`, and then marks the row finished. If `_back_up` raises anything, `handle` marks the run failed with the error text and re-raises.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 8
+              },
+              {
+                "fn": "F1",
+                "entry": 9
+              },
+              {
+                "fn": "F1",
+                "entry": 10
+              },
+              {
+                "fn": "F1",
+                "entry": 11
+              },
+              {
+                "fn": "F1",
+                "entry": 12
+              },
+              {
+                "fn": "F10",
+                "entry": 0
+              },
+              {
+                "fn": "F10",
+                "entry": 1
+              },
+              {
+                "fn": "F10",
+                "entry": 2
+              },
+              {
+                "fn": "F10",
+                "entry": 3
+              },
+              {
+                "fn": "F12",
+                "entry": 0
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`_back_up` does the same steps as before: dump, delete expired files, and upload when `BACKUP_S3_BUCKET` is set. It also stores the file name, size and upload flag on the row, and file names now use the run's kind.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 0
+              },
+              {
+                "fn": "F2",
+                "entry": 1
+              },
+              {
+                "fn": "F2",
+                "entry": 2
+              },
+              {
+                "fn": "F2",
+                "entry": 3
+              },
+              {
+                "fn": "F2",
+                "entry": 4
+              },
+              {
+                "path": "core/management/commands/backup_nightly.py",
+                "start": 110,
+                "end": 170
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The error text is more detailed. `pg_dump` now writes its stderr to a pipe, and that output is appended to the `CommandError` message. If the upload fails, a note says that the file was saved but the upload to the bucket failed. `_describe` puts such notes before the message.",
+            "cites": [
+              {
+                "path": "core/management/commands/backup_nightly.py",
+                "start": 67,
+                "end": 71
+              },
+              {
+                "fn": "F2",
+                "entry": 1
+              },
+              {
+                "fn": "F2",
+                "entry": 4
+              },
+              {
+                "fn": "F14",
+                "entry": 0
+              },
+              {
+                "fn": "F14",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Manual dumps are a new kind. A new `--run ID` option names the `BackupRun` row to fill. The file pattern accepts `manual`, and rotation keeps manual dumps for 7 days through the new `_KEEP` table.",
+            "cites": [
+              {
+                "fn": "F11",
+                "entry": 1
+              },
+              {
+                "fn": "F13",
+                "entry": 3
+              },
+              {
+                "path": "core/management/commands/backup_nightly.py",
+                "start": 10,
+                "end": 45
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "\"Back up now\" starts one detached manual run",
+        "lines": [
+          {
+            "kind": "before",
+            "text": "there was no page or button for starting a backup. Only cron ran `backup_nightly`.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 1
+              },
+              {
+                "fn": "F1",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "a POST to `/backups/start/` creates a `manual` row owned by the admin, and the command is started only after that row commits. `_spawn` runs the `backup_nightly` command with `--run` and the row's primary key, using `subprocess.Popen` in a new session. If `Popen` raises `OSError`, the run is marked failed with the message. After either outcome, the view redirects to the status page.",
+            "cites": [
+              {
+                "fn": "F7",
+                "entry": 0
+              },
+              {
+                "fn": "F7",
+                "entry": 1
+              },
+              {
+                "fn": "F7",
+                "entry": 4
+              },
+              {
+                "fn": "F7",
+                "entry": 5
+              },
+              {
+                "path": "core/urls.py",
+                "start": 78,
+                "end": 85
+              },
+              {
+                "fn": "F5",
+                "entry": 0
+              },
+              {
+                "fn": "F5",
+                "entry": 1
+              },
+              {
+                "fn": "F5",
+                "entry": 2
+              },
+              {
+                "fn": "F6",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Only one manual run can exist at a time. A partial unique constraint, `core_backuprun_one_manual_running`, makes a second insert fail, and `start_manual_backup` returns `None` for that case. The view then shows \"A manual backup is already running.\"",
+            "cites": [
+              {
+                "path": "core/backups/models.py",
+                "start": 40,
+                "end": 48
+              },
+              {
+                "fn": "F7",
+                "entry": 2
+              },
+              {
+                "fn": "F7",
+                "entry": 3
+              },
+              {
+                "fn": "F6",
+                "entry": 1
+              },
+              {
+                "path": "core/backups/views.py",
+                "start": 45,
+                "end": 59
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Each admin may start four backups an hour. The view uses `ratelimit` with `rate=\"4/h\"` and `block=False`, and shows an error message when the request is limited.",
+            "cites": [
+              {
+                "fn": "F6",
+                "entry": 0
+              },
+              {
+                "path": "core/backups/views.py",
+                "start": 45,
+                "end": 59
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The authors give this reason for running the dump in the web container: \"so the button runs the dump there and this PR changes no compose file.\"",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Runs with no result after `STUCK_AFTER` (one hour) are closed as failed. `close_stuck_runs` runs when the status page loads and when the button is pressed.",
+            "cites": [
+              {
+                "fn": "F8",
+                "entry": 0
+              },
+              {
+                "fn": "F8",
+                "entry": 1
+              },
+              {
+                "fn": "F8",
+                "entry": 2
+              },
+              {
+                "fn": "F8",
+                "entry": 3
+              },
+              {
+                "fn": "F6",
+                "entry": 1
+              },
+              {
+                "fn": "F4",
+                "entry": 0
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The page turns red when backups fall behind",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "`backup_health` returns a level and a list of problems.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 0
+              },
+              {
+                "fn": "F3",
+                "entry": 1
+              },
+              {
+                "fn": "F3",
+                "entry": 2
+              },
+              {
+                "fn": "F3",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "With no run at all, the level is `warn` and the problem is \"No backup has run yet.\"",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 0
+              },
+              {
+                "path": "core/backups/health.py",
+                "start": 27,
+                "end": 35
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The level is `danger` when there is no good daily run in the last 26 hours.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 1
+              },
+              {
+                "fn": "F3",
+                "entry": 2
+              },
+              {
+                "fn": "F3",
+                "entry": 3
+              },
+              {
+                "path": "core/backups/health.py",
+                "start": 11,
+                "end": 48
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Inside a tournament window, the level is also `danger` when there is no good snapshot in the last 15 minutes or no hourly one in the last 2 hours.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 1
+              },
+              {
+                "fn": "F3",
+                "entry": 2
+              },
+              {
+                "fn": "F3",
+                "entry": 3
+              },
+              {
+                "path": "core/backups/health.py",
+                "start": 11,
+                "end": 48
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Manual runs are not counted towards any of these checks, because the checks look only at the `daily`, `hourly` and `live` kinds.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 1
+              },
+              {
+                "fn": "F3",
+                "entry": 2
+              },
+              {
+                "path": "core/backups/health.py",
+                "start": 37,
+                "end": 46
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`last_good_runs` finds the newest successful start per kind, and `current_health` combines it with `tournament_requested`.",
+            "cites": [
+              {
+                "fn": "F15",
+                "entry": 0
+              },
+              {
+                "fn": "F15",
+                "entry": 1
+              },
+              {
+                "fn": "F9",
+                "entry": 0
+              },
+              {
+                "path": "core/backups/health.py",
+                "start": 15,
+                "end": 60
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`BackupStatusView` collects the last 50 runs, the last good run per kind, the health result and whether a manual run is active. The new template shows them in a health panel, a \"Last good backup\" list and a table of recent runs.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 0
+              },
+              {
+                "fn": "F4",
+                "entry": 1
+              },
+              {
+                "fn": "F4",
+                "entry": 2
+              },
+              {
+                "path": "templates/backups/status.html",
+                "start": 1,
+                "end": 103
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "a site admin's home page showed no backup information.",
+            "cites": [
+              {
+                "path": "templates/home.html",
+                "start": 30,
+                "end": 82
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "when the health level is `danger`, `HomeView` passes the problems to the template, and \"Your tasks\" lists the first one with a link to the page. The authors describe it this way: \"A site admin's home page then lists the problem under \"Your tasks\".\"",
+            "cites": [
+              {
+                "path": "core/views/tournament.py",
+                "start": 110,
+                "end": 117
+              },
+              {
+                "path": "templates/home.html",
+                "start": 30,
+                "end": 82
+              },
+              {
+                "source": "S3"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Backup runs are audited at site level, but only the button writes an entry",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "`core.BackupRun` joins `SITE_MODELS` and is registered with `audit_register_site`, so its entries never appear on a tournament's Activity page.",
+            "cites": [
+              {
+                "path": "core/activity/audit.py",
+                "start": 7,
+                "end": 70
+              },
+              {
+                "path": "core/models/__init__.py",
+                "start": 59,
+                "end": 215
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The command and the stuck-run cleanup save runs inside `disable_auditlog()`. The authors say: \"only the manual start creates a log entry; the command's own writes run with auditing off.\"",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 8
+              },
+              {
+                "fn": "F8",
+                "entry": 1
+              },
+              {
+                "fn": "F5",
+                "entry": 2
+              },
+              {
+                "source": "S3"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "review",
+        "heading": "Review points",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "In `_back_up`, a failed upload still leaves `file_name` and `size` filled, and the run ends as `failed`. `last_good_runs` counts only `ok` runs, so a daily dump that is saved locally but not uploaded counts as missed. Check that this is intended.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 4
+              },
+              {
+                "fn": "F1",
+                "entry": 11
+              },
+              {
+                "fn": "F15",
+                "entry": 0
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`close_stuck_runs` fails any running row older than one hour, even if its process is still alive. Check that marking a dump that runs longer than an hour as failed is acceptable.",
+            "cites": [
+              {
+                "fn": "F8",
+                "entry": 0
+              },
+              {
+                "fn": "F8",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The `ratelimit` decorator wraps the whole `post`, so a press refused because a manual run is already running probably still uses one of the four hourly presses. Check this.",
+            "cites": [
+              {
+                "path": "core/backups/views.py",
+                "start": 45,
+                "end": 59
+              },
+              {
+                "fn": "F6",
+                "entry": 0
+              },
+              {
+                "fn": "F6",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`test_audit_scope.py` carries the comment \"needs the user's OK before merge\" next to `core.BackupRun`. Check that this approval exists before merging.",
+            "cites": [
+              {
+                "path": "core/tests/test_audit_scope.py",
+                "start": 44,
+                "end": 48
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`_run` accepts `--run ID` only for a row of kind `manual` that is still `running`, and otherwise raises `CommandError`. Check that a manual retry after a cleanup produces a clear error.",
+            "cites": [
+              {
+                "fn": "F10",
+                "entry": 2
+              },
+              {
+                "fn": "F10",
+                "entry": 3
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "other",
+        "heading": "Other changes",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "`SiteAdminRequiredMixin` gets a `denied_message` attribute so the backup views can show their own text.",
+            "cites": [
+              {
+                "path": "core/shorturl.py",
+                "start": 113,
+                "end": 123
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The routes `core:backup_status` and `core:backup_start` are declared as site-admin-only in the access matrix.",
+            "cites": [
+              {
+                "path": "core/tests/access_matrix_declarations.py",
+                "start": 891,
+                "end": 896
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "A \"Backups\" item is added to the sidebar.",
+            "cites": [
+              {
+                "path": "templates/_sidebar.html",
+                "start": 10,
+                "end": 16
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The new `core/tests/test_backups.py` covers health, stuck runs, one manual run at a time, the rate limit, a failed `Popen` and the home task.",
+            "cites": [
+              {
+                "path": "core/tests/test_backups.py",
+                "start": 1,
+                "end": 113
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`test_backup_nightly.py` is extended for run rows, the `pg_dump` error, the upload failure, `--run` and manual rotation.",
+            "cites": [
+              {
+                "path": "core/tests/test_backup_nightly.py",
+                "start": 15,
+                "end": 155
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`docs/runbook-restore.md` describes the page, the button and the 7-day manual retention.",
+            "cites": [
+              {
+                "path": "docs/runbook-restore.md",
+                "start": 20,
+                "end": 58
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "stats": {
+    "calls": 2,
+    "cached": 0,
+    "frozen": 0,
+    "cost": 0.275964
+  }
+}

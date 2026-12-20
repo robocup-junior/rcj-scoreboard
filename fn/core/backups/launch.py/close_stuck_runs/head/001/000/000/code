@@ -1,0 +1,3 @@
+    # The runs table is itself the record of what the system did; the audit log only gets the
+    # site admin's "Back up now".
+    with disable_auditlog():

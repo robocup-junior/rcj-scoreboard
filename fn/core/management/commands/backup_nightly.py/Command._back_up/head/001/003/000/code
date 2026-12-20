@@ -1,0 +1,1 @@
+            detail = (getattr(exc, "stderr", None) or b"").decode(errors="replace").strip()

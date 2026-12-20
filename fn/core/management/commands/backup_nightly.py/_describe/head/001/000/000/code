@@ -1,0 +1,1 @@
+    return "\n".join([*getattr(exc, "__notes__", ()), message]).strip()

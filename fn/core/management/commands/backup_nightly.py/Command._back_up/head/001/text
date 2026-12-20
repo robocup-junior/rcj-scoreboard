@@ -1,0 +1,1 @@
+try dump(path), throw CommandError on failure

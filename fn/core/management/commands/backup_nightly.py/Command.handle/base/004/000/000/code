@@ -1,0 +1,2 @@
+        directory = Path(options["directory"])
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)

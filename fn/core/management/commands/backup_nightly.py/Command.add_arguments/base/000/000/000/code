@@ -1,0 +1,8 @@
+        parser.add_argument("--directory", type=Path, default=Path("/backups"))
+        window = parser.add_mutually_exclusive_group()
+        window.add_argument(
+            "--hourly", action="store_true", help="Tournament window only. Keep for 48 hours."
+        )
+        window.add_argument(
+            "--live", action="store_true", help="Between hourly snapshots. Keep for one hour."
+        )

@@ -1,0 +1,1 @@
+old.unlink() for old in expired(directory.glob, now)

@@ -1,0 +1,6 @@
+    return backup_health(
+        last_good_runs(),
+        any_run=BackupRun.objects.exists(),
+        in_window=tournament_requested(now),
+        now=now,
+    )

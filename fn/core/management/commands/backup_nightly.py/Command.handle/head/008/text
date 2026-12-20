@@ -1,0 +1,1 @@
+catch BaseException: run.finish(error), raise

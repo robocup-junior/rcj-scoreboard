@@ -1,0 +1,4 @@
+        day = when.date()
+        month = day.replace(day=1)
+        keep_day = len(days) < 30 and day not in days
+        keep_month = month < now.date().replace(day=1) and len(months) < 12 and month not in months

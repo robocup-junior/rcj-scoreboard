@@ -1,0 +1,2 @@
+        if connection.vendor != "postgresql":
+            raise CommandError("Backups require PostgreSQL.")

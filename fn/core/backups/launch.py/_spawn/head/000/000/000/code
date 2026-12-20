@@ -1,0 +1,1 @@
+    command = [sys.executable, str(settings.BASE_DIR / "manage.py"), "backup_nightly"]

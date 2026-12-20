@@ -1,0 +1,3 @@
+    stuck = BackupRun.objects.filter(
+        status=BackupRun.Status.RUNNING, started_at__lt=now - STUCK_AFTER
+    )

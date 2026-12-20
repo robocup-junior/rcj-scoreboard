@@ -1,0 +1,1 @@
+if BACKUP_S3_BUCKET defined: upload path to bucket

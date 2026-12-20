@@ -1,0 +1,1 @@
+    message = str(exc) if isinstance(exc, CommandError) else f"{type(exc).__name__}: {exc}"

@@ -1,0 +1,1 @@
+            close_stuck_runs(timezone.now())

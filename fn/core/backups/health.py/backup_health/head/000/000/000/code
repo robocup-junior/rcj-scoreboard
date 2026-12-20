@@ -1,0 +1,2 @@
+    if not any_run:
+        return Health("warn", ("No backup has run yet.",))

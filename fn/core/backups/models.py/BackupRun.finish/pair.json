@@ -1,0 +1,26 @@
+{
+ "file": "core/backups/models.py",
+ "fn": "BackupRun.finish",
+ "rule3": "fn",
+ "status": "new",
+ "fallbacks": [],
+ "ruleMisses": [],
+ "added": [
+  59,
+  60,
+  61,
+  62,
+  63
+ ],
+ "deleted": [],
+ "hunks": [],
+ "h2b": {},
+ "p2b": {},
+ "aligned": [],
+ "stats": {
+  "calls": 1,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.00673
+ }
+}

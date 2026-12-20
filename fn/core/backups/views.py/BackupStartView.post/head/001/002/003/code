@@ -1,0 +1,1 @@
+                messages.error(request, "A manual backup is already running.")

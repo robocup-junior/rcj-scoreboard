@@ -1,0 +1,32 @@
+{
+ "file": "core/backups/views.py",
+ "fn": "BackupStartView.post",
+ "rule3": "fn",
+ "status": "new",
+ "fallbacks": [],
+ "ruleMisses": [],
+ "added": [
+  49,
+  50,
+  51,
+  52,
+  53,
+  54,
+  55,
+  56,
+  57,
+  58,
+  59
+ ],
+ "deleted": [],
+ "hunks": [],
+ "h2b": {},
+ "p2b": {},
+ "aligned": [],
+ "stats": {
+  "calls": 3,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.032474
+ }
+}

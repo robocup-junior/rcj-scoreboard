@@ -1,0 +1,1 @@
+            run.finish(error=f"Could not start the backup: {exc}")

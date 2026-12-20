@@ -1,0 +1,28 @@
+{
+ "file": "core/backups/health.py",
+ "fn": "current_health",
+ "rule3": "fn",
+ "status": "new",
+ "fallbacks": [],
+ "ruleMisses": [],
+ "added": [
+  54,
+  55,
+  56,
+  57,
+  58,
+  59,
+  60
+ ],
+ "deleted": [],
+ "hunks": [],
+ "h2b": {},
+ "p2b": {},
+ "aligned": [],
+ "stats": {
+  "calls": 2,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.017682
+ }
+}

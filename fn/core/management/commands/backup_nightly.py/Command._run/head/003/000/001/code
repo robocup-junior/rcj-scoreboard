@@ -1,0 +1,1 @@
+            raise CommandError(f"There is no running manual backup {pk}.") from None

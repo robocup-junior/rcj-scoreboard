@@ -1,0 +1,4 @@
+        self.status = self.Status.FAILED if error else self.Status.OK
+        self.error = error
+        self.finished_at = timezone.now()
+        self.save()

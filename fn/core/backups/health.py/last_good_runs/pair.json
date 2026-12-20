@@ -1,0 +1,24 @@
+{
+ "file": "core/backups/health.py",
+ "fn": "last_good_runs",
+ "rule3": "fn",
+ "status": "new",
+ "fallbacks": [],
+ "ruleMisses": [],
+ "added": [
+  49,
+  50,
+  51
+ ],
+ "deleted": [],
+ "hunks": [],
+ "h2b": {},
+ "p2b": {},
+ "aligned": [],
+ "stats": {
+  "calls": 1,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.007144
+ }
+}

@@ -1,0 +1,1 @@
+non-daily: yield path if age >= timedelta(hours=1 if live else 48)

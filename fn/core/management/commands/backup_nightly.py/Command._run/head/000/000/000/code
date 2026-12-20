@@ -1,0 +1,2 @@
+        if pk is None:
+            return BackupRun.objects.create(kind=kind, started_at=now)

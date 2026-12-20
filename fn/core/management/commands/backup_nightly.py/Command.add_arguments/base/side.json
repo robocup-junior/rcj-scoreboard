@@ -1,0 +1,21 @@
+{
+ "path": "core/management/commands/backup_nightly.py",
+ "blob": "ea15aca6b711bfb9107a5796975eb8cfae5eb67f",
+ "s": 85,
+ "e": 93,
+ "sig": "def Command.add_arguments(self, parser)",
+ "lines": {
+  "0": {
+   "s": 86,
+   "e": 93
+  },
+  "0.0": {
+   "s": 86,
+   "e": 93
+  },
+  "0.0.0": {
+   "s": 86,
+   "e": 93
+  }
+ }
+}

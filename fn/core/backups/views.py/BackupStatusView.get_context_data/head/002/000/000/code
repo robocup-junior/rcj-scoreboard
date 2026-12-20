@@ -1,0 +1,10 @@
+        return super().get_context_data(
+            **kwargs,
+            health=backup_health(last_good, any_run=bool(runs), in_window=in_window, now=now),
+            in_window=in_window,
+            last_good=[(label, last_good.get(kind)) for kind, label in BackupRun.Kind.choices],
+            runs=runs,
+            manual_running=BackupRun.objects.filter(
+                kind=BackupRun.Kind.MANUAL, status=BackupRun.Status.RUNNING
+            ).exists(),
+        )

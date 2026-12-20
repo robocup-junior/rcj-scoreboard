@@ -1,0 +1,3 @@
+        run.file_name, run.size = path.name, path.stat().st_size
+        # Cron mails any output, so stay silent on success unless asked.
+        verbose = options["verbosity"] >= 2

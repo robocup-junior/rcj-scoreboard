@@ -1,0 +1,2 @@
+        kind, stamp = match.groups()
+        when = datetime.fromisoformat(stamp)

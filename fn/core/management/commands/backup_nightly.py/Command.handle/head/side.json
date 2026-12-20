@@ -1,0 +1,205 @@
+{
+ "path": "core/management/commands/backup_nightly.py",
+ "blob": "e8e135a0d339c001a549e8916268ade638c041fe",
+ "s": 107,
+ "e": 127,
+ "sig": "def Command.handle(self, *args, **options)",
+ "lines": {
+  "0": {
+   "s": 108,
+   "e": 111,
+   "fixed": true
+  },
+  "0.0": {
+   "s": 108,
+   "e": 111,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 108,
+   "e": 109
+  },
+  "0.0.1": {
+   "s": 110,
+   "e": 111
+  },
+  "1": {
+   "s": 112,
+   "e": 113,
+   "deltaCode": "if options[\"run\"]:…"
+  },
+  "1.0": {
+   "s": 112,
+   "e": 113,
+   "deltaCode": "if options[\"run\"]:…"
+  },
+  "1.0.0": {
+   "s": 112,
+   "e": 112,
+   "deltaCode": "if options[\"run\"]:"
+  },
+  "1.0.1": {
+   "s": 113,
+   "e": 113,
+   "deltaCode": "kind = \"manual\""
+  },
+  "2": {
+   "s": 114,
+   "e": 114,
+   "deltaCode": "elif options[\"hourly\"] or options[\"live…"
+  },
+  "2.0": {
+   "s": 114,
+   "e": 114,
+   "deltaCode": "elif options[\"hourly\"] or options[\"live…"
+  },
+  "2.0.0": {
+   "s": 114,
+   "e": 114,
+   "deltaCode": "elif options[\"hourly\"] or options[\"live…"
+  },
+  "3": {
+   "s": 115,
+   "e": 116,
+   "fixed": true
+  },
+  "3.0": {
+   "s": 115,
+   "e": 116,
+   "fixed": true
+  },
+  "3.0.0": {
+   "s": 115,
+   "e": 116
+  },
+  "4": {
+   "s": 117,
+   "e": 117,
+   "fixed": true
+  },
+  "4.0": {
+   "s": 117,
+   "e": 117,
+   "fixed": true
+  },
+  "4.0.0": {
+   "s": 117,
+   "e": 117
+  },
+  "5": {
+   "s": 118,
+   "e": 120,
+   "delta": [
+    "Back up now"
+   ]
+  },
+  "5.0": {
+   "s": 118,
+   "e": 120,
+   "delta": [
+    "Back up now"
+   ]
+  },
+  "5.0.0": {
+   "s": 118,
+   "e": 120,
+   "named": true,
+   "delta": [
+    "Back up now"
+   ]
+  },
+  "6": {
+   "s": 121,
+   "e": 121,
+   "deltaCode": "run = self._run(options[\"run\"], kind, n…"
+  },
+  "6.0": {
+   "s": 121,
+   "e": 121,
+   "deltaCode": "run = self._run(options[\"run\"], kind, n…"
+  },
+  "6.0.0": {
+   "s": 121,
+   "e": 121,
+   "deltaCode": "run = self._run(options[\"run\"], kind, n…"
+  },
+  "7": {
+   "s": 122,
+   "e": 123,
+   "deltaCode": "try:…"
+  },
+  "7.0": {
+   "s": 122,
+   "e": 122,
+   "deltaCode": "try:"
+  },
+  "7.0.0": {
+   "s": 122,
+   "e": 122,
+   "deltaCode": "try:"
+  },
+  "7.1": {
+   "s": 123,
+   "e": 123,
+   "deltaCode": "self._back_up(run, now, options)"
+  },
+  "7.1.0": {
+   "s": 123,
+   "e": 123,
+   "deltaCode": "self._back_up(run, now, options)"
+  },
+  "8": {
+   "s": 124,
+   "e": 126,
+   "delta": [
+    "exc",
+    "_describe"
+   ]
+  },
+  "8.0": {
+   "s": 124,
+   "e": 124,
+   "deltaCode": "except BaseException as exc:"
+  },
+  "8.0.0": {
+   "s": 124,
+   "e": 124,
+   "deltaCode": "except BaseException as exc:"
+  },
+  "8.1": {
+   "s": 125,
+   "e": 125,
+   "deltaCode": "run.finish(error=_describe(exc))"
+  },
+  "8.1.0": {
+   "s": 125,
+   "e": 125,
+   "deltaCode": "run.finish(error=_describe(exc))"
+  },
+  "8.2": {
+   "s": 126,
+   "e": 126,
+   "deltaCode": "raise"
+  },
+  "8.2.0": {
+   "s": 126,
+   "e": 126,
+   "deltaCode": "raise"
+  },
+  "9": {
+   "s": 127,
+   "e": 127,
+   "deltaCode": "run.finish()"
+  },
+  "9.0": {
+   "s": 127,
+   "e": 127,
+   "deltaCode": "run.finish()"
+  },
+  "9.0.0": {
+   "s": 127,
+   "e": 127,
+   "deltaCode": "run.finish()"
+  }
+ }
+}

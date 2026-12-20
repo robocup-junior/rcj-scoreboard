@@ -1,0 +1,1 @@
+        match = _DUMP.fullmatch(path.name)

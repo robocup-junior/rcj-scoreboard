@@ -1,0 +1,3 @@
+        # BackupRun is the record of each run; the audit log only gets the site admin's
+        # "Back up now" (written by the page when it creates the manual run).
+        with disable_auditlog():

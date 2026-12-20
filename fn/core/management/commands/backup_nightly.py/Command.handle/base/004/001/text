@@ -1,0 +1,1 @@
+dump(path), CommandError(path, exc) on OSError

@@ -1,0 +1,1 @@
+                exc.add_note(f"Saved {path.name}, but the upload to {bucket} failed.")

@@ -1,0 +1,3 @@
+            raise CommandError(
+                f"Could not create {path}: {exc}" + (f"\n{detail}" if detail else "")
+            ) from exc

@@ -1,0 +1,345 @@
+{
+ "engine": "pseudo-v3",
+ "binary": "f7469947b0fc",
+ "model": "sonnet",
+ "prompts": "445b17582110",
+ "rule3": "fn",
+ "base": "eb24cde7a91ae41b75fcf1135eec0cb5ba283854",
+ "head": "92490774fb15c047a1a69634debc9131dca623a4",
+ "pr": {
+  "host": "github.com",
+  "owner": "robocup-junior",
+  "repo": "rcj-scoreboard",
+  "number": 770,
+  "title": "feat(ops): backup status page and a manual backup button",
+  "body": "Closes #769\nRefs #39\n\n## Summary\n\nSite admins get a **Backups** page at `/backups/` (sidebar, outside a tournament) with a **Back up now** button. Each run of `backup_nightly` now leaves a `BackupRun` row, and the page reads those rows.\n\n```text\ncron (host) ── docker exec web: manage.py backup_nightly [--hourly|--live]\n                 creates BackupRun(kind, running) → pg_dump → rotate → S3\n                 → finish(): Saved, or Failed with the pg_dump / upload error\n\nBack up now (POST /backups/start/)\n  BackupRun(kind=manual, running, started_by=admin)   one at a time (partial unique constraint)\n  on commit: Popen(manage.py backup_nightly --run ID)  detached, in the same web container\n  4 an hour per admin (django-ratelimit)\n\nGET /backups/\n  close runs still running after an hour (container restarted mid-dump) as Failed\n  health:\n    no run at all                                → amber \"No backups yet\"\n    last good daily \u003e 26 h                       → red\n    tournament window: no snapshot in 15 min     → red\n    tournament window: no hourly one in 2 h      → red\n  last good backup per kind, last 50 runs\n```\n\nWhen the page is red, a site admin's home page lists the first problem under \"Your tasks\". Manual dumps are named `rcj-manual-\u003cUTC stamp\u003e.dump` and kept for 7 days. The runbook (`docs/runbook-restore.md`) describes the page and the button.\n\nThe web service already mounts `backup_data:/backups` and has the PostgreSQL client tools (the cron job runs `docker exec` in it), so the button runs the dump there and this PR changes no compose file.\n\n## Evidence\n\n**Before:** there was no page. Backups showed up only as files in `/backups` and in cron mail.\n\n**After**, all on time:\n\n![Backups page, up to date](https://github.com/robocup-junior/rcj-scoreboard/releases/download/pr-575-images/backup-status-769-green.png)\n\n**After**, the last good daily dump is 30 hours old, the next daily failed and a manual dump was saved but not uploaded:\n\n![Backups page, behind](https://github.com/robocup-junior/rcj-scoreboard/releases/download/pr-575-images/backup-status-769-red.png)\n\nThe same state on a site admin's home page:\n\n![Home page task](https://github.com/robocup-junior/rcj-scoreboard/releases/download/pr-575-images/backup-status-769-home-task.png)\n\nThe screenshots come from a local Postgres with seeded `BackupRun` rows. The button was not pressed against a real dump there.\n\nTests, run on PostgreSQL:\n\n- `core/tests/test_backups.py` (new): health rules per schedule, a run stuck for 59 vs 61 minutes, two presses start one manual run and log one entry with the admin as actor, the fifth press in an hour starts nothing, a `Popen` that raises leaves the run Failed, the home task shows for red and not for amber.\n- `core/tests/test_backup_nightly.py`: rows for live runs, the pg_dump error in a failed run, the upload failure with the saved file name, `--run ID` filling the page's row, and 7-day rotation of manual dumps.\n- Passing: those two files with `test_audit_scope.py` (89 passed), `test_audit_migrations.py`, `test_tournament_export.py`, `test_home.py` (24 passed), `test_shorturl.py` (21 passed), the access matrix's `test_every_route_is_classified`, `makemigrations --check` (no changes), ruff and `check_file_size.py`.\n- `test_root_routes_by_caller` (`-m sweep`) fails for 23 callers, and every mismatch is `POST /metrics/` expecting a sign-in and getting a 200. A run of main from 17 December shows the same mismatch. The two backup routes show none.\n\n## Merge Danger\n\n**Door:** two-way\n\nMigration `core/0007_backuprun` adds one table. Reverting means migrating back to 0006, which drops the run history and nothing else.\n\n**Blast Radius:** backups\n\n`backup_nightly` now writes a row before it dumps. If that write fails, the dump does not run. The web container runs `migrate` on start, so the table is there before cron calls the command.\n\nA restored database contains the running row of the backup it came from. The page closes it as Failed once it is an hour old.\n\n`BackupRun` is added to `SITE_MODELS` and to the allowlist in `test_audit_scope.py`. Only the manual start writes a log entry (actor: the admin). The command's own writes, and closing stuck runs, run with auditing off. **This needs your OK before merge.**\n\n`core/concurrency.py` does not apply: the button starts a job and edits no shared record, and the partial unique constraint stops a second manual run.\n",
+  "url": "https://github.com/robocup-junior/rcj-scoreboard/pull/770",
+  "state": "open"
+ },
+ "functions": [
+  {
+   "name": "Command.handle",
+   "file": "core/management/commands/backup_nightly.py",
+   "status": "changed",
+   "changed": 24
+  },
+  {
+   "name": "Command._back_up",
+   "file": "core/management/commands/backup_nightly.py",
+   "status": "new",
+   "changed": 20
+  },
+  {
+   "name": "backup_health",
+   "file": "core/backups/health.py",
+   "status": "new",
+   "changed": 18
+  },
+  {
+   "name": "BackupStatusView.get_context_data",
+   "file": "core/backups/views.py",
+   "status": "new",
+   "changed": 16
+  },
+  {
+   "name": "_spawn",
+   "file": "core/backups/launch.py",
+   "status": "new",
+   "changed": 13
+  },
+  {
+   "name": "BackupStartView.post",
+   "file": "core/backups/views.py",
+   "status": "new",
+   "changed": 11
+  },
+  {
+   "name": "start_manual_backup",
+   "file": "core/backups/launch.py",
+   "status": "new",
+   "changed": 10
+  },
+  {
+   "name": "close_stuck_runs",
+   "file": "core/backups/launch.py",
+   "status": "new",
+   "changed": 9
+  },
+  {
+   "name": "current_health",
+   "file": "core/backups/health.py",
+   "status": "new",
+   "changed": 7
+  },
+  {
+   "name": "Command._run",
+   "file": "core/management/commands/backup_nightly.py",
+   "status": "new",
+   "changed": 7
+  },
+  {
+   "name": "Command.add_arguments",
+   "file": "core/management/commands/backup_nightly.py",
+   "status": "changed",
+   "changed": 6
+  },
+  {
+   "name": "BackupRun.finish",
+   "file": "core/backups/models.py",
+   "status": "new",
+   "changed": 5
+  },
+  {
+   "name": "expired",
+   "file": "core/management/commands/backup_nightly.py",
+   "status": "changed",
+   "changed": 5
+  },
+  {
+   "name": "_describe",
+   "file": "core/management/commands/backup_nightly.py",
+   "status": "new",
+   "changed": 4
+  },
+  {
+   "name": "last_good_runs",
+   "file": "core/backups/health.py",
+   "status": "new",
+   "changed": 3
+  }
+ ],
+ "skipped": [
+  {
+   "name": "test_health_follows_the_schedule",
+   "file": "core/tests/test_backups.py",
+   "status": "new",
+   "changed": 20,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_run_that_cannot_start_is_failed_not_left_running",
+   "file": "core/tests/test_backups.py",
+   "status": "new",
+   "changed": 10,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_manual_run_fills_the_row_the_page_created",
+   "file": "core/tests/test_backup_nightly.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_run_without_a_result_after_an_hour_failed",
+   "file": "core/tests/test_backups.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_back_up_now_starts_one_manual_run_at_a_time",
+   "file": "core/tests/test_backups.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_home_tells_a_site_admin_when_backups_fall_behind",
+   "file": "core/tests/test_backups.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_one_ratelimit_window",
+   "file": "core/tests/test_backups.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_back_up_now_is_limited_to_four_an_hour",
+   "file": "core/tests/test_backups.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_offsite_failure_preserves_private_local_dump",
+   "file": "core/tests/test_backup_nightly.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_failed_dump_leaves_previous_files_intact",
+   "file": "core/tests/test_backup_nightly.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_fresh_install_is_amber_not_red",
+   "file": "core/tests/test_backups.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_rotation_keeps_latest_per_day_and_month",
+   "file": "core/tests/test_backup_nightly.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "postgres_dump",
+   "file": "core/tests/test_backup_nightly.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "ago",
+   "file": "core/tests/test_backups.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_site_scope_is_only_the_allowlist",
+   "file": "core/tests/test_audit_scope.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_between_hour_dumps_follow_the_tournament_window",
+   "file": "core/tests/test_backup_nightly.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "BackupRun.duration",
+   "file": "core/backups/models.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "HomeView.get_context_data",
+   "file": "core/views/tournament.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "BackupRun.__str__",
+   "file": "core/backups/models.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "SiteAdminRequiredMixin.handle_no_permission",
+   "file": "core/shorturl.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "dump",
+   "file": "core/management/commands/backup_nightly.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  }
+ ],
+ "outside": [
+  {
+   "file": "core/activity/audit.py",
+   "lines": 9
+  },
+  {
+   "file": "core/backups/__init__.py",
+   "lines": 1
+  },
+  {
+   "file": "core/backups/health.py",
+   "lines": 17
+  },
+  {
+   "file": "core/backups/launch.py",
+   "lines": 10
+  },
+  {
+   "file": "core/backups/models.py",
+   "lines": 43
+  },
+  {
+   "file": "core/backups/views.py",
+   "lines": 21
+  },
+  {
+   "file": "core/management/commands/backup_nightly.py",
+   "lines": 6
+  },
+  {
+   "file": "core/migrations/0007_backuprun.py",
+   "lines": 31
+  },
+  {
+   "file": "core/models/__init__.py",
+   "lines": 5
+  },
+  {
+   "file": "core/shorturl.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tests/access_matrix_declarations.py",
+   "lines": 2
+  },
+  {
+   "file": "core/tests/test_backup_nightly.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tests/test_backups.py",
+   "lines": 17
+  },
+  {
+   "file": "core/urls.py",
+   "lines": 4
+  },
+  {
+   "file": "core/views/tournament.py",
+   "lines": 1
+  }
+ ],
+ "unsupported": [
+  {
+   "file": "docs/runbook-restore.md",
+   "lines": 21
+  },
+  {
+   "file": "templates/_sidebar.html",
+   "lines": 3
+  },
+  {
+   "file": "templates/backups/status.html",
+   "lines": 103
+  },
+  {
+   "file": "templates/home.html",
+   "lines": 8
+  }
+ ],
+ "calls": 58,
+ "cached": 0,
+ "frozen": 0,
+ "cost": 1.0133579999999998,
+ "created": "2026-12-20T01:47:39Z"
+}

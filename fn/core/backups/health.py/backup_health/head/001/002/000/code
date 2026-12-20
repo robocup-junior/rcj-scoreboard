@@ -1,0 +1,1 @@
+        return not starts or now - max(starts) > limit

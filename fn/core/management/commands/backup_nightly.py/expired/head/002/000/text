@@ -1,0 +1,1 @@
+skip path unless match and path.is_file()
