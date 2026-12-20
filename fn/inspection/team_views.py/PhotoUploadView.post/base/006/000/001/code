@@ -1,0 +1,5 @@
+        reduced = (
+            f" (a reduced copy: the original was over {ROBOT_PHOTO_MAX_BYTES // (1024 * 1024)} MB)"
+            if request.POST.get("reduced")
+            else ""
+        )

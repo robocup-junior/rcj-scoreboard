@@ -1,0 +1,4 @@
+    return [
+        {"key": label.lower(), "label": label, "required": False}
+        for label in ("Top", "Front", "Bottom")
+    ]

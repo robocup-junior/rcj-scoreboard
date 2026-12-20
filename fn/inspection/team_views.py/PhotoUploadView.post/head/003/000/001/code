@@ -1,0 +1,2 @@
+            if not is_other and photo.slot not in asked and photo.slot not in self.plan.keys:
+                return self.fail("that photo is not asked for on this team's checklists.", robot)

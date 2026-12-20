@@ -1,0 +1,17 @@
+        if _wants_json(request):
+            return JsonResponse(
+                {
+                    "ok": True,
+                    "id": photo.pk,
+                    "url": self.url(
+                        "inspection:photo_image", team_pk=self.team.pk, photo_pk=photo.pk
+                    ),
+                    "thumb": self.url(
+                        "inspection:photo_image", team_pk=self.team.pk, photo_pk=photo.pk
+                    )
+                    + "?variant=thumb",
+                    "reduced": bool(reduced),
+                    "number": number,
+                    "message": message,
+                }
+            )

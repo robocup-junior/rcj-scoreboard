@@ -1,0 +1,58 @@
+{
+ "path": "inspection/checklists.py",
+ "blob": "dcf2e815e7c5e4f6832bb216c82e799b6411e97d",
+ "s": 95,
+ "e": 116,
+ "sig": "@transaction.atomic def seed_checklist(tournament, template_key, name) -\u003e ChecklistTemplate",
+ "lines": {
+  "0": {
+   "s": 103,
+   "e": 107,
+   "fixed": true
+  },
+  "0.0": {
+   "s": 103,
+   "e": 107,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 103,
+   "e": 103
+  },
+  "0.0.1": {
+   "s": 105,
+   "e": 107
+  },
+  "1": {
+   "s": 108,
+   "e": 109,
+   "fixed": true
+  },
+  "1.0": {
+   "s": 108,
+   "e": 109,
+   "fixed": true
+  },
+  "1.0.0": {
+   "s": 108,
+   "e": 109
+  },
+  "2": {
+   "s": 110,
+   "e": 116,
+   "deltaCode": "photo_slots=blank_photo_slots(),"
+  },
+  "2.0": {
+   "s": 110,
+   "e": 116,
+   "deltaCode": "photo_slots=blank_photo_slots(),"
+  },
+  "2.0.0": {
+   "s": 110,
+   "e": 116,
+   "delta": [
+    "photo_slots"
+   ]
+  }
+ }
+}

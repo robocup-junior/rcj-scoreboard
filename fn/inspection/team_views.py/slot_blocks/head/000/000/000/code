@@ -1,0 +1,1 @@
+    photos = list(robot.photos.order_by("-created_at", "-pk"))

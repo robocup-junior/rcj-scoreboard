@@ -1,0 +1,2 @@
+        photo.thumbnail.save(form.thumbnail.name, form.thumbnail, save=False)
+        photo.save()

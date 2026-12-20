@@ -1,0 +1,3 @@
+                recorded = inspections.filter(
+                    point_id=point, inspection_date=today, occasion=""
+                ).first()

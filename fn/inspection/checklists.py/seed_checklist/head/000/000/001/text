@@ -1,0 +1,1 @@
+row = ensure_library_row(template_key)

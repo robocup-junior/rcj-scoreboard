@@ -1,0 +1,2 @@
+    if row is not None:
+        return copy_one(row, tournament, _free_name(tournament, name))

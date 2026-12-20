@@ -1,0 +1,1 @@
+set photo.number = len(photos) - index for each photo

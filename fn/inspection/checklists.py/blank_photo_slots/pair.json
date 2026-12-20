@@ -1,0 +1,47 @@
+{
+ "file": "inspection/checklists.py",
+ "fn": "blank_photo_slots",
+ "rule3": "fn",
+ "status": "new",
+ "fallbacks": [],
+ "ruleMisses": [],
+ "added": [
+  35,
+  36,
+  37,
+  38,
+  39,
+  40,
+  41
+ ],
+ "deleted": [],
+ "hunks": [
+  {
+   "os": 34,
+   "oc": 0,
+   "ns": 35,
+   "nc": 9
+  },
+  {
+   "os": 105,
+   "oc": 0,
+   "ns": 115,
+   "nc": 1
+  },
+  {
+   "os": 216,
+   "oc": 1,
+   "ns": 226,
+   "nc": 3
+  }
+ ],
+ "h2b": {},
+ "p2b": {},
+ "aligned": [],
+ "stats": {
+  "calls": 1,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.006648
+ }
+}

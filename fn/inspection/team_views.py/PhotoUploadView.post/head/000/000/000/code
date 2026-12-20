@@ -1,0 +1,4 @@
+        self.require_inspection()
+        has_robot = request.POST.get("robot") or request.GET.get("robot")
+        robot = self.posted_robot() if has_robot else None
+        form = PhotoForm(request.POST, request.FILES)

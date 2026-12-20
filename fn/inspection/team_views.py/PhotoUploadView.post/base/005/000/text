@@ -1,0 +1,1 @@
+else: photo.slot = Photo.SLOT_OTHER

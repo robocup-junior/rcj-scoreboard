@@ -1,0 +1,3 @@
+    return photo.robot.photos.filter(
+        Q(created_at__lt=photo.created_at) | Q(created_at=photo.created_at, pk__lte=photo.pk)
+    ).count()

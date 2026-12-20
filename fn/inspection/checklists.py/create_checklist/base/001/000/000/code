@@ -1,0 +1,2 @@
+    if copy_of is not None:
+        return copy_checklist(copy_of, tournament, name, sport=sport)

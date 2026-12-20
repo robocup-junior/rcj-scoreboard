@@ -1,0 +1,2 @@
+    if sport not in League.Type.values:
+        raise ValueError("Choose what the league plays.")

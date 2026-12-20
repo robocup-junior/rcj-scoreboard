@@ -1,0 +1,1 @@
+if _wants_json(request): return JsonResponse  # +number, +message

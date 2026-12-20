@@ -1,0 +1,72 @@
+{
+ "path": "inspection/checklists.py",
+ "blob": "0616462c9f1de47399990c9828cb2124ef4438a5",
+ "s": 204,
+ "e": 216,
+ "sig": "@transaction.atomic def create_checklist(tournament, *, name, sport, copy_of)",
+ "lines": {
+  "0": {
+   "s": 209,
+   "e": 211
+  },
+  "0.0": {
+   "s": 209,
+   "e": 210
+  },
+  "0.0.0": {
+   "s": 209,
+   "e": 209
+  },
+  "0.0.1": {
+   "s": 210,
+   "e": 210
+  },
+  "0.1": {
+   "s": 211,
+   "e": 211
+  },
+  "0.1.0": {
+   "s": 211,
+   "e": 211
+  },
+  "1": {
+   "s": 212,
+   "e": 213
+  },
+  "1.0": {
+   "s": 212,
+   "e": 213
+  },
+  "1.0.0": {
+   "s": 212,
+   "e": 213
+  },
+  "2": {
+   "s": 214,
+   "e": 215
+  },
+  "2.0": {
+   "s": 214,
+   "e": 215
+  },
+  "2.0.0": {
+   "s": 214,
+   "e": 215
+  },
+  "3": {
+   "s": 216,
+   "e": 216,
+   "deltaCode": "return ChecklistTemplate.objects.create…"
+  },
+  "3.0": {
+   "s": 216,
+   "e": 216,
+   "deltaCode": "return ChecklistTemplate.objects.create…"
+  },
+  "3.0.0": {
+   "s": 216,
+   "e": 216,
+   "deltaCode": "return ChecklistTemplate.objects.create…"
+  }
+ }
+}

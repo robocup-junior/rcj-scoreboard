@@ -1,0 +1,1 @@
+is_other = photo.slot == Photo.SLOT_OTHER

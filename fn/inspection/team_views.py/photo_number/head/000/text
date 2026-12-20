@@ -1,0 +1,1 @@
+return count of robot photos up to photo.created_at, pk

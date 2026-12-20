@@ -1,0 +1,1 @@
+                recorded = inspections.filter(inspection_date=today).order_by("-pk").first()

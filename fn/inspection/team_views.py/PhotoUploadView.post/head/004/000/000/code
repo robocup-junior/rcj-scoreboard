@@ -1,0 +1,8 @@
+            slot_label = next(
+                (
+                    s["label"]
+                    for s in (*asked_plan.slots, *self.plan.slots)
+                    if s["key"] == photo.slot
+                ),
+                "",
+            )

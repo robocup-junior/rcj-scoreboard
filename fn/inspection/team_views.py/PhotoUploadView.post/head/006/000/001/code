@@ -1,0 +1,2 @@
+            photo.slot = Photo.SLOT_OTHER  # the team photo has no slots
+            photo.team = self.team

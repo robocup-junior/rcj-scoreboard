@@ -1,0 +1,1 @@
+reduced = note if request.POST reduced

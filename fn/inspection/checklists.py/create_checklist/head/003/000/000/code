@@ -1,0 +1,3 @@
+    return ChecklistTemplate.objects.create(
+        tournament=tournament, name=name, sport=sport, photo_slots=blank_photo_slots()
+    )

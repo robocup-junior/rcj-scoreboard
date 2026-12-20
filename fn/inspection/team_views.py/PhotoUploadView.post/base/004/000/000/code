@@ -1,0 +1,2 @@
+            photo.robot = robot
+            photo.inspection = recorded if is_other or photo.slot in asked else None

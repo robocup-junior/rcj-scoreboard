@@ -1,0 +1,2 @@
+    keys = {slot["key"] for slot in slots}
+    blocks = []

@@ -1,0 +1,164 @@
+{
+ "engine": "pseudo-v3",
+ "binary": "f7469947b0fc",
+ "model": "sonnet",
+ "prompts": "445b17582110",
+ "rule3": "fn",
+ "base": "b3d0484f6e0712660f5c6626f258fc4dad0a3548",
+ "head": "d023911ce727ef25c0d324ea82d19ff39b8e9744",
+ "pr": {
+  "host": "github.com",
+  "owner": "robocup-junior",
+  "repo": "rcj-scoreboard",
+  "number": 775,
+  "title": "feat(inspection): camera view, Top/Front/Bottom slots and numbered photos",
+  "body": "## Summary\n\n```diff\n Take photo\n-  capture input (phones)\n+  live camera view (camera.js) wherever the browser offers camera access, desktop too\n+  capture input stays as the fallback\n\n photo slots (bundled checklists and blank checklists)\n+  Top, Front, Bottom\n\n robot photos\n+  numbered in upload order\n-  \"Saved.\"\n+  \"Front photo saved.\" / \"Photo 4 saved.\", new thumbnail briefly highlighted\n```\n\nThe slots come from `inspection/library/rcj-templates.json` and `inspection/checklists.py`.\n\nCloses #734\n\n## Evidence\n\nTests added or changed: `inspection/tests/test_inspection_photos.py`, `test_checklists.py`, `test_library.py`, and the browser test `tests/browser/test_inspection_photos.py`.\n\nI did not run them locally for this PR. CI results are on the checks tab.\n\n## Merge Danger\n\n**Door:** two-way\n\nNo migrations. The bundled checklist JSON changes, so a tournament sees the new slots in its copies after \"update from library\".\n\n**Blast Radius:** inspection photos\n",
+  "url": "https://github.com/robocup-junior/rcj-scoreboard/pull/775",
+  "state": "open"
+ },
+ "functions": [
+  {
+   "name": "PhotoUploadView.post",
+   "file": "inspection/team_views.py",
+   "status": "changed",
+   "changed": 23
+  },
+  {
+   "name": "blank_photo_slots",
+   "file": "inspection/checklists.py",
+   "status": "new",
+   "changed": 7
+  },
+  {
+   "name": "photo_number",
+   "file": "inspection/team_views.py",
+   "status": "new",
+   "changed": 6
+  },
+  {
+   "name": "slot_blocks",
+   "file": "inspection/team_views.py",
+   "status": "changed",
+   "changed": 5
+  },
+  {
+   "name": "create_checklist",
+   "file": "inspection/checklists.py",
+   "status": "changed",
+   "changed": 4
+  },
+  {
+   "name": "seed_checklist",
+   "file": "inspection/checklists.py",
+   "status": "changed",
+   "changed": 1
+  }
+ ],
+ "skipped": [
+  {
+   "name": "TestUploadAndServe.test_the_saved_message_names_the_photo",
+   "file": "inspection/tests/test_inspection_photos.py",
+   "status": "new",
+   "changed": 23,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_take_photo_opens_the_camera_and_highlights_the_saved_photo",
+   "file": "tests/browser/test_inspection_photos.py",
+   "status": "new",
+   "changed": 15,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_blank_checklist_offers_top_front_and_bottom",
+   "file": "inspection/tests/test_checklists.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestUploadAndServe.test_every_robot_photo_shows_its_number",
+   "file": "inspection/tests/test_inspection_photos.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_ask_slots",
+   "file": "inspection/tests/test_inspection_photos.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_copy_and_an_update_carry_the_slots",
+   "file": "inspection/tests/test_library.py",
+   "status": "changed",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_every_bundled_checklist_asks_for_top_front_and_bottom",
+   "file": "inspection/tests/test_library.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "anonymous",
+   "file": "static/js/inspection_form.js",
+   "status": "changed",
+   "changed": 23,
+   "reason": "352 lines, over --max-lines 300"
+  }
+ ],
+ "outside": [
+  {
+   "file": "inspection/tests/test_checklists.py",
+   "lines": 2
+  },
+  {
+   "file": "inspection/tests/test_inspection_photos.py",
+   "lines": 1
+  },
+  {
+   "file": "inspection/tests/test_library.py",
+   "lines": 1
+  },
+  {
+   "file": "soccer/inspection_gate.py",
+   "lines": 4
+  },
+  {
+   "file": "static/js/inspection_form.js",
+   "lines": 8
+  }
+ ],
+ "unsupported": [
+  {
+   "file": "inspection/library/rcj-templates.json",
+   "lines": 46
+  },
+  {
+   "file": "static/css/rcj-pages.css",
+   "lines": 3
+  },
+  {
+   "file": "templates/inspection/_team_photos.html",
+   "lines": 10
+  },
+  {
+   "file": "templates/inspection/team.html",
+   "lines": 1
+  },
+  {
+   "file": "templates/inspection/team_form.html",
+   "lines": 1
+  }
+ ],
+ "calls": 35,
+ "cached": 1,
+ "frozen": 0,
+ "cost": 0.576918,
+ "created": "2026-12-20T01:23:04Z"
+}

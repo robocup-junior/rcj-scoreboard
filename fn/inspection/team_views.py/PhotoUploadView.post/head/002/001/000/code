@@ -1,0 +1,2 @@
+            asked_plan = plan_of(recorded, self.plan)
+            asked = asked_plan.keys

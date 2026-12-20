@@ -1,0 +1,8 @@
+        shown = photo_context([p for p in photos if p.slot == slot["key"]], day)
+        blocks.append(
+            {
+                "slot": slot,
+                "photos": shown,
+                "missing": slot["required"] and day is not None and shown["newest"] is None,
+            }
+        )

@@ -1,0 +1,95 @@
+{
+ "path": "inspection/team_views.py",
+ "blob": "dd974b2768cdb0443e10f595f7783db64925c240",
+ "s": 99,
+ "e": 118,
+ "sig": "def slot_blocks(robot, slots, day)",
+ "lines": {
+  "0": {
+   "s": 104,
+   "e": 106,
+   "delta": [
+    "photo.number"
+   ]
+  },
+  "0.0": {
+   "s": 104,
+   "e": 104,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 104,
+   "e": 104
+  },
+  "0.1": {
+   "s": 105,
+   "e": 106,
+   "deltaCode": "for index, photo in enumerate(photos):…"
+  },
+  "0.1.0": {
+   "s": 105,
+   "e": 105,
+   "deltaCode": "for index, photo in enumerate(photos):"
+  },
+  "0.1.1": {
+   "s": 106,
+   "e": 106,
+   "deltaCode": "photo.number = len(photos) - index"
+  },
+  "1": {
+   "s": 107,
+   "e": 108
+  },
+  "1.0": {
+   "s": 107,
+   "e": 108,
+   "fixed": true
+  },
+  "1.0.0": {
+   "s": 107,
+   "e": 108
+  },
+  "2": {
+   "s": 109,
+   "e": 109,
+   "fixed": true
+  },
+  "2.0": {
+   "s": 109,
+   "e": 109,
+   "fixed": true
+  },
+  "2.0.0": {
+   "s": 109,
+   "e": 109
+  },
+  "3": {
+   "s": 110,
+   "e": 117,
+   "fixed": true
+  },
+  "3.0": {
+   "s": 110,
+   "e": 117,
+   "fixed": true
+  },
+  "3.0.0": {
+   "s": 110,
+   "e": 117
+  },
+  "4": {
+   "s": 118,
+   "e": 118,
+   "fixed": true
+  },
+  "4.0": {
+   "s": 118,
+   "e": 118,
+   "fixed": true
+  },
+  "4.0.0": {
+   "s": 118,
+   "e": 118
+  }
+ }
+}

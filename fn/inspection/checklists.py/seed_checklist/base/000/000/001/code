@@ -1,0 +1,3 @@
+    sport = SPORT_OF[template_key]
+    row = ensure_library_row(template_key)
+    name = name or (row.name if row else default_name(template_key))

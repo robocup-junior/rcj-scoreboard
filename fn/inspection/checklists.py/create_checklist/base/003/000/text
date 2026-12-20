@@ -1,0 +1,1 @@
+return ChecklistTemplate.objects.create(tournament, name, sport)

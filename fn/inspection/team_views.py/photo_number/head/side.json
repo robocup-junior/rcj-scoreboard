@@ -1,0 +1,21 @@
+{
+ "path": "inspection/team_views.py",
+ "blob": "dd974b2768cdb0443e10f595f7783db64925c240",
+ "s": 121,
+ "e": 126,
+ "sig": "def photo_number(photo) -\u003e int",
+ "lines": {
+  "0": {
+   "s": 124,
+   "e": 126
+  },
+  "0.0": {
+   "s": 124,
+   "e": 126
+  },
+  "0.0.0": {
+   "s": 124,
+   "e": 126
+  }
+ }
+}

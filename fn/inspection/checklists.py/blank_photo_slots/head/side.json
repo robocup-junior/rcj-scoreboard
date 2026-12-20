@@ -1,0 +1,21 @@
+{
+ "path": "inspection/checklists.py",
+ "blob": "dcf2e815e7c5e4f6832bb216c82e799b6411e97d",
+ "s": 35,
+ "e": 41,
+ "sig": "def blank_photo_slots() -\u003e list[dict]",
+ "lines": {
+  "0": {
+   "s": 38,
+   "e": 41
+  },
+  "0.0": {
+   "s": 38,
+   "e": 41
+  },
+  "0.0.0": {
+   "s": 38,
+   "e": 41
+  }
+ }
+}

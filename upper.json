@@ -1,0 +1,464 @@
+{
+  "version": "upper-v1",
+  "prompts": "d1287f21bd39",
+  "pr": [
+    {
+      "src": "PR title",
+      "text": "feat(inspection): camera view, Top/Front/Bottom slots and numbered photos"
+    }
+  ],
+  "intro": "This PR adds a live camera view to Take photo, Top/Front/Bottom photo slots on every checklist, and numbered robot photos.",
+  "sources": [
+    {
+      "id": "S1",
+      "name": "PR title",
+      "text": "feat(inspection): camera view, Top/Front/Bottom slots and numbered photos"
+    },
+    {
+      "id": "S2",
+      "name": "PR description",
+      "text": "## Summary\n\n```diff\n Take photo\n-  capture input (phones)\n+  live camera view (camera.js) wherever the browser offers camera access, desktop too\n+  capture input stays as the fallback\n\n photo slots (bundled checklists and blank checklists)\n+  Top, Front, Bottom\n\n robot photos\n+  numbered in upload order\n-  \"Saved.\"\n+  \"Front photo saved.\" / \"Photo 4 saved.\", new thumbnail briefly highlighted\n```\n\nThe slots come from `inspection/library/rcj-templates.json` and `inspection/checklists.py`.\n\nCloses #734\n\n## Evidence\n\nTests added or changed: `inspection/tests/test_inspection_photos.py`, `test_checklists.py`, `test_library.py`, and the browser test `tests/browser/test_inspection_photos.py`.\n\nI did not run them locally for this PR. CI results are on the checks tab.\n\n## Merge Danger\n\n**Door:** two-way\n\nNo migrations. The bundled checklist JSON changes, so a tournament sees the new slots in its copies after \"update from library\".\n\n**Blast Radius:** inspection photos"
+    },
+    {
+      "id": "S3",
+      "name": "commit 56a24f1",
+      "text": "feat(inspection): camera view, Top/Front/Bottom slots and numbered photos\n\nTake photo opens the live camera view of camera.js wherever the browser\noffers camera access, desktop included; the capture input stays the\nfallback. Every bundled checklist and every blank checklist asks for Top,\nFront and Bottom. Each robot photo shows its number in upload order, and\nthe saved message names the photo (\"Front photo saved.\", \"Photo 4 saved.\")\nwhile the new thumbnail is briefly highlighted.\n\nCloses #734"
+    }
+  ],
+  "fns": [
+    {
+      "id": "F1",
+      "file": "inspection/team_views.py",
+      "fn": "PhotoUploadView.post"
+    },
+    {
+      "id": "F2",
+      "file": "inspection/checklists.py",
+      "fn": "blank_photo_slots",
+      "status": "new"
+    },
+    {
+      "id": "F3",
+      "file": "inspection/team_views.py",
+      "fn": "photo_number",
+      "status": "new"
+    },
+    {
+      "id": "F4",
+      "file": "inspection/team_views.py",
+      "fn": "slot_blocks"
+    },
+    {
+      "id": "F5",
+      "file": "inspection/checklists.py",
+      "fn": "create_checklist"
+    },
+    {
+      "id": "F6",
+      "file": "inspection/checklists.py",
+      "fn": "seed_checklist"
+    }
+  ],
+  "misses": [
+    "[inspection/static/js/inspection_form.js:236-240] cites a file the diff does not change",
+    "`undefined` is not in the code",
+    "no citation: \"Check that the capture input still works when the camera permission fa\" — end it with the level-1 entries, diff lines or sources it rests on",
+    "no citation: \"Check that the soccer page still gets `camera.js` before `inspection_f\" — end it with the level-1 entries, diff lines or sources it rests on",
+    "no citation: \"Confirm that every JSON response carries `message`, or the status woul\" — end it with the level-1 entries, diff lines or sources it rests on",
+    "no citation: \"Confirm that no path reads it for a team photo.\" — end it with the level-1 entries, diff lines or sources it rests on",
+    "no citation: \"In short: this PR adds a live camera view to \\\"Take photo\\\", gives every\" — end it with the level-1 entries, diff lines or sources it rests on",
+    "the quote \"Robot photo saved\" is not word for word in the sources or the code"
+  ],
+  "kind": "summary",
+  "summary": {
+    "intro": {
+      "kind": "text",
+      "text": "This PR adds a live camera view to Take photo, Top/Front/Bottom photo slots on every checklist, and numbered robot photos.",
+      "cites": [
+        {
+          "source": "S1"
+        },
+        {
+          "source": "S2"
+        }
+      ]
+    },
+    "sections": [
+      {
+        "kind": "theme",
+        "heading": "Robot photos carry a number and a saved message that names them",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The server now numbers each robot photo by its place among that robot's photos in upload order, the first photo being 1. `slot_blocks` assigns the number to every photo it returns. The new `photo_number` function computes the same number for a single photo by counting the robot's photos up to that photo's `created_at` and `pk`.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 0
+              },
+              {
+                "fn": "F3",
+                "entry": 0
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`PhotoUploadView.post` now looks up the label of the slot the photo was filed under. It builds the saved message from that label or from the photo's number. It then returns the number and the message in the JSON response. Requests that do not ask for JSON get the same message through `messages.success`. The upload view also keeps the asked plan in a variable so that it can read the slot labels from it.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 4
+              },
+              {
+                "fn": "F1",
+                "entry": 7
+              },
+              {
+                "fn": "F1",
+                "entry": 8
+              },
+              {
+                "fn": "F1",
+                "entry": 9
+              },
+              {
+                "fn": "F1",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "the message was the word `Robot` or `Team`, then `photo saved`, then the reduced-copy note. The in-page status text was \"Photo added.\" or \"Photo added (a reduced copy).\"",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 9
+              },
+              {
+                "path": "static/js/inspection_form.js",
+                "start": 236,
+                "end": 240
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "the message reads \"Front photo saved.\" for a slot photo, \"Photo 4 saved.\" for another robot photo, and \"Team photo saved\" for a team photo. The page shows the message from the server as the status text.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 7
+              },
+              {
+                "source": "S2"
+              },
+              {
+                "path": "static/js/inspection_form.js",
+                "start": 236,
+                "end": 240
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "On the page, the photo template draws the number as a badge on the thumbnail, both for the newest photo and for the older ones. The CSS adds the `photo-link` and `photo-num` classes for the badge. After an in-place upload, `addPhoto` builds the new thumbnail with the badge and the `just-saved` class, and it removes that class from the previous thumbnail.",
+            "cites": [
+              {
+                "path": "templates/inspection/_team_photos.html",
+                "start": 16,
+                "end": 20
+              },
+              {
+                "path": "templates/inspection/_team_photos.html",
+                "start": 34,
+                "end": 38
+              },
+              {
+                "path": "static/css/rcj-pages.css",
+                "start": 293,
+                "end": 299
+              },
+              {
+                "path": "static/js/inspection_form.js",
+                "start": 181,
+                "end": 203
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "\"Take photo\" opens the live camera view where the browser allows it",
+        "lines": [
+          {
+            "kind": "before",
+            "text": "\"Take photo\" used the capture input, which is mainly useful on phones.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "`inspection_form.js` opens the camera view of `camera.js` (`RCJCamera.photo`) when `RCJCamera.supported()` is true, on desktop as well. The capture input stays as the fallback when the camera is not supported.",
+            "cites": [
+              {
+                "path": "static/js/inspection_form.js",
+                "start": 260,
+                "end": 275
+              },
+              {
+                "path": "static/js/inspection_form.js",
+                "start": 260,
+                "end": 275
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The team page and the team form now load `camera.js` themselves. The soccer inspection gate no longer lists `js/camera.js` in its `page_scripts`, and its comment says that the page loads it for its photos.",
+            "cites": [
+              {
+                "path": "templates/inspection/team.html",
+                "start": 108,
+                "end": 112
+              },
+              {
+                "path": "templates/inspection/team_form.html",
+                "start": 90,
+                "end": 94
+              },
+              {
+                "path": "soccer/inspection_gate.py",
+                "start": 93,
+                "end": 100
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Every checklist asks for Top, Front and Bottom",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "Three bundled checklists in the library JSON change their photo slots. Two of them replace the single required \"Robot\" slot with required `top`, `front` and `bottom` slots. The `rescue_simulation` checklist had no slots and now gets the same three slots, not required.",
+            "cites": [
+              {
+                "path": "inspection/library/rcj-templates.json",
+                "start": 724,
+                "end": 739
+              },
+              {
+                "path": "inspection/library/rcj-templates.json",
+                "start": 821,
+                "end": 836
+              },
+              {
+                "path": "inspection/library/rcj-templates.json",
+                "start": 916,
+                "end": 936
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "A new function, `blank_photo_slots`, returns the Top, Front and Bottom slots with `required` set to false. `create_checklist` now creates a blank checklist with those slots. `seed_checklist` does the same when it creates a checklist without a library row.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 0
+              },
+              {
+                "fn": "F5",
+                "entry": 3
+              },
+              {
+                "fn": "F6",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "a blank checklist was created without `photo_slots`.",
+            "cites": [
+              {
+                "fn": "F5",
+                "entry": 3
+              },
+              {
+                "fn": "F6",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "a blank checklist offers the three slots, none of them required.",
+            "cites": [
+              {
+                "fn": "F5",
+                "entry": 3
+              },
+              {
+                "fn": "F6",
+                "entry": 2
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "review",
+        "heading": "Review points",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "Check that `photo_number` and the index arithmetic in `slot_blocks` agree. One counts rows with `created_at` less than or equal to the photo's, with `pk` breaking ties. The other counts back from the newest-first list.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 0
+              },
+              {
+                "fn": "F4",
+                "entry": 0
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`slot_label` is only assigned inside the `if robot is not None` branch, and the message reads it only for a robot photo that has a slot. Confirm that no path reads it for a team photo.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 4
+              },
+              {
+                "fn": "F1",
+                "entry": 7
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The status text now comes straight from `data.message`. Confirm that every JSON response the view returns carries `message`.",
+            "cites": [
+              {
+                "path": "static/js/inspection_form.js",
+                "start": 236,
+                "end": 240
+              },
+              {
+                "fn": "F1",
+                "entry": 8
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`camera.js` is now loaded by two templates and has been removed from the soccer `page_scripts`. Check that the soccer page still gets `camera.js` before `inspection_form.js` runs.",
+            "cites": [
+              {
+                "path": "templates/inspection/team.html",
+                "start": 108,
+                "end": 112
+              },
+              {
+                "path": "soccer/inspection_gate.py",
+                "start": 93,
+                "end": 100
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The camera click handler calls `preventDefault` and passes `fallback: \"use Choose a file\"`. Check what a person sees and can still do through the capture input when the camera view cannot start.",
+            "cites": [
+              {
+                "path": "static/js/inspection_form.js",
+                "start": 260,
+                "end": 275
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "other",
+        "heading": "Other changes",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "The PR adds tests for the blank checklist slots, the saved message, the photo number badge and the bundled slots. It also updates the library copy and update test to expect Top, Front and Bottom.",
+            "cites": [
+              {
+                "path": "inspection/tests/test_checklists.py",
+                "start": 6,
+                "end": 40
+              },
+              {
+                "path": "inspection/tests/test_inspection_photos.py",
+                "start": 5,
+                "end": 160
+              },
+              {
+                "path": "inspection/tests/test_library.py",
+                "start": 207,
+                "end": 245
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The PR adds a browser test that opens the camera, takes a photo, and checks the \"Photo 1 saved.\" message and the highlighted thumbnail.",
+            "cites": [
+              {
+                "path": "tests/browser/test_inspection_photos.py",
+                "start": 80,
+                "end": 100
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The header comment of `inspection_form.js` and the comment in `_team_photos.html` describe the camera view and the numbered photos.",
+            "cites": [
+              {
+                "path": "static/js/inspection_form.js",
+                "start": 2,
+                "end": 10
+              },
+              {
+                "path": "templates/inspection/_team_photos.html",
+                "start": 3,
+                "end": 10
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The PR description says the tests were not run locally and that CI results are on the checks tab.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "stats": {
+    "calls": 2,
+    "cached": 0,
+    "frozen": 0,
+    "cost": 0.168796
+  }
+}

@@ -1,0 +1,4 @@
+        photo = form.save(commit=False)
+        today = tournament_today(self.tournament)
+        photo.uploaded_by = request.user
+        photo.photo_date = today

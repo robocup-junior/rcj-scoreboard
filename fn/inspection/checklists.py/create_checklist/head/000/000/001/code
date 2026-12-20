@@ -1,0 +1,1 @@
+        sport = sport or copy_of.sport

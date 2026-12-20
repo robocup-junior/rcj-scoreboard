@@ -1,0 +1,1 @@
+for index, photo in enumerate(photos):

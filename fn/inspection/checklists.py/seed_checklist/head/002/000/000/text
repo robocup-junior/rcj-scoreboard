@@ -1,0 +1,1 @@
+return create ChecklistTemplate, blank_photo_slots()

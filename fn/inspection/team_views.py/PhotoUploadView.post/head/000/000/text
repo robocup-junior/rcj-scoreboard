@@ -1,0 +1,1 @@
+form = PhotoForm(request.POST, request.FILES)

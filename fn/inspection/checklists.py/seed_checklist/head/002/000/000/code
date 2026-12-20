@@ -1,0 +1,7 @@
+    return ChecklistTemplate.objects.create(
+        tournament=tournament,
+        name=_free_name(tournament, name),
+        sport=sport,
+        template_key=template_key,
+        photo_slots=blank_photo_slots(),
+    )
