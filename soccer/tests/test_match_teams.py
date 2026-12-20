@@ -67,7 +67,15 @@ def _the_same_team_twice(stage):
     return MatchFactory(stage=stage, home_team=a, away_team=b), (a, a), "cannot play itself"
 
 
-@pytest.mark.parametrize("case", [_played, _bye, _outside_the_group, _the_same_team_twice])
+def _planned_ahead(stage):
+    a, b = _entered(stage, 2)
+    match, _ = (MatchFactory(stage=stage, home_team=None, away_team=None) for _ in range(2))
+    return match, (a, b), "planned ahead: Generate sets its teams"
+
+
+@pytest.mark.parametrize(
+    "case", [_played, _bye, _outside_the_group, _the_same_team_twice, _planned_ahead]
+)
 def test_a_refused_change_writes_nothing(stage, case):
     match, (home, away), reason = case(stage)
     before = Match.objects.values().get(pk=match.pk)
@@ -232,7 +240,7 @@ def test_teams_see_and_hear_of_a_change_only_on_publish(world, before, after, li
     assert notice.payload["lines"][0].startswith(line)
 
 
-def test_a_result_before_publish_shows_with_the_teams_that_played(world):
+def test_a_result_before_publish_waits_for_publish_with_the_teams(world):
     for team in (world.mine, world.rival, world.third):
         StageEntryFactory(stage=world.stage, team=team)
     match = world.match(1, home_team=world.rival, away_team=world.third)
@@ -243,6 +251,8 @@ def test_a_result_before_publish_shows_with_the_teams_that_played(world):
         (view,) = published_view([Match.objects.get(pk=match.pk)])
         return view.public_home_label, view.home_goals
 
-    assert public_side() == (world.rival.name, None)
     report_match(Match.objects.get(pk=match.pk), 3, 1)
+    assert public_side() == (world.rival.name, None)
+    assert (_listed(world.rival), _listed(world.mine)) == (True, False)  # still to play
+    publish(world, match)
     assert public_side() == (world.mine.name, 3)

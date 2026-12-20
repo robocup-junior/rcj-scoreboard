@@ -232,6 +232,9 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(SCHEDULE_EDIT; capability_league=MatchScheduleView)": {
         "soccer:match_schedule",
     },
+    "CapabilityRequiredMixin(SCHEDULE_EDIT; capability_league=MatchTeamsView)": {
+        "soccer:match_teams",
+    },
     "CapabilityRequiredMixin(SCHEDULE_EDIT)": {
         "tournament:calendar_marks",
         "tournament:calendar_publish_preview",

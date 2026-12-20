@@ -26,6 +26,6 @@
   </ul>
 {% endblock %}
 
-{% block confirm_submit_label %}Delete all {{ match_count }} match{{ match_count|pluralize:"es" }} of {{ stage.name }}{% endblock %}
+{% block confirm_submit_label %}{% if match_count %}Delete all {{ match_count }} match{{ match_count|pluralize:"es" }} of {{ stage.name }}{% else %}Unlock the team list of {{ stage.name }}{% endif %}{% endblock %}
 
 {% block confirm_cancel_url %}{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}{% endblock %}

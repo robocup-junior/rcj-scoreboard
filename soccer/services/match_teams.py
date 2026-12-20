@@ -5,9 +5,9 @@ not paired yet (the pairing fills its rows), the same team on both sides, a team
 active team of the stage (of the match's group, in a group stage), and a stale version.
 Asked first ("Change anyway"): a new team busy at that time (another match, a Rescue run, or a
 calendar item such as its interview), a Swiss rematch, and a knockout side that stops following
-its feeder. The change waits for Publish like every other edit, until the match has a result
-(``soccer.publish.snapshot.published_view``); the referees it gives a conflict of interest are
-unassigned, and changing the teams back does not reassign them.
+its feeder. The change waits for Publish like every other edit, and so does a result the new
+teams play before then (``soccer.publish.snapshot.published_view``); the referees it gives a
+conflict of interest are unassigned, and changing the teams back does not reassign them.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from core.archive import TournamentArchived, lock_tournament
 from core.calendar.busy import holds
 from core.models import StageEntry, Team
 from core.team_events.service import events_overlapping
-from soccer.fixtures.single_elim import RUNNERUP_PREFIX, WINNER_PREFIX
+from soccer.fixtures.single_elim import RUNNERUP_PREFIX, WINNER_PREFIX, is_planned_row, planned_rows
 from soccer.fixtures.swiss import _played_pairs
 from soccer.models import Match
 from soccer.referees.assignments import unassign_conflicted_referees
@@ -58,6 +58,8 @@ def match_refusal(match) -> str | None:
         return f"{match.code} is {status}: only a match still to play can change teams.{reopen}"
     if match.stage_round_id is not None and match.stage_round.paired_at is None:
         return f"Round {match.stage_round.index} is not paired yet: the pairing sets its teams."
+    if is_planned_row(match) and planned_rows(match.stage):
+        return f"{match.stage.name} is a bracket planned ahead: Generate sets its teams."
     return None
 
 
