@@ -633,7 +633,8 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   finishes does run the old code against those columns: a cron `docker exec` job, or a
   `manage.py` command typed by hand. So does a separate worker container, if one runs the same
   image. Their inserts still work, because the skip note is the only new column that cannot be
-  empty, and it has a database default.
+  empty, and it has a database default. Deleting a user also works: on PostgreSQL, 0012 has the
+  database clear the three user links it adds, which the old code doesn't know about.
 - **Assignees:** the drop also deletes who the scheduled job took an overdue enquiry from. To
   give the enquiries nobody has claimed since back to that person, run this in `psql` with
   writes paused, before the revert is deployed:
