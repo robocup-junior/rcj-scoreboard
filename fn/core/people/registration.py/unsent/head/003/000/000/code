@@ -1,0 +1,1 @@
+    return {pk for to, pk in registered.items() if _failed(last.get(to))}

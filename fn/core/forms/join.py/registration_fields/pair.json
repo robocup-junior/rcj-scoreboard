@@ -1,0 +1,59 @@
+{
+ "file": "core/forms/join.py",
+ "fn": "registration_fields",
+ "rule3": "fn",
+ "status": "new",
+ "fallbacks": [],
+ "ruleMisses": [],
+ "added": [
+  61,
+  62,
+  63,
+  64,
+  65,
+  66,
+  67,
+  68,
+  69,
+  70,
+  71,
+  72,
+  73
+ ],
+ "deleted": [],
+ "hunks": [
+  {
+   "os": 13,
+   "oc": 0,
+   "ns": 14,
+   "nc": 1
+  },
+  {
+   "os": 55,
+   "oc": 0,
+   "ns": 57,
+   "nc": 19
+  },
+  {
+   "os": 139,
+   "oc": 0,
+   "ns": 160,
+   "nc": 2
+  },
+  {
+   "os": 182,
+   "oc": 0,
+   "ns": 205,
+   "nc": 1
+  }
+ ],
+ "h2b": {},
+ "p2b": {},
+ "aligned": [],
+ "stats": {
+  "calls": 2,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.015297999999999999
+ }
+}

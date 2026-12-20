@@ -1,0 +1,89 @@
+{
+ "path": "core/mail/volunteer_texts.py",
+ "blob": "5cd8eae533276f669e08fcb15e7695f78d850a06",
+ "s": 163,
+ "e": 179,
+ "sig": "def send_now(row) -\u003e bool",
+ "lines": {
+  "0": {
+   "s": 169,
+   "e": 170,
+   "deltaCode": "if not row.to_email:"
+  },
+  "0.0": {
+   "s": 169,
+   "e": 170,
+   "deltaCode": "if not row.to_email:"
+  },
+  "0.0.0": {
+   "s": 169,
+   "e": 170,
+   "deltaCode": "if not row.to_email:"
+  },
+  "1": {
+   "s": 171,
+   "e": 173,
+   "deltaCode": "row.status, row.claimed_at, row.attempt…"
+  },
+  "1.0": {
+   "s": 171,
+   "e": 173,
+   "deltaCode": "row.status, row.claimed_at, row.attempt…"
+  },
+  "1.0.0": {
+   "s": 171,
+   "e": 173,
+   "deltaCode": "row.status, row.claimed_at, row.attempt…"
+  },
+  "2": {
+   "s": 174,
+   "e": 176,
+   "deltaCode": "send_outbound_email(row)…"
+  },
+  "2.0": {
+   "s": 174,
+   "e": 174,
+   "deltaCode": "send_outbound_email(row)"
+  },
+  "2.0.0": {
+   "s": 174,
+   "e": 174,
+   "deltaCode": "send_outbound_email(row)"
+  },
+  "2.1": {
+   "s": 175,
+   "e": 176,
+   "deltaCode": "if row.status != OutboundEmail.Status.S…"
+  },
+  "2.1.0": {
+   "s": 175,
+   "e": 176,
+   "deltaCode": "if row.status != OutboundEmail.Status.S…"
+  },
+  "3": {
+   "s": 177,
+   "e": 179,
+   "deltaCode": "row.sent_at = timezone.now()…"
+  },
+  "3.0": {
+   "s": 177,
+   "e": 178,
+   "deltaCode": "row.sent_at = timezone.now()…"
+  },
+  "3.0.0": {
+   "s": 177,
+   "e": 178,
+   "deltaCode": "row.sent_at = timezone.now()…"
+  },
+  "3.1": {
+   "s": 179,
+   "e": 179,
+   "deltaCode": "return True"
+  },
+  "3.1.0": {
+   "s": 179,
+   "e": 179,
+   "deltaCode": "return True"
+  }
+ }
+}

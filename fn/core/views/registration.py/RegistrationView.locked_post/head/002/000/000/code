@@ -1,0 +1,2 @@
+            files = request.session.get(self.file_key, {})
+            download_id = post.get("download_id")

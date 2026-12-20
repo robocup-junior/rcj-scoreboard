@@ -1,0 +1,2 @@
+        # A host's snapshot skips reviewer rows, but a host may hold one.
+        from documents.models import Reviewer

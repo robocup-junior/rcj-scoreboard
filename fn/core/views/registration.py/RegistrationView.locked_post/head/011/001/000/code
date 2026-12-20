@@ -1,0 +1,3 @@
+            report = _report(
+                request, f"{name} got the e-mail.", f"The e-mail to {name} could not be sent."
+            )

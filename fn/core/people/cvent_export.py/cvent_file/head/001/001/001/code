@@ -1,0 +1,19 @@
+        writer.writerow(
+            [
+                csv_safe(person.last_name),
+                csv_safe(person.first_name),
+                csv_safe(address(person)),
+                "",
+                REGISTRATION_TYPE,
+                ORGANIZATION_TYPE,
+                person_league(person),
+                CVENT_COUNTRY.get(code, person.country.name) if code else "",
+                "",
+                "",
+                REPRESENTATIVE,
+                f"{applied:%Y-%m-%d}",
+                name,
+                f"{modified:%Y-%m-%d %H:%M:%S}",
+                CVENT_STATUS[row.state],
+            ]
+        )

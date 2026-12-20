@@ -1,0 +1,37 @@
+{
+ "file": "core/people/cvent_export.py",
+ "fn": "cvent_league",
+ "rule3": "fn",
+ "status": "new",
+ "fallbacks": [],
+ "ruleMisses": [
+  "head P2: line 3 (\"return league from _SUBLEAGUES, _LEAGUE…\") says \"return\", but the code under it does not return here (a return inside a callback does not count)"
+ ],
+ "added": [
+  82,
+  83,
+  84,
+  85,
+  86,
+  87,
+  88,
+  89,
+  90,
+  91,
+  92,
+  93,
+  94,
+  95
+ ],
+ "deleted": [],
+ "hunks": [],
+ "h2b": {},
+ "p2b": {},
+ "aligned": [],
+ "stats": {
+  "calls": 5,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.063172
+ }
+}

@@ -1,0 +1,2 @@
+        requested = {row.person.pk for row in rows if row.state == State.REQUESTED}
+        downloads = []

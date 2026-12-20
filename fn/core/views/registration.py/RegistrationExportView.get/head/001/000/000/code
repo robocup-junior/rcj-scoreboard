@@ -1,0 +1,1 @@
+        if download_id not in files or files[download_id] is not None:

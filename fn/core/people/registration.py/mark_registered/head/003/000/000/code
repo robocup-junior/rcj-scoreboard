@@ -1,0 +1,3 @@
+        case.state, case.registered_at, case.registered_by = State.REGISTERED, timezone.now(), by
+        case.save()
+        _send_on_commit(person, then)

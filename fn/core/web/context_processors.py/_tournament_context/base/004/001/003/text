@@ -1,0 +1,1 @@
+ctx[role_label] = join(Referee if is_referee, labels)

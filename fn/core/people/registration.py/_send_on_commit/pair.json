@@ -1,0 +1,33 @@
+{
+ "file": "core/people/registration.py",
+ "fn": "_send_on_commit",
+ "rule3": "fn",
+ "status": "new",
+ "fallbacks": [],
+ "ruleMisses": [],
+ "added": [
+  235,
+  236,
+  237,
+  238,
+  239,
+  240,
+  241,
+  242,
+  243,
+  244,
+  245,
+  246
+ ],
+ "deleted": [],
+ "hunks": [],
+ "h2b": {},
+ "p2b": {},
+ "aligned": [],
+ "stats": {
+  "calls": 1,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.009262
+ }
+}

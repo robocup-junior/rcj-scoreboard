@@ -1,0 +1,1 @@
+report = _report(request, success msg, failure msg)

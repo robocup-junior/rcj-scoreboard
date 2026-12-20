@@ -1,0 +1,4 @@
+        name, content, ids = cvent_file(self.tournament)
+        files[download_id] = {"ids": ids, "name": name}
+        request.session[self.file_key] = files
+        response = HttpResponse(content, content_type="text/csv; charset=utf-8")

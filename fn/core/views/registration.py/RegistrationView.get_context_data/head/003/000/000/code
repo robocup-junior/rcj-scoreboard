@@ -1,0 +1,10 @@
+        return super().get_context_data(
+            download_id=download_id,
+            downloads=downloads,
+            rows=[(row, person_league(row.person)) for row in rows],
+            unsent=unsent(tournament, rows),
+            open_count=len(open_ids),
+            symposium=list(symposium_people(tournament)),
+            addable=[(p.pk, p.full_name) for p in not_asking(tournament)],
+            **kwargs,
+        )

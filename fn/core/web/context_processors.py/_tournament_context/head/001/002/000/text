@@ -1,0 +1,1 @@
+if !snapshot.has_role_in_sport(league.league_type):

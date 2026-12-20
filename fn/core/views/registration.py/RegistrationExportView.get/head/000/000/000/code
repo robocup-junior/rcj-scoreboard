@@ -1,0 +1,2 @@
+        download_id = request.GET.get("download_id") or self.reserve_download()
+        files = request.session.get(self.file_key, {})

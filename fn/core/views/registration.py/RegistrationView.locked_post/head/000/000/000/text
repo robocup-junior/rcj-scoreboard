@@ -1,0 +1,1 @@
+back = redirect(safe_next_url or registration url)

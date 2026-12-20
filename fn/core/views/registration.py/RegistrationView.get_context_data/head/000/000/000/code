@@ -1,0 +1,4 @@
+        tournament = self.tournament
+        download_id = self.reserve_download()
+        rows = case_rows(tournament)
+        open_ids = {row.person.pk for row in rows if row.state != State.REGISTERED}

@@ -1,0 +1,1 @@
+    normalized = re.sub(r"\s+", " ", re.sub(r"\s*-\s*", " - ", rest)).strip()

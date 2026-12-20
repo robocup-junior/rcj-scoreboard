@@ -1,0 +1,8 @@
+    # Junior execs (who open Roles) and the case workers of Cvent registration
+    # (``core.people.registration.works_cases``) exist only in an international tournament: one
+    # query there answers both, none elsewhere.
+    seats = (
+        international_seats(user, tournament_id)
+        if approval_mode == ApprovalMode.INTERNATIONAL
+        else frozenset()
+    )

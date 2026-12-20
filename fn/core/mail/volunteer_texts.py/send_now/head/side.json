@@ -1,0 +1,24 @@
+{
+ "path": "core/mail/volunteer_texts.py",
+ "blob": "068cbd28edbdb3f075ff99b8583ec6b989c096a3",
+ "s": 165,
+ "e": 168,
+ "sig": "def send_now(row) -\u003e bool",
+ "lines": {
+  "0": {
+   "s": 168,
+   "e": 168,
+   "deltaCode": "return claim(row) and send_claimed(row)"
+  },
+  "0.0": {
+   "s": 168,
+   "e": 168,
+   "deltaCode": "return claim(row) and send_claimed(row)"
+  },
+  "0.0.0": {
+   "s": 168,
+   "e": 168,
+   "deltaCode": "return claim(row) and send_claimed(row)"
+  }
+ }
+}

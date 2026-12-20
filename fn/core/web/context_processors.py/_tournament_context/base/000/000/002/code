@@ -1,0 +1,8 @@
+    # Derived from rows already fetched; only a region admin costs an extra query.
+    # Mirrors the site/region-admin branch of ``core.scopes.staff_snapshot``.
+    is_tournament_region_admin = (
+        is_region_admin
+        and RegionAdmin.objects.filter(
+            user=user, region__in=Tournament.objects.filter(slug=slug).values("region")
+        ).exists()
+    )

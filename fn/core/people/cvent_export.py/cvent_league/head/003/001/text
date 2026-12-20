@@ -1,0 +1,1 @@
+for _LEAGUES, return NO_LEAGUE - league if pattern matches

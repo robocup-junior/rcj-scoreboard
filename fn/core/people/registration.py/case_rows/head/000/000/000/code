@@ -1,0 +1,1 @@
+    people = needing(tournament).select_related("user", "registration__added_by")

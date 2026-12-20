@@ -1,0 +1,1 @@
+    elif is_referee and not ctx.get("role_label"):

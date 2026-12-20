@@ -1,0 +1,1 @@
+on_commit send_claimed(mail) if claimed

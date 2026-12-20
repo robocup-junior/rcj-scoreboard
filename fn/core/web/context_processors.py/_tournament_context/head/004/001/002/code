@@ -1,0 +1,4 @@
+    elif labels := snapshot.role_labels(
+        # Each role by the name it has here (organizers may rename the built-in ones).
+        role_names(slug) if snapshot.grants or snapshot.reviewed_sports else None
+    ):

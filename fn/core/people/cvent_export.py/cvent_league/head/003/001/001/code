@@ -1,0 +1,2 @@
+        if pattern.match(normalized):
+            return f"{NO_LEAGUE} - {league}"

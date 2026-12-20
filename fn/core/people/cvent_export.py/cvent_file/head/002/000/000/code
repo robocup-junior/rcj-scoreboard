@@ -1,0 +1,1 @@
+    content = ("\ufeff" + out.getvalue()).encode("utf-8")

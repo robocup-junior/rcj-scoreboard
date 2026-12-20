@@ -1,0 +1,1 @@
+        people = people.exclude(registration__state=State.REGISTERED)

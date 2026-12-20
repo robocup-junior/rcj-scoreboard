@@ -1,0 +1,1 @@
+mark_registered(person, request.user, report)

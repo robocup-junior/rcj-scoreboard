@@ -1,0 +1,8 @@
+    mail = volunteer_mail(
+        person.tournament,
+        MailTemplate.Purpose.CVENT_REGISTERED,
+        to=address(person),
+        applicant=person,
+    )
+    claimed = claim(mail)
+    transaction.on_commit(lambda: then(claimed and send_claimed(mail)))

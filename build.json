@@ -1,0 +1,844 @@
+{
+ "engine": "pseudo-v3",
+ "binary": "f7469947b0fc",
+ "model": "sonnet",
+ "prompts": "445b17582110",
+ "rule3": "fn",
+ "base": "cea031d6b1f00bd18726c0bae1be7e0f5a260418",
+ "head": "44e56ff014fe622ef1e81e4b0ab39576410aed42",
+ "pr": {
+  "host": "github.com",
+  "owner": "robocup-junior",
+  "repo": "rcj-scoreboard",
+  "number": 724,
+  "title": "feat(people): Cvent registration support for volunteers",
+  "body": "Builds [Shape 7](https://prehistoriq.com/robocup-junior/rcj-scoreboard/shapes/7): Cvent registration for volunteers of an international tournament. Cvent is RoboCup's registration system. Accepted volunteers can get a RoboCup registration there, which the slot manager enters from a CSV file. Until now the old volunteer manager (VMS) exported that file.\n\nStacked on #722 (`feat/volunteer-onsite`). This branch contains #722 up to dc08b47.\n\nRefs #611\nSee #681, which would send the file to the slot manager automatically. In this PR a person downloads it and sends it.\n\n## From the form to a registration\n\n1. On the volunteer form a volunteer answers \"Do you need help with your RoboCup registration?\".\n2. Once accepted, they are on the page People → Cvent registration (`/t/\u003cslug\u003e/people/registration/`), and their own checklist shows the step \"Cvent system registration\".\n3. Someone on the international side downloads the Cvent file, uploads it to Cvent or sends it to the slot manager, and records that on the page.\n4. When the slot manager reports a person as done, that person is marked registered. They get a message, and their checklist step is done.\n\n## Changes\n\n- Only international tournaments have this. Their volunteer form gets a card \"RoboCup registration\" with the registration question and \"Will you attend the RoboCup Symposium?\". The symposium answer is only information: it changes no access or status.\n- The page's main list holds a case for each accepted volunteer who asked, or whom the international side added. A case has the state requested, sent or registered. The list shows each person's league, country and symposium answer. An accepted volunteer who did not ask can be added, and removed again while their case is still requested.\n- A second card, \"RoboCup Symposium\", lists and counts everyone who answered yes to the symposium question, whether or not they asked for registration help. People not accepted yet show their application status.\n- \"Download CSV\" gives the file for Cvent: everyone on the list who is not registered yet, in the 15 columns of the VMS export. Downloading changes no state. The user's session remembers who was in the file and when it was downloaded.\n- The button \"Uploaded to Cvent / sent to the slot manager\" marks as sent the people in that downloaded file whose case is still requested. Pressed before any download, it says \"Download the Cvent file first.\" and records nothing. People added after the download stay requested, and the page says that someone was added since.\n- \"Mark registered\" applies to one person and at once sends them the message \"Registered in Cvent\". Its text is editable under Messages → Templates. For someone who is registered already, the page says so and sends nothing.\n- When the tournament is archived, the case stays as a tournament record and the volunteer's symposium answer is blanked. When a volunteer retracts their application, the case is deleted with it. The audit log masks the symposium answer, and the Activity page can filter changes to `core.RegistrationCase` by the volunteer's referee.\n- Only the international side can use the page: the members of the tournament's junior execs group and of its international approvers groups (`works_cases` in `core/people/registration.py`, checked by `CventCasesGate`). Everyone else gets a 403 on the page, the download and the buttons, and does not see the sidebar link. This includes the LOC (the local organizing committee), organizers and anyone with `tournament.volunteers.manage`.\n- An accepted volunteer who opens another sport's join link sees the form with their stored Cvent answers, so sending it unchanged keeps them on the list.\n- One migration: `core/migrations/0010_registration.py`. The two new columns on `core_person` default to false in the database, so the previous release can still add people after a rollback. `docs/deploy.md` has notes for this release, including how to drop the table and columns before deploying a revert.\n\n## Open questions\n\n- Should the file hold every accepted volunteer on the list who is not registered yet? That is what this PR does (option A on the shape). Margaux and Christian were asked in the shape's thread yh5i7t86jw.\n- Should the symposium question stay a plain yes/no that changes nothing? Margaux and Christian were asked in thread qt9nxn7e2k. Changing it is a small change.\n\n## Judgment calls\n\n- The form says \"RoboCup registration\", not \"event registration\", because the project glossary bans \"event\".\n- The \"Registered in Cvent\" template is created in every tournament, regular ones included, like the other volunteer message templates.\n- The built-in privacy notice does not name Cvent (F4 of the earlier review). The owner decided this because only this tournament uses Cvent and Cvent will be retired. `docs/data-protection.md` documents the transfer to Cvent.\n- The CSV's Representative is `junior_execs@lists.robocup.org`, because a tournament has no contact address. Team Name and Company are empty.\n- RoboCup League: if the person's roles name one league and no other sport, that league in the VMS spelling. Otherwise, if they have exactly one sport, that sport. Otherwise \"RoboCupJunior\". Country names use the spellings the VMS used for Cvent, such as USA, Czechia and Türkiye.\n- Uploaded On is when the person applied, or the export time for someone without an application date. Last Modified is the case's last change, or the export time.\n\n## Checks\n\nAll test runs used `PG=1` through `remote-test.sh` on the test box (Postgres), at b3bc1df unless a line names a3e10cb.\n\n- `ruff check`, `ruff format --check` and `scripts/check_file_size.py`: pass.\n- `--manage makemigrations --check --dry-run`: no changes detected.\n- Full suite, the script's default run without `tests/browser`: 10831 passed, 4 skipped.\n- Browser tests (`tests/browser`): 344 passed. `test_inspection_settings.py::test_one_block_per_league_with_the_drawn_table` errored in that run and passed when run alone; it opens no page this PR touches.\n- `test_a_join_link_keeps_an_accepted_volunteers_answers` failed before the join-link fix (2 failed) and passes now. `core/tests/test_registration.py` with the join tests (`test_join_views.py`, `test_join_summary.py`, `test_join_existing_referee.py`, `test_join_link_discipline_boundary.py`, `test_default_join_links.py`): 132 passed.\n- a3e10cb fixes the two nits from the last review: the sidebar link uses the Cvent page's own rule (`works_cases`), and `CVENT_STATUS` no longer maps registered cases, which the file never holds. There, `ruff`, `ruff format --check` and `check_file_size` pass, and `test_registration.py`, `test_sidebar.py`, `test_onsite.py`, `test_access_matrix.py` and `test_volunteer_form.py`: 145 passed.\n",
+  "url": "https://github.com/robocup-junior/rcj-scoreboard/pull/724",
+  "state": "open"
+ },
+ "functions": [
+  {
+   "name": "RegistrationView.locked_post",
+   "file": "core/views/registration.py",
+   "status": "new",
+   "changed": 54
+  },
+  {
+   "name": "cvent_file",
+   "file": "core/people/cvent_export.py",
+   "status": "new",
+   "changed": 36
+  },
+  {
+   "name": "RegistrationView.get_context_data",
+   "file": "core/views/registration.py",
+   "status": "new",
+   "changed": 30
+  },
+  {
+   "name": "mark_registered",
+   "file": "core/people/registration.py",
+   "status": "new",
+   "changed": 17
+  },
+  {
+   "name": "send_now",
+   "file": "core/mail/volunteer_texts.py",
+   "status": "changed",
+   "changed": 15
+  },
+  {
+   "name": "unsent",
+   "file": "core/people/registration.py",
+   "status": "new",
+   "changed": 15
+  },
+  {
+   "name": "_tournament_context",
+   "file": "core/web/context_processors.py",
+   "status": "changed",
+   "changed": 15
+  },
+  {
+   "name": "cvent_league",
+   "file": "core/people/cvent_export.py",
+   "status": "new",
+   "changed": 14
+  },
+  {
+   "name": "registration_fields",
+   "file": "core/forms/join.py",
+   "status": "new",
+   "changed": 13
+  },
+  {
+   "name": "install",
+   "file": "core/migrations/0011_registration.py",
+   "status": "new",
+   "changed": 13
+  },
+  {
+   "name": "case_rows",
+   "file": "core/people/registration.py",
+   "status": "new",
+   "changed": 13
+  },
+  {
+   "name": "confirm_sent",
+   "file": "core/people/registration.py",
+   "status": "new",
+   "changed": 13
+  },
+  {
+   "name": "_send_on_commit",
+   "file": "core/people/registration.py",
+   "status": "new",
+   "changed": 12
+  },
+  {
+   "name": "RegistrationExportView.get",
+   "file": "core/views/registration.py",
+   "status": "new",
+   "changed": 12
+  },
+  {
+   "name": "claim",
+   "file": "core/mail/volunteer_texts.py",
+   "status": "new",
+   "changed": 11
+  }
+ ],
+ "skipped": [
+  {
+   "name": "test_the_file_has_the_slot_managers_columns",
+   "file": "core/tests/test_registration.py",
+   "status": "new",
+   "changed": 30,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_confirming_sends_only_the_people_in_the_downloaded_file",
+   "file": "core/tests/test_registration.py",
+   "status": "new",
+   "changed": 28,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_only_the_international_side_works_the_cases",
+   "file": "core/tests/test_registration.py",
+   "status": "new",
+   "changed": 25,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_join_link_keeps_an_accepted_volunteers_answers",
+   "file": "core/tests/test_registration.py",
+   "status": "new",
+   "changed": 23,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_failed_registered_mail_can_be_sent_again_once",
+   "file": "core/tests/test_registration.py",
+   "status": "new",
+   "changed": 21,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_previous_release_deletes_only_the_departing_volunteers_case",
+   "file": "core/tests/test_registration.py",
+   "status": "new",
+   "changed": 21,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_form_asks_only_an_international_tournaments_volunteers",
+   "file": "core/tests/test_registration.py",
+   "status": "new",
+   "changed": 20,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_pre_registration_archive_forgets_the_symposium_answer_only_without_consent",
+   "file": "core/tests/test_consent_retention.py",
+   "status": "new",
+   "changed": 17,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_international_approver",
+   "file": "core/tests/test_archive_lock.py",
+   "status": "new",
+   "changed": 16,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_marking_registered_sends_the_saved_text_once",
+   "file": "core/tests/test_registration.py",
+   "status": "new",
+   "changed": 16,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_two_clicks_at_once_register_and_send_once",
+   "file": "core/tests/test_registration.py",
+   "status": "new",
+   "changed": 16,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_file_lists_accepted_volunteers_who_need_it_and_are_not_registered",
+   "file": "core/tests/test_registration.py",
+   "status": "new",
+   "changed": 15,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_league_names_take_cvents_form",
+   "file": "core/tests/test_registration.py",
+   "status": "new",
+   "changed": 14,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_an_added_volunteer_comes_off_again_until_the_file_was_sent",
+   "file": "core/tests/test_registration.py",
+   "status": "new",
+   "changed": 14,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_checklist_step_shows_for_who_asked_or_was_added",
+   "file": "core/tests/test_registration.py",
+   "status": "new",
+   "changed": 14,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_private_case_workers_gain_only_registration_access",
+   "file": "core/tests/test_registration.py",
+   "status": "new",
+   "changed": 13,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_sidebar_asks_the_approval_groups_once",
+   "file": "core/tests/test_registration.py",
+   "status": "new",
+   "changed": 13,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_sidebar_links_the_page_for_the_international_side_only",
+   "file": "core/tests/test_registration.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_recording_before_any_download_sends_nobody",
+   "file": "core/tests/test_registration.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_in_group",
+   "file": "core/tests/test_registration.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_download_from_page",
+   "file": "core/tests/test_registration.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_volunteer_with_roles_in_two_sports_has_no_one_league",
+   "file": "core/tests/test_registration.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_regular_tournament_records_nothing",
+   "file": "core/tests/test_registration.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_private_case_work_is_hidden_from_an_unrelated_user",
+   "file": "core/tests/test_registration.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "tour",
+   "file": "core/tests/test_registration.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_every_symposium_answer_is_counted",
+   "file": "core/tests/test_registration.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_only_someone_on_the_list_can_be_marked_registered",
+   "file": "core/tests/test_registration.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "intl_user",
+   "file": "core/tests/test_registration.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_download",
+   "file": "core/tests/test_registration.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_junior_exec",
+   "file": "core/tests/access_matrix_declarations/people.py",
+   "status": "deleted",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "junior_exec",
+   "file": "core/tests/access_matrix_declarations/vocabulary.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_route_on_an_archived_tournament",
+   "file": "core/tests/test_archive_lock.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "intl",
+   "file": "core/tests/test_registration.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_manages_some_sport",
+   "file": "core/tests/access_matrix_declarations/people.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_manages_role_sport",
+   "file": "core/tests/access_matrix_declarations/people.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_accepted",
+   "file": "core/tests/test_registration.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_url",
+   "file": "core/tests/test_registration.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_file",
+   "file": "core/tests/test_registration.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_rows",
+   "file": "core/tests/test_registration.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_steps",
+   "file": "core/tests/test_registration.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_assert_blanked",
+   "file": "core/tests/test_consent_retention.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "suspend",
+   "file": "core/migrations/_archive_guards.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "leagues_and_sports",
+   "file": "core/people/registration.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "resend_registered",
+   "file": "core/people/registration.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "mail_failed",
+   "file": "core/people/registration.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "CventCasesGate.reserve_download",
+   "file": "core/views/registration.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "international_seats",
+   "file": "core/people/registration.py",
+   "status": "new",
+   "changed": 10,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_cvent",
+   "file": "core/people/checklist.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "person_league",
+   "file": "core/people/cvent_export.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "not_asking",
+   "file": "core/people/registration.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_report",
+   "file": "core/views/registration.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "people_links",
+   "file": "core/web/context_processors.py",
+   "status": "changed",
+   "changed": 9,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "send_claimed",
+   "file": "core/mail/volunteer_texts.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "symposium_people",
+   "file": "core/people/registration.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "CaseRow.removable",
+   "file": "core/people/registration.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "needing",
+   "file": "core/people/registration.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "remove",
+   "file": "core/migrations/0011_registration.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "add",
+   "file": "core/people/registration.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "remove",
+   "file": "core/people/registration.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_registered_mails",
+   "file": "core/people/registration.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_international_memberships",
+   "file": "core/people/registration.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "case_of",
+   "file": "core/people/registration.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_int",
+   "file": "core/views/registration.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "install_delete_actions",
+   "file": "core/migrations/0011_registration.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "restore",
+   "file": "core/migrations/_archive_guards.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "on_international_side",
+   "file": "core/people/registration.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "works_cases",
+   "file": "core/people/registration.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "state_of",
+   "file": "core/people/registration.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "CaseRow.added_by",
+   "file": "core/people/registration.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_failed",
+   "file": "core/people/registration.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "JoinView.get_initial",
+   "file": "core/views/join.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "CventCasesGate.ensure_visible",
+   "file": "core/views/registration.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VolunteerForm.__init__",
+   "file": "core/forms/join.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "file_name",
+   "file": "core/people/cvent_export.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "offered",
+   "file": "core/people/registration.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "asked_or_added",
+   "file": "core/people/registration.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "CaseRow.state",
+   "file": "core/people/registration.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "CventCasesGate._works_cases",
+   "file": "core/views/registration.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "CventCasesGate.file_key",
+   "file": "core/views/registration.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "checklist",
+   "file": "core/people/checklist.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RegistrationCase.__str__",
+   "file": "core/people/registration_models.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "CventCasesGate.has_required_role",
+   "file": "core/views/registration.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  }
+ ],
+ "outside": [
+  {
+   "file": "core/activity/tags.py",
+   "lines": 1
+  },
+  {
+   "file": "core/forms/join.py",
+   "lines": 3
+  },
+  {
+   "file": "core/mail/models.py",
+   "lines": 1
+  },
+  {
+   "file": "core/mail/texts.py",
+   "lines": 8
+  },
+  {
+   "file": "core/mail/volunteer_texts.py",
+   "lines": 6
+  },
+  {
+   "file": "core/migrations/0011_registration.py",
+   "lines": 54
+  },
+  {
+   "file": "core/migrations/_archive_guards.py",
+   "lines": 4
+  },
+  {
+   "file": "core/models/__init__.py",
+   "lines": 5
+  },
+  {
+   "file": "core/people/applications.py",
+   "lines": 2
+  },
+  {
+   "file": "core/people/checklist.py",
+   "lines": 12
+  },
+  {
+   "file": "core/people/cvent_export.py",
+   "lines": 74
+  },
+  {
+   "file": "core/people/models.py",
+   "lines": 15
+  },
+  {
+   "file": "core/people/registration.py",
+   "lines": 30
+  },
+  {
+   "file": "core/people/registration_models.py",
+   "lines": 40
+  },
+  {
+   "file": "core/people/retention.py",
+   "lines": 10
+  },
+  {
+   "file": "core/people/retract.py",
+   "lines": 5
+  },
+  {
+   "file": "core/setup/tournament_export.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tests/access_matrix_declarations/people.py",
+   "lines": 2
+  },
+  {
+   "file": "core/tests/access_matrix_declarations/registration.py",
+   "lines": 15
+  },
+  {
+   "file": "core/tests/access_matrix_declarations/vocabulary.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tests/test_archive_lock.py",
+   "lines": 9
+  },
+  {
+   "file": "core/tests/test_audit_migrations.py",
+   "lines": 3
+  },
+  {
+   "file": "core/tests/test_consent_retention.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tests/test_no_db_only.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tests/test_registration.py",
+   "lines": 40
+  },
+  {
+   "file": "core/tests/test_volunteer_mail_texts.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tournament_urls.py",
+   "lines": 7
+  },
+  {
+   "file": "core/views/join.py",
+   "lines": 2
+  },
+  {
+   "file": "core/views/registration.py",
+   "lines": 41
+  },
+  {
+   "file": "core/web/context_processors.py",
+   "lines": 5
+  },
+  {
+   "file": "core/web/nav_sections.py",
+   "lines": 1
+  },
+  {
+   "file": "tests/test_urls.py",
+   "lines": 6
+  }
+ ],
+ "unsupported": [
+  {
+   "file": "docs/GLOSSARY.md",
+   "lines": 3
+  },
+  {
+   "file": "docs/data-protection.md",
+   "lines": 28
+  },
+  {
+   "file": "docs/deploy.md",
+   "lines": 21
+  },
+  {
+   "file": "templates/people/_application_cards.html",
+   "lines": 8
+  },
+  {
+   "file": "templates/people/registration.html",
+   "lines": 112
+  }
+ ],
+ "calls": 67,
+ "cached": 25,
+ "frozen": 0,
+ "cost": 1.3812719999999998,
+ "created": "2026-12-20T01:36:07Z"
+}

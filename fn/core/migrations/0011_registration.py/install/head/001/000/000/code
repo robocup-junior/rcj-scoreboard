@@ -1,0 +1,9 @@
+        editor.execute(f"""
+            CREATE FUNCTION core_archive_symposium() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                {CLEAR}
+                RETURN NULL;
+            END;
+            $$
+        """)
+        editor.execute(f"{TRIGGER} EXECUTE FUNCTION core_archive_symposium()")

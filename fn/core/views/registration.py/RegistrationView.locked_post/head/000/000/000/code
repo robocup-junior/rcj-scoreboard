@@ -1,0 +1,4 @@
+        tournament = self.tournament
+        post = request.POST
+        action = post.get("action")
+        back = redirect(safe_next_url(request) or self.url("tournament:registration"))

@@ -1,0 +1,6 @@
+    last = dict(
+        _registered_mails(tournament)
+        .filter(to_email__in=registered)
+        .order_by("created_at", "id")
+        .values_list("to_email", "status")
+    )

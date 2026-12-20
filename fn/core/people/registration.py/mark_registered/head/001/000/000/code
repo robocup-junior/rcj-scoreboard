@@ -1,0 +1,3 @@
+        Person.objects.select_for_update().get(pk=person.pk)
+        case = RegistrationCase.objects.filter(person=person).first()
+        case = case or RegistrationCase(person=person)

@@ -1,0 +1,1 @@
+ctx = nav ctx(ApprovalMode, snapshot, tournament_id, opens_roles_page)

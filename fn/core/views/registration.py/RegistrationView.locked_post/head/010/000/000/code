@@ -1,0 +1,5 @@
+            report = _report(
+                request,
+                f"{name} is registered and got the e-mail.",
+                f"{name} is registered, but the e-mail could not be sent. Use Send again.",
+            )

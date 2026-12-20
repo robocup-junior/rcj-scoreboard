@@ -1,0 +1,1 @@
+ctx = nav ctx, approval_mode, tournament_id  # ApprovalMode, opens_roles_page, snapshot, is_junior_exec

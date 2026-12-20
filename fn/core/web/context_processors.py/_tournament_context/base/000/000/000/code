@@ -1,0 +1,31 @@
+    # One query for the caller's membership, how volunteers apply and how they are approved, and
+    # whether anything is on site.
+    tournament_id, membership_role, people_source, approval_mode, *on_site = (
+        Tournament.objects.filter(slug=slug)
+        .annotate(
+            membership_role=Subquery(
+                TournamentMembership.objects.filter(user=user, tournament=OuterRef("pk")).values(
+                    "role"
+                )[:1]
+            )
+        )
+        .values_list(
+            "pk",
+            "membership_role",
+            "people_source",
+            "approval_mode",
+            "checkin_enabled",
+            "vouchers_enabled",
+            "asks_dietary",
+        )
+        .first()
+    ) or (None, None, None, None)
+    leagues = list(
+        League.objects.filter(tournament__slug=slug)
+        .order_by("order", "name")
+        .select_related("inspection_setup")
+        .annotate(nav_team_count=Count("teams"))
+        .prefetch_related(STAGES_PREFETCH)
+    )
+    current_league = crumbs.find_league(match, leagues)
+    sport_filter = _shared_page_sport(request, match, current_league)

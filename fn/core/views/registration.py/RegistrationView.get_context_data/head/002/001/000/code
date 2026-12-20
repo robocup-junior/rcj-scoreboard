@@ -1,0 +1,10 @@
+            in_file = set(downloaded["ids"])
+            downloads.append(
+                {
+                    "download_id": key,
+                    "name": downloaded["name"],
+                    "file_count": len(in_file),
+                    "file_requested": len(in_file & requested),
+                    "file_changed": not open_ids <= in_file,
+                }
+            )

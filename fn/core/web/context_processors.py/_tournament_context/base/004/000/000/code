@@ -1,0 +1,4 @@
+    ctx["nav_quick_results"] = Cap.RESULTS_ENTER in ctx["nav_soccer_caps"] and (
+        ctx["nav_low_role"] or ctx["nav_has_soccer"]
+    )
+    ctx["nav_in_sport_tree"] = any(group.current for group in ctx["nav_sports"])

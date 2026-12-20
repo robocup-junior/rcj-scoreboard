@@ -1,0 +1,4 @@
+        person, case = row.person, row.case
+        applied = timezone.localtime(person.applied_at, zone) if person.applied_at else now
+        modified = timezone.localtime(case.updated_at, zone) if case else now
+        code = person.country.code

@@ -1,0 +1,3 @@
+        person = Person.objects.filter(
+            tournament=tournament, status=Person.Status.APPROVED, pk=_int(post.get("person"))
+        ).first()

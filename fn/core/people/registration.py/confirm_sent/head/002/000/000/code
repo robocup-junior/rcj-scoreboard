@@ -1,0 +1,1 @@
+        case = case_of(person) or RegistrationCase(person=person)

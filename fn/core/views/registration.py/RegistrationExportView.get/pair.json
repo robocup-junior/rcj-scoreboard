@@ -1,0 +1,33 @@
+{
+ "file": "core/views/registration.py",
+ "fn": "RegistrationExportView.get",
+ "rule3": "fn",
+ "status": "new",
+ "fallbacks": [],
+ "ruleMisses": [],
+ "added": [
+  189,
+  190,
+  191,
+  192,
+  193,
+  194,
+  195,
+  196,
+  197,
+  198,
+  199,
+  200
+ ],
+ "deleted": [],
+ "hunks": [],
+ "h2b": {},
+ "p2b": {},
+ "aligned": [],
+ "stats": {
+  "calls": 4,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.047978
+ }
+}

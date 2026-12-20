@@ -1,0 +1,1 @@
+rest = _PREFIX.sub("", name.strip()).strip()

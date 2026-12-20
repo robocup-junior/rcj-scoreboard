@@ -1,0 +1,4 @@
+    zone = ZoneInfo(tournament.timezone)
+    now = timezone.localtime(timezone=zone)
+    name = file_name(now)
+    out = io.StringIO()

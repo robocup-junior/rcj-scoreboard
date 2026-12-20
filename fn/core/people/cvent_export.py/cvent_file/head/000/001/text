@@ -1,0 +1,1 @@
+rows = case_rows(tournament, open_only=True)

@@ -1,0 +1,3 @@
+    writer = csv.writer(out, quoting=csv.QUOTE_ALL, lineterminator="\r\n")
+    writer.writerow(HEADERS)
+    rows = case_rows(tournament, open_only=True)

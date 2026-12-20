@@ -1,0 +1,1 @@
+    for league, pattern in _SUBLEAGUES.items():

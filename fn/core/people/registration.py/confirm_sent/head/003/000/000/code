@@ -1,0 +1,3 @@
+        case.state, case.sent_at, case.sent_by = State.SENT, now, by
+        case.save()
+        changed += 1

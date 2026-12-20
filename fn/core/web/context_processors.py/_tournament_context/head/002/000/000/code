@@ -1,0 +1,4 @@
+    # Rows are deleted when emptied, but check the value so a stray empty row never badges.
+    saved = preferences(request, slug)
+    filtered_lists = {key for key, value in saved.items() if value and key != PINS}
+    is_referee = is_linked_referee(user, slug)

@@ -1,0 +1,1 @@
+if not row.to_email: return False

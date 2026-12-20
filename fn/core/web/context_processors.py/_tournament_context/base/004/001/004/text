@@ -1,0 +1,1 @@
+else if is_referee and !ctx.role_label:

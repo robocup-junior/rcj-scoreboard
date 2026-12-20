@@ -1,0 +1,1092 @@
+{
+  "version": "upper-v1",
+  "prompts": "d1287f21bd39",
+  "pr": [
+    {
+      "src": "PR title",
+      "text": "feat(people): Cvent registration support for volunteers"
+    }
+  ],
+  "intro": "The PR adds Cvent registration for international-tournament volunteers: two form questions, a case page for the international side, a CSV file and a confirmation e-mail.",
+  "sources": [
+    {
+      "id": "S1",
+      "name": "PR title",
+      "text": "feat(people): Cvent registration support for volunteers"
+    },
+    {
+      "id": "S2",
+      "name": "PR description",
+      "text": "Builds [Shape 7](https://prehistoriq.com/robocup-junior/rcj-scoreboard/shapes/7): Cvent registration for volunteers of an international tournament. Cvent is RoboCup's registration system. Accepted volunteers can get a RoboCup registration there, which the slot manager enters from a CSV file. Until now the old volunteer manager (VMS) exported that file.\n\nStacked on #722 (`feat/volunteer-onsite`). This branch contains #722 up to dc08b47.\n\nRefs #611\nSee #681, which would send the file to the slot manager automatically. In this PR a person downloads it and sends it.\n\n## From the form to a registration\n\n1. On the volunteer form a volunteer answers \"Do you need help with your RoboCup registration?\".\n2. Once accepted, they are on the page People → Cvent registration (`/t/\u003cslug\u003e/people/registration/`), and their own checklist shows the step \"Cvent system registration\".\n3. Someone on the international side downloads the Cvent file, uploads it to Cvent or sends it to the slot manager, and records that on the page.\n4. When the slot manager reports a person as done, that person is marked registered. They get a message, and their checklist step is done.\n\n## Changes\n\n- Only international tournaments have this. Their volunteer form gets a card \"RoboCup registration\" with the registration question and \"Will you attend the RoboCup Symposium?\". The symposium answer is only information: it changes no access or status.\n- The page's main list holds a case for each accepted volunteer who asked, or whom the international side added. A case has the state requested, sent or registered. The list shows each person's league, country and symposium answer. An accepted volunteer who did not ask can be added, and removed again while their case is still requested.\n- A second card, \"RoboCup Symposium\", lists and counts everyone who answered yes to the symposium question, whether or not they asked for registration help. People not accepted yet show their application status.\n- \"Download CSV\" gives the file for Cvent: everyone on the list who is not registered yet, in the 15 columns of the VMS export. Downloading changes no state. The user's session remembers who was in the file and when it was downloaded.\n- The button \"Uploaded to Cvent / sent to the slot manager\" marks as sent the people in that downloaded file whose case is still requested. Pressed before any download, it says \"Download the Cvent file first.\" and records nothing. People added after the download stay requested, and the page says that someone was added since.\n- \"Mark registered\" applies to one person and at once sends them the message \"Registered in Cvent\". Its text is editable under Messages → Templates. For someone who is registered already, the page says so and sends nothing.\n- When the tournament is archived, the case stays as a tournament record and the volunteer's symposium answer is blanked. When a volunteer retracts their application, the case is deleted with it. The audit log masks the symposium answer, and the Activity page can filter changes to `core.RegistrationCase` by the volunteer's referee.\n- Only the international side can use the page: the members of the tournament's junior execs group and of its international approvers groups (`works_cases` in `core/people/registration.py`, checked by `CventCasesGate`). Everyone else gets a 403 on the page, the download and the buttons, and does not see the sidebar link. This includes the LOC (the local organizing committee), organizers and anyone with `tournament.volunteers.manage`.\n- An accepted volunteer who opens another sport's join link sees the form with their stored Cvent answers, so sending it unchanged keeps them on the list.\n- One migration: `core/migrations/0010_registration.py`. The two new columns on `core_person` default to false in the database, so the previous release can still add people after a rollback. `docs/deploy.md` has notes for this release, including how to drop the table and columns before deploying a revert.\n\n#"
+    },
+    {
+      "id": "S3",
+      "name": "commit 128ca1a",
+      "text": "fix(registration): preserve the dietary archive trigger when SQLite rebuilds the person table"
+    },
+    {
+      "id": "S4",
+      "name": "commit cfd87d2",
+      "text": "fix(registration): install deletion and archive rules with Cvent cases"
+    },
+    {
+      "id": "S5",
+      "name": "commit 0ad3134",
+      "text": "fix(registration): classify Cvent registrations for the tournament export\n\nmain's export test wants every tournament model in the export or in LEFT_OUT with a reason. A Cvent registration case is personal data."
+    },
+    {
+      "id": "S6",
+      "name": "commit e8218ba",
+      "text": "fix(registration): clear symposium attendance on legacy archives"
+    },
+    {
+      "id": "S7",
+      "name": "commit 9918660",
+      "text": "fix(registration): preserve Cvent cases across a rollback\n\nMirror Django’s deletion rules in PostgreSQL so the previous release can remove an application or staff account without dropping unrelated cases and answers."
+    },
+    {
+      "id": "S8",
+      "name": "commit 121e8e2",
+      "text": "perf(nav): one approval-group query for the sidebar\n\nThe sidebar asked the approval groups twice per page: is_junior_exec for the Roles link and\nworks_cases for Cvent registration. international_seats now returns the kinds of the groups\nthrough which the user is on the international side in one query, and the context processor\nanswers both questions from it.\n\nThe new test pins that one query against core_approvalgroupmember, not the sidebar's total\nquery count, so unrelated sidebar changes don't break it."
+    },
+    {
+      "id": "S9",
+      "name": "commit 2d6faf9",
+      "text": "fix(registration): lock the person when marking registered, and send the e-mail again after a failed send\n\nmark_registered now locks the Person row, reads the case again under the lock and returns\nearly when it is registered already. The \"Registered in Cvent\" e-mail is saved claimed in\nthe same transaction and sent from transaction.on_commit, so the send holds no lock and a\nrolled-back registration leaves no mail behind. Two calls on stale copies of the same person\nnow register and send once; before, both read the cached case and both sent.\n\nTwo POSTs to the registration page were already serialized by the tournament lock\n(TournamentLockedPostMixin), so this matters for callers of mark_registered outside the\nview; the function is safe on its own now.\n\nA registered row whose last \"Registered in Cvent\" e-mail did not go out (failed, dropped,\nor none went to the person's address) shows \"E-mail not sent\" and a Send again button. It\ngoes through volunteer_mail and the same claim-then-send path as send_now, so every try is in\nthe e-mail send log, and takes the same lock: a second click finds the first one's mail on its\nway and sends nothing. send_now is split into claim and send_claimed for this; its own\nbehaviour is unchanged."
+    },
+    {
+      "id": "S10",
+      "name": "commit 3b789fd",
+      "text": "fix(registration): don't present the volunteer picker's caption as a label\n\nThe picker's caption on the Cvent registration page was a \u003clabel\u003e that named no control.\nAdding for=\"registration-person\" would not fix that: the picklist tag puts that id on its\nwrapper, a \u003cdiv role=\"radiogroup\"\u003e, and the for attribute of a label must point at a\nlabelable form control (input, select, textarea, button and the like). A label pointing at\na div is invalid HTML and still labels nothing.\n\nThe picker already has its accessible name: label=\"Volunteer\" names the radiogroup and\npopover=\"Volunteer\" names the button that opens it. So the caption is now a\n\u003cdiv class=\"form-label\"\u003e, as above the picker on the badge preview page, and nothing\nclaims to be a label it isn't."
+    },
+    {
+      "id": "S11",
+      "name": "commit 6f09ab6",
+      "text": "fix: the Cvent leagues come from the roles alone, now that roles hold no league limits"
+    },
+    {
+      "id": "S12",
+      "name": "commit 0268e08",
+      "text": "fix(registration): date the Cvent step in the tournament's time zone, as the other steps"
+    },
+    {
+      "id": "S13",
+      "name": "commit fb571b8",
+      "text": "docs(people): explain the Cvent revert notes to a newcomer\n\nSay what the release tracks, which migrate applies the revert migration, and which\nrows and columns it drops, as a separate reviewer asked."
+    },
+    {
+      "id": "S14",
+      "name": "commit ebed784",
+      "text": "docs(people): go back from the Cvent release by rolling forward\n\nThe deploy notes for the Cvent release told the operator to run `migrate core 0009_onsite` by\nhand before a revert. AGENTS.md allows one way back: a revert PR that restores the old code and\nadds a migration, which the deploy's `migrate` runs. The notes now describe that migration and\nsay why a revert needs it. Django deletes a person's case in Python, and the foreign key in the\ndatabase has no `ON DELETE`, so while the table is there the old code cannot delete a person who\nhas a case.\n\nThe new test in core/tests/test_registration.py deletes such a person with the old Person model:\nit fails while the table is there and goes through once core is back at `0009_onsite`."
+    },
+    {
+      "id": "S15",
+      "name": "commit f3d05ff",
+      "text": "fix(cvent): match confirmations to downloads and let approvers work private events"
+    },
+    {
+      "id": "S16",
+      "name": "commit a3e10cb",
+      "text": "refactor(people): act on the last review's two nits\n\n- The sidebar link to the Cvent registration page uses the page's own rule (works_cases) on the approval mode it already loaded, so a regular tournament still needs no lookup.\n- Drop the Confirmed entry from CVENT_STATUS: the file lists only open cases."
+    },
+    {
+      "id": "S17",
+      "name": "commit b3bc1df",
+      "text": "fix(people): a join link keeps an accepted volunteer's Cvent answers\n\nAn accepted volunteer who followed another sport's join link saw the two Cvent boxes unticked, and sending the form saved both as no. The person then dropped off the Cvent list. The join form now starts the boxes from the stored answers.\n\nThe registration page also loses a second, always-true check around the Mark registered button."
+    },
+    {
+      "id": "S18",
+      "name": "commit 98b5456",
+      "text": "refactor(people): act on the final review of the Cvent registration page\n\n- Drop a test that repeated the no-download rule, the unused CaseRow.state_label and a guard that never changed the result.\n- Keep the state pill on one line.\n- Share the junior-exec access-matrix predicate in vocabulary.py.\n- docs/deploy.md: how to go back from migration 0010 before reverting."
+    },
+    {
+      "id": "S19",
+      "name": "commit 494d1c5",
+      "text": "fix(people): give the Cvent answer columns a database default\n\nThe previous release does not know registration_support and symposium_attending. With a database default it can still add people after a rollback, as docs/deploy.md asks for new NOT NULL columns."
+    },
+    {
+      "id": "S20",
+      "name": "commit 15ca240",
+      "text": "fix(people): Cvent registration review fixes\n\n- The record button stays usable after a download; the server still refuses it without one.\n- A volunteer with roles in two sports gets no single league in the Cvent file.\n- An added case stays removable after the adding account is deleted.\n- The access matrix states the real rule for the junior execs.\n- Docs say the international side adds volunteers; drop unused joins."
+    },
+    {
+      "id": "S21",
+      "name": "commit 9b0f2d1",
+      "text": "test(people): only the international side sees the Cvent registration sidebar link"
+    },
+    {
+      "id": "S22",
+      "name": "commit 6480149",
+      "text": "test: classify the Cvent routes for the archive lock\n\nThe registration page is LOCKED and its file READ_ONLY. No matrix world caller may write the page now that only the international side works the cases, so the lock's sanity check writes as an international approver of an international tournament (OWN_WRITERS)."
+    },
+    {
+      "id": "S23",
+      "name": "comment added in _tournament_context",
+      "text": "Junior execs (who open Roles) and the case workers of Cvent registration\n(``core.people.registration.works_cases``) exist only in an international tournament: one\nquery there answers both, none elsewhere.",
+      "fn": "core/web/context_processors.py\u0000_tournament_context"
+    }
+  ],
+  "fns": [
+    {
+      "id": "F1",
+      "file": "core/views/registration.py",
+      "fn": "RegistrationView.locked_post",
+      "status": "new"
+    },
+    {
+      "id": "F2",
+      "file": "core/people/cvent_export.py",
+      "fn": "cvent_file",
+      "status": "new"
+    },
+    {
+      "id": "F3",
+      "file": "core/views/registration.py",
+      "fn": "RegistrationView.get_context_data",
+      "status": "new"
+    },
+    {
+      "id": "F4",
+      "file": "core/people/registration.py",
+      "fn": "mark_registered",
+      "status": "new"
+    },
+    {
+      "id": "F5",
+      "file": "core/mail/volunteer_texts.py",
+      "fn": "send_now"
+    },
+    {
+      "id": "F6",
+      "file": "core/people/registration.py",
+      "fn": "unsent",
+      "status": "new"
+    },
+    {
+      "id": "F7",
+      "file": "core/web/context_processors.py",
+      "fn": "_tournament_context"
+    },
+    {
+      "id": "F8",
+      "file": "core/people/cvent_export.py",
+      "fn": "cvent_league",
+      "status": "new"
+    },
+    {
+      "id": "F9",
+      "file": "core/forms/join.py",
+      "fn": "registration_fields",
+      "status": "new"
+    },
+    {
+      "id": "F10",
+      "file": "core/migrations/0011_registration.py",
+      "fn": "install",
+      "status": "new"
+    },
+    {
+      "id": "F11",
+      "file": "core/people/registration.py",
+      "fn": "case_rows",
+      "status": "new"
+    },
+    {
+      "id": "F12",
+      "file": "core/people/registration.py",
+      "fn": "confirm_sent",
+      "status": "new"
+    },
+    {
+      "id": "F13",
+      "file": "core/people/registration.py",
+      "fn": "_send_on_commit",
+      "status": "new"
+    },
+    {
+      "id": "F14",
+      "file": "core/views/registration.py",
+      "fn": "RegistrationExportView.get",
+      "status": "new"
+    },
+    {
+      "id": "F15",
+      "file": "core/mail/volunteer_texts.py",
+      "fn": "claim",
+      "status": "new"
+    }
+  ],
+  "misses": [
+    "no citation: \"In short: the PR adds Cvent registration for volunteers of internation\" — end it with the level-1 entries, diff lines or sources it rests on",
+    "these changed level-1 entries are cited nowhere: F12#5 — cite them in a section or list them under Other changes"
+  ],
+  "kind": "summary",
+  "summary": {
+    "intro": {
+      "kind": "text",
+      "text": "The PR adds Cvent registration for international-tournament volunteers: two form questions, a case page for the international side, a CSV file and a confirmation e-mail.",
+      "cites": [
+        {
+          "source": "S1"
+        },
+        {
+          "source": "S2"
+        }
+      ]
+    },
+    "sections": [
+      {
+        "kind": "theme",
+        "heading": "International volunteer forms ask two registration questions",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "An international tournament's volunteer form now has a card \"RoboCup registration\" with two checkboxes, `registration_support` and `symposium_attending`. `registration_fields` builds them as checkbox fields from the two new `Person` columns.",
+            "cites": [
+              {
+                "fn": "F9",
+                "entry": 0
+              },
+              {
+                "fn": "F9",
+                "entry": 1
+              },
+              {
+                "path": "core/forms/join.py",
+                "start": 55,
+                "end": 75
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The form adds them only when `registration_offered` is true for the tournament. The two fields are added to the card list, and the template shows the card only when `registration_support` is in the form.",
+            "cites": [
+              {
+                "path": "core/forms/join.py",
+                "start": 158,
+                "end": 210
+              },
+              {
+                "path": "templates/people/_application_cards.html",
+                "start": 41,
+                "end": 50
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "an accepted volunteer who opened another sport's join link saw both boxes unticked, and sending the form saved both as no.",
+            "cites": [
+              {
+                "source": "S17"
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "the join form's initial values come from the stored `registration_support` and `symposium_attending` answers.",
+            "cites": [
+              {
+                "path": "core/views/join.py",
+                "start": 242,
+                "end": 248
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The authors say the symposium answer \"is only information: it changes no access or status.\"",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The case page lists people, builds the file and records it as sent",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "`case_rows` lists the accepted volunteers who asked or were added, with their case, and can limit the list to people not yet registered.",
+            "cites": [
+              {
+                "fn": "F11",
+                "entry": 0
+              },
+              {
+                "fn": "F11",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The page's `get_context_data` reserves a download id and builds the rows. It also builds one summary for each earlier download kept in the session, and warns when someone joined the list after that download.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 0
+              },
+              {
+                "fn": "F3",
+                "entry": 1
+              },
+              {
+                "fn": "F3",
+                "entry": 2
+              },
+              {
+                "fn": "F3",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`RegistrationExportView.get` checks that the download id is known and not yet filled. If the link is expired it shows an error and redirects to the page. Otherwise it returns the CSV.",
+            "cites": [
+              {
+                "fn": "F14",
+                "entry": 0
+              },
+              {
+                "fn": "F14",
+                "entry": 1
+              },
+              {
+                "fn": "F14",
+                "entry": 2
+              },
+              {
+                "fn": "F14",
+                "entry": 3
+              },
+              {
+                "fn": "F14",
+                "entry": 4
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`cvent_file` writes the header and one row per open case, with every cell quoted. It returns the file name, the UTF-8 bytes with a byte-order mark, and the people's primary keys.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 0
+              },
+              {
+                "fn": "F2",
+                "entry": 1
+              },
+              {
+                "fn": "F2",
+                "entry": 2
+              },
+              {
+                "fn": "F2",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`cvent_league` turns a league name into Cvent's form, for example `RoboCupJunior - Rescue League - Line`.",
+            "cites": [
+              {
+                "fn": "F8",
+                "entry": 0
+              },
+              {
+                "fn": "F8",
+                "entry": 1
+              },
+              {
+                "fn": "F8",
+                "entry": 2
+              },
+              {
+                "fn": "F8",
+                "entry": 3
+              },
+              {
+                "fn": "F8",
+                "entry": 4
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "nothing in this codebase produced the Cvent file. The authors say \"Until now the old volunteer manager (VMS) exported that file.\"",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "the page offers \"Download CSV\", and downloading changes no case.",
+            "cites": [
+              {
+                "source": "S2"
+              },
+              {
+                "fn": "F2",
+                "entry": 0
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The \"sent\" action works on the downloaded file only. `locked_post` refuses it with \"Download the Cvent file first.\" when the id has no stored download. Otherwise it calls `confirm_sent` with that file's people.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 0
+              },
+              {
+                "fn": "F1",
+                "entry": 1
+              },
+              {
+                "fn": "F1",
+                "entry": 2
+              },
+              {
+                "fn": "F1",
+                "entry": 3
+              },
+              {
+                "fn": "F1",
+                "entry": 4
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`confirm_sent` marks a person sent only when their case is still requested, and it returns how many people it changed.",
+            "cites": [
+              {
+                "fn": "F12",
+                "entry": 0
+              },
+              {
+                "fn": "F12",
+                "entry": 1
+              },
+              {
+                "fn": "F12",
+                "entry": 2
+              },
+              {
+                "fn": "F12",
+                "entry": 3
+              },
+              {
+                "fn": "F12",
+                "entry": 4
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The other buttons find an accepted volunteer of the tournament. They then add the person, remove them, mark them registered, or send the e-mail again.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 5
+              },
+              {
+                "fn": "F1",
+                "entry": 6
+              },
+              {
+                "fn": "F1",
+                "entry": 7
+              },
+              {
+                "fn": "F1",
+                "entry": 8
+              },
+              {
+                "fn": "F1",
+                "entry": 9
+              },
+              {
+                "fn": "F1",
+                "entry": 10
+              },
+              {
+                "fn": "F1",
+                "entry": 11
+              },
+              {
+                "fn": "F1",
+                "entry": 12
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Marking someone registered sends one e-mail, and a failed one can be resent",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "`mark_registered` locks the `Person` row, reads the case again, and returns `False` when it is already registered. Otherwise it saves the case as registered and returns `True`.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 0
+              },
+              {
+                "fn": "F4",
+                "entry": 1
+              },
+              {
+                "fn": "F4",
+                "entry": 2
+              },
+              {
+                "fn": "F4",
+                "entry": 3
+              },
+              {
+                "fn": "F4",
+                "entry": 4
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`_send_on_commit` saves the \"Registered in Cvent\" e-mail as claimed inside the transaction and sends it from `transaction.on_commit`.",
+            "cites": [
+              {
+                "fn": "F13",
+                "entry": 0
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The authors state this reason: \"Two calls on stale copies of the same person now register and send once; before, both read the cached case and both sent.\"",
+            "cites": [
+              {
+                "source": "S9"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "To make this possible, `send_now` was split into `claim` and `send_claimed`.",
+            "cites": [
+              {
+                "fn": "F5",
+                "entry": 0
+              },
+              {
+                "fn": "F5",
+                "entry": 1
+              },
+              {
+                "fn": "F5",
+                "entry": 2
+              },
+              {
+                "fn": "F5",
+                "entry": 3
+              },
+              {
+                "fn": "F5",
+                "entry": 4
+              },
+              {
+                "fn": "F15",
+                "entry": 0
+              },
+              {
+                "fn": "F15",
+                "entry": 1
+              },
+              {
+                "fn": "F15",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "`send_now` checked the address, marked the row as sending, sent it, and saved the sent time in one function.",
+            "cites": [
+              {
+                "fn": "F5",
+                "entry": 0
+              },
+              {
+                "fn": "F5",
+                "entry": 1
+              },
+              {
+                "fn": "F5",
+                "entry": 2
+              },
+              {
+                "fn": "F5",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "`send_now` is `claim(row) and send_claimed(row)`, and `claim` returns `False` when the row has no address.",
+            "cites": [
+              {
+                "fn": "F5",
+                "entry": 4
+              },
+              {
+                "fn": "F15",
+                "entry": 0
+              },
+              {
+                "fn": "F15",
+                "entry": 1
+              },
+              {
+                "fn": "F15",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`unsent` finds registered people whose last \"Registered in Cvent\" e-mail did not go out, using one query. The page then shows \"E-mail not sent\" and a Send again button. The resend takes the same lock, so a second click finds the first mail on its way and sends nothing.",
+            "cites": [
+              {
+                "fn": "F6",
+                "entry": 0
+              },
+              {
+                "fn": "F6",
+                "entry": 1
+              },
+              {
+                "fn": "F6",
+                "entry": 2
+              },
+              {
+                "fn": "F6",
+                "entry": 3
+              },
+              {
+                "source": "S9"
+              },
+              {
+                "path": "templates/people/registration.html",
+                "start": 50,
+                "end": 70
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Only the international side opens the page and sees its sidebar link",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "`works_cases` is true for an international tournament when the user is in a junior execs group or an international approvers group. `CventCasesGate` uses it for the page and the file.",
+            "cites": [
+              {
+                "path": "core/people/registration.py",
+                "start": 49,
+                "end": 85
+              },
+              {
+                "path": "core/views/registration.py",
+                "start": 50,
+                "end": 85
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The sidebar link shows when the user has any international seat.",
+            "cites": [
+              {
+                "path": "core/web/context_processors.py",
+                "start": 236,
+                "end": 240
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "the sidebar asked `is_junior_exec` as a separate lookup, only when the seat did not already open Roles.",
+            "cites": [
+              {
+                "fn": "F7",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "`international_seats` returns the group kinds in one query. The Roles link and the Cvent link are both answered from it.",
+            "cites": [
+              {
+                "fn": "F7",
+                "entry": 3
+              },
+              {
+                "path": "core/people/registration.py",
+                "start": 49,
+                "end": 64
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The authors give this reason: \"The sidebar asked the approval groups twice per page\".",
+            "cites": [
+              {
+                "source": "S8"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Archiving, retracting, the audit log and the migration",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The migration adds `registration_support` and `symposium_attending` with a database default of false. It also adds the `RegistrationCase` table and the \"Registered in Cvent\" mail purpose.",
+            "cites": [
+              {
+                "path": "core/migrations/0011_registration.py",
+                "start": 1,
+                "end": 91
+              },
+              {
+                "path": "core/people/registration_models.py",
+                "start": 1,
+                "end": 50
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "It installs the `core_archive_symposium` trigger. On archive, the trigger sets the symposium answer to false for people without `retain_data_at`. PostgreSQL gets a trigger function and SQLite gets a trigger body.",
+            "cites": [
+              {
+                "fn": "F10",
+                "entry": 0
+              },
+              {
+                "fn": "F10",
+                "entry": 1
+              },
+              {
+                "fn": "F10",
+                "entry": 2
+              },
+              {
+                "fn": "F10",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The authors say a case \"stays as a tournament record and the volunteer's symposium answer is blanked.\" In code, `symposium_attending` joins the `BLANK` list and the audit mask list. `core.RegistrationCase` is added to the retract deletion set.",
+            "cites": [
+              {
+                "source": "S2"
+              },
+              {
+                "path": "core/people/retention.py",
+                "start": 46,
+                "end": 50
+              },
+              {
+                "path": "core/models/__init__.py",
+                "start": 370,
+                "end": 375
+              },
+              {
+                "path": "core/people/retract.py",
+                "start": 51,
+                "end": 55
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "review",
+        "heading": "Review points",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "The description names `core/migrations/0010_registration.py`, but the diff adds `0011_registration.py` depending on `0010_onsite`. Check that the description, the docs and the tests (for example the `0010_onsite` reference in the rollback test) agree.",
+            "cites": [
+              {
+                "source": "S2"
+              },
+              {
+                "path": "core/migrations/0011_registration.py",
+                "start": 1,
+                "end": 91
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`_int` in `core/views/registration.py` is written `except TypeError, ValueError:` without parentheses. Check the project's Python version accepts it.",
+            "cites": [
+              {
+                "path": "core/views/registration.py",
+                "start": 30,
+                "end": 35
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`unsent` orders mails by `created_at` ascending and builds a dict so the last one wins. `mail_failed` orders descending and takes the first. Check both pick the same \"last\" mail.",
+            "cites": [
+              {
+                "fn": "F6",
+                "entry": 2
+              },
+              {
+                "path": "core/people/registration.py",
+                "start": 255,
+                "end": 290
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The migration's SQLite helpers drop and recreate triggers around the table rebuilds. The PostgreSQL delete rules come from `set_delete_actions`. Check that reversal restores both archive triggers.",
+            "cites": [
+              {
+                "fn": "F10",
+                "entry": 0
+              },
+              {
+                "fn": "F10",
+                "entry": 1
+              },
+              {
+                "fn": "F10",
+                "entry": 2
+              },
+              {
+                "fn": "F10",
+                "entry": 3
+              },
+              {
+                "path": "core/migrations/_archive_guards.py",
+                "start": 1,
+                "end": 22
+              },
+              {
+                "path": "core/migrations/0011_registration.py",
+                "start": 11,
+                "end": 17
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`reserve_download` keeps at most 20 stored downloads in the session and drops the oldest. Check that an old confirmation link after that gives the \"Download the Cvent file first.\" error rather than a wrong record.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 1
+              },
+              {
+                "fn": "F1",
+                "entry": 2
+              },
+              {
+                "path": "core/views/registration.py",
+                "start": 75,
+                "end": 90
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "other",
+        "heading": "Other changes",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "A new `Cvent registration` step on the volunteer checklist shows only for people who asked or were added, and reads \"Registered on …\" once done.",
+            "cites": [
+              {
+                "path": "core/people/checklist.py",
+                "start": 96,
+                "end": 135
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The default text for the \"Registered in Cvent\" mail, and its purpose in the volunteer mail log.",
+            "cites": [
+              {
+                "path": "core/mail/texts.py",
+                "start": 98,
+                "end": 110
+              },
+              {
+                "path": "core/mail/models.py",
+                "start": 397,
+                "end": 400
+              },
+              {
+                "path": "core/mail/volunteer_texts.py",
+                "start": 47,
+                "end": 50
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The new routes `registration/` and `registration/export/`, and the `tournament:registration` nav section prefix.",
+            "cites": [
+              {
+                "path": "core/tournament_urls.py",
+                "start": 389,
+                "end": 398
+              },
+              {
+                "path": "core/web/nav_sections.py",
+                "start": 93,
+                "end": 96
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`core.RegistrationCase` is registered for the audit log, the Activity tags, and the tournament export (classified as personal data).",
+            "cites": [
+              {
+                "path": "core/models/__init__.py",
+                "start": 330,
+                "end": 334
+              },
+              {
+                "path": "core/activity/tags.py",
+                "start": 226,
+                "end": 230
+              },
+              {
+                "path": "core/setup/tournament_export.py",
+                "start": 185,
+                "end": 189
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`registration_support` and `symposium_attending` are added to `DETAILS`.",
+            "cites": [
+              {
+                "path": "core/people/applications.py",
+                "start": 489,
+                "end": 494
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Docs cover the glossary, data protection and the deploy notes for reverting the release.",
+            "cites": [
+              {
+                "path": "docs/GLOSSARY.md",
+                "start": 87,
+                "end": 92
+              },
+              {
+                "path": "docs/data-protection.md",
+                "start": 305,
+                "end": 326
+              },
+              {
+                "path": "docs/deploy.md",
+                "start": 174,
+                "end": 196
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Tests: a new `core/tests/test_registration.py`, an access-matrix declaration with a shared `junior_exec` predicate, and archive-lock classification with an international-approver writer. They also cover consent retention, the audit-migration exemption, the writer map and the gate list.",
+            "cites": [
+              {
+                "path": "core/tests/test_registration.py",
+                "start": 1,
+                "end": 512
+              },
+              {
+                "path": "core/tests/access_matrix_declarations/registration.py",
+                "start": 1,
+                "end": 19
+              },
+              {
+                "path": "core/tests/access_matrix_declarations/vocabulary.py",
+                "start": 56,
+                "end": 62
+              },
+              {
+                "path": "core/tests/test_archive_lock.py",
+                "start": 699,
+                "end": 720
+              },
+              {
+                "path": "core/tests/test_consent_retention.py",
+                "start": 135,
+                "end": 155
+              },
+              {
+                "path": "core/tests/test_audit_migrations.py",
+                "start": 19,
+                "end": 25
+              },
+              {
+                "path": "core/tests/test_no_db_only.py",
+                "start": 64,
+                "end": 67
+              },
+              {
+                "path": "tests/test_urls.py",
+                "start": 40,
+                "end": 45
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "stats": {
+    "calls": 2,
+    "cached": 0,
+    "frozen": 0,
+    "cost": 0.485298
+  }
+}

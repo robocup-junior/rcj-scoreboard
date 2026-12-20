@@ -1,0 +1,1 @@
+    for person in needing(tournament).filter(pk__in=person_ids).select_related("registration"):

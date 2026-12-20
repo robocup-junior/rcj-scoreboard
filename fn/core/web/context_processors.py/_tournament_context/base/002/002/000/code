@@ -1,0 +1,4 @@
+    # The badge counts what Volunteer applications lists.
+    application_count = (
+        decidable_count(user, slug, snapshot) if Cap.STAFF_GRANT in snapshot.caps() else 0
+    )

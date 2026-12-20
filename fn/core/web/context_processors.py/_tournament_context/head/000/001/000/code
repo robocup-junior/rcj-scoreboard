@@ -1,0 +1,6 @@
+    snapshot = staff_snapshot(
+        user,
+        slug=slug,
+        is_admin=user.is_superuser or is_tournament_region_admin,
+        membership_role=membership_role,
+    )

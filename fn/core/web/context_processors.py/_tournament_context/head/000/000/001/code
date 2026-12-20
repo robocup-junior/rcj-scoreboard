@@ -1,0 +1,2 @@
+    section = resolve_section(getattr(match, "view_name", None), sport_filter)
+    section_key = section.key if section else None

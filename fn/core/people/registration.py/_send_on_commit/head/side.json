@@ -1,0 +1,21 @@
+{
+ "path": "core/people/registration.py",
+ "blob": "b0ccc96d2eecab14e0e6056aa2d194a095aada54",
+ "s": 235,
+ "e": 246,
+ "sig": "def _send_on_commit(person, then) -\u003e None",
+ "lines": {
+  "0": {
+   "s": 239,
+   "e": 246
+  },
+  "0.0": {
+   "s": 239,
+   "e": 246
+  },
+  "0.0.0": {
+   "s": 239,
+   "e": 246
+  }
+ }
+}

@@ -1,0 +1,3 @@
+    row.status, row.claimed_at, row.attempts = OutboundEmail.Status.SENDING, timezone.now(), 1
+    row.save()
+    row.record_event("queued")

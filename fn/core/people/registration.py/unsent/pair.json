@@ -1,0 +1,36 @@
+{
+ "file": "core/people/registration.py",
+ "fn": "unsent",
+ "rule3": "fn",
+ "status": "new",
+ "fallbacks": [],
+ "ruleMisses": [],
+ "added": [
+  276,
+  277,
+  278,
+  279,
+  280,
+  281,
+  282,
+  283,
+  284,
+  285,
+  286,
+  287,
+  288,
+  289,
+  290
+ ],
+ "deleted": [],
+ "hunks": [],
+ "h2b": {},
+ "p2b": {},
+ "aligned": [],
+ "stats": {
+  "calls": 6,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.061114
+ }
+}

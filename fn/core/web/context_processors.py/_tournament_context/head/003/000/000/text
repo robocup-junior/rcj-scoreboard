@@ -1,0 +1,1 @@
+seats = international_seats if INTERNATIONAL

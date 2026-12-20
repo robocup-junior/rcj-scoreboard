@@ -1,0 +1,10 @@
+    return {
+        "registration_support": Person._meta.get_field("registration_support").formfield(
+            label="Do you need help with your RoboCup registration?",
+            help_text="Free registration may be available for accepted volunteers.",
+            **box,
+        ),
+        "symposium_attending": Person._meta.get_field("symposium_attending").formfield(
+            label="Will you attend the RoboCup Symposium?", help_text="", **box
+        ),
+    }

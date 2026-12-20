@@ -1,0 +1,6 @@
+    people = people.prefetch_related(
+        Prefetch(
+            "assignments",
+            queryset=RoleAssignment.objects.select_related("role__league"),
+        )
+    )

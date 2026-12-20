@@ -1,0 +1,4 @@
+            downloaded = files.pop(download_id)
+            request.session[self.file_key] = files
+            changed = confirm_sent(tournament, downloaded["ids"], request.user)
+            noun = "volunteer" if changed == 1 else "volunteers"

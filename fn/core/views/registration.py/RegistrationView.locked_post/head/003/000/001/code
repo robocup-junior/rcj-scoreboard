@@ -1,0 +1,1 @@
+            messages.success(request, f"Recorded {changed} {noun} as sent to the slot manager.")

@@ -1,0 +1,2 @@
+        if match := pattern.match(normalized):
+            return f"{NO_LEAGUE} - {league} - {match[1].capitalize()}"

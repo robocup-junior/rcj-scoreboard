@@ -1,0 +1,2 @@
+    if row.status != OutboundEmail.Status.SENT:
+        return False

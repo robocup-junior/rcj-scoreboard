@@ -1,0 +1,1 @@
+    return name, content, [row.person.pk for row in rows]

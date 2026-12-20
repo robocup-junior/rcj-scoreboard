@@ -1,0 +1,2 @@
+        if case.state == State.REGISTERED:
+            return False

@@ -1,0 +1,1 @@
+    box = {"widget": forms.CheckboxInput(attrs={"class": "form-check-input"})}

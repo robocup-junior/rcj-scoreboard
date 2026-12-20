@@ -1,0 +1,1 @@
+                messages.success(request, f"Took {name} off the registrations.")

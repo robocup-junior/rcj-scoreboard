@@ -1,0 +1,60 @@
+    ctx = {
+        "nav_tournament_leagues": leagues,
+        "nav_has_soccer": any(league.league_type == League.Type.SOCCER for league in leagues),
+        "nav_sports": sport_tree(
+            leagues,
+            slug=slug,
+            view_name=getattr(match, "view_name", None),
+            section_key=section_key,
+            current_league=current_league,
+            stage_pk=match.kwargs.get("pk"),
+            caps_for=lambda sport: snapshot.caps(sport=sport),
+            order=user.nav_sport_order,
+            sport_filter=sport_filter,
+        ),
+        # Each fetched league already carries this count; avoid another count query.
+        "nav_tournament_team_count": sum(league.nav_team_count for league in leagues),
+        # Tournament-wide caps for the shell (sidebar, topbar): ``"mail.send" in nav_caps``.
+        "nav_caps": snapshot.caps(),
+        "nav_is_host": snapshot.everything,
+        "nav_is_staff": snapshot.has_role,
+        "nav_low_role": is_below_committee(snapshot),
+        "nav_people": people_links(
+            snapshot,
+            slug,
+            getattr(match, "view_name", None),
+            application_count,
+            slot_manager=people_source == Tournament.PeopleSource.SLOT_MANAGER,
+            junior_exec=ApprovalGroup.Kind.JUNIOR_EXECS in seats,
+            on_site=any(on_site),
+            on_site_view=request.GET.get("view") == "onsite",
+            registration=bool(seats),
+        ),
+        "nav_application_count": application_count,
+        # Sport-wide: a committee member has the results desk before the first soccer league
+        # exists.
+        "nav_soccer_caps": snapshot.caps(sport=League.Type.SOCCER),
+        "nav_jump_runs": (
+            JUDGE in snapshot.grants or Cap.RESULTS_ENTER in snapshot.caps(sport=League.Type.RESCUE)
+        )
+        and any(league.league_type == League.Type.RESCUE for league in leagues),
+        "nav_my_matches_url": (
+            reverse("tournament:my_matches", kwargs={"slug": slug}) if is_referee else None
+        ),
+        "nav_my_reviews_url": (
+            reverse("documents:my_reviews", kwargs={"slug": slug}) if is_reviewer else None
+        ),
+        "nav_my_inspections_url": my_inspections_url(snapshot, slug),
+        "nav_my_interviews_url": my_interviews_url(snapshot, slug),
+        # Whoever has an application page here: applied or approved (and so its retraction), or
+        # declined while new requests are open.
+        "nav_my_application_url": (
+            reverse("tournament:volunteer_form", kwargs={"slug": slug})
+            if has_application_page(user, slug, is_referee)
+            else None
+        ),
+        "nav_filtered_lists": filtered_lists,
+        "nav_pins": saved.get(PINS, []),
+        "nav_draft_count": draft_count(user, slug, snapshot),
+        "nav_enquiry_count": waiting_count(slug, snapshot),
+    }

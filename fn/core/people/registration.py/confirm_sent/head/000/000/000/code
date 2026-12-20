@@ -1,0 +1,2 @@
+    now = timezone.now()
+    changed = 0
