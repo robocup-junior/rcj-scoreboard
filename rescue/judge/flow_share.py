@@ -26,6 +26,7 @@ import copy
 from dataclasses import dataclass, field
 
 from rescue.judge import flow_checks, flows, screen
+from rescue.judge.flow_graph import is_score
 from rescue.judge.models import RescueJudgeScreen
 from rescue.rules.layout import score_rules
 from rescue.rules.models import RescueStageRules
@@ -40,7 +41,7 @@ def score_acts(layout: dict) -> dict[tuple[str, str], dict]:
         (key, n["id"]): n
         for key, flow in layout["flows"].items()
         for n in flow["nodes"]
-        if n["type"] == "act" and n["do"] in flows.SCORE_ACTS
+        if is_score(n)
     }
 
 

@@ -16,6 +16,7 @@ from __future__ import annotations
 import copy
 
 from core.rule_graph.catalogue import list_fields
+from rescue.judge.flow_graph import is_score
 from rescue.judge.flows import RUN
 from rescue.rules.layout import score_rules
 from rescue.rules.layout.score_rules import amount_key
@@ -62,13 +63,9 @@ def compile(doc: dict, targets) -> list[dict]:
     for key in flow_keys(doc):
         flow = Flow(key, doc["flows"][key], blocks, groups, targets)
         for node in flow.nodes:
-            if _is_score(node):
+            if is_score(node):
                 rules += flow.rules(node)
     return rules
-
-
-def _is_score(node: dict) -> bool:
-    return node.get("type") == "act" and node.get("do") in DOS
 
 
 class Flow:

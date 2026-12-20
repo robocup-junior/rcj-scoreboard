@@ -19,18 +19,6 @@ OVER = {
     "once": "Once for the whole run",
 }
 SCOPE = {"stretch": "this stretch", "tile": "this tile", "run": "the run"}
-ACT_NAMES = {
-    "show": "Show",
-    "hide": "Hide",
-    "enable": "Enable",
-    "disable": "Disable",
-    "switch": "Switch group",
-    "advance": "Advance to next stretch",
-    "back": "Go back one stretch",
-    "set": "Set … to N",
-    "add": "Add N to …",
-    "raise": "Raise … to at least N",
-}
 #: Block kinds whose answer a flow can read (a button's answer is "pressed").
 ANSWERING = ("yesno", "checkbox", "button")
 
@@ -124,11 +112,11 @@ def _act_text(d: _Doc, a: dict) -> str:
     scope = SCOPE.get(a.get("scope") or "stretch", "this stretch")
     match a["do"]:
         case "show" | "hide" | "enable" | "disable":
-            return f"{ACT_NAMES[a['do']]} {target}"
+            return f"{flows.ACT_LABELS[a['do']]} {target}"
         case "switch":
             return f"Switch {'the run' if a.get('scope') == 'run' else 'this tile'} to {target}"
         case "advance" | "back":
-            return ACT_NAMES[a["do"]]
+            return flows.ACT_LABELS[a["do"]]
         case "set":
             return f"Set {target} of {scope} to {a['n']}"
         case "add":
@@ -279,7 +267,7 @@ def _act_checks(d: _Doc, flow: dict, n: dict, key: str, inputs: list, name: str,
         "switch": "g",
     }.get(do, "bi" if do in flows.SCORE_ACTS else "")
     if wanted and not (tgt[:1] in wanted and tgt[1:2] == ":" and d.target_name(tgt)):
-        yield LEVEL_MUST, f"“{ACT_NAMES[do]}” needs a target."
+        yield LEVEL_MUST, f"“{flows.ACT_LABELS[do]}” needs a target."
     if do not in flows.SCORE_ACTS:
         return
     if n["n"] is None or n["n"] < 0:

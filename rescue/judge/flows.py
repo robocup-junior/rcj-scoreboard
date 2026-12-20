@@ -24,20 +24,21 @@ NODE_TYPES = ("loop", "src", "cond", "cmp", "and", "or", "not", "act")
 OVERS = ("stretches", "tiles", "once")
 UNTILS = ("end", "sign", "never")
 OPS_CMP = ("<", "≤", "=", "≥", ">")
-ACTS = (
-    "show",
-    "hide",
-    "enable",
-    "disable",
-    "switch",
-    "advance",
-    "back",
-    "set",
-    "add",
-    "raise",
-)
+#: Every action's name in a menu or a title; a score action changes scores, the rest only the screen.
+ACT_LABELS = {
+    "show": "Show",
+    "hide": "Hide",
+    "enable": "Enable",
+    "disable": "Disable",
+    "switch": "Switch group",
+    "advance": "Advance to next stretch",
+    "back": "Go back one stretch",
+    "set": "Set … to N",
+    "add": "Add N to …",
+    "raise": "Raise … to at least N",
+}
+ACTS = tuple(ACT_LABELS)
 SCORE_ACTS = ("set", "add", "raise")
-EVENT_ACTS = ("advance", "back", "switch")
 SCOPES = ("stretch", "tile", "run")
 YES_NO = [["yes", "Yes"], ["no", "No"]]
 LINE, MAZE = ("line",), ("maze",)

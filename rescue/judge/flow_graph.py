@@ -27,7 +27,6 @@ COLOR = {
     "act": "#15803d",
     "score": "#4d0b18",
 }
-SCORE = ("set", "add", "raise")
 #: What a node gives (``OUT``: kind, label) and takes (``IN``: kinds, label, how many links at most).
 OUT = {
     "loop": ("flow", "each"),
@@ -153,7 +152,7 @@ GROUPS = [
 
 
 def is_score(settings: dict) -> bool:
-    return settings.get("type") == "act" and settings.get("do") in SCORE
+    return settings.get("type") == "act" and settings.get("do") in flows.SCORE_ACTS
 
 
 def ports_of(settings: dict) -> list[dict]:

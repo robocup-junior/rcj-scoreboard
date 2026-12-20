@@ -40,16 +40,8 @@ UNTIL = {
     "never": "never (no exit)",
 }
 SCOPE = {"stretch": "this stretch", "tile": "this tile", "run": "the whole run"}
-SCREEN_ACTS = {
-    "show": "Show",
-    "hide": "Hide",
-    "enable": "Enable",
-    "disable": "Disable",
-    "switch": "Switch group",
-    "advance": "Advance to next stretch",
-    "back": "Go back one stretch",
-}
-SCORE_ACTS = {"set": "Set … to N", "add": "Add N to …", "raise": "Raise … to at least N"}
+SCREEN_ACTS = {k: v for k, v in flows.ACT_LABELS.items() if k not in flows.SCORE_ACTS}
+SCORE_ACTS = {k: flows.ACT_LABELS[k] for k in flows.SCORE_ACTS}
 ACT_HELP = {
     "show": "Makes the group or block visible.",
     "hide": "Hides it.",
