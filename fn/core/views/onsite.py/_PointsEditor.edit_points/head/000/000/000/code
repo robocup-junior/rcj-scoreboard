@@ -1,0 +1,4 @@
+        points = self.point_list()
+        action = request.POST.get("action")
+        point = points.filter(pk=_int(request.POST.get("point"))).first()
+        options = {"points": points, "tournament": self.points_tournament}

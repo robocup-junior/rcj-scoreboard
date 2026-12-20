@@ -1,0 +1,2 @@
+        day = pick_day(tournament, post.get("day"))
+        back = redirect(safe_next_url(request) or onsite_url(tournament.slug))

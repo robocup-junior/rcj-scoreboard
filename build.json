@@ -1,0 +1,973 @@
+{
+ "engine": "pseudo-v3",
+ "binary": "f7469947b0fc",
+ "model": "sonnet",
+ "prompts": "445b17582110",
+ "rule3": "fn",
+ "base": "ed463954f5b04d8d8d11f31142236a5acb267c0d",
+ "head": "cea031d6b1f00bd18726c0bae1be7e0f5a260418",
+ "pr": {
+  "host": "github.com",
+  "owner": "robocup-junior",
+  "repo": "rcj-scoreboard",
+  "number": 722,
+  "title": "feat(people): on-site check-in, vouchers and dietary requirements",
+  "body": "## On-site features for volunteers\n\nThis covers must-haves 1 to 4 of [Shape 6](https://prehistoriq.com/robocup-junior/rcj-scoreboard/shapes/6), which is not agreed yet:\n\n- **Check-in.** A tournament has its own check-in points. A point checks a volunteer in once (arrival, referee training) or once on each day they help. Organizers work at the desk on the Everyone page under People, which has On site as a third layout next to Table and Grid (`people/?view=onsite`). The sidebar entry \"On site\" and `on-site/` open it too. The list has one row per accepted volunteer and one column per check-in point of the picked day. Each cell is a button: once used, it shows a tick with the time, and taking a tick back asks for confirmation first. The filter bar has Day, a searchable Volunteer pick list, League and Show (everyone, or who has not arrived yet). A point with a day of its own, such as referee training, has a column only on that day.\n- **Food vouchers.** The last column records the voucher of the picked day, at most one per volunteer and day. While check-in is on, the voucher is offered only to volunteers already checked in at the registration desk, the tournament's first check-in point. Until then the cell reads \"After Registration desk\".\n- **Dietary requirements.** The volunteer form asks for them when the tournament wants to know. Only organizers and the people who manage all volunteers (`tournament.volunteers.manage`) see or change them on the person's page. The Catering page shows counts and notes without names.\n- **Referee training.** It is a check-in point like the others, so attendance is recorded the same way.\n\n## Decisions behind it\n\n- Organizers define their own points. The site has a list of default points (site admins edit it at `/checkin-points/`), and a tournament gets a copy of that list when check-in is turned on. This works like the site library of scoring graphs in #665: rows without a tournament, a `source` link on the copy, and bundled defaults loaded into an empty site list.\n- Settings under Volunteer applications has three switches: check-in, food vouchers, and \"Ask for dietary requirements\". All are off by default, so existing tournaments do not change. Organizers see the On site layout whatever the switches say; with all three off it shows a note that links to Settings.\n- Check-in points and Catering are separate pages, linked from the On site layout.\n- A check-in or a voucher counts as having helped, so the organizers cannot delete that person's application any more (`core.people.retract.helped`), nor delete the person from People. The activity log tags check-in points, check-ins and vouchers like the other volunteer records. From the day after the first tournament day the row offers \"Did not show up\" for accepted volunteers who never arrived and whose application could be deleted. The desk does not mark anyone as a no-show on its own.\n- A check-in outside the days or hours the volunteer stated is recorded with a warning that names the reason: the day is not one of their stated days, or it is outside the hours they stated. A volunteer who stated no days gets no warning. The desk checks partial hours only for today.\n- Dietary requirements follow \"Retain my data\": archiving blanks them like the other details. Check-ins and vouchers stay as tournament records.\n- The built-in privacy notice gets one sentence about dietary data. The rule from #693 is unchanged: a site that kept the earlier built-in notice text keeps showing it, and the sentence appears there once a site admin saves the notice. `docs/data-protection.md` records this.\n- Copying a tournament's setup copies its check-in points, but not the switches or who was checked in.\n- The reachability crawler in `test_reachability.py` keeps the `view=onsite` query when it follows a link, as it already did for `sport=`. Without it the Check-in points and Catering pages, which are linked only from that layout, were unreachable.\n- No new e-mail. The change adds one migration, `core/migrations/0009_onsite.py`.\n\nThe diff is about 1,930 changed lines (1,858 added, 74 removed), over the 1,500 at which the work would be split. If it should be split, the cut is the models, logic and forms (first PR) and the views, templates, URLs and navigation (second PR).\n\n## Checks run\n\nThe full suite ran at 9fc5d0b, the commit before the fix dc08b47. The lines that name dc08b47 ran at that commit.\n\n- Full suite, Postgres (`PG=1`), at 9fc5d0b: 10,803 passed, 3 skipped, 1 failed. The failure is `tests/test_ledger_coverage.py::test_real_checklists_are_covered_and_frozen`. It reads checklists in `~/scoreboard-meeting/ledger` on the machine that runs it, outside the repo, and is skipped where that folder is missing. This pull request changes neither the test, nor `scripts/ledger-coverage.py`, nor those checklists.\n- At dc08b47: `ruff check`, `ruff format --check`, `scripts/check_file_size.py` and `makemigrations --check` pass.\n- `core/tests/test_onsite.py` (14 tests) covers:\n  - once and daily check-in, and the warning outside the stated days\n  - one voucher a day, the voucher only after the registration desk, and the voucher is recorded for the picked day, also at a point with a day of its own\n  - the On site layout with a column per point, and a day without points that still lists the volunteers, with filter links that keep the day\n  - \"Did not show up\" offered from the second day and only when the application could be deleted\n  - deleting a person from People is refused after a check-in\n  - a site default that another request added in the meantime is skipped\n  - caterer counts without names, and dietary only for those who manage all volunteers\n  - points are copied when check-in is turned on and when a tournament's setup is copied\n- At dc08b47, on SQLite: `test_onsite.py`, 14 passed. Without the fix in `core/views/onsite.py`, the new test `test_a_day_without_points_lists_volunteers_and_filter_links_keep_the_day` fails with `assert [] == [\u003cPerson: Surname0, Ref0\u003e]`.\n- On the base (`chore/volunteer-prep`, 91151e14e), with this pull request's tests copied in: `test_onsite.py` stops at import (`core.people.onsite` does not exist), and 8 of the other changed tests fail.\n- Browser (`BROWSER_TESTS=1`) at dc08b47: `tests/browser/test_onsite.py`, `test_people.py`, `test_volunteer_application.py`, `test_sidebar_roles.py` and `test_sidebar_pins.py`: 26 passed. The On site test opens On site from the sidebar, picks one volunteer in the pick list, checks them in, gives the voucher, and takes the check-in back through the confirmation.\n- The full suite leaves out the sweeps. They ran at an earlier push of this branch:\n  - `test_archive_lock.py`, every test including the sweeps: 706 passed.\n  - `test_access_matrix.py`, all 52 `test_tournament_routes_by_caller` cases: 52 passed.\n  - Two sweeps fail on the base too, with the same messages line for line.\n    - `test_choosers_are_picklists.py`: 3 passed, 1 failed, on choosers from main and unnamed pick lists on home, calendar, league detail and locations.\n    - `test_reachability.py -k host`: 2 passed, 2 failed, on `rescue:stage_rescore`, `badge_kind_delete` and `volunteer_data`.\n\n## Trade-offs\n\n- From the day after the first tournament day, the On site list calls `deletion_refusal` for each accepted volunteer who has not arrived, about a dozen queries each, so the number of queries grows with that list. Doing it in one query for the whole list is left for later.\n- Reverting this pull request after it is deployed needs one migration back first: `python manage.py migrate core 0008_volunteer_consent`. Migration 0009 adds required columns without database defaults, which the old code would not fill in. Going back deletes every check-in, voucher, check-in point and dietary answer.\n\nRefs #611, see #680.\n",
+  "url": "https://github.com/robocup-junior/rcj-scoreboard/pull/722",
+  "state": "open"
+ },
+ "functions": [
+  {
+   "name": "onsite_context",
+   "file": "core/views/onsite.py",
+   "status": "new",
+   "changed": 76
+  },
+  {
+   "name": "helped",
+   "file": "core/people/retract.py",
+   "status": "changed",
+   "changed": 54
+  },
+  {
+   "name": "_work_checks",
+   "file": "core/people/retract.py",
+   "status": "new",
+   "changed": 53
+  },
+  {
+   "name": "desk_rows",
+   "file": "core/people/onsite.py",
+   "status": "new",
+   "changed": 42
+  },
+  {
+   "name": "OnsiteDeskView.locked_post",
+   "file": "core/views/onsite.py",
+   "status": "new",
+   "changed": 41
+  },
+  {
+   "name": "people_links",
+   "file": "core/web/context_processors.py",
+   "status": "changed",
+   "changed": 39
+  },
+  {
+   "name": "_PointsEditor.edit_points",
+   "file": "core/views/onsite.py",
+   "status": "new",
+   "changed": 38
+  },
+  {
+   "name": "dietary_fields",
+   "file": "core/forms/dietary.py",
+   "status": "new",
+   "changed": 19
+  },
+  {
+   "name": "catering_counts",
+   "file": "core/people/onsite.py",
+   "status": "new",
+   "changed": 18
+  },
+  {
+   "name": "copy_site_points",
+   "file": "core/people/onsite.py",
+   "status": "new",
+   "changed": 17
+  },
+  {
+   "name": "_tournament_context",
+   "file": "core/web/context_processors.py",
+   "status": "changed",
+   "changed": 17
+  },
+  {
+   "name": "load_bundled",
+   "file": "core/people/onsite.py",
+   "status": "new",
+   "changed": 16
+  },
+  {
+   "name": "outside_stated",
+   "file": "core/people/onsite.py",
+   "status": "new",
+   "changed": 16
+  },
+  {
+   "name": "CheckinPointForm.__init__",
+   "file": "core/forms/onsite.py",
+   "status": "new",
+   "changed": 15
+  },
+  {
+   "name": "give_voucher",
+   "file": "core/people/onsite.py",
+   "status": "new",
+   "changed": 14
+  }
+ ],
+ "skipped": [
+  {
+   "name": "test_on_site_checks_in_gives_the_voucher_and_unticks_after_asking",
+   "file": "tests/browser/test_onsite.py",
+   "status": "new",
+   "changed": 32,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_insert_copy",
+   "file": "core/tests/test_onsite_previous_release.py",
+   "status": "new",
+   "changed": 23,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_archive_clears_diet_even_when_it_is_the_only_detail",
+   "file": "core/tests/test_consent_retention.py",
+   "status": "new",
+   "changed": 20,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_enabling_dietary_questions_does_not_clear_answers_on_an_open_page",
+   "file": "core/tests/test_onsite.py",
+   "status": "new",
+   "changed": 20,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_caterer_gets_counts_and_notes_without_names",
+   "file": "core/tests/test_onsite.py",
+   "status": "new",
+   "changed": 19,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_on_site_is_a_layout_of_everyone_with_a_column_per_point",
+   "file": "core/tests/test_onsite.py",
+   "status": "new",
+   "changed": 18,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_who_never_arrived_is_offered_as_no_show_from_the_second_day",
+   "file": "core/tests/test_onsite.py",
+   "status": "new",
+   "changed": 17,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_existing_archived_volunteers_start_without_dietary_data",
+   "file": "core/tests/test_onsite_previous_release.py",
+   "status": "new",
+   "changed": 16,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_voucher_comes_after_the_registration_desk",
+   "file": "core/tests/test_onsite.py",
+   "status": "new",
+   "changed": 15,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_turning_check_in_on_copies_the_sites_points_once",
+   "file": "core/tests/test_onsite.py",
+   "status": "new",
+   "changed": 14,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_only_who_manages_all_volunteers_sees_and_changes_dietary_requirements",
+   "file": "core/tests/test_onsite.py",
+   "status": "new",
+   "changed": 13,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_at_a_point_with_its_own_day_the_voucher_is_of_the_picked_day",
+   "file": "core/tests/test_onsite.py",
+   "status": "new",
+   "changed": 12,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_log_says_what_changed_but_never_the_values",
+   "file": "core/tests/test_consent_retention.py",
+   "status": "changed",
+   "changed": 11,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_point_checks_in_once_and_a_daily_point_once_each_day",
+   "file": "core/tests/test_onsite.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_day_without_points_lists_volunteers_and_filter_links_keep_the_day",
+   "file": "core/tests/test_onsite.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_vouchers_only_allows_one_voucher_per_day",
+   "file": "core/tests/test_onsite.py",
+   "status": "new",
+   "changed": 10,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_check_in_outside_the_stated_days_is_kept_with_a_warning",
+   "file": "core/tests/test_onsite.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_default_another_request_added_meanwhile_is_skipped",
+   "file": "core/tests/test_onsite.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_people_delete_refuses_someone_checked_in",
+   "file": "core/tests/test_onsite.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_copied_setup_has_the_points_but_nobody_checked_in",
+   "file": "core/tests/test_onsite.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "archive_worker",
+   "file": "core/tests/test_consent_retention.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "TestTheLinkOpensTheVolunteerForm.test_an_older_join_form_does_not_supply_new_detail_fields",
+   "file": "core/tests/test_join_views.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_previous_release_still_adds_people_without_the_columns_0010_adds",
+   "file": "core/tests/test_onsite_previous_release.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "tour",
+   "file": "core/tests/test_onsite.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_previous_release_still_adds_tournaments_without_the_columns_0010_adds",
+   "file": "core/tests/test_onsite_previous_release.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "build_world",
+   "file": "core/tests/access_matrix_helpers.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_check_in_without_a_registration_point_blocks_vouchers",
+   "file": "core/tests/test_onsite.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_checked_in",
+   "file": "core/tests/test_application_delete.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_desk",
+   "file": "core/tests/test_onsite.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_collected_a_voucher",
+   "file": "core/tests/test_application_delete.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "volunteer",
+   "file": "core/tests/test_onsite.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "host",
+   "file": "core/tests/test_onsite.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_crawl",
+   "file": "core/tests/test_reachability.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_recorded_work_refuses_the_deletion_with_the_reason",
+   "file": "core/tests/test_application_delete.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_day",
+   "file": "core/tests/test_onsite.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_everyone",
+   "file": "core/tests/test_onsite.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_assert_blanked",
+   "file": "core/tests/test_consent_retention.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_archiving_in_the_django_admin_blanks_too_and_says_so",
+   "file": "core/tests/test_consent_retention.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_grid_lays_out_filtered_rows_against_the_roles_that_matter",
+   "file": "core/tests/test_people_views.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "onsite_delete_refusal",
+   "file": "core/people/onsite.py",
+   "status": "new",
+   "changed": 14,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "install_guard",
+   "file": "core/migrations/0010_onsite.py",
+   "status": "new",
+   "changed": 13,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "check_in",
+   "file": "core/people/onsite.py",
+   "status": "new",
+   "changed": 13,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_copy_checkin_points",
+   "file": "core/setup/copy_tournament.py",
+   "status": "new",
+   "changed": 13,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "pick_day",
+   "file": "core/people/onsite.py",
+   "status": "new",
+   "changed": 12,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VolunteerForm.__init__",
+   "file": "core/forms/volunteer.py",
+   "status": "changed",
+   "changed": 11,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "stated_hours",
+   "file": "core/people/onsite.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "deletable_application_ids",
+   "file": "core/people/retract.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_PointsEditor.point_forms",
+   "file": "core/views/onsite.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "PeopleListView.get_queryset",
+   "file": "core/views/people.py",
+   "status": "changed",
+   "changed": 9,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VolunteerForm.__init__",
+   "file": "core/forms/join.py",
+   "status": "changed",
+   "changed": 8,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ApplicationDeleteView.get_context_data",
+   "file": "core/views/application_retract.py",
+   "status": "changed",
+   "changed": 8,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_OnsiteMixin.onsite_tabs",
+   "file": "core/views/onsite.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "PeopleListView.get_context_data",
+   "file": "core/views/people.py",
+   "status": "changed",
+   "changed": 8,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "registration_desk",
+   "file": "core/people/onsite.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_PointsEditor._save",
+   "file": "core/views/onsite.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "CheckinPointForm.clean_name",
+   "file": "core/forms/onsite.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "remove_guard",
+   "file": "core/migrations/0010_onsite.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "in_leagues",
+   "file": "core/people/models.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "points_of_day",
+   "file": "core/people/onsite.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "OnsiteCateringView.get_context_data",
+   "file": "core/views/onsite.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "PeopleListView.layout_queries",
+   "file": "core/views/people.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ApplicationRulesForm.save",
+   "file": "core/forms/application_rules.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "dietary_section_present",
+   "file": "core/forms/dietary.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "CheckinPointForm.clean",
+   "file": "core/forms/onsite.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_checkins_at",
+   "file": "core/people/onsite.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_details",
+   "file": "core/people/updates.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_int",
+   "file": "core/views/onsite.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "OnsitePointsView.get_context_data",
+   "file": "core/views/onsite.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "SiteCheckinPointsView.get_context_data",
+   "file": "core/views/onsite.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "no_show_offered",
+   "file": "core/people/onsite.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "PeopleListView.layout",
+   "file": "core/views/people.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "next_position",
+   "file": "core/people/onsite.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "no_show_ids",
+   "file": "core/people/onsite.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "onsite_url",
+   "file": "core/views/onsite.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "OnsitePointsView.setup",
+   "file": "core/views/onsite.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "OnsitePointsView.points_tournament",
+   "file": "core/views/onsite.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "SiteCheckinPointsView.setup",
+   "file": "core/views/onsite.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "site_points",
+   "file": "core/people/onsite.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "local_today",
+   "file": "core/people/onsite.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "undo_check_in",
+   "file": "core/people/onsite.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "take_voucher_back",
+   "file": "core/people/onsite.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "CheckinPoint.__str__",
+   "file": "core/people/onsite_models.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Checkin.__str__",
+   "file": "core/people/onsite_models.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VoucherIssue.__str__",
+   "file": "core/people/onsite_models.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_errors",
+   "file": "core/views/onsite.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "OnsiteDeskView.get",
+   "file": "core/views/onsite.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_PointsEditor.point_list",
+   "file": "core/views/onsite.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "OnsitePointsView.locked_post",
+   "file": "core/views/onsite.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "SiteCheckinPointsView.post",
+   "file": "core/views/onsite.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "PersonDeleteView._refusal",
+   "file": "core/views/people.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "PersonDeleteView.check_deletable",
+   "file": "core/views/people.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "copy_setup",
+   "file": "core/setup/copy_tournament.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_PersonFormMixin.get_form_kwargs",
+   "file": "core/views/people.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  }
+ ],
+ "outside": [
+  {
+   "file": "core/activity/tags.py",
+   "lines": 5
+  },
+  {
+   "file": "core/forms/application_rules.py",
+   "lines": 10
+  },
+  {
+   "file": "core/forms/dietary.py",
+   "lines": 8
+  },
+  {
+   "file": "core/forms/join.py",
+   "lines": 3
+  },
+  {
+   "file": "core/forms/onsite.py",
+   "lines": 19
+  },
+  {
+   "file": "core/forms/volunteer.py",
+   "lines": 3
+  },
+  {
+   "file": "core/migrations/0010_onsite.py",
+   "lines": 105
+  },
+  {
+   "file": "core/models/__init__.py",
+   "lines": 21
+  },
+  {
+   "file": "core/models/tournament.py",
+   "lines": 23
+  },
+  {
+   "file": "core/people/applications.py",
+   "lines": 11
+  },
+  {
+   "file": "core/people/consent.py",
+   "lines": 4
+  },
+  {
+   "file": "core/people/models.py",
+   "lines": 20
+  },
+  {
+   "file": "core/people/onsite.py",
+   "lines": 44
+  },
+  {
+   "file": "core/people/onsite_models.py",
+   "lines": 89
+  },
+  {
+   "file": "core/people/retention.py",
+   "lines": 10
+  },
+  {
+   "file": "core/people/retract.py",
+   "lines": 12
+  },
+  {
+   "file": "core/setup/copy_tournament.py",
+   "lines": 4
+  },
+  {
+   "file": "core/setup/tournament_export.py",
+   "lines": 6
+  },
+  {
+   "file": "core/tests/access_matrix_declarations/onsite.py",
+   "lines": 13
+  },
+  {
+   "file": "core/tests/test_archive_lock.py",
+   "lines": 4
+  },
+  {
+   "file": "core/tests/test_audit_migrations.py",
+   "lines": 3
+  },
+  {
+   "file": "core/tests/test_consent_retention.py",
+   "lines": 2
+  },
+  {
+   "file": "core/tests/test_no_db_only.py",
+   "lines": 2
+  },
+  {
+   "file": "core/tests/test_onsite.py",
+   "lines": 27
+  },
+  {
+   "file": "core/tests/test_onsite_previous_release.py",
+   "lines": 16
+  },
+  {
+   "file": "core/tournament_urls.py",
+   "lines": 4
+  },
+  {
+   "file": "core/urls.py",
+   "lines": 12
+  },
+  {
+   "file": "core/views/application_retract.py",
+   "lines": 5
+  },
+  {
+   "file": "core/views/onsite.py",
+   "lines": 76
+  },
+  {
+   "file": "core/views/people.py",
+   "lines": 7
+  },
+  {
+   "file": "core/web/nav_sections.py",
+   "lines": 1
+  },
+  {
+   "file": "scripts/check_file_size.py",
+   "lines": 3
+  },
+  {
+   "file": "tests/browser/test_onsite.py",
+   "lines": 9
+  },
+  {
+   "file": "tests/test_urls.py",
+   "lines": 4
+  }
+ ],
+ "unsupported": [
+  {
+   "file": "docs/GLOSSARY.md",
+   "lines": 3
+  },
+  {
+   "file": "docs/data-protection.md",
+   "lines": 27
+  },
+  {
+   "file": "docs/deploy.md",
+   "lines": 20
+  },
+  {
+   "file": "static/css/rcj-pages.css",
+   "lines": 5
+  },
+  {
+   "file": "templates/people/_application_cards.html",
+   "lines": 4
+  },
+  {
+   "file": "templates/people/_checkin_points.html",
+   "lines": 50
+  },
+  {
+   "file": "templates/people/_layout_switch.html",
+   "lines": 14
+  },
+  {
+   "file": "templates/people/_list_actions.html",
+   "lines": 13
+  },
+  {
+   "file": "templates/people/_onsite.html",
+   "lines": 107
+  },
+  {
+   "file": "templates/people/_onsite_actions.html",
+   "lines": 4
+  },
+  {
+   "file": "templates/people/_onsite_filters.html",
+   "lines": 20
+  },
+  {
+   "file": "templates/people/checkin_points_site.html",
+   "lines": 28
+  },
+  {
+   "file": "templates/people/form.html",
+   "lines": 4
+  },
+  {
+   "file": "templates/people/list.html",
+   "lines": 6
+  },
+  {
+   "file": "templates/people/onsite_catering.html",
+   "lines": 34
+  },
+  {
+   "file": "templates/people/onsite_points.html",
+   "lines": 10
+  }
+ ],
+ "calls": 85,
+ "cached": 6,
+ "frozen": 0,
+ "cost": 1.9040740000000005,
+ "created": "2026-12-20T01:30:44Z"
+}

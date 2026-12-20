@@ -1,0 +1,8 @@
+    vouchers = {
+        v.person_id: v
+        for v in VoucherIssue.objects.filter(person__tournament=tournament, day=day).select_related(
+            "by"
+        )
+    }
+    whole = whole_day_hours(tournament)
+    rows = []

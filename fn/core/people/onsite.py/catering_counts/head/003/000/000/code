@@ -1,0 +1,1 @@
+    ordered = sorted(counts.items(), key=lambda item: (-item[1], labels[item[0]]))

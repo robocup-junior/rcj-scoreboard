@@ -1,0 +1,5 @@
+    if RunPerson.objects.filter(
+        user=user,
+        run__stage__league__tournament=tournament,
+        run__status__in=RescueRun.PLAYED_STATUSES,
+    ).exists():

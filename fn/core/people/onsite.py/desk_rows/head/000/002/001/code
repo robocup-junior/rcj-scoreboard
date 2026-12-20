@@ -1,0 +1,1 @@
+        if checkin.point_id not in daily or checkin.day == day:

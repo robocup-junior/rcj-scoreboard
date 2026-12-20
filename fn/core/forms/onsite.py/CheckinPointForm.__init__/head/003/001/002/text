@@ -1,0 +1,1 @@
+initial["day"] = instance.day.isoformat()

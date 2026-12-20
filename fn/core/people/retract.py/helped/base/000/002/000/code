@@ -1,0 +1,1 @@
+    live = ~Q(teamevent__status=TeamEvent.Status.CANCELLED) & Q(teamevent__starts_at__lte=started)

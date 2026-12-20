@@ -1,0 +1,15 @@
+    names = {  # the e-mail tells two of the same name apart
+        str(row.person.pk): f"{row.person.full_name} ({row.person.email})" for row in rows
+    }
+    spec = FilterSpec(
+        key=ONSITE_LIST,
+        fields={
+            "person": multi_cleaner(names),
+            "league": leagues_cleaner(tournament),
+            "show": lambda raw: raw if raw in SHOW and raw != "all" else None,
+        },
+        multi=frozenset({"person", "league"}),
+        carry=("view", "day"),
+    )
+    state = resolve_filters(request, tournament, spec)
+    values = state.values

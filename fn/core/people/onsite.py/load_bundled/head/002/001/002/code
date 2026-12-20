@@ -1,0 +1,1 @@
+                CheckinPoint.objects.create(name=name, daily=daily, position=position + added)

@@ -1,0 +1,1171 @@
+{
+  "version": "upper-v1",
+  "prompts": "d1287f21bd39",
+  "pr": [
+    {
+      "src": "PR title",
+      "text": "feat(people): on-site check-in, vouchers and dietary requirements"
+    }
+  ],
+  "intro": "The PR adds on-site check-in points, daily food vouchers and dietary requirements for volunteers, all behind three tournament switches that are off by default.",
+  "sources": [
+    {
+      "id": "S1",
+      "name": "PR title",
+      "text": "feat(people): on-site check-in, vouchers and dietary requirements"
+    },
+    {
+      "id": "S2",
+      "name": "PR description",
+      "text": "## On-site features for volunteers\n\nThis covers must-haves 1 to 4 of [Shape 6](https://prehistoriq.com/robocup-junior/rcj-scoreboard/shapes/6), which is not agreed yet:\n\n- **Check-in.** A tournament has its own check-in points. A point checks a volunteer in once (arrival, referee training) or once on each day they help. Organizers work at the desk on the Everyone page under People, which has On site as a third layout next to Table and Grid (`people/?view=onsite`). The sidebar entry \"On site\" and `on-site/` open it too. The list has one row per accepted volunteer and one column per check-in point of the picked day. Each cell is a button: once used, it shows a tick with the time, and taking a tick back asks for confirmation first. The filter bar has Day, a searchable Volunteer pick list, League and Show (everyone, or who has not arrived yet). A point with a day of its own, such as referee training, has a column only on that day.\n- **Food vouchers.** The last column records the voucher of the picked day, at most one per volunteer and day. While check-in is on, the voucher is offered only to volunteers already checked in at the registration desk, the tournament's first check-in point. Until then the cell reads \"After Registration desk\".\n- **Dietary requirements.** The volunteer form asks for them when the tournament wants to know. Only organizers and the people who manage all volunteers (`tournament.volunteers.manage`) see or change them on the person's page. The Catering page shows counts and notes without names.\n- **Referee training.** It is a check-in point like the others, so attendance is recorded the same way.\n\n## Decisions behind it\n\n- Organizers define their own points. The site has a list of default points (site admins edit it at `/checkin-points/`), and a tournament gets a copy of that list when check-in is turned on. This works like the site library of scoring graphs in #665: rows without a tournament, a `source` link on the copy, and bundled defaults loaded into an empty site list.\n- Settings under Volunteer applications has three switches: check-in, food vouchers, and \"Ask for dietary requirements\". All are off by default, so existing tournaments do not change. Organizers see the On site layout whatever the switches say; with all three off it shows a note that links to Settings.\n- Check-in points and Catering are separate pages, linked from the On site layout.\n- A check-in or a voucher counts as having helped, so the organizers cannot delete that person's application any more (`core.people.retract.helped`), nor delete the person from People. The activity log tags check-in points, check-ins and vouchers like the other volunteer records. From the day after the first tournament day the row offers \"Did not show up\" for accepted volunteers who never arrived and whose application could be deleted. The desk does not mark anyone as a no-show on its own.\n- A check-in outside the days or hours the volunteer stated is recorded with a warning that names the reason: the day is not one of their stated days, or it is outside the hours they stated. A volunteer who stated no days gets no warning. The desk checks partial hours only for today.\n- Dietary requirements follow \"Retain my data\": archiving blanks them like the other details. Check-ins and vouchers stay as tournament records.\n- The built-in privacy notice gets one sentence about dietary data. The rule from #693 is unchanged: a site that kept the earlier built-in notice text keeps showing it, and the sentence appears there once a site admin saves the notice. `docs/data-protection.md` records this.\n- Copying a tournament's setup copies its check-in points, but not the switches or who was checked in.\n- The reachability crawler in `test_reachability.py` keeps the `view=onsite` query when it follows a link, as it already did for `sport=`. Without it the Check-in points and Catering pages, which are linked only from that layout, were unreachable.\n- No new e-mail. The change adds one"
+    },
+    {
+      "id": "S3",
+      "name": "commit 7459984",
+      "text": "fix(onsite): install the archive trigger with the dietary fields and keep both page routes"
+    },
+    {
+      "id": "S4",
+      "name": "commit 8e01150",
+      "text": "test(onsite): post the shown rules form when turning check-in on\n\nThe rules form checks the tournament token now (from #689), so the test posts what the Settings tab shows, token included, instead of three hand-picked fields that the form refused."
+    },
+    {
+      "id": "S5",
+      "name": "commit 84c6a5a",
+      "text": "fix(onsite): classify on-site data for the tournament export\n\nmain's export test wants every tournament model and field in the export or in LEFT_OUT with a reason. Check-ins and vouchers are personal data, check-in points are setup, and the three switches are volunteer settings."
+    },
+    {
+      "id": "S6",
+      "name": "commit 2be1dca",
+      "text": "fix(people): clear unretained dietary answers when older workers archive\n\nRepair already archived tournaments and keep volunteers who opted into retention intact."
+    },
+    {
+      "id": "S7",
+      "name": "commit c72c71a",
+      "text": "fix(people): previous release can still add people and tournaments after 0010\n\n- The NOT NULL columns 0010_onsite adds to existing tables get a db_default\n  equal to their Django default: person dietary ([]) and dietary_note ('');\n  tournament asks_dietary, checkin_enabled and vouchers_enabled (false).\n  0010 is edited in place (not on main yet).\n- Test: a raw INSERT of a person and of a tournament without the columns\n  0010 adds, as the previous release writes it during a deploy or a\n  rollback, succeeds and gets the defaults."
+    },
+    {
+      "id": "S8",
+      "name": "commit d3070bb",
+      "text": "fix(people): preserve dietary answers when the open form omitted the question"
+    },
+    {
+      "id": "S9",
+      "name": "commit 9e89b01",
+      "text": "fix(people): keep the stale size guard alongside dietary permissions"
+    },
+    {
+      "id": "S10",
+      "name": "commit 70b0749",
+      "text": "fix(people): require registration for vouchers when check-in is on"
+    },
+    {
+      "id": "S11",
+      "name": "commit dc08b47",
+      "text": "fix(people): keep the On site day on filter links and list volunteers on a day without points\n\n- The chips and Clear filters carry the picked day, so check-ins and vouchers after a filter change still go to that day; the form's Day pick list keeps sending it, without a hidden copy.\n- The desk lists volunteers whenever check-in or vouchers are on, also on a day with no check-in point of its own."
+    },
+    {
+      "id": "S12",
+      "name": "commit 9fc5d0b",
+      "text": "feat(people): On site as a layout of Everyone\n\n- People, Everyone gets On site as a third layout next to Table and Grid\n  (people/?view=onsite). The sidebar entry points there and on-site/\n  redirects to it.\n- One row per accepted volunteer, one column per check-in point of the\n  day and one for the day's voucher. A used cell shows a tick with the\n  time; taking it back asks first (data-confirm).\n- A searchable Volunteer pick list replaces the name box, so the on-site\n  entries leave the chooser exceptions.\n- The voucher is offered only after a check-in at the registration desk,\n  the tournament's first point.\n- The reachability crawler keeps view=onsite when following links, as it\n  does for sport=."
+    },
+    {
+      "id": "S13",
+      "name": "commit 61d9922",
+      "text": "fix(people): on-site routes in the archive lock, pick list and reachability sweeps\n\n- Archive lock: the desk and the points are locked, catering is read-only, the site's default points touch no tournament data.\n- The point form's day is a pick list in the form class, not only once a tournament is given.\n- The desk's name/e-mail box joins the people search boxes of gap C-3.\n- The access-matrix world turns On site on, so its pages are linked and crawled."
+    },
+    {
+      "id": "S14",
+      "name": "commit e7c87b4",
+      "text": "revert(people): keep the #693 rule for a kept built-in privacy notice\n\n- The owner chose B: a kept built-in notice stays the site's notice; the dietary sentence reaches a site that kept the earlier draft once its admin saves the notice."
+    },
+    {
+      "id": "S15",
+      "name": "commit ddcc030",
+      "text": "docs(agents): migration rules and the writing pass for agents (from #730)"
+    },
+    {
+      "id": "S16",
+      "name": "commit 8440672",
+      "text": "test(people): register the on-site writers and access gates"
+    },
+    {
+      "id": "S17",
+      "name": "commit b972d34",
+      "text": "fix(people): on-site review fixes (vouchers of the picked day, filter bar, deletes)\n\n- A voucher is always of the day picked on the desk; a point with its own day only checks in on that day.\n- Activity log tags for check-in points, check-ins and food vouchers.\n- The desk filters with the shared saved filter bar and live search.\n- Adding the site's default points skips one another request added meanwhile.\n- \"Did not show up\" is offered only when the application could be deleted.\n- The warning names a day not stated apart from hours outside the stated ones.\n- Deleting a person from People is refused while they have a check-in or a food voucher."
+    },
+    {
+      "id": "S18",
+      "name": "commit c217359",
+      "text": "feat(people): on-site check-in, vouchers and dietary requirements\n\nCheck-in points (site defaults copied when check-in turns on, as the scoring graphs in #665), a desk that checks accepted volunteers in once or each day and hands out one food voucher a day, a caterer page with counts and no names, and dietary requirements on the volunteer and staff forms. Three tournament switches, off by default. A check-in or voucher counts as having helped and blocks deleting the application.\n\nRefs #611"
+    },
+    {
+      "id": "S19",
+      "name": "comment added in _work_checks",
+      "text": "A match has no \"running\" status: one whose start has passed is under way or over.",
+      "fn": "core/people/retract.py\u0000_work_checks"
+    },
+    {
+      "id": "S20",
+      "name": "comment added in desk_rows",
+      "text": "The registration desk may have a day of its own and not be in points.",
+      "fn": "core/people/onsite.py\u0000desk_rows"
+    },
+    {
+      "id": "S21",
+      "name": "comment added in people_links",
+      "text": "(label, url name, other pages of the tournament namespace it is active on, query)",
+      "fn": "core/web/context_processors.py\u0000people_links"
+    },
+    {
+      "id": "S22",
+      "name": "comment added in _tournament_context",
+      "text": "One query for the caller's membership, how volunteers apply and how they are approved, and\nwhether anything is on site.",
+      "fn": "core/web/context_processors.py\u0000_tournament_context"
+    },
+    {
+      "id": "S23",
+      "name": "comment added in CheckinPointForm.__init__",
+      "text": ": The list the point is in (the tournament's or the site's), for the name check.",
+      "fn": "core/forms/onsite.py\u0000CheckinPointForm.__init__"
+    }
+  ],
+  "fns": [
+    {
+      "id": "F1",
+      "file": "core/views/onsite.py",
+      "fn": "onsite_context",
+      "status": "new"
+    },
+    {
+      "id": "F2",
+      "file": "core/people/retract.py",
+      "fn": "helped"
+    },
+    {
+      "id": "F3",
+      "file": "core/people/retract.py",
+      "fn": "_work_checks",
+      "status": "new"
+    },
+    {
+      "id": "F4",
+      "file": "core/people/onsite.py",
+      "fn": "desk_rows",
+      "status": "new"
+    },
+    {
+      "id": "F5",
+      "file": "core/views/onsite.py",
+      "fn": "OnsiteDeskView.locked_post",
+      "status": "new"
+    },
+    {
+      "id": "F6",
+      "file": "core/web/context_processors.py",
+      "fn": "people_links"
+    },
+    {
+      "id": "F7",
+      "file": "core/views/onsite.py",
+      "fn": "_PointsEditor.edit_points",
+      "status": "new"
+    },
+    {
+      "id": "F8",
+      "file": "core/forms/dietary.py",
+      "fn": "dietary_fields",
+      "status": "new"
+    },
+    {
+      "id": "F9",
+      "file": "core/people/onsite.py",
+      "fn": "catering_counts",
+      "status": "new"
+    },
+    {
+      "id": "F10",
+      "file": "core/people/onsite.py",
+      "fn": "copy_site_points",
+      "status": "new"
+    },
+    {
+      "id": "F11",
+      "file": "core/web/context_processors.py",
+      "fn": "_tournament_context"
+    },
+    {
+      "id": "F12",
+      "file": "core/people/onsite.py",
+      "fn": "load_bundled",
+      "status": "new"
+    },
+    {
+      "id": "F13",
+      "file": "core/people/onsite.py",
+      "fn": "outside_stated",
+      "status": "new"
+    },
+    {
+      "id": "F14",
+      "file": "core/forms/onsite.py",
+      "fn": "CheckinPointForm.__init__",
+      "status": "new"
+    },
+    {
+      "id": "F15",
+      "file": "core/people/onsite.py",
+      "fn": "give_voucher",
+      "status": "new"
+    }
+  ],
+  "misses": [
+    "`ApplicationRulesForm.save` is not in the code",
+    "`PeopleListView.get_queryset` is not in the code",
+    "`position, pk` is not in the code",
+    "`updates._details` is not in the code",
+    "no citation: \"Everyone, under People, had two layouts, Table and Grid.\" — end it with the level-1 entries, diff lines or sources it rests on",
+    "no citation: \"a tournament had no check-in points, and the Settings form had no swit\" — end it with the level-1 entries, diff lines or sources it rests on",
+    "no citation: \"no check-in was compared with what the volunteer stated.\" — end it with the level-1 entries, diff lines or sources it rests on"
+  ],
+  "kind": "summary",
+  "summary": {
+    "intro": {
+      "kind": "text",
+      "text": "The PR adds on-site check-in points, daily food vouchers and dietary requirements for volunteers, all behind three tournament switches that are off by default.",
+      "cites": [
+        {
+          "source": "S2"
+        }
+      ]
+    },
+    "sections": [
+      {
+        "kind": "theme",
+        "heading": "Organizers get their own check-in points, copied from the site defaults",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "A check-in point is a place or moment where a volunteer is checked in, such as Arrival or Referee training. A point is checked once per volunteer, or once on each tournament day if it is marked `daily`.",
+            "cites": [
+              {
+                "path": "core/people/onsite_models.py",
+                "start": 1,
+                "end": 114
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The site keeps a list of default points, bundled in code as `BUNDLED`. `load_bundled` adds each bundled point that the site list lacks. It skips a name that another request added in the meantime.",
+            "cites": [
+              {
+                "fn": "F12",
+                "entry": 0
+              },
+              {
+                "fn": "F12",
+                "entry": 1
+              },
+              {
+                "fn": "F12",
+                "entry": 2
+              },
+              {
+                "fn": "F12",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`copy_site_points` gives a tournament its own copy of that list. It does nothing if the tournament already has points, and it loads the bundled points first if the site list is empty.",
+            "cites": [
+              {
+                "fn": "F10",
+                "entry": 0
+              },
+              {
+                "fn": "F10",
+                "entry": 1
+              },
+              {
+                "fn": "F10",
+                "entry": 2
+              },
+              {
+                "fn": "F10",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The Settings form class `ApplicationRulesForm` calls it when `checkin_enabled` is newly turned on. The PR description says this works like the scoring-graph library in #665.",
+            "cites": [
+              {
+                "path": "core/forms/application_rules.py",
+                "start": 1,
+                "end": 68
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "a tournament had no check-in points, and the Settings form had no switches for them.",
+            "cites": [
+              {
+                "path": "core/models/tournament.py",
+                "start": 160,
+                "end": 186
+              },
+              {
+                "path": "core/forms/application_rules.py",
+                "start": 1,
+                "end": 68
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "the Settings form has `checkin_enabled`, `vouchers_enabled` and `asks_dietary`, and turning check-in on copies the site's points.",
+            "cites": [
+              {
+                "path": "core/forms/application_rules.py",
+                "start": 1,
+                "end": 68
+              },
+              {
+                "path": "core/models/tournament.py",
+                "start": 160,
+                "end": 186
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Organizers edit points through `_PointsEditor.edit_points`, which deletes, adds or saves a point and can load the bundled defaults for the site list. A point with check-ins cannot be deleted, and its `daily` and `day` settings cannot be changed.",
+            "cites": [
+              {
+                "fn": "F7",
+                "entry": 0
+              },
+              {
+                "fn": "F7",
+                "entry": 1
+              },
+              {
+                "fn": "F7",
+                "entry": 2
+              },
+              {
+                "fn": "F7",
+                "entry": 3
+              },
+              {
+                "fn": "F7",
+                "entry": 4
+              },
+              {
+                "path": "core/views/onsite.py",
+                "start": 1,
+                "end": 341
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`CheckinPointForm` drops the `day` field when it has no tournament, because a site default has no day to pick. Otherwise it offers the tournament's days.",
+            "cites": [
+              {
+                "fn": "F14",
+                "entry": 0
+              },
+              {
+                "fn": "F14",
+                "entry": 1
+              },
+              {
+                "fn": "F14",
+                "entry": 2
+              },
+              {
+                "fn": "F14",
+                "entry": 3
+              },
+              {
+                "fn": "F14",
+                "entry": 4
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Copying a tournament's setup copies its points, but not the switches or who was checked in.",
+            "cites": [
+              {
+                "path": "core/setup/copy_tournament.py",
+                "start": 6,
+                "end": 6
+              },
+              {
+                "path": "core/setup/copy_tournament.py",
+                "start": 45,
+                "end": 45
+              },
+              {
+                "path": "core/setup/copy_tournament.py",
+                "start": 154,
+                "end": 154
+              },
+              {
+                "path": "core/setup/copy_tournament.py",
+                "start": 476,
+                "end": 494
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The On site desk records check-ins and vouchers",
+        "lines": [
+          {
+            "kind": "before",
+            "text": "Everyone, under People, had two layouts, Table and Grid.",
+            "cites": [
+              {
+                "path": "core/views/people.py",
+                "start": 338,
+                "end": 343
+              },
+              {
+                "path": "templates/people/_layout_switch.html",
+                "start": 1,
+                "end": 14
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "it has a third layout, On site (`people/?view=onsite`), with one row per accepted volunteer.",
+            "cites": [
+              {
+                "path": "core/views/people.py",
+                "start": 338,
+                "end": 343
+              },
+              {
+                "path": "templates/people/_layout_switch.html",
+                "start": 1,
+                "end": 14
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`desk_rows` builds those rows. It collects the check-ins by point and person, then the vouchers of the picked day, and returns one `DeskRow` per volunteer. `onsite_context` applies the filters (Volunteer, League, Show) and returns the shown rows with their counts.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 0
+              },
+              {
+                "fn": "F4",
+                "entry": 1
+              },
+              {
+                "fn": "F4",
+                "entry": 2
+              },
+              {
+                "fn": "F4",
+                "entry": 3
+              },
+              {
+                "fn": "F1",
+                "entry": 0
+              },
+              {
+                "fn": "F1",
+                "entry": 1
+              },
+              {
+                "fn": "F1",
+                "entry": 2
+              },
+              {
+                "fn": "F1",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Everyone's On site layout posts to `OnsiteDeskView.locked_post`, which handles check-in, undo, voucher and undo-voucher for one volunteer. If the volunteer is missing or the action is unknown, it shows an error. If the desk refuses an action with `OnsiteRefused`, it shows that message.",
+            "cites": [
+              {
+                "fn": "F5",
+                "entry": 0
+              },
+              {
+                "fn": "F5",
+                "entry": 1
+              },
+              {
+                "fn": "F5",
+                "entry": 2
+              },
+              {
+                "fn": "F5",
+                "entry": 3
+              },
+              {
+                "fn": "F5",
+                "entry": 4
+              },
+              {
+                "fn": "F5",
+                "entry": 5
+              },
+              {
+                "fn": "F5",
+                "entry": 6
+              },
+              {
+                "fn": "F5",
+                "entry": 7
+              },
+              {
+                "fn": "F5",
+                "entry": 8
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "A voucher needs a check-in at the registration desk, which is the tournament's first point. `give_voucher` refuses a second voucher on the same day and refuses a volunteer not yet checked in there.",
+            "cites": [
+              {
+                "fn": "F15",
+                "entry": 0
+              },
+              {
+                "fn": "F15",
+                "entry": 1
+              },
+              {
+                "fn": "F15",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "no check-in was compared with what the volunteer stated.",
+            "cites": [
+              {
+                "path": "core/people/onsite.py",
+                "start": 1,
+                "end": 303
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "`outside_stated` returns a reason when the day is not one the volunteer stated, or when it is today and the clock is outside their stated hours. A volunteer who stated no days gets no warning.",
+            "cites": [
+              {
+                "fn": "F13",
+                "entry": 0
+              },
+              {
+                "fn": "F13",
+                "entry": 1
+              },
+              {
+                "fn": "F13",
+                "entry": 2
+              },
+              {
+                "fn": "F13",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The sidebar gets an \"On site\" item that opens `?view=onsite`. It is the active item on that layout, and Everyone is not.",
+            "cites": [
+              {
+                "fn": "F6",
+                "entry": 2
+              },
+              {
+                "fn": "F6",
+                "entry": 3
+              },
+              {
+                "fn": "F6",
+                "entry": 4
+              },
+              {
+                "fn": "F6",
+                "entry": 5
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`_tournament_context` now fetches the three switches in its existing query and passes `on_site` and `on_site_view` to the sidebar.",
+            "cites": [
+              {
+                "fn": "F11",
+                "entry": 0
+              },
+              {
+                "fn": "F11",
+                "entry": 3
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "A check-in or voucher counts as having helped",
+        "lines": [
+          {
+            "kind": "before",
+            "text": "`helped` ran a separate query for each kind of recorded work and built a list in Python, and neither a check-in nor a voucher counted.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 0
+              },
+              {
+                "fn": "F2",
+                "entry": 1
+              },
+              {
+                "fn": "F2",
+                "entry": 2
+              },
+              {
+                "fn": "F2",
+                "entry": 3
+              },
+              {
+                "fn": "F2",
+                "entry": 4
+              },
+              {
+                "fn": "F2",
+                "entry": 5
+              },
+              {
+                "fn": "F2",
+                "entry": 6
+              },
+              {
+                "fn": "F2",
+                "entry": 7
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "`_work_checks` returns a dict of labelled `Exists` checks, which now include \"was checked in on site\" and \"collected a food voucher\". `helped` evaluates all of them for one person in a single query.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 0
+              },
+              {
+                "fn": "F3",
+                "entry": 1
+              },
+              {
+                "fn": "F3",
+                "entry": 2
+              },
+              {
+                "fn": "F2",
+                "entry": 0
+              },
+              {
+                "fn": "F2",
+                "entry": 1
+              },
+              {
+                "fn": "F2",
+                "entry": 2
+              },
+              {
+                "fn": "F2",
+                "entry": 3
+              },
+              {
+                "fn": "F2",
+                "entry": 4
+              },
+              {
+                "fn": "F2",
+                "entry": 5
+              },
+              {
+                "fn": "F2",
+                "entry": 6
+              },
+              {
+                "fn": "F2",
+                "entry": 7
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`deletable_application_ids` applies the same checks to a whole list of people, so the desk can offer \"Did not show up\". The desk shows that offer only for volunteers who never arrived and whose application could be deleted, from the day after the first tournament day.",
+            "cites": [
+              {
+                "path": "core/people/retract.py",
+                "start": 77,
+                "end": 167
+              },
+              {
+                "path": "core/people/onsite.py",
+                "start": 1,
+                "end": 303
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Deleting a person from People is also refused while they have a check-in or a voucher.",
+            "cites": [
+              {
+                "path": "core/views/people.py",
+                "start": 839,
+                "end": 852
+              },
+              {
+                "path": "core/people/onsite.py",
+                "start": 1,
+                "end": 303
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Dietary requirements are asked, restricted and counted without names",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "`dietary_fields` builds the `dietary` multi-select and the `dietary_note` field, worded for the volunteer or for staff. The join form and the staff volunteer form add them only when `asks_dietary` is on. The staff form also needs `tournament.volunteers.manage`.",
+            "cites": [
+              {
+                "fn": "F8",
+                "entry": 0
+              },
+              {
+                "path": "core/forms/join.py",
+                "start": 125,
+                "end": 141
+              },
+              {
+                "path": "core/forms/volunteer.py",
+                "start": 392,
+                "end": 465
+              },
+              {
+                "path": "core/views/people.py",
+                "start": 741,
+                "end": 745
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`catering_counts` counts the choices and notes of accepted volunteers, most frequent first, and returns no names.",
+            "cites": [
+              {
+                "fn": "F9",
+                "entry": 0
+              },
+              {
+                "fn": "F9",
+                "entry": 1
+              },
+              {
+                "fn": "F9",
+                "entry": 2
+              },
+              {
+                "fn": "F9",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Archiving clears dietary answers for volunteers who did not tick \"Retain my data\". The migration installs a database trigger for this, and `retention.BLANK` also lists the two fields. The new columns have `db_default` values, so the previous release can still insert rows during a deploy or rollback.",
+            "cites": [
+              {
+                "path": "core/migrations/0010_onsite.py",
+                "start": 1,
+                "end": 135
+              },
+              {
+                "path": "core/people/retention.py",
+                "start": 43,
+                "end": 48
+              },
+              {
+                "source": "S7"
+              },
+              {
+                "path": "core/models/tournament.py",
+                "start": 160,
+                "end": 186
+              },
+              {
+                "path": "core/people/models.py",
+                "start": 367,
+                "end": 378
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "review",
+        "heading": "Review points",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "`docs/deploy.md` talks about migration `0011` clearing already archived tournaments. This diff adds only `0010_onsite`. Check that `0011` exists elsewhere or that the text is stale.",
+            "cites": [
+              {
+                "path": "docs/deploy.md",
+                "start": 562,
+                "end": 585
+              },
+              {
+                "source": "S6"
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`registration_desk` returns the first point of `checkin_points`, which the model orders by its `position`. Check that reordering or deleting points cannot silently change which point gates vouchers, and that `desk_rows` handles a desk with its own day.",
+            "cites": [
+              {
+                "path": "core/people/onsite.py",
+                "start": 1,
+                "end": 303
+              },
+              {
+                "path": "core/people/onsite_models.py",
+                "start": 1,
+                "end": 114
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`people_links` now activates an item by `page == name` and whether the query matches `in_on_site`. Check that Everyone and On site cannot both be active, or neither.",
+            "cites": [
+              {
+                "fn": "F6",
+                "entry": 5
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`helped` now relies on `OuterRef(\"user_id\")` matching nothing for a person without an account. Check that the removed early `return found if person.user is None` loses no result.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 0
+              },
+              {
+                "fn": "F2",
+                "entry": 1
+              },
+              {
+                "fn": "F2",
+                "entry": 2
+              },
+              {
+                "fn": "F2",
+                "entry": 3
+              },
+              {
+                "fn": "F2",
+                "entry": 4
+              },
+              {
+                "fn": "F2",
+                "entry": 5
+              },
+              {
+                "fn": "F2",
+                "entry": 6
+              },
+              {
+                "fn": "F2",
+                "entry": 7
+              },
+              {
+                "fn": "F3",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The trigger in `0010_onsite` has separate PostgreSQL and SQLite branches, and `remove_guard` must drop both objects. Check both paths.",
+            "cites": [
+              {
+                "path": "core/migrations/0010_onsite.py",
+                "start": 1,
+                "end": 48
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "other",
+        "heading": "Other changes",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "Activity tags and audit registration for `CheckinPoint`, `Checkin` and `VoucherIssue`, with `dietary` and `dietary_note` masked in the log.",
+            "cites": [
+              {
+                "path": "core/activity/tags.py",
+                "start": 221,
+                "end": 229
+              },
+              {
+                "path": "core/models/__init__.py",
+                "start": 62,
+                "end": 64
+              },
+              {
+                "path": "core/models/__init__.py",
+                "start": 323,
+                "end": 370
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The tournament export lists the new models and switches in `_LEFT_OUT`.",
+            "cites": [
+              {
+                "path": "core/setup/tournament_export.py",
+                "start": 108,
+                "end": 111
+              },
+              {
+                "path": "core/setup/tournament_export.py",
+                "start": 182,
+                "end": 188
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The built-in privacy notice gains a sentence about dietary data. Per the PR description, a site that kept the earlier built-in text keeps showing it until an admin saves the notice.",
+            "cites": [
+              {
+                "path": "core/people/consent.py",
+                "start": 48,
+                "end": 53
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`DETAILS` and `_details` in `core/people/updates.py` include the dietary fields.",
+            "cites": [
+              {
+                "path": "core/people/applications.py",
+                "start": 481,
+                "end": 492
+              },
+              {
+                "path": "core/people/updates.py",
+                "start": 111,
+                "end": 118
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`in_leagues` is extracted from `get_queryset` of `PeopleListView` and reused by the desk.",
+            "cites": [
+              {
+                "path": "core/people/models.py",
+                "start": 828,
+                "end": 837
+              },
+              {
+                "path": "core/views/people.py",
+                "start": 301,
+                "end": 305
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "URLs, nav section prefix and `ApplicationDeleteView` (`?kind=no_show`), including the site route `/checkin-points/`.",
+            "cites": [
+              {
+                "path": "core/tournament_urls.py",
+                "start": 385,
+                "end": 391
+              },
+              {
+                "path": "core/urls.py",
+                "start": 86,
+                "end": 90
+              },
+              {
+                "path": "core/web/nav_sections.py",
+                "start": 92,
+                "end": 96
+              },
+              {
+                "path": "core/views/application_retract.py",
+                "start": 115,
+                "end": 130
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The crawler in `test_reachability.py` keeps `view=onsite`. The authors say: \"Without it the Check-in points and Catering pages, which are linked only from that layout, were unreachable.\"",
+            "cites": [
+              {
+                "path": "core/tests/test_reachability.py",
+                "start": 726,
+                "end": 731
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "New tests cover the desk, the previous-release inserts and archiving, and a browser test. Existing tests (access matrix, archive lock, writers, URL gates) are updated.",
+            "cites": [
+              {
+                "path": "core/tests/test_onsite.py",
+                "start": 1,
+                "end": 317
+              },
+              {
+                "path": "core/tests/test_onsite_previous_release.py",
+                "start": 1,
+                "end": 81
+              },
+              {
+                "path": "tests/browser/test_onsite.py",
+                "start": 1,
+                "end": 48
+              },
+              {
+                "path": "tests/test_urls.py",
+                "start": 370,
+                "end": 373
+              },
+              {
+                "path": "tests/test_urls.py",
+                "start": 600,
+                "end": 602
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Templates and CSS for the layout, points, catering and form fields.",
+            "cites": [
+              {
+                "path": "templates/people/_onsite.html",
+                "start": 1,
+                "end": 107
+              },
+              {
+                "path": "static/css/rcj-pages.css",
+                "start": 695,
+                "end": 701
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Docs and a file-size allowance.",
+            "cites": [
+              {
+                "path": "docs/GLOSSARY.md",
+                "start": 84,
+                "end": 90
+              },
+              {
+                "path": "docs/data-protection.md",
+                "start": 37,
+                "end": 45
+              },
+              {
+                "path": "docs/data-protection.md",
+                "start": 225,
+                "end": 232
+              },
+              {
+                "path": "docs/data-protection.md",
+                "start": 254,
+                "end": 260
+              },
+              {
+                "path": "docs/data-protection.md",
+                "start": 287,
+                "end": 306
+              },
+              {
+                "path": "scripts/check_file_size.py",
+                "start": 32,
+                "end": 38
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "stats": {
+    "calls": 2,
+    "cached": 0,
+    "frozen": 0,
+    "cost": 0.632834
+  }
+}

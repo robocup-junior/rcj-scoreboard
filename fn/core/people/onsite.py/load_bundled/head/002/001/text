@@ -1,0 +1,1 @@
+try create CheckinPoint, skip on IntegrityError

@@ -1,0 +1,5 @@
+    if Review.objects.filter(
+        reviewer=user,
+        submission__team__league__tournament=tournament,
+        submitted_at__isnull=False,
+    ).exists():

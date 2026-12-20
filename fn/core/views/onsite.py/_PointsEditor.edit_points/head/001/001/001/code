@@ -1,0 +1,4 @@
+                messages.error(
+                    request,
+                    f"{point.name} has {used} check-in{'s' if used != 1 else ''}, so it stays.",
+                )

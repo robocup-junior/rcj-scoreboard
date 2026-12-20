@@ -1,0 +1,2 @@
+                give_voucher(person, day, request.user)
+                messages.success(request, f"{name} got the voucher of {day_label(day)}.")

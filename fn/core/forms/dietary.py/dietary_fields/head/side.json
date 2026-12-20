@@ -1,0 +1,21 @@
+{
+ "path": "core/forms/dietary.py",
+ "blob": "76dd04300f4da3f1971e299595758253a3c66ebe",
+ "s": 21,
+ "e": 39,
+ "sig": "def dietary_fields(*, own) -\u003e dict",
+ "lines": {
+  "0": {
+   "s": 23,
+   "e": 39
+  },
+  "0.0": {
+   "s": 23,
+   "e": 39
+  },
+  "0.0.0": {
+   "s": 23,
+   "e": 39
+  }
+ }
+}

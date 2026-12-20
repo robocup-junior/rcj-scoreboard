@@ -1,0 +1,1 @@
+return "" if clock within times else HOURS_OUTSIDE

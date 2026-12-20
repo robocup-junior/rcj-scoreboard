@@ -1,0 +1,1 @@
+    if Match.objects.filter(reported_by=user, stage__league__tournament=tournament).exists():

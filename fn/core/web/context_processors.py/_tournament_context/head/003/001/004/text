@@ -1,0 +1,1 @@
+is_reviewer = bool(snapshot.reviewed)

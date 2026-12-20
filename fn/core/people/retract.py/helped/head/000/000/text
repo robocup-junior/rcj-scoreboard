@@ -1,0 +1,1 @@
+flags = person values_list(checks.values())

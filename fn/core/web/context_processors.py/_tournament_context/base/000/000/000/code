@@ -1,0 +1,13 @@
+    # One query for the caller's membership, how volunteers apply and how they are approved.
+    tournament_id, membership_role, people_source, approval_mode = (
+        Tournament.objects.filter(slug=slug)
+        .annotate(
+            membership_role=Subquery(
+                TournamentMembership.objects.filter(user=user, tournament=OuterRef("pk")).values(
+                    "role"
+                )[:1]
+            )
+        )
+        .values_list("pk", "membership_role", "people_source", "approval_mode")
+        .first()
+    ) or (None, None, None, None)

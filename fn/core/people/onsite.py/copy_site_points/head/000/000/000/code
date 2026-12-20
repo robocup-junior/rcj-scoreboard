@@ -1,0 +1,2 @@
+    if tournament.checkin_points.exists():
+        return 0

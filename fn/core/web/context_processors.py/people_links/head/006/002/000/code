@@ -1,0 +1,10 @@
+    return [
+        {
+            "label": label,
+            "url": reverse(f"tournament:{name}", kwargs={"slug": slug}) + query,
+            "active": namespace == "tournament"
+            and (page.startswith(others) or (page == name and bool(query) == in_on_site)),
+            "badge": application_count if name == "applications" else 0,
+        }
+        for label, name, others, query in items
+    ]

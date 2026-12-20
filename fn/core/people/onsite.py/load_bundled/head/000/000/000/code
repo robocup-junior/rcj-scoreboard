@@ -1,0 +1,3 @@
+    have = set(site_points().values_list("name", flat=True))
+    position = next_position(site_points())
+    added = 0

@@ -1,0 +1,9 @@
+    # A match has no "running" status: one whose start has passed is under way or over.
+    if (
+        MatchReferee.objects.filter(referee__person=person)
+        .filter(
+            Q(match__status__in=Match.REPORTED_STATUSES)
+            | (Q(match__scheduled_start__lte=started) & ~Q(match__status=Match.Status.CANCELLED))
+        )
+        .exists()
+    ):

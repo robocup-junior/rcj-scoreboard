@@ -1,0 +1,7 @@
+    if (
+        inspected
+        or InspectionCondition.objects.filter(
+            met_by=user, inspection__robot__team__league__tournament=tournament
+        ).exists()
+        or Photo.objects.filter(uploaded_by=user, tournament=tournament).exists()
+    ):

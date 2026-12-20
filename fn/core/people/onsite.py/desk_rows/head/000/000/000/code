@@ -1,0 +1,11 @@
+    people = list(
+        Person.objects.filter(tournament=tournament, status=Person.Status.APPROVED)
+        .prefetch_related("availability")
+        .order_by("last_name", "first_name", "pk")
+    )
+    checkins = list(
+        Checkin.objects.filter(person__tournament=tournament).select_related("by").order_by("at")
+    )
+    arrived = {c.person_id for c in checkins}
+    # The registration desk may have a day of its own and not be in points.
+    daily = {point.pk for point in (*points, desk) if point is not None and point.daily}

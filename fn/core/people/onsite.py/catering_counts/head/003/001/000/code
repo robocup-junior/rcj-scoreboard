@@ -1,0 +1,1 @@
+    return [(labels[key], n) for key, n in ordered], sorted(notes, key=str.casefold), stated, total

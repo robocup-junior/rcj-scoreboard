@@ -1,0 +1,1 @@
+if Cap.TOURNAMENT_SETTINGS in caps and not slot_manager:

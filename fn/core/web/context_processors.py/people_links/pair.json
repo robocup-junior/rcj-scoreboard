@@ -1,0 +1,212 @@
+{
+ "file": "core/web/context_processors.py",
+ "fn": "people_links",
+ "rule3": "fn",
+ "fallbacks": [],
+ "ruleMisses": [
+  "base s9: over 45 characters",
+  "head s7: hides what changed inside a line: show , applications,  (the new value, in place, e.g. as the argument it is); the code under it added \", applications, \"; name at least 1 of them",
+  "head s9: hides what changed inside a line: show , applications,  (the new value, in place, e.g. as the argument it is); the code under it added \", applications, \"; name at least 1 of them",
+  "head P3: line 4 (\"add applications, applications, entry i…\") hides what changed inside a line: show , applications, ; , applications,  (the new value, in place, e.g. as the argument it is)",
+  "head P2: line 3 (\"add applications, applications, join, r…\") hides what changed inside a line: show , applications, ; , applications,  (the new value, in place, e.g. as the argument it is)"
+ ],
+ "added": [
+  192,
+  193,
+  194,
+  195,
+  196,
+  197,
+  198,
+  199,
+  200,
+  211,
+  212,
+  213,
+  214,
+  218,
+  219,
+  221,
+  224,
+  226,
+  228,
+  230,
+  231,
+  232,
+  233,
+  235,
+  239,
+  240,
+  241,
+  244,
+  269,
+  270,
+  271,
+  280,
+  281,
+  282,
+  283,
+  284,
+  285,
+  286,
+  287,
+  288,
+  377,
+  378
+ ],
+ "deleted": [
+  192,
+  203,
+  207,
+  209,
+  212,
+  214,
+  216,
+  218,
+  223,
+  224,
+  227,
+  252,
+  253,
+  262
+ ],
+ "hunks": [
+  {
+   "os": 192,
+   "oc": 1,
+   "ns": 192,
+   "nc": 9
+  },
+  {
+   "os": 203,
+   "oc": 1,
+   "ns": 211,
+   "nc": 4
+  },
+  {
+   "os": 207,
+   "oc": 1,
+   "ns": 218,
+   "nc": 2
+  },
+  {
+   "os": 209,
+   "oc": 1,
+   "ns": 221,
+   "nc": 1
+  },
+  {
+   "os": 212,
+   "oc": 1,
+   "ns": 224,
+   "nc": 1
+  },
+  {
+   "os": 214,
+   "oc": 1,
+   "ns": 226,
+   "nc": 1
+  },
+  {
+   "os": 216,
+   "oc": 1,
+   "ns": 228,
+   "nc": 1
+  },
+  {
+   "os": 218,
+   "oc": 1,
+   "ns": 230,
+   "nc": 4
+  },
+  {
+   "os": 219,
+   "oc": 0,
+   "ns": 235,
+   "nc": 1
+  },
+  {
+   "os": 223,
+   "oc": 2,
+   "ns": 239,
+   "nc": 3
+  },
+  {
+   "os": 227,
+   "oc": 1,
+   "ns": 244,
+   "nc": 1
+  },
+  {
+   "os": 252,
+   "oc": 2,
+   "ns": 269,
+   "nc": 3
+  },
+  {
+   "os": 262,
+   "oc": 1,
+   "ns": 280,
+   "nc": 9
+  },
+  {
+   "os": 350,
+   "oc": 0,
+   "ns": 377,
+   "nc": 2
+  }
+ ],
+ "h2b": {
+  "191": 191,
+  "201": 193,
+  "202": 194,
+  "203": 195,
+  "204": 196,
+  "205": 197,
+  "206": 198,
+  "207": 199,
+  "208": 200,
+  "209": 201,
+  "210": 202,
+  "215": 204,
+  "216": 205,
+  "217": 206,
+  "220": 208,
+  "222": 210,
+  "223": 211,
+  "225": 213,
+  "227": 215,
+  "229": 217,
+  "234": 219,
+  "236": 220,
+  "237": 221,
+  "238": 222,
+  "242": 225,
+  "243": 226,
+  "245": 228
+ },
+ "p2b": {
+  "197": 192,
+  "211": 203,
+  "219": 207,
+  "221": 209,
+  "224": 212,
+  "226": 214,
+  "228": 216,
+  "230": 218,
+  "239": 223,
+  "240": 224,
+  "244": 227
+ },
+ "aligned": [
+  "head L2: slot_manager",
+  "base L2: slot_manager",
+  "base L2: opens_roles_page"
+ ],
+ "stats": {
+  "calls": 17,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.30008799999999997
+ }
+}

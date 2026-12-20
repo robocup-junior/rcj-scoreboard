@@ -1,0 +1,5 @@
+    if InterviewScore.objects.filter(
+        interviewer=user,
+        interview__league__tournament=tournament,
+        submitted_at__isnull=False,
+    ).exists():

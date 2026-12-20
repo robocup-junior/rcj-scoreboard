@@ -1,0 +1,3 @@
+        super().__init__(*args, **kwargs)
+        #: The list the point is in (the tournament's or the site's), for the name check.
+        self.points = points

@@ -1,0 +1,54 @@
+    return {
+        # A match has no "running" status: one whose start has passed is under way or over.
+        "refereed a match that has started or was played": Exists(
+            MatchReferee.objects.filter(referee__person=person).filter(
+                Q(match__status__in=Match.REPORTED_STATUSES)
+                | (
+                    Q(match__scheduled_start__lte=started)
+                    & ~Q(match__status=Match.Status.CANCELLED)
+                )
+            )
+        ),
+        "ran a calendar item that has started": Exists(
+            TeamEventReferee.objects.filter(live, referee__person=person)
+        )
+        | Exists(TeamEventUser.objects.filter(live, user=user, teamevent__tournament=tournament)),
+        "was checked in on site": Exists(Checkin.objects.filter(person=person)),
+        "collected a food voucher": Exists(VoucherIssue.objects.filter(person=person)),
+        "judged a Rescue run": Exists(
+            RunPerson.objects.filter(
+                user=user,
+                run__stage__league__tournament=tournament,
+                run__status__in=RescueRun.PLAYED_STATUSES,
+            )
+        ),
+        "submitted a document review": Exists(
+            Review.objects.filter(
+                reviewer=user,
+                submission__team__league__tournament=tournament,
+                submitted_at__isnull=False,
+            )
+        ),
+        "scored an interview": Exists(
+            InterviewScore.objects.filter(
+                interviewer=user,
+                interview__league__tournament=tournament,
+                submitted_at__isnull=False,
+            )
+        ),
+        "held an inspection": Exists(
+            Inspection.objects.filter(
+                Q(inspected_by=user) | Q(cleared_by=user),
+                robot__team__league__tournament=tournament,
+            )
+        )
+        | Exists(
+            InspectionCondition.objects.filter(
+                met_by=user, inspection__robot__team__league__tournament=tournament
+            )
+        )
+        | Exists(Photo.objects.filter(uploaded_by=user, tournament=tournament)),
+        "entered a result": Exists(
+            Match.objects.filter(reported_by=user, stage__league__tournament=tournament)
+        ),
+    }

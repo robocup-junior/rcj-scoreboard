@@ -1,0 +1,266 @@
+{
+ "path": "core/people/retract.py",
+ "blob": "87e70ba45ebf8ff654b13b2c02046c61ef435955",
+ "s": 77,
+ "e": 142,
+ "sig": "def helped(person) -\u003e list[str]",
+ "lines": {
+  "0": {
+   "s": 79,
+   "e": 101,
+   "delta": [
+    "person.tournament",
+    "person.user_id",
+    "TeamEvent.Status.CANCELLED"
+   ]
+  },
+  "0.0": {
+   "s": 79,
+   "e": 80,
+   "deltaCode": "from soccer.models import Match, MatchR…"
+  },
+  "0.0.0": {
+   "s": 79,
+   "e": 79
+  },
+  "0.0.1": {
+   "s": 80,
+   "e": 80,
+   "deltaCode": "from soccer.models import Match, MatchR…"
+  },
+  "0.1": {
+   "s": 82,
+   "e": 93,
+   "delta": [
+    "Match.Status.CANCELLED",
+    "Match.REPORTED_STATUSES",
+    "running"
+   ]
+  },
+  "0.1.0": {
+   "s": 82,
+   "e": 83,
+   "deltaCode": "found = []…"
+  },
+  "0.1.1": {
+   "s": 84,
+   "e": 92,
+   "delta": [
+    "Match.Status.CANCELLED",
+    "Match.REPORTED_STATUSES",
+    "running"
+   ]
+  },
+  "0.1.2": {
+   "s": 93,
+   "e": 93,
+   "deltaCode": "found.append(\"refereed a match that has…"
+  },
+  "0.2": {
+   "s": 94,
+   "e": 101,
+   "delta": [
+    "person.tournament",
+    "person.user_id",
+    "TeamEvent.Status.CANCELLED"
+   ]
+  },
+  "0.2.0": {
+   "s": 94,
+   "e": 94,
+   "delta": [
+    "TeamEvent.Status.CANCELLED",
+    "teamevent__status",
+    "teamevent__starts_at__lte"
+   ]
+  },
+  "0.2.1": {
+   "s": 95,
+   "e": 100,
+   "delta": [
+    "person.tournament",
+    "person.user_id",
+    "exists"
+   ]
+  },
+  "0.2.2": {
+   "s": 101,
+   "e": 101,
+   "deltaCode": "found.append(\"ran a calendar item that …"
+  },
+  "1": {
+   "s": 102,
+   "e": 104,
+   "deltaCode": "user = person.user…"
+  },
+  "1.0": {
+   "s": 102,
+   "e": 102,
+   "deltaCode": "user = person.user"
+  },
+  "1.0.0": {
+   "s": 102,
+   "e": 102,
+   "deltaCode": "user = person.user"
+  },
+  "1.1": {
+   "s": 103,
+   "e": 104,
+   "deltaCode": "if user is None:…"
+  },
+  "1.1.0": {
+   "s": 103,
+   "e": 104,
+   "deltaCode": "if user is None:…"
+  },
+  "2": {
+   "s": 105,
+   "e": 116,
+   "delta": [
+    "person.tournament"
+   ]
+  },
+  "2.0": {
+   "s": 105,
+   "e": 109,
+   "deltaCode": "tournament = person.tournament"
+  },
+  "2.0.0": {
+   "s": 105,
+   "e": 105,
+   "deltaCode": "tournament = person.tournament"
+  },
+  "2.0.1": {
+   "s": 106,
+   "e": 109
+  },
+  "2.1": {
+   "s": 111,
+   "e": 116,
+   "deltaCode": "if RunPerson.objects.filter(…"
+  },
+  "2.1.0": {
+   "s": 111,
+   "e": 115,
+   "deltaCode": "if RunPerson.objects.filter(…"
+  },
+  "2.1.1": {
+   "s": 116,
+   "e": 116,
+   "deltaCode": "found.append(\"judged a Rescue run\")"
+  },
+  "3": {
+   "s": 117,
+   "e": 122,
+   "deltaCode": "if Review.objects.filter(…"
+  },
+  "3.0": {
+   "s": 117,
+   "e": 122,
+   "deltaCode": "if Review.objects.filter(…"
+  },
+  "3.0.0": {
+   "s": 117,
+   "e": 121,
+   "deltaCode": "if Review.objects.filter(…"
+  },
+  "3.0.1": {
+   "s": 122,
+   "e": 122,
+   "deltaCode": "found.append(\"submitted a document revi…"
+  },
+  "4": {
+   "s": 123,
+   "e": 128,
+   "delta": [
+    "found"
+   ]
+  },
+  "4.0": {
+   "s": 123,
+   "e": 128,
+   "deltaCode": "if InterviewScore.objects.filter(…"
+  },
+  "4.0.0": {
+   "s": 123,
+   "e": 127,
+   "deltaCode": "if InterviewScore.objects.filter(…"
+  },
+  "4.0.1": {
+   "s": 128,
+   "e": 128,
+   "deltaCode": "found.append(\"scored an interview\")"
+  },
+  "5": {
+   "s": 129,
+   "e": 139,
+   "delta": [
+    "robot__team__league__tournament"
+   ]
+  },
+  "5.0": {
+   "s": 129,
+   "e": 131,
+   "delta": [
+    "exists"
+   ]
+  },
+  "5.0.0": {
+   "s": 129,
+   "e": 131,
+   "delta": [
+    "exists"
+   ]
+  },
+  "5.1": {
+   "s": 132,
+   "e": 139,
+   "deltaCode": "if (…"
+  },
+  "5.1.0": {
+   "s": 132,
+   "e": 138,
+   "deltaCode": "if (…"
+  },
+  "5.1.1": {
+   "s": 139,
+   "e": 139,
+   "deltaCode": "found.append(\"held an inspection\")"
+  },
+  "6": {
+   "s": 140,
+   "e": 141,
+   "deltaCode": "if Match.objects.filter(reported_by=use…"
+  },
+  "6.0": {
+   "s": 140,
+   "e": 141,
+   "deltaCode": "if Match.objects.filter(reported_by=use…"
+  },
+  "6.0.0": {
+   "s": 140,
+   "e": 140,
+   "deltaCode": "if Match.objects.filter(reported_by=use…"
+  },
+  "6.0.1": {
+   "s": 141,
+   "e": 141,
+   "deltaCode": "found.append(\"entered a result\")"
+  },
+  "7": {
+   "s": 142,
+   "e": 142,
+   "deltaCode": "return found"
+  },
+  "7.0": {
+   "s": 142,
+   "e": 142,
+   "deltaCode": "return found"
+  },
+  "7.0.0": {
+   "s": 142,
+   "e": 142,
+   "deltaCode": "return found"
+  }
+ }
+}

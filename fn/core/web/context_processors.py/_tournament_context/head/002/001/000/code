@@ -1,0 +1,3 @@
+    # The public in a league (``PublicOrMemberMixin.public_in_league``); the link lookup runs
+    # once, and only when some league is of a sport the caller holds no role in.
+    beyond_roles = None

@@ -1,0 +1,1 @@
+give_voucher(person, day, request.user)

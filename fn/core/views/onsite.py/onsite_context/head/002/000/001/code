@@ -1,0 +1,9 @@
+    bar = filter_bar_context(
+        spec,
+        state,
+        shown=len(shown),
+        total=len(rows),
+        noun="volunteer",
+        choices=(("person", "Volunteer", names), ("show", "Show", show_texts)),
+    )
+    state.carry.pop("day", None)  # the form's Day pick list sends it; no hidden copy

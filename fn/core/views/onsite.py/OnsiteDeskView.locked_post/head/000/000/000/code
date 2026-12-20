@@ -1,0 +1,6 @@
+        tournament = self.tournament
+        post = request.POST
+        action = post.get("action")
+        person = tournament.people.filter(
+            status=Person.Status.APPROVED, pk=_int(post.get("person"))
+        ).first()

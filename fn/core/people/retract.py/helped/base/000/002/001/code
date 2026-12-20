@@ -1,0 +1,6 @@
+    if TeamEventReferee.objects.filter(live, referee__person=person).exists() or (
+        person.user_id is not None
+        and TeamEventUser.objects.filter(
+            live, user_id=person.user_id, teamevent__tournament=person.tournament
+        ).exists()
+    ):

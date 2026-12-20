@@ -1,0 +1,2 @@
+    if expected is None:
+        return ""

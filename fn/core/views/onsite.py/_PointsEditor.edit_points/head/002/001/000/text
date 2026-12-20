@@ -1,0 +1,1 @@
+form = CheckinPointForm(request.POST, point, options)

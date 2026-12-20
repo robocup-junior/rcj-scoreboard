@@ -1,0 +1,1 @@
+            form = CheckinPointForm(request.POST, instance=point, prefix=f"p{point.pk}", **options)

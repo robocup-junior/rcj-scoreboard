@@ -1,0 +1,64 @@
+{
+ "path": "core/people/retract.py",
+ "blob": "473a4322f49d830ba424ebf5e8b477632251cd92",
+ "s": 150,
+ "e": 154,
+ "sig": "def helped(person) -\u003e list[str]",
+ "lines": {
+  "0": {
+   "s": 152,
+   "e": 153,
+   "delta": [
+    "_work_checks",
+    "person.pk"
+   ]
+  },
+  "0.0": {
+   "s": 152,
+   "e": 153,
+   "delta": [
+    "_work_checks",
+    "person.pk"
+   ]
+  },
+  "0.0.0": {
+   "s": 152,
+   "e": 153,
+   "named": true,
+   "delta": [
+    "_work_checks",
+    "person.pk"
+   ]
+  },
+  "1": {
+   "s": 154,
+   "e": 154,
+   "named": true,
+   "delta": [
+    "reason",
+    "flags",
+    "strict"
+   ]
+  },
+  "1.0": {
+   "s": 154,
+   "e": 154,
+   "named": true,
+   "delta": [
+    "reason",
+    "flags",
+    "strict"
+   ]
+  },
+  "1.0.0": {
+   "s": 154,
+   "e": 154,
+   "named": true,
+   "delta": [
+    "reason",
+    "flags",
+    "strict"
+   ]
+  }
+ }
+}

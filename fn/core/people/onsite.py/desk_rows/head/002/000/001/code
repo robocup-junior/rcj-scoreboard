@@ -1,0 +1,14 @@
+        person.tournament = tournament
+        expected, hours = stated_hours(day_picks(person, whole=whole), day)
+        rows.append(
+            DeskRow(
+                person=person,
+                cells=[(point, here.get((point.pk, person.pk))) for point in points],
+                arrived=person.pk in arrived,
+                voucher=vouchers.get(person.pk),
+                voucher_offered=not tournament.checkin_enabled
+                or (desk is not None and (desk.pk, person.pk) in here),
+                expected=expected,
+                hours=hours,
+            )
+        )

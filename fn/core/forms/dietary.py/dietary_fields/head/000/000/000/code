@@ -1,0 +1,17 @@
+    return {
+        "dietary": forms.MultipleChoiceField(
+            required=False,
+            choices=Person.Diet.choices,
+            label="Dietary requirements",
+            widget=PickList(noun="selected", rows=8),
+            help_text=(
+                "Pick every one that applies, so the catering can plan. Only the organizers and "
+                "those who manage the volunteers see it; the caterer gets counts without names."
+                if own
+                else "Only the organizers and those who manage the volunteers see these."
+            ),
+        ),
+        "dietary_note": Person._meta.get_field("dietary_note").formfield(
+            help_text="Anything else the kitchen should know." if own else "",
+        ),
+    }

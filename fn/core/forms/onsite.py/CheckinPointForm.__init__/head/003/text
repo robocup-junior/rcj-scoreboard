@@ -1,0 +1,1 @@
+else: set day.choices, initial["day"] if instance.day defined

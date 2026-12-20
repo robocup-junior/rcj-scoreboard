@@ -1,0 +1,2 @@
+    checks = _work_checks()
+    flags = Person.objects.values_list(*checks.values()).get(pk=person.pk)

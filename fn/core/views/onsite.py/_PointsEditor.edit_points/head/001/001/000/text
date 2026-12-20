@@ -1,0 +1,1 @@
+if used = point.checkins.count() is nonzero:

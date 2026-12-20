@@ -1,0 +1,1 @@
+    VoucherIssue.objects.create(person=person, day=day, by=by)

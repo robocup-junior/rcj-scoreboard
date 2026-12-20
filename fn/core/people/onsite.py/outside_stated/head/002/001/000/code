@@ -1,0 +1,2 @@
+    if times is None or day != local_today(tournament, now):
+        return ""

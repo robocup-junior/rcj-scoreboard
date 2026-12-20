@@ -1,0 +1,2 @@
+    picks = day_picks(person, whole=whole)
+    expected, _ = stated_hours(picks, day)

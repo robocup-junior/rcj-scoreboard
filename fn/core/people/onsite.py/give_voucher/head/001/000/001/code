@@ -1,0 +1,4 @@
+    if person.tournament.checkin_enabled and desk is None:
+        raise OnsiteRefused(
+            "Add a check-in point and check the volunteer in before giving a voucher."
+        )

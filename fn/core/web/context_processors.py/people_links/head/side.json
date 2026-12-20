@@ -1,0 +1,220 @@
+{
+ "path": "core/web/context_processors.py",
+ "blob": "d3e3ec5cc8be91308cb4148861506f7d5e8e2714",
+ "s": 191,
+ "e": 245,
+ "sig": "def people_links(snapshot, slug, view_name, application_count, *, slot_manager, junior_exec, on_site, on_site_view) -\u003e list[dict]",
+ "lines": {
+  "0": {
+   "s": 215,
+   "e": 215,
+   "fixed": true
+  },
+  "0.0": {
+   "s": 215,
+   "e": 215,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 215,
+   "e": 215
+  },
+  "1": {
+   "s": 216,
+   "e": 217,
+   "fixed": true
+  },
+  "1.0": {
+   "s": 216,
+   "e": 217,
+   "fixed": true
+  },
+  "1.0.0": {
+   "s": 216,
+   "e": 217
+  },
+  "2": {
+   "s": 218,
+   "e": 221,
+   "deltaCode": "items = []…"
+  },
+  "2.0": {
+   "s": 218,
+   "e": 219,
+   "deltaCode": "items = []"
+  },
+  "2.0.0": {
+   "s": 218,
+   "e": 219,
+   "deltaCode": "items = []"
+  },
+  "2.1": {
+   "s": 220,
+   "e": 221,
+   "deltaCode": "items.append((\"Everyone\", \"people\", (\"p…"
+  },
+  "2.1.0": {
+   "s": 220,
+   "e": 220
+  },
+  "2.1.1": {
+   "s": 221,
+   "e": 221,
+   "deltaCode": "items.append((\"Everyone\", \"people\", (\"p…"
+  },
+  "3": {
+   "s": 222,
+   "e": 230,
+   "named": true,
+   "delta": [
+    ", applications, "
+   ]
+  },
+  "3.0": {
+   "s": 222,
+   "e": 226,
+   "named": true,
+   "aligned": true,
+   "delta": [
+    ", applications, "
+   ]
+  },
+  "3.0.0": {
+   "s": 222,
+   "e": 222
+  },
+  "3.0.1": {
+   "s": 223,
+   "e": 223
+  },
+  "3.0.2": {
+   "s": 224,
+   "e": 224,
+   "named": true,
+   "delta": [
+    ", applications, "
+   ]
+  },
+  "3.0.3": {
+   "s": 225,
+   "e": 225
+  },
+  "3.0.4": {
+   "s": 226,
+   "e": 226,
+   "named": true,
+   "delta": [
+    ", applications, "
+   ]
+  },
+  "3.1": {
+   "s": 227,
+   "e": 228,
+   "deltaCode": "items.append((\"Join links\", \"join_links…"
+  },
+  "3.1.0": {
+   "s": 227,
+   "e": 227
+  },
+  "3.1.1": {
+   "s": 228,
+   "e": 228,
+   "deltaCode": "items.append((\"Join links\", \"join_links…"
+  },
+  "3.2": {
+   "s": 229,
+   "e": 230,
+   "deltaCode": "items.append((\"Roles\", \"roles\", (\"role\"…"
+  },
+  "3.2.0": {
+   "s": 229,
+   "e": 229
+  },
+  "3.2.1": {
+   "s": 230,
+   "e": 230,
+   "deltaCode": "items.append((\"Roles\", \"roles\", (\"role\"…"
+  },
+  "4": {
+   "s": 231,
+   "e": 231,
+   "delta": [
+    "Cap.TOURNAMENT_VOLUNTEERS_MANAGE",
+    "caps"
+   ]
+  },
+  "4.0": {
+   "s": 231,
+   "e": 231,
+   "delta": [
+    "Cap.TOURNAMENT_VOLUNTEERS_MANAGE",
+    "caps"
+   ]
+  },
+  "4.0.0": {
+   "s": 231,
+   "e": 231,
+   "delta": [
+    "Cap.TOURNAMENT_VOLUNTEERS_MANAGE",
+    "caps"
+   ]
+  },
+  "5": {
+   "s": 232,
+   "e": 233,
+   "deltaCode": "if on_site_item:…"
+  },
+  "5.0": {
+   "s": 232,
+   "e": 233,
+   "deltaCode": "if on_site_item:…"
+  },
+  "5.0.0": {
+   "s": 232,
+   "e": 232,
+   "deltaCode": "if on_site_item:"
+  },
+  "5.0.1": {
+   "s": 233,
+   "e": 233,
+   "deltaCode": "items.append((\"On site\", \"people\", (\"on…"
+  },
+  "6": {
+   "s": 234,
+   "e": 245,
+   "delta": [
+    "on_site_item",
+    "on_site_view"
+   ]
+  },
+  "6.0": {
+   "s": 234,
+   "e": 234,
+   "fixed": true
+  },
+  "6.0.0": {
+   "s": 234,
+   "e": 234
+  },
+  "6.1": {
+   "s": 235,
+   "e": 235,
+   "deltaCode": "in_on_site = on_site_item and on_site_v…"
+  },
+  "6.1.0": {
+   "s": 235,
+   "e": 235,
+   "deltaCode": "in_on_site = on_site_item and on_site_v…"
+  },
+  "6.2": {
+   "s": 236,
+   "e": 245,
+   "deltaCode": "\"url\": reverse(f\"tournament:{name}\", kw…"
+  },
+  "6.2.0": {
+   "s": 236,
+   "e": 245,
+   "deltaCode": "\"url\": reverse(f\"tournament:{name}\", kw…"
+  }
+ }
+}

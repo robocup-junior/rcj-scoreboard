@@ -1,0 +1,4 @@
+                messages.error(
+                    request,
+                    f"{point.name} has check-ins, so it keeps its days. Add a new point instead.",
+                )

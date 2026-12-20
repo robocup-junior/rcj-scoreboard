@@ -1,0 +1,1 @@
+here.setdefault((point_id, person_id), checkin)

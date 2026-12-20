@@ -1,0 +1,3 @@
+    from interviews.models import InterviewScore
+    from rescue.models import RescueRun, RunPerson
+    from soccer.models import Match, MatchReferee

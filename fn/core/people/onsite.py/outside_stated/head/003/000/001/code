@@ -1,0 +1,1 @@
+    return "" if times[0] <= clock <= times[1] else HOURS_OUTSIDE

@@ -1,0 +1,1 @@
+append "scored an interview" if InterviewScore exists

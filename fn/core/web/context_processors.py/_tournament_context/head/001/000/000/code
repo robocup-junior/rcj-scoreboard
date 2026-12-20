@@ -1,0 +1,10 @@
+    leagues = list(
+        League.objects.filter(tournament__slug=slug)
+        .order_by("order", "name")
+        .select_related("inspection_setup")
+        .annotate(nav_team_count=Count("teams"))
+        .prefetch_related(STAGES_PREFETCH)
+    )
+    current_league = crumbs.find_league(match, leagues)
+    sport_filter = _shared_page_sport(request, match, current_league)
+    section = resolve_section(getattr(match, "view_name", None), sport_filter)

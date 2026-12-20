@@ -1,0 +1,4 @@
+    tournament, request = view.tournament, view.request
+    day = pick_day(tournament, request.GET.get("day"))
+    points = points_of_day(tournament, day)
+    desk = registration_desk(tournament)

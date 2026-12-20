@@ -1,0 +1,1 @@
+                    messages.success(request, f"Checked {name} in at {point.name}.")

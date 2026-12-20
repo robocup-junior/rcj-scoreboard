@@ -1,0 +1,3 @@
+    inspected = Inspection.objects.filter(
+        Q(inspected_by=user) | Q(cleared_by=user), robot__team__league__tournament=tournament
+    ).exists()

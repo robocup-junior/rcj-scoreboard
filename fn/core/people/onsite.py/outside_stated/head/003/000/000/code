@@ -1,0 +1,1 @@
+    clock = timezone.localtime(now, tournament_tz(tournament)).time()

@@ -1,0 +1,22 @@
+    return {
+        "day": day,
+        "day_value": day.isoformat(),
+        "day_choices": [(d.isoformat(), day_label(d)) for d in tournament_days(tournament)],
+        "points": points,
+        "desk": desk,
+        "show": show,
+        "show_choices": list(show_texts.items()),
+        "person_choices": list(names.items()),
+        "leagues": leagues,
+        **bar,
+        "rows": shown,
+        "total": len(rows),
+        "arrived": sum(row.arrived for row in rows),
+        "point_counts": [
+            (point, sum(row.cells[i][1] is not None for row in rows))
+            for i, point in enumerate(points)
+        ],
+        "vouchers": sum(row.voucher is not None for row in rows),
+        "no_show_offered": offer,
+        "no_show_ids": no_show_ids(shown) if offer else set(),
+    }

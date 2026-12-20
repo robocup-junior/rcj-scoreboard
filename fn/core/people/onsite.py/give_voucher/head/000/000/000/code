@@ -1,0 +1,2 @@
+    if VoucherIssue.objects.filter(person=person, day=day).exists():
+        raise OnsiteRefused(f"{person.full_name} has the voucher of {day_label(day)} already.")

@@ -1,0 +1,3 @@
+            blank = CheckinPoint(tournament=self.points_tournament, position=next_position(points))
+            form = CheckinPointForm(request.POST, instance=blank, prefix="new", **options)
+            self._save(request, form, "Added")

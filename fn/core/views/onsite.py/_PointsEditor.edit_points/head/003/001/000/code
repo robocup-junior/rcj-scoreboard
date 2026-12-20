@@ -1,0 +1,2 @@
+            added = load_bundled()
+            messages.success(request, f"Added {added} default point{'s' if added != 1 else ''}.")

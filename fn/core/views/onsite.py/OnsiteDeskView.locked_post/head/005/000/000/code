@@ -1,0 +1,1 @@
+            elif action in ("voucher", "undo_voucher") and not tournament.vouchers_enabled:

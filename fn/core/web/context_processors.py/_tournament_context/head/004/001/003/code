@@ -1,0 +1,3 @@
+        # A referee who also holds a staff role is named as a referee too (W-25): the banner
+        # says "referee", so the account chip must not say only the staff role.
+        ctx["role_label"] = ", ".join(["Referee", *labels] if is_referee else labels)

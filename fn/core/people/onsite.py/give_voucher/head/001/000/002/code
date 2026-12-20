@@ -1,0 +1,4 @@
+    if desk is not None and not _checkins_at(desk, person, day).exists():
+        raise OnsiteRefused(
+            f"{person.full_name} is not checked in at {desk.name} yet: the voucher comes after."
+        )

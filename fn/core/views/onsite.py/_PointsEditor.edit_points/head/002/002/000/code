@@ -1,0 +1,6 @@
+            if (
+                form.is_valid()
+                and form.changed_data
+                and point.checkins.exists()
+                and ({"daily", "day"} & set(form.changed_data))
+            ):

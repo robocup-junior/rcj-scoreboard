@@ -1,0 +1,1 @@
+    return [reason for reason, recorded in zip(checks, flags, strict=True) if recorded]

@@ -1,0 +1,2 @@
+        people = in_leagues(tournament.people.all(), values["league"])
+        in_league = set(people.values_list("pk", flat=True))

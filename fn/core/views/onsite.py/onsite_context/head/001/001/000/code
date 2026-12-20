@@ -1,0 +1,3 @@
+    show = values.get("show", "all")
+    picked = {int(pk) for pk in values.get("person", ())}
+    in_league = None

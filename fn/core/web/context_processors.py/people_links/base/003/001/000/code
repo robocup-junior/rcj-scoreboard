@@ -1,0 +1,9 @@
+    return [
+        {
+            "label": label,
+            "url": reverse(f"tournament:{name}", kwargs={"slug": slug}),
+            "active": namespace == "tournament" and (page == name or page.startswith(others)),
+            "badge": application_count if name == "applications" else 0,
+        }
+        for label, name, others in items
+    ]

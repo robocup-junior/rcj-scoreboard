@@ -1,0 +1,1 @@
+else if action == load and points_tournament is None:

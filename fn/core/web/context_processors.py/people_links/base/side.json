@@ -1,0 +1,142 @@
+{
+ "path": "core/web/context_processors.py",
+ "blob": "eb76e9afab2a0eb5624aceb6c8f46b0804579906",
+ "s": 191,
+ "e": 228,
+ "sig": "def people_links(snapshot, slug, view_name, application_count, *, slot_manager, junior_exec) -\u003e list[dict]",
+ "lines": {
+  "0": {
+   "s": 204,
+   "e": 204
+  },
+  "0.0": {
+   "s": 204,
+   "e": 204
+  },
+  "0.0.0": {
+   "s": 204,
+   "e": 204
+  },
+  "1": {
+   "s": 205,
+   "e": 206
+  },
+  "1.0": {
+   "s": 205,
+   "e": 206
+  },
+  "1.0.0": {
+   "s": 205,
+   "e": 206
+  },
+  "2": {
+   "s": 207,
+   "e": 218,
+   "deltaCode": "items = [] # (label, url name, other pa…"
+  },
+  "2.0": {
+   "s": 207,
+   "e": 207,
+   "deltaCode": "items = [] # (label, url name, other pa…"
+  },
+  "2.0.0": {
+   "s": 207,
+   "e": 207,
+   "deltaCode": "items = [] # (label, url name, other pa…"
+  },
+  "2.1": {
+   "s": 208,
+   "e": 209,
+   "deltaCode": "items.append((\"Everyone\", \"people\", (\"p…"
+  },
+  "2.1.0": {
+   "s": 208,
+   "e": 208
+  },
+  "2.1.1": {
+   "s": 209,
+   "e": 209,
+   "deltaCode": "items.append((\"Everyone\", \"people\", (\"p…"
+  },
+  "2.2": {
+   "s": 210,
+   "e": 214,
+   "deltaCode": "items.append((\"Volunteer applications\",…"
+  },
+  "2.2.0": {
+   "s": 210,
+   "e": 210
+  },
+  "2.2.1": {
+   "s": 211,
+   "e": 211
+  },
+  "2.2.2": {
+   "s": 212,
+   "e": 212,
+   "deltaCode": "items.append((\"Volunteer applications\",…"
+  },
+  "2.2.3": {
+   "s": 213,
+   "e": 213
+  },
+  "2.2.4": {
+   "s": 214,
+   "e": 214,
+   "deltaCode": "items.append((\"Volunteer applications\",…"
+  },
+  "2.3": {
+   "s": 215,
+   "e": 216,
+   "aligned": true,
+   "deltaCode": "items.append((\"Join links\", \"join_links…"
+  },
+  "2.3.0": {
+   "s": 215,
+   "e": 215
+  },
+  "2.3.1": {
+   "s": 216,
+   "e": 216,
+   "deltaCode": "items.append((\"Join links\", \"join_links…"
+  },
+  "2.4": {
+   "s": 217,
+   "e": 218,
+   "aligned": true,
+   "deltaCode": "items.append((\"Roles\", \"roles\", (\"role\"…"
+  },
+  "2.4.0": {
+   "s": 217,
+   "e": 217
+  },
+  "2.4.1": {
+   "s": 218,
+   "e": 218,
+   "deltaCode": "items.append((\"Roles\", \"roles\", (\"role\"…"
+  },
+  "3": {
+   "s": 219,
+   "e": 228,
+   "deltaCode": "\"url\": reverse(f\"tournament:{name}\", kw…"
+  },
+  "3.0": {
+   "s": 219,
+   "e": 219
+  },
+  "3.0.0": {
+   "s": 219,
+   "e": 219
+  },
+  "3.1": {
+   "s": 220,
+   "e": 228,
+   "deltaCode": "\"url\": reverse(f\"tournament:{name}\", kw…"
+  },
+  "3.1.0": {
+   "s": 220,
+   "e": 228,
+   "deltaCode": "\"url\": reverse(f\"tournament:{name}\", kw…"
+  }
+ }
+}

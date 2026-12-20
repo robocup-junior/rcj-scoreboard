@@ -1,0 +1,1 @@
+return "" if times is None or day != local_today

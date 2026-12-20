@@ -1,0 +1,4 @@
+            self.fields["day"].choices = [
+                ("", "Any day"),
+                *((day.isoformat(), day_label(day)) for day in tournament_days(tournament)),
+            ]

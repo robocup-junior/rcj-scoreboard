@@ -1,0 +1,7 @@
+        CheckinPoint.objects.create(
+            tournament=tournament,
+            source=row,
+            name=row.name,
+            daily=row.daily,
+            position=row.position,
+        )

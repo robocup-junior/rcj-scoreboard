@@ -1,0 +1,1 @@
+    if Cap.STAFF_GRANT in caps and (not slot_manager or application_count):

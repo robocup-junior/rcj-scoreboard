@@ -1,0 +1,4 @@
+    person = OuterRef("pk")
+    user = OuterRef("user_id")  # SQL equality matches nothing for a person without an account.
+    tournament = OuterRef("tournament_id")
+    started = timezone.now()

@@ -1,0 +1,1 @@
+        is_reviewer = Reviewer.objects.filter(user=user, league__tournament__slug=slug).exists()

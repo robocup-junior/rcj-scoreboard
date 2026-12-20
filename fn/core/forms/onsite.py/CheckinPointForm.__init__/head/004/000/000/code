@@ -1,0 +1,2 @@
+        self.fields["daily"].widget.attrs["class"] = "form-check-input"
+        self.fields["name"].widget.attrs["class"] = "form-control"

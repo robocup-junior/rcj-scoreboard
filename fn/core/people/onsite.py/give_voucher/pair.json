@@ -1,0 +1,35 @@
+{
+ "file": "core/people/onsite.py",
+ "fn": "give_voucher",
+ "rule3": "fn",
+ "status": "new",
+ "fallbacks": [],
+ "ruleMisses": [],
+ "added": [
+  250,
+  251,
+  252,
+  253,
+  254,
+  255,
+  256,
+  257,
+  258,
+  259,
+  260,
+  261,
+  262,
+  263
+ ],
+ "deleted": [],
+ "hunks": [],
+ "h2b": {},
+ "p2b": {},
+ "aligned": [],
+ "stats": {
+  "calls": 2,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.017894
+ }
+}

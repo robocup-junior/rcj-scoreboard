@@ -1,0 +1,10 @@
+    shown = [
+        row
+        for row in rows
+        if SHOW[show][1](row)
+        and (not picked or row.person.pk in picked)
+        and (in_league is None or row.person.pk in in_league)
+    ]
+    show_texts = {key: label for key, (label, _) in SHOW.items()}
+    leagues = tournament.leagues.order_by("order", "abbrev")
+    offer = no_show_offered(tournament)

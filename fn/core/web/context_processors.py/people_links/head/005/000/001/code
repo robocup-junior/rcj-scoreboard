@@ -1,0 +1,1 @@
+        items.append(("On site", "people", ("onsite",), "?view=onsite"))

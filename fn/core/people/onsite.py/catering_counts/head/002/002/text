@@ -1,0 +1,1 @@
+stated += bool(known or note.strip())

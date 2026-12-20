@@ -1,0 +1,1 @@
+beyond_roles = has_link_beyond_roles(user)

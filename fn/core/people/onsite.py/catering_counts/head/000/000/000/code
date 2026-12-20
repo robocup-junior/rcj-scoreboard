@@ -1,0 +1,5 @@
+    rows = Person.objects.filter(tournament=tournament, status=Person.Status.APPROVED).values_list(
+        "dietary", "dietary_note"
+    )
+    labels = dict(Person.Diet.choices)
+    counts, notes, stated, total = Counter(), [], 0, 0
