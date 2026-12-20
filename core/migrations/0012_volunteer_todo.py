@@ -6,6 +6,7 @@ from django.db import migrations, models
 from django.utils import timezone
 
 from . import _archive_guards
+from ._delete_actions import set_delete_actions
 
 
 def date_earlier_assignments(apps, schema_editor):
@@ -15,6 +16,19 @@ def date_earlier_assignments(apps, schema_editor):
     Enquiry = apps.get_model("core", "Enquiry")
     Enquiry.objects.filter(assignee__isnull=False, assigned_at__isnull=True).update(
         assigned_at=timezone.now()
+    )
+
+
+def install_delete_actions(apps, editor):
+    # The previous release deletes users with its own collector, which does not know these
+    # columns: the database sets them to NULL for it (as in 0011_registration).
+    set_delete_actions(
+        apps,
+        editor,
+        {
+            "ApplicationDecision": ("skip_asked", "skipped_by"),
+            "Enquiry": ("unassigned_from",),
+        },
     )
 
 
@@ -136,6 +150,7 @@ class Migration(migrations.Migration):
             name="todo_retractions_days",
             field=models.PositiveSmallIntegerField(blank=True, db_default=7, default=7, null=True),
         ),
+        migrations.RunPython(install_delete_actions, migrations.RunPython.noop),
         migrations.RunPython(_archive_guards.restore, _archive_guards.suspend),
         migrations.RunPython(date_earlier_assignments, migrations.RunPython.noop),
     ]

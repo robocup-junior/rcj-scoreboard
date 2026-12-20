@@ -7,9 +7,10 @@ import pytest
 from django.db import connection
 from django.db.migrations.operations import AddField
 
+from core.enquiries.models import Enquiry
 from core.models import Tournament
 from core.people.approval_models import ApplicationDecision
-from core.tests.factories import make_applicant
+from core.tests.factories import UserFactory, make_applicant
 
 ADDED = [
     op
@@ -68,3 +69,28 @@ def test_the_previous_release_still_adds_decisions_without_the_columns_0012_adds
     got, defaults = _insert_copy(ApplicationDecision, decision.pk, {})
     assert got == defaults
     assert got["skip_note"] == ""
+
+
+@pytest.mark.django_db
+def test_the_database_clears_the_staff_links_0012_adds_when_the_previous_release_deletes_a_user(
+    tournament,
+):
+    staff = UserFactory()
+    decision = ApplicationDecision.objects.create(
+        person=make_applicant(tournament=tournament),
+        action="veto",
+        skip_asked=staff,
+        skipped_by=staff,
+    )
+    enquiry = Enquiry.objects.create(
+        tournament=tournament,
+        source=Enquiry.Source.FORM,
+        from_email="asker@example.org",
+        unassigned_from=staff,
+    )
+    table = connection.ops.quote_name(UserFactory._meta.model._meta.db_table)
+    with connection.cursor() as cursor:  # no Django collector, as the previous release deletes
+        cursor.execute(f"DELETE FROM {table} WHERE id = %s", [staff.pk])
+    decision.refresh_from_db()
+    enquiry.refresh_from_db()
+    assert (decision.skip_asked, decision.skipped_by, enquiry.unassigned_from) == (None,) * 3
