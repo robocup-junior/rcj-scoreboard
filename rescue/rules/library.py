@@ -207,7 +207,7 @@ def load_bundled_templates(only: str = "") -> int:
     for entry in data["templates"]:
         if only and entry["name"] != only:
             continue
-        layout = screen.read(entry["layout"])
+        layout = screen.read(entry["layout"], league=entry["league_type"])
         fields = {
             "league_type": entry["league_type"],
             "year": entry["year"],

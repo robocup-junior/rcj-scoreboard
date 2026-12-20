@@ -347,7 +347,7 @@ def library_state(rule_set, league: str, entry: bool, layout: dict) -> dict:
     as :func:`state`; the To dos, the link choices and every Check about links are empty (a template
     links nothing, D109): only the Must fix of the document itself stay."""
     built = bundle.build_for_rules(rule_set, league, entry, layout)
-    targets = screen.Targets.of(rule_set.definition, rule_set.effective_layout())
+    targets = screen.Targets.of(rule_set.definition, rule_set.effective_layout(), league=league)
     return {
         "bundle": built,
         "choices": [],

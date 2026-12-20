@@ -112,7 +112,7 @@ def read_draft(stage, payload: dict, *, preview: bool = True) -> Draft:
     if isinstance(posted, dict) and posted.get("version") != screen.VERSION:
         raise Refused("The designer sends the current judge screen format; reload the page.")
     try:
-        layout = screen.read(posted)
+        layout = screen.read(posted, league=stage.stage_type)
     except screen.ScreenFormatError as error:
         raise Refused(str(error)) from error
     stored = targets.controls
@@ -132,7 +132,7 @@ def read_draft(stage, payload: dict, *, preview: bool = True) -> Draft:
     rules, blocked = None, []
     if preview and (mine := _compile(layout, targets, strict=False)) is not None:
         rule_set = rule_set_for(stage)
-        old = screen.read(screen.for_stage(stage).layout, stored)
+        old = screen.read(screen.for_stage(stage).layout, stored, stage.stage_type)
         linked = screen.link(layout, targets)
         try:
             result = flow_share.plan(
@@ -247,11 +247,11 @@ def save(stage, payload: dict) -> Saved:
         result = flow_share.plan(
             stage,
             rule_set,
-            screen.read(row.layout, stored),
+            screen.read(row.layout, stored, stage.stage_type),
             layout,
             _compile(layout, targets, strict=True),
             stored,
-            _old_rules(screen.read(row.layout, stored), targets),
+            _old_rules(screen.read(row.layout, stored, stage.stage_type), targets),
         )
     except flow_share.TooManyRules as error:
         raise Refused(_too_many(error.count)) from error
@@ -316,7 +316,7 @@ def template_draft(stage, payload: dict) -> dict:
     stored, Undo takes it back, the Save does the score rules' write-through and refusals, D108)."""
     template = chosen_template(stage, payload.get("template"))
     try:
-        current = screen.read(payload.get("layout"))
+        current = screen.read(payload.get("layout"), league=stage.stage_type)
     except screen.ScreenFormatError as error:
         raise Refused(str(error)) from error
     return screen.layout_from(template, current, screen.targets_for(stage))
@@ -391,7 +391,7 @@ def apply_template(stage, template) -> bool:
     try:
         targets = screen.targets_for(stage)
         new = screen.link(row.layout, targets)
-        before = screen.read(old, controls)
+        before = screen.read(old, controls, stage.stage_type)
         result = flow_share.plan(
             stage,
             rule_set,

@@ -228,7 +228,7 @@ def _check_chips(chips_data) -> None:
         _check_link(c.get("link"), f"The link of the chip “{c['id']}”")
 
 
-def read(data, controls: dict | None = None) -> dict:
+def read(data, controls: dict | None = None, league: str | None = None) -> dict:
     """``data`` as a judge screen of the current version (an older one is upgraded; ``controls``, the
     rule set's, give a version 2 screen the flows its controls' rules become), or
     :class:`ScreenFormatError` (a higher version is refused, like the graph's and the layout's)."""
@@ -254,11 +254,14 @@ def read(data, controls: dict | None = None) -> dict:
     if found := flows.problem(data.get("flows"), group_ids):
         raise ScreenFormatError(found)
     blocks, groups = data.get("blocks", []), data.get("groups", [])
-    line = flows.has_stretches(data.get("flows"))
+    line = (
+        None if league is None else league == "line"
+    )  # None: the league is not known here, the tile stays as it is
     if isinstance(data.get("layouts"), dict):
+        review = layouts.repair_review(data["layouts"])
         data = {
             **data,
-            "layouts": layouts.repair_stretches(layouts.repair_review(data["layouts"]), line),
+            "layouts": review if line is None else layouts.repair_stretches(review, line),
         }
     if found := tiles.problem(data.get("layouts", {}), blocks, groups, sizes=False, stretches=line):
         raise ScreenFormatError(found)
@@ -313,12 +316,18 @@ class Targets:
     inputs: dict = field(default_factory=dict)
     controls: dict = field(default_factory=dict)
     types: dict = field(default_factory=dict)
+    #: The league type (``line`` or ``maze``) of the stage or template: what a screen's tiles depend on.
+    league: str | None = None
 
     @classmethod
-    def of(cls, graph: dict, rule_layout: dict, types: dict | None = None) -> Targets:
+    def of(
+        cls, graph: dict, rule_layout: dict, types: dict | None = None, league: str | None = None
+    ) -> Targets:
         nodes = {n["id"]: n for n in graph["nodes"] if n.get("type") in INPUT_TYPES}
         inputs = {i: e for i, e in (rule_layout.get("inputs") or {}).items() if i in nodes and e}
-        return cls(nodes, inputs, dict(rule_layout.get("controls") or {}), dict(types or {}))
+        return cls(
+            nodes, inputs, dict(rule_layout.get("controls") or {}), dict(types or {}), league
+        )
 
     def rounds(self) -> list[str]:
         """The list inputs whose rows are the stretches of a Line run, in graph order."""
@@ -394,7 +403,7 @@ def link(layout: dict, targets: Targets) -> dict:
     nothing the stage has (or at the wrong kind of thing) is dropped, and a block or chip with no
     link takes the one its id names. The rest stays *Not linked*. A link to an element type is
     stored as that type alone; :func:`with_inputs` adds the input it fills for the judge."""
-    out = read(layout, targets.controls)
+    out = read(layout, targets.controls, targets.league)
     for b in out["blocks"]:
         if b["kind"] in NO_LINK:
             b["link"] = None
@@ -439,7 +448,7 @@ def targets_for(stage) -> Targets:
 
     rule_set = rule_set_for(stage)
     types = {row.document["id"]: row.document for row in copies.rows(stage)}
-    return Targets.of(rule_set.definition, rule_set.effective_layout(), types)
+    return Targets.of(rule_set.definition, rule_set.effective_layout(), types, stage.stage_type)
 
 
 def new_for(stage):

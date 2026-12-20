@@ -117,7 +117,7 @@ CLOCK = "f:sc_clock"
 
 
 def repair_stretches(layouts: dict, stretches: bool) -> dict:
-    """``layouts`` with the Stretches tile where a Line screen has it (``stretches``) and nowhere else: on the
+    """``layouts`` with the Stretches tile where a Line screen has it (``stretches``: the league type is Line) and nowhere else: on the
     Scoring page of every device, directly below the clock and as wide as the clock, keeping its height
     (2 rows at first). A tile in its cells moves down, in reading order, as far as it must; one that
     then leaves the grid goes from that arrangement (the Checks say it is not on every device). When a locked tile would

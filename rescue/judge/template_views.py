@@ -256,7 +256,7 @@ class LibraryEditView(SiteAdminRequiredMixin, TemplateView):
             design = {
                 "mode": "library",
                 **designer_state.library_state(
-                    rules, row.league_type, entry, screen.read(row.layout)
+                    rules, row.league_type, entry, screen.read(row.layout, league=row.league_type)
                 ),
                 "facts": facts_of(row),
                 "tokens": {},
@@ -323,11 +323,16 @@ class LibraryDataView(SiteAdminRequiredMixin, View):
 
     def read(self, row, payload: dict):
         """``(layout without links, how many links it had, facts form)`` of a posted draft; Refused when it cannot be read."""
+        form = self.facts_form(
+            row, payload.get("facts")
+        )  # its league type is the draft's, not the stored row's
         try:
-            layout, cleared = without_links(screen.read(payload.get("layout")))
+            layout, cleared = without_links(
+                screen.read(payload.get("layout"), league=form.cleaned_data["league_type"])
+            )
         except screen.ScreenFormatError as error:
             raise Refused(str(error)) from error
-        return layout, cleared, self.facts_form(row, payload.get("facts"))
+        return layout, cleared, form
 
     def state(self, form, layout: dict) -> dict:
         rules = rules_for(form.instance, form.data)
@@ -371,7 +376,7 @@ class LibraryDataView(SiteAdminRequiredMixin, View):
             layout, league=league, linked=False
         )
         if rules is not None:
-            targets = screen.Targets.of(rules.definition, rules.effective_layout())
+            targets = screen.Targets.of(rules.definition, rules.effective_layout(), league=league)
             must += review_fit.checks(screen.link(layout, targets), targets, [])
         if problem := next((c for c in must if c["level"] == "must"), None):
             raise Refused(problem["text"] + f" Fix it before {doing}.")

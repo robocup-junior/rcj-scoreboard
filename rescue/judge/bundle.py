@@ -269,7 +269,7 @@ def build_for_rules(rule_set, league: str, entry: bool, layout: dict) -> dict:
     """The JSON of a library template's ``layout`` (a read screen, links empty) on ``rule_set``'s
     inputs: no stage, no map and no element types, so nothing can be linked and the map tile
     draws an empty frame (the site library's editor)."""
-    targets = screen.Targets.of(rule_set.definition, rule_set.effective_layout())
+    targets = screen.Targets.of(rule_set.definition, rule_set.effective_layout(), league=league)
     return _assemble(
         rule_set,
         targets,

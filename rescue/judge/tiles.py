@@ -116,7 +116,7 @@ def rows_of(page: str, device: str) -> int:
 
 def fixed_of(page: str, stretches: bool = False) -> list[str]:
     """The fixed tile ids of ``page``, in the order the table lists them. The Stretches tile (``"line"``)
-    belongs to a screen whose Run flow loops over the stretches of a Line map, and only to such a screen."""
+    belongs to the screens of Line stages and templates, and only to them."""
     return [
         ident
         for ident, f in FIXED.items()
@@ -180,7 +180,7 @@ def problem(
     groups: list[dict],
     repeats: dict | None = None,
     sizes: bool = True,
-    stretches: bool = False,
+    stretches: bool | None = None,
 ) -> str | None:
     """Why ``layouts`` is not a usable arrangement of the screen (a plain sentence), or None. The
     blocks and groups are already checked."""
@@ -237,7 +237,7 @@ def _check_arrangement(
             if (
                 ident not in FIXED
                 or FIXED[ident]["page"] != page
-                or (FIXED[ident].get("line") and not stretches)
+                or (FIXED[ident].get("line") and stretches is False)
             ):
                 return f"The {where} has a tile “{ref}” that does not belong on it."
         elif kind in by_id and ident in by_id[kind]:
@@ -276,7 +276,7 @@ def _check_arrangement(
             if overlap(t, other):
                 return f"The tiles “{ref}” and “{other['ref']}” overlap on the {where}."
         placed.append(t)
-    for ident in fixed_of(page, stretches):
+    for ident in fixed_of(page, stretches is True):
         if f"f:{ident}" not in seen:
             return f"The {where} is missing the tile “{FIXED[ident]['name']}”, which cannot be removed."
     return None

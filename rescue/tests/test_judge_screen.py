@@ -360,7 +360,9 @@ def test_a_stage_whose_rule_set_matches_no_template_starts_empty():
     rule_set.year = 2031
     rule_set.save()
     row = screen.for_stage(stage)
-    assert row.layout == screen.empty() and row.template is None
+    assert (
+        row.layout == screen.read(screen.empty(), league="line") and row.template is None
+    )  # a Line stage: with its Stretches tile
 
 
 @pytest.mark.django_db
@@ -653,7 +655,9 @@ def test_a_line_screen_has_the_stretches_tile_right_below_the_clock_and_a_maze_s
     clock, strip = line["f:sc_clock"], line["f:sc_stretches"]
     assert (strip["x"], strip["w"], strip["y"]) == (clock["x"], clock["w"], clock["y"] + clock["h"])
     assert not any(tiles.overlap(a, b) for a in line.values() for b in line.values() if a is not b)
-    assert "f:sc_stretches" not in _scoring(screen.read(TEMPLATES["Rescue Maze 2026"]), device)
+    assert "f:sc_stretches" not in _scoring(
+        screen.read(TEMPLATES["Rescue Maze 2026"], league="maze"), device
+    )
 
 
 def test_reading_an_old_line_screen_puts_the_tile_under_the_clock_and_pushes_the_tiles_below_down():
@@ -664,21 +668,29 @@ def test_reading_an_old_line_screen_puts_the_tile_under_the_clock_and_pushes_the
     _scoring(old)["g:sc_stretch"].update(
         y=clock["y"] + clock["h"]
     )  # as stored before the tile existed
-    read = _scoring(screen.read(old))
+    read = _scoring(screen.read(old, league="line"))
     assert read["g:sc_stretch"]["y"] == clock["y"] + clock["h"] + read["f:sc_stretches"]["h"]
-    assert screen.read(screen.read(old)) == screen.read(old)  # and reading it again changes nothing
+    assert screen.read(screen.read(old, league="line"), league="line") == screen.read(
+        old, league="line"
+    )  # and reading it again changes nothing
 
 
-def test_the_tile_follows_the_clock_and_is_dropped_when_the_run_flow_has_no_stretch_loop():
+def test_the_tile_follows_the_clock():
     moved = line_screen()
     clock = _scoring(moved, "phone")["f:sc_clock"]
     clock.update(x=3, w=9)
-    strip = _scoring(screen.read(moved), "phone")["f:sc_stretches"]
+    strip = _scoring(screen.read(moved, league="line"), "phone")["f:sc_stretches"]
     assert (strip["x"], strip["w"]) == (3, 9)
 
+
+def test_the_league_type_decides_the_tile_not_the_run_flow():
+    """A Line stage whose Run flow has lost its loop keeps the tile (even one made without it); a Maze screen has none."""
     loopless = line_screen()
     loopless["flows"]["run"]["nodes"] = [
         n for n in loopless["flows"]["run"]["nodes"] if n["type"] != "loop"
     ]
     loopless["flows"]["run"]["links"] = []
-    assert "f:sc_stretches" not in _scoring(screen.read(loopless))
+    for devices in loopless["layouts"]["scoring"].values():
+        devices[:] = [t for t in devices if t["ref"] != "f:sc_stretches"]
+    assert "f:sc_stretches" in _scoring(screen.read(loopless, league="line"))
+    assert "f:sc_stretches" not in _scoring(screen.read(line_screen(), league="maze"))
