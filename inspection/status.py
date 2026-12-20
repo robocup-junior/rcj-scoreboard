@@ -138,10 +138,21 @@ def _occasions(teams, hooks, day, today, now) -> dict:
     return hooks.first_occasions_on(teams, day)
 
 
-def _cell_url(tournament, team, number, point, status, occasion) -> str:
-    """Where a robot's marker goes: the form for the team's next occasion when the point is
-    "before each" and that one is not passed yet, else the robot's page."""
-    if point.moment == InspectionPoint.Moment.BEFORE_EACH and occasion and status != "ok":
+def _asks(point, occasion, status, open_keys) -> bool:
+    """Whether a robot with ``status`` at ``point`` still needs its inspection for ``occasion``:
+    a "before each" point, an occasion that can still be played, and not passed."""
+    return (
+        point.moment == InspectionPoint.Moment.BEFORE_EACH
+        and occasion is not None
+        and occasion.key in open_keys
+        and status != "ok"
+    )
+
+
+def _cell_url(tournament, team, number, occasion, asks) -> str:
+    """Where a robot's marker goes: the form for ``occasion`` when it ``asks`` for one, else
+    the robot's page."""
+    if asks:
         return team_url(tournament.slug, team, number, new=1, occasion=occasion.key)
     return team_url(tournament.slug, team, number)
 
@@ -184,9 +195,9 @@ def rows(
         robots = {(r.team_id, r.number): r for r in Robot.objects.filter(team__in=teams)}
         history = {}
         inspections = list(
-            Inspection.objects.filter(robot__team__in=teams, inspection_date__lte=day).order_by(
-                "robot_id", "-inspection_date", "-pk"
-            )
+            Inspection.objects.filter(robot__team__in=teams, inspection_date__lte=day)
+            .select_related("point")
+            .order_by("robot_id", "-inspection_date", "-pk")
         )
         attach_occasion_starts(inspections, {league.league_type})
         for inspection in inspections:
@@ -196,6 +207,8 @@ def rows(
             occasions = {team.pk: chosen[0] for team in teams}
         else:
             occasions = _occasions(teams, hooks, day, today, now)
+        # A played match or run (an earlier day, a chosen one) is no longer inspected for.
+        open_keys = hooks.open_keys(o.key for o in occasions.values()) if hooks else set()
         need = NEED_TEXT[Need.PREGAME_INSPECTION].format(noun=hooks.noun) if hooks else ""
         count = robots_per_team(setup)
         for team in teams:
@@ -212,17 +225,19 @@ def rows(
                         number,
                         status,
                         MARKERS[status],
-                        _cell_url(tournament, team, number, point, status, occasion),
+                        _cell_url(
+                            tournament,
+                            team,
+                            number,
+                            occasion,
+                            _asks(point, occasion, status, open_keys),
+                        ),
                     )
                     for number, status in enumerate(statuses[point.pk], start=1)
                 ]
                 row = Row(team, league, point, count == 1, cells, occasion)
                 row.due = _is_due(point, row.status, day, occasion, tz)
-                if (
-                    point.moment == InspectionPoint.Moment.BEFORE_EACH
-                    and occasion
-                    and row.status != "ok"
-                ):
+                if _asks(point, occasion, row.status, open_keys):
                     row.need = need
                 out.append(row)
     return out

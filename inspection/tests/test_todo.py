@@ -68,6 +68,15 @@ def test_a_robot_under_two_before_each_points_is_counted_once(stage):
     assert len(item.covers) == 2
 
 
+def test_a_league_that_ignores_a_missing_inspection_asks_for_none(stage):
+    LeagueInspectionFactory(
+        league=stage.league, mode="every_game", robots_per_team=1, on_missing="ignore"
+    )
+    match = MatchFactory(stage=stage, scheduled_start=NOW + datetime.timedelta(hours=2))
+    RobotFactory(team=match.home_team, number=1)
+    assert inspection_items(stage.league) == []
+
+
 def test_the_todo_link_leaves_the_hubs_saved_filter_alone(stage, host_client):
     league = stage.league
     LeagueInspectionFactory(league=league, mode="every_game", robots_per_team=1)

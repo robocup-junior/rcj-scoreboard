@@ -14,7 +14,9 @@ from inspection.tests.factories import (
     LeagueInspectionFactory,
     RobotFactory,
 )
+from soccer.models import Match
 from soccer.tests.factories import MatchFactory
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -102,6 +104,24 @@ def test_a_before_each_row_not_passed_needs_and_links_the_form_for_its_next_matc
     assert waiting.need == "needs an inspection before this match"
     assert waiting.robots[0].url.endswith("?robot=1&new=1&occasion=match%3A" + str(match.pk))
     assert done.need == "" and done.robots[0].url.endswith("?robot=1")
+
+
+def test_a_played_match_asks_for_no_inspection(tournament, stage):
+    league = stage.league
+    LeagueInspectionFactory(league=league, mode="every_game", robots_per_team=1)
+    played = MatchFactory(stage=stage, scheduled_start=NOW - datetime.timedelta(days=1))
+    with unlogged_writes("test data: a played match"):
+        Match.objects.filter(pk=played.pk).update(status=Match.Status.COMPLETED)
+    RobotFactory(team=played.home_team, number=1)
+    yesterday = today(tournament) - datetime.timedelta(days=1)
+
+    for rows in (
+        status.rows(tournament, [league], day=yesterday, now=NOW),
+        status.rows(tournament, [league], now=NOW, occasion_key=f"match:{played.pk}"),
+    ):
+        row = next(row for row in rows if row.team == played.home_team)
+        assert row.next_occasion.key == f"match:{played.pk}" and row.status != "ok"
+        assert row.need == "" and row.robots[0].url.endswith("?robot=1")
 
 
 # clause: IN-101

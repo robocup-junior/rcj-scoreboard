@@ -210,6 +210,13 @@ def test_the_match_filter_keeps_the_two_teams_of_a_match_of_the_day(
     ]
     chosen = host_client.get(f"{hub}&occasion=match:{second.pk}")
     assert sorted(row.team.name for row in chosen.context["rows"]) == ["Charlie", "Delta"]
+    assert "All times in <strong>" in chosen.content.decode()
+
+    other = MatchFactory(scheduled_start=noon)  # another tournament's match
+    assert other.stage.league.tournament != tournament
+    foreign = host_client.get(f"{hub}&occasion=match:{other.pk}")
+    assert "occasion" not in foreign.context["state"].values
+    assert len(foreign.context["rows"]) == 4
 
 
 def test_an_inspector_sees_only_their_sport(client_for, tournament, soccer, rescue):

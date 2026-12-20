@@ -13,22 +13,24 @@ from core.models import League
 from core.roles import Cap
 from core.setup.todo import PHASE_STAGES, TodoContext, TodoItem
 from core.web.saved_filters import ONCE_PARAM
-from inspection.models import InspectionPoint
+from inspection.models import InspectionPoint, LeagueInspection
 from inspection.sports import hooks_for
 from inspection.status import Row, rows
 
 
 def load(ctx: TodoContext) -> dict[int, list[Row]]:
     """``{league_id: [Row, ...]}``: the "before each" rows of the context's leagues that are not
-    passed for the team's next match or run. Only the leagues with such a point are judged:
-    one query when there are none."""
+    passed for the team's next match or run. Only the leagues with such a point are judged,
+    and not those that ignore a missing inspection: one query when there are none."""
     asking = set(
         InspectionPoint.objects.filter(
             league__in=ctx.leagues,
             active=True,
             moment=InspectionPoint.Moment.BEFORE_EACH,
             league__inspection_setup__isnull=False,
-        ).values_list("league_id", flat=True)
+        )
+        .exclude(league__inspection_setup__on_missing=LeagueInspection.OnMissing.IGNORE)
+        .values_list("league_id", flat=True)
     )
     leagues = [league for league in ctx.leagues if league.pk in asking]
     out: dict[int, list[Row]] = {}
