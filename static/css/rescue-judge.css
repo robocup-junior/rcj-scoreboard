@@ -75,6 +75,7 @@
 .rj-grid { position: relative; }
 .rj-tile { position: absolute; min-width: 0; display: flex; }
 .rj-tile-body { flex: 1; min-width: 0; min-height: 0; }
+.rj-tile-fixed > .rj-tile-body { overflow: auto; }
 .rj-tile-card > .rj-tile-body { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: var(--rj-tile-pad); display: flex; flex-direction: column; justify-content: safe center; overflow: auto; }
 /* a group: the heading, then its blocks from the top left in a wrapping row, each at its natural size */
 .rj-tile-card > .rj-tile-body:has(> .rj-flow) { justify-content: flex-start; }

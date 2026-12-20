@@ -72,8 +72,8 @@ _FIXED_CELLS = {
         "name": "Run clock",
         "why": "The judge starts the clock; once started it cannot be paused or reset. The limit comes from the Time input of the rules, so no screen sets it.",
         "min": [3, 2],
-        "max": [12, 3],
-        "def": [4, 3],
+        "max": [12, 6],
+        "def": [4, 5],
     },
     "st_checks": {
         "page": "start",

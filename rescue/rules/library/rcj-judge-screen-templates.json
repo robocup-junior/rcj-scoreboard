@@ -131,18 +131,18 @@
           "start": {
             "land": [
               {"ref": "f:st_checks", "x": 0, "y": 0, "w": 672, "h": 504},
-              {"ref": "f:st_clock", "x": 680, "y": 0, "w": 336, "h": 184},
-              {"ref": "f:st_actions", "x": 680, "y": 192, "w": 336, "h": 184}
+              {"ref": "f:st_clock", "x": 680, "y": 0, "w": 336, "h": 312},
+              {"ref": "f:st_actions", "x": 680, "y": 320, "w": 336, "h": 184}
             ],
             "port": [
-              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 376, "h": 184},
+              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 376, "h": 312},
               {"ref": "f:st_actions", "x": 384, "y": 0, "w": 376, "h": 184},
-              {"ref": "f:st_checks", "x": 0, "y": 192, "w": 760, "h": 504}
+              {"ref": "f:st_checks", "x": 0, "y": 320, "w": 760, "h": 504}
             ],
             "phone": [
-              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 382, "h": 184},
-              {"ref": "f:st_actions", "x": 0, "y": 192, "w": 382, "h": 184},
-              {"ref": "f:st_checks", "x": 0, "y": 384, "w": 382, "h": 632}
+              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 382, "h": 312},
+              {"ref": "f:st_actions", "x": 0, "y": 320, "w": 382, "h": 184},
+              {"ref": "f:st_checks", "x": 0, "y": 512, "w": 382, "h": 632}
             ]
           },
           "scoring": {
@@ -317,18 +317,18 @@
           "start": {
             "land": [
               {"ref": "f:st_checks", "x": 0, "y": 0, "w": 672, "h": 504},
-              {"ref": "f:st_clock", "x": 680, "y": 0, "w": 336, "h": 184},
-              {"ref": "f:st_actions", "x": 680, "y": 192, "w": 336, "h": 184}
+              {"ref": "f:st_clock", "x": 680, "y": 0, "w": 336, "h": 312},
+              {"ref": "f:st_actions", "x": 680, "y": 320, "w": 336, "h": 184}
             ],
             "port": [
-              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 376, "h": 184},
+              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 376, "h": 312},
               {"ref": "f:st_actions", "x": 384, "y": 0, "w": 376, "h": 184},
-              {"ref": "f:st_checks", "x": 0, "y": 192, "w": 760, "h": 504}
+              {"ref": "f:st_checks", "x": 0, "y": 320, "w": 760, "h": 504}
             ],
             "phone": [
-              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 382, "h": 184},
-              {"ref": "f:st_actions", "x": 0, "y": 192, "w": 382, "h": 184},
-              {"ref": "f:st_checks", "x": 0, "y": 384, "w": 382, "h": 632}
+              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 382, "h": 312},
+              {"ref": "f:st_actions", "x": 0, "y": 320, "w": 382, "h": 184},
+              {"ref": "f:st_checks", "x": 0, "y": 512, "w": 382, "h": 632}
             ]
           },
           "scoring": {
@@ -507,18 +507,18 @@
           "start": {
             "land": [
               {"ref": "f:st_checks", "x": 0, "y": 0, "w": 672, "h": 504},
-              {"ref": "f:st_clock", "x": 680, "y": 0, "w": 336, "h": 184},
-              {"ref": "f:st_actions", "x": 680, "y": 192, "w": 336, "h": 184}
+              {"ref": "f:st_clock", "x": 680, "y": 0, "w": 336, "h": 312},
+              {"ref": "f:st_actions", "x": 680, "y": 320, "w": 336, "h": 184}
             ],
             "port": [
-              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 376, "h": 184},
+              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 376, "h": 312},
               {"ref": "f:st_actions", "x": 384, "y": 0, "w": 376, "h": 184},
-              {"ref": "f:st_checks", "x": 0, "y": 192, "w": 760, "h": 504}
+              {"ref": "f:st_checks", "x": 0, "y": 320, "w": 760, "h": 504}
             ],
             "phone": [
-              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 382, "h": 184},
-              {"ref": "f:st_actions", "x": 0, "y": 192, "w": 382, "h": 184},
-              {"ref": "f:st_checks", "x": 0, "y": 384, "w": 382, "h": 632}
+              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 382, "h": 312},
+              {"ref": "f:st_actions", "x": 0, "y": 320, "w": 382, "h": 184},
+              {"ref": "f:st_checks", "x": 0, "y": 512, "w": 382, "h": 632}
             ]
           },
           "scoring": {
@@ -689,18 +689,18 @@
           "start": {
             "land": [
               {"ref": "f:st_checks", "x": 0, "y": 0, "w": 672, "h": 504},
-              {"ref": "f:st_clock", "x": 680, "y": 0, "w": 336, "h": 184},
-              {"ref": "f:st_actions", "x": 680, "y": 192, "w": 336, "h": 184}
+              {"ref": "f:st_clock", "x": 680, "y": 0, "w": 336, "h": 312},
+              {"ref": "f:st_actions", "x": 680, "y": 320, "w": 336, "h": 184}
             ],
             "port": [
-              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 376, "h": 184},
+              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 376, "h": 312},
               {"ref": "f:st_actions", "x": 384, "y": 0, "w": 376, "h": 184},
-              {"ref": "f:st_checks", "x": 0, "y": 192, "w": 760, "h": 504}
+              {"ref": "f:st_checks", "x": 0, "y": 320, "w": 760, "h": 504}
             ],
             "phone": [
-              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 382, "h": 184},
-              {"ref": "f:st_actions", "x": 0, "y": 192, "w": 382, "h": 184},
-              {"ref": "f:st_checks", "x": 0, "y": 384, "w": 382, "h": 632}
+              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 382, "h": 312},
+              {"ref": "f:st_actions", "x": 0, "y": 320, "w": 382, "h": 184},
+              {"ref": "f:st_checks", "x": 0, "y": 512, "w": 382, "h": 632}
             ]
           },
           "scoring": {
