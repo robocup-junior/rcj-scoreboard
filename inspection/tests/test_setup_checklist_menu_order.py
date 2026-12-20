@@ -162,6 +162,19 @@ def test_another_sports_checklist_is_saved_only_after_the_host_confirms(
     asked = host_client.post(url, data)
 
     assert asked.status_code == 200
+    warning = "Line rules is a Rescue checklist. SIR is a Soccer league."
+    if action == "set_checklist":
+        # The red box asks: the warning, and a Change checklist button that posts the pick.
+        page = asked.content.decode()
+        start = '<div class="alert alert-danger" role="alert" data-confirm="change">'
+        assert start in page
+        box = page[page.index(start) :]
+        box = box[: box.index("</div>")]
+        assert f'<p class="mb-1" data-sport-warning>{warning}</p>' in box
+        assert f'name="checklist" value="{line.pk}"' in box
+        assert "data-confirm-ok>Change checklist</button>" in box
+    else:
+        assert warning in asked.content.decode()
     point.refresh_from_db()
     assert point.checklist == infrared
     assert not sir.inspection_points.filter(name="After repairs").exists()
