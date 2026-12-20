@@ -1,0 +1,2 @@
+    if not readers:
+        raise NoReader

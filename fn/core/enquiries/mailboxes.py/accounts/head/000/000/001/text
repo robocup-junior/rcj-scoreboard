@@ -1,0 +1,1 @@
+if configured is not a dict: return found

@@ -1,0 +1,3 @@
+        tournament = self.tournament
+        user = request.user
+        form = AskForm(request.POST)

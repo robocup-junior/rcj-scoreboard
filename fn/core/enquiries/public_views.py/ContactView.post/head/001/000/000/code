@@ -1,0 +1,8 @@
+        if is_ratelimited(
+            request,
+            group=CONTACT_RATELIMIT_GROUP,
+            key=client_ip,
+            rate=CONTACT_RATE,
+            method="POST",
+            increment=True,
+        ):

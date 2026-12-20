@@ -1,0 +1,2 @@
+    if editor.connection.vendor != "postgresql":
+        return

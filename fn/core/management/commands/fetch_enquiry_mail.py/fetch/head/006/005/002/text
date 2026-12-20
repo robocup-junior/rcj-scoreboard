@@ -1,0 +1,1 @@
+if !mailbox.mark_read(uid):

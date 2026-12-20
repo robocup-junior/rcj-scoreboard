@@ -1,0 +1,3 @@
+        if tournament_id is None:
+            # A signed answer may quote an entire thread. Never give it to the default reader.
+            raise Unprocessable("The original enquiry is not available in this mailbox.")

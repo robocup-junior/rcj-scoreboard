@@ -1,0 +1,12 @@
+            lock_tournament(tournament.pk)
+            service.open_enquiry(
+                tournament,
+                source=Enquiry.Source.FORM,
+                from_name=data["name"],
+                from_email=data["email"],
+                subject=data["subject"],
+                body=data["message"],
+                category=data["category"],
+                sport=data["sport"],
+                person=service.person_with_address([tournament], data["email"]),
+            )

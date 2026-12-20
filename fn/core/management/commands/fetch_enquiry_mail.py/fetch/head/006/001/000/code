@@ -1,0 +1,2 @@
+                    if raw is None:
+                        raise Unprocessable(NOT_HANDED_OVER)

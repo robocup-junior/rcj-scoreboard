@@ -1,0 +1,1 @@
+if !mailbox.set_aside(uid): run.error = NOT_SET_ASIDE

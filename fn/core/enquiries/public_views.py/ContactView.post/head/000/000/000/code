@@ -1,0 +1,2 @@
+        tournament = self.tournament
+        form = ContactForm(request.POST, tournament=tournament)

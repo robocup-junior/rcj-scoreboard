@@ -1,0 +1,12 @@
+            lock_tournament(tournament.pk)
+            service.open_enquiry(
+                tournament,
+                source=Enquiry.Source.QUESTION,
+                from_name=user.get_full_name(),
+                from_email=user.email,
+                subject=f"Question about: {about}" if about else "",
+                body=form.cleaned_data["message"],
+                step=step if about else "",
+                person=tournament.people.filter(user=user).first(),
+                asker=user,
+            )

@@ -1,0 +1,1 @@
+        editor.execute(f"ALTER TABLE {quote(table)} " + ", ".join(changes))

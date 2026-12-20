@@ -1,0 +1,3 @@
+        footer = (
+            f"You can answer this e-mail. Your answer reaches the same people at {tournament.name}."
+        )

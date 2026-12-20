@@ -1,0 +1,5 @@
+    });
+    scroll.replaceChildren(...choices);
+    if (!scroll.querySelector('input:checked')) scroll.querySelector('input[value=""]').checked = true;
+    list.picklist.refresh();
+  }

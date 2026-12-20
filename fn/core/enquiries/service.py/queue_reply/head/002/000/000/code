@@ -1,0 +1,24 @@
+    row = OutboundEmail(
+        tournament=tournament,
+        to_email=enquiry.from_email,
+        types=[OutboundEmail.Kind.ENQUIRY],
+        sport=enquiry.sport,
+        send_after=timezone.now(),
+        subject=f"Re: {enquiry.subject}"[:255],
+        html_body=f"{linebreaks(escape(body))}<p>{escape(footer)}</p>",
+        plain_body=f"{body}\n\n{footer}\n",
+        status=OutboundEmail.Status.SENDING,
+        claimed_at=timezone.now(),
+        attempts=1,
+        payload={"headers": headers, "resolve": resolve},
+    )
+    row.save()
+    row.record_event("queued")
+    message = _add(
+        enquiry,
+        EnquiryMessage.Kind.REPLY,
+        body,
+        author=author,
+        message_id=message_id,
+        outbound=row,
+    )

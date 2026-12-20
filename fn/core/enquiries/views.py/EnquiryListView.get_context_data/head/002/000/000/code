@@ -1,0 +1,17 @@
+        total = rows.count()
+        rows = rows.select_related("assignee", "person").annotate(message_count=Count("messages"))
+        ctx.update(
+            tabs=tabs,
+            status=status,
+            enquiries=list(rows.order_by("-last_message_at", "-id")[:PAGE]),
+            total=total,
+            page=PAGE,
+            filtered=bool(query or category or assigned),
+            q=query,
+            category=category,
+            assigned=assigned,
+            categories=Enquiry.Category.choices,
+            assigned_choices=[("me", "Me"), ("nobody", "Nobody")],
+            mailbox=mailbox_of(self.tournament),
+            is_organizer=access.sees_all(self.staff),
+        )

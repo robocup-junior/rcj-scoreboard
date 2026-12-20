@@ -1,0 +1,5 @@
+                messages.success(
+                    request,
+                    f"The mailbox {mailbox.address} answers. It holds {unread} unread "
+                    f"e-mail{'' if unread == 1 else 's'}.",
+                )

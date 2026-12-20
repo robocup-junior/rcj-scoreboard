@@ -1,0 +1,2 @@
+    tournaments = [row.tournament for row in readers]
+    pk = answered_enquiry_pk(parsed.references)

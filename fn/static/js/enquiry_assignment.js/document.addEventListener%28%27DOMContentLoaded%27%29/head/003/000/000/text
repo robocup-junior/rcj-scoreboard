@@ -1,0 +1,1 @@
+if !input.value or scopes[input.value] includes sport: return true

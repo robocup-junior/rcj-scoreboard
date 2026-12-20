@@ -1,0 +1,4 @@
+        default = default_reader(readers).tournament
+        ordered = [default, *(t for t in tournaments if t.pk != default.pk)]
+        person = service.person_with_address(ordered, parsed.from_email)
+        tournament_id = person.tournament_id if person is not None else default.pk

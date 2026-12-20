@@ -1,0 +1,1 @@
+        raise MailboxError("Could not reach the e-mail server.") from None

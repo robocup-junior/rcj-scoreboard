@@ -1,0 +1,8 @@
+    row.sent_at = timezone.now()
+    row.save(update_fields=["sent_at"])
+    row.record_event("sent", status=OutboundEmail.Status.SENT)
+    message = (
+        EnquiryMessage.objects.filter(outbound=row, kind=EnquiryMessage.Kind.REPLY)
+        .only("enquiry_id")
+        .first()
+    )

@@ -1,0 +1,1 @@
+form = _reply_form(enquiry, request.POST)

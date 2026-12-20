@@ -1,0 +1,2 @@
+        headers["In-Reply-To"] = answered
+        headers["References"] = answered

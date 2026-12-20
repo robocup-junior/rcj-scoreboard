@@ -1,0 +1,2 @@
+        if part.is_multipart():
+            continue

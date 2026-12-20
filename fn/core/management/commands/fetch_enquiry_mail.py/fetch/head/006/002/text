@@ -1,0 +1,1 @@
+except NoReader, TournamentArchived: skip message

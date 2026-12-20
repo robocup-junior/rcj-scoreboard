@@ -1,0 +1,14 @@
+        seen = access.visible(self.tournament, self.staff)
+        counts = dict(seen.values_list("status").annotate(n=Count("pk")))
+        here = self.url("tournament:mail_enquiries")
+        tabs = tab_list(
+            status,
+            [
+                (
+                    value,
+                    f"{label} ({counts.get(value, 0)})",
+                    f"{here}?{urlencode({'status': value})}",
+                )
+                for value, label in Enquiry.Status.choices
+            ],
+        )

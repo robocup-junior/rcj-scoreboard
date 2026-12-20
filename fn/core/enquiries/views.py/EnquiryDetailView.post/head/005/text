@@ -1,0 +1,1 @@
+return redirect if enquiry not in access.visible

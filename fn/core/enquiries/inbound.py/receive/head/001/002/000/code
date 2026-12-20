@@ -1,0 +1,2 @@
+    if stored.exists():
+        return None

@@ -1,0 +1,1 @@
+if category in Enquiry.Category.values:

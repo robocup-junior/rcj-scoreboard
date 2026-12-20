@@ -1,0 +1,1 @@
+            constraints = editor.connection.introspection.get_constraints(cursor, table)

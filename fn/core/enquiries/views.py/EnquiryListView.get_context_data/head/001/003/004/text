@@ -1,0 +1,1 @@
+rows = rows.filter(assignee__isnull=True)

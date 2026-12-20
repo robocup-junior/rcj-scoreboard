@@ -1,0 +1,2 @@
+    tournament = lock_tournament(tournament_id)
+    mailbox = mailbox_of(tournament)

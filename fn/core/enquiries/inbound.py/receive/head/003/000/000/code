@@ -1,0 +1,11 @@
+    enquiry = service.open_enquiry(
+        tournament,
+        source=Enquiry.Source.EMAIL,
+        from_name=parsed.from_name or (person.full_name if person else ""),
+        from_email=parsed.from_email,
+        subject=parsed.subject,
+        body=parsed.text,
+        person=person,
+        message_id=message_id,
+        attachments_dropped=parsed.attachments,
+    )

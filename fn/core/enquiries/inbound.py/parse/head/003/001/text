@@ -1,0 +1,1 @@
+attachments += 1 if attachment or not text

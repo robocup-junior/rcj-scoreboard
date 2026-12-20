@@ -1,0 +1,2 @@
+      // A saved assignee who lost the role can stay until the category or league changes.
+      if (initial && input.checked) return true;

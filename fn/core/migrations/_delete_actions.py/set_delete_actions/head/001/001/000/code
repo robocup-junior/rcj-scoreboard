@@ -1,0 +1,3 @@
+    editor.deferred_sql.clear()
+    quote = editor.quote_name
+    actions = {models.CASCADE: "CASCADE", models.SET_NULL: "SET NULL"}

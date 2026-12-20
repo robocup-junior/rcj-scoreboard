@@ -1,0 +1,2 @@
+        step = request.GET.get("step", "")
+        about = step_label(tournament, step)

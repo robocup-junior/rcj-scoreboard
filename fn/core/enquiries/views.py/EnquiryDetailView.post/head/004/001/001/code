@@ -1,0 +1,1 @@
+                messages.success(request, f"Sent the reply to {enquiry.from_email}.")

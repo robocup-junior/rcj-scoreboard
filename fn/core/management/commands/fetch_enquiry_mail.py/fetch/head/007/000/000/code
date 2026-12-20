@@ -1,0 +1,4 @@
+                # One e-mail we cannot process must not block the ones behind it, and must not
+                # be tried on every run. It stays in the mailbox for a person to read.
+                logger.warning("fetch_enquiry_mail: set an e-mail of %s aside: %s", address, reason)
+                run.reason = reason

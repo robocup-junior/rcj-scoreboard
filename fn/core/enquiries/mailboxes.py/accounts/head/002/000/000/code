@@ -1,0 +1,2 @@
+        if not isinstance(values, dict) or not values.get("host"):
+            continue

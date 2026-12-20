@@ -1,0 +1,3 @@
+                    # The reason names the error's type: never its text, which may quote the
+                    # e-mail.
+                    reason = NOT_STORED.format(error=type(exc).__name__)

@@ -1,0 +1,8 @@
+        if is_ratelimited(
+            request,
+            group=SUBMIT_RATELIMIT_GROUP,
+            key="user",
+            rate=SUBMIT_RATE,
+            method="POST",
+            increment=True,
+        ):

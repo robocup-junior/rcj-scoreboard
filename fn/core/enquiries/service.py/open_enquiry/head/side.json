@@ -1,0 +1,33 @@
+{
+ "path": "core/enquiries/service.py",
+ "blob": "1d1029ffb4bb7b9a2a8131a9210cf218e12255d7",
+ "s": 61,
+ "e": 102,
+ "sig": "def open_enquiry(tournament, *, source, from_email, body, from_name, subject, category, sport, step, person, asker, message_id, attachments_dropped) -\u003e Enquiry",
+ "lines": {
+  "0": {
+   "s": 79,
+   "e": 101
+  },
+  "0.0": {
+   "s": 79,
+   "e": 101
+  },
+  "0.0.0": {
+   "s": 79,
+   "e": 101
+  },
+  "1": {
+   "s": 102,
+   "e": 102
+  },
+  "1.0": {
+   "s": 102,
+   "e": 102
+  },
+  "1.0.0": {
+   "s": 102,
+   "e": 102
+  }
+ }
+}

@@ -1,0 +1,1 @@
+    enquiry = Enquiry.objects.select_for_update().filter(pk=message.enquiry_id).first()

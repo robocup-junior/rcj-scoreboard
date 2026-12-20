@@ -1,0 +1,5 @@
+                messages.error(
+                    request,
+                    "The reply was not sent. It is kept here, "
+                    "marked as not sent. To try again, write the reply again.",
+                )

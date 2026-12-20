@@ -1,0 +1,1786 @@
+{
+ "engine": "pseudo-v3",
+ "binary": "f7469947b0fc",
+ "model": "sonnet",
+ "prompts": "445b17582110",
+ "rule3": "fn",
+ "base": "a34fe7e9a351d98820edbae991093032d70da909",
+ "head": "8cd09c77a0228d6a1735725265f3e8061de209ff",
+ "pr": {
+  "host": "github.com",
+  "owner": "robocup-junior",
+  "repo": "rcj-scoreboard",
+  "number": 691,
+  "title": "feat: volunteer checklist, questions and e-mail enquiries",
+  "body": "This adds a checklist for volunteers, a form where they ask the organizers a question, a contact form for volunteers, and an inbox where staff answer those questions and the e-mails sent to the tournament.\n\nThis is stacked on #689; the base branch is `feat/686-application-flow`. It builds [Shape 9](https://prehistoriq.com/robocup-junior/rcj-scoreboard/shapes/9) and [Shape 24](https://prehistoriq.com/robocup-junior/rcj-scoreboard/shapes/24).\n\n## Summary\n\n```diff\n Volunteer\n   Volunteer form\n+  Your checklist                   steps: send the application, be accepted, T-shirt size\n+    Ask a question about this ──┐\n+Anyone                          │\n+  Contact form ─────────────────┤\n+Cron                            │\n+  fetch_enquiry_mail ───────────┴→ Enquiry\n Staff\n   Messages\n+    Enquiries                      reply by e-mail, staff note, status, category, assignee\n+      Enquiry mailbox              organizers\n   Volunteer applications\n-    one table\n+    one table per sport of the first wish\n   Application rules\n+    Volunteers get a T-shirt       switch\n   Role lists, volunteer form, message recipients\n-    \"General\"\n+    \"General Volunteers\"\n```\n\n### For a volunteer\n\n- \"Your checklist\" lists the steps the tournament needs from them: send the application, be accepted, choose a T-shirt size. Each step shows its state (done, to do, waiting, or not accepted) and, in the column \"What it unlocks\", what depends on it.\n- Every step has \"Ask a question about this\". The question reaches the staff with the step's name on it.\n- Someone who has not applied can ask too, once signed in.\n- The page with the question form lists the person's earlier questions and the staff's replies, without the notes. A reply that was not sent by e-mail shows there too.\n- The contact form takes a message with a category: league, accommodation, registration or something else. The volunteer form, the checklist, the question form and the staff Enquiries list link it, and so does the footer of a reply sent without a mailbox. It needs no account. Like the volunteer form it has an hourly limit, but counted per IP address, since the sender may have no account: five messages an hour. The question form shares the volunteer form's limit per signed-in user. It has a hidden field that only a program fills in. A message that fills it is dropped, and its sender sees the same notice as everyone else.\n\n### For staff\n\n- Messages → Enquiries lists the enquiries by status (Open, In progress, Resolved, Closed), with a search, a category filter and an \"Assigned to\" filter. The sidebar entry counts the enquiries with status Open or In progress that wait for a reply from staff.\n- An enquiry's page shows every message in order. Staff reply by e-mail, add a note that only staff see, and change the status, the category and the person the enquiry is assigned to.\n- A reply that could not be sent stays on the enquiry, marked \"reply, not sent\", and the enquiry keeps waiting. The message says to write the reply again: no page resends it.\n- The filters of the list and the fields of an enquiry are pick lists, like every other chooser (#586).\n- A new assignee must be someone who sees the enquiry. Who that is follows the category and league chosen in the same save, so handing an enquiry to another league also asks for an assignee there, or Nobody. An assignee left unchanged stays, also after losing the role.\n- A reply is saved under the tournament lock and sent after the lock is released, so a slow e-mail server does not hold the lock. Until it is sent, the reply shows \"reply, being sent\". If the process stops before the send, the outbox sends the reply on its first run after ten minutes. A sent reply changes the status and stops the enquiry waiting only if no newer message from the asker came in and no newer reply was sent, so an answer from the asker during the send keeps the enquiry waiting.\n- A reply queued with a Reply-To mailbox that the tournament may no longer use is dropped before it is sent, and shows \"reply, not sent\".\n- Handing an enquiry to a league the staff member does not manage takes them back to the list, since they no longer see it.\n- Organizers have the page \"Enquiry mailbox\". It offers only the addresses of `ENQUIRY_MAILBOXES` whose `tournament_ids` list this tournament. It shows which mailbox the tournament reads and the result of the last run of `fetch_enquiry_mail`, and it has a connection test. When the operator takes the tournament off an address, the page says the selection no longer works, and neither the fetch nor a reply uses it.\n- Volunteer applications are listed in groups by the sport of the first wish: Rescue, OnStage or Soccer. A wish for a league counts for that league's sport, the Referee wish for Soccer, and a wish for another role for the role's sport. An application whose first wish has no sport, or that has no wish, is under General Volunteers. The sport filter folds the other groups.\n- The application rules have the switch \"Volunteers get a T-shirt\". It is on by default, so existing tournaments stay as they are. When it is off, the volunteer form does not ask for a size and the checklist has no T-shirt step.\n\n### Incoming e-mail\n\n- `python manage.py fetch_enquiry_mail` reads each mailbox over IMAP, stores the unread e-mails as enquiries and marks them read. It sends nothing. Cron must run it every few minutes, on a line of its own; `docs/deploy.md` has the line.\n- It is a separate command from `send_due_notifications` so that a mail server that hangs cannot delay the notifications. When a mailbox fails, the \"Enquiry mailbox\" page of its tournament shows the failure and the command still reads the next mailbox. The next run tries the failed mailbox again.\n- An e-mail that cannot be processed stays unread in the mailbox and gets the IMAP flag `\\Flagged`. That covers an e-mail without a sender address, one the server does not hand over and one that fails when it is stored. Later runs skip it. The \"Enquiry mailbox\" page shows how many e-mails are set aside and the reason for the latest one. When a person removes the flag in a mail program, the next run tries the e-mail again. The command also skips an unread e-mail that a person flagged by hand.\n- The mailboxes and their passwords are a deployment setting, `ENQUIRY_MAILBOXES`. Each entry lists the numeric IDs of the tournaments that may use it in `tournament_ids`; an entry without that list is ignored. On the \"Enquiry mailbox\" page an organizer picks one of the addresses listed for their tournament. The password is not in the database, the audit log, a form or a log line.\n- The command checks the server's certificate and name before it signs in. `imaplib` checks neither by default.\n- The command keeps only the text of an e-mail, cut at 20,000 characters. It turns HTML into text, and no page shows it as HTML. It drops attachments, and the enquiry says \"attachment not kept\".\n- A staff reply carries a signed Message-ID. An e-mail whose In-Reply-To or References header carries that ID joins the reply's enquiry. If that enquiry belongs to a tournament that does not read this mailbox, the e-mail is set aside instead (\"The original enquiry is not available in this mailbox.\"). The reply's row in Outgoing messages keeps the ID, so the reply carries it also when the outbox sends it later. Every other e-mail opens a new enquiry. The command never matches by subject. An e-mail from an address that belongs to a volunteer opens a new enquiry that names the volunteer.\n- Each e-mail is stored once among the tournaments that read its mailbox: the command remembers its Message-ID or, without one, a key made of a hash of the mailbox and the folder's UIDVALIDITY, plus the message UID.\n- Several tournaments can read one mailbox, if the operator lists all of them on it. An e-mail from an unknown sender goes to the tournament that takes unknown senders. When several tournaments take them, or none does, it goes to the one with the latest start date.\n- Replies go out from the site's sender address. The mailbox address is their Reply-To. Without a mailbox a reply has no Reply-To, and its footer asks the asker not to answer and links the contact form.\n\n### Who sees what\n\n- Organizers see every enquiry.\n- Everyone who manages volunteers, in any league, sees a volunteer's question.\n- Those who manage volunteers in a league see the enquiries in the category League about that league.\n- Everyone who manages volunteers sees every other enquiry.\n- The person who asked sees their questions and the answers, never the staff's notes.\n\n### Changes to existing behaviour\n\n- Whatever belongs to no league is headed \"General Volunteers\" where it read \"General\": the role lists, the volunteer form, the recipients of a message and the audience picker.\n- The volunteer applications list was one table and is now one table per group.\n- The volunteer form has links to the checklist and the contact form. It does not ask for a T-shirt size when the switch is off.\n- The Messages group of the sidebar has the entry Enquiries, with its count.\n- A deployment that reads a mailbox needs the new cron line and `ENQUIRY_MAILBOXES`, with `tournament_ids` on every entry.\n\n### Left out\n\n- \"General Volunteers\" is a heading only. A real league needs a league value, a migration of the roles that have no league today, a change to the checks for \"no sport\" in `core/people/`, and an organizer role of its own.\n- No e-mail tells staff about a new enquiry, and the contact form sends no confirmation.\n- The tournament's public pages do not link the contact form, as the owner decided. A contact form for visitors who are not volunteers is #706.\n- The checklist has three steps. Consent, accommodation, proof of travel, registration, training and check-in belong to later shapes.\n- An open question does not pause a deadline.\n- Outgoing messages has no action that sends a failed reply again. \"Send now\" works on a reply that still waits there.\n- The staff form for a person still has the T-shirt field when the switch is off.\n\n### For the owner to decide\n\n- Whether \"General Volunteers\" becomes a real league.\n- Which tournament gets an unknown sender's e-mail when several share a mailbox. The rule under \"Incoming e-mail\" is this PR's choice.\n- Whether mailbox sign-ins stay a deployment setting or organizers may enter them.\n- Whether replies should be sent from the mailbox address.\n- Whether an enquiry should outlive the person it names. Today, deleting an application deletes the enquiries that name its person, also contact-form messages and e-mails matched to that person's address.\n- How long enquiries are kept. Today an enquiry stays until the person it names or its tournament is deleted.\n\n## Evidence\n\n- **Before:** `feat/686-application-flow` has none of these pages, and the tests below are new.\n  **After:** on a7ccc5a5e, `uv run pytest` without `tests/browser` and with `tests/test_ledger_coverage.py::test_real_checklists_are_covered_and_frozen` deselected (it also fails on `main`) ended with `11991 passed, 1 failed, 3 skipped`. The failure is `rescue/tests/test_public_builders.py::test_the_checks_are_limited_an_address_at_a_time[check]`, a rate-limit test this change does not touch; its file passes when run alone.\n- Screenshots at a7ccc5a5e, with the applications list and the volunteer form before and after: https://prehistoriq.com/r/kr6ska587e\n- On 8bde85ef0, the last commit that changed this PR's own code, the 109 focused tests passed on PostgreSQL. Since then only #689 was merged in.\n- Earlier runs, on older commits of this branch:\n  - The owner's answers are in the reachability and chooser checks. The contact form has an `UNLINKED_FOR_CALLERS` entry for the callers who see no volunteer page. Anyone who sees the tournament and is signed in may open the checklist and the question form, but only applicants get the sidebar link; a `KNOWN_GAPS` entry covers the role holders who never applied. The Enquiries search is in `ALLOWED_TEXT`, as the Outgoing messages search is (D-9).\n  - `uv run pytest -n auto -m sweep -q core/tests/test_reachability.py` ended with `12 failed, 14 passed, 26 xfailed`. The failures are `rescue:stage_rescore` and `tournament:badge_kind_delete`, which fail on #689 as well. The chooser check and the glossary check still failed, for findings that are also on #689; neither reported a line of this PR.\n  - The browser tests `tests/browser/test_picklist_field.py`, `test_volunteer_application.py`, `test_sidebar_roles.py`, `test_people.py` and `test_setup_wizard.py` passed.\n\nThe tests cover:\n\n- Who sees which enquiry, by role and by category. Another tournament's enquiry is not found.\n- Status, assignment, notes, the filters and the sidebar count. Only someone who sees an enquiry is offered or accepted as its assignee, also when it moves to another league.\n- The contact form: it opens an enquiry and sends no e-mail; the rate limit; the hidden field.\n- Asking from a checklist step and without an application. The asker never reads a note.\n- A reply: sent with Reply-To, or without one and with the \"do not answer\" footer when no mailbox is read; kept when the send is refused. The outbox drops a reply whose mailbox changed hands. Recovering an old \"send and resolve\" does not override a newer reply. The send runs outside any transaction, and an answer from the asker during the send keeps the enquiry waiting. A reply left unsent is sent by the outbox once its claim has expired, with the same Message-ID.\n- The mailbox, against a fake IMAP server: an unknown sender, an answer that joins its enquiry, a forged or missing reference, a shared mailbox, text only, attachments, a failing mailbox beside a working one that the next run reads again. An e-mail that cannot be stored is set aside, counted on the settings page and not tried again. A reply sent from Outgoing messages keeps its Message-ID, and an answer to it joins the enquiry. Only the tournaments listed on an address can choose it, test it or receive its mail; a missing or invalid list, or a listing the operator withdrew, disables a saved address. A signed answer cannot be moved to another tournament when a mailbox changes hands. Mail without a Message-ID is stored once, also when marking it read fails. One test checks that no database row, audit entry or command output holds the password.\n- The checklist's states, the T-shirt switch and the groups of the applications list.\n- The access matrix, the access-gate pin and the archive lock cover the six new routes.\n\n## Merge Danger\n\n**Door:** one-way for replies already sent. The code and the schema go back with the rollback steps, and the read and flag marks in a mailbox stay.\n\nMigration `core/migrations/0008_enquiries.py` follows `0007_application_flow`. It adds three tables, the column `tshirts_enabled` and the kind `enquiry` of outgoing messages. It changes no existing row. `docs/deploy.md` has the rollback steps: finish or cancel pending replies on this version, then `python manage.py migrate core 0007_application_flow`, which drops the enquiries. The old code also runs before the reverse: `tshirts_enabled` has a database default. A rollback does not clear the read and `\\Flagged` marks the command set in a mailbox. Sent replies cannot be recalled.\n\n**Blast Radius:** moderate\n\n- Every tournament page that staff open reads one more count, for the sidebar entry.\n- The contact form is open to anyone who can see the tournament, as soon as this is deployed.\n- No mailbox is read until the deployment sets `ENQUIRY_MAILBOXES` with `tournament_ids`, cron runs `fetch_enquiry_mail` and an organizer picks an address.\n\nCloses #690\nRefs #611",
+  "url": "https://github.com/robocup-junior/rcj-scoreboard/pull/691",
+  "state": "open"
+ },
+ "functions": [
+  {
+   "name": "receive",
+   "file": "core/enquiries/inbound.py",
+   "status": "new",
+   "changed": 64
+  },
+  {
+   "name": "EnquiryListView.get_context_data",
+   "file": "core/enquiries/views.py",
+   "status": "new",
+   "changed": 54
+  },
+  {
+   "name": "queue_reply",
+   "file": "core/enquiries/service.py",
+   "status": "new",
+   "changed": 53
+  },
+  {
+   "name": "open_enquiry",
+   "file": "core/enquiries/service.py",
+   "status": "new",
+   "changed": 42
+  },
+  {
+   "name": "EnquiryDetailView.post",
+   "file": "core/enquiries/views.py",
+   "status": "new",
+   "changed": 40
+  },
+  {
+   "name": "VolunteerAskView.post",
+   "file": "core/enquiries/public_views.py",
+   "status": "new",
+   "changed": 37
+  },
+  {
+   "name": "fetch",
+   "file": "core/management/commands/fetch_enquiry_mail.py",
+   "status": "new",
+   "changed": 37
+  },
+  {
+   "name": "parse",
+   "file": "core/enquiries/inbound.py",
+   "status": "new",
+   "changed": 35
+  },
+  {
+   "name": "ContactView.post",
+   "file": "core/enquiries/public_views.py",
+   "status": "new",
+   "changed": 32
+  },
+  {
+   "name": "set_delete_actions",
+   "file": "core/migrations/_delete_actions.py",
+   "status": "new",
+   "changed": 30
+  },
+  {
+   "name": "open_mailbox",
+   "file": "core/enquiries/imap.py",
+   "status": "new",
+   "changed": 29
+  },
+  {
+   "name": "record_sent_reply",
+   "file": "core/enquiries/service.py",
+   "status": "new",
+   "changed": 29
+  },
+  {
+   "name": "accounts",
+   "file": "core/enquiries/mailboxes.py",
+   "status": "new",
+   "changed": 28
+  },
+  {
+   "name": "document.addEventListener('DOMContentLoaded')",
+   "file": "static/js/enquiry_assignment.js",
+   "status": "new",
+   "changed": 26
+  },
+  {
+   "name": "EnquiryMailboxView._test",
+   "file": "core/enquiries/views.py",
+   "status": "new",
+   "changed": 22
+  }
+ ],
+ "skipped": [
+  {
+   "name": "test_each_step_shows_where_the_volunteer_stands",
+   "file": "core/tests/test_volunteer_checklist.py",
+   "status": "new",
+   "changed": 38,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_an_enquiry_can_be_assigned_only_to_someone_who_sees_it",
+   "file": "core/enquiries/tests/test_access.py",
+   "status": "new",
+   "changed": 32,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_previous_release_deletes_without_knowing_the_enquiry_tables",
+   "file": "core/enquiries/tests/test_reply.py",
+   "status": "new",
+   "changed": 32,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_mailbox_password_is_nowhere_a_person_or_a_log_could_read_it",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 31,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_reply_left_unsent_by_a_crash_is_sent_by_the_outbox_later",
+   "file": "core/enquiries/tests/test_reply.py",
+   "status": "new",
+   "changed": 31,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_only_the_text_of_an_email_is_kept_and_shown_as_text",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 30,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_an_email_that_cannot_be_stored_is_set_aside_counted_and_not_tried_again",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 29,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_mail",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 28,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_mailbox_that_fails_does_not_stop_the_next_one_and_is_noted",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 28,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_previous_release_still_adds_tournaments_without_the_columns_0008_adds",
+   "file": "core/tests/test_volunteer_checklist.py",
+   "status": "new",
+   "changed": 27,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_an_email_that_only_claims_to_answer_opens_a_new_enquiry",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 24,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_reply_sent_again_from_outgoing_keeps_its_thread_id_and_the_answer_joins",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 23,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_status_and_assignee_are_saved_and_the_list_follows",
+   "file": "core/enquiries/tests/test_access.py",
+   "status": "new",
+   "changed": 22,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_read_flag_failure_retries_without_duplicating_mail_without_an_id",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 21,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_shared_mailbox_gives_a_volunteer_and_an_answer_to_their_own_tournament",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 21,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_league_enquiry_is_for_that_leagues_volunteer_managers_and_the_organizers",
+   "file": "core/enquiries/tests/test_access.py",
+   "status": "new",
+   "changed": 20,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_handing_an_enquiry_to_another_league_needs_an_assignee_there",
+   "file": "core/enquiries/tests/test_access.py",
+   "status": "new",
+   "changed": 19,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_different_tournament_cannot_choose_test_or_use_a_revoked_address",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 19,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_question_from_a_checklist_step_names_the_step",
+   "file": "core/enquiries/tests/test_ask.py",
+   "status": "new",
+   "changed": 18,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_shared_mailbox_gives_an_unknown_sender_to_the_tournament_that_takes_them",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 18,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_reply_is_sent_after_the_tournament_lock_is_released",
+   "file": "core/enquiries/tests/test_reply.py",
+   "status": "new",
+   "changed": 18,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_an_answer_to_our_reply_lands_on_its_enquiry_whatever_it_says",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 17,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_an_absent_or_invalid_allowlist_cannot_enable_a_saved_address",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 17,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "enquiries",
+   "file": "core/enquiries/tests/test_access.py",
+   "status": "new",
+   "changed": 16,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_typed_address_of_a_volunteer_is_shown_as_theirs_and_as_unproven",
+   "file": "core/enquiries/tests/test_ask.py",
+   "status": "new",
+   "changed": 16,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_Connection.uid",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 16,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_an_email_from_an_unknown_sender_opens_a_general_enquiry_and_gets_no_answer",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 16,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_reply_is_sent_to_the_asker_and_the_enquiry_stops_waiting",
+   "file": "core/enquiries/tests/test_reply.py",
+   "status": "new",
+   "changed": 16,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_asker_reads_the_answer_but_never_a_staff_note",
+   "file": "core/enquiries/tests/test_ask.py",
+   "status": "new",
+   "changed": 15,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_switching_t_shirts_off_takes_the_size_off_the_volunteer_form",
+   "file": "core/tests/test_application_groups.py",
+   "status": "new",
+   "changed": 15,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_asker_reads_an_answer_whose_e_mail_was_dropped_after_send",
+   "file": "core/enquiries/tests/test_ask.py",
+   "status": "new",
+   "changed": 14,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_outbox_does_not_send_a_reply_to_a_mailbox_that_changed_hands",
+   "file": "core/enquiries/tests/test_reply.py",
+   "status": "new",
+   "changed": 14,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_someone_who_has_not_applied_can_ask",
+   "file": "core/enquiries/tests/test_ask.py",
+   "status": "new",
+   "changed": 13,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "Server.box",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 13,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_checklist_uses_the_tournament_day_at_midnight",
+   "file": "core/tests/test_volunteer_checklist.py",
+   "status": "new",
+   "changed": 13,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_staff_note_is_kept_and_never_sent",
+   "file": "core/enquiries/tests/test_access.py",
+   "status": "new",
+   "changed": 12,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_reply_the_form_refuses_is_not_kept_and_the_asker_sees_no_answer",
+   "file": "core/enquiries/tests/test_ask.py",
+   "status": "new",
+   "changed": 12,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_signed_answer_cannot_be_rerouted_when_a_mailbox_changes_hands",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 12,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_putting_an_enquiry_in_another_league_hands_it_over",
+   "file": "core/enquiries/tests/test_access.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_contact_form_opens_an_enquiry_and_sends_no_email",
+   "file": "core/enquiries/tests/test_ask.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_asker_reads_an_answer_whose_e_mail_the_server_refused",
+   "file": "core/enquiries/tests/test_ask.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_asked",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_an_archived_tournaments_mailbox_is_not_read",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_reply_the_mail_server_refuses_is_kept_as_not_sent_and_the_enquiry_still_waits",
+   "file": "core/enquiries/tests/test_reply.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_open",
+   "file": "core/enquiries/tests/test_access.py",
+   "status": "new",
+   "changed": 10,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_newest_enquiries_make_the_cut_even_when_message_times_tie",
+   "file": "core/enquiries/tests/test_access.py",
+   "status": "new",
+   "changed": 10,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_contact_form_takes_five_messages_an_hour_from_one_address",
+   "file": "core/enquiries/tests/test_ask.py",
+   "status": "new",
+   "changed": 10,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_next_reply_is_threaded_below_the_askers_last_email",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 10,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_an_email_from_a_volunteers_address_opens_a_new_enquiry_for_them",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 10,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_only_approved_readers_can_receive_new_mail_or_see_fetch_results",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 10,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "applicants",
+   "file": "core/tests/test_application_groups.py",
+   "status": "new",
+   "changed": 10,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_league_enquiry_without_its_league_is_not_saved",
+   "file": "core/enquiries/tests/test_access.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_only_someone_who_manages_volunteers_can_be_assigned",
+   "file": "core/enquiries/tests/test_access.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_an_email_is_stored_once_also_when_the_mailbox_still_lists_it",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_an_email_without_a_sender_address_is_set_aside_not_stored",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "enquiry",
+   "file": "core/enquiries/tests/test_reply.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_reply_names_the_mailbox_as_the_address_to_answer",
+   "file": "core/enquiries/tests/test_reply.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_wishing",
+   "file": "core/tests/test_application_groups.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_message_about_a_league_names_the_league",
+   "file": "core/enquiries/tests/test_ask.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_program_that_fills_the_hidden_field_is_told_sent_and_nothing_is_kept",
+   "file": "core/enquiries/tests/test_ask.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "Box.__init__",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_recovering_an_old_resolve_does_not_override_a_newer_reply",
+   "file": "core/enquiries/tests/test_reply.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_tournament_without_t_shirts_has_no_t_shirt_step",
+   "file": "core/tests/test_volunteer_checklist.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_asked",
+   "file": "core/enquiries/tests/test_ask.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_Connection.login",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_an_enquiry_of_another_tournament_is_not_found",
+   "file": "core/enquiries/tests/test_access.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_reply",
+   "file": "core/enquiries/tests/test_reply.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_without_a_mailbox_the_reply_says_not_to_answer_it",
+   "file": "core/enquiries/tests/test_reply.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_reply_is_shown_as_text_never_as_html",
+   "file": "core/enquiries/tests/test_reply.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_applications_are_grouped_by_the_league_of_the_first_wish",
+   "file": "core/tests/test_application_groups.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_sport_filter_keeps_the_other_groups_folded",
+   "file": "core/tests/test_application_groups.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_switch_off",
+   "file": "core/tests/test_application_groups.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_wished_role_filter_of_the_applications_is_grouped_by_sport",
+   "file": "core/tests/test_referee_card.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_fresh_budget",
+   "file": "core/enquiries/tests/test_ask.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "Server.__init__",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "server",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "sharing",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_an_empty_address_cannot_turn_a_disabled_mailbox_on",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_settings_page_offers_only_the_deployments_mailboxes",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_saved_draft_is_named_as_not_yet_sent",
+   "file": "core/tests/test_volunteer_checklist.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_list_finds_an_enquiry_by_sender_and_category",
+   "file": "core/enquiries/tests/test_access.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_signed_in",
+   "file": "core/enquiries/tests/test_ask.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "Server.connect",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_fetch",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_answered",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "build_world",
+   "file": "core/tests/access_matrix_helpers.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_list_and_csv_query_counts_are_bounded",
+   "file": "core/tests/test_activity_views.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_groups",
+   "file": "core/tests/test_application_groups.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_chosen_size_is_named_on_the_checklist",
+   "file": "core/tests/test_volunteer_checklist.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_preview_query_count_bounded",
+   "file": "soccer/tests/test_advance_stage.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_query_count_does_not_grow_with_the_tournament",
+   "file": "soccer/tests/test_refplan_page_load.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_listed",
+   "file": "core/enquiries/tests/test_access.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_Connection.__init__",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_Connection.response",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_tampered",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_everything_stored",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_checklist",
+   "file": "core/tests/test_volunteer_checklist.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_another_tournaments_application_does_not_count",
+   "file": "core/tests/test_volunteer_checklist.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_url",
+   "file": "core/enquiries/tests/test_access.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_url",
+   "file": "core/enquiries/tests/test_ask.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "Box.unread",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_Connection.select",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_Connection.logout",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_reads",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_forged",
+   "file": "core/enquiries/tests/test_imap.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_screen_has_the_picker_the_tree_the_filter_and_the_four_buttons",
+   "file": "core/tests/test_mail_compose.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_statistics_cover_the_whole_tournament_whatever_the_filter",
+   "file": "core/tests/test_people_views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_grid_lays_out_filtered_rows_against_the_roles_that_matter",
+   "file": "core/tests/test_people_views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_referee_role_is_listed_under_soccer_not_under_general_roles",
+   "file": "core/tests/test_referee_card.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_states",
+   "file": "core/tests/test_volunteer_checklist.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "route_kwargs",
+   "file": "core/tests/access_matrix_helpers.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "note_run",
+   "file": "core/management/commands/fetch_enquiry_mail.py",
+   "status": "new",
+   "changed": 22,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "EnquiryUpdateForm.__init__",
+   "file": "core/enquiries/forms.py",
+   "status": "new",
+   "changed": 21,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "send_outbound_email",
+   "file": "core/mail/views.py",
+   "status": "changed",
+   "changed": 21,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "earlier_questions",
+   "file": "core/enquiries/public_views.py",
+   "status": "new",
+   "changed": 20,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Command.handle",
+   "file": "core/management/commands/fetch_enquiry_mail.py",
+   "status": "new",
+   "changed": 20,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "assignment_scopes",
+   "file": "core/enquiries/access.py",
+   "status": "new",
+   "changed": 18,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Mailbox.unread",
+   "file": "core/enquiries/imap.py",
+   "status": "new",
+   "changed": 18,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "add_inbound",
+   "file": "core/enquiries/service.py",
+   "status": "new",
+   "changed": 18,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "EnquiryUpdateForm.clean",
+   "file": "core/enquiries/forms.py",
+   "status": "new",
+   "changed": 17,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "EnquiryMailboxView.post",
+   "file": "core/enquiries/views.py",
+   "status": "new",
+   "changed": 17,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "checklist",
+   "file": "core/people/checklist.py",
+   "status": "new",
+   "changed": 17,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "wish_groups",
+   "file": "core/people/wish_groups.py",
+   "status": "new",
+   "changed": 16,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "person_with_address",
+   "file": "core/enquiries/service.py",
+   "status": "new",
+   "changed": 15,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "EnquiryMailboxView._page",
+   "file": "core/enquiries/views.py",
+   "status": "new",
+   "changed": 15,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "EnquiryMailboxForm.__init__",
+   "file": "core/enquiries/forms.py",
+   "status": "new",
+   "changed": 13,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VolunteerAskView._page",
+   "file": "core/enquiries/public_views.py",
+   "status": "new",
+   "changed": 13,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "EnquiryDetailView._enquiry",
+   "file": "core/enquiries/views.py",
+   "status": "new",
+   "changed": 13,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "EnquiryDetailView._page",
+   "file": "core/enquiries/views.py",
+   "status": "new",
+   "changed": 13,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "live_readers",
+   "file": "core/enquiries/mailboxes.py",
+   "status": "new",
+   "changed": 12,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "first_wish_sport",
+   "file": "core/people/wish_groups.py",
+   "status": "new",
+   "changed": 12,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "read_addresses",
+   "file": "core/enquiries/mailboxes.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_answered_message_id",
+   "file": "core/enquiries/service.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_hidden",
+   "file": "core/enquiries/access.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Mailbox.__init__",
+   "file": "core/enquiries/imap.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_accepted",
+   "file": "core/people/checklist.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "waiting_count",
+   "file": "core/enquiries/access.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_application",
+   "file": "core/people/checklist.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_seen",
+   "file": "core/enquiries/access.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_message_field",
+   "file": "core/enquiries/forms.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_league_needs_sport",
+   "file": "core/enquiries/forms.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ContactView.get",
+   "file": "core/enquiries/public_views.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "clean_text",
+   "file": "core/enquiries/service.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "answered_enquiry_pk",
+   "file": "core/enquiries/threads.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_tshirt",
+   "file": "core/people/checklist.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_sport_choices",
+   "file": "core/enquiries/forms.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_content",
+   "file": "core/enquiries/inbound.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Enquiry.category_label",
+   "file": "core/enquiries/models.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "new_message_id",
+   "file": "core/enquiries/threads.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "EnquiryDetailView._note_form",
+   "file": "core/enquiries/views.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "describe",
+   "file": "core/mail/recipients.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_record_sent",
+   "file": "core/mail/views.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "install_delete_actions",
+   "file": "core/migrations/0008_enquiries.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_send_one",
+   "file": "core/notifications/outbox.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "managed_sports",
+   "file": "core/enquiries/access.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Mailbox._search",
+   "file": "core/enquiries/imap.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Mailbox.set_aside",
+   "file": "core/enquiries/imap.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_header",
+   "file": "core/enquiries/inbound.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "accounts_for",
+   "file": "core/enquiries/mailboxes.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "mailbox_of",
+   "file": "core/enquiries/mailboxes.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "default_reader",
+   "file": "core/enquiries/mailboxes.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "add_note",
+   "file": "core/enquiries/service.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "deliver_reply",
+   "file": "core/enquiries/service.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VolunteerChecklistView.get_context_data",
+   "file": "core/views/volunteer_checklist.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "tree",
+   "file": "core/audience.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ContactForm.is_trapped",
+   "file": "core/enquiries/forms.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "EnquiryMessage.by_email",
+   "file": "core/enquiries/models.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_add",
+   "file": "core/enquiries/service.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "EnquiryDetailView._reply_form",
+   "file": "core/enquiries/views.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "sees_all",
+   "file": "core/enquiries/access.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "visible",
+   "file": "core/enquiries/access.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ContactForm.__init__",
+   "file": "core/enquiries/forms.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ContactForm.clean",
+   "file": "core/enquiries/forms.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Mailbox.unread_uids",
+   "file": "core/enquiries/imap.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Mailbox.set_aside_count",
+   "file": "core/enquiries/imap.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Mailbox.mark_read",
+   "file": "core/enquiries/imap.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Enquiry.is_done",
+   "file": "core/enquiries/models.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ContactView._done",
+   "file": "core/enquiries/public_views.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VolunteerAskView.dispatch",
+   "file": "core/enquiries/public_views.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "clean_line",
+   "file": "core/enquiries/service.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_domain",
+   "file": "core/enquiries/threads.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "EnquiryMailboxView._mailbox",
+   "file": "core/enquiries/views.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ApplicationRulesForm.__init__",
+   "file": "core/forms/application_rules.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "steps_for",
+   "file": "core/people/checklist.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "step_label",
+   "file": "core/people/checklist.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VolunteerChecklistView.dispatch",
+   "file": "core/views/volunteer_checklist.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "tree_choices",
+   "file": "core/audience_choices.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Mailbox.uid_key",
+   "file": "core/enquiries/imap.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Enquiry.__str__",
+   "file": "core/enquiries/models.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "EnquiryMessage.__str__",
+   "file": "core/enquiries/models.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "EnquiryMailbox.__str__",
+   "file": "core/enquiries/models.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VolunteerAskView.get",
+   "file": "core/enquiries/public_views.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_signature",
+   "file": "core/enquiries/threads.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "EnquiryDetailView.get",
+   "file": "core/enquiries/views.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "EnquiryMailboxView.get",
+   "file": "core/enquiries/views.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VolunteerForm.__init__",
+   "file": "core/forms/join.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VolunteerRoleForm.__init__",
+   "file": "core/forms/volunteer.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_day",
+   "file": "core/people/checklist.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ApplicationListView.get_context_data",
+   "file": "core/views/applications.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_tournament_context",
+   "file": "core/web/context_processors.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  }
+ ],
+ "outside": [
+  {
+   "file": "core/activity/tags.py",
+   "lines": 3
+  },
+  {
+   "file": "core/enquiries/__init__.py",
+   "lines": 5
+  },
+  {
+   "file": "core/enquiries/access.py",
+   "lines": 19
+  },
+  {
+   "file": "core/enquiries/forms.py",
+   "lines": 62
+  },
+  {
+   "file": "core/enquiries/imap.py",
+   "lines": 23
+  },
+  {
+   "file": "core/enquiries/inbound.py",
+   "lines": 37
+  },
+  {
+   "file": "core/enquiries/mailboxes.py",
+   "lines": 21
+  },
+  {
+   "file": "core/enquiries/models.py",
+   "lines": 107
+  },
+  {
+   "file": "core/enquiries/public_views.py",
+   "lines": 32
+  },
+  {
+   "file": "core/enquiries/service.py",
+   "lines": 18
+  },
+  {
+   "file": "core/enquiries/tests/test_access.py",
+   "lines": 9
+  },
+  {
+   "file": "core/enquiries/tests/test_ask.py",
+   "lines": 24
+  },
+  {
+   "file": "core/enquiries/tests/test_imap.py",
+   "lines": 30
+  },
+  {
+   "file": "core/enquiries/tests/test_reply.py",
+   "lines": 16
+  },
+  {
+   "file": "core/enquiries/threads.py",
+   "lines": 14
+  },
+  {
+   "file": "core/enquiries/views.py",
+   "lines": 38
+  },
+  {
+   "file": "core/forms/application_rules.py",
+   "lines": 13
+  },
+  {
+   "file": "core/mail/models.py",
+   "lines": 3
+  },
+  {
+   "file": "core/mail/views.py",
+   "lines": 1
+  },
+  {
+   "file": "core/management/commands/fetch_enquiry_mail.py",
+   "lines": 42
+  },
+  {
+   "file": "core/migrations/0008_enquiries.py",
+   "lines": 84
+  },
+  {
+   "file": "core/migrations/_delete_actions.py",
+   "lines": 4
+  },
+  {
+   "file": "core/mixins.py",
+   "lines": 1
+  },
+  {
+   "file": "core/models/__init__.py",
+   "lines": 31
+  },
+  {
+   "file": "core/models/tournament.py",
+   "lines": 8
+  },
+  {
+   "file": "core/people/checklist.py",
+   "lines": 50
+  },
+  {
+   "file": "core/people/retract.py",
+   "lines": 5
+  },
+  {
+   "file": "core/people/service.py",
+   "lines": 2
+  },
+  {
+   "file": "core/people/wish_groups.py",
+   "lines": 16
+  },
+  {
+   "file": "core/setup/tournament_export.py",
+   "lines": 4
+  },
+  {
+   "file": "core/tests/access_matrix_declarations.py",
+   "lines": 16
+  },
+  {
+   "file": "core/tests/access_matrix_helpers.py",
+   "lines": 3
+  },
+  {
+   "file": "core/tests/test_application_groups.py",
+   "lines": 12
+  },
+  {
+   "file": "core/tests/test_archive.py",
+   "lines": 4
+  },
+  {
+   "file": "core/tests/test_archive_lock.py",
+   "lines": 6
+  },
+  {
+   "file": "core/tests/test_archive_lock_writes.py",
+   "lines": 8
+  },
+  {
+   "file": "core/tests/test_audit_migrations.py",
+   "lines": 3
+  },
+  {
+   "file": "core/tests/test_choosers_are_picklists.py",
+   "lines": 3
+  },
+  {
+   "file": "core/tests/test_no_db_only.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tests/test_reachability.py",
+   "lines": 54
+  },
+  {
+   "file": "core/tests/test_volunteer_checklist.py",
+   "lines": 13
+  },
+  {
+   "file": "core/tournament_urls.py",
+   "lines": 25
+  },
+  {
+   "file": "core/views/applications.py",
+   "lines": 1
+  },
+  {
+   "file": "core/views/volunteer_checklist.py",
+   "lines": 8
+  },
+  {
+   "file": "core/web/context_processors.py",
+   "lines": 3
+  },
+  {
+   "file": "rcj_scoreboard/settings.py",
+   "lines": 6
+  },
+  {
+   "file": "static/js/enquiry_assignment.js",
+   "lines": 2
+  },
+  {
+   "file": "tests/test_urls.py",
+   "lines": 6
+  }
+ ],
+ "unsupported": [
+  {
+   "file": ".env.portainer.example",
+   "lines": 7
+  },
+  {
+   "file": "docker-compose.portainer.yml",
+   "lines": 1
+  },
+  {
+   "file": "docs/GLOSSARY.md",
+   "lines": 3
+  },
+  {
+   "file": "docs/data-protection.md",
+   "lines": 24
+  },
+  {
+   "file": "docs/deploy.md",
+   "lines": 57
+  },
+  {
+   "file": "pyproject.toml",
+   "lines": 2
+  },
+  {
+   "file": "templates/_sidebar.html",
+   "lines": 4
+  },
+  {
+   "file": "templates/enquiries/ask.html",
+   "lines": 45
+  },
+  {
+   "file": "templates/enquiries/contact.html",
+   "lines": 30
+  },
+  {
+   "file": "templates/enquiries/detail.html",
+   "lines": 117
+  },
+  {
+   "file": "templates/enquiries/list.html",
+   "lines": 84
+  },
+  {
+   "file": "templates/enquiries/mailbox.html",
+   "lines": 76
+  },
+  {
+   "file": "templates/people/_application_cards.html",
+   "lines": 2
+  },
+  {
+   "file": "templates/people/_application_table.html",
+   "lines": 23
+  },
+  {
+   "file": "templates/people/applications.html",
+   "lines": 28
+  },
+  {
+   "file": "templates/people/setup.html",
+   "lines": 2
+  },
+  {
+   "file": "templates/people/volunteer_checklist.html",
+   "lines": 39
+  },
+  {
+   "file": "templates/people/volunteer_form.html",
+   "lines": 5
+  }
+ ],
+ "calls": 52,
+ "cached": 62,
+ "frozen": 0,
+ "cost": 1.3442416000000001,
+ "created": "2026-12-20T01:18:48Z"
+}

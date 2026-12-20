@@ -1,0 +1,1 @@
+            status, _ = connection.select(account.folder)

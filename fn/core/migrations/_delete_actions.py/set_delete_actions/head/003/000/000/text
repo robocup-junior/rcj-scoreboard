@@ -1,0 +1,1 @@
+model, table = lookup model_name table

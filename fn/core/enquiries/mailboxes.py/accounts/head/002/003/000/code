@@ -1,0 +1,9 @@
+        found[address] = Account(
+            address=address,
+            tournament_ids=frozenset(ids),
+            host=str(values["host"]),
+            user=str(values.get("user") or address),
+            password=str(values.get("password") or ""),
+            port=port,
+            folder=str(values.get("folder") or "INBOX"),
+        )

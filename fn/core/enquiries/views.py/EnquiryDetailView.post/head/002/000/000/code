@@ -1,0 +1,2 @@
+            lock_tournament(self.tournament.pk)
+            enquiry = self._enquiry(for_update=action == "update")

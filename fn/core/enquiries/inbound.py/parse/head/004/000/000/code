@@ -1,0 +1,2 @@
+    text = plain if plain is not None and plain.strip() else html_to_text(html or "")
+    message_id = _header(message, "Message-ID").strip()

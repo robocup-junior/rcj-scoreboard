@@ -1,0 +1,3 @@
+    # CreateModel defers its foreign keys until the end of the migration. Install them
+    # before looking up the constraint names in this same migration.
+    for sql in editor.deferred_sql:

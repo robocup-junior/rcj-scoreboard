@@ -1,0 +1,1 @@
+        stored = stored.filter(enquiry__tournament__in=tournaments)

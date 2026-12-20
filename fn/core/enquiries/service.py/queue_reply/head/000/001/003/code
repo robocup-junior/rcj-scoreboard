@@ -1,0 +1,4 @@
+        footer = (
+            f"Please do not answer this e-mail. To write to {tournament.name} again, use "
+            f"{page_url(tournament, 'tournament:contact')}"
+        )

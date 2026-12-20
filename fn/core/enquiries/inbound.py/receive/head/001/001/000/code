@@ -1,0 +1,4 @@
+    # Check under the same lock as the insert. An IMAP key already identifies its mailbox,
+    # even if a different tournament now reads it. A sender's ID is not globally trusted.
+    message_id = parsed.message_id or uid_key
+    stored = EnquiryMessage.objects.filter(kind=EnquiryMessage.Kind.INBOUND, message_id=message_id)

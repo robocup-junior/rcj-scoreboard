@@ -1,0 +1,1 @@
+            raise MailboxError("The e-mail server stopped answering.") from None

@@ -1,0 +1,2 @@
+        if form.is_trapped:
+            return self._done()

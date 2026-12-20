@@ -1,0 +1,1 @@
+if enquiry not in access.visible for staff: return redirect

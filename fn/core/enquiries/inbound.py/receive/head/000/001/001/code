@@ -1,0 +1,2 @@
+    if parsed is None:
+        raise Unprocessable("The e-mail names no sender address.")

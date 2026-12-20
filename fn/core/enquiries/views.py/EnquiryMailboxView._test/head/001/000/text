@@ -1,0 +1,1 @@
+if not mailbox.address: error choose mailbox

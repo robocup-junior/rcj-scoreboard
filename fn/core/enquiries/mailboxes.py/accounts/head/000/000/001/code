@@ -1,0 +1,2 @@
+    if not isinstance(configured, dict):
+        return found

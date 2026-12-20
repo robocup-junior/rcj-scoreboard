@@ -1,0 +1,2 @@
+    if mailbox is None or mailbox.address != address:
+        raise NoReader  # the selection changed while we waited for the tournament lock

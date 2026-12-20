@@ -1,0 +1,1 @@
+        if part.get_content_disposition() == "attachment" or not kind.startswith("text/"):

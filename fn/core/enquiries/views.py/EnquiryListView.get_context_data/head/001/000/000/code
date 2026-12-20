@@ -1,0 +1,2 @@
+        rows = seen.filter(status=status)
+        query = " ".join((get.get("q") or "").split())

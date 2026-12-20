@@ -1,0 +1,2 @@
+        if status != "OK":
+            raise MailboxError("The configured folder could not be opened.")

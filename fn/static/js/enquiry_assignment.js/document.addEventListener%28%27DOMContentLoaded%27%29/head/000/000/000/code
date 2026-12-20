@@ -1,0 +1,4 @@
+  const data = document.getElementById('assignee-scopes');
+  const scopes = JSON.parse(data.textContent);
+  const form = data.closest('form');
+  const list = form.querySelector('#id_assignee');

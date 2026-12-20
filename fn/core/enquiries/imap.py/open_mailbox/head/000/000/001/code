@@ -1,0 +1,5 @@
+        # imaplib's own default context checks no certificate: a server in the middle would
+        # get the password.
+        connection = imaplib.IMAP4_SSL(
+            account.host, account.port, ssl_context=ssl.create_default_context(), timeout=TIMEOUT
+        )

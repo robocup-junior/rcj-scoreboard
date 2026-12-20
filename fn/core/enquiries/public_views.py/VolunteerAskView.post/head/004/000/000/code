@@ -1,0 +1,5 @@
+        messages.success(
+            request,
+            f"Sent your question. The answer comes by e-mail to {user.email} and shows on "
+            "this page.",
+        )

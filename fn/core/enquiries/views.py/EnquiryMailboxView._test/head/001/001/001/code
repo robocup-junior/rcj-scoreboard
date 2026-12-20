@@ -1,0 +1,1 @@
+            messages.error(request, "This mailbox is unavailable for this tournament.")

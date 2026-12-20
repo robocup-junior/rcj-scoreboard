@@ -1,0 +1,4 @@
+    tournament = enquiry.tournament
+    body = clean_text(body)
+    mailbox = mailbox_of(tournament)
+    reply_to = mailbox.address if mailbox else ""

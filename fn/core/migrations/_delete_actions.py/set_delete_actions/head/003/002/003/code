@@ -1,0 +1,5 @@
+            changes.append(
+                f"DROP CONSTRAINT {quote(key)}, ADD CONSTRAINT {quote(key)} "
+                f"FOREIGN KEY ({quote(field.column)}) REFERENCES {quote(target)} ({quote(column)}) "
+                f"ON DELETE {action} DEFERRABLE INITIALLY DEFERRED"
+            )

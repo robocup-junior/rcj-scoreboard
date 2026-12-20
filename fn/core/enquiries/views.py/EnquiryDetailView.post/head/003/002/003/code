@@ -1,0 +1,6 @@
+                reply = service.queue_reply(
+                    enquiry,
+                    request.user,
+                    form.cleaned_data["body"],
+                    resolve=action == "reply_resolve",
+                )

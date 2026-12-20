@@ -1,0 +1,4 @@
+  form.addEventListener('picklist:change', event => {
+    if (['category', 'sport'].includes(event.detail.name)) refresh(false);
+  });
+  refresh(true);

@@ -1,0 +1,1 @@
+    except imap.MailboxError as exc:

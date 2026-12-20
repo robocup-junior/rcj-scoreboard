@@ -1,0 +1,1 @@
+message = receive(address, raw, mailbox.uid_key(uid))

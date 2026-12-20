@@ -1,0 +1,1 @@
+error if not mailbox.address or account is None

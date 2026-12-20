@@ -1,0 +1,1 @@
+        return redirect("tournament:volunteer_ask", slug=tournament.slug)

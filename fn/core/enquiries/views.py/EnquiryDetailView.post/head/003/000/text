@@ -1,0 +1,1 @@
+if update: save EnquiryUpdateForm, return self._page if invalid

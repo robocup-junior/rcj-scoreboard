@@ -1,0 +1,1 @@
+connection = IMAP4_SSL(host, port, default context)

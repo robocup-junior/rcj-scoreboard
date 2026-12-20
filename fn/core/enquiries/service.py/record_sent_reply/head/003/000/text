@@ -1,0 +1,1 @@
+set enquiry.awaits_staff = False, update enquiry.status

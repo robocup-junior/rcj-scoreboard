@@ -1,0 +1,1 @@
+atomic open_enquiry(tournament, source=FORM, data)

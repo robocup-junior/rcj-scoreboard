@@ -1,0 +1,9 @@
+    return Parsed(
+        from_name=service.clean_line(name, 200),
+        from_email=address[:254],
+        subject=service.clean_line(_header(message, "Subject"), 200),
+        text=service.clean_text(text) or "(The e-mail had no text.)",
+        message_id=message_id if MESSAGE_ID.fullmatch(message_id) else "",
+        references=f"{_header(message, 'In-Reply-To')} {_header(message, 'References')}",
+        attachments=min(attachments, 999),
+    )

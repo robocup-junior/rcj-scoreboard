@@ -1,0 +1,1 @@
+with suppress(OSError, imaplib.IMAP4.error):

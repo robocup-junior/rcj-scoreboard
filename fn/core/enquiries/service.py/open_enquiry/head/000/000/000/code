@@ -1,0 +1,23 @@
+    body = clean_text(body)
+    subject = clean_line(subject, 200) or clean_line(body, 80) or "(no subject)"
+    enquiry = Enquiry.objects.create(
+        tournament=tournament,
+        person=person,
+        asker=asker,
+        source=source,
+        from_name=clean_line(from_name, 200),
+        from_email=from_email,
+        unknown_sender=person is None and asker is None,
+        category=category,
+        sport=sport if category == Enquiry.Category.LEAGUE else "",
+        step=step,
+        subject=subject,
+    )
+    _add(
+        enquiry,
+        EnquiryMessage.Kind.INBOUND,
+        body,
+        from_email=from_email,
+        message_id=message_id,
+        attachments_dropped=attachments_dropped,
+    )

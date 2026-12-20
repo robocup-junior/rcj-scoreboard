@@ -1,0 +1,1 @@
+throw MailboxError, server stopped answering

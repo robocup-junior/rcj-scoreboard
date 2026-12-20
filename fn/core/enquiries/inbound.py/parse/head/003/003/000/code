@@ -1,0 +1,1 @@
+        elif kind == "text/html" and html is None:

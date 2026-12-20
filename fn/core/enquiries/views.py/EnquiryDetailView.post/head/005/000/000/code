@@ -1,0 +1,2 @@
+        if not access.visible(self.tournament, self.staff).filter(pk=enquiry.pk).exists():
+            return redirect(self.url("tournament:mail_enquiries"))  # handed to another league

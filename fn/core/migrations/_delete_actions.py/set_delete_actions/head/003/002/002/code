@@ -1,0 +1,7 @@
+            field = model._meta.get_field(name)
+            (key,) = (
+                key for key, info in constraints.items()
+                if info["columns"] == [field.column] and info["foreign_key"]
+            )
+            target, column = constraints[key]["foreign_key"]
+            action = "NO ACTION" if restore else actions[field.remote_field.on_delete]

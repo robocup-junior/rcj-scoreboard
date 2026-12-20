@@ -1,0 +1,1 @@
+for each sql in editor.deferred_sql:

@@ -1,0 +1,2 @@
+        mailbox = self._mailbox()
+        account = accounts_for(self.tournament.pk).get(mailbox.address)

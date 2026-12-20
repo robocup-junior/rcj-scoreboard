@@ -1,0 +1,5 @@
+        tournament_id = (
+            Enquiry.objects.filter(pk=pk, tournament__in=tournaments)
+            .values_list("tournament_id", flat=True)
+            .first()
+        )

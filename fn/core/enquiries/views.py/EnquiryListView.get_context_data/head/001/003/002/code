@@ -1,0 +1,1 @@
+            rows = rows.filter(assignee=self.request.user)

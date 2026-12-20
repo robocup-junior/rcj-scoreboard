@@ -1,0 +1,1 @@
+form = ContactForm(request.POST, tournament)

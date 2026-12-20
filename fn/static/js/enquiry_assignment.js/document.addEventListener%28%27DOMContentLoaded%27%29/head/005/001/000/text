@@ -1,0 +1,1 @@
+on picklist:change, refresh(false)

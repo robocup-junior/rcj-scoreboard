@@ -1,0 +1,5 @@
+            rows = rows.filter(
+                Q(subject__icontains=query)
+                | Q(from_name__icontains=query)
+                | Q(from_email__icontains=query)
+            )

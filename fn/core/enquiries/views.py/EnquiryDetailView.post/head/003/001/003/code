@@ -1,0 +1,2 @@
+                service.add_note(enquiry, request.user, form.cleaned_data["body"])
+                messages.success(request, "Added the note. It was not sent.")

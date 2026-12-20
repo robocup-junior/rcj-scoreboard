@@ -1,0 +1,1 @@
+        elif kind not in ("text/plain", "text/html"):

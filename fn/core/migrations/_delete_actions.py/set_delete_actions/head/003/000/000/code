@@ -1,0 +1,2 @@
+        model = apps.get_model("core", model_name)
+        table = model._meta.db_table

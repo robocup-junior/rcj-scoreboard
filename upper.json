@@ -1,0 +1,1238 @@
+{
+  "version": "upper-v1",
+  "prompts": "d1287f21bd39",
+  "pr": [
+    {
+      "src": "PR title",
+      "text": "feat: volunteer checklist, questions and e-mail enquiries"
+    }
+  ],
+  "intro": "This PR adds a volunteer checklist, question and contact forms, and a staff inbox that answers enquiries by e-mail and reads the tournament mailboxes.",
+  "sources": [
+    {
+      "id": "S1",
+      "name": "PR title",
+      "text": "feat: volunteer checklist, questions and e-mail enquiries"
+    },
+    {
+      "id": "S2",
+      "name": "PR description",
+      "text": "This adds a checklist for volunteers, a form where they ask the organizers a question, a contact form for volunteers, and an inbox where staff answer those questions and the e-mails sent to the tournament.\n\nThis is stacked on #689; the base branch is `feat/686-application-flow`. It builds [Shape 9](https://prehistoriq.com/robocup-junior/rcj-scoreboard/shapes/9) and [Shape 24](https://prehistoriq.com/robocup-junior/rcj-scoreboard/shapes/24).\n\n## Summary\n\n```diff\n Volunteer\n   Volunteer form\n+  Your checklist                   steps: send the application, be accepted, T-shirt size\n+    Ask a question about this ──┐\n+Anyone                          │\n+  Contact form ─────────────────┤\n+Cron                            │\n+  fetch_enquiry_mail ───────────┴→ Enquiry\n Staff\n   Messages\n+    Enquiries                      reply by e-mail, staff note, status, category, assignee\n+      Enquiry mailbox              organizers\n   Volunteer applications\n-    one table\n+    one table per sport of the first wish\n   Application rules\n+    Volunteers get a T-shirt       switch\n   Role lists, volunteer form, message recipients\n-    \"General\"\n+    \"General Volunteers\"\n```\n\n### For a volunteer\n\n- \"Your checklist\" lists the steps the tournament needs from them: send the application, be accepted, choose a T-shirt size. Each step shows its state (done, to do, waiting, or not accepted) and, in the column \"What it unlocks\", what depends on it.\n- Every step has \"Ask a question about this\". The question reaches the staff with the step's name on it.\n- Someone who has not applied can ask too, once signed in.\n- The page with the question form lists the person's earlier questions and the staff's replies, without the notes. A reply that was not sent by e-mail shows there too.\n- The contact form takes a message with a category: league, accommodation, registration or something else. The volunteer form, the checklist, the question form and the staff Enquiries list link it, and so does the footer of a reply sent without a mailbox. It needs no account. Like the volunteer form it has an hourly limit, but counted per IP address, since the sender may have no account: five messages an hour. The question form shares the volunteer form's limit per signed-in user. It has a hidden field that only a program fills in. A message that fills it is dropped, and its sender sees the same notice as everyone else.\n\n### For staff\n\n- Messages → Enquiries lists the enquiries by status (Open, In progress, Resolved, Closed), with a search, a category filter and an \"Assigned to\" filter. The sidebar entry counts the enquiries with status Open or In progress that wait for a reply from staff.\n- An enquiry's page shows every message in order. Staff reply by e-mail, add a note that only staff see, and change the status, the category and the person the enquiry is assigned to.\n- A reply that could not be sent stays on the enquiry, marked \"reply, not sent\", and the enquiry keeps waiting. The message says to write the reply again: no page resends it.\n- The filters of the list and the fields of an enquiry are pick lists, like every other chooser (#586).\n- A new assignee must be someone who sees the enquiry. Who that is follows the category and league chosen in the same save, so handing an enquiry to another league also asks for an assignee there, or Nobody. An assignee left unchanged stays, also after losing the role.\n- A reply is saved under the tournament lock and sent after the lock is released, so a slow e-mail server does not hold the lock. Until it is sent, the reply shows \"reply, being sent\". If the process stops before the send, the outbox sends the reply on its first run after ten minutes. A sent reply changes the status and stops the enquiry waiting only if no newer message from the asker came in and no newer reply was sent, so an answer from the asker during the send keeps the enquiry waiting.\n- A reply queued wit"
+    },
+    {
+      "id": "S3",
+      "name": "commit e033123",
+      "text": "fix(enquiries): install delete rules when creating the enquiry tables"
+    },
+    {
+      "id": "S4",
+      "name": "commit cacc0ec",
+      "text": "fix(enquiries): classify enquiries for the export and the migration audit\n\nmain's tournament export test wants every tournament model and field in\nthe export or left out with a reason, and its migration audit test wants\nevery data migration to log a summary or be exempt:\n\n- the enquiry models and the T-shirt switch are left out of the export\n  (mail content; a volunteer sign-up setting);\n- 0009_enquiry_delete_actions is exempt: it only resets foreign key\n  delete actions on PostgreSQL."
+    },
+    {
+      "id": "S5",
+      "name": "commit c5b73c9",
+      "text": "fix(enquiries): keep main's archive reminder kind in 0008_enquiries\n\n- 0008_enquiries sets OutboundEmail.kind's choices without main's\n  archive_prompt, which #689 brings in, so makemigrations wanted a new\n  migration. The choice goes into 0008 itself."
+    },
+    {
+      "id": "S6",
+      "name": "commit a3d0c66",
+      "text": "fix(enquiries): let older workers delete records after the PostgreSQL upgrade"
+    },
+    {
+      "id": "S7",
+      "name": "commit 60534ee",
+      "text": "docs(deploy): roll forward to undo the enquiries release\n\n- Going back follows the roll-forward rule of AGENTS.md § Migrations: a\n  revert PR restores the application-flow code and adds a core migration\n  that drops the enquiry tables and tshirts_enabled, applied by the\n  migrate at container start. The note no longer says to migrate core\n  back to 0007_application_flow.\n- It names what the drop deletes and that sent answers keep the outbox\n  kind enquiry.\n- The old code, running while 0008's tables exist, cannot delete a\n  tournament, an application or a user account that an enquiry, message\n  or mailbox points at: Django carries out on_delete, and the old code\n  does not know these tables, so the foreign key refuses the delete."
+    },
+    {
+      "id": "S8",
+      "name": "commit ccca8df",
+      "text": "test(enquiries): the asker reads every answer a host sent\n\nThe asker's page already shows each reply a host clicked send on,\nwhatever became of its e-mail, and there are no reply drafts. These\ntests hold that rule:\n- an answer whose e-mail the server refused is shown;\n- an answer whose e-mail was dropped after send (mailbox withdrawn)\n  is shown;\n- a reply the form refuses is not kept, so the asker sees no answer."
+    },
+    {
+      "id": "S9",
+      "name": "commit d818c04",
+      "text": "fix(people): previous release can still add tournaments\n\n- tshirts_enabled, the one NOT NULL column 0008_enquiries adds to an\n  existing table, gets db_default=True, equal to its Django default.\n  0008 is edited in place (not on main yet).\n- Test: a raw INSERT of a tournament without the columns 0008 adds, as\n  the previous release writes it, succeeds and gets the defaults.\n- docs/deploy.md: the old code also runs before the reverse migration.\n- Volunteer applications: the note under the groups states the real\n  rule (sport of the wished league or role, Referee: Soccer).\n- GLOSSARY: checklist states as the code names them (not accepted)."
+    },
+    {
+      "id": "S10",
+      "name": "commit 8bde85e",
+      "text": "fix(enquiries): restrict mailboxes by tournament and reconcile retried replies\n\nRequire an explicit list of tournament IDs for each inbox. Check access again before fetching mail or sending a saved reply, and keep signed answers out of other tournaments.\n\nUse IMAP UIDs when messages lack a Message-ID. Handle failed read flags, league handoffs, inbox ordering and tournament-local dates."
+    },
+    {
+      "id": "S11",
+      "name": "commit edc289f",
+      "text": "docs(agents): migration rules and the writing pass for agents (from #730)"
+    },
+    {
+      "id": "S12",
+      "name": "commit 9f2d3f5",
+      "text": "feat(enquiries): link the contact form from the volunteer pages; rename to General Volunteers\n\n- Volunteer form, checklist and question form link the contact form; owner keeps it volunteer-only (UNLINKED_FOR_CALLERS, #706 for visitors).\n- Checklist and question form stay applicant-only: KNOWN_GAPS for role holders without an application.\n- Enquiry search joins ALLOWED_TEXT (D-9).\n- \"Event Volunteers\" is now \"General Volunteers\"."
+    },
+    {
+      "id": "S13",
+      "name": "commit 42f0421",
+      "text": "fix(enquiries): assign only to who sees it; send replies outside the lock\n\n- The assignee list and the form check follow the visibility rule of the enquiry, with its category and league as posted.\n- A reply is kept as a claimed (sending) row under the tournament lock and sent after it is released. A refused send ends as error and the enquiry keeps waiting; a crash leaves the row to the outbox after its claim expires."
+    },
+    {
+      "id": "S14",
+      "name": "commit 2af254a",
+      "text": "fix(enquiries): say e-mail server, not mail server\n\n- The glossary bans 'mail' for a message; the mailbox errors and hints now say e-mail server and e-mail program."
+    },
+    {
+      "id": "S15",
+      "name": "commit 7dcda0f",
+      "text": "fix(enquiries): pick lists, verified IMAP TLS, accurate resend hint\n\n- The enquiry forms and the list's filters used native selects (#586); they are pick lists now.\n- imaplib's default TLS context checks no certificate; the mailbox sign-in now verifies the server.\n- A failed reply said to send it again from the page, which has no resend action.\n- Reflow the deploy note on ENQUIRY_MAILBOXES."
+    },
+    {
+      "id": "S16",
+      "name": "commit 8f57f42",
+      "text": "test(enquiries): allow the sidebar enquiry count in the activity query budget"
+    },
+    {
+      "id": "S17",
+      "name": "commit e4bda9e",
+      "text": "fix(archive): count the contact form as open to every visitor\n\nThe contact form takes a message from anyone, so the sweep's check\nthat a visitor without the role gets a 403 does not apply to it; it\nfailed there with a 200. The form is listed next to \"follow a team\"\nas a write that is open on purpose.\n\nIts archive rule stays: the route is locked, and the sweep confirms\na message sent to an archived tournament gets a 423 and writes\nnothing.\n\nRefs #690"
+    },
+    {
+      "id": "S18",
+      "name": "commit dc1945e",
+      "text": "fix(enquiries): set aside e-mails that cannot be processed, keep a reply's thread ID\n\nAn e-mail the fetch command cannot process (no sender address, not handed over by the server, or an error while storing) stays unread in the mailbox and gets the IMAP flag \\Flagged. Later runs skip it. The Enquiry mailbox page shows how many are set aside and the reason for the latest one, as a fixed sentence. A mailbox that cannot be read is noted there and tried again on the next run.\n\nA reply to an enquiry keeps its headers (signed Message-ID, Reply-To, In-Reply-To) on its outgoing row, so every send of the row carries them, also a send by the outbox after \"Send now\" in Outgoing messages.\n\nRefs #690"
+    },
+    {
+      "id": "S19",
+      "name": "commit 20aa13a",
+      "text": "test(enquiries): pin the new routes' gates, the fetch command's archive rule and the sidebar count's query\n\nThe six enquiry routes join the access-gate pin, fetch_enquiry_mail joins the\narchive rules of the management commands, and two query budgets grow by the\none count the sidebar's Enquiries entry reads.\n\nRefs #690"
+    },
+    {
+      "id": "S20",
+      "name": "commit 269c820",
+      "text": "feat(enquiries): fetch_enquiry_mail reads the tournaments' mailboxes\n\nA command of its own, so a mail server that hangs never delays the\nnotifications. It reads each mailbox once (also when tournaments share\nit), stores the unread e-mails as enquiries and marks them read. A\nmailbox that fails is noted on its settings page and the next one is\nstill read. The command sends nothing.\n\nAn e-mail is kept as text only (HTML turned into text, cut at 20,000\ncharacters, attachments dropped with a note). It joins an enquiry only\nthrough the signed Message-ID of one of our replies; a sender's address\nalone opens a new enquiry.\n\ndocs/deploy.md has the cron line, .env.portainer.example the setting.\n\nRefs #690"
+    },
+    {
+      "id": "S21",
+      "name": "commit 0cb236f",
+      "text": "feat(volunteers): T-shirt switch, applications grouped by first wish, \"Event Volunteers\" label\n\nThe application rules get \"Volunteers get a T-shirt\". Off, the volunteer\nform does not ask for a size and the checklist has no T-shirt step.\n\nVolunteer applications are listed in groups by the league of the first\nwish; the sport filter folds the other groups.\n\nWhatever belongs to no league is headed \"Event Volunteers\" where it read\n\"General\". It is a heading only: there is no such league yet.\n\nRefs #690"
+    },
+    {
+      "id": "S22",
+      "name": "commit 7c3c50a",
+      "text": "feat(enquiries): volunteer checklist, questions and the staff inbox\n\nA volunteer gets \"Your checklist\": one row per step with its state, what\nthe step unlocks and \"Ask a question about this\". Anyone signed in can\nask the organizers a question, also before applying; the public contact\nform takes a message with a category (league, accommodation,\nregistration, general) behind the volunteer form's rate limit and a\nhoneypot field.\n\nStaff get Messages -\u003e Enquiries: status, who took it, notes only staff\nsee, and a reply that goes out as an e-mail with a signed Message-ID.\nOrganizers see every enquiry, everyone who manages volunteers sees the\nvolunteers' questions, and an enquiry about a league is seen by those\nwho manage that league's volunteers.\n\nA tournament names the mailbox it reads on \"Enquiry mailbox\". The\nmailbox's sign-in is a deployment setting (ENQUIRY_MAILBOXES): it is not\nin the database, the audit log or any page.\n\nOne migration (0007_enquiries): Enquiry, EnquiryMessage, EnquiryMailbox\nand Tournament.tshirts_enabled.\n\nRefs #690"
+    },
+    {
+      "id": "S23",
+      "name": "comment added in receive",
+      "text": "A signed answer may quote an entire thread. Never give it to the default reader.",
+      "fn": "core/enquiries/inbound.py\u0000receive"
+    },
+    {
+      "id": "S24",
+      "name": "comment added in receive",
+      "text": "Check under the same lock as the insert. An IMAP key already identifies its mailbox,\neven if a different tournament now reads it. A sender's ID is not globally trusted.",
+      "fn": "core/enquiries/inbound.py\u0000receive"
+    },
+    {
+      "id": "S25",
+      "name": "comment added in fetch",
+      "text": "The reason names the error's type: never its text, which may quote the\ne-mail.",
+      "fn": "core/management/commands/fetch_enquiry_mail.py\u0000fetch"
+    },
+    {
+      "id": "S26",
+      "name": "comment added in fetch",
+      "text": "One e-mail we cannot process must not block the ones behind it, and must not\nbe tried on every run. It stays in the mailbox for a person to read.",
+      "fn": "core/management/commands/fetch_enquiry_mail.py\u0000fetch"
+    },
+    {
+      "id": "S27",
+      "name": "comment added in set_delete_actions",
+      "text": "CreateModel defers its foreign keys until the end of the migration. Install them\nbefore looking up the constraint names in this same migration.",
+      "fn": "core/migrations/_delete_actions.py\u0000set_delete_actions"
+    },
+    {
+      "id": "S28",
+      "name": "comment added in open_mailbox",
+      "text": "imaplib's own default context checks no certificate: a server in the middle would\nget the password.",
+      "fn": "core/enquiries/imap.py\u0000open_mailbox"
+    },
+    {
+      "id": "S29",
+      "name": "comment added in record_sent_reply",
+      "text": "Messages are inserted under the tournament lock. IDs order even simultaneous messages.",
+      "fn": "core/enquiries/service.py\u0000record_sent_reply"
+    },
+    {
+      "id": "S30",
+      "name": "comment added in document.addEventListener('DOMContentLoaded')",
+      "text": "A saved assignee who lost the role can stay until the category or league changes.",
+      "fn": "static/js/enquiry_assignment.js\u0000document.addEventListener('DOMContentLoaded')"
+    },
+    {
+      "id": "S31",
+      "name": "doc comment of document.addEventListener('DOMContentLoaded'), added in this PR",
+      "text": "Keep the pick list's own search within the managers who can take this enquiry.\nEnquiryUpdateForm checks the same choices on submission, with or without this script.",
+      "fn": "static/js/enquiry_assignment.js\u0000document.addEventListener('DOMContentLoaded')"
+    }
+  ],
+  "fns": [
+    {
+      "id": "F1",
+      "file": "core/enquiries/inbound.py",
+      "fn": "receive",
+      "status": "new"
+    },
+    {
+      "id": "F2",
+      "file": "core/enquiries/views.py",
+      "fn": "EnquiryListView.get_context_data",
+      "status": "new"
+    },
+    {
+      "id": "F3",
+      "file": "core/enquiries/service.py",
+      "fn": "queue_reply",
+      "status": "new"
+    },
+    {
+      "id": "F4",
+      "file": "core/enquiries/service.py",
+      "fn": "open_enquiry",
+      "status": "new"
+    },
+    {
+      "id": "F5",
+      "file": "core/enquiries/views.py",
+      "fn": "EnquiryDetailView.post",
+      "status": "new"
+    },
+    {
+      "id": "F6",
+      "file": "core/enquiries/public_views.py",
+      "fn": "VolunteerAskView.post",
+      "status": "new"
+    },
+    {
+      "id": "F7",
+      "file": "core/management/commands/fetch_enquiry_mail.py",
+      "fn": "fetch",
+      "status": "new"
+    },
+    {
+      "id": "F8",
+      "file": "core/enquiries/inbound.py",
+      "fn": "parse",
+      "status": "new"
+    },
+    {
+      "id": "F9",
+      "file": "core/enquiries/public_views.py",
+      "fn": "ContactView.post",
+      "status": "new"
+    },
+    {
+      "id": "F10",
+      "file": "core/migrations/_delete_actions.py",
+      "fn": "set_delete_actions",
+      "status": "new"
+    },
+    {
+      "id": "F11",
+      "file": "core/enquiries/imap.py",
+      "fn": "open_mailbox",
+      "status": "new"
+    },
+    {
+      "id": "F12",
+      "file": "core/enquiries/service.py",
+      "fn": "record_sent_reply",
+      "status": "new"
+    },
+    {
+      "id": "F13",
+      "file": "core/enquiries/mailboxes.py",
+      "fn": "accounts",
+      "status": "new"
+    },
+    {
+      "id": "F14",
+      "file": "static/js/enquiry_assignment.js",
+      "fn": "document.addEventListener('DOMContentLoaded')",
+      "status": "new"
+    },
+    {
+      "id": "F15",
+      "file": "core/enquiries/views.py",
+      "fn": "EnquiryMailboxView._test",
+      "status": "new"
+    }
+  ],
+  "misses": [
+    "`(key,) = ...` is not in the code",
+    "no citation: \"the base branch had no way to ask the organizers a question.\" — end it with the level-1 entries, diff lines or sources it rests on",
+    "these changed level-1 entries are cited nowhere: F9#3, F9#4 — cite them in a section or list them under Other changes"
+  ],
+  "kind": "summary",
+  "summary": {
+    "intro": {
+      "kind": "text",
+      "text": "This PR adds a volunteer checklist, question and contact forms, and a staff inbox that answers enquiries by e-mail and reads the tournament mailboxes.",
+      "cites": [
+        {
+          "source": "S2"
+        }
+      ]
+    },
+    "sections": [
+      {
+        "kind": "theme",
+        "heading": "Volunteers and visitors can open an enquiry",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "An enquiry is one question to a tournament, stored with its messages. The contact form and the volunteer question form both create one through `open_enquiry`.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 0
+              },
+              {
+                "fn": "F4",
+                "entry": 1
+              },
+              {
+                "path": "core/enquiries/models.py",
+                "start": 1,
+                "end": 150
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The contact form at `/t/\u003cslug\u003e/contact/` needs no account. It takes a name, an e-mail address, a category (a league, accommodation, registration or something else), a subject and a message.",
+            "cites": [
+              {
+                "path": "core/enquiries/forms.py",
+                "start": 1,
+                "end": 174
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "A visitor can send at most `5/h` through it, counted per IP address with `client_ip`. A message that fills the hidden `website` field is dropped, and the sender gets the same \"Sent.\" notice as everyone else.",
+            "cites": [
+              {
+                "fn": "F9",
+                "entry": 0
+              },
+              {
+                "fn": "F9",
+                "entry": 1
+              },
+              {
+                "path": "core/enquiries/public_views.py",
+                "start": 1,
+                "end": 168
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "A valid message is saved inside a transaction through `open_enquiry` with the source \"form\". The view then returns the \"Sent. We answer by e-mail.\" notice through `_done`.",
+            "cites": [
+              {
+                "fn": "F9",
+                "entry": 2
+              },
+              {
+                "fn": "F9",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The signed-in question form (`VolunteerAskView`) shares the volunteer form's per-user hourly limit. A valid question opens an enquiry inside a transaction. The `?step=` parameter names the checklist step the question is about. The page also lists the asker's earlier questions and the staff answers, without staff notes.",
+            "cites": [
+              {
+                "fn": "F6",
+                "entry": 0
+              },
+              {
+                "fn": "F6",
+                "entry": 1
+              },
+              {
+                "fn": "F6",
+                "entry": 2
+              },
+              {
+                "fn": "F6",
+                "entry": 3
+              },
+              {
+                "fn": "F6",
+                "entry": 4
+              },
+              {
+                "path": "core/enquiries/public_views.py",
+                "start": 1,
+                "end": 168
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "the base branch had no code that opened an enquiry, because the enquiry files are all new.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 0
+              },
+              {
+                "fn": "F6",
+                "entry": 0
+              },
+              {
+                "fn": "F9",
+                "entry": 0
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "the contact form and the question form both open enquiries, and neither sends an e-mail.",
+            "cites": [
+              {
+                "path": "core/enquiries/public_views.py",
+                "start": 1,
+                "end": 168
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Staff see the enquiries that concern them and can sort them",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The list view filters by status tab, a free-text search over subject, sender name and sender address, a category, and an assignee (`me` or `nobody`). It shows at most `PAGE` (200) rows per tab.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 0
+              },
+              {
+                "fn": "F2",
+                "entry": 1
+              },
+              {
+                "fn": "F2",
+                "entry": 2
+              },
+              {
+                "fn": "F2",
+                "entry": 3
+              },
+              {
+                "path": "core/enquiries/views.py",
+                "start": 1,
+                "end": 255
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Who sees an enquiry follows `access.py`. Organizers see every enquiry. Someone who manages volunteers sees everything except league enquiries of another league, and a volunteer's own question stays visible to all managers.",
+            "cites": [
+              {
+                "path": "core/enquiries/access.py",
+                "start": 1,
+                "end": 92
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The sidebar number counts visible enquiries that await staff and have status Open or In progress.",
+            "cites": [
+              {
+                "path": "core/enquiries/access.py",
+                "start": 1,
+                "end": 92
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The detail view takes one of the actions `reply`, `reply_resolve`, `note` or `update`, all under the tournament lock. An enquiry the caller cannot see is a 404.",
+            "cites": [
+              {
+                "fn": "F5",
+                "entry": 0
+              },
+              {
+                "fn": "F5",
+                "entry": 1
+              },
+              {
+                "fn": "F5",
+                "entry": 2
+              },
+              {
+                "fn": "F5",
+                "entry": 3
+              },
+              {
+                "fn": "F5",
+                "entry": 4
+              },
+              {
+                "fn": "F5",
+                "entry": 5
+              },
+              {
+                "fn": "F5",
+                "entry": 6
+              },
+              {
+                "path": "core/enquiries/views.py",
+                "start": 1,
+                "end": 255
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "An assignee must be someone who can see the enquiry as it would be after the save. The form validates against the category and league posted in the same request. The script `enquiry_assignment.js` narrows the pick list to managers in the chosen league. A box that is already checked at load is kept. The authors give this reason: \"Keep the pick list's own search within the managers who can take this enquiry.\"",
+            "cites": [
+              {
+                "path": "core/enquiries/forms.py",
+                "start": 1,
+                "end": 174
+              },
+              {
+                "fn": "F14",
+                "entry": 0
+              },
+              {
+                "fn": "F14",
+                "entry": 1
+              },
+              {
+                "fn": "F14",
+                "entry": 2
+              },
+              {
+                "fn": "F14",
+                "entry": 3
+              },
+              {
+                "fn": "F14",
+                "entry": 4
+              },
+              {
+                "fn": "F14",
+                "entry": 5
+              },
+              {
+                "source": "S31"
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "the form fields and filters used native selects. Now: they use `PickList` widgets.",
+            "cites": [
+              {
+                "path": "core/enquiries/forms.py",
+                "start": 1,
+                "end": 174
+              },
+              {
+                "source": "S15"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "A reply is saved under the lock and sent after it",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "`queue_reply` stores the reply as an `EnquiryMessage` and creates an `OutboundEmail` row of the new kind `enquiry`. The row has status `sending` and carries a signed Message-ID. It also carries `Reply-To` when a mailbox is configured, and `In-Reply-To` when the asker wrote by e-mail.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 0
+              },
+              {
+                "fn": "F3",
+                "entry": 1
+              },
+              {
+                "fn": "F3",
+                "entry": 2
+              },
+              {
+                "fn": "F3",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The view then calls `service.deliver_reply` after the transaction ends. The authors say a reply is sent after the lock is released \"so a slow e-mail server does not hold the lock\".",
+            "cites": [
+              {
+                "fn": "F5",
+                "entry": 1
+              },
+              {
+                "fn": "F5",
+                "entry": 4
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "When a send succeeds, `record_sent_reply` stops the enquiry waiting. It sets the status to Resolved if the reply asked for it, otherwise from Open to In progress. It does nothing if a newer inbound message or a newer sent reply exists.",
+            "cites": [
+              {
+                "fn": "F12",
+                "entry": 0
+              },
+              {
+                "fn": "F12",
+                "entry": 1
+              },
+              {
+                "fn": "F12",
+                "entry": 2
+              },
+              {
+                "fn": "F12",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "`send_outbound_email` always recorded a plain \"sent\" event. Now: for an `enquiry` row it calls `record_sent_reply`. It also drops such a row, with the reason \"The enquiry mailbox is no longer available.\", when the saved `Reply-To` is no longer the tournament's authorized mailbox.",
+            "cites": [
+              {
+                "path": "core/mail/views.py",
+                "start": 91,
+                "end": 141
+              },
+              {
+                "path": "core/mail/views.py",
+                "start": 160,
+                "end": 164
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The outbox counts a dropped row as dropped. For an enquiry row it keeps the `sent_at` that `record_sent_reply` set.",
+            "cites": [
+              {
+                "path": "core/notifications/outbox.py",
+                "start": 433,
+                "end": 443
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "E-mails in a mailbox become enquiries",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The deployment's `ENQUIRY_MAILBOXES` setting holds each mailbox's sign-in, keyed by address. `accounts()` ignores any entry without a valid, nonempty list of integer `tournament_ids`. A tournament's saved selection is only honored while that setting still lists its ID.",
+            "cites": [
+              {
+                "fn": "F13",
+                "entry": 0
+              },
+              {
+                "fn": "F13",
+                "entry": 1
+              },
+              {
+                "fn": "F13",
+                "entry": 2
+              },
+              {
+                "fn": "F13",
+                "entry": 3
+              },
+              {
+                "path": "core/enquiries/mailboxes.py",
+                "start": 1,
+                "end": 106
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The new command `fetch_enquiry_mail` reads each authorized address once. It stores new e-mails and marks each read after storing it. The authors made it a command of its own \"so a mail server that hangs never delays the notifications\".",
+            "cites": [
+              {
+                "fn": "F7",
+                "entry": 0
+              },
+              {
+                "fn": "F7",
+                "entry": 1
+              },
+              {
+                "fn": "F7",
+                "entry": 2
+              },
+              {
+                "fn": "F7",
+                "entry": 3
+              },
+              {
+                "fn": "F7",
+                "entry": 4
+              },
+              {
+                "fn": "F7",
+                "entry": 5
+              },
+              {
+                "fn": "F7",
+                "entry": 6
+              },
+              {
+                "fn": "F7",
+                "entry": 7
+              },
+              {
+                "fn": "F7",
+                "entry": 8
+              },
+              {
+                "fn": "F7",
+                "entry": 9
+              },
+              {
+                "fn": "F7",
+                "entry": 10
+              },
+              {
+                "source": "S20"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`open_mailbox` connects with `IMAP4_SSL` over a default TLS context, logs in, selects the folder, and always logs out. The authors give the reason in a code comment: \"imaplib's own default context checks no certificate: a server in the middle would get the password.\"",
+            "cites": [
+              {
+                "fn": "F11",
+                "entry": 0
+              },
+              {
+                "fn": "F11",
+                "entry": 1
+              },
+              {
+                "fn": "F11",
+                "entry": 2
+              },
+              {
+                "fn": "F11",
+                "entry": 3
+              },
+              {
+                "fn": "F11",
+                "entry": 4
+              },
+              {
+                "source": "S28"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`parse` keeps the text part, or the HTML turned into text, and counts attachments instead of keeping them. It returns `None` when the sender address is invalid.",
+            "cites": [
+              {
+                "fn": "F8",
+                "entry": 0
+              },
+              {
+                "fn": "F8",
+                "entry": 1
+              },
+              {
+                "fn": "F8",
+                "entry": 2
+              },
+              {
+                "fn": "F8",
+                "entry": 3
+              },
+              {
+                "fn": "F8",
+                "entry": 4
+              },
+              {
+                "fn": "F8",
+                "entry": 5
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`receive` joins an enquiry only through a signed Message-ID of ours that belongs to a tournament reading this mailbox. Otherwise it opens a new enquiry, and it re-checks the mailbox and duplicates under the tournament lock.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 0
+              },
+              {
+                "fn": "F1",
+                "entry": 1
+              },
+              {
+                "fn": "F1",
+                "entry": 2
+              },
+              {
+                "fn": "F1",
+                "entry": 3
+              },
+              {
+                "path": "core/enquiries/threads.py",
+                "start": 1,
+                "end": 44
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "An e-mail that cannot be processed stays unread and gets the `\\Flagged` flag, and later runs skip it. The authors explain: \"One e-mail we cannot process must not block the ones behind it\". The count and the latest reason are saved on the mailbox row.",
+            "cites": [
+              {
+                "fn": "F7",
+                "entry": 5
+              },
+              {
+                "fn": "F7",
+                "entry": 6
+              },
+              {
+                "fn": "F7",
+                "entry": 7
+              },
+              {
+                "source": "S26"
+              },
+              {
+                "path": "core/management/commands/fetch_enquiry_mail.py",
+                "start": 1,
+                "end": 139
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Organizers choose among the allowed mailboxes on the Enquiry mailbox page. A \"test\" action signs in and reports the unread count without marking anything read.",
+            "cites": [
+              {
+                "fn": "F15",
+                "entry": 0
+              },
+              {
+                "fn": "F15",
+                "entry": 1
+              },
+              {
+                "fn": "F15",
+                "entry": 2
+              },
+              {
+                "fn": "F15",
+                "entry": 3
+              },
+              {
+                "path": "core/enquiries/forms.py",
+                "start": 1,
+                "end": 174
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "A T-shirt switch and the \"General Volunteers\" name",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "`Tournament.tshirts_enabled` is new, with `default=True` and `db_default=True`. The application rules form exposes it. When it is off, the volunteer form deletes the `tshirt_size` field.",
+            "cites": [
+              {
+                "path": "core/models/tournament.py",
+                "start": 152,
+                "end": 163
+              },
+              {
+                "path": "core/forms/application_rules.py",
+                "start": 27,
+                "end": 44
+              },
+              {
+                "path": "core/forms/join.py",
+                "start": 126,
+                "end": 131
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The authors say `db_default` lets the previous release still add tournaments.",
+            "cites": [
+              {
+                "source": "S9"
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "the volunteers of no league were labeled \"General roles\" in the application groups and \"General volunteers (no league)\" in the audience tree. Now: both read \"General Volunteers\".",
+            "cites": [
+              {
+                "path": "core/people/service.py",
+                "start": 53,
+                "end": 57
+              },
+              {
+                "path": "core/audience.py",
+                "start": 508,
+                "end": 513
+              },
+              {
+                "path": "core/audience_choices.py",
+                "start": 98,
+                "end": 102
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "review",
+        "heading": "Review points",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "In `record_sent_reply`, check that comparing `pk__gt` and `outbound__sent_at__isnull=False` keeps the enquiry waiting when the asker writes during a send. The outbox path passes through `_send_one` with its changed `sent_at` handling.",
+            "cites": [
+              {
+                "fn": "F12",
+                "entry": 2
+              },
+              {
+                "path": "core/notifications/outbox.py",
+                "start": 433,
+                "end": 443
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "In `receive`, the mailbox check happens twice: once before the lock and again after `lock_tournament`. Confirm that the duplicate check and the insert run in that second window.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 0
+              },
+              {
+                "fn": "F1",
+                "entry": 1
+              },
+              {
+                "fn": "F1",
+                "entry": 2
+              },
+              {
+                "fn": "F1",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`set_delete_actions` runs raw `ALTER TABLE` SQL on PostgreSQL only, and expects to find exactly one foreign key constraint for each listed column. Check it against the tables `0008_enquiries` creates.",
+            "cites": [
+              {
+                "fn": "F10",
+                "entry": 0
+              },
+              {
+                "fn": "F10",
+                "entry": 1
+              },
+              {
+                "fn": "F10",
+                "entry": 2
+              },
+              {
+                "fn": "F10",
+                "entry": 3
+              },
+              {
+                "path": "core/migrations/0008_enquiries.py",
+                "start": 1,
+                "end": 98
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`EnquiryUpdateForm` calls `assignment_scopes` on every load, which builds a staff snapshot for each candidate user. The activity query budget rose from 39 to 40 for the sidebar count. Check the cost for large tournaments.",
+            "cites": [
+              {
+                "path": "core/enquiries/access.py",
+                "start": 1,
+                "end": 92
+              },
+              {
+                "path": "core/tests/test_activity_views.py",
+                "start": 298,
+                "end": 303
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`fetch` sets `run.error` to `NOT_SET_ASIDE` when the server refuses the flag. Check that such an e-mail cannot be fetched and re-failed on every run.",
+            "cites": [
+              {
+                "fn": "F7",
+                "entry": 6
+              },
+              {
+                "fn": "F7",
+                "entry": 7
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "other",
+        "heading": "Other changes",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "Audit logging is registered for `Enquiry`, `EnquiryMessage` and `EnquiryMailbox`. The mailbox's last-run fields and the message bodies are excluded, and sender data is masked.",
+            "cites": [
+              {
+                "path": "core/models/__init__.py",
+                "start": 165,
+                "end": 250
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Activity tags are added for the three new models.",
+            "cites": [
+              {
+                "path": "core/activity/tags.py",
+                "start": 233,
+                "end": 239
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Deleting an application may now reach `core.Enquiry` and `core.EnquiryMessage`.",
+            "cites": [
+              {
+                "path": "core/people/retract.py",
+                "start": 31,
+                "end": 46
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`tournament:contact` is added to `PUBLIC_PAGES`.",
+            "cites": [
+              {
+                "path": "core/mixins.py",
+                "start": 224,
+                "end": 228
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`OutboundEmail.Kind.ENQUIRY` (\"Answer to an enquiry\") is added, and `payload` now documents the kept `headers`.",
+            "cites": [
+              {
+                "path": "core/mail/models.py",
+                "start": 119,
+                "end": 124
+              },
+              {
+                "path": "core/mail/models.py",
+                "start": 183,
+                "end": 188
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The audience description for no-league volunteers now says \"General Volunteers\", and the role form's empty label reads \"— General Volunteers (no league) —\".",
+            "cites": [
+              {
+                "path": "core/mail/recipients.py",
+                "start": 292,
+                "end": 300
+              },
+              {
+                "path": "core/forms/volunteer.py",
+                "start": 175,
+                "end": 179
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`.env.portainer.example` gains a commented `ENQUIRY_MAILBOXES` example.",
+            "cites": [
+              {
+                "path": ".env.portainer.example",
+                "start": 49,
+                "end": 59
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The `ApplicationRulesForm` docstring is rewritten.",
+            "cites": [
+              {
+                "path": "core/forms/application_rules.py",
+                "start": 1,
+                "end": 8
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "New tests cover access, asking, IMAP fetching and replies.",
+            "cites": [
+              {
+                "path": "core/enquiries/tests/test_access.py",
+                "start": 1,
+                "end": 250
+              },
+              {
+                "path": "core/enquiries/tests/test_ask.py",
+                "start": 1,
+                "end": 238
+              },
+              {
+                "path": "core/enquiries/tests/test_imap.py",
+                "start": 1,
+                "end": 670
+              },
+              {
+                "path": "core/enquiries/tests/test_reply.py",
+                "start": 1,
+                "end": 235
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Other commits in the PR add the export classification, the archive sweep, the `docs/deploy.md` rollback note and the agent docs. Their diffs are not shown here.",
+            "cites": [
+              {
+                "source": "S4"
+              },
+              {
+                "source": "S7"
+              },
+              {
+                "source": "S11"
+              },
+              {
+                "source": "S17"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "leftOut": [
+      "core/people/checklist.py",
+      "core/people/wish_groups.py",
+      "core/setup/tournament_export.py",
+      "core/tests/access_matrix_declarations.py",
+      "core/tests/access_matrix_helpers.py",
+      "core/tests/test_application_groups.py",
+      "core/tests/test_archive.py",
+      "core/tests/test_archive_lock.py",
+      "core/tests/test_archive_lock_writes.py",
+      "core/tests/test_audit_migrations.py",
+      "core/tests/test_choosers_are_picklists.py",
+      "core/tests/test_mail_compose.py",
+      "core/tests/test_no_db_only.py",
+      "core/tests/test_people_views.py",
+      "core/tests/test_reachability.py",
+      "core/tests/test_referee_card.py",
+      "core/tests/test_volunteer_checklist.py",
+      "core/tournament_urls.py",
+      "core/views/applications.py",
+      "core/views/volunteer_checklist.py",
+      "core/web/context_processors.py",
+      "docker-compose.portainer.yml",
+      "docs/GLOSSARY.md",
+      "docs/data-protection.md",
+      "docs/deploy.md",
+      "pyproject.toml",
+      "rcj_scoreboard/settings.py",
+      "soccer/tests/test_advance_stage.py",
+      "soccer/tests/test_refplan_page_load.py",
+      "static/js/enquiry_assignment.js",
+      "templates/_sidebar.html",
+      "templates/enquiries/ask.html",
+      "templates/enquiries/contact.html",
+      "templates/enquiries/detail.html",
+      "templates/enquiries/list.html",
+      "templates/enquiries/mailbox.html",
+      "templates/people/_application_cards.html",
+      "templates/people/_application_table.html",
+      "templates/people/applications.html",
+      "templates/people/setup.html",
+      "templates/people/volunteer_checklist.html",
+      "templates/people/volunteer_form.html",
+      "tests/test_urls.py"
+    ]
+  },
+  "stats": {
+    "calls": 2,
+    "cached": 0,
+    "frozen": 0,
+    "cost": 0.68084
+  }
+}

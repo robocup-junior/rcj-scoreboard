@@ -1,0 +1,3 @@
+        ctx = super().get_context_data(**kwargs)
+        get = self.request.GET
+        status = get.get("status")

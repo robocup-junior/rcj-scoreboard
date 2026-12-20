@@ -1,0 +1,1 @@
+return Parsed(name, address, subject, text, ...)

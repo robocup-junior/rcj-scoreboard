@@ -1,0 +1,1 @@
+        answered = Enquiry.objects.select_for_update().get(pk=pk, tournament=tournament)

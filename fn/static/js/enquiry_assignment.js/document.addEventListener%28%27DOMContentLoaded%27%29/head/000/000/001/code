@@ -1,0 +1,2 @@
+  const scroll = list.querySelector('[data-pl-scroll]');
+  const rows = [...scroll.querySelectorAll('[data-pl-row]')];
