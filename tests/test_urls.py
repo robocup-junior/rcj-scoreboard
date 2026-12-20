@@ -5,6 +5,7 @@ from django.urls import URLResolver, get_resolver
 from core import mixins
 from core.shorturl import SiteAdminRequiredMixin
 from core.views.applications import _ApplicationDeciderMixin
+from core.views.registration import CventCasesGate
 from core.views.role_gates import RolesPageGate
 from core.views.volunteer_peers import _PeerRolesGate
 from documents.portal import TeamPortalMixin
@@ -38,6 +39,7 @@ GATES = (
     _ApplicationDeciderMixin,
     _PeerRolesGate,
     RolesPageGate,
+    CventCasesGate,
     mixins.CapabilityRequiredMixin,
     mixins.LoginRequiredVisibleMixin,
     mixins.PublicOrMemberMixin,
@@ -388,6 +390,9 @@ EXPECTED_GATES = {
         "tournament:applications_settings",
         "tournament:person_delete",
         "tournament:application_delete",
+        "tournament:onsite",
+        "tournament:onsite_catering",
+        "tournament:onsite_points",
         "tournament:person_edit",
         "tournament:past_event_create",
         "tournament:past_event_delete",
@@ -399,6 +404,10 @@ EXPECTED_GATES = {
     "RolesPageGate": {
         "tournament:roles",
         "tournament:role_permissions",
+    },
+    "CventCasesGate": {
+        "tournament:registration",
+        "tournament:registration_export",
     },
     "CapabilityRequiredMixin(TOURNAMENT_VOLUNTEERS_MANAGE; has_required_role=RoleEditGate)": {
         "tournament:qualification_create",
@@ -451,7 +460,10 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(TOURNAMENT_SETTINGS)": {
         "tournament:mail_enquiry_mailbox",
         "tournament:applications_rules",
+        "tournament:applications_response_times",
         "tournament:applications_groups",
+        "tournament:applications_notice",
+        "tournament:applications_notice_mail",
         "tournament:join_links",
         "tournament:join_link_new",
         "tournament:join_link_edit",
@@ -537,6 +549,7 @@ EXPECTED_GATES = {
         "tournament:volunteer_form",
         "tournament:volunteer_retract",
         "tournament:volunteer_checklist",
+        "tournament:volunteer_data",
         "tournament:volunteer_ask",
     },
     "CapabilityRequiredMixin(VOLUNTEERS_MANAGE; has_required_role=_PersonPageMixin)": {
@@ -612,6 +625,7 @@ EXPECTED_GATES = {
         "portal:home",
     },
     "SiteAdminRequiredMixin": {
+        "core:checkin_points",
         "inspection:library",
         "inspection:library_edit",
         "rescue_rules:library",

@@ -185,7 +185,7 @@ def test_archive_page_purges_counts_and_unarchive_restores_nothing(host_client, 
     assert "Archiving deletes the Discord handles and phone numbers of" in body
     assert "of 1 contact who" in body
     response = host_client.post(url, {"archive": "1"}, follow=True)
-    assert "of 1 contacts" in response.content.decode()
+    assert "of 1 contact." in response.content.decode()
     tournament.refresh_from_db()
     assert tournament.is_archived
     assert team.contacts.get(email="p@example.test").discord_handle == ""
@@ -217,7 +217,7 @@ def test_archive_purge_runs_under_the_tournament_lock(tournament, team, monkeypa
     )
     with transaction.atomic():
         _, purged = contact_retention.archive_tournament(tournament.pk, actor=host)
-    assert purged == 1
+    assert purged.contacts == 1
     assert [name for name, _ in calls] == ["lock", "purge"]
     assert calls[0][1] == {"refuse_archived": False}
 
@@ -228,7 +228,7 @@ def test_unarchive_does_not_purge(tournament, team, host):
     _contact(team, discord_handle="plainname")
     with transaction.atomic():
         _, purged = contact_retention.archive_tournament(tournament.pk, actor=host, archived=False)
-    assert purged == 0
+    assert purged == contact_retention.Purged()
     assert team.contacts.get().discord_handle == "plainname"
 
 

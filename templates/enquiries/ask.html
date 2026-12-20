@@ -17,10 +17,10 @@
     <p class="form-text">The people who manage volunteers at {{ tournament.name }} read this. The answer comes by e-mail to {{ request.user.email }} and shows on this page.</p>
     <div class="d-flex gap-2">
       <button type="submit" class="btn btn-primary">Send question</button>
-      <a class="btn btn-outline-secondary" href="{% url 'tournament:volunteer_checklist' slug=tournament.slug %}">Cancel</a>
+      <a class="btn btn-outline-secondary" href="{% if sees_tournament %}{% url 'tournament:volunteer_checklist' slug=tournament.slug %}{% else %}{% url 'tournament:volunteer_data' slug=tournament.slug %}{% endif %}">Cancel</a>
     </div>
   </form>
-  <p class="small mt-2">Writing for someone else? Use the <a href="{% url 'tournament:contact' slug=tournament.slug %}">contact form</a>.</p>
+  {% if sees_tournament %}<p class="small mt-2">Writing for someone else? Use the <a href="{% url 'tournament:contact' slug=tournament.slug %}">contact form</a>.</p>{% endif %}
   {% endif %}
 
   <h3 class="h5 mt-4 mb-2">Your earlier questions</h3>

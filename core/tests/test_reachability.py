@@ -333,23 +333,10 @@ UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
 _WITHOUT_APPLICATION = (
     "host-private",
     "host-public",
-    "onstage.committee-private",
-    "onstage.judge-private",
-    "onstage.reviewer-private",
     "region_admin-private",
     "region_admin-public",
-    "rescue.committee-private",
-    "rescue.inspector-private",
-    "rescue.interviewer-private",
-    "rescue.judge-private",
-    "rescue.reviewer-private",
     "reviewer_row-private",
     "reviewer_row-public",
-    "scorer-private",
-    "soccer.committee-private",
-    "soccer.inspector-private",
-    "soccer.interviewer-private",
-    "soccer.reviewer-private",
     "superuser-private",
     "superuser-public",
 )
@@ -725,7 +712,8 @@ def _crawl(client, world, sports_by_abbrev):
             target = parts.path
             # The sport tools of the sidebar open a page through ``?sport=``: that is a
             # different screen (the Cabinet's "All <sport> teams" card), so it is followed.
-            keep_query = "sport=" in parts.query or "earlier=1" in parts.query
+            # So is Everyone's On site layout (``?view=onsite``), which links its own pages.
+            keep_query = any(q in parts.query for q in ("sport=", "earlier=1", "view=onsite"))
             fetch = f"{target}?{parts.query}" if keep_query else target
             # "Home" is in everyone's sidebar; the tournament pages it lists (an assigned
             # referee's own matches) are two clicks from the dashboard.

@@ -18,6 +18,12 @@ ROOT = Path(__file__).resolve().parents[2]
 
 #: Data migrations that write no summary entry, each with its reason.
 EXEMPT_DATA_MIGRATIONS = {
+    "core/migrations/0011_registration.py": (
+        "installs delete rules and an archive trigger for the new registration fields"
+    ),
+    "core/migrations/0010_onsite.py": (
+        "installs the archive trigger for the new dietary fields without changing existing data"
+    ),
     "documents/migrations/0002_scoring_graph.py": (
         "fills the new internal template id (``uid``), which no host or visitor sees"
     ),
@@ -30,6 +36,10 @@ EXEMPT_DATA_MIGRATIONS = {
     ),
     "core/migrations/0008_enquiries.py": (
         "sets the delete actions of the enquiry tables' foreign keys on PostgreSQL; no row changes"
+    ),
+    "core/migrations/0012_volunteer_todo.py": (
+        "dates the enquiries assigned before it to the migration in the new assigned_at, which "
+        "no page shows"
     ),
 }
 

@@ -1,0 +1,24 @@
+{# The check-in point editor, a tournament's (people/onsite_points.html) or the site's (people/checkin_points_site.html); core.views.onsite._PointsEditor. Needs rows ((point, form) pairs, point.used: its check-ins) and new_form. #}
+{% load ui %}
+{% card title="Check-in points" count=rows|length %}
+  {% for point, form in rows %}
+  <form method="post" class="d-flex flex-wrap gap-3 align-items-end border-bottom py-2" id="point-{{ point.pk }}">
+    {% csrf_token %}
+    <input type="hidden" name="point" value="{{ point.pk }}">
+    {% include "people/_checkin_point_fields.html" %}
+    <span class="small text-muted">{% if point.tournament_id %}{{ point.used }} check-in{{ point.used|pluralize }}{% if point.source_id %} · copied from the site's defaults{% endif %}{% endif %}</span>
+    <button class="btn btn-sm btn-primary" type="submit" name="action" value="save">Save</button>
+    {% if not point.used %}<button class="btn btn-sm btn-outline-danger" type="submit" name="action" value="delete">Delete</button>{% endif %}
+  </form>
+  {% empty %}
+  <p class="small text-muted mb-2">No points yet.</p>
+  {% endfor %}
+{% endcard %}
+{% card title="Add a point" %}
+  <p class="card-intro">A point checked in once (Arrival, Referee training) records each volunteer one time; one checked in each day records every day they come.</p>
+  <form method="post" class="d-flex flex-wrap gap-3 align-items-end">
+    {% csrf_token %}
+    {% include "people/_checkin_point_fields.html" with form=new_form %}
+    <button class="btn btn-sm btn-primary" type="submit" name="action" value="add">Add</button>
+  </form>
+{% endcard %}

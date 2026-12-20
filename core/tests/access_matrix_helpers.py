@@ -394,7 +394,10 @@ def _run_with_photos(stage, rescue_map, team):
 
 
 def build_world(public: bool) -> World:
-    tournament = TournamentFactory(is_public=public)
+    # On site on, so its desk, points and catering pages are linked and crawled.
+    tournament = TournamentFactory(
+        is_public=public, checkin_enabled=True, vouchers_enabled=True, asks_dietary=True
+    )
     JoinLink.create_for(tournament)  # for the root-mounted /join/<code>/ route
     so = LeagueFactory(tournament=tournament, abbrev="SO", league_type=League.Type.SOCCER)
     rl = LeagueFactory(tournament=tournament, abbrev="RL", league_type=League.Type.RESCUE)
@@ -753,7 +756,7 @@ def route_class(route: Route) -> str:
     raise AssertionError(
         f"{route.label} ({view.__module__}.{view.__name__}) is not classified: give the view "
         "`required_caps` and pin it in CAPABILITIES, or list it in PUBLIC, EXCEPTIONS or TOKEN "
-        "in core/tests/access_matrix_declarations.py"
+        "in a part of core/tests/access_matrix_declarations/"
     )
 
 

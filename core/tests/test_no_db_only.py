@@ -61,6 +61,9 @@ WRITERS: dict[str, str] = {
     "core.QualifyOverride": "soccer:place_override",
     "core.CalendarExportLink": "tournament:ical_link_create",
     "core.ApplicationMarker": "tournament:application_delete",
+    "core.Checkin": "tournament:onsite",  # the On site desk: Check in
+    "core.VoucherIssue": "tournament:onsite",  # the On site desk: Give voucher
+    "core.RegistrationCase": "tournament:registration",  # Cvent registration: Add, Mark registered
     "core.ReminderRule": "tournament:calendar_reminders",
     "core.NotificationOptIn": "core:notify_manage",
     "core.NotificationRecipientState": "tournament:calendar_publish",  # planner baseline
@@ -80,6 +83,7 @@ WRITERS: dict[str, str] = {
     "core.PersonComment": "tournament:application_comment",  # the comment form
     "core.ApprovalGroup": "tournament:applications_groups",
     "core.ApprovalGroupMember": "tournament:applications_groups",
+    "core.PrivacyNotice": "tournament:applications_notice",  # a tournament's own text
     "core.EnquiryMessage": "tournament:mail_enquiry_detail",  # replies and staff notes
     "core.UserPreference": "tournament:referee_list",  # list filters are saved by core.web.saved_filters._save
     "soccer.AwardScore": "soccer:ranking_overall",

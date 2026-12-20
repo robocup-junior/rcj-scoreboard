@@ -22,6 +22,7 @@ from core.tests.factories import (
 )
 from core.tests.person_page_helpers import assigned as assigned
 from core.tests.person_page_helpers import person_page_data
+from core.tests.volunteer_form_helpers import TICK
 from core.tests.volunteer_form_helpers import clear_cache as clear_cache
 from core.tests.volunteer_form_helpers import volunteer as volunteer
 from soccer.models import MatchReferee
@@ -125,7 +126,13 @@ def _apply(client, tournament, **extra):
     role = RoleFactory(tournament=tournament, name="Runner")
     return client.post(
         reverse("tournament:volunteer_form", kwargs={"slug": tournament.slug}),
-        {"first_name": "Grace", "last_name": "Hopper", f"wish_roles_{role.pk}": "1", **extra},
+        {
+            "first_name": "Grace",
+            "last_name": "Hopper",
+            **TICK,
+            f"wish_roles_{role.pk}": "1",
+            **extra,
+        },
     )
 
 
@@ -672,6 +679,7 @@ def test_an_approved_referee_joining_through_an_approve_at_once_link_is_told_wha
         {
             "first_name": "A",
             "last_name": "B",
+            **TICK,
             "available_days": [iso],
             f"from_{iso}": "12:00",
             f"to_{iso}": "14:00",  # the 10:00 match is not inside it

@@ -61,6 +61,8 @@ __all__ = [
     "BadgeKind",
     "BadgeLayout",
     "CalendarExportLink",
+    "Checkin",
+    "CheckinPoint",
     "ContactKind",
     "CustomBadge",
     "Enquiry",
@@ -87,9 +89,11 @@ __all__ = [
     "PersonAvailability",
     "PersonQualification",
     "PlaceOverride",
+    "PrivacyNotice",
     "Qualification",
     "QualifyOverride",
     "RegionAdmin",
+    "RegistrationCase",
     "ReminderRule",
     "Role",
     "RoleAssignment",
@@ -116,6 +120,7 @@ __all__ = [
     "UserManager",
     "UserPreference",
     "VolunteerEvent",
+    "VoucherIssue",
     "_leagues_error",
     "default_tiebreak_order",
     "generate_join_code",
@@ -188,6 +193,7 @@ from core.people.approval_models import (  # noqa: E402
     ApprovalGroupMember,
     PersonComment,
 )
+from core.people.consent import PrivacyNotice  # noqa: E402
 from core.people.models import (  # noqa: E402
     ApplicationMarker,
     Person,
@@ -196,11 +202,13 @@ from core.people.models import (  # noqa: E402
     RoleAssignment,
     VolunteerEvent,
 )
+from core.people.onsite_models import Checkin, CheckinPoint, VoucherIssue  # noqa: E402
 from core.people.qualifications import (  # noqa: E402
     PersonQualification,
     Qualification,
     RoleRequirement,
 )
+from core.people.registration_models import RegistrationCase  # noqa: E402
 from core.shorturl import ShortLink  # noqa: E402
 from core.standings_pdf.models import StandingsTemplate  # noqa: E402
 from core.team_events.models import (  # noqa: E402
@@ -294,11 +302,19 @@ audit_register(
 )
 audit_register(VolunteerEvent, tournament="tournament")
 audit_register(RoleAssignment, tournament="person__tournament")
-audit_register(PersonAvailability, tournament="person__tournament")
+# When a volunteer can help is masked like the rest of their details (#692); its row reads as
+# the person's name alone (``PersonAvailability.__str__``).
+audit_register(
+    PersonAvailability,
+    tournament="person__tournament",
+    mask_fields=["starts_at", "ends_at"],
+    mask_callable="core.activity.audit.redact_for_audit",
+)
 # A decision's warnings quote the person's values (an age, a level), masked like the values.
 audit_register(
     ApplicationDecision,
     tournament="person__tournament",
+    exclude_fields=["skip_note"],
     mask_fields=["warnings"],
     mask_callable="core.activity.audit.redact_for_audit",
 )
@@ -306,23 +322,39 @@ audit_register(PersonComment, tournament="person__tournament", exclude_fields=["
 audit_register(ApprovalGroup, tournament="tournament")
 audit_register(ApprovalGroupMember, tournament="group__tournament")
 audit_register(ApplicationDraft, tournament="tournament", exclude_fields=["data"])
-# The marker of a deleted application: its reason is masked like a person's notes.
+# A privacy notice text: each saved text is one row. The site's rows (no tournament) write no
+# tournament entry, like the built-in message templates.
+audit_register(PrivacyNotice, tournament="tournament", unscoped_rows=True)
+# On site: the site's default check-in points write no tournament entry; a check-in and a food
+# voucher are tournament records of the person (who checked them in, when).
+audit_register(CheckinPoint, tournament="tournament", unscoped_rows=True)
+audit_register(Checkin, tournament="person__tournament")
+audit_register(VoucherIssue, tournament="person__tournament")
+# Cvent system registration: a tournament record of the person (who sent and registered them).
+audit_register(RegistrationCase, tournament="person__tournament")
+# The marker of a deleted application: its contact address and reason are masked like a
+# person's.
 audit_register(
     ApplicationMarker,
     tournament="tournament",
-    mask_fields=["reason"],
+    mask_fields=["email", "reason"],
     mask_callable="core.activity.audit.redact_for_audit",
 )
-# A person's personal data (gender, age, country, English level, languages, the ID in the source
-# system) and free text (notes, preferences, application note, the referee card's answers and the
-# copies the deciders last decided on) is masked like a referee's notes: the trail says it was
-# set, changed or cleared, never what it says, so the log holds no more of it than the name and
-# contact a host already sees.
+# A person's personal data (contact address, gender, age, country, English level, languages,
+# T-shirt size, dietary requirements, the ID in the source system, the past tournaments they
+# worked at) and what they wrote (notes, preferences, wishes, application note, the referee
+# card's answers and the copies the deciders last decided on) is masked like a referee's notes:
+# the trail says it was set, changed or cleared, never what it says (#692). So the log keeps
+# none of what archiving blanks (``core.people.retention``); the name stays readable.
 audit_register(
     Person,
     tournament="tournament",
     m2m_fields={"experience"},
     mask_fields=[
+        "email",
+        "tshirt_size",
+        "preferred_roles",
+        "experience",
         "gender",
         "age",
         "country",
@@ -336,6 +368,9 @@ audit_register(
         "referee_answers_decided",
         "application_decided",
         "retraction_reason",
+        "dietary",
+        "dietary_note",
+        "symposium_attending",
     ],
     mask_callable="core.activity.audit.redact_for_audit",
 )

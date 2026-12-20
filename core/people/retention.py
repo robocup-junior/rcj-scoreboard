@@ -1,0 +1,121 @@
+"""Archiving a tournament blanks the personal details of its volunteers who did not tick "Retain
+my data" (#692). Those who ticked it keep everything.
+
+What goes: the contact address and the id of the system a CSV came from, gender, age, country,
+English level, languages, T-shirt size, dietary requirements, the symposium answer, the notes,
+preferences, application note and retraction
+reason, the wishes and referee answers (and the copies a decider last saw), the past tournaments
+they worked at, when they can help, their custom qualifications and the warnings recorded with
+their decisions (they quote those values). What stays: the name, the
+sign-in account, the status and roles they had, the referee record and the matches it is on,
+the decisions and comments on the application, the check-ins on site and the food vouchers
+collected, their Cvent registration (asked for, sent, registered), and the two answers
+themselves. So the tournament's records (who refereed which match, who did which job, who was
+there) stay as they were.
+
+The application drafts nobody sent are deleted, whatever their boxes say: a draft is no
+application, so its "Retain my data" was never given.
+
+Called by ``core.teams.contact_retention.archive_tournament`` and the Django admin, under the
+tournament row lock in the archiving transaction. The writes are normal saves inside an
+``archive_purge`` audit context, so the activity log says who blanked which field; it never
+holds the values, before or after (every one is masked there). Unarchiving does not bring
+anything back.
+
+Dietary requirements are also cleared by the ``core_archive_diet`` database trigger (migration
+0010), which fires when a tournament goes from not archived to archived, whoever writes it. That
+write is not a save and has no audit entry; this module's ``BLANK`` entry for them is what the
+activity log records. A rename of ``dietary`` or ``dietary_note`` has to update the trigger.
+"""
+
+from typing import NamedTuple
+
+from django.db.models import Q
+
+from core.activity.audit import audit_context
+from core.people.approval_models import ApplicationDecision, ApplicationDraft
+from core.people.models import Person, PersonAvailability
+from core.people.qualifications import PersonQualification
+
+#: The blanked fields and their blank values (callables: a fresh empty list or dict each time).
+BLANK = {
+    "external_id": "",
+    "email": "",
+    "gender": "",
+    "age": None,
+    "country": "",
+    "english_proficiency": "",
+    "notes": "",
+    "preferences": "",
+    "languages": "",
+    "tshirt_size": "",
+    "dietary": list,
+    "dietary_note": "",
+    "symposium_attending": False,
+    "application_note": "",
+    "retraction_reason": "",
+    "preferred_roles": list,
+    "referee_answers": dict,
+    "referee_answers_decided": dict,
+    "application_decided": dict,
+}
+
+
+def _decisions_with_warnings():
+    """The decisions that quote a value in their warnings ("this person has 15")."""
+    return ApplicationDecision.objects.exclude(warnings=[])
+
+
+def people_to_blank(tournament):
+    """The people an archive of ``tournament`` would blank: no "Retain my data", and something
+    left to blank."""
+    has_details = (
+        Q(experience__isnull=False)
+        | Q(availability__isnull=False)
+        | Q(qualification_values__isnull=False)
+        | Q(application_decisions__in=_decisions_with_warnings())
+    )
+    for name, blank in BLANK.items():
+        if blank is None:
+            has_details |= Q(**{f"{name}__isnull": False})
+        else:
+            has_details |= ~Q(**{name: blank() if callable(blank) else blank})
+    return (
+        Person.objects.filter(has_details, tournament=tournament, retain_data_at__isnull=True)
+        .distinct()
+        .order_by("pk")
+    )
+
+
+def drafts_to_delete(tournament):
+    """The application drafts an archive of ``tournament`` would delete: all of them, as
+    sending an application deletes its draft."""
+    return ApplicationDraft.objects.filter(tournament=tournament)
+
+
+class Blanked(NamedTuple):
+    """What :func:`blank_unretained_people` did: volunteers blanked, drafts deleted."""
+
+    people: int
+    drafts: int
+
+
+def blank_unretained_people(tournament, actor=None) -> Blanked:
+    """Blank the personal details of everyone in ``tournament`` who did not tick "Retain my
+    data", and delete the drafts nobody sent. The caller holds the tournament row lock in its
+    transaction."""
+    people = list(people_to_blank(tournament))
+    with audit_context(actor=actor, additional_data={"operation": "archive_purge"}):
+        for person in people:
+            for name, blank in BLANK.items():
+                setattr(person, name, blank() if callable(blank) else blank)
+            person.save(update_fields=list(BLANK))
+            person.experience.clear()
+        PersonAvailability.objects.filter(person__in=people).delete()
+        PersonQualification.objects.filter(person__in=people).delete()
+        # The warnings quote the age, the English level and the qualification values.
+        for decision in _decisions_with_warnings().filter(person__in=people):
+            decision.warnings = []
+            decision.save(update_fields=["warnings"])
+        drafts = drafts_to_delete(tournament).delete()[1].get(ApplicationDraft._meta.label, 0)
+    return Blanked(people=len(people), drafts=drafts)

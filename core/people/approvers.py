@@ -55,6 +55,17 @@ def committee_decides(staff, applicant) -> bool:
     return any(Cap.VOLUNTEERS_MANAGE in staff.caps(None, sport) for sport in sports)
 
 
+def approves_any(staff, groups) -> bool:
+    """Whether someone approves any application at all (by ``staff`` and ``groups``, a callable
+    answering :func:`group_sides`): an organizer, a committee of a sport, a group member. It
+    reads no applications, so a caller checks it before loading them."""
+    return (
+        Cap.TOURNAMENT_SETTINGS in staff.caps()
+        or any(Cap.VOLUNTEERS_MANAGE in staff.caps(None, sport) for sport in Sport)
+        or bool(groups())
+    )
+
+
 def group_sides(user, tournament) -> frozenset[str]:
     """The sides ``user`` approves for by their groups in ``tournament``: each approvers group's
     side, and the international side for a junior execs group while the approval mode is
@@ -157,6 +168,16 @@ def candidate_users(tournament) -> list:
     return list(get_user_model().objects.filter(pk__in=ids, is_active=True).order_by("pk"))
 
 
+def notice_handlers(tournament, person) -> list:
+    """The accounts that may send or skip ``person``'s rejection notice: those who approve for
+    them (:func:`approver_sides`), as the rejection page allows."""
+    return [
+        user
+        for user in candidate_users(tournament)
+        if approver_sides(user, tournament, staff_snapshot(user, tournament), person)
+    ]
+
+
 def notify_hold(person, decision) -> int:
     """Queue ``approval_waiting`` to each approver of the side that has to confirm ``person``'s
     held application, but not to the one whose approval (``decision``) holds it, who cannot
@@ -208,27 +229,14 @@ def queue_pending_digest(tournament, now) -> int:
     The mail names no applicant: it says how many wait for that approver and how long the
     oldest has (:func:`waiting_summary`), and links to the dashboard, where they decide.
     Returns how many were queued."""
-    waiting = share_leagues(
-        tournament.people.filter(status__in=(Person.Status.APPLIED, Person.Status.HELD))
-        .select_related("join_link")
-        .prefetch_related("join_link__roles"),
-        tournament,
-    )
+    waiting, holders = waiting_applications(tournament)
     if not waiting:
         return 0
-    holders = {pk: step.actor_id for pk, step in hold_steps(waiting).items()}
     day = timezone.localdate(now, timezone=tournament_tz(tournament)).isoformat()
     queued = 0
     for user in candidate_users(tournament):
         staff = staff_snapshot(user, tournament)
-        given = {"now": now, "groups": cache(partial(group_sides, user, tournament))}
-        theirs = [
-            person
-            for person in waiting
-            if may_move(
-                user, tournament, staff, person, A.APPROVE, holder=holders.get(person.pk), **given
-            )
-        ]
+        theirs = awaiting_approval(user, tournament, staff, waiting, holders, now)
         if theirs:
             oldest = min(person.applied_at or person.created_at for person in theirs)
             queued += queue(
@@ -242,6 +250,33 @@ def queue_pending_digest(tournament, now) -> int:
                 )
             )
     return queued
+
+
+def waiting_applications(tournament) -> tuple[list[Person], dict[int, int]]:
+    """``tournament``'s Waiting and Held applications (``share_leagues``), and the account that
+    holds each Held one, by person: what :func:`awaiting_approval` reads."""
+    waiting = share_leagues(
+        tournament.people.filter(status__in=(Person.Status.APPLIED, Person.Status.HELD))
+        .select_related("join_link")
+        .prefetch_related("join_link__roles"),
+        tournament,
+    )
+    holders = {pk: step.actor_id for pk, step in hold_steps(waiting).items()} if waiting else {}
+    return waiting, holders
+
+
+def awaiting_approval(user, tournament, staff, waiting, holders, now) -> list[Person]:
+    """The applications among ``waiting`` (:func:`waiting_applications`) that wait for
+    ``user``'s decision: a Waiting one they may approve, a Held one they may confirm. A peer and
+    the approver whose approval holds an application get none of them."""
+    given = {"now": now, "groups": cache(partial(group_sides, user, tournament))}
+    return [
+        person
+        for person in waiting
+        if may_move(
+            user, tournament, staff, person, A.APPROVE, holder=holders.get(person.pk), **given
+        )
+    ]
 
 
 def may_move(user, tournament, staff, person, action, **given) -> bool:
