@@ -20,6 +20,7 @@ from django.views.generic.edit import FormView
 from django_ratelimit.core import is_ratelimited
 
 from core.archive import TournamentArchived, lock_tournament
+from core.forms.dietary import DIETARY_FIELDS
 from core.forms.join import REGISTRATION_FIELDS, VolunteerForm
 from core.forms.qualification_fields import initial_values
 from core.mail.volunteer_texts import Purpose, address, send_now, volunteer_mail
@@ -242,9 +243,11 @@ class JoinView(FormView):
             # Someone new here ticks the two boxes as they did at their last tournament.
             initial.update(earlier_answers(user, self.tournament))
         else:
+            # An empty dietary section is stored as a clearing, so the form starts from the answers.
             # The Cvent boxes start as stored, so an untouched box keeps its answer: an
             # accepted volunteer's unticked box is saved as no.
-            initial.update({name: getattr(person, name) for name in REGISTRATION_FIELDS})
+            stored = (*DIETARY_FIELDS, *REGISTRATION_FIELDS)
+            initial.update({name: getattr(person, name) for name in stored})
         return initial
 
     def get_form_kwargs(self):
