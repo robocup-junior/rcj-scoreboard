@@ -12,7 +12,7 @@
  * What a tap does (Model.tap, "tile"): a tile with one plain yes/no row is scored by the tap and shows
  * a check mark (tap again takes it back); any other tile (several rows, one element passed in two
  * directions, a row with numbers or fields such as a blue tile's visits or a victim's entry) opens a
- * small list anchored to the tile (a bottom sheet on a phone) with one row per element and direction:
+ * small list anchored to the tile with one row per element and direction:
  * a check box, and a stepper for each number. The tile shows ticked/total (e.g. "2/3 ✓") and the
  * count entered. Tiles are real buttons: Enter and Space tap, Esc closes the list and gives the tile
  * the focus back (renderer.js). The design preview draws a sample tile per chip and no taps.
@@ -177,11 +177,11 @@
     framed = on;
   }
 
-  // The open list sits under its tile (above it when there is no room), inside the map's box; on a
-  // phone CSS makes it a bottom sheet.
+  // The open list sits under its tile (above it when there is no room), inside the map's box (the screen
+  // is scaled, so a fixed bottom sheet would not stay with the screen).
   function placePopup(rootEl, ctx) {
     const pop = rootEl.querySelector(".rj-tilepop");
-    if (!pop || ctx.device === "phone") return;
+    if (!pop) return;
     const wrap = pop.parentElement;
     const tile = rootEl.querySelector(`[data-a="tile"][data-id="${pop.dataset.tile}"]`);
     if (!tile) return;

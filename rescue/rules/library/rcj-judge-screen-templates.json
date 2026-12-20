@@ -8,7 +8,7 @@
       "notes": "Hazards on the map, Lack of progress and Checkpoint reached on every stretch, the victims and the exit bonus on the last one.",
       "layout": {
         "format": "rcj-judge-screen",
-        "version": 3,
+        "version": 4,
         "blocks": [
           {
             "id": "in_stretches.lop",
@@ -130,59 +130,59 @@
         "layouts": {
           "start": {
             "land": [
-              {"ref": "f:st_checks", "x": 0, "y": 0, "w": 8, "h": 8},
-              {"ref": "f:st_clock", "x": 8, "y": 0, "w": 4, "h": 3},
-              {"ref": "f:st_actions", "x": 8, "y": 3, "w": 4, "h": 3}
+              {"ref": "f:st_checks", "x": 0, "y": 0, "w": 672, "h": 504},
+              {"ref": "f:st_clock", "x": 680, "y": 0, "w": 336, "h": 184},
+              {"ref": "f:st_actions", "x": 680, "y": 192, "w": 336, "h": 184}
             ],
             "port": [
-              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 6, "h": 3},
-              {"ref": "f:st_actions", "x": 6, "y": 0, "w": 6, "h": 3},
-              {"ref": "f:st_checks", "x": 0, "y": 3, "w": 12, "h": 8}
+              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 376, "h": 184},
+              {"ref": "f:st_actions", "x": 384, "y": 0, "w": 376, "h": 184},
+              {"ref": "f:st_checks", "x": 0, "y": 192, "w": 760, "h": 504}
             ],
             "phone": [
-              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 12, "h": 3},
-              {"ref": "f:st_actions", "x": 0, "y": 3, "w": 12, "h": 3},
-              {"ref": "f:st_checks", "x": 0, "y": 6, "w": 12, "h": 10}
+              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 382, "h": 184},
+              {"ref": "f:st_actions", "x": 0, "y": 192, "w": 382, "h": 184},
+              {"ref": "f:st_checks", "x": 0, "y": 384, "w": 382, "h": 632}
             ]
           },
           "scoring": {
             "land": [
-              {"ref": "f:sc_map", "x": 0, "y": 0, "w": 8, "h": 6},
-              {"ref": "f:sc_clock", "x": 8, "y": 0, "w": 4, "h": 2},
-              {"ref": "f:sc_stretches", "x": 8, "y": 2, "w": 4, "h": 2},
-              {"ref": "g:sc_stretch", "x": 8, "y": 4, "w": 4, "h": 5},
-              {"ref": "f:sc_runctl", "x": 0, "y": 6, "w": 8, "h": 2},
-              {"ref": "g:sc_last", "x": 0, "y": 8, "w": 8, "h": 4}
+              {"ref": "f:sc_map", "x": 0, "y": 0, "w": 672, "h": 312},
+              {"ref": "f:sc_clock", "x": 680, "y": 0, "w": 336, "h": 120},
+              {"ref": "f:sc_stretches", "x": 680, "y": 128, "w": 336, "h": 120},
+              {"ref": "g:sc_stretch", "x": 680, "y": 256, "w": 336, "h": 312},
+              {"ref": "f:sc_runctl", "x": 0, "y": 320, "w": 672, "h": 120},
+              {"ref": "g:sc_last", "x": 0, "y": 448, "w": 672, "h": 248}
             ],
             "port": [
-              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 6, "h": 2},
-              {"ref": "f:sc_stretches", "x": 0, "y": 2, "w": 6, "h": 2},
-              {"ref": "f:sc_runctl", "x": 6, "y": 0, "w": 6, "h": 2},
-              {"ref": "f:sc_map", "x": 0, "y": 4, "w": 12, "h": 7},
-              {"ref": "g:sc_stretch", "x": 0, "y": 11, "w": 6, "h": 5},
-              {"ref": "g:sc_last", "x": 6, "y": 11, "w": 6, "h": 4}
+              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 376, "h": 120},
+              {"ref": "f:sc_runctl", "x": 384, "y": 0, "w": 376, "h": 120},
+              {"ref": "f:sc_stretches", "x": 0, "y": 128, "w": 376, "h": 120},
+              {"ref": "f:sc_map", "x": 0, "y": 256, "w": 760, "h": 440},
+              {"ref": "g:sc_stretch", "x": 0, "y": 704, "w": 376, "h": 312},
+              {"ref": "g:sc_last", "x": 384, "y": 704, "w": 376, "h": 248}
             ],
             "phone": [
-              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 12, "h": 2},
-              {"ref": "f:sc_stretches", "x": 0, "y": 2, "w": 12, "h": 2},
-              {"ref": "f:sc_map", "x": 0, "y": 4, "w": 12, "h": 6},
-              {"ref": "f:sc_runctl", "x": 0, "y": 10, "w": 12, "h": 3},
-              {"ref": "g:sc_stretch", "x": 0, "y": 13, "w": 12, "h": 5},
-              {"ref": "g:sc_last", "x": 0, "y": 18, "w": 12, "h": 4}
+              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 382, "h": 120},
+              {"ref": "f:sc_stretches", "x": 0, "y": 128, "w": 382, "h": 120},
+              {"ref": "f:sc_map", "x": 0, "y": 256, "w": 382, "h": 376},
+              {"ref": "f:sc_runctl", "x": 0, "y": 640, "w": 382, "h": 184},
+              {"ref": "g:sc_stretch", "x": 0, "y": 832, "w": 382, "h": 312},
+              {"ref": "g:sc_last", "x": 0, "y": 1152, "w": 382, "h": 248}
             ]
           },
           "review": {
             "land": [
-              {"ref": "f:rv_list", "x": 0, "y": 0, "w": 8, "h": 8},
-              {"ref": "f:rv_score", "x": 8, "y": 0, "w": 4, "h": 8}
+              {"ref": "f:rv_list", "x": 0, "y": 0, "w": 672, "h": 568},
+              {"ref": "f:rv_score", "x": 680, "y": 0, "w": 336, "h": 568}
             ],
             "port": [
-              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 4},
-              {"ref": "f:rv_list", "x": 0, "y": 4, "w": 12, "h": 10}
+              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 760, "h": 248},
+              {"ref": "f:rv_list", "x": 0, "y": 256, "w": 760, "h": 632}
             ],
             "phone": [
-              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 6},
-              {"ref": "f:rv_list", "x": 0, "y": 6, "w": 12, "h": 10}
+              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 382, "h": 376},
+              {"ref": "f:rv_list", "x": 0, "y": 384, "w": 382, "h": 632}
             ]
           }
         }
@@ -196,7 +196,7 @@
       "notes": "As Line 2026; Checkpoint reached fills the rules' own field.",
       "layout": {
         "format": "rcj-judge-screen",
-        "version": 3,
+        "version": 4,
         "blocks": [
           {
             "id": "in_stretches.lop",
@@ -316,59 +316,59 @@
         "layouts": {
           "start": {
             "land": [
-              {"ref": "f:st_checks", "x": 0, "y": 0, "w": 8, "h": 8},
-              {"ref": "f:st_clock", "x": 8, "y": 0, "w": 4, "h": 3},
-              {"ref": "f:st_actions", "x": 8, "y": 3, "w": 4, "h": 3}
+              {"ref": "f:st_checks", "x": 0, "y": 0, "w": 672, "h": 504},
+              {"ref": "f:st_clock", "x": 680, "y": 0, "w": 336, "h": 184},
+              {"ref": "f:st_actions", "x": 680, "y": 192, "w": 336, "h": 184}
             ],
             "port": [
-              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 6, "h": 3},
-              {"ref": "f:st_actions", "x": 6, "y": 0, "w": 6, "h": 3},
-              {"ref": "f:st_checks", "x": 0, "y": 3, "w": 12, "h": 8}
+              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 376, "h": 184},
+              {"ref": "f:st_actions", "x": 384, "y": 0, "w": 376, "h": 184},
+              {"ref": "f:st_checks", "x": 0, "y": 192, "w": 760, "h": 504}
             ],
             "phone": [
-              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 12, "h": 3},
-              {"ref": "f:st_actions", "x": 0, "y": 3, "w": 12, "h": 3},
-              {"ref": "f:st_checks", "x": 0, "y": 6, "w": 12, "h": 10}
+              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 382, "h": 184},
+              {"ref": "f:st_actions", "x": 0, "y": 192, "w": 382, "h": 184},
+              {"ref": "f:st_checks", "x": 0, "y": 384, "w": 382, "h": 632}
             ]
           },
           "scoring": {
             "land": [
-              {"ref": "f:sc_map", "x": 0, "y": 0, "w": 8, "h": 6},
-              {"ref": "f:sc_clock", "x": 8, "y": 0, "w": 4, "h": 2},
-              {"ref": "f:sc_stretches", "x": 8, "y": 2, "w": 4, "h": 2},
-              {"ref": "g:sc_stretch", "x": 8, "y": 4, "w": 4, "h": 5},
-              {"ref": "f:sc_runctl", "x": 0, "y": 6, "w": 8, "h": 2},
-              {"ref": "g:sc_last", "x": 0, "y": 8, "w": 8, "h": 4}
+              {"ref": "f:sc_map", "x": 0, "y": 0, "w": 672, "h": 312},
+              {"ref": "f:sc_clock", "x": 680, "y": 0, "w": 336, "h": 120},
+              {"ref": "f:sc_stretches", "x": 680, "y": 128, "w": 336, "h": 120},
+              {"ref": "g:sc_stretch", "x": 680, "y": 256, "w": 336, "h": 312},
+              {"ref": "f:sc_runctl", "x": 0, "y": 320, "w": 672, "h": 120},
+              {"ref": "g:sc_last", "x": 0, "y": 448, "w": 672, "h": 248}
             ],
             "port": [
-              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 6, "h": 2},
-              {"ref": "f:sc_stretches", "x": 0, "y": 2, "w": 6, "h": 2},
-              {"ref": "f:sc_runctl", "x": 6, "y": 0, "w": 6, "h": 2},
-              {"ref": "f:sc_map", "x": 0, "y": 4, "w": 12, "h": 7},
-              {"ref": "g:sc_stretch", "x": 0, "y": 11, "w": 6, "h": 5},
-              {"ref": "g:sc_last", "x": 6, "y": 11, "w": 6, "h": 4}
+              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 376, "h": 120},
+              {"ref": "f:sc_runctl", "x": 384, "y": 0, "w": 376, "h": 120},
+              {"ref": "f:sc_stretches", "x": 0, "y": 128, "w": 376, "h": 120},
+              {"ref": "f:sc_map", "x": 0, "y": 256, "w": 760, "h": 440},
+              {"ref": "g:sc_stretch", "x": 0, "y": 704, "w": 376, "h": 312},
+              {"ref": "g:sc_last", "x": 384, "y": 704, "w": 376, "h": 248}
             ],
             "phone": [
-              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 12, "h": 2},
-              {"ref": "f:sc_stretches", "x": 0, "y": 2, "w": 12, "h": 2},
-              {"ref": "f:sc_map", "x": 0, "y": 4, "w": 12, "h": 6},
-              {"ref": "f:sc_runctl", "x": 0, "y": 10, "w": 12, "h": 3},
-              {"ref": "g:sc_stretch", "x": 0, "y": 13, "w": 12, "h": 5},
-              {"ref": "g:sc_last", "x": 0, "y": 18, "w": 12, "h": 4}
+              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 382, "h": 120},
+              {"ref": "f:sc_stretches", "x": 0, "y": 128, "w": 382, "h": 120},
+              {"ref": "f:sc_map", "x": 0, "y": 256, "w": 382, "h": 376},
+              {"ref": "f:sc_runctl", "x": 0, "y": 640, "w": 382, "h": 184},
+              {"ref": "g:sc_stretch", "x": 0, "y": 832, "w": 382, "h": 312},
+              {"ref": "g:sc_last", "x": 0, "y": 1152, "w": 382, "h": 248}
             ]
           },
           "review": {
             "land": [
-              {"ref": "f:rv_list", "x": 0, "y": 0, "w": 8, "h": 8},
-              {"ref": "f:rv_score", "x": 8, "y": 0, "w": 4, "h": 8}
+              {"ref": "f:rv_list", "x": 0, "y": 0, "w": 672, "h": 568},
+              {"ref": "f:rv_score", "x": 680, "y": 0, "w": 336, "h": 568}
             ],
             "port": [
-              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 4},
-              {"ref": "f:rv_list", "x": 0, "y": 4, "w": 12, "h": 10}
+              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 760, "h": 248},
+              {"ref": "f:rv_list", "x": 0, "y": 256, "w": 760, "h": 632}
             ],
             "phone": [
-              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 6},
-              {"ref": "f:rv_list", "x": 0, "y": 6, "w": 12, "h": 10}
+              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 382, "h": 376},
+              {"ref": "f:rv_list", "x": 0, "y": 384, "w": 382, "h": 632}
             ]
           }
         }
@@ -382,7 +382,7 @@
       "notes": "Checkpoints, ramps, stairs, blue tiles and the letter victims on the map; Lack of progress, misidentified victims and the exit bonus in the panel.",
       "layout": {
         "format": "rcj-judge-screen",
-        "version": 3,
+        "version": 4,
         "blocks": [
           {
             "id": "in_lop",
@@ -506,56 +506,56 @@
         "layouts": {
           "start": {
             "land": [
-              {"ref": "f:st_checks", "x": 0, "y": 0, "w": 8, "h": 8},
-              {"ref": "f:st_clock", "x": 8, "y": 0, "w": 4, "h": 3},
-              {"ref": "f:st_actions", "x": 8, "y": 3, "w": 4, "h": 3}
+              {"ref": "f:st_checks", "x": 0, "y": 0, "w": 672, "h": 504},
+              {"ref": "f:st_clock", "x": 680, "y": 0, "w": 336, "h": 184},
+              {"ref": "f:st_actions", "x": 680, "y": 192, "w": 336, "h": 184}
             ],
             "port": [
-              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 6, "h": 3},
-              {"ref": "f:st_actions", "x": 6, "y": 0, "w": 6, "h": 3},
-              {"ref": "f:st_checks", "x": 0, "y": 3, "w": 12, "h": 8}
+              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 376, "h": 184},
+              {"ref": "f:st_actions", "x": 384, "y": 0, "w": 376, "h": 184},
+              {"ref": "f:st_checks", "x": 0, "y": 192, "w": 760, "h": 504}
             ],
             "phone": [
-              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 12, "h": 3},
-              {"ref": "f:st_actions", "x": 0, "y": 3, "w": 12, "h": 3},
-              {"ref": "f:st_checks", "x": 0, "y": 6, "w": 12, "h": 10}
+              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 382, "h": 184},
+              {"ref": "f:st_actions", "x": 0, "y": 192, "w": 382, "h": 184},
+              {"ref": "f:st_checks", "x": 0, "y": 384, "w": 382, "h": 632}
             ]
           },
           "scoring": {
             "land": [
-              {"ref": "f:sc_map", "x": 0, "y": 0, "w": 8, "h": 7},
-              {"ref": "f:sc_clock", "x": 8, "y": 0, "w": 4, "h": 2},
-              {"ref": "g:sc_run", "x": 8, "y": 2, "w": 4, "h": 5},
-              {"ref": "f:sc_runctl", "x": 0, "y": 7, "w": 8, "h": 2},
-              {"ref": "g:sc_tile", "x": 8, "y": 7, "w": 4, "h": 3}
+              {"ref": "f:sc_map", "x": 0, "y": 0, "w": 672, "h": 440},
+              {"ref": "f:sc_clock", "x": 680, "y": 0, "w": 336, "h": 120},
+              {"ref": "g:sc_run", "x": 680, "y": 128, "w": 336, "h": 312},
+              {"ref": "f:sc_runctl", "x": 0, "y": 448, "w": 672, "h": 120},
+              {"ref": "g:sc_tile", "x": 680, "y": 448, "w": 336, "h": 184}
             ],
             "port": [
-              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 6, "h": 2},
-              {"ref": "f:sc_runctl", "x": 6, "y": 0, "w": 6, "h": 2},
-              {"ref": "f:sc_map", "x": 0, "y": 2, "w": 12, "h": 7},
-              {"ref": "g:sc_run", "x": 0, "y": 9, "w": 6, "h": 5},
-              {"ref": "g:sc_tile", "x": 6, "y": 9, "w": 6, "h": 3}
+              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 376, "h": 120},
+              {"ref": "f:sc_runctl", "x": 384, "y": 0, "w": 376, "h": 120},
+              {"ref": "f:sc_map", "x": 0, "y": 128, "w": 760, "h": 440},
+              {"ref": "g:sc_run", "x": 0, "y": 576, "w": 376, "h": 312},
+              {"ref": "g:sc_tile", "x": 384, "y": 576, "w": 376, "h": 184}
             ],
             "phone": [
-              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 12, "h": 2},
-              {"ref": "f:sc_map", "x": 0, "y": 2, "w": 12, "h": 6},
-              {"ref": "f:sc_runctl", "x": 0, "y": 8, "w": 12, "h": 3},
-              {"ref": "g:sc_run", "x": 0, "y": 11, "w": 12, "h": 5},
-              {"ref": "g:sc_tile", "x": 0, "y": 16, "w": 12, "h": 3}
+              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 382, "h": 120},
+              {"ref": "f:sc_map", "x": 0, "y": 128, "w": 382, "h": 376},
+              {"ref": "f:sc_runctl", "x": 0, "y": 512, "w": 382, "h": 184},
+              {"ref": "g:sc_run", "x": 0, "y": 704, "w": 382, "h": 312},
+              {"ref": "g:sc_tile", "x": 0, "y": 1024, "w": 382, "h": 184}
             ]
           },
           "review": {
             "land": [
-              {"ref": "f:rv_list", "x": 0, "y": 0, "w": 8, "h": 8},
-              {"ref": "f:rv_score", "x": 8, "y": 0, "w": 4, "h": 8}
+              {"ref": "f:rv_list", "x": 0, "y": 0, "w": 672, "h": 568},
+              {"ref": "f:rv_score", "x": 680, "y": 0, "w": 336, "h": 568}
             ],
             "port": [
-              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 4},
-              {"ref": "f:rv_list", "x": 0, "y": 4, "w": 12, "h": 10}
+              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 760, "h": 248},
+              {"ref": "f:rv_list", "x": 0, "y": 256, "w": 760, "h": 632}
             ],
             "phone": [
-              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 6},
-              {"ref": "f:rv_list", "x": 0, "y": 6, "w": 12, "h": 10}
+              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 382, "h": 376},
+              {"ref": "f:rv_list", "x": 0, "y": 384, "w": 382, "h": 632}
             ]
           }
         }
@@ -569,7 +569,7 @@
       "notes": "As Maze 2026 with the smiley and cognitive victims.",
       "layout": {
         "format": "rcj-judge-screen",
-        "version": 3,
+        "version": 4,
         "blocks": [
           {
             "id": "in_lop",
@@ -688,56 +688,56 @@
         "layouts": {
           "start": {
             "land": [
-              {"ref": "f:st_checks", "x": 0, "y": 0, "w": 8, "h": 8},
-              {"ref": "f:st_clock", "x": 8, "y": 0, "w": 4, "h": 3},
-              {"ref": "f:st_actions", "x": 8, "y": 3, "w": 4, "h": 3}
+              {"ref": "f:st_checks", "x": 0, "y": 0, "w": 672, "h": 504},
+              {"ref": "f:st_clock", "x": 680, "y": 0, "w": 336, "h": 184},
+              {"ref": "f:st_actions", "x": 680, "y": 192, "w": 336, "h": 184}
             ],
             "port": [
-              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 6, "h": 3},
-              {"ref": "f:st_actions", "x": 6, "y": 0, "w": 6, "h": 3},
-              {"ref": "f:st_checks", "x": 0, "y": 3, "w": 12, "h": 8}
+              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 376, "h": 184},
+              {"ref": "f:st_actions", "x": 384, "y": 0, "w": 376, "h": 184},
+              {"ref": "f:st_checks", "x": 0, "y": 192, "w": 760, "h": 504}
             ],
             "phone": [
-              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 12, "h": 3},
-              {"ref": "f:st_actions", "x": 0, "y": 3, "w": 12, "h": 3},
-              {"ref": "f:st_checks", "x": 0, "y": 6, "w": 12, "h": 10}
+              {"ref": "f:st_clock", "x": 0, "y": 0, "w": 382, "h": 184},
+              {"ref": "f:st_actions", "x": 0, "y": 192, "w": 382, "h": 184},
+              {"ref": "f:st_checks", "x": 0, "y": 384, "w": 382, "h": 632}
             ]
           },
           "scoring": {
             "land": [
-              {"ref": "f:sc_map", "x": 0, "y": 0, "w": 8, "h": 7},
-              {"ref": "f:sc_clock", "x": 8, "y": 0, "w": 4, "h": 2},
-              {"ref": "g:sc_run", "x": 8, "y": 2, "w": 4, "h": 5},
-              {"ref": "f:sc_runctl", "x": 0, "y": 7, "w": 8, "h": 2},
-              {"ref": "g:sc_tile", "x": 8, "y": 7, "w": 4, "h": 3}
+              {"ref": "f:sc_map", "x": 0, "y": 0, "w": 672, "h": 440},
+              {"ref": "f:sc_clock", "x": 680, "y": 0, "w": 336, "h": 120},
+              {"ref": "g:sc_run", "x": 680, "y": 128, "w": 336, "h": 312},
+              {"ref": "f:sc_runctl", "x": 0, "y": 448, "w": 672, "h": 120},
+              {"ref": "g:sc_tile", "x": 680, "y": 448, "w": 336, "h": 184}
             ],
             "port": [
-              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 6, "h": 2},
-              {"ref": "f:sc_runctl", "x": 6, "y": 0, "w": 6, "h": 2},
-              {"ref": "f:sc_map", "x": 0, "y": 2, "w": 12, "h": 7},
-              {"ref": "g:sc_run", "x": 0, "y": 9, "w": 6, "h": 5},
-              {"ref": "g:sc_tile", "x": 6, "y": 9, "w": 6, "h": 3}
+              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 376, "h": 120},
+              {"ref": "f:sc_runctl", "x": 384, "y": 0, "w": 376, "h": 120},
+              {"ref": "f:sc_map", "x": 0, "y": 128, "w": 760, "h": 440},
+              {"ref": "g:sc_run", "x": 0, "y": 576, "w": 376, "h": 312},
+              {"ref": "g:sc_tile", "x": 384, "y": 576, "w": 376, "h": 184}
             ],
             "phone": [
-              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 12, "h": 2},
-              {"ref": "f:sc_map", "x": 0, "y": 2, "w": 12, "h": 6},
-              {"ref": "f:sc_runctl", "x": 0, "y": 8, "w": 12, "h": 3},
-              {"ref": "g:sc_run", "x": 0, "y": 11, "w": 12, "h": 5},
-              {"ref": "g:sc_tile", "x": 0, "y": 16, "w": 12, "h": 3}
+              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 382, "h": 120},
+              {"ref": "f:sc_map", "x": 0, "y": 128, "w": 382, "h": 376},
+              {"ref": "f:sc_runctl", "x": 0, "y": 512, "w": 382, "h": 184},
+              {"ref": "g:sc_run", "x": 0, "y": 704, "w": 382, "h": 312},
+              {"ref": "g:sc_tile", "x": 0, "y": 1024, "w": 382, "h": 184}
             ]
           },
           "review": {
             "land": [
-              {"ref": "f:rv_list", "x": 0, "y": 0, "w": 8, "h": 8},
-              {"ref": "f:rv_score", "x": 8, "y": 0, "w": 4, "h": 8}
+              {"ref": "f:rv_list", "x": 0, "y": 0, "w": 672, "h": 568},
+              {"ref": "f:rv_score", "x": 680, "y": 0, "w": 336, "h": 568}
             ],
             "port": [
-              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 4},
-              {"ref": "f:rv_list", "x": 0, "y": 4, "w": 12, "h": 10}
+              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 760, "h": 248},
+              {"ref": "f:rv_list", "x": 0, "y": 256, "w": 760, "h": 632}
             ],
             "phone": [
-              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 6},
-              {"ref": "f:rv_list", "x": 0, "y": 6, "w": 12, "h": 10}
+              {"ref": "f:rv_score", "x": 0, "y": 0, "w": 382, "h": 376},
+              {"ref": "f:rv_list", "x": 0, "y": 384, "w": 382, "h": 632}
             ]
           }
         }

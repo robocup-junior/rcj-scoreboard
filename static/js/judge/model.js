@@ -54,13 +54,14 @@
   const groupShown = (b, s, g) => J.Flow.runShows(b, s, g.id, J.Flow.cursor(b, s));
 
   // The tiles of `page` for `device`: the stored arrangement, or (the device has none) the landscape
-  // one stacked full width in reading order, top to bottom, left to right.
+  // one stacked full width in reading order, top to bottom, left to right (px, 8 apart).
   function arrangement(b, page, device) {
     const all = (b.screen.layouts || {})[page] || {};
     if (all[device]) return { tiles: all[device], stacked: false };
     const land = (all.land || []).slice().sort((p, q) => p.y - q.y || p.x - q.x);
+    const w = b.tiles.grid.width[device];
     let y = 0;
-    return { stacked: true, tiles: land.map((t) => { const o = { ref: t.ref, x: 0, y, w: 12, h: t.h }; y += t.h; return o; }) };
+    return { stacked: true, tiles: land.map((t) => { const o = { ref: t.ref, x: 0, y, w, h: t.h }; y += t.h + 8; return o; }) };
   }
 
   const input = (b, id) => b.inputs[id] || null;

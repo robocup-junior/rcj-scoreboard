@@ -88,7 +88,7 @@ def test_the_designer_gets_every_bundled_template_and_its_preview_has_no_to_dos(
 def test_a_review_list_too_short_for_the_template_sample_blocks_the_save(admin_client):
     row = row_of()
     body = save_body(row)
-    tile(body["layout"], "f:rv_list", page="review").update(w=4, h=5)
+    tile(body["layout"], "f:rv_list", page="review").update(w=328, h=312)
 
     refused = post_json(admin_client, row, body)
 
@@ -98,7 +98,7 @@ def test_a_review_list_too_short_for_the_template_sample_blocks_the_save(admin_c
 def test_saving_stores_the_layout_its_hash_and_the_facts_and_a_moved_tile_comes_back(admin_client):
     row = row_of()
     body = save_body(row, facts={"name": "Line, our way", "notes": "Edited", "year": 2027})
-    tile(body["layout"], "f:sc_clock", "phone").update(w=6)  # narrower: a different fit
+    tile(body["layout"], "f:sc_clock", "phone").update(w=300)  # narrower: a different fit
     body["layout"]["blocks"][0]["label"] = "Changed on purpose"
 
     response = post_json(admin_client, row, body)
@@ -109,10 +109,10 @@ def test_saving_stores_the_layout_its_hash_and_the_facts_and_a_moved_tile_comes_
     assert response.json()["facts"]["name"] == "Line, our way" and response.json()["tokens"] == {}
     assert (row.name, row.notes, row.year, row.variant) == ("Line, our way", "Edited", 2027, "")
     assert row.layout["blocks"][0]["label"] == "Changed on purpose"
-    assert tile(row.layout, "f:sc_clock", "phone")["w"] == 6
+    assert tile(row.layout, "f:sc_clock", "phone")["w"] == 300
     assert row.source_hash == screen.layout_hash(row.layout)
     reopened = page_context(row)["design"]["bundle"]["screen"]
-    assert tile(reopened, "f:sc_clock", "phone")["w"] == 6
+    assert tile(reopened, "f:sc_clock", "phone")["w"] == 300
 
 
 def test_a_templates_flows_are_saved_with_it(admin_client):
@@ -179,7 +179,7 @@ def test_links_in_a_templates_layout_are_cleared_and_counted(admin_client):
 @pytest.mark.parametrize(
     ("change", "problem"),
     [
-        (lambda b: b["layout"].update(version=4), "version 4"),
+        (lambda b: b["layout"].update(version=5), "version 5"),
         (lambda b: b.update(layout="{not json"), "not in the judge screen format"),
         (lambda b: b.update(facts={"name": ""}), "required"),
         (lambda b: b.update(facts={"name": "rescue maze 2027"}), "already a template called"),

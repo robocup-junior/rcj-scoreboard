@@ -1,11 +1,11 @@
-"""The judge screen of a Rescue run stage (spec Round 12, D106 to D112; version 3: blocks, groups, a grid
-and flows): what the judge's Start, Scoring and Review pages show, where, when, and what each block is
+"""The judge screen of a Rescue run stage (spec Round 12, D106 to D112; version 4: blocks, groups, free
+pixel arrangements and flows): what the judge's Start, Scoring and Review pages show, where, when, and what each block is
 linked to.
 
-The format (``rcj-judge-screen``, version 3) holds the presentation and what the screen does; what
+The format (``rcj-judge-screen``, version 4) holds the presentation and what the screen does; what
 changes a score (how an input is entered, the score rules) stays on the rule set (D108)::
 
-    {"format": "rcj-judge-screen", "version": 3,
+    {"format": "rcj-judge-screen", "version": 4,
      "blocks": [{"id", "kind", "label", "enter", "link", "show_points"?, "start_hidden"?, "origin"?}],
      "groups": [{"id", "label", "members": [block id], "origin"?}],
      "chips": [{"id", "label", "link": {"element_type": id} | {"input": id} | None}],
@@ -29,11 +29,12 @@ changes a score (how an input is entered, the score rules) stays on the rule set
   comes from the Line tile graphics (a gap, an intersection), to a map-entered **input**.
 * The **clock** (optional) names the rule set's Time input the run clock fills; not linked (or
   absent), it is the graph's first Time input with a limit (:func:`rescue.rules.service.clock_node`).
-* A **tile** is ``{"ref", "x", "y", "w", "h"}`` on a 12-column grid (:mod:`rescue.judge.tiles`); each
-  page has an arrangement per device, ``land`` required.
+* A **tile** is ``{"ref", "x", "y", "w", "h"}`` in pixels of the device's reference screen
+  (:mod:`rescue.judge.tiles`); each page has an arrangement per device, ``land`` required.
 
 Versions 1 and 2 are read as version 3 (:mod:`rescue.judge.upgrade`; the rules of the rule set's
-controls become group flows when :func:`read` is given them). A template's links are empty; copied
+controls become group flows when :func:`read` is given them), and version 3, whose tiles lie on a grid of 12
+columns and 56 px rows, as version 4 (:func:`rescue.judge.layouts.cells_to_px`: the same visual places). A template's links are empty; copied
 into a stage, :func:`link` links every block and chip whose **id** names an input (``in_exit``;
 ``in_stretches.lop`` for a field), a control or an element type of the stage, and leaves the rest
 *Not linked*. A stage keeps its screen when its rule set changes: :func:`resolved` links it again
@@ -55,7 +56,7 @@ from rescue.rules import library
 from rescue.rules.layout.starter import INPUT_TYPES
 
 FORMAT = "rcj-judge-screen"
-VERSION = 3
+VERSION = 4
 PAGES = tiles.PAGES
 KINDS = ("checkbox", "counter", "yesno", "text", "list", "button")
 #: The entry a judge uses, by kind (the first is the default).
@@ -254,6 +255,10 @@ def read(data, controls: dict | None = None, league: str | None = None) -> dict:
     if found := flows.problem(data.get("flows"), group_ids):
         raise ScreenFormatError(found)
     blocks, groups = data.get("blocks", []), data.get("groups", [])
+    if version < 4 and isinstance(
+        data.get("layouts"), dict
+    ):  # tiles on the old grid: cells become px
+        data = {**data, "layouts": layouts.cells_to_px(data["layouts"], blocks, groups)}
     line = (
         None if league is None else league == "line"
     )  # None: the league is not known here, the tile stays as it is

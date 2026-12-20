@@ -3,6 +3,7 @@ start check, and the layout on a tablet and a phone. What the server does with a
 beside the views (rescue/tests/test_judge_views.py); nothing here checks a score by itself."""
 
 import re
+from itertools import pairwise
 
 import pytest
 from playwright.sync_api import expect
@@ -239,7 +240,8 @@ def test_the_pages_fit_the_screen_and_every_target_is_big_enough(page, judged, s
             """() => [...document.querySelectorAll('#judge-app button, #judge-app a.rj-btn')]
               .filter((n) => n.offsetParent !== null)
               .map((n) => {
-                const r = n.getBoundingClientRect();
+                const z = Number((n.closest('.rj-scr') || document.body).style.getPropertyValue('--z')) || 1;  // the screen is scaled
+                const r = { width: n.getBoundingClientRect().width / z, height: n.getBoundingClientRect().height / z };
                 const icon = n.matches('.rj-sq, .rj-icon, .rj-dot');
                 const floor = n.matches('.rj-secondary, .rj-link') ? 40 : 44;
                 return [(n.getAttribute('aria-label') || n.textContent).trim().slice(0, 30), r.width, r.height, floor, icon];
@@ -249,12 +251,12 @@ def test_the_pages_fit_the_screen_and_every_target_is_big_enough(page, judged, s
         assert small == [], f"{name} {page_name}: targets under 44px (40px if secondary): {small}"
 
 
-def test_design_mode_draws_the_grid_with_rows_of_exactly_56_px_and_inert_tiles(page, judged):
-    """The designer draws the same renderer in design mode: tiles carry their cells as data, a tile of
-    h rows is h * 56 + (h - 1) * 8 px high, and no tile body takes a tap (the designer's overlay does)."""
+def test_design_mode_draws_each_tile_at_its_pixel_place_and_size_and_inert(page, judged):
+    """The designer draws the same renderer in design mode: a tile is at the x, y, w, h it carries (reference
+    px, the grid's top left is the origin), and no tile body takes a tap (the designer's overlay does)."""
     judged.started(FRESH)
     open_page(page, judged, "scoring")
-    sizes = page.evaluate(
+    boxes = page.evaluate(
         """() => {
           const holder = document.createElement('div');
           holder.id = 'design-holder';
@@ -264,15 +266,18 @@ def test_design_mode_draws_the_grid_with_rows_of_exactly_56_px_and_inert_tiles(p
           const view = RCJJudge.Renderer.create(holder, { bundle, mode: 'design', device: 'land' });
           view.setPage('scoring');
           view.setZoom('full');
-          return [...holder.querySelectorAll('.rj-tile')].map((n) => [
-            n.dataset.ref, Number(n.dataset.h), n.getBoundingClientRect().height,
-            getComputedStyle(n.firstElementChild).pointerEvents,
-          ]);
+          const grid = holder.querySelector('.rj-grid').getBoundingClientRect();
+          return [...holder.querySelectorAll('.rj-tile')].map((n) => {
+            const r = n.getBoundingClientRect();
+            return [n.dataset.ref, [Number(n.dataset.x), Number(n.dataset.y), Number(n.dataset.w), Number(n.dataset.h)],
+              [r.left - grid.left, r.top - grid.top, r.width, r.height].map(Math.round),
+              getComputedStyle(n.firstElementChild).pointerEvents];
+          });
         }"""
     )
-    assert {ref for ref, *_ in sizes} >= {"f:sc_map", "f:sc_clock", "f:sc_runctl", "g:sc_stretch"}
-    for ref, rows, height, pointer in sizes:
-        assert height == rows * 56 + (rows - 1) * 8, ref
+    assert {ref for ref, *_ in boxes} >= {"f:sc_map", "f:sc_clock", "f:sc_runctl", "g:sc_stretch"}
+    for ref, data, drawn, pointer in boxes:
+        assert drawn == data, ref
         assert pointer == "none", ref
 
 
@@ -312,27 +317,6 @@ def test_the_scoring_page_offers_start_clock_until_it_runs_and_asks_first(page, 
     assert saved(judged.refresh())["clock"]["started_ms"]
 
 
-def test_on_a_phone_the_run_controls_bar_covers_nothing_at_the_end_of_the_scoring_page(
-    page, judged
-):
-    judged.started(FRESH)
-    page.set_viewport_size({"width": 390, "height": 600})
-    open_page(page, judged, "scoring")
-    page.wait_for_timeout(300)
-    page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
-    page.wait_for_timeout(200)
-    boxes = page.evaluate(
-        """() => {
-          const grid = document.querySelector('.rj-grid');
-          const bar = grid.querySelector('.rj-t-sc_runctl').getBoundingClientRect();
-          const others = [...grid.children].filter((n) => !n.classList.contains('rj-t-sc_runctl') && n.offsetHeight);
-          const last = others.reduce((a, n) => (n.getBoundingClientRect().bottom > a.getBoundingClientRect().bottom ? n : a));
-          return { bar: [bar.top, bar.bottom], last: last.getBoundingClientRect().bottom, ref: last.dataset.ref };
-        }"""
-    )
-    assert boxes["last"] <= boxes["bar"][0] + 0.5, f"the bar covers {boxes['ref']}: {boxes}"
-
-
 CRAFTED = """(() => {
   const bundle = JSON.parse(document.getElementById('judge-bundle').textContent);
   const l = bundle.screen.layouts;
@@ -352,26 +336,37 @@ def crafted(page, setup="", width=1280, name="scoring"):
 
 
 @pytest.mark.parametrize(
-    ("width", "device"),
-    [(1280, "land"), (940, "land"), (939, "port"), (600, "port"), (599, "phone")],
+    ("width", "height", "device"),
+    [
+        (1280, 800, "land"),
+        (800, 800, "land"),
+        (799, 800, "port"),
+        (820, 1180, "port"),
+        (600, 900, "port"),
+        (599, 900, "phone"),
+        (390, 844, "phone"),
+    ],
 )
-def test_the_device_is_picked_from_the_width_of_the_host(page, judged, width, device):
+def test_the_device_is_picked_from_the_window(page, judged, width, height, device):
     judged.started(FRESH)
+    page.set_viewport_size({"width": width, "height": height})
     open_page(page, judged, "scoring")
-    holder = crafted(page, width=width)
-    assert holder.evaluate("h => h.querySelector('.rj-grid').dataset.device") == device
+    assert page.evaluate("document.querySelector('.rj-grid').dataset.device") == device
 
 
 def test_a_device_with_no_arrangement_stacks_the_landscape_tiles(page, judged):
     judged.started(FRESH)
+    page.set_viewport_size({"width": 500, "height": 900})
     open_page(page, judged, "scoring")
     holder = crafted(page, "delete l.scoring.phone; delete l.scoring.port;", width=500)
     tiles = holder.evaluate(
-        """h => [h.querySelector('.rj-grid').dataset.stacked,
-          ...[...h.querySelectorAll('.rj-grid > .rj-tile')].map((n) => [n.dataset.x, n.dataset.w])]"""
+        """h => [h.querySelector('.rj-grid').dataset.stacked, Number(h.querySelector('.rj-grid').style.width.slice(0, -2)),
+          ...[...h.querySelectorAll('.rj-grid > .rj-tile')].map((n) => [n.dataset.x, n.dataset.y, n.dataset.w, n.dataset.h].map(Number))]"""
     )
-    assert tiles[0] == "1"
-    assert all(t == ["0", "12"] for t in tiles[1:])
+    stacked, width, *boxes = tiles
+    assert stacked == "1"
+    assert all(x == 0 and w == width for x, _, w, _ in boxes)
+    assert all(a[1] + a[3] <= b[1] for a, b in pairwise(boxes)), "the stack has tiles on each other"
 
 
 def test_a_last_round_group_is_drawn_only_on_the_last_stretch(page, judged):
@@ -407,7 +402,7 @@ def test_review_lists_what_was_placed_on_scoring_for_any_device(page, judged):
           const l = bundle.screen.layouts.scoring;
           const g = bundle.screen.groups.find((x) => x.id !== 'sc_last' && x.members.length);
           l.land = l.land.filter((t) => t.ref !== `g:${g.id}`);
-          l.phone = [...(l.phone || []), { ref: `g:${g.id}`, x: 0, y: 40, w: 12, h: 2 }];
+          l.phone = [...(l.phone || []), { ref: `g:${g.id}`, x: 0, y: 2000, w: 382, h: 120 }];
           const holder = document.createElement('div');
           holder.style.width = '1280px';
           document.body.prepend(holder);
@@ -417,38 +412,6 @@ def test_review_lists_what_was_placed_on_scoring_for_any_device(page, judged):
         }"""
     )
     assert titles[0] in titles[1]
-
-
-@pytest.mark.parametrize("width", [1280, 390])
-def test_the_judge_sees_no_empty_rows_where_a_tile_is_hidden_or_a_row_is_unused(
-    page, judged, width
-):
-    """On the first stretch the last-stretch group is hidden; a hole in the stored arrangement too."""
-    judged.started(FRESH)
-    open_page(page, judged, "scoring")
-    rows = page.evaluate(
-        """(width) => {
-          const bundle = JSON.parse(document.getElementById('judge-bundle').textContent);
-          const l = bundle.screen.layouts.scoring;
-          for (const d of ['land', 'port', 'phone']) {
-            if (l[d]) l[d].forEach((t) => { if (t.y > 0) t.y += 3; });
-          }
-          const holder = document.createElement('div');
-          holder.style.width = width + 'px';
-          document.body.prepend(holder);
-          const first = RCJJudge.Model.rounds(bundle)[0];
-          const view = RCJJudge.Renderer.create(holder, { bundle, mode: 'judge', state: { start: { checks: {} }, round: first.id } });
-          view.setPage('scoring');
-          const covered = new Set();
-          holder.querySelectorAll('.rj-grid > .rj-tile').forEach((n) => {
-            for (let r = Number(n.dataset.y); r < Number(n.dataset.y) + Number(n.dataset.h); r++) covered.add(r);
-          });
-          const top = Math.max(...covered);
-          return [top + 1, covered.size];
-        }""",
-        width,
-    )
-    assert rows[0] == rows[1], f"rows used {rows[0]}, rows covered {rows[1]}: a row is empty"
 
 
 def test_library_mode_draws_no_not_linked_notes_or_marks(page, judged):
@@ -481,38 +444,72 @@ def test_library_mode_draws_no_not_linked_notes_or_marks(page, judged):
     assert library == [0, 0]
 
 
-def test_a_tile_keeps_the_width_the_organizer_gave_it_on_a_phone_unless_its_neighbour_is_hidden(
-    page, judged
+FRAME_CHECK = """() => {
+  const rect = (n) => n.getBoundingClientRect();
+  const scr = rect(document.querySelector('#judge-app .rj-scr'));
+  const tiles = [...document.querySelectorAll('#judge-app .rj-grid > .rj-tile')].map((n) => [n.dataset.ref, rect(n)]);
+  const overlaps = [];
+  tiles.forEach(([a, p], i) => tiles.slice(i + 1).forEach(([b, q]) => {
+    if (p.left < q.right - 0.5 && q.left < p.right - 0.5 && p.top < q.bottom - 0.5 && q.top < p.bottom - 0.5) overlaps.push([a, b]);
+  }));
+  const next = document.querySelector('#judge-app .rj-next .rj-btn');
+  const small = [...document.querySelectorAll('#judge-app .rj-scr button, #judge-app .rj-scr a.rj-btn')]
+    .filter((n) => n.offsetHeight >= 44 && n.offsetParent !== null && rect(n).height < 36)
+    .map((n) => [(n.getAttribute('aria-label') || n.textContent).trim().slice(0, 30), Math.round(rect(n).height)]);
+  const doc = document.documentElement;
+  return {
+    inside: [scr.left, scr.right, scr.bottom, innerWidth, innerHeight].map(Math.round),
+    sideways: doc.scrollWidth - doc.clientWidth,
+    scrolls: doc.scrollHeight - innerHeight,
+    nextBottom: next ? rect(next).bottom : null,
+    overlaps, small,
+  };
+}"""
+
+
+@pytest.mark.parametrize(
+    "size",
+    [
+        {"width": 1024, "height": 768},
+        {"width": 1180, "height": 820},
+        {"width": 820, "height": 1180},
+    ],
+    ids=["1024x768", "1180x820", "820x1180"],
+)
+@pytest.mark.parametrize("name", ["scoring", "review"])
+def test_the_judge_screen_fits_a_tablet_and_no_tile_is_on_another(page, judged, size, name):
+    """The screen is the reference frame scaled to the window: inside it, nothing on a tablet scrolls (the Review
+    page's signing starts under its fold), no tile covers another and a 44 px control is at least 36 px on screen."""
+    judged.started(FRESH)
+    page.set_viewport_size(size)
+    open_page(page, judged, name)
+    if name == "review":
+        settled(page)
+    page.wait_for_timeout(300)
+    found = page.evaluate(FRAME_CHECK)
+    left, right, bottom, width, height = found["inside"]
+    assert left >= 0 and right <= width and bottom <= height, (
+        f"the screen leaves the window: {found}"
+    )
+    assert found["sideways"] <= 0, found
+    if name == "scoring":
+        assert found["scrolls"] <= 0, f"the page scrolls: {found}"
+    else:
+        assert found["nextBottom"] <= height, f"Next: sign is under the fold: {found}"
+    assert found["overlaps"] == [], found
+    assert found["small"] == [], found
+
+
+@pytest.mark.parametrize(("width", "side_by_side"), [(333, False), (900, True)])
+def test_a_group_puts_its_blocks_side_by_side_in_a_wide_tile_and_stacks_them_in_a_narrow_one(
+    page, judged, width, side_by_side
 ):
-    """A deliberately narrow lone tile stays narrow; a tile beside a last-stretch group (hidden on the
-    first stretch) takes the full width once it is alone in its rows."""
     judged.started(FRESH)
     open_page(page, judged, "scoring")
-    widths = page.evaluate(
-        """() => {
-          const bundle = JSON.parse(document.getElementById('judge-bundle').textContent);
-          const g = bundle.screen.groups.find((x) => x.id === 'sc_last');
-          RCJJudge.Model.rounds(bundle).forEach((r, i, all) => { r.zone = i === all.length - 1; });
-          const arr = bundle.screen.layouts.scoring.phone;
-          const at = (ref) => arr.find((t) => t.ref === ref);
-          const clock = at('f:sc_clock'), runctl = at('f:sc_runctl'), last = at(`g:${g.id}`);
-          // the clock is narrow and alone in its rows; the last-stretch group stands beside the run controls' row
-          clock.x = 0; clock.w = 6;
-          runctl.w = 6; runctl.x = 0; runctl.h = 1;
-          last.x = 6; last.w = 6; last.y = runctl.y; last.h = 1;
-          const first = RCJJudge.Model.rounds(bundle)[0];
-          const out = {};
-          for (const mode of ['judge']) {
-            const holder = document.createElement('div');
-            holder.style.width = '390px';
-            document.body.prepend(holder);
-            const view = RCJJudge.Renderer.create(holder, { bundle, mode, device: 'phone', state: { start: { checks: {} }, round: first.id } });
-            view.setPage('scoring');
-            const w = (ref) => { const n = holder.querySelector(`[data-ref="${ref}"]`); return n && Number(n.dataset.w); };
-            out[mode] = [w('f:sc_clock'), w('f:sc_runctl')];
-          }
-          return out;
-        }"""
+    holder = crafted(page, f"l.scoring.land.find((t) => t.ref === 'g:sc_stretch').w = {width};")
+    tops = holder.evaluate(
+        """h => [...h.querySelectorAll('[data-ref="g:sc_stretch"] .rj-flow > .rj-el')]
+          .map((n) => Math.round(n.getBoundingClientRect().top))"""
     )
-    assert widths["judge"][0] == 6, "the organizer's narrow lone tile keeps its width"
-    assert widths["judge"][1] == 12, "the tile beside the hidden group fills the row"
+    assert len(tops) >= 2
+    assert (len(set(tops)) == 1) is side_by_side, tops

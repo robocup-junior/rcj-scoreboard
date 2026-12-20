@@ -202,3 +202,14 @@ Added after "Round 16"; where they disagree, this section wins. Spec: D139 to D1
 - **Demo.** The stage 1 judge screen had lost its Run loop (saved by someone at 17:51 UTC); it was reloaded from the bundled template.
 
 - **Stretches tile (D142).** The strip left the stretch group and is the locked tile `f:sc_stretches` under the clock (`tiles.FIXED`, `layouts.repair_stretches`, `renderer_blocks.js` `stretchStrip`, `designer_layouts.js` `unit` / `blockedMove` / `pinStretches` / `reflowWithStretches`). Whether a screen has it is the league type of its stage (the template's in library mode): `screen.read(..., league=)`, `Targets.league`; the Run flow is not consulted, so a Line stage whose flow lost its loop keeps it and no stored screen needs a data step. Edit view of the map: samples only without a map; the map-picker browser test compares the edit view's tiles, frame and picture with Try it's.
+
+## Round 18: free pixel layout instead of the 12-column grid
+
+Added after "Round 17"; where they disagree, this section wins. Spec: D143. Development mode: no review round, gate or stones for it yet.
+
+- **Format.** `rcj-judge-screen` version 4; tiles in px (`tiles.WIDTH` / `HEIGHT` / `REVIEW_HEIGHT`, `tiles.cell_rect`, `layouts.cells_to_px`, `layouts.default_cells` for the grid layouts of a version 1 upgrade, `layouts.default_layouts` in px). `bundle.tiles.grid` is `{snap, width, height, review_height}`. `review_fit` measures the Review list in px (`tile_px` is gone) and `review_fit.scale_checks` is the min-scale Must fix (`designer_state` and `designer_save`, `template_views`).
+- **Judge page.** One uniform scale (see D143); contract for the renderer and designer agents: `.p9q/free-layout-contract.md`.
+- **Templates.** The four bundled templates are px layouts snapped to 8 px (the Line landscape Scoring page ends at 696 px, the Review landscape zone is 568 px). The demo stages 1 and 2 were reset to their templates (their stored v3 screens ended at 760 px, too tall for the min-scale check).
+- **Known:** a new group placed in the first free spot of a full Scoring page can end below the min-scale limit; the designer then shows the Must fix at once (the judge moves it up).
+- **Tests.** Grid-only tests were deleted or converted to px; new tests: v3 to v4 reading, the min-scale Must fix, snap to 8 px, guides, the inspector, the viewport tests of the judge page, group wrap. The list of deleted tests with the surviving ones goes in the PR body when the review loop is back.
+

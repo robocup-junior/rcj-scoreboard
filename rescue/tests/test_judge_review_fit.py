@@ -27,7 +27,7 @@ def test_a_review_list_too_short_for_a_map_is_a_must_fix_that_names_the_map_and_
     _, found = _review_checks(client, stage)
     assert found == []  # the bundled arrangement holds a 3-stretch map
 
-    body, found = _review_checks(client, stage, w=4, h=5)  # the least a list tile may be
+    body, found = _review_checks(client, stage, w=328, h=312)  # the least a list tile may be
     assert [c["level"] for c in found] == ["must"]
     assert "Too tall for map “CMS Final” (3 stretches)" in found[0]["text"]
     refused = post_json(client, stage, body)
@@ -54,15 +54,15 @@ def test_a_stored_review_arrangement_from_before_the_zone_is_repaired_when_read(
     old = {
         "review": {
             "land": [
-                {"ref": "f:rv_list", "x": 0, "y": 0, "w": 7, "h": 11},
-                {"ref": "f:rv_score", "x": 7, "y": 0, "w": 5, "h": 6},
-                {"ref": "f:rv_sign", "x": 7, "y": 6, "w": 5, "h": 5},
-                {"ref": "b:note", "x": 0, "y": 6, "w": 4, "h": 1},
+                {"ref": "f:rv_list", "x": 0, "y": 0, "w": 600, "h": 700},
+                {"ref": "f:rv_score", "x": 608, "y": 0, "w": 408, "h": 384},
+                {"ref": "f:rv_sign", "x": 608, "y": 392, "w": 408, "h": 300},
+                {"ref": "b:note", "x": 0, "y": 392, "w": 328, "h": 56},
             ],
             "port": [
-                {"ref": "f:rv_score", "x": 0, "y": 0, "w": 12, "h": 6},
-                {"ref": "f:rv_list", "x": 0, "y": 6, "w": 12, "h": 7},
-                {"ref": "f:rv_sign", "x": 0, "y": 13, "w": 12, "h": 5},
+                {"ref": "f:rv_score", "x": 0, "y": 0, "w": 760, "h": 384},
+                {"ref": "f:rv_list", "x": 0, "y": 392, "w": 760, "h": 456},
+                {"ref": "f:rv_sign", "x": 0, "y": 856, "w": 760, "h": 280},
             ],
         }
     }
@@ -70,15 +70,17 @@ def test_a_stored_review_arrangement_from_before_the_zone_is_repaired_when_read(
     land = {t["ref"]: t for t in fixed["land"]}
     assert "f:rv_sign" not in land and "f:rv_sign" not in {t["ref"] for t in fixed["port"]}
     assert {t["ref"] for t in fixed["port"]} == {"f:rv_score", "f:rv_list"}
-    assert land["f:rv_list"]["h"] == 8  # reached below the zone: the default arrangement
-    assert land["f:rv_score"]["h"] == 8 and "b:note" not in land  # the defaults fill the zone
-    assert {t["ref"]: t["h"] for t in fixed["port"]} == {"f:rv_score": 4, "f:rv_list": 10}
+    assert land["f:rv_list"]["h"] == 568  # reached below the zone: the default arrangement
+    assert land["f:rv_score"]["h"] == 568 and "b:note" not in land  # the defaults fill the zone
+    assert {t["ref"]: t["h"] for t in fixed["port"]} == {"f:rv_score": 248, "f:rv_list": 632}
 
 
 def test_a_map_no_tile_holds_does_not_hide_the_map_a_bigger_tile_would_fix(client):
     stage = _run_stage()
     layout = copy.deepcopy(opened(client, stage)["bundle"]["screen"])
-    next(t for t in layout["layouts"]["review"]["land"] if t["ref"] == "f:rv_list").update(w=4, h=5)
+    next(t for t in layout["layouts"]["review"]["land"] if t["ref"] == "f:rv_list").update(
+        w=328, h=312
+    )
     many = {"name": "Finals 2", "stretches": 8, "map_rows": 20}
     medium = {"name": "Finals 1", "stretches": 3, "map_rows": 3}
 
@@ -111,3 +113,16 @@ def test_a_finding_counts_stretches_only_where_the_rules_have_them_and_says_one_
         targets.rounds = lambda: {}
     found = review_fit.checks(layout, targets, [{**facts, "map_rows": 400}])
     assert any(said in c["text"] for c in found)
+
+
+@pytest.mark.parametrize(
+    ("device", "bottom", "found"),
+    [("land", 696, 0), ("land", 760, 1), ("port", 1000, 0), ("port", 1144, 1)],
+)
+def test_a_screen_so_tall_that_a_button_would_shrink_under_36_px_on_the_smallest_tablet_is_a_must_fix(
+    device, bottom, found
+):
+    arranged = [{"ref": "f:sc_map", "x": 0, "y": bottom - 400, "w": 400, "h": 400}]
+    checks = review_fit.scale_checks({"layouts": {"scoring": {device: arranged}}})
+    assert [c["level"] for c in checks] == ["must"] * found
+    assert all(c["sel"] == f"tile:f:sc_map@{device}" for c in checks)

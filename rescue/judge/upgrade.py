@@ -7,7 +7,7 @@ Version 1 to 2:
 * an element becomes a block; a section with elements becomes a group named after it (an empty
   section is dropped); a group that holds something asked per round is repeated per stretch, any
   other is drawn once; ``show`` carries over;
-* the arrangements come from :func:`rescue.judge.layouts.default_layouts`, each group on the page of
+* the arrangements come from :func:`rescue.judge.layouts.default_cells`, each group on the page of
   its section.
 
 Version 2 to 3: ``repeat`` and ``show`` of a group become the Run flow (a loop over the stretches or
@@ -111,7 +111,9 @@ def v1_to_v2(data: dict) -> dict:
         "blocks": blocks,
         "groups": groups,
         "chips": data.get("chips", []),
-        "layouts": layouts.default_layouts(doc, pages),
+        "layouts": layouts.default_cells(
+            doc, pages
+        ),  # on the version 3 grid; screen.read converts it
     }
 
 

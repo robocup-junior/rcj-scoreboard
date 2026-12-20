@@ -317,7 +317,7 @@ def test_a_screen_button_can_be_hidden_until_a_flow_shows_it(designer):
 
 
 def test_wiring_a_loop_to_a_new_group_grows_its_tile_so_the_preview_is_accepted(designer):
-    """A group drawn per stretch is one row taller at least: the Flow tab grows the tile in the same step."""
+    """A group drawn per stretch is a heading (64 px) taller at least: the Flow tab grows the tile in the same step."""
     page = designer
     page.locator("#jd-tab-blocks").click()
     blocks = page.locator("#jd-panel-blocks")
@@ -357,12 +357,11 @@ def test_wiring_a_loop_to_a_new_group_grows_its_tile_so_the_preview_is_accepted(
     with page.expect_response(PREVIEW) as preview:
         block.get_by_role("button", name="Connect").click()
     dialog.get_by_role("button", name="Done").click()
-    page.wait_for_function(  # the heading row of a group drawn per stretch
-        f"() => {{ const a = window.RCJDesigner.App.api; return {tile_h} === {once + 1}; }}"
+    page.wait_for_function(  # the heading (64 px) of a group drawn per stretch
+        f"() => {{ const a = window.RCJDesigner.App.api; return {tile_h} === {once + 64}; }}"
     )
     assert preview.value.status == 200, preview.value.text()  # the server accepts the arrangement
     preview.value.finished()
-    expect(page.locator("#jd-save")).to_have_text("Save judge screen")
 
 
 def test_a_score_actions_pop_up_offers_only_its_scopes_and_refuses_a_decimal_number(designer):

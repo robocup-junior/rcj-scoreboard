@@ -133,7 +133,7 @@ def test_a_block_joining_a_placed_group_leaves_its_own_tile_and_the_group_tile_s
         const doc = JSON.parse(JSON.stringify(S.doc)), g = doc.groups.find(x => x.label === 'Stretch');
         doc.blocks.push({id: 'extra', kind: 'counter', label: 'Extra', enter: 'stepper', link: null, origin: 'stage'});
         const arr = doc.layouts.scoring.land, lim = D.Layouts.limits(doc, info, 'b:extra');
-        arr.push(Object.assign({ref: 'b:extra'}, D.Layouts.spot(arr, lim, info.grid.rows.land)));
+        arr.push(Object.assign({ref: 'b:extra'}, D.Layouts.spot(arr, lim, D.Layouts.area(info.grid, 'scoring', 'land'))));
         const ctx = {api: {newId: p => p + '1'}, doc, controls: {}, data: S.data};
         D.BlockOps.addMember(ctx, g, 'extra');
         const tile = arr.find(t => t.ref === 'g:' + g.id), want = D.Layouts.limits(doc, info, 'g:' + g.id);

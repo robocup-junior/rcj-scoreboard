@@ -82,9 +82,9 @@ V1_LINE = {
 }
 
 
-def test_a_version_1_screen_reads_as_version_3_with_groups_flows_and_arrangements_that_fit():
+def test_a_version_1_screen_reads_as_version_4_with_groups_flows_and_arrangements_that_fit():
     layout = screen.read(V1_LINE)
-    assert layout["version"] == 3 and "elements" not in layout and "pages" not in layout
+    assert layout["version"] == 4 and "elements" not in layout and "pages" not in layout
     assert [b["id"] for b in layout["blocks"]] == ["lop", "yn", "exit", "mine"]
     groups = {g["id"]: g for g in layout["groups"]}
     assert list(groups) == ["sc_stretch", "sc_last", "sc_mine"]  # the empty start section is gone
@@ -153,9 +153,9 @@ def test_a_version_2_screen_gets_its_run_flow_and_the_flows_of_its_controls_rule
     ("change", "said"),
     [
         (lambda t, layout: tile(layout, "f:sc_runctl").update(x=0, y=0), "overlap"),
-        (lambda t, _: t.update(x=9), "outside the grid"),
-        (lambda t, _: t.update(y=12), "outside the grid"),
-        (lambda t, _: t.update(w=2), "can be 3 to 12 columns"),
+        (lambda t, _: t.update(x=900), "outside the screen"),
+        (lambda t, _: t.update(y=800), "outside the screen"),
+        (lambda t, _: t.update(w=100), "can be 248 to 1016 px wide"),
         (lambda t, _: t.update(ref="f:nope"), "does not belong"),
         (lambda t, _: t.update(ref="b:ghost"), "does not exist"),
         (lambda t, _: t.update(ref="f:sc_map"), "placed twice"),
@@ -164,22 +164,20 @@ def test_a_version_2_screen_gets_its_run_flow_and_the_flows_of_its_controls_rule
         (lambda t, layout: layout["layouts"]["scoring"].pop("land"), "no arrangement"),
         (lambda t, layout: layout["layouts"]["scoring"].update(tiny=[]), "malformed"),
         (
-            lambda t, layout: tile(layout, "g:sc_stretch").update(h=3),
-            "needs at least 5 rows because it repeats per stretch",  # two members and the heading
+            lambda t, layout: tile(layout, "g:sc_stretch").update(h=100),
+            "needs at least 312 px because it repeats per stretch",  # two members and the heading
         ),
         (
             lambda t, layout: layout["layouts"]["scoring"]["land"].append(
-                {"ref": "b:in_exit", "x": 0, "y": 10, "w": 4, "h": 1}
+                {"ref": "b:in_exit", "x": 0, "y": 700, "w": 328, "h": 56}
             ),
             "is in a group",
         ),
     ],
 )
-def test_an_arrangement_that_does_not_fit_the_grid_is_refused_with_a_sentence(change, said):
+def test_an_arrangement_that_does_not_fit_the_screen_is_refused_with_a_sentence(change, said):
     layout = line_screen()
-    first = tile(
-        layout, "f:sc_clock"
-    )  # 8,0,4,2: the map (0,0,8,7) and the groups are its neighbours
+    first = tile(layout, "f:sc_clock")  # its neighbours: the map and the groups
     change(first, layout)
     with pytest.raises(screen.ScreenFormatError, match=said):
         screen.read(layout)
@@ -202,7 +200,7 @@ def test_an_arrangement_that_does_not_fit_the_grid_is_refused_with_a_sentence(ch
         (lambda s: s["blocks"][0].update(start_hidden="yes"), "hidden at the start"),
         (lambda s: s["blocks"][0].update(origin="template"), "somewhere we do not know"),
         (lambda s: s["blocks"][0].update(kind="bogus"), "kind we do not know"),
-        (lambda s: s.update(version=4), "version 4"),
+        (lambda s: s.update(version=5), "version 5"),
         (lambda s: s.update(blocks=7), "malformed"),
         (
             lambda s: s["blocks"].extend({"id": f"x{i}", "kind": "text"} for i in range(300)),
@@ -314,7 +312,7 @@ def test_an_input_is_used_only_by_a_block_that_is_placed_somewhere():
     assert "in_exit" not in screen.used_inputs(layout, targets())  # in a group nobody placed
     assert {i["id"] for i in screen.todos(layout, targets()).inputs} >= {"in_exit", "in_order"}
     layout["layouts"]["scoring"]["land"].append(
-        {"ref": "g:sc_last", "x": 8, "y": 7, "w": 4, "h": 4}
+        {"ref": "g:sc_last", "x": 683, "y": 448, "w": 333, "h": 248}
     )
     assert "in_exit" in screen.used_inputs(layout, targets())  # placed on one device is enough
     assert {p["id"] for p in screen.partly_placed(layout)} == {
@@ -580,13 +578,13 @@ def test_a_button_block_links_to_nothing_needs_no_link_and_has_a_tile_of_its_own
         }
     )
     layout["layouts"]["scoring"]["land"].append(
-        {"ref": "b:danger", "x": 8, "y": 11, "w": 3, "h": 1}
+        {"ref": "b:danger", "x": 683, "y": 704, "w": 248, "h": 56}
     )
     linked = screen.link(layout, targets())
     assert block(linked, "danger")["link"] is None
     assert screen.todos(linked, targets()).blocks == []  # an event: nothing to fill
-    layout["layouts"]["scoring"]["land"][-1].update(w=1)
-    with pytest.raises(screen.ScreenFormatError, match="can be 2 to 12 columns"):
+    layout["layouts"]["scoring"]["land"][-1].update(w=100)
+    with pytest.raises(screen.ScreenFormatError, match="px wide"):
         screen.read(layout)
 
 
@@ -610,7 +608,9 @@ def test_a_control_whose_block_is_in_no_group_adds_to_the_run_flow_without_repla
             "link": {"control": "solo"},
         },
     ]
-    doc["layouts"]["scoring"]["land"].append({"ref": "b:solo", "x": 8, "y": 9, "w": 3, "h": 2})
+    doc["layouts"]["scoring"]["land"].append(
+        {"ref": "b:solo", "x": 683, "y": 576, "w": 248, "h": 120}
+    )
     layout = screen.read(doc, controls)
     run = layout["flows"]["run"]
     assert flows.repeats(layout) == {
@@ -653,7 +653,11 @@ def _scoring(layout, device="land"):
 def test_a_line_screen_has_the_stretches_tile_right_below_the_clock_and_a_maze_screen_none(device):
     line = _scoring(line_screen(), device)
     clock, strip = line["f:sc_clock"], line["f:sc_stretches"]
-    assert (strip["x"], strip["w"], strip["y"]) == (clock["x"], clock["w"], clock["y"] + clock["h"])
+    assert (strip["x"], strip["w"], strip["y"]) == (
+        clock["x"],
+        clock["w"],
+        clock["y"] + clock["h"] + tiles.GAP,
+    )
     assert not any(tiles.overlap(a, b) for a in line.values() for b in line.values() if a is not b)
     assert "f:sc_stretches" not in _scoring(
         screen.read(TEMPLATES["Rescue Maze 2026"], league="maze"), device
@@ -669,7 +673,8 @@ def test_reading_an_old_line_screen_puts_the_tile_under_the_clock_and_pushes_the
         y=clock["y"] + clock["h"]
     )  # as stored before the tile existed
     read = _scoring(screen.read(old, league="line"))
-    assert read["g:sc_stretch"]["y"] == clock["y"] + clock["h"] + read["f:sc_stretches"]["h"]
+    strip = read["f:sc_stretches"]
+    assert read["g:sc_stretch"]["y"] == strip["y"] + strip["h"] + tiles.GAP
     assert screen.read(screen.read(old, league="line"), league="line") == screen.read(
         old, league="line"
     )  # and reading it again changes nothing
@@ -678,9 +683,9 @@ def test_reading_an_old_line_screen_puts_the_tile_under_the_clock_and_pushes_the
 def test_the_tile_follows_the_clock():
     moved = line_screen()
     clock = _scoring(moved, "phone")["f:sc_clock"]
-    clock.update(x=3, w=9)
+    clock.update(x=134, w=248)
     strip = _scoring(screen.read(moved, league="line"), "phone")["f:sc_stretches"]
-    assert (strip["x"], strip["w"]) == (3, 9)
+    assert (strip["x"], strip["w"]) == (134, 248)
 
 
 def test_the_league_type_decides_the_tile_not_the_run_flow():
@@ -694,3 +699,17 @@ def test_the_league_type_decides_the_tile_not_the_run_flow():
         devices[:] = [t for t in devices if t["ref"] != "f:sc_stretches"]
     assert "f:sc_stretches" in _scoring(screen.read(loopless, league="line"))
     assert "f:sc_stretches" not in _scoring(screen.read(line_screen(), league="maze"))
+
+
+def test_a_version_3_screen_reads_into_the_pixels_its_cells_covered():
+    doc = {**TEMPLATES["Rescue Maze 2026"], "version": 3}
+    doc["layouts"] = layouts.default_cells({**doc, "repeats": flows.repeats(doc)})
+    assert tile(doc, "f:sc_clock", "land")["x"] == 8  # the grid's cell
+    read = screen.read(doc, league="maze")
+    assert read["version"] == 4
+    clock = tile(read, "f:sc_clock")
+    assert (clock["x"], clock["y"], clock["w"], clock["h"]) == (683, 0, 333, 120)
+    phone = tile(read, "f:sc_clock", "phone")
+    assert (phone["x"], phone["w"]) == (0, 382)  # a phone's cells are as wide as its own screen
+    for arrangement in (a for devices in read["layouts"].values() for a in devices.values()):
+        assert not any(tiles.overlap(a, b) for a in arrangement for b in arrangement if a is not b)

@@ -43,6 +43,8 @@
     const startNote = !(s.clock || {}).started_ms && !ctx.design ? `<div class="rj-banner">The clock is not running. Start it when the team starts.</div>` : "";
     const strip = ((s.ui || {}).strip && !ctx.design)
       ? `<div class="rj-strip" role="status"><span>✓ ${esc(s.ui.strip.text)}</span>${btn(ctx, "↶ Undo", { a: "undo" }, "rj-secondary")}</div>` : "";
-    return `${U.head(ctx, run.team_name, U.runSub(run), U.syncPill(ctx), back)}${U.lockedBanner(ctx)}${strip}${startNote}${over ? `<div class="rj-banner is-bad">✕ Time is up. Press End of run to record it.</div>` : ""}${ctx.grid(ctx)}`;
+    // On the judge's page one banner's height is always kept (the slot), so the scaled screen does not jump when a banner comes or goes.
+    const banner = `${startNote}${over ? `<div class="rj-banner is-bad">✕ Time is up. Press End of run to record it.</div>` : ""}`;
+    return ctx.screen(`${U.head(ctx, run.team_name, U.runSub(run), U.syncPill(ctx), back)}${U.lockedBanner(ctx)}${ctx.frame ? `${strip}${banner}` : `<div class="rj-slot">${strip || banner}</div>`}${ctx.grid(ctx)}`);
   };
 })(window);

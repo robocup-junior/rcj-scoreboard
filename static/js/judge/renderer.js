@@ -1,10 +1,10 @@
 /*
  * The judge screen drawn from a bundle (rescue.judge.bundle): the Start, Scoring and Review pages of
  * the judge, and the same pages as the designer's live preview. One renderer, three modes. A page is
- * a grid of tiles, 12 columns, drawn from bundle.screen.layouts[page][device]:
+ * tiles with a free place and size in reference pixels of the device screen, from bundle.screen.layouts[page][device]:
  *
- *   <div class="rj-grid" data-page data-device [data-stacked] style="--cols:12;--rows:N">
- *     <div class="rj-tile" data-ref data-x data-y data-w data-h style="grid-column:..;grid-row:..">
+ *   <div class="rj-grid" data-page data-device [data-stacked] style="width:Wpx;height:Hpx">   (position: relative)
+ *     <div class="rj-tile" data-ref data-x data-y data-w data-h style="left:..px;top:..px;width:..px;height:..px">
  *       <div class="rj-tile-body">…</div></div> …</div>
  *
  * The page header, the save pill and the banners are not tiles. A tile body comes from
@@ -28,11 +28,12 @@
  *   view.setDevice(d); view.setMode("design" | "try");
  *   view.setZoom("fit" | "full"); view.refit(); view.gridEl(); view.destroy();
  *
- * judge: draws for the width of the host (>= 940 px land, 600 to 939 port, less phone), rows at least
- * 56 px, taps go to onAction. design: inside a device frame, rows exactly 56 px (so a tile of h rows
- * is h * 56 + (h - 1) * 8 px high), the tile bodies show sample values and are inert (the designer's
- * overlay takes every pointer and key). try: the frame like design, the page like the judge's, taps
- * change a private sample state (renderer_try.js).
+ * judge: the device screen at its reference size, scaled uniformly (transform) to the window: the device comes from
+ * the window (width < 600 phone, else land when it is as wide as it is high, else port), a tablet fits width and
+ * height (never beyond 1.25), a phone fits the width and scrolls; taps go to onAction. design: inside a device
+ * frame at the designed size, the tile bodies show sample values and are inert (the designer's overlay takes
+ * every pointer and key). try: the frame like design, the page like the judge's, taps change a private sample
+ * state (renderer_try.js).
  *
  * Needs model.js and renderer_ui.js first. Browser: window.RCJJudge.Renderer.
  */
@@ -55,7 +56,12 @@
   const metric = (b, name) => parseInt(b.tiles.css[`--rj-${name}`], 10);
   const cssVars = (b) => Object.entries(b.tiles.css).map(([k, v]) => `${k}:${v}`).join(";");
   const naturalWidth = (b, device) => metric(b, `screen-${device}`) + 2 * metric(b, "frame-pad"); // the screen width plus the bezel
-  const deviceFor = (width) => (width >= 940 ? "land" : width >= 600 ? "port" : "phone");
+  // The judge's device comes from the window, not from the host: a tablet held either way, or a phone.
+  const deviceFor = (width, height) => (width < 600 ? "phone" : width >= height ? "land" : "port");
+  const windowDevice = () => deviceFor(root.innerWidth, root.innerHeight);
+  const MAX_ZOOM = 1.25; // a tablet screen is never enlarged beyond this
+  const MIN_ZOOM_BY_HEIGHT = 0.6; // a window that is too low scrolls before the screen gets smaller than this
+  const BOTTOM_ROOM = 8; // what the page keeps below the screen, beside its own padding and footer
 
   function sampleState(b) {
     const all = M.rounds(b);
@@ -98,68 +104,44 @@
     const kind = t.ref.slice(0, 1);
     if (kind === "g" && !ctx.design && !onGrid(ctx, t.ref)) return ""; // its cells stay free
     const meta = tileMeta(ctx.b, t.ref);
-    const th = t.h * metric(ctx.b, "row") + (t.h - 1) * metric(ctx.b, "gap");
     const cls = kind === "f" ? `rj-tile-fixed rj-t-${t.ref.slice(2)}` : "rj-tile-card";
-    return `<div class="rj-tile ${cls}" data-ref="${esc(t.ref)}" data-x="${t.x}" data-y="${t.y}" data-w="${t.w}" data-h="${t.h}" data-name="${esc(meta.name)}" style="grid-column:${t.x + 1} / span ${t.w};grid-row:${t.y + 1} / span ${t.h};--th:${th}px"><div class="rj-tile-body">${tileBody(ctx, t.ref)}</div></div>`;
+    return `<div class="rj-tile ${cls}" data-ref="${esc(t.ref)}" data-x="${t.x}" data-y="${t.y}" data-w="${t.w}" data-h="${t.h}" data-name="${esc(meta.name)}" style="left:${t.x}px;top:${t.y}px;width:${t.w}px;height:${t.h}px;--th:${t.h}px"><div class="rj-tile-body">${tileBody(ctx, t.ref)}</div></div>`;
   }
 
-  // On a phone the run controls are a bar that sticks to the foot of the screen. It is placed in the
-  // last row of the grid (the rows below it move up), so at the end of the page it covers nothing.
-  function dockRunControls(tiles) {
-    const bar = tiles.find((t) => t.ref === "f:sc_runctl");
-    if (!bar || bar.w !== 12) return tiles;
-    const rest = tiles.filter((t) => t !== bar).map((t) => (t.y >= bar.y + bar.h ? { ...t, y: t.y - bar.h } : t));
-    return rest.concat({ ...bar, h: 1, y: rest.reduce((n, t) => Math.max(n, t.y + t.h), 0) });
-  }
-
-  // The judge sees no empty rows: a row that no shown tile covers is removed and the tiles below move
-  // up (x, w and h stay; a tile never shrinks, as every row of its span is covered by itself). The
-  // arrangement is the organizer's: a tile keeps its width, except on a phone, where a tile narrower
-  // than the screen that was beside a hidden tile (a group shown on the last stretch only) and is
-  // now alone in its rows takes the full width, so the hole does not stay.
-  function compact(ctx, tiles) {
-    const isShown = (t) => onGrid(ctx, t.ref);
-    const shown = tiles.filter(isShown);
-    const hidden = tiles.filter((t) => !isShown(t));
-    const wasBesideHidden = (t) => hidden.some((h) => h.y < t.y + t.h && t.y < h.y + h.h);
-    const covered = new Set();
-    shown.forEach((t) => { for (let r = t.y; r < t.y + t.h; r++) covered.add(r); });
-    const before = (y) => { let n = 0; for (const r of covered) if (r < y) n++; return n; };
-    const moved = shown.map((t) => ({ ...t, y: before(t.y), beside: wasBesideHidden(t) }));
-    const alone = (t) => moved.every((o) => o === t || o.y >= t.y + t.h || t.y >= o.y + o.h);
-    return moved.map((m) => {
-      const { beside, ...t } = m;
-      return ctx.device === "phone" && t.w < 12 && beside && alone(m) ? { ...t, x: 0, w: 12 } : t;
-    });
-  }
-
-  // The rows of a device screen's grid: the designed number in a frame (the designer's and Try it's), as many as the
-  // shown tiles need on the judge's own page. The Review page's scoring zone is one device screen (D134): its own number.
-  function gridRows(b, page, device) {
-    const grid = (b.tiles || {}).grid || { rows: { land: 12, port: 18, phone: 28 }, review_rows: { land: 8, port: 14, phone: 28 } };
-    return (page === "review" ? grid.review_rows : grid.rows)[device];
+  // The height of a device screen's tile area, px: the designed one (the designer's and Try it's frame, and the Review
+  // page's scoring zone, one device screen: D134); on the judge's own page the lowest bottom of a shown tile.
+  function gridHeight(ctx, tiles) {
+    const grid = ctx.b.tiles.grid;
+    if (ctx.frame || ctx.page === "review") return (ctx.page === "review" ? grid.review_height : grid.height)[ctx.device];
+    return tiles.reduce((n, t) => Math.max(n, t.y + t.h), 0);
   }
 
   function gridHtml(ctx) {
-    const arr = M.arrangement(ctx.b, ctx.page, ctx.device);
-    const { stacked } = arr;
-    let tiles = arr.tiles;
-    if (ctx.mode === "judge") tiles = compact(ctx, ctx.device === "phone" ? dockRunControls(tiles) : tiles);
-    const rows = ctx.frame ? gridRows(ctx.b, ctx.page, ctx.device) : tiles.reduce((n, t) => Math.max(n, t.y + t.h), 0);
-    return `<div class="rj-grid" data-page="${ctx.page}" data-device="${ctx.device}"${stacked ? ` data-stacked="1"` : ""} style="--cols:12;--rows:${rows}">${tiles.map((t) => tileHtml(ctx, t)).join("")}</div>`;
+    const { stacked, tiles: all } = M.arrangement(ctx.b, ctx.page, ctx.device);
+    const tiles = ctx.design ? all : all.filter((t) => onGrid(ctx, t.ref)); // a tile the judge does not see leaves its place free
+    return `<div class="rj-grid" data-page="${ctx.page}" data-device="${ctx.device}"${stacked ? ` data-stacked="1"` : ""} style="width:${ctx.b.tiles.grid.width[ctx.device]}px;height:${gridHeight(ctx, tiles)}px">${tiles.map((t) => tileHtml(ctx, t)).join("")}</div>`;
+  }
+
+  // The judge's screen: its own box, which the page scales (fitJudge) and under which the Review page's signing starts.
+  // In a frame the frame is the screen, so the page's html is left as it is.
+  function screenHtml(ctx, html) {
+    if (ctx.mode !== "judge") return html;
+    const width = ctx.b.tiles.grid.width[ctx.device] + 2 * metric(ctx.b, "screen-side");
+    return `<div class="rj-fit"><div class="rj-scr rj-page-${ctx.page}" style="width:${width}px">${html}</div></div>`;
   }
 
   // The context a tile body is drawn with. `o`: { mode, device, page, state, run, map, nowMs, undoLabel, act }.
   function ctxFor(bundle, o) {
     const design = o.mode === "design";
-    return {
+    const ctx = {
       b: bundle, s: o.state || sampleState(bundle), design, frame: o.mode !== "judge", mode: o.mode,
       library: !!o.library && o.mode !== "judge", ro: o.mode === "judge" && !!(bundle.run && bundle.run.locked), device: o.device, page: o.page,
       act: o.act, map: bundle.map || (o.mode !== "judge" ? J.maps.FAKE : null), run: bundle.run || DEMO,
       nowMs: o.nowMs || (() => Date.now()), undoLabel: o.undoLabel || null, redoLabel: o.redoLabel || null,
-      corrected: M.correctedPaths((o.state || {}).events), grid: gridHtml,
+      corrected: M.correctedPaths((o.state || {}).events), grid: gridHtml, screen: (html) => screenHtml(ctx, html),
       esc, mmss: U.mmss, btn: U.btn, linkBtn: U.linkBtn, pill: U.pill, head: U.head, runSub: U.runSub, lockedBanner: U.lockedBanner, syncPill: U.syncPill,
     };
+    return ctx;
   }
 
   // --- create -------------------------------------------------------------------------------------
@@ -189,7 +171,7 @@
 
     function ctx() {
       return ctxFor(bundle, {
-        mode, device: framed() ? device : deviceFor(rootEl.clientWidth), page, state,
+        mode, device: framed() ? device : windowDevice(), page, state,
         library: !!opts.library, nowMs: opts.nowMs, undoLabel: mode === "try" ? tryer.undoLabel() : opts.undoLabel ? opts.undoLabel() : null,
         redoLabel: mode === "try" ? tryer.redoLabel() : opts.redoLabel ? opts.redoLabel() : null,
         act: dispatch,
@@ -212,10 +194,12 @@
       const draw = J.pages[page];
       const html = draw ? draw(c) : "";
       if (framed()) {
-        rootEl.innerHTML = `<div class="rj rj-${mode}" style="${cssVars(bundle)}"><div class="rj-stage"><div class="rj-dev rj-dev-${device}" style="--rows:${gridRows(bundle, page, device)}"><div class="rj-scr rj-page-${page}">${html}</div></div></div></div>`;
+        const height = (page === "review" ? bundle.tiles.grid.review_height : bundle.tiles.grid.height)[device];
+        rootEl.innerHTML = `<div class="rj rj-${mode}" style="${cssVars(bundle)}"><div class="rj-stage"><div class="rj-dev rj-dev-${device}" style="--gh:${height}px"><div class="rj-scr rj-page-${page}">${html}</div></div></div></div>`;
         fit();
       } else {
-        rootEl.innerHTML = `<div class="rj rj-judge" style="${cssVars(bundle)}"><div class="rj-scr rj-page-${page}">${html}</div></div>`;
+        rootEl.innerHTML = `<div class="rj rj-judge" style="${cssVars(bundle)}">${html}</div>`;
+        fitJudge();
       }
       const fresh = rootEl.querySelector(".rj-img");
       if (picture && fresh && picture.src === fresh.src) fresh.replaceWith(picture);
@@ -258,6 +242,28 @@
       dev.style.setProperty("--z", z);
       stage.style.overflowX = full ? "auto" : "";
       stage.style.height = `${dev.offsetHeight * z + 28}px`;
+    }
+
+    // The judge's screen at its reference size, scaled uniformly to the window and centred (never non-uniformly, never
+    // reflowed by width). A tablet fits the width and the height that is left under the screen's top (the Review page
+    // keeps room for its Next: sign button, which is not scaled); a phone fits the width and the page scrolls.
+    function fitJudge() {
+      const box = rootEl.querySelector(".rj-fit");
+      const scr = box && box.firstElementChild;
+      if (!box || !scr) return;
+      // the width left is the host's, or the window's when a wide page chrome makes the host wider than the window
+      const wide = Math.min(rootEl.clientWidth, document.documentElement.clientWidth - box.getBoundingClientRect().left), w = scr.offsetWidth, h = scr.offsetHeight;
+      const next = rootEl.querySelector(".rj-next");
+      // the room under the screen's top: the window less the Next button (Review), what the page keeps below its content and its footer
+      const page = rootEl.closest(".page"), footer = document.querySelector(".site-footer");
+      const below = BOTTOM_ROOM + (page ? parseFloat(getComputedStyle(page).paddingBottom) : 0) + (footer ? footer.offsetHeight : 0);
+      const left = root.innerHeight - (box.getBoundingClientRect().top + root.scrollY) - (next ? next.offsetHeight : 0) - below;
+      const byHeight = windowDevice() === "phone" ? Infinity : Math.max(MIN_ZOOM_BY_HEIGHT, left / h);
+      const z = Math.min(wide / w, byHeight, MAX_ZOOM);
+      box.style.height = `${Math.ceil(h * z)}px`;
+      scr.style.transformOrigin = "0 0";
+      scr.style.transform = `translateX(${Math.max(0, (wide - w * z) / 2)}px) scale(${z})`;
+      scr.style.setProperty("--z", z);
     }
 
     // Next: sign scrolls to the signing section (or the way back); focus follows so a keyboard user lands in it.
@@ -305,15 +311,19 @@
       if (observer) observer.disconnect();
       observer = null;
       if (!root.ResizeObserver) return;
-      // a frame refits when its host changes size; a judge page redraws when its width crosses a device size
-      observer = new ResizeObserver(() => {
-        if (framed()) fit();
-        else if (deviceFor(rootEl.clientWidth) !== sizeWatch) { sizeWatch = deviceFor(rootEl.clientWidth); render(); }
-        else if (page === "review" && J.resettle) J.resettle(rootEl);
-      });
+      // a frame refits when its host changes size; a judge page redraws when the window crosses a device
+      // (window size, orientation) and refits otherwise
+      observer = new ResizeObserver(onResize);
       observer.observe(rootEl);
     }
-    sizeWatch = deviceFor(rootEl.clientWidth);
+    function onResize() {
+      if (framed()) { fit(); return; }
+      if (windowDevice() !== sizeWatch) { sizeWatch = windowDevice(); render(); return; }
+      fitJudge();
+      if (page === "review" && J.resettle) J.resettle(rootEl);
+    }
+    root.addEventListener("resize", onResize);
+    sizeWatch = windowDevice();
     watch();
     render();
 
@@ -334,6 +344,7 @@
         rootEl.removeEventListener("keydown", onKey);
         rootEl.removeEventListener("input", onInput);
         rootEl.removeEventListener("change", onInput);
+        root.removeEventListener("resize", onResize);
         if (observer) observer.disconnect();
         rootEl.innerHTML = "";
       },

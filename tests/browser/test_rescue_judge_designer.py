@@ -84,10 +84,10 @@ def problems(page):
         """() => {
         const D = window.RCJDesigner, S = D.App.state(), info = S.data.bundle.tiles, out = [];
         Object.entries(S.doc.layouts).forEach(([pg, devices]) => Object.entries(devices).forEach(([dev, arr]) => {
-          const rows = info.grid.rows[dev];
+          const box = D.Layouts.area(info.grid, pg, dev);
           arr.forEach((t, i) => {
             const lim = D.Layouts.limits(S.doc, info, t.ref);
-            if (t.x < 0 || t.y < 0 || t.x + t.w > 12 || t.y + t.h > rows) out.push(pg + dev + ' outside ' + t.ref);
+            if (t.x < 0 || t.y < 0 || t.x + t.w > box.w || t.y + t.h > box.h) out.push(pg + dev + ' outside ' + t.ref);
             if (t.w < lim.min[0] || t.w > lim.max[0] || t.h < lim.min[1] || t.h > lim.max[1]) out.push(pg + dev + ' limits ' + t.ref);
             arr.slice(i + 1).forEach(o => { if (D.Layouts.overlap(t, o)) out.push(pg + dev + ' overlap ' + t.ref + ' ' + o.ref); });
           });
@@ -97,10 +97,27 @@ def problems(page):
     )
 
 
-def cell_step(page):
-    """Pixels between two cells, across and down (the preview may be scaled)."""
-    boxes = [box_of(page.locator("#jd-preview .jd-cells > i").nth(i)) for i in (0, 1, 12)]
-    return boxes[1]["x"] - boxes[0]["x"], boxes[2]["y"] - boxes[0]["y"]
+def scale(page):
+    """How much the preview scales the frame: screen px per reference px."""
+    return page.evaluate(
+        "() => { const g = document.querySelector('#jd-preview .rj-grid'); return g.getBoundingClientRect().width / g.offsetWidth; }"
+    )
+
+
+def limits(page, ref):
+    """The tile's limits {min: [w, h], max: [w, h]} in px, as the designer computes them."""
+    return page.evaluate(
+        "(ref) => { const D = window.RCJDesigner, S = D.App.state(); return D.Layouts.limits(S.doc, S.data.bundle.tiles, ref); }",
+        ref,
+    )
+
+
+def settled(page, ref, **want):
+    """Waits for the preview to draw `ref` with the given x, y, w, h (a change is drawn on the next frame)."""
+    for key, value in want.items():
+        expect(page.locator(f'#jd-preview .rj-tile[data-ref="{ref}"]')).to_have_attribute(
+            f"data-{key}", str(value)
+        )
 
 
 def box_of(locator):
@@ -115,15 +132,25 @@ def box_of(locator):
     raise AssertionError(f"{locator} is not on screen")
 
 
-def drag(page, source, dx, dy, steps=6):
-    """Press on `source` (a locator or a point) and release `dx` cells across and `dy` down."""
-    sx, sy = cell_step(page)
+def grab(page, source):
+    """Press the mouse on the middle of `source`; returns that point on screen."""
     box = box_of(source)
     x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
     page.mouse.move(x, y)
     page.mouse.down()
-    page.mouse.move(x + dx * sx, y + dy * sy, steps=steps)
+    return x, y
+
+
+def drag(page, source, dx, dy, steps=6, alt=False):
+    """Press on `source` and release `dx` px across and `dy` down, in the frame's reference px; Alt held for free placement."""
+    k = scale(page)
+    x, y = grab(page, source)
+    if alt:
+        page.keyboard.down("Alt")
+    page.mouse.move(x + dx * k, y + dy * k, steps=steps)
     page.mouse.up()
+    if alt:
+        page.keyboard.up("Alt")
 
 
 def first_group(page):
@@ -154,16 +181,19 @@ def test_a_dragged_chip_places_a_group_where_it_is_dropped_undo_takes_it_back_an
     chip = page.locator(f'#jd-pal [data-pal="{ref}"]')
     expect(chip).not_to_have_class(re.compile("is-placed"))
 
-    cell = box_of(page.locator("#jd-preview .jd-cells > i").nth(free[1] * 12 + free[0]))
+    grid, k = box_of(page.locator("#jd-preview .rj-grid")), scale(page)
     box = box_of(chip)
     page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
     page.mouse.down()
-    page.mouse.move(cell["x"] + 4, cell["y"] + 4, steps=8)
+    page.mouse.move(grid["x"] + (free[0] + 1) * k, grid["y"] + (free[1] + 1) * k, steps=8)
     page.mouse.up()
 
     expect(tile(page, ref)).to_have_count(1)
     expect(chip).to_have_class(re.compile("is-placed"))
-    assert arrangement(page)[ref][:2] == free[:2]
+    assert [
+        abs(a - b) <= 8 and a % 8 == 0
+        for a, b in zip(arrangement(page)[ref][:2], free[:2], strict=True)
+    ] == [True, True]  # dropped at the pointer, snapped to 8
     assert problems(page) == []
     expect(page.locator("#jd-undo")).to_have_attribute("title", re.compile("Place"))
     page.locator("#jd-undo").click()
@@ -189,11 +219,12 @@ def test_a_move_onto_another_tile_is_refused_and_nothing_changes(designer):
 def test_a_resize_snaps_to_the_limits_of_the_tile_and_never_overlaps(designer):
     page = designer
     handle = tile(page, CLOCK).locator("[data-rh]")
-    drag(page, handle, -20, -20)  # far below the smallest size
-    assert arrangement(page)[CLOCK][2:] == [3, 2]
-    drag(page, handle, 20, 20)  # far above the largest, and into the tiles around it
+    lim = limits(page, CLOCK)
+    drag(page, handle, -2000, -2000)  # far below the smallest size
+    settled(page, CLOCK, w=lim["min"][0], h=lim["min"][1])
+    drag(page, handle, 2000, 2000)  # far above the largest, and into the tiles around it
     w, h = arrangement(page)[CLOCK][2:]
-    assert w <= 6 and h <= 3
+    assert w <= lim["max"][0] and h <= lim["max"][1]
     assert problems(page) == []
 
 
@@ -202,13 +233,14 @@ def test_shift_arrows_resize_a_tile_and_delete_removes_a_group_but_never_a_locke
     before = arrangement(page)[MAP]
     tile(page, MAP).focus()
     page.keyboard.press("Shift+ArrowLeft")
-    assert arrangement(page)[MAP][2] == before[2] - 1
+    settled(page, MAP, w=before[2] - 8)
     expect(page.locator("#jd-undo")).to_have_attribute("title", re.compile("Resize"))
 
     page.keyboard.press("Delete")
     expect(tile(page, MAP)).to_have_count(1)
     expect(page.locator("#jd-say")).to_contain_text("locked")
-    page.keyboard.press("ArrowRight")  # a move into the tile beside it is refused, nothing changes
+    page.keyboard.press("ArrowRight")  # into the room the resize left: one step of 8 px
+    settled(page, MAP, x=before[0] + 8)
     assert problems(page) == []
 
     ref = first_group(page)
@@ -218,13 +250,87 @@ def test_shift_arrows_resize_a_tile_and_delete_removes_a_group_but_never_a_locke
     expect(page.locator("#jd-undo")).to_have_attribute("title", re.compile("Remove"))
 
 
+def shrink_map(page, steps=5):
+    """Makes room beside the map tile (8 px a step); returns its rectangle after."""
+    before = arrangement(page)[MAP]
+    assert before[2] - limits(page, MAP)["min"][0] >= 8 * steps, (
+        "the map tile has no room to shrink"
+    )
+    tile(page, MAP).focus()
+    for _ in range(steps):
+        page.keyboard.press("Shift+ArrowLeft")
+    settled(page, MAP, w=before[2] - 8 * steps)
+    return arrangement(page)[MAP]
+
+
+def test_a_drag_snaps_to_8_px_and_alt_places_it_exactly(designer):
+    page = designer
+    x = shrink_map(designer)[0]
+    drag(page, tile(page, MAP), 13, 0)  # 13 px is no multiple of 8
+    settled(page, MAP, x=x + 16)
+    assert all(v % 8 == 0 for v in arrangement(page)[MAP][:2])
+    drag(page, tile(page, MAP), 21, 0, alt=True)  # Alt: no snap
+    expect(page.locator(f'#jd-preview .rj-tile[data-ref="{MAP}"]')).not_to_have_attribute(
+        "data-x", str(x + 16)
+    )
+    assert abs(arrangement(page)[MAP][0] - (x + 37)) <= 1
+    drag(page, tile(page, MAP).locator("[data-rh]"), -13, 0)  # a resize snaps as well
+    assert arrangement(page)[MAP][2] % 8 == 0
+    assert problems(page) == []
+
+
+def test_an_edge_near_another_tiles_edge_shows_a_guide_and_snaps_to_it(designer):
+    page = designer
+    found = page.evaluate(
+        """() => { const D = window.RCJDesigner, S = D.App.state(), L = D.Layouts, grid = S.data.bundle.tiles.grid;
+          const arr = L.arrangement(S.doc, 'scoring', 'land'), box = L.area(grid, 'scoring', 'land');
+          for (const t of arr) {
+            if (t.ref === L.STRIP) continue;
+            const lim = L.limits(S.doc, S.data.bundle.tiles, t.ref), e = L.edges(arr, [t.ref, L.STRIP], box);
+            const x = e.x.find(v => v > t.x + lim.min[0] + 4 && v < t.x + t.w - 4);
+            if (x !== undefined) return {ref: t.ref, axis: 'x', edge: x, end: t.x + t.w};
+            const y = e.y.find(v => v > t.y + lim.min[1] + 4 && v < t.y + t.h - 4);
+            if (y !== undefined) return {ref: t.ref, axis: 'y', edge: y, end: t.y + t.h};
+          }
+          return null; }"""
+    )
+    assert found, "no tile has another tile's edge inside it"
+    k = scale(page)
+    px, py = grab(page, tile(page, found["ref"]).locator("[data-rh]"))
+    d = (found["edge"] + 3 - found["end"]) * k  # 3 px past the edge
+    page.mouse.move(
+        px + (d if found["axis"] == "x" else 0), py + (d if found["axis"] == "y" else 0), steps=6
+    )
+    expect(page.locator("#jd-preview .jd-g" + found["axis"])).to_have_count(1)
+    page.mouse.up()
+    expect(page.locator("#jd-preview .jd-g" + found["axis"])).to_have_count(0)
+    key = "w" if found["axis"] == "x" else "h"
+    start = "x" if found["axis"] == "x" else "y"
+    arr = arrangement(page)[found["ref"]]
+    assert arr["xywh".index(start)] + arr["xywh".index(key)] == found["edge"]
+    assert problems(page) == []
+
+
+def test_the_inspector_sets_the_size_and_place_in_px(designer):
+    page = designer
+    x, _, w, _ = shrink_map(designer)
+    tile(page, MAP).click()
+    page.locator('#jd-insp [data-f="w"]').fill(str(w - 13))  # any integer, not only multiples of 8
+    page.locator('#jd-insp [data-f="w"]').press("Tab")
+    settled(page, MAP, w=w - 13)
+    page.locator('#jd-insp [data-f="x"]').fill(str(x + 3))
+    page.locator('#jd-insp [data-f="x"]').press("Tab")
+    settled(page, MAP, x=x + 3, w=w - 13)
+    assert problems(page) == []
+
+
 def test_the_stretches_tile_sits_below_the_clock_and_follows_it_and_cannot_be_moved_or_removed(
     designer,
 ):
     page = designer
     strip, clock = "f:sc_stretches", "f:sc_clock"
     land = arrangement(page)
-    assert land[strip][:3] == [land[clock][0], land[clock][1] + land[clock][3], land[clock][2]]
+    assert land[strip][:3] == [land[clock][0], land[clock][1] + land[clock][3] + 8, land[clock][2]]
     expect(tile(page, strip).locator("[data-rh], [data-rm]")).to_have_count(0)
 
     tile(page, strip).focus()
@@ -237,16 +343,24 @@ def test_the_stretches_tile_sits_below_the_clock_and_follows_it_and_cannot_be_mo
     tile(page, clock).focus()
     page.keyboard.press(
         "Shift+ArrowLeft"
-    )  # the clock is a column narrower: the tile is too, still right below it
+    )  # the clock is 8 px narrower: the tile is too, still right below it
+    settled(page, clock, w=land[clock][2] - 8)
     after = arrangement(page)
-    assert after[clock][2] == land[clock][2] - 1
-    assert after[strip][:3] == [after[clock][0], after[clock][1] + after[clock][3], after[clock][2]]
+    assert after[strip][:3] == [
+        after[clock][0],
+        after[clock][1] + after[clock][3] + 8,
+        after[clock][2],
+    ]
     assert problems(page) == []
 
     page.get_by_role("button", name="Phone").click()
     page.get_by_role("button", name="Copy from tablet landscape").click()
     phone = arrangement(page)
-    assert phone[strip][:3] == [phone[clock][0], phone[clock][1] + phone[clock][3], phone[clock][2]]
+    assert phone[strip][:3] == [
+        phone[clock][0],
+        phone[clock][1] + phone[clock][3] + 8,
+        phone[clock][2],
+    ]
     assert problems(page) == []
 
 
@@ -258,7 +372,8 @@ def test_copying_the_tablet_landscape_arrangement_gives_a_valid_phone_arrangemen
     placed = arrangement(page)
     assert {CLOCK, MAP, "f:sc_runctl"} <= set(placed)
     assert problems(page) == []
-    assert all(w >= 1 and x + w <= 12 for x, y, w, h in placed.values())
+    width = page.evaluate("() => RCJDesigner.App.state().data.bundle.tiles.grid.width.phone")
+    assert all(w >= 1 and x + w <= width for x, y, w, h in placed.values())
     page.locator("#jd-undo").click()
     expect(page.locator("#jd-undo")).to_be_disabled()
 

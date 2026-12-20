@@ -4,9 +4,9 @@
  * Submit (spec D13, D115). Registers RCJJudge.pages.review and the fixed tiles "f:rv_list" (what was
  * scored) and "f:rv_score"; renderer.js draws the grid and routes the taps.
  *
- * The page has two zones (D134): the scoring zone (the grid, one device screen with no scrolling, then a
- * sticky "Next: sign" button) and the signing section under its fold. Signing is not a tile. A list
- * that holds more than its tile goes tight (smaller rows) and then scrolls inside itself.
+ * The page has two zones (D134): the scoring zone (the device screen scaled to the window with no scrolling,
+ * then a sticky "Next: sign" button at real size) and the signing section under its fold, at real size.
+ * Signing is not a tile. A list that holds more than its tile goes tight (smaller rows) and then scrolls inside itself.
  *
  * State it reads: state.score ({value, pending}), state.result (the preview: {breakdown}),
  * state.signatures ({judge, captain}, as the server gives them), state.ui (edit groups, the
@@ -265,7 +265,7 @@
     const open = !ctx.design && ctx.s.ui && ctx.s.ui.capOpen && !run.locked;
     const next = ctx.design ? `<div class="rj-fold" role="separator"><span>Fold: Next: sign → sits here, signing is always below</span></div>` : `<div class="rj-next">${ctx.btn(ctx, run.locked ? "Signatures ↓" : "Next: sign →", { a: "sign-next" }, "rj-main rj-fill", { always: true })}</div>`;
     const prev = ctx.design ? "" : `<div class="rj-sign-up">${ctx.btn(ctx, "↑ Scoring", { a: "sign-prev" }, "rj-link rj-secondary", { always: true })}</div>`;
-    return `${ctx.head(ctx, "Review and sign", `${run.team_name} · ${ctx.runSub(run)}`, ctx.syncPill(ctx), back)}${ctx.lockedBanner(ctx)}${cap}<div class="rj-zone rj-zone-score" role="region" tabindex="-1" aria-label="Scoring">${ctx.grid(ctx)}${next}</div><section class="rj-zone rj-zone-sign${ctx.design ? " is-locked" : ""}" id="rj-sign" tabindex="-1" aria-label="Signing">${prev}${signCard(ctx)}</section>${open ? captainView(ctx) : ""}`;
+    return `<div class="rj-zone rj-zone-score" role="region" tabindex="-1" aria-label="Scoring">${ctx.screen(`${ctx.head(ctx, "Review and sign", `${run.team_name} · ${ctx.runSub(run)}`, ctx.syncPill(ctx), back)}${ctx.lockedBanner(ctx)}${cap}${ctx.grid(ctx)}`)}${next}</div><section class="rj-zone rj-zone-sign${ctx.design ? " is-locked" : ""}" id="rj-sign" tabindex="-1" aria-label="Signing">${prev}${signCard(ctx)}</section>${open ? captainView(ctx) : ""}`;
   }
 
   // A list that holds more than its tile goes tight (smaller rows), then scrolls inside itself with a

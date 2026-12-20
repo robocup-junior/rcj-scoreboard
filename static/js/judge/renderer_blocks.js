@@ -1,7 +1,7 @@
 /*
  * The body of a block tile ("b:<id>": a checkbox, counter, Yes/No question, list or text) and of a
- * group tile ("g:<id>": its members stacked in member order, with the stretch heading and the
- * previous/next stretch buttons when the group repeats per stretch). Registers RCJJudge.blocks;
+ * group tile ("g:<id>": under the heading, its members in a wrapping row from the top left, each at its
+ * natural size: side by side in a wide tile, stacked in a narrow one). Registers RCJJudge.blocks;
  * renderer.js draws the tiles and routes the taps (a block's tap is { a: "el", id: <block id>, op,
  * round }, see Model.tap).
  *
@@ -205,7 +205,7 @@
 
   const wrap = (ctx, el, r) => {
     const body = elementBody(ctx, el, r);
-    return body ? `<div class="rj-el${unlinked(ctx, el) ? " is-unlinked" : ""}">${body}${note(ctx, el)}</div>` : "";
+    return body ? `<div class="rj-el rj-el-${el.kind}${unlinked(ctx, el) ? " is-unlinked" : ""}">${body}${note(ctx, el)}</div>` : "";
   };
 
   const blockTile = (ctx, id) => {
@@ -230,7 +230,7 @@
       ? `<div class="rj-banner rj-switched" role="status">Switched ${tile && ((s.flow || {}).switched || {})[F.switchKey(id, tile)] != null ? "this tile" : "the run"} to ${esc(g.label)} · ${btn(ctx, "Back", { a: "unswitch", slot: id, tile: tile || "" }, "rj-link rj-secondary", { aria: `Back to ${(M.group(b, id) || {}).label || id}` })}</div>`
       : "";
     const members = g.members.map((m) => M.block(b, m)).filter(Boolean);
-    return `${head}${switched}${members.map((el) => wrap(ctx, el, r)).join("")}`;
+    return `${head}${switched}<div class="rj-flow">${members.map((el) => wrap(ctx, el, r)).join("")}</div>`;
   }
 
   // The groups a flow shows for the open tile `key`, for the tile's list on the map.

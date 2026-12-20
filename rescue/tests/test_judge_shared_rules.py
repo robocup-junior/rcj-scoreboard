@@ -343,7 +343,9 @@ def test_a_stage_saving_keeps_the_flows_of_a_sibling_whose_screen_is_still_versi
 
     row.refresh_from_db()
     stored = row.layout
-    assert stored["version"] == 3  # stored as it was read, before the questions lost their rules
+    assert (
+        stored["version"] == screen.VERSION
+    )  # stored as it was read, before the questions lost their rules
     acts = {n["do"] for n in stored["flows"]["sc_stretch"]["nodes"] if n["type"] == "act"}
     assert acts == {"advance", "raise"}
     assert rule_set_for(stage).layout["controls"]["reached"]["when"] == []
@@ -396,7 +398,7 @@ def test_a_stage_that_joined_later_does_not_put_its_templates_values_back(client
         next(n for n in fresh.layout["flows"]["sc_stretch"]["nodes"] if n["id"] == "n5")["n"] == 3
     )
     moved = save_body(opened(client, third))
-    tile(moved, "f:sc_clock", "phone").update(w=6)  # a block moved, nothing about scores
+    tile(moved, "f:sc_clock", "phone").update(w=300)  # a block moved, nothing about scores
     assert post_json(client, third, moved).json()["scores_changed"] is False
     assert {v for k, o, v in rule_values(stage)} == {2}
     assert sibling_node(stage, "n5")["n"] == 2 and sibling_node(late, "n5")["n"] == 2

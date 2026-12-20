@@ -52,13 +52,16 @@ button.page-tab.active { background: var(--surface); }
 .jd-preview.jd-scrolls .rj-stage { max-height: var(--jd-max); overflow-y: auto; }
 .jd-preview .rj-dev { left: 4px !important; top: 4px; transform: scale(var(--z, 1)) !important; transform-origin: top left !important; }
 
-/* The editing overlay over the renderer's grid (judge/renderer.js design mode: 12 columns, rows of 56 px, gap 8 px). */
+/* The editing overlay over the renderer's grid (judge/renderer.js design mode: tiles at free px). Its boxes sit at the tiles' px;
+   a faint 8 px grid shows the snap, stronger while a tile is dragged, with a guide line where an edge lines up. */
 .jd-preview .rj-grid { position: relative; }
-.jd-ov { position: absolute; inset: 0; pointer-events: none; }
-.jd-cells, .jd-ots { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(var(--cols, 12), minmax(0, 1fr)); grid-template-rows: repeat(var(--rows), var(--rj-row)); gap: var(--rj-gap); }
-.jd-cells > i { border: 1px dashed transparent; border-radius: 4px; }
-.jd-ov.gl .jd-cells > i { border-color: rgb(120 100 90 / 35%); background: rgb(255 255 255 / 25%); }
-.jd-ot { position: relative; pointer-events: auto; min-width: 0; min-height: 0; border: 2px dashed var(--accent); border-radius: 8px; cursor: grab; touch-action: none; }
+.jd-ov { position: absolute; inset: 0; pointer-events: none; background-image: linear-gradient(to right, rgb(120 100 90 / 7%) 1px, transparent 1px), linear-gradient(to bottom, rgb(120 100 90 / 7%) 1px, transparent 1px); background-size: 8px 8px; }
+.jd-ov.gl { background-image: linear-gradient(to right, rgb(120 100 90 / 22%) 1px, transparent 1px), linear-gradient(to bottom, rgb(120 100 90 / 22%) 1px, transparent 1px); }
+.jd-ots, .jd-guides { position: absolute; inset: 0; }
+.jd-guides i { position: absolute; z-index: 5; background: #e11d48; pointer-events: none; }
+.jd-gx { top: 0; bottom: 0; width: 1px; margin-left: -.5px; }
+.jd-gy { left: 0; right: 0; height: 1px; margin-top: -.5px; }
+.jd-ot { position: absolute; box-sizing: border-box; pointer-events: auto; min-width: 0; min-height: 0; border: 2px dashed var(--accent); border-radius: 8px; cursor: grab; touch-action: none; }
 .jd-scrolls .jd-ot { touch-action: pan-y; } /* a finger can still scroll a tall phone preview; resize and vertical moves go by keyboard or the inspector there */
 .jd-ot.lock { border: 2px dotted var(--ink-2); }
 .jd-ot.warn { border-color: #b45309; }
@@ -76,7 +79,7 @@ button.page-tab.active { background: var(--surface); }
 .jd-rm::after { content: ""; position: absolute; inset: -12px; }
 .jd-rh { position: absolute; right: -2px; bottom: -2px; width: 18px; height: 18px; border-right: 4px solid var(--accent); border-bottom: 4px solid var(--accent); border-radius: 0 0 8px 0; cursor: nwse-resize; }
 .jd-rh::after { content: ""; position: absolute; inset: -14px -10px -10px -14px; }
-.jd-ghost { border: 2px solid var(--accent); border-radius: 8px; background: rgb(37 99 235 / 15%); pointer-events: none; }
+.jd-ghost { position: absolute; box-sizing: border-box; border: 2px solid var(--accent); border-radius: 8px; background: rgb(37 99 235 / 15%); pointer-events: none; }
 
 /* The tile inspector. */
 .jd-nums { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }

@@ -1,18 +1,22 @@
-"""The arrangement a judge screen starts with: the fixed tiles where the judge expects them and
-every group and block not in a group in the first free cells, for each page and device.
+"""The arrangement a judge screen starts with, and the repairs a screen gets when it is read.
 
-It is used when an old (version 1) screen is upgraded and for a new, empty template. Whatever the
-screen holds, the result has no overlap and nothing outside the grid: a tile that finds no room is
-left out of that device's arrangement (the designer's Checks then say the block is not on every
-device).
+The default: the fixed tiles where the judge expects them and every group and block not in a group in the
+first free place, for each page and device. It is used when an old (version 1) screen is upgraded and for
+a new, empty template. Whatever the screen holds, the result has no overlap and nothing outside the
+screen: a tile that finds no room is left out of that device's arrangement (the designer's Checks then say
+the block is not on every device).
+
+Version 3 screens place tiles on a grid of 12 columns and 56 px rows; :func:`cells_to_px` reads such an
+arrangement into the pixels of version 4 (the same visual places). The defaults below are laid out on that
+grid, in cells, and converted.
 """
 
 from __future__ import annotations
 
 from rescue.judge import tiles
 
-#: Where the fixed tiles of each page go, per device: (fixed id, x, y, w, h). The first rows of the
-#: free space start under them.
+#: Where the fixed tiles of each page go, per device, in cells: (fixed id, x, y, w, h). The first rows of
+#: the free space start under them.
 ANCHORS = {
     "start": {
         "land": [("st_clock", 8, 0, 4, 3), ("st_checks", 0, 0, 8, 8), ("st_actions", 8, 3, 4, 3)],
@@ -29,13 +33,24 @@ ANCHORS = {
         "phone": [("sc_clock", 0, 0, 12, 2), ("sc_map", 0, 2, 12, 6), ("sc_runctl", 0, 8, 12, 3)],
     },
     "review": {
-        "land": [("rv_list", 0, 0, 8, 8), ("rv_score", 8, 0, 4, 8)],
+        "land": [("rv_list", 0, 0, 8, 9), ("rv_score", 8, 0, 4, 9)],
         "port": [("rv_score", 0, 0, 12, 4), ("rv_list", 0, 4, 12, 10)],
         "phone": [("rv_score", 0, 0, 12, 6), ("rv_list", 0, 6, 12, 10)],
     },
 }
-#: How wide a block or group tile starts per device (None: its default width).
+#: The rows of the version 3 grid.
+_ROWS = {"land": 12, "port": 18, "phone": 28}
+_REVIEW_ROWS = {"land": 9, "port": 14, "phone": 28}
+#: How wide a block or group tile starts per device, in cells (None: its default width).
 WIDTH = {"land": None, "port": 6, "phone": 12}
+
+STRIP = "f:sc_stretches"
+CLOCK = "f:sc_clock"
+GAP = tiles.GAP
+
+
+def _rows(page: str, device: str) -> int:
+    return (_REVIEW_ROWS if page == "review" else _ROWS)[device]
 
 
 def _first_fit(placed: list[dict], w: int, h: int, rows: int) -> dict | None:
@@ -47,11 +62,11 @@ def _first_fit(placed: list[dict], w: int, h: int, rows: int) -> dict | None:
     return None
 
 
-def default_layouts(doc: dict, pages: dict[str, list[str]] | None = None) -> dict:
-    """The arrangements of ``doc`` (a screen's ``blocks`` and ``groups``, and ``repeats``: group id ->
-    how often the Run flow draws it, which sets a group tile's height): the fixed tiles, then the
-    refs in ``pages`` (``{page: [ref, ...]}``, placed in order) on their page. By default every
-    group and every block outside a group goes on the Scoring page, the groups first."""
+def default_cells(doc: dict, pages: dict[str, list[str]] | None = None) -> dict:
+    """The arrangements of ``doc`` (a screen's ``blocks`` and ``groups``, and ``repeats``: group id -> how
+    often the Run flow draws it, which sets a group tile's height) on the version 3 grid, in cells: the
+    fixed tiles, then the refs in ``pages`` (``{page: [ref, ...]}``, placed in order) on their page. By
+    default every group and every block outside a group goes on the Scoring page, the groups first."""
     blocks, groups = doc.get("blocks", []), doc.get("groups", [])
     if pages is None:
         grouped = {m for g in groups for m in g["members"]}
@@ -63,13 +78,13 @@ def default_layouts(doc: dict, pages: dict[str, list[str]] | None = None) -> dic
     for page in tiles.PAGES:
         out[page] = {}
         for device in tiles.DEVICES:
-            rows = tiles.rows_of(page, device)
+            rows = _rows(page, device)
             placed = [
                 {"ref": f"f:{ident}", "x": x, "y": y, "w": w, "h": h}
                 for ident, x, y, w, h in ANCHORS[page][device]
             ]
             for ref in pages.get(page, []):
-                lim = tiles.limits(ref, blocks, groups, doc.get("repeats"))
+                lim = tiles.limits_cells(ref, blocks, groups, doc.get("repeats"))
                 width = WIDTH[device] or lim["def"][0]
                 width = min(max(width, lim["min"][0]), lim["max"][0])
                 spot = _first_fit(placed, width, lim["def"][1], rows) or _first_fit(
@@ -81,6 +96,81 @@ def default_layouts(doc: dict, pages: dict[str, list[str]] | None = None) -> dic
     return out
 
 
+def default_layouts(doc: dict, pages: dict[str, list[str]] | None = None) -> dict:
+    """:func:`default_cells` in px (a version 4 arrangement)."""
+    return cells_to_px(default_cells(doc, pages))
+
+
+def _well_formed(layouts) -> bool:
+    """Whether ``layouts`` is pages of devices of lists of tiles with whole-number sizes (the check says why not)."""
+    return isinstance(layouts, dict) and all(
+        isinstance(devices, dict)
+        and all(
+            isinstance(arr, list)
+            and all(
+                isinstance(t, dict) and all(type(t.get(k)) is int for k in ("x", "y", "w", "h"))
+                for t in arr
+            )
+            for arr in devices.values()
+        )
+        for devices in layouts.values()
+    )
+
+
+def cells_to_px(layouts, blocks: list[dict] | None = None, groups: list[dict] | None = None):
+    """A version 3 ``layouts`` (cells) read into version 4 px: each tile where its cells lie on its device. A tile
+    that ends up narrower than its least width (a phone's or portrait's narrow column) is widened to it and
+    pushes the tiles it then overlaps down; one that leaves the screen goes from that arrangement, or, for a
+    locked tile, the device gets the default arrangement. Not changed when it is malformed (the check says why)."""
+    if not _well_formed(layouts) or not all(
+        page in tiles.PAGES and device in tiles.DEVICES
+        for page, devices in layouts.items()
+        for device in devices
+    ):
+        return layouts
+    out = {}
+    for page, devices in layouts.items():
+        out[page] = {}
+        for device, arr in devices.items():
+            moved = [
+                {"ref": t.get("ref"), **tiles.cell_rect(device, t["x"], t["y"], t["w"], t["h"])}
+                for t in arr
+            ]
+            for t in moved:
+                lim = (
+                    tiles.limits(t["ref"], blocks or [], groups or [])
+                    if blocks is not None
+                    else None
+                )
+                if lim and t["w"] < lim["min"][0]:
+                    t["w"] = min(lim["min"][0], tiles.WIDTH[device] - t["x"])
+            out[page][device] = _settle(moved, page, device)
+    return out
+
+
+def _settle(arr: list[dict], page: str, device: str) -> list[dict]:
+    """``arr`` with tiles that overlap an earlier one (reading order) pushed below it; a tile that then leaves
+    the screen is dropped, a locked one gives the device its default arrangement."""
+    height = tiles.height_of(page, device)
+    out: list[dict] = []
+    for t in sorted(arr, key=lambda t: (t["y"], t["x"])):
+        while hit := [o for o in out if tiles.overlap(t, o)]:
+            t["y"] = max(o["y"] + o["h"] + GAP for o in hit)
+        if t["y"] + t["h"] > height or t["x"] + t["w"] > tiles.WIDTH[device]:
+            if str(t["ref"]).startswith("f:"):
+                return _default_px(page, device)
+            continue
+        out.append(t)
+    return out
+
+
+def _default_px(page: str, device: str) -> list[dict]:
+    return [
+        {"ref": f"f:{ident}", **tiles.cell_rect(device, x, y, w, h)}
+        for ident, x, y, w, h in ANCHORS[page][device]
+    ]
+
+
 def repair_review(layouts: dict) -> dict:
     """``layouts`` with the Review page made to fit one screen (D134): the signing tile that used to be
     placed is dropped, and a device arrangement that reached below the zone or placed it is replaced by
@@ -90,7 +180,7 @@ def repair_review(layouts: dict) -> dict:
         return layouts
     fixed = {}
     for device, arrangement in review.items():
-        if not isinstance(arrangement, list) or device not in tiles.REVIEW_ROWS:
+        if not isinstance(arrangement, list) or device not in tiles.REVIEW_HEIGHT:
             return layouts  # malformed: the check says so
         kept = [t for t in arrangement if not (isinstance(t, dict) and t.get("ref") == "f:rv_sign")]
         had_sign = len(kept) != len(arrangement)
@@ -98,36 +188,30 @@ def repair_review(layouts: dict) -> dict:
             isinstance(t, dict)
             and isinstance(t.get("y"), int)
             and isinstance(t.get("h"), int)
-            and t["y"] + t["h"] > tiles.REVIEW_ROWS[device]
+            and t["y"] + t["h"] > tiles.REVIEW_HEIGHT[device]
             for t in kept
         )
         if (
             low or had_sign
         ):  # the defaults fill the zone, so a block tile placed here before goes too
-            kept = [
-                {"ref": f"f:{ident}", "x": x, "y": y, "w": w, "h": h}
-                for ident, x, y, w, h in ANCHORS["review"][device]
-            ]
+            kept = _default_px("review", device)
         fixed[device] = kept
     return {**layouts, "review": fixed}
 
 
-STRIP = "f:sc_stretches"
-CLOCK = "f:sc_clock"
-
-
 def repair_stretches(layouts: dict, stretches: bool) -> dict:
-    """``layouts`` with the Stretches tile where a Line screen has it (``stretches``: the league type is Line) and nowhere else: on the
-    Scoring page of every device, directly below the clock and as wide as the clock, keeping its height
-    (2 rows at first). A tile in its cells moves down, in reading order, as far as it must; one that
-    then leaves the grid goes from that arrangement (the Checks say it is not on every device). When a locked tile would
-    leave the grid, the device gets the default arrangement. Works on a copy; idempotent."""
+    """``layouts`` with the Stretches tile where a Line screen has it (``stretches``: the league type is Line) and nowhere else:
+    on the Scoring page of every device, directly below the clock (an 8 px gap) and as wide as the clock, keeping
+    its height (120 px at first). A tile in its way moves down, in reading order, as far as it must; one that
+    then leaves the screen finds free room, or goes from that arrangement (the Checks say it is not on every
+    device). When a locked tile would leave the screen, the device gets the default arrangement. Works on a
+    copy; idempotent."""
     scoring = layouts.get("scoring")
     if not isinstance(scoring, dict):
         return layouts
     fixed = {}
     for device, arrangement in scoring.items():
-        if not isinstance(arrangement, list) or device not in tiles.ROWS:
+        if not isinstance(arrangement, list) or device not in tiles.HEIGHT:
             return layouts  # malformed: the check says so
         if not all(
             isinstance(t, dict) and all(type(t.get(k)) is int for k in ("x", "y", "w", "h"))
@@ -141,19 +225,29 @@ def repair_stretches(layouts: dict, stretches: bool) -> dict:
             fixed[device] = kept
             continue
         height = old["h"] if old else tiles.FIXED["sc_stretches"]["def"][1]
-        fixed[device] = _pin(kept, clock, height, tiles.ROWS[device], device)
+        fixed[device] = _pin(kept, clock, height, device)
     return {**layouts, "scoring": fixed}
 
 
-def _pin(kept: list[dict], clock: dict, height: int, rows: int, device: str) -> list[dict]:
+def _first_fit_px(placed: list[dict], w: int, h: int, width: int, height: int) -> dict | None:
+    for y in range(0, height - h + 1, tiles.SNAP):
+        for x in range(0, width - w + 1, tiles.SNAP):
+            spot = {"x": x, "y": y, "w": w, "h": h}
+            if not any(tiles.overlap(spot, t) for t in placed):
+                return spot
+    return None
+
+
+def _pin(kept: list[dict], clock: dict, height: int, device: str) -> list[dict]:
     lim = tiles.FIXED["sc_stretches"]
     strip = {
         "ref": STRIP,
         "x": clock["x"],
-        "y": clock["y"] + clock["h"],
+        "y": clock["y"] + clock["h"] + GAP,
         "w": min(max(clock["w"], lim["min"][0]), lim["max"][0]),
         "h": min(max(height, lim["min"][1]), lim["max"][1]),
     }
+    screen_h, screen_w = tiles.HEIGHT[device], tiles.WIDTH[device]
     # moved: the strip and every tile it pushed; placed: the tiles that stay where they are
     placed, moved = [clock], [strip]
     out = [clock, strip]
@@ -161,11 +255,11 @@ def _pin(kept: list[dict], clock: dict, height: int, rows: int, device: str) -> 
     for i, t in enumerate(todo):
         if any(tiles.overlap(t, o) for o in moved):
             while hit := [o for o in (*moved, *placed) if tiles.overlap(t, o)]:
-                t["y"] = max(o["y"] + o["h"] for o in hit)
-            if t["y"] + t["h"] > rows:
+                t["y"] = max(o["y"] + o["h"] + GAP for o in hit)
+            if t["y"] + t["h"] > screen_h:
                 if t["ref"].startswith("f:"):
                     return _default(device, strip["h"])
-                room = _first_fit([*out, *todo[i + 1 :]], t["w"], t["h"], rows)  # free cells
+                room = _first_fit_px([*out, *todo[i + 1 :]], t["w"], t["h"], screen_w, screen_h)
                 if room is None:
                     continue
                 t.update(room)
@@ -177,9 +271,6 @@ def _pin(kept: list[dict], clock: dict, height: int, rows: int, device: str) -> 
 
 
 def _default(device: str, height: int) -> list[dict]:
-    base = [
-        {"ref": f"f:{ident}", "x": x, "y": y, "w": w, "h": h}
-        for ident, x, y, w, h in ANCHORS["scoring"][device]
-    ]
+    base = _default_px("scoring", device)
     clock = next(t for t in base if t["ref"] == CLOCK)
-    return _pin(base, clock, height, tiles.ROWS[device], device)
+    return _pin(base, clock, height, device)

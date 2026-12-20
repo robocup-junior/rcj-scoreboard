@@ -24,9 +24,10 @@ ROW, HEAD, CARD_PAD, CARD_GAP, TILE_PAD, COL_MIN, COL_GAP = 32, 40, 16, 8, 16, 2
 #: its content is inset by ``SCREEN_PAD`` on each side, and the frame's bezel is ``FRAME_PAD``.
 SCREEN_W = {"land": 1048, "port": 792, "phone": 414}
 SCREEN_PAD, FRAME_PAD = 16, 12
-#: The inner width of a device's screen, for the width a tile has.
+#: The inner width of a device's screen: the width of its tile area.
 SCREEN = {device: width - 2 * SCREEN_PAD for device, width in SCREEN_W.items()}
-GRID_GAP, ROW_PX = 8, 56
+assert SCREEN == tiles.WIDTH
+GRID_GAP, ROW_PX = tiles.GAP, tiles.ROW
 #: What a frame holds besides the grid: the head (52 px), the screen's padding above and below and the gap under the head.
 FRAME_CHROME = 90
 
@@ -101,25 +102,23 @@ def need_px(rows: list[int], width: int) -> int:
     return -(-total // columns) + (ROW if columns > 1 else 0) + TILE_PAD
 
 
-def tile_px(device: str, w: int, h: int) -> tuple[int, int]:
-    col = (SCREEN[device] - 11 * GRID_GAP) / 12
-    return round(w * col + (w - 1) * GRID_GAP), h * ROW_PX + (h - 1) * GRID_GAP
-
-
 def _worst(layout, targets, facts_list, device, w, h):
-    width, height = tile_px(device, w, h)
-    found = [(need_px(cards(layout, targets, f), width), f) for f in facts_list]
-    over = [(need, f) for need, f in found if need > height]
-    return height, sorted(over, key=lambda x: -x[0])
+    """The maps whose list needs more than a tile of ``w`` by ``h`` px has, worst first, and the height."""
+    found = [(need_px(cards(layout, targets, f), w), f) for f in facts_list]
+    over = [(need, f) for need, f in found if need > h]
+    return h, sorted(over, key=lambda x: -x[0])
 
 
 def _shapes(device: str):
-    """The sizes the list tile can take beside the score tile at its least size: ``(w, h)``."""
-    rows = tiles.rows_of("review", device)
+    """The sizes the list tile can take beside the score tile at its least size: ``(w, h)`` in px."""
+    height, width = tiles.REVIEW_HEIGHT[device], tiles.WIDTH[device]
     least_w, least_h = tiles.FIXED["rv_score"]["min"]
     lst = tiles.FIXED["rv_list"]
-    for w in range(lst["min"][0], tiles.COLS + 1):
-        h = min(rows if w <= tiles.COLS - least_w else rows - least_h, lst["max"][1])
+    for w in range(lst["min"][0], width + 1, tiles.SNAP):
+        h = min(
+            height if w <= width - least_w - tiles.GAP else height - least_h - tiles.GAP,
+            lst["max"][1],
+        )
         if h >= lst["min"][1]:
             yield w, h
 
@@ -194,6 +193,55 @@ def checks(layout: dict, targets, facts_list: list[dict]) -> list[dict]:
                         f"screen ({where}): the list scrolls inside its tile."
                     ),
                     "sel": f"tile:f:rv_list@{device}",
+                }
+            )
+    return found
+
+
+#: The smallest tablets the judge page supports (viewport width, height in px): the page scales the device's
+#: reference frame to fit them, uniformly (D143). What the page keeps outside the scaled frame, in px: above it
+#: the top bar and padding, below it padding (the Review page also keeps its unscaled Next row). Inside the
+#: frame: ``FRAME_CHROME`` (padding and head, 90) and, on the Scoring page, a 52 px slot for the banners.
+VIEWPORTS = {"land": (1024, 768), "port": (768, 1024)}
+PAGE_ABOVE, PAGE_BELOW, NEXT_ROW, BANNER_SLOT = 56, 16, 60, 52
+#: A control is 44 px in the frame; below ``LEAST_TARGET`` px on screen it is a Must fix.
+TARGET, LEAST_TARGET = 44, 36
+
+
+def scale_at(device: str, bottom: int, page: str = "scoring") -> float:
+    """The scale the judge page gives a frame whose tile area ends ``bottom`` px down, on the smallest tablet of
+    ``device`` (what ``fitJudge`` in ``renderer.js`` computes)."""
+    width, height = VIEWPORTS[device]
+    room = height - PAGE_ABOVE - PAGE_BELOW - (NEXT_ROW if page == "review" else 0)
+    frame = FRAME_CHROME + bottom + (BANNER_SLOT if page == "scoring" else 0)
+    return min(width / SCREEN_W[device], room / frame)
+
+
+def scale_checks(layout: dict) -> list[dict]:
+    """A Must fix for each page and tablet where the lowest tile reaches so far down that the frame, scaled to the
+    smallest supported tablet, would show a 44 px control smaller than 36 px."""
+    found = []
+    for page in tiles.PAGES:
+        for device in VIEWPORTS:
+            arrangement = ((layout["layouts"].get(page) or {}).get(device)) or []
+            if not arrangement:
+                continue
+            lowest = max(arrangement, key=lambda t: t["y"] + t["h"])
+            bottom = tiles.REVIEW_HEIGHT[device] if page == "review" else lowest["y"] + lowest["h"]
+            scale = scale_at(device, bottom, page)
+            if TARGET * scale >= LEAST_TARGET:
+                continue
+            width, height = VIEWPORTS[device]
+            found.append(
+                {
+                    "level": "must",
+                    "text": (
+                        f"Too tall for a {width} by {height} px tablet: on the {tiles.PAGE_NAMES[page]} page, "
+                        f"{tiles.DEVICE_NAMES[device]}, the screen is shown at {round(scale * 100)}% there, "
+                        f"so a 44 px button is {round(TARGET * scale)} px. Move the lowest tile up or "
+                        f"make the page shorter (the bottom is at {bottom} px)."
+                    ),
+                    "sel": f"tile:{lowest['ref']}@{device}",
                 }
             )
     return found

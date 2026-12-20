@@ -1,5 +1,5 @@
 """What the judge pages and the designer's preview get as JSON: the stage's judge screen (blocks,
-groups, chips and arrangements) with its links filled, the grid's tables, the rules' side of every input (how it is entered, its fields and limits), the controls, the run
+groups, chips and arrangements) with its links filled, the tile tables, the rules' side of every input (how it is entered, its fields and limits), the controls, the run
 limit and, for a Line or Maze stage with a map, what the map holds as chips.
 
 ``build(stage, run)`` is the one function: ``run`` None draws the designer's preview (on the map the
@@ -9,7 +9,7 @@ designer picked, else the stage's first, if it has one); a judge page gets :func
     {"league": "line" | "maze", "entry": bool, "limit": seconds | None,
      "clock": {"input": the Time input the clock fills | None, "label": its name | ""},
      "screen": <rescue.judge.screen layout, linked: a block linked to an element type also names its input>,
-     "tiles": {"grid": {"cols", "rows": {device: n}}, "fixed": {id: {page, name, why, min, max, def}},
+     "tiles": {"grid": {"snap", "width", "height", "review_height": {device: px}}, "fixed": {id: {page, name, why, min, max, def}},
                "kinds": {kind: {min, max, def}},                        # rescue.judge.tiles
                "css": {"--rj-row": "56px", ...}},                      # rescue.judge.review_fit.css_vars: the sizes the renderer sets on .rj
      "inputs": {input id: {"label", "type", "enter", "rows", "fields": {key: {"label", "kind", "side",

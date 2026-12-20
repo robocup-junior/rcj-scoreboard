@@ -2,22 +2,21 @@
  * yet, the live preview (RCJJudge.Renderer in design mode) with an editing overlay on its grid, and
  * the inspector of the selected tile. Every page (Start, Scoring, Review and sign) has its own
  * arrangement per device (Tablet landscape, Tablet portrait, Phone); a change touches only the one
- * on show and always leaves it valid: inside the grid, no overlap, inside the limits of the tile.
+ * on show and always leaves it valid: inside the tile area, no overlap, inside the limits of the tile.
  *
  *   D.Grid.mount(el, api) -> { render(), destroy() }    (`api` as designer.js builds it)
  *
  * The overlay is drawn on top of the renderer's `.rj-grid` after each of its draws (`onRender`):
- * one `.jd-ot` per `.rj-tile`, placed with the same CSS grid lines, so a tile is dragged, resized
- * and focused without any pixel arithmetic beyond the size of one cell. Tiles move by pointer
- * (drag, corner handle) or keyboard (arrows, Shift + arrows, Delete); the palette places by drag or
- * Enter. Try it opens the page full screen in the real judge renderer (try mode). A change that would overlap is refused and nothing changes. */
+ * one `.jd-ot` per `.rj-tile`, at the same px. Tiles are free: they move and resize by pointer
+ * (drag, corner handle; snapped to 8 px, Alt = free, lined up with the edges near them) or keyboard
+ * (arrows, Shift + arrows 8 px, Delete); the palette places by drag or Enter. Pointer math is in
+ * reference px: the screen distance divided by the frame's scale. Try it opens the page full screen in the real judge renderer (try mode). A change that would overlap is refused and nothing changes. */
 (function () {
   "use strict";
   var D = (window.RCJDesigner = window.RCJDesigner || {});
   var L = D.Layouts;
-  var esc = D.BlocksUI.esc, PAGES = D.BlocksUI.PAGE, DEVICES = D.BlocksUI.DEVICE, clamp = L.clamp;
+  var esc = D.BlocksUI.esc, PAGES = D.BlocksUI.PAGE, DEVICES = D.BlocksUI.DEVICE, clamp = L.clamp, SNAP = L.SNAP, TOL = 4;
   var BADGE = { counter: "1,2,3", yesno: "Y/N", checkbox: "☐", list: "list", text: "Aa" };
-  var COLS = L.COLS;
 
   function mount(el, api) {
     var page = "scoring", device = window.innerWidth < 700 ? "phone" : "land", zoom = "fit", tryer = null;
@@ -29,7 +28,7 @@
 
     function info() { return api.data().bundle.tiles; }
     function arr() { return L.arrangement(api.doc(), page, device); }
-    function rows() { return (page === "review" ? info().grid.review_rows : info().grid.rows)[device]; }
+    function box() { return L.area(info().grid, page, device); }
     function readonly() { return api.readonly(); }
 
     function item(ref) {
@@ -114,7 +113,7 @@
       var ref = s.id, kind = ref[0], fixedInfo = kind === "f" ? info().fixed[ref.slice(2)] : null;
       body = D.Inspector.html({
         name: nameOf(ref), why: fixedInfo ? fixedInfo.why : "", locked: kind === "f", kind: kind, item: kind === "f" ? null : item(ref),
-        template: el.closest("[data-jd]").dataset.template, tile: t, lim: api.limits(ref), rows: rows(),
+        template: el.closest("[data-jd]").dataset.template, tile: t, lim: api.limits(ref), area: box(),
         pageName: PAGES[page], deviceName: DEVICES[device], error: error,
         library: api.library(),
         clock: !api.library() && /^f:(st|sc)_clock$/.test(ref) ? { inputs: api.data().time_inputs || [], current: ((api.doc().clock || {}).link || {}).input || "" } : null,
@@ -219,7 +218,7 @@
       if (grid.dataset.stacked || !a) return;
       var ov = document.createElement("div");
       ov.className = "jd-ov";
-      ov.innerHTML = '<div class="jd-cells">' + new Array(COLS * rows() + 1).join("<i></i>") + '</div><div class="jd-ots">' + a.map(otHtml).join("") + "</div>";
+      ov.innerHTML = '<div class="jd-guides"></div><div class="jd-ots">' + a.map(otHtml).join("") + "</div>";
       grid.appendChild(ov);
       markSelection();
       if (pendingFocus) {
@@ -229,12 +228,12 @@
       }
     }
 
-    function place(t) { return "grid-column:" + (t.x + 1) + " / span " + t.w + ";grid-row:" + (t.y + 1) + " / span " + t.h; }
+    function place(t) { return "left:" + t.x + "px;top:" + t.y + "px;width:" + t.w + "px;height:" + t.h + "px"; }
 
     function otHtml(t) {
       var lock = t.ref[0] === "f", name = tileName(t.ref), b = t.ref[0] === "b" ? item(t.ref) : null, warn = b && b.kind !== "text" && b.kind !== "button" && !b.link && !api.library();
       return '<div class="jd-ot' + (lock ? " lock" : "") + (warn ? " warn" : "") + '" data-ref="' + esc(t.ref) + '" style="' + place(t) + '" tabindex="0" role="group" aria-label="'
-        + esc(name) + (lock ? ", locked" : "") + ", column " + (t.x + 1) + ", row " + (t.y + 1) + ", " + t.w + " by " + t.h + '. Arrows move, Shift and arrows resize.">'
+        + esc(name) + (lock ? ", locked" : "") + ", " + t.x + " px from the left, " + t.y + " px from the top, " + t.w + " by " + t.h + ' px. Arrows move, Shift and arrows resize.">'
         + '<span class="jd-ttag">' + (lock ? "🔒 " : "") + esc(name) + (warn ? " · Not linked" : "") + "</span>"
         + (lock ? "" : '<button type="button" class="jd-rm" data-rm aria-label="Remove ' + esc(name) + ' from this screen">✕</button>')
         + (t.ref === L.STRIP ? "" : '<i class="jd-rh" data-rh></i>') + "</div>";
@@ -245,17 +244,25 @@
       preview.querySelectorAll(".jd-ot").forEach(function (n) { n.classList.toggle("is-selected", !!s && s.t === "tile" && s.id === n.dataset.ref); });
     }
 
-    // The size of one cell step on screen (the grid may be scaled): read off the cells themselves.
+    // The frame's scale on screen (the renderer scales it) and where its tile area starts: read off the grid box.
     function geometry() {
-      var cells = preview.querySelectorAll(".jd-cells > i");
-      if (cells.length < COLS + 1) return null;
-      var c0 = cells[0].getBoundingClientRect(), c1 = cells[1].getBoundingClientRect(), c12 = cells[COLS].getBoundingClientRect(), box = cells[0].parentNode.getBoundingClientRect();
-      return { left: c0.left, top: c0.top, sx: c1.left - c0.left, sy: c12.top - c0.top, box: box };
+      var grid = preview.querySelector(".rj-grid");
+      if (!grid || !grid.offsetWidth) return null;
+      var r = grid.getBoundingClientRect();
+      return { left: r.left, top: r.top, scale: r.width / grid.offsetWidth };
     }
 
-    function cellAt(g, x, y) {
-      if (!g || x < g.box.left || x > g.box.right || y < g.box.top || y > g.box.bottom) return null;
-      return { col: clamp(Math.floor((x - g.left) / g.sx), 0, COLS - 1), row: clamp(Math.floor((y - g.top) / g.sy), 0, rows() - 1) };
+    // The pointer in reference px inside the tile area; null when it is outside.
+    function pointAt(g, x, y) {
+      var b = box(), px = (x - g.left) / g.scale, py = (y - g.top) / g.scale;
+      return g && px >= 0 && py >= 0 && px <= b.w && py <= b.h ? { x: px, y: py } : null;
+    }
+
+    // The alignment guides: one line per edge a dragged tile lines up with.
+    function guides(list) {
+      var n = preview.querySelector(".jd-guides");
+      if (!n) return;
+      n.innerHTML = list ? (list.x || []).map(function (v) { return '<i class="jd-gx" style="left:' + v + 'px"></i>'; }).concat((list.y || []).map(function (v) { return '<i class="jd-gy" style="top:' + v + 'px"></i>'; })).join("") : "";
     }
 
     function lines(on) {
@@ -268,7 +275,7 @@
     function refuse(text) { error = text; api.say(text); renderInspector(); }
 
     function limitText(ref, lim) {
-      return tileName(ref) + " can be " + lim.min[0] + " to " + lim.max[0] + " columns wide and " + lim.min[1] + " to " + lim.max[1] + " rows tall.";
+      return tileName(ref) + " can be " + lim.min[0] + " to " + lim.max[0] + " px wide and " + lim.min[1] + " to " + lim.max[1] + " px tall.";
     }
 
     // Try a new rectangle for the tile `ref`; true when it was applied.
@@ -276,9 +283,9 @@
       var a = arr(), t = a && L.find(a, ref), lim = api.limits(ref);
       if (!t || readonly()) { if (readonly()) refuse("This tournament is archived: nothing can be changed."); return false; }
       if (c.w < lim.min[0] || c.w > lim.max[0] || c.h < lim.min[1] || c.h > lim.max[1]) { refuse(limitText(ref, lim)); return false; }
-      if (c.x < 0 || c.y < 0 || c.x + c.w > COLS || c.y + c.h > rows()) { refuse("That is outside the grid."); return false; }
+      if (c.x < 0 || c.y < 0 || c.x + c.w > box().w || c.y + c.h > box().h) { refuse("That is outside the tile area."); return false; }
       if (ref === L.STRIP) { refuse("The Stretches tile stays right below the clock. Move or resize the clock instead."); return false; }
-      if (L.blockedMove(a, ref, c, rows())) { refuse("Another tile is in the way. Nothing changed."); return false; }
+      if (L.blockedMove(a, ref, c, box())) { refuse("Another tile is in the way. Nothing changed."); return false; }
       error = "";
       pendingFocus = ref;
       return api.commit(label + " " + nameOf(ref), function () { var arr2 = arr(), t2 = L.find(arr2, ref); t2.x = c.x; t2.y = c.y; t2.w = c.w; t2.h = c.h; L.pinStretches(arr2); });
@@ -286,8 +293,8 @@
 
     function nudge(ref, dx, dy, resize) {
       var t = L.find(arr(), ref), c = { x: t.x, y: t.y, w: t.w, h: t.h };
-      if (resize) { c.w += dx; c.h += dy; } else { c.x += dx; c.y += dy; }
-      if (setRect(ref, c, resize ? "Resize" : "Move")) api.say(tileName(ref) + ", column " + (c.x + 1) + ", row " + (c.y + 1) + ", " + c.w + " by " + c.h + ".");
+      if (resize) { c.w += dx * SNAP; c.h += dy * SNAP; } else { c.x += dx * SNAP; c.y += dy * SNAP; }
+      if (setRect(ref, c, resize ? "Resize" : "Move")) api.say(tileName(ref) + ", " + c.x + " px from the left, " + c.y + " px from the top, " + c.w + " by " + c.h + " px.");
     }
 
     function removeTile(ref) {
@@ -304,14 +311,14 @@
       api.say(name + " is no longer on this screen. " + (ref[0] === "g" ? "Its blocks are still in the group." : "It is still a block."));
     }
 
-    // A new tile of `ref` on the arrangement on show: at `at` ({col, row}) or in the first free spot.
+    // A new tile of `ref` on the arrangement on show: at `at` ({x, y} in px) or in the first free spot.
     function placeRef(ref, at) {
       var a = arr(), lim = api.limits(ref), c;
       if (readonly()) return refuse("This tournament is archived: nothing can be changed.");
       if (!a) return refuse("This device has no arrangement yet. Copy from tablet landscape first.");
       if (L.find(a, ref)) return refuse(nameOf(ref) + " is on this arrangement already. Remove its tile to place it again.");
-      c = at ? dropRect(a, lim, at) : L.spot(a, lim, rows());
-      if (!c || c.bad) return refuse(at ? "That spot is taken. Drop it on free cells." : "There is no free room on this grid. Remove or shrink a tile first.");
+      c = at ? dropRect(a, lim, at) : L.spot(a, lim, box());
+      if (!c || c.bad) return refuse(at ? "That spot is taken. Drop it on free space." : "There is no free room on this page. Remove or shrink a tile first.");
       error = "";
       api.commit("Place " + nameOf(ref), function () { arr().push({ ref: ref, x: c.x, y: c.y, w: c.w, h: c.h }); });
       pendingFocus = ref;
@@ -319,12 +326,12 @@
       api.say(tileName(ref) + " placed on " + PAGES[page] + ", " + DEVICES[device] + ".");
     }
 
-    // Where a dropped palette chip goes: its default size at the cell, else its smallest.
+    // Where a dropped palette chip goes: its default size at the point (snapped to 8 px), else its smallest.
     function dropRect(a, lim, at) {
-      var w = lim.def[0], h = lim.def[1], c = { x: clamp(at.col, 0, COLS - w), y: clamp(at.row, 0, rows() - h), w: w, h: h };
-      if (!L.blocked(a, c, rows())) return c;
-      c = { x: clamp(at.col, 0, COLS - lim.min[0]), y: clamp(at.row, 0, rows() - lim.min[1]), w: lim.min[0], h: lim.min[1] };
-      if (!L.blocked(a, c, rows())) return c;
+      var b = box(), x = L.snap(at.x), y = L.snap(at.y), c = { x: clamp(x, 0, b.w - lim.def[0]), y: clamp(y, 0, b.h - lim.def[1]), w: lim.def[0], h: lim.def[1] };
+      if (!L.blocked(a, c, b)) return c;
+      c = { x: clamp(x, 0, b.w - lim.min[0]), y: clamp(y, 0, b.h - lim.min[1]), w: lim.min[0], h: lim.min[1] };
+      if (!L.blocked(a, c, b)) return c;
       c.bad = true;
       return c;
     }
@@ -332,7 +339,7 @@
     function copyFromLand() {
       var land = L.arrangement(api.doc(), page, "land");
       if (readonly() || device === "land" || !land) return;
-      var result = L.reflowWithStretches(land, device, rows(), function (ref) { return api.limits(ref); });
+      var result = L.reflowWithStretches(land, box(), function (ref) { return api.limits(ref); }, device === "phone");
       api.commit("Copy " + PAGES[page] + " from tablet landscape to " + DEVICES[device].toLowerCase(), function () { api.doc().layouts[page][device] = result.tiles; });
       error = "";
       api.say("Copied the tablet landscape arrangement into " + DEVICES[device] + "." + (result.left.length ? " No room for " + result.left.map(nameOf).join(", ") + "." : ""));
@@ -346,7 +353,7 @@
       var ref = ot.dataset.ref, t = L.find(arr(), ref), g = geometry();
       if (!t || !g || readonly() || ref === L.STRIP) { api.select({ t: "tile", id: ref }); return; } // the Stretches tile follows the clock
       api.select({ t: "tile", id: ref });
-      drag = { ref: ref, rh: !!e.target.closest("[data-rh]"), sx: e.clientX, sy: e.clientY, o: { x: t.x, y: t.y, w: t.w, h: t.h }, g: g, moved: false, el: ot, cand: null, bad: false, id: e.pointerId };
+      drag = { ref: ref, rh: !!e.target.closest("[data-rh]"), sx: e.clientX, sy: e.clientY, o: { x: t.x, y: t.y, w: t.w, h: t.h }, g: g, edges: L.edges(arr(), [ref, L.STRIP], box()), moved: false, el: ot, cand: null, bad: false, id: e.pointerId };
       ot.setPointerCapture(e.pointerId);
       ot.focus({ preventScroll: true });
       e.preventDefault();
@@ -357,14 +364,24 @@
       if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 4) return;
       drag.moved = true;
       lines(true);
-      var o = drag.o, lim = api.limits(drag.ref), dx = Math.round((e.clientX - drag.sx) / drag.g.sx), dy = Math.round((e.clientY - drag.sy) / drag.g.sy), c;
+      var o = drag.o, lim = api.limits(drag.ref), b = box(), free = e.altKey, c, mx, my;
+      var dx = Math.round((e.clientX - drag.sx) / drag.g.scale), dy = Math.round((e.clientY - drag.sy) / drag.g.scale), at = free ? Math.round : L.snap;
       if (drag.rh) {
-        c = { x: o.x, y: o.y, w: clamp(o.w + dx, lim.min[0], Math.min(lim.max[0], COLS - o.x)), h: clamp(o.h + dy, lim.min[1], Math.min(lim.max[1], rows() - o.y)) };
+        c = { x: o.x, y: o.y, w: o.w + dx, h: o.h + dy };
+        mx = free ? { a: o.x, len: c.w } : L.magnet(o.x, c.w, drag.edges.x, true, TOL);
+        my = free ? { a: o.y, len: c.h } : L.magnet(o.y, c.h, drag.edges.y, true, TOL);
+        c.w = clamp(mx.guide != null ? mx.len : at(c.w), lim.min[0], Math.min(lim.max[0], b.w - o.x));
+        c.h = clamp(my.guide != null ? my.len : at(c.h), lim.min[1], Math.min(lim.max[1], b.h - o.y));
       } else {
-        c = { w: o.w, h: o.h, x: clamp(o.x + dx, 0, COLS - o.w), y: clamp(o.y + dy, 0, rows() - o.h) };
+        c = { x: o.x + dx, y: o.y + dy, w: o.w, h: o.h };
+        mx = free ? { a: c.x, guide: null } : L.magnet(c.x, c.w, drag.edges.x, false, TOL);
+        my = free ? { a: c.y, guide: null } : L.magnet(c.y, c.h, drag.edges.y, false, TOL);
+        c.x = clamp(mx.guide != null ? mx.a : at(c.x), 0, b.w - o.w);
+        c.y = clamp(my.guide != null ? my.a : at(c.y), 0, b.h - o.h);
       }
+      guides({ x: mx.guide != null ? [mx.guide] : [], y: my.guide != null ? [my.guide] : [] });
       drag.cand = c;
-      drag.bad = L.blockedMove(arr(), drag.ref, c, rows());
+      drag.bad = L.blockedMove(arr(), drag.ref, c, b);
       drag.el.style.cssText = place(c);
       drag.el.classList.add("drag");
       drag.el.classList.toggle("bad", drag.bad);
@@ -375,6 +392,7 @@
       var d = drag, o = d.o;
       drag = null;
       lines(false);
+      guides(null);
       d.el.classList.remove("drag", "bad");
       if (d.moved && d.cand && !d.bad && (d.cand.x !== o.x || d.cand.y !== o.y || d.cand.w !== o.w || d.cand.h !== o.h) && e.type === "pointerup") {
         setRect(d.ref, d.cand, d.rh ? "Resize" : "Move");
@@ -390,7 +408,7 @@
     function onPalDown(e) {
       var c = e.target.closest("[data-pal]");
       if (!c || e.button > 0) return;
-      pdrag = { ref: c.dataset.pal, sx: e.clientX, sy: e.clientY, moved: false, chip: c, cell: null, id: e.pointerId };
+      pdrag = { ref: c.dataset.pal, sx: e.clientX, sy: e.clientY, moved: false, chip: c, at: null, id: e.pointerId };
       document.addEventListener("pointermove", onPalMove);
       document.addEventListener("pointerup", onPalUp);
       document.addEventListener("pointercancel", onPalUp);
@@ -418,8 +436,8 @@
       pdrag.ghost.style.left = e.clientX + 10 + "px";
       pdrag.ghost.style.top = e.clientY + 6 + "px";
       lines(true);
-      var at = cellAt(geometry(), e.clientX, e.clientY), a = arr();
-      pdrag.cell = at;
+      var g = geometry(), at = g && pointAt(g, e.clientX, e.clientY), a = arr();
+      pdrag.at = at;
       pdrag.rect = at && a ? dropRect(a, api.limits(pdrag.ref), at) : null;
       if (at && a && L.find(a, pdrag.ref)) pdrag.rect = Object.assign({}, pdrag.rect, { bad: true });
       ghostTile(pdrag.rect);
@@ -439,7 +457,7 @@
       if (!d.moved) return; // a click: the click handler places it in the first free spot
       swallow = true;
       setTimeout(function () { swallow = false; }, 0);
-      if (d.cell && e.type === "pointerup") placeRef(d.ref, d.cell);
+      if (d.at && e.type === "pointerup") placeRef(d.ref, d.at);
     }
 
     // --- keyboard and clicks -----------------------------------------------------------------------
@@ -573,10 +591,10 @@
         var s = api.sel(), t = L.find(arr() || [], s && s.id), lim = t && api.limits(s.id), c;
         if (!t) return;
         c = Object.assign({ x: t.x, y: t.y, w: t.w, h: t.h }, patch);
-        c.w = clamp(c.w, lim.min[0], lim.max[0]);
-        c.h = clamp(c.h, lim.min[1], lim.max[1]);
-        c.x = clamp(c.x, 0, COLS - c.w);
-        c.y = clamp(c.y, 0, rows() - c.h);
+        c.w = clamp(c.w, lim.min[0], Math.min(lim.max[0], box().w));
+        c.h = clamp(c.h, lim.min[1], Math.min(lim.max[1], box().h));
+        c.x = clamp(c.x, 0, box().w - c.w);
+        c.y = clamp(c.y, 0, box().h - c.h);
         if (!setRect(s.id, c, c.w !== t.w || c.h !== t.h ? "Resize" : "Move")) renderInspector();
       },
       clock: function (id) {

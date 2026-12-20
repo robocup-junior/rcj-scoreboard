@@ -133,7 +133,7 @@ def test_a_score_action_in_a_flow_goes_to_the_rule_set_and_asks_for_a_re_score(c
     assert rules.current_version() != version
     stored = RescueJudgeScreen.objects.get(stage=stage).layout
     assert (
-        stored["version"] == 3
+        stored["version"] == 4
         and stored["flows"]["sc_stretch"] == body["layout"]["flows"]["sc_stretch"]
     )
 
@@ -387,7 +387,9 @@ def test_an_empty_screen_takes_a_new_group_a_block_in_it_and_a_chip_for_an_eleme
     layout["groups"].append(
         {"id": "grp_1", "label": "Extras", "members": ["blk_1"], "repeat": "once", "show": "always"}
     )
-    layout["layouts"]["scoring"]["land"].append({"ref": "g:grp_1", "x": 8, "y": 2, "w": 4, "h": 2})
+    layout["layouts"]["scoring"]["land"].append(
+        {"ref": "g:grp_1", "x": 683, "y": 128, "w": 328, "h": 120}
+    )
     layout["chips"] = [{"id": "chip_1", "label": types[0]["title"], "link": types[0]["link"]}]
     resp = post_json(client, stage, save_body(design, layout=layout))
     assert resp.status_code == 200
@@ -430,13 +432,13 @@ def test_a_new_question_is_per_round_when_its_block_is_in_a_group_repeated_per_s
 def test_a_moved_tile_is_saved(client):
     stage = _run_stage()
     body = save_body(opened(client, stage))
-    tile(body, "f:sc_clock", "phone").update(x=3, w=9)  # the free part of the phone's top row
+    tile(body, "f:sc_clock", "phone").update(x=134, w=248)  # the free part of the phone's top row
     assert post_json(client, stage, body).status_code == 200
     stored = RescueJudgeScreen.objects.get(stage=stage).layout["layouts"]["scoring"]["phone"]
     by_ref = {t["ref"]: t for t in stored}
-    assert (by_ref["f:sc_clock"]["x"], by_ref["f:sc_clock"]["w"]) == (3, 9)
+    assert (by_ref["f:sc_clock"]["x"], by_ref["f:sc_clock"]["w"]) == (134, 248)
     # the Stretches tile is not the organizer's to place: it follows the clock, right below it and as wide
-    below = {"x": 3, "y": by_ref["f:sc_clock"]["y"] + by_ref["f:sc_clock"]["h"], "w": 9}
+    below = {"x": 134, "y": by_ref["f:sc_clock"]["y"] + by_ref["f:sc_clock"]["h"] + 8, "w": 248}
     assert {k: by_ref["f:sc_stretches"][k] for k in below} == below
 
 

@@ -378,6 +378,7 @@ class LibraryDataView(SiteAdminRequiredMixin, View):
         if rules is not None:
             targets = screen.Targets.of(rules.definition, rules.effective_layout(), league=league)
             must += review_fit.checks(screen.link(layout, targets), targets, [])
+        must += review_fit.scale_checks(layout)
         if problem := next((c for c in must if c["level"] == "must"), None):
             raise Refused(problem["text"] + f" Fix it before {doing}.")
         if _score_actions(layout, rules_for(row, form.data)) != _score_actions(

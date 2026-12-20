@@ -1,28 +1,72 @@
-"""The grid of the judge screen (version 2): its size per device, the fixed tiles of each page, the
-size limits of every kind of tile and the check of a screen's arrangements.
+"""The arrangement of the judge screen (version 4): the size of each device's screen, the fixed tiles of each
+page, the size limits of every kind of tile and the check of a screen's arrangements.
 
 A page has one arrangement per device (``land``, ``port``, ``phone``): a list of tiles
-``{"ref", "x", "y", "w", "h"}`` on a 12-column grid. ``ref`` is ``f:<fixed id>``, ``b:<block id>``
-or ``g:<group id>``. Limits are ``[w, h]``; the browser reads the same tables from
-``bundle["tiles"]`` (:func:`bundle_part`).
+``{"ref", "x", "y", "w", "h"}`` in pixels of the device's reference screen, the origin at the top left of its
+tile area. ``ref`` is ``f:<fixed id>``, ``b:<block id>`` or ``g:<group id>``. Limits are ``[w, h]`` in
+pixels; the browser reads the same tables from ``bundle["tiles"]`` (:func:`bundle_part`). A version 3
+screen placed tiles on a 12-column grid of 56 px rows; :func:`cell_rect` says where a cell lies in pixels
+and :func:`rescue.judge.layouts.cells_to_px` converts such an arrangement.
 """
 
 from __future__ import annotations
 
+#: The width of each device's tile area, px (the screen's width less its padding: ``review_fit.SCREEN``).
+WIDTH = {"land": 1016, "port": 760, "phone": 382}
+#: The height of the tile area of the Start and Scoring pages, px.
+HEIGHT = {"land": 760, "port": 1144, "phone": 1784}
+#: The height of the Review page's scoring zone, one device screen (D134): what the judge sees above the fold
+#: with the page's header and the Next button. A phone may scroll, so it keeps the full height. The signing
+#: section below the fold is not a tile and is not placed.
+REVIEW_HEIGHT = {"land": 568, "port": 888, "phone": 1784}
+#: Editing snaps to this many px (Alt: free).
+SNAP = 8
+#: The gap between grid cells in a version 3 screen, and the height of a row of it.
+GAP, ROW = 8, 56
 COLS = 12
-#: Rows of the grid per device.
-ROWS = {"land": 12, "port": 18, "phone": 28}
-#: Rows of the Review page's scoring zone, one device screen (D134): what the judge sees above the fold
-#: with the page's header and the Next button. A phone may scroll, so it keeps the full height. The
-#: signing section below the fold is not a tile and is not placed.
-REVIEW_ROWS = {"land": 8, "port": 14, "phone": 28}
-DEVICES = tuple(ROWS)
+DEVICES = tuple(WIDTH)
 PAGES = ("start", "scoring", "review")
 DEVICE_NAMES = {"land": "Tablet landscape", "port": "Tablet portrait", "phone": "Phone"}
 PAGE_NAMES = {"start": "Start", "scoring": "Scoring", "review": "Review and sign"}
 
-#: The tiles every arrangement of a page holds exactly once; they can move and resize, never go.
-FIXED = {
+
+def _col(device: str) -> float:
+    return (WIDTH[device] - (COLS - 1) * GAP) / COLS
+
+
+def cell_rect(device: str, x: int, y: int, w: int, h: int) -> dict:
+    """Where the cells ``x, y, w, h`` of a version 3 grid lie on ``device``, in px."""
+    col = _col(device)
+    return {
+        "x": round(x * (col + GAP)),
+        "y": y * (ROW + GAP),
+        "w": round(w * col + (w - 1) * GAP),
+        "h": h * ROW + (h - 1) * GAP,
+    }
+
+
+def wpx(cells: int) -> int:
+    """A width of ``cells`` columns of the landscape grid, rounded down to the 8 px snap (the limits' unit)."""
+    return (cells * (WIDTH["land"] + GAP) // COLS - GAP) // SNAP * SNAP
+
+
+def hpx(cells: int) -> int:
+    return 64 * cells - 8
+
+
+#: The heading of a group drawn once per stretch or per tile, with the gap below it, px.
+HEADING = ROW + GAP
+
+
+def height_of(page: str, device: str) -> int:
+    """The height of the tile area of ``page`` on ``device``."""
+    return (REVIEW_HEIGHT if page == "review" else HEIGHT)[device]
+
+
+#: The tiles every arrangement of a page holds exactly once; they can move and resize, never go. Limits
+#: are written in cells (a width of 3 is 3 columns, a height of 2 is 2 rows of the version 3 grid) and
+#: turned into px below.
+_FIXED_CELLS = {
     "st_clock": {
         "page": "start",
         "name": "Run clock",
@@ -86,20 +130,20 @@ FIXED = {
         "why": "Lists what was entered, in the order of the Scoring page, each group with an Edit button. It lists in columns where it is wide and scrolls inside itself when a map holds more than fits.",
         "min": [4, 5],
         "max": [12, 12],
-        "def": [8, 8],
+        "def": [8, 9],
     },
     "rv_score": {
         "page": "review",
         "name": "Score and breakdown",
         "why": "The server's number and its breakdown, shown to the judge before anyone signs.",
         "min": [4, 4],
-        "max": [12, 8],
-        "def": [4, 8],
+        "max": [12, 9],
+        "def": [4, 9],
     },
 }
 
-#: The limits of a block's tile by its kind.
-KINDS = {
+#: The limits of a block's tile by its kind, in cells.
+_KINDS_CELLS = {
     "counter": {"min": [3, 2], "max": [12, 4], "def": [4, 3]},
     "yesno": {"min": [3, 2], "max": [12, 4], "def": [4, 2]},
     "list": {"min": [3, 3], "max": [12, 6], "def": [4, 4]},
@@ -109,9 +153,16 @@ KINDS = {
 }
 
 
-def rows_of(page: str, device: str) -> int:
-    """The rows of the grid of ``page`` on ``device``."""
-    return (REVIEW_ROWS if page == "review" else ROWS)[device]
+def _px(lim: dict) -> dict:
+    """``lim`` (``min``, ``max``, ``def`` in cells) in px; the other keys stay."""
+    return {
+        **{k: v for k, v in lim.items() if k not in ("min", "max", "def")},
+        **{k: [wpx(lim[k][0]), hpx(lim[k][1])] for k in ("min", "max", "def")},
+    }
+
+
+FIXED = {ident: _px(f) for ident, f in _FIXED_CELLS.items()}
+KINDS = {kind: _px(lim) for kind, lim in _KINDS_CELLS.items()}
 
 
 def fixed_of(page: str, stretches: bool = False) -> list[str]:
@@ -124,38 +175,70 @@ def fixed_of(page: str, stretches: bool = False) -> list[str]:
     ]
 
 
-def group_limits(group: dict, kinds: dict[str, str], repeat: str | None = None) -> dict:
-    """The limits of a group's tile: tall enough for every member at its smallest (``kinds``: block
+def group_limits_cells(group: dict, kinds: dict[str, str], repeat: str | None = None) -> dict:
+    """The limits of a group's tile in cells: tall enough for every member at its smallest (``kinds``: block
     id -> kind), plus a row for the heading of a group the Run flow draws once per stretch or per tile
     (``repeat``: :func:`rescue.judge.flows.repeat_of`)."""
     height = 1 if repeat in ("stretch", "tile") else 0
-    height += sum(KINDS[kinds[m]]["min"][1] for m in group.get("members", []) if m in kinds)
+    height += sum(_KINDS_CELLS[kinds[m]]["min"][1] for m in group.get("members", []) if m in kinds)
     height = min(max(height, 2), 12)
     return {"min": [3, height], "max": [12, 12], "def": [4, height]}
+
+
+def group_limits(group: dict, kinds: dict[str, str], repeat: str | None = None) -> dict:
+    """The limits of a group's tile in px: as wide as its widest member needs at least, and tall enough for the
+    members one above the other at their least height with a gap between, plus the heading of a group the Run
+    flow draws once per stretch or per tile (``repeat``); the blocks flow in rows when the tile is wider."""
+    members = [KINDS[kinds[m]] for m in group.get("members", []) if m in kinds]
+    height = HEADING if repeat in ("stretch", "tile") else 0
+    height += sum(k["min"][1] for k in members) + GAP * max(len(members) - 1, 0)
+    height = min(max(height, hpx(2)), HEIGHT["land"])
+    width = max([wpx(3), *(k["min"][0] for k in members)])
+    return {
+        "min": [width, height],
+        "max": [WIDTH["land"], HEIGHT["land"]],
+        "def": [max(width, wpx(4)), height],
+    }
+
+
+def _limits(ref: str, blocks, groups, repeats, fixed, kinds, group_limits_of) -> dict | None:
+    kind, _, ident = ref.partition(":")
+    if kind == "f":
+        return fixed.get(ident)
+    if kind == "b":
+        block = next((b for b in blocks if b["id"] == ident), None)
+        return kinds[block["kind"]] if block else None
+    if kind == "g":
+        group = next((g for g in groups if g["id"] == ident), None)
+        kind_of = {b["id"]: b["kind"] for b in blocks}
+        return group_limits_of(group, kind_of, (repeats or {}).get(ident)) if group else None
+    return None
 
 
 def limits(
     ref: str, blocks: list[dict], groups: list[dict], repeats: dict | None = None
 ) -> dict | None:
-    """The limits of the tile ``ref`` (None when it names nothing); ``repeats``: group id -> how
+    """The limits of the tile ``ref`` in px (None when it names nothing); ``repeats``: group id -> how
     often the Run flow draws it."""
-    kind, _, ident = ref.partition(":")
-    if kind == "f":
-        return FIXED.get(ident)
-    if kind == "b":
-        block = next((b for b in blocks if b["id"] == ident), None)
-        return KINDS[block["kind"]] if block else None
-    if kind == "g":
-        group = next((g for g in groups if g["id"] == ident), None)
-        kinds = {b["id"]: b["kind"] for b in blocks}
-        return group_limits(group, kinds, (repeats or {}).get(ident)) if group else None
-    return None
+    return _limits(ref, blocks, groups, repeats, FIXED, KINDS, group_limits)
+
+
+def limits_cells(
+    ref: str, blocks: list[dict], groups: list[dict], repeats: dict | None = None
+) -> dict | None:
+    """:func:`limits` in cells (the default arrangement of a version 1 screen is laid out on the grid)."""
+    return _limits(ref, blocks, groups, repeats, _FIXED_CELLS, _KINDS_CELLS, group_limits_cells)
 
 
 def bundle_part() -> dict:
     """What the browser reads as ``bundle["tiles"]``."""
     return {
-        "grid": {"cols": COLS, "rows": dict(ROWS), "review_rows": dict(REVIEW_ROWS)},
+        "grid": {
+            "snap": SNAP,
+            "width": dict(WIDTH),
+            "height": dict(HEIGHT),
+            "review_height": dict(REVIEW_HEIGHT),
+        },
         "fixed": FIXED,
         "kinds": KINDS,
     }
@@ -246,9 +329,9 @@ def _check_arrangement(
         else:
             return f"The {where} places “{ref}”, which does not exist."
         if t["x"] < 0 or t["y"] < 0 or t["w"] < 1 or t["h"] < 1:
-            return f"The tile “{ref}” of the {where} is outside the grid."
-        if t["x"] + t["w"] > COLS or t["y"] + t["h"] > rows_of(page, device):
-            return f"The tile “{ref}” of the {where} is outside the grid."
+            return f"The tile “{ref}” of the {where} is outside the screen."
+        if t["x"] + t["w"] > WIDTH[device] or t["y"] + t["h"] > height_of(page, device):
+            return f"The tile “{ref}” of the {where} is outside the screen."
         lim = limits(ref, blocks, groups, repeats)
         if not sizes:  # the shape only: what a tile may measure depends on the Run flow
             placed.append(t)
@@ -260,8 +343,7 @@ def _check_arrangement(
                 "tile": " because it repeats per tile",
             }.get((repeats or {}).get(ident), "")
             return (
-                f"The group “{label}” needs at least {lim['min'][1]} rows{because} "
-                f"(on the {where})."
+                f"The group “{label}” needs at least {lim['min'][1]} px{because} (on the {where})."
             )
         if (
             not lim["min"][0] <= t["w"] <= lim["max"][0]
@@ -269,8 +351,8 @@ def _check_arrangement(
         ):
             return (
                 f"The tile “{ref}” of the {where} is {t['w']} by {t['h']}; it can be "
-                f"{lim['min'][0]} to {lim['max'][0]} columns wide and "
-                f"{lim['min'][1]} to {lim['max'][1]} rows tall."
+                f"{lim['min'][0]} to {lim['max'][0]} px wide and "
+                f"{lim['min'][1]} to {lim['max'][1]} px tall."
             )
         for other in placed:
             if overlap(t, other):

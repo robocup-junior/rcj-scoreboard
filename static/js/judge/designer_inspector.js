@@ -10,7 +10,7 @@
   var KIND = { checkbox: "Checkbox", counter: "Counter", yesno: "Yes/No question", text: "Instruction text", list: "List of victims" };
 
   function num(label, f, value, min, max) {
-    return '<label class="jd-num-f"><span>' + label + '</span><input class="form-control jd-num" type="number" inputmode="numeric" data-f="' + f + '" value="' + value
+    return '<label class="jd-num-f"><span>' + label + '</span><input class="form-control jd-num" type="number" inputmode="numeric" step="8" data-f="' + f + '" value="' + value
       + '" min="' + min + '" max="' + max + '"></label>';
   }
 
@@ -19,7 +19,7 @@
     return item.origin === "stage" ? pill("Added in this stage", "accent") : pill("From template" + (template ? " " + template : ""));
   }
 
-  // ctx: {name, why, locked, kind: "f"|"b"|"g", item, template, tile: {x,y,w,h}, lim, rows, device, pageName, deviceName, error}
+  // ctx: {name, why, locked, kind: "f"|"b"|"g", item, template, tile: {x,y,w,h}, lim, area, device, pageName, deviceName, error}
   function html(ctx) {
     var t = ctx.tile, lim = ctx.lim, pills, out;
     if (ctx.kind === "f") pills = pill("Locked tile", "mute");
@@ -31,12 +31,12 @@
       out += "<p>" + esc(ctx.why) + '</p><p class="jd-hint">Locked: it cannot be removed. It can be moved and resized within the limits below.</p>';
     }
     if (ctx.clock) out += clockField(ctx.clock);
-    out += '<div class="jd-ro">Columns <b>' + (t.x + 1) + "–" + (t.x + t.w) + "</b> · rows <b>" + (t.y + 1) + "–" + (t.y + t.h) + "</b> · " + t.w + " × " + t.h + "</div>"
-      + '<div class="jd-ro">Width ' + lim.min[0] + "–" + lim.max[0] + " columns · height " + lim.min[1] + "–" + lim.max[1] + " rows</div>"
+    out += '<div class="jd-ro">From the left <b>' + t.x + "</b> px · from the top <b>" + t.y + "</b> px · <b>" + t.w + " × " + t.h + "</b> px</div>"
+      + '<div class="jd-ro">Width ' + lim.min[0] + "–" + lim.max[0] + " px · height " + lim.min[1] + "–" + lim.max[1] + " px</div>"
       + '<p class="jd-hint">This arrangement is for ' + esc(ctx.pageName) + " · " + esc(ctx.deviceName) + " only.</p>"
       + "<h4>Size and place</h4>"
-      + '<div class="jd-nums">' + num("Width", "w", t.w, lim.min[0], lim.max[0]) + num("Height", "h", t.h, lim.min[1], lim.max[1])
-      + num("Column", "x", t.x + 1, 1, 12) + num("Row", "y", t.y + 1, 1, ctx.rows) + "</div>"
+      + '<div class="jd-nums">' + num("Width (px)", "w", t.w, lim.min[0], Math.min(lim.max[0], ctx.area.w)) + num("Height (px)", "h", t.h, lim.min[1], Math.min(lim.max[1], ctx.area.h))
+      + num("Left (px)", "x", t.x, 0, ctx.area.w - t.w) + num("Top (px)", "y", t.y, 0, ctx.area.h - t.h) + "</div>"
       + (ctx.error ? '<div class="jd-err" role="alert">' + esc(ctx.error) + "</div>" : "")
       + '<p class="jd-hint">Keyboard: <kbd>←↑↓→</kbd> move the tile, <kbd>Shift</kbd> + arrows resize it' + (ctx.locked ? "" : ", <kbd>Delete</kbd> removes it") + ".</p>";
     if (!ctx.locked) {
@@ -69,7 +69,7 @@
       if (f === "clock") { hooks.clock(e.target.value); return; }
       var v = parseInt(e.target.value, 10);
       if (isNaN(v)) { hooks.refresh(); return; }
-      hooks.rect(f === "x" || f === "y" ? { [f]: v - 1 } : { [f]: v });
+      hooks.rect({ [f]: v });
     });
     root.addEventListener("click", function (e) {
       var b = e.target.closest("[data-act]");

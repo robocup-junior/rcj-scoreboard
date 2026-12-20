@@ -333,6 +333,7 @@ def state(stage, draft: dict | None = None, map_pk: int | None = None) -> dict:
         "rule_targets": rule_targets(targets),
         "checks": checks(built["screen"], targets, built["league"])
         + review_checks(stage, built["screen"], targets)
+        + review_fit.scale_checks(built["screen"])
         + _others_note(stage, built["screen"], targets, built["score_rules"])
         + (draft or {}).get("blocked", []),
         "facts_info": facts_info(built),
@@ -358,7 +359,8 @@ def library_state(rule_set, league: str, entry: bool, layout: dict) -> dict:
         "rule_targets": rule_targets(targets),
         "checks": label_checks(layout)
         + flow_checks.flow_checks(layout, league=league, linked=False)
-        + review_fit.checks(screen.link(layout, targets), targets, []),
+        + review_fit.checks(screen.link(layout, targets), targets, [])
+        + review_fit.scale_checks(layout),
         "facts_info": facts_info(built),
         "flow_sources": flows.sources_json(league),
         "shared_with": [],
