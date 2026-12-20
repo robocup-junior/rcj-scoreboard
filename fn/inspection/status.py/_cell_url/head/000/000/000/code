@@ -1,0 +1,2 @@
+    if point.moment == InspectionPoint.Moment.BEFORE_EACH and occasion and status != "ok":
+        return team_url(tournament.slug, team, number, new=1, occasion=occasion.key)

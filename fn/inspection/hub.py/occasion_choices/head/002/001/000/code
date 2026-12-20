@@ -1,0 +1,1 @@
+    if selected and selected not in dict(out):

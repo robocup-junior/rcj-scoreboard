@@ -1,0 +1,9 @@
+        named = len(self.standing_points) > 1 or self.before_each_point is not None
+        links = [
+            {
+                "text": f"New inspection: {p.name}" if named else "New inspection",
+                "url": team_url(slug, self.team, robot.number, new=1, point=p.pk),
+                "primary": True,
+            }
+            for p in self.standing_points
+        ]

@@ -1,0 +1,1 @@
+found = hooks.occasions_today(team, today)  # upcoming, next_occasion

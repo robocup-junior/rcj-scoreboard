@@ -1,0 +1,5 @@
+        return [
+            occasion
+            for occasion in found
+            if occasion.key not in done and not occasion_error(robot, self.profile, occasion.key)
+        ]

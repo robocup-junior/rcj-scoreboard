@@ -1,0 +1,46 @@
+        shown = select(
+            rows(
+                self.tournament,
+                shown_leagues,
+                day=day,
+                q=values.get("q", ""),
+                team_ids=team_ids,
+                occasion_key=values.get("occasion", ""),
+            ),
+            status=values.get("status", ""),
+            due=due,
+        )
+        texts = {
+            "status": dict(STATUSES),
+            "due": {"1": "Due today"},
+            "day": {values["day"]: values["day"]} if "day" in values else {},
+            "mac": {values["mac"]: values["mac"]} if "mac" in values else {},
+            "occasion": dict(occasions),
+        }
+        ctx.update(
+            rows=shown,
+            can_scan=bool(self.scan_sports()),
+            status_choices=STATUSES,
+            occasion_choices=occasions,
+            occasion_label=occasion_label,
+            league_groups=league_filter_groups(leagues),
+            selected_leagues=sorted(lg.pk for lg in values.get("league", [])),
+            archived=self.tournament.is_archived,
+            has_leagues=bool(leagues),
+            scan_error=scan_error,
+            **filter_bar_context(
+                spec,
+                state,
+                shown=len(shown),
+                total=row_count(leagues),
+                noun="row",
+                q_label="Team",
+                choices=(
+                    ("status", "Status", texts["status"]),
+                    ("occasion", occasion_label, texts["occasion"]),
+                    ("day", "Day", texts["day"]),
+                    ("due", "Show", texts["due"]),
+                    ("mac", "Module QR", texts["mac"]),
+                ),
+            ),
+        )

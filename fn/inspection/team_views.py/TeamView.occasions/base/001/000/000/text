@@ -1,0 +1,1 @@
+if hooks is None: return []

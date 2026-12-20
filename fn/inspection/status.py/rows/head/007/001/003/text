@@ -1,0 +1,1 @@
+found = found.filter(pk__in=team_ids)

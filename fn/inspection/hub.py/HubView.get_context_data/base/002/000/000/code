@@ -1,0 +1,11 @@
+        shown = select(
+            rows(
+                self.tournament,
+                [league for league in leagues if not chosen or league in chosen],
+                day=day,
+                q=values.get("q", ""),
+                team_ids=team_ids,
+            ),
+            status=values.get("status", ""),
+            due=due,
+        )

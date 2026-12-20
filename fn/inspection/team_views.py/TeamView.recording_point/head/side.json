@@ -1,0 +1,82 @@
+{
+ "path": "inspection/team_views.py",
+ "blob": "43f08adb4eb70f8166b6761613b333bfa4708dd6",
+ "s": 319,
+ "e": 329,
+ "sig": "def TeamView.recording_point(self, key, raw)",
+ "lines": {
+  "0": {
+   "s": 324,
+   "e": 325,
+   "deltaCode": "return self.before_each_point"
+  },
+  "0.0": {
+   "s": 324,
+   "e": 325,
+   "deltaCode": "return self.before_each_point"
+  },
+  "0.0.0": {
+   "s": 324,
+   "e": 325,
+   "deltaCode": "return self.before_each_point"
+  },
+  "1": {
+   "s": 326,
+   "e": 326,
+   "fixed": true
+  },
+  "1.0": {
+   "s": 326,
+   "e": 326,
+   "fixed": true
+  },
+  "1.0.0": {
+   "s": 326,
+   "e": 326
+  },
+  "2": {
+   "s": 327,
+   "e": 328,
+   "delta": [
+    "self.point_list"
+   ]
+  },
+  "2.0": {
+   "s": 327,
+   "e": 327,
+   "fixed": true
+  },
+  "2.0.0": {
+   "s": 327,
+   "e": 327
+  },
+  "2.1": {
+   "s": 328,
+   "e": 328,
+   "delta": [
+    "self.point_list"
+   ]
+  },
+  "2.1.0": {
+   "s": 328,
+   "e": 328,
+   "delta": [
+    "self.point_list"
+   ]
+  },
+  "3": {
+   "s": 329,
+   "e": 329,
+   "fixed": true
+  },
+  "3.0": {
+   "s": 329,
+   "e": 329,
+   "fixed": true
+  },
+  "3.0.0": {
+   "s": 329,
+   "e": 329
+  }
+ }
+}

@@ -1,0 +1,1 @@
+occasions = _occasions(teams, day, now)

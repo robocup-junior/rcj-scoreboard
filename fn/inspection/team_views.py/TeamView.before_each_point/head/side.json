@@ -1,0 +1,21 @@
+{
+ "path": "inspection/team_views.py",
+ "blob": "43f08adb4eb70f8166b6761613b333bfa4708dd6",
+ "s": 311,
+ "e": 317,
+ "sig": "@cached_property def TeamView.before_each_point(self)",
+ "lines": {
+  "0": {
+   "s": 315,
+   "e": 317
+  },
+  "0.0": {
+   "s": 315,
+   "e": 317
+  },
+  "0.0.0": {
+   "s": 315,
+   "e": 317
+  }
+ }
+}

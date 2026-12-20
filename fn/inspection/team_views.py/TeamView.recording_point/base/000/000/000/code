@@ -1,0 +1,5 @@
+        if key:
+            return next(
+                (p for p in self.point_list if p.moment == InspectionPoint.Moment.BEFORE_EACH),
+                None,
+            )

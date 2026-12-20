@@ -1,0 +1,1 @@
+append point_status to statuses[point.pk]

@@ -1,0 +1,1 @@
+        return inspection.point.name if inspection.point_id else "Inspection"

@@ -1,0 +1,98 @@
+{
+ "path": "inspection/team_views.py",
+ "blob": "f34f6dfb51a246967c8c44136c5293e519dfd8d4",
+ "s": 311,
+ "e": 324,
+ "sig": "def TeamView.new_links(self, robot)",
+ "lines": {
+  "0": {
+   "s": 315,
+   "e": 315
+  },
+  "0.0": {
+   "s": 315,
+   "e": 315
+  },
+  "0.0.0": {
+   "s": 315,
+   "e": 315
+  },
+  "1": {
+   "s": 316,
+   "e": 320,
+   "delta": [
+    "p.name"
+   ]
+  },
+  "1.0": {
+   "s": 316,
+   "e": 320,
+   "delta": [
+    "p.name"
+   ]
+  },
+  "1.0.0": {
+   "s": 316,
+   "e": 320,
+   "delta": [
+    "p.name"
+   ]
+  },
+  "2": {
+   "s": 321,
+   "e": 322,
+   "delta": [
+    "self.next_occasion"
+   ]
+  },
+  "2.0": {
+   "s": 321,
+   "e": 322,
+   "deltaCode": "if self.next_occasion is None:…"
+  },
+  "2.0.0": {
+   "s": 321,
+   "e": 322,
+   "deltaCode": "if self.next_occasion is None:…"
+  },
+  "3": {
+   "s": 323,
+   "e": 323,
+   "delta": [
+    "self.next_occasion.key",
+    "occasion"
+   ]
+  },
+  "3.0": {
+   "s": 323,
+   "e": 323,
+   "delta": [
+    "self.next_occasion.key",
+    "occasion"
+   ]
+  },
+  "3.0.0": {
+   "s": 323,
+   "e": 323,
+   "delta": [
+    "self.next_occasion.key",
+    "occasion"
+   ]
+  },
+  "4": {
+   "s": 324,
+   "e": 324,
+   "deltaCode": "return [{\"label\": \"\", \"url\": url}]"
+  },
+  "4.0": {
+   "s": 324,
+   "e": 324,
+   "deltaCode": "return [{\"label\": \"\", \"url\": url}]"
+  },
+  "4.0.0": {
+   "s": 324,
+   "e": 324,
+   "deltaCode": "return [{\"label\": \"\", \"url\": url}]"
+  }
+ }
+}

@@ -1,0 +1,4 @@
+    now = now or timezone.now()
+    tz = tournament_tz(tournament)
+    today = now.astimezone(tz).date()
+    day = day or today

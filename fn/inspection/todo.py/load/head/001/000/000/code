@@ -1,0 +1,2 @@
+    if not leagues:
+        return out

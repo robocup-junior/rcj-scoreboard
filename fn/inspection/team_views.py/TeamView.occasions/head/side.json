@@ -1,0 +1,145 @@
+{
+ "path": "inspection/team_views.py",
+ "blob": "43f08adb4eb70f8166b6761613b333bfa4708dd6",
+ "s": 269,
+ "e": 292,
+ "sig": "def TeamView.occasions(self, robot, today)",
+ "lines": {
+  "0": {
+   "s": 273,
+   "e": 273,
+   "delta": [
+    "self.league.league_type"
+   ]
+  },
+  "0.0": {
+   "s": 273,
+   "e": 273,
+   "deltaCode": "hooks = hooks_for(self.league.league_ty…"
+  },
+  "0.0.0": {
+   "s": 273,
+   "e": 273,
+   "deltaCode": "hooks = hooks_for(self.league.league_ty…"
+  },
+  "1": {
+   "s": 274,
+   "e": 275,
+   "delta": [
+    "self.before_each_point"
+   ]
+  },
+  "1.0": {
+   "s": 274,
+   "e": 275,
+   "delta": [
+    "self.before_each_point"
+   ]
+  },
+  "1.0.0": {
+   "s": 274,
+   "e": 275,
+   "delta": [
+    "self.before_each_point"
+   ]
+  },
+  "2": {
+   "s": 276,
+   "e": 277,
+   "delta": [
+    "upcoming",
+    "next_occasion",
+    "self.next_occasion"
+   ]
+  },
+  "2.0": {
+   "s": 276,
+   "e": 277,
+   "delta": [
+    "upcoming",
+    "next_occasion",
+    "self.next_occasion"
+   ]
+  },
+  "2.0.0": {
+   "s": 276,
+   "e": 277,
+   "named": true,
+   "delta": [
+    "upcoming",
+    "next_occasion",
+    "self.next_occasion"
+   ]
+  },
+  "3": {
+   "s": 278,
+   "e": 279,
+   "delta": [
+    "upcoming.key",
+    "o.key"
+   ]
+  },
+  "3.0": {
+   "s": 278,
+   "e": 279,
+   "delta": [
+    "upcoming.key",
+    "o.key"
+   ]
+  },
+  "3.0.0": {
+   "s": 278,
+   "e": 278,
+   "delta": [
+    "o.key"
+   ]
+  },
+  "3.0.1": {
+   "s": 279,
+   "e": 279,
+   "deltaCode": "found.append(upcoming)"
+  },
+  "4": {
+   "s": 280,
+   "e": 287,
+   "delta": [
+    "Inspection.Result.CONDITIONAL",
+    "Inspection.Result.PASS",
+    "result"
+   ]
+  },
+  "4.0": {
+   "s": 280,
+   "e": 287,
+   "delta": [
+    "Inspection.Result.CONDITIONAL",
+    "Inspection.Result.PASS",
+    "result"
+   ]
+  },
+  "4.0.0": {
+   "s": 280,
+   "e": 287,
+   "delta": [
+    "Inspection.Result.CONDITIONAL",
+    "Inspection.Result.PASS",
+    "result"
+   ]
+  },
+  "5": {
+   "s": 288,
+   "e": 292,
+   "deltaCode": "for occasion in found"
+  },
+  "5.0": {
+   "s": 288,
+   "e": 292,
+   "deltaCode": "for occasion in found"
+  },
+  "5.0.0": {
+   "s": 288,
+   "e": 292,
+   "deltaCode": "for occasion in found"
+  }
+ }
+}

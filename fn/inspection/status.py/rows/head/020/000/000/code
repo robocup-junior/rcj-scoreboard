@@ -1,0 +1,5 @@
+                if (
+                    point.moment == InspectionPoint.Moment.BEFORE_EACH
+                    and occasion
+                    and row.status != "ok"
+                ):

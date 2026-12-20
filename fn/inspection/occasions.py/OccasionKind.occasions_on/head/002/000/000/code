@@ -1,0 +1,2 @@
+        rows = list(self._rows_on({team.pk for team in teams}, day, teams[0].league.tournament))
+        built = self._built(rows)

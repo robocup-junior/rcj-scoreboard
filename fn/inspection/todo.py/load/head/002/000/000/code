@@ -1,0 +1,1 @@
+    for row in rows(ctx.tournament, leagues, now=ctx.now):

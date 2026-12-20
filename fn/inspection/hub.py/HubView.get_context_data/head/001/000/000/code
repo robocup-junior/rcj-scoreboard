@@ -1,0 +1,4 @@
+        shown_leagues = [league for league in leagues if not chosen or league in chosen]
+        occasion_label, occasions = occasion_choices(
+            shown_leagues, day or tournament_today(self.tournament), values.get("occasion", "")
+        )

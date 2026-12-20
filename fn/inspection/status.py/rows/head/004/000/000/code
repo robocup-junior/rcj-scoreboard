@@ -1,0 +1,1 @@
+        team_ids = set(chosen[1]) if team_ids is None else set(chosen[1]) & set(team_ids)

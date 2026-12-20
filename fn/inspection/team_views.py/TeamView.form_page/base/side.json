@@ -1,0 +1,48 @@
+{
+ "path": "inspection/team_views.py",
+ "blob": "f34f6dfb51a246967c8c44136c5293e519dfd8d4",
+ "s": 443,
+ "e": 461,
+ "sig": "def TeamView.form_page(self, form, robot, key, point, status)",
+ "lines": {
+  "0": {
+   "s": 444,
+   "e": 447
+  },
+  "0.0": {
+   "s": 444,
+   "e": 447
+  },
+  "0.0.0": {
+   "s": 444,
+   "e": 447
+  },
+  "1": {
+   "s": 448,
+   "e": 460,
+   "deltaCode": "occasion_words=occasion_label(self.leag…"
+  },
+  "1.0": {
+   "s": 448,
+   "e": 460,
+   "deltaCode": "occasion_words=occasion_label(self.leag…"
+  },
+  "1.0.0": {
+   "s": 448,
+   "e": 460,
+   "deltaCode": "occasion_words=occasion_label(self.leag…"
+  },
+  "2": {
+   "s": 461,
+   "e": 461
+  },
+  "2.0": {
+   "s": 461,
+   "e": 461
+  },
+  "2.0.0": {
+   "s": 461,
+   "e": 461
+  }
+ }
+}

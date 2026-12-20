@@ -1,0 +1,92 @@
+{
+ "path": "inspection/team_views.py",
+ "blob": "43f08adb4eb70f8166b6761613b333bfa4708dd6",
+ "s": 250,
+ "e": 261,
+ "sig": "def TeamView.entry_label(self, inspection, *, full) -\u003e str",
+ "lines": {
+  "0": {
+   "s": 254,
+   "e": 254,
+   "fixed": true
+  },
+  "0.0": {
+   "s": 254,
+   "e": 254,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 254,
+   "e": 254
+  },
+  "1": {
+   "s": 255,
+   "e": 257,
+   "deltaCode": "words = (occasion_heading if full else …"
+  },
+  "1.0": {
+   "s": 255,
+   "e": 257,
+   "deltaCode": "words = (occasion_heading if full else …"
+  },
+  "1.0.0": {
+   "s": 255,
+   "e": 257,
+   "deltaCode": "words = (occasion_heading if full else …"
+  },
+  "2": {
+   "s": 258,
+   "e": 258,
+   "fixed": true
+  },
+  "2.0": {
+   "s": 258,
+   "e": 258,
+   "fixed": true
+  },
+  "2.0.0": {
+   "s": 258,
+   "e": 258
+  },
+  "3": {
+   "s": 259,
+   "e": 260,
+   "delta": [
+    "InspectionPoint.Moment.BEFORE_EACH",
+    "inspection.point.moment",
+    "inspection.point_id"
+   ]
+  },
+  "3.0": {
+   "s": 259,
+   "e": 260,
+   "delta": [
+    "InspectionPoint.Moment.BEFORE_EACH",
+    "inspection.point.moment",
+    "inspection.point_id"
+   ]
+  },
+  "3.0.0": {
+   "s": 259,
+   "e": 260,
+   "delta": [
+    "InspectionPoint.Moment.BEFORE_EACH",
+    "inspection.point.moment"
+   ]
+  },
+  "4": {
+   "s": 261,
+   "e": 261,
+   "fixed": true
+  },
+  "4.0": {
+   "s": 261,
+   "e": 261,
+   "fixed": true
+  },
+  "4.0.0": {
+   "s": 261,
+   "e": 261
+  }
+ }
+}

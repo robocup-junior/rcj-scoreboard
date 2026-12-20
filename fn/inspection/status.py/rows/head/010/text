@@ -1,0 +1,1 @@
+occasions = {team.pk: chosen[0]} if chosen is not None

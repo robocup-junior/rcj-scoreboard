@@ -1,0 +1,653 @@
+{
+  "version": "upper-v1",
+  "prompts": "d1287f21bd39",
+  "pr": [
+    {
+      "src": "PR title",
+      "text": "feat(inspection): links to the saved record and to the next match's inspection"
+    }
+  ],
+  "intro": "the PR opens a saved inspection as a read-only record and links robots to the next match or run that needs an inspection.",
+  "sources": [
+    {
+      "id": "S1",
+      "name": "PR title",
+      "text": "feat(inspection): links to the saved record and to the next match's inspection"
+    },
+    {
+      "id": "S2",
+      "name": "PR description",
+      "text": "## Summary\n\nLinks from a saved inspection record to the next match that still needs one.\n\n```text\nsave team form\n  -\u003e redirect to read-only record: \"Checklist saved for robot N (\u003cResult\u003e).\"\nteam page\n  records: \"today\" tag; match records headed \"Before match #N (home vs away)\"\n  still to inspect today + the next one: \"Inspect for this match\"  (failed/open stay offered)\n  \"Extra inspection\": a before-each check that counts for no match\nhub\n  robot links / Inspect -\u003e form for the next match when its inspection is needed\n  Next column shows that need\n  new match (or run) filter: keeps the chosen match's teams, judged for it\ndashboard to-do\n  + robots that still need an inspection before their next match or run  (inspection/todo.py)\n```\n\nThe \"Saved.\" line and the `saved=` query are gone.\n\nCloses #733\n\n## Evidence\n\nTests added or changed: `inspection/tests/test_status.py`, `test_hub.py`, `test_todo.py`, `test_team_page.py`, and `soccer/tests/test_inspection_pregame.py`, `test_inspection_views.py`, `test_inspection_readonly.py`.\n\nI did not run them locally for this PR. CI results are on the checks tab.\n\n## Merge Danger\n\n**Door:** two-way\n\nNo migrations. #735 and #736 build on this branch; their PRs include this commit until this one merges.\n\n**Blast Radius:** inspection pages"
+    },
+    {
+      "id": "S3",
+      "name": "commit a6654cf",
+      "text": "feat(inspection): links to the saved record and to the next match's inspection\n\n- After saving, the page lands on the read-only record with \"Checklist saved for\n  robot N (\u003cResult\u003e).\". The \"Saved.\" line and the saved= query are gone.\n- Today's record carries a \"today\" tag beside its name and date.\n- The team page lists the matches or runs still to inspect today, plus the next\n  one, each with \"Inspect for this match\". A failed or open record stays offered.\n  Records made for a match are headed \"Before match #N (home vs away)\".\n- An \"Extra inspection\" link records a check at the before-each point that\n  counts for no match.\n- The hub's robot links and Inspect button open the form for the next match\n  when its inspection is still needed. The Next column shows the need.\n- The hub gets a match (or run) filter that keeps the teams of the chosen one\n  and judges them for it.\n- The dashboard to-do counts the robots that still need an inspection before\n  their next match or run.\n\nCloses #733"
+    }
+  ],
+  "fns": [
+    {
+      "id": "F1",
+      "file": "inspection/todo.py",
+      "fn": "items",
+      "status": "new"
+    },
+    {
+      "id": "F2",
+      "file": "inspection/status.py",
+      "fn": "rows"
+    },
+    {
+      "id": "F3",
+      "file": "inspection/team_views.py",
+      "fn": "TeamView.new_links"
+    },
+    {
+      "id": "F4",
+      "file": "inspection/team_views.py",
+      "fn": "TeamView.occasions"
+    },
+    {
+      "id": "F5",
+      "file": "inspection/todo.py",
+      "fn": "load",
+      "status": "new"
+    },
+    {
+      "id": "F6",
+      "file": "inspection/hub.py",
+      "fn": "occasion_choices",
+      "status": "new"
+    },
+    {
+      "id": "F7",
+      "file": "inspection/team_views.py",
+      "fn": "TeamView.recording_point"
+    },
+    {
+      "id": "F8",
+      "file": "inspection/hub.py",
+      "fn": "HubView.get_context_data"
+    },
+    {
+      "id": "F9",
+      "file": "inspection/team_views.py",
+      "fn": "TeamView.entry_label"
+    },
+    {
+      "id": "F10",
+      "file": "inspection/occasions.py",
+      "fn": "OccasionKind.occasions_on",
+      "status": "new"
+    },
+    {
+      "id": "F11",
+      "file": "inspection/occasions.py",
+      "fn": "OccasionKind.occasion_teams",
+      "status": "new"
+    },
+    {
+      "id": "F12",
+      "file": "inspection/team_views.py",
+      "fn": "TeamView.before_each_point",
+      "status": "new"
+    },
+    {
+      "id": "F13",
+      "file": "inspection/status.py",
+      "fn": "_cell_url",
+      "status": "new"
+    },
+    {
+      "id": "F14",
+      "file": "inspection/team_views.py",
+      "fn": "TeamView.form_page"
+    },
+    {
+      "id": "F15",
+      "file": "inspection/occasions.py",
+      "fn": "OccasionKind.heading",
+      "status": "new"
+    }
+  ],
+  "misses": [
+    "`inspection=\u003cpk\u003e` is not in the code",
+    "`saved=\u003crobot number\u003e` is not in the code",
+    "no citation: \"In short: the PR makes a saved inspection open as a read-only record, \" — end it with the level-1 entries, diff lines or sources it rests on",
+    "the quote \"match N (home vs away)\" is not word for word in the sources or the code",
+    "these changed level-1 entries are cited nowhere: F4#2, F4#7 — cite them in a section or list them under Other changes"
+  ],
+  "kind": "summary",
+  "summary": {
+    "intro": {
+      "kind": "text",
+      "text": "the PR opens a saved inspection as a read-only record and links robots to the next match or run that needs an inspection.",
+      "cites": [
+        {
+          "source": "S1"
+        },
+        {
+          "fn": "F2",
+          "entry": 7
+        },
+        {
+          "path": "inspection/team_views.py",
+          "start": 586,
+          "end": 590
+        }
+      ]
+    },
+    "sections": [
+      {
+        "kind": "theme",
+        "heading": "Saving an inspection opens the saved record",
+        "lines": [
+          {
+            "kind": "before",
+            "text": "after a save, the page went back to the robot's overview with `saved=robot.number` in the query, and the template showed a \"Saved.\" line.",
+            "cites": [
+              {
+                "path": "inspection/team_views.py",
+                "start": 586,
+                "end": 590
+              },
+              {
+                "path": "inspection/team_views.py",
+                "start": 457,
+                "end": 460
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "the save redirects to the read-only record, passing `inspection=inspection.pk` in the query. The message reads \"Checklist saved for robot N (\u003cResult\u003e).\" The `saved` query and the \"Saved.\" line are removed.",
+            "cites": [
+              {
+                "path": "inspection/team_views.py",
+                "start": 586,
+                "end": 590
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The record page shows a \"today\" tag when the inspection date is today's date.",
+            "cites": [
+              {
+                "path": "templates/inspection/team_record.html",
+                "start": 15,
+                "end": 17
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "A record made for a match is now headed with the teams. Soccer's new `heading` method returns the match label followed by the home and away labels in parentheses. The record and the form both use it, through `occasion_heading`.",
+            "cites": [
+              {
+                "fn": "F9",
+                "entry": 1
+              },
+              {
+                "fn": "F15",
+                "entry": 0
+              },
+              {
+                "fn": "F14",
+                "entry": 1
+              },
+              {
+                "path": "soccer/inspection_gate.py",
+                "start": 120,
+                "end": 123
+              },
+              {
+                "path": "inspection/sports.py",
+                "start": 103,
+                "end": 108
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The team page offers the next inspection, or an extra one",
+        "lines": [
+          {
+            "kind": "before",
+            "text": "a league that inspects before each match showed a \"New inspection\" button for the next occasion. Today's occasions that had any record were hidden, even failed or open ones.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 2
+              },
+              {
+                "fn": "F4",
+                "entry": 5
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "`occasions` offers today's occasions plus the next one when it is later than today. It hides an occasion only when a pass, or a cleared conditional, exists for it. A failed or open record stays offered. It returns the remaining occasions without the old `occasion_error` filter on the list of found occasions.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 1
+              },
+              {
+                "fn": "F4",
+                "entry": 3
+              },
+              {
+                "fn": "F4",
+                "entry": 4
+              },
+              {
+                "fn": "F4",
+                "entry": 5
+              },
+              {
+                "fn": "F4",
+                "entry": 6
+              },
+              {
+                "fn": "F4",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Each offered occasion shows an \"Inspect for this match\" button, with the noun taken from the league.",
+            "cites": [
+              {
+                "path": "inspection/team_views.py",
+                "start": 418,
+                "end": 421
+              },
+              {
+                "path": "templates/inspection/team.html",
+                "start": 59,
+                "end": 68
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The \"New inspection\" buttons now come from `new_links`. It adds an \"Extra inspection\" link, which records a check at the league's \"before each\" point (`before_each_point`). The authors describe it as \"a before-each check that counts for no match\". A record made that way is labelled \"Extra inspection\", and its form carries a note saying it does not count.",
+            "cites": [
+              {
+                "source": "S2"
+              },
+              {
+                "fn": "F3",
+                "entry": 1
+              },
+              {
+                "fn": "F3",
+                "entry": 2
+              },
+              {
+                "fn": "F3",
+                "entry": 3
+              },
+              {
+                "fn": "F12",
+                "entry": 0
+              },
+              {
+                "fn": "F7",
+                "entry": 0
+              },
+              {
+                "fn": "F7",
+                "entry": 2
+              },
+              {
+                "fn": "F9",
+                "entry": 3
+              },
+              {
+                "path": "inspection/team_views.py",
+                "start": 494,
+                "end": 500
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The hub links to the next match's form and can filter by match",
+        "lines": [
+          {
+            "kind": "before",
+            "text": "the hub's robot links went to the robot's page, and there was no match filter.",
+            "cites": [
+              {
+                "fn": "F8",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "for a \"before each\" row not yet passed, the robot link (`_cell_url`) opens the form for the team's next occasion. Such a row also gets a `need` text, \"needs an inspection before this match\", which the Next column displays.",
+            "cites": [
+              {
+                "fn": "F13",
+                "entry": 0
+              },
+              {
+                "fn": "F13",
+                "entry": 1
+              },
+              {
+                "fn": "F2",
+                "entry": 7
+              },
+              {
+                "fn": "F2",
+                "entry": 3
+              },
+              {
+                "path": "templates/inspection/inspections.html",
+                "start": 29,
+                "end": 33
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "A new `occasion` filter keeps the teams of the chosen match or run and judges them for it, in place of their next one. An unknown key gives no rows.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 0
+              },
+              {
+                "fn": "F2",
+                "entry": 3
+              },
+              {
+                "fn": "F8",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`occasion_choices` builds the choices from the day's matches and runs. It uses the new `occasions_on` and `occasion_teams` methods.",
+            "cites": [
+              {
+                "fn": "F6",
+                "entry": 0
+              },
+              {
+                "fn": "F6",
+                "entry": 1
+              },
+              {
+                "fn": "F6",
+                "entry": 2
+              },
+              {
+                "fn": "F6",
+                "entry": 3
+              },
+              {
+                "fn": "F10",
+                "entry": 0
+              },
+              {
+                "fn": "F10",
+                "entry": 1
+              },
+              {
+                "fn": "F10",
+                "entry": 2
+              },
+              {
+                "fn": "F10",
+                "entry": 3
+              },
+              {
+                "fn": "F11",
+                "entry": 0
+              },
+              {
+                "fn": "F11",
+                "entry": 1
+              },
+              {
+                "fn": "F11",
+                "entry": 2
+              },
+              {
+                "fn": "F8",
+                "entry": 1
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The dashboard to-do counts robots waiting for an inspection",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The new `inspection/todo.py` loads the \"before each\" rows that are not passed, only for leagues that have such a point.",
+            "cites": [
+              {
+                "fn": "F5",
+                "entry": 0
+              },
+              {
+                "fn": "F5",
+                "entry": 1
+              },
+              {
+                "fn": "F5",
+                "entry": 2
+              },
+              {
+                "fn": "F5",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "It adds one to-do item per league, titled, for example, \"2 robots need an inspection before their next match\". The item links to the hub.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 0
+              },
+              {
+                "fn": "F1",
+                "entry": 1
+              },
+              {
+                "fn": "F1",
+                "entry": 2
+              },
+              {
+                "path": "inspection/todo.py",
+                "start": 44,
+                "end": 74
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`core/setup/todo.py` calls the new module while loading the context and while building a league's items.",
+            "cites": [
+              {
+                "path": "core/setup/todo.py",
+                "start": 212,
+                "end": 218
+              },
+              {
+                "path": "core/setup/todo.py",
+                "start": 258,
+                "end": 265
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "review",
+        "heading": "Review points",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "In `rows`, the match filter intersects `chosen[1]` with `team_ids` from the QR scan. Check that a scan plus a match filter behaves as you expect.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 0
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`occasions` calls `occasions_today` and appends `next_occasion` only when its key is missing. Check that the pass-or-cleared-conditional filter keeps failed and open records offered.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 3
+              },
+              {
+                "fn": "F4",
+                "entry": 4
+              },
+              {
+                "fn": "F4",
+                "entry": 5
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`recording_point` now accepts any point in `point_list`, so the \"before each\" point can be posted without an occasion. Check that this path always yields an Extra inspection.",
+            "cites": [
+              {
+                "fn": "F7",
+                "entry": 0
+              },
+              {
+                "fn": "F7",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`todo.load` runs `rows` for every league with a \"before each\" point. Check the cost on the dashboard, and that `row.next_occasion.starts_at` is safe when the occasion is unset.",
+            "cites": [
+              {
+                "fn": "F5",
+                "entry": 0
+              },
+              {
+                "fn": "F5",
+                "entry": 2
+              },
+              {
+                "path": "inspection/todo.py",
+                "start": 44,
+                "end": 50
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The PR description says the tests were not run locally. Confirm the CI results.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "other",
+        "heading": "Other changes",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "Tests were added or changed for the hub, status, to-do, team page, and soccer pregame, views and read-only pages.",
+            "cites": [
+              {
+                "path": "inspection/tests/test_todo.py",
+                "start": 1,
+                "end": 47
+              },
+              {
+                "path": "inspection/tests/test_hub.py",
+                "start": 177,
+                "end": 212
+              },
+              {
+                "path": "inspection/tests/test_status.py",
+                "start": 82,
+                "end": 140
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The CSS rule `.just-saved` is removed.",
+            "cites": [
+              {
+                "path": "static/css/rcj-pages.css",
+                "start": 313,
+                "end": 316
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The hub filter template gains the Match picklist, and `team_form.html` shows the extra-inspection note.",
+            "cites": [
+              {
+                "path": "templates/inspection/_inspections_filter_controls.html",
+                "start": 1,
+                "end": 17
+              },
+              {
+                "path": "templates/inspection/team_form.html",
+                "start": 37,
+                "end": 40
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The PR description states there are no migrations.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "stats": {
+    "calls": 2,
+    "cached": 0,
+    "frozen": 0,
+    "cost": 0.25142600000000004
+  }
+}

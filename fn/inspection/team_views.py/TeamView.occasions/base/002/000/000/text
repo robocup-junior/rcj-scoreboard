@@ -1,0 +1,1 @@
+done = set(inspections.values_list(occasion))  # ).values_list(, −").values_list("

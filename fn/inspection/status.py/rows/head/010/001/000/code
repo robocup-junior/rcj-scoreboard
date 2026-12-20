@@ -1,0 +1,1 @@
+            occasions = {team.pk: chosen[0] for team in teams}

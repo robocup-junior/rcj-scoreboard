@@ -1,0 +1,1 @@
+common_context(point, before_each_point)  # point is not None

@@ -1,0 +1,1 @@
+        done = set(robot.inspections.exclude(occasion="").values_list("occasion", flat=True))

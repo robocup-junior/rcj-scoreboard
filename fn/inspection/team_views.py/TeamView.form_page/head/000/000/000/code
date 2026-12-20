@@ -1,0 +1,4 @@
+        day = tournament_today(self.tournament)
+        checklist = point.checklist if point is not None else None
+        slots = checklist.photo_slots if checklist else []
+        blocks, other = slot_blocks(robot, slots, day)

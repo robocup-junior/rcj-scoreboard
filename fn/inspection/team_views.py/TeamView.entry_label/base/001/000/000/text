@@ -1,0 +1,1 @@
+words = occasion_label(self.league.league_type, inspection.occasion)

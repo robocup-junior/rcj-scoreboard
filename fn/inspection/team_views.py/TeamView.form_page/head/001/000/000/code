@@ -1,0 +1,16 @@
+        context = self.common_context(
+            form=form,
+            robot=robot,
+            words=self.robot_words(robot),
+            occasion=key,
+            point=point,
+            occasion_words=occasion_heading(self.league.league_type, key) if key else "",
+            extra_note=f"Extra inspection: it does not count for a {self.noun}."
+            if not key and point is not None and point == self.before_each_point
+            else "",
+            slot_blocks=blocks,
+            other_photos=other,
+            other_label="Other photos" if slots else f"Photos of {self.robot_words(robot)}",
+            team_photos=self.team_photos() if checklist and checklist.team_photo else None,
+            back_url=team_url(self.tournament.slug, self.team, robot.number),
+        )

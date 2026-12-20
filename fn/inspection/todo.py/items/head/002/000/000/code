@@ -1,0 +1,24 @@
+    return [
+        ctx.item(
+            key=f"league:{league.pk}:inspection_due",
+            league=league,
+            stage=None,
+            phase=PHASE_STAGES,
+            title=f"{count} {robots} an inspection before their next {noun}",
+            hint=f"Inspect them on the Inspections tab, for their next {noun}.",
+            url=reverse("inspection:hub", kwargs={"slug": ctx.tournament.slug})
+            + "?"
+            + urlencode({"sport": league.league_type, "league": league.pk}),
+            cap=Cap.INSPECTION_RECORD,
+            required=True,
+            due=min(starts, default=None),
+            done=False,
+            step="inspection_due",
+            covers=tuple(
+                f"league:{league.pk}:inspection_due:{row.team.pk}:{cell.number}:"
+                f"{row.next_occasion.key}"
+                for row, cell in waiting
+            ),
+            during_event=True,
+        )
+    ]

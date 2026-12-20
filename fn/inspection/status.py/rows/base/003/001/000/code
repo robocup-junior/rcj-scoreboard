@@ -1,0 +1,1 @@
+        occasions = _occasions(teams, hooks_for(league.league_type), day, today, now)

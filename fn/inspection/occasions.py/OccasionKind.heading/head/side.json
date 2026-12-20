@@ -1,0 +1,21 @@
+{
+ "path": "inspection/occasions.py",
+ "blob": "87a974472241b9630410ca5542c82c5f7de155f5",
+ "s": 84,
+ "e": 87,
+ "sig": "def OccasionKind.heading(self, obj) -\u003e str",
+ "lines": {
+  "0": {
+   "s": 87,
+   "e": 87
+  },
+  "0.0": {
+   "s": 87,
+   "e": 87
+  },
+  "0.0.0": {
+   "s": 87,
+   "e": 87
+  }
+ }
+}
