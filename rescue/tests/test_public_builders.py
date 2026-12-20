@@ -101,9 +101,9 @@ def test_the_site_library_is_offered_as_it_is_and_never_a_tournaments_copy():
 
 @pytest.mark.django_db
 def test_the_line_page_offers_every_tile_of_the_library_with_no_notes():
-    made = library_designs()  # tagged for no rule set at all
+    made = library_designs()  # the site library's tiles
     env = public_builder_context("line")["builder_environment"]
-    assert (env["tileSet"], env["notes"]) == ("all", {})
+    assert (env["tileLabels"], env["notes"]) == ([], {})
     assert {f"lib-{d.pk}" for d in made.values()} <= set(env["palette"])
 
 

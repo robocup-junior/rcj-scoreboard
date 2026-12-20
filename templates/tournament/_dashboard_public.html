@@ -1,4 +1,4 @@
-{% load ui picklist_tags screen_tags %}{% comment %}
+{% load ui picklist_tags %}{% comment %}
   The dashboard of visitors and of people below the committee (referees, judges, volunteers, team
   mentors): the hero is in dashboard.html; here first what is theirs (tasks, requests they may decide),
   then Invite people (only for those who may hand the join links out), the finder, calendar and
@@ -13,7 +13,7 @@
         <span class="dash-task-icon" aria-hidden="true">◷</span>
         <a href="{{ nav_my_matches_url }}">My schedule</a>
         {% with a=my_tasks.next_match %}
-          {% if a %}<span class="muted">next: {{ a.match.home_label }} vs {{ a.match.away_label }}, <span class="mono">{{ a.match.scheduled_start|date:"D j M H:i" }}</span>{% if a.match.field %} · {{ a.match.field.short_name|default:a.match.field.name }}{% endif %}{% if my_tasks.upcoming_count > 1 %} · {{ my_tasks.upcoming_count }} upcoming{% endif %}</span>
+          {% if a %}<span class="muted">next: {{ a.match.home_label }} vs {{ a.match.away_label }}, <span class="mono">{{ a.match.scheduled_start|date:"D j M H:i T" }}</span>{% if a.match.field %} · {{ a.match.field.short_name|default:a.match.field.name }}{% endif %}{% if my_tasks.upcoming_count > 1 %} · {{ my_tasks.upcoming_count }} upcoming{% endif %}</span>
           {% else %}<span class="muted">no upcoming matches</span>{% endif %}
         {% endwith %}
       </li>
@@ -86,15 +86,20 @@
   {% endif %}
 </div>
 
-{% if tournament.is_public and league_cards %}
-  {# The venue screen, as in the organizers' sidebar: only on a public tournament's page. #}
+{% if public_displays %}
+  {# The displays organizers made public. Picking only fills the field; Show opens it in this window (GET, with or without JavaScript), so no tick moves the page (WCAG 3.2.2). Nothing picked: form_checks.js stops the click, and the server goes back to this page. #}
   <div class="panel" aria-labelledby="displays-title">
     <div class="panel-head"><div class="panel-title" id="displays-title">Displays</div></div>
-    <div class="panel-body">
-      <p class="muted mb-2">The schedule on a big screen, in a new tab. Copy its address to show it on a TV at the venue.</p>
-      {% screen_chooser league_cards "dash-displays" %}
-      {% include "calendar/_next_matches_menu.html" with leagues=next_matches_leagues %}
-    </div>
+    <form method="get" action="{% url 'tournament:show_display' slug=tournament.slug %}" class="panel-body team-finder-form" data-pl-no-submit data-checks novalidate>
+      <p class="text-muted mb-2">See what the TVs at the venue show: pick a display and press Show.</p>
+      <div class="form-label" id="display-label">Display</div>
+      <div data-check="picked" data-check-name="display" data-check-message="Pick a display first.">
+        <div class="team-finder-row">
+          <div class="team-finder-pick">{% picklist "display" public_displays single=True rows=8 empty="Pick a display" label="Display" id="public-display" %}</div>
+          <button class="btn btn-outline-secondary show-go" type="submit">Show</button>
+        </div>
+      </div>
+    </form>
   </div>
 {% endif %}
 

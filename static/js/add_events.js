@@ -74,10 +74,10 @@
     if (items.length === 1) fillWhen(items[0]);
   }
   const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  function editLine(i) {
+  function editLine(i) { // i: a placed item (s, e) or a proposed one (start, end)
     const d = new Date(i.day + 'T12:00:00'), names = cal() ? cal().data().tables : [];
     const where = (i.tables || []).map((t) => (names.find((x) => x.id === +t) || {}).name).filter(Boolean);
-    return WEEKDAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + hh(i.s) + '–' + hh(i.e)
+    return WEEKDAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + hh(i.s ?? i.start) + '–' + hh(i.e ?? i.end)
       + ' · ' + (where.length ? where.join(', ') : 'no location') + ' · or drag or resize it in the small calendar';
   }
   function fromCalendar() { // the user dragged or resized something
@@ -168,15 +168,29 @@
   form.addEventListener('change', (e) => { if (e.target && e.target.name === 'categories') { syncMode(); schedule(); } });
   $$('[name="when"]').forEach((e) => e.addEventListener('change', () => { useDrag = false; syncMode(); schedule(); }));
   $$('[name="scheduling"]').forEach((e) => e.addEventListener('change', () => { syncMode(); schedule(); }));
-  // A location ticked, unticked or cleared ("Clear" in the pick list fires picklist:change only).
-  function tablesChanged() {
-    if (edit && cal()) mini().show(cal().proposed().map((p) => ({ ...p, tables: checked('tables').map(Number) })));
-    schedule();
-  }
-  form.addEventListener('change', (e) => { if (e.target && e.target.name === 'tables') tablesChanged(); });
   const locList = $('[data-loc-pick] [data-picklist]');
   let locSync = false; // the pick list follows a drag: the dragged items stay, nothing is placed again
-  if (locList) locList.addEventListener('picklist:change', (e) => { if (!locSync && (!e.detail || e.detail.name === 'tables')) tablesChanged(); });
+  // A tick, Clear or a room added in another tab must reach Save before the next placement.
+  if (locList) locList.addEventListener('picklist:change', (e) => {
+    if (locSync || (e.detail && e.detail.name !== 'tables')) return;
+    ++seq; // an older placement or check must not restore the previous locations
+    if (mode() === 'per_team') {
+      // Only the planner can assign a room to each team. Don't submit the old assignments.
+      show([]);
+    } else if (out.value && out.value !== '[]') {
+      const tables = checked('tables').map(Number);
+      // Keep the original timestamps: the small calendar clips an overnight item at midnight.
+      const items = JSON.parse(out.value);
+      for (const item of items) item.tables = tables;
+      out.value = JSON.stringify(items);
+      if (cal()) {
+        const shown = cal().proposed();
+        for (const item of shown) item.tables = tables;
+        mini().show(shown);
+      }
+    }
+    schedule();
+  });
   const tree = $('[data-audience-tree]');
   if (tree) for (const ev of ['change', 'picklist:change']) tree.addEventListener(ev, schedule);
   const placeBtn = $('[data-place]'); if (placeBtn) placeBtn.addEventListener('click', () => { useDrag = false; place(); });
@@ -241,21 +255,76 @@
   redrawOn(catPick, drawCategories);
   drawCategories();
 
-  /* When and where: the locations picked, and a new room typed. */
+  /* When and where: the locations picked. */
   const locPick = $('[data-loc-pick]'), locChips = $('[data-loc-chips]');
   function drawLocations() {
     if (!locChips) return;
-    const on = $$('input[name="tables"]', locPick).filter((b) => b.checked), room = field('new_room');
-    const chips = on.map((b) => { const name = labelOf(b).replace(/\s\([^)]*\)$/, ''); return chip(name + ' ×', { cls: 'on loc', label: 'Remove ' + name, click: () => tick(b, false) }); });
-    if (room && room.value.trim()) chips.push(chip(room.value.trim() + ' (new room) ×', { cls: 'on loc', label: 'Remove the new room', click: () => { room.value = ''; room.dispatchEvent(new Event('input', { bubbles: true })); drawLocations(); } }));
+    const on = $$('input[name="tables"]', locPick).filter((b) => b.checked);
+    const chips = on.map((b) => { const name = labelOf(b); return chip(name + ' ×', { cls: 'on loc', label: 'Remove ' + name, click: () => tick(b, false) }); });
     if (!chips.length) { const none = document.createElement('span'); none.className = 'item-none'; none.textContent = 'No location: the item sits in the Calendar items lane.'; chips.push(none); }
-    locChips.replaceChildren(...chips, opener(locPick, '+ add location or new room'));
+    locChips.replaceChildren(...chips, opener(locPick, '+ add location'));
   }
   form.addEventListener('change', (e) => { if (e.target && e.target.name === 'tables') drawLocations(); });
   if (locPick) locPick.addEventListener('picklist:change', drawLocations);
-  if (field('new_room')) field('new_room').addEventListener('input', drawLocations);
   redrawOn(locPick, drawLocations);
   drawLocations();
+
+  /* A location the search does not find: a warning, and (for who may add rooms) "Set up “X”…",
+     which opens the room page in a new tab with the name as typed (FieldsAddView, from=item). Its
+     Save posts the new room back here ("rcj:location-added"): it is added to the list and ticked,
+     and the answer ("rcj:location-taken") closes the tab. The item page loaded again meanwhile
+     does not know that tab and does not answer: the tab stays on Saved, with its link back.
+     Nothing on this page is left; the small calendar's locations are fetched again, so the item
+     shows in the new room's column. Every tab set up from this page counts, not only the last
+     one opened. */
+  const missing = $('[data-loc-missing]');
+  const roomTabs = new Set();
+  // The small calendar knew only the locations the page came with: fetch them again and redraw
+  // what is shown now (a placement or a drag made meanwhile stays as it is).
+  async function newLocations() {
+    if (!cal() || !mini() || !(await cal().reload())) return;
+    const shown = cal().proposed();
+    mini().show(shown);
+    const line = $('[data-edit-line]');
+    if (line && shown[0]) line.textContent = editLine(shown[0]);
+  }
+  function drawMissing() {
+    if (!missing || !locList || !locList.picklist) return;
+    const q = locList.picklist.query();
+    const found = $$('[data-pl-row]', locList).some((r) => !r.hidden);
+    missing.hidden = !q || found;
+    if (missing.hidden) return;
+    const setup = $('[data-loc-setup]', missing);
+    $('[data-loc-missing-text]', missing).textContent = 'No location called “' + q + '”. ' + (setup
+      ? 'Check the spelling, or set it up as a new location.'
+      : 'Check the spelling, or ask a host to set it up on the Fields & rooms page.');
+    if (setup) setup.textContent = 'Set up “' + q + '”…';
+  }
+  if (missing && locList) {
+    // The search box sits above the list, in the same drop-down.
+    locPick.addEventListener('input', (e) => { if (e.target.classList.contains('pl-search')) drawMissing(); });
+    const setup = $('[data-loc-setup]', missing);
+    if (setup) setup.addEventListener('click', () => {
+      const url = new URL(missing.dataset.setupUrl, location.href);
+      url.searchParams.set('name', locList.picklist.query());
+      url.searchParams.set('next', location.pathname + location.search);
+      const tab = window.open(url.toString(), '_blank');
+      if (tab) roomTabs.add(tab);
+    });
+    window.addEventListener('message', (e) => {
+      const d = e.data || {};
+      if (e.origin !== location.origin || !roomTabs.has(e.source) || d.type !== 'rcj:location-added') return;
+      roomTabs.delete(e.source);
+      locList.picklist.add(String(d.id), String(d.label), missing.dataset.heading || '');
+      e.source.postMessage({ type: 'rcj:location-taken', id: d.id }, location.origin); // it closes
+      drawMissing();
+      newLocations();
+      const note = $('[data-loc-added]') || document.createElement('div');
+      note.className = 'form-text'; note.setAttribute('data-loc-added', ''); note.setAttribute('role', 'status');
+      note.textContent = d.label + ' added and ticked.';
+      if (!note.parentNode) locChips.after(note);
+    });
+  }
 
   /* Who it is for: what is ticked (a ticked group stands for everything under it), the people
      added, and the live "This will tell" line under them. */

@@ -13,7 +13,7 @@ from core.people.service import give_role, link_people, permission_role, referee
 from core.roles import ROLES
 from core.tests.factories import TournamentFactory, UserFactory, make_applicant
 from soccer.tests.factories import RefereeFactory
-from tests.helpers import give_permission, held_keys, permission_assignments
+from tests.helpers import decide_data, give_permission, held_keys, permission_assignments
 
 pytestmark = pytest.mark.django_db
 
@@ -38,7 +38,9 @@ def _grant(tournament, user, *roles):
 
 
 def _decide(client, req, **extra):
-    return client.post(_url("application_decide", req.tournament, pk=req.pk), extra)
+    return client.post(
+        _url("application_decide", req.tournament, pk=req.pk), decide_data(req, **extra)
+    )
 
 
 def _approve(client, req, roles=None):
@@ -170,14 +172,15 @@ def test_the_dashboard_request_row_shows_the_leagues_they_can_referee(tournament
 
 def test_a_non_host_approver_cannot_grant_a_role_they_lack(tournament, pending):
     approver = _grant(tournament, UserFactory(), "soccer.inspector")
-    # Crafted: roles the approver does not hold, plus host.
+    # Crafted: roles the approver does not hold, plus host. The approval is refused.
     response = _approve(
         _client(approver),
         pending,
         ["soccer.inspector", "soccer.reviewer", "soccer.committee", "host"],
     )
     assert response.status_code == 302
-    assert held_keys(tournament, pending.user) == {"soccer.inspector"}
+    pending.refresh_from_db()
+    assert (pending.status, held_keys(tournament, pending.user)) == ("applied", set())
 
 
 def test_a_non_host_approver_without_a_tick_list_gets_only_their_own_roles(tournament, pending):

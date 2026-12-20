@@ -1,0 +1,45 @@
+{% extends "tournament/_base_tournament.html" %}
+{# A volunteer's question (core.enquiries.public_views.VolunteerAskView) and what they asked before, with the answers. Text people wrote is shown as text, never as HTML. #}
+
+{% block title %}Ask a question · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+
+{% block tournament_content %}
+<div class="page" style="max-width:760px">
+  <h2 class="h4 mb-2">Ask a question</h2>
+  {% if about %}<p class="mb-2">About: <strong>{{ about }}</strong></p>{% endif %}
+  {% if tournament.is_archived %}
+    <p class="text-muted">{{ tournament.name }} is archived. Questions are closed.</p>
+  {% else %}
+  <form method="post" novalidate>
+    {% csrf_token %}
+    {% include "_error_summary.html" with title="Not sent" intro="Fix the problem below and send again." %}
+    {% include "tournament/_form_field.html" with field=form.message %}
+    <p class="form-text">The people who manage volunteers at {{ tournament.name }} read this. The answer comes by e-mail to {{ request.user.email }} and shows on this page.</p>
+    <div class="d-flex gap-2">
+      <button type="submit" class="btn btn-primary">Send question</button>
+      <a class="btn btn-outline-secondary" href="{% url 'tournament:volunteer_checklist' slug=tournament.slug %}">Cancel</a>
+    </div>
+  </form>
+  <p class="small mt-2">Writing for someone else? Use the <a href="{% url 'tournament:contact' slug=tournament.slug %}">contact form</a>.</p>
+  {% endif %}
+
+  <h3 class="h5 mt-4 mb-2">Your earlier questions</h3>
+  {% for row in questions %}
+    <div class="panel mb-3" data-question="{{ row.enquiry.pk }}">
+      <p class="small text-muted mb-1">
+        Asked on {{ row.enquiry.created_at|date:"j M Y, H:i T" }}{% if row.about %} · About: {{ row.about }}{% endif %}
+        · <span class="pill {% if row.enquiry.is_done %}ok{% else %}mute{% endif %}">{{ row.enquiry.get_status_display }}</span>
+      </p>
+      <p class="mb-2">{{ row.question|linebreaksbr }}</p>
+      {% for message in row.later %}
+        <div class="border-top pt-2 mt-2">
+          <p class="small text-muted mb-1">{% if message.kind == reply_kind %}Answer from the organizers{% else %}You{% endif %}, {{ message.created_at|date:"j M Y, H:i T" }}</p>
+          <p class="mb-0">{{ message.body|linebreaksbr }}</p>
+        </div>
+      {% endfor %}
+    </div>
+  {% empty %}
+    <p class="text-muted">You have not asked anything yet.</p>
+  {% endfor %}
+</div>
+{% endblock %}

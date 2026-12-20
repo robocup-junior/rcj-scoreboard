@@ -471,13 +471,14 @@ dl.kv .desc { white-space: pre-wrap; line-height: 1.55; color: var(--ink-2); }
   text-transform: none;
 }
 .progress-table-wrap { overflow-x: auto; border-top: 1px solid var(--line); }
-.progress-table { min-width: 840px; table-layout: fixed; border: 0; border-radius: 0; }
+.progress-table { min-width: 890px; table-layout: fixed; border: 0; border-radius: 0; }
 .progress-table > :not(caption) > * > * { vertical-align: middle; }
 .progress-table thead th { white-space: nowrap; }
 .progress-table th:nth-child(1), .progress-table td:nth-child(1) { width: 78px; }
 .progress-table th:nth-child(2), .progress-table td:nth-child(2) { width: 30%; }
 .progress-table th:nth-child(3), .progress-table td:nth-child(3) { width: 150px; }
-.progress-table th:nth-child(4), .progress-table td:nth-child(4) { width: 126px; }
+/* Time fits the longest reading with its zone, "Wed 30 Sep 23:59 CEST". */
+.progress-table th:nth-child(4), .progress-table td:nth-child(4) { width: 176px; }
 .progress-table th:nth-child(5), .progress-table td:nth-child(5) { width: 88px; }
 .progress-table th:nth-child(6), .progress-table td:nth-child(6) { width: 102px; }
 .progress-table th:nth-child(7), .progress-table td:nth-child(7) { width: 70px; }

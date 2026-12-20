@@ -26,10 +26,11 @@ from core.tests.factories import (
     UserFactory,
     make_applicant,
 )
+from core.views import join as join_views
 from core.views.join import JoinView, join_link_context
 from soccer.models import Referee
 from soccer.tests.factories import RefereeFactory
-from tests.helpers import get_home, give_permission, held_keys, link_keys, roles
+from tests.helpers import decide_data, get_home, give_permission, held_keys, link_keys, roles
 
 pytestmark = pytest.mark.django_db
 
@@ -509,7 +510,7 @@ class TestJoinThroughALink:
 
         from core.people.service import permission_role, referee_role
 
-        ticked = re.findall(r'name="roles" value="([^"]+)"[^>]*checked', html)
+        ticked = re.findall(r'name="roles"[^>]* value="([^"]+)"[^>]*checked', html)
         # The link's roles, and the referee role of their first wish.
         assert sorted(ticked) == sorted(
             [
@@ -522,7 +523,7 @@ class TestJoinThroughALink:
                 "tournament:application_decide",
                 kwargs={"slug": tournament.slug, "pk": req.pk},
             ),
-            {"decision": "approve"},
+            decide_data(req, "approve"),
         )
         assert held_keys(tournament, joiner) == {"soccer.inspector"}
         assert Referee.objects.filter(tournament=tournament, person__user=joiner).exists()
@@ -548,7 +549,7 @@ class TestJoinThroughALink:
                 "tournament:application_decide",
                 kwargs={"slug": tournament.slug, "pk": req.pk},
             ),
-            {"decision": "approve"},
+            decide_data(req, "approve"),
         )
         req.refresh_from_db()
         assert req.status == Person.Status.APPROVED
@@ -664,6 +665,24 @@ class TestAutoApproveLink:
         req = Person.objects.get(user=joiner)
         assert req.status == Person.Status.APPROVED and req.join_link == link
 
+    @pytest.mark.parametrize("status", [Person.Status.APPLIED, Person.Status.HELD])
+    def test_an_application_waiting_by_the_time_of_the_lock_stays_waiting(
+        self, client, joiner, tournament, code, monkeypatch, status
+    ):
+        """The page checked before the application was sent or held: under the lock the link
+        still leaves it to its deciders."""
+        lock = join_views.lock_tournament
+
+        def sent_meanwhile(pk):
+            make_applicant(tournament=tournament, user=joiner, status=status)
+            return lock(pk)
+
+        monkeypatch.setattr(join_views, "lock_tournament", sent_meanwhile)
+        response = client.post(_join_url(code), {"first_name": "Grace", "last_name": "Hopper"})
+        assert response["Location"] == _join_url(code)
+        assert Person.objects.get(user=joiner).status == status
+        assert not Referee.objects.filter(person__user=joiner).exists()
+
     def test_form_reflects_effective_auto_approval(self, client, joiner, tournament):
         assert JoinLink.create_for(tournament).auto_approve is False
         roleless_link = JoinLink.create_for(tournament, auto_approve=True)
@@ -714,7 +733,7 @@ class TestCanVersusWant:
                 "tournament:application_decide",
                 kwargs={"slug": tournament.slug, "pk": req.pk},
             ),
-            {"decision": "approve"},
+            decide_data(req, "approve"),
         )
         rows = {
             e.league.abbrev: e.wants
