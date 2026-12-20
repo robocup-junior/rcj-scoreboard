@@ -1,0 +1,7 @@
+                return self._editor(
+                    self._notice(),
+                    request.POST.get("subject", ""),
+                    request.POST.get("body", ""),
+                    note=note,
+                    asked="",
+                )

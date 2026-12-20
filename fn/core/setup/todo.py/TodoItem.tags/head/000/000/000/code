@@ -1,0 +1,2 @@
+        if self.league is not None:
+            return [(self.league.abbrev, self.league.name)]

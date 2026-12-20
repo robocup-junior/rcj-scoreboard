@@ -1,0 +1,5 @@
+    if person.status == Person.Status.DECLINED:
+        raise Rejected(
+            "The organizers declined your earlier application to volunteer at this tournament, "
+            "so it can't be sent again. Contact the organizers."
+        )

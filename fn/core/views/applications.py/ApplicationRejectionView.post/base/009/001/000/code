@@ -1,0 +1,7 @@
+            # Sent once the tournament lock is let go, so a slow mail server holds up only a
+            # lift of this veto or an archive, which wait for the notice's row lock. It lets
+            # only one of two approvers send it.
+            if not self._send(request, decision):  # keep what was typed
+                return self._editor(
+                    decision, request.POST.get("subject", ""), request.POST.get("body", "")
+                )

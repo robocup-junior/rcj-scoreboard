@@ -1,0 +1,2 @@
+            holder = enquiry.assignee
+            enquiry.unassigned_from, enquiry.assignee = holder, None

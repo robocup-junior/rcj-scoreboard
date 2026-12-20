@@ -1,0 +1,1 @@
+        if NO_LEAGUE in ticked:  # "No league" shows the tournament's to-dos: the switch is on

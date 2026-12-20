@@ -1,0 +1,1 @@
+return self._editor if not self._send(decision), request.POST.get(  # ), request.POST.get(

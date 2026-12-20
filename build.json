@@ -1,0 +1,1003 @@
+{
+ "engine": "pseudo-v3",
+ "binary": "f7469947b0fc",
+ "model": "sonnet",
+ "prompts": "445b17582110",
+ "rule3": "fn",
+ "base": "44e56ff014fe622ef1e81e4b0ab39576410aed42",
+ "head": "6bc7420af22494aad47cf202e40e1eaf0267ed19",
+ "pr": {
+  "host": "github.com",
+  "owner": "robocup-junior",
+  "repo": "rcj-scoreboard",
+  "number": 723,
+  "title": "feat(people): volunteer to-do items for volunteer managers",
+  "body": "Closes #721\n\nPart of [Shape 9](https://prehistoriq.com/robocup-junior/rcj-scoreboard/shapes/9) (still being shaped, not agreed yet), must-have 8. See #690 and #611.\n\n## One to-do per thing that waits\n\nThe first version added three count items (\"3 applications wait for your decision\"). On the round 5 question sheet (Q1) the owner asked for something else:\n\n\u003e I think this should be a list that can be filtered by the categories, but should contain everything in chronological order by default. And the to-do items should be to-do items of the same type that are generally used for tournament organization, but should be visible only to people who have permission.\n\nSo each thing that waits is its own to-do item in the \"Whole tournament\" card of the dashboard. There are six kinds:\n\n- **Application from Ada Lovelace waits for your decision.** One per Waiting application the viewer may approve, by the same rule as the daily digest of pending applications. Organizers, approval-group members and the committees of a sport the applicant wished for see it.\n- **Held application from … waits for your confirmation.** In international mode, a held application shows only for the side that may confirm it. The side that held it no longer sees it.\n- **Question from Grace Hopper waits for a reply: Is there parking at the venue?** One per open or in-progress enquiry that waits for the staff, among those the Enquiries page shows the viewer. Only volunteer managers (organizers and committees) see it. The hint says \"Assigned to Sam Keeper.\" when someone holds the enquiry, and \"No longer assigned to Sam Keeper: it was overdue.\" after the timed job released it (see below).\n- **Rejection notice to Bob Smith not sent.** One per open rejection notice of an applicant the viewer approves. A skipped notice stays open and keeps this item.\n- **Eve Moreno asks to retract their application.** One per pending request to retract, for those who may delete an application (`TOURNAMENT_VOLUNTEERS_MANAGE`). It links to the delete page.\n- **Finn Larsen changed their application after it was accepted.** One per accepted volunteer with a change that the Accepted tab marks as new: their wishes, their referee answers or their note. The hint names what changed. Only approvers who may veto see it: a fellow volunteer in the approval group (a peer) and the volunteer themself do not.\n\nEach item links to the page where the viewer acts on it: the applicant's row on Volunteer applications or on the Held or Accepted tab (the dashboard's approval card for an approval-group member), the enquiry, the rejection notice, or the delete page. Its hint gives the day the wait started. A link to a row turns the viewer's saved filter on that tab off for that visit (`?q=\u0026once=1`), so the filter cannot hide the row. The saved filter stays.\n\nA **Show** picker above the list keeps one category: All to-dos (the default), All volunteer to-dos, Applications, Held applications, Enquiries, Rejection notices, Requests to retract or Changed applications. It appears when the viewer has a volunteer item or a filter is on. It is the saved-filter bar of the other lists (docs/DESIGN.md § Filters and tables): the choice is saved per user and comes back on the next visit, with a chip, a count of the open to-dos shown and Clear filters.\n\nAn item can be dismissed like any other tournament-wide item, by someone who may change the tournament settings. A dismissal hides the item only for the person who dismissed it. A dismissed enquiry comes back when the asker writes again; a staff reply or note does not bring it back.\n\n## Response times\n\nThe owner's round 10 answers set when each item is due. The Settings tab of Volunteer applications has a new card, \"Response times for volunteer to-dos\", with two fields for each kind in the table below: a number of days after the wait started, and a date. When both are set, the sooner one is the due time. With neither set, the kind has no due time and its items go to No date.\n\n| Kind | Days after | Default |\n|---|---|---|\n| Applications waiting for a decision | it was sent | 3 |\n| Rejection notices not sent | the veto | 2 |\n| Questions waiting for a reply | the asker's last message | 2 |\n| Requests to retract an application | the request | 7 |\n| Accepted volunteers who changed their application | the change | 7 |\n\nThe migration gives every existing tournament these defaults and no date.\n\n- A date means the start of that day in the tournament's time zone.\n- A wait that starts on a day of the tournament is due at once, so the item shows as Overdue to everyone who may act on it. This applies only to a kind with a setting.\n- A held application is due when its hold ends (`hold_until`), whatever the settings say.\n- A due time from the days setting is not capped at the tournament's start. An application sent two days before the tournament, with the default 3 days, is due on its second day. Setting a date caps it.\n\nThe change item counts from the earliest of the open changes' times: the wishes (`wishes_changed_at`), the referee answers (`referee_answers_changed_at`) or the note (`note_changed_at`). Each time is that kind's latest change, so a second change moves it later. `record_application` sets the last two when an accepted volunteer sends different answers or a different note. As on the base branch, it also sets `wishes_changed_at` when only the answers change, because that is the time the person's page shows as \"Updated their application on\".\n\nThe referee answers need their own time. When another sport's committee saves the person's page, `wishes_changed_at` is cleared, but the answers still wait for the Soccer committee, and the Accepted tab still marks the person for organizers and the Soccer committee. The to-do used to pick people by `wishes_changed_at` and an unread note only, so it dropped that change. It now picks people whose referee answers differ from the decided copy. Answers changed before this migration have no `referee_answers_changed_at`; their item counts from the decision, or from the application when there is no decision. A later note or wish change does not move that time later.\n\n## Order\n\nItems are grouped by urgency (Overdue, Now, Today, During the tournament, Before the tournament, No date) as before. Inside each group the volunteer items are sorted by due time, soonest first, in the places the volunteer items hold. The setup steps keep their order around them. Needed items still come before optional ones.\n\n## Skipped rejection notices\n\nThe Skip form on the rejection notice page takes a note (\"Why it waits\") and, optionally, the person asked to look, chosen with a picklist of the others who may send or skip that notice. The item keeps its due time, because a skip is no answer to the applicant. Its hint reads \"Vetoed Mon 14 Dec. Skipped by Grace Hopper: The venue may still find a place for Dan. Asked Sam Keeper to look.\" The person asked sees \"Asked you to look.\" Skipping a skipped notice again replaces the note and the person asked.\n\n## Overdue assigned enquiries\n\nWhen an assigned enquiry's reply is overdue, the timed job (`generate_regular_notifications`, through `run_timed_work`) sets the assignee back to Nobody. It adds a staff note to the enquiry (\"No longer assigned to Sam Keeper: the reply was due Wed 16 Dec, 09:30. Anyone who sees this enquiry may answer it.\") and the activity log records the change with the reason \"The reply was overdue.\" The note has no author, so the enquiry's page shows it from \"Staff\". Next to Nobody, the enquiry list shows \"(no longer assigned to Sam Keeper)\" and the enquiry's page \"(no longer assigned to Sam Keeper: the reply was overdue)\".\n\nAn enquiry assigned after its reply went overdue keeps its assignee, who took it on after the due time had passed. The migration dates the enquiries assigned before it to the migration time, so the first run after the deploy keeps those already overdue then and releases them only at a later due time. Assigning someone by hand clears the \"no longer assigned\" mark. Before it releases an enquiry, the job reads it again under its row lock: a reply sent in the meantime ends the wait, and the enquiry keeps its assignee.\n\n## Entry from volunteer management\n\nThe Volunteer applications page has a link next to its heading, \"Your volunteer to-dos: 6 open\", to the dashboard at `?todo=volunteers\u0026once=1`. The link shows the volunteer to-dos for that visit and leaves the viewer's saved Show choice as it was. The count is the viewer's open volunteer items. The link is on that page only: a count in the sidebar would cost the to-do queries on every page.\n\n## Scope: volunteer items only\n\nThis PR reads the round 5 answer as the volunteer part of the list. The volunteer items sit in the \"Whole tournament\" card's urgency groups. The setup steps, the league cards and the grouping by urgency stay as before.\n\nOne merged list of every to-do across all leagues in date order would also fit his words. It would change the dashboard for every organizer, so it is not in this PR.\n\nThere is no new page and no new e-mail. The release of an overdue enquiry does not write to the former assignee.\n\n## Migration\n\n`core/migrations/0012_volunteer_todo.py` adds the ten response-time fields on `Tournament`, `skip_note`, `skip_asked` and `skipped_by` on `ApplicationDecision`, `assigned_at` and `unassigned_from` on `Enquiry`, and `note_changed_at` and `referee_answers_changed_at` on `Person`. It then sets `assigned_at` to the migration time on every enquiry that already has an assignee. It depends on `0013_archive_registration`, the last migration of the base branch (#724), although its own number is lower: Django orders migrations by their dependencies, not by their numbers. `0012_volunteer_todo` is the only leaf in core, so the branch needs no merge migration.\n\n`skip_note` on `ApplicationDecision` is the only new column that does not allow NULL, and it has a database default (empty text). The five response times in days on `Tournament` also have database defaults: `todo_applications_days` 3, `todo_notices_days` 2, `todo_enquiries_days` 2, `todo_retractions_days` 7 and `todo_changes_days` 7. So until a revert's migration drops the columns, the code before this pull request can still save application decisions and create tournaments. In a revert deploy, gunicorn starts only after `migrate`, so this applies only to a command run in the new container while `migrate` runs, such as a cron `docker exec` job. `docs/deploy.md` has notes for this release:\n\n- Keep this branch's `templates/enquiries/detail.html` in a revert. The timed job's notes have no author, and the old template fails on them.\n- SQL that returns each enquiry the timed job released, while it is still unassigned, to its former assignee.\n- A revert adds a core migration that drops the columns `0012_volunteer_todo` adds; `makemigrations core` on the restored models writes it. The `migrate` in `scripts/start-web.sh` applies it at container start, before gunicorn starts. That migration deletes the skip notes, the times of changes and assignments, and the response times.\n\n## Screenshots\n\nIn `.p9q/impl/shots/723/` in the working copy. The round 10 ones:\n\n- `10-dashboard-urgency-groups.png`: the dashboard, with volunteer items by due time among the setup steps.\n- `10-dashboard-volunteers.png`: Show: All volunteer to-dos.\n- `10-skip-note.png`: the Skip form with its note and the person asked.\n- `10-skip-note-item-host.png`: the skipped notice's item.\n- `10-dashboard-asked-to-look.png`: the same item for the person asked.\n- `10-enquiries-assigned-and-released.png`: the dashboard with Show: Enquiries, one enquiry assigned and one released.\n- `10-enquiry-released-detail.png`: the released enquiry's page with the staff note.\n- `10-settings-response-times.png`: the response-times card.\n- `10-entry-from-applications.png`: the link on Volunteer applications.\n\nThe round 5 ones (`01-` to `04-`) show the first list and the Show picker.\n\n## Code changes\n\n- `core/people/todo.py` builds the items from five sources (waiting and held applications share one), with keys `volunteers:\u003ccategory\u003e:\u003cpk\u003e`. Each item's `covers` names the viewer, so a dismissal is that person's own. An enquiry's cover also names the asker's last message, so a new message brings it back.\n- `core/views/tournament.py`: `TODO_FILTER`, the dashboard's saved filter (key `dashboard_todo`). `templates/tournament/_todo_filter_controls.html` (new) holds its Show picklist.\n- `core/people/response_times.py` (new): `KINDS` and `due()`. `core/forms/response_times.py` (new) and `core/views/application_settings.py` save the settings card.\n- `core/setup/todo.py`: `_group_order` sorts the volunteer items inside each urgency group. `TodoContext` takes the viewing user; callers that pass no user (league pages, soccer pages, existing tests) get the same list as before.\n- `core/enquiries/overdue.py` (new): `release_overdue_assignments`, called from `run_timed_work`. It locks each enquiry's row and checks that it still waits before it releases it. `core/enquiries/forms.py` stamps `assigned_at` and clears `unassigned_from` when the assignee changes. The data step in `0012_volunteer_todo` is listed in `EXEMPT_DATA_MIGRATIONS`, because no page shows `assigned_at`.\n- `core/mail/volunteer_texts.py`: `skip_rejection_notice` takes the note and the person asked. `core/people/approvers.py`: `notice_handlers` lists who may send or skip a notice, for the picklist.\n- `core/people/approvers.py` and `core/enquiries/access.py` share the queries of the pending-applications digest and the Enquiries page with the to-do items.\n- `templates/enquiries/detail.html`: a message without an author shows \"Staff\". The old `|default:message.author.email` raised on a message with no author.\n\n## Verification\n\n- `core/tests/test_volunteer_todo.py` (21 tests). Besides the round 5 cases, it covers:\n  - the order by due time inside a group, and setup items keeping their order between volunteer items;\n  - the sooner of the days and the date, a wait that starts on a tournament day, and a held application due at `hold_until`;\n  - the settings card saving the response times;\n  - a skipped notice with its note and the person asked, for the skipper and for that person;\n  - the timed job releasing an overdue assigned enquiry: the note, the log entry, the hint, the enquiry's page, and a manual reassignment;\n  - the retraction and change items and who gets them (no peer);\n  - changed referee answers staying an item, dated from the change, after the Rescue committee saves the page, and staying one without `referee_answers_changed_at`, due from the decision also when a later note waits;\n  - the migration dating the enquiries assigned before it: the next timed run keeps both assignees, the overdue one included, and a later due time releases the other;\n  - a row link showing the row through a saved Applications filter that hides it, and the filter staying saved;\n  - the Show choice saved, restored on the next visit, left as it was by a `once=1` link, and cleared;\n  - the timed job keeping the assignee of an enquiry whose wait ends while the job runs;\n  - the link on the applications page and its count.\n- With the `todo.py` and `applications.py` parts of the referee fix reverted, the referee-answers test fails: the to-do has no item for the person.\n- With `_group_order` reverted to the old needed-first sort, both order tests fail.\n- With the row-lock check in `core/enquiries/overdue.py` reverted, the race test fails: the enquiry loses its assignee.\n- With the author change in `templates/enquiries/detail.html` reverted, the release test fails on the enquiry's page with `VariableDoesNotExist: Failed lookup for key [email] in None`.\n- At dde3f3086, before the second review's fixes, two tests fail: the timed job takes the assignee off an overdue enquiry assigned with no `assigned_at`, and in the extended referee test the due time counts from the note instead of the decision.\n- `tests/browser/test_volunteer_todo.py` (new): as the host, skip a notice with a note and a person asked, follow the link from Volunteer applications, and find the hint on the dashboard.\n- Full suite on local Postgres (the test box is offline), at f391592b4: 10806 passed, 3 skipped, 1 failed. The failure is `tests/test_ledger_coverage.py::test_real_checklists_are_covered_and_frozen`. It reads the checklists in `~/scoreboard-meeting/ledger` outside the repo, and it fails the same way on `chore/volunteer-prep` (91151e14e).\n- After the second review's fixes, at 2e856f946, targeted on local Postgres: `test_volunteer_todo.py`, `test_audit_migrations.py`, `test_regular_notifications.py` and `core/enquiries/tests`: 88 passed.\n- At 14a9ea871, after the database default and the deploy notes, the same set: 88 passed.\n- After the first review's fixes, at dde3f3086, targeted on local Postgres: `test_volunteer_todo.py`, `test_applications.py`, `test_person_updates.py`, `test_dashboard_overview.py`, `test_todo_views.py`, `test_todo.py`, `test_saved_filters.py`, `test_regular_notifications.py` and `core/enquiries/tests` passed. Browser: `tests/browser/test_volunteer_todo.py` passed.\n- Before the full suite, targeted on local Postgres: `test_volunteer_todo.py`, `test_todo.py`, `test_todo_views.py`, `test_application_screens.py`, `test_applications.py`, `test_person_updates.py`, `test_regular_notifications.py`, `test_volunteer_mail_texts.py`, `test_retract.py`, `test_application_delete.py`, `test_archive_lock.py`, `test_activity_tags.py`, `test_choosers_are_picklists.py`, `test_no_db_only.py`, `core/enquiries/tests` and `tests/test_urls.py`: 397 passed, 1 skipped.\n- Browser tests on local Postgres for the changed templates, at f391592b4: `test_volunteer_todo.py`, `test_people.py`, `test_setup_wizard.py`, `test_wizard_unsaved.py` and `test_volunteer_application.py`: 40 passed.\n- Access matrix:\n  - `test_every_route_is_classified` passed on local Postgres.\n  - The full `test_tournament_routes_by_caller` takes 2 to 4 minutes per case on this laptop and did not finish within the tool's time limit. On SQLite, 49 of its 79 cases had passed and none had failed when it stopped.\n  - So I ran the same check on Postgres for the 30 routes whose names contain application, enquir, dashboard, settings or rejection. They include the new `applications_response_times` and every changed route except `todo_dismiss`, whose rights are the same and which now passes the signed-in user to `tournament_todo` (its tests are in `test_todo_views.py`). For all 26 callers, public and private: 52 passed.\n  - `test_root_routes_by_caller` fails for 25 of the 26 callers on `POST /metrics/`: the sweep expects a redirect to the login page, and the view's `@require_safe` refuses the POST before it checks the login. `core/health.py` and the root-route expectations are the same as on `chore/volunteer-prep`, and this PR doesn't change them, so the failure does not come from this PR.\n- `ruff check`, `ruff format --check`, `scripts/check_file_size.py`, and `makemigrations --check` (no changes).\n\n\n",
+  "url": "https://github.com/robocup-junior/rcj-scoreboard/pull/723",
+  "state": "open"
+ },
+ "functions": [
+  {
+   "name": "TournamentDashboardView._todo_panel",
+   "file": "core/views/tournament.py",
+   "status": "new",
+   "changed": 77
+  },
+  {
+   "name": "_changes",
+   "file": "core/people/todo.py",
+   "status": "new",
+   "changed": 59
+  },
+  {
+   "name": "_enquiries",
+   "file": "core/people/todo.py",
+   "status": "new",
+   "changed": 49
+  },
+  {
+   "name": "release_overdue_assignments",
+   "file": "core/enquiries/overdue.py",
+   "status": "new",
+   "changed": 34
+  },
+  {
+   "name": "_item",
+   "file": "core/people/todo.py",
+   "status": "new",
+   "changed": 34
+  },
+  {
+   "name": "_applications",
+   "file": "core/people/todo.py",
+   "status": "new",
+   "changed": 32
+  },
+  {
+   "name": "_notices",
+   "file": "core/people/todo.py",
+   "status": "new",
+   "changed": 28
+  },
+  {
+   "name": "TournamentDashboardView._todo_groups",
+   "file": "core/views/tournament.py",
+   "status": "deleted",
+   "changed": 27
+  },
+  {
+   "name": "record_application",
+   "file": "core/people/applications.py",
+   "status": "changed",
+   "changed": 25
+  },
+  {
+   "name": "_retractions",
+   "file": "core/people/todo.py",
+   "status": "new",
+   "changed": 25
+  },
+  {
+   "name": "ApplicationRejectionView.post",
+   "file": "core/views/applications.py",
+   "status": "changed",
+   "changed": 24
+  },
+  {
+   "name": "anonymous",
+   "file": "static/js/todo_filter.js",
+   "status": "new",
+   "changed": 20
+  },
+  {
+   "name": "due",
+   "file": "core/people/response_times.py",
+   "status": "new",
+   "changed": 18
+  },
+  {
+   "name": "queue_pending_digest",
+   "file": "core/people/approvers.py",
+   "status": "changed",
+   "changed": 17
+  },
+  {
+   "name": "TodoItem.tags",
+   "file": "core/setup/todo.py",
+   "status": "new",
+   "changed": 16
+  }
+ ],
+ "skipped": [
+  {
+   "name": "test_the_timed_job_frees_an_enquiry_whose_assignee_let_it_go_overdue",
+   "file": "core/tests/test_volunteer_todo.py",
+   "status": "new",
+   "changed": 44,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "filtered",
+   "file": "core/tests/test_todo_views.py",
+   "status": "new",
+   "changed": 37,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_skipped_notice_stays_due_and_says_why_and_whom_it_asks",
+   "file": "core/tests/test_volunteer_todo.py",
+   "status": "new",
+   "changed": 36,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_changed_referee_answers_stay_an_item_after_another_committee_saves_the_page",
+   "file": "core/tests/test_volunteer_todo.py",
+   "status": "new",
+   "changed": 31,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_enquiries_are_items_for_those_who_answer_them_while_they_wait",
+   "file": "core/tests/test_volunteer_todo.py",
+   "status": "new",
+   "changed": 27,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_each_application_is_an_item_for_those_who_decide_it",
+   "file": "core/tests/test_volunteer_todo.py",
+   "status": "new",
+   "changed": 25,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_insert_copy",
+   "file": "core/tests/test_volunteer_todo_previous_release.py",
+   "status": "new",
+   "changed": 25,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_migration_dates_earlier_assignments_so_only_later_due_times_free_them",
+   "file": "core/tests/test_volunteer_todo.py",
+   "status": "new",
+   "changed": 24,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_volunteer_items_sort_by_due_time_inside_their_urgency_group",
+   "file": "core/tests/test_volunteer_todo.py",
+   "status": "new",
+   "changed": 23,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_skipped_notice_keeps_its_note_and_whom_it_asks_on_the_dashboard",
+   "file": "tests/browser/test_volunteer_todo.py",
+   "status": "new",
+   "changed": 23,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_timed_job_keeps_the_assignee_of_an_enquiry_answered_meanwhile",
+   "file": "core/tests/test_volunteer_todo.py",
+   "status": "new",
+   "changed": 22,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_setup_items_keep_their_order_between_the_volunteer_items",
+   "file": "core/tests/test_volunteer_todo.py",
+   "status": "new",
+   "changed": 21,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_due_time_is_the_sooner_of_the_days_and_the_date",
+   "file": "core/tests/test_volunteer_todo.py",
+   "status": "new",
+   "changed": 21,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_volunteer_item_is_tagged_with_the_leagues_it_counts_for",
+   "file": "core/tests/test_volunteer_todo.py",
+   "status": "new",
+   "changed": 17,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_category_filter_keeps_only_that_category",
+   "file": "core/tests/test_volunteer_todo.py",
+   "status": "new",
+   "changed": 17,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_an_accepted_volunteer_who_changes_their_note_is_an_item_for_the_approvers",
+   "file": "core/tests/test_volunteer_todo.py",
+   "status": "new",
+   "changed": 16,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_finished_league_beside_open_tournament_tasks_says_no_tasks_left_here",
+   "file": "core/tests/test_todo_views.py",
+   "status": "deleted",
+   "changed": 14,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_held_application_waits_only_for_the_side_that_confirms_it",
+   "file": "core/tests/test_volunteer_todo.py",
+   "status": "new",
+   "changed": 14,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_rejection_notice_is_a_to_do_until_it_is_sent",
+   "file": "core/tests/test_volunteer_todo.py",
+   "status": "new",
+   "changed": 14,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_organizers_set_the_response_times_on_the_settings_tab",
+   "file": "core/tests/test_volunteer_todo.py",
+   "status": "new",
+   "changed": 14,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_previous_release_still_adds_tournaments_without_the_columns_0012_adds",
+   "file": "core/tests/test_volunteer_todo_previous_release.py",
+   "status": "new",
+   "changed": 13,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_todo_card_with_nothing_needed_is_folded",
+   "file": "core/tests/test_dashboard_overview.py",
+   "status": "changed",
+   "changed": 12,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_dashboard_lists_every_league_in_one_card_with_tags",
+   "file": "core/tests/test_todo_views.py",
+   "status": "new",
+   "changed": 12,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_league_filter_keeps_the_leagues_ticked_and_the_switch_the_shared_to_dos",
+   "file": "core/tests/test_todo_views.py",
+   "status": "new",
+   "changed": 12,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_changed_application_counts_for_its_decided_and_its_new_leagues",
+   "file": "core/tests/test_volunteer_todo.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_narrowing_a_referee_wish_keeps_the_previous_leagues_on_the_change",
+   "file": "core/tests/test_volunteer_todo.py",
+   "status": "new",
+   "changed": 10,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_dismissal_hides_only_that_item_and_only_from_the_viewer",
+   "file": "core/tests/test_volunteer_todo.py",
+   "status": "new",
+   "changed": 10,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_request_to_retract_is_an_item_for_those_who_may_delete_the_application",
+   "file": "core/tests/test_volunteer_todo.py",
+   "status": "new",
+   "changed": 10,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_league_filter_offers_no_onstage_league",
+   "file": "core/tests/test_todo_views.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_volunteer_items",
+   "file": "core/tests/test_volunteer_todo.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_dashboard_groups_by_league",
+   "file": "core/tests/test_todo_views.py",
+   "status": "deleted",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_an_application_link_shows_the_row_through_the_saved_filter",
+   "file": "core/tests/test_volunteer_todo.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_an_application_sent_on_a_tournament_day_is_overdue_at_once",
+   "file": "core/tests/test_volunteer_todo.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_previous_release_still_adds_decisions_without_the_columns_0012_adds",
+   "file": "core/tests/test_volunteer_todo_previous_release.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_all_volunteer_to_dos_ignores_the_league_filter_and_says_so",
+   "file": "core/tests/test_todo_views.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_dismissed_enquiry_comes_back_when_the_asker_writes_again",
+   "file": "core/tests/test_volunteer_todo.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_applications_page_links_to_the_viewers_volunteer_items",
+   "file": "core/tests/test_volunteer_todo.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_an_empty_tournament_wide_group_does_not_claim_everything_is_done",
+   "file": "core/tests/test_todo_views.py",
+   "status": "deleted",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_question",
+   "file": "core/tests/test_volunteer_todo.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_finished_tournament_wide_tasks_fold_beside_open_league_tasks",
+   "file": "core/tests/test_todo_views.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_no_league_turns_the_switch_back_on",
+   "file": "core/tests/test_todo_views.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_dashboard_keys",
+   "file": "core/tests/test_volunteer_todo.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_todo_card_is_open_only_while_something_is_needed",
+   "file": "core/tests/test_dashboard_overview.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_each_todo_card_and_settings_card_has_a_real_heading",
+   "file": "core/tests/test_dashboard_overview.py",
+   "status": "deleted",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_committee_sees_dismiss_buttons_only_where_it_may_act",
+   "file": "core/tests/test_todo_views.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_decide",
+   "file": "core/tests/test_volunteer_todo.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_row",
+   "file": "core/tests/test_volunteer_todo.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_shared_todo_card_and_settings_card_have_real_headings",
+   "file": "core/tests/test_dashboard_overview.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_key",
+   "file": "core/tests/test_volunteer_todo.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_url",
+   "file": "core/tests/test_volunteer_todo.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_dismiss",
+   "file": "core/tests/test_volunteer_todo.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_name",
+   "file": "core/tests/test_volunteer_todo.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_url",
+   "file": "tests/browser/test_volunteer_todo.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_name",
+   "file": "tests/browser/test_volunteer_todo.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_everything_is_done_only_when_nothing_is_open_anywhere",
+   "file": "core/tests/test_todo_views.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "skip_rejection_notice",
+   "file": "core/mail/volunteer_texts.py",
+   "status": "changed",
+   "changed": 15,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_notice_hint",
+   "file": "core/people/todo.py",
+   "status": "new",
+   "changed": 13,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "todo_filter_spec",
+   "file": "core/views/tournament.py",
+   "status": "new",
+   "changed": 13,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "awaiting_approval",
+   "file": "core/people/approvers.py",
+   "status": "new",
+   "changed": 12,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_Viewer.wished",
+   "file": "core/people/todo.py",
+   "status": "new",
+   "changed": 12,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ResponseTimesView._apply",
+   "file": "core/views/application_settings.py",
+   "status": "new",
+   "changed": 12,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "waiting_applications",
+   "file": "core/people/approvers.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Person.wished_sports",
+   "file": "core/people/models.py",
+   "status": "changed",
+   "changed": 11,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "items",
+   "file": "core/people/todo.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_Viewer.__init__",
+   "file": "core/people/todo.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_Viewer.counts_for",
+   "file": "core/people/todo.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_group_order",
+   "file": "core/setup/todo.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Person.wish_leagues",
+   "file": "core/people/models.py",
+   "status": "changed",
+   "changed": 10,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "approves_any",
+   "file": "core/people/approvers.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ResponseTimesForm.__init__",
+   "file": "core/forms/response_times.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "date_earlier_assignments",
+   "file": "core/migrations/0012_volunteer_todo.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "notice_handlers",
+   "file": "core/people/approvers.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "with_waiting_since",
+   "file": "core/enquiries/access.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "tournament_todo",
+   "file": "core/setup/todo.py",
+   "status": "changed",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "build_panel",
+   "file": "core/setup/todo.py",
+   "status": "changed",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "awaiting_reply",
+   "file": "core/enquiries/access.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "waiting_count",
+   "file": "core/enquiries/access.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "EnquiryUpdateForm.save",
+   "file": "core/enquiries/forms.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "TodoItem.league_ids",
+   "file": "core/setup/todo.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "in_category",
+   "file": "core/people/todo.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "open_count",
+   "file": "core/people/todo.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ApplicationRejectionView._editor",
+   "file": "core/views/applications.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ApplicationRejectionView.get",
+   "file": "core/views/applications.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "EnquiryListView.get_context_data",
+   "file": "core/enquiries/views.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_Viewer.leagues",
+   "file": "core/people/todo.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_row_url",
+   "file": "core/people/todo.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "TodoItem.tournament_wide",
+   "file": "core/setup/todo.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ApplicationRejectionView._handlers",
+   "file": "core/views/applications.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "TournamentDashboardView.get_context_data",
+   "file": "core/views/tournament.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ResponseTimesForm.rows",
+   "file": "core/forms/response_times.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Kind.days_field",
+   "file": "core/people/response_times.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Kind.by_field",
+   "file": "core/people/response_times.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_day",
+   "file": "core/people/todo.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ApplicationListView.get_context_data",
+   "file": "core/views/applications.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "EnquiryDetailView._enquiry",
+   "file": "core/enquiries/views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "is_volunteer_item",
+   "file": "core/people/todo.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_Viewer.url",
+   "file": "core/people/todo.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_due",
+   "file": "core/people/todo.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_name",
+   "file": "core/people/todo.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "TodoContext.load",
+   "file": "core/setup/todo.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_TodoWriteView.current_items",
+   "file": "core/views/todo.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "run_timed_work",
+   "file": "core/management/commands/generate_regular_notifications.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ApplicationSettingsView.get_context_data",
+   "file": "core/views/applications.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  }
+ ],
+ "outside": [
+  {
+   "file": "core/enquiries/access.py",
+   "lines": 5
+  },
+  {
+   "file": "core/enquiries/forms.py",
+   "lines": 1
+  },
+  {
+   "file": "core/enquiries/models.py",
+   "lines": 7
+  },
+  {
+   "file": "core/enquiries/overdue.py",
+   "lines": 14
+  },
+  {
+   "file": "core/forms/response_times.py",
+   "lines": 12
+  },
+  {
+   "file": "core/management/commands/generate_regular_notifications.py",
+   "lines": 9
+  },
+  {
+   "file": "core/migrations/0012_volunteer_todo.py",
+   "lines": 126
+  },
+  {
+   "file": "core/models/__init__.py",
+   "lines": 1
+  },
+  {
+   "file": "core/models/tournament.py",
+   "lines": 24
+  },
+  {
+   "file": "core/people/approval_models.py",
+   "lines": 9
+  },
+  {
+   "file": "core/people/models.py",
+   "lines": 16
+  },
+  {
+   "file": "core/people/response_times.py",
+   "lines": 33
+  },
+  {
+   "file": "core/people/todo.py",
+   "lines": 71
+  },
+  {
+   "file": "core/setup/todo.py",
+   "lines": 9
+  },
+  {
+   "file": "core/setup/tournament_export.py",
+   "lines": 10
+  },
+  {
+   "file": "core/tests/access_matrix_declarations/people.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tests/test_archive_lock.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tests/test_audit_migrations.py",
+   "lines": 4
+  },
+  {
+   "file": "core/tests/test_todo_views.py",
+   "lines": 4
+  },
+  {
+   "file": "core/tests/test_volunteer_todo.py",
+   "lines": 30
+  },
+  {
+   "file": "core/tests/test_volunteer_todo_previous_release.py",
+   "lines": 14
+  },
+  {
+   "file": "core/tournament_urls.py",
+   "lines": 5
+  },
+  {
+   "file": "core/views/application_settings.py",
+   "lines": 11
+  },
+  {
+   "file": "core/views/applications.py",
+   "lines": 10
+  },
+  {
+   "file": "core/views/tournament.py",
+   "lines": 21
+  },
+  {
+   "file": "static/js/todo_filter.js",
+   "lines": 4
+  },
+  {
+   "file": "tests/browser/test_volunteer_todo.py",
+   "lines": 8
+  },
+  {
+   "file": "tests/test_urls.py",
+   "lines": 1
+  }
+ ],
+ "unsupported": [
+  {
+   "file": "docs/deploy.md",
+   "lines": 26
+  },
+  {
+   "file": "static/css/rcj-components.css",
+   "lines": 3
+  },
+  {
+   "file": "static/css/todo.css",
+   "lines": 2
+  },
+  {
+   "file": "templates/enquiries/detail.html",
+   "lines": 7
+  },
+  {
+   "file": "templates/enquiries/list.html",
+   "lines": 2
+  },
+  {
+   "file": "templates/people/application_rejection.html",
+   "lines": 18
+  },
+  {
+   "file": "templates/people/applications.html",
+   "lines": 5
+  },
+  {
+   "file": "templates/people/applications_settings.html",
+   "lines": 32
+  },
+  {
+   "file": "templates/todo/_list.html",
+   "lines": 7
+  },
+  {
+   "file": "templates/todo/_row.html",
+   "lines": 3
+  },
+  {
+   "file": "templates/tournament/_dashboard_todo.html",
+   "lines": 40
+  },
+  {
+   "file": "templates/tournament/_todo_filter_controls.html",
+   "lines": 21
+  }
+ ],
+ "calls": 91,
+ "cached": 4,
+ "frozen": 0,
+ "cost": 2.152872,
+ "created": "2026-12-20T01:41:29Z"
+}

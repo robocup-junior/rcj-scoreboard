@@ -1,0 +1,198 @@
+{
+ "file": "core/views/applications.py",
+ "fn": "ApplicationRejectionView.post",
+ "rule3": "fn",
+ "fallbacks": [],
+ "ruleMisses": [
+  "base s12: over 45 characters",
+  "base s23: hides what changed inside a line: show decision and ), request.POST.get( (the old value, in place, e.g. as the argument it is); the code under it removed \"), request.POST.get(\"; name at least 1 of them",
+  "base P3: line 12 (\"return self._editor if not self._send(d…\") hides what changed inside a line: show decision and ), request.POST.get( (the old value, in place, e.g. as the argument it is)",
+  "base P2: line 9 (\"elif send: return _editor, request.POST…\") hides what changed inside a line: show decision and ), request.POST.get( (the old value, in place, e.g. as the argument it is)",
+  "base P2: line 9 (\"elif send: return _editor, request.POST…\") the code under it removed \"), request.POST.get(\"; name at least 1 of them"
+ ],
+ "added": [
+  28,
+  71,
+  83,
+  312,
+  313,
+  314,
+  386,
+  637,
+  638,
+  649,
+  650,
+  651,
+  652,
+  653,
+  654,
+  662,
+  663,
+  664,
+  675,
+  676,
+  677,
+  678,
+  682,
+  683,
+  684,
+  685,
+  686,
+  687,
+  688,
+  689,
+  690,
+  691,
+  692,
+  693,
+  694,
+  695,
+  709,
+  710,
+  711,
+  731,
+  732,
+  733,
+  734,
+  735
+ ],
+ "deleted": [
+  70,
+  71,
+  72,
+  73,
+  634,
+  645,
+  663,
+  680,
+  700
+ ],
+ "hunks": [
+  {
+   "os": 27,
+   "oc": 0,
+   "ns": 28,
+   "nc": 1
+  },
+  {
+   "os": 70,
+   "oc": 4,
+   "ns": 71,
+   "nc": 1
+  },
+  {
+   "os": 84,
+   "oc": 0,
+   "ns": 83,
+   "nc": 1
+  },
+  {
+   "os": 312,
+   "oc": 0,
+   "ns": 312,
+   "nc": 3
+  },
+  {
+   "os": 383,
+   "oc": 0,
+   "ns": 386,
+   "nc": 1
+  },
+  {
+   "os": 634,
+   "oc": 1,
+   "ns": 637,
+   "nc": 2
+  },
+  {
+   "os": 645,
+   "oc": 1,
+   "ns": 649,
+   "nc": 6
+  },
+  {
+   "os": 652,
+   "oc": 0,
+   "ns": 662,
+   "nc": 3
+  },
+  {
+   "os": 663,
+   "oc": 1,
+   "ns": 675,
+   "nc": 4
+  },
+  {
+   "os": 666,
+   "oc": 0,
+   "ns": 682,
+   "nc": 14
+  },
+  {
+   "os": 680,
+   "oc": 1,
+   "ns": 709,
+   "nc": 3
+  },
+  {
+   "os": 700,
+   "oc": 1,
+   "ns": 731,
+   "nc": 5
+  }
+ ],
+ "h2b": {
+  "680": 665,
+  "681": 666,
+  "696": 667,
+  "697": 668,
+  "698": 669,
+  "699": 670,
+  "700": 671,
+  "701": 672,
+  "702": 673,
+  "703": 674,
+  "704": 675,
+  "705": 676,
+  "706": 677,
+  "707": 678,
+  "708": 679,
+  "712": 681,
+  "713": 682,
+  "714": 683,
+  "715": 684,
+  "716": 685,
+  "717": 686,
+  "718": 687,
+  "719": 688,
+  "720": 689,
+  "721": 690,
+  "722": 691,
+  "723": 692,
+  "724": 693,
+  "725": 694,
+  "726": 695,
+  "727": 696,
+  "728": 697,
+  "729": 698,
+  "730": 699,
+  "736": 701,
+  "737": 702,
+  "738": 703,
+  "739": 704
+ },
+ "p2b": {
+  "709": 680,
+  "732": 700
+ },
+ "aligned": [
+  "base L1: POST",
+  "base L2: POST"
+ ],
+ "stats": {
+  "calls": 15,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.363952
+ }
+}

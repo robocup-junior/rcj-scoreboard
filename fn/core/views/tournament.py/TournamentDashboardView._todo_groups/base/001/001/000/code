@@ -1,0 +1,7 @@
+            panel = build_panel(
+                items,
+                staff=self.staff,
+                now=todo_ctx.now,
+                started=started,
+                read_only=self.tournament.is_archived,
+            )

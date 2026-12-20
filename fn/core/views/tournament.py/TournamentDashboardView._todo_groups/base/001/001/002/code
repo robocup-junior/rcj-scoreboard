@@ -1,0 +1,13 @@
+                label = league.name if league else "Whole tournament"
+                groups.append(
+                    {
+                        "key": league.abbrev if league else "tournament",
+                        "card_id": f"todo-{league.abbrev if league else 'tournament'}",
+                        # Open while something is needed from the viewer, folded otherwise.
+                        "collapsed": not panel.needed_count,
+                        "label": label,
+                        "abbrev": league.abbrev if league else "",
+                        "tournament_wide": league is None,
+                        "panel": panel,
+                    }
+                )

@@ -1,0 +1,1 @@
+        if (ticked or not wide_on) and only != volunteer_todo.ALL:

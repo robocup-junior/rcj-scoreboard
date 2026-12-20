@@ -1,0 +1,1 @@
+    for person in decidable_applications(viewer.user, ctx.tournament, ctx.staff, changed):

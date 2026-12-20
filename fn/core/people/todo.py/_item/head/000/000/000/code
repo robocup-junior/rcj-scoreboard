@@ -1,0 +1,21 @@
+    # The viewer's id in the key a dismissal stores: an organizer's dismissal hides nothing from
+    # a committee that sees the same item.
+    return ctx.item(
+        key=f"{_PREFIX}{category}:{pk}",
+        league=None,
+        stage=None,
+        phase=PHASE_SETUP + 8,
+        title=title,
+        hint=hint,
+        url=url,
+        cap=None,
+        required=True,
+        due=due,
+        done=False,
+        step=f"volunteer_{category}",
+        covers=(f"{_PREFIX}u{ctx.user.pk}:{category}:{pk}{cover}",),
+        leagues=leagues,
+        sports=sports,
+        # Due on a tournament day: "During the event" rather than "Before the event".
+        during_event=due is not None and due.astimezone(ctx.tz).date() >= ctx.tournament.start_date,
+    )

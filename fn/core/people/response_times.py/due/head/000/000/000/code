@@ -1,0 +1,3 @@
+    kind = _BY_KEY[key]
+    days = getattr(tournament, kind.days_field)
+    by = getattr(tournament, kind.by_field)

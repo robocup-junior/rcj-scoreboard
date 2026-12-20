@@ -1,0 +1,1 @@
+        counts = {doc: count for doc, count in counts.items() if count is not None}

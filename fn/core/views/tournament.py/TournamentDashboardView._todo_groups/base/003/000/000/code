@@ -1,0 +1,2 @@
+        # A group with nothing open must not claim "Everything is done" while another has tasks.
+        total_open = sum(group["panel"].open_count for group in groups)

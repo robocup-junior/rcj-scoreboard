@@ -1,0 +1,1 @@
+            for day in sorted(differing - crossing):

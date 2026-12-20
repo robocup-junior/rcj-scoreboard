@@ -1,0 +1,1 @@
+      if (list && list.picklist) list.picklist.refresh();

@@ -1,0 +1,11 @@
+            oldest = min(person.applied_at or person.created_at for person in theirs)
+            queued += queue(
+                volunteer_mail(
+                    tournament,
+                    Purpose.PENDING_APPROVALS,
+                    to=address(user),
+                    page=DASHBOARD_PAGE,
+                    waiting=waiting_summary(len(theirs), now - oldest),
+                    dedupe_key=f"pending-approvals:{tournament.pk}:{user.pk}:{day}",
+                )
+            )

@@ -1,0 +1,1 @@
+    if availability is not None and not approved:

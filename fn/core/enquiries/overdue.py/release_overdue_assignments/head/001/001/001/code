@@ -1,0 +1,2 @@
+        if due is None or due > now:
+            continue

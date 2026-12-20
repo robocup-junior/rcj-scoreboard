@@ -1,0 +1,1203 @@
+{
+  "version": "upper-v1",
+  "prompts": "d1287f21bd39",
+  "pr": [
+    {
+      "src": "PR title",
+      "text": "feat(people): volunteer to-do items for volunteer managers"
+    }
+  ],
+  "intro": "volunteer applications, enquiries, notices, retractions and changes become dashboard to-dos with due times, and league cards merge into one filterable list.",
+  "sources": [
+    {
+      "id": "S1",
+      "name": "PR title",
+      "text": "feat(people): volunteer to-do items for volunteer managers"
+    },
+    {
+      "id": "S2",
+      "name": "PR description",
+      "text": "Closes #721\n\nPart of [Shape 9](https://prehistoriq.com/robocup-junior/rcj-scoreboard/shapes/9) (still being shaped, not agreed yet), must-have 8. See #690 and #611.\n\n## One to-do per thing that waits\n\nThe first version added three count items (\"3 applications wait for your decision\"). On the round 5 question sheet (Q1) the owner asked for something else:\n\n\u003e I think this should be a list that can be filtered by the categories, but should contain everything in chronological order by default. And the to-do items should be to-do items of the same type that are generally used for tournament organization, but should be visible only to people who have permission.\n\nSo each thing that waits is its own to-do item in the \"Whole tournament\" card of the dashboard. There are six kinds:\n\n- **Application from Ada Lovelace waits for your decision.** One per Waiting application the viewer may approve, by the same rule as the daily digest of pending applications. Organizers, approval-group members and the committees of a sport the applicant wished for see it.\n- **Held application from … waits for your confirmation.** In international mode, a held application shows only for the side that may confirm it. The side that held it no longer sees it.\n- **Question from Grace Hopper waits for a reply: Is there parking at the venue?** One per open or in-progress enquiry that waits for the staff, among those the Enquiries page shows the viewer. Only volunteer managers (organizers and committees) see it. The hint says \"Assigned to Sam Keeper.\" when someone holds the enquiry, and \"No longer assigned to Sam Keeper: it was overdue.\" after the timed job released it (see below).\n- **Rejection notice to Bob Smith not sent.** One per open rejection notice of an applicant the viewer approves. A skipped notice stays open and keeps this item.\n- **Eve Moreno asks to retract their application.** One per pending request to retract, for those who may delete an application (`TOURNAMENT_VOLUNTEERS_MANAGE`). It links to the delete page.\n- **Finn Larsen changed their application after it was accepted.** One per accepted volunteer with a change that the Accepted tab marks as new: their wishes, their referee answers or their note. The hint names what changed. Only approvers who may veto see it: a fellow volunteer in the approval group (a peer) and the volunteer themself do not.\n\nEach item links to the page where the viewer acts on it: the applicant's row on Volunteer applications or on the Held or Accepted tab (the dashboard's approval card for an approval-group member), the enquiry, the rejection notice, or the delete page. Its hint gives the day the wait started. A link to a row turns the viewer's saved filter on that tab off for that visit (`?q=\u0026once=1`), so the filter cannot hide the row. The saved filter stays.\n\nA **Show** picker above the list keeps one category: All to-dos (the default), All volunteer to-dos, Applications, Held applications, Enquiries, Rejection notices, Requests to retract or Changed applications. It appears when the viewer has a volunteer item or a filter is on. It is the saved-filter bar of the other lists (docs/DESIGN.md § Filters and tables): the choice is saved per user and comes back on the next visit, with a chip, a count of the open to-dos shown and Clear filters.\n\nAn item can be dismissed like any other tournament-wide item, by someone who may change the tournament settings. A dismissal hides the item only for the person who dismissed it. A dismissed enquiry comes back when the asker writes again; a staff reply or note does not bring it back.\n\n## Response times\n\nThe owner's round 10 answers set when each item is due. The Settings tab of Volunteer applications has a new card, \"Response times for volunteer to-dos\", with two fields for each kind in the table below: a number of days after the wait started, and a date. When both are set, the sooner one is the due time. With neither set, the kind has no due time and its items go to No date.\n\n| Kin"
+    },
+    {
+      "id": "S3",
+      "name": "commit acbaa76",
+      "text": "fix(people): restore archive triggers after SQLite adds volunteer deadlines"
+    },
+    {
+      "id": "S4",
+      "name": "commit ed2098c",
+      "text": "docs(deploy): say which old code can see the volunteer to-do columns\n\n- gunicorn starts only after migrate, so no page request runs the old code against the\n  columns; only a command in the container before migrate finishes (or a separate worker) can.\n- Only skip_note cannot be empty, and it has a database default."
+    },
+    {
+      "id": "S5",
+      "name": "commit fdf217c",
+      "text": "fix(people): apply volunteer to-do items after the Cvent migration"
+    },
+    {
+      "id": "S6",
+      "name": "commit 0240895",
+      "text": "test(todo): decide and send the way the pages do now\n\nThe lower PRs made the decide buttons post the seen state, made a host's approval in international mode a hold, and made the rejection editor post the notice it shows. The to-do tests now post the same."
+    },
+    {
+      "id": "S7",
+      "name": "commit 348ad8e",
+      "text": "fix(todo): classify volunteer to-do settings for the tournament export\n\nmain's export test wants every field of an exported model in the export or in LEFT_OUT with a reason. The to-do response times are volunteer settings."
+    },
+    {
+      "id": "S8",
+      "name": "commit 20581de",
+      "text": "refactor(dashboard): number the to-dos migration 0012 as in the stack\n\n- 0010_volunteer_todo becomes 0012_volunteer_todo, the name #752 gives\n  it, so the stack carries one file. It still depends on\n  0009_volunteer_consent, the latest migration on this branch's base;\n  0011_registration does not exist here.\n- Tests, the overdue module's docstring and the deploy note name 0012.\n  The note's text matches #752's copy word for word."
+    },
+    {
+      "id": "S9",
+      "name": "commit bf04f4d",
+      "text": "fix(dashboard): previous release's tournaments keep the to-do response times\n\n- The five nullable todo_*_days columns 0010_volunteer_todo adds get a\n  db_default equal to their Django default (applications 3, notices 2,\n  enquiries 2, retractions 7, changes 7). Without it the previous release,\n  which leaves them out of its INSERT during a deploy or a rollback, stores\n  NULL: no due time. 0010 is edited in place (not on main yet).\n- Test: a raw INSERT of a tournament and of an application decision\n  without the columns 0010 adds succeeds and gets the database defaults.\n- docs/deploy.md: the old code's inserts get these defaults."
+    },
+    {
+      "id": "S10",
+      "name": "commit 604a51f",
+      "text": "docs(deploy): roll forward to undo the volunteer to-dos release\n\n- Going back names the roll-forward rule of AGENTS.md: a revert PR with a\n  core migration that drops what 0010 adds, applied by container-start\n  migrate, as the other notes in this stack say.\n- The assignee restore is its own bullet, run before the revert deploys.\n- The heading cites PR #723; #721 is the issue it closes."
+    },
+    {
+      "id": "S11",
+      "name": "commit 50687e9",
+      "text": "fix(dashboard): keep earlier league matches and show local enquiry deadlines\n\nShow the former assignee after release, and retain staff notes without an author when integrating the inbox changes."
+    },
+    {
+      "id": "S12",
+      "name": "commit 4dc773d",
+      "text": "fix(dashboard): integrate league filters, audit privacy and overdue assignments\n\nKeep skip notes out of the audit log while masking approval warnings. Run overdue release alongside the updated digest and grant timers. Follow consent with the to-do migration and test the shared card."
+    },
+    {
+      "id": "S13",
+      "name": "commit fc6c7e1",
+      "text": "feat(dashboard): one to-do list for every league with a League filter\n\nThe dashboard's per-league to-do cards become one \"To-dos\" card. Each row\ncarries the leagues it counts for: its own league, the leagues a volunteer\nto-do's application wishes for (a sport-only wish names the sport), or\n\"Whole tournament\". The filter bar gains a League pick list (with \"No\nleague\") and a \"Show tournament-wide to-dos\" switch; \"All volunteer\nto-dos\" still shows every volunteer to-do."
+    },
+    {
+      "id": "S14",
+      "name": "commit 4ad9d67",
+      "text": "docs(deploy): keep the enquiry template in a revert of the volunteer to-dos\n\n- The timed work's staff notes have no author, and the template before this release fails on them."
+    },
+    {
+      "id": "S15",
+      "name": "commit 14a9ea8",
+      "text": "fix(volunteers): keep a plain revert working and write the way back\n\n- The skip note gets a database default, so the previous version still saves application decisions with the new columns in place.\n- docs/deploy.md: release notes for core 0009, with the SQL that gives freed enquiries back and the migrate command that drops the columns."
+    },
+    {
+      "id": "S16",
+      "name": "commit 2e856f9",
+      "text": "fix(volunteers): date earlier assignments and keep undated changes due from the decision\n\n- Migration 0009 sets assigned_at to the migration time for enquiries assigned before it, so the timed release keeps those already overdue and frees them at a later due time.\n- An open change with no time counts from decided_at, else applied_at, also when another open change has a time."
+    },
+    {
+      "id": "S17",
+      "name": "commit dde3f30",
+      "text": "fix(volunteers): review fixes for the volunteer to-dos\n\n- The Show filter on the dashboard is a saved filter (docs/DESIGN.md § Filters and tables); the link from Volunteer applications sets it for one visit.\n- Row links to the Applications tabs turn the saved filter off for that visit, so it cannot hide the row.\n- Referee answers changed before referee_answers_changed_at existed keep their to-do.\n- The timed job re-reads an enquiry under its row lock before releasing it, so a reply sent meanwhile keeps the assignee."
+    },
+    {
+      "id": "S18",
+      "name": "commit f391592",
+      "text": "fix(todo): changed referee answers stay a to-do after another committee saves\n\nA save of the person's page by a committee that doesn't read the referee\nanswers clears wishes_changed_at, while the answers still have an open row\nfor the Soccer committee. The to-do filtered on wishes_changed_at and dropped\nthe item. record_application now stamps referee_answers_changed_at when the\nanswers change, the to-do also picks up people with that stamp, and the\nitem counts from it."
+    },
+    {
+      "id": "S19",
+      "name": "commit e1553bb",
+      "text": "feat(todo): response times, skip notes, overdue enquiry release, retraction and change items\n\n- Per-tournament response times for each volunteer to-do kind: days\n  after the wait started, a date, or both (the sooner one counts).\n  A wait that starts on a tournament day is due at once; a held\n  application is due when its hold ends.\n- Volunteer items are sorted by due time inside each urgency group;\n  setup steps keep their order.\n- Skipping a rejection notice takes a note and, optionally, a person\n  asked to look; the item's hint shows both.\n- The timed job releases an assigned enquiry whose reply is overdue,\n  with a staff note and a log entry. No e-mail is sent.\n- New items: requests to retract an application, and accepted\n  volunteers who changed their application.\n- The Volunteer applications page links to the dashboard's volunteer\n  to-dos with the viewer's open count.\n- The enquiry page showed a 500 for a message without an author\n  (VariableDoesNotExist on author.email); it now shows \"Staff\"."
+    },
+    {
+      "id": "S20",
+      "name": "commit 0a5ce18",
+      "text": "docs(todo): TodoContext.user names the volunteer items it lists"
+    },
+    {
+      "id": "S21",
+      "name": "commit b7b750b",
+      "text": "feat(people): one volunteer to-do per application, enquiry and notice\n\nThe owner asked for ordinary to-do items listed oldest first, with a\ncategory filter, instead of count items.\n\n- core/people/todo.py makes one item per Waiting application, Held\n  application, enquiry waiting for a reply and unsent rejection notice,\n  only for a viewer who may act on it, sorted by when it arrived.\n- The dashboard's ?todo= filter offers All to-dos, All volunteer to-dos,\n  Applications, Held applications, Enquiries and Rejection notices.\n- Dismissals stay per viewer; a dismissed enquiry comes back when the\n  asker writes again."
+    },
+    {
+      "id": "S22",
+      "name": "commit 45956bb",
+      "text": "docs(agents): migration rules and the writing pass for agents (from #730)"
+    },
+    {
+      "id": "S23",
+      "name": "comment added in TournamentDashboardView._todo_panel",
+      "text": "The Show control, while the viewer has a volunteer to-do or it is on.",
+      "fn": "core/views/tournament.py\u0000TournamentDashboardView._todo_panel"
+    },
+    {
+      "id": "S24",
+      "name": "comment added in TournamentDashboardView._todo_panel",
+      "text": "\"All volunteer to-dos\" passes over the League filter and the switch: say so.",
+      "fn": "core/views/tournament.py\u0000TournamentDashboardView._todo_panel"
+    },
+    {
+      "id": "S25",
+      "name": "comment added in TournamentDashboardView._todo_panel",
+      "text": "The card is open while something is needed from the viewer or a filter is on.",
+      "fn": "core/views/tournament.py\u0000TournamentDashboardView._todo_panel"
+    },
+    {
+      "id": "S26",
+      "name": "comment added in _changes",
+      "text": "A cheap superset of the changed ones; decidable_applications tells them for sure. Referee\nanswers that differ from the decided copy hold every open referee row, also one whose change\npredates referee_answers_changed_at.",
+      "fn": "core/people/todo.py\u0000_changes"
+    },
+    {
+      "id": "S27",
+      "name": "comment added in _changes",
+      "text": "The approvers settle a change; a fellow volunteer (who never vetoes) is not asked to.",
+      "fn": "core/people/todo.py\u0000_changes"
+    },
+    {
+      "id": "S28",
+      "name": "comment added in _changes",
+      "text": "A change made before its time was kept (migration 0009) counts from the decision.",
+      "fn": "core/people/todo.py\u0000_changes"
+    },
+    {
+      "id": "S29",
+      "name": "comment added in _changes",
+      "text": "The leagues wished for when accepted count too: those committees settle it.",
+      "fn": "core/people/todo.py\u0000_changes"
+    },
+    {
+      "id": "S30",
+      "name": "comment added in _enquiries",
+      "text": "Covers the asker's last message: writing again brings a dismissed item back.",
+      "fn": "core/people/todo.py\u0000_enquiries"
+    },
+    {
+      "id": "S31",
+      "name": "comment added in release_overdue_assignments",
+      "text": "A reply sent since the list was read no longer waits: ``deliver_reply`` takes only\nthe enquiry's row lock, not the tournament's.",
+      "fn": "core/enquiries/overdue.py\u0000release_overdue_assignments"
+    },
+    {
+      "id": "S32",
+      "name": "comment added in _item",
+      "text": "The viewer's id in the key a dismissal stores: an organizer's dismissal hides nothing from\na committee that sees the same item.",
+      "fn": "core/people/todo.py\u0000_item"
+    },
+    {
+      "id": "S33",
+      "name": "comment added in _item",
+      "text": "Due on a tournament day: \"During the event\" rather than \"Before the event\".",
+      "fn": "core/people/todo.py\u0000_item"
+    },
+    {
+      "id": "S34",
+      "name": "comment added in _applications",
+      "text": "A held application is accepted when its hold ends: that is its due time.",
+      "fn": "core/people/todo.py\u0000_applications"
+    },
+    {
+      "id": "S35",
+      "name": "comment added in _notices",
+      "text": "A skipped notice keeps its due time: skipping is no answer to the applicant.",
+      "fn": "core/people/todo.py\u0000_notices"
+    },
+    {
+      "id": "S36",
+      "name": "doc comment of anonymous, added in this PR",
+      "text": "The dashboard's to-do filter (templates/tournament/_todo_filter_controls.html): ticking\n\"No league\" turns \"Show tournament-wide to-dos\" on, and turning the switch off unticks \"No\nleague\". It runs in the capture phase, before the pick list and auto-submit.js submit the form,\nso the request carries both. The server applies the first rule too (core.views.tournament).",
+      "fn": "static/js/todo_filter.js\u0000anonymous"
+    }
+  ],
+  "fns": [
+    {
+      "id": "F1",
+      "file": "core/views/tournament.py",
+      "fn": "TournamentDashboardView._todo_panel",
+      "status": "new"
+    },
+    {
+      "id": "F2",
+      "file": "core/people/todo.py",
+      "fn": "_changes",
+      "status": "new"
+    },
+    {
+      "id": "F3",
+      "file": "core/people/todo.py",
+      "fn": "_enquiries",
+      "status": "new"
+    },
+    {
+      "id": "F4",
+      "file": "core/enquiries/overdue.py",
+      "fn": "release_overdue_assignments",
+      "status": "new"
+    },
+    {
+      "id": "F5",
+      "file": "core/people/todo.py",
+      "fn": "_item",
+      "status": "new"
+    },
+    {
+      "id": "F6",
+      "file": "core/people/todo.py",
+      "fn": "_applications",
+      "status": "new"
+    },
+    {
+      "id": "F7",
+      "file": "core/people/todo.py",
+      "fn": "_notices",
+      "status": "new"
+    },
+    {
+      "id": "F8",
+      "file": "core/views/tournament.py",
+      "fn": "TournamentDashboardView._todo_groups",
+      "status": "deleted"
+    },
+    {
+      "id": "F9",
+      "file": "core/people/applications.py",
+      "fn": "record_application"
+    },
+    {
+      "id": "F10",
+      "file": "core/people/todo.py",
+      "fn": "_retractions",
+      "status": "new"
+    },
+    {
+      "id": "F11",
+      "file": "core/views/applications.py",
+      "fn": "ApplicationRejectionView.post"
+    },
+    {
+      "id": "F12",
+      "file": "static/js/todo_filter.js",
+      "fn": "anonymous",
+      "status": "new"
+    },
+    {
+      "id": "F13",
+      "file": "core/people/response_times.py",
+      "fn": "due",
+      "status": "new"
+    },
+    {
+      "id": "F14",
+      "file": "core/people/approvers.py",
+      "fn": "queue_pending_digest"
+    },
+    {
+      "id": "F15",
+      "file": "core/setup/todo.py",
+      "fn": "TodoItem.tags",
+      "status": "new"
+    }
+  ],
+  "misses": [
+    "no citation: \"In short: volunteer applications, enquiries, rejection notices, retrac\" — end it with the level-1 entries, diff lines or sources it rests on",
+    "no citation: \"The other sources work as follows:\" — end it with the level-1 entries, diff lines or sources it rests on",
+    "the quote \"A reply sent since the list was read no longer wai\" is not word for word in the sources or the code",
+    "the quote \"since plus days\" is not word for word in the sources or the code",
+    "the quote \"the date at midnight\" is not word for word in the sources or the code",
+    "the quote \"who may decide this\" is not word for word in the sources or the code",
+    "these changed level-1 entries are cited nowhere: F8#1, F14#2 — cite them in a section or list them under Other changes"
+  ],
+  "kind": "summary",
+  "summary": {
+    "intro": {
+      "kind": "text",
+      "text": "volunteer applications, enquiries, notices, retractions and changes become dashboard to-dos with due times, and league cards merge into one filterable list.",
+      "cites": [
+        {
+          "fn": "F1",
+          "entry": 0
+        },
+        {
+          "fn": "F5",
+          "entry": 0
+        },
+        {
+          "fn": "F13",
+          "entry": 3
+        }
+      ]
+    },
+    "sections": [
+      {
+        "kind": "theme",
+        "heading": "Each waiting thing becomes its own to-do item",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The new module `core/people/todo.py` builds one item per thing that waits, and only for a viewer who may act on it. There are five sources: applications, enquiries, rejection notices, retraction requests and changed applications. Each is a generator of `(since, item)` pairs, and `_item` turns each pair into a to-do. The sources only run for people who approve something, or, for enquiries and retractions, who hold the matching capability.",
+            "cites": [
+              {
+                "fn": "F5",
+                "entry": 0
+              },
+              {
+                "fn": "F6",
+                "entry": 0
+              },
+              {
+                "fn": "F3",
+                "entry": 0
+              },
+              {
+                "fn": "F7",
+                "entry": 0
+              },
+              {
+                "fn": "F10",
+                "entry": 0
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Applications now share one rule with the daily digest for who may decide them. `waiting_applications` loads the waiting and held people, and `awaiting_approval` filters them for one user. `queue_pending_digest` was changed to call both instead of its own inline loop.",
+            "cites": [
+              {
+                "fn": "F6",
+                "entry": 1
+              },
+              {
+                "fn": "F6",
+                "entry": 2
+              },
+              {
+                "fn": "F14",
+                "entry": 0
+              },
+              {
+                "fn": "F14",
+                "entry": 1
+              },
+              {
+                "fn": "F14",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Four of the other sources work as follows.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 1
+              },
+              {
+                "fn": "F7",
+                "entry": 1
+              },
+              {
+                "fn": "F10",
+                "entry": 1
+              },
+              {
+                "fn": "F2",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Enquiries come from the Enquiries page's visible set, limited to those awaiting a reply, with the time of the asker's last message.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 1
+              },
+              {
+                "fn": "F3",
+                "entry": 2
+              },
+              {
+                "fn": "F3",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Rejection notices are yielded only for applicants the viewer approves for.",
+            "cites": [
+              {
+                "fn": "F7",
+                "entry": 1
+              },
+              {
+                "fn": "F7",
+                "entry": 2
+              },
+              {
+                "fn": "F7",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Retraction requests show for people with `Cap.TOURNAMENT_VOLUNTEERS_MANAGE`.",
+            "cites": [
+              {
+                "fn": "F10",
+                "entry": 0
+              },
+              {
+                "fn": "F10",
+                "entry": 1
+              },
+              {
+                "fn": "F10",
+                "entry": 2
+              },
+              {
+                "fn": "F10",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Changed applications use a cheap superset query, then `decidable_applications` and `approver_sides` narrow it.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 0
+              },
+              {
+                "fn": "F2",
+                "entry": 1
+              },
+              {
+                "fn": "F2",
+                "entry": 2
+              },
+              {
+                "fn": "F2",
+                "entry": 3
+              },
+              {
+                "fn": "F2",
+                "entry": 4
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Changed applications also depend on new timestamps. `record_application` now stamps `referee_answers_changed_at` and `note_changed_at` as well as `wishes_changed_at`, when the matching value changes on an approved person. The new fields are in the migration.",
+            "cites": [
+              {
+                "fn": "F9",
+                "entry": 3
+              },
+              {
+                "fn": "F9",
+                "entry": 12
+              },
+              {
+                "fn": "F9",
+                "entry": 13
+              },
+              {
+                "fn": "F9",
+                "entry": 14
+              },
+              {
+                "fn": "F9",
+                "entry": 15
+              },
+              {
+                "fn": "F9",
+                "entry": 16
+              },
+              {
+                "path": "core/migrations/0012_volunteer_todo.py",
+                "start": 1,
+                "end": 141
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "an approved person's change set only `wishes_changed_at`.",
+            "cites": [
+              {
+                "fn": "F9",
+                "entry": 13
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "each of wishes, referee answers and note gets its own stamp.",
+            "cites": [
+              {
+                "fn": "F9",
+                "entry": 13
+              },
+              {
+                "fn": "F9",
+                "entry": 14
+              },
+              {
+                "fn": "F9",
+                "entry": 15
+              },
+              {
+                "fn": "F9",
+                "entry": 16
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The authors give a reason for the referee-answers stamp: \"The to-do filtered on wishes_changed_at and dropped the item.\"",
+            "cites": [
+              {
+                "source": "S18"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "A dismissal key includes the viewer's id. An enquiry's key also ends in its last inbound message id, so a new message from the asker brings a dismissed item back.",
+            "cites": [
+              {
+                "fn": "F5",
+                "entry": 0
+              },
+              {
+                "fn": "F3",
+                "entry": 3
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Items get due times from per-tournament response times",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "`core/people/response_times.py` defines five kinds, each with a days field and a date field on `Tournament`. The migration gives the days columns defaults of 3, 2, 2, 7 and 7.",
+            "cites": [
+              {
+                "path": "core/people/response_times.py",
+                "start": 1,
+                "end": 69
+              },
+              {
+                "path": "core/models/tournament.py",
+                "start": 183,
+                "end": 210
+              },
+              {
+                "path": "core/migrations/0012_volunteer_todo.py",
+                "start": 1,
+                "end": 141
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`due` returns nothing when neither setting is present. A wait that starts inside the tournament's date range is due at once. Otherwise the sooner of the start plus the days and the chosen date at midnight in the tournament's zone wins.",
+            "cites": [
+              {
+                "fn": "F13",
+                "entry": 0
+              },
+              {
+                "fn": "F13",
+                "entry": 1
+              },
+              {
+                "fn": "F13",
+                "entry": 2
+              },
+              {
+                "fn": "F13",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "A held application's due time is the end of its hold, and a skipped notice keeps its due time.",
+            "cites": [
+              {
+                "fn": "F6",
+                "entry": 3
+              },
+              {
+                "fn": "F7",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The authors state the rule: \"A wait that starts on a tournament day is due at once; a held application is due when its hold ends.\"",
+            "cites": [
+              {
+                "source": "S19"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Organizers set the values on a new card of the Settings tab, which posts to `ResponseTimesView`.",
+            "cites": [
+              {
+                "path": "core/forms/response_times.py",
+                "start": 1,
+                "end": 29
+              },
+              {
+                "path": "core/views/application_settings.py",
+                "start": 79,
+                "end": 98
+              },
+              {
+                "path": "templates/people/applications_settings.html",
+                "start": 38,
+                "end": 70
+              },
+              {
+                "path": "core/tournament_urls.py",
+                "start": 338,
+                "end": 345
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "`build_panel` sorted each urgency group only by needed versus optional.",
+            "cites": [
+              {
+                "path": "core/setup/todo.py",
+                "start": 544,
+                "end": 548
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "`_group_order` also sorts the volunteer items by due time, soonest first, in the places they hold. Setup items keep their order.",
+            "cites": [
+              {
+                "path": "core/setup/todo.py",
+                "start": 503,
+                "end": 520
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The dashboard shows one filterable to-do list",
+        "lines": [
+          {
+            "kind": "before",
+            "text": "`_todo_groups` built one card per league plus one for the whole tournament.",
+            "cites": [
+              {
+                "fn": "F8",
+                "entry": 0
+              },
+              {
+                "fn": "F8",
+                "entry": 1
+              },
+              {
+                "fn": "F8",
+                "entry": 2
+              },
+              {
+                "fn": "F8",
+                "entry": 3
+              },
+              {
+                "fn": "F8",
+                "entry": 4
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "`_todo_panel` builds a single panel for all items and returns it with a saved filter.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 0
+              },
+              {
+                "fn": "F1",
+                "entry": 1
+              },
+              {
+                "fn": "F1",
+                "entry": 2
+              },
+              {
+                "fn": "F1",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Each row carries league tags, computed by `TodoItem.tags`. These are the league's code, a sport label for a sport-only wish, or \"Whole tournament\".",
+            "cites": [
+              {
+                "fn": "F15",
+                "entry": 0
+              },
+              {
+                "fn": "F15",
+                "entry": 1
+              },
+              {
+                "fn": "F15",
+                "entry": 2
+              },
+              {
+                "fn": "F15",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The filter has a League pick list, a \"Show tournament-wide to-dos\" switch and a Show category picker. The server logic and spec are in `core/views/tournament.py`.",
+            "cites": [
+              {
+                "path": "core/views/tournament.py",
+                "start": 105,
+                "end": 120
+              },
+              {
+                "path": "core/views/tournament.py",
+                "start": 352,
+                "end": 442
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The authors' comment on the code states one rule: \"All volunteer to-dos\" passes over the League filter and the switch. A small script keeps \"No league\" and the switch consistent in the browser, and the server applies the same rule.",
+            "cites": [
+              {
+                "source": "S24"
+              },
+              {
+                "fn": "F12",
+                "entry": 0
+              },
+              {
+                "fn": "F12",
+                "entry": 1
+              },
+              {
+                "fn": "F12",
+                "entry": 2
+              },
+              {
+                "fn": "F12",
+                "entry": 3
+              },
+              {
+                "fn": "F12",
+                "entry": 4
+              },
+              {
+                "fn": "F12",
+                "entry": 5
+              },
+              {
+                "fn": "F12",
+                "entry": 6
+              },
+              {
+                "source": "S36"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The Volunteer applications page gets a link to the dashboard with the viewer's open count.",
+            "cites": [
+              {
+                "path": "core/views/applications.py",
+                "start": 310,
+                "end": 314
+              },
+              {
+                "path": "templates/people/applications.html",
+                "start": 5,
+                "end": 9
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Skipping a rejection notice records a note and a person asked",
+        "lines": [
+          {
+            "kind": "before",
+            "text": "`skip_rejection_notice(decision, by)` moved only a pending notice to skipped.",
+            "cites": [
+              {
+                "path": "core/mail/volunteer_texts.py",
+                "start": 353,
+                "end": 369
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "it also takes a note and an approver asked to look. It stores them with `skipped_by`, and it can skip an already skipped notice again.",
+            "cites": [
+              {
+                "path": "core/mail/volunteer_texts.py",
+                "start": 353,
+                "end": 369
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`ApplicationRejectionView.post` reads `skip_note` (at most 500 characters) and `skip_asked`. It only accepts a person from the handlers list, and otherwise it re-shows the editor with an error. The editor template gets a \"Why it waits\" field and an optional picker.",
+            "cites": [
+              {
+                "fn": "F11",
+                "entry": 0
+              },
+              {
+                "fn": "F11",
+                "entry": 5
+              },
+              {
+                "fn": "F11",
+                "entry": 9
+              },
+              {
+                "path": "templates/people/application_rejection.html",
+                "start": 26,
+                "end": 40
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`skip_note` is left out of the audit log.",
+            "cites": [
+              {
+                "path": "core/models/__init__.py",
+                "start": 315,
+                "end": 320
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The timed job frees overdue assigned enquiries",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "`release_overdue_assignments` runs after the other timed work. It finds assigned enquiries still awaiting a reply, and unassigns those that are overdue, unless the assignee took them on after the due time.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 0
+              },
+              {
+                "fn": "F4",
+                "entry": 1
+              },
+              {
+                "fn": "F4",
+                "entry": 2
+              },
+              {
+                "path": "core/management/commands/generate_regular_notifications.py",
+                "start": 48,
+                "end": 52
+              },
+              {
+                "path": "core/enquiries/overdue.py",
+                "start": 1,
+                "end": 53
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "It writes an author-less staff note and a log entry carrying the reason. Before releasing, it re-checks the enquiry under its row lock. The authors explain this with: \"A reply sent since the list was read no longer waits\".",
+            "cites": [
+              {
+                "source": "S31"
+              },
+              {
+                "path": "core/enquiries/overdue.py",
+                "start": 34,
+                "end": 52
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The enquiry model gains `assigned_at` and `unassigned_from`. The update form resets both when the assignee changes. The list and detail pages show the former assignee, and the detail page now shows \"Staff\" for a note without an author.",
+            "cites": [
+              {
+                "path": "core/enquiries/models.py",
+                "start": 55,
+                "end": 65
+              },
+              {
+                "path": "core/enquiries/forms.py",
+                "start": 152,
+                "end": 160
+              },
+              {
+                "path": "templates/enquiries/detail.html",
+                "start": 37,
+                "end": 61
+              },
+              {
+                "path": "templates/enquiries/list.html",
+                "start": 59,
+                "end": 62
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "review",
+        "heading": "Review points",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "Check that `_changes` is limited to people the viewer both decides on and approves for, and that its pre-filter is a true superset of what `decidable_applications` accepts, including the `unread_note` and referee-answers comparisons.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 0
+              },
+              {
+                "fn": "F2",
+                "entry": 1
+              },
+              {
+                "fn": "F2",
+                "entry": 2
+              },
+              {
+                "fn": "F2",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Confirm `release_overdue_assignments` cannot free an enquiry that was answered or assigned after the list was read. In particular, `enquiry.assigned_at \u003e= due` assumes `assigned_at` is never null for an assigned enquiry.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 0
+              },
+              {
+                "fn": "F4",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The migration is named `0012_volunteer_todo` but depends on `0011_registration`. Check that this matches the stack's migration order.",
+            "cites": [
+              {
+                "path": "core/migrations/0012_volunteer_todo.py",
+                "start": 1,
+                "end": 141
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check the filter logic in `_todo_panel`: how \"No league\", the switch and `todo=ALL` interact, and the condition that returns no panel when `state.values` is empty.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 2
+              },
+              {
+                "fn": "F1",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`record_application` compares `application_note` and answers before and after. Verify that unchanged saves never stamp anything.",
+            "cites": [
+              {
+                "fn": "F9",
+                "entry": 13
+              },
+              {
+                "fn": "F9",
+                "entry": 14
+              },
+              {
+                "fn": "F9",
+                "entry": 15
+              },
+              {
+                "fn": "F9",
+                "entry": 16
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "other",
+        "heading": "Other changes",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "Tests: new `core/tests/test_volunteer_todo.py`, a previous-release insert test, a browser test, and updated dashboard, archive, URL and access-matrix tests.",
+            "cites": [
+              {
+                "path": "core/tests/test_volunteer_todo.py",
+                "start": 1,
+                "end": 618
+              },
+              {
+                "path": "core/tests/test_volunteer_todo_previous_release.py",
+                "start": 1,
+                "end": 70
+              },
+              {
+                "path": "tests/browser/test_volunteer_todo.py",
+                "start": 1,
+                "end": 47
+              },
+              {
+                "path": "core/tests/test_dashboard_overview.py",
+                "start": 68,
+                "end": 130
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The tournament export lists the ten new settings as left out, with the reason \"volunteer to-do setting\".",
+            "cites": [
+              {
+                "path": "core/setup/tournament_export.py",
+                "start": 111,
+                "end": 124
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`docs/deploy.md` gains release notes for this migration: the going-back steps and an SQL snippet that gives freed enquiries back.",
+            "cites": [
+              {
+                "path": "docs/deploy.md",
+                "start": 583,
+                "end": 610
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Templates and styles cover the to-do card, filter controls, league tags and switch.",
+            "cites": [
+              {
+                "path": "templates/tournament/_dashboard_todo.html",
+                "start": 1,
+                "end": 35
+              },
+              {
+                "path": "templates/tournament/_todo_filter_controls.html",
+                "start": 1,
+                "end": 21
+              },
+              {
+                "path": "templates/todo/_row.html",
+                "start": 1,
+                "end": 8
+              },
+              {
+                "path": "static/css/todo.css",
+                "start": 11,
+                "end": 16
+              },
+              {
+                "path": "static/css/rcj-components.css",
+                "start": 302,
+                "end": 308
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`core/views/todo.py` now passes `user` to `tournament_todo`, and `TodoContext` gains a `user` field.",
+            "cites": [
+              {
+                "path": "core/views/todo.py",
+                "start": 24,
+                "end": 28
+              },
+              {
+                "path": "core/setup/todo.py",
+                "start": 192,
+                "end": 245
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Small helpers: `approves_any` and `notice_handlers`. `Person.wish_leagues` and `wished_sports` take an optional `wishes` list. `access.py` gains `awaiting_reply` and `with_waiting_since`.",
+            "cites": [
+              {
+                "path": "core/people/approvers.py",
+                "start": 56,
+                "end": 70
+              },
+              {
+                "path": "core/people/models.py",
+                "start": 576,
+                "end": 615
+              },
+              {
+                "path": "core/enquiries/access.py",
+                "start": 62,
+                "end": 85
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "stats": {
+    "calls": 2,
+    "cached": 0,
+    "frozen": 0,
+    "cost": 0.647254
+  }
+}

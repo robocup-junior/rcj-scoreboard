@@ -1,0 +1,1 @@
+            group["others_open"] = total_open - group["panel"].open_count

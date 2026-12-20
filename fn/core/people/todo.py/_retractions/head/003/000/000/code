@@ -1,0 +1,14 @@
+        since = person.retraction_requested_at
+        yield (
+            since,
+            _item(
+                ctx,
+                "retractions",
+                person.pk,
+                title=f"{person.full_name} asks to retract their application",
+                hint=f"Asked {_day(ctx, since)}. Delete the application or talk to them.",
+                url=viewer.url("application_delete", pk=person.pk),
+                due=_due(ctx, "retractions", since),
+                **viewer.wished(person),
+            ),
+        )

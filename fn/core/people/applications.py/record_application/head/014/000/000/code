@@ -1,0 +1,2 @@
+        changed = []
+        after = _application_state(person)

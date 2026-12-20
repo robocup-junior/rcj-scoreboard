@@ -1,0 +1,1 @@
+  if (window.RCJTodoFilter) return; // tab_swap.js runs the swapped region's scripts again

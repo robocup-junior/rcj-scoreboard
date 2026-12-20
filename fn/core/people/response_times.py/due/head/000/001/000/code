@@ -1,0 +1,2 @@
+    if days is None and by is None:
+        return None

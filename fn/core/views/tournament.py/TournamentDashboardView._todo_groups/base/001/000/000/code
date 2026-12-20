@@ -1,0 +1,3 @@
+        for league, items in tournament_todo(
+            self.tournament, staff=self.staff, ctx=todo_ctx
+        ).items():

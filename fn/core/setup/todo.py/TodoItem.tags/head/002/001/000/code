@@ -1,0 +1,2 @@
+            label = League.Type(sport).label
+            tags.append((label, f"Every {label} league"))

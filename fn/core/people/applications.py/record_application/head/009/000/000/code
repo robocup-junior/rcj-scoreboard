@@ -1,0 +1,3 @@
+    person.save()
+    set_account(person, user)  # an unlinked person found by their e-mail is linked now
+    approved = person.status == Person.Status.APPROVED

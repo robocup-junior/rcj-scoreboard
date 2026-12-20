@@ -1,0 +1,3 @@
+        note = (request.POST.get("skip_note") or "").strip()[:500]
+        picked = request.POST.get("skip_asked") or ""
+        asked = None

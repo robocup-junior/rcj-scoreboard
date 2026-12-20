@@ -1,0 +1,7 @@
+        new_link = join_link is not None and join_link.pk != person.join_link_id
+        # Offering to referee while they hold no referee role is new even when the wishes read
+        # the same (their record is gone or they were taken off it). One who holds the role,
+        # active or not, sends nothing new: a decider sets them active again if they wish.
+        re_offer = offer and not any(
+            assignment.role.is_referee for assignment in person.assignments.select_related("role")
+        )

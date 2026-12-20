@@ -1,0 +1,14 @@
+    # A cheap superset of the changed ones; decidable_applications tells them for sure. Referee
+    # answers that differ from the decided copy hold every open referee row, also one whose change
+    # predates referee_answers_changed_at.
+    unread_note = ~Q(application_note=Coalesce(KT("application_decided__note"), Value("")))
+    changed = (
+        ctx.tournament.people.filter(status=Person.Status.APPROVED)
+        .filter(
+            Q(wishes_changed_at__isnull=False)
+            | ~Q(referee_answers=F("referee_answers_decided"))
+            | unread_note
+        )
+        .exclude(user=viewer.user)
+        .order_by("pk")
+    )

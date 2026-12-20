@@ -1,0 +1,21 @@
+        what = [
+            label
+            for label, shown in (
+                ("wishes", person.wishes_changed),
+                ("referee answers", person.referee_updated),
+                ("note", person.note_unread),
+            )
+            if shown
+        ]
+        # A change made before its time was kept (migration 0009) counts from the decision.
+        fallback = person.decided_at or person.applied_at
+        times = [
+            when or fallback
+            for when, shown in (
+                (person.wishes_changed_at, person.wishes_changed),
+                (person.referee_answers_changed_at, person.referee_updated),
+                (person.note_changed_at, person.note_unread),
+            )
+            if shown
+        ]
+        since = min((when for when in times if when is not None), default=None)

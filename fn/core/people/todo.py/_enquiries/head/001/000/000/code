@@ -1,0 +1,16 @@
+    waiting = (
+        access.with_waiting_since(access.awaiting_reply(access.visible(ctx.tournament, ctx.staff)))
+        .annotate(last_in=Max("messages__pk", filter=Q(messages__kind=EnquiryMessage.Kind.INBOUND)))
+        .select_related("assignee", "unassigned_from")
+        .only(
+            "subject",
+            "from_name",
+            "from_email",
+            "category",
+            "sport",
+            "created_at",
+            "assignee",
+            "unassigned_from",
+            *(f"{fk}__{part}" for fk in ("assignee", "unassigned_from") for part in _USER),
+        )
+    )

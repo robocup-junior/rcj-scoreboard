@@ -1,0 +1,142 @@
+{
+ "path": "core/people/approvers.py",
+ "blob": "36078a9d7ffb5d0898a1c03d8d13e47706c5178d",
+ "s": 204,
+ "e": 244,
+ "sig": "def queue_pending_digest(tournament, now) -\u003e int",
+ "lines": {
+  "0": {
+   "s": 211,
+   "e": 218,
+   "delta": [
+    "Person.Status.HELD",
+    "Person.Status.APPLIED",
+    "select_related"
+   ]
+  },
+  "0.0": {
+   "s": 211,
+   "e": 216,
+   "delta": [
+    "Person.Status.HELD",
+    "Person.Status.APPLIED",
+    "select_related"
+   ]
+  },
+  "0.0.0": {
+   "s": 211,
+   "e": 216,
+   "delta": [
+    "Person.Status.HELD",
+    "Person.Status.APPLIED",
+    "select_related"
+   ]
+  },
+  "0.1": {
+   "s": 217,
+   "e": 218
+  },
+  "0.1.0": {
+   "s": 217,
+   "e": 218
+  },
+  "1": {
+   "s": 219,
+   "e": 221,
+   "aligned": true,
+   "delta": [
+    "step.actor_id",
+    "waiting"
+   ]
+  },
+  "1.0": {
+   "s": 219,
+   "e": 219,
+   "delta": [
+    "step.actor_id",
+    "waiting"
+   ]
+  },
+  "1.0.0": {
+   "s": 219,
+   "e": 219,
+   "delta": [
+    "step.actor_id",
+    "waiting"
+   ]
+  },
+  "1.1": {
+   "s": 220,
+   "e": 221
+  },
+  "1.1.0": {
+   "s": 220,
+   "e": 221
+  },
+  "2": {
+   "s": 222,
+   "e": 243,
+   "aligned": true,
+   "delta": [
+    "person",
+    "APPROVE",
+    "person.pk"
+   ]
+  },
+  "2.0": {
+   "s": 222,
+   "e": 222
+  },
+  "2.0.0": {
+   "s": 222,
+   "e": 222
+  },
+  "2.1": {
+   "s": 223,
+   "e": 231,
+   "aligned": true,
+   "delta": [
+    "APPROVE",
+    "person.pk",
+    "A.APPROVE"
+   ]
+  },
+  "2.1.0": {
+   "s": 223,
+   "e": 223
+  },
+  "2.1.1": {
+   "s": 224,
+   "e": 231,
+   "delta": [
+    "APPROVE",
+    "person.pk",
+    "A.APPROVE"
+   ]
+  },
+  "2.2": {
+   "s": 232,
+   "e": 243
+  },
+  "2.2.0": {
+   "s": 232,
+   "e": 232
+  },
+  "2.2.1": {
+   "s": 233,
+   "e": 243
+  },
+  "3": {
+   "s": 244,
+   "e": 244
+  },
+  "3.0": {
+   "s": 244,
+   "e": 244
+  },
+  "3.0.0": {
+   "s": 244,
+   "e": 244
+  }
+ }
+}

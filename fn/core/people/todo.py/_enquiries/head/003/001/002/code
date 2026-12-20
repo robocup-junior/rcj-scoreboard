@@ -1,0 +1,1 @@
+        elif enquiry.unassigned_from is not None:

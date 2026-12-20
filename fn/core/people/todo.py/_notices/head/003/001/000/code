@@ -1,0 +1,14 @@
+        yield (
+            notice.created_at,
+            _item(
+                ctx,
+                "notices",
+                notice.pk,
+                title=f"Rejection notice to {notice.person.full_name} not sent",
+                hint=_notice_hint(ctx, viewer, notice),
+                url=viewer.url("application_rejection", pk=notice.person_id),
+                # A skipped notice keeps its due time: skipping is no answer to the applicant.
+                due=_due(ctx, "notices", notice.created_at),
+                **viewer.wished(notice.person),
+            ),
+        )

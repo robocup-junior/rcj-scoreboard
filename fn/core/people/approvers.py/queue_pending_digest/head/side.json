@@ -1,0 +1,113 @@
+{
+ "path": "core/people/approvers.py",
+ "blob": "0a3e311bfc7a67e4faa4f9c3869f5cd98f153f90",
+ "s": 225,
+ "e": 252,
+ "sig": "def queue_pending_digest(tournament, now) -\u003e int",
+ "lines": {
+  "0": {
+   "s": 232,
+   "e": 232,
+   "deltaCode": "waiting, holders = waiting_applications…"
+  },
+  "0.0": {
+   "s": 232,
+   "e": 232,
+   "deltaCode": "waiting, holders = waiting_applications…"
+  },
+  "0.0.0": {
+   "s": 232,
+   "e": 232,
+   "deltaCode": "waiting, holders = waiting_applications…"
+  },
+  "1": {
+   "s": 233,
+   "e": 234
+  },
+  "1.0": {
+   "s": 233,
+   "e": 234,
+   "fixed": true
+  },
+  "1.0.0": {
+   "s": 233,
+   "e": 234
+  },
+  "2": {
+   "s": 235,
+   "e": 236
+  },
+  "2.0": {
+   "s": 235,
+   "e": 236,
+   "fixed": true
+  },
+  "2.0.0": {
+   "s": 235,
+   "e": 236
+  },
+  "3": {
+   "s": 237,
+   "e": 237
+  },
+  "3.0": {
+   "s": 237,
+   "e": 237,
+   "fixed": true
+  },
+  "3.0.0": {
+   "s": 237,
+   "e": 237
+  },
+  "4": {
+   "s": 238,
+   "e": 239,
+   "deltaCode": "theirs = awaiting_approval(user, tourna…"
+  },
+  "4.0": {
+   "s": 238,
+   "e": 239,
+   "deltaCode": "theirs = awaiting_approval(user, tourna…"
+  },
+  "4.0.0": {
+   "s": 238,
+   "e": 238
+  },
+  "4.0.1": {
+   "s": 239,
+   "e": 239,
+   "deltaCode": "theirs = awaiting_approval(user, tourna…"
+  },
+  "5": {
+   "s": 240,
+   "e": 251
+  },
+  "5.0": {
+   "s": 240,
+   "e": 251,
+   "fixed": true
+  },
+  "5.0.0": {
+   "s": 240,
+   "e": 240
+  },
+  "5.0.1": {
+   "s": 241,
+   "e": 251
+  },
+  "6": {
+   "s": 252,
+   "e": 252,
+   "fixed": true
+  },
+  "6.0": {
+   "s": 252,
+   "e": 252,
+   "fixed": true
+  },
+  "6.0.0": {
+   "s": 252,
+   "e": 252
+  }
+ }
+}

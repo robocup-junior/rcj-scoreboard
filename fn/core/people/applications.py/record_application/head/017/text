@@ -1,0 +1,1 @@
+changed += note_changed_at if application_note != note

@@ -1,0 +1,1 @@
+return 0 if not share_leagues(status__in statuses)

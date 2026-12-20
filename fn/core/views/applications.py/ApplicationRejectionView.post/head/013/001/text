@@ -1,0 +1,1 @@
+return _editor(body, note, asked, picked) if not _send

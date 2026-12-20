@@ -1,0 +1,1 @@
+if panel empty or all done, and no state.values: return None, todo_filter

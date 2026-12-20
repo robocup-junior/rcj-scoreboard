@@ -1,0 +1,1 @@
+            asked = next((u for u in self._handlers() if str(u.pk) == picked), None)

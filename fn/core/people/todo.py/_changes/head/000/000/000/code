@@ -1,0 +1,2 @@
+    if not (viewer.approver and viewer.lists):
+        return  # the Accepted tab settles a change

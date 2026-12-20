@@ -1,0 +1,2 @@
+    day = timezone.localdate(now, timezone=tournament_tz(tournament)).isoformat()
+    queued = 0

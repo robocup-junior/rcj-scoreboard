@@ -1,0 +1,2 @@
+    if Cap.TOURNAMENT_VOLUNTEERS_MANAGE not in ctx.staff.caps():
+        return  # who may delete an application

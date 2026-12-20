@@ -1,0 +1,5 @@
+            # A held one keeps its hold and approval; a waiting one starts over.
+            person.status = Person.Status.APPLIED
+            person.decided_by = person.decided_at = person.wishes_changed_at = None
+            person.applied_at = timezone.now()
+            person.applied_late = applications_closed(tournament)

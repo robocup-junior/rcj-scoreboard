@@ -1,0 +1,7 @@
+    requests = share_leagues(
+        ctx.tournament.people.filter(retraction_requested_at__isnull=False)
+        .exclude(user=viewer.user)
+        .prefetch_related("join_link__roles")
+        .only("first_name", "last_name", "retraction_requested_at", "preferred_roles", "join_link"),
+        ctx.tournament,
+    )

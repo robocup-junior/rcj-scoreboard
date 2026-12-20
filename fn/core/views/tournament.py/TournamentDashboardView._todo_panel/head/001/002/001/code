@@ -1,0 +1,6 @@
+            pks = {int(pk) for pk in ticked - {NO_LEAGUE}}
+            items = [
+                item
+                for item in items
+                if (wide_on if item.tournament_wide else not ticked or item.league_ids & pks)
+            ]

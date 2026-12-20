@@ -1,0 +1,1 @@
+      var wide = form.querySelector('input[name="wide"][type="checkbox"]');

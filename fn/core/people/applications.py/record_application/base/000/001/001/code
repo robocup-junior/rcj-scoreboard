@@ -1,0 +1,9 @@
+        # The address may belong to another account's person here: then this one has none.
+        email = (user.email or "").strip().lower()
+        taken = bool(email) and tournament.people.filter(email__iexact=email).exists()
+        person = Person(
+            tournament=tournament,
+            user=user,
+            email="" if taken else email,
+            status=Person.Status.APPLIED,
+        )

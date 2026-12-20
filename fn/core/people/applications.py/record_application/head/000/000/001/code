@@ -1,0 +1,4 @@
+    picks = [role_wish(role) for role in wishes]
+    offer = referee or any(pick["role_name"] == REFEREE_WISH for pick in picks)
+    details = details or {}
+    person = applicant_person(tournament, user)

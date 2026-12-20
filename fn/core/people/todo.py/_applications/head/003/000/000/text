@@ -1,0 +1,1 @@
+yield person.applied_at, _item(person)

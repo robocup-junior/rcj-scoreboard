@@ -1,0 +1,2 @@
+      none.checked = false;
+      var list = none.closest("[data-picklist]");

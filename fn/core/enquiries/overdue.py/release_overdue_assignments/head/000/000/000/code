@@ -1,0 +1,5 @@
+    tz = tournament_tz(tournament)
+    assigned = access.with_waiting_since(
+        access.awaiting_reply(Enquiry.objects.filter(tournament=tournament, assignee__isnull=False))
+    ).select_related("assignee")
+    released = 0

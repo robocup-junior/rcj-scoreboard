@@ -1,0 +1,2 @@
+        if enquiry.assigned_at >= due:
+            continue

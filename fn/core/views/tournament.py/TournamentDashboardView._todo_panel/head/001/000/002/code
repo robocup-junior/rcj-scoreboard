@@ -1,0 +1,2 @@
+        wide_on = "wide" not in state.values
+        only = state.values.get("todo", "")

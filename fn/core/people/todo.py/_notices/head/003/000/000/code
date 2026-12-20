@@ -1,0 +1,4 @@
+        if not approver_sides(
+            viewer.user, ctx.tournament, ctx.staff, notice.person, groups=viewer.groups
+        ):
+            continue

@@ -1,0 +1,15 @@
+        on = f" on {_day(ctx, since)}" if since else ""
+        yield (
+            since,
+            _item(
+                ctx,
+                "changes",
+                person.pk,
+                title=f"{person.full_name} changed their application after it was accepted",
+                hint=f"Changed their {' and '.join(what)}{on}. Look at it on the Accepted tab.",
+                url=_row_url(viewer, "applications_approved", person),
+                due=_due(ctx, "changes", since),
+                # The leagues wished for when accepted count too: those committees settle it.
+                **viewer.wished(person, (person.application_decided or {}).get("wishes", [])),
+            ),
+        )

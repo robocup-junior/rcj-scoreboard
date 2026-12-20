@@ -1,0 +1,1 @@
+loop users: mail if may_move(given: group_sides), candidate_users, volunteer_mail

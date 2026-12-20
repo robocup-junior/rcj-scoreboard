@@ -1,0 +1,1 @@
+if not person.updated or not approver_sides(...): continue

@@ -1,0 +1,2 @@
+        person.wishes_changed_at = timezone.now()
+        person.save(update_fields=["wishes_changed_at"])

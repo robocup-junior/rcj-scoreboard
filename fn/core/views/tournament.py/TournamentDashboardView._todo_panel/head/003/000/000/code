@@ -1,0 +1,2 @@
+        # The card is open while something is needed from the viewer or a filter is on.
+        todo_filter["collapsed"] = not panel.needed_count and not state.values

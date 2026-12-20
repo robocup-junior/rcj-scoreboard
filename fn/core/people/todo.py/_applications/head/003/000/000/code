@@ -1,0 +1,25 @@
+        held = person.status == Person.Status.HELD
+        tab = "applications_held" if held else "applications"
+        applied = f"Applied {_day(ctx, person.applied_at)}. " if person.applied_at else ""
+        yield (
+            person.applied_at,
+            _item(
+                ctx,
+                "held" if held else "applications",
+                person.pk,
+                title=(
+                    f"Held application from {person.full_name} waits for your confirmation"
+                    if held
+                    else f"Application from {person.full_name} waits for your decision"
+                ),
+                hint=applied + ("Confirm or veto it." if held else "Approve or veto it."),
+                url=(
+                    _row_url(viewer, tab, person)
+                    if viewer.lists
+                    else viewer.url("dashboard") + "#decide"
+                ),
+                # A held application is accepted when its hold ends: that is its due time.
+                due=person.hold_until if held else _due(ctx, "applications", person.applied_at),
+                **viewer.wished(person),
+            ),
+        )

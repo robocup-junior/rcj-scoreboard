@@ -1,0 +1,2 @@
+        if (panel.empty or panel.all_done) and not state.values:
+            return None, todo_filter

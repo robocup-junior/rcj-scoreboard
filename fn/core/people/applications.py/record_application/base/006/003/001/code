@@ -1,0 +1,3 @@
+            # ``offer``, not ``referee``: a Soccer referee wish ticked on a link that enlists no
+            # referees (Rescue, OnStage) is still the offer to referee, as on the volunteer page.
+            person.set_referee_wishes(leagues, offer=offer)

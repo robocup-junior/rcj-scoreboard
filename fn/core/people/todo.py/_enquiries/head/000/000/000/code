@@ -1,0 +1,2 @@
+    if Cap.VOLUNTEERS_MANAGE not in ctx.staff.caps():
+        return  # the Enquiries page's gate

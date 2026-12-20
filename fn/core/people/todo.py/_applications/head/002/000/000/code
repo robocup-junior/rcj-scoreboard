@@ -1,0 +1,3 @@
+    for person in awaiting_approval(
+        viewer.user, ctx.tournament, ctx.staff, waiting, holders, ctx.now
+    ):

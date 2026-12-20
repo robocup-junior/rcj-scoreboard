@@ -1,0 +1,6 @@
+    notices = list(
+        open_rejection_notices(ctx.tournament)
+        .select_related("person__join_link", "skipped_by", "skip_asked")
+        .prefetch_related("person__join_link__roles")
+    )
+    share_leagues((notice.person for notice in notices), ctx.tournament)

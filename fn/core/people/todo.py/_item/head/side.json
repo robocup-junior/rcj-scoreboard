@@ -1,0 +1,21 @@
+{
+ "path": "core/people/todo.py",
+ "blob": "52275f26d854d601533b7f8af14eba3c3e6b2dfa",
+ "s": 164,
+ "e": 197,
+ "sig": "def _item(ctx, category, pk, *, title, hint, url, due, cover, leagues, sports)",
+ "lines": {
+  "0": {
+   "s": 177,
+   "e": 197
+  },
+  "0.0": {
+   "s": 177,
+   "e": 197
+  },
+  "0.0.0": {
+   "s": 177,
+   "e": 197
+  }
+ }
+}

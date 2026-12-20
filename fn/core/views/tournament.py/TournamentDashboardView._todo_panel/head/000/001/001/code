@@ -1,0 +1,2 @@
+        state = resolve_filters(self.request, self.tournament, spec)
+        ticked = set(state.values.get("league", []))

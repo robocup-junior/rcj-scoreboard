@@ -1,0 +1,4 @@
+    if since is not None and (
+        tournament.start_date <= since.astimezone(tz).date() <= tournament.end_date
+    ):
+        return since

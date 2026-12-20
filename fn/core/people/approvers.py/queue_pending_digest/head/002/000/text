@@ -1,0 +1,1 @@
+day = localdate(now, tournament_tz)

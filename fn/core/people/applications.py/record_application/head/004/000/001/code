@@ -1,0 +1,3 @@
+            # Approved without a decision (a link that approves at once, or added by hand): what
+            # they had until now is what a decider would have seen.
+            person.application_decided = snapshot(person)

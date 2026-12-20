@@ -1,0 +1,9 @@
+        visible = visible_items(items, self.staff)
+        tagged = {pk for item in visible for pk in item.league_ids}
+        offered = [
+            league
+            for league in todo_ctx.leagues
+            if league.league_type != League.Type.ONSTAGE
+            and (league.pk in tagged or self.staff.caps(league))
+        ]
+        spec = todo_filter_spec(offered)

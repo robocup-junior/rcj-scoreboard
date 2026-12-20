@@ -1,0 +1,1 @@
+except TournamentArchived: return archived_response

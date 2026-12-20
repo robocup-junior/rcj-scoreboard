@@ -1,0 +1,23 @@
+        yield (
+            since,
+            _item(
+                ctx,
+                "enquiries",
+                enquiry.pk,
+                title=(
+                    f"Question from {enquiry.from_name or enquiry.from_email} waits for a reply: "
+                    f"{enquiry.subject}"
+                ),
+                hint=hint,
+                url=viewer.url("mail_enquiry_detail", pk=enquiry.pk),
+                due=_due(ctx, "enquiries", since),
+                # Covers the asker's last message: writing again brings a dismissed item back.
+                cover=f":{enquiry.last_in}",
+                **viewer.counts_for(
+                    (),
+                    {enquiry.sport}
+                    if enquiry.category == Enquiry.Category.LEAGUE and enquiry.sport
+                    else (),
+                ),
+            ),
+        )

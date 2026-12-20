@@ -1,0 +1,41 @@
+        panel = build_panel(
+            items,
+            staff=self.staff,
+            now=todo_ctx.now,
+            started=started,
+            read_only=self.tournament.is_archived,
+        )
+        labels = dict(volunteer_todo.CATEGORIES)
+        todo_filter = {
+            "value": only,
+            "label": labels.get(only, ""),
+            "choices": [("", "All to-dos"), *volunteer_todo.CATEGORIES],
+            # The Show control, while the viewer has a volunteer to-do or it is on.
+            "categories": bool(only)
+            or any(volunteer_todo.is_volunteer_item(item) for item in visible),
+            "league_choices": [(NO_LEAGUE, "No league"), *league_filter_groups(offered)],
+            "league_selected": state.values.get("league", []),
+            "wide_on": wide_on,
+            # "All volunteer to-dos" passes over the League filter and the switch: say so.
+            "every_note": only == volunteer_todo.ALL and bool(ticked or not wide_on),
+        }
+        todo_filter |= filter_bar_context(
+            spec,
+            state,
+            shown=panel.open_count,
+            total=len(split_by_state(visible)[State.OPEN]),
+            noun="open to-do",
+            league_field="",
+            choices=(
+                (
+                    "league",
+                    "League",
+                    {
+                        NO_LEAGUE: "No league",
+                        **{str(league.pk): league_label(league) for league in offered},
+                    },
+                ),
+                ("wide", "Whole tournament", {"off": "hidden"}),
+                ("todo", "Show", labels),
+            ),
+        )

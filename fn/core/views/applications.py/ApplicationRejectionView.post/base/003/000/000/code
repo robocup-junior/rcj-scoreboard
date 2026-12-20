@@ -1,0 +1,2 @@
+                tournament = lock_tournament(self.tournament.pk)
+                decision = self._notice()

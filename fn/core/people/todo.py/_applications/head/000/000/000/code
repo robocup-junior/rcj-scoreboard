@@ -1,0 +1,2 @@
+    if not viewer.approver:
+        return

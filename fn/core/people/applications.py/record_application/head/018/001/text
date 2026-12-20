@@ -1,0 +1,1 @@
+setattr(person, field, now) for field in changed

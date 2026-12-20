@@ -1,0 +1,2 @@
+        if all(group["panel"].all_done for group in groups):
+            return []

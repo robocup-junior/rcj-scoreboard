@@ -1,0 +1,1 @@
+if not self._send(request, decision): return self._editor  # body, note, +"body", +asked

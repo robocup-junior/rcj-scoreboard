@@ -1,0 +1,2 @@
+        person.add_wishes(picks)
+        person.add_referee_wishes(leagues, offer=offer)

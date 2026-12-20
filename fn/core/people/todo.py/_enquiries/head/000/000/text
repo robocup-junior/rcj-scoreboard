@@ -1,0 +1,1 @@
+return if VOLUNTEERS_MANAGE not in ctx.staff.caps()

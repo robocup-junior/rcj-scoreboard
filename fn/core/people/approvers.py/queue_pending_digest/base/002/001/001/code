@@ -1,0 +1,8 @@
+        given = {"now": now, "groups": cache(partial(group_sides, user, tournament))}
+        theirs = [
+            person
+            for person in waiting
+            if may_move(
+                user, tournament, staff, person, A.APPROVE, holder=holders.get(person.pk), **given
+            )
+        ]

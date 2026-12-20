@@ -1,0 +1,12 @@
+        # An approved person's days not ticked stay, and so does a day whose pick is what they
+        # have (a day with several windows keeps them): only the days that differ are rewritten.
+        # So does a day this would take a referee off an assigned match, or that holds a window
+        # past midnight: those stay as they are and are named in ``availability_kept``, for the
+        # person to ask the organizers about (no decider is asked: nothing waits for one).
+        have = day_picks(person)
+        differing = {day for day, pick in availability.items() if have.get(day, "off") != pick}
+        crossing, problems = availability_blocks(person, availability, differing)
+        person.availability_kept = [
+            f"{day_label(day)}: has a window past midnight, which only the organizers change"
+            for day in sorted(crossing)
+        ]

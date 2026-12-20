@@ -1,0 +1,1 @@
+waiting, holders = waiting_applications(tournament)

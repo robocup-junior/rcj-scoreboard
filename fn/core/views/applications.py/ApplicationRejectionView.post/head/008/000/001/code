@@ -1,0 +1,2 @@
+                    staff = staff_snapshot(request.user, tournament)
+                    kind = decider_kind(request.user, tournament, staff, decision.person)

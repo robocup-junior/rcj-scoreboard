@@ -1,0 +1,4 @@
+        todo_ctx = TodoContext.load(self.tournament, staff=self.staff, user=self.request.user)
+        started = todo_ctx.now >= todo_ctx.event_start
+        grouped = tournament_todo(self.tournament, staff=self.staff, ctx=todo_ctx)
+        items = [item for league_items in grouped.values() for item in league_items]

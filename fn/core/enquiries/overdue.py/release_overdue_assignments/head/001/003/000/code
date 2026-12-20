@@ -1,0 +1,3 @@
+            # A reply sent since the list was read no longer waits: ``deliver_reply`` takes only
+            # the enquiry's row lock, not the tournament's.
+            locked = Enquiry.objects.select_for_update().filter(pk=enquiry.pk)

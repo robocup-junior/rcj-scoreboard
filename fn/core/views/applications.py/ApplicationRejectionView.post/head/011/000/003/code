@@ -1,0 +1,5 @@
+            messages.error(
+                request,
+                f"The rejection notice for {self.target.full_name} changed while your page was "
+                "open, so nothing was done. Look at it again.",
+            )

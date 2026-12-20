@@ -1,0 +1,1 @@
+                        messages.error(request, rights_changed_message(decision.person))

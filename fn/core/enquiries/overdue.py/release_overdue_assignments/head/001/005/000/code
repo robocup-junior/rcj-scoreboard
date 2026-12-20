@@ -1,0 +1,8 @@
+            local = due.astimezone(tz)
+            service.add_note(
+                enquiry,
+                None,
+                f"No longer assigned to {holder.get_full_name() or holder.email}: the reply was "
+                f"due {local:%a} {local.day} {local:%b}, {local:%H:%M %Z}. Anyone who sees this "
+                "enquiry may answer it.",
+            )

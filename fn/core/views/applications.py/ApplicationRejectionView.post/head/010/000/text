@@ -1,0 +1,1 @@
+except TournamentArchived as exc:

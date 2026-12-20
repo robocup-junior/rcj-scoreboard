@@ -1,0 +1,6 @@
+    waiting = share_leagues(
+        tournament.people.filter(status__in=(Person.Status.APPLIED, Person.Status.HELD))
+        .select_related("join_link")
+        .prefetch_related("join_link__roles"),
+        tournament,
+    )

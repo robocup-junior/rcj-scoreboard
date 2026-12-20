@@ -1,0 +1,2 @@
+        since = enquiry.waiting_since
+        hint = f"Waiting since {_day(ctx, since)}."

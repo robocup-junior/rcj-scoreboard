@@ -1,0 +1,1 @@
+        person.preferred_roles = [{**pick, "rank": n} for n, pick in enumerate(picks, start=1)]

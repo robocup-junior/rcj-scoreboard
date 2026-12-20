@@ -1,0 +1,5 @@
+        # The approvers settle a change; a fellow volunteer (who never vetoes) is not asked to.
+        if not person.updated or not approver_sides(
+            viewer.user, ctx.tournament, ctx.staff, person, groups=viewer.groups
+        ):
+            continue

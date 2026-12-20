@@ -1,0 +1,1 @@
+                shown = decision is not None and str(decision.pk) == request.POST.get("notice")

@@ -1,0 +1,1 @@
+      if (wide) wide.checked = true;

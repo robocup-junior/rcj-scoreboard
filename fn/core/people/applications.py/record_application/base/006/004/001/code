@@ -1,0 +1,1 @@
+            setattr(person, name, value)

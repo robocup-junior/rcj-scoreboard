@@ -1,0 +1,3 @@
+        todo_ctx = TodoContext.load(self.tournament, staff=self.staff)
+        started = todo_ctx.now >= todo_ctx.event_start
+        groups = []

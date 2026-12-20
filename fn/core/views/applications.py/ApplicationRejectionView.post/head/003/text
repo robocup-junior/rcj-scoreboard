@@ -1,0 +1,1 @@
+return _editor(note, asked="") if asked is None

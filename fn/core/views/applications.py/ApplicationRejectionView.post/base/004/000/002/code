@@ -1,0 +1,1 @@
+                    if kind not in (HOST_OR_COMMITTEE, GROUP):

@@ -1,0 +1,1 @@
+set window.RCJTodoFilter, return if defined
