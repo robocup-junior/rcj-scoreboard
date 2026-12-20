@@ -1476,9 +1476,10 @@ def test_an_organizer_renames_a_built_in_role_but_not_what_it_carries(
     permission_role(tournament, "rescue.judge")
     url = _url("role_edit", tournament, pk=desk.pk)
     assert f'href="{url}"' in host_client.get(_url("roles", tournament)).content.decode()
-    # An organizer's form offers the name, the position and the description, never what it
-    # carries; the requirements are their own rows.
-    assert set(host_client.get(url).context["form"].fields) == {"name", "position", "description"}
+    # An organizer's form offers the name, the position, the description and the role's own
+    # acceptance e-mail, never what it carries; the requirements are their own rows.
+    fields = "name position description acceptance_subject acceptance_body"
+    assert set(host_client.get(url).context["form"].fields) == set(fields.split())
 
     response = host_client.post(
         url,
@@ -1501,7 +1502,8 @@ def test_an_organizer_renames_a_built_in_role_but_not_what_it_carries(
     )
     mail.outbox.clear()
     _grid_save(host_client, tournament, person, ["soccer.inspector"], shown=[])
-    assert [m.subject for m in mail.outbox] == [f"You are now Score desk at {tournament.name}"]
+    [message] = mail.outbox  # the mail names the role as this tournament calls it
+    assert "You have a role at" in message.subject and "Score desk" in message.body
 
     for taken in ("Rescue judge", "RESCUE JUDGE", "Soccer committee", "Referee", "soccer: referee"):
         response = host_client.post(url, {"name": taken, "position": 0})

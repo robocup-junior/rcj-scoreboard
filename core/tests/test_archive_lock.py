@@ -144,6 +144,10 @@ READ_ONLY = frozenset(
         "tournament:applications",
         "tournament:applications_approved",
         "tournament:applications_declined",
+        "tournament:applications_held",
+        "tournament:applications_drafts",
+        "tournament:applications_mail",
+        "tournament:applications_mail_detail",
         "tournament:applications_settings",
         "tournament:join_links",
         "tournament:join_link_new",
@@ -258,6 +262,11 @@ LOCKED = frozenset(
         "tournament:join_link_create",
         "tournament:setup_reminders",
         "tournament:application_decide",
+        "tournament:application_comment",
+        "tournament:application_rejection",
+        "tournament:applications_rules",
+        "tournament:applications_groups",
+        "tournament:applications_remind_drafts",
         "tournament:league_create",
         "tournament:league_select",
         "tournament:league_reorder",
@@ -576,6 +585,8 @@ def _root_rule(route) -> str | None:
         return R_DJANGO_ADMIN
     if route.pattern.startswith("^media/"):
         return R_DEBUG_MEDIA
+    if route.pattern == "favicon.ico":  # unnamed: a redirect to the static icon
+        return R_NONE
     return ROOT.get(route.name)
 
 

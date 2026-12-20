@@ -15,7 +15,7 @@ from soccer.models import Match
 from soccer.permissions import can_edit_match
 from soccer.tests.factories import MatchRefereeFactory, RefereeFactory
 from soccer.tests.scheduling_helpers import scheduled_match
-from tests.helpers import make_caller
+from tests.helpers import decide_data, make_caller
 
 pytestmark = pytest.mark.django_db
 
@@ -116,7 +116,7 @@ def test_approving_a_referee_wish_gives_no_results_for_all(host_client, tourname
     person = make_applicant(tournament=tournament, referee=True)
     response = host_client.post(
         reverse("tournament:application_decide", kwargs={"slug": tournament.slug, "pk": person.pk}),
-        {"decision": "approve", "roles": [referee_role(tournament).pk], "roles_shown": "1"},
+        decide_data(person, "approve", roles=[referee_role(tournament).pk], roles_shown="1"),
     )
     assert response.status_code == 302
     person.refresh_from_db()

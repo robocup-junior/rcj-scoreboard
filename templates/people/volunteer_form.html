@@ -34,7 +34,7 @@
         {% if volunteer_request.status == "approved" %}
           <p>
             {% if volunteer_request.decided_at %}The organizers approved your request on
-            {{ volunteer_request.decided_at|date:"Y-m-d" }}.{% endif %}
+            {{ volunteer_request.decided_at|date:"j M Y" }}.{% endif %}
             {% if as_referee %}You are on the
             referee list of {{ tournament.name }}.{% else %}You are now a volunteer at {{ tournament.name }}.{% endif %}
           </p>
@@ -70,9 +70,8 @@
     {% if denied_request %}
       {% timezone tournament.timezone %}
       <div class="alert alert-warning" role="status">
-        The organizers declined your request of
-        {{ denied_request.applied_at|date:"Y-m-d" }}.
-        {% if form %}You can send a new one.{% endif %}
+        Your application of {{ denied_request.applied_at|date:"j M Y" }} was not accepted, so you
+        cannot send it again. Contact the organizers if you have questions.
       </div>
       {% endtimezone %}
     {% endif %}
@@ -81,7 +80,7 @@
       {% timezone tournament.timezone %}
       <div class="alert alert-success" role="status">
         {% if approved_request.decided_at %}The organizers approved your request on
-        {{ approved_request.decided_at|date:"Y-m-d" }}.{% endif %}
+        {{ approved_request.decided_at|date:"j M Y" }}.{% endif %}
         {% if as_referee %}You are on the referee list of {{ tournament.name }}.{% else %}You are a volunteer at {{ tournament.name }}.{% endif %}
         {% if not closed %}Send the form again to change anything in it: the organizers see what changed.{% endif %}
         <a href="{% if as_referee %}{% url 'tournament:my_matches' slug=tournament.slug %}{% else %}{% url 'tournament:dashboard' slug=tournament.slug %}{% endif %}">{% if as_referee %}My schedule{% else %}Tournament overview{% endif %} →</a>
@@ -105,7 +104,7 @@
           <a href="{% url 'accounts:login' %}?next={{ request.get_full_path|urlencode }}">Sign in to see it</a>.
         </p>
       {% endif %}
-    {% else %}
+    {% elif not denied_request %}
       {% if not approved_request %}
       <p>
         {{ tournament.start_date|date:"j M" }} – {{ tournament.end_date|date:"j M Y" }}{% if tournament.get_region_display %} · {{ tournament.get_region_display }}{% endif %}.
@@ -113,10 +112,19 @@
         <strong>{{ request.user.email }}</strong>; you will get an email there once they decide.
       </p>
       {% endif %}
+      {% if past_closing and not approved_request %}
+        <div class="alert alert-warning" role="status" data-late-banner>
+          Applications closed on {{ tournament.volunteer_applications_close_on|date:"j M Y" }}.
+          You can still send your application, but it is late and the organizers may not consider it.
+        </div>
+      {% endif %}
+      {% if draft %}
+        <div class="alert alert-info py-2" data-draft-banner>This is a draft, saved on {{ draft.updated_at|date:"j M, H:i T" }}. Nobody can read it until you send it.{% if tournament.volunteer_applications_close_on %} Applications close on {{ tournament.volunteer_applications_close_on|date:"j M Y" }}.{% endif %}</div>
+      {% endif %}
       <form method="post" novalidate>
         {% csrf_token %}
         {% url 'tournament:dashboard' slug=tournament.slug as cancel_url %}
-        {% include "people/_application_cards.html" with submit_label=approved_request|yesno:"Send changes,Send request" cancel_url=cancel_url %}
+        {% include "people/_application_cards.html" with submit_label=approved_request|yesno:"Send changes,Send request" cancel_url=cancel_url draft_button=can_save_draft %}
       </form>
       {% if approved_request %}{% include "people/_retract.html" %}{% endif %}
     {% endif %}

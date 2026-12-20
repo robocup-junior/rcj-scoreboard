@@ -22,6 +22,74 @@ DEFAULTS = {
     ),
 }
 
+#: The volunteer application texts: ``purpose -> (name, subject, html body)``. The placeholders
+#: name the applicant (``first_name``, ``last_name``); ``league_name`` is the league of the role
+#: they were given, empty when none; ``role_names`` lists the roles the mail is about;
+#: ``my_page_url`` is the address of the reader's own page in the tournament (the volunteer page,
+#: or the tournament dashboard in a mail about a role and in the approval digest); ``waiting``
+#: (the approval digest) says how many applications wait for the reader and how long the oldest
+#: has. Mail to approvers greets nobody by name, and the digest names no applicant.
+VOLUNTEER_DEFAULTS = {
+    MailTemplate.Purpose.APPLICATION_RECEIVED: (
+        "Application received",
+        "We received your volunteer application - ${tournament_name}",
+        "<p>Hi ${first_name},</p>"
+        "<p>Thank you for applying to volunteer at <strong>${tournament_name}</strong>. "
+        "We will let you know when it is decided.</p>",
+    ),
+    MailTemplate.Purpose.APPROVAL_WAITING: (
+        "Waiting for the other side",
+        "A volunteer application waits for your confirmation - ${tournament_name}",
+        "<p>Hi,</p>"
+        "<p>${first_name} ${last_name} was approved to volunteer at "
+        "<strong>${tournament_name}</strong>. A volunteer of the other side has to confirm it "
+        "before it stands.</p>",
+    ),
+    MailTemplate.Purpose.ACCEPTED: (
+        "Accepted",
+        "You are a volunteer at ${tournament_name}",
+        "<p>Hi ${first_name},</p>"
+        "<p>Your application to volunteer at <strong>${tournament_name}</strong> was approved.</p>"
+        "<p>Your volunteer page, where you see and change what you sent: ${my_page_url}</p>",
+    ),
+    MailTemplate.Purpose.ROLE_ASSIGNED: (
+        "Role assigned",
+        "You have a role at ${tournament_name}",
+        "<p>Hi ${first_name},</p>"
+        "<p>You were given a role at <strong>${tournament_name}</strong>: ${role_names}.</p>"
+        "<p>Sign in with this e-mail address and open ${my_page_url}</p>",
+    ),
+    MailTemplate.Purpose.REJECTED: (
+        "Declined",
+        "Your volunteer application - ${tournament_name}",
+        "<p>Hi ${first_name},</p>"
+        "<p>Thank you for applying to volunteer at <strong>${tournament_name}</strong>. "
+        "We cannot take you on this time.</p>",
+    ),
+    MailTemplate.Purpose.PENDING_APPROVALS: (
+        "Pending approvals",
+        "Applications waiting for your decision - ${tournament_name}",
+        "<p>Hi,</p>"
+        "<p>${waiting}</p>"
+        "<p>You decide on the dashboard of <strong>${tournament_name}</strong>: "
+        '<a href="${my_page_url}">${my_page_url}</a></p>',
+    ),
+    MailTemplate.Purpose.NEW_COMMENT: (
+        "New comment",
+        "New comment on an application - ${tournament_name}",
+        "<p>Hi,</p>"
+        "<p>A new comment was added to the application from ${first_name} ${last_name} in "
+        "<strong>${tournament_name}</strong>.</p>",
+    ),
+    MailTemplate.Purpose.DRAFT_REMINDER: (
+        "Draft reminder",
+        "Finish your volunteer application - ${tournament_name}",
+        "<p>Hi ${first_name},</p>"
+        "<p>You started an application to volunteer at <strong>${tournament_name}</strong> "
+        "but have not sent it yet.</p>",
+    ),
+}
+
 #: The reviewer reminder (not a saved text: it is the editor's starting point, written by
 #: "Remind reviewers"). ``${open_reviews}`` is that reviewer's own unfinished reviews.
 REVIEWER_REMINDER = (
