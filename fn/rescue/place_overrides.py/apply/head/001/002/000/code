@@ -1,0 +1,3 @@
+        row.computed_place, row.rank = row.rank, over[0]
+        row.overridden = True
+        row.override_reason = over[1]

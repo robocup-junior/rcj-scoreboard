@@ -1,0 +1,13 @@
+                stages.append(
+                    {
+                        "stage": stage,
+                        "form": RescueRankingConfigForm(
+                            instance=config,
+                            prefix=stage_key(stage).replace(":", "-"),
+                        ),
+                        "rounds": [(r, r.pk in published) for r in stage_rounds(stage)],
+                        "rows": rows,
+                        "mean": mode == RescueRankingConfig.Counting.MEAN,
+                        "best_n": best_n,
+                    }
+                )

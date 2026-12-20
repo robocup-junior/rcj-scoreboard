@@ -1,0 +1,1 @@
+    existing = RescueOverallOverride.objects.filter(league=league, team=team).first()

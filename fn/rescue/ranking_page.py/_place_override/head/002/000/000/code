@@ -1,0 +1,1 @@
+    where = stage.name if stage is not None else "the Overall ranking"

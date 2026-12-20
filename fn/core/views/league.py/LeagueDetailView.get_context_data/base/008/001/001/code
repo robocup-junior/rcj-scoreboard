@@ -1,0 +1,6 @@
+            upcoming = list(
+                queue.select_related("home_team", "away_team", "field", "stage").order_by(
+                    F("scheduled_start").asc(nulls_last=True), "stage__order", "sequence"
+                )[:UPCOMING_MATCHES_LIMIT]
+            )
+            public_queue = None

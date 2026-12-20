@@ -1,0 +1,1 @@
+place = str(row.rank or "—")

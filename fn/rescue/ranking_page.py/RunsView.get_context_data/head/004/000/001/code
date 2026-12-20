@@ -1,0 +1,3 @@
+                config = ranking_config(stage)
+                rows, mode, best_n = compute_ranking(stage, config=config)
+                place_overrides.apply(rows, place_overrides.stage_overrides(stage))

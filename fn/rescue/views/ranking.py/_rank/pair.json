@@ -1,0 +1,70 @@
+{
+ "file": "rescue/views/ranking.py",
+ "fn": "_rank",
+ "rule3": "fn",
+ "status": "new",
+ "fallbacks": [],
+ "ruleMisses": [],
+ "added": [
+  96,
+  97,
+  98,
+  99,
+  100,
+  101
+ ],
+ "deleted": [],
+ "hunks": [
+  {
+   "os": 10,
+   "oc": 0,
+   "ns": 11,
+   "nc": 1
+  },
+  {
+   "os": 25,
+   "oc": 1,
+   "ns": 26,
+   "nc": 2
+  },
+  {
+   "os": 28,
+   "oc": 0,
+   "ns": 31,
+   "nc": 1
+  },
+  {
+   "os": 92,
+   "oc": 0,
+   "ns": 96,
+   "nc": 8
+  },
+  {
+   "os": 94,
+   "oc": 0,
+   "ns": 106,
+   "nc": 1
+  },
+  {
+   "os": 105,
+   "oc": 1,
+   "ns": 117,
+   "nc": 1
+  },
+  {
+   "os": 138,
+   "oc": 1,
+   "ns": 150,
+   "nc": 1
+  }
+ ],
+ "h2b": {},
+ "p2b": {},
+ "aligned": [],
+ "stats": {
+  "calls": 4,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.033742
+ }
+}

@@ -1,0 +1,1 @@
+        place_overrides.set_stage(stage, team, place, reason, request.user)

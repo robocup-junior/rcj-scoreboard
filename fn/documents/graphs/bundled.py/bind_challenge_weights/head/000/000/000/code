@@ -1,0 +1,1 @@
+    from rescue.ranking import MEAN_DEFAULT_STAGE_TYPES

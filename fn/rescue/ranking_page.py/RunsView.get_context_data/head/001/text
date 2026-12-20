@@ -1,0 +1,1 @@
+for each league in self.filtered(ctx):

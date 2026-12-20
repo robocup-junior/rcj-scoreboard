@@ -1,0 +1,8 @@
+    context = {"stage": stage, "ranking": None}
+    context.update(final_ranking_context(league, caps))
+    context.update(
+        counted_note_context(
+            league.goal_diff_cap if league.league_type == "soccer" else None, league
+        )
+    )
+    state = run_state.get_stage_run_state(stage)

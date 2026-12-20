@@ -1,0 +1,1 @@
+    weights = next(n for n in graph["nodes"] if n["type"] == "weighted")

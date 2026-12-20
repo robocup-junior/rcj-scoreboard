@@ -1,0 +1,1 @@
+    reason = post.get("reason", "").strip()

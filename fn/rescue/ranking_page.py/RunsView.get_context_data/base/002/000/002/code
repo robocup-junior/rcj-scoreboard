@@ -1,0 +1,2 @@
+                if stage.stage_type not in RUN_STAGE_TYPES:
+                    continue

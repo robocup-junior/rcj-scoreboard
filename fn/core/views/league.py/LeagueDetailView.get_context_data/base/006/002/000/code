@@ -1,0 +1,1 @@
+                ctx["featured_ranking"] = featured_ranking if featured_ranking.has_results else None

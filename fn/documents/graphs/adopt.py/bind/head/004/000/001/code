@@ -1,0 +1,2 @@
+        main = next(p.stage for p in parts if p.key == moves["run#1"])
+        bundled.bind_challenge_weights(graph, main)

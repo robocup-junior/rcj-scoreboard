@@ -1,0 +1,1 @@
+                ctx.update(final_ranking_context(self.league, self.staff.caps(self.league)))

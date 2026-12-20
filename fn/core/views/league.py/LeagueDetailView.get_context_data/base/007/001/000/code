@@ -1,0 +1,10 @@
+                ctx["featured_standings_rows"] = place_overrides.apply_to_standings(
+                    standings.compute(featured),
+                    place_overrides.shown_for(featured, self.staff.caps(self.league)),
+                )
+                ctx.update(
+                    counted_note_context(
+                        self.league.goal_diff_cap if self.league.league_type == "soccer" else None,
+                        self.league,
+                    )
+                )

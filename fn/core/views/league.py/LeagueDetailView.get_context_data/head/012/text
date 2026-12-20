@@ -1,0 +1,1 @@
+ctx.upcoming_total = queue.count() or len(public_queue)

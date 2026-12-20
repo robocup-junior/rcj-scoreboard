@@ -1,0 +1,3 @@
+    post = request.POST
+    raw_team = post.get("team", "")
+    team = league.teams.filter(pk=raw_team).first() if raw_team.isdecimal() else None

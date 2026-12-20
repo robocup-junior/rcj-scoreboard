@@ -1,0 +1,1 @@
+        context["ranking"] = place_overrides.apply_to_ranking(state.final_ranking, shown)

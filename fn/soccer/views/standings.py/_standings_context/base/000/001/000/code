@@ -1,0 +1,15 @@
+    context["private_places"] = bool(
+        shown and last and last.pk == stage.pk and league.final_ranking_published_at is None
+    )
+    context["overall_rows"] = place_overrides.apply_to_standings(state.standings_overall, shown)
+    context["overall_rows"], context["qual_ids"] = place_overrides.apply_qualification(
+        context["overall_rows"], state.cut, caps, stage
+    )
+    context["qualify_url"] = (
+        reverse(
+            "soccer:qualify_override",
+            kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
+        )
+        if state.cut is not None
+        else ""
+    )

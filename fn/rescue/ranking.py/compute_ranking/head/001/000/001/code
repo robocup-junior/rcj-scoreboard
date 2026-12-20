@@ -1,0 +1,4 @@
+    effective = {run.pk: effective_score(run) for run in runs}
+    # Every run's share of its group's best run (0 to 1): the score of the mean mode and the
+    # run part of the Overall tie-break, whatever the stage counts.
+    normalized_score = normalized_scores(runs, effective)

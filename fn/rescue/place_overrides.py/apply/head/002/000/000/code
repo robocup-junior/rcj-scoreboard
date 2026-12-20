@@ -1,0 +1,1 @@
+    rows.sort(key=lambda r: (r.rank is None, r.rank or 0, not r.overridden))

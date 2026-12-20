@@ -1,0 +1,2 @@
+            total_normalized = sum((g.normalized_score for g in best_games), Decimal(0))
+            final = (total_normalized / len(best_games)) if best_games else Decimal(0)

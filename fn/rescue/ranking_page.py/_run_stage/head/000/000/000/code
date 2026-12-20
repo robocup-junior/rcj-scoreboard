@@ -1,0 +1,8 @@
+    stage = next(
+        (
+            s
+            for s in stages_of(league)
+            if s.stage_type in RUN_STAGE_TYPES and str(s.pk) == post.get("stage")
+        ),
+        None,
+    )

@@ -1,0 +1,4 @@
+    if stage.stage_type in MEAN_DEFAULT_STAGE_TYPES:
+        return RescueRankingConfig(
+            stage=stage, count_mode=RescueRankingConfig.Counting.MEAN, best_n=MEAN_BEST_N
+        )

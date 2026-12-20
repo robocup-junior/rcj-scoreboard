@@ -1,0 +1,14 @@
+    # The league's last stage with every match closed: its table is the final ranking (W-32).
+    last = Stage.objects.filter(league=league).order_by("-order").first()
+    context["final_ready"] = bool(
+        last is not None
+        and last.pk == stage.pk
+        and state.total
+        and not state.blocking_count
+        and context["has_results"]
+    )
+    # The wording "Final ranking" is the declaration: published by hand (D-V4-14); a points
+    # table itself stays public as the live standings.
+    context["is_final_table"] = context["final_ready"] and context["final_visible"]
+    # Organizer overrides of the shown places (computed outcomes stay as they are).
+    shown = place_overrides.shown_for(stage, caps)

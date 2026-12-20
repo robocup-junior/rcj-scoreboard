@@ -1,0 +1,36 @@
+{
+ "file": "rescue/place_overrides.py",
+ "fn": "apply",
+ "rule3": "fn",
+ "status": "new",
+ "fallbacks": [],
+ "ruleMisses": [],
+ "added": [
+  50,
+  51,
+  52,
+  53,
+  54,
+  55,
+  56,
+  57,
+  58,
+  59,
+  60,
+  61,
+  62,
+  63,
+  64
+ ],
+ "deleted": [],
+ "hunks": [],
+ "h2b": {},
+ "p2b": {},
+ "aligned": [],
+ "stats": {
+  "calls": 4,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.044539999999999996
+ }
+}

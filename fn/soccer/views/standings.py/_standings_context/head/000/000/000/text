@@ -1,0 +1,1 @@
+state = get_stage_run_state(stage)

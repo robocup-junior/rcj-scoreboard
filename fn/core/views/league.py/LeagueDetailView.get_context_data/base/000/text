@@ -1,0 +1,1 @@
+ctx = get_context_data with public_view, tools

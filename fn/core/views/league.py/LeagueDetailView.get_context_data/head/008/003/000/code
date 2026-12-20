@@ -1,0 +1,4 @@
+                    featured_ranking = place_overrides.apply_to_ranking(
+                        featured_ranking,
+                        place_overrides.shown_for(featured, self.staff.caps(self.league)),
+                    )

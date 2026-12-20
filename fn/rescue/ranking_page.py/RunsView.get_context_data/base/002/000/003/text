@@ -1,0 +1,1 @@
+config, rows, _mode, best_n = compute_ranking(stage, config)  # RescueRankingConfig, objects, −first

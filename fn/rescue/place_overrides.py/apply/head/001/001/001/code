@@ -1,0 +1,2 @@
+        if over is None:
+            continue

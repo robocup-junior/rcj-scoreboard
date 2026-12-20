@@ -1,0 +1,2 @@
+    count_mode = config.count_mode if config else RescueRankingConfig.Counting.SUM
+    best_n = config.best_n if config else DEFAULT_BEST_N

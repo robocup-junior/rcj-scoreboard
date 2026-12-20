@@ -1,0 +1,2 @@
+    if graph != _RESCUE_DEFAULTS.get(str(graph.get("name"))):
+        return

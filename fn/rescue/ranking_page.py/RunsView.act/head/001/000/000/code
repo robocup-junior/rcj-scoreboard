@@ -1,0 +1,3 @@
+            form = RescuePublishingForm(
+                request.POST, instance=publishing_of(league), prefix=_publishing_prefix(league)
+            )

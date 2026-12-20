@@ -1,0 +1,10 @@
+    context["can_override"] = Cap.SCHEDULE_EDIT in caps and not league.tournament.is_archived
+    context["override_url"] = reverse(
+        "soccer:place_override",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
+    )
+    context["unpublished_ranking_change"] = Cap.SCHEDULE_EDIT in caps and (
+        place_overrides.unpublished_change(
+            league, stage.pk if place_overrides.is_final_stage(stage) else None
+        )
+    )

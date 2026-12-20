@@ -1,0 +1,1 @@
+config = ranking_config(_run_stage(league))  # stage

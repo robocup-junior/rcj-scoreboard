@@ -1,0 +1,1 @@
+count_mode = RescueRankingConfig or SUM, DEFAULT_BEST_N

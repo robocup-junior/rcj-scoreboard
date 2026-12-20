@@ -1,0 +1,4 @@
+        # The standings panel: for visitors and people below the committee the stage being
+        # played (else the last completed one), published only; for staff the latest stage
+        # that has matches.
+        if ctx["public_view"]:

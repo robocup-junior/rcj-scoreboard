@@ -1,0 +1,1017 @@
+{
+  "version": "upper-v1",
+  "prompts": "d1287f21bd39",
+  "pr": [
+    {
+      "src": "PR title",
+      "text": "feat(ranking): Rescue ranking defaults and place overrides, hidden unpublished knockout ranking"
+    }
+  ],
+  "intro": "Rescue leagues get the rules' ranking defaults and hand-set places, and soccer knockout rankings stay hidden until the final ranking is published.",
+  "sources": [
+    {
+      "id": "S1",
+      "name": "PR title",
+      "text": "feat(ranking): Rescue ranking defaults and place overrides, hidden unpublished knockout ranking"
+    },
+    {
+      "id": "S2",
+      "name": "PR description",
+      "text": "Targets `main` now that #639 has merged.\n\n## Summary\n\nThree changes to rankings: Rescue Line and Maze leagues get the ranking defaults from the Rescue rules, Rescue organizers can set a team's place by hand, and a soccer knockout stage's places stay hidden from visitors until the league's final ranking is published.\n\n**Rescue ranking defaults**\n- Line, Line Entry, Maze and Maze Entry leagues without saved settings rank the way the Rescue rules do. The Main competition (the league's first run stage) counts the mean of each team's best 7 runs. Each run is divided by the best score in its normalization group, which the schedule sets. The Overall ranking weighs the runs 60%, the league's first Technical Challenge stage 20% and the documents 20% (80/20 when the league has no Technical Challenge).\n- Creating a league saves no run settings, so its \"Ranking settings\" item on the to-do list stays open until a host saves the Ranking page. Hosts choose how many runs count and how to combine them on the Runs tab. They change weights in the scoring graph.\n- Simulation leagues rank by the sum of the best 20 runs with 80/20 weights, as before; the Rescue committee hasn't decided Simulation defaults yet.\n\n**Rescue place overrides**\n- On the Ranking page's Overall tab, each team has \"Override place\": a place and a reason. The team then shows in that place with an \"overridden\" mark, the computed place and the reason. \"Reset to computed\" removes it. The Runs tab has the same for each run stage's ranking, and the stage ranking page and its print version show the overridden place.\n- Totals, scores and the computed rankings don't change. A stage override doesn't move the Overall ranking.\n- Every set and reset goes into the activity log with its reason. Only the Rescue committee and hosts can override, and not in an archived tournament.\n- For now only the staff see these places: the Ranking page, the stage ranking pages and the staff PDF exports from #639 (Overall and run stage), where a row reads \"1 (overridden, computed 2)\". The published Overall ranking, on the standings page and in the All standings PDF, keeps the computed places. A later PR lets organizers publish them; @Zaupi, that one is for you to look at.\n\n**Hidden soccer knockout ranking before publishing**\n- Until a league's final ranking is published, the league page and the standings pages show \"The ranking shows here once it is published.\" instead of a knockout stage's \"Ranking so far\". Teams and referees see the same as the public.\n- Hosts and the staff who may publish still see the ranking with an \"internal\" mark, so they can check it first; the stage's PDF export says \"Internal\" too. Round-robin and Swiss standings and match results stay public.\n- The hint next to \"Publish final ranking\", the matching item on the league's to-do list and the message after \"Make internal again\" say so: until you publish, others see only the live points tables; knockout rankings stay hidden.\n\n```text\nrescue/ranking.py               default_config(): mean of best 7 for Line/Maze, sum of 20 for Simulation\ndocuments/graphs/bundled.py     default weights 60/20/20, or 80/20 without a Technical Challenge\nrescue/place_overrides.py       Overall (RescueOverallOverride) and stage (core PlaceOverride) overrides\nrescue/views/ranking.py         the staff PDF tables show places set by hand (#639's pdf_tables)\nsoccer/views/standings.py       ranking_hidden until the final ranking is published\ncore/views/league.py            the same on the league page's standings panel\n```\n\n### Decisions for the reviewer\n- Existing leagues rank differently: a Line or Maze league without saved run settings uses the mean of the best 7. The untouched bundled graph gives the first Technical Challenge 20% when it binds alongside the main stage. Custom scoring graphs keep their weights.\n- Rescue overrides check `league.configure` (committee and host); soccer overrides check `schedule.edit`. Stage overrides reuse soccer's `PlaceOverride` w"
+    },
+    {
+      "id": "S3",
+      "name": "commit 0f8b119",
+      "text": "fix(ranking): apply Rescue defaults and staff overrides to scoring graphs\n\n- Keep custom graphs intact when binding the first Technical Challenge.\n- Create the override table after the existing run-number migration."
+    },
+    {
+      "id": "S4",
+      "name": "commit ee1ec24",
+      "text": "docs(agents): migration rules and the writing pass for agents (from #730)"
+    },
+    {
+      "id": "S5",
+      "name": "commit 6957391",
+      "text": "test(screens): publish the final ranking before a venue screen shows knockout places"
+    },
+    {
+      "id": "S6",
+      "name": "commit 8ae8d77",
+      "text": "test(rescue): check \"no config at creation\" once, in the provisioning tests\n\nThe catalog test repeated what test_league_select and\ntest_ranking_defaults already check; only its \"no saved\nRescueRankingConfig\" assertion was new. That assertion moves to\ntest_league_provisioning, and the catalog test file goes."
+    },
+    {
+      "id": "S7",
+      "name": "commit 4ba62bb",
+      "text": "fix(rescue): don't save a ranking config when a league is created\n\nLine and Maze leagues already rank by the mean of the best 7 through\ndefault_config() when nothing is saved, so creating a league no longer\nsaves that config. The \"Ranking settings\" to-do item stays open until a\nhost saves the Ranking page, and a revert leaves no rows behind.\nCopying a tournament goes back to skipping stages that already have a\nconfig, as on the base branch."
+    },
+    {
+      "id": "S8",
+      "name": "commit 3b9b893",
+      "text": "fix(rescue): refuse a non-integer team on a place override\n\n- Parse the posted team with isdecimal(), so a value like '²' gets the form error instead of a 500.\n- Apply place overrides on the league page only when the knockout ranking is shown.\n- Delete three rescue tests that the new default tests cover (AGENTS.md: a PR adding more than 30 tests deletes the ones it made redundant)."
+    },
+    {
+      "id": "S9",
+      "name": "commit ed06133",
+      "text": "fix(soccer): mark an unpublished knockout ranking internal for staff\n\nHosts saw a knockout's ranking with no internal mark while the stage was in progress or not the last stage: the publish pill shows only for a finished last stage. The ranking subhead, the league panel and the stage's PDF title now say internal until the final ranking is published. The publish hints say \"live points tables\", since Swiss tables stay public too."
+    },
+    {
+      "id": "S10",
+      "name": "commit af366a9",
+      "text": "fix(rescue): keep places set by hand for the staff until publishing them exists\n\nThe public standings and the All standings PDF show the computed Overall\nplaces again; the staff PDF exports (Overall, run stage) show the places\nset by hand with the computed one next to them. Publishing hand-set places\ncomes in a separate change.\n\nThe #639 table test now expects the default Line counting (the mean of\nthe normalized best 7)."
+    },
+    {
+      "id": "S11",
+      "name": "commit efce7da",
+      "text": "docs(deploy): note the #639 schema change in the initial migration"
+    },
+    {
+      "id": "S12",
+      "name": "commit 32ce2a6",
+      "text": "chore(migrations): fold the standings template migration into core 0001\n\nDevelopment rule: no new migrations before the first production deploy; model changes go into each app's initial migration."
+    },
+    {
+      "id": "S13",
+      "name": "commit 723d189",
+      "text": "test(standings): register the editor and check PDF bounds on Linux\n\nThe model check could not find the standings template editor. PDFium\nalso reported zero height for Japanese and Korean text on Linux\nwithout local fallback fonts.\n\n- List the league export view in WRITERS for StandingsTemplate\n- Require all text to fit the box and allow zero height only for\n  fonts that the PDF does not embed"
+    },
+    {
+      "id": "S14",
+      "name": "commit c9a22b1",
+      "text": "fix(standings): tag template edits and mark private places\n\nTemplate edits were missing from Activity filters, and an export\ncould show unpublished places before the last match closed.\nMark these exports as internal and keep sport imports out of core.\n\n- Tag template edits as tournament setup\n- Register the two standings providers in their app configs\n- Test an override with a match open in the last stage\n- Explain what artwork is saved and how to discard changes"
+    },
+    {
+      "id": "S15",
+      "name": "commit 09ce3b5",
+      "text": "feat(standings): place standings on a tournament PDF template\n\nOrganizers had no way to place results on event artwork. Let them\nmark the table area once and reuse it across Soccer and Rescue.\nKeep a plain A4 export available without a template.\n\n- Add organizer downloads for league, stage and overall standings\n- Render single-page artwork to a PNG and save it with the box in\n  a new tournament template table via core migration 0004\n- Hatch alternate rows and repeat headers across pages\n- Test permissions, placement, pagination and each sport's data"
+    },
+    {
+      "id": "S16",
+      "name": "commit 9ab782e",
+      "text": "fix(standings): the publish hint says knockout rankings stay hidden\n\nSince knockout rankings are hidden until the final ranking is published, the staff hints no longer say the public sees the live standings: the publish hint, the to-do and the unpublish message now say others see only round-robin standings and knockout rankings stay hidden."
+    },
+    {
+      "id": "S17",
+      "name": "commit 258befb",
+      "text": "feat(public): the public pages hide a knockout ranking until it is published\n\nUntil the league's final ranking is published, the league page's standings\npanel and the standings pages show a note in place of a knockout stage's\nplaces. Hosts and staff who may publish it still see the ranking (S08b)."
+    },
+    {
+      "id": "S18",
+      "name": "commit 2027c04",
+      "text": "feat(ranking): override Rescue Overall and stage ranking places\n\nOrganizers set a team's place in a Rescue league's Overall ranking (Overall tab) or in a run\nstage's ranking (Runs tab) by hand, with a required reason. The place shows with an \"overridden\"\nmark and the computed place; Reset to computed removes it. Set and reset are audit-logged with\nthe reason. The computed rankings are untouched. The published Overall shows the hand-set place\nand the mark to the public, never the reason.\n\nStage places reuse core.PlaceOverride; the Overall gets rescue.RescueOverallOverride (in rescue\n0001_initial, see docs/deploy.md)."
+    },
+    {
+      "id": "S19",
+      "name": "commit 1d79248",
+      "text": "feat(rescue): default ranking mean of normalized best 7 at 60/20/20 for Line and Maze leagues\n\n- A Line or Maze run stage without saved settings counts the mean of the\n  normalized best 7 runs (rescue.ranking.default_config); Simulation keeps\n  the sum of the best 20.\n- Without saved Overall weights a Line or Maze league weighs its first run\n  stage 60, its first Technical Challenge 20 and documents 20; without a\n  Technical Challenge stage the runs keep 80. Simulation stays 80/20.\n- Provisioning a Line, Line Entry, Maze or Maze Entry league (catalog,\n  wizard, Add league) saves that ranking config on its Main competition,\n  in the caller's transaction.\n- The Runs tab shows the default counting of an unsaved stage; copying a\n  tournament overwrites the provisioned config with the source's."
+    },
+    {
+      "id": "S20",
+      "name": "comment added in LeagueDetailView.get_context_data",
+      "text": "Internal until the final ranking is published (S08b): the panel says so.",
+      "fn": "core/views/league.py\u0000LeagueDetailView.get_context_data"
+    },
+    {
+      "id": "S21",
+      "name": "comment added in _standings_context",
+      "text": "The wording \"Final ranking\" is the declaration: published by hand (D-V4-14); a points",
+      "fn": "soccer/views/standings.py\u0000_standings_context"
+    },
+    {
+      "id": "S22",
+      "name": "comment added in _standings_context",
+      "text": "A knockout's ranking stays internal until the final ranking is published (S08b); the\nhosts and staff who may publish it see it, marked internal (ranking_internal).",
+      "fn": "soccer/views/standings.py\u0000_standings_context"
+    }
+  ],
+  "fns": [
+    {
+      "id": "F1",
+      "file": "rescue/ranking_page.py",
+      "fn": "_place_override",
+      "status": "new"
+    },
+    {
+      "id": "F2",
+      "file": "rescue/ranking_page.py",
+      "fn": "RunsView.act"
+    },
+    {
+      "id": "F3",
+      "file": "rescue/place_overrides.py",
+      "fn": "apply",
+      "status": "new"
+    },
+    {
+      "id": "F4",
+      "file": "documents/graphs/bundled.py",
+      "fn": "bind_challenge_weights",
+      "status": "new"
+    },
+    {
+      "id": "F5",
+      "file": "rescue/ranking_page.py",
+      "fn": "_run_stage",
+      "status": "new"
+    },
+    {
+      "id": "F6",
+      "file": "core/views/league.py",
+      "fn": "LeagueDetailView.get_context_data"
+    },
+    {
+      "id": "F7",
+      "file": "rescue/ranking_page.py",
+      "fn": "RunsView.get_context_data"
+    },
+    {
+      "id": "F8",
+      "file": "rescue/place_overrides.py",
+      "fn": "set_overall",
+      "status": "new"
+    },
+    {
+      "id": "F9",
+      "file": "rescue/place_overrides.py",
+      "fn": "reset_overall",
+      "status": "new"
+    },
+    {
+      "id": "F10",
+      "file": "soccer/views/standings.py",
+      "fn": "_standings_context"
+    },
+    {
+      "id": "F11",
+      "file": "rescue/ranking.py",
+      "fn": "default_config",
+      "status": "new"
+    },
+    {
+      "id": "F12",
+      "file": "rescue/ranking.py",
+      "fn": "compute_ranking"
+    },
+    {
+      "id": "F13",
+      "file": "documents/graphs/adopt.py",
+      "fn": "bind"
+    },
+    {
+      "id": "F14",
+      "file": "rescue/place_overrides.py",
+      "fn": "overall_overrides",
+      "status": "new"
+    },
+    {
+      "id": "F15",
+      "file": "rescue/views/ranking.py",
+      "fn": "_rank",
+      "status": "new"
+    }
+  ],
+  "misses": [
+    "`int(...)` is not in the code",
+    "no citation: \"In short: Rescue leagues get the rules' ranking defaults and hand-set \" — end it with the level-1 entries, diff lines or sources it rests on",
+    "no citation: \"The Ranking page handles both actions through `_place_override`.\" — end it with the level-1 entries, diff lines or sources it rests on",
+    "no citation: \"The helpers in `rescue/place_overrides.py` work like this:\" — end it with the level-1 entries, diff lines or sources it rests on",
+    "the quote \"(overridden, computed N)\" is not word for word in the sources or the code",
+    "the quote \"no new migrations before the first production depl\" is not word for word in the sources or the code"
+  ],
+  "kind": "summary",
+  "summary": {
+    "intro": {
+      "kind": "text",
+      "text": "Rescue leagues get the rules' ranking defaults and hand-set places, and soccer knockout rankings stay hidden until the final ranking is published.",
+      "cites": [
+        {
+          "fn": "F11",
+          "entry": 0
+        },
+        {
+          "fn": "F3",
+          "entry": 1
+        },
+        {
+          "fn": "F10",
+          "entry": 1
+        }
+      ]
+    },
+    "sections": [
+      {
+        "kind": "theme",
+        "heading": "Line and Maze leagues rank by the Rescue rules when nothing is saved",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The code now has `default_config(stage)`, which returns an unsaved config. Line and Maze stage types (the Entry leagues use the same two types) get the `MEAN` count with `MEAN_BEST_N`, which is 7. Other stages get the plain model defaults.",
+            "cites": [
+              {
+                "fn": "F11",
+                "entry": 0
+              },
+              {
+                "fn": "F11",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "`compute_ranking` without a config used the sum count with `DEFAULT_BEST_N`, which was 20.",
+            "cites": [
+              {
+                "fn": "F12",
+                "entry": 0
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "it takes `config or default_config(stage)`, so a Line or Maze stage without saved settings uses the mean of the best 7.",
+            "cites": [
+              {
+                "fn": "F12",
+                "entry": 0
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The authors say that \"Line, Line Entry, Maze and Maze Entry leagues without saved settings rank the way the Rescue rules do.\" Simulation keeps the sum of the best 20.",
+            "cites": [
+              {
+                "source": "S2"
+              },
+              {
+                "path": "rescue/ranking.py",
+                "start": 32,
+                "end": 54
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The Runs tab follows the same default. It builds each stage's config with `ranking_config`, which is the saved config or else the default. The `mean` flag now comes from the computed mode. Saving a stage's run settings starts from the same config.",
+            "cites": [
+              {
+                "fn": "F7",
+                "entry": 2
+              },
+              {
+                "fn": "F2",
+                "entry": 7
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "an unsaved stage showed the sum form, and `mean` was true only for a saved config.",
+            "cites": [
+              {
+                "fn": "F7",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "an unsaved Line or Maze stage shows the mean with 7 runs.",
+            "cites": [
+              {
+                "fn": "F7",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The Overall weights change as well. `bind_challenge_weights` sets `run_1` to 60 and `challenge_1` to 20 on the weighted node. It does this only for a Line or Maze main stage whose graph equals the stock Rescue graph. `bind` calls it when both `run#1` and `challenge#1` bind.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 0
+              },
+              {
+                "fn": "F4",
+                "entry": 1
+              },
+              {
+                "fn": "F4",
+                "entry": 2
+              },
+              {
+                "fn": "F4",
+                "entry": 3
+              },
+              {
+                "fn": "F13",
+                "entry": 4
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "`bind` only changed which part a node pointed to and left the graph as written.",
+            "cites": [
+              {
+                "path": "documents/graphs/adopt.py",
+                "start": 4,
+                "end": 9
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "an untouched bundled graph also gets the 60/20/20 split, and custom graphs keep their weights.",
+            "cites": [
+              {
+                "path": "documents/graphs/adopt.py",
+                "start": 232,
+                "end": 257
+              },
+              {
+                "source": "S3"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Creating a league no longer saves a ranking config, so the \"Ranking settings\" to-do item stays open.",
+            "cites": [
+              {
+                "source": "S7"
+              },
+              {
+                "path": "rescue/tests/test_league_provisioning.py",
+                "start": 39,
+                "end": 47
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Organizers can set a team's place by hand",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "A new model, `RescueOverallOverride`, holds one place and one reason per league and team. The migration `0004_overall_override` creates it. A run stage's override reuses the existing `core.PlaceOverride`.",
+            "cites": [
+              {
+                "path": "rescue/models.py",
+                "start": 652,
+                "end": 689
+              },
+              {
+                "path": "rescue/migrations/0004_overall_override.py",
+                "start": 1,
+                "end": 33
+              },
+              {
+                "path": "rescue/place_overrides.py",
+                "start": 1,
+                "end": 86
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The helpers in `rescue/place_overrides.py` work like this:",
+            "cites": [
+              {
+                "path": "rescue/place_overrides.py",
+                "start": 1,
+                "end": 86
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`set_overall` writes the row inside an `audit_context` that carries a note with the reason.",
+            "cites": [
+              {
+                "fn": "F8",
+                "entry": 0
+              },
+              {
+                "fn": "F8",
+                "entry": 1
+              },
+              {
+                "fn": "F8",
+                "entry": 2
+              },
+              {
+                "fn": "F8",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`reset_overall` deletes the row inside an `audit_context` and returns `False` if there was none.",
+            "cites": [
+              {
+                "fn": "F9",
+                "entry": 0
+              },
+              {
+                "fn": "F9",
+                "entry": 1
+              },
+              {
+                "fn": "F9",
+                "entry": 2
+              },
+              {
+                "fn": "F9",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`overall_overrides` returns a map from team id to place and reason.",
+            "cites": [
+              {
+                "fn": "F14",
+                "entry": 0
+              },
+              {
+                "fn": "F14",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`apply` marks each overridden row, keeps the computed place in `computed_place`, and re-sorts so a hand-set place comes before a computed place with the same number.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 0
+              },
+              {
+                "fn": "F3",
+                "entry": 1
+              },
+              {
+                "fn": "F3",
+                "entry": 2
+              },
+              {
+                "fn": "F3",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The Ranking page handles both actions through `_place_override`. It does the following:",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 0
+              },
+              {
+                "fn": "F2",
+                "entry": 5
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "It finds the team in the league and refuses anything else with \"Choose a team of this league.\"",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 0
+              },
+              {
+                "fn": "F1",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "On `reset_place` it resets the stage or Overall override.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 2
+              },
+              {
+                "fn": "F1",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Otherwise it parses the place and reason, requires a place from 1 to `MAX_PLACE` and a non-empty reason, and saves the override.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 4
+              },
+              {
+                "fn": "F1",
+                "entry": 5
+              },
+              {
+                "fn": "F1",
+                "entry": 6
+              },
+              {
+                "fn": "F1",
+                "entry": 7
+              },
+              {
+                "fn": "F1",
+                "entry": 8
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`_run_stage` returns 404 for a stage that does not belong to the league. The Overall tab and the Runs tab both route `set_place` and `reset_place` to this code.",
+            "cites": [
+              {
+                "fn": "F5",
+                "entry": 0
+              },
+              {
+                "fn": "F5",
+                "entry": 1
+              },
+              {
+                "fn": "F5",
+                "entry": 2
+              },
+              {
+                "fn": "F2",
+                "entry": 5
+              },
+              {
+                "path": "rescue/ranking_page.py",
+                "start": 62,
+                "end": 80
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "Overall and stage ranking tables showed only computed places.",
+            "cites": [
+              {
+                "path": "rescue/ranking_page.py",
+                "start": 62,
+                "end": 75
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "the Ranking page, the stage ranking pages and the stage print page show the overridden place with a mark. The computed place and the reason appear on the Ranking page, and the stage ranking page shows them too.",
+            "cites": [
+              {
+                "path": "rescue/ranking_page.py",
+                "start": 62,
+                "end": 75
+              },
+              {
+                "path": "templates/rescue/_ranking_table.html",
+                "start": 11,
+                "end": 15
+              },
+              {
+                "path": "templates/rescue/ranking_print.html",
+                "start": 82,
+                "end": 86
+              },
+              {
+                "path": "templates/rescue/ranking_page/_place_override.html",
+                "start": 1,
+                "end": 18
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The staff PDF tables add a note after an overridden place that says it was overridden and gives the computed place, through `_rank`. The authors say the published Overall ranking and the All standings PDF \"keep the computed places.\"",
+            "cites": [
+              {
+                "fn": "F15",
+                "entry": 0
+              },
+              {
+                "fn": "F15",
+                "entry": 1
+              },
+              {
+                "fn": "F15",
+                "entry": 2
+              },
+              {
+                "fn": "F15",
+                "entry": 3
+              },
+              {
+                "path": "rescue/views/ranking.py",
+                "start": 94,
+                "end": 123
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "A soccer knockout's ranking stays hidden until the final ranking is published",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "In `_standings_context`, `ranking_hidden` is true when a knockout ranking exists and `final_visible` is false. `ranking_internal` is true when it exists and the final ranking is not published. The ranking is applied to the context only when it is not hidden.",
+            "cites": [
+              {
+                "fn": "F10",
+                "entry": 0
+              },
+              {
+                "fn": "F10",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "a knockout stage's ranking always went into the context.",
+            "cites": [
+              {
+                "fn": "F10",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "visitors see \"The ranking shows here once it is published.\" instead. Hosts and staff who may publish still see the ranking with an \"internal\" mark.",
+            "cites": [
+              {
+                "fn": "F10",
+                "entry": 1
+              },
+              {
+                "path": "templates/soccer/standings/_soccer_card.html",
+                "start": 24,
+                "end": 32
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The league page does the same. `final_ranking_context` now runs first. When `final_visible` is false it sets `ranking_hidden` from `has_results`. Only otherwise does it apply place overrides and set `featured_ranking` and `final_ready`.",
+            "cites": [
+              {
+                "fn": "F6",
+                "entry": 6
+              },
+              {
+                "path": "templates/league/_standings_panel.html",
+                "start": 1,
+                "end": 28
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The authors' aim is that \"a soccer knockout stage's places stay hidden from visitors until the league's final ranking is published.\"",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The PDF export is marked internal through `card[\"ranking_internal\"]`. The publish hint, the to-do item and the unpublish message now say others see only the live points tables and knockout rankings stay hidden.",
+            "cites": [
+              {
+                "path": "soccer/views/standings.py",
+                "start": 224,
+                "end": 229
+              },
+              {
+                "source": "S9"
+              },
+              {
+                "path": "soccer/todo.py",
+                "start": 560,
+                "end": 566
+              },
+              {
+                "path": "soccer/views/overall_results.py",
+                "start": 50,
+                "end": 54
+              },
+              {
+                "path": "templates/soccer/standings/_publish_final.html",
+                "start": 12,
+                "end": 16
+              },
+              {
+                "source": "S16"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "review",
+        "heading": "Review points",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "`bind_challenge_weights` compares the whole graph with `_RESCUE_DEFAULTS`, looked up by graph name, and `\"Rescue ranking\"` is an added alias. Check that a graph with any edit keeps its weights, and that the stock graph is recognised under both names.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 0
+              },
+              {
+                "path": "documents/graphs/bundled.py",
+                "start": 380,
+                "end": 408
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`_place_override` guards the team with `isdecimal()`, but it converts the place inside a `try` and treats a `ValueError` as 0. Check the error paths, including a missing `place` field.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 0
+              },
+              {
+                "fn": "F1",
+                "entry": 4
+              },
+              {
+                "fn": "F1",
+                "entry": 5
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`apply` mutates and sorts the rows it is given. Check that only staff views call it and that the publishing code never sees overridden ranks.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 1
+              },
+              {
+                "fn": "F3",
+                "entry": 2
+              },
+              {
+                "path": "rescue/ranking_overall.py",
+                "start": 31,
+                "end": 37
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The league panel now hides the ranking whenever `final_visible` is false. Check that `final_ready` and `unpublished_ranking_change` are still correct for hosts, since `final_ready` is now set only inside the `else` branch.",
+            "cites": [
+              {
+                "fn": "F6",
+                "entry": 6
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "A commit message states the development rule \"no new migrations before the first production deploy\", yet this diff adds `rescue/migrations/0004_overall_override.py`. Check which of the two is intended.",
+            "cites": [
+              {
+                "source": "S12"
+              },
+              {
+                "path": "rescue/migrations/0004_overall_override.py",
+                "start": 1,
+                "end": 33
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "other",
+        "heading": "Other changes",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "The activity tag for `rescue.RescueOverallOverride` and the `WRITERS` entry for it are registered.",
+            "cites": [
+              {
+                "path": "core/activity/tags.py",
+                "start": 333,
+                "end": 337
+              },
+              {
+                "path": "core/tests/test_no_db_only.py",
+                "start": 108,
+                "end": 112
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "New tests cover the Rescue defaults, the overrides, hidden knockout rankings and the unpublish message. Existing tests were adjusted for the new defaults.",
+            "cites": [
+              {
+                "path": "rescue/tests/test_ranking_defaults.py",
+                "start": 1,
+                "end": 169
+              },
+              {
+                "path": "rescue/tests/test_ranking_overrides.py",
+                "start": 1,
+                "end": 230
+              },
+              {
+                "path": "soccer/tests/test_standings_views.py",
+                "start": 301,
+                "end": 373
+              },
+              {
+                "path": "soccer/tests/test_overall_results.py",
+                "start": 74,
+                "end": 85
+              },
+              {
+                "path": "rescue/tests/test_ranking.py",
+                "start": 152,
+                "end": 165
+              },
+              {
+                "path": "rescue/tests/test_publishing.py",
+                "start": 9,
+                "end": 20
+              },
+              {
+                "path": "rescue/tests/test_ranking_overall.py",
+                "start": 87,
+                "end": 96
+              },
+              {
+                "path": "core/tests/test_standings_tables.py",
+                "start": 89,
+                "end": 94
+              },
+              {
+                "path": "core/tests/test_venue_screen_pages.py",
+                "start": 319,
+                "end": 327
+              },
+              {
+                "path": "documents/tests/test_scoring_graphs_bundled.py",
+                "start": 140,
+                "end": 144
+              },
+              {
+                "path": "documents/tests/test_scoring_graphs_overall.py",
+                "start": 291,
+                "end": 298
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Docs and docstrings were updated for the new rules.",
+            "cites": [
+              {
+                "path": "docs/visibility-matrix.md",
+                "start": 45,
+                "end": 50
+              },
+              {
+                "path": "core/calendar/screen.py",
+                "start": 249,
+                "end": 253
+              },
+              {
+                "path": "rescue/publishing.py",
+                "start": 5,
+                "end": 11
+              },
+              {
+                "path": "soccer/results/overall.py",
+                "start": 2,
+                "end": 8
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`pyproject.toml` gains `reportlab`, `pypdfium2` and `font-source-sans-pro` as dependencies.",
+            "cites": [
+              {
+                "path": "pyproject.toml",
+                "start": 23,
+                "end": 28
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`RankingRow` and `OverallRow` gain the fields `overridden`, `computed_place` and `override_reason`.",
+            "cites": [
+              {
+                "path": "rescue/ranking.py",
+                "start": 71,
+                "end": 77
+              },
+              {
+                "path": "rescue/ranking_overall.py",
+                "start": 31,
+                "end": 36
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The Overall and Runs tab intro text now mentions \"Override place\".",
+            "cites": [
+              {
+                "path": "templates/rescue/ranking_page/overall.html",
+                "start": 11,
+                "end": 14
+              },
+              {
+                "path": "templates/rescue/ranking_page/runs.html",
+                "start": 8,
+                "end": 11
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "stats": {
+    "calls": 2,
+    "cached": 0,
+    "frozen": 0,
+    "cost": 0.416504
+  }
+}

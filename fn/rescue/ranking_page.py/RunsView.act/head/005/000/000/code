@@ -1,0 +1,2 @@
+        if action in PLACE_ACTIONS and league is not None:
+            return _place_override(request, league, _run_stage(league, request.POST))

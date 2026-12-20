@@ -1,0 +1,1 @@
+    rows.sort(key=lambda r: (-r.final_score, r.total_time_seconds))

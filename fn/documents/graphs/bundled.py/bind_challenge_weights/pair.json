@@ -1,0 +1,42 @@
+{
+ "file": "documents/graphs/bundled.py",
+ "fn": "bind_challenge_weights",
+ "rule3": "fn",
+ "status": "new",
+ "fallbacks": [],
+ "ruleMisses": [],
+ "added": [
+  393,
+  394,
+  395,
+  396,
+  397,
+  398,
+  399,
+  400,
+  401,
+  402,
+  403,
+  404,
+  405,
+  406
+ ],
+ "deleted": [],
+ "hunks": [
+  {
+   "os": 381,
+   "oc": 0,
+   "ns": 382,
+   "nc": 26
+  }
+ ],
+ "h2b": {},
+ "p2b": {},
+ "aligned": [],
+ "stats": {
+  "calls": 3,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.031592
+ }
+}

@@ -1,0 +1,1 @@
+if team is None: return "Choose a team of this league.", ""

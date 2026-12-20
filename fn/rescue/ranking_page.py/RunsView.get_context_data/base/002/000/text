@@ -1,0 +1,1 @@
+stages = per stage compute_ranking(stage, config), count_mode, stages.append, rows

@@ -1,0 +1,7 @@
+    graph = copy.deepcopy(definition)
+    parts = parts_of(league) if parts is None else parts
+    moves = {
+        role: part.key
+        for role, part in _bindings(graph, parts, made_from(league)).items()
+        if part is not None and part.key != role
+    }

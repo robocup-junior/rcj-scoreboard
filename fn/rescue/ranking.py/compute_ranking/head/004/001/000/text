@@ -1,0 +1,1 @@
+for index, row in enumerate(rows, start=1):

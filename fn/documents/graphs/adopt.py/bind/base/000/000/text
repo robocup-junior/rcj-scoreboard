@@ -1,0 +1,1 @@
+definition = upgrade.typed_in_links(definition)

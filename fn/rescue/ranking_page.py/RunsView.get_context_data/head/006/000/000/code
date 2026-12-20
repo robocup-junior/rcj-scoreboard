@@ -1,0 +1,9 @@
+            cards.append(
+                {
+                    "league": league,
+                    "publishing_form": RescuePublishingForm(
+                        instance=publishing_of(league), prefix=_publishing_prefix(league)
+                    ),
+                    "stages": stages,
+                }
+            )

@@ -1,0 +1,2 @@
+        if not form.is_valid():
+            return "; ".join(msg for errors in form.errors.values() for msg in errors), ""

@@ -1,0 +1,2 @@
+    config = config or default_config(stage)
+    count_mode, best_n = config.count_mode, config.best_n

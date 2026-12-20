@@ -1,0 +1,1 @@
+upcoming = queue[:UPCOMING_MATCHES_LIMIT]

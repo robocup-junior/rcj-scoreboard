@@ -1,0 +1,1 @@
+            featured = next((s for s in reversed(stages) if s.fixture_summary), None)

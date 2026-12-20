@@ -1,0 +1,1 @@
+apply_to_ranking(shown) if final_ranking is not None

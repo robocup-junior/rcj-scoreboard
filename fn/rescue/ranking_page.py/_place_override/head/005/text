@@ -1,0 +1,1 @@
+if place not between 1 and MAX_PLACE: return

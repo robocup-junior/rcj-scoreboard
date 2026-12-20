@@ -1,0 +1,1 @@
+        primary = -(normalized_score[run.pk] if normalized else effective[run.pk])

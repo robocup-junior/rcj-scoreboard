@@ -1,0 +1,1 @@
+ctx.update(final_ranking_context(league, caps))

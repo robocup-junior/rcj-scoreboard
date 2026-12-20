@@ -1,0 +1,5 @@
+                ctx["unpublished_ranking_change"] = (
+                    ctx["can_publish_overall"]
+                    and featured is stages[-1]
+                    and place_overrides.unpublished_change(self.league, featured.pk)
+                )

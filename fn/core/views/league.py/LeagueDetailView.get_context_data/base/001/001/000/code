@@ -1,0 +1,2 @@
+        # The Advance CTA needs schedule rights; skip its standings compute for everyone else.
+        if can_schedule_edit:

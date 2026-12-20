@@ -1,0 +1,120 @@
+{
+ "path": "soccer/views/standings.py",
+ "blob": "d769095b118eb40cb42003994c5e2bba77e4ce95",
+ "s": 43,
+ "e": 102,
+ "sig": "def _standings_context(league, stage, caps)",
+ "lines": {
+  "0": {
+   "s": 45,
+   "e": 85
+  },
+  "0.0": {
+   "s": 45,
+   "e": 70
+  },
+  "0.0.0": {
+   "s": 45,
+   "e": 52
+  },
+  "0.0.1": {
+   "s": 53,
+   "e": 56
+  },
+  "0.0.2": {
+   "s": 57,
+   "e": 70
+  },
+  "0.1": {
+   "s": 71,
+   "e": 85,
+   "fixed": true
+  },
+  "0.1.0": {
+   "s": 71,
+   "e": 85
+  },
+  "1": {
+   "s": 86,
+   "e": 89,
+   "delta": [
+    "ranking_hidden",
+    "final_visible",
+    "context"
+   ]
+  },
+  "1.0": {
+   "s": 86,
+   "e": 89,
+   "delta": [
+    "context"
+   ]
+  },
+  "1.0.0": {
+   "s": 86,
+   "e": 89,
+   "named": true,
+   "delta": [
+    "final_visible",
+    "final_published",
+    "context"
+   ]
+  },
+  "2": {
+   "s": 90,
+   "e": 90,
+   "deltaCode": "if state.final_ranking is not None and …"
+  },
+  "2.0": {
+   "s": 90,
+   "e": 90,
+   "deltaCode": "if state.final_ranking is not None and …"
+  },
+  "2.0.0": {
+   "s": 90,
+   "e": 90,
+   "deltaCode": "if state.final_ranking is not None and …"
+  },
+  "3": {
+   "s": 91,
+   "e": 91
+  },
+  "3.0": {
+   "s": 91,
+   "e": 91,
+   "fixed": true
+  },
+  "3.0.0": {
+   "s": 91,
+   "e": 91
+  },
+  "4": {
+   "s": 92,
+   "e": 101,
+   "fixed": true
+  },
+  "4.0": {
+   "s": 92,
+   "e": 101,
+   "fixed": true
+  },
+  "4.0.0": {
+   "s": 92,
+   "e": 101
+  },
+  "5": {
+   "s": 102,
+   "e": 102,
+   "fixed": true
+  },
+  "5.0": {
+   "s": 102,
+   "e": 102,
+   "fixed": true
+  },
+  "5.0.0": {
+   "s": 102,
+   "e": 102
+  }
+ }
+}

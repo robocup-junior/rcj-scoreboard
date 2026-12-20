@@ -1,0 +1,4 @@
+            stage.fixture_summary = summaries.get(stage.id)
+            stage.advance_state = None
+            # The row's one plain link: next round, Advance or Final ranking (the engine).
+            stage.next_step = stage_step(todo_items, stage, self.staff)

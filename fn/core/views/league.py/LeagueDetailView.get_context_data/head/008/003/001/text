@@ -1,0 +1,1 @@
+ctx.featured_ranking = featured_ranking if has_results

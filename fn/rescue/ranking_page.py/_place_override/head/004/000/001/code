@@ -1,0 +1,1 @@
+        place = int(post.get("place", "").strip())

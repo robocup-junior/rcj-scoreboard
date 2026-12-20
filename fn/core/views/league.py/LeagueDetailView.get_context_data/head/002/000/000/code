@@ -1,0 +1,5 @@
+        ctx["stages"] = stages
+        names = {stage.name for stage in stages}
+        ctx["rescue_stage_picks"] = [
+            (stage_type, free_stage_name(name, names)) for stage_type, name in ADDABLE_STAGES
+        ]

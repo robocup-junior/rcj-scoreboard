@@ -1,0 +1,12 @@
+        team_runs = sorted(team_runs, key=sort_key)
+        games = [
+            RankedGame(
+                run=run,
+                effective_score=effective[run.pk],
+                normalized_score=normalized_score.get(run.pk),
+                used=index < best_n,
+            )
+            for index, run in enumerate(team_runs)
+        ]
+        best_games = [g for g in games if g.used]
+        total_time = sum(g.run.time_seconds for g in best_games)

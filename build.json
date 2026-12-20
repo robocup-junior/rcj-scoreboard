@@ -1,0 +1,686 @@
+{
+ "engine": "pseudo-v3",
+ "binary": "f7469947b0fc",
+ "model": "sonnet",
+ "prompts": "445b17582110",
+ "rule3": "fn",
+ "base": "0f04a3e0a7c92a4f2ec18c43e288af17ea26f46e",
+ "head": "0f8b119a6c5de456300fc54cef7f6bd0064356e7",
+ "pr": {
+  "host": "github.com",
+  "owner": "robocup-junior",
+  "repo": "rcj-scoreboard",
+  "number": 664,
+  "title": "feat(ranking): Rescue ranking defaults and place overrides, hidden unpublished knockout ranking",
+  "body": "Targets `main` now that #639 has merged.\n\n## Summary\n\nThree changes to rankings: Rescue Line and Maze leagues get the ranking defaults from the Rescue rules, Rescue organizers can set a team's place by hand, and a soccer knockout stage's places stay hidden from visitors until the league's final ranking is published.\n\n**Rescue ranking defaults**\n- Line, Line Entry, Maze and Maze Entry leagues without saved settings rank the way the Rescue rules do. The Main competition (the league's first run stage) counts the mean of each team's best 7 runs. Each run is divided by the best score in its normalization group, which the schedule sets. The Overall ranking weighs the runs 60%, the league's first Technical Challenge stage 20% and the documents 20% (80/20 when the league has no Technical Challenge).\n- Creating a league saves no run settings, so its \"Ranking settings\" item on the to-do list stays open until a host saves the Ranking page. Hosts choose how many runs count and how to combine them on the Runs tab. They change weights in the scoring graph.\n- Simulation leagues rank by the sum of the best 20 runs with 80/20 weights, as before; the Rescue committee hasn't decided Simulation defaults yet.\n\n**Rescue place overrides**\n- On the Ranking page's Overall tab, each team has \"Override place\": a place and a reason. The team then shows in that place with an \"overridden\" mark, the computed place and the reason. \"Reset to computed\" removes it. The Runs tab has the same for each run stage's ranking, and the stage ranking page and its print version show the overridden place.\n- Totals, scores and the computed rankings don't change. A stage override doesn't move the Overall ranking.\n- Every set and reset goes into the activity log with its reason. Only the Rescue committee and hosts can override, and not in an archived tournament.\n- For now only the staff see these places: the Ranking page, the stage ranking pages and the staff PDF exports from #639 (Overall and run stage), where a row reads \"1 (overridden, computed 2)\". The published Overall ranking, on the standings page and in the All standings PDF, keeps the computed places. A later PR lets organizers publish them; @Zaupi, that one is for you to look at.\n\n**Hidden soccer knockout ranking before publishing**\n- Until a league's final ranking is published, the league page and the standings pages show \"The ranking shows here once it is published.\" instead of a knockout stage's \"Ranking so far\". Teams and referees see the same as the public.\n- Hosts and the staff who may publish still see the ranking with an \"internal\" mark, so they can check it first; the stage's PDF export says \"Internal\" too. Round-robin and Swiss standings and match results stay public.\n- The hint next to \"Publish final ranking\", the matching item on the league's to-do list and the message after \"Make internal again\" say so: until you publish, others see only the live points tables; knockout rankings stay hidden.\n\n```text\nrescue/ranking.py               default_config(): mean of best 7 for Line/Maze, sum of 20 for Simulation\ndocuments/graphs/bundled.py     default weights 60/20/20, or 80/20 without a Technical Challenge\nrescue/place_overrides.py       Overall (RescueOverallOverride) and stage (core PlaceOverride) overrides\nrescue/views/ranking.py         the staff PDF tables show places set by hand (#639's pdf_tables)\nsoccer/views/standings.py       ranking_hidden until the final ranking is published\ncore/views/league.py            the same on the league page's standings panel\n```\n\n### Decisions for the reviewer\n- Existing leagues rank differently: a Line or Maze league without saved run settings uses the mean of the best 7. The untouched bundled graph gives the first Technical Challenge 20% when it binds alongside the main stage. Custom scoring graphs keep their weights.\n- Rescue overrides check `league.configure` (committee and host); soccer overrides check `schedule.edit`. Stage overrides reuse soccer's `PlaceOverride` writers, so they write the same audit note as soccer overrides.\n- The knockout publish switch is per league, so a knockout that isn't the last stage also stays hidden until the league's final ranking is published.\n- `League.final_ranking_published_at`'s help text still says \"the public sees live standings only\". Changing it means editing core `0001_initial` for a help text, so I left it alone.\n- This PR has no separate printable final ranking page: #639's PDF export covers it.\n- @mrshu, this changes one of your #639 tests: with the new default, the Rescue stage PDF table in `core/tests/test_standings_tables.py` expects 0.73 (the mean of the normalized runs, 200/200 and 90/200) instead of 290.00.\n\n### Rollout\n\nRun `uv run python manage.py migrate`. `rescue.0004_overall_override` creates the override table after `0003_run_numbers`. Keep the existing database. If you already ran the earlier draft’s `0002_overall_override` locally, check your migration history and table before applying `0004` to avoid creating the table twice.\n\n## Evidence\n\n- **Before:** a new Line league ranked by the sum of its best runs with 80/20 weights until a host entered settings.\n  **After:** `rescue/tests/test_ranking_defaults.py` checks the mean of the best 7 and 60/20/20 on an unsaved league, sum of 20 for Simulation and saved settings winning; `rescue/tests/test_league_provisioning.py` checks that creating a league saves no run settings.\n- The PR adds more than 30 tests and deletes three that the default tests above cover: `test_compute_ranking_defaults_when_no_config` in `rescue/tests/test_ranking.py`, and `test_the_defaults_are_80_for_main_0_for_the_challenge_and_20_for_documents` and `test_main_and_documents_are_weighted_80_20_by_default` in `rescue/tests/test_ranking_overall.py`.\n- **Before:** a Rescue organizer couldn't change a computed place.\n  **After:** `rescue/tests/test_ranking_overrides.py` sets and resets places on both tabs and checks the audit entries, the reason and place checks, and the access and archive rules. Two of its tests fail without the commit that keeps the overrides staff-only: the published Overall and the All standings PDF keep the computed order, and the staff PDF exports show \"1 (overridden, computed 2)\".\n- **Before:** visitors saw an unpublished knockout's \"Ranking so far\".\n  **After:** `soccer/tests/test_standings_views.py` and `soccer/tests/test_overall_results.py` check the hidden ranking for visitors, teams and referees, the internal mark for hosts on the pages and in the PDF (also while the knockout isn't the last stage), the shown ranking once published, and the hint texts.\n\n## Merge Danger\n\n**Rollback:** Reverting the code does not remove override data. Reversing the new migration drops the override table, so back up any decisions you need to keep first.\n\n**Blast Radius:** rankings. Rescue leagues without saved settings rank differently; soccer knockout rankings disappear for visitors until published.\n\nRefs #232\nRefs #299\n\n",
+  "url": "https://github.com/robocup-junior/rcj-scoreboard/pull/664",
+  "state": "open"
+ },
+ "functions": [
+  {
+   "name": "_place_override",
+   "file": "rescue/ranking_page.py",
+   "status": "new",
+   "changed": 31
+  },
+  {
+   "name": "RunsView.act",
+   "file": "rescue/ranking_page.py",
+   "status": "changed",
+   "changed": 17
+  },
+  {
+   "name": "apply",
+   "file": "rescue/place_overrides.py",
+   "status": "new",
+   "changed": 15
+  },
+  {
+   "name": "bind_challenge_weights",
+   "file": "documents/graphs/bundled.py",
+   "status": "new",
+   "changed": 13
+  },
+  {
+   "name": "_run_stage",
+   "file": "rescue/ranking_page.py",
+   "status": "new",
+   "changed": 13
+  },
+  {
+   "name": "LeagueDetailView.get_context_data",
+   "file": "core/views/league.py",
+   "status": "changed",
+   "changed": 10
+  },
+  {
+   "name": "RunsView.get_context_data",
+   "file": "rescue/ranking_page.py",
+   "status": "changed",
+   "changed": 10
+  },
+  {
+   "name": "set_overall",
+   "file": "rescue/place_overrides.py",
+   "status": "new",
+   "changed": 9
+  },
+  {
+   "name": "reset_overall",
+   "file": "rescue/place_overrides.py",
+   "status": "new",
+   "changed": 9
+  },
+  {
+   "name": "_standings_context",
+   "file": "soccer/views/standings.py",
+   "status": "changed",
+   "changed": 8
+  },
+  {
+   "name": "default_config",
+   "file": "rescue/ranking.py",
+   "status": "new",
+   "changed": 7
+  },
+  {
+   "name": "compute_ranking",
+   "file": "rescue/ranking.py",
+   "status": "changed",
+   "changed": 7
+  },
+  {
+   "name": "bind",
+   "file": "documents/graphs/adopt.py",
+   "status": "changed",
+   "changed": 6
+  },
+  {
+   "name": "overall_overrides",
+   "file": "rescue/place_overrides.py",
+   "status": "new",
+   "changed": 6
+  },
+  {
+   "name": "_rank",
+   "file": "rescue/views/ranking.py",
+   "status": "new",
+   "changed": 6
+  }
+ ],
+ "skipped": [
+  {
+   "name": "_league",
+   "file": "rescue/tests/test_ranking_defaults.py",
+   "status": "new",
+   "changed": 22,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_stage_place_is_set_on_the_runs_tab_and_shown_on_the_stage_ranking",
+   "file": "rescue/tests/test_ranking_overrides.py",
+   "status": "new",
+   "changed": 19,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_hosts_see_an_unfinished_knockout_ranking_marked_internal",
+   "file": "soccer/tests/test_standings_views.py",
+   "status": "new",
+   "changed": 18,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_set_and_reset_are_audit_logged_with_the_reason",
+   "file": "rescue/tests/test_ranking_overrides.py",
+   "status": "new",
+   "changed": 17,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "world",
+   "file": "rescue/tests/test_ranking_overrides.py",
+   "status": "new",
+   "changed": 14,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_overall_place_is_set_shown_with_the_mark_and_reset",
+   "file": "rescue/tests/test_ranking_overrides.py",
+   "status": "new",
+   "changed": 14,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_line_or_maze_stage_without_settings_counts_the_mean_of_the_normalized_best_7",
+   "file": "rescue/tests/test_ranking_defaults.py",
+   "status": "new",
+   "changed": 13,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_only_the_first_challenge_gets_the_default_20",
+   "file": "rescue/tests/test_ranking_defaults.py",
+   "status": "new",
+   "changed": 13,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_staff_pdf_exports_show_the_places_set_by_hand",
+   "file": "rescue/tests/test_ranking_overrides.py",
+   "status": "new",
+   "changed": 13,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_default_overall_counts_each_part_with_its_default_weight",
+   "file": "rescue/tests/test_ranking_defaults.py",
+   "status": "new",
+   "changed": 12,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_public_and_the_all_standings_pdf_keep_the_computed_overall_place",
+   "file": "rescue/tests/test_ranking_overrides.py",
+   "status": "new",
+   "changed": 12,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_place_set_by_hand_goes_before_a_computed_one_and_places_an_unranked_team",
+   "file": "rescue/tests/test_ranking_overrides.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_simulation_stage_without_settings_keeps_the_sum_of_the_best_20",
+   "file": "rescue/tests/test_ranking_defaults.py",
+   "status": "new",
+   "changed": 10,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_runs_tab_shows_the_default_counting_of_an_unsaved_stage",
+   "file": "rescue/tests/test_ranking_defaults.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_stage_of_another_league_is_refused",
+   "file": "rescue/tests/test_ranking_overrides.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_unpublish_says_knockout_rankings_stay_hidden",
+   "file": "soccer/tests/test_overall_results.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_public_pages",
+   "file": "soccer/tests/test_standings_views.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_compute_ranking_defaults_when_no_config",
+   "file": "rescue/tests/test_ranking.py",
+   "status": "deleted",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_saved_settings_win_over_the_default",
+   "file": "rescue/tests/test_ranking_defaults.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_binding_a_new_challenge_preserves_custom_graph_weights",
+   "file": "rescue/tests/test_ranking_defaults.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_reason_and_a_place_from_1_are_required",
+   "file": "rescue/tests/test_ranking_overrides.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_team_of_another_league_or_no_team_is_refused",
+   "file": "rescue/tests/test_ranking_overrides.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_an_archived_tournament_refuses_overrides",
+   "file": "rescue/tests/test_ranking_overrides.py",
+   "status": "new",
+   "changed": 8,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_stage_page",
+   "file": "rescue/tests/test_ranking_overrides.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_only_the_committee_and_the_host_override",
+   "file": "rescue/tests/test_ranking_overrides.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_public_pages_show_a_knockout_ranking_once_published",
+   "file": "soccer/tests/test_standings_views.py",
+   "status": "new",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_part_status_says_counts_weight_zero_or_missing_and_names_the_node",
+   "file": "documents/tests/test_scoring_graphs_overall.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_saves_no_ranking_config",
+   "file": "rescue/tests/test_league_provisioning.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_line_and_maze_weigh_runs_documents_and_the_challenge_60_20_20",
+   "file": "rescue/tests/test_ranking_defaults.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_without_a_challenge_or_in_simulation_the_runs_keep_80_percent",
+   "file": "rescue/tests/test_ranking_defaults.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_public_pages_hide_a_knockout_ranking_until_published",
+   "file": "soccer/tests/test_standings_views.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_hosts_see_an_unpublished_knockout_ranking",
+   "file": "soccer/tests/test_standings_views.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_standings_of_a_finished_knockout_show_its_places",
+   "file": "core/tests/test_venue_screen_pages.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_publish_hint_says_knockout_rankings_stay_hidden",
+   "file": "soccer/tests/test_standings_views.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_each_stage_publishes_and_ranks_its_own_rounds",
+   "file": "rescue/tests/test_publishing.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_run",
+   "file": "rescue/tests/test_ranking_defaults.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_weights",
+   "file": "rescue/tests/test_ranking_defaults.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_part_without_weight_never_makes_a_team_incomplete",
+   "file": "rescue/tests/test_ranking_overall.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_bravo_first",
+   "file": "rescue/tests/test_ranking_overrides.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_audit_notes",
+   "file": "rescue/tests/test_ranking_overrides.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_teams_and_referees_do_not_see_an_unpublished_knockout_ranking",
+   "file": "soccer/tests/test_standings_views.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_only_the_stage_ranking_includes_unpublished_rounds",
+   "file": "core/tests/test_standings_tables.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_main_and_documents_are_weighted_80_20_without_a_challenge",
+   "file": "rescue/tests/test_ranking_overall.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_tie_goes_to_the_higher_run_part_then_the_shorter_run_time",
+   "file": "rescue/tests/test_ranking_overall.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_set",
+   "file": "rescue/tests/test_ranking_overrides.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_public",
+   "file": "rescue/tests/test_ranking_overrides.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_rescue_total_with_other_weights",
+   "file": "documents/tests/test_scoring_graphs_bundled.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_rerun_rule_decides_which_run_of_a_round_shows_and_counts",
+   "file": "rescue/tests/test_publishing.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_team_without_runs_scores_zero_for_main_and_is_incomplete",
+   "file": "rescue/tests/test_ranking_overall.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_main_and_documents_are_weighted_80_20_by_default",
+   "file": "rescue/tests/test_ranking_overall.py",
+   "status": "deleted",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_url",
+   "file": "rescue/tests/test_ranking_overrides.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_post",
+   "file": "rescue/tests/test_ranking_overrides.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_standings",
+   "file": "core/calendar/screen.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "stage_overrides",
+   "file": "rescue/place_overrides.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_ranking_context",
+   "file": "rescue/views/ranking.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "FinalRankingPublishView.post",
+   "file": "soccer/views/overall_results.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ranking_config",
+   "file": "rescue/ranking.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_internal_overall",
+   "file": "rescue/views/ranking.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_overall_results_items",
+   "file": "soccer/todo.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RescueOverallOverride.__str__",
+   "file": "rescue/models.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "OverallView.act",
+   "file": "rescue/ranking_page.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "pdf_tables",
+   "file": "rescue/views/ranking.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "OverallView.get_context_data",
+   "file": "rescue/ranking_page.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "pdf_tables",
+   "file": "soccer/views/standings.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  }
+ ],
+ "outside": [
+  {
+   "file": "core/activity/tags.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tests/test_no_db_only.py",
+   "lines": 1
+  },
+  {
+   "file": "documents/graphs/adopt.py",
+   "lines": 3
+  },
+  {
+   "file": "documents/graphs/bundled.py",
+   "lines": 9
+  },
+  {
+   "file": "rescue/migrations/0004_overall_override.py",
+   "lines": 28
+  },
+  {
+   "file": "rescue/models.py",
+   "lines": 26
+  },
+  {
+   "file": "rescue/place_overrides.py",
+   "lines": 28
+  },
+  {
+   "file": "rescue/publishing.py",
+   "lines": 4
+  },
+  {
+   "file": "rescue/ranking.py",
+   "lines": 14
+  },
+  {
+   "file": "rescue/ranking_overall.py",
+   "lines": 4
+  },
+  {
+   "file": "rescue/ranking_page.py",
+   "lines": 8
+  },
+  {
+   "file": "rescue/tests/test_league_provisioning.py",
+   "lines": 2
+  },
+  {
+   "file": "rescue/tests/test_publishing.py",
+   "lines": 4
+  },
+  {
+   "file": "rescue/tests/test_ranking_defaults.py",
+   "lines": 25
+  },
+  {
+   "file": "rescue/tests/test_ranking_overrides.py",
+   "lines": 19
+  },
+  {
+   "file": "rescue/views/ranking.py",
+   "lines": 1
+  },
+  {
+   "file": "soccer/results/overall.py",
+   "lines": 7
+  },
+  {
+   "file": "soccer/tests/test_overall_results.py",
+   "lines": 1
+  },
+  {
+   "file": "soccer/tests/test_standings_views.py",
+   "lines": 1
+  }
+ ],
+ "unsupported": [
+  {
+   "file": "docs/visibility-matrix.md",
+   "lines": 3
+  },
+  {
+   "file": "pyproject.toml",
+   "lines": 3
+  },
+  {
+   "file": "templates/league/_standings_panel.html",
+   "lines": 12
+  },
+  {
+   "file": "templates/rescue/_ranking_table.html",
+   "lines": 2
+  },
+  {
+   "file": "templates/rescue/ranking_page/_place_override.html",
+   "lines": 18
+  },
+  {
+   "file": "templates/rescue/ranking_page/overall.html",
+   "lines": 4
+  },
+  {
+   "file": "templates/rescue/ranking_page/runs.html",
+   "lines": 4
+  },
+  {
+   "file": "templates/rescue/ranking_print.html",
+   "lines": 2
+  },
+  {
+   "file": "templates/soccer/standings/_publish_final.html",
+   "lines": 2
+  },
+  {
+   "file": "templates/soccer/standings/_soccer_card.html",
+   "lines": 7
+  }
+ ],
+ "calls": 95,
+ "cached": 0,
+ "frozen": 0,
+ "cost": 1.9741800000000005,
+ "created": "2026-12-20T01:28:31Z"
+}

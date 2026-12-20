@@ -1,0 +1,1 @@
+                ctx["final_ready"] = bool(featured_ranking.complete and featured is stages[-1])

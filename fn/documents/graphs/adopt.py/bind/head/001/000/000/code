@@ -1,0 +1,2 @@
+    if not unbound_roles(definition):
+        return definition

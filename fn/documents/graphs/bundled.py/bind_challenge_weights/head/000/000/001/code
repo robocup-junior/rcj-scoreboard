@@ -1,0 +1,2 @@
+    if main_stage.stage_type not in MEAN_DEFAULT_STAGE_TYPES:
+        return

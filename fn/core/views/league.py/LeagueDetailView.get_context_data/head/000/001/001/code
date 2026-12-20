@@ -1,0 +1,5 @@
+            # The Schedule panel: the league's items on the read-only calendar (#178).
+            url = reverse("tournament:public_calendar", kwargs={"slug": self.tournament.slug})
+            ctx["public_calendar"] = page_context(
+                self.tournament, f"{url}?{urlencode({'league': self.league.abbrev})}"
+            )

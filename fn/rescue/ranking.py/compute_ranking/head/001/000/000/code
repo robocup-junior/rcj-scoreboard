@@ -1,0 +1,6 @@
+    runs = counting_runs(
+        RescueRun.objects.filter(
+            stage=stage, team__isnull=False, status__in=RescueRun.PLAYED_STATUSES
+        ).select_related("team", "round"),
+        rerun_rule_of(stage.league_id),
+    )

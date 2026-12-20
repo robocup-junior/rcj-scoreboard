@@ -1,0 +1,1 @@
+            final = sum((g.effective_score for g in best_games), Decimal(0))

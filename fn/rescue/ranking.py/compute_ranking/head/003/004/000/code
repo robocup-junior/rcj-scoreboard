@@ -1,0 +1,8 @@
+        rows.append(
+            RankingRow(
+                team=team_runs[0].team,
+                games=games,
+                final_score=final,
+                total_time_seconds=total_time,
+            )
+        )

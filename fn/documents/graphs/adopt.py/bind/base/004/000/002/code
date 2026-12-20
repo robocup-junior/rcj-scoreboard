@@ -1,0 +1,1 @@
+            node["settings"]["part"] = moves[node["settings"]["part"]]

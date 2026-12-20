@@ -1,0 +1,3 @@
+    rows = RescueOverallOverride.objects.filter(league=league).values_list(
+        "team_id", "place", "reason"
+    )

@@ -1,0 +1,33 @@
+{
+ "path": "rescue/place_overrides.py",
+ "blob": "a806230e4a8c19d4c30bb0e36f2b8aebeabf4527",
+ "s": 36,
+ "e": 41,
+ "sig": "def overall_overrides(league) -\u003e dict[int, tuple[int, str]]",
+ "lines": {
+  "0": {
+   "s": 38,
+   "e": 40
+  },
+  "0.0": {
+   "s": 38,
+   "e": 40
+  },
+  "0.0.0": {
+   "s": 38,
+   "e": 40
+  },
+  "1": {
+   "s": 41,
+   "e": 41
+  },
+  "1.0": {
+   "s": 41,
+   "e": 41
+  },
+  "1.0.0": {
+   "s": 41,
+   "e": 41
+  }
+ }
+}

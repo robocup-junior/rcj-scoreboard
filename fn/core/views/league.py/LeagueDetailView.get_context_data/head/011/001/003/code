@@ -1,0 +1,24 @@
+            # The page is public: only published matches, as published (the snapshot), so the
+            # order is made here. Staff see the working values.
+            public_queue = [
+                m
+                for m in published_view(
+                    # The working status is not filtered on: a cancel is public only once
+                    # published, so the filter waits for the published version (P-4).
+                    Match.objects.filter(stage__league=self.league, is_bye=False)
+                    .exclude(status__in=Match.REPORTED_STATUSES)
+                    .published()
+                    .select_related("home_team", "away_team", "field", "stage")
+                )
+                if m.status == Match.Status.SCHEDULED
+                and (m.scheduled_start is None or m.scheduled_start > now)
+            ]
+            public_queue.sort(
+                key=lambda m: (
+                    m.scheduled_start is None,
+                    m.scheduled_start or _EPOCH,
+                    m.stage.order,
+                    m.sequence,
+                )
+            )
+            upcoming = public_queue[:UPCOMING_MATCHES_LIMIT]

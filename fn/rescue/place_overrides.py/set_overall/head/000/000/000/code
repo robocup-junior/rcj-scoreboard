@@ -1,0 +1,2 @@
+    reason = reason.strip()[:MAX_REASON]
+    note = f"{team.name}: Overall place {place} ({reason})"

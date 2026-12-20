@@ -1,0 +1,5 @@
+        ctx = super().get_context_data(**kwargs)
+        # Visitors and people below the committee first see the league's schedule and its
+        # published results; this league's committee, hosts and admins keep the workspace.
+        # Judged by capabilities in THIS league: another sport's committee gets the public view.
+        ctx["public_view"] = Cap.LEAGUE_CONFIGURE not in self.staff.caps(self.league)

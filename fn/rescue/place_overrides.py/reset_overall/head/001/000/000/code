@@ -1,0 +1,2 @@
+    if existing is None:
+        return False

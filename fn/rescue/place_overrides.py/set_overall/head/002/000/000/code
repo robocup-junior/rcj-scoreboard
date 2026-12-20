@@ -1,0 +1,3 @@
+        override, _created = RescueOverallOverride.objects.update_or_create(
+            league=league, team=team, defaults={"place": place, "reason": reason, "set_by": user}
+        )

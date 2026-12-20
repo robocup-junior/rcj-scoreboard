@@ -1,0 +1,2 @@
+    if stage is None:
+        raise Http404

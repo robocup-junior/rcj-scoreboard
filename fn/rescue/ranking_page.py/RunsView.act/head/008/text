@@ -1,0 +1,1 @@
+form = RescueRankingConfigForm(request.POST, config)

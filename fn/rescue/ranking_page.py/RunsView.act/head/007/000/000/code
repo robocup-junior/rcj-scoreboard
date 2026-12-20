@@ -1,0 +1,2 @@
+        stage = _run_stage(league, request.POST)
+        config = ranking_config(stage)

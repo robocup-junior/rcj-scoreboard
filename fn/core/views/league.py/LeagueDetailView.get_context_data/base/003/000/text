@@ -1,0 +1,1 @@
+featured = _public_featured or last fixture stage

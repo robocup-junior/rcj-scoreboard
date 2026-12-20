@@ -1,0 +1,5 @@
+                published = set(
+                    RescuePublishedRound.objects.filter(stage=stage).values_list(
+                        "round_id", flat=True
+                    )
+                )

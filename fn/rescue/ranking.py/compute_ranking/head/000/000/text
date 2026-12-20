@@ -1,0 +1,1 @@
+config, count_mode = config or default_config(stage)

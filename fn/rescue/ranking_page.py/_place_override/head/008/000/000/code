@@ -1,0 +1,1 @@
+    return None, f"{team.name} is shown in place {place} of {where} (overridden)."

@@ -1,0 +1,3 @@
+        config = RescueRankingConfig.objects.filter(stage=stage).first() or RescueRankingConfig(
+            stage=stage
+        )

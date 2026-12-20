@@ -1,0 +1,1 @@
+rows.sort(by -final_score, total_time_seconds)

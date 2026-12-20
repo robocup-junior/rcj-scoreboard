@@ -1,0 +1,65 @@
+{
+ "file": "rescue/ranking.py",
+ "fn": "default_config",
+ "rule3": "fn",
+ "status": "new",
+ "fallbacks": [],
+ "ruleMisses": [],
+ "added": [
+  44,
+  45,
+  46,
+  47,
+  48,
+  49,
+  50
+ ],
+ "deleted": [],
+ "hunks": [
+  {
+   "os": 15,
+   "oc": 0,
+   "ns": 16,
+   "nc": 3
+  },
+  {
+   "os": 30,
+   "oc": 0,
+   "ns": 34,
+   "nc": 1
+  },
+  {
+   "os": 33,
+   "oc": 1,
+   "ns": 37,
+   "nc": 19
+  },
+  {
+   "os": 50,
+   "oc": 0,
+   "ns": 73,
+   "nc": 5
+  },
+  {
+   "os": 109,
+   "oc": 1,
+   "ns": 136,
+   "nc": 2
+  },
+  {
+   "os": 111,
+   "oc": 2,
+   "ns": 139,
+   "nc": 2
+  }
+ ],
+ "h2b": {},
+ "p2b": {},
+ "aligned": [],
+ "stats": {
+  "calls": 1,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.007166
+ }
+}

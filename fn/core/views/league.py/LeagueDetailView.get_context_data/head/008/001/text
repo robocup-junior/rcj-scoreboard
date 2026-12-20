@@ -1,0 +1,1 @@
+ctx.ranking_hidden = featured_ranking.has_results

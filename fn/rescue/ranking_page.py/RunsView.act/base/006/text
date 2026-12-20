@@ -1,0 +1,1 @@
+stage = stages_of(stage_type in RUN_STAGE_TYPES)

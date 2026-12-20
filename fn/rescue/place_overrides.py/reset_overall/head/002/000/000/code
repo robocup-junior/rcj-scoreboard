@@ -1,0 +1,3 @@
+    with audit_context(
+        additional_data={"override": f"reset {team.name} Overall place to computed"}
+    ):

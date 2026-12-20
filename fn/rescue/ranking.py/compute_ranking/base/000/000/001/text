@@ -1,0 +1,1 @@
+normalized = count_mode == Counting.MEAN

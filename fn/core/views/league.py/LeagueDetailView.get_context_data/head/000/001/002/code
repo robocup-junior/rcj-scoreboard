@@ -1,0 +1,1 @@
+        elif Cap.SCHEDULE_VIEW in self.staff.caps(self.league):

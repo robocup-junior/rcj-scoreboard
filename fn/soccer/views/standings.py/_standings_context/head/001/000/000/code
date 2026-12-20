@@ -1,0 +1,4 @@
+    # A knockout's ranking stays internal until the final ranking is published (S08b); the
+    # hosts and staff who may publish it see it, marked internal (ranking_internal).
+    context["ranking_hidden"] = state.final_ranking is not None and not context["final_visible"]
+    context["ranking_internal"] = state.final_ranking is not None and not context["final_published"]

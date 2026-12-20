@@ -1,0 +1,9 @@
+        can_schedule_edit = Cap.SCHEDULE_EDIT in self.staff.caps(self.league)
+        ctx["tools"] = league_tool_links(
+            SPORTS_BY_KEY[self.league.league_type],
+            self.staff.caps(self.league),
+            slug=self.tournament.slug,
+            league=self.league,
+            # The public view keeps its schedule and standings panels, not the open tools.
+            open_tools=not ctx["public_view"],
+        )

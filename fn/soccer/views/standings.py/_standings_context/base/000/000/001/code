@@ -1,0 +1,4 @@
+    context["run_state"] = state
+    context["has_results"] = any(state.by_status.get(s) for s in Match.REPORTED_STATUSES)
+    matches = Match.objects.filter(stage=stage)
+    context["last_updated_at"] = matches.aggregate(m=Max("updated_at"))["m"]

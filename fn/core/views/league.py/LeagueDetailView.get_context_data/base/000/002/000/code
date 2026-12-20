@@ -1,0 +1,17 @@
+        # EXISTS annotation gates the per-stage Unfreeze button without N+1 queries.
+        stages = list(
+            self.league.stages.select_related("soccer_config")
+            .annotate(
+                has_frozen_entries=Exists(
+                    StageEntry.objects.filter(stage=OuterRef("pk"), frozen_at__isnull=False)
+                )
+            )
+            .order_by("order")
+        )
+        todo_ctx = TodoContext.load(self.tournament, staff=self.staff, leagues=[self.league])
+        todo_items = league_todo(self.league, ctx=todo_ctx)
+        summaries = (
+            todo_ctx.data["soccer"].summaries
+            if "soccer" in todo_ctx.data
+            else fixture_summaries(stages, with_changes=False)
+        )

@@ -1,0 +1,33 @@
+{
+ "path": "rescue/ranking.py",
+ "blob": "2e46befebe288fd724f52374eab20413fdf05311",
+ "s": 44,
+ "e": 50,
+ "sig": "def default_config(stage) -\u003e RescueRankingConfig",
+ "lines": {
+  "0": {
+   "s": 46,
+   "e": 49
+  },
+  "0.0": {
+   "s": 46,
+   "e": 49
+  },
+  "0.0.0": {
+   "s": 46,
+   "e": 49
+  },
+  "1": {
+   "s": 50,
+   "e": 50
+  },
+  "1.0": {
+   "s": 50,
+   "e": 50
+  },
+  "1.0.0": {
+   "s": 50,
+   "e": 50
+  }
+ }
+}

@@ -1,0 +1,3 @@
+        form = RescueRankingConfigForm(
+            request.POST, instance=config, prefix=stage_key(stage).replace(":", "-")
+        )
