@@ -6,7 +6,7 @@ from urllib.parse import urlencode
 
 import pytest
 
-from rescue.judge import flow_editor, flow_graph
+from rescue.judge import flow_editor, flow_graph, flows
 from rescue.tests.judge_designer_helpers import DATA, opened, save_body
 from rescue.tests.rules_helpers import stage_url
 from rescue.tests.views_helpers import _run_stage
@@ -35,7 +35,7 @@ def _wire(graph, a, b, *, library=False):
 
 CLOCK = _node("clock", type="src", key="r_clock")
 TIME = _node("left", type="src", key="r_left")
-COND = _node("cond", type="cond", op="is")
+COND = _node("cond", type="cond")
 CMP = _node("cmp", type="cmp", op="≥", n=1)
 SHOW = _node("show", type="act", do="show", tgt="g:x")
 RAISE = _node("raise", type="act", do="raise", tgt="b:x", n=3)
@@ -47,7 +47,7 @@ RAISE = _node("raise", type="act", do="raise", tgt="b:x", n=3)
         (CLOCK, COND, True, ""),
         (TIME, CMP, True, ""),
         (COND, SHOW, True, ""),
-        (TIME, COND, False, "compare for a number"),  # a number cannot be an is / is not
+        (TIME, COND, False, "compare for a number"),  # a number cannot be an is
         (CLOCK, CMP, False, "compare for a number"),
         (SHOW, COND, False, "has nothing to connect to"),
         (CLOCK, SHOW, False, "connects to a logic node"),
@@ -300,7 +300,7 @@ def test_the_connect_pop_up_lists_the_inputs_that_can_still_take_the_wire(draft)
             "type": "cond",
             "label": "is",
             "pos": {"x": 0, "y": 0},
-            "settings": {"type": "cond", "op": "is", "val": "yes"},
+            "settings": {"type": "cond", "val": "yes"},
         },
     ]
     html = _popup(
@@ -321,3 +321,24 @@ def test_a_pop_up_for_a_node_that_is_not_there_is_a_400(draft, action):
     client, stage, body, graph = draft
     answer = _popup(client, stage, body, action, graph, node="nope", values={})
     assert answer.status_code == 400
+
+
+@pytest.mark.parametrize(
+    ("league", "offered", "left_out"),
+    [
+        ("line", {"src_m_zone", "src_r_last"}, {"src_m_kind", "src_m_linear"}),
+        ("maze", {"src_m_kind", "src_m_linear"}, {"src_m_zone", "src_r_last"}),
+    ],
+)
+def test_the_palette_offers_only_the_facts_of_the_leagues_type(league, offered, left_out):
+    palette = flow_graph.palette(league)
+    assert offered <= set(palette["types"]) and not left_out & set(palette["types"])
+    assert {"src_answer", "src_m_victims", "src_r_clock"} <= set(palette["types"])  # shared by both
+    assert set(flows.sources_for(league)) == {
+        t["defaults"]["key"] for t in palette["types"].values() if t["defaults"]["type"] == "src"
+    }
+    assert {"src_m_kind", "src_m_zone"} <= set(flow_graph.palette()["types"])  # no league: all
+    assert all(
+        t["help"]["what"] and t["help"]["inputs"] and t["help"]["output"]
+        for t in palette["types"].values()
+    )

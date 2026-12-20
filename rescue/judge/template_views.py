@@ -266,7 +266,7 @@ class LibraryEditView(SiteAdminRequiredMixin, TemplateView):
                 "csrf": get_token(self.request),
                 "stage_name": row.name,
                 "rule_set_name": rules.name,
-                "flow_palette": flow_graph.palette(),
+                "flow_palette": flow_graph.palette(row.league_type),
                 "urls": {
                     "data": reverse("rescue_judge_templates:library_edit_data", args=[row.pk]),
                     "flow_graph": reverse(

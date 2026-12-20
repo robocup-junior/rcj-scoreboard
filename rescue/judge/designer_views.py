@@ -103,7 +103,7 @@ class StageJudgeScreenView(TournamentLockedPostMixin, _StageMixin, TemplateView)
         """The one JSON the page's script starts from (``#jd-data``)."""
         return {
             **designer_state.state(stage),
-            "flow_palette": flow_graph.palette(),
+            "flow_palette": flow_graph.palette(stage.stage_type),
             "tokens": designer_save.tokens(row, rule_set),
             "template": str(row.template_id) if row.template_id else "empty",
             "kept": designer_save.kept_controls(stage, rule_set),

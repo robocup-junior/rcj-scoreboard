@@ -92,6 +92,7 @@ class Draft:
         self.shared = state.get("shared_with", [])
         self.checks = state.get("checks", [])
         self.graph, self.key, self.library = graph, key, library
+        self.league = (state.get("bundle") or {}).get("league")
         self.nodes = fg._nodes(graph)
 
     def block(self, ident):
@@ -119,7 +120,7 @@ class Draft:
         return _grouped(("This group", own), ("Another group", other))
 
     def cond_options(self, node_id: str) -> list:
-        """The values an is / is not on node ``node_id`` may compare with: the options of the source wired into it."""
+        """The values an is on node ``node_id`` may compare with: the options of the source wired into it."""
         for link in self.graph.get("links", []):
             if link["to"]["node"] == node_id:
                 source = self.nodes.get(link["from"]["node"], {})
@@ -217,17 +218,14 @@ def specs(s: dict, d: Draft, node_id: str) -> list[dict]:
         ]
     if base == "src":
         by_cat: dict[str, list] = {}
-        for k, v in flows.SOURCES.items():
+        for k, v in flows.sources_for(d.league).items():
             by_cat.setdefault(v["cat"], []).append((k, v["label"]))
         out = [_select("key", "Source", _grouped(*by_cat.items()), refresh=True)]
         if s.get("key") == "answer":
             out.append(_select("block", "Block", d.block_choices()))
         return out
     if base == "cond":
-        return [
-            _select("op", "Operator", [("is", "is"), ("isnot", "is not")]),
-            _select("val", "Value", d.cond_options(node_id)),
-        ]
+        return [_select("val", "Value", d.cond_options(node_id))]
     if base == "cmp":
         return [_select("op", "Operator", [(x, x) for x in flows.OPS_CMP]), _number("n", "Number")]
     if base != "act":
@@ -283,7 +281,7 @@ def fixed(s: dict, d: Draft, node_id: str) -> dict:
             s.pop("block", None)
     elif base == "cond":
         options = [v for v, _ in d.cond_options(node_id)]
-        s["op"] = s["op"] if s.get("op") in flows.OPS_IS else "is"
+        s.pop("op", None)
         if s.get("val") not in options:
             s["val"] = options[0]
     elif base == "cmp":

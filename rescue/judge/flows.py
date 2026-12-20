@@ -6,7 +6,7 @@ A flow is ``{"nodes": [node], "links": [{"from", "to"}]}``; a node ``{"id", "typ
 
 * ``loop`` (Run flow): ``over`` ``stretches`` | ``tiles`` | ``once``, ``until`` ``end`` | ``sign`` | ``never``;
 * ``src``: ``key`` (:data:`SOURCES`); ``answer`` also names a ``block``;
-* ``cond``: ``op`` ``is`` | ``isnot`` and ``val``; ``cmp``: ``op`` and ``n``; ``and``, ``or``, ``not``;
+* ``cond`` ("is"): ``val``, one of its source's options (Yes or No for a question); ``cmp``: ``op`` and ``n``; ``and``, ``or``, ``not``;
 * ``act``: ``do`` (:data:`ACTS`), ``tgt`` (``b:<block>``, ``g:<group>`` or ``i:<input>[.<field>]``),
   ``scope`` ``stretch`` | ``tile`` | ``run`` and ``n``.
 
@@ -23,7 +23,6 @@ RUN = "run"
 NODE_TYPES = ("loop", "src", "cond", "cmp", "and", "or", "not", "act")
 OVERS = ("stretches", "tiles", "once")
 UNTILS = ("end", "sign", "never")
-OPS_IS = ("is", "isnot")
 OPS_CMP = ("<", "≤", "=", "≥", ">")
 ACTS = (
     "show",
@@ -41,41 +40,66 @@ SCORE_ACTS = ("set", "add", "raise")
 EVENT_ACTS = ("advance", "back", "switch")
 SCOPES = ("stretch", "tile", "run")
 YES_NO = [["yes", "Yes"], ["no", "No"]]
-#: What a flow may read (the prototype's ``SRC``): ``type`` is ``enum`` (a condition: *is* / *is not* one of
-#: ``options``) or ``num`` (a comparison).
+LINE, MAZE = ("line",), ("maze",)
+BOTH = LINE + MAZE
+#: What a flow may read: ``type`` is ``enum`` (a condition: *is* one of ``options``) or ``num`` (a comparison);
+#: ``leagues`` are the league types of the stages (and templates) that offer it: Line has stretches and a
+#: zone, Maze has tiles of a kind. The designer's palette, the source pick lists and the Checks all read this.
 SOURCES = {
-    "answer": {"label": "Block answer", "type": "enum", "options": YES_NO, "cat": "Block"},
+    "answer": {
+        "label": "Block answer",
+        "type": "enum",
+        "options": YES_NO,
+        "cat": "Block",
+        "leagues": BOTH,
+    },
     "m_kind": {
         "label": "This tile's kind",
         "type": "enum",
         "options": [["normal", "Normal tile"], ["blue", "Blue tile"], ["black", "Black tile"]],
         "cat": "Map fact (from the map)",
+        "leagues": MAZE,
     },
     "m_zone": {
         "label": "This stretch holds the evacuation zone",
         "type": "enum",
         "options": YES_NO,
         "cat": "Map fact (from the map)",
+        "leagues": LINE,
     },
     "m_victims": {
         "label": "Number of victims on the map",
         "type": "num",
         "cat": "Map fact (from the map)",
+        "leagues": BOTH,
     },
     "m_linear": {
         "label": "Tile is linear or floating",
         "type": "enum",
         "options": [["linear", "Linear"], ["floating", "Floating"]],
         "cat": "Map fact (from the map)",
+        "leagues": MAZE,
     },
-    "r_clock": {"label": "Clock is running", "type": "enum", "options": YES_NO, "cat": "Run fact"},
-    "r_left": {"label": "Time left (seconds)", "type": "num", "cat": "Run fact"},
-    "r_round": {"label": "Round number", "type": "num", "cat": "Run fact"},
+    "r_clock": {
+        "label": "Clock is running",
+        "type": "enum",
+        "options": YES_NO,
+        "cat": "Run fact",
+        "leagues": BOTH,
+    },
+    "r_left": {
+        "label": "Time left (seconds)",
+        "type": "num",
+        "cat": "Run fact",
+        "leagues": BOTH,
+    },
+    "r_round": {"label": "Round number", "type": "num", "cat": "Run fact", "leagues": BOTH},
     "r_last": {
         "label": "This is the last stretch",
         "type": "enum",
         "options": YES_NO,
         "cat": "Run fact",
+        "leagues": LINE,
     },
 }
 MAX_NODES, MAX_LINKS = 200, 400  # per flow
@@ -84,9 +108,14 @@ MAX_FLOWS, MAX_TOTAL_NODES = 60, 2000  # flows that hold nodes, and nodes in all
 REPEAT_OF_LOOP = {"stretches": "stretch", "tiles": "tile", "once": "once"}
 
 
-def sources_json() -> dict:
-    """:data:`SOURCES` as the designer reads it: ``{key: {label, type, options?, cat}}``."""
-    return {k: dict(v) for k, v in SOURCES.items()}
+def sources_for(league: str | None) -> dict:
+    """The sources a stage (or template) of league type ``league`` offers; every source for ``None``."""
+    return {k: v for k, v in SOURCES.items() if league is None or league in v["leagues"]}
+
+
+def sources_json(league: str | None = None) -> dict:
+    """:func:`sources_for` as the designer reads it: ``{key: {label, type, options?, cat, leagues}}``."""
+    return {k: {**v, "leagues": list(v["leagues"])} for k, v in sources_for(league).items()}
 
 
 def empty_flow() -> dict:
@@ -123,7 +152,7 @@ def _node(n: dict) -> dict:
             if n["key"] == "answer":
                 out["block"] = n.get("block") or None
         case "cond":
-            out |= {"op": n["op"], "val": n.get("val")}
+            out["val"] = n.get("val")
         case "cmp":
             out |= {"op": n["op"], "n": _whole(n.get("n"))}
         case "act":
@@ -133,6 +162,40 @@ def _node(n: dict) -> dict:
                 out["scope"] = n.get("scope") or None
             if n["do"] in SCORE_ACTS:
                 out["n"] = _whole(n.get("n"))
+    return out
+
+
+def upgrade_is_not(flows, group_ids):
+    """``flows`` (accepted by :func:`problem`) with every *is not* read as *is*, as stored flows made before the
+    node lost its choice have it (:func:`rescue.judge.screen.read` calls this). *Is not X* on a source with two
+    options is *is* the other option; on a source with more (a tile's kind) it stays *is X* with a *not* node
+    after it, so the flow does what it did. A copy; a flow of a group that is gone is left as it is."""
+    out = dict(flows)
+    for key in (RUN, *group_ids):
+        flow = flows.get(key)
+        if not flow or not any(n.get("op") == "isnot" for n in flow.get("nodes", [])):
+            continue
+        nodes = [dict(n) for n in flow["nodes"]]
+        links = [dict(link) for link in flow.get("links", [])]
+        for n in list(nodes):
+            if n["type"] != "cond" or n.pop("op", "is") != "isnot":
+                continue
+            wired = [link["from"] for link in links if link["to"] == n["id"]]
+            source = next((m for m in nodes if m["id"] in wired and m["type"] == "src"), None)
+            options = [
+                o[0] for o in SOURCES.get((source or {}).get("key"), {}).get("options") or YES_NO
+            ]
+            if len(options) == 2 and n.get("val") in options:
+                n["val"] = next(o for o in options if o != n["val"])
+                continue
+            taken = {m["id"] for m in nodes}
+            nid = next(f"{n['id']}_not{i}" for i in range(99) if f"{n['id']}_not{i}" not in taken)
+            for link in links:
+                if link["from"] == n["id"]:
+                    link["from"] = nid
+            nodes.append({"id": nid, "type": "not", "x": n.get("x", 0) + 120, "y": n.get("y", 0)})
+            links.append({"from": n["id"], "to": nid})
+        out[key] = {**flow, "nodes": nodes, "links": links}
     return out
 
 
@@ -229,7 +292,7 @@ def _node_problem(n: dict, where: str) -> str | None:
         case "src":
             ok = n.get("key") in SOURCES and (n.get("block") is None or isinstance(n["block"], str))
         case "cond":
-            ok = n.get("op") in OPS_IS and (n.get("val") is None or isinstance(n["val"], str))
+            ok = n.get("val") is None or isinstance(n["val"], str)
         case "cmp":
             ok = n.get("op") in OPS_CMP and (
                 n.get("n") is None or _whole(n["n"]) is not None or isinstance(n["n"], str)

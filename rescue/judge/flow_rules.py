@@ -185,10 +185,7 @@ class Flow:
                     return NEVER, 1
                 if node["type"] == "cmp":
                     return {"cmp": src, "op": node.get("op"), "n": node.get("n")}, 1
-                return {
-                    "isnot" if node.get("op") == "isnot" else "is": src,
-                    "value": node.get("val"),
-                }, 1
+                return {"is": src, "value": node.get("val")}, 1
             case "and" | "or" | "not" as kind:
                 if kind == "not":
                     ins = ins[:1]

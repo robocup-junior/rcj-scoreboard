@@ -15,6 +15,11 @@ once, feeding a ``show`` action of the group; ``last_round`` also needs "this is
 and the rules of the rule set's controls whose block sits in a group become that group's flow
 (``advance`` is a screen action, the others score actions). The rules are read from ``controls`` when
 the caller has the rule set's; a document that comes with flows keeps them.
+
+Version 3 flows made while the *is* node still had a choice hold ``op: "isnot"``. :func:`rescue.judge.screen.read`
+reads those through :func:`rescue.judge.flows.upgrade_is_not`: *is not X* becomes *is* the other value of a
+two-valued source (a question, the zone), and *is X* followed by a *not* node for a source with more values
+(a tile's kind). The version number stays 3; the next save stores the new form.
 """
 
 from __future__ import annotations
@@ -153,7 +158,7 @@ def _run_flow(groups: list[dict]) -> dict:
         )
         if g["show"] == "last_round":
             last = flow.add("src", 0, row + 1, key="r_last")
-            yes = flow.add("cond", 1, row + 1, op="is", val="yes")
+            yes = flow.add("cond", 1, row + 1, val="yes")
             both = flow.add("and", 2, row)
             flow.link(last, yes)
             flow.link(yes, both)
@@ -195,7 +200,7 @@ def _control_flows(groups: list[dict], blocks: list[dict], controls: dict) -> di
         conds = []
         for rule in rules:
             if isinstance(rule.get("is"), bool):
-                cond = flow.add("cond", 1, row, op="is", val="yes" if rule["is"] else "no")
+                cond = flow.add("cond", 1, row, val="yes" if rule["is"] else "no")
                 flow.link(source, cond)
                 conds.append((cond, rule))
                 row += 1

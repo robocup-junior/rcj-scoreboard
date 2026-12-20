@@ -12,7 +12,7 @@ The pop-ups (``node_form``, ``link_form``, ``apply``) and the dispatch of the ed
 
 from __future__ import annotations
 
-from rescue.judge import flows
+from rescue.judge import flow_help, flows
 
 #: The kinds of link the editor lists in its legend: what a node gives and what another takes.
 LINK_TYPES = {
@@ -49,7 +49,7 @@ IN = {
 NODE_KIND = {
     "loop": "Loop · from the map",
     "src": "Source",
-    "cond": "Logic · is / is not",
+    "cond": "Logic · is",
     "cmp": "Logic · compare",
     "and": "Logic · and",
     "or": "Logic · or",
@@ -99,12 +99,7 @@ GROUPS = [
         "Logic",
         COLOR["logic"],
         [
-            (
-                "cond",
-                "is / is not",
-                "Yes when a choice is (or is not) a value.",
-                {"type": "cond", "op": "is"},
-            ),
+            ("cond", "is", "Yes when a value is the one you pick.", {"type": "cond"}),
             (
                 "cmp",
                 "compare",
@@ -194,12 +189,19 @@ def ports_of(settings: dict) -> list[dict]:
     return found
 
 
-def palette() -> dict:
+def palette(league: str | None = None) -> dict:
     """``RuleGraph.palette``: ``{groups, types, linkTypes}``. A type key names one palette button; its ``defaults`` are the
-    flow node a click adds."""
+    flow node a click adds. A stage's or template's ``league`` (``line`` or ``maze``) leaves out the facts of the other
+    league (:data:`rescue.judge.flows.SOURCES`); ``None`` lists every kind."""
     types = {}
     for group, color, items in GROUPS:
         for key, label, blurb, defaults in items:
+            if (
+                defaults["type"] == "src"
+                and league is not None
+                and league not in flows.SOURCES[defaults["key"]]["leagues"]
+            ):
+                continue
             score = is_score(defaults)
             types[key] = {
                 "label": label,
@@ -207,6 +209,7 @@ def palette() -> dict:
                 "kind": "calc",
                 "group": group,
                 "blurb": blurb,
+                "help": flow_help.HELP[key],
                 "defaults": defaults,
                 "ports": ports_of(defaults),
             }
@@ -341,5 +344,5 @@ def _why_not(a: dict) -> str:
     if base == "loop":
         return "A loop connects to an action."
     if base == "src":
-        return "A source connects to a logic node: is / is not for a choice, compare for a number."
+        return "A source connects to a logic node: is for a choice, compare for a number."
     return "A logic node connects to another logic node (and, or, not) or to an action."

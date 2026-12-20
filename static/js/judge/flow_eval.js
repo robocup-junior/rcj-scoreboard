@@ -128,8 +128,7 @@
       case "cond": {
         const v = I[0] && sub(I[0]);
         if (v === undefined) return false;
-        const same = String(v) === String(n.val);
-        return n.op === "isnot" ? !same : same;
+        return String(v) === String(n.val);
       }
       case "cmp": {
         const v = I[0] && sub(I[0]);

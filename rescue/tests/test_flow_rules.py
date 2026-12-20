@@ -56,7 +56,7 @@ def reached_no(do="raise", **act):
     return doc(
         [
             node("s", "src", key="answer", block="reached"),
-            node("c", "cond", op="is", val="no"),
+            node("c", "cond", val="no"),
             node("a", "act", do=do, tgt="b:lop", scope="stretch", n=3, **act),
         ],
         [("s", "c"), ("c", "a")],
@@ -103,10 +103,11 @@ def test_conditions_comparisons_and_or_not_and_the_run_flow_map_and_run_facts_co
         node("victims", "src", key="m_victims"),
         node("left", "src", key="r_left"),
         node("kind", "src", key="m_kind"),
-        node("is_zone", "cond", op="is", val="yes"),
+        node("is_zone", "cond", val="yes"),
         node("many", "cmp", op="≥", n=3),
         node("short", "cmp", op="<", n=60),
-        node("not_black", "cond", op="isnot", val="black"),
+        node("is_black", "cond", val="black"),
+        node("not_black", "not"),
         node("both", "and"),
         node("either", "or"),
         node("no_time", "not"),
@@ -116,7 +117,8 @@ def test_conditions_comparisons_and_or_not_and_the_run_flow_map_and_run_facts_co
         ("zone", "is_zone"),
         ("victims", "many"),
         ("left", "short"),
-        ("kind", "not_black"),
+        ("kind", "is_black"),
+        ("is_black", "not_black"),
         ("is_zone", "both"),
         ("many", "both"),
         ("short", "no_time"),
@@ -139,7 +141,7 @@ def test_conditions_comparisons_and_or_not_and_the_run_flow_map_and_run_facts_co
                     {"not": {"cmp": {"run": "left"}, "op": "<", "n": 60}},
                 ]
             },
-            {"isnot": {"map": "kind"}, "value": "black"},
+            {"not": {"is": {"map": "kind"}, "value": "black"}},
         ]
     }
     assert (rule["op"], rule["input"], rule["field"], rule["n"], rule["scope"]) == (
@@ -154,7 +156,7 @@ def test_conditions_comparisons_and_or_not_and_the_run_flow_map_and_run_facts_co
 def test_a_loop_starts_an_action_always_and_an_unconnected_condition_never():
     nodes = [
         node("l", "loop", over="stretches", until="end"),
-        node("c", "cond", op="is", val="yes"),
+        node("c", "cond", val="yes"),
         node("a", "act", do="set", tgt="i:in_stretches.lop", n=0),
         node("b", "act", do="add", tgt="i:in_stretches.lop", n=1),
     ]
@@ -218,7 +220,7 @@ def test_connections_that_come_round_are_refused_but_a_node_two_paths_share_is_n
         node("x", "and"),
         node("y", "not"),
         node("s", "src", key="m_zone"),
-        node("c", "cond", op="is", val="yes"),
+        node("c", "cond", val="yes"),
     ]
     loop = doc(nodes, [("x", "y"), ("y", "x"), ("y", "a"), ("c", "x")])
     with pytest.raises(FlowError, match="come round"):
@@ -235,7 +237,7 @@ def test_connections_that_come_round_are_refused_but_a_node_two_paths_share_is_n
 
 
 def test_a_score_action_is_refused_when_its_conditions_are_too_many_or_too_deep():
-    nodes = [node("s", "src", key="m_zone"), node("c0", "cond", op="is", val="yes")]
+    nodes = [node("s", "src", key="m_zone"), node("c0", "cond", val="yes")]
     links = [("s", "c0")]
     for i in range(1, 10):  # a chain of nots, nine deep
         nodes.append(node(f"c{i}", "not"))
@@ -246,7 +248,7 @@ def test_a_score_action_is_refused_when_its_conditions_are_too_many_or_too_deep(
         flow_rules.compile(doc(nodes, links), targets())
 
     # two rungs of six ands each: 85 conditions as a tree, 17 nodes as a graph, 6 deep
-    nodes = [node("s", "src", key="m_zone"), node("c", "cond", op="is", val="yes")]
+    nodes = [node("s", "src", key="m_zone"), node("c", "cond", val="yes")]
     links, last = [("s", "c")], "c"
     for rung in range(2):
         nodes.append(node(f"j{rung}", "or"))

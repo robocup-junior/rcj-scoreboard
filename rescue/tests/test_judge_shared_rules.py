@@ -430,7 +430,7 @@ def test_an_action_that_reads_a_yes_no_question_the_other_stage_lacks_brings_the
     flow = body["layout"]["flows"]["sc_stretch"]
     flow["nodes"] += [
         {"id": "sq1", "type": "src", "x": 0, "y": 500, "key": "answer", "block": "ask1"},
-        {"id": "sq2", "type": "cond", "x": 235, "y": 500, "op": "is", "val": "yes"},
+        {"id": "sq2", "type": "cond", "x": 235, "y": 500, "val": "yes"},
         {
             "id": "sq3",
             "type": "act",
@@ -501,7 +501,7 @@ def test_a_flow_that_would_get_too_big_is_not_written_through_and_the_rules_cap_
                         "scope": "run",
                         "n": 1,
                     },
-                    {"id": "a2", "type": "cond", "x": 0, "y": 0, "op": "is", "val": "yes"},
+                    {"id": "a2", "type": "cond", "x": 0, "y": 0, "val": "yes"},
                 ],
                 "links": [{"from": "a2", "to": "a1"}],
             }

@@ -136,7 +136,7 @@ def test_the_stage_copy_of_the_line_template_needs_nothing_either():
         (lambda d: wire(d, "sc_stretch", "n2", "n1"), "must", "in a circle"),
         (lambda d: wire(d, "sc_stretch", "n1", "n4"), None, None),  # an act can take a source: fine
         (
-            lambda d: add_node(d, "sc_stretch", id="c9", type="cond", op="is", val="yes"),
+            lambda d: add_node(d, "sc_stretch", id="c9", type="cond", val="yes"),
             "todo",
             "no input",
         ),
@@ -253,11 +253,12 @@ def test_the_designer_data_names_what_the_flows_can_read_and_what_the_map_has():
         "type": "enum",
         "options": [["yes", "Yes"], ["no", "No"]],
         "cat": "Map fact (from the map)",
+        "leagues": ["line"],
     }
-    assert (
-        set(state["flow_sources"]) == set(flows.SOURCES)
-        and "options" not in state["flow_sources"]["r_left"]
-    )
+    assert set(state["flow_sources"]) == set(
+        flows.sources_for("line")
+    )  # a Line stage: no tile facts
+    assert "options" not in state["flow_sources"]["r_left"]
     assert state["facts_info"] == {"kind": False, "stretches": 3, "tiles": False}
     assert state["bundle"]["score_rules"] == starter(RULES["Rescue Line 2026"])["score_rules"]
     assert [c for c in state["checks"] if c["level"] == "must"] == []
@@ -319,7 +320,7 @@ def test_a_score_action_on_a_maze_number_in_this_stretch_is_a_must_fix():
     targets = screen.Targets.of(graph, starter(graph), {})
     doc = screen.link(screen.read(TEMPLATES["Rescue Maze 2026"]), targets)
     src = add_node(doc, "sc_run", id="q1", type="src", key="r_clock")
-    cond = add_node(doc, "sc_run", id="q2", type="cond", op="is", val="yes")
+    cond = add_node(doc, "sc_run", id="q2", type="cond", val="yes")
     act = add_node(
         doc, "sc_run", id="q3", type="act", do="raise", tgt="i:in_lop", scope="stretch", n=2
     )
@@ -328,6 +329,16 @@ def test_a_score_action_on_a_maze_number_in_this_stretch_is_a_must_fix():
     found = designer_state._rule_problems(doc, targets, "maze")
     assert [c["sel"] for c in found] == ["node:sc_run:q3"]
     assert "belongs to a tile or to the run" in found[0]["text"]
+
+
+@pytest.mark.parametrize(
+    ("league", "key"), [("line", "m_kind"), ("maze", "m_zone"), ("maze", "r_last")]
+)
+def test_a_source_of_the_other_league_is_a_must_fix_on_its_node(league, key):
+    doc, _ = line()
+    add_node(doc, "run", id="q1", type="src", key=key)
+    found = [c for c in checks_of(doc, league=league, linked=False) if c["sel"] == "node:run:q1"]
+    assert [c["level"] for c in found] == ["must"] and "is not a fact of a" in found[0]["text"]
 
 
 # --- how much a flow may hold ---------------------------------------------------------------
@@ -351,9 +362,7 @@ def test_flows_that_are_too_big_are_refused_and_the_most_the_limits_allow_is_ind
     def big(nodes, links):
         pairs = [(a, b) for a in range(nodes) for b in range(nodes) if a != b][:links]
         return {
-            "nodes": [
-                {"id": f"n{i}", "type": "cond", "op": "is", "val": "yes"} for i in range(nodes)
-            ],
+            "nodes": [{"id": f"n{i}", "type": "cond", "val": "yes"} for i in range(nodes)],
             "links": [{"from": f"n{a}", "to": f"n{b}"} for a, b in pairs],
         }
 

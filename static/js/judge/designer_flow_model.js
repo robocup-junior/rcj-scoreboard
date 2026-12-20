@@ -28,21 +28,9 @@
   var OUT = { loop: "flow", src: "val", cond: "bool", cmp: "bool", and: "bool", or: "bool", not: "bool", act: null };
   var IN = { cond: ["val"], cmp: ["val"], and: ["bool"], or: ["bool"], not: ["bool"], act: ["bool", "flow"], src: [], loop: [] };
 
-  // The sources the server offers (`flow_sources`); this table is only the fallback.
+  // The sources the server offers this stage or template (`flow_sources`: rescue/judge/flows.py SOURCES, by league type).
   var YESNO = [["yes", "Yes"], ["no", "No"]];
-  var FALLBACK = {
-    answer: { label: "Block answer", type: "enum", options: YESNO, cat: "Block" },
-    m_kind: { label: "This tile's kind", type: "enum", options: [["normal", "Normal tile"], ["blue", "Blue tile"], ["black", "Black tile"]], cat: "Map fact (from the map)" },
-    m_zone: { label: "This stretch holds the evacuation zone", type: "enum", options: YESNO, cat: "Map fact (from the map)" },
-    m_victims: { label: "Number of victims on the map", type: "num", cat: "Map fact (from the map)" },
-    m_linear: { label: "Tile is linear or floating", type: "enum", options: [["linear", "Linear"], ["floating", "Floating"]], cat: "Map fact (from the map)" },
-    r_clock: { label: "Clock is running", type: "enum", options: YESNO, cat: "Run fact" },
-    r_left: { label: "Time left (seconds)", type: "num", cat: "Run fact" },
-    r_round: { label: "Round number", type: "num", cat: "Run fact" },
-    r_last: { label: "This is the last stretch", type: "enum", options: YESNO, cat: "Run fact" },
-  };
-
-  function sources(data) { return (data && data.flow_sources) || FALLBACK; }
+  function sources(data) { return (data && data.flow_sources) || {}; }
   function isScore(d) { return d === "set" || d === "add" || d === "raise"; }
 
   // --- reading a flow ----------------------------------------------------------------------------
@@ -187,7 +175,7 @@
     switch (n.type) {
       case "loop": return OVER[n.over] || "…";
       case "src": return srcLabel(c, n, key);
-      case "cond": return (I ? exprText(c, f, I, key, d + 1) : "…") + (n.op === "isnot" ? " is not " : " is ") + valLabel(c, f, n);
+      case "cond": return (I ? exprText(c, f, I, key, d + 1) : "…") + " is " + valLabel(c, f, n);
       case "cmp": return (I ? exprText(c, f, I, key, d + 1) : "…") + " " + n.op + " " + n.n;
       case "and": case "or":
         parts = ins(f, n.id).map(function (x) { return exprText(c, f, x, key, d + 1); });
@@ -201,7 +189,7 @@
     switch (n.type) {
       case "loop": return OVER[n.over] || "Loop";
       case "src": return srcLabel(c, n, key);
-      case "cond": return (n.op === "isnot" ? "is not " : "is ") + valLabel(c, f, n);
+      case "cond": return "is " + valLabel(c, f, n);
       case "cmp": return "compare " + n.op + " " + n.n;
       case "and": return "And";
       case "or": return "Or";
@@ -255,7 +243,7 @@
 
   function whyNot(a) {
     if (a.type === "loop") return "A loop connects to an action.";
-    if (a.type === "src") return "A source connects to a logic node: is / is not for a choice, compare for a number.";
+    if (a.type === "src") return "A source connects to a logic node: is for a choice, compare for a number.";
     if (a.type === "act") return "An action has nothing to connect to.";
     return "A logic node connects to another logic node (and, or, not) or to an action.";
   }
@@ -332,7 +320,7 @@
     if (n.type === "src") {
       if (n.key === "answer") { if (!block(doc, n.block)) n.block = firstOf(answerBlocks(doc)); } else delete n.block;
     }
-    if (n.type === "cond") { if (!n.op) n.op = "is"; }
+    if (n.type === "cond") delete n.op;
     if (n.type !== "act") return;
     d = n.do;
     if (d === "show" || d === "hide") { if (!/^[bg]:/.test(n.tgt || "")) n.tgt = "g:" + firstOf(doc.groups); delete n.scope; delete n.n; }

@@ -109,7 +109,7 @@ def _title(d: _Doc, flow: dict, n: dict, key: str, ix: dict) -> str:
             return _src_label(d, n, key)
         case "cond":
             val = dict(_opts(flow, n, ix)).get(n["val"], n["val"])
-            return f"{'is not' if n['op'] == 'isnot' else 'is'} {val}"
+            return f"is {val}"
         case "cmp":
             return f"compare {n['op']} {n['n']}"
         case "and" | "or" | "not":
@@ -223,6 +223,12 @@ def _node_checks(d: _Doc, flow: dict, n: dict, key: str, ix: dict):
             yield LEVEL_MUST, f"“{_src_label(d, inputs[0], key)}” is not a number: use “is”."
     if kind == "cmp" and n["n"] is None:
         yield LEVEL_MUST, f"“{name}”: enter a whole number."
+    if kind == "src" and d.league not in flows.SOURCES[n["key"]]["leagues"]:
+        yield (
+            LEVEL_MUST,
+            f"“{flows.SOURCES[n['key']]['label']}” is not a fact of a "
+            f"{'Line' if d.league == 'line' else 'Maze'} run. Delete this source.",
+        )
     if kind == "src" and n["key"] == "answer":
         yield from _answer_checks(d, n, key)
     if kind == "act":

@@ -641,3 +641,36 @@ def test_a_mirror_of_a_rule_in_a_questions_old_format_is_no_rule_when_a_screen_i
     layout = screen.read(v2_line(), controls)
     acts = [n["do"] for n in layout["flows"]["sc_stretch"]["nodes"] if n["type"] == "act"]
     assert acts == ["advance"]
+
+
+@pytest.mark.parametrize(
+    ("key", "val", "reads_as"),
+    [("m_zone", "yes", ("is", "no")), ("m_kind", "black", ("not", "black"))],
+)
+def test_an_is_not_condition_of_an_older_flow_reads_as_is_the_other_value_or_is_then_not(
+    key, val, reads_as
+):
+    """A question or a two-valued fact has one other value; a tile's kind has two, so it keeps its value and gets a not node."""
+    layout = line_screen()
+    nodes = [
+        {"id": "s", "type": "src", "key": key, "x": 0, "y": 0},
+        {"id": "c", "type": "cond", "op": "isnot", "val": val, "x": 1, "y": 0},
+        {"id": "a", "type": "act", "do": "show", "tgt": "g:sc_last", "x": 2, "y": 0},
+    ]
+    links = [{"from": "s", "to": "c"}, {"from": "c", "to": "a"}]
+    layout["flows"]["run"] = {"nodes": nodes, "links": links}
+    flow = screen.read(layout)["flows"]["run"]
+    by_id = {n["id"]: n for n in flow["nodes"]}
+    assert all("op" not in n for n in by_id.values())
+    if reads_as[0] == "is":
+        assert by_id["c"]["val"] == reads_as[1] and len(flow["nodes"]) == 3
+        assert flow["links"] == links
+    else:
+        (extra,) = [n for n in flow["nodes"] if n["type"] == "not"]
+        assert by_id["c"]["val"] == reads_as[1]
+        assert flow["links"] == [
+            {"from": "s", "to": "c"},
+            {"from": extra["id"], "to": "a"},
+            {"from": "c", "to": extra["id"]},
+        ]
+    assert screen.read(screen.read(layout)) == screen.read(layout)  # and it is stable

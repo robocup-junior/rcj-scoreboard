@@ -122,7 +122,7 @@ def test_a_button_block_scores_nothing_and_sets_a_flow_off(page, judged):
         flow["nodes"].append(
             {"id": "b1", "type": "src", "x": 0, "y": 0, "key": "answer", "block": "skip"}
         )
-        flow["nodes"].append({"id": "b2", "type": "cond", "x": 0, "y": 0, "op": "is", "val": "yes"})
+        flow["nodes"].append({"id": "b2", "type": "cond", "x": 0, "y": 0, "val": "yes"})
         flow["nodes"].append(
             {"id": "b3", "type": "act", "x": 0, "y": 0, "do": "advance", "tgt": None}
         )
@@ -162,7 +162,7 @@ def test_a_tile_can_be_switched_to_another_group_and_back(page, judged):
         flow = bundle["screen"]["flows"]["sc_tile"]
         flow["nodes"] += [
             {"id": "s1", "type": "src", "x": 0, "y": 0, "key": "answer", "block": "swap"},
-            {"id": "s2", "type": "cond", "x": 0, "y": 0, "op": "is", "val": "yes"},
+            {"id": "s2", "type": "cond", "x": 0, "y": 0, "val": "yes"},
             {
                 "id": "s3",
                 "type": "act",

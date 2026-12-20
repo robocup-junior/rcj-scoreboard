@@ -119,7 +119,7 @@ def test_a_node_is_added_and_wired_in_the_connect_pop_up_and_each_step_is_named_
     before = links(page)
     add_node(panel, "Clock running")
     undo_says(page, "Add node")
-    add_node(panel, "is / is not")
+    add_node(panel, "is")
     expect(node(panel, "is Yes").last).to_be_visible()
 
     node(panel, "Clock is running").locator(".rg-node-head").click()
@@ -182,7 +182,7 @@ def test_a_port_dragged_onto_a_port_makes_a_link_and_its_x_deletes_it(designer):
     panel = flow_tab(page)
     add_node(panel, "Clock running")
     with page.expect_response(PREVIEW) as preview:
-        add_node(panel, "is / is not")
+        add_node(panel, "is")
     preview.value.finished()  # the answer redraws the tab: measure after it
     before = links(page)
 
@@ -234,11 +234,11 @@ def test_undoing_a_move_puts_the_node_back_on_the_canvas(designer):
 
 
 def test_a_wire_the_rules_refuse_is_not_made_and_says_why(designer):
-    """The editor asks the server: a source of a number cannot feed an is / is not."""
+    """The editor asks the server: a source of a number cannot feed an is."""
     page = designer
     panel = flow_tab(page)
     add_node(panel, "Time left")
-    add_node(panel, "is / is not")
+    add_node(panel, "is")
     before = links(page)
     panel.locator(".fw-canvas").evaluate("e => { e.style.height = '900px'; }")
     source = node(panel, "Time left").locator(".rg-port-out .rg-dot")

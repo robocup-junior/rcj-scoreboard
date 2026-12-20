@@ -84,7 +84,7 @@ FLOW_DOCS = {
     "a show with a condition and no loop is once": doc_of(
         [
             node("c", "src", key="m_zone"),
-            node("k", "cond", op="is", val="yes"),
+            node("k", "cond", val="yes"),
             node("s", "act", do="show", tgt="g:a"),
         ],
         [{"from": "c", "to": "k"}, {"from": "k", "to": "s"}],
