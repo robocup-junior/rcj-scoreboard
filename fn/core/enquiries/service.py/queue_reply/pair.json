@@ -68,8 +68,8 @@
  "aligned": [],
  "stats": {
   "calls": 0,
-  "cached": 13,
-  "frozen": 0,
+  "cached": 0,
+  "frozen": 23,
   "cost": 0
  }
 }

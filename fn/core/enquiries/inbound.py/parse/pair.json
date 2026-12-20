@@ -48,9 +48,9 @@
  "p2b": {},
  "aligned": [],
  "stats": {
-  "calls": 4,
+  "calls": 0,
   "cached": 0,
-  "frozen": 0,
-  "cost": 0.052534
+  "frozen": 33,
+  "cost": 0
  }
 }

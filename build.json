@@ -4,8 +4,8 @@
  "model": "sonnet",
  "prompts": "445b17582110",
  "rule3": "fn",
- "base": "a34fe7e9a351d98820edbae991093032d70da909",
- "head": "8cd09c77a0228d6a1735725265f3e8061de209ff",
+ "base": "25e1cf93519f62425af3879759163030ce14004b",
+ "head": "437f4c43cab637cc65d6195fea57195bbb7981ef",
  "pr": {
   "host": "github.com",
   "owner": "robocup-junior",
@@ -1778,9 +1778,9 @@
    "lines": 5
   }
  ],
- "calls": 52,
- "cached": 62,
- "frozen": 0,
- "cost": 1.3442416000000001,
- "created": "2026-12-20T01:18:48Z"
+ "calls": 0,
+ "cached": 2,
+ "frozen": 372,
+ "cost": 0,
+ "created": "2026-12-20T05:33:53Z"
 }
