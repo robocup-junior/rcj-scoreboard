@@ -811,7 +811,7 @@ In addition to Django request counts and latencies, use these PromQL queries.
   audit log) only when `ARCHIVE_DELETES_DATA=1` is set. Without it, archiving only makes the
   tournament read-only and drops its queued mail, and the Archive page says so. After setting
   it, an archived tournament's Archive page offers "Delete kept data" for what its archive
-  kept (`docs/data-protection.md`, 2026-12-17). Apply `0014_archive_policy` and restart
+  kept (`docs/data-protection.md`, 2026-12-17). Apply `0015_archive_policy` and restart
   all web workers before archiving. Older workers do not know the switch and can still
   delete data. The database uses the policy recorded at archive time for dietary and
   symposium answers. Changing the setting later does not delete those answers by itself.

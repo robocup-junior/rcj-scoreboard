@@ -226,7 +226,8 @@ from core.team_events.models import (  # noqa: E402
     TeamEventUser,
 )
 
-audit_register(StandingsTemplate, tournament="tournament", exclude_fields=["background"])
+# The artwork fields hold file names; Activity links them for download (core.artwork_files).
+audit_register(StandingsTemplate, tournament="tournament")
 audit_register(NotificationSettings, tournament="tournament")
 # A short link sits above any tournament, so its entries are site-scoped (user OK 2026-11-07,
 # ML-09 b). The click counter changes on every visit and is not a change by a person.
@@ -290,8 +291,7 @@ audit_register(
     CalendarExportLink, tournament="tournament", exclude_fields=["token", "last_used_at"]
 )
 audit_register(EventCategory, tournament="tournament")
-# A kind's artwork is a picture: the log says the name of the file, not its bytes.
-audit_register(BadgeKind, tournament="tournament", exclude_fields=["artwork"])
+audit_register(BadgeKind, tournament="tournament")
 audit_register(CustomBadge, tournament="tournament")
 audit_register(BadgeLayout, tournament="tournament")
 # The people of a calendar item: each seat row is the record (created, role changed, removed),
