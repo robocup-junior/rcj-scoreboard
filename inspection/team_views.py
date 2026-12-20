@@ -667,9 +667,15 @@ class PhotoUploadView(_TeamMixin, View):
                 if occasion or point is not None
                 else None
             )
-            shown = form_point.checklist.photo_slots if form_point else asked_plan.slots
+            # A stale form may still send a slot only the recorded version asks for.
+            shown = form_point.checklist.photo_slots if form_point else ()
             slot_label = next(
-                (s["label"] for s in (*shown, *self.plan.slots) if s["key"] == photo.slot), ""
+                (
+                    s["label"]
+                    for s in (*shown, *asked_plan.slots, *self.plan.slots)
+                    if s["key"] == photo.slot
+                ),
+                "",
             )
             photo.robot = robot
             photo.inspection = recorded if is_other or photo.slot in asked else None
@@ -703,7 +709,6 @@ class PhotoUploadView(_TeamMixin, View):
                         "inspection:photo_image", team_pk=self.team.pk, photo_pk=photo.pk
                     )
                     + "?variant=thumb",
-                    "reduced": bool(reduced),
                     "number": number,
                     "message": message,
                 }

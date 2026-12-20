@@ -251,6 +251,15 @@
     }
   }
 
+  // Once the camera view could not open here (blocked permission, no camera, camera in use),
+  // "Take photo" goes back to the capture input: the device's own camera needs no permission.
+  var cameraFailed = false;
+  if (root.navigator.permissions && root.navigator.permissions.query) {
+    root.navigator.permissions.query({ name: "camera" }).then(function (status) {
+      if (status.state === "denied") cameraFailed = true;
+    }, function () {}); // a browser that cannot be asked about "camera"
+  }
+
   doc.querySelectorAll("form[data-photo-upload]").forEach(function (photoForm) {
     var submit = photoForm.querySelector("[data-photo-submit]");
     if (submit) submit.hidden = true; // the upload starts when a photo is chosen
@@ -261,14 +270,16 @@
     });
     // "Take photo" opens the page's camera view where the browser offers camera access (desktop
     // included); elsewhere the capture input asks the device for a photo.
-    var camera = photoForm.querySelector(".insp-camera");
+    var camera = photoForm.querySelector("[data-photo-camera]");
     var capture = camera && camera.querySelector("[data-photo-input]");
     if (!capture || !root.RCJCamera || !root.RCJCamera.supported()) return;
     camera.addEventListener("click", function (event) {
+      if (cameraFailed) return;
       event.preventDefault();
       root.RCJCamera.photo({
         onPhoto: function (file) { upload(photoForm, file, capture); },
-        fallback: "use Choose a file",
+        onFail: function () { cameraFailed = true; },
+        fallback: "use Take photo again or Choose a file",
       });
     });
   });

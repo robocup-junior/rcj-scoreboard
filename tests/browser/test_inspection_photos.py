@@ -1,7 +1,8 @@
-"""Browser checks for the team page camera: photo upload through the capture input and the MAC
-scanner (which works on any device whose browser offers camera access). The
-fixture browser has a fake camera (--use-fake-device-for-media-stream); the scan test swaps in a
-canvas stream that shows a QR code."""
+"""Browser checks for the team page camera: Take photo through the camera view (and the capture
+input when no camera opens), an in-place upload of a chosen file, and the MAC scanner (which
+works on any device whose browser offers camera access). The fixture browser has a fake camera
+(--use-fake-device-for-media-stream); the scan test swaps in a canvas stream that shows a QR
+code."""
 
 import io
 import json
@@ -74,7 +75,7 @@ def _upload_photo(page, tmp_path):
     assert Photo.objects.count() == 1
 
 
-def test_upload_a_photo_through_the_capture_input_desktop(host_page, context, robot_url, tmp_path):
+def test_upload_a_chosen_photo_in_place_desktop(host_page, context, robot_url, tmp_path):
     _open(host_page, context, robot_url)
     _upload_photo(host_page, tmp_path)
 
@@ -83,7 +84,7 @@ def test_upload_a_photo_through_the_capture_input_desktop(host_page, context, ro
 def test_take_photo_opens_the_camera_and_highlights_the_saved_photo(host_page, context, robot_url):
     _open(host_page, context, robot_url)
     block = host_page.locator("[data-photo-block]").first
-    block.locator(".insp-camera").click()
+    block.locator("[data-photo-camera]").click()
     overlay = host_page.locator(".camera-overlay")
     expect(overlay.locator("video")).not_to_have_js_property("videoWidth", 0)
     overlay.get_by_role("button", name="Take photo").click()
@@ -96,7 +97,32 @@ def test_take_photo_opens_the_camera_and_highlights_the_saved_photo(host_page, c
     assert Photo.objects.count() == 1
 
 
-def test_upload_a_photo_through_the_capture_input_on_a_phone(
+# clause: IN-102
+def test_take_photo_falls_back_to_the_capture_input_when_no_camera_opens(
+    host_page, context, robot_url, tmp_path
+):
+    host_page.add_init_script(
+        "navigator.mediaDevices.getUserMedia = () =>"
+        " Promise.reject(new DOMException('blocked', 'NotAllowedError'));"
+    )
+    _open(host_page, context, robot_url)
+    block = host_page.locator("[data-photo-block]").first
+    block.locator("[data-photo-camera]").click()
+    overlay = host_page.locator(".camera-overlay")
+    expect(overlay).to_contain_text("Camera unavailable")
+    overlay.get_by_role("button", name="Close").click()
+    with host_page.expect_file_chooser() as chooser:
+        block.locator("[data-photo-camera]").click()
+    chooser.value.set_files(str(_png(tmp_path)))
+    expect(block.locator("[data-photo-status]")).to_have_text("Photo 1 saved.")
+    expect(host_page.locator(".camera-overlay")).to_have_count(0)
+    thumb = block.locator("[data-photo-newest] img")
+    expect(thumb).to_have_js_property("complete", True)
+    expect(thumb).not_to_have_js_property("naturalWidth", 0)
+    assert Photo.objects.count() == 1
+
+
+def test_upload_a_chosen_photo_in_place_on_a_phone(
     browser, live_server, smoke, robot_url, tmp_path
 ):
     from django.conf import settings

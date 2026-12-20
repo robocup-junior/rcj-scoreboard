@@ -173,6 +173,10 @@ class TestUploadAndServe:
         wiring.photo_slots = [{"key": "front", "label": "Wiring harness", "required": False}]
         wiring.save()
         assert saved() == "Wiring harness photo saved."
+        # A form loaded before the slot was removed: the recorded version still names it.
+        wiring.photo_slots = []
+        wiring.save()
+        assert saved() == "Wiring photo saved."
 
     # clause: IN-109
     def test_every_robot_photo_shows_its_number(self, inspector_client, team):
