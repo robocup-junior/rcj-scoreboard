@@ -139,6 +139,28 @@ def test_a_lone_blue_tile_and_a_lone_victim_open_their_entry_and_are_not_ticked_
     expect(victim).to_contain_text("0/1")  # opening the entry scores nothing
 
 
+def test_a_type_named_with_markup_is_drawn_as_text_on_the_map_and_runs_nothing(page, judged):
+    """An element type's name is free text that every judge's tablet draws as a tile label and a button."""
+    maze_world(judged)
+    name = '<img src=x onerror="window.__xss=1">'
+
+    def rename(bundle):
+        for chips in bundle["map"]["chips"].values():
+            for chip in chips:
+                if chip["type"] == "phi":
+                    chip["name"] = name
+
+    with_flows(page, rename)
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    victim = tile(page, "<img")
+    expect(victim).to_have_count(1)
+    victim.click()
+    expect(page.get_by_role("dialog")).to_contain_text(name)
+    assert page.locator("img[src='x']").count() == 0
+    assert page.evaluate("window.__xss") is None
+
+
 def test_the_tablets_copy_does_not_come_back_when_staff_reset_the_run(page, judged):
     judged.started(FRESH)
     open_page(page, judged, "scoring")
