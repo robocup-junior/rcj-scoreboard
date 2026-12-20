@@ -1,0 +1,4 @@
+            said.append(
+                f"Blanked the personal details of {self.people} volunteer{pluralize(self.people)}"
+                ' who did not tick "Retain my data".'
+            )

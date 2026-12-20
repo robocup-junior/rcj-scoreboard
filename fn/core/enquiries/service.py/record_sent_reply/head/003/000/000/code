@@ -1,0 +1,2 @@
+        # The archive deleted the mail during delivery. Don't recreate it.
+        row.status = OutboundEmail.Status.SENT

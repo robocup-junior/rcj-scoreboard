@@ -1,0 +1,55 @@
+{
+ "file": "core/admin.py",
+ "fn": "TournamentModelAdmin.get_form",
+ "rule3": "fn",
+ "fallbacks": [],
+ "ruleMisses": [
+  "base s1: hides what changed inside a line: show it back. (the old value, in place, e.g. as the argument it is); the code under it removed \"it back.\"; name at least 1 of them"
+ ],
+ "added": [
+  107,
+  108,
+  109
+ ],
+ "deleted": [
+  107,
+  108,
+  109
+ ],
+ "hunks": [
+  {
+   "os": 107,
+   "oc": 3,
+   "ns": 107,
+   "nc": 3
+  }
+ ],
+ "h2b": {
+  "101": 101,
+  "102": 102,
+  "103": 103,
+  "104": 104,
+  "105": 105,
+  "106": 106,
+  "110": 110,
+  "111": 111,
+  "112": 112,
+  "113": 113,
+  "114": 114,
+  "115": 115,
+  "116": 116,
+  "117": 117
+ },
+ "p2b": {
+  "107": 107,
+  "108": 108,
+  "109": 109
+ },
+ "aligned": [],
+ "stats": {
+  "calls": 8,
+  "cached": 4,
+  "frozen": 0,
+  "cost": 0.094584
+ }
+}

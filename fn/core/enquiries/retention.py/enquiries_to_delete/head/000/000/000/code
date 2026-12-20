@@ -1,0 +1,4 @@
+    # Without person__isnull the outer join matches the enquiries of no volunteer too.
+    return Enquiry.objects.filter(
+        tournament=tournament, person__isnull=False, person__retain_data_at__isnull=True
+    )

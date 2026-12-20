@@ -1,0 +1,14 @@
+    people = Person.objects.filter(tournament=tournament)
+    unretained = _addresses(people.filter(retain_data_at__isnull=True)) - _addresses(
+        people.filter(retain_data_at__isnull=False)
+    )
+    to_them = (
+        volunteer_mail_log(tournament)
+        .annotate(address=Lower("to_email"))
+        .filter(address__in=unretained)
+        .order_by()
+        .values("pk")
+    )
+    replies = EnquiryMessage.objects.filter(
+        enquiry__in=enquiries_to_delete(tournament), outbound__isnull=False
+    ).values("outbound")

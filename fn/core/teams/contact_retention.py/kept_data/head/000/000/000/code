@@ -1,0 +1,9 @@
+    return Purged(
+        contacts_to_purge(tournament).count(),
+        people_to_blank(tournament).count(),
+        drafts_to_delete(tournament).count(),
+        proofs_to_delete(tournament).count(),
+        len(followers_to_forget(tournament)),
+        enquiries_to_delete(tournament).count(),
+        mails_to_delete(tournament).count(),
+    )

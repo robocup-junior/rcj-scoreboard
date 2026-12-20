@@ -1,0 +1,1 @@
+row update_fields sent_at, record_event(OutboundEmail)

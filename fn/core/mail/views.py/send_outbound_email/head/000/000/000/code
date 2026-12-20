@@ -1,0 +1,1 @@
+    kept = (outbound_email.payload or {}).get("headers") or {}

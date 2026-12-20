@@ -1,0 +1,262 @@
+{
+ "engine": "pseudo-v3",
+ "binary": "f7469947b0fc",
+ "model": "sonnet",
+ "prompts": "445b17582110",
+ "rule3": "fn",
+ "base": "8214ed9dcc6193102659760515424d26e867fde8",
+ "head": "ad9ecfb2246b08d9a12022b5913c66d65809af38",
+ "pr": {
+  "host": "github.com",
+  "owner": "robocup-junior",
+  "repo": "rcj-scoreboard",
+  "number": 755,
+  "title": "feat(enquiries): archiving deletes unretained volunteers' enquiries after listing them",
+  "body": "## Summary\n\nWith `ARCHIVE_DELETES_DATA` on, archiving a tournament now deletes the enquiries of volunteers who did not tick \"Retain my data\", and the e-mails sent to them. The archive page lists those enquiries first. With the switch off, archiving deletes none of them, and the page counts them in what archiving keeps; \"Delete kept data\" deletes them later.\n\nThis branch is based on `feat/archive-delete-switch` (see #753) and merges it in.\n\n```diff\n archive_tournament, TournamentModelAdmin.save_model      (tournament row lock held)\n   drop_queued_mail\n   purge_kept_data                                        nothing while the switch is off\n     purge_unconsented_messaging\n+    delete_for_archive                                   core/enquiries/retention.py\n+      enquiries_to_delete → delete                       linked to a volunteer without the tick\n+      mails_to_delete → delete                           their volunteer mail and the replies to their enquiries\n+      activity log entries of those e-mails → subject and address \"[redacted]\"\n     blank_unretained_people                              blank the volunteers, delete unsent drafts and proofs of travel\n     forget_followers\n TournamentArchiveDeleteKeptView (\"Delete kept data\")\n   purge_kept_data                                        the same path\n```\n\nWhat gets deleted:\n\n- An enquiry linked to a volunteer (`Enquiry.person`) who did not tick the box. An enquiry with no volunteer linked stays.\n- The e-mails the volunteer mail log lists to that volunteer's application address or account address, unless a volunteer who ticked the box uses the same address. Also the replies to the deleted enquiries.\n- An enquiry still waiting for an answer is deleted too. The page marks and counts it, and archiving still works.\n\nThe deletion runs before the volunteers are blanked, because the e-mails are found by the addresses the blanking clears.\n\nWhen archiving deletes, the archive page gets two sentences and a box that scrolls: last message, sender, subject (links to the enquiry), status, number of messages. The e-mails show as a count only. The box takes keyboard focus (`tabindex=\"0\"`, `role=\"region\"`), and its header row stays in place while it scrolls. With the switch off, the \"archiving deletes nothing\" sentence adds \"N enquiries from volunteers without \"Retain my data\"\" and the e-mail count to what it keeps, and \"Delete kept data\" on the archived tournament lists the same counts. The Django admin help text names the enquiries and e-mails.\n\nThe activity log keeps its entries. While the switch is on, a deleted enquiry's entries show \"[redacted]\" where they showed the subject (new `audit_register(..., mask_label_on_delete=True)`). A deleted e-mail's entries lose the subject and the address. An e-mail dropped by hand logs its address in the entry's changes; that address is masked too. With the switch off, no entry is rewritten. `Enquiry.__str__` does not change.\n\n`deliver_reply` sends after the lock is released, so an archive can delete the reply's row and the enquiry while the e-mail goes out. Before, the enquiry page then failed with a 500. Now it catches `OutboundEmail.NotUpdated` and the missing enquiry.\n\n`docs/data-protection.md` describes the deletion under Enquiries and under Archive, and lists it among the deletions the switch holds back.\n\n## Evidence\n\nScreenshots, in the working copy:\n\n- `.p9q/impl/shots/archive/01-archive-confirm-enquiries.png`: the switch on, four enquiries from two volunteers, one of them waiting for an answer, and six e-mails.\n- `.p9q/impl/shots/archive/02-archive-confirm-switched-off.png`: the switch off, the same data in what archiving keeps.\n\nNew tests:\n\n```text\ncore/tests/test_archive_enquiries.py (the module switches deleting on)\n  the archive page lists what it deletes and marks who waits\n  archiving deletes them, their messages and the mail sent to the volunteer\n  the log keeps its entries without the subject or the address\n  a deleted enquiry leaves its subject out of the log while deleting is on [True, False]\n  with deleting switched off archiving keeps them until delete kept data\n  archiving in the Django admin deletes them too and drops queued mail\n  a volunteer blanked before loses a later enquiry on the next archive\n  an archive while the reply goes out is no error\ntests/browser/test_archive_enquiries.py\n  the enquiry list scrolls and the keyboard reaches it\n```\n\nThese fail without the fix:\n\n- The first seven tests, run before the implementation: `7 failed`.\n- With the deletion in place but the old `deliver_reply`, the reply test fails with `OutboundEmail.NotUpdated: Save with update_fields did not affect any rows.` and a 500 on the enquiry page.\n- The browser test without the template and CSS change: `element(s) not found` for `#archive-enquiry-list`.\n- Without the `delete_for_archive` call in `purge_kept_data`: 6 failed, among them the switch-off test at `Deleted 2 enquiries` after \"Delete kept data\".\n- With `delete_for_archive` called before the switch check: the switch-off test fails at `assert 3 == 5` (enquiries left after archiving).\n- Without the switch check in the log masking: the `[False]` case fails, the entries show `[redacted]` instead of `Lost and found`.\n\nWith the fix all of them pass. Run on local Postgres after merging `770889c18`, with `--create-db`:\n\n- `test_archive_enquiries.py` with the switch, consent retention, team contact messaging, accommodation, enquiry reply, ask and IMAP, notification archive retention, archive preview, follow and opt-in, outgoing mail, held release audit and the archive lock tests: 350 passed, 14 skipped.\n- `test_archive_lock.py` and `test_access_matrix.py` with `-m sweep -k archive`: 719 passed.\n- The browser test: 1 passed.\n- `ruff check`, `ruff format --check` and `scripts/check_file_size.py` pass; `makemigrations --check` finds no changes.\n\n## Merge Danger\n\n**Door:** one-way\n\nWith `ARCHIVE_DELETES_DATA` on, a tournament archived with this code loses those enquiries and e-mails, and unarchiving does not bring them back. With the switch off (the default), nothing is deleted until someone presses \"Delete kept data\" with the switch on.\n\n**Blast Radius:** archiving\n\nEvery archive with the switch on, from the Archive page or the Django admin, and every \"Delete kept data\", deletes these rows. The only page that changes is the archive confirm page.\n\nRefs #692\nRefs #690\n",
+  "url": "https://github.com/robocup-junior/rcj-scoreboard/pull/755",
+  "state": "open"
+ },
+ "functions": [
+  {
+   "name": "delete_for_archive",
+   "file": "core/enquiries/retention.py",
+   "status": "new",
+   "changed": 22
+  },
+  {
+   "name": "mails_to_delete",
+   "file": "core/enquiries/retention.py",
+   "status": "new",
+   "changed": 18
+  },
+  {
+   "name": "purge_kept_data",
+   "file": "core/teams/contact_retention.py",
+   "status": "changed",
+   "changed": 17
+  },
+  {
+   "name": "audit_register",
+   "file": "core/activity/audit.py",
+   "status": "changed",
+   "changed": 14
+  },
+  {
+   "name": "record_sent_reply",
+   "file": "core/enquiries/service.py",
+   "status": "changed",
+   "changed": 14
+  },
+  {
+   "name": "Purged.listing",
+   "file": "core/teams/contact_retention.py",
+   "status": "changed",
+   "changed": 10
+  },
+  {
+   "name": "Purged.summary",
+   "file": "core/teams/contact_retention.py",
+   "status": "changed",
+   "changed": 10
+  },
+  {
+   "name": "_addresses",
+   "file": "core/enquiries/retention.py",
+   "status": "new",
+   "changed": 7
+  },
+  {
+   "name": "TournamentArchiveView.get_context_data",
+   "file": "core/views/tournament.py",
+   "status": "changed",
+   "changed": 7
+  },
+  {
+   "name": "_mask_label",
+   "file": "core/activity/audit.py",
+   "status": "new",
+   "changed": 6
+  },
+  {
+   "name": "TournamentModelAdmin.get_form",
+   "file": "core/admin.py",
+   "status": "changed",
+   "changed": 6
+  },
+  {
+   "name": "enquiries_to_delete",
+   "file": "core/enquiries/retention.py",
+   "status": "new",
+   "changed": 6
+  },
+  {
+   "name": "send_outbound_email",
+   "file": "core/mail/views.py",
+   "status": "changed",
+   "changed": 5
+  },
+  {
+   "name": "kept_data",
+   "file": "core/teams/contact_retention.py",
+   "status": "changed",
+   "changed": 2
+  }
+ ],
+ "skipped": [
+  {
+   "name": "scene",
+   "file": "core/tests/test_archive_enquiries.py",
+   "status": "new",
+   "changed": 52,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_enquiry_list_scrolls_and_the_keyboard_reaches_it",
+   "file": "tests/browser/test_archive_enquiries.py",
+   "status": "new",
+   "changed": 35,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_with_deleting_switched_off_archiving_keeps_them_until_delete_kept_data",
+   "file": "core/tests/test_archive_enquiries.py",
+   "status": "new",
+   "changed": 30,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_log_keeps_its_entries_without_the_subject_or_the_address",
+   "file": "core/tests/test_archive_enquiries.py",
+   "status": "new",
+   "changed": 26,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_archiving_in_the_django_admin_deletes_them_too_and_drops_queued_mail",
+   "file": "core/tests/test_archive_enquiries.py",
+   "status": "new",
+   "changed": 25,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_an_archive_while_the_reply_goes_out_is_no_error",
+   "file": "core/tests/test_archive_enquiries.py",
+   "status": "new",
+   "changed": 25,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_archive_page_lists_what_it_deletes_and_marks_who_waits",
+   "file": "core/tests/test_archive_enquiries.py",
+   "status": "new",
+   "changed": 22,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_deleted_enquiry_leaves_its_subject_out_of_the_log_while_deleting_is_on",
+   "file": "core/tests/test_archive_enquiries.py",
+   "status": "new",
+   "changed": 17,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_volunteer_blanked_before_loses_a_later_enquiry_on_the_next_archive",
+   "file": "core/tests/test_archive_enquiries.py",
+   "status": "new",
+   "changed": 13,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_ask",
+   "file": "core/tests/test_archive_enquiries.py",
+   "status": "new",
+   "changed": 12,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_archiving_deletes_them_their_messages_and_the_mail_sent_to_the_volunteer",
+   "file": "core/tests/test_archive_enquiries.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_volunteer_mail",
+   "file": "core/tests/test_archive_enquiries.py",
+   "status": "new",
+   "changed": 9,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_archive_url",
+   "file": "core/tests/test_archive_enquiries.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_text",
+   "file": "core/tests/test_archive_enquiries.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  }
+ ],
+ "outside": [
+  {
+   "file": "core/activity/audit.py",
+   "lines": 1
+  },
+  {
+   "file": "core/enquiries/retention.py",
+   "lines": 21
+  },
+  {
+   "file": "core/enquiries/service.py",
+   "lines": 2
+  },
+  {
+   "file": "core/models/__init__.py",
+   "lines": 1
+  },
+  {
+   "file": "core/retention_switch.py",
+   "lines": 3
+  },
+  {
+   "file": "core/teams/contact_retention.py",
+   "lines": 6
+  },
+  {
+   "file": "core/tests/test_archive_enquiries.py",
+   "lines": 26
+  },
+  {
+   "file": "core/views/tournament.py",
+   "lines": 1
+  },
+  {
+   "file": "tests/browser/test_archive_enquiries.py",
+   "lines": 9
+  }
+ ],
+ "unsupported": [
+  {
+   "file": "docs/data-protection.md",
+   "lines": 38
+  },
+  {
+   "file": "static/css/rcj-components.css",
+   "lines": 10
+  },
+  {
+   "file": "templates/tournament/archive_confirm.html",
+   "lines": 44
+  }
+ ],
+ "calls": 72,
+ "cached": 37,
+ "frozen": 0,
+ "cost": 1.102675,
+ "created": "2026-12-20T02:11:01Z"
+}

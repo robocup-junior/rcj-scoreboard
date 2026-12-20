@@ -1,0 +1,1 @@
+    return Purged(contacts, *blanked, follows=forget_followers(tournament))

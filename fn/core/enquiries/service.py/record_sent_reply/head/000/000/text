@@ -1,0 +1,1 @@
+enquiry = locked enquiry if message is not None

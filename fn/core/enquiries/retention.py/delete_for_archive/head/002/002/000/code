@@ -1,0 +1,2 @@
+        entries.update(object_repr=REDACTED)
+        deleted = OutboundEmail.objects.filter(pk__in=mails).delete()[1]

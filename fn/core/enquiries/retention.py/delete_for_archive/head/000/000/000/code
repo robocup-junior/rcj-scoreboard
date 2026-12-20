@@ -1,0 +1,2 @@
+    # The replies are found through the enquiries' messages, so read them before those go.
+    mails = list(mails_to_delete(tournament).values_list("pk", flat=True))

@@ -1,0 +1,1 @@
+    return enquiries, deleted.get(OutboundEmail._meta.label, 0)

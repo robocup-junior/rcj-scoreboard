@@ -1,0 +1,21 @@
+{
+ "path": "core/enquiries/retention.py",
+ "blob": "36dcb7e7143310d7a511b2d1750a1dfc553950a9",
+ "s": 35,
+ "e": 41,
+ "sig": "def _addresses(people) -\u003e set[str]",
+ "lines": {
+  "0": {
+   "s": 36,
+   "e": 41
+  },
+  "0.0": {
+   "s": 36,
+   "e": 41
+  },
+  "0.0.0": {
+   "s": 36,
+   "e": 41
+  }
+ }
+}

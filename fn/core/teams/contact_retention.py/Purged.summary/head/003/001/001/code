@@ -1,0 +1,4 @@
+            said.append(
+                f"Deleted {self.mails} e-mail{pluralize(self.mails)} sent to volunteers who did"
+                ' not tick "Retain my data".'
+            )

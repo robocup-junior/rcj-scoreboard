@@ -1,0 +1,2 @@
+        # Connected after auditlog's own receiver, so the delete's entry exists already.
+        post_delete.connect(_mask_label, sender=model, dispatch_uid=f"audit_mask_label_{model}")

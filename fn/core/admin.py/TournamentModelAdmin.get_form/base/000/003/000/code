@@ -1,0 +1,4 @@
+            archive_help = (
+                "Archiving makes the tournament read-only. Deleting personal data is switched "
+                "off on this server (ARCHIVE_DELETES_DATA), so archiving deletes nothing."
+            )

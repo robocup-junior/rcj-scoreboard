@@ -1,0 +1,1 @@
+            outbound_email.record_event("error", status=OutboundEmail.Status.ERROR)

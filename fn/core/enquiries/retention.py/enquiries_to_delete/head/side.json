@@ -1,0 +1,21 @@
+{
+ "path": "core/enquiries/retention.py",
+ "blob": "36dcb7e7143310d7a511b2d1750a1dfc553950a9",
+ "s": 27,
+ "e": 32,
+ "sig": "def enquiries_to_delete(tournament)",
+ "lines": {
+  "0": {
+   "s": 29,
+   "e": 32
+  },
+  "0.0": {
+   "s": 29,
+   "e": 32
+  },
+  "0.0.0": {
+   "s": 29,
+   "e": 32
+  }
+ }
+}

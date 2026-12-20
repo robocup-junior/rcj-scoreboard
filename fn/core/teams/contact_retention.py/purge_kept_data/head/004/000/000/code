@@ -1,0 +1,7 @@
+    return Purged(
+        contacts,
+        *blanked,
+        follows=forget_followers(tournament),
+        enquiries=enquiries,
+        mails=mails,
+    )

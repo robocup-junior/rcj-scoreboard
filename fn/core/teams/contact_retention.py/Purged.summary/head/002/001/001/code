@@ -1,0 +1,4 @@
+            said.append(
+                f"Deleted the e-mail addresses of {self.follows}"
+                f" visitor{pluralize(self.follows)} who followed teams."
+            )

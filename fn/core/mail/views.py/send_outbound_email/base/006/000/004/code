@@ -1,0 +1,2 @@
+            connection.close()
+            _open_connection(connection)

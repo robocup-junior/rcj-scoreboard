@@ -1,0 +1,3 @@
+            outbound_email.reason = "The enquiry mailbox is no longer available."
+            outbound_email.status = OutboundEmail.Status.DROPPED
+            outbound_email.save(update_fields=["reason", "status"])

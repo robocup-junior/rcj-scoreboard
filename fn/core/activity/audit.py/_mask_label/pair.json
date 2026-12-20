@@ -1,0 +1,52 @@
+{
+ "file": "core/activity/audit.py",
+ "fn": "_mask_label",
+ "rule3": "fn",
+ "status": "new",
+ "fallbacks": [],
+ "ruleMisses": [],
+ "added": [
+  304,
+  305,
+  306,
+  307,
+  308,
+  309
+ ],
+ "deleted": [],
+ "hunks": [
+  {
+   "os": 57,
+   "oc": 0,
+   "ns": 58,
+   "nc": 1
+  },
+  {
+   "os": 282,
+   "oc": 1,
+   "ns": 283,
+   "nc": 6
+  },
+  {
+   "os": 283,
+   "oc": 0,
+   "ns": 290,
+   "nc": 4
+  },
+  {
+   "os": 288,
+   "oc": 0,
+   "ns": 299,
+   "nc": 11
+  }
+ ],
+ "h2b": {},
+ "p2b": {},
+ "aligned": [],
+ "stats": {
+  "calls": 2,
+  "cached": 1,
+  "frozen": 0,
+  "cost": 0.013923999999999999
+ }
+}

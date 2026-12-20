@@ -1,0 +1,3 @@
+    LogEntry.objects.filter(
+        content_type=ContentType.objects.get_for_model(sender), object_id=instance.pk
+    ).update(object_repr=REDACTED)

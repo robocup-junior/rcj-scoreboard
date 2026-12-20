@@ -1,0 +1,4 @@
+            said.append(
+                f"{self.mails} e-mail{pluralize(self.mails)} sent to volunteers without"
+                ' "Retain my data"'
+            )

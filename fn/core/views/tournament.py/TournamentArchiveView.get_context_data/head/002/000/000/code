@@ -1,0 +1,7 @@
+        ctx["archive_enquiries"] = enquiries = list(
+            enquiries_to_delete(self.tournament)
+            .annotate(message_count=Count("messages"))
+            .order_by("-last_message_at", "-id")
+        )
+        ctx["waiting_count"] = sum(e.awaits_staff and not e.is_done for e in enquiries)
+        ctx["mail_count"] = kept.mails

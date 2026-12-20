@@ -1,0 +1,1 @@
+post_delete.connect(_mask_label) if mask_label_on_delete

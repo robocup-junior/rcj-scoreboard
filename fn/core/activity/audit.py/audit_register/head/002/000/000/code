@@ -1,0 +1,2 @@
+    auditlog.register(model, **auditlog_kwargs)
+    _log_exact_links(model)

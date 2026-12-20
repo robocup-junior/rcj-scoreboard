@@ -1,0 +1,60 @@
+{
+ "path": "core/teams/contact_retention.py",
+ "blob": "f7542dabe5d6fdf251ba46abe1efe0b99cf65e80",
+ "s": 137,
+ "e": 149,
+ "sig": "def purge_kept_data(tournament, actor) -\u003e Purged",
+ "lines": {
+  "0": {
+   "s": 145,
+   "e": 146
+  },
+  "0.0": {
+   "s": 145,
+   "e": 146
+  },
+  "0.0.0": {
+   "s": 145,
+   "e": 146
+  },
+  "1": {
+   "s": 147,
+   "e": 147
+  },
+  "1.0": {
+   "s": 147,
+   "e": 147
+  },
+  "1.0.0": {
+   "s": 147,
+   "e": 147
+  },
+  "2": {
+   "s": 148,
+   "e": 148
+  },
+  "2.0": {
+   "s": 148,
+   "e": 148
+  },
+  "2.0.0": {
+   "s": 148,
+   "e": 148
+  },
+  "3": {
+   "s": 149,
+   "e": 149,
+   "deltaCode": "return Purged(contacts, *blanked, follo…"
+  },
+  "3.0": {
+   "s": 149,
+   "e": 149,
+   "deltaCode": "return Purged(contacts, *blanked, follo…"
+  },
+  "3.0.0": {
+   "s": 149,
+   "e": 149,
+   "deltaCode": "return Purged(contacts, *blanked, follo…"
+  }
+ }
+}

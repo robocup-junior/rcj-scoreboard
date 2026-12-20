@@ -1,0 +1,1 @@
+archive_help = warn if deletes_data() else no help

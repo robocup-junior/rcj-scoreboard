@@ -1,0 +1,92 @@
+{
+ "file": "core/enquiries/service.py",
+ "fn": "record_sent_reply",
+ "rule3": "fn",
+ "fallbacks": [],
+ "ruleMisses": [
+  "base s0: hides what changed inside a line: show row and sent_at; update_fields and sent_at; record_event and OutboundEmail (the old value, in place, e.g. as the argument it is)"
+ ],
+ "added": [
+  4,
+  211,
+  217,
+  218,
+  220,
+  221,
+  222,
+  223,
+  224,
+  225
+ ],
+ "deleted": [
+  4,
+  211,
+  212,
+  213,
+  219,
+  220
+ ],
+ "hunks": [
+  {
+   "os": 4,
+   "oc": 1,
+   "ns": 4,
+   "nc": 1
+  },
+  {
+   "os": 211,
+   "oc": 3,
+   "ns": 211,
+   "nc": 1
+  },
+  {
+   "os": 219,
+   "oc": 2,
+   "ns": 217,
+   "nc": 2
+  },
+  {
+   "os": 221,
+   "oc": 0,
+   "ns": 220,
+   "nc": 6
+  }
+ ],
+ "h2b": {
+  "208": 208,
+  "209": 209,
+  "210": 210,
+  "212": 214,
+  "213": 215,
+  "214": 216,
+  "215": 217,
+  "216": 218,
+  "219": 221,
+  "226": 222,
+  "227": 223,
+  "228": 224,
+  "229": 225,
+  "230": 226,
+  "231": 227,
+  "232": 228,
+  "233": 229,
+  "234": 230,
+  "235": 231,
+  "236": 232,
+  "237": 233,
+  "238": 234,
+  "239": 235,
+  "240": 236
+ },
+ "p2b": {
+  "217": 219,
+  "218": 220
+ },
+ "aligned": [],
+ "stats": {
+  "calls": 9,
+  "cached": 7,
+  "frozen": 0,
+  "cost": 0.15225
+ }
+}

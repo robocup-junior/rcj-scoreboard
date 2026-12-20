@@ -1,0 +1,3 @@
+            # Archiving can delete an enquiry reply during the SMTP call.
+            if outbound_email.kind != OutboundEmail.Kind.ENQUIRY:
+                raise

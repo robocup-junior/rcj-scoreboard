@@ -1,0 +1,186 @@
+{
+ "path": "core/enquiries/service.py",
+ "blob": "1de54ebea07f9ea7549376f75267cdad73b51363",
+ "s": 208,
+ "e": 240,
+ "sig": "@transaction.atomic def record_sent_reply(row) -\u003e None",
+ "lines": {
+  "0": {
+   "s": 211,
+   "e": 219,
+   "deltaCode": "enquiry = None…"
+  },
+  "0.0": {
+   "s": 211,
+   "e": 219,
+   "deltaCode": "enquiry = None…"
+  },
+  "0.0.0": {
+   "s": 211,
+   "e": 216
+  },
+  "0.0.1": {
+   "s": 217,
+   "e": 217,
+   "deltaCode": "enquiry = None"
+  },
+  "0.0.2": {
+   "s": 218,
+   "e": 218,
+   "deltaCode": "if message is not None:"
+  },
+  "0.0.3": {
+   "s": 219,
+   "e": 219
+  },
+  "1": {
+   "s": 220,
+   "e": 220,
+   "deltaCode": "row.sent_at = timezone.now()"
+  },
+  "1.0": {
+   "s": 220,
+   "e": 220,
+   "deltaCode": "row.sent_at = timezone.now()"
+  },
+  "1.0.0": {
+   "s": 220,
+   "e": 220,
+   "deltaCode": "row.sent_at = timezone.now()"
+  },
+  "2": {
+   "s": 221,
+   "e": 221,
+   "delta": [
+    "row.sent_at"
+   ]
+  },
+  "2.0": {
+   "s": 221,
+   "e": 221,
+   "delta": [
+    "row.sent_at"
+   ]
+  },
+  "2.0.0": {
+   "s": 221,
+   "e": 221,
+   "delta": [
+    "row.sent_at"
+   ]
+  },
+  "3": {
+   "s": 222,
+   "e": 224,
+   "delta": [
+    "OutboundEmail.Status.SENT"
+   ]
+  },
+  "3.0": {
+   "s": 222,
+   "e": 223,
+   "deltaCode": "row.status = OutboundEmail.Status.SENT"
+  },
+  "3.0.0": {
+   "s": 222,
+   "e": 223,
+   "deltaCode": "row.status = OutboundEmail.Status.SENT"
+  },
+  "3.1": {
+   "s": 224,
+   "e": 224,
+   "deltaCode": "return"
+  },
+  "3.1.0": {
+   "s": 224,
+   "e": 224,
+   "deltaCode": "return"
+  },
+  "4": {
+   "s": 225,
+   "e": 225,
+   "delta": [
+    "status"
+   ]
+  },
+  "4.0": {
+   "s": 225,
+   "e": 225,
+   "delta": [
+    "status"
+   ]
+  },
+  "4.0.0": {
+   "s": 225,
+   "e": 225,
+   "delta": [
+    "status"
+   ]
+  },
+  "5": {
+   "s": 226,
+   "e": 234
+  },
+  "5.0": {
+   "s": 226,
+   "e": 234,
+   "fixed": true
+  },
+  "5.0.0": {
+   "s": 226,
+   "e": 227
+  },
+  "5.0.1": {
+   "s": 228,
+   "e": 229
+  },
+  "5.0.2": {
+   "s": 230,
+   "e": 234
+  },
+  "6": {
+   "s": 235,
+   "e": 240,
+   "fixed": true
+  },
+  "6.0": {
+   "s": 235,
+   "e": 235,
+   "fixed": true
+  },
+  "6.0.0": {
+   "s": 235,
+   "e": 235
+  },
+  "6.1": {
+   "s": 236,
+   "e": 239,
+   "fixed": true
+  },
+  "6.1.0": {
+   "s": 236,
+   "e": 236
+  },
+  "6.1.1": {
+   "s": 237,
+   "e": 237
+  },
+  "6.1.2": {
+   "s": 238,
+   "e": 238
+  },
+  "6.1.3": {
+   "s": 239,
+   "e": 239
+  },
+  "6.2": {
+   "s": 240,
+   "e": 240,
+   "fixed": true
+  },
+  "6.2.0": {
+   "s": 240,
+   "e": 240
+  }
+ }
+}

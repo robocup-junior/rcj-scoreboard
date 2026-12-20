@@ -1,0 +1,4 @@
+            said.append(
+                f"{self.enquiries} enquir{pluralize(self.enquiries, 'y,ies')} from volunteers"
+                ' without "Retain my data"'
+            )

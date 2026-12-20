@@ -1,0 +1,4 @@
+            said.append(
+                f"Deleted {self.enquiries} enquir{pluralize(self.enquiries, 'y,ies')} from"
+                ' volunteers who did not tick "Retain my data".'
+            )

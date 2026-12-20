@@ -1,0 +1,3 @@
+    row.sent_at = timezone.now()
+    row.save(update_fields=["sent_at"])
+    row.record_event("sent", status=OutboundEmail.Status.SENT)

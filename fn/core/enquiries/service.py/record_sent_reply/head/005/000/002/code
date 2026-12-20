@@ -1,0 +1,5 @@
+    if newer.filter(
+        Q(kind=EnquiryMessage.Kind.INBOUND)
+        | Q(kind=EnquiryMessage.Kind.REPLY, outbound__sent_at__isnull=False)
+    ).exists():
+        return

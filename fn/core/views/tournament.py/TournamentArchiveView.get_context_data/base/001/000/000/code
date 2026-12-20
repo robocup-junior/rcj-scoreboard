@@ -1,0 +1,3 @@
+        ctx["blank_count"] = kept.people
+        ctx["draft_count"] = kept.drafts
+        ctx["proof_count"] = kept.proofs

@@ -1,0 +1,81 @@
+{
+ "path": "core/teams/contact_retention.py",
+ "blob": "dcedbdf67a4d73411ed46bfa2d7d516b6750166f",
+ "s": 163,
+ "e": 184,
+ "sig": "def purge_kept_data(tournament, actor) -\u003e Purged",
+ "lines": {
+  "0": {
+   "s": 172,
+   "e": 173,
+   "fixed": true
+  },
+  "0.0": {
+   "s": 172,
+   "e": 173,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 172,
+   "e": 173
+  },
+  "1": {
+   "s": 174,
+   "e": 174,
+   "fixed": true
+  },
+  "1.0": {
+   "s": 174,
+   "e": 174,
+   "fixed": true
+  },
+  "1.0.0": {
+   "s": 174,
+   "e": 174
+  },
+  "2": {
+   "s": 175,
+   "e": 176,
+   "deltaCode": "enquiries, mails = delete_for_archive(t…"
+  },
+  "2.0": {
+   "s": 175,
+   "e": 176,
+   "deltaCode": "enquiries, mails = delete_for_archive(t…"
+  },
+  "2.0.0": {
+   "s": 175,
+   "e": 176,
+   "deltaCode": "enquiries, mails = delete_for_archive(t…"
+  },
+  "3": {
+   "s": 177,
+   "e": 177,
+   "fixed": true
+  },
+  "3.0": {
+   "s": 177,
+   "e": 177,
+   "fixed": true
+  },
+  "3.0.0": {
+   "s": 177,
+   "e": 177
+  },
+  "4": {
+   "s": 178,
+   "e": 184,
+   "deltaCode": "return Purged(…"
+  },
+  "4.0": {
+   "s": 178,
+   "e": 184,
+   "deltaCode": "return Purged(…"
+  },
+  "4.0.0": {
+   "s": 178,
+   "e": 184,
+   "deltaCode": "return Purged(…"
+  }
+ }
+}

@@ -1,0 +1,1 @@
+except _SEND_ERRORS exc: send failure, NotUpdated

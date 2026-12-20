@@ -1,0 +1,1 @@
+redact object_repr of LogEntry for instance

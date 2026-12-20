@@ -1,0 +1,4 @@
+            said.append(
+                "the Discord handles and phone numbers of"
+                f" {self.contacts} team contact{pluralize(self.contacts)}"
+            )

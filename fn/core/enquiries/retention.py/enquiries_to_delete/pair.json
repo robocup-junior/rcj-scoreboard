@@ -1,0 +1,27 @@
+{
+ "file": "core/enquiries/retention.py",
+ "fn": "enquiries_to_delete",
+ "rule3": "fn",
+ "status": "new",
+ "fallbacks": [],
+ "ruleMisses": [],
+ "added": [
+  27,
+  28,
+  29,
+  30,
+  31,
+  32
+ ],
+ "deleted": [],
+ "hunks": [],
+ "h2b": {},
+ "p2b": {},
+ "aligned": [],
+ "stats": {
+  "calls": 2,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.020126
+ }
+}

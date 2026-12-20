@@ -1,0 +1,2 @@
+    # Messages are inserted under the tournament lock. IDs order even simultaneous messages.
+    newer = enquiry.messages.filter(pk__gt=message.pk)

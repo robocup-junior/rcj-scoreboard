@@ -1,0 +1,2 @@
+    if enquiry is None:
+        return

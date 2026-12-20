@@ -1,0 +1,1 @@
+connect _mask_label to post_delete for model

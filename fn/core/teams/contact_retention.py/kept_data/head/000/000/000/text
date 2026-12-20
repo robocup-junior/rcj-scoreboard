@@ -1,0 +1,1 @@
+return Purged(enquiries_to_delete, mails_to_delete)

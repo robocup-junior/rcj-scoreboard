@@ -1,0 +1,78 @@
+{
+ "path": "core/views/tournament.py",
+ "blob": "7e17d60596d3e07092d866eadf6bb70ec2f6b1e2",
+ "s": 694,
+ "e": 709,
+ "sig": "def TournamentArchiveView.get_context_data(self, **kwargs)",
+ "lines": {
+  "0": {
+   "s": 695,
+   "e": 698,
+   "fixed": true
+  },
+  "0.0": {
+   "s": 695,
+   "e": 698,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 695,
+   "e": 698
+  },
+  "1": {
+   "s": 699,
+   "e": 701,
+   "fixed": true
+  },
+  "1.0": {
+   "s": 699,
+   "e": 701,
+   "fixed": true
+  },
+  "1.0.0": {
+   "s": 699,
+   "e": 701
+  },
+  "2": {
+   "s": 702,
+   "e": 708,
+   "delta": [
+    "kept.mails",
+    "e.is_done",
+    "e.awaits_staff"
+   ]
+  },
+  "2.0": {
+   "s": 702,
+   "e": 708,
+   "delta": [
+    "kept.mails",
+    "e.is_done",
+    "e.awaits_staff"
+   ]
+  },
+  "2.0.0": {
+   "s": 702,
+   "e": 708,
+   "delta": [
+    "kept.mails",
+    "e.is_done",
+    "e.awaits_staff"
+   ]
+  },
+  "3": {
+   "s": 709,
+   "e": 709,
+   "fixed": true
+  },
+  "3.0": {
+   "s": 709,
+   "e": 709,
+   "fixed": true
+  },
+  "3.0.0": {
+   "s": 709,
+   "e": 709
+  }
+ }
+}

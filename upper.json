@@ -1,0 +1,622 @@
+{
+  "version": "upper-v1",
+  "prompts": "d1287f21bd39",
+  "pr": [
+    {
+      "src": "PR title",
+      "text": "feat(enquiries): archiving deletes unretained volunteers' enquiries after listing them"
+    }
+  ],
+  "intro": "with `ARCHIVE_DELETES_DATA` on, archiving deletes the enquiries and volunteer e-mails of volunteers who did not tick \"Retain my data\", after the archive page lists them.",
+  "sources": [
+    {
+      "id": "S1",
+      "name": "PR title",
+      "text": "feat(enquiries): archiving deletes unretained volunteers' enquiries after listing them"
+    },
+    {
+      "id": "S2",
+      "name": "PR description",
+      "text": "## Summary\n\nWith `ARCHIVE_DELETES_DATA` on, archiving a tournament now deletes the enquiries of volunteers who did not tick \"Retain my data\", and the e-mails sent to them. The archive page lists those enquiries first. With the switch off, archiving deletes none of them, and the page counts them in what archiving keeps; \"Delete kept data\" deletes them later.\n\nThis branch is based on `feat/archive-delete-switch` (see #753) and merges it in.\n\n```diff\n archive_tournament, TournamentModelAdmin.save_model      (tournament row lock held)\n   drop_queued_mail\n   purge_kept_data                                        nothing while the switch is off\n     purge_unconsented_messaging\n+    delete_for_archive                                   core/enquiries/retention.py\n+      enquiries_to_delete → delete                       linked to a volunteer without the tick\n+      mails_to_delete → delete                           their volunteer mail and the replies to their enquiries\n+      activity log entries of those e-mails → subject and address \"[redacted]\"\n     blank_unretained_people                              blank the volunteers, delete unsent drafts and proofs of travel\n     forget_followers\n TournamentArchiveDeleteKeptView (\"Delete kept data\")\n   purge_kept_data                                        the same path\n```\n\nWhat gets deleted:\n\n- An enquiry linked to a volunteer (`Enquiry.person`) who did not tick the box. An enquiry with no volunteer linked stays.\n- The e-mails the volunteer mail log lists to that volunteer's application address or account address, unless a volunteer who ticked the box uses the same address. Also the replies to the deleted enquiries.\n- An enquiry still waiting for an answer is deleted too. The page marks and counts it, and archiving still works.\n\nThe deletion runs before the volunteers are blanked, because the e-mails are found by the addresses the blanking clears.\n\nWhen archiving deletes, the archive page gets two sentences and a box that scrolls: last message, sender, subject (links to the enquiry), status, number of messages. The e-mails show as a count only. The box takes keyboard focus (`tabindex=\"0\"`, `role=\"region\"`), and its header row stays in place while it scrolls. With the switch off, the \"archiving deletes nothing\" sentence adds \"N enquiries from volunteers without \"Retain my data\"\" and the e-mail count to what it keeps, and \"Delete kept data\" on the archived tournament lists the same counts. The Django admin help text names the enquiries and e-mails.\n\nThe activity log keeps its entries. While the switch is on, a deleted enquiry's entries show \"[redacted]\" where they showed the subject (new `audit_register(..., mask_label_on_delete=True)`). A deleted e-mail's entries lose the subject and the address. An e-mail dropped by hand logs its address in the entry's changes; that address is masked too. With the switch off, no entry is rewritten. `Enquiry.__str__` does not change.\n\n`deliver_reply` sends after the lock is released, so an archive can delete the reply's row and the enquiry while the e-mail goes out. Before, the enquiry page then failed with a 500. Now it catches `OutboundEmail.NotUpdated` and the missing enquiry.\n\n`docs/data-protection.md` describes the deletion under Enquiries and under Archive, and lists it among the deletions the switch holds back.\n\n## Evidence\n\nScreenshots, in the working copy:\n\n- `.p9q/impl/shots/archive/01-archive-confirm-enquiries.png`: the switch on, four enquiries from two volunteers, one of them waiting for an answer, and six e-mails.\n- `.p9q/impl/shots/archive/02-archive-confirm-switched-off.png`: the switch off, the same data in what archiving keeps.\n\nNew tests:\n\n```text\ncore/tests/test_archive_enquiries.py (the module switches deleting on)\n  the archive page lists what it deletes and marks who waits\n  archiving deletes them, their messages and the mail sent to the volunteer\n  the log keeps its entries without the subject or the address\n  a deleted enquiry"
+    },
+    {
+      "id": "S3",
+      "name": "commit c908745",
+      "text": "fix(enquiries): handle replies deleted during delivery\n\nLock the enquiry before its mail, in the same order as archiving. If the archive already removed the reply, leave it deleted whether or not the mail server accepted it."
+    },
+    {
+      "id": "S4",
+      "name": "commit ccf4400",
+      "text": "feat(enquiries): delete volunteers' enquiries only with ARCHIVE_DELETES_DATA on\n\nThe enquiry and mail deletion now runs from purge_kept_data, so the\narchive with the switch on and \"Delete kept data\" both cover it. The\nlog masking of a deleted enquiry's subject runs only with the switch\non. With it off, the archive page counts the enquiries and e-mails in\nwhat archiving keeps.\n\nRefs #692"
+    },
+    {
+      "id": "S5",
+      "name": "commit 5184d80",
+      "text": "feat(enquiries): archiving deletes unretained volunteers' enquiries after listing them\n\n- Archiving deletes the enquiries linked to a volunteer who did not tick\n  \"Retain my data\", the replies to them and the volunteer mail sent to that\n  volunteer's addresses (core/enquiries/retention.py, one entry point:\n  delete_for_archive, called from blank_unretained_people).\n- The archive page lists those enquiries in a scroll box, marks the ones\n  still waiting for an answer and counts the e-mails.\n- The activity log keeps its entries about them, with the label and the\n  address masked.\n- deliver_reply copes with an archive deleting the enquiry while the reply\n  is being sent.\n- Archiving in the Django admin also drops queued notifications, like the\n  Archive page.\n\nRefs #692\nRefs #690"
+    },
+    {
+      "id": "S6",
+      "name": "comment added in delete_for_archive",
+      "text": "The replies are found through the enquiries' messages, so read them before those go.",
+      "fn": "core/enquiries/retention.py\u0000delete_for_archive"
+    },
+    {
+      "id": "S7",
+      "name": "comment added in purge_kept_data",
+      "text": "Before the blanking: the mail is found by the addresses that it clears.",
+      "fn": "core/teams/contact_retention.py\u0000purge_kept_data"
+    },
+    {
+      "id": "S8",
+      "name": "comment added in audit_register",
+      "text": "Connected after auditlog's own receiver, so the delete's entry exists already.",
+      "fn": "core/activity/audit.py\u0000audit_register"
+    },
+    {
+      "id": "S9",
+      "name": "comment added in record_sent_reply",
+      "text": "Archive deletes enquiries before their mail. Lock in that order after SMTP returns.",
+      "fn": "core/enquiries/service.py\u0000record_sent_reply"
+    },
+    {
+      "id": "S10",
+      "name": "comment added in record_sent_reply",
+      "text": "The archive deleted the mail during delivery. Don't recreate it.",
+      "fn": "core/enquiries/service.py\u0000record_sent_reply"
+    },
+    {
+      "id": "S11",
+      "name": "comment added in enquiries_to_delete",
+      "text": "Without person__isnull the outer join matches the enquiries of no volunteer too.",
+      "fn": "core/enquiries/retention.py\u0000enquiries_to_delete"
+    },
+    {
+      "id": "S12",
+      "name": "comment added in send_outbound_email",
+      "text": "Archiving can delete an enquiry reply during the SMTP call.",
+      "fn": "core/mail/views.py\u0000send_outbound_email"
+    }
+  ],
+  "fns": [
+    {
+      "id": "F1",
+      "file": "core/enquiries/retention.py",
+      "fn": "delete_for_archive",
+      "status": "new"
+    },
+    {
+      "id": "F2",
+      "file": "core/enquiries/retention.py",
+      "fn": "mails_to_delete",
+      "status": "new"
+    },
+    {
+      "id": "F3",
+      "file": "core/teams/contact_retention.py",
+      "fn": "purge_kept_data"
+    },
+    {
+      "id": "F4",
+      "file": "core/activity/audit.py",
+      "fn": "audit_register"
+    },
+    {
+      "id": "F5",
+      "file": "core/enquiries/service.py",
+      "fn": "record_sent_reply"
+    },
+    {
+      "id": "F6",
+      "file": "core/teams/contact_retention.py",
+      "fn": "Purged.listing"
+    },
+    {
+      "id": "F7",
+      "file": "core/teams/contact_retention.py",
+      "fn": "Purged.summary"
+    },
+    {
+      "id": "F8",
+      "file": "core/enquiries/retention.py",
+      "fn": "_addresses",
+      "status": "new"
+    },
+    {
+      "id": "F9",
+      "file": "core/views/tournament.py",
+      "fn": "TournamentArchiveView.get_context_data"
+    },
+    {
+      "id": "F10",
+      "file": "core/activity/audit.py",
+      "fn": "_mask_label",
+      "status": "new"
+    },
+    {
+      "id": "F11",
+      "file": "core/admin.py",
+      "fn": "TournamentModelAdmin.get_form"
+    },
+    {
+      "id": "F12",
+      "file": "core/enquiries/retention.py",
+      "fn": "enquiries_to_delete",
+      "status": "new"
+    },
+    {
+      "id": "F13",
+      "file": "core/mail/views.py",
+      "fn": "send_outbound_email"
+    },
+    {
+      "id": "F14",
+      "file": "core/teams/contact_retention.py",
+      "fn": "kept_data"
+    }
+  ],
+  "misses": [
+    "`record_event(\"error\", …)` is not in the code",
+    "no citation: \"In short: with `ARCHIVE_DELETES_DATA` on, archiving deletes the enquir\" — end it with the level-1 entries, diff lines or sources it rests on",
+    "the quote \"row already deleted\" is not word for word in the sources or the code"
+  ],
+  "kind": "summary",
+  "summary": {
+    "intro": {
+      "kind": "text",
+      "text": "with `ARCHIVE_DELETES_DATA` on, archiving deletes the enquiries and volunteer e-mails of volunteers who did not tick \"Retain my data\", after the archive page lists them.",
+      "cites": [
+        {
+          "fn": "F3",
+          "entry": 2
+        },
+        {
+          "source": "S1"
+        }
+      ]
+    },
+    "sections": [
+      {
+        "kind": "theme",
+        "heading": "Archiving deletes unretained volunteers' enquiries and their mail",
+        "lines": [
+          {
+            "kind": "before",
+            "text": "`purge_kept_data` purged contacts, blanked volunteers and forgot followers. It never touched enquiries or e-mails.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 4
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "the new `delete_for_archive` runs from `purge_kept_data`, before the volunteers are blanked. The code comment gives the reason: \"Before the blanking: the mail is found by the addresses that it clears.\" The archive and \"Delete kept data\" both go through `purge_kept_data`.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 2
+              },
+              {
+                "source": "S7"
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "An enquiry is deleted when `Enquiry.person` is set and that person has no `retain_data_at`. A code comment explains why the `person__isnull` check is there: \"Without person__isnull the outer join matches the enquiries of no volunteer too.\"",
+            "cites": [
+              {
+                "fn": "F12",
+                "entry": 0
+              },
+              {
+                "source": "S11"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`mails_to_delete` collects the addresses (application and account, lowercased) of volunteers without the tick. It subtracts the addresses used by volunteers with the tick. It then selects the volunteer mail log entries to those addresses, plus the replies to the doomed enquiries.",
+            "cites": [
+              {
+                "fn": "F8",
+                "entry": 0
+              },
+              {
+                "fn": "F2",
+                "entry": 0
+              },
+              {
+                "fn": "F2",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`delete_for_archive` reads the mail ids first, because \"The replies are found through the enquiries' messages, so read them before those go.\" It then deletes the enquiries and the mails inside an `audit_context` tagged `archive_purge`, and returns both counts.",
+            "cites": [
+              {
+                "source": "S6"
+              },
+              {
+                "fn": "F1",
+                "entry": 0
+              },
+              {
+                "fn": "F1",
+                "entry": 1
+              },
+              {
+                "fn": "F1",
+                "entry": 2
+              },
+              {
+                "fn": "F1",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`Purged` has two new fields, `enquiries` and `mails`. They feed the `listing` text and the `summary` text, which is shown after archiving. `kept_data` fills them from the two selectors, so the page can count them.",
+            "cites": [
+              {
+                "fn": "F6",
+                "entry": 1
+              },
+              {
+                "fn": "F7",
+                "entry": 3
+              },
+              {
+                "fn": "F14",
+                "entry": 0
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "With the switch off, `purge_kept_data` still returns `Purged()` at once. The archive page then counts these items among what archiving keeps.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 0
+              },
+              {
+                "source": "S4"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The archive page lists what will be deleted",
+        "lines": [
+          {
+            "kind": "before",
+            "text": "the archive context set `blank_count`, `draft_count` and `proof_count`, and had no enquiry list.",
+            "cites": [
+              {
+                "fn": "F9",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "`get_context_data` adds `archive_enquiries`, each with a `message_count`, ordered by last message. It also adds `waiting_count` and `mail_count`. An enquiry counts as waiting when `awaits_staff` is true and `is_done` is false.",
+            "cites": [
+              {
+                "fn": "F9",
+                "entry": 2
+              },
+              {
+                "fn": "F9",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The template shows two sentences and a scrolling box. The box has columns for last message, sender, subject (a link to the enquiry), status and message count. It marks waiting enquiries with \"waits for an answer\". The box is focusable through `tabindex=\"0\"` and `role=\"region\"`. New CSS gives the box a maximum height and a sticky header row.",
+            "cites": [
+              {
+                "path": "templates/tournament/archive_confirm.html",
+                "start": 61,
+                "end": 108
+              },
+              {
+                "path": "templates/tournament/archive_confirm.html",
+                "start": 61,
+                "end": 108
+              },
+              {
+                "path": "static/css/rcj-components.css",
+                "start": 101,
+                "end": 114
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The Django admin help text for archiving now names the enquiries and the e-mails sent to them.",
+            "cites": [
+              {
+                "fn": "F11",
+                "entry": 0
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The activity log keeps its entries but loses the subject and address",
+        "lines": [
+          {
+            "kind": "before",
+            "text": "`audit_register` had no way to mask an object's label when the object was deleted.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 0
+              },
+              {
+                "fn": "F4",
+                "entry": 1
+              },
+              {
+                "fn": "F4",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "`audit_register` takes `mask_label_on_delete`. When it is set, it connects a `post_delete` receiver. The code notes that the receiver is \"Connected after auditlog's own receiver, so the delete's entry exists already.\" The receiver `_mask_label` does nothing while the switch is off. Otherwise it sets `object_repr` to `REDACTED` on every entry for the deleted row. The `Enquiry` model registration turns this option on.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 3
+              },
+              {
+                "source": "S8"
+              },
+              {
+                "fn": "F10",
+                "entry": 0
+              },
+              {
+                "fn": "F10",
+                "entry": 1
+              },
+              {
+                "path": "core/models/__init__.py",
+                "start": 243,
+                "end": 247
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "For deleted e-mails, `delete_for_archive` rewrites each logged `to_email` change through `redact_for_audit`. It also sets `object_repr` to `REDACTED` on all entries for those e-mails.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 2
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "A reply sent during an archive no longer breaks the enquiry page",
+        "lines": [
+          {
+            "kind": "before",
+            "text": "`record_sent_reply` saved `sent_at` on the e-mail row first, and only then looked for the reply message. The PR description says that when an archive deleted the rows, \"Before, the enquiry page then failed with a 500.\"",
+            "cites": [
+              {
+                "fn": "F5",
+                "entry": 0
+              },
+              {
+                "fn": "F5",
+                "entry": 1
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "`record_sent_reply` locks the enquiry before touching the mail, the same order as archiving. It then updates `sent_at` with a queryset `update`. If no row matched, it returns without recreating the mail. The commit message states the rule: \"If the archive already removed the reply, leave it deleted whether or not the mail server accepted it.\"",
+            "cites": [
+              {
+                "fn": "F5",
+                "entry": 1
+              },
+              {
+                "source": "S9"
+              },
+              {
+                "fn": "F5",
+                "entry": 1
+              },
+              {
+                "source": "S10"
+              },
+              {
+                "source": "S3"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "On a send error, `send_outbound_email` now catches `OutboundEmail.NotUpdated` when it records the error event with `record_event`. It re-raises unless the mail is of kind `ENQUIRY`.",
+            "cites": [
+              {
+                "fn": "F13",
+                "entry": 6
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "review",
+        "heading": "Review points",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "`delete_for_archive` runs several writes on `LogEntry` inside one `audit_context`: a per-entry `update` of `changes`, then a bulk `update` of `object_repr`. Check that the entries of the deleted mails are all covered.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`mails_to_delete` matches by lowercased address and skips addresses shared with a volunteer who ticked the box. Check this against the test scene, where Kim's account address is also an unretained record's application address.",
+            "cites": [
+              {
+                "fn": "F8",
+                "entry": 0
+              },
+              {
+                "fn": "F2",
+                "entry": 0
+              },
+              {
+                "path": "core/tests/test_archive_enquiries.py",
+                "start": 62,
+                "end": 110
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`_mask_label` relies on connection order after auditlog's own receiver. Check that the `dispatch_uid` and the ordering hold wherever `audit_register` is called.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 3
+              },
+              {
+                "fn": "F10",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "In `record_sent_reply`, the branch taken when the mail row is already gone sets `row.status` in memory but does not save it. Check that callers do not rely on a stored status.",
+            "cites": [
+              {
+                "fn": "F5",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`send_outbound_email` swallows `NotUpdated` only for `Kind.ENQUIRY`. Confirm that every other kind should still raise.",
+            "cites": [
+              {
+                "fn": "F13",
+                "entry": 6
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "other",
+        "heading": "Other changes",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "`docs/data-protection.md` describes the deletion under Enquiries and Archive, and lists it among the deletions the switch holds back.",
+            "cites": [
+              {
+                "path": "docs/data-protection.md",
+                "start": 10,
+                "end": 14
+              },
+              {
+                "path": "docs/data-protection.md",
+                "start": 202,
+                "end": 212
+              },
+              {
+                "path": "docs/data-protection.md",
+                "start": 249,
+                "end": 267
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The module docstring of `core/retention_switch.py` now mentions the masking of a deleted enquiry's subject.",
+            "cites": [
+              {
+                "path": "core/retention_switch.py",
+                "start": 3,
+                "end": 8
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The module docstring in `core/enquiries/service.py` now says an archive may delete the enquiry during `deliver_reply`.",
+            "cites": [
+              {
+                "path": "core/enquiries/service.py",
+                "start": 2,
+                "end": 6
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The new `core/tests/test_archive_enquiries.py` covers the page listing, archiving, log masking, the switch off, the Django admin and an archive during reply delivery.",
+            "cites": [
+              {
+                "path": "core/tests/test_archive_enquiries.py",
+                "start": 1,
+                "end": 315
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The new browser test `tests/browser/test_archive_enquiries.py` checks that the list scrolls and that keyboard focus reaches it.",
+            "cites": [
+              {
+                "path": "tests/browser/test_archive_enquiries.py",
+                "start": 1,
+                "end": 51
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "stats": {
+    "calls": 2,
+    "cached": 0,
+    "frozen": 0,
+    "cost": 0.254366
+  }
+}

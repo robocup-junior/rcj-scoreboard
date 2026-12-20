@@ -1,0 +1,3 @@
+            said.append(
+                f"Deleted the proof of travel of {self.proofs} volunteer{pluralize(self.proofs)}."
+            )

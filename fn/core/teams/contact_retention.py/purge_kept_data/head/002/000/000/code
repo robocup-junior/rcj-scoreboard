@@ -1,0 +1,2 @@
+    # Before the blanking: the mail is found by the addresses that it clears.
+    enquiries, mails = delete_for_archive(tournament, actor)

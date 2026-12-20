@@ -1,0 +1,4 @@
+            said.append(
+                f"the e-mail addresses of {self.follows} visitor{pluralize(self.follows)}"
+                " who follow teams"
+            )

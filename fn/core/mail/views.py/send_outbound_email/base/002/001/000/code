@@ -1,0 +1,4 @@
+        # Test mode: nothing is delivered. The row ends as sent, with the reason in words.
+        outbound_email.reason = TEST_MODE_REASON
+        outbound_email.save(update_fields=["reason"])
+        _record_sent(outbound_email)

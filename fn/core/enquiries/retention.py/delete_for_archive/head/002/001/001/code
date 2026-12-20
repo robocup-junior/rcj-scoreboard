@@ -1,0 +1,5 @@
+            changes = {
+                **entry.changes,
+                "to_email": [redact_for_audit(v) for v in entry.changes["to_email"]],
+            }
+            LogEntry.objects.filter(pk=entry.pk).update(changes=changes)

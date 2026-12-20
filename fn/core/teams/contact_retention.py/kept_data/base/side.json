@@ -1,0 +1,21 @@
+{
+ "path": "core/teams/contact_retention.py",
+ "blob": "f7542dabe5d6fdf251ba46abe1efe0b99cf65e80",
+ "s": 126,
+ "e": 134,
+ "sig": "def kept_data(tournament) -\u003e Purged",
+ "lines": {
+  "0": {
+   "s": 128,
+   "e": 134
+  },
+  "0.0": {
+   "s": 128,
+   "e": 134
+  },
+  "0.0.0": {
+   "s": 128,
+   "e": 134
+  }
+ }
+}

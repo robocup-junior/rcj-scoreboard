@@ -1,0 +1,5 @@
+    message = (
+        EnquiryMessage.objects.filter(outbound=row, kind=EnquiryMessage.Kind.REPLY)
+        .only("enquiry_id")
+        .first()
+    )

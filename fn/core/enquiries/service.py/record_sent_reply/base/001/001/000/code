@@ -1,0 +1,2 @@
+    if message is None:
+        return  # the enquiry was deleted during the send

@@ -1,0 +1,1 @@
+catch _SEND_ERRORS exc: send failure handling, connection.close, send_outbound_email

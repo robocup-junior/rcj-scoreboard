@@ -1,0 +1,51 @@
+{
+ "file": "core/views/tournament.py",
+ "fn": "TournamentArchiveView.get_context_data",
+ "rule3": "fn",
+ "fallbacks": [],
+ "ruleMisses": [],
+ "added": [
+  21,
+  702,
+  703,
+  704,
+  705,
+  706,
+  707,
+  708
+ ],
+ "deleted": [],
+ "hunks": [
+  {
+   "os": 20,
+   "oc": 0,
+   "ns": 21,
+   "nc": 1
+  },
+  {
+   "os": 700,
+   "oc": 0,
+   "ns": 702,
+   "nc": 7
+  }
+ ],
+ "h2b": {
+  "694": 693,
+  "695": 694,
+  "696": 695,
+  "697": 696,
+  "698": 697,
+  "699": 698,
+  "700": 699,
+  "701": 700,
+  "709": 701
+ },
+ "p2b": {},
+ "aligned": [],
+ "stats": {
+  "calls": 4,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.041277999999999995
+ }
+}

@@ -1,0 +1,6 @@
+    return {
+        address.lower()
+        for row in people.values_list("email", "user__email")
+        for address in row
+        if address
+    }

@@ -1,0 +1,6 @@
+    # Archive deletes enquiries before their mail. Lock in that order after SMTP returns.
+    message = (
+        EnquiryMessage.objects.filter(outbound=row, kind=EnquiryMessage.Kind.REPLY)
+        .only("enquiry_id")
+        .first()
+    )

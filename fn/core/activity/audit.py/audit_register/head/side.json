@@ -1,0 +1,91 @@
+{
+ "path": "core/activity/audit.py",
+ "blob": "0ea5975219e86b8a5b7a7e3759e26d40928c9647",
+ "s": 282,
+ "e": 301,
+ "sig": "def audit_register(model, *, tournament, unscoped_rows, mask_label_on_delete, **auditlog_kwargs) -\u003e None",
+ "lines": {
+  "0": {
+   "s": 294,
+   "e": 294,
+   "fixed": true
+  },
+  "0.0": {
+   "s": 294,
+   "e": 294,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 294,
+   "e": 294
+  },
+  "1": {
+   "s": 295,
+   "e": 296,
+   "fixed": true
+  },
+  "1.0": {
+   "s": 295,
+   "e": 295,
+   "fixed": true
+  },
+  "1.0.0": {
+   "s": 295,
+   "e": 295
+  },
+  "1.1": {
+   "s": 296,
+   "e": 296,
+   "fixed": true
+  },
+  "1.1.0": {
+   "s": 296,
+   "e": 296
+  },
+  "2": {
+   "s": 297,
+   "e": 298,
+   "fixed": true
+  },
+  "2.0": {
+   "s": 297,
+   "e": 298,
+   "fixed": true
+  },
+  "2.0.0": {
+   "s": 297,
+   "e": 298
+  },
+  "3": {
+   "s": 299,
+   "e": 301,
+   "delta": [
+    "sender",
+    "model",
+    "dispatch_uid"
+   ]
+  },
+  "3.0": {
+   "s": 299,
+   "e": 301,
+   "delta": [
+    "sender",
+    "model",
+    "dispatch_uid"
+   ]
+  },
+  "3.0.0": {
+   "s": 299,
+   "e": 299,
+   "deltaCode": "if mask_label_on_delete:"
+  },
+  "3.0.1": {
+   "s": 300,
+   "e": 301,
+   "delta": [
+    "sender",
+    "dispatch_uid"
+   ]
+  }
+ }
+}
