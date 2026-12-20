@@ -134,7 +134,7 @@
             {% picklist "moment" moments selected=add.moment|default:moments.0.0 single=True submit=False label="When" id="add-moment-"|add:abbrev %}
             {% if add %}{% picklist "checklist" block.options selected=add.checklist single=True submit=False label="Checklist of the new point" id="add-checklist-"|add:abbrev %}{% else %}{% picklist "checklist" block.options selected=block.default_checklist single=True submit=False label="Checklist of the new point" id="add-checklist-"|add:abbrev %}{% endif %}
             {% endwith %}
-            {% if add.warning %}<input type="hidden" name="confirm" value="1">{% endif %}
+            {% if add.warning %}<input type="hidden" name="confirm" value="{{ add.warned }}">{% endif %}
             <button type="submit" class="btn btn-primary btn-sm">Add</button>
             <a class="btn btn-outline-secondary btn-sm" href="{{ page_url }}">Cancel</a>
             {% if add.error %}<span class="text-danger small align-self-center" role="alert" data-add-error>{{ add.error }}</span>{% endif %}

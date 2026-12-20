@@ -166,9 +166,31 @@ def test_another_sports_checklist_is_saved_only_after_the_host_confirms(
     assert point.checklist == infrared
     assert not sir.inspection_points.filter(name="After repairs").exists()
 
-    assert host_client.post(url, {**data, "confirm": "1"}).status_code == 302
+    confirm = "1" if action == "set_checklist" else str(line.pk)  # the add row names it
+    assert host_client.post(url, {**data, "confirm": confirm}).status_code == 302
     if action == "set_checklist":
         point.refresh_from_db()
         assert point.checklist == line
     else:
         assert sir.inspection_points.get(name="After repairs").checklist == line
+
+
+def test_picking_another_checklist_after_the_add_rows_warning_asks_again(host_client, tournament):
+    """The add row's confirm covers the checklist it warned about, not one picked after it."""
+    sir = LeagueFactory(
+        tournament=tournament, abbrev="SIR", name="Soccer Infrared", league_type="soccer"
+    )
+    LeagueInspectionFactory(league=sir, mode=None)
+    line = seed_checklist(tournament, "rescue_line", "Line rules")
+    maze = seed_checklist(tournament, "rescue_maze", "Maze rules")
+    url = reverse("inspection:setup", kwargs={"slug": tournament.slug})
+    data = {"action": "add_point", "league": "SIR", "name": "After repairs", "moment": "once"}
+
+    warned = host_client.post(url, {**data, "checklist": str(line.pk)}).content.decode()
+    assert f'name="confirm" value="{line.pk}"' in warned
+
+    again = host_client.post(url, {**data, "checklist": str(maze.pk), "confirm": str(line.pk)})
+
+    assert again.status_code == 200
+    assert "Maze rules is a Rescue checklist." in again.content.decode()
+    assert not sir.inspection_points.filter(name="After repairs").exists()
