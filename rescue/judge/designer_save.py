@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
@@ -31,6 +31,9 @@ from rescue.rules.service import clock_node, rule_set_for
 CONTROL_ID = re.compile(r"[A-Za-z0-9_.-]{1,60}")
 MAX_CONTROLS = 60
 NAME_MAX = RescueJudgeScreenTemplate._meta.get_field("name").max_length
+_KEEP = object()  # a Save that names no template keeps the screen's
+#: How many templates of its own a tournament may keep.
+MAX_TOURNAMENT_TEMPLATES = 50
 STALE = "Someone saved after you opened it. Reload."
 
 
@@ -233,6 +236,7 @@ def save(stage, payload: dict) -> Saved:
     if posted != tokens(row, rule_set):
         raise Refused(STALE, 409)
     draft = read_draft(stage, payload, preview=False)
+    chosen = chosen_template(stage, payload["template"]) if "template" in payload else _KEEP
     targets = screen.targets_for(stage)
     stored = targets.controls
     _unusable_removals(stage, rule_set, [c for c in stored if c not in draft.controls])
@@ -268,9 +272,8 @@ def save(stage, payload: dict) -> Saved:
         rules_changed = version_hash(rule_set.definition, rule_set.layout) != before
     flow_share.apply(result)
     row.layout = layout
-    if "template" in payload:  # the organizer chose another template (or none) in the designer
-        template = chosen_template(stage, payload["template"])
-        row.template, row.template_hash = template, template.source_hash if template else ""
+    if chosen is not _KEEP:  # the organizer chose another template (or none) in the designer
+        row.template, row.template_hash = chosen, chosen.source_hash if chosen else ""
     row.save(update_fields=["layout", "template", "template_hash", "updated_at"])
     when = timezone.localtime(row.updated_at, tournament_tz(stage.league.tournament))
     return Saved(
@@ -333,23 +336,29 @@ def save_as_template(stage, payload: dict) -> RescueJudgeScreenTemplate:
     taken = RescueJudgeScreenTemplate.objects.filter(
         Q(tournament__isnull=True) | Q(tournament=tournament), name__iexact=name
     )
-    if taken.exists() or name in library.bundled_template_names():
+    if taken.exists() or name.lower() in {n.lower() for n in library.bundled_template_names()}:
         raise Refused(f"There is already a template called {name}.")
+    if tournament.rescue_judge_screen_templates.count() >= MAX_TOURNAMENT_TEMPLATES:
+        raise Refused(f"A tournament can keep {MAX_TOURNAMENT_TEMPLATES} templates of its own.")
     rule_set = rule_set_for(stage)
     draft = read_draft(stage, payload, preview=False)
     targets = screen.targets_for(stage)
     targets.controls = draft.controls
     _refuse_must_fix(stage, screen.link(draft.layout, targets), targets, "saving it as a template")
     layout, _ = screen.without_links(draft.layout)
-    return RescueJudgeScreenTemplate.objects.create(
-        tournament=tournament,
-        name=name,
-        league_type=stage.stage_type,
-        year=rule_set.year,
-        variant=rule_set.variant,
-        layout=layout,
-        source_hash=screen.layout_hash(layout),
-    )
+    try:
+        with transaction.atomic():  # a second save of the same name at the same moment loses here
+            return RescueJudgeScreenTemplate.objects.create(
+                tournament=tournament,
+                name=name,
+                league_type=stage.stage_type,
+                year=rule_set.year,
+                variant=rule_set.variant,
+                layout=layout,
+                source_hash=screen.layout_hash(layout),
+            )
+    except IntegrityError:
+        raise Refused(f"There is already a template called {name}.") from None
 
 
 def rule_problem(rule_set, rules: list[dict]) -> str:

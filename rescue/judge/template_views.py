@@ -12,7 +12,7 @@ import datetime
 
 from django import forms
 from django.contrib import messages
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Count
 from django.http import HttpResponseBadRequest, JsonResponse
 from django.middleware.csrf import get_token
@@ -389,15 +389,21 @@ class LibraryDataView(SiteAdminRequiredMixin, View):
         if problem := name_problem(name):
             raise Refused(problem)
         self.refuse_unfit(row, form, layout, "saving a copy")
-        made = RescueJudgeScreenTemplate.objects.create(
-            name=name,
-            league_type=form.cleaned_data["league_type"],
-            year=form.cleaned_data["year"],
-            variant=form.cleaned_data["variant"],
-            notes=form.cleaned_data["notes"],
-            layout=layout,
-            source_hash=screen.layout_hash(layout),
-        )
+        try:
+            with (
+                transaction.atomic()
+            ):  # a second copy under the same name at the same moment loses here
+                made = RescueJudgeScreenTemplate.objects.create(
+                    name=name,
+                    league_type=form.cleaned_data["league_type"],
+                    year=form.cleaned_data["year"],
+                    variant=form.cleaned_data["variant"],
+                    notes=form.cleaned_data["notes"],
+                    layout=layout,
+                    source_hash=screen.layout_hash(layout),
+                )
+        except IntegrityError:
+            raise Refused(f"There is already a template called {name}.") from None
         return JsonResponse(
             {"ok": True, "url": reverse("rescue_judge_templates:library_edit", args=[made.pk])}
         )

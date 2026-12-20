@@ -91,6 +91,10 @@ class CapabilityRule:
 
 # Pin every capability route: changing a view must not change its own expected access.
 # Keep these literal policies separate from required_caps / capability_sport on the views.
+JUDGE_PAGES = (  # the url names after ``stage_run_judge_`` (a name split here is not a list for ruff)
+    "start scoring review map_png team_photo robot_photo draft preview "
+    "advance no_show sign unsign_captain submit"
+)
 CAPABILITIES = {
     "tournament:edit": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:schedule_settings": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
@@ -430,10 +434,7 @@ CAPABILITIES = {
     # The judge pages of a Line or Maze run (the seated judge gets in too: judge_views tests).
     **{
         f"rescue:stage_run_judge_{name}": CapabilityRule(Cap.RESULTS_ENTER, "league")
-        for name in (
-            "start scoring review map_png team_photo robot_photo draft preview "
-            "advance no_show sign unsign_captain submit"
-        ).split()
+        for name in JUDGE_PAGES.split()
     },
     "rescue:stage_run_reopen": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_run_judge": CapabilityRule(Cap.RESULTS_ENTER, "league"),

@@ -473,6 +473,35 @@ def test_choosing_the_empty_screen_in_the_template_list_asks_then_replaces_the_s
     expect(page.locator("#jd-save")).to_be_disabled()  # back to what is saved
 
 
+def test_a_chosen_template_is_saved_and_a_new_template_is_added_to_the_list(designer):
+    page = designer
+    template = page.get_by_role("button", name=re.compile("^Template:"))
+    template.click()
+    page.locator("#jd-template").get_by_label("Empty judge screen").check()
+    page.locator("dialog[open] [data-rcj=action]").click()
+    expect(page.locator("#jd-undo")).to_have_attribute("title", re.compile("empty screen"))
+    page.locator("#jd-save").click()
+    expect(page.locator("#jd-status")).to_contain_text("Saved")
+    page.reload()
+    expect(
+        page.get_by_role("button", name=re.compile("^Template: Empty judge screen"))
+    ).to_be_visible()
+
+    page.get_by_role("button", name=re.compile("^Template:")).click()
+    page.locator("#jd-template").get_by_label("Save this screen as a new template…").check()
+    dialog = page.locator("dialog[open]")
+    dialog.get_by_label("Template name").fill("Our empty screen")
+    dialog.locator("[data-rcj=action]").click()
+    expect(page.locator("#jd-say")).to_contain_text("Our empty screen")
+    expect(page.locator("#jd-template").get_by_label("Our empty screen")).to_have_count(1)
+    expect(
+        page.get_by_role("button", name=re.compile("^Template: Empty judge screen"))
+    ).to_be_visible()
+    assert RescueJudgeScreenTemplate.objects.filter(
+        name="Our empty screen", tournament__isnull=False
+    ).exists()
+
+
 def test_the_clock_tile_lists_the_time_inputs_and_the_choice_is_one_for_the_screen(designer):
     page = designer
     tile(page, CLOCK).click()

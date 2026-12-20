@@ -298,6 +298,37 @@ def test_a_template_name_that_is_taken_or_empty_is_refused(client):
     assert save_as_template(client, stage, "   ").status_code == 400
 
 
+def test_a_save_naming_a_template_the_stage_may_not_use_is_refused_and_changes_nothing(client):
+    stage = _run_stage()
+    foreign = RescueJudgeScreenTemplate.objects.create(
+        tournament=_run_stage().league.tournament,
+        name="Theirs",
+        league_type="line",
+        year=2026,
+        layout=screen.empty(),
+    )
+    design = opened(client, stage)
+    body = save_body(design, template=foreign.pk)
+    body["layout"]["blocks"][0]["label"] = "Edited"
+    before = RescueJudgeScreen.objects.get(stage=stage)
+
+    refused = post_json(client, stage, body)
+
+    after = RescueJudgeScreen.objects.get(stage=stage)
+    assert refused.status_code == 404
+    assert (after.layout, after.template_id) == (before.layout, before.template_id)
+
+
+def test_a_tournament_keeps_a_limited_number_of_its_own_templates(client, monkeypatch):
+    from rescue.judge import designer_save
+
+    monkeypatch.setattr(designer_save, "MAX_TOURNAMENT_TEMPLATES", 1)
+    stage = _run_stage()
+    assert save_as_template(client, stage, "First").status_code == 200
+    second = save_as_template(client, stage, "Second")
+    assert second.status_code == 400 and "can keep" in second.json()["error"]
+
+
 def test_choosing_the_empty_judge_screen_replaces_the_blocks_and_forgets_the_template(client):
     stage = _run_stage()
     assert use_template(client, stage, "empty").status_code == 200
