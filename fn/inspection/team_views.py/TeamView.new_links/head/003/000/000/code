@@ -1,0 +1,2 @@
+            url = team_url(slug, self.team, robot.number, new=1, point=self.before_each_point.pk)
+            links.append({"text": EXTRA_INSPECTION, "url": url, "primary": False})

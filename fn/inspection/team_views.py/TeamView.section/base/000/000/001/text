@@ -1,0 +1,1 @@
+blocks, other = slot_blocks(robot, plan.slots)

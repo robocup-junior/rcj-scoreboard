@@ -1,0 +1,1 @@
+return [] if chosen is None

@@ -1,0 +1,1 @@
+            out.setdefault(row.league.pk, []).append(row)

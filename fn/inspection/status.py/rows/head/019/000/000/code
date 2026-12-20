@@ -1,0 +1,9 @@
+                cells = [
+                    RobotCell(
+                        number,
+                        status,
+                        MARKERS[status],
+                        _cell_url(tournament, team, number, point, status, occasion),
+                    )
+                    for number, status in enumerate(statuses[point.pk], start=1)
+                ]

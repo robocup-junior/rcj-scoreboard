@@ -1,0 +1,4 @@
+        ctx = super().get_context_data(**kwargs)
+        leagues = inspected_leagues(self.scoped_leagues())
+        spec = self.filter_spec({league.pk for league in leagues})
+        state = resolve_filters(self.request, self.tournament, spec)

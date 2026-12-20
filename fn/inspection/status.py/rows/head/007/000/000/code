@@ -1,0 +1,5 @@
+        setup = LeagueInspection.objects.get(league=league)
+        points = list(
+            InspectionPoint.objects.filter(league=league, active=True).order_by("order", "pk")
+        )
+        found = league.teams.order_by("name")

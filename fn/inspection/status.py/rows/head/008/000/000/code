@@ -1,0 +1,8 @@
+        robots = {(r.team_id, r.number): r for r in Robot.objects.filter(team__in=teams)}
+        history = {}
+        inspections = list(
+            Inspection.objects.filter(robot__team__in=teams, inspection_date__lte=day).order_by(
+                "robot_id", "-inspection_date", "-pk"
+            )
+        )
+        attach_occasion_starts(inspections, {league.league_type})

@@ -1,0 +1,1 @@
+for crit, values, passed, inputs in form.measurement_rows():

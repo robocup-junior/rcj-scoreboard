@@ -1,0 +1,2 @@
+        hooks = hooks_of_key(selected)
+        out.insert(0, (selected, hooks.occasion_label(selected) or selected))

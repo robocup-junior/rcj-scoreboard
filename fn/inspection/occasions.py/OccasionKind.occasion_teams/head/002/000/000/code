@@ -1,0 +1,1 @@
+        return self._built([obj])[obj.pk], list(self.team_ids(obj))

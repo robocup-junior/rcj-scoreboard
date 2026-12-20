@@ -1,0 +1,1 @@
+return occasion_label(league.league_type) label

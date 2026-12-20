@@ -1,0 +1,78 @@
+{
+ "path": "inspection/team_views.py",
+ "blob": "f34f6dfb51a246967c8c44136c5293e519dfd8d4",
+ "s": 251,
+ "e": 261,
+ "sig": "def TeamView.occasions(self, robot, today)",
+ "lines": {
+  "0": {
+   "s": 253,
+   "e": 253
+  },
+  "0.0": {
+   "s": 253,
+   "e": 253
+  },
+  "0.0.0": {
+   "s": 253,
+   "e": 253
+  },
+  "1": {
+   "s": 254,
+   "e": 255,
+   "deltaCode": "if hooks is None:"
+  },
+  "1.0": {
+   "s": 254,
+   "e": 255,
+   "deltaCode": "if hooks is None:"
+  },
+  "1.0.0": {
+   "s": 254,
+   "e": 255,
+   "deltaCode": "if hooks is None:"
+  },
+  "2": {
+   "s": 256,
+   "e": 256,
+   "deltaCode": "done = set(robot.inspections.exclude(oc…"
+  },
+  "2.0": {
+   "s": 256,
+   "e": 256,
+   "deltaCode": "done = set(robot.inspections.exclude(oc…"
+  },
+  "2.0.0": {
+   "s": 256,
+   "e": 256,
+   "named": true,
+   "delta": [
+    ").values_list("
+   ]
+  },
+  "3": {
+   "s": 257,
+   "e": 261,
+   "delta": [
+    "self.team",
+    "today"
+   ]
+  },
+  "3.0": {
+   "s": 257,
+   "e": 261,
+   "delta": [
+    "self.team",
+    "today"
+   ]
+  },
+  "3.0.0": {
+   "s": 257,
+   "e": 261,
+   "delta": [
+    "self.team",
+    "today"
+   ]
+  }
+ }
+}

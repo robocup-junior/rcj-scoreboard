@@ -1,0 +1,4 @@
+        error = occasion_error(robot, self.profile, key) if key else None
+        form = self.form_class(point)(request.POST)
+        day = self.posted_day(tournament_today(self.tournament))
+        valid = form.is_valid()

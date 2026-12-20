@@ -1,0 +1,1 @@
+if moment is BEFORE_EACH, row.status != "ok":

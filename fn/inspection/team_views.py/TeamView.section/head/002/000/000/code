@@ -1,0 +1,4 @@
+        open_block = self.open_conditional(robot) if live else None
+        # Every condition of the robot's earlier records and the ones a re-save replaced; the
+        # open Conditional's current conditions are shown above them.
+        past = InspectionCondition.objects.filter(inspection__robot=robot)

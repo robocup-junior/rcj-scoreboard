@@ -1,0 +1,10 @@
+    asking = set(
+        InspectionPoint.objects.filter(
+            league__in=ctx.leagues,
+            active=True,
+            moment=InspectionPoint.Moment.BEFORE_EACH,
+            league__inspection_setup__isnull=False,
+        ).values_list("league_id", flat=True)
+    )
+    leagues = [league for league in ctx.leagues if league.pk in asking]
+    out: dict[int, list[Row]] = {}

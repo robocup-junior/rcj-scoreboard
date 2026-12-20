@@ -1,0 +1,1 @@
+chosen = hooks_of_key(occasion_key) if hooks is not None

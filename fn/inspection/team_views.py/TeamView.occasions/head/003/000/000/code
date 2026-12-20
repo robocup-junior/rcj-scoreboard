@@ -1,0 +1,8 @@
+        done = set(
+            robot.inspections.exclude(occasion="")
+            .filter(
+                Q(result=Inspection.Result.PASS)
+                | Q(result=Inspection.Result.CONDITIONAL, cleared_at__isnull=False)
+            )
+            .values_list("occasion", flat=True)
+        )

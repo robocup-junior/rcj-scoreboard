@@ -1,0 +1,2 @@
+        if inspection.point_id and inspection.point.moment == InspectionPoint.Moment.BEFORE_EACH:
+            return EXTRA_INSPECTION

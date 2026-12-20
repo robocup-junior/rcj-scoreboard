@@ -1,0 +1,2 @@
+        hooks = hooks_of_key(occasion_key)
+        chosen = hooks.occasion_teams(occasion_key) if hooks is not None else None

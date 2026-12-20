@@ -1,0 +1,56 @@
+{
+ "path": "inspection/team_views.py",
+ "blob": "f34f6dfb51a246967c8c44136c5293e519dfd8d4",
+ "s": 245,
+ "e": 249,
+ "sig": "def TeamView.entry_label(self, inspection) -\u003e str",
+ "lines": {
+  "0": {
+   "s": 246,
+   "e": 246
+  },
+  "0.0": {
+   "s": 246,
+   "e": 246
+  },
+  "0.0.0": {
+   "s": 246,
+   "e": 246
+  },
+  "1": {
+   "s": 247,
+   "e": 248,
+   "deltaCode": "words = occasion_label(self.league.leag…"
+  },
+  "1.0": {
+   "s": 247,
+   "e": 247,
+   "deltaCode": "words = occasion_label(self.league.leag…"
+  },
+  "1.0.0": {
+   "s": 247,
+   "e": 247,
+   "deltaCode": "words = occasion_label(self.league.leag…"
+  },
+  "1.1": {
+   "s": 248,
+   "e": 248
+  },
+  "1.1.0": {
+   "s": 248,
+   "e": 248
+  },
+  "2": {
+   "s": 249,
+   "e": 249
+  },
+  "2.0": {
+   "s": 249,
+   "e": 249
+  },
+  "2.0.0": {
+   "s": 249,
+   "e": 249
+  }
+ }
+}

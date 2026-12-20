@@ -1,0 +1,114 @@
+{
+ "path": "inspection/team_views.py",
+ "blob": "1bb73de4bff79648ee48645f9f84fab308e7586b",
+ "s": 348,
+ "e": 366,
+ "sig": "def TeamView.new_links(self, robot)",
+ "lines": {
+  "0": {
+   "s": 353,
+   "e": 353,
+   "fixed": true
+  },
+  "0.0": {
+   "s": 353,
+   "e": 353,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 353,
+   "e": 353
+  },
+  "1": {
+   "s": 354,
+   "e": 362,
+   "delta": [
+    "before_each_point",
+    " if named else ",
+    "primary"
+   ]
+  },
+  "1.0": {
+   "s": 354,
+   "e": 362,
+   "delta": [
+    "before_each_point",
+    " if named else ",
+    "primary"
+   ]
+  },
+  "1.0.0": {
+   "s": 354,
+   "e": 362,
+   "named": true,
+   "delta": [
+    "before_each_point",
+    " if named else ",
+    "primary"
+   ]
+  },
+  "2": {
+   "s": 363,
+   "e": 363,
+   "delta": [
+    "self.before_each_point"
+   ]
+  },
+  "2.0": {
+   "s": 363,
+   "e": 363,
+   "delta": [
+    "self.before_each_point"
+   ]
+  },
+  "2.0.0": {
+   "s": 363,
+   "e": 363,
+   "delta": [
+    "self.before_each_point"
+   ]
+  },
+  "3": {
+   "s": 364,
+   "e": 365,
+   "delta": [
+    "self.before_each_point.pk",
+    "point",
+    "text"
+   ]
+  },
+  "3.0": {
+   "s": 364,
+   "e": 365,
+   "delta": [
+    "self.before_each_point.pk",
+    "point",
+    "text"
+   ]
+  },
+  "3.0.0": {
+   "s": 364,
+   "e": 365,
+   "delta": [
+    "self.before_each_point.pk",
+    "point",
+    "text"
+   ]
+  },
+  "4": {
+   "s": 366,
+   "e": 366,
+   "deltaCode": "return links"
+  },
+  "4.0": {
+   "s": 366,
+   "e": 366,
+   "deltaCode": "return links"
+  },
+  "4.0.0": {
+   "s": 366,
+   "e": 366,
+   "deltaCode": "return links"
+  }
+ }
+}

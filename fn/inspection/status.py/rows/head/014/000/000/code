@@ -1,0 +1,1 @@
+        need = NEED_TEXT[Need.PREGAME_INSPECTION].format(noun=hooks.noun) if hooks else ""

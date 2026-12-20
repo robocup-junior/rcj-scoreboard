@@ -1,0 +1,1 @@
+cells = RobotCell(number, team_url(slug))

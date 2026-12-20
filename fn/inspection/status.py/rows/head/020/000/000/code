@@ -1,0 +1,2 @@
+                row = Row(team, league, point, count == 1, cells, occasion)
+                row.due = _is_due(point, row.status, day, occasion, tz)

@@ -1,0 +1,2 @@
+        if error or form.errors:
+            return self.form_page(form, robot, key, point, status=400)

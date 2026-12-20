@@ -1,0 +1,1 @@
+return only standing point if exactly one, else None

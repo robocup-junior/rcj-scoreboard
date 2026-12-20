@@ -1,0 +1,3 @@
+            for photo in robot.photos.filter(
+                inspection__isnull=True, created_at__gte=day_start, created_at__lt=day_end
+            ):

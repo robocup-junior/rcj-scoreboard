@@ -1,0 +1,1 @@
+update_or_create InspectionResult(crit.key)

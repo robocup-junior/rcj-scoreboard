@@ -1,0 +1,1 @@
+return first BEFORE_EACH point in point_list, else None

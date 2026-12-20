@@ -1,0 +1,29 @@
+        return {
+            "robot": robot,
+            "anchor": f"robot-{robot.number}",
+            "words": self.robot_words(robot),
+            "heading": "The robot"
+            if self.single
+            else f"Robot {robot.number}" + (f" · {robot.name}" if robot.name else ""),
+            "status": status,
+            "status_text": status_text,
+            "points": points,
+            "open_block": open_block,
+            "past_conditions": list(past_conditions),
+            "history": [
+                {"inspection": i, "label": self.entry_label(i), "today": i.inspection_date == today}
+                for i in history
+            ],
+            "slot_blocks": blocks,
+            "other_photos": other,
+            "team_photo": plan.team_photo,
+            "other_label": "Other photos"
+            if plan.slots
+            else ("Photo of the robot" if self.single else f"Photo of robot {robot.number}"),
+            "occasions": self.occasions(robot, today) if live else [],
+            "extras": robot_extras(request, robot) if live else "",
+            "new_links": self.new_links(robot) if live else [],
+            "occasion_url": team_url(self.tournament.slug, self.team, robot.number, new=1),
+            "occasion_title": f"Inspection before a {self.noun}",
+            "occasion_action": f"Inspect for this {self.noun}",
+        }

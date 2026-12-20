@@ -1,0 +1,1 @@
+inspection = update_or_create(key or point, day)

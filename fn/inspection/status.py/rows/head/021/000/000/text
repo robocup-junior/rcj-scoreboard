@@ -1,0 +1,1 @@
+if BEFORE_EACH, occasion, row.status != "ok":

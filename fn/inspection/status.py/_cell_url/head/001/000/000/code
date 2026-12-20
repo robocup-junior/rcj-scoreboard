@@ -1,0 +1,1 @@
+    return team_url(tournament.slug, team, number)

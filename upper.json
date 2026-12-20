@@ -1,0 +1,891 @@
+{
+  "version": "upper-v1",
+  "prompts": "d1287f21bd39",
+  "pr": [
+    {
+      "src": "PR title",
+      "text": "feat(inspection): name the team on activity lines, show Cleared, keep replaced conditions"
+    }
+  ],
+  "intro": "this PR names the team on answer and condition activity lines, shows a met or cleared Conditional as Cleared, and keeps conditions that a re-save replaces.",
+  "sources": [
+    {
+      "id": "S1",
+      "name": "PR title",
+      "text": "feat(inspection): name the team on activity lines, show Cleared, keep replaced conditions"
+    },
+    {
+      "id": "S2",
+      "name": "PR description",
+      "text": "## Summary\n\nThis branch builds on #774 (#733), so its diff against main includes that commit until #774 merges. The new commit `274d5da52` does three things:\n\n```diff\n answer and condition rows (Activity lines)\n-  \"robot N: ...\"\n+  \"Team — robot N: ...\"   (still names the team after the team is removed)  IN-066\n\n Conditional whose conditions were met or cleared\n-  Conditional / Pass\n+  Cleared: team page history, record page, match payload per-robot status\n   team status still counts it as ok                                        IN-088\n\n re-saving a robot's record\n-  delete its conditions\n+  mark them replaced (InspectionCondition.replaced_at)\n+  list them under \"Past conditions\" on the team page                        IN-092\n```\n\nCloses #735\n\n## Evidence\n\nTests added or changed: `inspection/tests/test_team_page.py`, `soccer/tests/test_api_match_detail.py`, `soccer/tests/test_inspection_audit_reconstruction.py`, `soccer/tests/test_inspection_readonly.py` and `soccer/tests/test_inspection_views.py`. `c920c2895` drops the read-only test's old \"✓ Pass\" check for a cleared Conditional.\n\nI did not run them locally for this PR. CI results are on the checks tab.\n\n## Merge Danger\n\n**Door:** one-way, once the migration runs on a database with data\n\nMigration `inspection/0002_inspectioncondition_replaced_at` adds a nullable `replaced_at` column after `0001_initial`. Main has only `inspection/0001_initial` today. `inspection/0002_alter_inspection_cleared_how` exists on `feat/683-role-rules`, not on main. If another inspection 0002 lands first, this migration gets regenerated before merge. #779 (#736) stacks its 0003 on this 0002.\n\nAfter merge, a re-save keeps replaced conditions instead of deleting them. A revert leaves those rows behind with `replaced_at` set.\n\n**Blast Radius:** inspection records, match API payload"
+    },
+    {
+      "id": "S3",
+      "name": "commit c920c28",
+      "text": "test(inspection): drop the read-only page's Pass pill check for a cleared Conditional\n\nA cleared Conditional reads Cleared since 274d5da52 (IN-088), and\ntest_team_page pins that through data-record-result. The read-only test\nstill expected the older \"✓ Pass\" pill."
+    },
+    {
+      "id": "S4",
+      "name": "commit 274d5da",
+      "text": "feat(inspection): name the team on activity lines, show Cleared, keep replaced conditions\n\n- Answer and condition rows read \"Team — robot N: ...\", so their Activity\n  lines name the team even after the team is removed (IN-066).\n- A Conditional whose conditions were met or cleared reads Cleared in the\n  team page history, on the record page and as the per-robot \"cleared\"\n  status in the match payload; the team status still counts it as ok (IN-088).\n- Re-saving a robot's record no longer deletes its conditions: they are\n  marked replaced (new field InspectionCondition.replaced_at, migration\n  inspection/0002) and listed with the earlier records' conditions under\n  Past conditions on the team page (IN-092).\n\nCloses #735"
+    },
+    {
+      "id": "S5",
+      "name": "commit a6654cf",
+      "text": "feat(inspection): links to the saved record and to the next match's inspection\n\n- After saving, the page lands on the read-only record with \"Checklist saved for\n  robot N (\u003cResult\u003e).\". The \"Saved.\" line and the saved= query are gone.\n- Today's record carries a \"today\" tag beside its name and date.\n- The team page lists the matches or runs still to inspect today, plus the next\n  one, each with \"Inspect for this match\". A failed or open record stays offered.\n  Records made for a match are headed \"Before match #N (home vs away)\".\n- An \"Extra inspection\" link records a check at the before-each point that\n  counts for no match.\n- The hub's robot links and Inspect button open the form for the next match\n  when its inspection is still needed. The Next column shows the need.\n- The hub gets a match (or run) filter that keeps the teams of the chosen one\n  and judges them for it.\n- The dashboard to-do counts the robots that still need an inspection before\n  their next match or run.\n\nCloses #733"
+    },
+    {
+      "id": "S6",
+      "name": "comment added in TeamView.section",
+      "text": "Every condition of the robot's earlier records and the ones a re-save replaced; the\nopen Conditional's current conditions are shown above them.",
+      "fn": "inspection/team_views.py\u0000TeamView.section"
+    },
+    {
+      "id": "S7",
+      "name": "comment added in TeamView.locked_post",
+      "text": "The conditions stay, marked replaced, among the robot's past conditions; the\nanswers go (the audit log keeps them). One row at a time, so each is audited.",
+      "fn": "inspection/team_views.py\u0000TeamView.locked_post"
+    }
+  ],
+  "fns": [
+    {
+      "id": "F1",
+      "file": "inspection/todo.py",
+      "fn": "items",
+      "status": "new"
+    },
+    {
+      "id": "F2",
+      "file": "inspection/status.py",
+      "fn": "rows"
+    },
+    {
+      "id": "F3",
+      "file": "inspection/team_views.py",
+      "fn": "TeamView.new_links"
+    },
+    {
+      "id": "F4",
+      "file": "inspection/team_views.py",
+      "fn": "TeamView.occasions"
+    },
+    {
+      "id": "F5",
+      "file": "inspection/todo.py",
+      "fn": "load",
+      "status": "new"
+    },
+    {
+      "id": "F6",
+      "file": "inspection/hub.py",
+      "fn": "occasion_choices",
+      "status": "new"
+    },
+    {
+      "id": "F7",
+      "file": "inspection/team_views.py",
+      "fn": "TeamView.section"
+    },
+    {
+      "id": "F8",
+      "file": "inspection/team_views.py",
+      "fn": "TeamView.locked_post"
+    },
+    {
+      "id": "F9",
+      "file": "inspection/team_views.py",
+      "fn": "TeamView.recording_point"
+    },
+    {
+      "id": "F10",
+      "file": "inspection/hub.py",
+      "fn": "HubView.get_context_data"
+    },
+    {
+      "id": "F11",
+      "file": "inspection/team_views.py",
+      "fn": "TeamView.entry_label"
+    },
+    {
+      "id": "F12",
+      "file": "inspection/occasions.py",
+      "fn": "OccasionKind.occasions_on",
+      "status": "new"
+    },
+    {
+      "id": "F13",
+      "file": "inspection/occasions.py",
+      "fn": "OccasionKind.occasion_teams",
+      "status": "new"
+    },
+    {
+      "id": "F14",
+      "file": "inspection/team_views.py",
+      "fn": "TeamView.before_each_point",
+      "status": "new"
+    },
+    {
+      "id": "F15",
+      "file": "inspection/status.py",
+      "fn": "_cell_url",
+      "status": "new"
+    }
+  ],
+  "misses": [
+    "`Inspection.current_conditions()` is not in the code",
+    "`Inspection.is_cleared` is not in the code",
+    "`OccasionKind.heading` is not in the code",
+    "`RobotClearance.cleared` is not in the code",
+    "`criterion_key = value` is not in the code",
+    "`data-history-result=\"cleared\"` is not in the code",
+    "no citation: \"In short: this PR names the team on answer and condition activity line\" — end it with the level-1 entries, diff lines or sources it rests on",
+    "the quote \"N robots need an inspection before their next matc\" is not word for word in the sources or the code",
+    "these changed level-1 entries are cited nowhere: F4#2 — cite them in a section or list them under Other changes"
+  ],
+  "kind": "summary",
+  "summary": {
+    "intro": {
+      "kind": "text",
+      "text": "this PR names the team on answer and condition activity lines, shows a met or cleared Conditional as Cleared, and keeps conditions that a re-save replaces.",
+      "cites": [
+        {
+          "source": "S1"
+        },
+        {
+          "fn": "F8",
+          "entry": 5
+        },
+        {
+          "path": "inspection/models.py",
+          "start": 522,
+          "end": 563
+        }
+      ]
+    },
+    "sections": [
+      {
+        "kind": "theme",
+        "heading": "Activity lines name the team",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "Answer and condition rows now describe themselves with the robot in front, so the activity log still names the team after the team is removed. The authors' summary gives the new form as \"Team — robot N:...\" and ties it to `IN-066`.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "a condition's text was just `self.text`, and an answer line began with `criterion_key`.",
+            "cites": [
+              {
+                "path": "inspection/models.py",
+                "start": 557,
+                "end": 563
+              },
+              {
+                "path": "inspection/models.py",
+                "start": 613,
+                "end": 617
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "both lines begin with `self.inspection.robot` and a colon, and the robot's own text carries the team name.",
+            "cites": [
+              {
+                "path": "inspection/models.py",
+                "start": 557,
+                "end": 563
+              },
+              {
+                "path": "inspection/models.py",
+                "start": 613,
+                "end": 617
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "A met or cleared Conditional reads Cleared",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The new property `is_cleared` on `Inspection` is true for a Conditional whose `cleared_at` is set. The new property `cleared` on `RobotClearance` builds on it. It is true when the robot's status is `ok` and its inspection is cleared. The team status still counts such a robot as ok.",
+            "cites": [
+              {
+                "path": "inspection/models.py",
+                "start": 522,
+                "end": 534
+              },
+              {
+                "path": "inspection/rules.py",
+                "start": 72,
+                "end": 80
+              },
+              {
+                "source": "S4"
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "the team page history showed \"Pass\" for a cleared Conditional, and the record page showed a \"✓ Pass\" pill.",
+            "cites": [
+              {
+                "path": "templates/inspection/team.html",
+                "start": 104,
+                "end": 108
+              },
+              {
+                "path": "templates/inspection/team_record.html",
+                "start": 15,
+                "end": 19
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "the history cell shows \"Cleared\" and carries a `data-history-result` attribute set to the result, or to `cleared` for a cleared record. The record pill reads \"✓ Cleared\" with `data-record-result`.",
+            "cites": [
+              {
+                "path": "templates/inspection/team.html",
+                "start": 104,
+                "end": 108
+              },
+              {
+                "path": "templates/inspection/team_record.html",
+                "start": 15,
+                "end": 19
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "the match payload gave each robot's `r.status`, which is `ok` for a cleared robot.",
+            "cites": [
+              {
+                "path": "soccer/api/views.py",
+                "start": 263,
+                "end": 269
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "the payload gives `\"cleared\"` when `r.cleared` is true, and `r.status` otherwise.",
+            "cites": [
+              {
+                "path": "soccer/api/views.py",
+                "start": 263,
+                "end": 269
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The record page also shows a \"today\" tag on today's record.",
+            "cites": [
+              {
+                "path": "templates/inspection/team_record.html",
+                "start": 15,
+                "end": 19
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "A re-save marks conditions replaced instead of deleting them",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "`InspectionCondition` gets a new nullable `replaced_at` column, added by migration `0002_inspectioncondition_replaced_at`. The new method `current_conditions` on `Inspection` returns the conditions whose `replaced_at` is null.",
+            "cites": [
+              {
+                "path": "inspection/models.py",
+                "start": 549,
+                "end": 555
+              },
+              {
+                "path": "inspection/migrations/0002_inspectioncondition_replaced_at.py",
+                "start": 1,
+                "end": 18
+              },
+              {
+                "path": "inspection/models.py",
+                "start": 522,
+                "end": 534
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "a re-save deleted the previous record's conditions and answers one by one.",
+            "cites": [
+              {
+                "fn": "F8",
+                "entry": 5
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "a re-save sets `replaced_at` on each current condition and saves it, so each change is audited. It still deletes the old answers. The authors' comment says: \"The conditions stay, marked replaced, among the robot's past conditions; the answers go (the audit log keeps them).\"",
+            "cites": [
+              {
+                "fn": "F8",
+                "entry": 5
+              },
+              {
+                "source": "S7"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The readers of conditions now skip replaced ones. These are the open-conditions query in the clearance code, `sync_conditions`, `clear_if_all_met`, the saved message and the record page.",
+            "cites": [
+              {
+                "path": "inspection/rules.py",
+                "start": 251,
+                "end": 255
+              },
+              {
+                "path": "inspection/service.py",
+                "start": 68,
+                "end": 72
+              },
+              {
+                "path": "inspection/service.py",
+                "start": 89,
+                "end": 93
+              },
+              {
+                "fn": "F8",
+                "entry": 5
+              },
+              {
+                "path": "templates/inspection/team_record.html",
+                "start": 70,
+                "end": 74
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The team page `section` builds `past_conditions`: every condition of the robot except the open Conditional's current ones. It passes them to the template. The template lists them in a \"Past conditions\" disclosure, with the state `replaced`, `met`, `cleared` or `not-met`.",
+            "cites": [
+              {
+                "fn": "F7",
+                "entry": 2
+              },
+              {
+                "fn": "F7",
+                "entry": 3
+              },
+              {
+                "path": "templates/inspection/team.html",
+                "start": 58,
+                "end": 72
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The team page offers the inspection for each match",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "This part comes from the other commit in the PR, which closes #733. `before_each_point` returns the league's first \"before each\" point, or `None`. `recording_point` now returns it when no occasion key is given, and it accepts any active point of the league.",
+            "cites": [
+              {
+                "source": "S5"
+              },
+              {
+                "fn": "F14",
+                "entry": 0
+              },
+              {
+                "fn": "F9",
+                "entry": 0
+              },
+              {
+                "fn": "F9",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "`occasions` offered only today's occasions that had no record at all.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 4
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "`occasions` returns nothing when the league has no before-each point. Otherwise it takes today's occasions, found through `hooks_for`, and adds the next one. It leaves out only those with a pass or a cleared Conditional, so a failed or open record stays offered.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 2
+              },
+              {
+                "fn": "F4",
+                "entry": 0
+              },
+              {
+                "fn": "F4",
+                "entry": 1
+              },
+              {
+                "fn": "F4",
+                "entry": 3
+              },
+              {
+                "fn": "F4",
+                "entry": 4
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "`new_links` offered one link per standing point, or the next occasion for a league that inspects only before each.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 1
+              },
+              {
+                "fn": "F3",
+                "entry": 2
+              },
+              {
+                "fn": "F3",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "it returns \"New inspection\" links per standing point, plus an \"Extra inspection\" link when the league has a before-each point. An extra inspection has no occasion and counts for no match.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 1
+              },
+              {
+                "fn": "F3",
+                "entry": 2
+              },
+              {
+                "fn": "F3",
+                "entry": 3
+              },
+              {
+                "fn": "F14",
+                "entry": 0
+              },
+              {
+                "fn": "F11",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`entry_label` can show the full heading, such as \"Before match #3 (Alpha vs Bravo)\", and labels an occasion-less before-each record \"Extra inspection\". The soccer `heading` method adds the home and away labels.",
+            "cites": [
+              {
+                "fn": "F11",
+                "entry": 1
+              },
+              {
+                "fn": "F11",
+                "entry": 2
+              },
+              {
+                "path": "soccer/inspection_gate.py",
+                "start": 120,
+                "end": 126
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "saving redirected with `saved=` and the page showed \"Saved.\".",
+            "cites": [
+              {
+                "fn": "F8",
+                "entry": 7
+              },
+              {
+                "path": "templates/inspection/team.html",
+                "start": 24,
+                "end": 28
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "saving redirects to the record with `inspection=` set, and the message begins \"Checklist saved for\".",
+            "cites": [
+              {
+                "fn": "F8",
+                "entry": 7
+              },
+              {
+                "path": "inspection/team_views.py",
+                "start": 605,
+                "end": 612
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The hub can filter by match or run",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "`occasion_choices` lists the day's matches and runs of the shown leagues, sorted by start time. The hub view adds an `occasion` filter and passes the choices and label to the template.",
+            "cites": [
+              {
+                "fn": "F6",
+                "entry": 0
+              },
+              {
+                "fn": "F6",
+                "entry": 1
+              },
+              {
+                "fn": "F6",
+                "entry": 2
+              },
+              {
+                "fn": "F6",
+                "entry": 3
+              },
+              {
+                "fn": "F10",
+                "entry": 1
+              },
+              {
+                "fn": "F10",
+                "entry": 3
+              },
+              {
+                "path": "templates/inspection/_inspections_filter_controls.html",
+                "start": 10,
+                "end": 16
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`rows` takes an `occasion_key`. With a key, it keeps the teams of that occasion and judges them for it instead of for their next one. This relies on the new `occasions_on` and `occasion_teams`.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 0
+              },
+              {
+                "fn": "F2",
+                "entry": 3
+              },
+              {
+                "fn": "F12",
+                "entry": 0
+              },
+              {
+                "fn": "F12",
+                "entry": 1
+              },
+              {
+                "fn": "F12",
+                "entry": 2
+              },
+              {
+                "fn": "F12",
+                "entry": 3
+              },
+              {
+                "fn": "F13",
+                "entry": 0
+              },
+              {
+                "fn": "F13",
+                "entry": 1
+              },
+              {
+                "fn": "F13",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "A row not passed at a before-each point gets a `need` text, such as \"needs an inspection before this match\". The hub shows it in the Next column. Each robot cell links to the form for its next occasion through `_cell_url`.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 7
+              },
+              {
+                "path": "templates/inspection/inspections.html",
+                "start": 29,
+                "end": 33
+              },
+              {
+                "fn": "F15",
+                "entry": 0
+              },
+              {
+                "fn": "F15",
+                "entry": 1
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The dashboard to-do counts robots still to inspect",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "A new `inspection/todo.py` loads the rows that have a `need`, for leagues with an active before-each point. It then adds one to-do item that counts the robots needing an inspection before their next match or run. `core/setup/todo.py` calls it beside the interviews provider.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 0
+              },
+              {
+                "fn": "F1",
+                "entry": 1
+              },
+              {
+                "fn": "F5",
+                "entry": 0
+              },
+              {
+                "fn": "F5",
+                "entry": 1
+              },
+              {
+                "fn": "F5",
+                "entry": 2
+              },
+              {
+                "fn": "F5",
+                "entry": 3
+              },
+              {
+                "fn": "F1",
+                "entry": 2
+              },
+              {
+                "path": "core/setup/todo.py",
+                "start": 212,
+                "end": 219
+              },
+              {
+                "path": "core/setup/todo.py",
+                "start": 258,
+                "end": 265
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "review",
+        "heading": "Review points",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "The migration is one-way once data exists. The description says it may be regenerated if another inspection `0002` lands first. Check the dependency on `0001_initial` and the PR stacking.",
+            "cites": [
+              {
+                "source": "S2"
+              },
+              {
+                "path": "inspection/migrations/0002_inspectioncondition_replaced_at.py",
+                "start": 1,
+                "end": 18
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Every reader of conditions must skip replaced ones. Check for any remaining `inspection.conditions.all()` or unfiltered query beyond those changed.",
+            "cites": [
+              {
+                "path": "inspection/rules.py",
+                "start": 251,
+                "end": 255
+              },
+              {
+                "path": "inspection/service.py",
+                "start": 68,
+                "end": 72
+              },
+              {
+                "fn": "F7",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "In `section`, the `past` query excludes only the open Conditional's current conditions. Check that a replaced condition of the open record still appears as `replaced`.",
+            "cites": [
+              {
+                "fn": "F7",
+                "entry": 2
+              },
+              {
+                "path": "templates/inspection/team.html",
+                "start": 58,
+                "end": 72
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`rows` with `occasion_key` replaces `team_ids`, or intersects them with the occasion's teams, and returns `[]` for an unknown key. Check that combining it with the `mac` scan behaves as intended.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 0
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The API now returns `\"cleared\"` as a per-robot status, which is a new value for clients to handle.",
+            "cites": [
+              {
+                "path": "soccer/api/views.py",
+                "start": 263,
+                "end": 269
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "other",
+        "heading": "Other changes",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "The authors list changed tests for the team page, match detail, audit reconstruction, read-only page and views.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "New or changed tests cover the hub match filter, the status `need` and chosen-match logic, and the to-do count.",
+            "cites": [
+              {
+                "path": "inspection/tests/test_hub.py",
+                "start": 177,
+                "end": 212
+              },
+              {
+                "path": "inspection/tests/test_status.py",
+                "start": 82,
+                "end": 139
+              },
+              {
+                "path": "inspection/tests/test_todo.py",
+                "start": 1,
+                "end": 47
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "A commit drops the read-only test's old \"✓ Pass\" check for a cleared Conditional.",
+            "cites": [
+              {
+                "source": "S3"
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The unused CSS rule for the \"Saved.\" line (`.just-saved`) is removed.",
+            "cites": [
+              {
+                "path": "static/css/rcj-pages.css",
+                "start": 313,
+                "end": 316
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`occasion_heading` is added in `inspection/sports.py`, and `heading` and `occasion_heading` in `inspection/occasions.py`.",
+            "cites": [
+              {
+                "path": "inspection/sports.py",
+                "start": 103,
+                "end": 110
+              },
+              {
+                "path": "inspection/occasions.py",
+                "start": 82,
+                "end": 88
+              },
+              {
+                "path": "inspection/occasions.py",
+                "start": 420,
+                "end": 426
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The team form shows an extra-inspection note through `extra_note`.",
+            "cites": [
+              {
+                "path": "templates/inspection/team_form.html",
+                "start": 37,
+                "end": 41
+              },
+              {
+                "path": "inspection/team_views.py",
+                "start": 505,
+                "end": 512
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "stats": {
+    "calls": 2,
+    "cached": 0,
+    "frozen": 0,
+    "cost": 0.36358599999999996
+  }
+}

@@ -1,0 +1,1 @@
+            past = past.exclude(inspection=open_block.inspection, replaced_at__isnull=True)

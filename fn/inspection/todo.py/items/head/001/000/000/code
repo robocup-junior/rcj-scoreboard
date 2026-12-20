@@ -1,0 +1,4 @@
+    waiting = [(row, cell) for row in found for cell in row.robots if cell.status != "ok"]
+    starts = [row.next_occasion.starts_at for row in found if row.next_occasion.starts_at]
+    noun = hooks_for(league.league_type).noun
+    count = len(waiting)

@@ -1,0 +1,1 @@
+ctx.update(rows(shown_leagues), "occasion", occasions)

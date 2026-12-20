@@ -1,0 +1,1 @@
+        url = team_url(slug, self.team, robot.number, new=1, occasion=self.next_occasion.key)

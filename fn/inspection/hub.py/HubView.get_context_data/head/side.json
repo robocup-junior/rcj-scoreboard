@@ -1,0 +1,141 @@
+{
+ "path": "inspection/hub.py",
+ "blob": "1f439ef5770d950ff928cfde20fac18864589973",
+ "s": 207,
+ "e": 279,
+ "sig": "def HubView.get_context_data(self, **kwargs)",
+ "lines": {
+  "0": {
+   "s": 208,
+   "e": 224,
+   "fixed": true
+  },
+  "0.0": {
+   "s": 208,
+   "e": 212,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 208,
+   "e": 211
+  },
+  "0.0.1": {
+   "s": 212,
+   "e": 212
+  },
+  "0.1": {
+   "s": 213,
+   "e": 221,
+   "fixed": true
+  },
+  "0.1.0": {
+   "s": 213,
+   "e": 219
+  },
+  "0.1.1": {
+   "s": 220,
+   "e": 221
+  },
+  "0.2": {
+   "s": 222,
+   "e": 224,
+   "fixed": true
+  },
+  "0.2.0": {
+   "s": 222,
+   "e": 224
+  },
+  "1": {
+   "s": 225,
+   "e": 228,
+   "delta": [
+    "self.tournament",
+    "league",
+    "leagues"
+   ]
+  },
+  "1.0": {
+   "s": 225,
+   "e": 228,
+   "delta": [
+    "self.tournament",
+    "league",
+    "leagues"
+   ]
+  },
+  "1.0.0": {
+   "s": 225,
+   "e": 228,
+   "delta": [
+    "self.tournament",
+    "league",
+    "leagues"
+   ]
+  },
+  "2": {
+   "s": 229,
+   "e": 232,
+   "fixed": true
+  },
+  "2.0": {
+   "s": 229,
+   "e": 232,
+   "fixed": true
+  },
+  "2.0.0": {
+   "s": 229,
+   "e": 229
+  },
+  "2.0.1": {
+   "s": 230,
+   "e": 230
+  },
+  "2.0.2": {
+   "s": 231,
+   "e": 232
+  },
+  "3": {
+   "s": 233,
+   "e": 278,
+   "delta": [
+    "occasion_label",
+    "occasion_key",
+    "occasion_choices"
+   ]
+  },
+  "3.0": {
+   "s": 233,
+   "e": 278,
+   "aligned": true,
+   "delta": [
+    "occasion_label",
+    "occasion_key",
+    "occasion_choices"
+   ]
+  },
+  "3.0.0": {
+   "s": 233,
+   "e": 278,
+   "aligned": true,
+   "delta": [
+    "occasion",
+    "occasion_label",
+    "occasion_key"
+   ]
+  },
+  "4": {
+   "s": 279,
+   "e": 279,
+   "fixed": true
+  },
+  "4.0": {
+   "s": 279,
+   "e": 279,
+   "fixed": true
+  },
+  "4.0.0": {
+   "s": 279,
+   "e": 279
+  }
+ }
+}

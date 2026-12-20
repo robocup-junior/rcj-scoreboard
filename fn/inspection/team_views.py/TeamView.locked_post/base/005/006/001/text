@@ -1,0 +1,1 @@
+sync_conditions(inspection, form.condition_lines())

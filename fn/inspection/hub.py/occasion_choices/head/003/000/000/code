@@ -1,0 +1,1 @@
+    return " or ".join(sorted(nouns)).capitalize() or "Match", out

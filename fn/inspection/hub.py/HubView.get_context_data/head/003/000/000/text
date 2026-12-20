@@ -1,0 +1,1 @@
+ctx.update(rows(shown_leagues), occasions), select, filter_bar_context

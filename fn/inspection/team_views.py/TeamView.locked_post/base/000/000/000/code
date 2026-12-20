@@ -1,0 +1,3 @@
+        robot = self.posted_robot()
+        key = request.POST.get("occasion", "")
+        point = self.recording_point(key, request.POST.get("point"))

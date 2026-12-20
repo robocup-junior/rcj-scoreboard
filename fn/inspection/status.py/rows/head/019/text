@@ -1,0 +1,1 @@
+cells = RobotCell(status, _cell_url(point))

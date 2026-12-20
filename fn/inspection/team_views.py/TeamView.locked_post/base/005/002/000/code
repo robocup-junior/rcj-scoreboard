@@ -1,0 +1,1 @@
+            if previous is not None:  # a new inspection starts empty; the audit log keeps the old

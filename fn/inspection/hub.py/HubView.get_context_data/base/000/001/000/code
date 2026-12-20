@@ -1,0 +1,7 @@
+        # An inspector who has chosen nothing (and keeps none saved) starts on Due today.
+        if (
+            self.is_inspector()
+            and not values
+            and not any(name in self.request.GET for name in spec.fields)
+            and not self.request.GET.get(spec.clear_param)
+        ):

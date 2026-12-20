@@ -1,0 +1,1 @@
+            form.add_error(None, f"Add the required photos first: {', '.join(missing)}.")

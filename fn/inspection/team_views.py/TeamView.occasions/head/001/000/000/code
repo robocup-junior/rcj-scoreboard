@@ -1,0 +1,2 @@
+        if hooks is None or self.before_each_point is None:
+            return []
