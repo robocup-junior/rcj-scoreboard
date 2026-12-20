@@ -11,6 +11,7 @@ import pytest
 from django.urls import reverse
 
 from core.people import onsite
+from core.people.applications import record_application
 from core.people.models import Person
 from core.people.onsite import (
     DAY_NOT_STATED,
@@ -284,6 +285,20 @@ def test_enabling_dietary_questions_does_not_clear_answers_on_an_open_page(tour,
 
     # Clearing every choice omits the multi-select, but the note is still submitted.
     assert post_person_page(host, tour, volunteer, dietary_note="").status_code == 302
+    volunteer.refresh_from_db()
+    assert (volunteer.dietary, volunteer.dietary_note) == ([], "")
+
+
+def test_an_approved_volunteer_can_clear_their_own_dietary_answers(tour, volunteer):
+    volunteer.dietary, volunteer.dietary_note = ["vegan"], "No nuts"
+    volunteer.save(update_fields=["dietary", "dietary_note"])
+    send = {"first_name": volunteer.first_name, "last_name": volunteer.last_name}
+
+    record_application(tour, volunteer.user, details={"languages": "German"}, **send)
+    volunteer.refresh_from_db()
+    assert (volunteer.dietary, volunteer.dietary_note) == (["vegan"], "No nuts")  # section omitted
+
+    record_application(tour, volunteer.user, details={"dietary": [], "dietary_note": ""}, **send)
     volunteer.refresh_from_db()
     assert (volunteer.dietary, volunteer.dietary_note) == ([], "")
 
