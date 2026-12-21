@@ -102,7 +102,7 @@
     function renderPalette() {
       var doc = api.doc(), blocks = doc.blocks.filter(function (b) { return !grouped(b.id); });
       var ae = document.activeElement, keep = ae && ae.dataset && ae.dataset.pal && pal.contains(ae) ? ae.dataset.pal : null;
-      pal.innerHTML = '<span class="form-label jd-pal-t">Blocks</span>' + (blocks.map(function (b) { return chip("b:" + b.id); }).join("") || '<span class="jd-hint">None yet: make one in the Blocks tab.</span>')
+      pal.innerHTML = '<span class="form-label jd-pal-t">Blocks</span>' + (blocks.map(function (b) { return chip("b:" + b.id); }).join("") || '<span class="jd-hint">' + (doc.blocks.length ? "All blocks are in groups: they are placed with their group." : "None yet: make one in the Blocks tab.") + "</span>")
         + '<span class="form-label jd-pal-t">Groups</span>' + (doc.groups.map(function (g) { return chip("g:" + g.id); }).join("") || '<span class="jd-hint">None yet.</span>');
       if (keep) { var n = pal.querySelector('[data-pal="' + CSS.escape(keep) + '"]'); if (n) n.focus({ preventScroll: true }); }
     }

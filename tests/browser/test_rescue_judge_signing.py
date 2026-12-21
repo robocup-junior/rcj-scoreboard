@@ -114,8 +114,11 @@ def test_the_captain_reads_a_pending_mark_while_the_server_checks_never_an_earli
     expect(cap.get_by_text("Checking the score")).to_be_visible()
     expect(done).to_be_disabled()
 
-    while not held:
+    for _ in range(100):  # at most 5 s
+        if held:
+            break
         page.wait_for_timeout(50)
+    assert held, "the score check was never sent"
     held[0].continue_()
     expect(cap.locator("[data-score]")).to_have_text(NUMBER)
     expect(done).to_be_enabled()

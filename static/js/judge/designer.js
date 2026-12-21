@@ -361,6 +361,7 @@
   function onKey(e) {
     if (document.querySelector("dialog[open], .jd-try")) return;
     var key = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
+    if (mod && e.target.closest && e.target.closest("input, textarea, select, [contenteditable]")) return; // the field's own undo
     if (mod && key === "z" && !e.shiftKey) { e.preventDefault(); undoRedo(false); }
     else if (mod && (key === "y" || (key === "z" && e.shiftKey))) { e.preventDefault(); undoRedo(true); }
     else if (key === "escape" && S.sel) { select(null); }
