@@ -563,8 +563,10 @@ def _save_kinds(copies, holders, report) -> None:
             continue
         key, holder = next(iter(blocked.items()))
         if holder in pending:
-            name = pending[holder].name
-            save(pending[holder], f"~{holder}")
+            name, park = pending[holder].name, f"~{holder}"
+            while park.lower() in holders:
+                park = f"~{park}"
+            save(pending[holder], park)
             pending[holder].name = name
         else:
             report.dropped.append(f"the badge kind {pending.pop(key).name} (name taken)")
