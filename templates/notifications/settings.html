@@ -25,13 +25,15 @@
       <span class="pill danger">Sending off</span>
       <strong id="sending-off">Sending is switched off for this whole scoreboard.</strong>
       Reminders and other messages are queued and listed under Outgoing messages, but none goes
-      out until a site admin switches sending on. Nothing is lost. Messages you send yourself from
+      out until a site admin switches sending on. Queued messages wait, but a reminder that
+      expires in the meantime (its event has started) is dropped. Messages you send yourself from
       a page still go out.
     {% elif notifier_stale %}
       <span class="pill danger">Not sending</span>
       <strong>Nothing is sending.</strong>
-      Reminders and other messages wait, and go out as soon as sending works again. Nothing is lost,
-      and you do not need to send anything by hand. If this stays red, tell whoever looks after
+      Reminders and other messages wait, and go out as soon as sending works again, except a
+      reminder that expires in the meantime (its event has started), which is dropped. You do not
+      need to send anything by hand. If this stays red, tell whoever looks after
       this scoreboard (the person who installed it for your organization).
       {% if notifier %}Last time the scoreboard checked for messages to send: {{ notifier_age|floatformat:0 }} seconds ago.{% else %}It has not checked for messages to send yet; this is normal on a brand-new installation.{% endif %}
     {% else %}
