@@ -178,6 +178,22 @@ Some of the release notes below say a change lives in core `0001_initial` until 
 That was the old practice. Now a PR with model changes adds one new migration per app, and migrations on `main`
 stay as they are (AGENTS.md § Migrations).
 
+## Undoing the archive delete switch release (#753, migration core 0015_archive_policy)
+
+- **Stop deleting, keep the release:** in Django admin (`/admin/`) → Site settings, untick
+  "Archiving deletes personal data" and save. The next archive on every worker deletes
+  nothing; there is no environment variable to change.
+- **Remove the release:** while the #753 image still runs, open a console on `web` and run
+  `python manage.py migrate core 0014_artwork_files`, then deploy the previous image. Do not
+  archive in between: the running code reads the site settings table that reversing drops.
+  Reversing 0015 drops the site settings table (the switch setting is gone), removes the
+  tournament field `archived_without_deletion` (which archives were made without deletion is
+  no longer recorded), and reinstalls the dietary and symposium triggers without the policy
+  check. From then on every archive clears unretained dietary and symposium answers, and the
+  previous code deletes personal data on every archive, as before #753.
+- **Deleted data cannot be brought back** by either step, nor by unarchiving: what an archive
+  or "Delete kept data" deleted is gone, except from a database backup.
+
 ## Notes for the accommodation release (Prehistoriq shape 4, migration core 0013_accommodation)
 
 This release lets volunteers ask for a bed and give a proof of travel, and those who confirm
