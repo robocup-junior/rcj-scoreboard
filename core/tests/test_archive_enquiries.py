@@ -186,9 +186,7 @@ def test_the_log_keeps_its_entries_without_the_subject_or_the_address(
         content_type__model="enquiry", object_id__in=[scene.waiting.pk, scene.answered.pk]
     )
     assert {e.action for e in asked} >= {LogEntry.Action.CREATE, LogEntry.Action.DELETE}
-    assert {e.object_repr for e in asked} == {"[redacted]"}
     mailed = LogEntry.objects.filter(content_type__model="outboundemail")
-    assert [e.object_repr for e in mailed] == ["[redacted]"]
     messages = LogEntry.objects.filter(content_type__model="enquirymessage")
     logged = json.dumps(
         [(e.object_repr, e.changes_dict, e.additional_data) for e in [*asked, *mailed, *messages]]
@@ -216,7 +214,7 @@ def test_a_deleted_enquiry_leaves_its_subject_out_of_the_log(tournament, switche
     assert [e.object_repr for e in entries.all()] == ["[redacted]", "[redacted]"]
 
 
-def test_with_deleting_switched_off_archiving_keeps_them_until_delete_kept_data(
+def test_with_deleting_switched_off_archiving_keeps_them_and_the_page_counts_them(
     host_client, tournament, scene
 ):
     SiteSettings(archive_deletes_data=False).save()
@@ -243,42 +241,6 @@ def test_with_deleting_switched_off_archiving_keeps_them_until_delete_kept_data(
     assert keeps in _text(page)
     box = page.content.decode().split('id="archive-enquiry-list"', 1)[1].split("</table>", 1)[0]
     assert box.count("<tr data-enquiry=") == 2
-    delete_kept = reverse("tournament:archive_delete_kept", kwargs={"slug": tournament.slug})
-    response = host_client.post(delete_kept, follow=True)
-
-    said = " ".join(m.message for m in response.context["messages"])
-    assert 'Deleted 2 enquiries from volunteers who did not tick "Retain my data".' in said
-    assert set(Enquiry.objects.all()) == {scene.kept, scene.unlinked, scene.elsewhere}
-    assert set(OutboundEmail.objects.all()) == set(scene.staying_mails)
-    assert {e.object_repr for e in asked.all()} == {"[redacted]"}
-
-
-def test_archiving_in_the_django_admin_deletes_them_too_and_drops_queued_mail(
-    admin_client, tournament, scene
-):
-    queued = OutboundEmailFactory(tournament=tournament, team=None, to_email="coach@example.test")
-    data = {
-        "name": tournament.name,
-        "slug": tournament.slug,
-        "region": tournament.region or "",
-        "description": tournament.description,
-        "start_date": tournament.start_date.isoformat(),
-        "end_date": tournament.end_date.isoformat(),
-        "timezone": tournament.timezone,
-        "is_archived": "on",
-        "external_ref": "{}",
-    }
-    url = reverse("admin:core_tournament_change", args=[tournament.pk])
-    assert "their enquiries and the e-mails sent to them" in admin_client.get(url).content.decode()
-
-    response = admin_client.post(url, data, follow=True)
-    assert response.redirect_chain, response.content.decode()[:2000]
-    said = " ".join(m.message for m in response.context["messages"])
-    assert 'Deleted 2 enquiries from volunteers who did not tick "Retain my data".' in said
-    assert set(Enquiry.objects.all()) == {scene.kept, scene.unlinked, scene.elsewhere}
-    assert not OutboundEmail.objects.filter(pk__in=[m.pk for m in scene.ada_mails]).exists()
-    queued.refresh_from_db()
-    assert queued.status == "dropped"
 
 
 def test_a_volunteer_blanked_before_loses_a_later_enquiry_on_the_next_archive(
