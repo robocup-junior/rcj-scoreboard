@@ -97,6 +97,9 @@ def test_the_captain_agrees_disagrees_with_a_comment_or_cannot_sign(client):
         "Captain left",
         "",
     )
+    # the first answer is withdrawn, not overwritten: signatures are never deleted
+    old = RunSignature.every.get(run=world.run, role="captain", withdrawn_at__isnull=False)
+    assert (old.agrees, old.comment) == (False, "We lost a point on the ramp.")
 
 
 def test_nobody_signs_a_run_that_has_not_started_or_is_locked(client):
