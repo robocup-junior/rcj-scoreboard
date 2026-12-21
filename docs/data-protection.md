@@ -261,9 +261,11 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     messages, and the e-mails sent to that volunteer: the replies to those enquiries and the
     mail the volunteer mail log lists to them, also to an address they have since changed
     (decided 2026-12-17). Each such mail records the volunteer it went to; mail from before
-    that record, or whose volunteer was deleted, counts by the address they applied with or
-    their account's. An enquiry from a sender who is no volunteer stays, and so does such
-    mail to an address that a volunteer with "Retain my data" also uses. The archive page
+    that record counts by the address they applied with or their account's, matched against
+    the tournament's current volunteers. Mail of an application deleted before the archive
+    keeps its row, with its volunteer link cleared. An enquiry from a sender who is no
+    volunteer stays, and so does such mail to an address that a volunteer with "Retain my
+    data" also uses. The archive page
     says how many volunteers it will blank, how many drafts and how many e-mails it will
     delete; it lists the enquiries it will delete (last message, sender, subject, status,
     number of messages) and marks those still waiting for an answer, which does not stop the

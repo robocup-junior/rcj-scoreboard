@@ -9,10 +9,10 @@ the replies to their enquiries. Log mail that names no volunteer (from before th
 by address: it is matched against the addresses of the tournament's current volunteers, the one
 they applied with or their account's; such an address that a volunteer who ticked the box uses
 too is left alone: the mail may be theirs. Mail of an application deleted before the archive
-keeps its row, with its volunteer link cleared. The
-archive page lists the enquiries before; :func:`core.teams.contact_retention.purge_kept_data`
-deletes them (when archiving, or later from "Delete kept data"), under the tournament row lock,
-before it blanks the addresses this matching reads.
+keeps its row, with its volunteer link cleared. The archive page lists the enquiries before;
+:func:`core.teams.contact_retention.purge_kept_data` deletes them (when archiving, or later from
+"Delete kept data"), under the tournament row lock, before it blanks the addresses this matching
+reads.
 """
 
 from auditlog.models import LogEntry

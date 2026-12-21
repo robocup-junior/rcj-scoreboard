@@ -17,8 +17,9 @@ Three rules decide whether an application may go, for the request and the deleti
   entered): the page hides the button and says why.
 * Django's deletion collector, run over the person and their referee record, must reach only the
   models of :data:`DELETED_WITH_APPLICATION` and nothing it would protect (``PROTECT`` /
-  ``RESTRICT``) or null out. A model nobody classified refuses the deletion, so a new table that
-  points at a person can never be deleted (or crash the delete) unnoticed:
+  ``RESTRICT``) or null out. ``core.OutboundEmail`` is listed only to have its ``person`` link
+  cleared (``SET_NULL``): the mail row stays. A model nobody classified refuses the deletion, so
+  a new table that points at a person can never be deleted (or crash the delete) unnoticed:
   ``core/tests/test_application_delete.py`` makes every such table pick a side.
 """
 
