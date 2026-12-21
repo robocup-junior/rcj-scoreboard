@@ -37,6 +37,7 @@ import logging
 import re
 import secrets
 import smtplib
+from contextlib import suppress
 
 from django.conf import settings
 from django.contrib import messages
@@ -364,7 +365,8 @@ class MailClickTrackingView(View):
             if outbound.status not in (OutboundEmail.Status.CLICKED, OutboundEmail.Status.ERROR)
             else None
         )
-        outbound.record_event("clicked", status=new_status)
+        with suppress(OutboundEmail.NotUpdated):  # archiving deleted the row since the read
+            outbound.record_event("clicked", status=new_status)
         return redirect(target)
 
 
@@ -377,5 +379,6 @@ class MailOpenTrackingView(View):
                 if outbound.status == OutboundEmail.Status.SENT
                 else None
             )
-            outbound.record_event("opened", status=new_status)
+            with suppress(OutboundEmail.NotUpdated):  # archiving deleted the row since the read
+                outbound.record_event("opened", status=new_status)
         return HttpResponse(_TRACKING_PIXEL_GIF, content_type="image/gif")
