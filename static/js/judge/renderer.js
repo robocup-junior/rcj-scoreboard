@@ -262,7 +262,9 @@
       const z = Math.min(wide / w, byHeight, MAX_ZOOM);
       box.style.height = `${Math.ceil(h * z)}px`;
       scr.style.transformOrigin = "0 0";
-      scr.style.transform = `translateX(${Math.max(0, (wide - w * z) / 2)}px) scale(${z})`;
+      const shift = Math.max(0, (wide - w * z) / 2);
+      scr.style.transform = `translateX(${shift}px) scale(${z})`;
+      rootEl.style.setProperty("--rj-fit-x", `${shift}px`);
       scr.style.setProperty("--z", z);
       rootEl.style.setProperty("--rj-fit-w", `${Math.floor(w * z)}px`); // the signing section lines up with the screen above it
     }
@@ -303,7 +305,6 @@
       opts.onAction({ type: "input", key: n.dataset.in, value: n.type === "checkbox" ? n.checked : n.value, kind: e.type });
     }
 
-    rootEl.addEventListener("toggle", () => { if (page === "review" && J.resettle) J.resettle(rootEl); }, true); // "Every step of the rules" opens
     rootEl.addEventListener("click", onClick);
     rootEl.addEventListener("keydown", onKey);
     rootEl.addEventListener("input", onInput);

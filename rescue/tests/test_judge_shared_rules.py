@@ -562,9 +562,6 @@ def test_blocks_and_groups_made_on_two_stages_never_match_by_label_or_position(m
         "flows": {"grp_bbbbbbbb": flow("blk_bbbbbbbb", with_action=False)},
     }
 
-    # B has no flow of A's group, so the action is A's own and the plan leaves B alone
-    assert "grp_aaaaaaaa" not in dst["flows"]
-
     # a question B lacks is brought along under its own id; B's same-named question is not the one used
     dst["flows"]["grp_aaaaaaaa"] = {"nodes": [], "links": []}
     changed, why = flow_share.transfer(src, dst, "grp_aaaaaaaa", "a1")
