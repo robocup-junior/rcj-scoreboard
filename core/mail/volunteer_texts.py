@@ -380,6 +380,16 @@ def skip_rejection_notice(decision, by, *, note: str = "", asked=None) -> bool:
     return skipped
 
 
+def link_draft_reminders(person) -> None:
+    """Name ``person`` on the draft reminders their account got before they sent the application
+    (those went to the account, which no volunteer had yet), so archiving finds them by the link."""
+    volunteer_mail_log(person.tournament).filter(
+        types__has_tag=Purpose.DRAFT_REMINDER,
+        person__isnull=True,
+        to_email__iexact=address(person.user),
+    ).update(person=person)
+
+
 def volunteer_mail_log(tournament):
     """The mail ``tournament`` sent to volunteers, newest first, whether it went out or failed:
     the application e-mails and the role e-mails, :data:`VOLUNTEER_LOG_PURPOSES`. Those who

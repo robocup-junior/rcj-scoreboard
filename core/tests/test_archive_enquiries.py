@@ -22,8 +22,15 @@ from core.enquiries import service
 from core.enquiries.models import Enquiry, EnquiryMessage
 from core.enquiries.retention import mails_to_delete
 from core.mail.models import MailTemplate, OutboundEmail
-from core.mail.volunteer_texts import address, send_claimed, volunteer_mail
+from core.mail.volunteer_texts import (
+    address,
+    grant_mails,
+    link_draft_reminders,
+    send_claimed,
+    volunteer_mail,
+)
 from core.models import SiteSettings
+from core.people.accommodation_models import AccommodationRequest
 from core.teams.contact_retention import archive_tournament
 from core.tests.factories import (
     OutboundEmailFactory,
@@ -378,9 +385,37 @@ def test_the_migration_links_earlier_mail_to_its_one_volunteer(tournament):
     by_address = _volunteer_mail(tournament, "ADA@home.test")
     shared = _volunteer_mail(tournament, "shared@example.test")
     approvers = _volunteer_mail(tournament, "ada@home.test", Purpose.APPROVAL_WAITING)
+    # Kim moved; the old address now belongs to Bob, but the change's key names Kim.
+    kim = PersonFactory(tournament=tournament, email="kim@new.test")
+    PersonFactory(tournament=tournament, email="kim@old.test")
+    booking = AccommodationRequest.objects.create(person=kim)
+    by_booking = _volunteer_mail(tournament, "kim@old.test", Purpose.ACCOMMODATION_CONFIRMED)
+    by_booking.dedupe_key = f"accommodation-change:{booking.pk}:2026-01-01T00:00:00+00:00"
+    by_booking.save(update_fields=["dedupe_key"])
     migration = importlib.import_module("core.migrations.0016_outboundemail_volunteer_person")
 
     migration.link_volunteer_mail(MigrationExecutor(connection).loader.project_state().apps, None)
 
     linked = dict(OutboundEmail.objects.values_list("pk", "person_id"))
-    assert linked == {by_key.pk: ada.pk, by_address.pk: ada.pk, shared.pk: None, approvers.pk: None}
+    assert linked == {
+        by_key.pk: ada.pk,
+        by_address.pk: ada.pk,
+        shared.pk: None,
+        approvers.pk: None,
+        by_booking.pk: kim.pk,
+    }
+
+
+def test_role_mail_to_a_volunteers_account_and_earlier_draft_reminders_name_them(tournament):
+    ada = PersonFactory(tournament=tournament, email="ada@home.test", user=UserFactory())
+    reminder = volunteer_mail(
+        tournament, Purpose.DRAFT_REMINDER, to=address(ada.user), applicant=ada.user
+    )
+    reminder.save()
+    (granted,) = grant_mails(ada, tournament, [])
+
+    link_draft_reminders(ada)
+
+    reminder.refresh_from_db()
+    assert (granted.to_email, granted.person) == (ada.user.email, ada)
+    assert reminder.person == ada
