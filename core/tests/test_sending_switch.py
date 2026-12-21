@@ -142,7 +142,7 @@ def test_a_site_admin_switches_sending_in_django_admin_and_each_change_is_logged
 
 def test_the_previous_release_still_saves_site_settings_without_the_switch_column():
     """While a deploy or a rollback runs, the previous release writes the row without the column
-    0016 adds; sending must then stay off."""
+    0017 adds; sending must then stay off."""
     q = connection.ops.quote_name
     with connection.cursor() as cursor:
         cursor.execute(

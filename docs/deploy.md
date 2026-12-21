@@ -628,7 +628,7 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   (`send_due_notifications`, every minute); no cron line is needed. Sending starts switched
   off: mail is queued and listed under Outgoing messages, but none goes out until a site
   admin switches on "Send messages" in Django admin (`/admin/`) → Site settings (see the
-  notes for the scheduler release, migration core 0016).
+  notes for the scheduler release, migration core 0017).
 - **Going back:** roll forward, as AGENTS.md § Migrations says. A revert PR restores the old
   code and adds one core migration. `makemigrations` writes the drop of what `0007` added (the
   approval groups, group members, comments, decisions and drafts tables, and the new columns on
@@ -669,13 +669,13 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   WHERE assignee_id IS NULL AND unassigned_from_id IS NOT NULL;
   ```
 
-## Notes for the scheduler release (#184, migration core 0016)
+## Notes for the scheduler release (#184, migration core 0017)
 
 - **Deploy:** redeploy the stack from `docker-compose.portainer.yml`; it adds the `scheduler`
   service next to `web`. Check in Portainer that the `scheduler` container is up and turns
   healthy within a few minutes. Remove any cron line or worker container that already runs
   `send_due_notifications` or `generate_regular_notifications`: running them twice is safe,
-  but it is not needed. Core `0016_mail_sending_switch` adds the switch with a database
+  but it is not needed. Core `0017_mail_sending_switch` adds the switch with a database
   default (off), so the previous release still saves Site settings while the deploy runs.
 - **Switch sending on:** sign in as a site admin, open Django admin (`/admin/`) → Site
   settings and tick "Send messages". The change applies to the next pass of the scheduler
