@@ -96,7 +96,10 @@ def _record_sent(row: OutboundEmail) -> None:
 
         record_sent_reply(row)
     else:
-        row.record_event("sent", status=OutboundEmail.Status.SENT)
+        try:
+            row.record_event("sent", status=OutboundEmail.Status.SENT)
+        except OutboundEmail.NotUpdated:
+            pass  # archiving deleted the volunteer's mail during the SMTP call; status is SENT
 
 
 def send_outbound_email(
@@ -157,9 +160,7 @@ def send_outbound_email(
         try:
             outbound_email.record_event("error", status=OutboundEmail.Status.ERROR)
         except OutboundEmail.NotUpdated:
-            # Archiving can delete an enquiry reply during the SMTP call.
-            if outbound_email.kind != OutboundEmail.Kind.ENQUIRY:
-                raise
+            pass  # archiving can delete a volunteer's mail during the SMTP call
         if connection is not None:
             connection.close()
             _open_connection(connection)

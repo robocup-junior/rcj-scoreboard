@@ -193,7 +193,8 @@ def send_claimed(row: OutboundEmail) -> bool:
     if row.status != OutboundEmail.Status.SENT:
         return False
     row.sent_at = timezone.now()
-    row.save(update_fields=["sent_at"])
+    # An update, not a save: archiving may have deleted the row during the send.
+    OutboundEmail.objects.filter(pk=row.pk).update(sent_at=row.sent_at)
     return True
 
 

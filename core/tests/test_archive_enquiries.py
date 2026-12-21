@@ -19,6 +19,7 @@ from core.activity.audit import log_change
 from core.enquiries import service
 from core.enquiries.models import Enquiry, EnquiryMessage
 from core.mail.models import MailTemplate, OutboundEmail
+from core.mail.volunteer_texts import send_claimed
 from core.models import SiteSettings
 from core.teams.contact_retention import archive_tournament
 from core.tests.factories import (
@@ -313,4 +314,26 @@ def test_an_archive_while_the_reply_goes_out_is_no_error(
     assert response.status_code == 302
     assert len(mail.outbox) == int(accepted)
     assert not Enquiry.objects.exists()
+    assert not OutboundEmail.objects.exists()
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("accepted", [True, False])
+def test_an_archive_while_volunteer_mail_goes_out_is_no_error(tournament, monkeypatch, accepted):
+    PersonFactory(tournament=tournament, email="ada@example.test")
+    row = _volunteer_mail(tournament, "ada@example.test")
+    row.status = OutboundEmail.Status.SENDING
+    row.save(update_fields=["status"])
+    deliver = EmailBackend.send_messages
+
+    def archive_meanwhile(backend, messages):
+        with transaction.atomic():
+            archive_tournament(tournament.pk)
+        if not accepted:
+            raise OSError("Mail server unavailable")
+        return deliver(backend, messages)
+
+    monkeypatch.setattr(EmailBackend, "send_messages", archive_meanwhile)
+
+    assert send_claimed(row) is accepted
     assert not OutboundEmail.objects.exists()
