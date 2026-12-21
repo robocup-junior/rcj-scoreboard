@@ -22,15 +22,10 @@ from core.enquiries import service
 from core.enquiries.models import Enquiry, EnquiryMessage
 from core.enquiries.retention import mails_to_delete
 from core.mail.models import MailTemplate, OutboundEmail
-from core.mail.volunteer_texts import (
-    address,
-    grant_mails,
-    link_draft_reminders,
-    send_claimed,
-    volunteer_mail,
-)
+from core.mail.volunteer_texts import address, grant_mails, send_claimed, volunteer_mail
 from core.models import SiteSettings
 from core.people.accommodation_models import AccommodationRequest
+from core.people.applications import record_application
 from core.teams.contact_retention import archive_tournament
 from core.tests.factories import (
     OutboundEmailFactory,
@@ -376,7 +371,7 @@ def test_role_mail_to_a_volunteers_account_and_earlier_draft_reminders_name_them
     reminder.save()
     (granted,) = grant_mails(ada, tournament, [])
 
-    link_draft_reminders(ada)
+    record_application(tournament, ada.user, first_name="Ada", last_name="Lovelace")
 
     reminder.refresh_from_db()
     assert (granted.to_email, granted.person) == (ada.user.email, ada)
