@@ -403,6 +403,12 @@ def test_the_export_downloads_a_pdf_of_the_tiles_the_tab_shows(tab):
     assert "(Other kind) Tj" in everything.content.decode("latin-1")
 
 
+def test_the_export_of_another_stages_map_is_not_found(tab):
+    client, stage, _map, _url = tab
+    other = RescueMapFactory(stage=_run_stage(league=stage.league))
+    assert client.get(page("map_tiles_pdf", stage, other)).status_code == 404
+
+
 @pytest.mark.parametrize(
     ("key", "scale", "pages"),
     [("sheet", "5", 1), ("sheet", "2", 2), ("full", "", 2), ("a3", "", 2)],

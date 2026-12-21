@@ -276,6 +276,7 @@ class StageTilesPdfView(StageTilesView):
     http_method_names = ["get", "head", "options"]  # not the tab's bulk actions
 
     def get(self, request, *args, **kwargs):
+        self.map_row  # noqa: B018 - 404 for a map that is not this stage's, as the tab does
         try:
             layout = tile_set_pdf.parse(request.GET.get("format"), request.GET.get("scale"))
         except ValueError as error:
