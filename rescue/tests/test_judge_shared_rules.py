@@ -522,99 +522,73 @@ def test_a_flow_that_would_get_too_big_is_not_written_through():
     assert flow_share.transfer(src, full, "sc_stretch", "a1")[0] is None
 
 
-def test_an_action_does_not_land_on_another_stages_block_that_has_the_same_id():
-    """Each stage numbers its own blocks, so ``blk1`` can be another question on the sibling."""
-    from rescue.judge import flow_share
-
-    def block(label):
-        return {"id": "blk1", "kind": "checkbox", "label": label, "link": None}
-
-    flows = {
-        "sc_stretch": {
-            "nodes": [
-                {"id": "s1", "type": "src", "x": 0, "y": 0, "key": "answer", "block": "blk1"},
-                {"id": "a1", "type": "act", "x": 0, "y": 0, "do": "add", "tgt": None, "n": 1},
-            ],
-            "links": [{"from": "s1", "to": "a1"}],
-        }
-    }
-    src = {"blocks": [block("Kit dropped")], "groups": [], "flows": flows}
-    dst = {
-        "blocks": [block("Something else")],
-        "groups": [],
-        "flows": {"sc_stretch": {"nodes": [], "links": []}},
-    }
-
-    changed, why = flow_share.transfer(src, dst, "sc_stretch", "a1")
-
-    assert changed is None and "Kit dropped" in why
-    assert dst["flows"]["sc_stretch"]["nodes"] == []
-
-
-def test_a_write_through_keeps_the_sibling_s_own_actions_and_groups_apart(monkeypatch):
-    """The same ``blk1`` or ``grp1`` can be another question or group on the sibling stage."""
+def _transfer_world(monkeypatch):
+    """Two screens of stages on one rule set, as plain dicts: what ``flow_share.transfer`` reads."""
     from rescue.judge import flow_share
 
     monkeypatch.setattr(
         flow_share.screen, "read", lambda layout: layout
     )  # the nodes are all it needs
 
-    def block(block_id, label):
-        return {"id": block_id, "kind": "checkbox", "label": label, "link": None}
+    def block(block_id, label, kind="yesno"):
+        link = {"control": block_id} if kind == "yesno" else None
+        return {"id": block_id, "kind": kind, "label": label, "link": link, "origin": "stage"}
 
-    def flow(*nodes):
-        return {"nodes": list(nodes), "links": [{"from": "s1", "to": "a1"}] if nodes else []}
+    def group(group_id, label, members=()):
+        return {"id": group_id, "label": label, "members": list(members), "origin": "stage"}
 
-    def reads(block_id):
-        return [
-            {"id": "s1", "type": "src", "x": 0, "y": 0, "key": "answer", "block": block_id},
-            {"id": "a1", "type": "act", "x": 0, "y": 0, "do": "add", "tgt": None, "n": 1},
-        ]
+    def flow(block_id, with_action=True):
+        nodes = [{"id": "s1", "type": "src", "x": 0, "y": 0, "key": "answer", "block": block_id}]
+        nodes.append({"id": "a1", "type": "act", "x": 0, "y": 0, "do": "add", "tgt": None, "n": 1})
+        return {"nodes": nodes if with_action else [], "links": [{"from": "s1", "to": "a1"}]}
 
-    group = {"id": "grp1", "members": [], "origin": "stage"}
+    return flow_share, block, group, flow
+
+
+def test_blocks_and_groups_made_on_two_stages_never_match_by_label_or_position(monkeypatch):
+    """Blocks and groups made on a stage have random ids, so a write-through goes by id alone: a block
+    of another stage that is called the same is another block, a renamed group is still the group."""
+    flow_share, block, group, flow = _transfer_world(monkeypatch)
+    # stage A asks "Ramp done" in its group "Penalties"; stage B made a question of the same name
+    a_ask, b_ask = block("blk_aaaaaaaa", "Ramp done"), block("blk_bbbbbbbb", "Ramp done")
     src = {
-        "blocks": [block("blk4", "Kit dropped")],
-        "groups": [{**group, "label": "Penalties"}],
-        "flows": {"grp1": flow(*reads("blk4"))},
+        "blocks": [a_ask],
+        "groups": [group("grp_aaaaaaaa", "Penalties", ["blk_aaaaaaaa"])],
+        "flows": {"grp_aaaaaaaa": flow("blk_aaaaaaaa")},
     }
-    sibling = {
-        "blocks": [block("blk1", "Something else"), block("blk2", "Kit dropped")],
-        "groups": [{**group, "label": "Bonus area"}],
-        "flows": {"grp1": flow()},
+    dst = {
+        "blocks": [b_ask],
+        "groups": [group("grp_bbbbbbbb", "Penalties", ["blk_bbbbbbbb"])],
+        "flows": {"grp_bbbbbbbb": flow("blk_bbbbbbbb", with_action=False)},
     }
 
-    assert flow_share._other_group(src, sibling, "grp1")  # the plan skips it: not the same group
+    # B has no flow of A's group, so the action is A's own and the plan leaves B alone
+    assert "grp_aaaaaaaa" not in dst["flows"]
 
-    sibling["groups"][0]["label"] = (
-        "Penalties"  # now the same group: the action reads the sibling's own block
-    )
-    own = {"id": "n9", "type": "src", "x": 0, "y": 0, "key": "answer", "block": "blk1"}
-    sibling["flows"]["grp1"]["nodes"].append(own)
-    sibling["flows"]["grp1"]["links"] = []
-    changed, why = flow_share.transfer(src, sibling, "grp1", "a1")
+    # a question B lacks is brought along under its own id; B's same-named question is not the one used
+    dst["flows"]["grp_aaaaaaaa"] = {"nodes": [], "links": []}
+    changed, why = flow_share.transfer(src, dst, "grp_aaaaaaaa", "a1")
     assert why == ""
-    nodes = {n["id"]: n for n in changed["flows"]["grp1"]["nodes"]}
-    assert nodes["s1"]["block"] == "blk2" and nodes["n9"]["block"] == "blk1"
+    assert [b["id"] for b in changed["blocks"]] == ["blk_bbbbbbbb", "blk_aaaaaaaa"]
+    assert changed["flows"]["grp_aaaaaaaa"]["nodes"][0]["block"] == "blk_aaaaaaaa"
+    assert changed["groups"][0]["members"] == ["blk_bbbbbbbb"]  # A's group is not B's group
 
-    # a sibling that renamed the group but already holds the action takes the new question into it
-    yesno = {"id": "ask1", "kind": "yesno", "label": "Ramp done", "link": {"control": "ramp"}}
-    src = {
-        **src,
-        "blocks": [yesno],
-        "groups": [{**group, "label": "Penalties", "members": ["ask1"]}],
-    }
-    src["flows"] = {"grp1": flow(*reads("ask1"))}
-    sibling["groups"][0].update(label="Bonus area", members=["blk1"])
-    sibling["flows"]["grp1"]["nodes"].append({**reads("blk1")[1], "id": "a1"})
-    changed, why = flow_share.transfer(src, sibling, "grp1", "a1")
-    assert why == "" and changed["groups"][0]["members"] == ["blk1", "ask1"]
+    # a question that is no Yes/No cannot be brought: it is refused, never swapped for B's
+    src["blocks"] = [block("blk_cccccccc", "Ramp done", "counter")]
+    src["flows"] = {"grp_aaaaaaaa": flow("blk_cccccccc")}
+    changed, why = flow_share.transfer(src, dst, "grp_aaaaaaaa", "a1")
+    assert changed is None and "Ramp done" in why
 
-    # but a question from another group that only shares its id with one of the sibling's is not put there
-    src["groups"] = [{**group, "id": "grp2", "label": "Penalties", "members": ["ask1"]}]
-    sibling["groups"][0].update(id="grp2", members=["blk1"])
-    sibling["flows"]["grp2"] = sibling["flows"]["grp1"]
-    changed, why = flow_share.transfer(src, sibling, "grp1", "a1")
-    assert why == "" and changed["groups"][0]["members"] == ["blk1"]
+    # B renamed the shared group (same id): the question joins it; a question from another group does not
+    src["blocks"] = [a_ask]
+    src["groups"] = [group("grp_aaaaaaaa", "Penalties", ["blk_aaaaaaaa"])]
+    src["flows"] = {"grp_aaaaaaaa": flow("blk_aaaaaaaa")}
+    dst["groups"] = [group("grp_aaaaaaaa", "Bonus area")]
+    changed, why = flow_share.transfer(src, dst, "grp_aaaaaaaa", "a1")
+    assert why == "" and changed["groups"][0]["members"] == ["blk_aaaaaaaa"]
+    src["groups"] = [group("grp_dddddddd", "Elsewhere", ["blk_aaaaaaaa"])]
+    changed, why = flow_share.transfer(src, dst, "grp_aaaaaaaa", "a1")
+    assert why == "" and changed["groups"][0]["members"] == []
 
 
 def test_a_save_over_one_that_changed_the_shared_rules_is_refused_and_loses_nothing(client):
@@ -636,25 +610,24 @@ def test_a_save_over_one_that_changed_the_shared_rules_is_refused_and_loses_noth
     assert sibling_node(stage, "n5")["n"] == sibling_node(other, "n5")["n"] == 4
 
 
-def test_a_block_the_other_stage_has_under_another_id_is_the_one_the_action_uses(client):
+def test_a_counter_the_other_stage_made_under_another_id_is_not_the_one_the_action_uses(client):
+    """Stages that each added a counter of the same name made two blocks: the action cannot use theirs."""
     stage = _run_stage()
     other = share_rule_set(stage)
     theirs = save_body(opened(client, other))
-    add_question(theirs, "blk1", "counter", {"input": "in_stretches", "field": "lop"})
+    add_question(theirs, "blk_theirs01", "counter", {"input": "in_stretches", "field": "lop"})
     assert post_json(client, other, theirs).status_code == 200
     body = save_body(opened(client, stage))
-    add_question(body, "blk2", "counter", {"input": "in_stretches", "field": "lop"})
+    add_question(body, "blk_mine0001", "counter", {"input": "in_stretches", "field": "lop"})
     add_score_action(body, "sc1", 2)
     next(n for n in body["layout"]["flows"]["sc_stretch"]["nodes"] if n["id"] == "sc1")["tgt"] = (
-        "b:blk2"
+        "b:blk_mine0001"
     )
 
     resp = post_json(client, stage, body)
 
-    assert resp.status_code == 200, resp.json()
-    node = sibling_node(other, "sc1")
-    assert node["tgt"] == "b:blk1"  # their own block, not the id of mine
-    assert compiled(other) == stored_rules(stage)
+    assert resp.status_code == 400 and "no block" in resp.json()["error"]
+    assert not any(n["id"] == "sc1" for n in sibling_flow(other, "sc_stretch")["nodes"])
 
 
 def test_a_score_action_in_a_group_only_this_stage_has_is_saved_and_left_off_the_others(client):
@@ -710,26 +683,3 @@ def test_a_score_action_in_a_group_only_this_stage_has_is_saved_and_left_off_the
     assert [c["text"] for c in preview["checks"] if "Another stage" in c["text"]] == [
         "Another stage on these rules adds 1 score action; they apply to this stage too."
     ]
-
-
-@pytest.mark.parametrize(
-    ("theirs", "mine", "same"),
-    [
-        (
-            {"input": "in_stretches", "field": "lop"},
-            {"input": "in_stretches", "field": "lop"},
-            True,
-        ),
-        (None, None, True),
-        (None, {"control": "bonus"}, False),  # a free "Bonus" is not the question "Bonus"
-        ({"control": "bonus"}, None, False),
-        ({"control": "bonus"}, {"control": "other"}, False),
-    ],
-)
-def test_two_blocks_are_the_same_question_only_when_their_links_agree(theirs, mine, same):
-    from rescue.judge import flow_share
-
-    def block(link, label):
-        return {"kind": "yesno", "label": label, "link": link}
-
-    assert flow_share._same_block(block(theirs, " Bonus "), block(mine, "bonus")) is same

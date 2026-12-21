@@ -115,10 +115,13 @@
   function findGroup(id) { return S.doc.groups.filter(function (g) { return g.id === id; })[0] || null; }
   function findChip(id) { return S.doc.chips.filter(function (c) { return c.id === id; })[0] || null; }
 
-  // A fresh id: `prefix` and a number nothing else of the draft (block, group, chip, control) has.
+  // A fresh id for a block, group or control: `prefix`, an underscore and eight random base36 characters.
+  // Stages add their own, and a score action shared by the stages names its blocks by id, so an id is
+  // never a counter (two stages would both make `blk1`); the same id on two stages is the same thing.
   function newId(prefix) {
-    for (var n = 1; ; n++) {
-      var id = prefix + n;
+    for (;;) {
+      var id = prefix + "_";
+      while (id.length < prefix.length + 9) id += Math.floor(Math.random() * 36).toString(36);
       if (!findBlock(id) && !findGroup(id) && !findChip(id) && !S.controls[id]) return id;
     }
   }

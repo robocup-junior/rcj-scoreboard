@@ -172,7 +172,7 @@
     const value = ctx.design ? "112" : scoreText(sc);
     const lines = (list) => `<table class="rj-lines">${list.map(([k, v]) => `<tr><td>${ctx.esc(k)}</td><td>${ctx.esc(v)}</td></tr>`).join("")}</table>`;
     // the build-up to the total comes last; the earlier steps of the rules are one click away
-    const table = !rows.length ? "" : rows.length > 6 ? `${lines(rows.slice(-6))}<details class="rj-steps"><summary>Every step of the rules (${rows.length})</summary>${lines(rows)}</details>` : lines(rows);
+    const table = !rows.length ? "" : rows.length > 6 ? `${lines(rows.slice(-6))}<details class="rj-steps" open><summary>Every step of the rules (${rows.length})</summary>${lines(rows)}</details>` : lines(rows);
     const head = sc.error ? "The server could not check this score" : sc.pending ? "Checking with the server…" : "Checked by the server ✓";
     return `<div class="rj-card rj-scorecard"><div class="rj-scorehead"><div class="rj-big${sc.pending ? " is-pending" : ""}" role="status" aria-live="polite" aria-busy="${!!sc.pending}" data-score>${ctx.esc(value)}</div><div><div class="rj-k">points</div><div class="rj-k">${head}</div></div></div>${scoreFailed(ctx, sc)}${table}</div>`;
   }

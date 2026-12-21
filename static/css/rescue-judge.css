@@ -292,7 +292,7 @@ span.rj-dot { display: inline-flex; align-items: center; justify-content: center
 .rj-fold span { position: relative; top: -0.8em; padding: 0 10px; background: var(--bg); color: var(--ink-2); font-size: 13px; }
 /* the list: as many columns as fit, a card of one line is one line */
 .rj-cols { column-width: var(--rj-col-min); column-gap: var(--rj-col-gap); }
-.rj-cols > .rj-card { break-inside: auto; }
+.rj-cols > .rj-card { break-inside: auto; -webkit-box-decoration-break: clone; box-decoration-break: clone; } /* a card that goes on in the next column is a card there too */
 .rj-cols .rj-item { break-inside: avoid; } /* a row is not split across two columns */
 .rj-cols .rj-grp > h3 { break-after: avoid-column; -webkit-column-break-after: avoid; }
 .rj-grp:has(> .rj-items > .rj-item:only-child) { display: flex; align-items: center; gap: 8px; }

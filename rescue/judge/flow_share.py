@@ -243,83 +243,35 @@ def _needed_blocks(flow: dict, node_id: str) -> list[str]:
     return found
 
 
-def _same_block(a: dict, b: dict) -> bool:
-    """Whether two blocks are the same question: the same kind, the same label (trimmed, any case)
-    and the same link (none, or equal). A designer gives a block an id of its own, so the
-    stages that added "the same" block do not agree on its id."""
-    return (
-        a["kind"] == b["kind"]
-        and a["label"].strip().casefold() == b["label"].strip().casefold()
-        and a["link"] == b["link"]  # a linked and an unlinked block are not the same question
-    )
-
-
-def _other_group(a: dict, b: dict, key: str) -> bool:
-    """Whether ``a`` and ``b`` have a group ``key`` that are not the same group: a stage numbers the
-    groups it made itself (``grp1``), so the same id can be another group on the other stage. A
-    template's group has one id everywhere, whatever each stage calls it."""
-    ga = next((g for g in a["groups"] if g["id"] == key), None)
-    gb = next((g for g in b["groups"] if g["id"] == key), None)
-    return bool(
-        ga
-        and gb
-        and "stage" in (ga.get("origin"), gb.get("origin"))
-        and ga["label"].strip().casefold() != gb["label"].strip().casefold()
-    )
-
-
 def transfer(
     src: dict, dst: dict, key: str, node_id: str, *, can_remove: bool = True
 ) -> tuple[dict | None, str]:
     """``dst`` (a read screen) with the action ``node_id`` of flow ``key`` made what it is in ``src``,
     or ``(None, why not and what to do)``. A block the action reads or changes is the block of ``dst``
-    with the same id, else the first that is the same question (:func:`_same_block`: the action then
-    names ``dst``'s own block); one ``dst`` lacks is copied when it is a plain Yes/No question (a
-    control's), into the group it is in when ``dst`` has that group; any other block missing, or a
-    result the reader refuses, leaves ``dst`` as it is. ``dst`` must have the flow ``key``. ``can_remove``: the person can
-    remove the action to get out of it (a template's cannot)."""
+    with the same id: a template's blocks have one id on every stage and a block or group made on a
+    stage has a random one (``blk_…``, ``grp_…``), so the same id is the same block, never a guess
+    from its label. One ``dst`` lacks is copied when it is a plain Yes/No question (a control's),
+    into the group it is in when ``dst`` has that group; any other block missing, or a result the
+    reader refuses, leaves ``dst`` as it is. ``dst`` must have the flow ``key``. ``can_remove``: the
+    person can remove the action to get out of it (a template's cannot)."""
     out = copy.deepcopy(dst)
-    held = any(
-        n["id"] == node_id for n in out["flows"][key]["nodes"]
-    )  # node ids are random: the same group
+    have = {b["id"] for b in out["blocks"]}
     sblocks = {b["id"]: b for b in src["blocks"]}
-    renamed: dict[str, str] = {}
     for block_id in _needed_blocks(src["flows"][key], node_id):
+        if block_id in have:
+            continue
         block = sblocks.get(block_id)
-        mine = next((b for b in out["blocks"] if b["id"] == block_id), None)
-        if mine and (not block or _same_block(block, mine)):
-            continue
-        same = next((b for b in out["blocks"] if block and _same_block(block, b)), None)
-        if same:
-            renamed[block_id] = same["id"]
-            continue
-        if mine:  # each stage numbers its own blocks: the same id can be another question here
-            add = f"Add the block to that stage first{', or remove the action' if can_remove else ''}."
-            return (
-                None,
-                f"it has no block “{block['label']}” (its id belongs to another block there). {add}",
-            )
         if not block or block["kind"] != "yesno" or "control" not in (block["link"] or {}):
             add = f"Add the block to that stage first{', or remove the action' if can_remove else ''}."
             return None, f"it has no block “{(block or {}).get('label') or block_id}”. {add}"
         out["blocks"].append({**copy.deepcopy(block), "origin": "stage"})
+        have.add(block_id)
         for g in src["groups"]:
             if block_id in g["members"]:
                 for mine in out["groups"]:
-                    if mine["id"] == g["id"] and (
-                        (held and g["id"] == key) or not _other_group(src, out, g["id"])
-                    ):
+                    if mine["id"] == g["id"]:
                         mine["members"].append(block_id)
     copy_action(src["flows"][key], out["flows"][key], node_id)
-    if renamed:  # the action names this stage's own block
-        brought = ancestors(src["flows"][key], node_id) | {node_id}
-        for n in out["flows"][key]["nodes"]:
-            if n["id"] not in brought:
-                continue
-            if n["type"] == "src" and n.get("block") in renamed:
-                n["block"] = renamed[n["block"]]
-            if n["type"] == "act" and (n.get("tgt") or "")[:2] == "b:" and n["tgt"][2:] in renamed:
-                n["tgt"] = "b:" + renamed[n["tgt"][2:]]
     try:
         return screen.read(out), ""
     except screen.ScreenFormatError as error:
@@ -432,13 +384,9 @@ def plan(
             raise TooManyRules(len(entries))
         for sib in siblings:
             flow = sib.layout["flows"].get(key)
-            if flow is None:
-                continue  # a group this stage lacks: the action is the other stage's own
-            has = any(
-                n["id"] == node_id for n in flow["nodes"]
-            )  # node ids are random: the same action
-            if (has and same_action(new["flows"][key], flow, node_id)) or (
-                not has and _other_group(new, sib.layout, key)
+            if flow is None or (  # a group this stage lacks: the action is the other stage's own
+                any(n["id"] == node_id for n in flow["nodes"])
+                and same_action(new["flows"][key], flow, node_id)
             ):
                 continue
             changed, why = transfer(new, sib.layout, key, node_id, can_remove=can_remove)
