@@ -5,12 +5,14 @@ who did not tick "Retain my data", and the mail sent to them, when the site swit
 An enquiry counts when it is linked to such a volunteer (``Enquiry.person``); one from a sender
 who is no volunteer stays. The mail is what the volunteer mail log lists
 (:func:`core.mail.volunteer_texts.volunteer_mail_log`) to them (``OutboundEmail.person``) and
-the replies to their enquiries. Log mail that names no volunteer (from before the link, or whose
-volunteer was deleted) counts by address, the one they applied with or their account's; such an
-address that a volunteer who ticked the box uses too is left alone: the mail may be theirs. The
-archive page lists the enquiries before; :func:`core.teams.contact_retention.purge_kept_data`
-deletes them (when archiving, or later from "Delete kept data"), under the tournament row lock,
-before it blanks the addresses this matching reads.
+the replies to their enquiries. Log mail that names no volunteer (from before the link) counts
+by address: it is matched against the addresses of the tournament's current volunteers, the one
+they applied with or their account's; such an address that a volunteer who ticked the box uses
+too is left alone: the mail may be theirs. Mail of an application deleted before the archive
+keeps its row, with its volunteer link cleared. The archive page lists the enquiries before;
+:func:`core.teams.contact_retention.purge_kept_data` deletes them (when archiving, or later from
+"Delete kept data"), under the tournament row lock, before it blanks the addresses this matching
+reads.
 """
 
 from auditlog.models import LogEntry
@@ -18,7 +20,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.db.models import Q
 from django.db.models.functions import Lower
 
-from core.activity.audit import REDACTED, audit_context, redact_for_audit
+from core.activity.audit import REDACTED, audit_context, redact_to_email
 from core.enquiries.models import Enquiry, EnquiryMessage
 from core.mail.models import OutboundEmail
 from core.mail.volunteer_texts import volunteer_mail_log
@@ -67,6 +69,22 @@ def mails_to_delete(tournament):
     return OutboundEmail.objects.filter(Q(pk__in=to_them) | Q(pk__in=replies))
 
 
+def lock_replies_for_archive(tournament) -> None:
+    """Lock the enquiries that have a queued or sending reply. A sent reply locks its enquiry,
+    then its mail (``record_sent_reply``), and the archive deletes enquiries after it drops the
+    queued mail: call this before ``drop_queued_mail``, or the two deadlock."""
+    list(
+        Enquiry.objects.select_for_update()
+        .filter(
+            pk__in=EnquiryMessage.objects.filter(
+                outbound__tournament=tournament, outbound__status__in=["queued", "sending"]
+            ).values("enquiry_id")
+        )
+        .order_by("pk")
+        .values_list("pk", flat=True)
+    )
+
+
 def delete_for_archive(tournament, actor=None) -> tuple[int, int]:
     """Delete what :func:`enquiries_to_delete` and :func:`mails_to_delete` name; returns how
     many enquiries and e-mails. The activity log keeps its entries about the e-mails without
@@ -81,11 +99,7 @@ def delete_for_archive(tournament, actor=None) -> tuple[int, int]:
             content_type=ContentType.objects.get_for_model(OutboundEmail), object_id__in=mails
         )
         for entry in entries.filter(changes__has_key="to_email"):
-            changes = {
-                **entry.changes,
-                "to_email": [redact_for_audit(v) for v in entry.changes["to_email"]],
-            }
-            LogEntry.objects.filter(pk=entry.pk).update(changes=changes)
+            LogEntry.objects.filter(pk=entry.pk).update(changes=redact_to_email(entry))
         entries.update(object_repr=REDACTED)
         deleted = OutboundEmail.objects.filter(pk__in=mails).delete()[1]
     return enquiries, deleted.get(OutboundEmail._meta.label, 0)
