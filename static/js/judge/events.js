@@ -104,7 +104,8 @@
         } else if (response.status >= 400 && response.status < 500) {
           const body = await response.json().catch(() => ({}));
           stopped = true;
-          try { root.sessionStorage.removeItem(key); } catch (e) { /* storage off */ }
+          // only a refusal of the log itself (409, 400) is final; a 403 (stale CSRF token) leaves the copy for a reload
+          if (response.status === 409 || response.status === 400) try { root.sessionStorage.removeItem(key); } catch (e) { /* storage off */ }
           setSync({ state: "stopped", message: STOPPED[body.error] || body.message || "This run can no longer be saved." });
         } else {
           throw new Error(`server ${response.status}`);
