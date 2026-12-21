@@ -6,9 +6,10 @@ from django.db import migrations, models
 from ._delete_actions import set_delete_actions
 
 #: The volunteer mail log's purposes (``core.mail.volunteer_texts.VOLUNTEER_LOG_PURPOSES``)
-#: whose mail ``compose`` now links to its volunteer; a draft reminder goes to an account.
+#: whose mail goes to one volunteer (a draft reminder to the account that later applied).
 TO_VOLUNTEER = (
     "application_received",
+    "draft_reminder",
     "accepted",
     "role_assigned",
     "rejected",
@@ -17,6 +18,7 @@ TO_VOLUNTEER = (
     "accommodation_confirmed",
 )
 NOTICE_KEY = re.compile(r"notice-changed:(\d+):")
+ACCOMMODATION_KEY = re.compile(r"accommodation-change:(\d+):")
 
 
 def install_delete_actions(apps, editor):
@@ -26,11 +28,12 @@ def install_delete_actions(apps, editor):
 
 def link_volunteer_mail(apps, schema_editor):
     """Link the volunteer mail sent before this migration to its volunteer: the one its dedupe
-    key names (a changed notice), else the one volunteer of the tournament whose application or
+    key names (a changed notice or a confirmed accommodation change), else the one volunteer of the tournament whose application or
     account address it went to. Mail to an address several volunteers use stays unlinked, and
     archiving keeps matching it by address. No page shows the link, so no change-log entry."""
     OutboundEmail = apps.get_model("core", "OutboundEmail")
     Person = apps.get_model("core", "Person")
+    AccommodationRequest = apps.get_model("core", "AccommodationRequest")
     rows = (
         OutboundEmail.objects.filter(kind="volunteer", person__isnull=True)
         .only("tournament_id", "to_email", "types", "dedupe_key")
@@ -51,9 +54,19 @@ def link_volunteer_mail(apps, schema_editor):
                 people[tid].add(pk)
                 for address in {(email or "").lower(), (account or "").lower()} - {""}:
                     owners[tid].setdefault(address, set()).add(pk)
-        found = NOTICE_KEY.match(row.dedupe_key or "")
-        if found and int(found[1]) in people[tid]:
-            row.person_id = int(found[1])
+        key = row.dedupe_key or ""
+        if found := NOTICE_KEY.match(key):
+            named = int(found[1])
+        elif found := ACCOMMODATION_KEY.match(key):
+            named = (
+                AccommodationRequest.objects.filter(pk=found[1])
+                .values_list("person_id", flat=True)
+                .first()
+            )
+        else:
+            named = None
+        if named in people[tid]:
+            row.person_id = named
         else:
             candidates = owners[tid].get(row.to_email.lower(), set())
             if len(candidates) != 1:
