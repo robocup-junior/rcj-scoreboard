@@ -23,7 +23,7 @@ from django.utils import timezone
 from django.views.generic import TemplateView, View
 
 from core.archive import TournamentArchived, lock_tournament
-from core.calendar.hours import day_label, tournament_days
+from core.calendar.hours import availability_days, day_label
 from core.forms.application_rules import ApplicationRulesForm
 from core.forms.response_times import ResponseTimesForm
 from core.mail.volunteer_texts import (
@@ -38,6 +38,7 @@ from core.mail.volunteer_texts import (
 )
 from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin, archived_response
 from core.models import League
+from core.people.accommodation import set_block
 from core.people.applications import (
     GROUP,
     HOST_OR_COMMITTEE,
@@ -135,8 +136,8 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
 
     @cached_property
     def days(self) -> dict[str, str]:
-        """``{ISO date: label}`` of the tournament's days."""
-        return {day.isoformat(): day_label(day) for day in tournament_days(self.tournament)}
+        """``{ISO date: label}`` of the days volunteers can help."""
+        return {day.isoformat(): day_label(day) for day in availability_days(self.tournament)}
 
     @cached_property
     def role_groups(self) -> list[tuple[str, list[str]]]:
@@ -518,6 +519,12 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
                 )
                 if outcome.held:
                     notify_hold(person, outcome.decision)
+                elif (
+                    outcome.accepted
+                    and self.decider != PEER
+                    and "accommodation_block" in request.POST
+                ):
+                    set_block(person, request.POST["accommodation_block"])
         except Refused as exc:
             messages.info(request, str(exc))
             return self._back()
@@ -572,7 +579,8 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
             return picked
         if held:
             return list(held)
-        return prefilled_roles(person, offered, decision_defaults(tournament, decider))
+        defaults = decision_defaults(tournament, decider)
+        return prefilled_roles(person, offered, defaults, every_wish=decider == GROUP)
 
     def _to_rejection(self, person):
         """On to the rejection e-mail of the veto just made, which an approver sends or skips;

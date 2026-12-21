@@ -31,11 +31,7 @@ from core.activity.audit import import_context
 from core.archive import lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.forms.team import CsvUploadForm
-from core.forms.volunteer import (
-    VolunteerEventForm,
-    VolunteerForm,
-    VolunteerRoleCreateForm,
-)
+from core.forms.volunteer import VolunteerEventForm, VolunteerForm, VolunteerRoleCreateForm
 from core.ids import parse_pk
 from core.mail.volunteer_texts import notify_grant
 from core.mixins import CapabilityRequiredMixin
@@ -48,6 +44,7 @@ from core.models import (
     TournamentMembership,
     VolunteerEvent,
 )
+from core.people.accommodation import astray_pks, astray_warnings
 from core.people.applications import rename_role_wishes, wishes_changed
 from core.people.assign_warnings import gained_warnings
 from core.people.csv_import import (
@@ -627,6 +624,7 @@ class PeopleInlineAssignView(TournamentLockedPostMixin, _PeopleAccessMixin, View
         held = assigned_tokens(people)
         if refused := self.refused(people, held):
             return self.respond(request, refused_message(refused), ok=False, status=403)
+        astray = astray_pks(self.tournament, people)
         granted = []
         try:
             with transaction.atomic():
@@ -652,6 +650,7 @@ class PeopleInlineAssignView(TournamentLockedPostMixin, _PeopleAccessMixin, View
             f"Saved {people[0].full_name}." if len(people) == 1 else f"Saved {len(people)} row(s)."
         )
         notes = gained_warnings(self.tournament, people, held)
+        notes += astray_warnings(self.tournament, people, astray)
         return self.respond(request, " ".join([message, *notes]), ok=True)
 
     def refused(self, people, held) -> set[str]:
@@ -735,8 +734,9 @@ class _PersonFormMixin(FormPageMixin, NextUrlMixin):
             form.add_error("assigned_roles", exc)
             return self.form_invalid(form)
         _notify([(self.object, granted)])
-        if warning := form.discipline_warning():
-            messages.warning(self.request, warning)
+        for warning in (form.discipline_warning(), *form.bed_warnings):
+            if warning:
+                messages.warning(self.request, warning)
         return redirect(self.get_success_url())
 
     def back_url(self) -> str:

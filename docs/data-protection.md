@@ -329,6 +329,34 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     volunteers who ask, or whom the international side (the junior execs and the international
     approvers) adds.
 
+- **Accommodation and proof of travel** (Shape 4, decided by the owner). While a tournament
+  offers beds, an accepted volunteer asks for one on their accommodation page: the nights,
+  a free note, optional arrival and departure times, and a proof of travel (files, a link, or
+  both, with an optional note). Only those who ask give a proof; a missing one only warns.
+  - *Who sees it:* the volunteer, and those who confirm beds: whoever manages all volunteers
+    and, while the tournament offers beds, the members of an approver group
+    (`core.people.accommodation.confirm_side`). Nobody else, organizers without those rights
+    included. The files are served only by an access-checked view, never from a public media
+    URL.
+  - *Mail:* the local side's bed confirmers can write to the tournament's volunteers from Mail,
+    one, several or all, without "Email teams of the sport and read the outgoing messages": they
+    send at once, with no drafts and no scheduling. Their mails take the normal send path and are
+    listed in Outgoing messages, where only the organizers see them; the sender does not
+    (`core.mail.compose_views._LocMailMixin`).
+  - *Files:* at most 10 per request and 50 MB each, stored under `MEDIA_ROOT`. The volunteer
+    deletes any of them at any time.
+  - *Deleted:* the proof (files, link and its note) when the volunteer no longer needs a bed,
+    when the application is retracted or deleted, and at the archive for everyone, "Retain my
+    data" or not. The archive also blanks the free note and the times for those without
+    "Retain my data"; the nights and the decision stay as a record of the tournament.
+  - *Audit log:* the notes, times, link and file names are masked: the entry says who asked
+    or decided and which nights were asked and confirmed (the beds are counted by night), never
+    which ticket.
+  - *Consent:* the page says who sees the proof and when it is deleted. It is a notice; there
+    is nothing to tick.
+  - *Backups:* the nightly backup holds the database only until the local media snapshot
+    (`feat/artwork-files`) lands; uploaded proof is not in a backup before that.
+
 ## Tournament downloads
 
 Hosts can download a private ZIP from Tournament settings before or after archiving.

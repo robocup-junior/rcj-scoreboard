@@ -226,6 +226,9 @@ TAGS: dict[str, Tags] = {
     "core.Checkin": Tags(SETUP, referees=("person__referee__pk",)),
     "core.VoucherIssue": _none(SETUP, "a food voucher is for the whole tournament"),
     "core.RegistrationCase": Tags(SETUP, referees=("person__referee__pk",)),
+    "core.AccommodationBlock": _none(SETUP, "a block of beds is tournament-wide"),
+    "core.AccommodationRequest": Tags(SETUP, referees=("person__referee__pk",)),
+    "core.ProofFile": Tags(SETUP, referees=("request__person__referee__pk",)),
     "core.Role": Tags(SETUP, leagues=("league_id",)),  # league is null for a tournament-wide role
     "core.Qualification": _none(SETUP, "a qualification is tournament-wide"),
     "core.PersonQualification": _none(SETUP, "people are tournament-wide"),
