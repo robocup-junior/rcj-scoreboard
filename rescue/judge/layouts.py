@@ -257,7 +257,7 @@ def _pin(kept: list[dict], clock: dict, height: int, device: str) -> list[dict]:
             while hit := [o for o in (*moved, *placed) if tiles.overlap(t, o)]:
                 t["y"] = max(o["y"] + o["h"] + GAP for o in hit)
             if t["y"] + t["h"] > screen_h:
-                if t["ref"].startswith("f:"):
+                if str(t["ref"]).startswith("f:"):
                     return _default(device, strip["h"])
                 room = _first_fit_px([*out, *todo[i + 1 :]], t["w"], t["h"], screen_w, screen_h)
                 if room is None:
