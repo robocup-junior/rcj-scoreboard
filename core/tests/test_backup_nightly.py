@@ -186,6 +186,52 @@ def test_a_missing_media_directory_fails_after_the_dump(
     assert [path.suffix for path in backups.iterdir()] == [".dump"]
 
 
+def test_a_failed_media_snapshot_still_rotates_old_dumps(
+    tmp_path, postgres_dump, monkeypatch, settings
+):
+    settings.MEDIA_ROOT = tmp_path / "missing"
+    backups = tmp_path / "backups"
+    backups.mkdir()
+    old = "rcj-live-20250315T030000.000000Z"
+    (backups / f"{old}.dump").write_bytes(b"old")
+    (backups / f"{old}.media").mkdir()
+    monkeypatch.setattr(backup_nightly, "dump", lambda path: path.write_bytes(b"dump"))
+    with pytest.raises(CommandError, match="missing media directory"):
+        call_command("backup_nightly", directory=backups)
+    (dump,) = backups.iterdir()
+    assert dump.name.startswith("rcj-daily-") and dump.suffix == ".dump"
+
+
+def test_a_failed_media_snapshot_still_uploads_the_dump(
+    tmp_path, postgres_dump, monkeypatch, settings
+):
+    settings.MEDIA_ROOT = tmp_path / "missing"
+    monkeypatch.setenv("BACKUP_S3_BUCKET", "bucket")
+    uploaded = []
+    monkeypatch.setattr(backup_nightly, "upload", lambda path, bucket: uploaded.append(path))
+    monkeypatch.setattr(backup_nightly, "dump", lambda path: path.write_bytes(b"dump"))
+    with pytest.raises(CommandError, match="missing media directory"):
+        call_command("backup_nightly", directory=tmp_path / "backups")
+    assert [path.suffix for path in uploaded] == [".dump"]
+
+
+def test_a_media_folder_that_cannot_be_read_fails_the_snapshot(tmp_path, monkeypatch):
+    media = tmp_path / "media"
+    (media / "badges").mkdir(parents=True)
+    real = os.scandir
+
+    def scandir(path):
+        if isinstance(path, str | os.PathLike) and Path(path).name == "badges":
+            raise PermissionError(13, "Permission denied", str(path))
+        return real(path)
+
+    monkeypatch.setattr(os, "scandir", scandir)
+    target = tmp_path / "rcj-daily-20270301T020000.000000Z.media"
+    with pytest.raises(PermissionError):
+        backup_nightly.snapshot_media(media, target)
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["media"]
+
+
 @pytest.fixture
 def copy_backups(tmp_path):
     """Run the host job with a local stand-in for rclone, even on CI without rclone."""

@@ -51,4 +51,9 @@ class CheckinPointForm(forms.ModelForm):
         cleaned = super().clean()
         if cleaned.get("daily"):
             cleaned["day"] = None  # a point of every day is on no one day
+        moved = {"daily", "day"} & set(self.changed_data)
+        if moved and not self.errors and self.instance.pk and self.instance.checkins.exists():
+            raise forms.ValidationError(
+                f"{self.instance.name} has check-ins, so it keeps its days. Add a new point instead."
+            )
         return cleaned

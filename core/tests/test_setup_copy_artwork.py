@@ -98,3 +98,23 @@ def test_built_in_kinds_whose_names_were_swapped_copy_with_their_names():
 
     names = dict(target.badge_kinds.values_list("key", "name"))
     assert (names["mentor"], names["volunteer"]) == (volunteer, mentor)
+
+
+def test_swapped_kinds_park_under_a_name_no_custom_kind_holds():
+    source, target = TournamentFactory(), TournamentFactory()
+    kinds = {kind.key: kind for kind in source.badge_kinds.all()}
+    mentor, volunteer = kinds["mentor"].name, kinds["volunteer"].name
+    kinds["mentor"].name = "Swap"
+    kinds["mentor"].save()
+    kinds["volunteer"].name = mentor
+    kinds["volunteer"].save()
+    kinds["mentor"].name = volunteer
+    kinds["mentor"].save()
+    for key in ("mentor", "volunteer"):
+        BadgeKind.objects.create(tournament=source, key=f"custom-{key}", name=f"~{key}")
+
+    copy_setup(source, target)
+
+    names = dict(target.badge_kinds.values_list("key", "name"))
+    assert (names["mentor"], names["volunteer"]) == (volunteer, mentor)
+    assert (names["custom-mentor"], names["custom-volunteer"]) == ("~mentor", "~volunteer")

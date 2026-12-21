@@ -105,6 +105,11 @@
       e-mail{{ mail_count|pluralize }} sent to volunteers who didn't tick "Retain my data".
       Unarchiving does not bring them back.</strong>
     {% endif %}
+    {% if kept.planner %}
+      <strong id="archive-planner-count">Archiving deletes the schedule-mail records of
+      {{ kept.planner }} e-mail address{{ kept.planner|pluralize:"es" }}. Unarchiving does not
+      bring them back.</strong>
+    {% endif %}
     {% endif %}
   {% endif %}
 {% endblock %}

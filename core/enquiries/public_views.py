@@ -14,7 +14,7 @@ from core.archive import lock_tournament
 from core.enquiries import service
 from core.enquiries.forms import AskForm, ContactForm
 from core.enquiries.models import Enquiry, EnquiryMessage
-from core.mixins import LoginRequiredVisibleMixin, PublicOrMemberMixin
+from core.mixins import OwnRecordVisibleMixin, PublicOrMemberMixin
 from core.people.checklist import step_label
 from core.ratelimit import client_ip
 from core.views.volunteer_form import SUBMIT_RATE, SUBMIT_RATELIMIT_GROUP
@@ -101,7 +101,7 @@ def earlier_questions(tournament, user) -> list[dict]:
     return rows
 
 
-class VolunteerAskView(LoginRequiredVisibleMixin, TemplateView):
+class VolunteerAskView(OwnRecordVisibleMixin, TemplateView):
     """``/t/<slug>/volunteer/ask/``: a signed-in person asks the people who manage volunteers.
     ``?step=`` names the checklist step the question is about. Below the form: their earlier
     questions and the answers. Counts against the volunteer form's budget per hour."""

@@ -6,7 +6,8 @@ What goes: the contact address and the id of the system a CSV came from, gender,
 English level, languages, T-shirt size, dietary requirements, the symposium answer, the notes,
 preferences, application note and retraction reason, the wishes and referee answers (and the
 copies a decider last saw), the past tournaments they worked at, when they can help, their custom
-qualifications, and the note and times of their request for a bed. What stays: the name, the
+qualifications, the warnings recorded with their decisions (they quote those values), and the
+note and times of their request for a bed. What stays: the name, the
 sign-in account, the status and roles they had, the referee record and the matches it is on,
 the decisions and comments on the application, the check-ins on site and the food vouchers
 collected, their Cvent registration (asked for, sent, registered), the nights and decision of
@@ -24,6 +25,11 @@ switch off nothing calls the writes here. The writes are normal saves inside an
 ``archive_purge`` audit context, so the activity log says who blanked which field; it never
 holds the values, before or after (every one is masked there). Unarchiving does not bring
 anything back.
+
+Dietary requirements are also cleared by the ``core_archive_diet`` database trigger (migration
+0010), which fires when a tournament goes from not archived to archived, whoever writes it. That
+write is not a save and has no audit entry; this module's ``BLANK`` entry for them is what the
+activity log records. A rename of ``dietary`` or ``dietary_note`` has to update the trigger.
 """
 
 from typing import NamedTuple
@@ -32,7 +38,7 @@ from django.db.models import Q
 
 from core.activity.audit import audit_context
 from core.people.accommodation import UNRETAINED_DETAILS, blank_details, delete_proofs
-from core.people.approval_models import ApplicationDraft
+from core.people.approval_models import ApplicationDecision, ApplicationDraft
 from core.people.models import Person, PersonAvailability
 from core.people.qualifications import PersonQualification
 
@@ -60,6 +66,11 @@ BLANK = {
 }
 
 
+def _decisions_with_warnings():
+    """The decisions that quote a value in their warnings ("this person has 15")."""
+    return ApplicationDecision.objects.exclude(warnings=[])
+
+
 def people_to_blank(tournament):
     """The people an archive of ``tournament`` would blank: no "Retain my data", and something
     left to blank."""
@@ -67,6 +78,7 @@ def people_to_blank(tournament):
         Q(experience__isnull=False)
         | Q(availability__isnull=False)
         | Q(qualification_values__isnull=False)
+        | Q(application_decisions__in=_decisions_with_warnings())
         | UNRETAINED_DETAILS
     )
     for name, blank in BLANK.items():
@@ -110,6 +122,10 @@ def blank_unretained_people(tournament, actor=None) -> Blanked:
         PersonAvailability.objects.filter(person__in=people).delete()
         PersonQualification.objects.filter(person__in=people).delete()
         blank_details(people)
+        # The warnings quote the age, the English level and the qualification values.
+        for decision in _decisions_with_warnings().filter(person__in=people):
+            decision.warnings = []
+            decision.save(update_fields=["warnings"])
         drafts = drafts_to_delete(tournament).delete()[1].get(ApplicationDraft._meta.label, 0)
         proofs = delete_proofs(tournament)
     return Blanked(people=len(people), drafts=drafts, proofs=proofs)

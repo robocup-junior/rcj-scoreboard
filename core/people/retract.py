@@ -75,6 +75,10 @@ LOCKED_LINE = (
 _RETRACTABLE = (Person.Status.APPLIED, Person.Status.HELD, Person.Status.APPROVED)
 
 
+#: The on-site records (``core.people.onsite``) among the work checks.
+ONSITE_WORK = ("was checked in on site", "collected a food voucher")
+
+
 class RetractRefused(Exception):
     """The application cannot go: not one that was sent, the person has already helped, or
     something unclassified points at them. The message says why."""
@@ -110,8 +114,8 @@ def _work_checks():
             TeamEventReferee.objects.filter(live, referee__person=person)
         )
         | Exists(TeamEventUser.objects.filter(live, user=user, teamevent__tournament=tournament)),
-        "was checked in on site": Exists(Checkin.objects.filter(person=person)),
-        "collected a food voucher": Exists(VoucherIssue.objects.filter(person=person)),
+        ONSITE_WORK[0]: Exists(Checkin.objects.filter(person=person)),
+        ONSITE_WORK[1]: Exists(VoucherIssue.objects.filter(person=person)),
         "judged a Rescue run": Exists(
             RunPerson.objects.filter(
                 user=user,
