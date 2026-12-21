@@ -267,7 +267,8 @@ def transfer(
                 return None, f"its block of that id is not “{block['label']}”. {add}"
             continue
         if not block or block["kind"] != "yesno" or "control" not in (block["link"] or {}):
-            add = f"Add the block to that stage first{', or remove the action' if can_remove else ''}."
+            how = "use a block that both stages have from the template"
+            add = f"Only a template's block or a Yes/No question is shared between stages (a block of the same name made on that stage is another block): {how}{', or remove the action' if can_remove else ''}."
             return None, f"it has no block “{(block or {}).get('label') or block_id}”. {add}"
         out["blocks"].append({**copy.deepcopy(block), "origin": "stage"})
         for g in src["groups"]:

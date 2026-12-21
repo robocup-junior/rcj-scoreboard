@@ -465,7 +465,9 @@ def test_an_action_on_a_block_the_other_stage_lacks_refuses_the_save_and_names_t
     label = f"{other.league.abbrev} · {other.name}"
     sentence = (
         f"Stage “{label}” cannot take this score action: it has no block “Asked”. "
-        "Add the block to that stage first, or remove the action."
+        "Only a template's block or a Yes/No question is shared between stages (a block of the same "
+        "name made on that stage is another block): use a block that both stages have from the "
+        "template, or remove the action."
     )
     preview = post_json(client, stage, {**body, "action": "preview"})
     assert preview.status_code == 200, preview.json()
