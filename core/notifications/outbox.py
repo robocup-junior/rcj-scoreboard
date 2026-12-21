@@ -621,6 +621,8 @@ def drain(now=None, *, dry_run: bool = False, planned=()) -> DrainResult:
     if not sending_switch.sends_mail():
         return _hold(result, now, SENDING_OFF, SENDING_OFF_REASON, dry_run=dry_run)
     if not dry_run:
+        # Sending is on again: a backlog bigger than one pass must not keep saying it is off.
+        _outbox().filter(status=Status.QUEUED, reason=SENDING_OFF_REASON).update(reason="")
         expand_due_mailings(now)
     if not settings.PUBLIC_BASE_URL and not settings.MAIL_TEST_MODE:
         return _hold(

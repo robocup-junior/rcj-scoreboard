@@ -58,6 +58,19 @@ def test_while_sending_is_off_messages_wait_in_the_outbox_until_it_is_switched_o
     assert queued.status == "sent" and len(mail.outbox) == 1
 
 
+@override_settings(NOTIFY_SEND_PER_MINUTE=1)
+def test_once_sending_is_on_a_backlog_no_longer_says_it_is_switched_off():
+    first, second = (OutboundEmailFactory(send_after=timezone.now()) for _ in range(2))
+    call_command("send_due_notifications", stdout=StringIO(), stderr=StringIO())
+
+    SiteSettings(mail_sending_enabled=True).save()
+    call_command("send_due_notifications", stdout=StringIO(), stderr=StringIO())
+
+    rows = OutboundEmail.objects.filter(pk__in=[first.pk, second.pk])
+    assert sorted(rows.values_list("status", flat=True)) == ["queued", "sent"]
+    assert not rows.filter(reason=outbox.SENDING_OFF_REASON).exists()
+
+
 def test_while_sending_is_off_a_due_scheduled_mailing_stays_scheduled_and_can_be_held():
     mailing = scheduled(TournamentFactory(), send_at=timezone.now() - timedelta(minutes=1))
 
