@@ -1189,7 +1189,7 @@ class PeopleImportConfirmView(_PeopleManagerMixin, View):
         if creating:
             volunteer = Person(tournament=self.tournament)
         else:
-            volunteer = Person.objects.select_for_update().get(
+            volunteer = Person.objects.select_for_update(no_key=True).get(
                 pk=row["existing_pk"], tournament=self.tournament
             )
         if not creating:
