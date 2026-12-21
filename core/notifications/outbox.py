@@ -616,10 +616,12 @@ def drain(now=None, *, dry_run: bool = False, planned=()) -> DrainResult:
     """Send what is due. Safe to call from several processes at once."""
     now = now or timezone.now()
     result = DrainResult()
-    if not dry_run:
-        expand_due_mailings(now)
+    # Before the expansion: a due scheduled mailing stays scheduled (and can still be held as a
+    # whole) while sending is off, and its recipient rule is evaluated when it can go out.
     if not sending_switch.sends_mail():
         return _hold(result, now, SENDING_OFF, SENDING_OFF_REASON, dry_run=dry_run)
+    if not dry_run:
+        expand_due_mailings(now)
     if not settings.PUBLIC_BASE_URL and not settings.MAIL_TEST_MODE:
         return _hold(
             result, now, "no PUBLIC_BASE_URL", "PUBLIC_BASE_URL is not set.", dry_run=dry_run

@@ -799,7 +799,9 @@ In addition to Django request counts and latencies, use these PromQL queries.
   **Sending switch:** the outbox sends nothing until a site admin switches on "Send
   messages" in Django admin (`/admin/`) → Site settings. While it is off, the pass still
   runs, plans and queues, records its heartbeat, and marks the due mail "Sending is switched
-  off in Site settings."; the Outgoing messages pages list it. The switch stops the outbox
+  off in Site settings."; the Outgoing messages pages list it. A due scheduled message stays
+  scheduled (and can still be held) until sending is on; its recipients are worked out then.
+  The switch stops the outbox
   (scheduled and queued mail), not mail a person sends from a page (sign-in links, compose,
   enquiry replies, volunteer mails sent by a button). There is no environment variable for
   it, and the audit log keeps each change as a site entry.

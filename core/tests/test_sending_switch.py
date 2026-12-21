@@ -19,11 +19,12 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.activity.audit import site_entries
-from core.mail.models import TEST_MODE_REASON
+from core.mail.models import TEST_MODE_REASON, Mailing
 from core.models import NotifierStatus, OutboundEmail, SiteSettings
 from core.notifications import outbox, sending_views
 from core.sending_switch import sends_mail
-from core.tests.factories import OutboundEmailFactory
+from core.tests.factories import OutboundEmailFactory, TournamentFactory
+from core.tests.test_mailing import scheduled
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sending_switch]
 
@@ -55,6 +56,17 @@ def test_while_sending_is_off_messages_wait_in_the_outbox_until_it_is_switched_o
 
     queued.refresh_from_db()
     assert queued.status == "sent" and len(mail.outbox) == 1
+
+
+def test_while_sending_is_off_a_due_scheduled_mailing_stays_scheduled_and_can_be_held():
+    mailing = scheduled(TournamentFactory(), send_at=timezone.now() - timedelta(minutes=1))
+
+    call_command("send_due_notifications", stdout=StringIO(), stderr=StringIO())
+
+    mailing.refresh_from_db()
+    assert mailing.status == Mailing.Status.SCHEDULED
+    assert not OutboundEmail.objects.exists()
+    assert mailing.hold() is True
 
 
 @pytest.mark.parametrize(
