@@ -358,8 +358,9 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     snapshot beside its database dump (`backup_nightly`, `docs/runbook-restore.md`). A snapshot
     is deleted with its dump: five-minute ones after one hour, hourly ones after 48 hours, daily
     ones once they are no longer the last copy of one of the latest 30 days or of one of the
-    latest 12 completed months. A proof deleted from the scoreboard can therefore stay in the
-    local backups for about 13 months. The optional encrypted off-site copy moves deleted files
+    latest 12 completed months with backups. A proof deleted from the scoreboard can therefore
+    stay in the local backups for about 13 months, and longer when some of those months have
+    no backup. The optional encrypted off-site copy moves deleted files
     into dated version folders that the scoreboard never prunes; their retention is whatever
     the operator sets on the remote.
 
