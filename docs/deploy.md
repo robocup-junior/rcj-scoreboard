@@ -690,9 +690,10 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   not stop the other). Run now runs inside the page request: a slow mail server can make it
   take a while, so use it to check the scheduler, not as the way to send.
 - **Going back:** roll forward (AGENTS.md § Migrations). The previous release ignores the
-  column. A revert that drops it also drops the switch, and the old code sends whatever is
-  queued as soon as anything calls `send_due_notifications`; stop the `scheduler` service
-  first if the queue must not go out.
+  column, so any revert, with or without dropping it, loses the switch: the old code sends
+  whatever is queued as soon as anything calls `send_due_notifications`. Before deploying a
+  revert, stop the `scheduler` service and check Outgoing messages; drop the queued mail that
+  must not go out. Reminders that expired while sending was off are gone and do not come back.
 
 ## Notes for the On site release (#722)
 

@@ -47,7 +47,7 @@ def test_while_sending_is_off_messages_wait_in_the_outbox_until_it_is_switched_o
     queued.refresh_from_db()
     assert queued.status == "queued" and not mail.outbox
     assert queued.reason == outbox.SENDING_OFF_REASON  # the Outgoing messages page shows why
-    assert "Stopped early: sending is switched off" in err.getvalue()
+    assert err.getvalue().count("sending is switched off") == 1  # Run now shows it once
     status = NotifierStatus.get()
     assert status.last_pass_at is not None  # the scheduler still reports that it runs
     assert not status.planning_failed()
