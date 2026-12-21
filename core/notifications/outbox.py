@@ -77,6 +77,8 @@ class DrainResult:
     retried: int = 0
     dropped: int = 0
     requeued_stale: int = 0
+    #: Mailings whose expansion failed this pass (logged; they stay scheduled for the next one).
+    unexpanded: list[int] = field(default_factory=list)
     #: Why the pass stopped early, for the heartbeat: "", ``SENDING_OFF``, "no PUBLIC_BASE_URL",
     #: "hourly fuse".
     blocked: str = ""
@@ -581,8 +583,9 @@ def _expand(mailing: Mailing, now) -> int | None:
     return created
 
 
-def expand_due_mailings(now=None) -> int:
-    """Expand every scheduled Mailing whose ``send_at`` has come. Returns the rows created."""
+def expand_due_mailings(now=None, *, failed: list[int] | None = None) -> int:
+    """Expand every scheduled Mailing whose ``send_at`` has come. Returns the rows created;
+    the ids of mailings that could not be expanded are appended to ``failed``."""
     now = now or timezone.now()
     total = 0
     due = Mailing.objects.filter(
@@ -593,6 +596,8 @@ def expand_due_mailings(now=None) -> int:
             total += _expand(mailing, now) or 0
         except Exception:
             logger.exception("Mailing %s could not be expanded", mailing.pk)
+            if failed is not None:
+                failed.append(mailing.pk)
     return total
 
 
@@ -623,7 +628,7 @@ def drain(now=None, *, dry_run: bool = False, planned=()) -> DrainResult:
     if not dry_run:
         # Sending is on again: a backlog bigger than one pass must not keep saying it is off.
         _outbox().filter(status=Status.QUEUED, reason=SENDING_OFF_REASON).update(reason="")
-        expand_due_mailings(now)
+        expand_due_mailings(now, failed=result.unexpanded)
     if not settings.PUBLIC_BASE_URL and not settings.MAIL_TEST_MODE:
         return _hold(
             result, now, "no PUBLIC_BASE_URL", "PUBLIC_BASE_URL is not set.", dry_run=dry_run

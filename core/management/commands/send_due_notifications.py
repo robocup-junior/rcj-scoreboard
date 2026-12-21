@@ -63,6 +63,9 @@ class Command(BaseCommand):
                 f"{drained.retried + drained.failed} message(s) could not be sent; "
                 "Outgoing messages shows why."
             )
+        if drained.unexpanded:
+            mailings = ", ".join(map(str, drained.unexpanded))
+            self.stderr.write(f"Mailing(s) {mailings} could not be expanded; see the server log.")
         if drained.blocked:
             self.stderr.write(f"Stopped early: {drained.blocked}")
         if result.error:

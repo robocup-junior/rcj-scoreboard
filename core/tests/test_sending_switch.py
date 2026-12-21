@@ -71,6 +71,23 @@ def test_once_sending_is_on_a_backlog_no_longer_says_it_is_switched_off():
     assert not rows.filter(reason=outbox.SENDING_OFF_REASON).exists()
 
 
+def test_a_mailing_that_fails_to_expand_is_reported_as_a_problem(monkeypatch):
+    SiteSettings(mail_sending_enabled=True).save()
+    mailing = scheduled(TournamentFactory(), send_at=timezone.now() - timedelta(minutes=1))
+
+    def broken(mailing, now):
+        raise RuntimeError("broken rule")
+
+    monkeypatch.setattr(outbox, "_expand", broken)
+    err = StringIO()
+    call_command("send_due_notifications", stdout=StringIO(), stderr=err)
+
+    # Run now on the Sending messages page shows stderr as a warning.
+    assert f"Mailing(s) {mailing.pk} could not be expanded" in err.getvalue()
+    mailing.refresh_from_db()
+    assert mailing.status == Mailing.Status.SCHEDULED  # the next pass tries again
+
+
 def test_while_sending_is_off_a_due_scheduled_mailing_stays_scheduled_and_can_be_held():
     mailing = scheduled(TournamentFactory(), send_at=timezone.now() - timedelta(minutes=1))
 
