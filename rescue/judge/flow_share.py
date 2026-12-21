@@ -254,6 +254,20 @@ def _same_block(a: dict, b: dict) -> bool:
     )
 
 
+def _other_group(a: dict, b: dict, key: str) -> bool:
+    """Whether ``a`` and ``b`` have a group ``key`` that are not the same group: a stage numbers the
+    groups it made itself (``grp1``), so the same id can be another group on the other stage. A
+    template's group has one id everywhere, whatever each stage calls it."""
+    ga = next((g for g in a["groups"] if g["id"] == key), None)
+    gb = next((g for g in b["groups"] if g["id"] == key), None)
+    return bool(
+        ga
+        and gb
+        and "stage" in (ga.get("origin"), gb.get("origin"))
+        and ga["label"].strip().casefold() != gb["label"].strip().casefold()
+    )
+
+
 def transfer(
     src: dict, dst: dict, key: str, node_id: str, *, can_remove: bool = True
 ) -> tuple[dict | None, str]:
@@ -289,11 +303,14 @@ def transfer(
         for g in src["groups"]:
             if block_id in g["members"]:
                 for mine in out["groups"]:
-                    if mine["id"] == g["id"]:
+                    if mine["id"] == g["id"] and not _other_group(src, out, g["id"]):
                         mine["members"].append(block_id)
     copy_action(src["flows"][key], out["flows"][key], node_id)
     if renamed:  # the action names this stage's own block
+        brought = ancestors(src["flows"][key], node_id) | {node_id}
         for n in out["flows"][key]["nodes"]:
+            if n["id"] not in brought:
+                continue
             if n["type"] == "src" and n.get("block") in renamed:
                 n["block"] = renamed[n["block"]]
             if n["type"] == "act" and (n.get("tgt") or "")[:2] == "b:" and n["tgt"][2:] in renamed:
@@ -410,9 +427,10 @@ def plan(
             raise TooManyRules(len(entries))
         for sib in siblings:
             flow = sib.layout["flows"].get(key)
-            if flow is None or (  # a group this stage lacks: the action is the other stage's own
-                any(n["id"] == node_id for n in flow["nodes"])
-                and same_action(new["flows"][key], flow, node_id)
+            if flow is None or _other_group(new, sib.layout, key):
+                continue  # a group this stage lacks: the action is the other stage's own
+            if any(n["id"] == node_id for n in flow["nodes"]) and same_action(
+                new["flows"][key], flow, node_id
             ):
                 continue
             changed, why = transfer(new, sib.layout, key, node_id, can_remove=can_remove)

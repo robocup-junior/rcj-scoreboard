@@ -551,6 +551,52 @@ def test_an_action_does_not_land_on_another_stages_block_that_has_the_same_id():
     assert dst["flows"]["sc_stretch"]["nodes"] == []
 
 
+def test_a_write_through_keeps_the_sibling_s_own_actions_and_groups_apart(monkeypatch):
+    """The same ``blk1`` or ``grp1`` can be another question or group on the sibling stage."""
+    from rescue.judge import flow_share
+
+    monkeypatch.setattr(
+        flow_share.screen, "read", lambda layout: layout
+    )  # the nodes are all it needs
+
+    def block(block_id, label):
+        return {"id": block_id, "kind": "checkbox", "label": label, "link": None}
+
+    def flow(*nodes):
+        return {"nodes": list(nodes), "links": [{"from": "s1", "to": "a1"}] if nodes else []}
+
+    def reads(block_id):
+        return [
+            {"id": "s1", "type": "src", "x": 0, "y": 0, "key": "answer", "block": block_id},
+            {"id": "a1", "type": "act", "x": 0, "y": 0, "do": "add", "tgt": None, "n": 1},
+        ]
+
+    group = {"id": "grp1", "members": [], "origin": "stage"}
+    src = {
+        "blocks": [block("blk4", "Kit dropped")],
+        "groups": [{**group, "label": "Penalties"}],
+        "flows": {"grp1": flow(*reads("blk4"))},
+    }
+    sibling = {
+        "blocks": [block("blk1", "Something else"), block("blk2", "Kit dropped")],
+        "groups": [{**group, "label": "Bonus area"}],
+        "flows": {"grp1": flow()},
+    }
+
+    assert flow_share._other_group(src, sibling, "grp1")  # the plan skips it: not the same group
+
+    sibling["groups"][0]["label"] = (
+        "Penalties"  # now the same group: the action reads the sibling's own block
+    )
+    own = {"id": "n9", "type": "src", "x": 0, "y": 0, "key": "answer", "block": "blk1"}
+    sibling["flows"]["grp1"]["nodes"].append(own)
+    sibling["flows"]["grp1"]["links"] = []
+    changed, why = flow_share.transfer(src, sibling, "grp1", "a1")
+    assert why == ""
+    nodes = {n["id"]: n for n in changed["flows"]["grp1"]["nodes"]}
+    assert nodes["s1"]["block"] == "blk2" and nodes["n9"]["block"] == "blk1"
+
+
 def test_a_save_over_one_that_changed_the_shared_rules_is_refused_and_loses_nothing(client):
     stage = _run_stage()
     other = share_rule_set(stage)
