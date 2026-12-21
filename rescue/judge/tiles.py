@@ -80,8 +80,8 @@ _FIXED_CELLS = {
         "name": "Checks before the run",
         "why": "Inspection, team name, robot photo and team photo follow the tournament's setup. A check that is not correct blocks the run for everybody.",
         "min": [4, 4],
-        "max": [12, 10],
-        "def": [8, 8],
+        "max": [12, 12],
+        "def": [8, 11],
     },
     "st_actions": {
         "page": "start",
