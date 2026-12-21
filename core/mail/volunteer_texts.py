@@ -128,9 +128,14 @@ def compose(
         "waiting": waiting,
         "nights": nights,
     }
+    to_volunteer = purpose in VOLUNTEER_LOG_PURPOSES and (
+        getattr(getattr(applicant, "_meta", None), "label", "") == "core.Person"
+    )
     return OutboundEmail(
         tournament=tournament,
         to_email=to,
+        # The log's mail goes to the volunteer it is about; the approvers' mail does not.
+        person=applicant if to_volunteer else None,
         types=[OutboundEmail.Kind.VOLUNTEER, purpose],
         dedupe_key=dedupe_key,
         send_after=timezone.now(),

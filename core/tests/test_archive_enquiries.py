@@ -3,6 +3,7 @@ sent to them, after the archive page listed them (#692). Only with the site swit
 ``archive_deletes_data`` on: the module switches it on, the tests of the switch turned off switch
 it back off."""
 
+import importlib
 import json
 from html import unescape
 from types import SimpleNamespace
@@ -11,15 +12,17 @@ import pytest
 from auditlog.models import LogEntry
 from django.core import mail
 from django.core.mail.backends.locmem import EmailBackend
-from django.db import transaction
+from django.db import connection, transaction
+from django.db.migrations.executor import MigrationExecutor
 from django.urls import reverse
 from django.utils import timezone
 
 from core.activity.audit import log_change
 from core.enquiries import service
 from core.enquiries.models import Enquiry, EnquiryMessage
+from core.enquiries.retention import mails_to_delete
 from core.mail.models import MailTemplate, OutboundEmail
-from core.mail.volunteer_texts import send_claimed
+from core.mail.volunteer_texts import address, send_claimed, volunteer_mail
 from core.models import SiteSettings
 from core.teams.contact_retention import archive_tournament
 from core.tests.factories import (
@@ -348,3 +351,36 @@ def test_mail_an_archive_deleted_before_the_send_is_no_error(tournament, setting
 
     assert send_claimed(row) is False
     assert not OutboundEmail.objects.exists()
+
+
+def test_mail_sent_before_a_change_of_address_is_deleted_too(tournament):
+    ada = PersonFactory(tournament=tournament, email="ada@old.test")
+    accepted = volunteer_mail(tournament, Purpose.ACCEPTED, to=address(ada), applicant=ada)
+    accepted.save()
+    ada.email = "ada@new.test"
+    ada.save(update_fields=["email"])
+    # The approvers' mail about her names nobody.
+    waiting = volunteer_mail(
+        tournament, Purpose.APPROVAL_WAITING, to="boss@example.test", applicant=ada
+    )
+    assert (accepted.person, waiting.person) == (ada, None)
+
+    assert list(mails_to_delete(tournament)) == [accepted]
+
+
+def test_the_migration_links_earlier_mail_to_its_one_volunteer(tournament):
+    ada = PersonFactory(tournament=tournament, email="ada@home.test")
+    PersonFactory(tournament=tournament, email="shared@example.test")
+    PersonFactory(tournament=tournament, user=UserFactory(email="shared@example.test"))
+    by_key = _volunteer_mail(tournament, "elsewhere@example.test", Purpose.NOTICE_CHANGED)
+    by_key.dedupe_key = f"notice-changed:{ada.pk}:abc"
+    by_key.save(update_fields=["dedupe_key"])
+    by_address = _volunteer_mail(tournament, "ADA@home.test")
+    shared = _volunteer_mail(tournament, "shared@example.test")
+    approvers = _volunteer_mail(tournament, "ada@home.test", Purpose.APPROVAL_WAITING)
+    migration = importlib.import_module("core.migrations.0016_outboundemail_volunteer_person")
+
+    migration.link_volunteer_mail(MigrationExecutor(connection).loader.project_state().apps, None)
+
+    linked = dict(OutboundEmail.objects.values_list("pk", "person_id"))
+    assert linked == {by_key.pk: ada.pk, by_address.pk: ada.pk, shared.pk: None, approvers.pk: None}

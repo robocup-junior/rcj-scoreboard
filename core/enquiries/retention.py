@@ -4,12 +4,13 @@ who did not tick "Retain my data", and the mail sent to them, when the site swit
 
 An enquiry counts when it is linked to such a volunteer (``Enquiry.person``); one from a sender
 who is no volunteer stays. The mail is what the volunteer mail log lists
-(:func:`core.mail.volunteer_texts.volunteer_mail_log`) to one of their addresses, the one they
-applied with or their account's, and the replies to their enquiries. An address a volunteer
-who ticked the box uses too is left alone: the mail may be theirs. The archive page lists the
-enquiries before; :func:`core.teams.contact_retention.purge_kept_data` deletes them (when
-archiving, or later from "Delete kept data"), under the tournament row lock, before it blanks
-the addresses this matching reads.
+(:func:`core.mail.volunteer_texts.volunteer_mail_log`) to them (``OutboundEmail.person``) and
+the replies to their enquiries. Log mail that names no volunteer (from before the link, or whose
+volunteer was deleted) counts by address, the one they applied with or their account's; such an
+address that a volunteer who ticked the box uses too is left alone: the mail may be theirs. The
+archive page lists the enquiries before; :func:`core.teams.contact_retention.purge_kept_data`
+deletes them (when archiving, or later from "Delete kept data"), under the tournament row lock,
+before it blanks the addresses this matching reads.
 """
 
 from auditlog.models import LogEntry
@@ -48,10 +49,15 @@ def mails_to_delete(tournament):
     unretained = _addresses(people.filter(retain_data_at__isnull=True)) - _addresses(
         people.filter(retain_data_at__isnull=False)
     )
+    # Mail that names its volunteer goes by that link, whatever address it went to; older mail
+    # without one by the address.
     to_them = (
         volunteer_mail_log(tournament)
         .annotate(address=Lower("to_email"))
-        .filter(address__in=unretained)
+        .filter(
+            Q(person__isnull=False, person__retain_data_at__isnull=True)
+            | Q(person__isnull=True, address__in=unretained)
+        )
         .order_by()
         .values("pk")
     )
