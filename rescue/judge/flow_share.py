@@ -427,10 +427,13 @@ def plan(
             raise TooManyRules(len(entries))
         for sib in siblings:
             flow = sib.layout["flows"].get(key)
-            if flow is None or _other_group(new, sib.layout, key):
+            if flow is None:
                 continue  # a group this stage lacks: the action is the other stage's own
-            if any(n["id"] == node_id for n in flow["nodes"]) and same_action(
-                new["flows"][key], flow, node_id
+            has = any(
+                n["id"] == node_id for n in flow["nodes"]
+            )  # node ids are random: the same action
+            if (has and same_action(new["flows"][key], flow, node_id)) or (
+                not has and _other_group(new, sib.layout, key)
             ):
                 continue
             changed, why = transfer(new, sib.layout, key, node_id, can_remove=can_remove)
