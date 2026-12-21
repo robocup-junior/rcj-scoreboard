@@ -13,7 +13,7 @@
  *
  * Every change is written to sessionStorage at once (a reload loses nothing once the run has
  * started) and sent with PUT urls.draft within about a second: one request in flight, retries with
- * a growing wait, and a refusal (4xx) stops the sending with a plain message and drops the tablet's copy, so a reload carries on from the server's draft. The server's score is not
+ * a growing wait, and a refusal (4xx) stops the sending with a plain message and, except for a 403, drops the tablet's copy, so a reload carries on from the server's draft. The server's score is not
  * computed here.
  *
  * Browser: window.RCJJudge.Events.create(options).
@@ -104,8 +104,8 @@
         } else if (response.status >= 400 && response.status < 500) {
           const body = await response.json().catch(() => ({}));
           stopped = true;
-          // only a refusal of the log itself (409, 400) is final; a 403 (stale CSRF token) leaves the copy for a reload
-          if (response.status === 409 || response.status === 400) try { root.sessionStorage.removeItem(key); } catch (e) { /* storage off */ }
+          // a 403 (stale CSRF token) leaves the copy for a reload; any other refusal is final
+          if (response.status !== 403) try { root.sessionStorage.removeItem(key); } catch (e) { /* storage off */ }
           setSync({ state: "stopped", message: STOPPED[body.error] || body.message || "This run can no longer be saved." });
         } else {
           throw new Error(`server ${response.status}`);
