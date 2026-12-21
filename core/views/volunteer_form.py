@@ -26,7 +26,6 @@ from core.forms.referee_card import card_initial
 from core.mail.volunteer_texts import (
     Purpose,
     address,
-    link_draft_reminders,
     send_now,
     volunteer_mail,
 )
@@ -283,7 +282,6 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
                 )
                 record_answers(person, **form.consent_answers())
                 delete_draft(tournament, user)
-                link_draft_reminders(person)
                 if person.status in WAITING:
                     notify_hosts(
                         tournament,
