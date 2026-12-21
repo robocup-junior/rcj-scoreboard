@@ -52,12 +52,17 @@ class MailSendingView(SiteAdminRequiredMixin, TemplateView):
 
     def post(self, request, *args, **kwargs):
         for name in COMMANDS:
-            output = StringIO()
+            output, problems = StringIO(), StringIO()
             try:
-                call_command(name, stdout=output, stderr=output)
+                call_command(name, stdout=output, stderr=problems)
             except Exception:
                 logger.exception("Run now: %s failed", name)
                 messages.error(request, f"{name} failed; the server log has the error.")
+                continue
+            done = output.getvalue().strip() or "done"
+            # A planner that failed, or a pass that stopped early, is reported on stderr.
+            if problem := problems.getvalue().strip():
+                messages.warning(request, f"{name}: {done}. {problem}")
             else:
-                messages.success(request, f"{name}: {output.getvalue().strip() or 'done'}")
+                messages.success(request, f"{name}: {done}")
         return redirect("core:mail_sending")

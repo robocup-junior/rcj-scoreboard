@@ -136,6 +136,23 @@ def test_run_now_runs_both_commands_and_one_failing_does_not_stop_the_other(
     ]
 
 
+def test_run_now_reports_a_pass_that_failed_without_raising_as_a_problem(admin_client, monkeypatch):
+    def fake_call_command(name, **kwargs):
+        kwargs["stdout"].write("sent=0")
+        if name == "send_due_notifications":
+            kwargs["stderr"].write("planner: broken")
+
+    monkeypatch.setattr(sending_views, "call_command", fake_call_command)
+
+    response = admin_client.post(reverse("core:mail_sending"))
+
+    shown = [(m.level_tag, str(m)) for m in get_messages(response.wsgi_request)]
+    assert shown == [
+        ("success", "generate_regular_notifications: sent=0"),
+        ("warning", "send_due_notifications: sent=0. planner: broken"),
+    ]
+
+
 def test_run_now_sends_what_is_due_and_records_the_run(admin_client):
     SiteSettings(mail_sending_enabled=True).save()
     queued = OutboundEmailFactory(send_after=timezone.now())
