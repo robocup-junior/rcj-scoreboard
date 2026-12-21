@@ -265,22 +265,27 @@ def transfer(
     result the reader refuses, leaves ``dst`` as it is. ``dst`` must have the flow ``key``. ``can_remove``: the person can
     remove the action to get out of it (a template's cannot)."""
     out = copy.deepcopy(dst)
-    have = {b["id"] for b in out["blocks"]}
     sblocks = {b["id"]: b for b in src["blocks"]}
     renamed: dict[str, str] = {}
     for block_id in _needed_blocks(src["flows"][key], node_id):
-        if block_id in have:
-            continue
         block = sblocks.get(block_id)
+        mine = next((b for b in out["blocks"] if b["id"] == block_id), None)
+        if mine and (not block or _same_block(block, mine)):
+            continue
         same = next((b for b in out["blocks"] if block and _same_block(block, b)), None)
         if same:
             renamed[block_id] = same["id"]
             continue
+        if mine:  # each stage numbers its own blocks: the same id can be another question here
+            add = f"Add the block to that stage first{', or remove the action' if can_remove else ''}."
+            return (
+                None,
+                f"it has no block “{block['label']}” (its id belongs to another block there). {add}",
+            )
         if not block or block["kind"] != "yesno" or "control" not in (block["link"] or {}):
             add = f"Add the block to that stage first{', or remove the action' if can_remove else ''}."
             return None, f"it has no block “{(block or {}).get('label') or block_id}”. {add}"
         out["blocks"].append({**copy.deepcopy(block), "origin": "stage"})
-        have.add(block_id)
         for g in src["groups"]:
             if block_id in g["members"]:
                 for mine in out["groups"]:

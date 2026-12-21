@@ -522,6 +522,35 @@ def test_a_flow_that_would_get_too_big_is_not_written_through():
     assert flow_share.transfer(src, full, "sc_stretch", "a1")[0] is None
 
 
+def test_an_action_does_not_land_on_another_stages_block_that_has_the_same_id():
+    """Each stage numbers its own blocks, so ``blk1`` can be another question on the sibling."""
+    from rescue.judge import flow_share
+
+    def block(label):
+        return {"id": "blk1", "kind": "checkbox", "label": label, "link": None}
+
+    flows = {
+        "sc_stretch": {
+            "nodes": [
+                {"id": "s1", "type": "src", "x": 0, "y": 0, "key": "answer", "block": "blk1"},
+                {"id": "a1", "type": "act", "x": 0, "y": 0, "do": "add", "tgt": None, "n": 1},
+            ],
+            "links": [{"from": "s1", "to": "a1"}],
+        }
+    }
+    src = {"blocks": [block("Kit dropped")], "groups": [], "flows": flows}
+    dst = {
+        "blocks": [block("Something else")],
+        "groups": [],
+        "flows": {"sc_stretch": {"nodes": [], "links": []}},
+    }
+
+    changed, why = flow_share.transfer(src, dst, "sc_stretch", "a1")
+
+    assert changed is None and "Kit dropped" in why
+    assert dst["flows"]["sc_stretch"]["nodes"] == []
+
+
 def test_a_save_over_one_that_changed_the_shared_rules_is_refused_and_loses_nothing(client):
     stage = _run_stage()
     other = share_rule_set(stage)
