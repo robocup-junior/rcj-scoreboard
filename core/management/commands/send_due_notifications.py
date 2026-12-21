@@ -58,6 +58,11 @@ class Command(BaseCommand):
                 f"sent={drained.sent} retried={drained.retried} failed={drained.failed} "
                 f"dropped={drained.dropped}"
             )
+        if drained.retried or drained.failed:  # Run now on the Sending messages page warns
+            self.stderr.write(
+                f"{drained.retried + drained.failed} message(s) could not be sent; "
+                "Outgoing messages shows why."
+            )
         if drained.blocked:
             self.stderr.write(f"Stopped early: {drained.blocked}")
         if result.error:
