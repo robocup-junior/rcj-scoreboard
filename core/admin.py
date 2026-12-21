@@ -6,6 +6,7 @@ from django.core.exceptions import ValidationError
 from django.http import HttpResponseRedirect
 
 from core.archive import TournamentArchived, lock_tournament
+from core.enquiries.retention import lock_replies_for_archive
 from core.forms.league import (
     TiebreakOrderField,
     clean_league_type_scoring,
@@ -137,6 +138,7 @@ class TournamentModelAdmin(admin.ModelAdmin):
             locked = lock_tournament(obj.pk, refuse_archived=False)
             if not locked.is_archived:
                 lock_rejection_notices_for_archive(locked)
+                lock_replies_for_archive(locked)
                 drop_queued_mail(locked)
                 purged = purge_kept_data(locked, request.user)
                 obj.archived_without_deletion = purged is None

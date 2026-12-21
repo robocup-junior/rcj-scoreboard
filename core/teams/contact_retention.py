@@ -19,7 +19,12 @@ from django.utils.text import get_text_list
 
 from core.activity.audit import audit_context
 from core.archive import lock_tournament
-from core.enquiries.retention import delete_for_archive, enquiries_to_delete, mails_to_delete
+from core.enquiries.retention import (
+    delete_for_archive,
+    enquiries_to_delete,
+    lock_replies_for_archive,
+    mails_to_delete,
+)
 from core.mail.volunteer_texts import lock_rejection_notices_for_archive
 from core.models import TeamContact
 from core.notifications.archive import (
@@ -221,6 +226,7 @@ def archive_tournament(tournament_id, *, actor=None, archived=True, refuse_archi
     if tournament.archive_changed:
         if archived:
             lock_rejection_notices_for_archive(tournament)
+            lock_replies_for_archive(tournament)
             drop_queued_mail(tournament)
             purged = purge_kept_data(tournament, actor)
             tournament.archived_without_deletion = purged is None

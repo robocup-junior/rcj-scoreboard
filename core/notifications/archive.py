@@ -13,8 +13,7 @@ from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
 from django.db.models import Q
 
-from core.activity.audit import REDACTED, redact_for_audit
-from core.enquiries.models import Enquiry, EnquiryMessage
+from core.activity.audit import REDACTED, redact_to_email
 from core.models import (
     NotificationOptIn,
     NotificationRecipientState,
@@ -35,28 +34,13 @@ def redact_action_addresses(mails, email: str) -> None:
         object_id__in=mails.values("pk"),
     )
     for entry in entries:
-        changes = dict(entry.changes or {})
-        if "to_email" in changes:
-            changes["to_email"] = [redact_for_audit(value) for value in changes["to_email"]]
         LogEntry.objects.filter(pk=entry.pk).update(
-            changes=changes, object_repr=entry.object_repr.replace(email, REDACTED)
+            changes=redact_to_email(entry), object_repr=entry.object_repr.replace(email, REDACTED)
         )
 
 
 def drop_queued_mail(tournament) -> int:
     """Drop the tournament's unsent mail; returns how many were dropped."""
-    # A sent enquiry reply locks its enquiry, then its mail (``record_sent_reply``), and the
-    # archive deletes enquiries after this: lock those enquiries first, or the two deadlock.
-    list(
-        Enquiry.objects.select_for_update()
-        .filter(
-            pk__in=EnquiryMessage.objects.filter(
-                outbound__tournament=tournament, outbound__status__in=["queued", "sending"]
-            ).values("enquiry_id")
-        )
-        .order_by("pk")
-        .values_list("pk", flat=True)
-    )
     return OutboundEmail.objects.filter(
         tournament=tournament,
         status__in=["queued", "sending"],

@@ -216,6 +216,14 @@ def redact_for_audit(value: str) -> str:
     return value if value in ("", "None") else REDACTED
 
 
+def redact_to_email(entry) -> dict:
+    """``entry.changes`` of a mail's log entry with the address (``to_email``) masked."""
+    changes = dict(entry.changes or {})
+    if "to_email" in changes:
+        changes["to_email"] = [redact_for_audit(value) for value in changes["to_email"]]
+    return changes
+
+
 #: Longer values (e.g. a big JSON blob) stay out of ``unchanged``; the page reads them as
 #: unknown on both sides, also when it rebuilds an older entry, rather than repeating the
 #: same text in every row.
