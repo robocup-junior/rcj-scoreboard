@@ -236,7 +236,6 @@ def submit(run, raw, user, flow_inputs=()) -> dict:
             "The scores changed after the captain signed. Remove the captain's signature, correct, "
             "and ask the captain to sign again.",
         )
-    cleaned["start"] = {**cleaned["start"], "advanced": old["start"].get("advanced", True)}
     fields = compute_from_inputs(run, cleaned)
     log = fields["judge_log"]
     if "rescored" in old:
