@@ -8,7 +8,7 @@
 {% if not tournament.asks_dietary %}
 <p class="small">This tournament does not ask for dietary requirements.</p>
 {% else %}
-<p class="small mb-2" data-catering-summary>{{ stated }} of {{ total }} accepted volunteers stated dietary requirements. For the caterer: no names.</p>
+<p class="small mb-2">{{ stated }} of {{ total }} accepted volunteers stated dietary requirements. For the caterer: no names.</p>
 {% card title="Dietary requirements" %}
   {% if counts %}
   <div class="table-wrap">

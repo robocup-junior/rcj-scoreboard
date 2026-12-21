@@ -29,7 +29,11 @@ def release_overdue_assignments(tournament, now) -> int:
         due = response_times.due(tournament, "enquiries", enquiry.waiting_since, tz)
         if due is None or due > now:
             continue
-        if enquiry.assigned_at >= due:
+        if due <= enquiry.waiting_since:
+            # Due the moment the asker wrote (a tournament day, or a date already past): Overdue
+            # shows it, but freeing it would take every enquiry from its assignee at each follow-up.
+            continue
+        if enquiry.assigned_at is None or enquiry.assigned_at >= due:
             continue
         with transaction.atomic():
             # A reply sent since the list was read no longer waits: ``deliver_reply`` takes only

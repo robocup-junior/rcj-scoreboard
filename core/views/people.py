@@ -90,7 +90,7 @@ from core.roles import REVIEWER_ROLES, ROLES, Cap, Sport
 from core.teams.csv_import import MAX_ROWS
 from core.views.auth import _get_or_create_user
 from core.views.badges import people_badge_context
-from core.views.onsite import onsite_context
+from core.views.onsite import PeopleLayoutMixin, onsite_context
 from core.views.role_gates import RoleEditGate, RoleRulesGate, RolesPageGate
 from core.views.role_requirements import RoleRequirementsMixin
 from core.views.role_tabs import RolesTabsMixin
@@ -221,7 +221,7 @@ def _reviewer_drop_warnings(people, tournament) -> dict[int, dict[str, str]]:
 NOT_SET = "none"
 
 
-class PeopleListView(_PeopleAccessMixin, ListView):
+class PeopleListView(PeopleLayoutMixin, _PeopleAccessMixin, ListView):
     """Everyone: the organizers, then every approved person with their roles (table or grid,
     saved as they are ticked); organizers also get the On site layout, check-ins and food
     vouchers (``core.views.onsite``). Its POST adds and removes organizers (organizers only)."""
@@ -332,12 +332,6 @@ class PeopleListView(_PeopleAccessMixin, ListView):
         )
         return qs.distinct().order_by(not_set, by_type, "last_name", "first_name", "id")
 
-    @cached_property
-    def layout(self) -> str:
-        view = self.request.GET.get("view")
-        onsite = view == "onsite" and self.is_host and not self.sport  # core.views.onsite
-        return "onsite" if onsite else "grid" if view == "grid" else "table"
-
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         people = ctx["people"]
@@ -373,7 +367,7 @@ class PeopleListView(_PeopleAccessMixin, ListView):
             .order_by("user__email")
         )
         ctx["layout"], ctx["layout_queries"] = self.layout, self.layout_queries()
-        ctx["onsite_offered"] = self.is_host and not self.sport
+        ctx["onsite_offered"] = self.onsite_offered
         ctx.update(assignment_stats(self.tournament, sport=self.sport))
         if self.layout == "onsite":
             return ctx | onsite_context(self)
@@ -435,17 +429,6 @@ class PeopleListView(_PeopleAccessMixin, ListView):
                     person, ctx["grid_groups"], warnings.get(person.pk, {})
                 )
         return ctx
-
-    def layout_queries(self) -> dict[str, str]:
-        """The current query under each layout, so switching keeps what was filtered."""
-        queries = {}
-        for layout in ("table", "grid", "onsite"):
-            params = self.request.GET.copy()
-            params.pop("view", None)
-            if layout != "table":
-                params["view"] = layout
-            queries[layout] = params.urlencode()
-        return queries
 
     # -- organizers -------------------------------------------------------------------
 

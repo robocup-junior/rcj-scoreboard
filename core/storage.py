@@ -38,13 +38,12 @@ def delete_storage_folder_on_commit(folder, label):
     def _delete_folder():
         try:
             _, files = default_storage.listdir(folder)
-        except FileNotFoundError:
-            return
-        try:
             for name in files:
                 default_storage.delete(f"{folder}/{name}")
             with contextlib.suppress(NotImplementedError, OSError):
                 os.rmdir(default_storage.path(folder))
+        except FileNotFoundError:
+            pass
         except Exception:
             logger.warning("Failed to delete %s folder %r", label, folder, exc_info=True)
 
