@@ -441,6 +441,11 @@ urlpatterns = [
     path("export/", export.TournamentExportView.as_view(), name="export"),
     path("archive/", tournament.TournamentArchiveView.as_view(), name="archive"),
     path(
+        "archive/delete-kept/",
+        tournament.TournamentArchiveDeleteKeptView.as_view(),
+        name="archive_delete_kept",
+    ),
+    path(
         "refresh-catigoal/",
         catigoal_import.CatigoalRefreshView.as_view(),
         name="catigoal_refresh",

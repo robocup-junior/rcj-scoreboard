@@ -18,6 +18,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 #: Data migrations that write no summary entry, each with its reason.
 EXEMPT_DATA_MIGRATIONS = {
+    "core/migrations/0015_archive_policy.py": (
+        "makes both archive triggers respect the deletion policy without changing personal data"
+    ),
     "core/migrations/0013_accommodation.py": (
         "changes only PostgreSQL foreign key actions for the previous release"
     ),

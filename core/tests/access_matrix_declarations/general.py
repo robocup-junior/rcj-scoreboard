@@ -137,6 +137,7 @@ CAPABILITIES = {
     "tournament:team_event_delete": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:delete": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:archive": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:archive_delete_kept": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:export": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:visibility": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:setup": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),

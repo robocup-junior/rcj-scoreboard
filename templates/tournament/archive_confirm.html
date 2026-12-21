@@ -4,6 +4,22 @@
 
 {% block confirm_heading %}{% if tournament.is_archived %}Unarchive{% else %}Archive{% endif %} {{ tournament.name }}?{% endblock %}
 
+{# "Delete kept data": an archive made while the site switch archive_deletes_data was off kept these (#692). #}
+{% block confirm_lead %}
+  {% with kept_text=kept.listing %}
+    {% if tournament.is_archived and deletes_data and kept_text %}
+      <div class="alert alert-danger" id="archive-delete-kept">
+        <p>This tournament was archived while deleting personal data was switched off on this
+        server. It still holds {{ kept_text }}. Deleting them cannot be undone.</p>
+        <form method="post" action="{% url 'tournament:archive_delete_kept' slug=tournament.slug %}">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-danger">Delete kept data</button>
+        </form>
+      </div>
+    {% endif %}
+  {% endwith %}
+{% endblock %}
+
 {% block confirm_warning %}
   {% if tournament.is_archived %}
     Unarchiving re-enables every edit: results, schedule, teams and settings.
@@ -12,6 +28,12 @@
     settings can no longer be changed, and the referee app stops accepting
     results, until an organizer unarchives it. Notification emails that are
     still queued are dropped, and nothing more is sent.
+    {% if not deletes_data %}
+      {% with kept_text=kept.listing %}
+        <strong id="archive-deletes-nothing">Deleting personal data is switched off on this
+        server, so archiving deletes nothing.{% if kept_text %} It keeps {{ kept_text }}.{% endif %}</strong>
+      {% endwith %}
+    {% else %}
     {% if purge_count %}
       <strong>Archiving deletes the Discord handles and phone numbers of
       {{ purge_count }} contact{{ purge_count|pluralize }} who didn't opt in to keep them.
@@ -32,6 +54,18 @@
       <strong id="archive-proof-count">Archiving deletes the proof of travel of {{ proof_count }}
       volunteer{{ proof_count|pluralize }}, also one with "Retain my data" ticked. Unarchiving
       does not bring it back.</strong>
+    {% endif %}
+    {% if kept.follows %}
+      <strong id="archive-follow-count">Archiving deletes the e-mail addresses of
+      {{ kept.follows }} visitor{{ kept.follows|pluralize }}
+      who follow{{ kept.follows|pluralize:"s," }} teams. Unarchiving does not bring them
+      back.</strong>
+    {% endif %}
+    {% if kept.planner %}
+      <strong id="archive-planner-count">Archiving deletes the schedule-mail records of
+      {{ kept.planner }} e-mail address{{ kept.planner|pluralize:"es" }}. Unarchiving does not
+      bring them back.</strong>
+    {% endif %}
     {% endif %}
   {% endif %}
 {% endblock %}
