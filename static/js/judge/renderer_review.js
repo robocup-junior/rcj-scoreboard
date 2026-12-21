@@ -148,7 +148,7 @@
     return group(ctx, "time", "Time", (open) => {
       const mark = badge(corrected(ctx, ["clock", "seconds"]));
       if (open && !ctx.design) return `<div class="rj-row"><input type="text" class="rj-input rj-time-in" data-in="time" data-fk="time" value="${ctx.mmss(secs || 0)}" inputmode="numeric" aria-label="Run time, mm:ss"><span class="rj-note">mm:ss${b.limit != null ? `, at most ${ctx.mmss(b.limit)}` : ""}</span> ${mark}</div>`;
-      return `<div class="rj-items"><div class="rj-item"><span class="rj-item-t"><span class="rj-time">${secs == null ? "Not recorded" : ctx.mmss(secs)}</span>${b.limit != null ? `<span class="rj-note">of ${ctx.mmss(b.limit)}</span>` : ""} ${mark}</span></div></div>`;
+      return `<div class="rj-items"><div class="rj-item"><span class="rj-item-t">${secs == null ? `<span class="rj-note">Not recorded</span>` : `<span class="rj-time">${ctx.mmss(secs)}</span>`}${b.limit != null ? `<span class="rj-note">of ${ctx.mmss(b.limit)}</span>` : ""} ${mark}</span></div></div>`;
     }, !locked(ctx));
   }
 

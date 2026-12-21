@@ -29,6 +29,13 @@ def open_page(page, world, name):
     expect(page.locator("#judge-app .rj")).to_be_visible()
 
 
+def laid_out(page):
+    """The fonts are loaded and the screen has been scaled to the window (two frames after the last resize)."""
+    page.evaluate(
+        "document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))"
+    )
+
+
 def score(page):
     return page.locator("[data-score]").first
 

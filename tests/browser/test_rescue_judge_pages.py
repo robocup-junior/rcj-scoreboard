@@ -14,6 +14,7 @@ from rescue.tests.judge_views_helpers import saved
 from rescue.tests.line_map_helpers import line_doc
 from tests.browser.judge_pages import (
     FRESH,
+    laid_out,
     maze_world,
     no_advance,
     open_page,
@@ -179,6 +180,29 @@ def test_the_tablets_copy_does_not_come_back_when_staff_reset_the_run(page, judg
     expect(page.get_by_role("button", name=re.compile("start scoring"))).to_be_disabled()
 
 
+@pytest.mark.console_errors_ok("the refused save is a 409 in the console")
+def test_a_refused_save_drops_the_tablets_copy_so_a_reload_carries_on_from_the_server(page, judged):
+    """The server refuses entries sent after the captain signed (a second tab); retrying cannot fix that."""
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    page.route(
+        "**/judge/draft/",
+        lambda route: route.fulfill(
+            status=409,
+            content_type="application/json",
+            body='{"error": "captain_signed", "message": "The captain has signed."}',
+        ),
+    )
+    page.get_by_role("button", name="Yes, reached").first.click()
+    expect(page.locator(".rj-sync")).to_contain_text("Reload")
+    page.unroute("**/judge/draft/")
+    page.reload()
+    expect(page.locator(".rj-sync")).to_have_class(re.compile("ok"))
+    expect(page.get_by_role("button", name="Yes, reached").first).to_have_attribute(
+        "aria-pressed", "false"
+    )  # the refused entry is gone, not sent again
+
+
 def server_number(judged, **inputs):
     """What the server says for a log that holds ``inputs`` (the rules decide, not the page)."""
     log = {**FRESH, "inputs": inputs}
@@ -253,7 +277,7 @@ def test_the_pages_fit_the_screen_and_every_target_is_big_enough(page, judged, s
     page.set_viewport_size(size)
     for page_name in ("start", "scoring", "review"):
         open_page(page, judged, page_name)
-        page.wait_for_timeout(300)
+        laid_out(page)
         wide = page.evaluate(
             "document.documentElement.scrollWidth - document.documentElement.clientWidth"
         )
@@ -507,7 +531,7 @@ def test_the_judge_screen_fits_a_tablet_and_no_tile_is_on_another(page, judged, 
     open_page(page, judged, name)
     if name == "review":
         settled(page)
-    page.wait_for_timeout(300)
+    laid_out(page)
     found = page.evaluate(FRAME_CHECK)
     left, right, bottom, width, height = found["inside"]
     assert left >= 0 and right <= width and bottom <= height, (

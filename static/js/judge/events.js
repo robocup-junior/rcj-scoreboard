@@ -13,7 +13,7 @@
  *
  * Every change is written to sessionStorage at once (a reload loses nothing once the run has
  * started) and sent with PUT urls.draft within about a second: one request in flight, retries with
- * a growing wait, and a 409 stops the sending with a plain message. The server's score is not
+ * a growing wait, and a refusal (4xx) stops the sending with a plain message and drops the tablet's copy, so a reload carries on from the server's draft. The server's score is not
  * computed here.
  *
  * Browser: window.RCJJudge.Events.create(options).
@@ -28,7 +28,7 @@
   const WAIT = 900;
   const STOPPED = {
     locked: "This run is locked. Nothing more can be saved.",
-    captain_signed: "The captain has signed. Remove the captain's signature to change anything.",
+    captain_signed: "The captain has signed, so the latest entries were not saved. Reload to carry on from the saved copy.",
   };
 
   const lastSeq = (events) => events.reduce((n, e) => Math.max(n, e.seq || 0), 0);
@@ -74,6 +74,7 @@
 
     const log = () => ({ v: 2, start: state.start, clock: state.clock, inputs: state.inputs, controls: state.controls, events: state.events });
     function remember() {
+      if (stopped) return; // a refused copy must not come back after a reload
       try { root.sessionStorage.setItem(key, JSON.stringify(log())); } catch (e) { /* storage full or off */ }
     }
     function setSync(sync) {
@@ -103,6 +104,7 @@
         } else if (response.status >= 400 && response.status < 500) {
           const body = await response.json().catch(() => ({}));
           stopped = true;
+          try { root.sessionStorage.removeItem(key); } catch (e) { /* storage off */ }
           setSync({ state: "stopped", message: STOPPED[body.error] || body.message || "This run can no longer be saved." });
         } else {
           throw new Error(`server ${response.status}`);
