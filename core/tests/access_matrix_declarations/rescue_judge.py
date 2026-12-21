@@ -21,6 +21,9 @@ CAPABILITIES = {
     },
     "rescue:stage_run_reopen": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_run_judge": CapabilityRule(Cap.RESULTS_ENTER, "league"),
+    "rescue:stage_run_judge_maze": CapabilityRule(
+        Cap.RESULTS_ENTER, "league"
+    ),  # redirects to the Start page
 }
 
 GLOBAL = {
