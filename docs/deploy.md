@@ -787,9 +787,10 @@ In addition to Django request counts and latencies, use these PromQL queries.
   places at once. The stack's `scheduler` service (`scripts/run-scheduler.sh`, a plain loop,
   no cron) runs it every minute. Volunteer application timers (a hold that ran out, the daily
   list of pending applications, draft reminders) are queued by
-  `python manage.py generate_regular_notifications`, which sends nothing itself; the same
-  loop runs it every five minutes, as a call of its own, so that a failure in one never stops
-  the other. Each mail is queued once, so repeated runs are safe. A tournament whose run fails
+  `python manage.py generate_regular_notifications`, which sends nothing itself; a second
+  loop of the same service runs it every five minutes, side by side with the first, so that
+  a failing or slow run of one never stops or delays the other. Each mail is queued once, so
+  repeated runs are safe. A tournament whose run fails
   is logged with its id and skipped; the others still get theirs. If the scheduler stops,
   messages stay queued, held applications stay held past their hold, the Notifications
   settings page shows "Not running" and the Sending messages page (site admins,
