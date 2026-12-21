@@ -433,7 +433,11 @@ def _send_one(mail: OutboundEmail, connection, now, result: DrainResult) -> None
         apply_rendered(mail, rendered)
         headers = rendered.headers
     # The row stays "sending" (claimed) through the SMTP call; the send moves it to sent or error.
-    mail.record_event("retry" if mail.events else "queued")
+    try:
+        mail.record_event("retry" if mail.events else "queued")
+    except OutboundEmail.NotUpdated:
+        result.dropped += 1  # archiving deleted the claimed row (#692)
+        return
     send_outbound_email(mail, connection=connection, headers=headers)
     settled = (Status.SENT, Status.ERROR)
     if mail.status == Status.DROPPED:

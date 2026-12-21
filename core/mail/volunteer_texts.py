@@ -128,9 +128,14 @@ def compose(
         "waiting": waiting,
         "nights": nights,
     }
+    to_volunteer = purpose in VOLUNTEER_LOG_PURPOSES and (
+        getattr(getattr(applicant, "_meta", None), "label", "") == "core.Person"
+    )
     return OutboundEmail(
         tournament=tournament,
         to_email=to,
+        # The log's mail goes to the volunteer it is about; the approvers' mail does not.
+        person=applicant if to_volunteer else None,
         types=[OutboundEmail.Kind.VOLUNTEER, purpose],
         dedupe_key=dedupe_key,
         send_after=timezone.now(),
@@ -193,7 +198,8 @@ def send_claimed(row: OutboundEmail) -> bool:
     if row.status != OutboundEmail.Status.SENT:
         return False
     row.sent_at = timezone.now()
-    row.save(update_fields=["sent_at"])
+    # An update, not a save: archiving may have deleted the row during the send.
+    OutboundEmail.objects.filter(pk=row.pk).update(sent_at=row.sent_at)
     return True
 
 
@@ -372,6 +378,16 @@ def skip_rejection_notice(decision, by, *, note: str = "", asked=None) -> bool:
     if skipped:
         logger.info("Rejection notice for person %s skipped by user %s", decision.person_id, by.pk)
     return skipped
+
+
+def link_draft_reminders(person) -> None:
+    """Name ``person`` on the draft reminders their account got before they sent the application
+    (those went to the account, which no volunteer had yet), so archiving finds them by the link."""
+    volunteer_mail_log(person.tournament).filter(
+        types__has_tag=Purpose.DRAFT_REMINDER,
+        person__isnull=True,
+        to_email__iexact=address(person.user),
+    ).update(person=person)
 
 
 def volunteer_mail_log(tournament):

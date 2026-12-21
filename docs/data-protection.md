@@ -259,8 +259,10 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     with "Retain my data" ticked or not: a draft was never sent, so its tick was never given.
     It also deletes the enquiries linked to a volunteer without "Retain my data", with their
     messages, and the e-mails sent to that volunteer: the replies to those enquiries and the
-    mail the volunteer mail log lists to the address they applied with or their account's
-    (decided 2026-12-17). An enquiry from a sender who is no volunteer stays, and so does
+    mail the volunteer mail log lists to them, also to an address they have since changed
+    (decided 2026-12-17). Each such mail records the volunteer it went to; mail from before
+    that record, or whose volunteer was deleted, counts by the address they applied with or
+    their account's. An enquiry from a sender who is no volunteer stays, and so does such
     mail to an address that a volunteer with "Retain my data" also uses. The archive page
     says how many volunteers it will blank, how many drafts and how many e-mails it will
     delete; it lists the enquiries it will delete (last message, sender, subject, status,
