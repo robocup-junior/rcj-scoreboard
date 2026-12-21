@@ -97,10 +97,9 @@ def _record_sent(row: OutboundEmail) -> None:
 
         record_sent_reply(row)
     else:
-        try:
+        # Archiving may have deleted the volunteer's mail during the SMTP call; status is SENT.
+        with suppress(OutboundEmail.NotUpdated):
             row.record_event("sent", status=OutboundEmail.Status.SENT)
-        except OutboundEmail.NotUpdated:
-            pass  # archiving deleted the volunteer's mail during the SMTP call; status is SENT
 
 
 def send_outbound_email(
@@ -131,10 +130,8 @@ def send_outbound_email(
         if mailbox is None or mailbox.address != kept["Reply-To"]:
             outbound_email.reason = "The enquiry mailbox is no longer available."
             outbound_email.status = OutboundEmail.Status.DROPPED
-            try:
+            with suppress(OutboundEmail.NotUpdated):  # archiving deleted it since the claim
                 outbound_email.save(update_fields=["reason", "status"])
-            except OutboundEmail.NotUpdated:
-                pass  # archiving deleted the row since it was claimed
             return
     if settings.MAIL_TEST_MODE:
         # Test mode: nothing is delivered. The row ends as sent, with the reason in words.
@@ -165,10 +162,9 @@ def send_outbound_email(
         # belt-and-braces note). SMTPException/OSError: backend down, DNS
         # failure, connection refused, etc.
         logger.warning("send_outbound_email failed for %s: %s", outbound_email.to_email, exc)
-        try:
+        # Archiving can delete a volunteer's mail during the SMTP call.
+        with suppress(OutboundEmail.NotUpdated):
             outbound_email.record_event("error", status=OutboundEmail.Status.ERROR)
-        except OutboundEmail.NotUpdated:
-            pass  # archiving can delete a volunteer's mail during the SMTP call
         if connection is not None:
             connection.close()
             _open_connection(connection)
