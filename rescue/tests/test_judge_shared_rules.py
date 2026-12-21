@@ -609,6 +609,13 @@ def test_a_write_through_keeps_the_sibling_s_own_actions_and_groups_apart(monkey
     changed, why = flow_share.transfer(src, sibling, "grp1", "a1")
     assert why == "" and changed["groups"][0]["members"] == ["blk1", "ask1"]
 
+    # but a question from another group that only shares its id with one of the sibling's is not put there
+    src["groups"] = [{**group, "id": "grp2", "label": "Penalties", "members": ["ask1"]}]
+    sibling["groups"][0].update(id="grp2", members=["blk1"])
+    sibling["flows"]["grp2"] = sibling["flows"]["grp1"]
+    changed, why = flow_share.transfer(src, sibling, "grp1", "a1")
+    assert why == "" and changed["groups"][0]["members"] == ["blk1"]
+
 
 def test_a_save_over_one_that_changed_the_shared_rules_is_refused_and_loses_nothing(client):
     stage = _run_stage()

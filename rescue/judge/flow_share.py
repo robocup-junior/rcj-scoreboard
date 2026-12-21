@@ -306,7 +306,9 @@ def transfer(
         for g in src["groups"]:
             if block_id in g["members"]:
                 for mine in out["groups"]:
-                    if mine["id"] == g["id"] and (held or not _other_group(src, out, g["id"])):
+                    if mine["id"] == g["id"] and (
+                        (held and g["id"] == key) or not _other_group(src, out, g["id"])
+                    ):
                         mine["members"].append(block_id)
     copy_action(src["flows"][key], out["flows"][key], node_id)
     if renamed:  # the action names this stage's own block
