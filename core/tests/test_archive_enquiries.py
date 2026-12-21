@@ -230,6 +230,8 @@ def test_with_deleting_switched_off_archiving_keeps_them_until_delete_kept_data(
     page = host_client.get(url)
     assert 'id="archive-delete-kept"' in page.content.decode()
     assert keeps in _text(page)
+    box = page.content.decode().split('id="archive-enquiry-list"', 1)[1].split("</table>", 1)[0]
+    assert box.count("<tr data-enquiry=") == 2
     delete_kept = reverse("tournament:archive_delete_kept", kwargs={"slug": tournament.slug})
     response = host_client.post(delete_kept, follow=True)
 
