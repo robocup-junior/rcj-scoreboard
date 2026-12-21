@@ -28,9 +28,10 @@ def install_delete_actions(apps, editor):
 
 def link_volunteer_mail(apps, schema_editor):
     """Link the volunteer mail sent before this migration to its volunteer: the one its dedupe
-    key names (a changed notice or a confirmed accommodation change), else the one volunteer of the tournament whose application or
-    account address it went to. Mail to an address several volunteers use stays unlinked, and
-    archiving keeps matching it by address. No page shows the link, so no change-log entry."""
+    key names (a changed notice or a confirmed accommodation change), else the one volunteer of
+    the tournament whose application or account address it went to. Mail to an address several
+    volunteers use stays unlinked, and archiving keeps matching it by address. No page shows the
+    link, so no change-log entry."""
     OutboundEmail = apps.get_model("core", "OutboundEmail")
     Person = apps.get_model("core", "Person")
     AccommodationRequest = apps.get_model("core", "AccommodationRequest")

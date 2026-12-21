@@ -23,12 +23,7 @@ from core.forms.consent import NOTICE_FIELD
 from core.forms.join import VolunteerForm, wish_choices
 from core.forms.qualification_fields import initial_values
 from core.forms.referee_card import card_initial
-from core.mail.volunteer_texts import (
-    Purpose,
-    address,
-    send_now,
-    volunteer_mail,
-)
+from core.mail.volunteer_texts import Purpose, address, send_now, volunteer_mail
 from core.mixins import LoginRequiredVisibleMixin, archived_response
 from core.models import PendingToast
 from core.people.applications import (
