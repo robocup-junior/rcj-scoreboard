@@ -57,6 +57,10 @@ NO_LOG_NEEDED = {
         "marks queued outbox rows with why they wait (sending is switched off, PUBLIC_BASE_URL is "
         "not set); the outbox row is itself the record and is not audit-registered"
     ),
+    "core/notifications/outbox.py::drain": (
+        "clears the 'sending is switched off' reason from queued outbox rows once sending is on "
+        "again; the outbox row is itself the record and is not audit-registered"
+    ),
     "rescue/maps/tile_library/stage_tiles.py::_add": (
         "copies library tiles into a stage; the caller (load, apply) writes the one summary "
         "entry (summarize), by design: loading tiles is one entry, not one per tile (Shape 40)"
