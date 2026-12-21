@@ -264,7 +264,7 @@
 }
 
 /* The judge works on a tablet: the whole width is the screen's, so the sidebar goes. */
-.app:has(.judge-app) { grid-template-columns: 1fr; }
+.app:has(.judge-app) { grid-template-columns: minmax(0, 1fr); } /* a wide top bar does not widen the screen */
 .app:has(.judge-app) .sidebar { display: none; }
 .app:has(.judge-app) .main { grid-column: 1; }
 .app:has(.judge-app) .site-footer { display: none; }
@@ -293,6 +293,7 @@ span.rj-dot { display: inline-flex; align-items: center; justify-content: center
 /* the list: as many columns as fit, a card of one line is one line */
 .rj-cols { column-width: var(--rj-col-min); column-gap: var(--rj-col-gap); }
 .rj-cols > .rj-card { break-inside: auto; }
+.rj-cols .rj-item { break-inside: avoid; } /* a row is not split across two columns */
 .rj-cols .rj-grp > h3 { break-after: avoid-column; -webkit-column-break-after: avoid; }
 .rj-grp:has(> .rj-items > .rj-item:only-child) { display: flex; align-items: center; gap: 8px; }
 .rj-grp:has(> .rj-items > .rj-item:only-child) > h3 { display: contents; }
