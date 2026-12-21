@@ -708,10 +708,10 @@ class TournamentArchiveView(CapabilityRequiredMixin, TemplateView):
             _, purged = archive_tournament(self.tournament.pk, actor=request.user, archived=target)
         if not target:
             message = "Tournament unarchived; editing is enabled again."
-        elif deletes_data():
-            message = f"Tournament archived; it is now read-only. {purged.summary()}".rstrip()
-        else:
+        elif purged is None:
             message = f"Tournament archived; it is now read-only. {NOTHING_DELETED}"
+        else:
+            message = f"Tournament archived; it is now read-only. {purged.summary()}".rstrip()
         messages.success(request, message)
         return redirect(self.url("tournament:dashboard"))
 
@@ -727,15 +727,14 @@ class TournamentArchiveDeleteKeptView(CapabilityRequiredMixin, View):
     def post(self, request, *args, **kwargs):
         with transaction.atomic():
             tournament = lock_tournament(self.tournament.pk, refuse_archived=False)
-            if not deletes_data():
-                messages.error(request, NOTHING_DELETED)
-            elif not tournament.is_archived:
+            if not tournament.is_archived:
                 messages.error(
                     request,
                     "Only an archived tournament has kept data to delete; archiving this one "
                     "deletes it.",
                 )
+            elif (purged := purge_kept_data(tournament, request.user)) is None:
+                messages.error(request, NOTHING_DELETED)
             else:
-                purged = purge_kept_data(tournament, request.user)
                 messages.success(request, purged.summary() or "Nothing was left to delete.")
         return redirect(self.url("tournament:archive"))

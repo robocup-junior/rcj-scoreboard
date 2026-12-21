@@ -154,16 +154,17 @@ def kept_data(tournament) -> Purged:
     )
 
 
-def purge_kept_data(tournament, actor=None) -> Purged:
+def purge_kept_data(tournament, actor=None) -> Purged | None:
     """Purge contacts, blank the volunteers who did not ask to be retained, delete the unsent
     application drafts and proofs of travel (``core.people.retention``) and forget the
     visitors who followed teams and the planner's records (``core.notifications.archive``).
-    Deletes nothing while deleting personal data is switched off.
+    Deletes nothing and returns ``None`` while deleting personal data is switched off: the one
+    read of the switch, so a caller recording or reporting the outcome cannot disagree with it.
 
     The caller holds the tournament row lock (``lock_tournament``) in its transaction.
     """
     if not deletes_data():
-        return Purged()
+        return None
     contacts = purge_unconsented_messaging(tournament, actor)
     blanked = blank_unretained_people(tournament, actor)
     return Purged(
@@ -178,7 +179,8 @@ def archive_tournament(tournament_id, *, actor=None, archived=True, refuse_archi
     """Set ``is_archived`` under the tournament lock; archiving also drops the queued mail
     and runs ``purge_kept_data``.
 
-    Returns ``(tournament, purged)``; ``purged`` counts nothing unless this call archived it.
+    Returns ``(tournament, purged)``; ``purged`` counts nothing unless this call archived it,
+    and is ``None`` when it archived with deleting personal data switched off.
     """
     tournament = lock_tournament(tournament_id, refuse_archived=refuse_archived)
     purged = Purged()
@@ -187,9 +189,9 @@ def archive_tournament(tournament_id, *, actor=None, archived=True, refuse_archi
     if tournament.archive_changed:
         if archived:
             lock_rejection_notices_for_archive(tournament)
-            tournament.archived_without_deletion = not deletes_data()
             drop_queued_mail(tournament)
             purged = purge_kept_data(tournament, actor)
+            tournament.archived_without_deletion = purged is None
         tournament.is_archived = archived
         tournament.save(update_fields=["is_archived", "archived_without_deletion", "updated_at"])
     return tournament, purged

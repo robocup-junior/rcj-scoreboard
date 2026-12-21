@@ -137,10 +137,10 @@ class TournamentModelAdmin(admin.ModelAdmin):
             locked = lock_tournament(obj.pk, refuse_archived=False)
             if not locked.is_archived:
                 lock_rejection_notices_for_archive(locked)
-                obj.archived_without_deletion = not deletes_data()
                 drop_queued_mail(locked)
                 purged = purge_kept_data(locked, request.user)
-                if not deletes_data():
+                obj.archived_without_deletion = purged is None
+                if purged is None:
                     messages.info(request, NOTHING_DELETED)
                 elif summary := purged.summary():
                     messages.warning(request, summary)
