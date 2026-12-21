@@ -211,7 +211,15 @@ class TestArchiveAuditLog:
             assert entry.actor == actor
             assert entry.content_type == ContentType.objects.get_for_model(Tournament)
             assert entry.object_pk == str(tournament.pk)
-            assert set(entry.changes_dict) == {"is_archived", "archived_at"}
+        # Archiving also records the policy it ran under (deletion is off here); unarchiving
+        # leaves that record alone.
+        assert set(archived.changes_dict) == {
+            "is_archived",
+            "archived_at",
+            "archived_without_deletion",
+        }
+        assert archived.changes_dict["archived_without_deletion"] == ["False", "True"]
+        assert set(unarchived.changes_dict) == {"is_archived", "archived_at"}
         assert archived.changes_dict["is_archived"] == ["False", "True"]
         assert unarchived.changes_dict["is_archived"] == ["True", "False"]
         old, new = archived.changes_dict["archived_at"]
@@ -441,6 +449,10 @@ class TestCatigoal:
 # Every project management command, with what it does to an archived tournament.
 COMMANDS = {
     "backup_nightly": "allowed: pg_dump reads all tournaments without changing any rows",
+    "check_media": (
+        "allowed: only reads stored file names and checks storage, no rows change "
+        "(core/tests/test_artwork_files.py)"
+    ),
     "import_catigoal": "refused: commit_plan raises ImportConflict (TestCatigoal)",
     "seed_demo": "refused: CommandError (soccer/tests/test_seed_demo_command.py)",
     "seed_inspection_demo": (

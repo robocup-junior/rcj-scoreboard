@@ -11,7 +11,9 @@ interview templates and each league's interview (settings and rubric), the role
 list (names, descriptions, sports, leagues, permission sets, the referee mark, which roles are
 defaults, whether the international side confirms beds first), the accommodation blocks
 (nesting and the default block kept) with the roles that use them (not the switch or the
-total), and the qualifications with what each role asks for (never anyone's values).
+total), the qualifications with what each role asks for (never anyone's values), the badge
+kinds with their artwork, and the standings template. Artwork files are copied as new files in
+the target's own folders (``core.artwork_files``); one missing on the server is reported.
 Dates map by day index (the source's day 1 is the target's day 1); a window or block on
 a day the target does not have is dropped and reported. A check-in point on such a day is not
 dropped: it becomes a point on any day, and nothing is reported.
@@ -33,10 +35,15 @@ import datetime
 import zoneinfo
 from copy import deepcopy
 from dataclasses import dataclass, field
+from pathlib import PurePosixPath
+
+from django.core.files.base import File
 
 from core import audience, audience_readers
+from core.badges import kinds as badge_kinds
 from core.mail.models import MailTemplate
 from core.models import (
+    BadgeKind,
     Field,
     FieldType,
     League,
@@ -44,6 +51,7 @@ from core.models import (
     Role,
     RoleRequirement,
     Stage,
+    StandingsTemplate,
     TeamEvent,
 )
 from core.people.accommodation_models import AccommodationBlock
@@ -162,6 +170,8 @@ def copy_setup(source, target) -> CopyReport:
     roles = _copy_roles(source, target, leagues, report)
     _copy_accommodation(source, target, roles, report)
     _copy_qualifications(source, target, roles, report)
+    _copy_badge_kinds(source, target, report)
+    _copy_standings_template(source, target, report)
     return report
 
 
@@ -492,6 +502,96 @@ def _copy_checkin_points(source, target, shift, report) -> None:
             **_values(point, tournament_id=target.pk, day=shift(point.day) if point.day else None)
         )
         report.add("check-in points")
+
+
+def _copy_artwork_file(source_file, target_file, stem: str) -> bool:
+    """``source_file``'s content as a new file of ``target_file`` (named by ``stem``, ``artwork``
+    or ``original``, as the upload paths expect); False when the source file is missing."""
+    if not source_file:
+        return True
+    try:
+        with source_file.storage.open(source_file.name, "rb") as handle:
+            suffix = PurePosixPath(source_file.name).suffix
+            target_file.save(f"{stem}{suffix}", File(handle), save=False)
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def _copy_badge_kinds(source, target, report) -> None:
+    """The badge kinds: names, colours, order and artwork. A built-in kind, which the target
+    has already, is matched by key and takes the source's look; the others are added. Names are
+    unique per tournament (case-insensitive), so a kind is saved once no other kind of the
+    target holds its name (``_save_kinds``)."""
+    badge_kinds.ensure(target)
+    existing = {kind.key: kind for kind in BadgeKind.objects.filter(tournament=target)}
+    holders = {kind.name.lower(): key for key, kind in existing.items()}
+    kinds = BadgeKind.objects.filter(tournament=source).order_by("-built_in", "order", "pk")
+    copies = []
+    for kind in kinds:
+        copy = existing.get(kind.key) or BadgeKind(
+            tournament=target, key=kind.key, built_in=kind.built_in
+        )
+        copy.name, copy.colour, copy.order = kind.name, kind.colour, kind.order
+        copy.artwork_name = kind.artwork_name
+        if not (
+            _copy_artwork_file(kind.artwork, copy.artwork, "artwork")
+            and _copy_artwork_file(kind.artwork_original, copy.artwork_original, "original")
+        ):
+            copy.artwork = copy.artwork_original = copy.artwork_name = ""
+            report.dropped.append(f"the artwork of the badge kind {kind.name} (file missing)")
+        copies.append(copy)
+    _save_kinds(copies, holders, report)
+
+
+def _save_kinds(copies, holders, report) -> None:
+    """Save ``copies`` in an order that never gives two kinds of the target one name. Kinds
+    whose names the source swapped wait on each other: one of them is parked under its key
+    first. A name held by a target kind the source does not have is dropped and reported.
+    ``holders`` maps each lower-cased name in the target to the key of the kind holding it."""
+    pending = {copy.key: copy for copy in copies}
+
+    def save(copy, name):
+        holders.pop(next((n for n, key in holders.items() if key == copy.key), None), None)
+        copy.name, holders[name.lower()] = name, copy.key
+        copy.save()
+
+    while pending:
+        blocked = {key: holders.get(copy.name.lower(), key) for key, copy in pending.items()}
+        ready = [key for key, holder in blocked.items() if holder == key]
+        for key in ready:
+            copy = pending.pop(key)
+            save(copy, copy.name)
+            report.add("badge kinds")
+        if ready:
+            continue
+        key, holder = next(iter(blocked.items()))
+        if holder in pending:
+            name, park = pending[holder].name, f"~{holder}"
+            while park.lower() in holders:
+                park = f"~{park}"
+            save(pending[holder], park)
+            pending[holder].name = name
+        else:
+            report.dropped.append(f"the badge kind {pending.pop(key).name} (name taken)")
+
+
+def _copy_standings_template(source, target, report) -> None:
+    """The standings template: its artwork, original PDF and table area."""
+    saved = StandingsTemplate.objects.filter(tournament=source).first()
+    if saved is None:
+        return
+    copy = StandingsTemplate(
+        tournament=target, filename=saved.filename, digest=saved.digest, box=deepcopy(saved.box)
+    )
+    if not (
+        _copy_artwork_file(saved.background, copy.background, "artwork")
+        and _copy_artwork_file(saved.original, copy.original, "original")
+    ):
+        report.dropped.append("the standings template (file missing)")
+        return
+    copy.save()
+    report.add("standings template")
 
 
 def _copy_roles(source, target, leagues, report) -> dict[int, Role]:

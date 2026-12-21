@@ -16,6 +16,7 @@ from core.views import (
     application_retract,
     application_settings,
     applications,
+    artwork_files,
     audience,
     badge_pdfs,
     badge_setup,
@@ -440,6 +441,11 @@ urlpatterns = [
     path("export/", export.TournamentExportView.as_view(), name="export"),
     path("archive/", tournament.TournamentArchiveView.as_view(), name="archive"),
     path(
+        "archive/delete-kept/",
+        tournament.TournamentArchiveDeleteKeptView.as_view(),
+        name="archive_delete_kept",
+    ),
+    path(
         "refresh-catigoal/",
         catigoal_import.CatigoalRefreshView.as_view(),
         name="catigoal_refresh",
@@ -585,6 +591,7 @@ urlpatterns = [
     ),
     path("badges/", badge_setup.BadgeSetupView.as_view(), name="badge_setup"),
     path("badges/sample.pdf", badge_setup.BadgeSampleView.as_view(), name="badge_sample"),
+    path("artwork/<path:file>", artwork_files.ArtworkFileView.as_view(), name="artwork_file"),
     path("badges/kinds/new/", badge_setup.BadgeKindCreateView.as_view(), name="badge_kind_create"),
     path(
         "badges/kinds/<int:pk>/edit/",

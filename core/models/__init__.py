@@ -32,6 +32,7 @@ from core.models.league import (
     validate_tiebreak_order,
 )
 from core.models.screens import HiddenReadyDisplay, Screen, ScreenConfig, ScreenGroup
+from core.models.site import SiteSettings
 from core.models.stage import PlaceOverride, QualifyOverride, Stage, StageEntry, StageRound
 from core.models.team import (
     ContactKind,
@@ -105,6 +106,7 @@ __all__ = [
     "ScreenConfig",
     "ScreenGroup",
     "ShortLink",
+    "SiteSettings",
     "Stage",
     "StageEntry",
     "StageRound",
@@ -172,6 +174,8 @@ audit_register_site(User, exclude_fields=["password", "last_login", "nav_sport_o
 audit_register_site(RegionAdmin)
 # A request exists before its tournament does (it is approved into one), so it is site-scoped.
 audit_register_site(OrganizerRequest)
+# Site admins change the site settings in Django admin; each change is a site entry.
+audit_register_site(SiteSettings)
 
 # Bare imports so migration autodetection sees models living in feature modules.
 from core.badges.models import BadgeKind, BadgeLayout, CustomBadge  # noqa: E402
@@ -226,7 +230,8 @@ from core.team_events.models import (  # noqa: E402
     TeamEventUser,
 )
 
-audit_register(StandingsTemplate, tournament="tournament", exclude_fields=["background"])
+# The artwork fields hold file names; Activity links them for download (core.artwork_files).
+audit_register(StandingsTemplate, tournament="tournament")
 audit_register(NotificationSettings, tournament="tournament")
 # A short link sits above any tournament, so its entries are site-scoped (user OK 2026-11-07,
 # ML-09 b). The click counter changes on every visit and is not a change by a person.
@@ -289,8 +294,7 @@ audit_register(
     CalendarExportLink, tournament="tournament", exclude_fields=["token", "last_used_at"]
 )
 audit_register(EventCategory, tournament="tournament")
-# A kind's artwork is a picture: the log says the name of the file, not its bytes.
-audit_register(BadgeKind, tournament="tournament", exclude_fields=["artwork"])
+audit_register(BadgeKind, tournament="tournament")
 audit_register(CustomBadge, tournament="tournament")
 audit_register(BadgeLayout, tournament="tournament")
 # The people of a calendar item: each seat row is the record (created, role changed, removed),
