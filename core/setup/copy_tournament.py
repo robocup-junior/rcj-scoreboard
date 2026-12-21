@@ -15,7 +15,8 @@ total), the qualifications with what each role asks for (never anyone's values),
 kinds with their artwork, and the standings template. Artwork files are copied as new files in
 the target's own folders (``core.artwork_files``); one missing on the server is reported.
 Dates map by day index (the source's day 1 is the target's day 1); a window or block on
-a day the target does not have is dropped and reported.
+a day the target does not have is dropped and reported. A check-in point on such a day is not
+dropped: it becomes a point on any day, and nothing is reported.
 
 NEVER copied (a test pins this): teams and their contacts, referees, volunteers and their
 requests, who holds which role, memberships, matches, runs, maps, submissions, sent mail,
@@ -494,12 +495,7 @@ def _copy_checkin_points(source, target, shift, report) -> None:
     not have is on any day."""
     for point in source.checkin_points.all():
         CheckinPoint.objects.create(
-            tournament=target,
-            source=point.source,
-            name=point.name,
-            daily=point.daily,
-            day=shift(point.day) if point.day else None,
-            position=point.position,
+            **_values(point, tournament_id=target.pk, day=shift(point.day) if point.day else None)
         )
         report.add("check-in points")
 
@@ -567,8 +563,10 @@ def _save_kinds(copies, holders, report) -> None:
             continue
         key, holder = next(iter(blocked.items()))
         if holder in pending:
-            name = pending[holder].name
-            save(pending[holder], f"~{holder}")
+            name, park = pending[holder].name, f"~{holder}"
+            while park.lower() in holders:
+                park = f"~{park}"
+            save(pending[holder], park)
             pending[holder].name = name
         else:
             report.dropped.append(f"the badge kind {pending.pop(key).name} (name taken)")

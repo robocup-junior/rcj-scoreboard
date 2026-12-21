@@ -96,7 +96,7 @@ def snapshot_media(media_root: Path, target: Path) -> None:
     previous = stamps[max(stamps)] if stamps else None
     partial = target.with_name(f"{target.name}.partial")
     try:
-        for folder, _, files in os.walk(media_root):
+        for folder, _, files in os.walk(media_root, onerror=_raise):
             relative = Path(folder).relative_to(media_root)
             (partial / relative).mkdir(mode=0o700, parents=True)
             for name in files:
@@ -109,6 +109,11 @@ def snapshot_media(media_root: Path, target: Path) -> None:
         partial.rename(target)
     finally:
         shutil.rmtree(partial, ignore_errors=True)
+
+
+def _raise(exc):
+    """``os.walk`` skips a folder it cannot list; a snapshot missing that folder must fail."""
+    raise exc
 
 
 def stale_media(directory: Path):
@@ -164,22 +169,31 @@ class Command(BaseCommand):
             dump(path)
         except (OSError, subprocess.CalledProcessError) as exc:
             raise CommandError(f"Could not create {path}: {exc}") from exc
-        # After the dump: a file uploaded in between is an extra file in the snapshot, never a
-        # file the dump names that the snapshot lacks.
+        # After the dump: a file uploaded in between is an extra file in the snapshot. A file
+        # deleted in between (a withdrawn travel proof) is missing from it, though the dump
+        # still names it.
         media = path.with_suffix(".media")
+        failed = None
         try:
             snapshot_media(Path(options["media_root"] or settings.MEDIA_ROOT), media)
+        except CommandError as exc:
+            failed = exc
         except OSError as exc:
-            raise CommandError(f"Could not create {media}: {exc}") from exc
-        # Cron mails any output, so stay silent on success unless asked.
-        verbose = options["verbosity"] >= 2
-        if verbose:
-            self.stdout.write(f"Saved {path} and {media.name}")
+            failed = CommandError(f"Could not create {media}: {exc}")
+        # A failed snapshot still rotates and uploads the dump, then reports: a snapshot
+        # failing every five minutes must neither fill the backup volume nor stop the
+        # off-host dumps.
         for old in expired(directory.glob("rcj-*.dump"), now):
             old.unlink()
         for old in stale_media(directory):
             shutil.rmtree(old)
+        # Cron mails any output, so stay silent on success unless asked.
+        verbose = options["verbosity"] >= 2
+        if verbose and not failed:
+            self.stdout.write(f"Saved {path} and {media.name}")
         if bucket := os.getenv("BACKUP_S3_BUCKET"):
             upload(path, bucket)
             if verbose:
                 self.stdout.write(f"Uploaded {path.name} to {bucket}")
+        if failed:
+            raise failed

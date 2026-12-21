@@ -678,6 +678,7 @@ EXPECTED_GATES = {
         "documents:answer_image",  # the image key in the URL is the credential
         "documents:my_reviews",  # signed in with a reviewer row (404 for anyone else)
         "interviews:my_interviews",  # signed in holding interviews.score (404 for anyone else)
+        "favicon",
         "healthz",
         "metrics",  # active Django staff or a dedicated Prometheus token
         "referee_app_link",

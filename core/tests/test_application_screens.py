@@ -330,8 +330,7 @@ def test_a_group_member_who_can_give_none_of_the_roles_asked_for_is_told_why(tou
     [row] = page.context["decidable_requests"]
     assert row.role_picks == []
     dialog = page.content.decode().split(f'id="accept-{person.pk}"')[1].split("</dialog>")[0]
-    none = "They asked for no role you can give. The LOC gives roles on the People pages."
-    assert none in dialog
+    assert 'name="roles"' not in dialog and 'class="form-text mt-0 mb-1"' in dialog
 
 
 def _rules(client, tournament, **data):

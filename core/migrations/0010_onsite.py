@@ -5,6 +5,8 @@ import django.utils.timezone
 from django.conf import settings
 from django.db import migrations, models
 
+from ._delete_actions import set_delete_actions
+
 
 TRIGGER = """
     CREATE TRIGGER core_archive_diet
@@ -16,6 +18,16 @@ CLEAR_DIET = """
     WHERE tournament_id = NEW.id AND retain_data_at IS NULL
       AND (dietary <> '[]' OR dietary_note <> '');
 """
+
+
+def install_delete_actions(apps, editor):
+    # The previous release deletes people and tournaments with its own collector, which does not
+    # know the new tables: the database cascades for it (as in 0008_enquiries).
+    set_delete_actions(apps, editor, {
+        "CheckinPoint": ("tournament", "source"),
+        "Checkin": ("point", "person", "by"),
+        "VoucherIssue": ("person", "by"),
+    })
 
 
 def install_guard(apps, schema_editor):
@@ -131,5 +143,6 @@ class Migration(migrations.Migration):
             model_name='voucherissue',
             constraint=models.UniqueConstraint(fields=('person', 'day'), name='core_voucher_once_a_day'),
         ),
+        migrations.RunPython(install_delete_actions, migrations.RunPython.noop),
         migrations.RunPython(install_guard, remove_guard),
     ]

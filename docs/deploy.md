@@ -181,6 +181,22 @@ Some of the release notes below say a change lives in core `0001_initial` until 
 That was the old practice. Now a PR with model changes adds one new migration per app, and migrations on `main`
 stay as they are (AGENTS.md § Migrations).
 
+## Undoing the archive delete switch release (#753, migration core 0015_archive_policy)
+
+- **Stop deleting, keep the release:** in Django admin (`/admin/`) → Site settings, untick
+  "Archiving deletes personal data" and save. The next archive on every worker deletes
+  nothing; there is no environment variable to change.
+- **Remove the release:** while the #753 image still runs, open a console on `web` and run
+  `python manage.py migrate core 0014_artwork_files`, then deploy the previous image. Do not
+  archive in between: the running code reads the site settings table that reversing drops.
+  Reversing 0015 drops the site settings table (the switch setting is gone), removes the
+  tournament field `archived_without_deletion` (which archives were made without deletion is
+  no longer recorded), and reinstalls the dietary and symposium triggers without the policy
+  check. From then on every archive clears unretained dietary and symposium answers, and the
+  previous code deletes personal data on every archive, as before #753.
+- **Deleted data cannot be brought back** by either step, nor by unarchiving: what an archive
+  or "Delete kept data" deleted is gone, except from a database backup.
+
 ## Notes for the accommodation release (Prehistoriq shape 4, migration core 0013_accommodation)
 
 This release lets volunteers ask for a bed and give a proof of travel, and those who confirm
@@ -642,7 +658,8 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   finishes does run the old code against those columns: a cron `docker exec` job, or a
   `manage.py` command typed by hand. So does a separate worker container, if one runs the same
   image. Their inserts still work, because the skip note is the only new column that cannot be
-  empty, and it has a database default.
+  empty, and it has a database default. Deleting a user also works: on PostgreSQL, 0012 has the
+  database clear the three user links it adds, which the old code doesn't know about.
 - **Assignees:** the drop also deletes who the scheduled job took an overdue enquiry from. To
   give the enquiries nobody has claimed since back to that person, run this in `psql` with
   writes paused, before the revert is deployed:
@@ -688,14 +705,21 @@ data" keep their answers. Current workers log the changes in Activity with the v
 Older workers do not log the fields that the database clears. They also omit volunteers with
 only dietary data from the count, but the database still clears those answers.
 
-For tournaments already archived, `0011` clears any remaining dietary answers from volunteers
-who did not tick "Retain my data". Activity records the count for each affected tournament.
-There is no need to reopen them.
+`0010` installs the database trigger that does this. It fires only when a tournament changes
+from not archived to archived, so it never touches tournaments that were archived before. Those
+hold no dietary answers: the fields are new in `0010` and start empty. There is no need to
+reopen them.
 
-If you roll back to the previous application, leave both migrations in place. Reversing
-`0011` removes the database trigger. Do not let older workers archive tournaments on `0010`
-alone. Reversing `0010` drops all dietary data, check-in points, check-ins and voucher records.
-Neither rollback nor unarchiving restores cleared answers.
+Going back is a roll forward (AGENTS.md § Migrations). A revert PR restores the old code and
+adds one core migration that undoes `0010`. `0010` stays on `main`. The previous release can
+still add tournaments and people before that migration runs, and the trigger keeps clearing
+dietary answers when it archives a tournament. In the new migration, drop the
+`core_archive_diet` trigger and its function first (what `remove_guard` in `0010` does), then
+the columns. A plpgsql function keeps naming a dropped column, so archiving a tournament would
+fail if the function outlived `dietary` and `dietary_note`. Undoing `0010` removes the trigger,
+the check-in, food voucher and dietary question switches, every volunteer's dietary choices
+and notes, and all check-in points, check-ins and voucher records. Neither going back nor
+unarchiving restores cleared answers.
 
 ## Prometheus metrics
 
