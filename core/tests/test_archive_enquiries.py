@@ -337,3 +337,14 @@ def test_an_archive_while_volunteer_mail_goes_out_is_no_error(tournament, monkey
 
     assert send_claimed(row) is accepted
     assert not OutboundEmail.objects.exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_mail_an_archive_deleted_before_the_send_is_no_error(tournament, settings):
+    settings.MAIL_TEST_MODE = True
+    row = _volunteer_mail(tournament, "ada@example.test")
+    row.status = OutboundEmail.Status.SENDING
+    OutboundEmail.objects.filter(pk=row.pk).delete()
+
+    assert send_claimed(row) is False
+    assert not OutboundEmail.objects.exists()

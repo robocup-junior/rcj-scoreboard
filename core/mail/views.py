@@ -130,12 +130,19 @@ def send_outbound_email(
         if mailbox is None or mailbox.address != kept["Reply-To"]:
             outbound_email.reason = "The enquiry mailbox is no longer available."
             outbound_email.status = OutboundEmail.Status.DROPPED
-            outbound_email.save(update_fields=["reason", "status"])
+            try:
+                outbound_email.save(update_fields=["reason", "status"])
+            except OutboundEmail.NotUpdated:
+                pass  # archiving deleted the row since it was claimed
             return
     if settings.MAIL_TEST_MODE:
         # Test mode: nothing is delivered. The row ends as sent, with the reason in words.
         outbound_email.reason = TEST_MODE_REASON
-        outbound_email.save(update_fields=["reason"])
+        try:
+            outbound_email.save(update_fields=["reason"])
+        except OutboundEmail.NotUpdated:
+            outbound_email.status = OutboundEmail.Status.DROPPED  # archiving deleted the row
+            return
         _record_sent(outbound_email)
         return
     if kept:
