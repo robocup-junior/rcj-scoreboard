@@ -63,6 +63,7 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         now = timezone.now()
         live = Tournament.objects.filter(is_archived=False).order_by("pk")
+        failed = []
         for tournament_id in live.values_list("pk", flat=True):
             try:
                 with transaction.atomic():
@@ -73,3 +74,6 @@ class Command(BaseCommand):
                 # Rolled back; one tournament's broken data must not stop the others' holds
                 # and mail.
                 logger.exception("Timed volunteer work failed for tournament %s", tournament_id)
+                failed.append(str(tournament_id))
+        if failed:  # Run now on the Sending messages page shows this as a problem
+            self.stderr.write(f"Failed for tournament(s) {', '.join(failed)}; see the server log.")
