@@ -12,6 +12,9 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.activity.audit import log_change, site_entries
+from core.enquiries import service
+from core.enquiries.models import Enquiry
+from core.mail.models import MailTemplate
 from core.models import (
     NotificationRecipientState,
     NotifiedItemState,
@@ -46,6 +49,21 @@ def kept(tournament, league, host):
         tournament=tournament, team=team, to_email=VISITOR, kind="follow_confirm", status="sent"
     )
     return SimpleNamespace(
+        enquiry=service.open_enquiry(
+            tournament,
+            source=Enquiry.Source.FORM,
+            from_email="volunteer@example.test",
+            subject="Parking",
+            body="Where?",
+            person=person,
+        ),
+        volunteer_mail=OutboundEmailFactory(
+            tournament=tournament,
+            team=None,
+            person=person,
+            types=[OutboundEmail.Kind.VOLUNTEER, MailTemplate.Purpose.ACCEPTED],
+            status=OutboundEmail.Status.SENT,
+        ),
         contact=_contact(team, "p@example.test", discord_handle="plainname"),
         person=person,
         draft=ApplicationDraft.objects.create(tournament=tournament, user=UserFactory(), data={}),
@@ -88,6 +106,8 @@ def _assert_kept(kept):
     assert kept.proof.proof_note == "Train ticket"
     assert TeamFollow.objects.filter(pk=kept.follow.pk).exists()
     assert kept.sent.to_email == VISITOR
+    assert Enquiry.objects.filter(pk=kept.enquiry.pk).exists()
+    assert OutboundEmail.objects.filter(pk=kept.volunteer_mail.pk).exists()
     assert VISITOR in json.dumps(LogEntry.objects.values().get(pk=kept.entry.pk), default=str)
 
 
@@ -105,6 +125,8 @@ def _assert_deleted(kept):
     assert kept.proof.proof_note == ""
     assert not TeamFollow.objects.filter(pk=kept.follow.pk).exists()
     assert kept.sent.to_email == ""
+    assert not Enquiry.objects.filter(pk=kept.enquiry.pk).exists()
+    assert not OutboundEmail.objects.filter(pk=kept.volunteer_mail.pk).exists()
     assert VISITOR not in json.dumps(LogEntry.objects.values().get(pk=kept.entry.pk), default=str)
 
 
@@ -121,8 +143,8 @@ def test_switch_off_archiving_locks_drops_queued_mail_and_deletes_nothing(
     assert "Deleting personal data is switched off on this server, so archiving deletes" in page
     assert "It keeps the Discord handles and phone numbers of 1 team contact," in page
     assert (
-        "the proof of travel of 1 volunteer and the e-mail addresses of 1 visitor who follows"
-        " teams" in page
+        "the proof of travel of 1 volunteer, the e-mail addresses of 1 visitor who follows"
+        " teams, 1 enquiry from volunteers" in page
     )
     assert "Archiving deletes the Discord" not in page
 

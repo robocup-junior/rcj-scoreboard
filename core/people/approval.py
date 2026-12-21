@@ -284,7 +284,9 @@ def record(person, move: Move, *, actor, warnings=(), roles=()) -> ApplicationDe
     cancels the open rejection notice). A veto leaves its row as a pending rejection notice.
     """
     with transaction.atomic():
-        current = Person.objects.select_for_update().get(pk=person.pk)
+        # No key update: a send under the notice lock inserts mail naming the person, and its
+        # foreign key check (KEY SHARE) must not wait on this lock.
+        current = Person.objects.select_for_update(no_key=True).get(pk=person.pk)
         if _state(current) != move.was:
             raise Refused(STALE)
         set_status(

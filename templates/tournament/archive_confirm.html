@@ -11,6 +11,7 @@
       <div class="alert alert-danger" id="archive-delete-kept">
         <p>This tournament was archived while deleting personal data was switched off on this
         server. It still holds {{ kept_text }}. Deleting them cannot be undone.</p>
+        {% if archive_enquiries %}{% include "tournament/_archive_enquiries.html" with label="Enquiries that Delete kept data deletes" %}{% endif %}
         <form method="post" action="{% url 'tournament:archive_delete_kept' slug=tournament.slug %}">
           {% csrf_token %}
           <button type="submit" class="btn btn-danger">Delete kept data</button>
@@ -60,6 +61,18 @@
       {{ kept.follows }} visitor{{ kept.follows|pluralize }}
       who follow{{ kept.follows|pluralize:"s," }} teams. Unarchiving does not bring them
       back.</strong>
+    {% endif %}
+    {% if archive_enquiries %}
+      <strong id="archive-enquiry-count">Archiving deletes {{ kept.enquiries }}
+      enquir{{ kept.enquiries|pluralize:"y,ies" }} from volunteers who didn't tick "Retain my data".
+      {% if waiting_count %}{{ waiting_count }} of them still wait{{ waiting_count|pluralize:"s," }}
+      for an answer.{% endif %} Unarchiving does not bring them back.</strong>
+      {% include "tournament/_archive_enquiries.html" with label="Enquiries that archiving deletes" %}
+    {% endif %}
+    {% if kept.mails %}
+      <strong id="archive-mail-count">Archiving deletes {{ kept.mails }}
+      e-mail{{ kept.mails|pluralize }} sent to volunteers who didn't tick "Retain my data".
+      Unarchiving does not bring them back.</strong>
     {% endif %}
     {% if kept.planner %}
       <strong id="archive-planner-count">Archiving deletes the schedule-mail records of

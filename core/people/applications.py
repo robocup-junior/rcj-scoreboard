@@ -25,6 +25,7 @@ from django.db.models import F, Q, prefetch_related_objects
 from django.utils import timezone
 
 from core.calendar.hours import day_label
+from core.mail.volunteer_texts import link_draft_reminders
 from core.models import Tournament
 from core.models.hours import tournament_tz
 from core.people.accommodation import block_choices
@@ -640,6 +641,7 @@ def record_application(
         person.join_link = join_link  # an approved person's link stays when none is passed
     person.save()
     set_account(person, user)  # an unlinked person found by their e-mail is linked now
+    link_draft_reminders(person)
     approved = person.status == Person.Status.APPROVED
     if availability is not None and not approved:
         save_days(person, availability)
