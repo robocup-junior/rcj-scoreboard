@@ -33,7 +33,8 @@ from core.people.models import ApplicationMarker, Person
 #: days, qualification values, the roles given), the review numbers they offered, their referee
 #: record with its leagues and conflicts, the event seats of that record, their enquiries with
 #: the messages, their Cvent registration case, and their accommodation request with its proof of
-#: travel (the stored files go with the rows).
+#: travel (the stored files go with the rows). Their volunteer mail stays in the outbox, only its
+#: link to them (``OutboundEmail.person``) is cleared, as their address stays on it.
 DELETED_WITH_APPLICATION = frozenset(
     {
         "core.Person",
@@ -54,6 +55,7 @@ DELETED_WITH_APPLICATION = frozenset(
         "core.RegistrationCase",
         "core.AccommodationRequest",
         "core.ProofFile",
+        "core.OutboundEmail",
     }
 )
 
