@@ -13,6 +13,7 @@ picture (tile-58, which the bundle no longer ships) stops being a bundled tile.
 
 import hashlib
 import json
+from collections import Counter
 
 from django.db import migrations, models
 
@@ -42,19 +43,16 @@ def blank_the_pictures(apps, schema_editor):
     Stage = apps.get_model("core", "Stage")
     pictures = Tile.objects.filter(kind="picture")
     ids = list(pictures.values_list("pk", flat=True))
-    per_stage: dict[int, int] = {}
-    for stage_id in pictures.filter(stage__isnull=False).values_list("stage_id", flat=True):
-        per_stage[stage_id] = per_stage.get(stage_id, 0) + 1
+    per_stage = Counter(pictures.filter(stage__isnull=False).values_list("stage_id", flat=True))
     pictures.update(kind="drawing", image="", shapes=[], edges=[], paths={})
     # A bundled picture is not in the bundle any more: its row is the admin's own tile now (it can be
     # deleted), and the hash its stage copies hold is the blank tile's, so they are not "newer".
     for row in Tile.objects.filter(pk__in=ids):
         Tile.objects.filter(source_id=row.pk).update(source_hash=blank_hash(row))
     Tile.objects.filter(pk__in=ids).update(bundled_id="", bundled_version=0, bundled_hash="")
-    per_tournament: dict[int, int] = {}
+    per_tournament: Counter[int] = Counter()
     for stage in Stage.objects.filter(pk__in=per_stage).select_related("league"):
-        tournament_id = stage.league.tournament_id
-        per_tournament[tournament_id] = per_tournament.get(tournament_id, 0) + per_stage[stage.pk]
+        per_tournament[stage.league.tournament_id] += per_stage[stage.pk]
     if schema_editor.connection.vendor == "postgresql":
         # Postgres refuses the next ALTER TABLE while foreign key checks of these rows are queued.
         schema_editor.execute("SET CONSTRAINTS ALL IMMEDIATE")

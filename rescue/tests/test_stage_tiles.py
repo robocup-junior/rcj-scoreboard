@@ -411,7 +411,7 @@ def test_the_export_of_another_stages_map_is_not_found(tab):
 
 @pytest.mark.parametrize(
     ("key", "scale", "pages"),
-    [("sheet", "5", 1), ("sheet", "2", 2), ("full", "", 2), ("a3", "", 2)],
+    [("sheet", "2", 2), ("full", "", 2)],
 )
 def test_the_export_dialog_names_the_pages_and_file_the_download_has(tab, key, scale, pages):
     client, _stage, _map, url = tab

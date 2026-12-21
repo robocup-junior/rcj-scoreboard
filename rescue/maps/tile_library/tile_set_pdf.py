@@ -51,9 +51,8 @@ class Format:
     hint: str
     page: tuple[float, float]  # mm
     suffix: str  # of the file name
-    top: float | None = (
-        None  # where a one tile a page format puts the tile (mm from the top); None: a grid
-    )
+    # Where a one-tile-a-page format puts the tile (mm from the top); None: a grid.
+    top: float | None = None
 
 
 SHEET = Format(
