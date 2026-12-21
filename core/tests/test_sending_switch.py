@@ -25,6 +25,7 @@ from core.notifications import outbox, sending_views
 from core.sending_switch import sends_mail
 from core.tests.factories import OutboundEmailFactory, TournamentFactory
 from core.tests.test_mailing import scheduled
+from tests.helpers import make_caller
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sending_switch]
 
@@ -159,7 +160,7 @@ def test_run_now_runs_both_commands_and_one_failing_does_not_stop_the_other(
 ):
     ran = []
 
-    def fake_call_command(name, **kwargs):
+    def fake_call_command(name, *args, **kwargs):
         ran.append(name)
         if name == "generate_regular_notifications":
             raise RuntimeError("broken")
@@ -172,14 +173,14 @@ def test_run_now_runs_both_commands_and_one_failing_does_not_stop_the_other(
     assert response.status_code == 302
     assert ran == ["generate_regular_notifications", "send_due_notifications"]
     shown = [str(m) for m in get_messages(response.wsgi_request)]
-    assert shown == [
+    assert shown[:2] == [
         "generate_regular_notifications failed; the server log has the error.",
         "send_due_notifications: sent=0",
     ]
 
 
 def test_run_now_reports_a_pass_that_failed_without_raising_as_a_problem(admin_client, monkeypatch):
-    def fake_call_command(name, **kwargs):
+    def fake_call_command(name, *args, **kwargs):
         kwargs["stdout"].write("sent=0")
         if name == "send_due_notifications":
             kwargs["stderr"].write("planner: broken")
@@ -189,7 +190,7 @@ def test_run_now_reports_a_pass_that_failed_without_raising_as_a_problem(admin_c
     response = admin_client.post(reverse("core:mail_sending"))
 
     shown = [(m.level_tag, str(m)) for m in get_messages(response.wsgi_request)]
-    assert shown == [
+    assert shown[:2] == [
         ("success", "generate_regular_notifications: sent=0"),
         ("warning", "send_due_notifications: sent=0. planner: broken"),
     ]
@@ -204,6 +205,81 @@ def test_run_now_sends_what_is_due_and_records_the_run(admin_client):
     queued.refresh_from_db()
     assert queued.status == "sent"
     assert NotifierStatus.get().last_pass_at is not None
+
+
+def test_run_now_says_it_hides_the_late_warning_and_when_the_scheduler_itself_ran(
+    admin_client, client
+):
+    scheduler_ran = timezone.now() - timedelta(hours=2)
+    NotifierStatus.objects.create(pk=1, last_pass_at=scheduler_ran, scheduler_pass_at=scheduler_ran)
+
+    response = admin_client.post(reverse("core:mail_sending"))
+
+    [notice] = [str(m) for m in get_messages(response.wsgi_request) if m.level_tag == "info"]
+    assert "hides the \u201cscheduler has not run\u201d warning for 5 minutes" in notice
+    status = NotifierStatus.get()
+    assert status.last_pass_manual and status.scheduler_pass_at == scheduler_ran
+    assert status.timed_work_at is None  # Run now's timed work is not the scheduler's
+    assert status.health_problem()  # the healthcheck is not fooled either
+
+    page = admin_client.get(reverse("core:mail_sending")).content.decode()
+    assert 'id="scheduler-late"' not in page
+    assert "Last pass: manual Run now at" in page
+    assert "The scheduler itself last sent at" in page
+
+    tournament = TournamentFactory()
+    client.force_login(make_caller("host", tournament))
+    settings_page = client.get(
+        reverse("tournament:notification_settings", kwargs={"slug": tournament.slug})
+    ).content.decode()
+    assert "The last pass was a manual Run now" in settings_page
+    assert "The scheduler itself last sent at" in settings_page
+
+
+def _healthy():
+    now = timezone.now()
+    NotifierStatus.objects.update_or_create(
+        pk=1, defaults={"last_pass_at": now, "scheduler_pass_at": now, "timed_work_at": now}
+    )
+
+
+@pytest.mark.parametrize(
+    ("change", "problem"),
+    [
+        ({}, ""),
+        ({"scheduler_pass_at": None}, "send_due_notifications"),
+        ({"timed_work_at": timedelta(minutes=16)}, "generate_regular_notifications"),
+    ],
+    ids=["both loops ran", "sending loop never ran", "timed-work loop stalled"],
+)
+def test_the_healthcheck_covers_both_loops_of_the_scheduler(change, problem):
+    _healthy()
+    for field, age in change.items():
+        value = None if age is None else timezone.now() - age
+        NotifierStatus.objects.filter(pk=1).update(**{field: value})
+    err = StringIO()
+
+    if problem:
+        with pytest.raises(SystemExit):
+            call_command("send_due_notifications", "--check", stdout=StringIO(), stderr=err)
+        assert problem in err.getvalue()
+    else:
+        call_command("send_due_notifications", "--check", stdout=StringIO(), stderr=err)
+
+
+@override_settings(PUBLIC_BASE_URL="", MAIL_TEST_MODE=False)
+def test_the_healthcheck_fails_without_public_base_url_in_production():
+    _healthy()
+    err = StringIO()
+    with pytest.raises(SystemExit):
+        call_command("send_due_notifications", "--check", stdout=StringIO(), stderr=err)
+    assert "PUBLIC_BASE_URL" in err.getvalue()
+
+
+def test_the_scheduler_s_own_runs_stamp_both_loops():
+    call_command("generate_regular_notifications", stdout=StringIO(), stderr=StringIO())
+    call_command("send_due_notifications", stdout=StringIO(), stderr=StringIO())
+    call_command("send_due_notifications", "--check", stdout=StringIO(), stderr=StringIO())
 
 
 @pytest.mark.parametrize(

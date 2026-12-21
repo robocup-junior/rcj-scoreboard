@@ -51,7 +51,7 @@ class PassResult:
     scheduled_mailings_omitted: int = 0
 
 
-def run_pass(now=None, *, dry_run: bool = False) -> PassResult:
+def run_pass(now=None, *, dry_run: bool = False, manual: bool = False) -> PassResult:
     from core.notifications import planner  # noqa: F401 (registers plan_all)
 
     now = now or timezone.now()
@@ -84,11 +84,18 @@ def run_pass(now=None, *, dry_run: bool = False) -> PassResult:
     result = drain(now)
     status = NotifierStatus.get()
     status.last_pass_at = timezone.now()
+    status.last_pass_manual = manual
     status.last_pass_ms = int((time.monotonic() - started) * 1000)
     status.sent_last_pass = result.sent
+    fields = ["last_pass_at", "last_pass_manual", "last_pass_ms", "sent_last_pass"]
+    if not manual:
+        status.scheduler_pass_at = status.last_pass_at
+        fields.append("scheduler_pass_at")
     error = error or (f"Stopped: {result.blocked}" if result.blocked else "")
     if error:
         status.last_error = error
         status.last_error_at = status.last_pass_at
-    status.save()
+        fields += ["last_error", "last_error_at"]
+    # Only these fields: the timed-work loop stamps ``timed_work_at`` on the same row meanwhile.
+    status.save(update_fields=fields)
     return PassResult(drain=result, error=error)

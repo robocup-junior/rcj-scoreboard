@@ -110,7 +110,8 @@ services:
       - db
       - web
     healthcheck:
-      # Fails when no pass ran for NOTIFIER_STALE_SECONDS (3 minutes) or the last one failed.
+      # Fails when the sending loop missed NOTIFIER_STALE_SECONDS (3 minutes), the timed-work
+      # loop missed 15 minutes, the last pass failed, or PUBLIC_BASE_URL is missing.
       test: ["CMD", "python", "manage.py", "send_due_notifications", "--check"]
       interval: 60s
       timeout: 30s

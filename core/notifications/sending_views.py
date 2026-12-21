@@ -15,6 +15,8 @@ from django.conf import settings
 from django.contrib import messages
 from django.core.management import call_command
 from django.shortcuts import redirect
+from django.utils.formats import date_format
+from django.utils.timezone import localtime
 from django.views.generic import TemplateView
 
 from core import sending_switch
@@ -54,7 +56,7 @@ class MailSendingView(SiteAdminRequiredMixin, TemplateView):
         for name in COMMANDS:
             output, problems = StringIO(), StringIO()
             try:
-                call_command(name, stdout=output, stderr=problems)
+                call_command(name, "--manual", stdout=output, stderr=problems)
             except Exception:
                 logger.exception("Run now: %s failed", name)
                 messages.error(request, f"{name} failed; the server log has the error.")
@@ -65,4 +67,21 @@ class MailSendingView(SiteAdminRequiredMixin, TemplateView):
                 messages.warning(request, f"{name}: {done}. {problem}")
             else:
                 messages.success(request, f"{name}: {done}")
+        messages.info(request, manual_run_notice(NotifierStatus.objects.filter(pk=1).first()))
         return redirect("core:mail_sending")
+
+
+def manual_run_notice(status: NotifierStatus | None) -> str:
+    """What "Run now" hides: its pass counts as a recent run, so no page warns that the
+    scheduler is late for the next few minutes, even if it has stopped."""
+    minutes = int(LATE_AFTER.total_seconds() // 60)
+    at = status.scheduler_pass_at if status else None
+    since = (
+        f"the scheduler itself last ran at {date_format(localtime(at), 'j M Y, H:i T')}"
+        if at
+        else "the scheduler itself has not run yet"
+    )
+    return (
+        f"This manual run hides the \u201cscheduler has not run\u201d warning for {minutes} "
+        f"minutes; {since}."
+    )

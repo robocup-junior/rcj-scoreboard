@@ -795,7 +795,10 @@ In addition to Django request counts and latencies, use these PromQL queries.
   messages stay queued, held applications stay held past their hold, the Notifications
   settings page shows "Not running" and the Sending messages page (site admins,
   `/mail-sending/`) warns once the last run is more than five minutes old; its "Run now"
-  runs both commands once.
+  runs both commands once. A Run now pass counts as a run, so it hides that warning (and
+  the "Not running" state) for five minutes even when the scheduler has stopped; both pages
+  then say the last pass was a manual Run now and when the scheduler itself last ran, and
+  the container healthcheck counts only the scheduler's own runs.
   **Sending switch:** the outbox sends nothing until a site admin switches on "Send
   messages" in Django admin (`/admin/`) → Site settings. While it is off, the pass still
   runs, plans and queues, records its heartbeat, and marks the due mail "Sending is switched
@@ -887,8 +890,12 @@ In addition to Django request counts and latencies, use these PromQL queries.
   `PUBLIC_BASE_URL` should be set (links in mails cannot come from a request; without it
   mail waits in the outbox, marked "PUBLIC_BASE_URL is not set"); the
   `NOTIFY_*` and `FOLLOW_EMAILS_PER_HOUR` limits are in `.env.portainer.example`.
-  `send_due_notifications --check` exits 1 when no pass ran in the last
-  `NOTIFIER_STALE_SECONDS` (180), for use as a healthcheck; `--dry-run` writes and sends
+  `send_due_notifications --check`, the scheduler's healthcheck, exits 1 when the scheduler
+  did not run `send_due_notifications` in the last `NOTIFIER_STALE_SECONDS` (180) or
+  `generate_regular_notifications` in the last 15 minutes, when the last pass had a planner
+  error, or when `PUBLIC_BASE_URL` is not set in production. A Run now does not count. It
+  also needs both loops: with a host cron line instead of the scheduler, run both commands
+  there, or the check stays red. `--dry-run` writes and sends
   nothing. Its forecast includes newly due notifications and the existing queue under current
   send limits. Due scheduled mailings are not expanded, and the command warns when they are
   omitted. Delivery is at-least-once: a crash between the SMTP send and the status update

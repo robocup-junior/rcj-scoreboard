@@ -11,6 +11,7 @@ The stack's ``scheduler`` service runs ``manage.py send_due_notifications`` ever
 (``scripts/run-scheduler.sh``); the models and the command do not depend on who calls it.
 """
 
+import datetime
 import secrets
 
 from django.conf import settings
@@ -151,10 +152,22 @@ class ReminderRule(models.Model):
         return f"Reminders for {self.category or 'everything'} (tournament {self.tournament_id})"
 
 
+#: The scheduler runs the timed work every 5 minutes; three missed rounds mean its loop stalled.
+TIMED_WORK_STALE = datetime.timedelta(minutes=15)
+
+
 class NotifierStatus(models.Model):
-    """Singleton (pk=1): the heartbeat of the last ``send_due_notifications`` pass."""
+    """Singleton (pk=1): the heartbeat of the last ``send_due_notifications`` pass, and when the
+    scheduler itself last ran each of its two commands. "Run now" on the Sending messages page
+    moves ``last_pass_at`` (and so hides the late warning) but not the scheduler's stamps."""
 
     last_pass_at = models.DateTimeField(null=True, blank=True)
+    #: The pass at ``last_pass_at`` came from "Run now", not the scheduler.
+    last_pass_manual = models.BooleanField(default=False)
+    #: The scheduler's last ``send_due_notifications`` pass.
+    scheduler_pass_at = models.DateTimeField(null=True, blank=True)
+    #: The scheduler's last ``generate_regular_notifications`` run (the timed volunteer work).
+    timed_work_at = models.DateTimeField(null=True, blank=True)
     last_pass_ms = models.PositiveIntegerField(default=0)
     last_error = models.TextField(blank=True)
     last_error_at = models.DateTimeField(null=True, blank=True)
@@ -179,6 +192,21 @@ class NotifierStatus(models.Model):
     def is_stale(self, now=None) -> bool:
         age = self.age_seconds(now)
         return age is None or age > settings.NOTIFIER_STALE_SECONDS
+
+    def health_problem(self, now=None) -> str:
+        """Why the scheduler is unhealthy (``send_due_notifications --check``), or "". Only the
+        scheduler's own runs count, so a "Run now" never makes a stopped scheduler look fine."""
+        now = now or timezone.now()
+        stale = datetime.timedelta(seconds=settings.NOTIFIER_STALE_SECONDS)
+        if self.scheduler_pass_at is None or now - self.scheduler_pass_at > stale:
+            return "No recent scheduler pass of send_due_notifications."
+        if self.timed_work_at is None or now - self.timed_work_at > TIMED_WORK_STALE:
+            return "No recent scheduler run of generate_regular_notifications."
+        if self.planning_failed():
+            return f"The last pass failed: {self.last_error}"
+        if not settings.PUBLIC_BASE_URL and not settings.MAIL_TEST_MODE:
+            return "PUBLIC_BASE_URL is not set, so nothing is sent."
+        return ""
 
     def planning_failed(self) -> bool:
         """The latest pass hit a planner error (not a normal "Stopped: ..." early stop)."""

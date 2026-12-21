@@ -35,11 +35,12 @@
     <div class="panel-body">
       <p id="scheduler-last-run">
         {% if notifier.last_pass_at %}
-          Last run: {{ notifier.last_pass_at|date:"j M Y, H:i:s T" }} ({{ notifier.last_pass_at|timesince }} ago), {{ notifier.sent_last_pass }} sent.
+          {% if notifier.last_pass_manual %}Last pass: manual Run now at{% else %}Last run:{% endif %} {{ notifier.last_pass_at|date:"j M Y, H:i:s T" }} ({{ notifier.last_pass_at|timesince }} ago), {{ notifier.sent_last_pass }} sent.
         {% else %}
           The scheduler has not run yet.
         {% endif %}
       </p>
+      {% include "notifications/_scheduler_own_runs.html" %}
       {% if notifier.last_error %}
         <p class="form-text">Last problem ({{ notifier.last_error_at|date:"j M Y, H:i T" }}): {{ notifier.last_error }}</p>
       {% endif %}

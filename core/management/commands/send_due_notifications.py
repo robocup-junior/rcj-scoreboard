@@ -5,9 +5,10 @@ queue worker can all call it. See ``core.notifications.passes``.
 
     python manage.py send_due_notifications            # one pass
     python manage.py send_due_notifications --dry-run  # show what would go out, write nothing
-    python manage.py send_due_notifications --check    # exit 1 if no pass ran recently or the last one failed
+    python manage.py send_due_notifications --check    # exit 1 if the scheduler is unhealthy
 """
 
+import argparse
 import sys
 
 from django.core.management.base import BaseCommand
@@ -28,21 +29,24 @@ class Command(BaseCommand):
         parser.add_argument(
             "--check",
             action="store_true",
-            help="Exit 1 if the last pass is older than NOTIFIER_STALE_SECONDS.",
+            help=(
+                "Exit 1 if the scheduler did not run this command within NOTIFIER_STALE_SECONDS "
+                "or generate_regular_notifications within 15 minutes, the last pass failed, or "
+                "PUBLIC_BASE_URL is missing in production."
+            ),
         )
+        # "Run now" on the Sending messages page: not the scheduler's own pass.
+        parser.add_argument("--manual", action="store_true", help=argparse.SUPPRESS)
 
     def handle(self, *args, **options):
         if options["check"]:
-            status = NotifierStatus.objects.filter(pk=1).first()
-            if status is None or status.is_stale():
-                self.stderr.write("No recent notifier pass.")
-                sys.exit(1)
-            if status.planning_failed():
-                self.stderr.write(f"The last pass failed: {status.last_error}")
+            status = NotifierStatus.objects.filter(pk=1).first() or NotifierStatus()
+            if problem := status.health_problem():
+                self.stderr.write(problem)
                 sys.exit(1)
             self.stdout.write("OK")
             return
-        result = run_pass(dry_run=options["dry_run"])
+        result = run_pass(dry_run=options["dry_run"], manual=options["manual"])
         drained = result.drain
         if options["dry_run"]:
             self.stdout.write(
