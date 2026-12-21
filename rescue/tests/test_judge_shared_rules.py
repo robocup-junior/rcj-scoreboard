@@ -579,6 +579,13 @@ def test_blocks_and_groups_made_on_two_stages_never_match_by_label_or_position(m
     changed, why = flow_share.transfer(src, dst, "grp_aaaaaaaa", "a1")
     assert changed is None and "Ramp done" in why
 
+    # an old stage's counter id (blk1) that is another kind of block on B is refused, never used
+    old = {**src, "blocks": [block("blk1", "Ramp done")], "flows": {"grp_aaaaaaaa": flow("blk1")}}
+    dst["blocks"].append(block("blk1", "Something else", "checkbox"))
+    changed, why = flow_share.transfer(old, dst, "grp_aaaaaaaa", "a1")
+    assert changed is None and "Ramp done" in why
+    dst["blocks"].pop()
+
     # B renamed the shared group (same id): the question joins it; a question from another group does not
     src["blocks"] = [a_ask]
     src["groups"] = [group("grp_aaaaaaaa", "Penalties", ["blk_aaaaaaaa"])]

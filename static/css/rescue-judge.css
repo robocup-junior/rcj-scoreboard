@@ -93,8 +93,6 @@
 .rj-between { justify-content: space-between; }
 .rj-col { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 .rj-col > .rj-btn[aria-pressed="true"] { background: var(--surface-2); border-color: var(--ink); }
-.rj-steps { margin-top: 8px; }
-.rj-steps summary { min-height: 48px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
 .rj-gap { margin-top: 12px; }
 .rj-banner { padding: 8px 12px; border-radius: 10px; border: 1px solid var(--warn); background: var(--warn-soft); color: var(--warn); font-weight: 600; margin-bottom: 8px; }
 .rj-banner.is-bad { border-color: var(--danger); background: var(--danger-soft); color: var(--danger); }
@@ -285,6 +283,7 @@ span.rj-dot { display: inline-flex; align-items: center; justify-content: center
 .rj-next { position: sticky; bottom: 0; z-index: 15; margin-top: auto; padding: 8px 0; display: flex; justify-content: flex-end; background: linear-gradient(to bottom, transparent, var(--bg) 30%); }
 .rj-next .rj-btn { min-width: 220px; }
 .rj-zone-sign { padding-top: 8px; scroll-margin-top: 56px; }
+.rj-judge .rj-zone-sign { width: var(--rj-fit-w, auto); max-width: 100%; margin: 0 auto; }
 .rj .rj-zone-sign:focus-visible { outline: none; } /* focus lands in the section so a keyboard user starts there; the section is not a control */
 .rj-zone-sign.is-locked { opacity: 0.6; }
 .rj-sign-up { display: flex; justify-content: flex-end; }

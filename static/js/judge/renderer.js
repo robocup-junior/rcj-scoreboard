@@ -264,6 +264,7 @@
       scr.style.transformOrigin = "0 0";
       scr.style.transform = `translateX(${Math.max(0, (wide - w * z) / 2)}px) scale(${z})`;
       scr.style.setProperty("--z", z);
+      rootEl.style.setProperty("--rj-fit-w", `${Math.floor(w * z)}px`); // the signing section lines up with the screen above it
     }
 
     // Next: sign scrolls to the signing section (or the way back); focus follows so a keyboard user lands in it.

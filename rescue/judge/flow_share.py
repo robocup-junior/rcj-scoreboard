@@ -255,17 +255,21 @@ def transfer(
     reader refuses, leaves ``dst`` as it is. ``dst`` must have the flow ``key``. ``can_remove``: the
     person can remove the action to get out of it (a template's cannot)."""
     out = copy.deepcopy(dst)
-    have = {b["id"] for b in out["blocks"]}
     sblocks = {b["id"]: b for b in src["blocks"]}
     for block_id in _needed_blocks(src["flows"][key], node_id):
-        if block_id in have:
-            continue
         block = sblocks.get(block_id)
+        mine = next((b for b in out["blocks"] if b["id"] == block_id), None)
+        if mine:
+            if (
+                block and block["kind"] != mine["kind"]
+            ):  # an old stage's counter id (blk1) can be anything
+                add = f"Add the block to that stage first{', or remove the action' if can_remove else ''}."
+                return None, f"its block of that id is not “{block['label']}”. {add}"
+            continue
         if not block or block["kind"] != "yesno" or "control" not in (block["link"] or {}):
             add = f"Add the block to that stage first{', or remove the action' if can_remove else ''}."
             return None, f"it has no block “{(block or {}).get('label') or block_id}”. {add}"
         out["blocks"].append({**copy.deepcopy(block), "origin": "stage"})
-        have.add(block_id)
         for g in src["groups"]:
             if block_id in g["members"]:
                 for mine in out["groups"]:
