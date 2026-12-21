@@ -87,3 +87,28 @@ def test_going_back_keeps_artwork_removed_under_the_new_release_removed(settings
         assert bytes(kind.artwork) == b""
     finally:
         _migrate()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_going_back_keeps_a_template_the_previous_release_added_after_0014(settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    tournament = TournamentFactory()
+    sheet = _png("blue")
+    try:
+        _migrate(AFTER)
+        # The previous release writes the blob and leaves the file column at its default.
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO core_standingstemplate (tournament_id, filename, digest, box, "
+                "background, updated_at) VALUES (%s, 'sheet.pdf', '', '[1, 2, 3, 4]', %s, now()) "
+                "RETURNING id",
+                [tournament.pk, sheet],
+            )
+            (pk,) = cursor.fetchone()
+
+        old = _migrate(BEFORE)
+
+        template = old.get_model("core", "StandingsTemplate").objects.get(pk=pk)
+        assert bytes(template.background) == sheet
+    finally:
+        _migrate()
