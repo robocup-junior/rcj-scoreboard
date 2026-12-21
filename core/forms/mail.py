@@ -25,6 +25,7 @@ class MailDirectory(aud.Directory):
         self.allowed = set(scope.get("leagues") or [])
         self.see_referees = bool(scope.get("referees"))
         self.see_people = bool(scope.get("people"))
+        self.see_volunteers = bool(scope.get("volunteers"))
 
     @cached_property
     def by_discipline(self):
@@ -51,11 +52,11 @@ class MailDirectory(aud.Directory):
 
     @cached_property
     def volunteers(self):
-        return super().volunteers if self.see_people else {}
+        return super().volunteers if self.see_volunteers else {}
 
     @cached_property
     def volunteer_leagues(self):
-        if not self.see_people:
+        if not self.see_volunteers:
             return {}
         return {v: ls for v, ls in super().volunteer_leagues.items() if v in self.volunteers}
 

@@ -3,6 +3,7 @@ and sorting (staff), and choosing the tournament's mailbox (organizers)."""
 
 from django import forms
 from django.contrib.auth import get_user_model
+from django.utils import timezone
 
 from core.concurrency import ModelForm
 from core.enquiries.access import assignment_scopes
@@ -150,6 +151,13 @@ class EnquiryUpdateForm(ModelForm):
                 "its league, or Nobody.",
             )
         return data
+
+    def save(self, commit=True):
+        if self.instance.assignee_id != self._saved[0]:
+            # The new assignee's turn starts now, and the timed release before it is history.
+            self.instance.assigned_at = timezone.now()
+            self.instance.unassigned_from = None
+        return super().save(commit)
 
 
 class EnquiryMailboxForm(ModelForm):

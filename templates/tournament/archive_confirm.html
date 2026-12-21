@@ -28,6 +28,11 @@
       application draft{{ draft_count|pluralize }}, also one with "Retain my data" ticked: a
       draft was never sent. Unarchiving does not bring them back.</strong>
     {% endif %}
+    {% if proof_count %}
+      <strong id="archive-proof-count">Archiving deletes the proof of travel of {{ proof_count }}
+      volunteer{{ proof_count|pluralize }}, also one with "Retain my data" ticked. Unarchiving
+      does not bring it back.</strong>
+    {% endif %}
   {% endif %}
 {% endblock %}
 

@@ -52,12 +52,13 @@ def purge_unconsented_messaging(tournament, actor=None) -> int:
 
 
 class Purged(NamedTuple):
-    """What archiving removed: contacts' Discord and phone, volunteers' personal details and
-    the application drafts nobody sent."""
+    """What archiving removed: contacts' Discord and phone, volunteers' personal details, the
+    application drafts nobody sent and the proofs of travel."""
 
     contacts: int = 0
     people: int = 0
     drafts: int = 0
+    proofs: int = 0
 
     def summary(self) -> str:
         """What archiving removed, a sentence for each kind; empty when it removed nothing."""
@@ -74,6 +75,10 @@ class Purged(NamedTuple):
             )
         if self.drafts:
             said.append(f"Deleted {self.drafts} unsent application draft{pluralize(self.drafts)}.")
+        if self.proofs:
+            said.append(
+                f"Deleted the proof of travel of {self.proofs} volunteer{pluralize(self.proofs)}."
+            )
         return " ".join(said)
 
 

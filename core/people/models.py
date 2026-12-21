@@ -97,6 +97,24 @@ class Role(models.Model):
         related_name="+",
         help_text="The text an accepted volunteer gets for this role; empty: the default text.",
     )
+    accommodation_block = models.ForeignKey(
+        "core.AccommodationBlock",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="roles",
+        help_text="The beds its volunteers sleep in (Accommodation); empty: the default block.",
+    )
+    # db_default: code that doesn't know this column (the previous release) can still add roles
+    # (docs/deploy.md).
+    beds_loc_only = models.BooleanField(
+        "LOC confirms beds alone",
+        default=False,
+        db_default=False,
+        help_text="International approval mode only. Off: a bed of this role's volunteers needs "
+        "the LOC and the international side, in either order. On: the LOC's confirmation alone "
+        "is final.",
+    )
 
     class Meta:
         # nulls_first pinned explicitly so SQLite and PostgreSQL order alike: general
@@ -405,6 +423,15 @@ class Person(models.Model):
         related_name="people",
         help_text="The join link they applied through, if any.",
     )
+    accommodation_block = models.ForeignKey(
+        "core.AccommodationBlock",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="people",
+        help_text="The block picked for their bed when they were accepted; empty: their roles' "
+        "block.",
+    )
     applied_at = models.DateTimeField(null=True, blank=True)
     retraction_requested_at = models.DateTimeField(
         null=True,
@@ -452,6 +479,22 @@ class Person(models.Model):
         help_text=(
             "When they last changed their answers here: confirmed the notice, or ticked or "
             "withdrew a box. A new application elsewhere starts from the answers changed last."
+        ),
+    )
+    note_changed_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text=(
+            "When an approved person last changed their note to the organizers; the volunteer "
+            "to-do counts from it until the note is read."
+        ),
+    )
+    referee_answers_changed_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text=(
+            "When an approved person last changed their referee answers; the volunteer to-do "
+            "counts from it while the answers have an open row."
         ),
     )
     wishes_changed_at = models.DateTimeField(
@@ -561,10 +604,14 @@ class Person(models.Model):
         """The tournament's leagues by case-folded name (``share_leagues`` fills it for a list)."""
         return {league.name.casefold(): league for league in self.tournament.leagues.all()}
 
-    def wish_leagues(self, role_name: str | None = None) -> list:
+    def wish_leagues(self, role_name: str | None = None, *, wishes=None) -> list:
         """The tournament's leagues their wishes name, best ranked first (only the wishes for
-        ``role_name`` if given). A league name that no longer exists is skipped."""
-        wishes = sorted(self.preferred_roles or [], key=lambda wish: wish["rank"])
+        ``role_name`` if given). A league name that no longer exists is skipped. ``wishes``
+        reads that list instead of their current wishes (the copy taken when they were accepted,
+        ``application_decided["wishes"]``)."""
+        if wishes is None:
+            wishes = self.preferred_roles
+        wishes = sorted(wishes or [], key=lambda wish: wish["rank"])
         names = [
             wish["league"].strip().casefold()
             for wish in wishes
@@ -587,13 +634,16 @@ class Person(models.Model):
             return Sport.SOCCER.value
         return self.role_sports.get(wish["role_name"].casefold()) or ""
 
-    def wished_sports(self) -> set[str]:
+    def wished_sports(self, *, wishes=None) -> set[str]:
         """The sports their application is for: those of the leagues their wishes name, of the
         roles of no league their wishes name (a Referee wish: soccer) and of their join link's
         disciplines. Empty when it names none: then any sport's committee decides it if it has
-        no wishes, the organizers alone if it wishes only for roles of no sport (Ruling AM)."""
-        sports = {league.league_type for league in self.wish_leagues()}
-        for wish in self.preferred_roles or []:
+        no wishes, the organizers alone if it wishes only for roles of no sport (Ruling AM).
+        ``wishes`` as in :meth:`wish_leagues`."""
+        if wishes is None:
+            wishes = self.preferred_roles
+        sports = {league.league_type for league in self.wish_leagues(wishes=wishes)}
+        for wish in wishes or []:
             if wish["league"]:
                 continue
             if sport := self.role_wish_sport(wish):

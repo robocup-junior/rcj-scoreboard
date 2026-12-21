@@ -1,6 +1,7 @@
 """Tournaments, their hosts and staff grants, and requests for a new tournament."""
 
 from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator
 from django.db import models
 from django.db.models.signals import post_save
 from django.dispatch import receiver
@@ -151,8 +152,24 @@ class Tournament(models.Model):
         blank=True,
         help_text="Remind volunteers with an unsent draft after this many days. Empty: never.",
     )
-    # db_default: code that doesn't know this column (the previous release) can still add
-    # tournaments (docs/deploy.md).
+    # The days volunteers give their availability for (``core.calendar.hours.availability_days``):
+    # the tournament's days and as many before (set-up) and after (tear-down). The beds offered
+    # follow them. db_default here and on the accommodation fields below: code that doesn't know
+    # these columns (the previous release) can still add tournaments (docs/deploy.md).
+    availability_days_before = models.PositiveSmallIntegerField(
+        "Availability days before the tournament",
+        default=0,
+        db_default=0,
+        validators=[MaxValueValidator(14)],
+        help_text="Volunteers can also say they help this many days before the first day.",
+    )
+    availability_days_after = models.PositiveSmallIntegerField(
+        "Availability days after the tournament",
+        default=0,
+        db_default=0,
+        validators=[MaxValueValidator(14)],
+        help_text="Volunteers can also say they help this many days after the last day.",
+    )
     tshirts_enabled = models.BooleanField(
         "Volunteers get a T-shirt",
         default=True,
@@ -182,6 +199,49 @@ class Tournament(models.Model):
         help_text="On: the volunteer form asks for them. Only the organizers and those who "
         "manage the volunteers see them; the caterer gets counts without names.",
     )
+    # Accommodation (Shape 4): off until the organizers turn it on under People > Accommodation >
+    # Blocks; the beds themselves are the tournament's ``accommodation_blocks``.
+    accommodation_enabled = models.BooleanField(
+        "Volunteers can ask for a bed",
+        default=False,
+        db_default=False,
+        help_text="On: volunteers ask for a bed on the nights they need one, and the bed "
+        "confirmers confirm it.",
+    )
+    accommodation_total_beds = models.PositiveIntegerField(
+        "Total beds per night",
+        null=True,
+        blank=True,
+        help_text="The real beds: only the LOC can confirm more on a night, after a warning. "
+        "Empty: the beds of the top-level blocks added up.",
+    )
+    #: The nights whose total differs from ``accommodation_total_beds``: the ISO date a night
+    #: starts on → its beds.
+    accommodation_night_beds = models.JSONField(default=dict, db_default={}, blank=True)
+    # How soon the volunteer to-dos are due (core.people.response_times): per kind, days after
+    # what started the wait and a date; the sooner wins, neither set: no due time. db_default on
+    # the days: the previous release leaves these columns out of its INSERT while a deploy or a
+    # rollback runs, and a NULL there would mean no due time rather than the default.
+    todo_applications_days = models.PositiveSmallIntegerField(
+        null=True, blank=True, default=3, db_default=3
+    )
+    todo_applications_by = models.DateField(null=True, blank=True)
+    todo_notices_days = models.PositiveSmallIntegerField(
+        null=True, blank=True, default=2, db_default=2
+    )
+    todo_notices_by = models.DateField(null=True, blank=True)
+    todo_enquiries_days = models.PositiveSmallIntegerField(
+        null=True, blank=True, default=2, db_default=2
+    )
+    todo_enquiries_by = models.DateField(null=True, blank=True)
+    todo_retractions_days = models.PositiveSmallIntegerField(
+        null=True, blank=True, default=7, db_default=7
+    )
+    todo_retractions_by = models.DateField(null=True, blank=True)
+    todo_changes_days = models.PositiveSmallIntegerField(
+        null=True, blank=True, default=7, db_default=7
+    )
+    todo_changes_by = models.DateField(null=True, blank=True)
     pending_digest_sent_on = models.DateField(null=True, blank=True)
     external_ref = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

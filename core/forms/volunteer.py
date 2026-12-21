@@ -20,12 +20,10 @@ from core.forms.qualification_fields import QualificationFieldsMixin, initial_va
 from core.forms.team import PinnedParentUniqueMixin
 from core.mail.models import MailTemplate
 from core.models import League, Person, Role, VolunteerEvent
+from core.people.accommodation import astray_pks, astray_warnings
 from core.people.applications import HOST_OR_COMMITTEE, offered_roles
-from core.people.availability import (
-    availability_problems,
-    save_days,
-    uncovered_assignments,
-)
+from core.people.approval_models import ApprovalMode
+from core.people.availability import availability_problems, save_days, uncovered_assignments
 from core.people.default_roles import default_keys_given_by, may_move_account
 from core.people.models import next_external_id
 from core.people.qualification_service import save_values
@@ -163,7 +161,7 @@ class VolunteerRoleForm(_AcceptanceTextMixin, _TournamentPinnedForm):
 
     class Meta:
         model = Role
-        fields = ["league", "sport", "name", "position", "description"]
+        fields = ["league", "sport", "name", "position", "description", "beds_loc_only"]
         help_texts = {"sport": SPORT_HELP}
         widgets = {
             "sport": PickList(single=True, label="Sport"),
@@ -173,6 +171,8 @@ class VolunteerRoleForm(_AcceptanceTextMixin, _TournamentPinnedForm):
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, tournament=tournament, **kwargs)
         self._add_acceptance_text()
+        if tournament.approval_mode != ApprovalMode.INTERNATIONAL:
+            del self.fields["beds_loc_only"]  # the LOC confirms alone anyway
         if self.instance.is_referee or self.instance.permission:
             for name in ("league", "sport", "merge_into"):
                 del self.fields[name]
@@ -388,6 +388,8 @@ class VolunteerForm(
         widget=forms.RadioSelect,
         label="Their assigned matches outside these hours",
     )
+
+    bed_warnings = ()  # said after saving: a role change left a hand-picked bed block astray
 
     class Meta:
         model = Person
@@ -783,9 +785,11 @@ class VolunteerForm(
                 self.unassigned = unassign_from(referee, self.unassign_match_ids)
         save_offers(volunteer, self.review_values(self.review_documents))
         save_values(volunteer, self.qualification_values())
+        astray = astray_pks(volunteer.tournament, [volunteer])
         newly_granted = assign_roles(
             volunteer, data["assigned_roles"], by=granted_by, shown=self._shown, scope=self._scope
         )
+        self.bed_warnings = astray_warnings(volunteer.tournament, [volunteer], astray)
         if self._unlink and volunteer.user_id is not None:
             set_account(volunteer, None)
         return newly_granted
