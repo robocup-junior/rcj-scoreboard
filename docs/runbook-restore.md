@@ -33,9 +33,10 @@ same name, ending in `.media` instead of `.dump`. A file with the same path, siz
 modification time as in the previous snapshot is a hard link to it, so the first
 snapshot copies every upload and later ones store only new and changed files. A
 snapshot expires with its dump. If the media directory is missing, a folder in it
-cannot be read or the copy fails, the job reports an error, keeps the dump and still
-rotates the older ones. A file deleted between the dump and the copy, such as a
-withdrawn travel proof, is named by the dump but missing from its snapshot.
+cannot be read or the copy fails, the job reports an error, keeps the dump, still
+rotates the older ones and still uploads the dump to S3 when `BACKUP_S3_BUCKET` is set.
+A file deleted between the dump and the copy, such as a withdrawn travel proof, is
+named by the dump but missing from its snapshot.
 
 Going back to a release from before these snapshots leaves them behind: the older job
 expires only `.dump` files, so each `.media` directory would stay in `/backups` for

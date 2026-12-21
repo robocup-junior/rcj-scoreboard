@@ -202,6 +202,19 @@ def test_a_failed_media_snapshot_still_rotates_old_dumps(
     assert dump.name.startswith("rcj-daily-") and dump.suffix == ".dump"
 
 
+def test_a_failed_media_snapshot_still_uploads_the_dump(
+    tmp_path, postgres_dump, monkeypatch, settings
+):
+    settings.MEDIA_ROOT = tmp_path / "missing"
+    monkeypatch.setenv("BACKUP_S3_BUCKET", "bucket")
+    uploaded = []
+    monkeypatch.setattr(backup_nightly, "upload", lambda path, bucket: uploaded.append(path))
+    monkeypatch.setattr(backup_nightly, "dump", lambda path: path.write_bytes(b"dump"))
+    with pytest.raises(CommandError, match="missing media directory"):
+        call_command("backup_nightly", directory=tmp_path / "backups")
+    assert [path.suffix for path in uploaded] == [".dump"]
+
+
 def test_a_media_folder_that_cannot_be_read_fails_the_snapshot(tmp_path, monkeypatch):
     media = tmp_path / "media"
     (media / "badges").mkdir(parents=True)

@@ -173,22 +173,27 @@ class Command(BaseCommand):
         # deleted in between (a withdrawn travel proof) is missing from it, though the dump
         # still names it.
         media = path.with_suffix(".media")
+        failed = None
         try:
             snapshot_media(Path(options["media_root"] or settings.MEDIA_ROOT), media)
+        except CommandError as exc:
+            failed = exc
         except OSError as exc:
-            raise CommandError(f"Could not create {media}: {exc}") from exc
-        finally:
-            # Rotate after every successful dump, also when the snapshot fails: a snapshot
-            # failing every five minutes must not fill the backup volume with dumps.
-            for old in expired(directory.glob("rcj-*.dump"), now):
-                old.unlink()
-            for old in stale_media(directory):
-                shutil.rmtree(old)
+            failed = CommandError(f"Could not create {media}: {exc}")
+        # A failed snapshot still rotates and uploads the dump, then reports: a snapshot
+        # failing every five minutes must neither fill the backup volume nor stop the
+        # off-host dumps.
+        for old in expired(directory.glob("rcj-*.dump"), now):
+            old.unlink()
+        for old in stale_media(directory):
+            shutil.rmtree(old)
         # Cron mails any output, so stay silent on success unless asked.
         verbose = options["verbosity"] >= 2
-        if verbose:
+        if verbose and not failed:
             self.stdout.write(f"Saved {path} and {media.name}")
         if bucket := os.getenv("BACKUP_S3_BUCKET"):
             upload(path, bucket)
             if verbose:
                 self.stdout.write(f"Uploaded {path.name} to {bucket}")
+        if failed:
+            raise failed
