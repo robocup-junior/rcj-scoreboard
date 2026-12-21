@@ -596,6 +596,19 @@ def test_a_write_through_keeps_the_sibling_s_own_actions_and_groups_apart(monkey
     nodes = {n["id"]: n for n in changed["flows"]["grp1"]["nodes"]}
     assert nodes["s1"]["block"] == "blk2" and nodes["n9"]["block"] == "blk1"
 
+    # a sibling that renamed the group but already holds the action takes the new question into it
+    yesno = {"id": "ask1", "kind": "yesno", "label": "Ramp done", "link": {"control": "ramp"}}
+    src = {
+        **src,
+        "blocks": [yesno],
+        "groups": [{**group, "label": "Penalties", "members": ["ask1"]}],
+    }
+    src["flows"] = {"grp1": flow(*reads("ask1"))}
+    sibling["groups"][0].update(label="Bonus area", members=["blk1"])
+    sibling["flows"]["grp1"]["nodes"].append({**reads("blk1")[1], "id": "a1"})
+    changed, why = flow_share.transfer(src, sibling, "grp1", "a1")
+    assert why == "" and changed["groups"][0]["members"] == ["blk1", "ask1"]
+
 
 def test_a_save_over_one_that_changed_the_shared_rules_is_refused_and_loses_nothing(client):
     stage = _run_stage()

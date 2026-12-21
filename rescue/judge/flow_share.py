@@ -279,6 +279,9 @@ def transfer(
     result the reader refuses, leaves ``dst`` as it is. ``dst`` must have the flow ``key``. ``can_remove``: the person can
     remove the action to get out of it (a template's cannot)."""
     out = copy.deepcopy(dst)
+    held = any(
+        n["id"] == node_id for n in out["flows"][key]["nodes"]
+    )  # node ids are random: the same group
     sblocks = {b["id"]: b for b in src["blocks"]}
     renamed: dict[str, str] = {}
     for block_id in _needed_blocks(src["flows"][key], node_id):
@@ -303,7 +306,7 @@ def transfer(
         for g in src["groups"]:
             if block_id in g["members"]:
                 for mine in out["groups"]:
-                    if mine["id"] == g["id"] and not _other_group(src, out, g["id"]):
+                    if mine["id"] == g["id"] and (held or not _other_group(src, out, g["id"])):
                         mine["members"].append(block_id)
     copy_action(src["flows"][key], out["flows"][key], node_id)
     if renamed:  # the action names this stage's own block
