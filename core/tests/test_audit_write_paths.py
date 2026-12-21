@@ -42,6 +42,9 @@ LOGGERS = {"log_bulk", "log_change", "log_create", "log_result_change"}
 
 #: "path::function" -> why the signal-free write there needs no change-log entry.
 NO_LOG_NEEDED = {
+    "core/mail/volunteer_texts.py::link_draft_reminders": (
+        "sets the internal recipient link of mail rows; no page shows it and mail is not audited"
+    ),
     "core/health.py::healthz": "SELECT 1 liveness probe; writes nothing",
     "soccer/refplan/solve.py::one_solve_at_a_time": (
         "pg_try_advisory_lock / pg_advisory_unlock: a lock, no row is written"
