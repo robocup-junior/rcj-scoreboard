@@ -5,11 +5,12 @@ to-do is due as soon as it starts."""
 
 from django import forms
 
+from core.concurrency import ModelForm
 from core.models import Tournament
 from core.people.response_times import KINDS
 
 
-class ResponseTimesForm(forms.ModelForm):
+class ResponseTimesForm(ModelForm):
     class Meta:
         model = Tournament
         fields = tuple(name for kind in KINDS for name in (kind.days_field, kind.by_field))

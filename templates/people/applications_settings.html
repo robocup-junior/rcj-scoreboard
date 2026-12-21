@@ -40,7 +40,7 @@
 {% card title="Response times for volunteer to-dos" id="applications-response-times" %}
   <p class="card-intro">How soon each volunteer to-do on the dashboard is due: a number of days after what started it, a date, or both (the sooner one counts). Leave both empty and that to-do has no due date. A date means the start of that day. Something that starts on a day of the tournament is due at once. A held application is due when its hold ends.</p>
   <form method="post" action="{% url 'tournament:applications_response_times' slug=tournament.slug %}">
-    {% csrf_token %}
+    {% csrf_token %}{{ times_form.token }}
     <input type="hidden" name="next" value="{{ request.get_full_path }}">
     <div class="table-wrap">
       <table class="table table-sm align-middle stack">

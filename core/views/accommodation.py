@@ -472,8 +472,10 @@ class AccommodationBlocksView(TournamentLockedPostMixin, CapabilityRequiredMixin
         settings_form = AccommodationSettingsForm(request.POST, instance=tournament)
         formset = block_formset(tournament, request.POST, inside=_int(request.GET.get("inside")))
         if not (settings_form.is_valid() and formset.is_valid()):
+            stale = settings_form.stale or any(form.stale for form in formset)
             return self.render_to_response(
-                self.get_context_data(settings_form=settings_form, formset=formset)
+                self.get_context_data(settings_form=settings_form, formset=formset),
+                status=409 if stale else 200,
             )
         settings_form.save()
         formset.save_blocks(tournament)

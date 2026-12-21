@@ -97,8 +97,9 @@ class ResponseTimesView(_SettingsWrite):
             form.save()
             messages.success(request, "Saved the response times.")
         else:
+            # A stale page (the shared token check) is a non-field error, with no label.
             errors = [
-                f"{form.fields[name].label}: {error}"
+                f"{form.fields[name].label}: {error}" if name in form.fields else error
                 for name, errs in form.errors.items()
                 for error in errs
             ]
