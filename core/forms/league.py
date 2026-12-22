@@ -92,6 +92,31 @@ def _normalise_criterion(raw):
     return str(raw).strip().lower().replace(" ", "_").replace("-", "_")
 
 
+class CatalogLeaguePicker(PickList):
+    """The catalog row supplies the league's current name and why a tick is locked."""
+
+    def create_option(self, name, value, label, selected, index, subindex=None, attrs=None):
+        row = label
+        text = format_html("<strong>{}</strong> — {}", row.abbrev, row.name)
+        if row.also_called:
+            text = format_html(
+                '{} <span class="small text-muted">&middot; also called {}</span>',
+                text,
+                row.also_called,
+            )
+        if not row.entry.selectable and not row.league:
+            text = format_html('{} <span class="pill mute">coming soon</span>', text)
+        option = super().create_option(name, value, text, selected, index, subindex, attrs)
+        option["attrs"].update(id=f"league-{value}", disabled=row.disabled)
+        if row.note:
+            note_id = f"league-{value}-note"
+            option["attrs"]["aria-describedby"] = note_id
+            option["label"] = format_html(
+                '{} <span class="d-block form-text" id="{}">{}</span>', text, note_id, row.note
+            )
+        return option
+
+
 class TiebreakOrderWidget(forms.Widget):
     """Drag-and-drop order editor (``js/tiebreak_order_editor.js``) over a no-JS fallback.
 

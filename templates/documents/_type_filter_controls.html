@@ -1,10 +1,7 @@
 {# The filters of the Templates tab and the site library, inside templates/_saved_filter_bar.html. A tournament has a League pick list (the templates offered to those leagues); the site library, which has no leagues, has a For pick list. #}
 {% load picklist_tags form_extras %}
 {% if type_scope %}<div>{% include "_league_filter.html" with filter_id="types-league" %}</div>{% endif %}
-<div>
-  <label for="f-type-q">Name</label>
-  <input class="form-control form-control-sm{% if state.values.q %} set{% endif %}" id="f-type-q" type="search" name="q" value="{{ state.values.q }}" placeholder="Search by name" autocomplete="off">
-</div>
+{% include "_library_name_filter.html" with filter_id="f-type-q" %}
 {% if not type_scope %}
 <div>
   <label>For</label>

@@ -39,6 +39,7 @@
 // rows a page added to the list.
 //
 // Events (bubbling from the container):
+//   picklist:search  after the search input has filtered the rows
 //   picklist:change  detail {root, name, values, count}   once after any tick, group tick, Clear, set()
 //   The native "change" still fires for a tick the user makes on a row, but a group tick and
 //   Clear set their rows silently and fire picklist:change once: listen to that on grouped lists.
@@ -205,7 +206,7 @@
       var total = rows.filter(function (r) { return isPick(boxOf(r)); }).length;
       var hiddenTicked = rows.filter(function (r) { return r.hidden && isPick(boxOf(r)); }).length;
       count.textContent = total + " " + (total === 1 ? nounOne : noun) + (hiddenTicked ? " · " + hiddenTicked + " hidden by the search" : "");
-      if (clear) clear.disabled = values().length === 0 && total === 0;
+      if (clear) clear.disabled = !root.querySelector('input:checked:not(:disabled):not([value=""])');
       if (all) {
         // Like a group tick in mode "all": the rows the search leaves shown.
         var shownRows = rows.filter(isShown);
@@ -248,12 +249,15 @@
       });
     }
     if (search) {
-      search.addEventListener("input", refresh);
+      search.addEventListener("input", function () {
+        refresh();
+        root.dispatchEvent(new CustomEvent("picklist:search", { bubbles: true }));
+      });
       search.addEventListener("keydown", function (e) {
         if (e.key === "Enter") e.preventDefault();
         if (e.key !== "ArrowDown") return;
         // Into the list: the shown pick, else the first shown row.
-        var shown = rows.filter(isShown);
+        var shown = rows.filter(function (r) { return isShown(r) && !boxOf(r).disabled; });
         var to = shown.filter(function (r) { return isPick(boxOf(r)); })[0] || shown[0];
         if (to) { e.preventDefault(); boxOf(to).focus(); }
       });
@@ -262,14 +266,18 @@
     function noneIfEmpty() {
       if (noneBox && !values().length) noneBox.checked = true;
     }
+    // A locked tick (e.g. a league already in use) must survive Clear.
+    function clearSelection() {
+      root.querySelectorAll(BOX).forEach(function (b) {
+        if (b.disabled || (b.hasAttribute("data-pl-tick") && !b.name)) return;
+        b.checked = false;
+      });
+      noneIfEmpty();
+    }
     if (clear) {
       clear.addEventListener("click", function () {
         var had = values().length > 0;
-        root.querySelectorAll(BOX).forEach(function (b) {
-          if (b.hasAttribute("data-pl-tick") && !b.name) return;
-          b.checked = false;
-        });
-        noneIfEmpty();
+        clearSelection();
         if (single && noneBox && had) {
           // Clearing a single list is picking its none row: a native "change" like any pick, for
           // scripts that listen to that (the handler above refreshes and announces).
@@ -358,8 +366,7 @@
       add: add,
       query: function () { return search ? search.value.trim() : ""; },
       clear: function () {
-        root.querySelectorAll(BOX).forEach(function (b) { b.checked = false; });
-        noneIfEmpty();
+        clearSelection();
         refresh();
         announce();
       },

@@ -17,6 +17,7 @@ handled under its row lock, and each mail is queued once.
     python manage.py generate_regular_notifications
 """
 
+import argparse
 import logging
 
 from django.core.management.base import BaseCommand
@@ -26,7 +27,7 @@ from django.utils import timezone
 from core.archive import TournamentArchived, lock_tournament
 from core.enquiries.overdue import release_overdue_assignments
 from core.mail.volunteer_texts import acceptance_mails, queue
-from core.models import Tournament
+from core.models import NotifierStatus, Tournament
 from core.models.hours import tournament_tz
 from core.people.accommodation_change import settle_changes
 from core.people.approval import expire_holds
@@ -60,9 +61,14 @@ class Command(BaseCommand):
         "unassign overdue enquiries (idempotent)."
     )
 
+    def add_arguments(self, parser):
+        # "Run now" on the Sending messages page: not the scheduler's own run.
+        parser.add_argument("--manual", action="store_true", help=argparse.SUPPRESS)
+
     def handle(self, *args, **options):
         now = timezone.now()
         live = Tournament.objects.filter(is_archived=False).order_by("pk")
+        failed = []
         for tournament_id in live.values_list("pk", flat=True):
             try:
                 with transaction.atomic():
@@ -73,3 +79,10 @@ class Command(BaseCommand):
                 # Rolled back; one tournament's broken data must not stop the others' holds
                 # and mail.
                 logger.exception("Timed volunteer work failed for tournament %s", tournament_id)
+                failed.append(str(tournament_id))
+        if not options["manual"]:  # the scheduler's healthcheck reads this
+            NotifierStatus.objects.update_or_create(
+                pk=1, defaults={"timed_work_at": timezone.now()}
+            )
+        if failed:  # Run now on the Sending messages page shows this as a problem
+            self.stderr.write(f"Failed for tournament(s) {', '.join(failed)}; see the server log.")

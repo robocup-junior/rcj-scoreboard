@@ -71,9 +71,9 @@ BOOKKEEPING = "bookkeeping time or edit counter; audit.csv records when a record
 IMPORT_REF = "reference into an import source (CatiGoal, slot manager), not a competition record"
 PLANNING = "scheduling or planner input; the exported matches and runs hold the outcome"
 PRIVATE_NOTE = "private free-text note"
-ACCOUNT = "points at a login account; the copy leaves out account details, audit.csv has the ID"
+ACCOUNT = "points to an account; the copy omits account details, audit.csv has the ID"
 SETUP = "venue or admin setup (screens, badges, calendar, permissions), not a competition record"
-MAIL = "mail content, recipient addresses or delivery state"
+MAIL = "message content, recipient addresses or delivery state"
 TOKEN = "secret link code or access token"
 PERSONAL = "personal data of a volunteer or team member; the copy leaves out contact records"
 UPLOAD = "uploaded file; of the uploads, the copy keeps only the files teams handed in"
@@ -84,6 +84,7 @@ TEMPLATE = (
 INSPECTION_SETUP = "inspection setup; each exported inspection keeps its result"
 
 _LEFT_OUT = {
+    "core.Tournament.archived_without_deletion": "archive policy, not a competition record",
     "core.Tournament.description": "public page text, not a competition record",
     "core.Tournament.points_win": "legacy CatiGoal import default; each league's points are exported",
     "core.Tournament.points_draw": "legacy CatiGoal import default; each league's points are exported",
@@ -131,7 +132,7 @@ _LEFT_OUT = {
     "core.Tournament.updated_at": BOOKKEEPING,
     "core.League.day_starts_at": PLANNING,
     "core.League.day_ends_at": PLANNING,
-    "core.League.table_type": "default for new fields; each field's table type is exported",
+    "core.League.table_type": "default for new fields; the export includes each field's type",
     "core.League.catalog_key": "catalog entry the league was created from; its name and type are exported",
     "core.League.document_deadline": "default for new documents, not a competition record",
     "core.League.document_deadline_zone": "default for new documents, not a competition record",
@@ -158,7 +159,7 @@ _LEFT_OUT = {
     "core.QualifyOverride.reason": PRIVATE_NOTE,
     "core.QualifyOverride.set_by": ACCOUNT,
     "core.QualifyOverride.set_at": BOOKKEEPING,
-    "core.TeamEvent.categories": "calendar colour and defaults, not a competition record",
+    "core.TeamEvent.categories": "calendar color and defaults, not a competition record",
     "core.TeamEvent.disciplines": "who a calendar item invites, not a competition record",
     "core.TeamEvent.audience": "who a calendar item invites, not a competition record",
     "core.TeamEvent.leagues": "who a calendar item invites, not a competition record",

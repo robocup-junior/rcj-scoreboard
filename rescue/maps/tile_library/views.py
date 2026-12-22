@@ -76,7 +76,7 @@ def relabel_response(request, designs, *, redirect_to):
     """Add (``action`` ``label_add``) or remove (``label_remove``) the posted label on each of
     ``designs``, at once. Returns the response that shows the list again."""
     action = request.POST.get("action")
-    label = clean_label(request.POST.get("label"))
+    label = clean_label(request.POST.get("existing_label") or request.POST.get("label"))
     if not designs:
         messages.error(request, "Tick the tiles to change first.")
     elif not label:

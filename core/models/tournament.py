@@ -72,6 +72,8 @@ class Tournament(models.Model):
     award_scoring = models.JSONField(default=dict, blank=True)
     goes_live_on = models.DateField(null=True, blank=True)
     is_archived = models.BooleanField(default=False)
+    # The policy used at the last archive, not whether any personal data remains today.
+    archived_without_deletion = models.BooleanField(default=False, db_default=False, editable=False)
     archived_at = models.DateTimeField(null=True, blank=True)
     setup_checklist_hidden = models.BooleanField(
         default=False, help_text="An organizer dismissed the dashboard's setup checklist."

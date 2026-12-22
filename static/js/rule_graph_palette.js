@@ -147,7 +147,7 @@
   var legendBox = el("div", "rg-pgroup rg-legend-box", "");
   legendBox.appendChild(el("h3", "rg-palette-title", "Links"));
   var legend = el("ul", "rg-legend list-unstyled", "");
-  legend.setAttribute("aria-label", "Link colours");
+  legend.setAttribute("aria-label", "Link colors");
   Object.keys(linkTypes).forEach(function (type) {
     var item = document.createElement("li");
     var swatch = el("span", "rg-swatch" + (/_rows$/.test(type) ? " is-rows" : ""), "");

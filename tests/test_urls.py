@@ -461,6 +461,7 @@ EXPECTED_GATES = {
         "tournament:contact_kinds",
         "tournament:badge_setup",
         "tournament:badge_sample",
+        "tournament:artwork_file",
         "tournament:badge_kind_create",
         "tournament:badge_kind_edit",
         "tournament:badge_kind_delete",
@@ -469,6 +470,7 @@ EXPECTED_GATES = {
         "tournament:custom_badge_delete",
         "tournament:contact_kind_delete",
         "tournament:archive",
+        "tournament:archive_delete_kept",
         "tournament:export",
         "tournament:delete",
         "tournament:edit",
@@ -619,6 +621,7 @@ EXPECTED_GATES = {
     },
     "SiteAdminRequiredMixin": {
         "core:checkin_points",
+        "core:mail_sending",
         "inspection:library",
         "inspection:library_edit",
         "rescue_rules:library",
