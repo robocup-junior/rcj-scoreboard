@@ -249,10 +249,10 @@ def bind(definition, league, parts=None) -> dict:
     }
     if not moves:
         return definition
-    if "challenge#1" in moves:
-        # The run stage may have bound in an earlier call whose graph was stored.
+    if "challenge#1" in moves or "run#1" in moves:
+        # The other stage may have bound in an earlier call whose graph was stored.
         main = next((p for p in parts if p.kind == RUN), None)
-        if main is not None:
+        if main is not None and any(p.kind == CHALLENGE for p in parts):
             bundled.bind_challenge_weights(graph, main.stage)
     for node in graph["nodes"]:
         if node["type"] in ITEMS and node["settings"].get("part") in moves:

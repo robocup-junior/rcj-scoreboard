@@ -174,6 +174,45 @@ def test_a_stock_graph_stored_before_the_challenge_exists_gives_it_20_once_added
     assert _weights(league) == {"run_1": 60, "challenge_1": 20, "documents": 20}
 
 
+def test_a_stock_graph_stored_with_only_the_challenge_gives_it_20_once_the_run_stage_exists():
+    league = LeagueFactory(
+        tournament=TournamentFactory(), league_type="rescue", catalog_key="rescue_line"
+    )
+    StageFactory(
+        league=league,
+        name="Technical Challenge",
+        league_app="rescue",
+        stage_type="technical_challenge",
+        order=2,
+    )
+    library.update_from_library(league)
+    assert "challenge#1" not in str(
+        RankingSettings.objects.get(league=league).scoring_graph.definition
+    )
+    StageFactory(league=league, name="Main", league_app="rescue", stage_type=RESCUE_STAGE_TYPE_LINE)
+    assert _weights(league) == {"run_1": 60, "challenge_1": 20, "documents": 20}
+
+
+def test_a_stock_graph_rewired_around_its_weights_keeps_them_when_the_challenge_is_added():
+    league, *_ = _league(challenge=False)
+    graph = library.update_from_library(league)
+    weights = next(n for n in graph.definition["nodes"] if n["type"] == "weighted")["id"]
+    graph.definition["links"] = [
+        link
+        for link in graph.definition["links"]
+        if not (link["to"]["node"] == weights and "challenge" in link["from"]["node"])
+    ]
+    graph.save()
+    StageFactory(
+        league=league,
+        name="Technical Challenge",
+        league_app="rescue",
+        stage_type="technical_challenge",
+        order=2,
+    )
+    assert _weights(league) == {"run_1": 80, "documents": 20}
+
+
 def test_the_runs_tab_shows_the_default_counting_of_an_unsaved_stage(client):
     stage = _run_stage(stage_type=RESCUE_STAGE_TYPE_MAZE)
     tournament = stage.league.tournament

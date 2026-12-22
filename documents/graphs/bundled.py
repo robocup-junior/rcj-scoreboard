@@ -394,22 +394,33 @@ _RESCUE_DEFAULTS["Rescue ranking"] = {
 }
 
 
-def _weights_node(graph):
-    return next((n for n in graph["nodes"] if n["type"] == "weighted"), None)
+def _weights_of(graph):
+    """The Weights node's settings and wiring, or None without one: what a host changes to make
+    the bundled graph weigh its parts differently. Binding parts does not change it."""
+    node = next((n for n in graph["nodes"] if n["type"] == "weighted"), None)
+    if node is None:
+        return None
+    wires = sorted(
+        (link["from"]["node"], link["from"]["port"], link["to"]["node"], link["to"]["port"])
+        for link in graph["links"]
+        if node["id"] in (link["from"]["node"], link["to"]["node"])
+    )
+    return node["settings"], wires
 
 
 def bind_challenge_weights(graph, main_stage) -> None:
-    """Give the first challenge its share of a stock Line or Maze graph whose weights nobody
-    changed. Its parts may be bound already: the graph was stored after they were made."""
+    """Give the first challenge its share of a stock Line or Maze graph whose weights and their
+    wiring nobody changed. Its parts may be bound already: the graph was stored after they were
+    made."""
     from rescue.ranking import MEAN_DEFAULT_STAGE_TYPES
 
     if main_stage.stage_type not in MEAN_DEFAULT_STAGE_TYPES:
         return
     stock = _RESCUE_DEFAULTS.get(str(graph.get("name")))
-    weights = _weights_node(graph)
-    if stock is None or weights is None or weights["settings"] != _weights_node(stock)["settings"]:
+    weights = _weights_of(graph)
+    if stock is None or weights is None or weights != _weights_of(stock):
         return
-    for entry in weights["settings"]["entries"]:
+    for entry in weights[0]["entries"]:
         if entry["key"] == "run_1":
             entry["weight"] = "60"
         elif entry["key"] == "challenge_1":
