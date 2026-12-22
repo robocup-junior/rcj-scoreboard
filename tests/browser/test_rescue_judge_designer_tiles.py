@@ -4,6 +4,7 @@ clock holds to its content (height and the ▶ whole inside), and neither the cl
 import pytest
 from playwright.sync_api import expect
 
+from rescue.judge.layouts import CLOCK_HEIGHT
 from tests.browser.designer_pages import (
     CLOCK,
     arrangement,
@@ -169,3 +170,13 @@ def test_the_clock_and_stretches_tiles_shrink_to_their_content_and_no_further(de
     )
     assert clipped <= 0  # the content fits
     assert problems(page) == []
+
+
+def test_the_default_clock_height_holds_the_clock_on_every_device(designer):
+    """`layouts.CLOCK_HEIGHT` is the clock's height in a default arrangement: not below what it measures on any device."""
+    least = designer.evaluate(
+        """() => { const D = RCJDesigner, S = D.App.state();
+          return Object.fromEntries(D.Layouts.DEVICES.map(d => [d, D.Layouts.limits(S.doc, S.data.bundle.tiles, "f:sc_clock", 336, d).min]));
+        }"""
+    )
+    assert all(h <= CLOCK_HEIGHT for _, h in least.values()), least

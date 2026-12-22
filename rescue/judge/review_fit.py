@@ -1,7 +1,8 @@
 """Does the Review page's list fit its tile for the maps of a stage (D134)?
 
 The Review page has a scoring zone that aims at one device screen, and the signing section under
-its fold. A list that needs more than its tile has makes the tile grow, so it is a Note, not an error. What the list tile holds depends on the map: a Line map with more stretches asks "Lack of
+its fold. A list that needs more than its tile has makes the tile grow, so it is a Note, not an error.
+What the list tile holds depends on the map: a Line map with more stretches asks "Lack of
 progress" and "Checkpoint reached" once more per stretch, and a map with more elements has more rows
 under "On the map". This module counts the rows the judge's list shows for a map and sets the height
 they need (in columns, with the compact rows of ``rescue-judge.css`` § review zones) against the
@@ -20,7 +21,7 @@ from rescue.judge import flows, tiles
 #: The compact list: a row, a card's header (its Edit button, 40 px: a secondary control), a card's
 #: padding and gap, the padding of the tile, and the narrowest a column of the list is (it lists in as many as fit).
 ROW, HEAD, CARD_PAD, CARD_GAP, TILE_PAD, COL_MIN, COL_GAP = 32, 40, 16, 8, 16, 290, 16
-#: A device's screen is this wide (the frame of the designer and Try it, and the width the judge page is drawn for),
+#: A device's screen is this wide in the designer's frame and in Try it (the judge page is as wide as the window, D144),
 #: its content is inset by ``SCREEN_PAD`` on each side, and the frame's bezel is ``FRAME_PAD``.
 SCREEN_W = {"land": 1048, "port": 792, "phone": 414}
 SCREEN_PAD, FRAME_PAD = 16, 12

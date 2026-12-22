@@ -102,7 +102,7 @@ _FIXED_CELLS = {
     "sc_stretches": {
         "page": "scoring",
         "name": "Stretches",
-        "why": "The numbers of the route's stretches: a tap shows that stretch's entries and frames it on the map, so a forgotten entry can be corrected. It sits right below the clock and moves with it; its size is its own. Line screens only.",
+        "why": "The numbers of the route's stretches: a tap shows that stretch's entries and frames it on the map, so a forgotten entry can be corrected. A missing one is added below the clock; it moves and resizes on its own like the clock. Line screens only.",
         "min": [3, 1],
         "max": [12, 3],
         "def": [4, 2],
@@ -127,7 +127,7 @@ _FIXED_CELLS = {
     "rv_list": {
         "page": "review",
         "name": "What was scored",
-        "why": "Lists what was entered, in the order of the Scoring page, each group with an Edit button. It lists in columns where it is wide and scrolls inside itself when a map holds more than fits.",
+        "why": "Lists what was entered, in the order of the Scoring page, each group with an Edit button. It lists in columns where it is wide; when a map holds more than fits, the tile grows and the page scrolls.",
         "min": [4, 5],
         "max": [12, 12],
         "def": [8, 9],

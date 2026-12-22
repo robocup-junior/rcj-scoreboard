@@ -82,6 +82,17 @@ def test_the_tiles_keep_their_arrangement_and_their_content_at_every_tablet_size
     assert found["sideways"] <= 0, found
 
 
+def test_a_phone_in_portrait_keeps_the_clocks_play_button_and_every_tiles_content(page, judged):
+    judged.started(FRESH)
+    page.set_viewport_size({"width": 390, "height": 844})
+    open_page(page, judged, "scoring")
+    laid_out(page)
+    found = page.evaluate(FRAME_CHECK)
+    assert not found["playCut"], found
+    assert found["overlaps"] == [] and found["clipped"] == [], found
+    assert found["sideways"] <= 0, found
+
+
 def narrow_run_controls(bundle):
     """The run controls (Scoring, tablet landscape) are made narrow, so their rows wrap and they need more height."""
     tile = next(

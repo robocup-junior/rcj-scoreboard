@@ -46,6 +46,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from django.db import IntegrityError, models, transaction
@@ -705,7 +706,7 @@ def unlinked_types(docs: list[dict]) -> list[dict]:
     return list(found.values())
 
 
-def todos(layout: dict, targets: Targets, docs: list[dict] = ()) -> Todos:
+def todos(layout: dict, targets: Targets, docs: Sequence[dict] = ()) -> Todos:
     """The To dos of an already linked ``layout`` (:func:`link`) under ``targets``; ``docs``: the
     documents of the stage's maps (the element types placed on them)."""
     out = Todos()

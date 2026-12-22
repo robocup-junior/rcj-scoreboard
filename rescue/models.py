@@ -790,7 +790,15 @@ for _model, _path, _options in (
     (RescueStageRules, "stage__league__tournament", {}),
     (RescueJudgeScreen, "stage__league__tournament", {}),
     # The drawn signature is a binary image: the entry says who signed, not the bytes.
-    (RunSignature, "run__stage__league__tournament", {"exclude_fields": ["image"]}),
+    (
+        RunSignature,
+        "run__stage__league__tournament",
+        {
+            "exclude_fields": ["image"],
+            "mask_fields": ["comment", "cannot_sign_reason", "withdrawn_reason"],
+            "mask_callable": "core.activity.audit.redact_for_audit",
+        },
+    ),
     # NULL tournament: the site library of judge screen templates, which is not audited (as the
     # rule set library).
     (RescueJudgeScreenTemplate, "tournament", {"unscoped_rows": True}),

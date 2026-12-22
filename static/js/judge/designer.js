@@ -38,20 +38,22 @@
   // --- the api the tabs get -----------------------------------------------------------------------
 
   // A group's tile needs a height that depends on its width: the renderer measures its blocks as the tile draws them.
-  // It caches by the screen object, and the draft is edited in place, so it gets a copy of the draft as it reads now
-  // (kept while the draft does not change).
-  var seen = { json: "", screen: null };
+  // It caches by the screen object, and the draft is edited in place, so it gets a copy of the draft as it reads now. The copy
+  // is kept until the draft (its revision `S.rev`, or another document object after an undo or a server repair) or the bundle
+  // (rules, map) is another one: no stringifying of the draft on each call.
+  var seen = { rev: -1, doc: null, bundle: null, screen: null };
   function measureBundle(doc) {
-    var json = JSON.stringify(doc);
-    if (seen.json !== json) seen = { json: json, screen: JSON.parse(json) };
+    if (seen.rev !== S.rev || seen.doc !== doc || seen.bundle !== S.data.bundle) {
+      seen = { rev: S.rev, doc: doc, bundle: S.data.bundle, screen: JSON.parse(JSON.stringify(doc)) };
+    }
     return Object.assign({}, S.data.bundle, { screen: seen.screen });
   }
-  D.Layouts.measure = function (doc, id, w) {
-    return window.RCJJudge.Renderer.measureGroup(measureBundle(doc), id, w);
+  D.Layouts.measure = function (doc, id, w, device) {
+    return window.RCJJudge.Renderer.measureGroup(measureBundle(doc), id, w, device);
   };
   // The least width a tile can be drawn at without cutting its content off (the clock: up to the ▶ and the tile's padding).
-  D.Layouts.measureMinWidth = function (doc, id) {
-    return window.RCJJudge.Renderer.measureMinWidth(measureBundle(doc), id);
+  D.Layouts.measureMinWidth = function (doc, id, device) {
+    return window.RCJJudge.Renderer.measureMinWidth(measureBundle(doc), id, device);
   };
 
   var api = {
@@ -64,7 +66,7 @@
     facts: function () { return S.facts; },
     sel: function () { return S.sel; },
     newId: function (prefix) { return M.newId(prefix); },
-    limits: function (ref, w) { return D.Layouts.limits(S.doc, S.data.bundle.tiles, ref, w); }, // a group's minimum height depends on its width `w`
+    limits: function (ref, w, device) { return D.Layouts.limits(S.doc, S.data.bundle.tiles, ref, w, device); }, // a group's minimum height depends on its width `w`
     say: say,
     setTab: setTab,
     commit: function (label, fn, key) {

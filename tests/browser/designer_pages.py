@@ -29,7 +29,7 @@ def problems(page):
         Object.entries(S.doc.layouts).forEach(([pg, devices]) => Object.entries(devices).forEach(([dev, arr]) => {
           const box = D.Layouts.area(info.grid, pg, dev);
           arr.forEach((t, i) => {
-            const lim = D.Layouts.limits(S.doc, info, t.ref, t.w);
+            const lim = D.Layouts.limits(S.doc, info, t.ref, t.w, dev);
             if (t.x < 0 || t.y < 0 || t.x + t.w > box.w || t.y + t.h > box.h) out.push(pg + dev + ' outside ' + t.ref);
             if (t.w < lim.min[0] || t.w > lim.max[0] || t.h < lim.min[1] || t.h > lim.max[1]) out.push(pg + dev + ' limits ' + t.ref);
             arr.slice(i + 1).forEach(o => { if (D.Layouts.overlap(t, o)) out.push(pg + dev + ' overlap ' + t.ref + ' ' + o.ref); });

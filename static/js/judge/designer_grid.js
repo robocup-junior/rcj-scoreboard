@@ -29,6 +29,8 @@
     function info() { return api.data().bundle.tiles; }
     function arr() { return L.arrangement(api.doc(), page, device); }
     function box() { return L.area(info().grid, page, device); }
+    // The limits of a tile on the device on show (a phone's clock is measured at a phone's font).
+    function limitsOf(ref, w) { return api.limits(ref, w, device); }
     function readonly() { return api.readonly(); }
 
     function item(ref) {
@@ -116,7 +118,7 @@
       var ref = s.id, kind = ref[0], fixedInfo = kind === "f" ? info().fixed[ref.slice(2)] : null;
       body = D.Inspector.html({
         name: nameOf(ref), why: fixedInfo ? fixedInfo.why : "", locked: kind === "f", kind: kind, item: kind === "f" ? null : item(ref),
-        template: el.closest("[data-jd]").dataset.template, tile: t, lim: api.limits(ref, t.w), area: box(),
+        template: el.closest("[data-jd]").dataset.template, tile: t, lim: limitsOf(ref, t.w), area: box(),
         pageName: PAGES[page], deviceName: DEVICES[device], error: error,
         library: api.library(),
         clock: !api.library() && /^f:(st|sc)_clock$/.test(ref) ? { inputs: api.data().time_inputs || [], current: ((api.doc().clock || {}).link || {}).input || "" } : null,
@@ -342,7 +344,7 @@
 
     // Try a new rectangle for the tile `ref`; true when it was applied.
     function setRect(ref, c, label) {
-      var a = arr(), t = a && L.find(a, ref), lim = api.limits(ref, c.w);
+      var a = arr(), t = a && L.find(a, ref), lim = limitsOf(ref, c.w);
       if (!t || readonly()) { if (readonly()) refuse("This tournament is archived: nothing can be changed."); return false; }
       // a tile only moved may stay as small as it is stored (a content that grew since: the least is for resizing)
       var sized = c.w !== t.w || c.h !== t.h;
@@ -358,7 +360,7 @@
     function nudge(ref, dx, dy, resize) {
       var t = L.find(arr(), ref), c = { x: t.x, y: t.y, w: t.w, h: t.h };
       // narrowing a tile whose content is measured (a group, the clock, Stretches) raises its height as needed
-      if (resize) { c.w += dx * SNAP; c.h = Math.max(c.h + dy * SNAP, "gf".indexOf(ref[0]) >= 0 && dx ? api.limits(ref, c.w).min[1] : 0); } else { c.x += dx * SNAP; c.y += dy * SNAP; }
+      if (resize) { c.w += dx * SNAP; c.h = Math.max(c.h + dy * SNAP, "gf".indexOf(ref[0]) >= 0 && dx ? limitsOf(ref, c.w).min[1] : 0); } else { c.x += dx * SNAP; c.y += dy * SNAP; }
       if (setRect(ref, c, resize ? "Resize" : "Move")) api.say(tileName(ref) + ", " + c.x + " px from the left, " + c.y + " px from the top, " + c.w + " by " + c.h + " px.");
     }
 
@@ -377,7 +379,7 @@
 
     // A new tile of `ref` on the arrangement on show: at `at` ({x, y} in px) or in the first free spot.
     function placeRef(ref, at) {
-      var a = arr(), lim = api.limits(ref), c;
+      var a = arr(), lim = limitsOf(ref), c;
       if (readonly()) return refuse("This tournament is archived: nothing can be changed.");
       if (!a) return refuse("This device has no arrangement yet. Copy from tablet landscape first.");
       if (L.find(a, ref)) return refuse(nameOf(ref) + " is on this arrangement already. Remove its tile to place it again.");
@@ -403,7 +405,7 @@
     function copyFromLand() {
       var land = L.arrangement(api.doc(), page, "land");
       if (readonly() || device === "land" || !land) return;
-      var result = L.reflow(land, box(), function (ref, w) { return api.limits(ref, w); }, device === "phone");
+      var result = L.reflow(land, box(), limitsOf, device === "phone");
       api.commit("Copy " + PAGES[page] + " from tablet landscape to " + DEVICES[device].toLowerCase(), function () { api.doc().layouts[page][device] = result.tiles; });
       error = "";
       api.say("Copied the tablet landscape arrangement into " + DEVICES[device] + "." + (result.left.length ? " No room for " + result.left.map(nameOf).join(", ") + "." : ""));
@@ -429,14 +431,14 @@
       if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 4) return;
       drag.moved = true;
       lines(true);
-      var o = drag.o, lim = api.limits(drag.ref, o.w), b = box(), free = e.altKey, c, mx, my;
+      var o = drag.o, lim = limitsOf(drag.ref, o.w), b = box(), free = e.altKey, c, mx, my;
       var dx = Math.round((e.clientX - drag.sx) / drag.g.scale), dy = Math.round((e.clientY - drag.sy) / drag.g.scale), at = free ? Math.round : L.snap;
       if (drag.rh) {
         c = { x: o.x, y: o.y, w: o.w + dx, h: o.h + dy };
         mx = free ? { a: o.x, len: c.w } : L.magnet(o.x, c.w, drag.edges.x, true, TOL);
         my = free ? { a: o.y, len: c.h } : L.magnet(o.y, c.h, drag.edges.y, true, TOL);
         c.w = clamp(mx.guide != null ? mx.len : at(c.w), lim.min[0], Math.min(lim.max[0], b.w - o.x));
-        lim = api.limits(drag.ref, c.w); // a group's least height goes with its width
+        lim = limitsOf(drag.ref, c.w); // a group's least height goes with its width
         c.h = clamp(my.guide != null ? my.len : at(c.h), lim.min[1], Math.min(lim.max[1], b.h - o.y));
       } else {
         c = { x: o.x + dx, y: o.y + dy, w: o.w, h: o.h };
@@ -506,7 +508,7 @@
       lines(true);
       var g = geometry(), at = g && pointAt(g, e.clientX, e.clientY), a = arr();
       pdrag.at = at;
-      pdrag.rect = at && a ? dropRect(a, api.limits(pdrag.ref), at) : null;
+      pdrag.rect = at && a ? dropRect(a, limitsOf(pdrag.ref), at) : null;
       if (at && a && L.find(a, pdrag.ref)) pdrag.rect = Object.assign({}, pdrag.rect, { bad: true });
       ghostTile(pdrag.rect);
     }
@@ -689,11 +691,11 @@
     D.Inspector.bind(insp, {
       refresh: function () { error = ""; renderInspector(); },
       rect: function (patch) {
-        var s = api.sel(), t = L.find(arr() || [], s && s.id), lim = t && api.limits(s.id), c;
+        var s = api.sel(), t = L.find(arr() || [], s && s.id), lim = t && limitsOf(s.id), c;
         if (!t) return;
         c = Object.assign({ x: t.x, y: t.y, w: t.w, h: t.h }, patch);
         c.w = clamp(c.w, lim.min[0], Math.min(lim.max[0], box().w));
-        lim = api.limits(s.id, c.w);
+        lim = limitsOf(s.id, c.w);
         c.h = clamp(c.h, lim.min[1], Math.min(lim.max[1], box().h));
         c.x = clamp(c.x, 0, box().w - c.w);
         c.y = clamp(c.y, 0, box().h - c.h);

@@ -11,7 +11,7 @@
   var WAIT = 400;
   var PAGES = { start: "Start", scoring: "Scoring", review: "Review and sign" };
   var DEVICES = { land: "Tablet landscape", port: "Tablet portrait", phone: "Phone" };
-  var key = null, list = [], timer = null, listener = null;
+  var key = null, list = [], timer = null, listener = null, bundleSeen = null, bundleSeq = 0;
 
   function nameOf(S, ref) {
     var id = ref.slice(2), found;
@@ -47,7 +47,9 @@
   }
 
   function checks(S) {
-    var now = JSON.stringify([S.doc, S.map, S.data.bundle.map && S.data.bundle.map.id]);
+    // another bundle (a rule or map change from the server: the map's rows, the stretches) is measured again too
+    if (bundleSeen !== S.data.bundle) { bundleSeen = S.data.bundle; bundleSeq += 1; }
+    var now = JSON.stringify([S.doc, S.map, bundleSeq]);
     if (now === key) return list;
     key = now;
     clearTimeout(timer);

@@ -51,12 +51,12 @@
   }
 
   // The limits {min, max, def, least} of a tile's ref, as tiles.limits on the server computes them. A group's real
-  // minimum height depends on its width (its blocks flow side by side when it is wide): `D.Layouts.measure(doc, id, w)`
-  // (set by designer.js from the renderer) answers the px the tile needs at width `w` (default: its default width);
+  // minimum height depends on its width (its blocks flow side by side when it is wide): `D.Layouts.measure(doc, id, w, device)`
+  // (set by designer.js from the renderer) answers the px the tile needs at width `w` of `device` (default: landscape; the font of a phone is smaller);
   // `min[1]` is that height, `least` the smallest size {min width, height at it}.
-  function limits(doc, info, ref, w) {
+  function limits(doc, info, ref, w, device) {
     var kind = ref.slice(0, 1), id = ref.slice(2), found, lim, wide = 0;
-    if (kind === "f") return ref in MEASURED ? measuredFixed(doc, info, ref, w) : withLeast(info.fixed[id] || null);
+    if (kind === "f") return ref in MEASURED ? measuredFixed(doc, info, ref, w, device) : withLeast(info.fixed[id] || null);
     if (kind === "b") {
       found = doc.blocks.filter(function (b) { return b.id === id; })[0];
       return found ? withLeast(info.kinds[found.kind]) : null;
@@ -87,12 +87,12 @@
   // width at which its ▶ still fits inside the tile (measured, rounded up to 8 px); its least height is exact. The other
   // two are snapped up to 8 px.
   var MEASURED = { "f:sc_clock": "exact", "f:sc_stretches": "snap", "f:sc_map": "snap" };
-  function measuredFixed(doc, info, ref, w) {
+  function measuredFixed(doc, info, ref, w, device) {
     var lim = info.fixed[ref.slice(2)], exact = MEASURED[ref] === "exact";
     if (!lim) return null;
-    var least = exact && D.Layouts.measureMinWidth ? Math.max(lim.min[0], Math.ceil(D.Layouts.measureMinWidth(doc, ref) / SNAP) * SNAP) : lim.min[0];
+    var least = exact && D.Layouts.measureMinWidth ? Math.max(lim.min[0], Math.ceil(D.Layouts.measureMinWidth(doc, ref, device) / SNAP) * SNAP) : lim.min[0];
     var high = function (at) {
-      var h = D.Layouts.measure ? D.Layouts.measure(doc, ref, at) : 0;
+      var h = D.Layouts.measure ? D.Layouts.measure(doc, ref, at, device) : 0;
       h = exact ? h : Math.ceil(h / SNAP) * SNAP;
       return Math.min(Math.max(lim.min[1], h), lim.max[1]);
     };
@@ -113,7 +113,7 @@
       arr.forEach(function (t) {
         var lim, name;
         if (CHECKED.indexOf(t.ref) < 0) return;
-        lim = limits(doc, info, t.ref, t.w);
+        lim = limits(doc, info, t.ref, t.w, device);
         if (!lim || (t.w >= lim.min[0] && t.h >= lim.min[1])) return;
         name = info.fixed[t.ref.slice(2)].name;
         out.push({
@@ -152,10 +152,10 @@
   // the height its own width needs. A tile that cannot grow where it sits goes from that arrangement (the Checks note it).
   function fitRef(doc, ref, info) {
     eachArrangement(doc, function (arr, page, device) {
-      var t = find(arr, ref), box = area(info.grid, page, device), c, lim = t && limits(doc, info, ref);
+      var t = find(arr, ref), box = area(info.grid, page, device), c, lim = t && limits(doc, info, ref, undefined, device);
       if (!t || !lim) return;
       c = { x: t.x, y: t.y, w: clamp(t.w, lim.min[0], Math.min(lim.max[0], box.w)) };
-      lim = limits(doc, info, ref, c.w);
+      lim = limits(doc, info, ref, c.w, device);
       c.h = clamp(t.h, lim.min[1], Math.min(lim.max[1], box.h));
       if (c.x + c.w > box.w) c.x = box.w - c.w;
       if (c.y + c.h > box.h) c.y = box.h - c.h;
