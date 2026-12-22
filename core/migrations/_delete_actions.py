@@ -6,7 +6,7 @@ Only for new relations unknown to the older collector. This does not run Django 
 from django.db import models
 
 
-def set_delete_actions(apps, editor, relations):
+def set_delete_actions(apps, editor, relations, *, restore=False):
     if editor.connection.vendor != "postgresql":
         return
     # CreateModel defers its foreign keys until the end of the migration. Install them
@@ -29,7 +29,7 @@ def set_delete_actions(apps, editor, relations):
                 if info["columns"] == [field.column] and info["foreign_key"]
             )
             target, column = constraints[key]["foreign_key"]
-            action = actions[field.remote_field.on_delete]
+            action = "NO ACTION" if restore else actions[field.remote_field.on_delete]
             changes.append(
                 f"DROP CONSTRAINT {quote(key)}, ADD CONSTRAINT {quote(key)} "
                 f"FOREIGN KEY ({quote(field.column)}) REFERENCES {quote(target)} ({quote(column)}) "

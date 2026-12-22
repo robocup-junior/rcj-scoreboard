@@ -115,6 +115,11 @@ UNLINKED: dict[str, str] = {
         "file download: linked from the team's document page per uploaded file "
         "(templates/portal/document.html; user OK 2026-11-13)"
     ),
+    "tournament:artwork_file": (
+        "file download: linked once artwork is uploaded, from the Badges page per badge kind "
+        "(templates/badges/setup.html) and the standings export's saved sheet "
+        "(templates/standings_pdf/export.html)"
+    ),
     "portal:cabinet_file": (
         "file download: linked from the team's Files page per file (templates/portal/files.html)"
     ),
