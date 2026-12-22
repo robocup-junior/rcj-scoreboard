@@ -263,10 +263,6 @@ def test_a_map_that_breaks_the_shape_is_refused_naming_the_first_problem(data, p
 @pytest.mark.parametrize(
     ("change", "problem"),
     [
-        (
-            lambda d: d["tile_set"]["designs"]["t0"].update(image="../../etc/passwd"),
-            "plain file name",
-        ),
         (lambda d: d["tiles"][0].update(design="nope"), "design 'nope'"),
         (lambda d: d["tiles"][0].update(rotation=45), "rotation must be 0, 90, 180 or 270"),
         (lambda d: d["tiles"].append(dict(d["tiles"][0])), "is placed twice"),
@@ -312,6 +308,30 @@ def test_a_design_keeps_its_links_role_and_derived_edges_and_a_drawing_its_paths
     assert design["paths"] == {"east": "west", "west": "east"}
     assert design["links"] == [{"input": "in_gap", "count": 2}]
     assert map_format.read(map_format.read(doc)) == map_format.read(doc)
+
+
+@pytest.mark.parametrize(
+    "old",
+    [
+        {"kind": "picture", "image": "tile-0.png", "paths": {"west": "east", "east": "west"}},
+        {"paths": {"west": "east", "east": "west"}},
+    ],
+    ids=["a picture", "no shapes"],
+)
+def test_an_older_designs_picture_and_paths_are_dropped_and_it_reads_as_an_empty_drawing(old):
+    doc = copy.deepcopy(_map_with_two_checkpoints())
+    doc["tile_set"]["designs"]["t0"] = old
+    design = map_format.read(doc)["tile_set"]["designs"]["t0"]
+    assert (design["kind"], design["shapes"], design["edges"], design["paths"]) == (
+        "drawing",
+        [],
+        [],
+        {},
+    )
+    assert "image" not in design
+    doc["tile_set"]["designs"]["t0"] = {**old, "kind": "photo"}
+    with pytest.raises(MapFormatError, match="the kind is drawing"):
+        map_format.read(doc)
 
 
 def test_a_file_that_is_not_json_or_too_large_is_refused_before_anything_is_built():

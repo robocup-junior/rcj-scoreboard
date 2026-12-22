@@ -7,9 +7,9 @@
 {% for card in cards %}
 {% with pk=card.league.pk|stringformat:"s" %}
 {% card title=card.league.abbrev subtitle=card.league.name id="rank-runs-"|add:pk collapsible=True remember=True %}
-  {% if forloop.first %}<p class="card-intro">How many of a team's best runs count in a stage, and how: <strong>sum</strong> adds their scores; <strong>mean</strong> averages them after scoring each against the best run of its normalization group. Nothing is public until you tick a round: the public sees the counting run's score of each ticked round, never a stage ranking.</p>{% endif %}
+  {% if forloop.first %}<p class="card-intro">How many of a team's best runs count in a stage, and how: <strong>sum</strong> adds their scores; <strong>mean</strong> averages them after scoring each against the best run of its normalization group. Nothing is public until you tick a round: the public sees the counting run's score of each ticked round, never a stage ranking. <strong>Override place</strong> sets a team's place in a stage's ranking by hand, with a reason; the scores and the Overall ranking stay as computed.</p>{% endif %}
   <form method="post" class="rank-settings mb-2" data-rank-form aria-label="Public view of {{ card.league.abbrev }}">{% csrf_token %}
-    <input type="hidden" name="action" value="save_publishing">
+    {% include "rescue/ranking_page/_token.html" with form=card.publishing_form %}<input type="hidden" name="action" value="save_publishing">
     <input type="hidden" name="league" value="{{ card.league.pk }}">
     <fieldset class="border-0 p-0 m-0"{% if tournament.is_archived %} disabled{% endif %}>
       <div class="d-flex flex-wrap gap-3 align-items-end">
@@ -22,7 +22,7 @@
   {% for item in card.stages %}
   <h3 class="h6 mt-3">{{ item.stage.name }}</h3>
   <form method="post" class="rank-settings mb-2" data-rank-form aria-label="Run counting of {{ item.stage.name }}">{% csrf_token %}
-    <input type="hidden" name="action" value="save_runs">
+    {% include "rescue/ranking_page/_token.html" with form=item.form %}<input type="hidden" name="action" value="save_runs">
     <input type="hidden" name="league" value="{{ card.league.pk }}">
     <input type="hidden" name="stage" value="{{ item.stage.pk }}">
     <fieldset class="border-0 p-0 m-0"{% if tournament.is_archived %} disabled{% endif %}>
@@ -55,7 +55,7 @@
       <tbody>
       {% for row in item.rows %}
         <tr>
-          <td class="text-end" data-sort-value="{{ row.rank }}">{{ row.rank }}</td>
+          <td class="text-end" data-sort-value="{{ row.rank }}">{{ row.rank }}{% include "rescue/ranking_page/_place_override.html" with league=card.league stage=item.stage %}</td>
           <th scope="row">{{ row.team.name }}</th>
           <td class="text-end" data-sort-value="{{ row.final_score|floatformat:'4u' }}">{{ row.final_score|floatformat:2 }}</td>
           <td class="text-end">{% for game in row.games %}{% if game.used %}<span class="pill mute">{{ game.effective_score|floatformat:1 }}</span> {% endif %}{% endfor %}</td>

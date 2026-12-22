@@ -248,8 +248,8 @@ def _latest(results, per_location):
 
 def _standings(leagues, top) -> dict:
     """``{league pk: section}``: the top ``top`` rows of a soccer league's latest stage with
-    results (a knockout's places, else its table), or of a Rescue league's Overall ranking while
-    published. OnStage: none."""
+    results (a knockout's places once its final ranking is published, else its table), or of a
+    Rescue league's Overall ranking while published. OnStage: none."""
     from rescue.publishing import public_overall
     from soccer.views.standings import _standings_context, shown_stages
 

@@ -1,0 +1,17 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <a href="{% url 'rescue:stage_runs' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Runs</a>
+  <span class="sep">/</span>
+  <span class="cur">Review run note</span>
+{% endblock %}
+
+{% block page_title %}Review run note {{ run.reference }} · {% endblock %}
+{% block tournament_heading %}Review run note {{ run.reference }} &middot; {{ run.team.name|default:"Unassigned" }}{% endblock %}
+
+{% block tournament_content %}
+{% include "inspection/_note_review.html" with occasion=run comment_title="Run comment" marked_label="" %}
+<script src="{% static 'js/reveal_when.js' %}" defer></script>
+{% endblock %}

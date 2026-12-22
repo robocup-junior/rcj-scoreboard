@@ -70,8 +70,8 @@ def test_the_error_names_the_first_five_unanswered_items_then_how_many_more(
     resp = inspector_client.post(robot_url(team), {"result": "pass"})
     assert resp.status_code == 400
     labels = [c.label for c in filter(None, criteria_for("infrared"))]
-    assert len(labels) == 9
-    assert form_errors(resp) == [needs_answers(*labels[:5], more=4)]
+    assert len(labels) == 10
+    assert form_errors(resp) == [needs_answers(*labels[:5], more=5)]
     assert not Inspection.objects.exists()
 
     two = without(FULL_PASS, "crit_handle", "crit_colors_ok")

@@ -157,6 +157,12 @@ class OutboundEmail(models.Model):
     team = models.ForeignKey(
         "core.Team", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
+    #: The volunteer a volunteer mail went to (``volunteer_texts.compose``), so archiving finds
+    #: it after the volunteer changed address (#692). Empty on other mail and on mail older
+    #: than the field that no single volunteer's address matched (migration 0016).
+    person = models.ForeignKey(
+        "core.Person", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
     #: Copies taken at send time (``stamp_from_teams``), kept when the team is deleted.
     #: ``sport`` is a ``League.Type`` value, empty when unknown or when a notification
     #: covers teams of several sports.

@@ -12,17 +12,23 @@
 
 {% block tournament_content %}
 {% include "inspection/_gate_panel.html" %}
+{% include "rescue/_judge_notes.html" %}
+{% if can_review_note %}
+  <div class="mb-3">
+    <a class="btn" href="{% url 'rescue:stage_run_note_review' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">Review run note</a>
+  </div>
+{% endif %}
 <div class="panel">
   <form method="post" class="panel-body" novalidate>
     {% csrf_token %}
     {# Exact version of the run this form was filled from; a stale form is refused. #}
-    <input type="hidden" name="version" value="{{ run_version }}">
+    {{ form.version }}
     {% include "_error_summary.html" %}
-    {% for field in form %}
+    {% for field in form.visible_fields %}
       {% include "tournament/_form_field.html" with field=field %}
     {% endfor %}
     <div class="d-flex gap-2 mt-3">
-      <button type="submit" class="btn btn-primary">Save</button>
+      <button type="submit" class="btn btn-primary"{% if form.stale %} disabled{% endif %}>Save</button>
       <a class="btn btn-outline-secondary" href="{% url 'rescue:stage_runs' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Cancel</a>
     </div>
   </form>

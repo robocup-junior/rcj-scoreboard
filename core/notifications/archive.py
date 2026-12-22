@@ -13,7 +13,7 @@ from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
 from django.db.models import Q
 
-from core.activity.audit import REDACTED, redact_for_audit
+from core.activity.audit import REDACTED, redact_to_email
 from core.models import (
     NotificationOptIn,
     NotificationRecipientState,
@@ -34,11 +34,8 @@ def redact_action_addresses(mails, email: str) -> None:
         object_id__in=mails.values("pk"),
     )
     for entry in entries:
-        changes = dict(entry.changes or {})
-        if "to_email" in changes:
-            changes["to_email"] = [redact_for_audit(value) for value in changes["to_email"]]
         LogEntry.objects.filter(pk=entry.pk).update(
-            changes=changes, object_repr=entry.object_repr.replace(email, REDACTED)
+            changes=redact_to_email(entry), object_repr=entry.object_repr.replace(email, REDACTED)
         )
 
 

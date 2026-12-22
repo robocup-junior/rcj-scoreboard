@@ -20,7 +20,20 @@ class SiteSettings(models.Model):
             'who did not tick "Retain my data", unsent application drafts, proofs of travel and '
             "the e-mail addresses of visitors who follow teams, and the Archive page offers to "
             "delete what an earlier archive kept. Off: archiving only makes the tournament "
-            "read-only and drops its queued mail."
+            "read-only and drops its queued messages."
+        ),
+    )
+    mail_sending_enabled = models.BooleanField(
+        "send messages",
+        default=False,
+        db_default=False,
+        help_text=(
+            "On: the scheduler sends the queued messages (notifications, scheduled messages, "
+            "retries). Off: messages are still queued and listed under Outgoing messages, but none "
+            "goes out. This stops the outbox (scheduled and queued messages), not a message a "
+            "person sends from a page, such as a sign-in link or a reply. Messages leave the "
+            "server only when this is on and the server runs with RCJ_PRODUCTION=1; otherwise "
+            "they are only marked sent (test mode)."
         ),
     )
 

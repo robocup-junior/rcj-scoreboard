@@ -31,6 +31,8 @@ LEFT_OUT = {
     "soccer.SoccerStageConfig.referees_per_match_max": PLANNING,
     "soccer.Match.tournament": "same as the stage's tournament",
     "soccer.Match.comment": PRIVATE_NOTE,
+    "soccer.Match.comment_about_home": PRIVATE_NOTE,
+    "soccer.Match.comment_about_away": PRIVATE_NOTE,
     "soccer.Match.home_confirmed": "referee app sign-off; the result itself is exported",
     "soccer.Match.away_confirmed": "referee app sign-off; the result itself is exported",
     "soccer.Match.reported_by": ACCOUNT,

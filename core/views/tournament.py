@@ -15,9 +15,11 @@ from django.views.generic.edit import FormView, UpdateView
 
 from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
+from core.backups.health import current_health
 from core.calendar.public import page_context, public_data
 from core.calendar.ready_displays import public_choices
 from core.changelog.loader import latest_release
+from core.enquiries.retention import enquiries_to_delete
 from core.forms.schedule_template import ScheduleTemplateForm
 from core.forms.tournament import TournamentCreateForm, TournamentUpdateForm
 from core.mixins import (
@@ -154,6 +156,9 @@ class HomeView(TemplateView):
             ctx["requests_to_review"] = reviewable_requests(user).count()
         else:
             ctx["has_organizer_requests"] = user.organizer_requests.exists()
+        if user.is_superuser:
+            health = current_health(timezone.now())
+            ctx["backup_problems"] = health.problems if health.level == "danger" else ()
         ctx["team_cards"] = team_cards(user)
         ctx["review_todo"] = review_todo_lines(user)
         ctx["interview_todo"] = interview_todo_lines(user)
@@ -616,7 +621,9 @@ class TournamentUpdateView(
         return self.url("tournament:dashboard")
 
 
-class ScheduleSettingsView(CapabilityRequiredMixin, NextUrlMixin, FormPageMixin, UpdateView):
+class ScheduleSettingsView(
+    TournamentLockedPostMixin, CapabilityRequiredMixin, NextUrlMixin, FormPageMixin, UpdateView
+):
     """Honours ``next`` so auto-place's "Auto-placement enabled" fix link returns there."""
 
     required_caps = Cap.TOURNAMENT_SETTINGS
@@ -698,6 +705,13 @@ class TournamentArchiveView(CapabilityRequiredMixin, TemplateView):
         ctx["blank_count"] = kept.people
         ctx["draft_count"] = kept.drafts
         ctx["proof_count"] = kept.proofs
+        if ctx["deletes_data"] and kept.enquiries:
+            ctx["archive_enquiries"] = enquiries = list(
+                enquiries_to_delete(self.tournament)
+                .annotate(message_count=Count("messages"))
+                .order_by("-last_message_at", "-id")
+            )
+            ctx["waiting_count"] = sum(e.awaits_staff and not e.is_done for e in enquiries)
         return ctx
 
     def post(self, request, *args, **kwargs):

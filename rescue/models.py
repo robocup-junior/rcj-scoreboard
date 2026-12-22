@@ -435,6 +435,36 @@ class RunPerson(models.Model):
         return f"{self.user} @ {self.run} ({self.role})"
 
 
+class RunNoteReview(models.Model):
+    """The committee's decision about a run comment for the team's next judges
+    (``rescue.team_notes``), as ``soccer.MatchNoteReview`` is for referees. No note and no
+    condition is an explicit decision to carry nothing forward."""
+
+    run = models.ForeignKey(RescueRun, on_delete=models.CASCADE, related_name="note_reviews")
+    team = models.ForeignKey("core.Team", on_delete=models.CASCADE, related_name="+")
+    reviewed_comment = models.TextField()
+    note = models.TextField(blank=True)
+    condition = models.ForeignKey(
+        "inspection.InspectionCondition",
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="+",
+    )
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+"
+    )
+    reviewed_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["run", "team"], name="rescue_note_review_per_team"),
+        ]
+
+    def __str__(self):
+        return f"run {self.run.reference} · {self.team}"
+
+
 class RescueRankingConfig(models.Model):
     """Per-stage run counting, set on the Ranking page's Runs tab: how many of a team's best
     runs count (``best_n``) and whether they are added up or averaged after normalizing per
@@ -508,7 +538,7 @@ class RescuePublishedRound(models.Model):
 
 
 class RescueTileDesign(models.Model):
-    """A Line tile: a shipped picture or a drawing of shapes, its role (normal, start, end; D89,
+    """A Line tile: a drawing of shapes, its role (normal, start, end; D89,
     D101), the per-tile ``links`` to rule set inputs (``[{"input", "count"}]``) and the ``labels`` it
     is filtered by.
 
@@ -528,13 +558,12 @@ class RescueTileDesign(models.Model):
     input for when they became none: the tile asks to be relinked.
 
     ``shapes`` are the drawing (coloured lines and areas, in tile millimetres); ``edges`` the points
-    where its line meets the tile's edges, derived from them whenever the design is saved. A picture
-    has no shapes; its ``paths`` (``{"left": "right", ...}``, the committee's) say how its track joins
-    its sides and its ``edges`` are the middles of those sides. Rules: :mod:`rescue.maps.tile_library`.
+    where its line meets the tile's edges, derived from them whenever the design is saved. A tile that
+    was a picture once is a drawing with no shapes: it shows blank and can be redrawn. Rules:
+    :mod:`rescue.maps.tile_library`.
     """
 
     class Kind(models.TextChoices):
-        PICTURE = "picture", "Picture"
         DRAWING = "drawing", "Drawing"
 
     class Role(models.TextChoices):
@@ -558,11 +587,6 @@ class RescueTileDesign(models.Model):
     name = models.CharField(max_length=120)
     kind = models.CharField(max_length=10, choices=Kind.choices)
     role = models.CharField(max_length=16, choices=Role.choices, default=Role.NORMAL)
-    image = models.CharField(
-        max_length=80,
-        blank=True,
-        help_text="File name under static/images/rescue/line/tiles/ (a picture design).",
-    )
     shapes = models.JSONField(default=list, blank=True)
     edges = models.JSONField(default=list, blank=True)
     links = models.JSONField(default=list, blank=True)
@@ -703,6 +727,40 @@ from rescue.rules.models import (  # noqa: E402
     RescueStageRules,
 )
 
+
+class RescueOverallOverride(models.Model):
+    """An organizer's hand-set place for a team in a Rescue league's Overall ranking (RNK-021),
+    set on the Ranking page's Overall tab. A run stage's place is a ``core.PlaceOverride``.
+
+    The computed ranking is never changed; this row only changes the place shown, next to an
+    "overridden" mark. A reason is required; deleting the row is "Reset to computed". Both are
+    audit-logged (the reason is in the entry).
+    """
+
+    league = models.ForeignKey(
+        "core.League", on_delete=models.CASCADE, related_name="rescue_overall_overrides"
+    )
+    team = models.ForeignKey(
+        "core.Team", on_delete=models.CASCADE, related_name="rescue_overall_overrides"
+    )
+    place = models.PositiveIntegerField(validators=[MinValueValidator(1)])
+    reason = models.CharField(max_length=200)
+    set_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    set_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["league", "team"], name="rescue_overall_override_league_team"
+            )
+        ]
+
+    def __str__(self):
+        return f"RescueOverallOverride({self.league_id}, {self.team_id}, {self.place})"
+
+
 # Technical Challenge feature — model physically lives in
 # rescue/technical_challenge.py (alongside its view), per the migration
 # plan's file layout. The bare import registers it for migration autodetection.
@@ -716,6 +774,14 @@ for _model, _path, _options in (
     # Each assigned code is already logged on the run.
     (RescueRunCounter, "stage__league__tournament", {"exclude_fields": ["last_sequence"]}),
     (RunPerson, "run__stage__league__tournament", {}),
+    (
+        RunNoteReview,
+        "run__stage__league__tournament",
+        {
+            "mask_fields": ["reviewed_comment", "note"],
+            "mask_callable": "core.activity.audit.redact_for_audit",
+        },
+    ),
     (RescuePublishing, "league__tournament", {}),
     (RescuePublishedRound, "stage__league__tournament", {}),
     # NULL tournament: the site library, which is not audited (as the checklist library).
@@ -728,6 +794,7 @@ for _model, _path, _options in (
     # NULL tournament: the site library of judge screen templates, which is not audited (as the
     # rule set library).
     (RescueJudgeScreenTemplate, "tournament", {"unscoped_rows": True}),
+    (RescueOverallOverride, "league__tournament", {}),
     # NULL stage: the site element library, which is not audited (as the rule set library).
     (
         RescueElementType,

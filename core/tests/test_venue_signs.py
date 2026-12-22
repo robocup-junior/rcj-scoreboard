@@ -44,7 +44,7 @@ def test_room_and_league_use_saved_artwork_or_a_one_off_upload(host_client, tour
     data = {
         "sign": [f"field-{room.pk}", f"league-{league.pk}"],
         "action": "branded",
-        "digest": saved.digest,
+        "token": host_client.get(url).context["token"],
         "left": 5,
         "top": 15,
         "width": 90,
@@ -90,23 +90,26 @@ def test_empty_selection_is_refused(host_client, tournament, league):
 
 
 def test_signs_refuse_artwork_replaced_after_the_page_opened(host_client, tournament, league):
-    StandingsTemplate.objects.create(
+    saved = StandingsTemplate.objects.create(
         tournament=tournament,
         filename="results.pdf",
         background=_background(480),
-        digest="current",
+        digest="first",
         box=[10, 20, 80, 65],
     )
     url = reverse("tournament:venue_signs", kwargs={"slug": tournament.slug})
+    opened = host_client.get(url).context["token"]
+    saved.background, saved.digest = _background(640), "replaced"
+    saved.save()
     data = {
         "sign": [f"league-{league.pk}"],
         "action": "branded",
-        "digest": "old",
+        "token": opened,
         "left": 5,
         "top": 15,
         "width": 90,
         "height": 80,
     }
     response = host_client.post(url, data)
-    assert response.status_code == 400
-    assert "replaced the artwork" in response.json()["error"]
+    assert response.status_code == 409
+    assert response.json()["stale"] is True

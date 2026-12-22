@@ -9,6 +9,7 @@ from core.models import League
 from core.setup import setup_templates, wizard
 from core.setup.apply_template import apply_template
 from core.tests.factories import LeagueFactory
+from tests.helpers import unchanged_post
 
 pytestmark = pytest.mark.django_db
 
@@ -196,7 +197,7 @@ def test_saving_a_league_in_the_walk_goes_on_to_the_next_league(host_client, sta
     rl, _sv = _two_leagues(started)
     wizard.go(started, wizard.Position("lset", "RL"))
     form = host_client.get(_url("league_edit", started, abbrev="RL")).context["form"]
-    data = {name: form.initial.get(name) or "" for name in form.fields}
+    data = unchanged_post(form)
     data["name"] = "Rescue Line One"
     data["points_win"], data["points_draw"], data["points_loss"] = 3, 1, 0
     response = host_client.post(_url("league_edit", started, abbrev="RL"), data)
@@ -245,7 +246,7 @@ def test_saving_a_league_outside_the_walk_behaves_as_before(host_client, started
     _two_leagues(started)
     wizard.go(started, wizard.Position("tables"))
     form = host_client.get(_url("league_edit", started, abbrev="RL")).context["form"]
-    data = {name: form.initial.get(name) or "" for name in form.fields}
+    data = unchanged_post(form)
     data["points_win"], data["points_draw"], data["points_loss"] = 3, 1, 0
     response = host_client.post(_url("league_edit", started, abbrev="RL"), data)
     assert response["Location"] == _url("league_detail", started, abbrev="RL")
@@ -337,7 +338,7 @@ def test_the_day_times_are_labelled_earliest_start_and_latest_end(host_client, t
 
 def test_a_tournament_of_any_length_is_accepted(host_client, tournament):
     form = host_client.get(_url("edit", tournament)).context["form"]
-    data = {name: form.initial.get(name) or "" for name in form.fields}
+    data = unchanged_post(form)
     data["start_date"] = "2027-11-13"
     data["end_date"] = "2027-11-19"
     data["timezone"] = tournament.timezone
@@ -352,7 +353,7 @@ def test_a_tournament_of_any_length_is_accepted(host_client, tournament):
 def test_saving_the_basics_in_the_wizard_stays_on_the_step(host_client, started):
     wizard.go(started, wizard.Position("basics"))
     form = host_client.get(_url("edit", started)).context["form"]
-    data = {name: form.initial.get(name) or "" for name in form.fields}
+    data = unchanged_post(form)
     data["timezone"] = started.timezone
     response = host_client.post(_url("edit", started), data)
     assert response.status_code == 302

@@ -107,30 +107,19 @@ def render(targets: list[dict]) -> bytes:
     )
 
 
-def assemble(streams: list[str], images: dict[str, tuple[int, int, bytes]] | None = None) -> bytes:
-    """A PDF with one A4 page per content stream (PDF operators as text). The fonts ``/F1``
-    (Helvetica) and ``/F2`` (Helvetica-Bold) are on every page; ``images`` (name -> (width, height,
-    zlib-compressed RGB bytes)) are drawn with ``/<name> Do``."""
-    images = images or {}
-    # objects 1 catalog, 2 pages, 3 and 4 fonts, then the images, then a page and its content per page
+def assemble(streams: list[str], page: tuple[float, float] = (PAGE_W, PAGE_H)) -> bytes:
+    """A PDF with one page (A4, or ``page`` points wide and high) per content stream (PDF operators
+    as text). The fonts ``/F1`` (Helvetica) and ``/F2`` (Helvetica-Bold) are on every page."""
+    # objects 1 catalog, 2 pages, 3 and 4 fonts, then a page and its content per page
     bodies: list[bytes] = [b"", b"", b"", b""]
-    xobjects = []
-    for name, (width, height, data) in images.items():
-        bodies.append(
-            f"<< /Type /XObject /Subtype /Image /Width {width} /Height {height} /ColorSpace /DeviceRGB "
-            f"/BitsPerComponent 8 /Filter /FlateDecode /Length {len(data)} >>\nstream\n".encode()
-            + data
-            + b"\nendstream"
-        )
-        xobjects.append(f"/{name} {len(bodies)} 0 R")
     kids = []
-    for page in streams:
-        stream = page.encode("latin-1")
+    for content in streams:
+        stream = content.encode("latin-1")
         content_no = len(bodies) + 2
         kids.append(f"{len(bodies) + 1} 0 R")
         bodies.append(
-            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {_num(PAGE_W)} {_num(PAGE_H)}] "
-            f"/Resources << /Font << /F1 3 0 R /F2 4 0 R >> /XObject << {' '.join(xobjects)} >> >> "
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {_num(page[0])} {_num(page[1])}] "
+            f"/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> "
             f"/Contents {content_no} 0 R >>".encode()
         )
         bodies.append(b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream")

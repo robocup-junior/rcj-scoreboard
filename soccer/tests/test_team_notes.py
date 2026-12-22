@@ -135,7 +135,10 @@ def test_both_decisions_required(host_client, result, data):
     assert not result.note_reviews.exists()
 
 
-def test_only_link_an_open_condition_of_the_selected_team(host_client, result, league, tournament):
+@pytest.mark.parametrize("gone", ["deleted", "replaced"])
+def test_only_link_an_open_condition_of_the_selected_team(
+    host_client, result, league, tournament, gone
+):
     LeagueInspectionFactory(league=league)
     MatchFactory(
         stage=result.stage,
@@ -155,7 +158,11 @@ def test_only_link_an_open_condition_of_the_selected_team(host_client, result, l
     assert not result.note_reviews.exists()
     host_client.post(url, decision(result, home=condition.pk))
     assert result.note_reviews.get(team=result.home_team).condition == condition
-    condition.delete()
+    if gone == "deleted":
+        condition.delete()
+    else:  # a re-save of the record keeps the condition, marked replaced
+        condition.replaced_at = timezone.now()
+        condition.save(update_fields=["replaced_at"])
     assert pending_reviews(tournament) == [result]
 
 
@@ -188,3 +195,11 @@ def test_cannot_link_checks_the_next_referee_will_not_see(
     assert response.status_code == 409
     assert response.context["drafts"][0]["decision"] == str(condition.pk)
     assert not result.note_reviews.exists()
+
+
+def test_the_marked_teams_note_starts_from_the_comment(host_client, stage):
+    match = report_match(
+        MatchFactory(stage=stage), 1, 0, comment="Loose bumper", comment_about_away=True
+    )
+    home, away = host_client.get(match_url("match_note_review", match)).context["decisions"]
+    assert (home.initial, away.initial) == ({}, {"note": "Loose bumper"})

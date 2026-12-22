@@ -9,6 +9,12 @@
   <a class="side-item{% if view_name == 'core:shortlink_list' %} active{% endif %}" href="{% url 'core:shortlink_list' %}">
     <span class="icon">&#128279;</span><span>Short links</span>
   </a>
+  <a class="side-item{% if view_name == 'core:backup_status' %} active{% endif %}" href="{% url 'core:backup_status' %}">
+    <span class="icon">&#128190;</span><span>Backups</span>
+  </a>
+  <a class="side-item{% if view_name == 'core:mail_sending' %} active{% endif %}" href="{% url 'core:mail_sending' %}">
+    <span class="icon">&#9993;</span><span>Sending messages</span>
+  </a>
 {% endif %}
 
 {% if tournament %}

@@ -17,7 +17,7 @@ from django.db.models.functions import Lower
 
 from core.artwork_files import badge_path
 
-COLOUR = RegexValidator(r"^#[0-9a-f]{6}$", "Use a colour like #1f6fb2.")
+COLOUR = RegexValidator(r"^#[0-9a-f]{6}$", "Use a color like #1f6fb2.")
 
 
 def _mm(default, low, high):
@@ -39,7 +39,7 @@ class BadgeKind(models.Model):
     key = models.SlugField(max_length=40)
     name = models.CharField(max_length=60)
     #: The band colour; blank prints the default band (``core.badges.pdf.DEFAULT_COLOUR``).
-    colour = models.CharField(max_length=7, blank=True, default="", validators=[COLOUR])
+    colour = models.CharField("color", max_length=7, blank=True, default="", validators=[COLOUR])
     #: Artwork behind the whole badge, flattened to a PNG on upload; empty when none. Replacing
     #: it keeps the old file (``core.artwork_files``). db_default here and on
     #: ``artwork_original``: the previous release leaves these columns out of its INSERT while a

@@ -33,7 +33,7 @@ from core.archive_views import TournamentLockedPostMixin
 from core.forms.team import CsvUploadForm
 from core.forms.volunteer import VolunteerEventForm, VolunteerForm, VolunteerRoleCreateForm
 from core.ids import parse_pk
-from core.mail.volunteer_texts import notify_grant
+from core.mail.volunteer_texts import address, notify_grant
 from core.mixins import CapabilityRequiredMixin
 from core.models import (
     League,
@@ -124,12 +124,11 @@ def _session_key_for(tournament) -> str:
 
 def _notify(granted) -> None:
     """Mail each ``(person, newly granted permission keys)`` pair once: their account, or their
-    e-mail before they have one."""
+    e-mail before they have one (``address``)."""
     for volunteer, keys in granted:
-        recipient = volunteer.user if volunteer.user_id is not None else volunteer
-        if keys and recipient.email:
+        if keys and address(volunteer):
             roles = [permission_role(volunteer.tournament, key) for key in keys]
-            notify_grant(recipient, volunteer.tournament, roles)
+            notify_grant(volunteer, volunteer.tournament, roles)
 
 
 class _PersonScopedMixin(_PeopleManagerMixin):
@@ -1190,7 +1189,7 @@ class PeopleImportConfirmView(_PeopleManagerMixin, View):
         if creating:
             volunteer = Person(tournament=self.tournament)
         else:
-            volunteer = Person.objects.select_for_update().get(
+            volunteer = Person.objects.select_for_update(no_key=True).get(
                 pk=row["existing_pk"], tournament=self.tournament
             )
         if not creating:
@@ -1465,7 +1464,7 @@ class PastEventCreateView(_PastEventMixin, _SetupFormMixin, CreateView):
     submit_label = "Create"
 
 
-class PastEventUpdateView(_PastEventMixin, _SetupFormMixin, UpdateView):
+class PastEventUpdateView(TournamentLockedPostMixin, _PastEventMixin, _SetupFormMixin, UpdateView):
     form_class = VolunteerEventForm
     model = VolunteerEvent
 

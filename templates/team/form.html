@@ -7,8 +7,10 @@
   <header class="team-section-heading"><div><h1>{{ form_title }}</h1><p>Keep the team details and contact list up to date.{% if object %} <a href="{% url 'tournament:team_schedule' slug=object.league.tournament.slug abbrev=object.league.abbrev team_pk=object.pk %}">See the team's public page</a>.{% endif %}</p></div>{% if object %}<div class="team-editor-primary-actions">{% team_portal_actions object %}</div>{% endif %}</header>
   {% if object %}{% team_publication_note object %}{% endif %}
   <form method="post" novalidate id="team-edit-form">
-    {% csrf_token %}{% include "_next_field.html" %}{% include "_error_summary.html" %}
-    {% if contact_formset.total_error_count %}
+    {% csrf_token %}{% include "_next_field.html" %}{{ form.token }}
+    {% include "_error_summary.html" %}
+    {% if form.stale %}<fieldset disabled>{% endif %}
+    {% if not form.stale and contact_formset.total_error_count %}
       <div class="team-error-summary" role="alert" tabindex="-1" data-error-summary>
         <h3>Contacts were not saved</h3><p>Fix the contact details below and save again.</p>
         {{ contact_formset.non_form_errors }}
@@ -17,7 +19,7 @@
     {% endif %}
     <section class="team-edit-section" aria-labelledby="team-details-title">
       <div class="team-edit-section-head"><h2 id="team-details-title">Team details</h2></div>
-      <div class="team-details-grid">{% for field in form %}{% include "tournament/_form_field.html" with field=field %}{% endfor %}</div>
+      <div class="team-details-grid">{% for field in form.visible_fields %}{% include "tournament/_form_field.html" with field=field %}{% endfor %}</div>
     </section>
     <section class="team-edit-section" aria-labelledby="team-contacts-title">
       <div class="team-edit-section-head"><div><h2 id="team-contacts-title">Team contacts</h2><p>Each address receives team messages and can sign in to this team's portal.</p></div><span class="team-contact-count" id="contact-count" aria-live="polite"></span></div>
@@ -42,6 +44,7 @@
       </div>
     {% endif %}
     <div class="team-edit-footer"><button type="submit" class="btn btn-primary">{% if object %}Save{% else %}Create team{% endif %}</button><a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>{% if object %}{% url 'tournament:team_list_all' slug=tournament.slug as teams_url %}<a class="btn btn-outline-warning ms-auto" id="team-withdraw" href="{% url 'tournament:team_withdraw' slug=object.league.tournament.slug abbrev=object.league.abbrev pk=object.pk %}">Withdraw from tournament</a><a class="btn btn-outline-danger" href="{% url 'tournament:team_delete' slug=object.league.tournament.slug abbrev=object.league.abbrev pk=object.pk %}?next={{ next_url|default:teams_url|urlencode }}">Delete</a>{% endif %}</div>
+    {% if form.stale %}</fieldset>{% endif %}
   </form>
   {% if object %}
     <section class="team-edit-section" aria-labelledby="team-reminders-title">

@@ -71,6 +71,11 @@ class RobotClearance:
     def can_play(self) -> bool:
         return not self.needs
 
+    @property
+    def cleared(self) -> bool:
+        """Cleared to play by a Conditional whose conditions were met or cleared."""
+        return self.status == "ok" and self.inspection is not None and self.inspection.is_cleared
+
     def reasons_for(self, noun: str) -> str:
         """The needs in words; ``noun`` names the occasion (the sport's: "match", "run")."""
         return ", ".join(NEED_TEXT[need].format(noun=noun) for need in self.needs)
@@ -224,7 +229,7 @@ def occasion_clearances(requests) -> dict:
         max_date = max(r.date for r in profiled)
         for inspection in (
             Inspection.objects.filter(robot__team_id__in=team_ids, inspection_date__lte=max_date)
-            .select_related("checklist_version__checklist")
+            .select_related("point", "checklist_version__checklist")
             .order_by("robot_id", "-inspection_date", "-pk")
         ):
             by_robot.setdefault(inspection.robot_id, []).append(inspection)
@@ -245,7 +250,7 @@ def occasion_clearances(requests) -> dict:
     conditions = {}
     if open_ids:
         for condition in (
-            InspectionCondition.objects.filter(inspection_id__in=open_ids)
+            InspectionCondition.objects.filter(inspection_id__in=open_ids, replaced_at__isnull=True)
             .select_related("met_by")
             .order_by("inspection_id", "position", "id")
         ):
@@ -281,8 +286,11 @@ def _counts_for(inspection, occasion: str, occasion_start) -> bool:
     starts at ``occasion_start``.
 
     A record made for an occasion later than this one (registered ahead of time) must not block
-    an earlier one, even on the same day; one for this or an earlier occasion does.
+    an earlier one, even on the same day; one for this or an earlier occasion does. An Extra
+    inspection counts for none.
     """
+    if inspection.is_extra:
+        return False
     if not inspection.occasion or not occasion or inspection.occasion == occasion:
         return True
     start = inspection.occasion_start
@@ -322,6 +330,16 @@ def _newer(inspection, other) -> bool:
     if other is None:
         return True
     return (inspection.inspection_date, inspection.pk) > (other.inspection_date, other.pk)
+
+
+def blocking_record(history, date, occasion="", occasion_start=None, recorded=None):
+    """The record whose open Conditional blocks every point: the newest of ``history`` that
+    counts on ``date``, or ``recorded`` (the occasion's own record) when it is newer. That one
+    can be made after the occasion's day (a run left over from yesterday, inspected today),
+    which the history up to ``date`` does not hold; it replaces an older open Conditional for
+    every point, as on the occasion's day."""
+    latest = latest_counting(history, date, occasion, occasion_start)
+    return recorded if recorded is not None and _newer(recorded, latest) else latest
 
 
 @dataclass(frozen=True)
@@ -440,12 +458,7 @@ def _robot_clearance(req, number, robots, by_robot, conditions, pregame) -> Robo
     robot = robots.get(number)
     history = by_robot.get(robot.pk, []) if robot else []
     recorded = pregame.get((robot.pk, req.occasion)) if robot and req.occasion else None
-    blocking = latest_counting(history, req.date, req.occasion, req.occasion_start)
-    if recorded is not None and _newer(recorded, blocking):
-        # The occasion's own record, made after the occasion's day (a run left over from
-        # yesterday, inspected today), is newer than the history up to ``req.date`` holds: it
-        # replaces an older open Conditional for every point, as on the occasion's day.
-        blocking = recorded
+    blocking = blocking_record(history, req.date, req.occasion, req.occasion_start, recorded)
     judgments = [
         judge_point(
             point,

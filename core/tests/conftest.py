@@ -1,5 +1,7 @@
 import pytest
 
+from core.models import JoinLink
+from core.people.service import referee_role
 from core.tests.factories import (
     LeagueFactory,
     RoleFactory,
@@ -21,3 +23,11 @@ def vocabulary(tournament):
         "timekeeper": RoleFactory(tournament=tournament, league=soccer, name="Timekeeper"),
         "event": VolunteerEventFactory(tournament=tournament, name="RoboCup Bordeaux", year=2023),
     }
+
+
+@pytest.fixture
+def code(tournament):
+    """An auto-approve link for the (private) ``tournament``: the old join code. It needs a role:
+    a link without roles always waits for approval."""
+    link = JoinLink.create_for(tournament, auto_approve=True, roles=[referee_role(tournament)])
+    return link.code

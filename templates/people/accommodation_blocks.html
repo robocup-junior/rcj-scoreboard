@@ -12,8 +12,10 @@
   {% csrf_token %}
   {% for error in settings_form.non_field_errors %}<div class="alert alert-danger small" role="alert">{{ error }}</div>{% endfor %}
   {% for error in formset.non_form_errors %}<div class="alert alert-danger small" role="alert">{{ error }}</div>{% endfor %}
+  {% for form in formset %}{% for error in form.non_field_errors %}<div class="alert alert-danger small" role="alert">{{ form.instance.name }}: {{ error }}</div>{% endfor %}{% endfor %}
 
   {% card title="Accommodation at this tournament" id="accommodation-settings" %}
+    {{ settings_form.token }}
     {% with field=settings_form.accommodation_enabled %}
     <div class="form-check mb-2">{{ field }}<label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label></div>
     {% endwith %}

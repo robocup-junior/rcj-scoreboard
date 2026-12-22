@@ -7,7 +7,7 @@ from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.http import HttpResponseBadRequest
-from django.shortcuts import get_object_or_404, redirect
+from django.shortcuts import get_object_or_404, redirect, render
 from django.views.generic import View
 
 from core.archive import TournamentArchived, lock_tournament
@@ -73,6 +73,13 @@ class ApplicationRulesView(_SettingsWrite):
                     "Peer approval is now off: in the international mode the two sides decide. "
                     "You can turn it on again under Peer approval.",
                 )
+        elif form.stale:
+            return render(
+                request,
+                "crud/conflict.html",
+                {"form": form, "latest_url": safe_next_url(request) or self.url(self.done)},
+                status=409,
+            )
         else:
             errors = [error for errs in form.errors.values() for error in errs]
             messages.error(request, " ".join(errors))
@@ -90,8 +97,9 @@ class ResponseTimesView(_SettingsWrite):
             form.save()
             messages.success(request, "Saved the response times.")
         else:
+            # A stale page (the shared token check) is a non-field error, with no label.
             errors = [
-                f"{form.fields[name].label}: {error}"
+                f"{form.fields[name].label}: {error}" if name in form.fields else error
                 for name, errs in form.errors.items()
                 for error in errs
             ]

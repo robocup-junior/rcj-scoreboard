@@ -23,6 +23,8 @@ from rescue.tests.line_map_helpers import (
     ZONE_MARKS,
     ZONE_ROWS,
     ZONE_WALLS,
+    design,
+    drawn,
     library_designs,
     line_doc,
     without_input,
@@ -57,25 +59,12 @@ def line_page(client, tournament, doc=None, stage=None, **map_fields):
 def test_a_library_design_becomes_a_palette_design_with_the_documents_sides():
     design = RescueTileDesign.objects.create(
         name="Corner",
-        kind=RescueTileDesign.Kind.PICTURE,
-        image="tile-3.png",
-        paths={"left": "bottom", "bottom": "left"},
+        kind=RescueTileDesign.Kind.DRAWING,
+        shapes=drawn({"west": "south", "south": "west"}),
     )
-    assert palette.entry(design) | {"id": "x"} == {
-        "id": "x",
-        "name": "Corner",
-        "kind": "picture",
-        "role": "normal",
-        "image": "tile-3.png",
-        "shapes": [],
-        "edges": [{"side": "south", "at": 150}, {"side": "west", "at": 150}],
-        "links": [],
-        "svg": "",
-        "paths": {"west": "south", "south": "west"},
-        "labels": [],
-        "lost_links": [],
-        "library": True,
-    }
+    shown = palette.entry(design)
+    assert shown["edges"] == [{"side": "south", "at": 150}, {"side": "west", "at": 150}]
+    assert shown["paths"] == {"west": "south", "south": "west"}
 
 
 def test_a_drawn_design_brings_its_picture_and_the_paths_worked_out_from_its_strokes():
@@ -86,7 +75,7 @@ def test_a_drawn_design_brings_its_picture_and_the_paths_worked_out_from_its_str
         links=[{"input": "in_gap", "count": 1}],
     )
     shown = palette.entry(design)
-    assert shown["svg"].startswith("<svg") and shown["image"] == ""
+    assert shown["svg"].startswith("<svg")
     assert shown["paths"] == {"east": "west", "west": "east"}  # connections.design_paths
     assert shown["links"] == [{"input": "in_gap", "count": 1}]
 
@@ -123,8 +112,8 @@ def test_the_palette_offers_the_stages_own_tiles_and_its_filter_starts_on_their_
     mine = library_designs(stage)
     elsewhere = RescueTileDesign.objects.create(
         name="Library only",
-        kind=RescueTileDesign.Kind.PICTURE,
-        image="tile-0.png",
+        kind=RescueTileDesign.Kind.DRAWING,
+        shapes=DRAWN["strokes"],
         labels=["Other"],
     )
     resp = line_page(host_client, tournament, stage=stage)[3]
@@ -145,10 +134,9 @@ def test_a_map_embedding_a_library_tile_finds_the_stages_copy_under_the_same_id(
     stage = _run_stage(tournament)
     site = RescueTileDesign.objects.create(
         name="Corner",
-        kind=RescueTileDesign.Kind.PICTURE,
-        image="tile-3.png",
+        kind=RescueTileDesign.Kind.DRAWING,
+        shapes=drawn({"west": "south", "south": "west"}),
         labels=["L"],
-        paths={"left": "bottom", "bottom": "left"},
     )
     stage_tiles.load(stage, "L")
     copy = RescueTileDesign.objects.get(stage=stage)
@@ -176,7 +164,7 @@ def test_the_label_filter_lists_the_stages_label_when_none_of_its_tiles_carry_it
 
 
 def test_a_design_the_map_carries_that_the_library_lacks_is_still_offered(host_client, tournament):
-    doc = line_doc(["h* h"], extra_designs={"h": {"paths": {"west": "east", "east": "west"}}})
+    doc = line_doc(["h* h"])
     env = line_page(host_client, tournament, doc)[3].context["builder_environment"]
     carried = env["palette"]["h"]
     assert (carried["labels"], carried["paths"]) == ([], {"east": "west", "west": "east"})
@@ -212,10 +200,9 @@ def test_the_checks_name_the_tiles_of_a_design_with_an_attribute_the_rules_lack(
     doc = line_doc(
         ["h* gapped"],
         extra_designs={
-            "gapped": {
-                "paths": {"west": "east", "east": "west"},
-                "links": [{"input": "in_gap", "count": 1}],
-            }
+            "gapped": design(
+                {"west": "east", "east": "west"}, links=[{"input": "in_gap", "count": 1}]
+            )
         },
     )
     resp = line_page(host_client, tournament, doc, stage=stage)[3]
@@ -338,7 +325,7 @@ def test_the_png_draws_a_drawn_design_the_tinted_zone_and_its_walls():
         ["drawn* . ."],
         {(0, 0): {"zone_entrance": "east"}},
         extra_designs={
-            "drawn": {"paths": {"west": "east", "east": "west"}, "shapes": DRAWN["strokes"]},
+            "drawn": {"shapes": DRAWN["strokes"]},
         },
     )
     doc = map_format.read({**doc, "walls": [{"x": 2, "y": 0, "z": 0, "side": "west"}]})
@@ -363,7 +350,7 @@ def test_the_png_draws_the_colours_and_areas_of_a_drawn_design():
         {"kind": "area", "colour": "#d62828", "width": 0, "points": [[0, 0], [150, 0], [150, 150]]},
         {"kind": "line", "colour": "#9ca3af", "width": 30, "points": [[0, 250], [300, 250]]},
     ]
-    doc = line_doc(["drawn*"], extra_designs={"drawn": {"paths": {}, "shapes": shapes}})
+    doc = line_doc(["drawn*"], extra_designs={"drawn": {"shapes": shapes}})
     map_ = RescueMapFactory(stage=_run_stage(), definition=doc, width=1, length=1)
     image = map_render.render_line_map_png(map_model.load(map_))
     assert image.size == (64, 64)

@@ -73,6 +73,7 @@ markers = [
     "console_errors_ok(reason): a browser test whose page may log console errors",
     "slow: long end-to-end checks, skipped unless RUN_SLOW_TESTS=1 (e.g. the CatiGoal replay, #385)",
     "sweep: exhaustive route sweeps, link crawls, glossary scan and migration tests; set by conftest.py, run nightly by sweeps.yml",
+    "sending_switch: the test reads the real Site settings switch for sending mail (conftest.py switches it on otherwise)",
 ]
 filterwarnings = [
     "error",

@@ -6,11 +6,12 @@ import datetime
 from django import forms
 
 from core.calendar.hours import day_label, tournament_days
+from core.concurrency import ModelForm
 from core.people.onsite_models import CheckinPoint
 from core.web.widgets import PickList
 
 
-class CheckinPointForm(forms.ModelForm):
+class CheckinPointForm(ModelForm):
     day = forms.TypedChoiceField(
         required=False,
         coerce=datetime.date.fromisoformat,

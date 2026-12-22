@@ -45,9 +45,9 @@
     return svg;
   }
 
-  function designThumb(design, base) {
+  function designThumb(design) {
     const svg = S("svg", { viewBox: "0 0 300 300", class: "med-chip-design", "aria-hidden": "true" });
-    svg.appendChild(E.draw.design(design, base));
+    svg.appendChild(E.draw.design(design));
     S("rect", { width: 300, height: 300, fill: "none", stroke: "#94a3b8", "stroke-width": 6 }, svg);
     return svg;
   }
@@ -134,7 +134,7 @@
       ids.forEach((id, i) => {
         const d = palette[id];
         const b = el("button", { type: "button", class: "btn med-chip med-design-chip", "data-design": id, "aria-pressed": String(ed.armedDesign === id), title: d.name });
-        b.appendChild(designThumb(d, ed.env.tileBase || ""));
+        b.appendChild(designThumb(d));
         const label = el("span", { class: "med-chip-label" });
         label.appendChild(el("span", { class: "med-chip-name" }, d.name || id));
         if (d.role && d.role !== "normal") label.appendChild(el("span", { class: "med-chip-sub muted" }, E.inspector.tileRoleName(d.role)));

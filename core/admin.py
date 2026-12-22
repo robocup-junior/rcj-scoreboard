@@ -6,6 +6,7 @@ from django.core.exceptions import ValidationError
 from django.http import HttpResponseRedirect
 
 from core.archive import TournamentArchived, lock_tournament
+from core.enquiries.retention import lock_replies_for_archive
 from core.forms.league import (
     TiebreakOrderField,
     clean_league_type_scoring,
@@ -117,9 +118,9 @@ class TournamentModelAdmin(admin.ModelAdmin):
                 "Archiving makes the tournament read-only and deletes for good: the Discord "
                 "handles and phone numbers of team contacts who did not agree to keep them, the "
                 'personal details of volunteers who did not tick "Retain my data" (their names '
-                "and roles stay), the application drafts nobody sent, the proofs of travel and "
-                "the e-mail addresses of visitors who follow teams. Unarchiving brings none of "
-                "it back."
+                "and roles stay), their enquiries and the e-mails sent to them, the application "
+                "drafts nobody sent, the proofs of travel and the e-mail addresses of visitors "
+                "who follow teams. Unarchiving brings none of it back."
             )
         else:
             archive_help = (
@@ -137,6 +138,7 @@ class TournamentModelAdmin(admin.ModelAdmin):
             locked = lock_tournament(obj.pk, refuse_archived=False)
             if not locked.is_archived:
                 lock_rejection_notices_for_archive(locked)
+                lock_replies_for_archive(locked)
                 drop_queued_mail(locked)
                 purged = purge_kept_data(locked, request.user)
                 obj.archived_without_deletion = purged is None

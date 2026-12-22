@@ -6,6 +6,7 @@ from core.affiliation import (
     clean_regions_fields,
     regions_text,
 )
+from core.concurrency import ModelForm
 from core.ids import parse_pk
 from core.models import League, Team
 from core.notifications import optin
@@ -133,7 +134,7 @@ def fold_wanted(cleaned_data) -> list:
     return wanted
 
 
-class RefereeCardForm(UnassignConfirmMixin, forms.ModelForm):
+class RefereeCardForm(UnassignConfirmMixin, ModelForm):
     """The Referee card of a person's page (``core.views.person_page.PersonUpdateView``): the
     referee record of a person, in the same ``<form>`` as the person's own fields (``prefix``
     ``referee``). Name, e-mail, notes, roles and account are the person's and stay with the
@@ -234,6 +235,18 @@ class RefereeCardForm(UnassignConfirmMixin, forms.ModelForm):
         self.fields["notify"].initial = bool(
             email_now and optin.has_active_optin(tournament, email_now)
         )
+
+    def token_values(self, obj):
+        address = obj.person.user.email if obj.person.user_id else obj.person.email
+        return {
+            **super().token_values(obj),
+            "regions": obj.regions,
+            "leagues": list(
+                obj.league_eligibilities.order_by("league_id").values_list("league_id", "wants")
+            ),
+            "conflict_teams": sorted(obj.conflicts.values_list("team_id", flat=True)),
+            "schedule_emails": bool(address and optin.has_active_optin(self._tournament, address)),
+        }
 
     def _eligible_league_ids(self):
         return self.instance.league_eligibilities.values_list("league_id", flat=True)
@@ -378,7 +391,7 @@ def conflict_reason_field(rows):
     )
 
 
-class RefereeConflictReasonForm(forms.ModelForm):
+class RefereeConflictReasonForm(ModelForm):
     reason = conflict_reason_field(rows=3)
 
     class Meta:
@@ -405,7 +418,7 @@ class RefereeImportUploadForm(forms.Form):
         return f
 
 
-class RefereePlanSettingsForm(forms.ModelForm):
+class RefereePlanSettingsForm(ModelForm):
     """The referee planner's thresholds and weights (#382), one row per tournament."""
 
     class Meta:

@@ -1,0 +1,92 @@
+{% load tz %}
+{% comment %}
+  The committee's review of a result comment (inspection.team_notes.NoteReviewMixin).
+  Context: occasion (the match or run), words, comment_title, cancel_url and marked_label
+  (the pill on a team the comment is marked as being about, or empty).
+{% endcomment %}
+{% if conflict %}
+  <div class="alert alert-danger" role="alert">
+    {% if stale %}{{ stale }}{% else %}The {{ words.noun }}, review or available checks changed. We didn’t save your decisions.{% endif %}
+    {% if reviewable %}
+      <a href="{{ request.path }}" target="_blank" rel="noopener">Open the latest review in a new tab</a> to compare and copy any notes you still need.
+    {% else %}
+      This {{ words.noun }} is no longer open for review.
+      <a href="{{ cancel_url }}" target="_blank" rel="noopener">Open the {{ words.noun }} in a new tab</a>
+    {% endif %}
+  </div>
+  <h2 class="h4">Your unsaved decisions</h2>
+  {% for draft in drafts %}
+    <section class="panel mb-3">
+      <div class="panel-head"><h3 class="panel-title">{{ draft.team }}</h3></div>
+      <div class="panel-body text-break">
+        {% if draft.decision == "none" %}{{ words.nothing }}
+        {% elif draft.decision == "note" %}{{ words.note }}
+        {% elif draft.decision %}Inspection condition #{{ draft.decision }}
+        {% else %}No decision selected{% endif %}
+        {% if draft.note %}<p>{{ draft.note|linebreaksbr }}</p>{% endif %}
+        {% if draft.saved.note %}<p>Last saved note: {{ draft.saved.note|linebreaksbr }}</p>{% endif %}
+      </div>
+    </section>
+  {% endfor %}
+{% else %}
+<section class="panel mb-3">
+  <div class="panel-head"><h2 class="panel-title">{{ comment_title }}</h2></div>
+  <div class="panel-body text-break">{{ occasion.comment|linebreaksbr }}</div>
+</section>
+<h2 class="h4">Review each team</h2>
+<p>{{ words.readers|capfirst }} see your note before every {{ words.noun }} until you change it or select “{{ words.nothing }}”.</p>
+{% if inspection_setup %}
+  {% if inspection_setup.on_missing == "ignore" %}
+    <p>This league skips inspection checks before {{ words.noun_plural }}. Use a note for {{ words.readers }} for any follow-up.</p>
+  {% else %}
+    <p>For a condition, record a Conditional inspection in the team’s checklist. Then <a href="{{ request.path }}">reload this page</a> and choose a check for the next {{ words.noun }}. Changing this review leaves the inspection in place.</p>
+    <p>If the next {{ words.noun }} has no start time yet or the check doesn’t apply there, use a note for {{ words.readers }} instead.</p>
+  {% endif %}
+{% endif %}
+<form method="post" novalidate>
+  {% csrf_token %}
+  <input type="hidden" name="review_revision" value="{{ review_revision }}">
+  <input type="hidden" name="version" value="{{ occasion.version }}">
+  <div class="row row-cols-1 row-cols-md-2 g-3">
+    {% for form in decisions %}
+      <div class="col">
+        <fieldset class="panel h-100">
+          <legend class="panel-head">
+            <span class="panel-title">{{ form.team.name }}</span>
+            {% if form.marked and marked_label %}<span class="pill accent">{{ marked_label }}</span>{% endif %}
+            {% if inspection_setup %}
+              <a class="btn btn-sm" href="{% url 'inspection:team' slug=tournament.slug team_pk=form.team.pk %}" target="_blank" rel="noopener">Inspection checklist ↗</a>
+            {% endif %}
+          </legend>
+          <div class="panel-body">
+            {% if form.review %}
+              <p class="small text-muted">
+                {% if form.review.reviewed_comment != occasion.comment %}Comment changed since review.{% endif %}
+                Last reviewed {% if form.review.reviewed_by %}by {{ form.review.reviewed_by }}{% endif %}
+                {% timezone tournament.timezone %}{{ form.review.reviewed_at|date:"j M Y H:i T" }}{% endtimezone %}
+                {% if form.review.condition %}<br>Linked condition · {{ form.review.condition.text }}{% endif %}
+              </p>
+            {% endif %}
+            {% for option in form.decision %}
+              <div class="form-check">
+                {{ option.tag }}
+                <label class="form-check-label" for="{{ option.id_for_label }}">{{ option.choice_label }}</label>
+              </div>
+            {% endfor %}
+            {% if form.decision.errors %}<div class="invalid-feedback d-block">{{ form.decision.errors.0 }}</div>{% endif %}
+            <div class="mt-2" id="note-{{ form.team.pk }}" data-reveal-when="{{ form.decision.html_name }}" data-reveal-value="note">
+              <label class="form-label" for="{{ form.note.id_for_label }}">{{ form.note.label }}</label>
+              {{ form.note }}
+              {% if form.note.errors %}<div class="invalid-feedback d-block">{{ form.note.errors.0 }}</div>{% endif %}
+            </div>
+          </div>
+        </fieldset>
+      </div>
+    {% endfor %}
+  </div>
+  <div class="mt-3 d-flex gap-2">
+    <button type="submit" class="btn btn-primary">Confirm review</button>
+    <a class="btn" href="{{ cancel_url }}">Cancel</a>
+  </div>
+</form>
+{% endif %}

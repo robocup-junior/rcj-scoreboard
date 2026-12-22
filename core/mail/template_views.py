@@ -1,6 +1,7 @@
 """Host mail template manager: list, create, edit, delete and save-as views."""
 
 from django.contrib import messages
+from django.db import transaction
 from django.db.models import Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -162,6 +163,7 @@ class MailTemplateEditView(_MailTemplatesMixin, View):
         form = MailTemplateForm(instance=template)
         return render(request, self.template_name, self._context(template, form))
 
+    @transaction.atomic
     def post(self, request, *args, **kwargs):
         template = self._template()
         form = MailTemplateForm(request.POST, instance=template)
@@ -169,7 +171,9 @@ class MailTemplateEditView(_MailTemplatesMixin, View):
             form.save()
             messages.success(request, "Template saved.")
             return redirect("tournament:mail_template_list", slug=self.tournament.slug)
-        return render(request, self.template_name, self._context(template, form), status=400)
+        return render(
+            request, self.template_name, self._context(template, form), status=form.invalid_status
+        )
 
 
 class MailTemplateDeleteView(_MailTemplatesMixin, View):

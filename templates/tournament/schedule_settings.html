@@ -5,9 +5,9 @@
   ScheduleTemplateForm.WARNING_LABELS.
 {% endcomment %}
 {% block form_fields %}
-  {% for field in form %}
+  {% for field in form %}{% if field.name != "token" %}
     {% if field.name not in form.WARNING_LABELS %}{% include "tournament/_form_field.html" with field=field %}{% endif %}
-  {% endfor %}
+  {% endif %}{% endfor %}
   <h3 class="h6 mt-4 mb-2" id="warnings">Warnings</h3>
   {% for field in form %}
     {% if field.name in form.WARNING_LABELS %}{% include "tournament/_form_field.html" with field=field %}{% endif %}

@@ -11,6 +11,7 @@ deleting roles stays organizers-only (``RoleEditGate``).
 
 from django.utils.functional import cached_property
 
+from core.archive_views import TournamentLockedPostMixin
 from core.forms.volunteer import RoleDescriptionForm, RoleRulesForm, VolunteerRoleForm
 from core.mixins import RoleRequiredMixin
 from core.people.models import Role
@@ -49,9 +50,10 @@ class RolesPageGate(RoleRequiredMixin):
         return ctx
 
 
-class RoleRulesGate(RoleRequiredMixin):
+class RoleRulesGate(TournamentLockedPostMixin, RoleRequiredMixin):
     """One role's edit form: organizers, the committee of the role's sport, and the junior
-    execs."""
+    execs. Its POST runs under the tournament lock (``TournamentLockedPostMixin``), so a stale
+    edit is refused there."""
 
     required_role = "organizers, the role's sport committee and the junior execs"
 

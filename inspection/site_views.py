@@ -3,6 +3,7 @@ and the item editor. A tournament copies a row from the Library card of its Chec
 editing a row never touches a copy."""
 
 from django.contrib import messages
+from django.db import transaction
 from django.db.models import Count
 from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect
@@ -126,7 +127,10 @@ class LibraryEditView(SiteAdminRequiredMixin, TemplateView):
     http_method_names = ["get", "post", "head", "options"]
 
     def checklist(self):
-        row = library_rows().filter(pk=self.kwargs["pk"]).first()
+        rows = library_rows()
+        if self.request.method == "POST":
+            rows = rows.select_for_update(of=("self",))
+        row = rows.filter(pk=self.kwargs["pk"]).first()
         if row is None:
             raise Http404
         return row
@@ -143,10 +147,13 @@ class LibraryEditView(SiteAdminRequiredMixin, TemplateView):
         )
         return ctx
 
+    @transaction.atomic
     def post(self, request, *args, **kwargs):
         editor = ChecklistEditor(self.checklist(), request.POST)
         if not editor.is_valid():
-            return self.render_to_response(self.get_context_data(editor=editor), status=400)
+            return self.render_to_response(
+                self.get_context_data(editor=editor), status=409 if editor.conflict else 400
+            )
         editor.save()
         messages.success(request, f"Saved {editor.name}.")
         return redirect("inspection:library")

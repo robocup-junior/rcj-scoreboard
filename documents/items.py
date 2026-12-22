@@ -114,7 +114,9 @@ class ItemSettingsView(DocumentScopedMixin, TemplateView):
         if save_editor(form, rubric, sync_review_blocks, after_form=self.after_form):
             messages.success(request, self.saved_message(form.instance))
             return redirect(self.return_url())
-        return render(request, self.template_name, self._context(form, rubric), status=400)
+        return render(
+            request, self.template_name, self._context(form, rubric), status=form.invalid_status
+        )
 
     def saved_message(self, config):
         return "Document saved."
@@ -297,7 +299,7 @@ class DocumentTeamsView(DocumentScopedMixin, TemplateView):
             request,
             self.template_name,
             self._context(error_team_pk=team.pk, error_form=form),
-            status=400,
+            status=form.invalid_status,
         )
 
     def _list_url(self):

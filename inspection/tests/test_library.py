@@ -13,10 +13,49 @@ from inspection.tests.factories import ChecklistTemplateFactory, InspectionFacto
 pytestmark = pytest.mark.django_db
 
 LIBRARY = reverse("inspection:library")
+SOCCER = ("vision", "infrared", "entry_sk", "entry_ir")
 
 
 def site_rows():
     return ChecklistTemplate.objects.filter(tournament__isnull=True)
+
+
+def bundled_items(key):
+    return next(t for t in bundled() if t["template_key"] == key)["items"]
+
+
+# IN-024: Soccer rules 2026 for Vision and Infrared, Entry rules 2026 for the Entry leagues.
+@pytest.mark.parametrize("key", SOCCER)
+def test_every_soccer_default_cites_its_rule_and_ships_pending_review(key):
+    items = bundled_items(key)
+    assert [i["key"] for i in items if not (i["rule"] and i["pending_review"])] == []
+
+
+# IN-028: the communication module is a 2v2 item (Soccer rules 3.2, 7.1); Entry is 1v1.
+@pytest.mark.parametrize("key", SOCCER)
+def test_only_the_2v2_leagues_ask_for_the_communication_module(key):
+    keys = {item["key"] for item in bundled_items(key)}
+    two_v_two = not key.startswith("entry")
+    assert ("comm_module" in keys, "not_22_robot" in keys) == (two_v_two, not two_v_two)
+
+
+def test_the_pending_review_mark_follows_the_library_into_copies_and_their_editor(
+    host_client, tournament, monkeypatch
+):
+    import_bundled()
+    row = site_rows().get(template_key="vision")
+    [copy] = copy_to_tournament([row], tournament)
+    edit = reverse("inspection:checklist_edit", kwargs={"slug": tournament.slug, "pk": copy.pk})
+    page = host_client.get(edit).content.decode()
+    assert page.count("data-pending-review") == row.items.count()
+    # The defaults were reviewed: the next bundled file ships without the mark.
+    reviewed = [
+        {**t, "items": [{**i, "pending_review": False} for i in t["items"]]} for t in bundled()
+    ]
+    monkeypatch.setattr("inspection.library.bundled", lambda: reviewed)
+    import_bundled()
+    update_from_library(copy)
+    assert "data-pending-review" not in host_client.get(edit).content.decode()
 
 
 def test_load_rcj_templates_is_idempotent(admin_client):

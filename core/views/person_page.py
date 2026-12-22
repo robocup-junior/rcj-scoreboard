@@ -21,7 +21,6 @@ from core.people.updates import (
     note_unread,
     read_note,
     settle_application,
-    shown_details,
     shown_state,
 )
 from core.roles import Cap
@@ -156,14 +155,14 @@ class PersonUpdateView(
             # next save is still judged against what was shown then (``person`` carries the
             # posted fields now, so a token the post lacks is the stored state's).
             stored_person = Person.objects.get(pk=person.pk)
-            stored = {**shown_state(stored_person), "details": shown_details(stored_person)}
+            stored = shown_state(stored_person)
             shown = {
                 part: self.request.POST.get(f"shown_{part}", token)
                 for part, token in stored.items()
             }
         else:
             stored_person = person
-            shown = {**shown_state(person), "details": shown_details(person)}
+            shown = shown_state(person)
         ctx.update(
             person=person,
             update_rows={row.key: row for row in rows},

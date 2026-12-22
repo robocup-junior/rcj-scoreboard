@@ -30,6 +30,10 @@ class OverallRow:
     #: Tie-breakers: the mean of the counted runs' normalized scores (0 to 1), their total time.
     run_part: Decimal = Decimal(0)
     run_time: int = 0
+    # Only staff views apply overrides. Publishing uses the computed rank.
+    overridden: bool = False
+    computed_place: int | None = None
+    override_reason: str = ""
 
 
 @dataclass

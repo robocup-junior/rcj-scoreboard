@@ -1,5 +1,5 @@
 /*
- * What the editor draws, as SVG nodes: a Line tile design from its shapes (or its picture), the glyph
+ * What the editor draws, as SVG nodes: a Line tile design from its shapes, the glyph
  * of an element (an icon, a letter, a smiley's face, the rings of a cognitive target), and the dial.
  * Pure drawing: nothing here knows the document or the editor.
  *
@@ -49,14 +49,10 @@
     return s.kind === "area" ? d + "Z" : d;
   }
 
-  // A design in tile millimetres (300 x 300): its picture, or its shapes (areas first, so a line is
-  // never hidden under a fill).
-  function design(d, tileBase) {
+  // A design in tile millimetres (300 x 300): its shapes (areas first, so a line is never hidden
+  // under a fill); a design with none is a blank tile.
+  function design(d) {
     const g = svg("g", { class: "med-design", "data-design": d.name || "" });
-    if (d.kind === "picture" || !(d.shapes || []).length) {
-      if (d.image) svg("image", { href: tileBase + d.image, width: TILE_MM, height: TILE_MM, preserveAspectRatio: "none" }, g);
-      return g;
-    }
     svg("rect", { width: TILE_MM, height: TILE_MM, fill: "#fff" }, g);
     const shapes = d.shapes;
     shapes.filter((s) => s.kind === "area").concat(shapes.filter((s) => s.kind !== "area" && s.kind !== "marker")).forEach((s) => {

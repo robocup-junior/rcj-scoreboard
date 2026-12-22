@@ -475,6 +475,10 @@ def test_root_routes_by_caller(kind, settings, tmp_path):
                     f"caller={kind} tournament=root (expected {want.name}): {note}"
                 )
                 continue
+            if route.name == "metrics" and method == "post":
+                # require_safe rejects writes before the staff or scraper credential check.
+                assert response.status_code == 405, (kind, response.status_code)
+                continue
             got = observed_outcome(
                 response,
                 login_path="/admin/login/" if group == G_DJANGO_ADMIN else "/accounts/login/",

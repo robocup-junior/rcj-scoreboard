@@ -400,3 +400,23 @@ def test_a_bed_the_loc_confirmed_stays_in_its_block_when_the_roles_move_and_is_a
     bed.refresh_from_db()
     assert bed.block == soccer
     assert _block_items(tour, host) == {}
+
+
+def test_a_block_whose_roles_changed_since_the_page_opened_is_not_saved(tour, host_client):
+    everyone = AccommodationBlock.objects.get(tournament=tour)
+    url = _url(tour, "accommodation_blocks")
+    page = host_client.get(url).context
+    data = _blocks_post([_row(everyone, name="Hall A")])
+    data |= {
+        "token": page["settings_form"]["token"].value(),
+        "blocks-0-token": page["formset"].forms[0]["token"].value(),
+    }
+    role = RoleFactory(tournament=tour)
+    role.accommodation_block = everyone
+    role.save()
+
+    response = host_client.post(url, data)
+
+    assert response.status_code == 409
+    everyone.refresh_from_db()
+    assert everyone.name != "Hall A"

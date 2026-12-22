@@ -1,6 +1,7 @@
 """Internal Rescue standings for the tournament ZIP."""
 
 from core.setup.tournament_export import ACCOUNT, BOOKKEEPING, PRIVATE_NOTE
+from rescue import place_overrides
 from rescue.models import (
     RUN_STAGE_TYPES,
     RescueLeagueConfig,
@@ -21,6 +22,7 @@ FIELDS = {
     "rescue.RescueRankingConfig": "stage count_mode best_n",
     "rescue.RescuePublishing": "league score_display rerun_rule",
     "rescue.RescuePublishedRound": "stage round",
+    "rescue.RescueOverallOverride": "league team place",
 }
 
 # Left out of tournament.json on purpose; see core.setup.tournament_export._LEFT_OUT.
@@ -37,6 +39,7 @@ LEFT_OUT = {
     "rescue.RescueRunCounter": "next run code allocation, not a competition result",
     "rescue.RescueRun.tournament": "the stage already identifies the tournament",
     "rescue.RescueRun.comment": PRIVATE_NOTE,
+    "rescue.RunNoteReview": PRIVATE_NOTE,
     "rescue.RescueRun.judge_log": "raw judge app events behind the exported score and raw_score",
     "rescue.RescueRun.rule_version": RULES,
     "rescue.RescueRun.version": BOOKKEEPING,
@@ -52,6 +55,9 @@ LEFT_OUT = {
     "rescue.RescueJudgeScreenTemplate": "judge screen layouts (site library and a tournament's own templates); not a result",
     "rescue.RunSignature": "drawn signature images of judge and captain; the run result is exported",
     "rescue.RunPerson": ACCOUNT,
+    "rescue.RescueOverallOverride.reason": PRIVATE_NOTE,
+    "rescue.RescueOverallOverride.set_by": ACCOUNT,
+    "rescue.RescueOverallOverride.set_at": BOOKKEEPING,
 }
 
 # These records belong to the stage but are not part of the activity log.
@@ -93,15 +99,25 @@ def csv_files(tournament, tz):
     )
 
 
+def _set_by_hand(row):
+    return "Organizer override" if getattr(row, "overridden", False) else ""
+
+
 def tables(league):
-    overall = compute_overall(league)
+    """The staff's Rescue rankings: places set by hand are in, marked as in the soccer tables."""
+    overall = place_overrides.apply(
+        compute_overall(league).rows, place_overrides.overall_overrides(league)
+    )
     yield (
         None,
         [
             (
                 "Overall ranking",
-                ["Rank", "Team", "Total", "Missing"],
-                [(r.rank, r.team.name, r.total, ", ".join(r.incomplete)) for r in overall.rows],
+                ["Rank", "Team", "Total", "Missing", "Place"],
+                [
+                    (r.rank, r.team.name, r.total, ", ".join(r.incomplete), _set_by_hand(r))
+                    for r in overall
+                ],
             )
         ],
     )
@@ -110,13 +126,23 @@ def tables(league):
             rows, mode, best_n = compute_ranking(
                 stage, config=getattr(stage, "rescue_ranking_config", None)
             )
+            rows = place_overrides.apply(rows, place_overrides.stage_overrides(stage))
             yield (
                 stage,
                 [
                     (
                         f"Best {best_n} runs · {mode}",
-                        ["Rank", "Team", "Score", "Time (seconds)"],
-                        [(r.rank, r.team.name, r.final_score, r.total_time_seconds) for r in rows],
+                        ["Rank", "Team", "Score", "Time (seconds)", "Place"],
+                        [
+                            (
+                                r.rank,
+                                r.team.name,
+                                r.final_score,
+                                r.total_time_seconds,
+                                _set_by_hand(r),
+                            )
+                            for r in rows
+                        ],
                     )
                 ],
             )

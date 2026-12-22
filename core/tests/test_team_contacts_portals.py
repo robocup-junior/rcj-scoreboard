@@ -20,7 +20,7 @@ from rescue.tests.factories import (
 )
 from soccer.tests.factories import MatchFactory
 from tests.audit_guard import unlogged_writes
-from tests.helpers import get_home, pick_rows
+from tests.helpers import get_home, pick_rows, team_edit_token
 
 pytestmark = pytest.mark.django_db
 
@@ -94,6 +94,7 @@ def test_contact_form_saves_and_deletes_with_team(host_client, contact_team, use
     data = {
         "name": "New name",
         "country": "SK",
+        "token": team_edit_token(team),
         "contacts-TOTAL_FORMS": "2",
         "contacts-INITIAL_FORMS": "1",
         "contacts-0-id": str(original.pk),
@@ -140,6 +141,7 @@ def test_invalid_contact_does_not_save_team(host_client, contact_team):
         {
             "name": "Must not save",
             "country": "SK",
+            "token": team_edit_token(team),
             "contacts-TOTAL_FORMS": "1",
             "contacts-INITIAL_FORMS": "0",
             "contacts-0-kind": "mentor",
@@ -413,6 +415,7 @@ def test_contact_form_rejects_duplicate_emails_and_rolls_back(host_client, conta
         {
             "name": "Must not save",
             "country": "SK",
+            "token": team_edit_token(team),
             "contacts-TOTAL_FORMS": "2",
             "contacts-INITIAL_FORMS": "0",
             "contacts-0-kind": "mentor",
@@ -444,6 +447,7 @@ def test_contact_form_race_rolls_back_team_update(
     data = {
         "name": "Must not save",
         "country": "SK",
+        "token": team_edit_token(team),
         "contacts-TOTAL_FORMS": "1",
         "contacts-INITIAL_FORMS": "0",
         "contacts-0-kind": "mentor",
@@ -505,6 +509,7 @@ def test_contact_form_existing_duplicate_has_readable_error(host_client, contact
         {
             "name": "Must not save",
             "country": "SK",
+            "token": team_edit_token(team),
             "contacts-TOTAL_FORMS": "2",
             "contacts-INITIAL_FORMS": "1",
             "contacts-0-id": str(original.pk),
@@ -564,6 +569,7 @@ def test_contact_form_can_replace_deleted_address(
         )
     else:
         replacement.delete()
+    data["token"] = team_edit_token(team)
     assert host_client.post(url, data).status_code == 302
     assert not team.contacts.filter(pk=original.pk).exists()
     assert list(team.contacts.values_list("email", "name", "kind")) == [

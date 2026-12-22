@@ -3,20 +3,21 @@ switches (check-in, food vouchers, dietary requirements).
 
 Choosing international mode turns peer approval off. An organizer may turn it back on later.
 A hold lasts at least an hour and a reminder waits at least a day. Turning check-in on gives a
-tournament without check-in points a copy of the site's default points. The tournament token
-prevents an older settings page from overwriting another organizer's changes.
+tournament without check-in points a copy of the site's default points. The form's token
+(``core.concurrency.ModelForm``) keeps an older settings page from overwriting another
+organizer's change to these fields.
 """
 
 from django import forms
 
-from core.concurrency import TokenFormMixin
+from core.concurrency import ModelForm
 from core.models import Tournament
 from core.people.approval_models import ApprovalMode
 from core.people.onsite import copy_site_points
 from core.web.widgets import PickList
 
 
-class ApplicationRulesForm(TokenFormMixin, forms.ModelForm):
+class ApplicationRulesForm(ModelForm):
     approval_hold_hours = Tournament._meta.get_field("approval_hold_hours").formfield(min_value=1)
     # Empty still turns the reminder off.
     draft_reminder_days = Tournament._meta.get_field("draft_reminder_days").formfield(min_value=1)

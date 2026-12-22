@@ -17,7 +17,7 @@
 {% include "_back_link.html" %}
 {% include "_error_summary.html" %}
 <form method="post" novalidate>
-  {% csrf_token %}
+  {% csrf_token %}{{ form.token }}
   {% include "_next_field.html" %}
   {% card title="General" %}
     <p class="card-intro">A module keeps its robot when you change its MAC, team or label.</p>

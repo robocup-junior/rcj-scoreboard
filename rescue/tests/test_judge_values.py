@@ -14,7 +14,12 @@ from rescue.rules.models import RescueRuleSet
 from rescue.run_writes import InvalidJudgeLog
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from rescue.tests.graph_builder import GraphBuilder
-from rescue.tests.line_map_helpers import ZONE_MARKS, ZONE_ROWS, ZONE_WALLS, line_doc
+from rescue.tests.line_map_helpers import (
+    ZONE_MARKS,
+    ZONE_ROWS,
+    ZONE_WALLS,
+    line_doc,
+)
 from rescue.tests.maze_map_editor_helpers import maze_document
 from rescue.tests.views_helpers import _map_with_two_checkpoints, _run_stage
 

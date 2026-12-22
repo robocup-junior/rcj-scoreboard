@@ -4,12 +4,14 @@ from django import forms
 from django.conf import global_settings
 from django.db.models import Case, F, IntegerField, When
 
+from core.concurrency import ModelForm, TokenFormMixin, posted_token_matches, snapshot_token
 from core.forms.availability import DAYS_FIELD, AvailabilityFieldsMixin
 from core.forms.consent import BOX_FIELDS, NOTICE_FIELD, ConsentFieldsMixin
 from core.forms.dietary import dietary_fields, dietary_section_present
-from core.forms.qualification_fields import QualificationFieldsMixin
+from core.forms.qualification_fields import QualificationFieldsMixin, initial_values
 from core.forms.referee_card import CARD_FIELDS, RefereeCardMixin
-from core.people.applications import DETAILS
+from core.models import Tournament
+from core.people.applications import DETAILS, applicant_person
 from core.people.models import Person, Role
 from core.people.registration import offered as registration_offered
 from core.roles import ROLES, SPORTS_ORDERED, Sport
@@ -18,6 +20,7 @@ from documents.review_offers import (
     MIN_TOTAL,
     TOO_FEW,
     ReviewCountsMixin,
+    offer_counts,
     reviewable_documents,
     role_league_ids,
 )
@@ -82,6 +85,45 @@ def _sport_rank():
     )
 
 
+class JoinSettingsForm(ModelForm):
+    """The three join switches live on separate cards, each saved independently."""
+
+    class Meta:
+        model = Tournament
+        fields = (
+            "accept_volunteer_requests",
+            "volunteers_may_decide_requests",
+            "show_join_link_to_members",
+        )
+
+    def __init__(self, *args, fields, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields = {
+            key: field
+            for key, field in self.fields.items()
+            if key in fields or key == self.token_field
+        }
+
+
+class JoinLinkForm(TokenFormMixin, forms.Form):
+    """The host edits permissions by key. The snapshot uses the saved role IDs."""
+
+    token_required = False
+    use_version = False
+    token_extra_fields = ("code", "revoked_at")
+    label = forms.CharField(max_length=100)
+    roles = forms.MultipleChoiceField(required=False, widget=forms.CheckboxSelectMultiple)
+    active = forms.BooleanField(required=False)
+    auto_approve = forms.BooleanField(required=False)
+
+    def __init__(self, *args, instance, role_groups, **kwargs):
+        self.instance = instance
+        super().__init__(*args, **kwargs)
+        self.fields["roles"].choices = [
+            (tick.key, tick.label) for _, group in role_groups for _, tick in group
+        ]
+
+
 class VolunteerForm(
     QualificationFieldsMixin,
     ReviewCountsMixin,
@@ -98,6 +140,37 @@ class VolunteerForm(
     that gives one) asks how many of each document of its leagues they can review
     (``documents.review_offers``). Last comes the privacy notice to confirm and the two opt-in
     boxes (``core.forms.consent``); ``person`` is the record the sender already has here."""
+
+    token = forms.CharField(required=False, widget=forms.HiddenInput)
+
+    @staticmethod
+    def application_token(tournament, person):
+        if person is None:
+            return snapshot_token(tournament, None)
+        return snapshot_token(
+            person,
+            {
+                **{name: getattr(person, name) for name in DETAILS},
+                "status": person.status,
+                "first_name": person.first_name,
+                "last_name": person.last_name,
+                "preferred_roles": person.preferred_roles,
+                "referee_answers": person.referee_answers,
+                "availability": list(
+                    person.availability.order_by("pk").values_list("starts_at", "ends_at")
+                ),
+                "offers": offer_counts(person),
+                "qualifications": initial_values(person),
+            },
+        )
+
+    def check_application(self, tournament, user):
+        """Under the tournament lock, before replacing the volunteer's details."""
+        person = applicant_person(tournament, user)
+        self.stale = not posted_token_matches(self.application_token(tournament, person), self.data)
+        if self.stale:
+            self.add_error(None, "This application changed since you opened it.")
+        return not self.stale
 
     first_name = forms.CharField(
         max_length=100, error_messages={"required": "Enter your first name."}

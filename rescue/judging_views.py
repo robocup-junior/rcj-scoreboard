@@ -14,6 +14,7 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.generic import View
 
+from core.concurrency import posted_token_matches, token_for
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
 from core.people.service import JUDGE
 from core.roles import Cap
@@ -29,6 +30,7 @@ from rescue.run_writes import (
     plan_status,
     set_no_show,
 )
+from rescue.team_notes import judge_notes
 from rescue.views.guards import _require_rescue_stage
 
 
@@ -89,6 +91,8 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
         try:
             with transaction.atomic():
                 run = lock_run_for_judging(stage, self.kwargs["run_pk"])
+                if not posted_token_matches(token_for(run), request.POST, "version"):
+                    return self._conflict(request, stage, run)
                 blocks = [b for b in KIND.block(run) if b.blocked]
                 if blocks:
                     messages.error(request, f"Inspection: {block_message(blocks)}")
@@ -97,7 +101,26 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
                     return self._save_no_show(request, stage, run)
                 return self._score(request, stage, run)
         except JudgeRunLocked as locked:
+            if not posted_token_matches(token_for(locked.run), request.POST, "version"):
+                return self._conflict(request, stage, locked.run)
             return self._locked_response(request, stage, locked.run)
+
+    def _conflict(self, request, stage, run):
+        # The map itself may have changed. Keep the submitted log independent of the
+        # new layout rather than placing its marks on different tiles.
+        draft = request.POST
+        if "no_show" in draft:
+            values = {"Status": "No show"}
+        elif "judge_log_json" in draft:
+            values = {"Judge log": draft["judge_log_json"]}
+        else:
+            values = {key.title(): draft.get(key) for key in ("score", "minutes", "seconds")}
+        return render(
+            request,
+            "rescue/_judge_base.html",
+            self._run_context(stage, run, draft=values),
+            status=409,
+        )
 
     def _locked_response(self, request, stage, run):
         messages.error(request, "This run is locked and can no longer be judged.")
@@ -175,6 +198,7 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
             "can_edit_run": self.holds(Cap.RESULTS_ENTER),
             # A seated judge without the Runs page gets no Cancel link to it.
             "can_list": self.holds(Cap.SCHEDULE_VIEW),
+            "judge_notes": judge_notes(run),
             **KIND.panel(run, self.staff.caps(stage.league), next_url=self.request.path),
             **extra,
         }

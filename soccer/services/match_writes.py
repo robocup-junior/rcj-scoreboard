@@ -32,6 +32,8 @@ MATCH_RESULT_AUDIT_FIELDS = (
     "home_points",
     "away_points",
     "comment",
+    "comment_about_home",
+    "comment_about_away",
     "home_confirmed",
     "away_confirmed",
     "reported_by_id",
@@ -176,6 +178,8 @@ def cleared_payload(status=Match.Status.SCHEDULED, **overrides):
         "home_points": None,
         "away_points": None,
         "comment": "",
+        "comment_about_home": False,
+        "comment_about_away": False,
         "home_confirmed": False,
         "away_confirmed": False,
         "reported_by": None,
@@ -187,6 +191,16 @@ def cleared_payload(status=Match.Status.SCHEDULED, **overrides):
     }
 
 
+def comment_marks(match, comment, team_ids) -> dict:
+    """Payload fields marking which of the match's teams ``comment`` is about (#141). Ids of
+    other teams are ignored; an empty comment marks no team."""
+    ids = set(team_ids) if (comment or "").strip() else set()
+    return {
+        "comment_about_home": match.home_team_id is not None and match.home_team_id in ids,
+        "comment_about_away": match.away_team_id is not None and match.away_team_id in ids,
+    }
+
+
 def completion_payload(
     match,
     home_goals,
@@ -194,6 +208,7 @@ def completion_payload(
     comment,
     reporter,
     *,
+    comment_teams=(),
     home_confirmed=False,
     away_confirmed=False,
     home_points=None,
@@ -220,6 +235,7 @@ def completion_payload(
         away_confirmed=away_confirmed,
         reported_by=reporter,
         device_submitted_at=device_submitted_at,
+        **comment_marks(match, comment, comment_teams),
     )
     payload["reported_at"] = payload["updated_at"]
     return payload

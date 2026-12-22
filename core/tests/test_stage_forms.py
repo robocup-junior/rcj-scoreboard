@@ -215,7 +215,7 @@ def test_third_place_choice_is_locked_once_fixtures_exist():
     form = _form(SE, instance=stage, se_bracket_size=4)
     field = form.fields["third_place_match"]
     assert field.disabled
-    assert "unlock the team list" in field.help_text
+    assert "delete all matches of this stage" in field.help_text
     assert 'data-locked="true"' in str(form["third_place_match"])
     assert form.is_valid(), form.errors
     form.save()

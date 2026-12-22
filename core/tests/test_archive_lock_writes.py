@@ -28,6 +28,7 @@ from core.tests.archive_lock_helpers import (  # noqa: F401  (_fresh_rate_limits
 )
 from core.tests.factories import TeamFactory
 from tests.audit_guard import unlogged_writes
+from tests.helpers import stage_entry_tokens
 
 pytestmark = pytest.mark.django_db
 
@@ -114,6 +115,7 @@ def _seed_one_entry(world):
     with unlogged_writes("test data: unfrozen, unseeded entries"):
         StageEntry.objects.filter(stage=stage).update(frozen_at=None, seed=None, group=None)
     entries = list(stage.entries.order_by("pk"))
+    opened = stage_entry_tokens(entries)
     body = {
         "form-TOTAL_FORMS": str(len(entries)),
         "form-INITIAL_FORMS": str(len(entries)),
@@ -124,8 +126,7 @@ def _seed_one_entry(world):
         body[f"form-{i}-id"] = str(entry.pk)
         body[f"form-{i}-group"] = ""
         body[f"form-{i}-seed"] = "1" if i == 0 else ""
-        body[f"form-{i}-orig_group"] = ""
-        body[f"form-{i}-orig_seed"] = ""
+        body[f"form-{i}-token"] = opened[entry]
     return body
 
 
@@ -232,8 +233,6 @@ def test_a_valid_write_is_refused_when_archived_and_lands_when_live(name, settin
 # tested in test_notifications_follow.py and, for the contact form, by its LOCKED rule in
 # test_archive_lock.py.
 _OPEN_TO_VISITORS = {"tournament:team_follow", "tournament:contact"}
-# A page that is a form for its writer: an empty POST is a validation error, not a redirect.
-_FORM_PAGES: set[str] = set()
 
 
 _PUBLIC_WRITES = sorted(
@@ -248,9 +247,8 @@ _PUBLIC_WRITES = sorted(
 @pytest.mark.parametrize("name", _PUBLIC_WRITES)
 @pytest.mark.parametrize("public", [True, False], ids=["public", "private"])
 def test_a_public_write_keeps_its_403_when_archived(name, public, settings, tmp_path):
-    """A visitor (or a member) without the role gets the page's 403, archived or not; the
-    authorised writer gets 423 only when archived. Pages closed to the public answer a visitor
-    with a 404 before any of this, so a member without the role is the one refused there."""
+    """A visitor (or member) without the role gets 403, archived or not. Archiving locks
+    writes but an authorised caller can still print badges without changing any data."""
     settings.MEDIA_ROOT = tmp_path
     world = build_world(public)
     route = next(r for r in TOURNAMENT_ROUTES if r.name == name)
@@ -262,11 +260,25 @@ def test_a_public_write_keeps_its_403_when_archived(name, public, settings, tmp_
     )
     visitor = new_client("anon" if public and name in PUBLIC else member, world)
     writer = new_client("host", world)
+    printing = name == "tournament:team_badges_pdf"
+    data = {}
+    if printing:
+        data = {
+            "picks": f"t{world.team['soccer'].pk}",
+            "badge_width": "90",
+            "badge_height": "55",
+            "one_per_page": "on",
+        }
 
     for archived in (False, True):
         set_archived(world.tournament, archived)
         snapshot = Snapshot(tmp_path)
-        assert request(visitor, "post", url).status_code == 403
+        assert request(visitor, "post", url, data).status_code == 403
         assert snapshot.changes() == []
-        expected = 400 if name in _FORM_PAGES else 302
-        assert request(writer, "post", url).status_code == (423 if archived else expected)
+        response = request(writer, "post", url, data)
+        if printing:
+            assert response.status_code == 200
+            assert response["Content-Type"] == "application/pdf"
+            assert snapshot.changes() == []
+        else:
+            assert response.status_code == (423 if archived else 302)

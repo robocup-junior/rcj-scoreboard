@@ -19,7 +19,7 @@ class TournamentLockedPostMixin:
     def post(self, request, *args, **kwargs):
         with transaction.atomic():
             try:
-                lock_tournament(self.tournament.pk)
+                self.tournament = lock_tournament(self.tournament.pk)
             except TournamentArchived as exc:
                 return archived_response(request, exc.tournament)
             handler = getattr(self, "locked_post", None) or super().post

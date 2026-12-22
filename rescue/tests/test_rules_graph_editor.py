@@ -8,6 +8,7 @@ from unittest import mock
 import pytest
 from django.urls import reverse
 
+from core import archive
 from core.rule_graph import editor_forms, model
 from core.rule_graph.catalogue import NODE_TYPES, can_connect, ports_of
 from core.rule_graph.check import check
@@ -485,7 +486,8 @@ def test_the_second_of_two_library_saves_is_refused_as_stale(client, django_user
         post(client, url, first, "save", base_hash=opened_with).status_code == 302
     )  # the first lands
     refused = post(client, url, second, "save", base_hash=opened_with)  # opened before it
-    assert refused.status_code == 400 and "Someone else changed" in refused.content.decode()
+    assert refused.status_code == 409 and b"data-stale-reload" in refused.content
+    assert json.loads(refused.context["graph_text"])["name"] == "Second"
     row.refresh_from_db()
     assert row.definition["name"] == "First"
 
@@ -508,7 +510,7 @@ def test_a_library_save_compares_the_hash_on_the_row_it_locked(client, django_us
     ):
         resp = post(client, url, mine, "save", base_hash=opened_with)
     assert lock.called
-    assert resp.status_code == 400 and "Someone else changed" in resp.content.decode()
+    assert resp.status_code == 409 and resp.context["base_hash"] == opened_with
     row.refresh_from_db()
     assert row.definition["name"] == "Theirs"
 
@@ -630,7 +632,7 @@ def test_the_fast_connect_list_equals_what_can_connect_says_for_every_pair():
 
 def test_only_save_and_try_take_the_tournament_lock(client):
     _stage, _rule_set, url, graph = editor(client)
-    with mock.patch("core.archive_views.lock_tournament") as lock:
+    with mock.patch("core.archive_views.lock_tournament", wraps=archive.lock_tournament) as lock:
         for action, extra in (
             ("check", {}),
             ("node_form", {"node": "final"}),
@@ -657,10 +659,9 @@ def test_the_page_holds_the_stored_hash_and_a_save_after_another_editors_is_refu
     opened_with = content_hash(shown)
     for extra in ({"base_hash": opened_with}, {"base_hash": ""}):
         resp = post(client, url, mine, "save", **extra)
-        assert resp.status_code == 400
-        assert "Someone else changed this rule set since you opened it." in resp.content.decode()
+        assert resp.status_code == 409
     resp = client.post(url, {"action": "save", "graph": json.dumps(mine)})  # no field: refused too
-    assert resp.status_code == 400
+    assert resp.status_code == 409
     rule_set.refresh_from_db()
     assert model.node(rule_set.definition, "bonus")["settings"]["value"] == "7"
     assert post(client, url, mine, "save").status_code == 302  # reloaded: the new hash works
@@ -678,7 +679,7 @@ def test_a_save_after_try_is_still_refused_when_someone_else_saved_in_between(cl
     assert tried.status_code == 200 and tried.context["base_hash"] == opened_with
     assert f'name="base_hash" value="{opened_with}"' in tried.content.decode()
     refused = post(client, url, mine, "save", base_hash=tried.context["base_hash"])
-    assert refused.status_code == 400
+    assert refused.status_code == 409
     rule_set.refresh_from_db()
     assert model.node(rule_set.definition, "bonus")["settings"]["value"] == "7"
     broken = copy.deepcopy(mine)

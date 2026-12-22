@@ -68,6 +68,7 @@ WRITERS: dict[str, str] = {
     "core.ProofFile": "tournament:volunteer_accommodation",  # upload, Delete
     "core.ReminderRule": "tournament:calendar_reminders",
     "core.NotificationOptIn": "core:notify_manage",
+    "core.BackupRun": "core:backup_start",  # Back up now; the command fills in the run
     "core.NotificationRecipientState": "tournament:calendar_publish",  # planner baseline
     "core.NotifiedItemState": "tournament:calendar_publish",  # what each person was told
     "core.TeamFollow": "tournament:team_follow",
@@ -115,6 +116,7 @@ WRITERS: dict[str, str] = {
     "soccer.LeagueScheduleOverrides": "tournament:league_edit",
     "rescue.RescueLeagueConfig": "tournament:league_create",  # provisioning of a Rescue league
     "rescue.RescueTechnicalChallengeScore": "rescue:stage_technical_challenge",
+    "rescue.RunNoteReview": "rescue:stage_run_note_review",
     "rescue.RescueRunCounter": "rescue:stage_runs",  # saving the schedule assigns codes
     "rescue.RunPerson": "rescue:stage_run",  # the run page's Judge picker
     "rescue.RescuePublishedRound": "rescue:ranking_runs",
@@ -124,17 +126,18 @@ WRITERS: dict[str, str] = {
     "rescue.RescueStageRules": "rescue:stage_rules",
     "rescue.RescueJudgeScreen": "rescue:stage_judge_screen_data",  # the designer's Save
     "rescue.RunSignature": "rescue:stage_run_judge_sign",  # the judge's and the captain's signature
+    "rescue.RescueOverallOverride": "rescue:ranking_overall",
 }
 
 #: DBONLY.md (a), "Intended or bookkeeping (listed, not a problem)": no screen is wanted.
 #: ``core.ShortLink`` (also listed there) has a ``ModelForm``, so it needs no entry here.
 ADMIN_ONLY: dict[str, str] = {
-    "core.NotifierStatus": "single-row heartbeat of the notification sender; read on the notifications page",
+    "core.NotifierStatus": "single-row heartbeat of the notification sender; read on the notifications and Sending messages pages",
     "soccer.MatchCapabilityToken": "minted by the match page for the referee app; revoked from there",
     "core.JoinLink": "minted by JoinLink.create_for when a tournament is made; shown and rotated on the join settings page",
     "core.RoleAssignment": "given and taken through core.people.service (assign_role, assign_roles); shown on the volunteer pages",
     "core.RegionAdmin": "granted in Django admin by site admins (VA-09 a); a page is backlog NB-37",
-    "core.SiteSettings": "site admins switch archive deletion on in Django admin (owner, 2026-12-20, #753)",
+    "core.SiteSettings": "site admins switch archive deletion (owner, 2026-12-20, #753) and sending mail (#184) on in Django admin",
     "inspection.ChecklistVersion": "immutable snapshot written when an inspection is recorded; needs no screen of its own",
     "rescue.RescueRuleSetVersion": "immutable snapshot written when a run is scored; its rule set's editor is the screen",
 }

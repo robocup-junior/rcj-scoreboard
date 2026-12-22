@@ -1,6 +1,7 @@
 """The Rescue Ranking page: the Overall ranking through the league's graph (run stages, Technical
 Challenge, documents), the run counting, who may open it, and the archive lock."""
 
+import re
 from decimal import Decimal
 
 import pytest
@@ -86,8 +87,9 @@ def _weigh(league, weights):
     RankingSettings.objects.update_or_create(league=league, defaults={"scoring_graph": row})
 
 
-def test_main_and_documents_are_weighted_80_20_by_default(world):
-    _t, league, main, _challenge, a, b = world
+def test_main_and_documents_are_weighted_80_20_without_a_challenge(world):
+    _t, league, main, challenge, a, b = world
+    challenge.delete()
     _run(main, a, 100)
     _run(main, b, 50)
     _scored_document(league, "TDP", {a: 10, b: 5})
@@ -149,15 +151,15 @@ def test_a_team_without_runs_scores_zero_for_main_and_is_incomplete(world):
     fit_graph(league)
     rows = _rows(league)
     assert rows["B"].values[f"stage:{main.pk}"] == 0
-    assert rows["B"].incomplete == ["no runs in Main competition"]
+    assert rows["B"].incomplete == ["no runs in Main competition", "no Technical Challenge score"]
     assert rows["B"].total == Decimal(20)
 
 
 def test_a_part_without_weight_never_makes_a_team_incomplete(world):
-    _t, league, main, _challenge, a, _b = world
+    _t, league, main, challenge, a, _b = world
     _run(main, a, 100)
     _scored_document(league, "TDP", {a: 10})
-    fit_graph(league)
+    _weigh(league, {f"stage:{main.pk}": 80, f"stage:{challenge.pk}": 0, "documents": 20})
     # B has no runs, no document; the challenge weighs 0.
     assert _rows(league)["B"].incomplete == ["no runs in Main competition", "no scored document"]
     assert "no Technical Challenge score" not in _rows(league)["B"].incomplete
@@ -207,6 +209,33 @@ def test_the_runs_tab_sets_how_runs_count(client, world):
     assert response.status_code == 302
     config = RescueRankingConfig.objects.get(stage=main)
     assert (config.count_mode, config.best_n) == ("mean", 3)
+
+
+@pytest.mark.parametrize("saved_before", [False, True])
+def test_two_autosaves_of_a_runs_card_in_one_visit_both_save(client, world, saved_before):
+    """The card's token is prefixed; the first answer hands back the one the second save needs."""
+    tournament, league, main, _challenge, _a, _b = world
+    client.force_login(_staff(tournament, "rescue.committee"))
+    if saved_before:
+        RescueRankingConfig.objects.create(stage=main, count_mode="sum", best_n=2)
+    url = _url(tournament, "rescue:ranking_runs")
+    name = f"stage-{main.pk}-token"
+    [token] = re.findall(rf'name="{name}" value="([^"]*)"', client.get(url).content.decode())
+    post = {"action": "save_runs", "league": league.pk, "stage": main.pk}
+    for best_n in ("3", "4"):
+        response = client.post(
+            url,
+            {
+                **post,
+                f"stage-{main.pk}-count_mode": "sum",
+                f"stage-{main.pk}-best_n": best_n,
+                name: token,
+            },
+            HTTP_ACCEPT="application/json",
+        )
+        assert response.status_code == 200, response.content
+        token = response.json()["tokens"][name]
+    assert RescueRankingConfig.objects.get(stage=main).best_n == 4
 
 
 @pytest.mark.parametrize("name", ["rescue:ranking_runs", "rescue:ranking_documents"])
@@ -293,7 +322,8 @@ def test_a_tie_goes_to_the_higher_run_part_then_the_shorter_run_time(world):
     _t, league, main, _challenge, a, b = world
     c = TeamFactory(league=league, name="C")
     _main_only(league, main)
-    # The stage sums its runs (the default): every team totals 100. Run part: the mean share of
+    RescueRankingConfig.objects.create(stage=main, count_mode="sum", best_n=20)
+    # The stage sums its runs: every team totals 100. Run part: the mean share of
     # each run's best in its group; A 1.0 in g1, B 0.5 and 0.5 in g2, C 1.0 in g2.
     RescueRunFactory(
         stage=main,

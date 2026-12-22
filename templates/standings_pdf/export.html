@@ -34,7 +34,7 @@
         <noscript>Turn on JavaScript to place the table on your PDF.</noscript>
         <form data-pdf-form method="post" enctype="multipart/form-data" hidden>
           {% csrf_token %}
-          {% if saved %}<input type="hidden" name="digest" value="{{ saved.digest }}">{% endif %}
+          <input type="hidden" name="token" value="{{ token }}">
           {% include "standings_pdf/_placement.html" with area="Table area" hint="Leave space for the heading inside the box." %}
           <div role="status" class="form-text" data-pdf-status></div>
         </form>

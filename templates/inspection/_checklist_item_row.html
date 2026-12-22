@@ -3,6 +3,7 @@
   <td>
     {{ form.pk }}{{ form.position }}<span hidden>{{ form.DELETE }}</span>
     {{ form.label }}
+    {% if form.item.pending_review %}<span class="pill warn" data-pending-review title="A shipped default that has not been reviewed yet">Pending review</span>{% endif %}
     {% for error in form.label.errors %}<div class="text-danger small" role="alert">{{ error }}</div>{% endfor %}
     {% for error in form.non_field_errors %}<div class="text-danger small" role="alert">{{ error }}</div>{% endfor %}
   </td>

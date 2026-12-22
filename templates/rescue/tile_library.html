@@ -12,7 +12,7 @@
     <button type="submit" class="btn btn-outline-secondary btn-field">Load the bundled tiles</button>
   </form>
   <a class="btn btn-outline-secondary btn-field" href="{{ pdf_url }}">Export tile set (PDF)</a>
-  <p class="muted mt-3 mb-0">"Load the bundled tiles" adds the committee's tiles that ship with the app, labelled with the names of the bundled Line rule sets, and brings in a newer version of one when the app ships it. A tile you edited is never overwritten, and tiles you copied or drew are never touched; labels you set stay. "New drawing" opens the tile editor; a drawn tile can be edited and copied, a shipped picture only has its name, labels and links changed. Tick tiles to add a label to several at once or take one off. "Export tile set (PDF)" prints the tiles shown (with the filters below applied), each drawn to scale (1:5) with its name under it.</p>
+  <p class="muted mt-3 mb-0">"Load the bundled tiles" adds the committee's tiles that ship with the app, labelled with the names of the bundled Line rule sets, and brings in a newer version of one when the app ships it. A tile you edited is never overwritten, and tiles you copied or drew are never touched; labels you set stay. "New drawing" opens the tile editor; a tile can be edited and copied. Tick tiles to add a label to several at once or take one off. "Export tile set (PDF)" prints the tiles shown (with the filters below applied), each drawn to scale (1:5) with its name under it.</p>
 {% endcard %}
 
 {% include "_saved_filter_bar.html" with controls="rescue/_tile_filter_controls.html" live=1 %}
@@ -28,7 +28,7 @@
         {% with d=row.design %}
         <tr data-design="{{ d.pk }}">
           <td><input type="checkbox" name="tiles" value="{{ d.pk }}" form="tiles-bulk" aria-label="Tick {{ d.name }}"></td>
-          <td style="width:5rem">{% if d.kind == "picture" %}{% with path=image_url|add:d.image %}<img src="{% static path %}" alt="" width="64" height="64" loading="lazy">{% endwith %}{% else %}<span class="d-inline-block" style="width:64px;height:64px">{{ row.svg }}</span>{% endif %}</td>
+          <td style="width:5rem"><span class="d-inline-block" style="width:64px;height:64px">{{ row.svg }}</span></td>
           <td>{{ d.name }}{% if d.builtin %} <span class="muted">(ships with the app)</span>{% endif %}</td>
           <td>{{ d.get_kind_display }}</td>
           <td>{{ d.get_role_display }}</td>

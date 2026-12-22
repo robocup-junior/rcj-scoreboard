@@ -18,7 +18,6 @@
   const P = E.place;
   const PlacementError = D.PlacementError;
   const MAX_COUNT = 99;
-  const MIDDLE = 150;
   const MAX_ROTATION = 270;
 
   function tileAt(doc, tile) {
@@ -37,15 +36,8 @@
 
   // --- designs --------------------------------------------------------------------------------
 
-  const SIDE_ORDER = { north: 0, east: 1, south: 2, west: 3 };
-
-  function byPoint(a, b) {
-    return SIDE_ORDER[a.side] - SIDE_ORDER[b.side] || a.at - b.at;
-  }
-
   // A design as the document keeps it (rescue.maps.format.canonical_design): the server has worked
-  // `edges` and `routes` out of a drawing's shapes; a picture's are the middles of the sides its
-  // `paths` use.
+  // `edges` and `routes` out of the shapes.
   // A shape with the colour (black, a marker's green) and width (an area's outline: none) the server
   // fills in.
   function canonicalShape(s) {
@@ -55,25 +47,13 @@
 
   function canonicalDesign(design) {
     const shapes = (design.shapes || []).map(canonicalShape);
-    const kind = design.kind || (shapes.length ? "drawing" : "picture");
     const paths = {};
     Object.keys(design.paths || {}).sort().forEach((k) => { paths[k] = design.paths[k]; });
-    let edges = design.edges;
-    let routes = design.routes;
-    if (kind === "picture") {
-      const sides = new Set();
-      Object.keys(paths).forEach((a) => { sides.add(a); sides.add(paths[a]); });
-      edges = Array.from(sides).map((side) => ({ side, at: MIDDLE })).sort(byPoint);
-      routes = Object.keys(paths)
-        .map((a) => ({ enter: { side: a, at: MIDDLE }, exit: { side: paths[a], at: MIDDLE } }))
-        .sort((r, s) => byPoint(r.enter, s.enter) || byPoint(r.exit, s.exit));
-    }
     const links = (design.links || []).filter((l) => l.count);
-    const out = {
-      name: design.name || "", kind, role: design.role || "normal", image: design.image || "", shapes,
-      edges: edges || [], routes: routes || [], links, paths, source: design.source || "",
+    return {
+      name: design.name || "", kind: "drawing", role: design.role || "normal", shapes,
+      edges: design.edges || [], routes: design.routes || [], links, paths, source: design.source || "",
     };
-    return out;
   }
 
   function pruneDesigns(doc) {

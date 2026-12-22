@@ -64,9 +64,8 @@
 {% endif %}
 
 {% include "_error_summary.html" %}
-{% if form.stale_details %}
+{% if form.stale %}
   <div class="alert alert-warning" role="status">
-    <p class="mb-1"><a class="alert-link" href="{{ request.path }}" data-stale-reload>Show the current details</a> (a fresh page: reloading this one would send the same save again).</p>
     {% if form.stale_changes %}
       <p class="mb-1">Values on this page that differ from what is stored now (some may be what you left as it was):</p>
       <ul class="mb-0">{% for label, value in form.stale_changes %}<li>{{ label }}: {{ value|default:"(empty)" }}</li>{% endfor %}</ul>
@@ -78,7 +77,7 @@
 <form method="post" id="person-form" novalidate>
   {% csrf_token %}
   {% include "_next_field.html" %}
-  {% if object.pk %}<input type="hidden" name="shown_wishes" value="{{ shown.wishes }}"><input type="hidden" name="shown_answers" value="{{ shown.answers }}"><input type="hidden" name="shown_note" value="{{ shown.note }}"><input type="hidden" name="shown_details" value="{{ shown.details }}">{% endif %}
+  {% if object.pk %}<input type="hidden" name="shown_wishes" value="{{ shown.wishes }}"><input type="hidden" name="shown_answers" value="{{ shown.answers }}"><input type="hidden" name="shown_note" value="{{ shown.note }}">{{ form.token }}{{ referee_form.token }}{% endif %}
   <input type="hidden" name="shown_roles" value="">{% for token in form.shown_roles %}<input type="hidden" name="shown_roles" value="{{ token }}">{% endfor %}
 
   {% card title="Roles" id="roles" %}

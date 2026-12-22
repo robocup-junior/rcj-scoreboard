@@ -24,6 +24,7 @@
               <details><summary class="small">{% if row.gameplay_reason %}Change or reset{% else %}Override{% endif %}</summary>
                 <form method="post" action="{% url 'soccer:award_ranking_gameplay_override' slug=tournament.slug abbrev=card.league.abbrev %}" class="d-flex flex-wrap gap-1">
                   {% csrf_token %}<input type="hidden" name="team" value="{{ row.team.pk }}"><input type="hidden" name="next" value="{{ request.get_full_path }}">
+                  <input type="hidden" name="token" value="{{ row.gameplay_token }}">
                   <input type="number" step="any" min="0" name="points" aria-label="Gameplay points for {{ row.team.name }}" value="{{ row.gameplay|floatformat:'-2u' }}" required>
                   <input type="text" name="reason" maxlength="200" placeholder="Reason (required)" aria-label="Reason" value="{{ row.gameplay_reason }}" required>
                   <button class="btn btn-sm" type="submit" name="action" value="set">Override</button>

@@ -15,12 +15,18 @@ the graph runs as usual.
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 
+from core.concurrency import snapshot_token
 from core.models import League, Team
 from core.rule_graph.evaluate import evaluate_scores
 from core.rule_graph.nodes import decimal_or_zero
 from documents.graphs import overall
 from documents.graphs.parts import INTERVIEW
 from soccer.models import AwardScore
+
+
+def override_token(team, tournament, key):
+    stored = (tournament.award_scoring or {}).get(key) or {}
+    return snapshot_token(team, {key: stored.get(str(team.pk))})
 
 
 def overrides_for(tournament) -> dict[int, dict]:
@@ -115,6 +121,8 @@ class AwardRow:
     #: The interview points computed from the interviewers' scores (``None``: none, or the
     #: league's interview does not count); a hand-entered interview score overrides them.
     computed_interview: Decimal | None = None
+
+    gameplay_token: str = ""
 
     @property
     def overridden(self) -> bool:

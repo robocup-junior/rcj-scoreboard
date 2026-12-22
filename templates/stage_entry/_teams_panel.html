@@ -1,6 +1,6 @@
 <div class="panel">
   {% if bulk_formset %}
-    {% include "_error_summary.html" with summary_errors=bulk_errors %}
+    {% include "_error_summary.html" with summary_errors=bulk_errors stale=bulk_stale %}
     <form id="bulk-form" method="post"
           action="{% url 'tournament:entry_bulk_update' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}"
           style="margin:0">
@@ -45,7 +45,7 @@
               </td>
               {% if entry.bulk_form %}
                 <td style="text-align:right">
-                  {{ entry.bulk_form.id }}{{ entry.bulk_form.orig_group }}{{ entry.bulk_form.orig_seed }}
+                  {{ entry.bulk_form.id }}{{ entry.bulk_form.token }}
                   {{ entry.bulk_form.group }}
                   {% include "stage_entry/_bulk_field_errors.html" with bf=entry.bulk_form.group %}
                 </td>

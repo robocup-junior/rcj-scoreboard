@@ -3,11 +3,13 @@
 from django.contrib import messages
 from django.db import transaction
 from django.db.models import Max
-from django.shortcuts import redirect
+from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.views.generic import TemplateView, View
 from django.views.generic.edit import CreateView
 
 from core.archive import lock_tournament
+from core.archive_views import TournamentLockedPostMixin
 from core.mixins import (
     CapabilityRequiredMixin,
     LeagueScopedMixin,
@@ -75,26 +77,32 @@ class RescueStageLandingView(PublicOrMemberMixin, StageScopedMixin, TemplateView
         return ctx
 
 
-class RescueStageStatusView(CapabilityRequiredMixin, StageScopedMixin, View):
+class RescueStageStatusView(
+    TournamentLockedPostMixin, CapabilityRequiredMixin, StageScopedMixin, View
+):
     """Set a Rescue stage's status (Draft, Open, Complete) from its stage page (hosts and the
     rescue committee). The change is audited like any other ``Stage`` save."""
 
     required_caps = Cap.LEAGUE_CONFIGURE
 
-    def post(self, request, *args, **kwargs):
+    def locked_post(self, request, *args, **kwargs):
         stage = _require_rescue_stage(self.stage)
         form = RescueStageStatusForm(request.POST, instance=stage)
+        latest = reverse(
+            "rescue:stage",
+            kwargs={"slug": self.tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk},
+        )
         if form.is_valid():
-            with transaction.atomic():
-                lock_tournament(self.tournament.pk)  # re-checks the archive (#213)
-                if form.has_changed():
-                    stage.save(update_fields=["status"])
+            if form.has_changed():
+                stage.save(update_fields=["status"])
             messages.success(request, f"Status: {stage.get_status_display()}.")
+        elif form.stale:
+            return render(
+                request, "crud/conflict.html", {"form": form, "latest_url": latest}, status=409
+            )
         else:
             messages.error(request, "Pick Draft, Open or Complete.")
-        return redirect(
-            "rescue:stage", slug=self.tournament.slug, abbrev=stage.league.abbrev, pk=stage.pk
-        )
+        return redirect(latest)
 
 
 class RescueStageCreateView(

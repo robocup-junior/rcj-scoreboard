@@ -17,7 +17,6 @@ from django.utils import timezone
 from core.calendar.hours import tournament_days
 from core.models import JoinLink
 from core.people.applications import wishes_changed
-from core.people.availability import day_picks
 from core.people.models import Person
 from core.people.referee_answers import keep_decided
 from core.people.service import assign_role, give_role, referee_role, take_role
@@ -173,31 +172,6 @@ def test_a_resend_while_the_page_was_open_stays_pending_after_the_save(
     assert volunteer.application_decided["wishes"] == [RESCUE_JUDGE]  # nobody has read them
     assert note_unread(volunteer)
     assert [w["role_name"] for w in volunteer.preferred_roles][-1] == "Runner"  # not written over
-
-
-def test_a_page_opened_before_a_resend_never_writes_the_old_details_and_days_back(
-    host_client, tour, volunteer
-):
-    page = opened_page(
-        host_client, tour, volunteer
-    )  # the decider's page, built before the volunteer re-sends
-    day = tournament_days(tour)[1]
-    _apply(
-        volunteer,
-        details={"gender": "male", "tshirt_size": "l", "languages": "English, German"},
-        availability={day: None},
-    )
-
-    response = host_client.post(person_url(tour, volunteer), page)
-
-    assert response.status_code == 400
-    assert "changed while you had this page open" in response.content.decode()
-    volunteer.refresh_from_db()
-    assert (volunteer.gender, volunteer.tshirt_size) == ("male", "l")
-    assert volunteer.languages == "English, German"
-    assert day in day_picks(volunteer)
-    # The reloaded page saves.
-    assert post_person_page(host_client, tour, volunteer).status_code == 302
 
 
 def test_marking_a_note_read_that_changed_since_the_page_was_shown_does_nothing(

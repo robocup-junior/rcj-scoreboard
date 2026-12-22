@@ -12,14 +12,12 @@ of, **unless the admin edited them** (the row's content no longer hashes to what
 tile is kept as it is. Labels (what the library and a stage's Tile set tab filter by) are never part of
 that content and never reset; a new bundled tile gets the names of the bundled Line rule sets.
 
-A file entry with ``shapes`` is a drawing (the picture it was traced from stays as ``image``, with its
-``paths`` and the measured ``iou``, as the record of the conversion by the script in git history (commit da71a4ebe));
-an entry without is a picture.
+Every file entry is a drawing (its ``shapes``); ``paths`` and the measured ``iou`` stay as the record of the
+conversion by the script in git history (commit da71a4ebe).
 """
 
 import hashlib
 import json
-import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -33,10 +31,11 @@ from rescue.rules import library as rule_library
 from rescue.rules.models import RescueRuleSet
 
 BUNDLED = Path(__file__).with_name("rcj-line-tiles.json")
-PICTURES = "images/rescue/line/tiles/"
-PICTURE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*\.png$")
 #: What "edited" looks at: the fields the editor changes (never the tags, never what is derived).
-CONTENT = ("name", "kind", "role", "image", "shapes", "links", "paths")
+CONTENT = ("name", "kind", "role", "shapes", "links")
+#: Fields a tile once had that the hash still counts, as these values: a tile's hash is stored (its
+#: ``bundled_hash``, a stage copy's ``source_hash``), so it must not change.
+_HASHED_ONCE = {"image": "", "paths": {}}
 
 
 def library_rows():
@@ -45,21 +44,15 @@ def library_rows():
 
 
 def check(design: RescueTileDesign) -> None:
-    """Raise ``ValidationError`` when ``design`` is not a picture design with a picture or a drawing
-    design with valid shapes, its links are not whole numbers, or the drawing breaks a rule of
-    :func:`connections.check_design`. Writes the derived ``edges`` (and, for a drawing, no ``paths``)."""
+    """Raise ``ValidationError`` when ``design`` has no valid shapes, its links are not whole numbers,
+    or the drawing breaks a rule of :func:`connections.check_design`. Writes the derived ``edges``
+    (and no ``paths``)."""
     try:
         design.links = sets.canonical_links(design.links)
-        if design.kind == RescueTileDesign.Kind.PICTURE:
-            if not PICTURE_NAME.match(design.image):
-                raise ValidationError("A picture design names a .png file of the tile pictures.")
-            design.shapes = []
-        elif design.kind == RescueTileDesign.Kind.DRAWING:
-            design.image = ""
-            design.paths = {}
-            design.shapes = drawing.canonical_shapes(design.shapes)
-            if problems := connections.check_design(design):
-                raise ValidationError(problems)
+        design.paths = {}
+        design.shapes = drawing.canonical_shapes(design.shapes)
+        if problems := connections.check_design(design):
+            raise ValidationError(problems)
         design.edges = connections.design_edges(design)
     except (sets.LinksError, drawing.DrawingError) as error:
         raise ValidationError(str(error)) from error
@@ -96,13 +89,11 @@ def content_hash(content: dict) -> str:
     """The hash of a tile's content (:data:`CONTENT`), the same for a shipped entry and a row that
     holds it: shapes and links are canonicalized first, so saving a tile unchanged in the editor does
     not make it "edited"."""
-    drawn = content["kind"] == RescueTileDesign.Kind.DRAWING
     canonical = {
         **{f: content[f] for f in CONTENT},
-        "shapes": drawing.canonical_shapes(content["shapes"]) if drawn else [],
+        **_HASHED_ONCE,
+        "shapes": drawing.canonical_shapes(content["shapes"]),
         "links": sets.canonical_links(content["links"]),
-        "paths": {} if drawn else content["paths"],
-        "image": "" if drawn else content["image"],
     }
     return hashlib.sha256(json.dumps(canonical, sort_keys=True).encode()).hexdigest()
 
@@ -154,15 +145,12 @@ def load_bundled() -> Loaded:
     names = {n.lower() for n in library_rows().values_list("name", flat=True)}
     result = Loaded()
     for entry in data["tiles"]:
-        drawn = "shapes" in entry
         fields = {
             "name": entry["name"],
-            "kind": RescueTileDesign.Kind.DRAWING if drawn else RescueTileDesign.Kind.PICTURE,
+            "kind": RescueTileDesign.Kind.DRAWING,
             "role": entry.get("role", RescueTileDesign.Role.NORMAL),
-            "image": "" if drawn else entry["image"],
             "links": entry["links"],
-            "paths": {} if drawn else entry["paths"],
-            "shapes": drawing.canonical_shapes(entry["shapes"]) if drawn else [],
+            "shapes": drawing.canonical_shapes(entry["shapes"]),
         }
         row = rows.get(entry["id"])
         if row is not None and row.bundled_version >= entry["version"]:
@@ -209,8 +197,7 @@ def relabel(designs, label: str, *, add: bool) -> int:
 def copy_of(design: RescueTileDesign, siblings, **where) -> RescueTileDesign:
     """A new drawing design "Copy of <name>" with the links, role, labels and shapes of ``design``,
     named freely among ``siblings`` (the tiles of the library or stage it goes to; ``where`` says
-    which: ``stage=...``); a picture cannot become shapes, so a copy of a picture design starts blank."""
-    is_drawing = design.kind == RescueTileDesign.Kind.DRAWING
+    which: ``stage=...``)."""
     return RescueTileDesign.objects.create(
         name=library_copy_name(
             siblings.values_list("name", flat=True),
@@ -218,9 +205,9 @@ def copy_of(design: RescueTileDesign, siblings, **where) -> RescueTileDesign:
             RescueTileDesign._meta.get_field("name").max_length,
         ),
         kind=RescueTileDesign.Kind.DRAWING,
-        role=design.role if is_drawing else RescueTileDesign.Role.NORMAL,
-        shapes=design.shapes if is_drawing else drawing.EMPTY,
-        edges=design.edges if is_drawing else [],
+        role=design.role,
+        shapes=design.shapes,
+        edges=design.edges,
         links=design.links,
         labels=design.labels,
         **where,

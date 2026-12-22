@@ -15,7 +15,7 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 
 from core.activity.audit import audit_context
-from core.mail.volunteer_texts import notify_grant
+from core.mail.volunteer_texts import address, notify_grant
 from core.people.builtin_roles import ensure_builtin_roles
 from core.people.models import Role
 from core.people.qualification_service import ensure_builtin_qualifications
@@ -248,10 +248,10 @@ def grant_default_roles(
         with audit_context(additional_data={"reason": reason}) if reason else nullcontext():
             newly = [role for role in roles if give_role(person, role, by=granted_by)[1]]
     mailed = [*given, *newly] if newly or mail_given_alone else []
-    recipient = person.user if person.user_id is not None else person
-    if mailed and request is not None and recipient.email:
+    # To their account, else their own address (``address``); the mail names the volunteer.
+    if mailed and request is not None and address(person):
         mail = (
-            recipient,
+            person,
             tournament,
             mailed,
         )

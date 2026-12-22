@@ -128,6 +128,11 @@ urlpatterns = [
         name="map_tiles",
     ),
     path(
+        "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/tiles/pdf/",
+        tile_views.StageTilesPdfView.as_view(),
+        name="map_tiles_pdf",
+    ),
+    path(
         "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/tiles/new/",
         tile_views.StageTileEditView.as_view(),
         name="map_tile_new",
@@ -151,6 +156,11 @@ urlpatterns = [
         "leagues/<str:abbrev>/stages/<int:pk>/rescue/runs/<int:run_pk>/edit/",
         run_views.RescueRunEditView.as_view(),
         name="stage_run_edit",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/rescue/runs/<int:run_pk>/review-note/",
+        run_views.RunNoteReviewView.as_view(),
+        name="stage_run_note_review",
     ),
     path(
         "leagues/<str:abbrev>/stages/<int:pk>/rescue/ranking/",

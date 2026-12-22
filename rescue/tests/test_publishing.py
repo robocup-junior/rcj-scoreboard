@@ -8,11 +8,14 @@ from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE
-from rescue.models import RescueRun
+from rescue.models import RescueRankingConfig, RescueRun
 from rescue.ranking import compute_ranking
 from rescue.tests.factories import RescueRoundFactory, RescueRunFactory
 
 pytestmark = pytest.mark.django_db
+
+#: The points of the counting runs, as the Runs tab saves them in `_publish_rounds`.
+_SUM = RescueRankingConfig(count_mode="sum", best_n=20)
 
 
 @pytest.fixture
@@ -96,7 +99,7 @@ def test_rerun_rule_decides_which_run_of_a_round_shows_and_counts(client, client
     )
 
     assert ">60<" in _standings(client, world) and ">100<" not in _standings(client, world)
-    assert compute_ranking(world["stage"])[0][0].final_score == 60
+    assert compute_ranking(world["stage"], config=_SUM)[0][0].final_score == 60
 
 
 def test_normalized_display_shows_the_share_of_the_groups_best_run(client, client_for, world):
@@ -165,5 +168,5 @@ def test_each_stage_publishes_and_ranks_its_own_rounds(client, client_for, world
     html = _standings(client, world)
     assert ">40<" in html and ">99<" not in html
     # One counting run per (team, round): the stages' two R1 rounds never merge.
-    assert compute_ranking(world["stage"])[0][0].final_score == 70
-    assert compute_ranking(final)[0][0].final_score == 99
+    assert compute_ranking(world["stage"], config=_SUM)[0][0].final_score == 70
+    assert compute_ranking(final, config=_SUM)[0][0].final_score == 99
