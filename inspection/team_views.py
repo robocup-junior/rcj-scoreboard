@@ -100,7 +100,7 @@ def slot_blocks(robot, slots, day=None):
     """The robot's photos by slot: one block per slot of ``slots`` (with ``missing`` set for a
     required slot that has no photo of ``day``) and the rest (the "Other photos", also the
     photos of a slot the checklist no longer has). Every photo carries its ``number``: its place
-    among the robot's photos in upload order, the first one 1 (``photo_number``)."""
+    among the robot's photos in upload order, the first one 1 (as ``numbered`` gives it)."""
     photos = list(robot.photos.order_by("-created_at", "-pk"))
     for index, photo in enumerate(photos):
         photo.number = len(photos) - index
@@ -116,14 +116,6 @@ def slot_blocks(robot, slots, day=None):
             }
         )
     return blocks, photo_context([p for p in photos if p.slot not in keys])
-
-
-def photo_number(photo) -> int:
-    """The robot photo's place among its robot's photos in upload order, as ``slot_blocks``
-    numbers them."""
-    return photo.robot.photos.filter(
-        Q(created_at__lt=photo.created_at) | Q(created_at=photo.created_at, pk__lte=photo.pk)
-    ).count()
 
 
 def numbered(photos, robot):
@@ -631,6 +623,17 @@ class PhotoUploadView(_TeamMixin, View):
     """Add a photo of a robot (``robot`` = its number) or, without one, of the team. ``fetch``
     callers get JSON, others a redirect back."""
 
+    def shown_label(self, slot, occasion, raw_point, recorded):
+        """The label the form showed for ``slot``. A point's or occasion's form lists its point's
+        checklist as it is now, and two checklists may label one key differently; a stale form
+        may still send a slot only the ``recorded`` plan (``plan_of``) asks for. ``post`` has
+        checked that one of the plans asks for ``slot``."""
+        point = self.recording_point(occasion, raw_point) if occasion or raw_point else None
+        shown = point.checklist.photo_slots if point else ()
+        return next(
+            s["label"] for s in (*shown, *recorded.slots, *self.plan.slots) if s["key"] == slot
+        )
+
     def fail(self, message, robot=None):
         if _wants_json(self.request):
             return JsonResponse({"ok": False, "error": message}, status=400)
@@ -670,23 +673,6 @@ class PhotoUploadView(_TeamMixin, View):
             is_other = photo.slot == Photo.SLOT_OTHER
             if not is_other and photo.slot not in asked and photo.slot not in self.plan.keys:
                 return self.fail("that photo is not asked for on this team's checklists.", robot)
-            # The label the page showed: a point's or occasion's form lists its point's
-            # checklist as it is now, and two checklists may label one key differently.
-            form_point = (
-                self.recording_point(occasion, request.POST.get("point"))
-                if occasion or point is not None
-                else None
-            )
-            # A stale form may still send a slot only the recorded version asks for.
-            shown = form_point.checklist.photo_slots if form_point else ()
-            slot_label = next(
-                (
-                    s["label"]
-                    for s in (*shown, *asked_plan.slots, *self.plan.slots)
-                    if s["key"] == photo.slot
-                ),
-                "",
-            )
             photo.robot = robot
             photo.inspection = recorded if is_other or photo.slot in asked else None
         else:
@@ -698,13 +684,14 @@ class PhotoUploadView(_TeamMixin, View):
             if robot is not None:
                 Robot.objects.select_for_update().filter(pk=robot.pk).first()
             photo.save()
-            number = photo_number(photo) if robot is not None else None
+            number = numbered([photo], robot)[0].number if robot is not None else None
         if robot is None:
             saved = "Team photo saved"
         elif is_other:
             saved = f"Photo {number} saved"
         else:
-            saved = f"{slot_label} photo saved"
+            label = self.shown_label(photo.slot, occasion, request.POST.get("point"), asked_plan)
+            saved = f"{label} photo saved"
         reduced = (
             f" (a reduced copy: the original was over {ROBOT_PHOTO_MAX_BYTES // (1024 * 1024)} MB)"
             if request.POST.get("reduced")
