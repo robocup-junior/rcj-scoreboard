@@ -190,8 +190,11 @@ def _copy_field_types(source, target, report) -> None:
 def _copy_leagues(source, target, report) -> dict:
     leagues = {}
     for league in source.leagues.order_by("order", "id"):
-        values = _values(league, skip={"tournament"})
-        values.pop("tournament_id", None)
+        # The published final ranking is a result of the source: its places name the source's teams.
+        values = _values(
+            league,
+            skip={"tournament", "final_ranking_published_at", "final_ranking_published_places"},
+        )
         copy = League.objects.create(tournament=target, **values)
         leagues[league.pk] = copy
         report.add("leagues")
