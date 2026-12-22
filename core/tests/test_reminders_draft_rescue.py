@@ -35,7 +35,9 @@ def line(tournament):
     return {"league": league, "teams": teams, "opened": opened, "drafts": drafts}
 
 
-def test_the_setup_step_counts_runs_of_draft_stages_and_marks_them(host_client, tournament, line):
+def test_the_setup_step_and_the_calendar_panel_count_runs_of_draft_stages_and_mark_them(
+    host_client, tournament, line
+):
     url = reverse("tournament:setup_reminders", kwargs={"slug": tournament.slug})
     league = host_client.get(
         url, {"category": "match", "level": f"l:teams:{line['league'].pk}"}
@@ -47,8 +49,7 @@ def test_the_setup_step_counts_runs_of_draft_stages_and_marks_them(host_client, 
     opened = host_client.get(url, {"category": "match", "level": f"t:{line['teams'][0].pk}"}).json()
     assert opened["line"].endswith("(1)") and opened["draft"] == 0
 
-
-def test_the_calendar_panel_counts_and_marks_runs_of_draft_stages(host_client, tournament, line):
+    # the calendar panel
     draft, opened = line["drafts"][0], line["opened"]
     data = host_client.get(
         reverse("tournament:calendar_reminders", kwargs={"slug": tournament.slug}),

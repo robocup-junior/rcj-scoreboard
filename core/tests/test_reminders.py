@@ -192,10 +192,39 @@ def _befores(entries):
     return [e["before"] for e in entries if "before" in e]
 
 
+def _team_url(tournament, team):
+    return _url("team_reminders", tournament, abbrev=team.league.abbrev, pk=team.pk)
+
+
+def _team_rule(team):
+    return ReminderRule.objects.filter(team=team, category="match").first()
+
+
+def _team_page(host_client, tournament, team):
+    return host_client.get(_url("team_edit", tournament, abbrev=team.league.abbrev, pk=team.pk))
+
+
 @pytest.mark.django_db
-def test_the_host_saves_several_reminders_and_a_minimum(host_client, tournament):
+def test_the_hosts_editor_shows_suggestions_saves_refuses_and_resets(host_client, tournament):
+    # until saved the page shows the suggested reminders, and the reset button says nothing is saved
+    settings = _url("notification_settings", tournament)
+    response = host_client.get(settings)
+    html = response.content.decode()
+    assert "Nothing is saved yet" in html and response.context["reminders_unset"]
+    assert "nothing is saved yet, so only what you have typed" in html
+    # Match first, then the other categories; the panel reads the suggested rows until saved.
+    labels = [label for _key, label in response.context["reminder_categories"]]
+    assert labels[0] == "Match" and "Lunch" in labels
+    api = _url("setup_reminders", tournament)
+    data = host_client.get(api, {"category": "briefing", "level": "everyone"}).json()
+    assert data["rows"] == [1440, 360, 15]
+    assert host_client.get(api, {"category": "shift"}).json()["rows"] == [12]
+    assert not NotificationSettings.objects.filter(tournament=tournament).exists()
+
+    # several reminders and a minimum; saving never switches notifications on
+    save = _url("notification_reminders", tournament)
     response = host_client.post(
-        _url("notification_reminders", tournament),
+        save,
         {
             "offsets_match__value": ["20", "10"],
             "offsets_match__unit": ["minutes", "minutes"],
@@ -209,142 +238,20 @@ def test_the_host_saves_several_reminders_and_a_minimum(host_client, tournament)
     assert _befores(_top(tournament, "match").reminders) == [20, 10]
     assert _befores(_top(tournament, "match").minimum) == [5]
     assert _top(tournament, "briefing").reminders == []
-    conf = NotificationSettings.objects.get(tournament=tournament)
-    assert not conf.enabled  # saving reminders never switches notifications on
+    assert not NotificationSettings.objects.get(tournament=tournament).enabled
 
-
-@pytest.mark.django_db
-def test_a_bad_row_saves_nothing(host_client, tournament):
-    NotificationSettings.objects.create(tournament=tournament)
-    _set_top(tournament, "match", [15])
-    host_client.post(
-        _url("notification_reminders", tournament),
-        {"offsets_match__value": ["soon"], "offsets_match__unit": ["minutes"]},
-    )
-    assert _befores(_top(tournament, "match").reminders) == [15]
-
-
-@pytest.mark.django_db
-def test_back_to_the_defaults(host_client, tournament):
-    NotificationSettings.objects.create(tournament=tournament)
-    settings = _url("notification_settings", tournament)
-    reset = _url("notification_reminders", tournament)
-    old = host_client.get(settings).context["reminder_reset_token"]
-    _set_top(tournament, "match", [40])
-    assert host_client.post(reset, {"action": "defaults", "token": old}).status_code == 409
-    assert _befores(_top(tournament, "match").reminders) == [40]
-    current = host_client.get(settings).context["reminder_reset_token"]
-    host_client.post(reset, {"action": "defaults", "token": current})
-    assert _befores(_top(tournament, "match").reminders) == [15, 10, 5]
-    assert _befores(_top(tournament, "match").minimum) == [5]
-
-
-@pytest.mark.django_db
-def test_the_reset_button_names_the_saved_reminders_and_the_suggested_ones(host_client, tournament):
-    NotificationSettings.objects.create(tournament=tournament)
-    _set_top(tournament, "match", [30, 20], [5])
-    _set_top(tournament, "shift", [60])
-    _set_top(tournament, "briefing", [])
-    ReminderRule.objects.create(
-        tournament=tournament, item_key="event:7", reminders=[{"at": "2026-05-01T10:00:00+00:00"}]
-    )
-    html = host_client.get(_url("notification_settings", tournament)).content.decode()
-    assert "<strong>Replaces:</strong>" in html
-    assert "Team match: 30 minutes, 20 minutes before" in html
-    assert "Referee briefing: none before" in html
-    assert "least a team may be sent: Team match 5 minutes" in html
-    assert "1 fixed time for one-off calendar items" in html
-    # With: the suggestions (the seed).
-    assert "Team match: 15 minutes, 10 minutes, 5 minutes before" in html
-    assert "Referee briefing: 1 day, 6 hours, 15 minutes before" in html
-
-
-@pytest.mark.django_db
-def test_the_reset_button_says_so_when_nothing_is_saved_yet(host_client, tournament):
-    html = host_client.get(_url("notification_settings", tournament)).content.decode()
-    assert "nothing is saved yet, so only what you have typed" in html
-
-
-@pytest.mark.django_db
-def test_the_settings_page_shows_the_suggested_reminders_until_saved(host_client, tournament):
-    response = host_client.get(_url("notification_settings", tournament))
-    html = response.content.decode()
-    assert "Nothing is saved yet" in html and response.context["reminders_unset"]
-    # Match first, then the other categories; the panel reads the suggested rows until saved.
-    labels = [label for _key, label in response.context["reminder_categories"]]
-    assert labels[0] == "Match" and "Lunch" in labels
-    api = _url("setup_reminders", tournament)
-    data = host_client.get(api, {"category": "briefing", "level": "everyone"}).json()
-    assert data["rows"] == [1440, 360, 15]
-    assert host_client.get(api, {"category": "shift"}).json()["rows"] == [12]
-    assert not NotificationSettings.objects.filter(tournament=tournament).exists()
-
-
-def _team_url(tournament, team):
-    return _url("team_reminders", tournament, abbrev=team.league.abbrev, pk=team.pk)
-
-
-def _team_rule(team):
-    return ReminderRule.objects.filter(team=team, category="match").first()
-
-
-@pytest.mark.django_db
-def test_a_team_page_saves_the_teams_own_list(host_client, tournament, team):
-    edit = _url("team_edit", tournament, abbrev=team.league.abbrev, pk=team.pk)
-    token = host_client.get(edit).context["reminder_token"]
-    response = host_client.post(
-        _team_url(tournament, team),
-        {"own__value": ["30", "2"], "own__unit": ["minutes", "minutes"], "token": token},
-    )
-    assert response.status_code == 302
-    assert (
-        host_client.post(
-            _team_url(tournament, team), {"action": "default", "token": token}
-        ).status_code
-        == 409
-    )
-    assert _befores(_team_rule(team).reminders) == [30, 2]
-    host_client.post(_team_url(tournament, team), {"action": "default"})
-    assert _team_rule(team) is None
-
-
-@pytest.mark.django_db
-def test_a_team_cannot_go_below_the_minimum(host_client, tournament, team):
-    _set_top(tournament, "match", [15], [5])
-    host_client.post(_team_url(tournament, team), {"own__value": ["30"], "own__unit": ["minutes"]})
-    assert _team_rule(team) is None
-    host_client.post(
-        _team_url(tournament, team),
-        {"own__value": ["30", "5"], "own__unit": ["minutes", "minutes"]},
-    )
-    assert _befores(_team_rule(team).reminders) == [30, 5]
-
-
-@pytest.mark.django_db
-def test_the_team_page_has_the_form_with_the_tournaments_list(host_client, tournament, team):
-    _set_top(tournament, "match", [15, 10, 5], [5])
-    response = host_client.get(_url("team_edit", tournament, abbrev=team.league.abbrev, pk=team.pk))
-    assert b"Match reminders" in response.content
-    assert [r["value"] for r in response.context["reminder_rows"]] == [15, 10, 5]
-    assert response.context["reminder_floor"] == ["5 minutes"]
-
-
-@pytest.mark.django_db
-def test_the_plan_from_post_is_what_the_planner_reads(host_client, tournament):
+    # the plan from the post is what the planner reads
     post = QueryDict("offsets_shift__value=12&offsets_shift__unit=minutes")
     assert plan_from_post(post, tournament)["offsets"]["shift"] == [12]
-    host_client.post(
-        _url("notification_reminders", tournament),
-        {"offsets_shift__value": ["12"], "offsets_shift__unit": ["minutes"]},
-    )
     rules = reminders.load_rules(tournament)
     found = reminders.resolve(rules, reminders.Target(category="shift", item_key="shift:1"))
     assert found == [{"before": 12}]
 
+    # a bad row saves nothing
+    host_client.post(save, {"offsets_match__value": ["soon"], "offsets_match__unit": ["minutes"]})
+    assert _befores(_top(tournament, "match").reminders) == [20, 10]
 
-@pytest.mark.django_db
-def test_saving_keeps_one_off_times_of_events_the_editor_did_not_list(host_client, tournament):
-    # V5-3: the editor lists 40 events; the 41st and later keep their stored times.
+    # saving keeps one-off times of events the editor did not list (V5-3: it lists 40 events)
     from core.models import TeamEvent
 
     events = [
@@ -363,27 +270,54 @@ def test_saving_keeps_one_off_times_of_events_the_editor_did_not_list(host_clien
         ReminderRule.objects.create(
             tournament=tournament, item_key=f"event:{event.pk}", reminders=stored
         )
-    host_client.post(
-        _url("notification_reminders", tournament),
-        {f"once_{listed.pk}": ["2030-03-15T08:30"]},
-    )
+    host_client.post(save, {f"once_{listed.pk}": ["2030-03-15T08:30"]})
     by_key = {r.item_key: r.reminders for r in ReminderRule.objects.filter(tournament=tournament)}
     assert by_key[f"event:{hidden.pk}"] == stored
     assert by_key[f"event:{listed.pk}"] != stored
+    ReminderRule.objects.filter(item_key__startswith="event:").delete()
 
+    # the reset button names the saved reminders and the suggested ones
+    _set_top(tournament, "match", [30, 20], [5])
+    _set_top(tournament, "shift", [60])
+    _set_top(tournament, "briefing", [])
+    ReminderRule.objects.create(
+        tournament=tournament, item_key="event:7", reminders=[{"at": "2026-05-01T10:00:00+00:00"}]
+    )
+    html = host_client.get(settings).content.decode()
+    assert "<strong>Replaces:</strong>" in html
+    assert "Team match: 30 minutes, 20 minutes before" in html
+    assert "Referee briefing: none before" in html
+    assert "least a team may be sent: Team match 5 minutes" in html
+    assert "1 fixed time for one-off calendar items" in html
+    # With: the suggestions (the seed).
+    assert "Team match: 15 minutes, 10 minutes, 5 minutes before" in html
+    assert "Referee briefing: 1 day, 6 hours, 15 minutes before" in html
 
-def _team_page(host_client, tournament, team):
-    return host_client.get(_url("team_edit", tournament, abbrev=team.league.abbrev, pk=team.pk))
+    # back to the defaults: a token from before a change is refused
+    old = host_client.get(settings).context["reminder_reset_token"]
+    _set_top(tournament, "match", [40])
+    assert host_client.post(save, {"action": "defaults", "token": old}).status_code == 409
+    assert _befores(_top(tournament, "match").reminders) == [40]
+    current = host_client.get(settings).context["reminder_reset_token"]
+    host_client.post(save, {"action": "defaults", "token": current})
+    assert _befores(_top(tournament, "match").reminders) == [15, 10, 5]
+    assert _befores(_top(tournament, "match").minimum) == [5]
 
 
 @pytest.mark.django_db
-def test_the_team_page_names_the_level_the_reminders_come_from(host_client, tournament, team):
+def test_a_teams_page_names_where_its_reminders_come_from_and_saves_its_own_list(
+    host_client, tournament, team
+):
+    # the form has the tournament's list and its minimum
     _set_top(tournament, "match", [15, 10, 5], [5])
     page = _team_page(host_client, tournament, team)
+    assert b"Match reminders" in page.content
+    assert [r["value"] for r in page.context["reminder_rows"]] == [15, 10, 5]
+    assert page.context["reminder_floor"] == ["5 minutes"]
     assert page.context["reminder_source"] == "These come from the tournament's reminders."
     assert b"Back to" not in page.content  # no own list yet: nothing to go back from
     assert b"cannot be taken off here" in page.content
-    ReminderRule.objects.create(
+    league_rule = ReminderRule.objects.create(
         tournament=tournament,
         category="match",
         league=team.league,
@@ -394,35 +328,39 @@ def test_the_team_page_names_the_level_the_reminders_come_from(host_client, tour
         f"These come from the {team.league.name} league's reminders."
     )
     assert [r["value"] for r in page.context["reminder_rows"]] == [20, 5]
+    league_rule.delete()
 
+    # a team cannot go below the minimum
+    edit_token = _team_page(host_client, tournament, team).context["reminder_token"]
+    own = {"own__unit": ["minutes", "minutes"]}
+    host_client.post(_team_url(tournament, team), {"own__value": ["30"], "own__unit": ["minutes"]})
+    assert _team_rule(team) is None
 
-@pytest.mark.django_db
-def test_the_wildcard_source_says_it_covers_every_event_category(host_client, tournament, team):
-    ReminderRule.objects.filter(tournament=tournament).delete()
-    _set_top(tournament, "", [30])
-    page = _team_page(host_client, tournament, team)
-    assert page.context["reminder_source"] == (
-        "These come from the tournament's reminders for every calendar item category."
+    # it saves its own list; a token from before is refused; the page says what going back replaces
+    response = host_client.post(
+        _team_url(tournament, team), {"own__value": ["30", "5"], **own, "token": edit_token}
     )
-
-
-@pytest.mark.django_db
-def test_back_to_the_tournaments_says_what_it_replaces_and_with_what(host_client, tournament, team):
-    _set_top(tournament, "match", [15, 10, 5], [5])
-    host_client.post(
-        _team_url(tournament, team),
-        {"own__value": ["30", "5"], "own__unit": ["minutes", "minutes"]},
-    )
+    assert response.status_code == 302
+    assert _befores(_team_rule(team).reminders) == [30, 5]
     page = _team_page(host_client, tournament, team)
     assert page.context["reminder_source"] == "These are this team's own reminders."
     html = page.content.decode()
     assert "Back to the tournament&#x27;s" in html or "Back to the tournament's" in html
     assert "Replaces this team" in html and "30 minutes, 5 minutes before" in html
     assert "15 minutes, 10 minutes, 5 minutes before" in html
+    stale = {"action": "default", "token": edit_token}
+    assert host_client.post(_team_url(tournament, team), stale).status_code == 409
+    assert _befores(_team_rule(team).reminders) == [30, 5]
+    host_client.post(_team_url(tournament, team), {"action": "default"})
+    assert _team_rule(team) is None
 
-
-@pytest.mark.django_db
-def test_no_rule_at_all_says_so(host_client, tournament, team):
+    # a wildcard rule covers every event category; no rule at all says so
+    ReminderRule.objects.filter(tournament=tournament).delete()
+    _set_top(tournament, "", [30])
+    page = _team_page(host_client, tournament, team)
+    assert page.context["reminder_source"] == (
+        "These come from the tournament's reminders for every calendar item category."
+    )
     ReminderRule.objects.filter(tournament=tournament).delete()
     page = _team_page(host_client, tournament, team)
     assert page.context["reminder_source"] == "No reminders apply to this team's matches."
