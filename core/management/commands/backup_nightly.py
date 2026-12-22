@@ -122,6 +122,12 @@ def _raise(exc):
     raise exc
 
 
+def _removed_meanwhile(function, path, exc):
+    """``shutil.rmtree`` skips what a backup running beside this one removed first."""
+    if not isinstance(exc, FileNotFoundError):
+        raise exc
+
+
 def stale_media(directory: Path):
     """Media snapshots, whole or half made, whose dump is gone: they expire with it."""
     for path in directory.iterdir():
@@ -220,11 +226,12 @@ class Command(BaseCommand):
             failed = CommandError(f"Could not create {media}: {exc}")
         # A failed snapshot still rotates and uploads the dump, then reports: a snapshot
         # failing every five minutes must neither fill the backup volume nor stop the
-        # off-host dumps.
+        # off-host dumps. "Back up now" can run beside a scheduled run, and both rotate the same
+        # directory: a file the other run removed first is not an error.
         for old in expired(directory.glob("rcj-*.dump"), now):
-            old.unlink()
+            old.unlink(missing_ok=True)
         for old in stale_media(directory):
-            shutil.rmtree(old)
+            shutil.rmtree(old, onexc=_removed_meanwhile)
         # Cron mails any output, so stay silent on success unless asked.
         verbose = options["verbosity"] >= 2
         if verbose and not failed:

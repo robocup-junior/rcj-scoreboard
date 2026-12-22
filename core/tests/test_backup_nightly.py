@@ -3,6 +3,7 @@
 import fnmatch
 import os
 import re
+import shutil
 import subprocess
 import sys
 from datetime import UTC, date, datetime, timedelta
@@ -131,6 +132,29 @@ def test_a_manual_run_fills_the_row_the_page_created(tmp_path, postgres_dump, mo
     assert (run.status, run.file_name, run.size) == ("ok", path.name, 4)
     with pytest.raises(CommandError, match="no running manual backup"):
         call_command("backup_nightly", run=run.pk, directory=tmp_path)
+
+
+def test_a_run_rotating_beside_another_one_still_succeeds(tmp_path, postgres_dump, monkeypatch):
+    monkeypatch.setattr(backup_nightly, "dump", lambda path: path.write_bytes(b"dump"))
+    old = tmp_path / "rcj-live-20250315T030000.000000Z.dump"
+    old.write_bytes(b"old")
+    (tmp_path / "rcj-live-20250315T030000.000000Z.media/badges").mkdir(parents=True)
+    expired, stale_media = backup_nightly.expired, backup_nightly.stale_media
+
+    def removed_first(found, remove):  # the other run removes each file just before this one
+        for path in found:
+            remove(path)
+            yield path
+
+    monkeypatch.setattr(
+        backup_nightly, "expired", lambda *a: removed_first(expired(*a), Path.unlink)
+    )
+    monkeypatch.setattr(
+        backup_nightly, "stale_media", lambda *a: removed_first(stale_media(*a), shutil.rmtree)
+    )
+    call_command("backup_nightly", directory=tmp_path)
+    assert BackupRun.objects.get().status == "ok"
+    assert sorted(p.suffix for p in tmp_path.iterdir()) == [".dump", ".media"]
 
 
 def test_offsite_failure_preserves_private_local_dump(tmp_path, postgres_dump, monkeypatch):
