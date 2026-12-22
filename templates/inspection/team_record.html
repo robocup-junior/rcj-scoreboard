@@ -87,7 +87,7 @@
         <div class="mre-toolbar-label">Photos</div>
         <ul class="photo-list photo-list-flush">
           {% for photo in photos %}
-            <li class="photo-item"><a href="{% url 'inspection:photo_image' slug=tournament.slug team_pk=team.pk photo_pk=photo.pk %}" target="_blank" rel="noopener" class="photo-link"><img src="{% url 'inspection:photo_image' slug=tournament.slug team_pk=team.pk photo_pk=photo.pk %}?variant=thumb" alt="Photo {{ photo.number }} of {{ words }}" class="photo-thumb"><span class="photo-num" data-photo-number>{{ photo.number }}</span></a></li>
+            <li class="photo-item"><a href="{% url 'inspection:photo_image' slug=tournament.slug team_pk=team.pk photo_pk=photo.pk %}" target="_blank" rel="noopener" class="photo-link"><img src="{% url 'inspection:photo_image' slug=tournament.slug team_pk=team.pk photo_pk=photo.pk %}?variant=thumb" alt="Photo {{ photo.number }} of {{ words }}" class="photo-thumb"><span class="photo-num" aria-hidden="true" data-photo-number>{{ photo.number }}</span></a></li>
           {% endfor %}
         </ul>
       </div>

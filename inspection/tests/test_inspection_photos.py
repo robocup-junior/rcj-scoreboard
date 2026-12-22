@@ -169,12 +169,13 @@ class TestUploadAndServe:
             ).json()["message"]
 
         assert saved() == "Wiring photo saved."
-        # Recorded there today, then relabelled: a new inspection's form shows the new label.
+        # Recorded there today, then relabelled: a new inspection's form shows the new label,
+        # which here ends in "photo" already.
         robot = team.robots.get(number=1)
         InspectionFactory(
             robot=robot, point=point, inspection_date=tournament_today(team.league.tournament)
         )
-        wiring.photo_slots = [{"key": "front", "label": "Wiring harness", "required": False}]
+        wiring.photo_slots = [{"key": "front", "label": "Wiring harness photo", "required": False}]
         wiring.save()
         assert saved() == "Wiring harness photo saved."
         # A form loaded before the slot was removed: the recorded version still names it.
@@ -340,9 +341,9 @@ class TestUploadAndServe:
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores select_for_update.")
 def test_two_uploads_at_once_never_name_the_same_number(tournament, team, monkeypatch):
-    """The first upload stops after taking its upload time, before its row is in (a moment
-    long in the test), and the second runs meanwhile. Each message still names a number of
-    its own."""
+    """The first upload stops after taking its upload time, before its row is in, and the
+    second runs meanwhile. Each message still names a number of its own. Takes about 2 s: the
+    second upload gets 2 s to finish, which it does only when nothing makes it wait."""
     RobotFactory(team=team, number=1)
     created_at = Photo._meta.get_field("created_at")
     stamp, reached, release = created_at.pre_save, threading.Event(), threading.Event()

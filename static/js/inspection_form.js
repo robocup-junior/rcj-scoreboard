@@ -253,7 +253,8 @@
 
   // Once the camera view could not open here (blocked permission, no camera, camera in use),
   // "Take photo" goes back to the capture input: the device's own camera needs no permission.
-  // Allowing the camera for the page brings the camera view back.
+  // Allowing the camera for the page brings the camera view back; after any other failure a
+  // reload does.
   var cameraFailed = false;
   if (root.navigator.permissions && root.navigator.permissions.query) {
     root.navigator.permissions.query({ name: "camera" }).then(function (status) {

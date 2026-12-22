@@ -96,14 +96,19 @@ def photo_context(photos, day=None) -> dict:
     return {"newest": newest, "older": photos[1:] if newest else photos, "count": len(photos)}
 
 
+# Upload order: a robot photo's number is its place in it (``slot_blocks``, ``numbered``).
+UPLOAD_ORDER = ("created_at", "pk")
+
+
 def slot_blocks(robot, slots, day=None):
     """The robot's photos by slot: one block per slot of ``slots`` (with ``missing`` set for a
     required slot that has no photo of ``day``) and the rest (the "Other photos", also the
     photos of a slot the checklist no longer has). Every photo carries its ``number``: its place
     among the robot's photos in upload order, the first one 1 (as ``numbered`` gives it)."""
-    photos = list(robot.photos.order_by("-created_at", "-pk"))
-    for index, photo in enumerate(photos):
-        photo.number = len(photos) - index
+    photos = list(robot.photos.order_by(*UPLOAD_ORDER))
+    for number, photo in enumerate(photos, start=1):
+        photo.number = number
+    photos.reverse()  # newest first
     keys = {slot["key"] for slot in slots}
     blocks = []
     for slot in slots:
@@ -120,7 +125,7 @@ def slot_blocks(robot, slots, day=None):
 
 def numbered(photos, robot):
     """``photos`` (of ``robot``), each with its ``number`` as ``slot_blocks`` gives it."""
-    order = robot.photos.order_by("created_at", "pk").values_list("pk", flat=True)
+    order = robot.photos.order_by(*UPLOAD_ORDER).values_list("pk", flat=True)
     numbers = {pk: index for index, pk in enumerate(order, start=1)}
     for photo in photos:
         photo.number = numbers[photo.pk]
@@ -682,7 +687,8 @@ class PhotoUploadView(_TeamMixin, View):
         with transaction.atomic():
             # Uploads for one robot take turns, so two at once never count the same number.
             if robot is not None:
-                Robot.objects.select_for_update().filter(pk=robot.pk).first()
+                # no_key: an inspection saved for the robot meanwhile need not wait.
+                Robot.objects.select_for_update(no_key=True).filter(pk=robot.pk).first()
             photo.save()
             number = numbered([photo], robot)[0].number if robot is not None else None
         if robot is None:
@@ -691,7 +697,8 @@ class PhotoUploadView(_TeamMixin, View):
             saved = f"Photo {number} saved"
         else:
             label = self.shown_label(photo.slot, occasion, request.POST.get("point"), asked_plan)
-            saved = f"{label} photo saved"
+            # A committee may name a slot "Wiring photo": no "Wiring photo photo saved".
+            saved = f"{label} saved" if label.lower().endswith("photo") else f"{label} photo saved"
         reduced = (
             f" (a reduced copy: the original was over {ROBOT_PHOTO_MAX_BYTES // (1024 * 1024)} MB)"
             if request.POST.get("reduced")

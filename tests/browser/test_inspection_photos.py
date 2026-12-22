@@ -61,9 +61,9 @@ def _png(tmp_path):
 
 def _upload_photo(page, tmp_path):
     block = page.locator("[data-photo-block]").first
-    block.locator(
-        '[data-photo-upload] input[type="file"][capture="environment"]'
-    ).first.set_input_files(str(_png(tmp_path)))
+    block.locator('[data-photo-upload] input[type="file"]:not([capture])').first.set_input_files(
+        str(_png(tmp_path))
+    )
     thumb = block.locator("[data-photo-newest] img").first
     expect(thumb).to_be_visible()
     # Wait for the thumbnail itself, not only its <img> box. A thumbnail request still running
