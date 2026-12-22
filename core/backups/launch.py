@@ -17,10 +17,11 @@ STUCK_AFTER = timedelta(hours=1)
 def close_stuck_runs(now: datetime) -> None:
     stuck = BackupRun.objects.filter(
         status=BackupRun.Status.RUNNING, started_at__lt=now - STUCK_AFTER
-    )
-    # The runs table is itself the record of what the system did; the audit log only gets the
-    # site admin's "Back up now".
-    with disable_auditlog():
+    ).select_for_update()
+    # The row lock makes PostgreSQL recheck the status, so a run that saved its result after
+    # the page started this query keeps it. The runs table is itself the record of what the
+    # system did; the audit log only gets the site admin's "Back up now".
+    with transaction.atomic(), disable_auditlog():
         for run in stuck:
             run.finish(error="Stopped without a result within an hour.")
 
