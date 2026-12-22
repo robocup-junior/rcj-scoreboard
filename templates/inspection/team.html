@@ -62,7 +62,7 @@
         <summary>Past conditions ({{ s.past_conditions|length }})</summary>
         <ul class="mb-0">
           {% for condition in s.past_conditions %}
-            <li data-past-condition="{{ condition.pk }}" data-state="{% if condition.replaced_at %}replaced{% elif condition.met_at %}met{% elif condition.inspection.cleared_at %}cleared{% else %}not-met{% endif %}"><span class="muted">{{ condition.inspection.inspection_date|date:"j M" }}</span> {{ condition.text }}
+            <li data-past-condition="{{ condition.pk }}" data-state="{% if condition.replaced_at %}replaced{% elif condition.met_at %}met{% elif condition.inspection.cleared_at %}cleared{% else %}not-met{% endif %}"><span class="muted">{{ condition.created_at|date:"j M" }}</span> {{ condition.text }}
               {% if condition.replaced_at %}<span class="pill mute">Replaced</span>{% elif condition.met_at %}<span class="pill ok">{{ condition.met_text|capfirst }}</span>{% elif condition.inspection.cleared_at %}<span class="pill ok">Cleared</span>{% else %}<span class="pill warn">Not met</span>{% endif %}</li>
           {% endfor %}
         </ul>
