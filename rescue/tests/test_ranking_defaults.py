@@ -159,10 +159,11 @@ def test_binding_a_new_challenge_preserves_custom_graph_weights():
 
 
 def test_a_stock_graph_stored_before_the_challenge_exists_gives_it_20_once_added():
-    league, *_ = _league(challenge=False)
+    league, _main, _tc, a, b = _league(challenge=False)
+    _scored_document(league, "TDP", {a: 5, b: 10})
     library.update_from_library(league)
     stored = RankingSettings.objects.get(league=league).scoring_graph.definition
-    assert "run#1" not in str(stored)
+    assert "run#1" not in str(stored) and "document#1" not in str(stored)
     StageFactory(
         league=league,
         name="Technical Challenge",

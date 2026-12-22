@@ -383,8 +383,8 @@ def _library() -> list[dict]:
 
 LIBRARY = _library()
 
-# A league gets its graph before its stages exist. Only an untouched bundled graph
-# may pick up the challenge weight later, when the challenge role binds.
+# A league gets its graph before its stages exist. Only a bundled graph whose weights are
+# untouched may pick up the challenge weight later, when the challenge role binds.
 _RESCUE_DEFAULTS = {
     row["name"]: row["definition"] for row in LIBRARY if row["league_kind"].startswith("rescue_")
 }
@@ -394,25 +394,21 @@ _RESCUE_DEFAULTS["Rescue ranking"] = {
 }
 
 
-def bind_challenge_weights(graph, main_stage, main_key) -> None:
-    """Give the first challenge its share of a stock Line or Maze graph. The graph may already
-    name the main stage (``main_key``) instead of ``run#1``: it was stored after that stage bound."""
+def _weights_node(graph):
+    return next((n for n in graph["nodes"] if n["type"] == "weighted"), None)
+
+
+def bind_challenge_weights(graph, main_stage) -> None:
+    """Give the first challenge its share of a stock Line or Maze graph whose weights nobody
+    changed. Its parts may be bound already: the graph was stored after they were made."""
     from rescue.ranking import MEAN_DEFAULT_STAGE_TYPES
 
     if main_stage.stage_type not in MEAN_DEFAULT_STAGE_TYPES:
         return
-    unbound = {
-        **graph,
-        "nodes": [
-            {**n, "settings": {**n["settings"], "part": "run#1"}}
-            if n["settings"].get("part") == main_key
-            else n
-            for n in graph["nodes"]
-        ],
-    }
-    if unbound != _RESCUE_DEFAULTS.get(str(graph.get("name"))):
+    stock = _RESCUE_DEFAULTS.get(str(graph.get("name")))
+    weights = _weights_node(graph)
+    if stock is None or weights is None or weights["settings"] != _weights_node(stock)["settings"]:
         return
-    weights = next(n for n in graph["nodes"] if n["type"] == "weighted")
     for entry in weights["settings"]["entries"]:
         if entry["key"] == "run_1":
             entry["weight"] = "60"
