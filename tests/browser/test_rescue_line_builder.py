@@ -5,9 +5,8 @@ close the evacuation zone (tinted) an entrance opens. The rules are ``rescue/tes
 
 from playwright.sync_api import expect
 
-from rescue.maps import format as map_format
 from rescue.maps.tile_library import palette, stage_tiles
-from rescue.models import RescueMap, RescueTileDesign
+from rescue.models import RescueTileDesign
 from rescue.tests.factories import RescueMapFactory
 from rescue.tests.line_map_helpers import drawn, library_designs, line_doc
 from rescue.tests.views_helpers import _run_stage
@@ -17,13 +16,21 @@ from .conftest import open_picklist
 
 
 def line(host_page, smoke):
+    """A 4 x 3 Line map: no tiles, an evacuation zone entrance on the east edge of cell (2, 2) and no
+    wall yet (the zone leaks everywhere); the stage has a tile design ("Seesaw") of its own label."""
     stage = _run_stage(smoke.tournament)
     designs = library_designs(stage)
-    map_ = RescueMapFactory(
-        stage=stage, definition=map_format.empty("line", width=4, length=3), width=4, length=3
+    RescueTileDesign.objects.create(
+        stage=stage,
+        name="Seesaw",
+        kind="drawing",
+        shapes=drawn({"west": "east"}),
+        labels=["Extras"],
     )
+    start = line_doc([". . . .", ". . . .", ". . . ."], {(2, 2): {"zone_entrance": "east"}})
+    map_ = RescueMapFactory(stage=stage, definition=start, width=4, length=3)
     open_editor(host_page, stage, map_)
-    return host_page, {k: palette.key_of(d) for k, d in designs.items()}
+    return host_page, {k: palette.key_of(d) for k, d in designs.items()}, stage
 
 
 def pick(page, design):
@@ -37,112 +44,73 @@ def start_at(page, x, y):
     page.locator("[data-set-start]").click()
 
 
-def test_the_tile_tool_places_a_design_and_a_second_click_turns_it(host_page, smoke):
-    page, ids = line(host_page, smoke)
+def test_the_line_page_places_tiles_numbers_the_route_checks_neighbours_and_closes_the_zone(
+    host_page, smoke
+):
+    page, ids, stage = line(host_page, smoke)
+    # stage: walls go on any edge and close the zone the entrance opens
+    expect(page.locator(".med-zone")).to_have_count(12)
+    tool(page, "wall")
+    drag(page, (3, 2), (4, 2))  # the north edge of the corner cell, with no tile anywhere
+    assert walls(page) == [(3, 2, 0, "north")]
+    expect(page.locator(".med-zone")).to_have_count(1)  # the cell is closed: the tint follows
+    # stage: the side panel is fixed in its column and scrolls inside itself
+    panel = "() => document.querySelector('.med-left').getBoundingClientRect().height"
+    stage_height = "() => document.querySelector('.med-stage').getBoundingClientRect().height"
+    assert page.evaluate(panel) == page.evaluate(stage_height)
+    assert (
+        page.evaluate("getComputedStyle(document.querySelector('.med-left')).position") != "sticky"
+    )
+    # stage: the tile tool places a design and a second click turns it
     pick(page, ids["straight"])
     click(page, 0.5, 0.5)
     assert [(t["x"], t["y"], t["rotation"]) for t in doc(page)["tiles"]] == [(0, 0, 0)]
     assert ids["straight"] in doc(page)["tile_set"]["designs"]  # the map embeds the design
     click(page, 0.5, 0.5)
     assert doc(page)["tiles"][0]["rotation"] == 90
-
-
-def test_the_label_filter_starts_on_the_stages_label_and_the_ticked_labels_pick_the_tiles(
-    host_page, smoke
-):
-    page, ids = line(host_page, smoke)
-    stage = RescueMap.objects.get().stage
-    start = stage_tiles.stage_label(stage)
-    RescueTileDesign.objects.create(
-        stage=stage,
-        name="Seesaw",
-        kind="drawing",
-        shapes=drawn({"west": "east"}),
-        labels=["Extras"],
-    )
-    page.reload()
-    page.wait_for_selector(".med-svg")
+    for _ in range(3):
+        click(page, 0.5, 0.5)  # round to 0 again: the route can run along it
+    assert doc(page)["tiles"][0]["rotation"] == 0
+    # stage: the route is numbered on the tiles from the start tile
+    click(page, 1.5, 0.5)
+    start_at(page, 0, 0)
+    expect(page.locator(".med-badge")).to_have_count(2)
+    expect(page.locator("[data-line-route] .line-passage")).to_have_count(2)
+    # stage: tiles whose line points do not meet are a problem in the checks
+    tool(page, "select")
+    click(page, 1.5, 0.5)
+    page.keyboard.press("r")  # the second tile now leaves by north and south: nothing meets
+    expect(page.locator(".med-mismatch")).to_have_count(1)
+    expect(page.locator("[data-elements-cards]").get_by_text("don't meet")).to_be_visible()
+    # stage: r turns and m mirrors the selected tile
+    pick(page, ids["corner"])
+    click(page, 2.5, 1.5)
+    tool(page, "select")
+    click(page, 2.5, 1.5)
+    page.keyboard.press("r")
+    page.keyboard.press("m")
+    tile = next(t for t in doc(page)["tiles"] if (t["x"], t["y"]) == (2, 1))
+    assert (tile["rotation"], tile["mirror"]) == (90, True)
+    # stage: removing a floor with placed tiles asks and the tiles go with it
+    tiles_before = len(doc(page)["tiles"])
+    page.locator("[data-floors-add]").click()
+    page.locator('[data-floor="1"]').click()
+    pick(page, ids["straight"])
+    click(page, 0.5, 0.5)
+    assert len(doc(page)["tiles"]) == tiles_before + 1
+    page.locator("[data-floors-remove]").click()
+    expect(page.locator("[data-floors-ask]")).to_contain_text("1 placed tile")
+    page.locator("button[data-floors-confirm]").click()
+    assert doc(page)["size"]["floors"] == 1
+    assert len(doc(page)["tiles"]) == tiles_before
+    # stage: the label filter starts on the stage's label and the ticked labels pick the tiles
+    label = stage_tiles.stage_label(stage)
     tool(page, "tile")
     chips = page.locator("[data-palette-designs] button[data-design]")
     expect(chips).to_have_count(len(ids))  # the stage's label: its loaded tiles, not Seesaw
     pop = open_picklist(page, 'input[name="tile_labels"]')
     pop.get_by_label("Extras", exact=True).check()
     expect(chips).to_have_count(len(ids) + 1)
-    pop.get_by_label(start, exact=True).uncheck()
+    pop.get_by_label(label, exact=True).uncheck()
     expect(chips).to_have_count(1)
     assert doc(page)["tile_set"]["id"] == ""  # the filter is not part of the map
-
-
-def test_removing_a_floor_with_placed_tiles_asks_and_the_tiles_go_with_it(host_page, smoke):
-    page, ids = line(host_page, smoke)
-    page.locator("[data-floors-add]").click()
-    page.locator('[data-floor="1"]').click()
-    pick(page, ids["straight"])
-    click(page, 0.5, 0.5)
-    page.locator("[data-floors-remove]").click()
-    expect(page.locator("[data-floors-ask]")).to_contain_text("1 placed tile")
-    page.locator("button[data-floors-confirm]").click()
-    assert doc(page)["size"]["floors"] == 1
-    assert doc(page)["tiles"] == []
-
-
-def test_the_side_panel_is_fixed_in_its_column_and_scrolls_inside_itself(host_page, smoke):
-    page, _ = line(host_page, smoke)
-    panel = "() => document.querySelector('.med-left').getBoundingClientRect().height"
-    stage = "() => document.querySelector('.med-stage').getBoundingClientRect().height"
-    assert page.evaluate(panel) == page.evaluate(stage)
-    assert (
-        page.evaluate("getComputedStyle(document.querySelector('.med-left')).position") != "sticky"
-    )
-
-
-def test_r_turns_and_m_mirrors_the_selected_tile(host_page, smoke):
-    page, ids = line(host_page, smoke)
-    pick(page, ids["corner"])
-    click(page, 1.5, 1.5)
-    tool(page, "select")
-    click(page, 1.5, 1.5)
-    page.keyboard.press("r")
-    page.keyboard.press("m")
-    tile = doc(page)["tiles"][0]
-    assert (tile["rotation"], tile["mirror"]) == (90, True)
-
-
-def test_the_route_is_numbered_on_the_tiles_from_the_start_tile(host_page, smoke):
-    page, ids = line(host_page, smoke)
-    pick(page, ids["straight"])
-    click(page, 0.5, 0.5)
-    click(page, 1.5, 0.5)
-    start_at(page, 0, 0)
-    expect(page.locator(".med-badge")).to_have_count(2)
-    expect(page.locator("[data-line-route] .line-passage")).to_have_count(2)
-
-
-def test_tiles_whose_line_points_do_not_meet_are_a_problem_in_the_checks(host_page, smoke):
-    page, ids = line(host_page, smoke)
-    pick(page, ids["straight"])
-    click(page, 0.5, 0.5)
-    click(page, 1.5, 0.5)
-    tool(page, "select")
-    click(page, 1.5, 0.5)
-    page.keyboard.press(
-        "r"
-    )  # the second tile now leaves by north and south: nothing meets the first
-    expect(page.locator(".med-mismatch")).to_have_count(1)
-    expect(page.locator("[data-elements-cards]").get_by_text("don't meet")).to_be_visible()
-
-
-def test_walls_go_on_any_edge_and_close_the_zone_the_entrance_opens(host_page, smoke):
-    stage = _run_stage(smoke.tournament)
-    rows = [". . . .", ". . . .", ". . . ."]
-    start = line_doc(
-        rows, {(2, 2): {"zone_entrance": "east"}}
-    )  # no walls yet: the zone leaks everywhere
-    map_ = RescueMapFactory(stage=stage, definition=start, width=4, length=3)
-    page = host_page
-    open_editor(page, stage, map_)
-    expect(page.locator(".med-zone")).to_have_count(12)
-    tool(page, "wall")
-    drag(page, (3, 2), (4, 2))  # the north edge of the corner cell, with no tile anywhere
-    assert walls(page) == [(3, 2, 0, "north")]
-    expect(page.locator(".med-zone")).to_have_count(1)  # the cell is closed: the tint follows

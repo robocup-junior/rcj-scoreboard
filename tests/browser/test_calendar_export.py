@@ -110,65 +110,59 @@ def test_public_print_splits_shared_event_across_its_published_locations(page, s
     expect(page.locator("#cal-app")).to_be_hidden()
 
 
-def test_a_match_shown_in_two_team_columns_exports_once_with_its_field(host_page, smoke):
-    """Show by Team copies matches to their teams' columns in the grid."""
-    t = smoke.tournament
-    field = smoke.matches[0].field
-    MatchFactory(stage=smoke.stage, field=field, scheduled_start=_at(t), code="Match-1")
-    host_page.goto(f"/t/{t.slug}/calendar/?by=team")
-    host_page.locator("[data-export-open]").click()
-    [row] = _download(host_page)
-    assert (row["Item"], row["Location"]) == ("Match-1", field.name)
-
-
-def test_mixed_audience_matches_the_same_selected_team_and_league(host_page, smoke):
-    """The two pickers must agree on one column even for a card that also spans other teams."""
+def test_staff_export_in_team_and_people_views_counts_each_item_once_and_marks_what_is_unpublished(
+    host_page, smoke
+):
+    """One data set, three exports. Show by Team copies a match to each team's column, yet the
+    file holds it once with its field; two pickers agree on one column even for a card that spans
+    other teams; the staff file labels unpublished changes a public calendar cannot show; Count
+    blocks in the Available column."""
     t = smoke.tournament
     start = _at(t)
+    field = smoke.matches[0].field
+    MatchFactory(stage=smoke.stage, field=field, scheduled_start=start, code="Match-1")
     alpha = smoke.matches[0].home_team
     other = LeagueFactory(tournament=t, name="Rescue Line", league_type="rescue")
     beta = TeamFactory(league=other, name="Beta")
-    event = TeamEvent.objects.create(
+    briefing = TeamEvent.objects.create(
         tournament=t, name="Briefing", starts_at=start, ends_at=start + dt.timedelta(minutes=15)
     )
-    event.teams.set([beta])
-    event.leagues.set([smoke.league])
-    host_page.goto(f"/t/{t.slug}/calendar/?by=team&team={alpha.pk}&team={beta.pk}")
-    host_page.locator("[data-export-open]").click()
-    _exclude(host_page, "columns", alpha.name)
-    [row] = _download(host_page)
-    assert (row["Teams"], row["League"]) == ("Beta", other.abbrev)
-    _exclude(host_page, "leagues", other.name)
-    expect(host_page.locator("[data-export-csv]")).to_be_disabled()
-
-
-def test_staff_export_marks_pending_cancellation_and_draft_run(host_page, smoke):
-    """The staff download labels unpublished changes that a public calendar cannot show."""
-    t = smoke.tournament
-    start = _at(t)
-    event = TeamEvent.objects.create(
+    briefing.teams.set([beta])
+    briefing.leagues.set([smoke.league])
+    interview = TeamEvent.objects.create(
         tournament=t, name="Interview", starts_at=start, ends_at=start + dt.timedelta(minutes=15)
     )
-    set_published([event], "publish")
-    set_cancelled(t, event, cancelled=True)
-    league = LeagueFactory(tournament=t, league_type="rescue")
+    interview.leagues.set([smoke.league])  # alpha's column only, not Beta's
+    set_published([interview], "publish")
+    set_cancelled(t, interview, cancelled=True)
     stage = StageFactory(
-        league=league, league_app="rescue", stage_type="line", status=Stage.Status.DRAFT
+        league=other, league_app="rescue", stage_type="line", status=Stage.Status.DRAFT
     )
-    run = RescueRunFactory(stage=stage, team=TeamFactory(league=league), start_time=start)
-    host_page.goto(f"/t/{t.slug}/calendar/")
-    host_page.locator("[data-export-open]").click()
-    assert {row["Item"]: row["Status"] for row in _download(host_page)} == {
-        "Interview": "Cancelled · Changed since published",
-        f"#{run.reference}": "Draft",
-    }
+    run = RescueRunFactory(stage=stage, team=TeamFactory(league=other), start_time=start)
+    page = host_page
 
+    # Stage: a match shown in two team columns exports once with its field, and the staff file
+    # marks a pending cancellation and a draft run.
+    page.goto(f"/t/{t.slug}/calendar/?by=team")
+    page.locator("[data-export-open]").click()
+    rows = _download(page)
+    assert [r["Location"] for r in rows if r["Item"] == "Match-1"] == [field.name]
+    status = {row["Item"]: row["Status"] for row in rows}
+    assert status["Interview"] == "Cancelled · Changed since published"
+    assert status[f"#{run.reference}"] == "Draft"
 
-def test_referee_count_blocks_export_in_the_available_column(host_page, smoke):
-    """Show by People, Count: each block is the referees available then, not a place."""
-    t = smoke.tournament
-    host_page.goto(f"/t/{t.slug}/calendar/?by=people&mode=count&day=tour")
-    host_page.locator("[data-export-open]").click()
-    rows = _download(host_page)
+    # Stage: the two pickers must agree on one column even for a card that also spans other teams.
+    page.goto(f"/t/{t.slug}/calendar/?by=team&team={alpha.pk}&team={beta.pk}")
+    page.locator("[data-export-open]").click()
+    _exclude(page, "columns", alpha.name)
+    [row] = _download(page)
+    assert (row["Teams"], row["League"]) == ("Beta", other.abbrev)
+    _exclude(page, "leagues", other.name)
+    expect(page.locator("[data-export-csv]")).to_be_disabled()
+
+    # Stage: Show by People, Count: each block is the referees available then, not a place.
+    page.goto(f"/t/{t.slug}/calendar/?by=people&mode=count&day=tour")
+    page.locator("[data-export-open]").click()
+    rows = _download(page)
     assert rows and {row["Location"] for row in rows} == {"Available"}
     assert {row["Item"] for row in rows} == {"0 available"}

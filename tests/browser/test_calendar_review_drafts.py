@@ -56,6 +56,8 @@ def test_review_on_the_calendar_selects_highlights_and_shows_the_waiting_items(h
     draft = item(smoke, "Draft briefing", second, 9)
     live = item(smoke, "Live briefing", first, 12)
     publish_events(t, [live])
+    photo = item(smoke, "Draft photo", first, 14)  # no location: a band across its league's
+    photo.fields.set([])
 
     page.goto(reverse("tournament:dashboard", kwargs={"slug": t.slug}))
     page.locator("[data-publish-bar]").get_by_role("link", name="Review on the calendar").click()
@@ -72,9 +74,19 @@ def test_review_on_the_calendar_selects_highlights_and_shows_the_waiting_items(h
     expect(page.locator(f'[data-calendar-host] [data-key="event:{live.pk}"]')).to_have_class(
         re.compile(r"\bdim\b")
     )
-    # Both waiting items are selected, the draft on the next day too.
-    expect(page.locator("[data-sel-count]")).to_have_text("2 selected")
-    expect(page.locator("[data-pub-open]")).to_have_text(re.compile(r"Publish\s*2\s*▾"))
+    # An item with no location is a band across its league's locations: it blinks like a card.
+    band = page.locator(f'[data-calendar-host] .cal2-band[data-key="event:{photo.pk}"]').first
+    expect(band).to_have_class(re.compile(r"\bflash\b"))
+    assert band.evaluate("el => getComputedStyle(el).animationName") == "cal2-flash"
+    # All three waiting items are selected, the draft on the next day too.
+    expect(page.locator("[data-sel-count]")).to_have_text("3 selected")
+    expect(page.locator("[data-pub-open]")).to_have_text(re.compile(r"Publish\s*3\s*▾"))
+    # After review the add-item link returns without review: following it later must not select
+    # and blink the waiting items again.
+    link = page.locator("a.cal2-add")
+    expect(link).to_have_attribute("href", re.compile(r"\?next="))
+    back = unquote(link.get_attribute("href").split("?next=", 1)[1])
+    assert "pub=" in back and "review=" not in back and "focus=" not in back
     page.locator('[data-view-btn="list"]').click()
     expect(page.locator(f'[data-item="event:{draft.pk}"] [data-row-select]')).to_be_checked()
     expect(page.locator(f'[data-item="event:{live.pk}"]')).to_have_class(re.compile(r"is-grey"))
@@ -100,35 +112,6 @@ def test_review_scrolls_the_list_to_the_first_waiting_item(host_page, smoke):
     )
     # The address keeps the chips, not the one-off review.
     assert "review=" not in page.url and "pub=" in page.url
-
-
-def test_after_review_the_add_item_link_returns_without_review(host_page, smoke):
-    """Following it later must not select and blink the waiting items again. (Matches without a
-    time have no form link: their Schedule page is the calendar itself.)"""
-    page = host_page
-    page.set_viewport_size({"width": 1400, "height": 800})
-    t = smoke.tournament
-    draft = item(smoke, "Draft briefing", t.start_date, 12)
-
-    page.goto(calendar(smoke, review=1, focus=f"event:{draft.pk}"))
-    link = page.locator("a.cal2-add")
-    expect(link).to_have_attribute("href", re.compile(r"\?next="))
-    back = unquote(link.get_attribute("href").split("?next=", 1)[1])
-    assert "pub=" in back and "review=" not in back and "focus=" not in back
-
-
-def test_review_blinks_a_waiting_band(host_page, smoke):
-    """An item with no location is a band across its league's locations: it blinks like a card."""
-    page = host_page
-    page.set_viewport_size({"width": 1400, "height": 800})
-    t = smoke.tournament
-    draft = item(smoke, "Draft photo", t.start_date, 12)
-    draft.fields.set([])
-
-    page.goto(calendar(smoke, review=1))
-    band = page.locator(f'[data-calendar-host] .cal2-band[data-key="event:{draft.pk}"]').first
-    expect(band).to_have_class(re.compile(r"\bflash\b"))
-    assert band.evaluate("el => getComputedStyle(el).animationName") == "cal2-flash"
 
 
 def test_the_chips_filter_the_list_and_publish_sits_beside_select_all(host_page, smoke):

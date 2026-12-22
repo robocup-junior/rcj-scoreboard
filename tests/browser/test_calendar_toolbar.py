@@ -1,12 +1,14 @@
-"""Calendar toolbar (#553, rounds 3 and 4): the Day drop-down changes the grid in place, the info
-button holds the help and the legend, the Publish pop-up sits inside the screen, open and closed
-times save each stroke, and Publish lists the public placeholder settings only when they apply."""
+"""Calendar toolbar and publish menu (#553, rounds 2 to 4, MAIL-C a, PB-018). Two flows, one page
+load each: the calendar view's chrome (info button, grid size, open and closed times, Day drop-down,
+phone tools, Fields & rooms) and the list view's selection menus (Publish pop-up, Reminders, the
+public placeholder settings, reopening the pop-up, what the public sees, and the one-draw switch
+from the list to the grid)."""
 
 import datetime as dt
 import re
 import zoneinfo
 
-import pytest
+from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.fields.locations import room
@@ -25,37 +27,25 @@ def item(smoke, name, day, hour):
     return ev
 
 
-def two_days(smoke):
+def test_the_toolbar_and_grid_chrome_on_the_calendar_view(host_page, smoke):
+    """Info button, grid size, open and closed times, Day drop-down and the phone's tools fold on
+    one load (a reload would drop the ``__noReload`` flag), then Fields & rooms."""
+    from core.tests.factories import FieldFactory
+    from soccer.models import FieldHoursDay
+
+    page = host_page
+    page.set_viewport_size({"width": 1600, "height": 1000})
     t = smoke.tournament
-    t.end_date = t.start_date + dt.timedelta(days=1)
+    first, second = t.start_date, t.start_date + dt.timedelta(days=1)
+    t.end_date = second
+    t.day_starts_at, t.day_ends_at = dt.time(8), dt.time(18)  # a full day to paint on
     t.save()
-    return t.start_date, t.end_date
-
-
-def test_choosing_a_day_from_the_drop_down_changes_the_grid_in_place(host_page, smoke):
-    page = host_page
-    page.set_viewport_size({"width": 1600, "height": 1000})
-    first, second = two_days(smoke)
     item(smoke, "Day two briefing", second, 10)
-    page.goto(f"/t/{smoke.tournament.slug}/calendar/?view=calendar&day={first.isoformat()}")
+    table = FieldFactory(tournament=t, name="Paint table")
+    page.goto(f"/t/{t.slug}/calendar/?view=calendar&day={first.isoformat()}")
     page.evaluate("window.__noReload = 1")
-    expect(page.locator(".cal2-ev", has_text="Day two briefing")).to_have_count(0)
 
-    day_picker = page.locator("[data-day-select]")
-    pick(day_picker, value=second.isoformat())
-    expect(page.locator(".cal2-ev", has_text="Day two briefing")).to_be_visible()
-    expect(page.locator(".cal2-dtitle")).to_have_count(1)
-    expect(day_picker.locator("[data-pl-pop-btn]")).to_have_attribute("aria-expanded", "false")
-    pick(day_picker, value="tour")
-    # Both tournament days side by side; the smoke matches' day (today) is outside them.
-    expect(page.locator(".cal2-dtitle:not(.outside)")).to_have_count(2)
-    assert page.evaluate("window.__noReload") == 1
-
-
-def test_the_info_button_shows_the_help_and_the_legend(host_page, smoke):
-    page = host_page
-    page.set_viewport_size({"width": 1600, "height": 1000})
-    page.goto(f"/t/{smoke.tournament.slug}/calendar/?view=calendar")
+    # Stage info button: the help and the legend.
     legend = page.locator(".cal2-help .cal2-legend")
     expect(legend).to_be_hidden()
     page.get_by_label("Help and legend").click()
@@ -65,49 +55,30 @@ def test_the_info_button_shows_the_help_and_the_legend(host_page, smoke):
     page.keyboard.press("Escape")
     expect(legend).to_be_hidden()
 
+    # Stage grid size: the filter card is as wide as the grid after a resize and a reset, and the
+    # reset says so.
+    card, grid = page.locator(".cal2-filtercard"), page.locator("[data-calendar-host]")
 
-@pytest.mark.parametrize("size", [(1600, 1000), (390, 844)])
-def test_the_publish_popup_is_centred_inside_the_screen(host_page, smoke, size):
-    page = host_page
-    page.set_viewport_size({"width": size[0], "height": size[1]})
-    ev = item(smoke, "Briefing A", smoke.tournament.start_date, 10)
-    page.goto(
-        f"/t/{smoke.tournament.slug}/calendar/?view=list&day={smoke.tournament.start_date.isoformat()}"
-    )
-    page.locator(f'[data-item="event:{ev.pk}"] [data-row-select]').check()
-    opener = page.locator("[data-pub-open]")
-    expect(opener).to_have_text(re.compile(r"Publish\s*1\s*▾"))
-    opener.click()
-    page.get_by_role("menuitem", name="Publish the selected", exact=True).click()
-    popup = page.locator("#cal2-publish")
-    expect(popup).to_be_visible()
-    box = popup.bounding_box()
-    assert box["x"] >= 0 and box["y"] >= 0
-    assert popup.evaluate("e => e.matches(':modal')")  # the page behind is dimmed and inert
-    assert box["x"] + box["width"] <= size[0] and box["y"] + box["height"] <= size[1]
-    assert abs((box["x"] + box["width"] / 2) - size[0] / 2) < 2  # centred
-    expect(popup.locator('[data-pub-notice="now"]')).to_be_in_viewport()
+    def same_width():
+        a, b = card.bounding_box(), grid.bounding_box()
+        return abs(a["x"] - b["x"]) < 1 and abs(a["width"] - b["width"]) < 1
 
+    assert same_width()
+    grid.evaluate("e => { e.style.width = '640px'; e.style.height = '300px'; }")  # the corner drag
+    page.wait_for_function("document.querySelector('.cal2-filtercard').offsetWidth === 640")
+    assert same_width()
+    page.locator("[data-grid-reset]").click()
+    page.wait_for_function("document.querySelector('.cal2-filtercard').offsetWidth > 640")
+    assert same_width()
+    expect(page.locator("[data-toast]")).to_have_text("Grid size reset to the default")
+    assert grid.evaluate("e => e.style.width + e.style.height") == ""
 
-def test_each_open_and_closed_times_stroke_saves_at_once_and_the_button_ends_the_mode(
-    host_page, smoke
-):
-    from core.tests.factories import FieldFactory
-    from soccer.models import FieldHoursDay
-
-    page = host_page
-    page.set_viewport_size({"width": 1600, "height": 1000})
-    t = smoke.tournament
-    t.day_starts_at, t.day_ends_at = dt.time(8), dt.time(18)  # a full day to paint on
-    t.save(update_fields=["day_starts_at", "day_ends_at"])
-    table = FieldFactory(tournament=t, name="Paint table")
-    page.goto(f"/t/{t.slug}/calendar/?view=calendar&day={t.start_date.isoformat()}")
+    # Stage open and closed times: each stroke saves at once and the button ends the mode.
     button = page.get_by_role("button", name="Open & closed times…")
     button.click()
     bar = page.locator("[data-hours-bar]")
     expect(bar).to_be_visible()
     expect(bar.get_by_role("button", name="Done")).to_have_count(0)
-
     head = page.locator(".cal2-lh", has_text="Paint table").bounding_box()
     body = page.locator(".cal2-dbody").first.bounding_box()
     x = head["x"] + head["width"] / 2
@@ -117,31 +88,117 @@ def test_each_open_and_closed_times_stroke_saves_at_once_and_the_button_ends_the
     page.mouse.up()
     expect(page.locator("[data-toast]")).to_contain_text("Saved · Paint table: open")
     assert FieldHoursDay.objects.filter(field=table).exists()
-
     button.click()  # the same button ends the mode
     expect(bar).to_be_hidden()
     expect(button).to_have_attribute("aria-pressed", "false")
 
+    # Stage Day drop-down: the grid changes in place.
+    expect(page.locator(".cal2-ev", has_text="Day two briefing")).to_have_count(0)
+    day_picker = page.locator("[data-day-select]")
+    pick(day_picker, value=second.isoformat())
+    expect(page.locator(".cal2-ev", has_text="Day two briefing")).to_be_visible()
+    expect(page.locator(".cal2-dtitle")).to_have_count(1)
+    expect(day_picker.locator("[data-pl-pop-btn]")).to_have_attribute("aria-expanded", "false")
+    pick(day_picker, value="tour")
+    # Both tournament days side by side; the smoke matches' day (today) is outside them.
+    expect(page.locator(".cal2-dtitle:not(.outside)")).to_have_count(2)
 
-def test_default_grid_size_says_so(host_page, smoke):
+    # Stage phone: the tools fold behind one button, and unfold again on a wide screen.
+    page.set_viewport_size({"width": 390, "height": 844})
+    select_area = page.locator("[data-select-area]")
+    expect(select_area).to_be_hidden()
+    expect(page.get_by_label("Help and legend")).to_be_visible()
+    page.locator("[data-tools-btn]").click()
+    expect(page.locator("[data-tools-btn]")).to_have_attribute("aria-expanded", "true")
+    expect(select_area).to_be_visible()
+    page.set_viewport_size({"width": 1600, "height": 1000})
+    expect(page.locator("[data-tools-btn]")).to_be_hidden()
+    assert page.evaluate("window.__noReload") == 1  # nothing above reloaded the page
+
+    # Stage Fields & rooms: the columns fill the width under a full-width card.
+    page.goto(reverse("tournament:locations", kwargs={"slug": t.slug}))
+    card_box = page.locator(".cal2-filtercard").bounding_box()
+    grid_box = page.locator("[data-calendar-host]").bounding_box()
+    main = page.locator(".cal2").bounding_box()
+    assert abs(card_box["width"] - grid_box["width"]) < 1
+    assert abs(grid_box["width"] - main["width"]) < 1
+    last = page.locator(".cal2-col").last.bounding_box()
+    assert grid_box["x"] + grid_box["width"] - (last["x"] + last["width"]) < 12  # no empty area
+
+
+def test_the_list_selection_menus_and_pop_ups(host_page, smoke):
+    """On one list page: the Publish pop-up sits inside the screen (wide and phone), Reminders
+    open as a modal and Remove all asks on top, the public placeholder settings show only for a
+    match with an open side, reopening the pop-up after a new selection publishes that one, a
+    match is named as the public sees it, and the grid is drawn once on the switch from the list."""
+    from core.notifications.models import ReminderRule
+    from core.tests.factories import FieldFactory
+    from soccer.tests.factories import MatchFactory
+
     page = host_page
     page.set_viewport_size({"width": 1600, "height": 1000})
-    page.goto(f"/t/{smoke.tournament.slug}/calendar/?view=calendar")
-    host = page.locator("[data-calendar-host]")
-    host.evaluate("e => { e.style.width = '600px'; e.style.height = '300px'; }")
-    page.locator("[data-grid-reset]").click()
-    expect(page.locator("[data-toast]")).to_have_text("Grid size reset to the default")
-    assert host.evaluate("e => e.style.width + e.style.height") == ""
-
-
-def test_reminders_open_as_a_modal_without_an_empty_bullet(host_page, smoke):
-    page = host_page
-    page.set_viewport_size({"width": 390, "height": 844})
-    ev = item(smoke, "Briefing A", smoke.tournament.start_date, 10)
-    page.goto(
-        f"/t/{smoke.tournament.slug}/calendar/?view=list&day={smoke.tournament.start_date.isoformat()}"
+    t = smoke.tournament
+    day = t.start_date
+    a, b = item(smoke, "Briefing A", day, 10), item(smoke, "Briefing B", day, 11)
+    assert a.is_draft and b.is_draft
+    r = item(smoke, "Briefing R", day, 12)
+    rule = ReminderRule.objects.create(
+        tournament=t, item_key=f"event:{r.pk}", reminders=[{"before": 30}]
     )
-    page.locator(f'[data-item="event:{ev.pk}"] [data-row-select]').check()
+    at = dt.datetime.combine(day, dt.time(13), tzinfo=zoneinfo.ZoneInfo(t.timezone))
+    field = FieldFactory(tournament=t, name="Final table")
+    known = MatchFactory(stage=smoke.stage, field=field, scheduled_start=at)
+    open_side = MatchFactory(
+        stage=smoke.stage,
+        field=field,
+        scheduled_start=at + dt.timedelta(hours=1),
+        away_team=None,
+        away_placeholder="Winner of SF1",
+    )
+    slot = MatchFactory(  # PB-018: hides its placeholders from the public
+        stage=smoke.stage,
+        field=FieldFactory(tournament=t, name="Table A"),
+        scheduled_start=at + dt.timedelta(hours=2),
+        away_team=None,
+        away_placeholder=f"Winner of {smoke.league.abbrev}#0:SF1",
+        hide_placeholders=True,
+    )
+    page.goto(f"/t/{t.slug}/calendar/?view=list&day={day.isoformat()}")
+    opener = page.locator("[data-pub-open]")
+    count = page.locator("[data-sel-count]")
+    publish_item = page.get_by_role("menuitem", name="Publish the selected", exact=True)
+    popup = page.locator("#cal2-publish")
+    keys = [a, b, r, known, open_side, slot]
+
+    def row(obj):
+        kind = "match" if obj in (known, open_side, slot) else "event"
+        return page.locator(f'[data-item="{kind}:{obj.pk}"] [data-row-select]')
+
+    def only(*chosen):
+        for obj in keys:
+            row(obj).set_checked(obj in chosen)
+
+    def open_popup():
+        opener.click()
+        publish_item.click()
+        expect(popup).to_be_visible()
+
+    # Stage the Publish pop-up is centred inside the screen, wide and on a phone.
+    only(a)
+    expect(opener).to_have_text(re.compile(r"Publish\s*1\s*▾"))
+    for size in ((1600, 1000), (390, 844)):
+        page.set_viewport_size({"width": size[0], "height": size[1]})
+        open_popup()
+        box = popup.bounding_box()
+        assert box["x"] >= 0 and box["y"] >= 0, size
+        assert popup.evaluate("e => e.matches(':modal')"), size  # the page behind is inert
+        assert box["x"] + box["width"] <= size[0] and box["y"] + box["height"] <= size[1], size
+        assert abs((box["x"] + box["width"] / 2) - size[0] / 2) < 2, size  # centred
+        expect(popup.locator('[data-pub-notice="now"]')).to_be_in_viewport()
+        popup.locator("[data-pub-cancel]").click()
+        expect(popup).to_be_hidden()
+
+    # Stage Reminders open as a modal without an empty bullet (still on the phone).
     page.locator("[data-rem-btn]").click()
     dialog = page.locator("#cal2-rem")
     expect(dialog).to_be_visible()
@@ -153,129 +210,71 @@ def test_reminders_open_as_a_modal_without_an_empty_bullet(host_page, smoke):
     assert box["x"] >= 0 and box["x"] + box["width"] <= 390 and box["y"] + box["height"] <= 844
     dialog.get_by_role("button", name="Close").click()
     expect(dialog).to_be_hidden()
-
-
-def test_remove_all_reminders_asks_on_top_of_the_reminders_dialog(host_page, smoke):
-    from core.notifications.models import ReminderRule
-
-    page = host_page
     page.set_viewport_size({"width": 1600, "height": 1000})
-    ev = item(smoke, "Briefing R", smoke.tournament.start_date, 10)
-    rule = ReminderRule.objects.create(
-        tournament=smoke.tournament, item_key=f"event:{ev.pk}", reminders=[{"before": 30}]
-    )
-    page.goto(
-        f"/t/{smoke.tournament.slug}/calendar/?view=list&day={smoke.tournament.start_date.isoformat()}"
-    )
-    page.locator(f'[data-item="event:{ev.pk}"] [data-row-select]').check()
+
+    # Stage Remove all reminders asks on top of the Reminders dialog.
+    only(r)
     page.locator("[data-rem-btn]").click()
-    dialog = page.locator("#cal2-rem")
     now = dialog.locator("[data-rem-now]")
     expect(now).to_contain_text("(from its own reminders)")
     assert ": none" not in now.text_content()
-
     dialog.get_by_role("button", name="Remove all reminders").click()
     question = page.locator(".rcj-dialog", has_text="Remove all reminders?")
     expect(question).to_be_visible()
     question.get_by_role("button", name="Remove all reminders").click()
-
     expect(page.locator("[data-toast]")).to_have_text("Saved the reminders")
     expect(now).to_contain_text(": none (from its own reminders)")
     rule.refresh_from_db()
     assert rule.reminders == []
+    dialog.get_by_role("button", name="Close").click()
+    expect(dialog).to_be_hidden()
 
-
-def test_on_a_phone_the_tools_fold_behind_one_button(host_page, smoke):
-    page = host_page
-    page.set_viewport_size({"width": 390, "height": 844})
-    page.goto(f"/t/{smoke.tournament.slug}/calendar/?view=calendar")
-    select_area = page.locator("[data-select-area]")
-    expect(select_area).to_be_hidden()
-    expect(page.get_by_label("Help and legend")).to_be_visible()
-    page.locator("[data-tools-btn]").click()
-    expect(page.locator("[data-tools-btn]")).to_have_attribute("aria-expanded", "true")
-    expect(select_area).to_be_visible()
-    page.set_viewport_size({"width": 1600, "height": 1000})
-    expect(page.locator("[data-tools-btn]")).to_be_hidden()
-
-
-def test_the_public_placeholder_settings_show_only_for_a_match_with_an_open_side(host_page, smoke):
-    from core.tests.factories import FieldFactory
-    from soccer.tests.factories import MatchFactory
-
-    page = host_page
-    page.set_viewport_size({"width": 1600, "height": 1000})
-    t = smoke.tournament
-    at = dt.datetime.combine(t.start_date, dt.time(10), tzinfo=zoneinfo.ZoneInfo(t.timezone))
-    field = FieldFactory(tournament=t, name="Final table")
-    known = MatchFactory(stage=smoke.stage, field=field, scheduled_start=at)
-    open_side = MatchFactory(
-        stage=smoke.stage,
-        field=field,
-        scheduled_start=at + dt.timedelta(hours=1),
-        away_team=None,
-        away_placeholder="Winner of SF1",
-    )
-    page.goto(f"/t/{t.slug}/calendar/?view=list&day={t.start_date.isoformat()}")
+    # Stage the public placeholder settings show only for a match with an open side.
     winner = page.get_by_role("menuitem", name="Public: show 'Winner of …'")
     undecided = page.get_by_role("menuitem", name="Public: show 'Opponent to be decided'")
-
-    page.locator(f'[data-item="match:{known.pk}"] [data-row-select]').check()
-    page.locator("[data-pub-open]").click()
-    expect(page.get_by_role("menuitem", name="Publish the selected", exact=True)).to_be_visible()
+    only(known)
+    opener.click()
+    expect(publish_item).to_be_visible()
     expect(winner).to_be_hidden()
     expect(undecided).to_be_hidden()
-
     page.keyboard.press("Escape")
-    page.locator(f'[data-item="match:{open_side.pk}"] [data-row-select]').check()
-    page.locator("[data-pub-open]").click()
+    row(open_side).check()
+    opener.click()
     expect(winner).to_be_visible()
     expect(undecided).to_be_visible()
+    page.keyboard.press("Escape")
 
+    # Stage reopening the pop-up after changing the selection publishes the new one only.
+    only(a)
+    expect(count).to_have_text("1 selected")
+    open_popup()
+    expect(popup).to_contain_text("Publish 1 item")
+    expect(popup).to_contain_text("Briefing A")
+    popup.locator("[data-pub-cancel]").click()
+    expect(popup).to_be_hidden()
+    only(b)
+    expect(count).to_have_text("1 selected")
+    open_popup()
+    expect(popup).to_contain_text("Briefing B")
+    expect(popup).not_to_contain_text("Briefing A")
+    with page.expect_response(lambda resp: resp.request.method == "POST"):
+        popup.locator('[data-pub-notice="none"]').click()
+    a.refresh_from_db()
+    b.refresh_from_db()
+    assert not b.is_draft, "the item in the reopened pop-up is published"
+    assert a.is_draft, "the cancelled one is not"
 
-def test_the_filter_card_is_as_wide_as_the_grid_after_a_resize_and_a_reset(host_page, smoke):
-    page = host_page
-    page.set_viewport_size({"width": 1600, "height": 1000})
-    page.goto(f"/t/{smoke.tournament.slug}/calendar/?view=calendar")
-    card, grid = page.locator(".cal2-filtercard"), page.locator("[data-calendar-host]")
+    # Stage PB-018: a match that hides its placeholders is named as the public sees it.
+    only(slot)
+    open_popup()
+    expect(popup).to_contain_text(f"{slot.home_team.name} vs Opponent to be decided")
+    expect(popup).not_to_contain_text("Winner SF1")
+    popup.locator("[data-pub-cancel]").click()
+    expect(popup).to_be_hidden()
 
-    def same_width():
-        a, b = card.bounding_box(), grid.bounding_box()
-        return abs(a["x"] - b["x"]) < 1 and abs(a["width"] - b["width"]) < 1
-
-    assert same_width()
-    grid.evaluate("e => { e.style.width = '640px'; }")  # as the corner drag leaves it
-    page.wait_for_function("document.querySelector('.cal2-filtercard').offsetWidth === 640")
-    assert same_width()
-    page.locator("[data-grid-reset]").click()
-    page.wait_for_function("document.querySelector('.cal2-filtercard').offsetWidth > 640")
-    assert same_width()
-
-
-def test_fields_and_rooms_columns_fill_the_width_under_a_full_width_card(host_page, smoke):
-    from django.urls import reverse
-
-    page = host_page
-    page.set_viewport_size({"width": 1600, "height": 1000})
-    page.goto(reverse("tournament:locations", kwargs={"slug": smoke.tournament.slug}))
-    card = page.locator(".cal2-filtercard").bounding_box()
-    grid = page.locator("[data-calendar-host]").bounding_box()
-    main = page.locator(".cal2").bounding_box()
-    assert abs(card["width"] - grid["width"]) < 1 and abs(grid["width"] - main["width"]) < 1
-    last = page.locator(".cal2-col").last.bounding_box()
-    assert grid["x"] + grid["width"] - (last["x"] + last["width"]) < 12  # no empty area right
-
-
-def test_the_grid_is_drawn_once_when_the_list_gives_way_to_it_and_again_for_a_new_width(
-    host_page, smoke
-):
-    """The resize observer drew the grid a second time 300 ms after the switch from the List, though
-    its width had not changed: every card was replaced a moment after it showed (a screenshot or
-    click on one failed at random). A new width still draws it again."""
-    page = host_page
-    page.set_viewport_size({"width": 1600, "height": 1000})
-    item(smoke, "Briefing A", smoke.tournament.start_date, 10)
-    page.goto(f"/t/{smoke.tournament.slug}/calendar/?view=list")
+    # Stage the grid is drawn once when the list gives way to it, and again for a new width.
+    # (The resize observer drew it a second time 300 ms after the switch, though its width had not
+    # changed: every card was replaced a moment after it showed.)
     page.evaluate(
         """() => {
             const host = document.querySelector('[data-calendar-host]');
@@ -292,9 +291,9 @@ def test_the_grid_is_drawn_once_when_the_list_gives_way_to_it_and_again_for_a_ne
         }"""
     )
     reports = page.evaluate("window.__reports")  # the hidden grid may be reported once at the start
-    now = dt.datetime.now(dt.UTC)
-    page.clock.install(time=now)
-    page.clock.pause_at(now + dt.timedelta(seconds=1))  # the observer's 300 ms wait runs on run_for
+    now_utc = dt.datetime.now(dt.UTC)
+    page.clock.install(time=now_utc)
+    page.clock.pause_at(now_utc + dt.timedelta(seconds=1))  # the observer's 300 ms wait: run_for
 
     page.locator('[data-view-btn="calendar"]').click()
     expect(page.locator(".cal2-cal")).to_be_visible()

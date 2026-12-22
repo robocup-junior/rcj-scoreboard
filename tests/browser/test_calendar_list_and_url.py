@@ -6,7 +6,6 @@ import re
 import zoneinfo
 from urllib.parse import parse_qs, urlencode, urlsplit
 
-import pytest
 from django.urls import reverse
 from playwright.sync_api import expect
 
@@ -37,14 +36,13 @@ def query_of(page):
     return parse_qs(urlsplit(page.url).query)
 
 
-@pytest.mark.parametrize("filters", ["count_two_leagues_two_referees", "per_three_referees"])
-def test_referee_calendar_keeps_repeated_filters_when_the_view_changes(host_page, smoke, filters):
+def test_referee_calendar_keeps_repeated_filters_when_the_view_changes(host_page, smoke):
     page = host_page
     t = smoke.tournament
     other = LeagueFactory(tournament=t, abbrev="OTH", name="Other League")
     refs = [RefereeFactory(tournament=t) for _ in range(3)]
-    if filters == "count_two_leagues_two_referees":
-        query = [
+    queries = [  # one query with a count, two leagues and two referees; one with all per referee
+        [
             ("mode", "count"),
             ("league", smoke.league.pk),
             ("league", other.pk),
@@ -52,72 +50,79 @@ def test_referee_calendar_keeps_repeated_filters_when_the_view_changes(host_page
             ("referee", refs[1].pk),
             ("experience", "very"),
             ("q", "Anna"),
-        ]
-    else:
-        query = [
+        ],
+        [
             ("mode", "per"),
             ("league", other.pk),
             *[("referee", r.pk) for r in refs],
             ("experience", "experienced"),
-        ]
-    expected = {}
-    for key, value in query:
-        expected.setdefault(key, []).append(str(value))
+        ],
+    ]
+    for query in queries:
+        expected = {}
+        for key, value in query:
+            expected.setdefault(key, []).append(str(value))
 
-    page.goto(
-        reverse("tournament:calendar_referees", kwargs={"slug": t.slug}) + "?" + urlencode(query)
-    )
-    page.get_by_role("button", name="List", exact=True).click()
-    expect(page).to_have_url(re.compile(r"[?&]view=list(&|$)"))
-    found = query_of(page)
-    assert {key: found.get(key) for key in expected} == expected
-    assert "q" in expected or "q" not in found
+        page.goto(
+            reverse("tournament:calendar_referees", kwargs={"slug": t.slug})
+            + "?"
+            + urlencode(query)
+        )
+        page.get_by_role("button", name="List", exact=True).click()
+        expect(page).to_have_url(re.compile(r"[?&]view=list(&|$)"))
+        found = query_of(page)
+        assert {key: found.get(key) for key in expected} == expected
+        assert "q" in expected or "q" not in found
 
-    pick_day(page, t, 1)
-    expect(page).to_have_url(re.compile(r"[?&]day="))
-    found = query_of(page)
-    assert {key: found.get(key) for key in expected} == expected
-    assert found["view"] == ["list"]
+        pick_day(page, t, 1)
+        expect(page).to_have_url(re.compile(r"[?&]day="))
+        found = query_of(page)
+        assert {key: found.get(key) for key in expected} == expected
+        assert found["view"] == ["list"]
 
-    page.get_by_role("button", name="Calendar", exact=True).click()
-    expect(page).to_have_url(re.compile(r"[?&]view=calendar(&|$)"))
-    assert {key: query_of(page).get(key) for key in expected} == expected
+        page.get_by_role("button", name="Calendar", exact=True).click()
+        expect(page).to_have_url(re.compile(r"[?&]view=calendar(&|$)"))
+        assert {key: query_of(page).get(key) for key in expected} == expected
 
 
-@pytest.fixture
-def two_days(smoke):
+def test_list_day_tabs_and_whole_tournament_then_another_editors_move_after_a_reload(
+    host_page, smoke
+):
+    """The list's Day drop-down shows one day or all; then Unpublish on one row makes the page
+    re-read its data: the list shows where and when another editor put two matches (one later,
+    one on another table), not the time and field it showed before."""
+    page = host_page
     t = smoke.tournament
-    table = FieldFactory(tournament=t, name="Table A")
-    first = MatchFactory(
-        stage=smoke.stage, field=table, scheduled_start=at(t, 0, 9), duration=HALF_HOUR
+    table_a = FieldFactory(tournament=t, name="Table A")
+    table_b = FieldFactory(tournament=t, name="Table B")
+    mine = MatchFactory(
+        stage=smoke.stage, field=table_a, scheduled_start=at(t, 0, 9), duration=HALF_HOUR
+    )
+    later = MatchFactory(
+        stage=smoke.stage, field=table_a, scheduled_start=at(t, 0, 10), duration=HALF_HOUR
+    )
+    other_table = MatchFactory(
+        stage=smoke.stage, field=table_a, scheduled_start=at(t, 0, 11), duration=HALF_HOUR
     )
     second = MatchFactory(
-        stage=smoke.stage, field=table, scheduled_start=at(t, 1, 10), duration=HALF_HOUR
+        stage=smoke.stage, field=table_a, scheduled_start=at(t, 1, 10), duration=HALF_HOUR
     )
     briefing = TeamEvent.objects.create(
-        tournament=t,
-        name="Day two briefing",
-        starts_at=at(t, 1, 8),
-        ends_at=at(t, 1, 8, 30),
+        tournament=t, name="Day two briefing", starts_at=at(t, 1, 8), ends_at=at(t, 1, 8, 30)
     )
     briefing.fields.set([room(t, "Main hall")])
     briefing.leagues.set([smoke.league])
-    return {0: [f"match:{first.pk}"], 1: [f"match:{second.pk}", f"event:{briefing.pk}"]}
-
-
-@pytest.mark.parametrize("day", [0, 1])
-def test_list_day_tab_shows_only_that_day_and_whole_tournament_shows_every_day(
-    host_page, smoke, two_days, day
-):
-    page = host_page
-    t = smoke.tournament
+    days = {
+        0: [f"match:{m.pk}" for m in (mine, later, other_table)],
+        1: [f"match:{second.pk}", f"event:{briefing.pk}"],
+    }
     page.goto(f"/t/{t.slug}/calendar/?view=list")
 
     def section(d):
         return page.locator(f'[data-list-day="{t.start_date + dt.timedelta(days=d)}"]')
 
     def rows(d):
-        return [page.locator(f'[data-item="{key}"]') for key in two_days[d]]
+        return [page.locator(f'[data-item="{key}"]') for key in days[d]]
 
     # The page opens on one day (the first): the second day's rows wait for its tab.
     for row in rows(0):
@@ -125,15 +130,16 @@ def test_list_day_tab_shows_only_that_day_and_whole_tournament_shows_every_day(
     for row in rows(1):
         expect(row).to_be_hidden()
 
-    pick_day(page, t, day)
-    other = 1 - day
-    expect(section(day)).to_be_visible()
-    expect(section(other)).to_be_hidden()
-    expect(section(2)).to_be_hidden()
-    for row in rows(day):
-        expect(row).to_be_visible()
-    for row in rows(other):
-        expect(row).to_be_hidden()
+    for day in (1, 0):
+        pick_day(page, t, day)
+        other = 1 - day
+        expect(section(day)).to_be_visible()
+        expect(section(other)).to_be_hidden()
+        expect(section(2)).to_be_hidden()
+        for row in rows(day):
+            expect(row).to_be_visible()
+        for row in rows(other):
+            expect(row).to_be_hidden()
 
     pick(page.locator("[data-day-select]"), value="tour")
     for d in (0, 1, 2):
@@ -141,35 +147,18 @@ def test_list_day_tab_shows_only_that_day_and_whole_tournament_shows_every_day(
     for d in (0, 1):
         for row in rows(d):
             expect(row).to_be_visible()
+    pick_day(page, t, 0)
 
-
-@pytest.mark.parametrize(
-    "hour, minute, new_table", [(14, 0, None), (8, 0, "Table B")], ids=["later", "other_table"]
-)
-def test_list_shows_another_editors_move_after_the_page_reloads_its_data(
-    host_page, smoke, hour, minute, new_table
-):
-    """Unpublish on one row makes the page re-read its data: the list then shows where and
-    when another editor put a second match, not the time and field it showed before."""
-    page = host_page
-    t = smoke.tournament
-    table_a = FieldFactory(tournament=t, name="Table A")
-    FieldFactory(tournament=t, name="Table B")
-    mine = MatchFactory(
-        stage=smoke.stage, field=table_a, scheduled_start=at(t, 0, 9), duration=HALF_HOUR
-    )
-    theirs = MatchFactory(
-        stage=smoke.stage, field=table_a, scheduled_start=at(t, 0, 10), duration=HALF_HOUR
-    )
-    page.goto(f"/t/{t.slug}/calendar/?view=list")
-    row = page.locator(f'[data-item="match:{theirs.pk}"]')
-    expect(row.locator(".cal2-time")).to_have_text("10:00-10:30")
-    expect(row.locator(".cal2-where")).to_have_text("Table A")
-
-    moved = Match.objects.get(pk=theirs.pk)  # another editor moves it
-    moved.scheduled_start = at(t, 0, hour, minute)
-    if new_table:
-        moved.field = t.fields.get(name=new_table)
+    # Stage: another editor moves two matches; Unpublish on a third row re-reads the data.
+    row_later = page.locator(f'[data-item="match:{later.pk}"]')
+    row_other = page.locator(f'[data-item="match:{other_table.pk}"]')
+    expect(row_later.locator(".cal2-time")).to_have_text("10:00-10:30")
+    expect(row_later.locator(".cal2-where")).to_have_text("Table A")
+    moved = Match.objects.get(pk=later.pk)
+    moved.scheduled_start = at(t, 0, 14)
+    moved.save()
+    moved = Match.objects.get(pk=other_table.pk)
+    moved.scheduled_start, moved.field = at(t, 0, 8), table_b
     moved.save()
 
     page.locator(f'[data-item="match:{mine.pk}"]').get_by_role("checkbox").check()
@@ -177,7 +166,8 @@ def test_list_shows_another_editors_move_after_the_page_reloads_its_data(
     page.get_by_role("menuitem", name="Unpublish the selected").click()
     page.locator('.rcj-dialog [data-rcj="action"]').click()
 
-    end = at(t, 0, hour, minute) + HALF_HOUR
-    expect(row.locator(".cal2-time")).to_have_text(f"{hour:02d}:{minute:02d}-{end:%H:%M}")
-    expect(row.locator(".cal2-where")).to_have_text(new_table or "Table A")
+    expect(row_later.locator(".cal2-time")).to_have_text("14:00-14:30")
+    expect(row_later.locator(".cal2-where")).to_have_text("Table A")
+    expect(row_other.locator(".cal2-time")).to_have_text("08:00-08:30")
+    expect(row_other.locator(".cal2-where")).to_have_text("Table B")
     expect(page.locator(f'[data-item="match:{mine.pk}"]')).to_be_visible()

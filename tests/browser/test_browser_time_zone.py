@@ -28,19 +28,14 @@ def _zone(page):
     return page.locator("[data-pl-popover]").filter(has=page.locator('input[name="timezone"]'))
 
 
-def test_fresh_form_preselects_the_browser_zone(browser, live_server, admin_user):
+def test_fresh_form_preselects_the_browser_zone_and_a_re_render_keeps_the_posted_one(
+    browser, live_server, admin_user
+):
     context, page = _page(browser, live_server, admin_user, "America/New_York")
     try:
         page.goto(URL)
         expect(_zone(page).locator("[data-pl-pop-btn]")).to_have_text("America/New_York")
-    finally:
-        context.close()
-
-
-def test_re_render_keeps_the_posted_zone(browser, live_server, admin_user):
-    context, page = _page(browser, live_server, admin_user, "Europe/Vienna")
-    try:
-        page.goto(URL)
+        # A re-render keeps the user's pick: a zone other than the browser's survives a failed post.
         zone = _zone(page)
         zone.locator("[data-pl-pop-btn]").click()
         zone.get_by_role("searchbox").fill("Tokyo")

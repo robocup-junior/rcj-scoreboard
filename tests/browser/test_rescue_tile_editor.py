@@ -51,10 +51,14 @@ def _shapes(page):
     return json.loads(page.locator("input[name=shapes]").input_value())
 
 
-def test_a_line_drawn_from_left_to_right_shows_its_edge_points_and_is_saved(
-    page, context, live_server
-):
+def _clear(page):
+    page.get_by_role("button", name="Clear").click()
+    assert _shapes(page) == []
+
+
+def test_lines_snap_undo_and_save(page, context, live_server):
     click = _editor(page, context, live_server)
+    # stage: a line drawn from left to right shows its edge points
     page.get_by_role("button", name="Line", exact=True).click()
     click(0, 150)
     click(300, 150)
@@ -62,30 +66,15 @@ def test_a_line_drawn_from_left_to_right_shows_its_edge_points_and_is_saved(
     expect(page.locator("[data-edge=west]")).to_have_count(1)
     expect(page.locator("[data-edge=east]")).to_have_count(1)
     expect(page.locator("[data-joins]")).to_have_text("Connects left and right")
-    page.get_by_label("Name", exact=True).fill("straight")
-    page.get_by_role("button", name="Save").click()
-    page.wait_for_url("**/rescue-line-tiles/")
-    tile = RescueTileDesign.objects.get(name="straight")
-    assert tile.edges == [{"side": "east", "at": 150}, {"side": "west", "at": 150}]
-
-
-def test_undo_takes_the_last_shape_back_and_its_edge_points_go_with_it(page, context, live_server):
-    click = _editor(page, context, live_server)
-    page.keyboard.press("l")
-    click(0, 150)
-    click(300, 150)
-    expect(page.locator("[data-shape]")).to_have_count(1)
+    # stage: undo takes the last shape back and its edge points go with it
     page.get_by_role("button", name="Undo").click()
     expect(page.locator("[data-shape]")).to_have_count(0)
     expect(page.locator("[data-edge]")).to_have_count(0)
     expect(page.locator("[data-joins]")).to_have_text("Joins no edges")
     page.get_by_role("button", name="Redo").click()
     expect(page.locator("[data-edge]")).to_have_count(2)
-
-
-def test_points_snap_to_the_10_mm_grid_until_snap_is_switched_off(page, context, live_server):
-    click = _editor(page, context, live_server)
-    page.keyboard.press("l")
+    # stage: points snap to the 10 mm grid until snap is switched off
+    _clear(page)
     click(33, 152)
     click(97, 148)
     assert _shapes(page)[0]["points"] == [[30, 150], [100, 150]]
@@ -94,49 +83,38 @@ def test_points_snap_to_the_10_mm_grid_until_snap_is_switched_off(page, context,
     click(97, 40)
     points = _shapes(page)[1]["points"]
     assert points[0][0] % 10 != 0 or points[1][0] % 10 != 0
-
-
-def test_the_snap_size_is_a_field_that_the_next_points_follow_and_the_browser_keeps(
-    page, context, live_server
-):
-    click = _editor(page, context, live_server)
+    # stage: a point near the border snaps onto it so the line reaches the edge (snap is off)
+    _clear(page)
+    click(2, 120)
+    click(298, 120)
+    assert _shapes(page)[0]["points"] == [[0, 120], [300, 120]]
+    expect(page.locator("[data-edge]")).to_have_count(2)
+    # stage: the snap size is a field that the next points follow and the browser keeps
+    _clear(page)
+    page.get_by_role("checkbox", name="Snap to").check()
     size = page.get_by_label("Snap size in mm")
     expect(size).to_have_value("10")
     size.fill("25")
-    page.keyboard.press("l")
     click(33, 152)
     click(97, 148)
     assert _shapes(page)[0]["points"] == [[25, 150], [100, 150]]
     page.reload()
     expect(page.get_by_label("Snap size in mm")).to_have_value("25")
-
-
-def test_a_point_near_the_border_snaps_onto_it_so_the_line_reaches_the_edge(
-    page, context, live_server
-):
-    click = _editor(page, context, live_server)
-    page.get_by_role("checkbox", name="Snap to").uncheck()
-    page.keyboard.press("l")
-    click(2, 120)
-    click(298, 120)
-    assert _shapes(page)[0]["points"] == [[0, 120], [300, 120]]
-    expect(page.locator("[data-edge]")).to_have_count(2)
-
-
-def test_a_filled_area_takes_a_swatch_or_a_custom_colour(page, context, live_server):
-    click = _editor(page, context, live_server)
-    page.get_by_role("button", name="Red", exact=True).click()
-    page.get_by_role("button", name="Filled area").click()
-    for point in ((100, 100), (200, 100), (200, 200)):
-        click(*point)
-    page.keyboard.press("Enter")
-    assert _shapes(page)[0]["colour"] == "#d62828"
-    page.get_by_label("Custom colour").fill("#7c3aed")
-    for point in ((20, 20), (80, 20), (80, 80)):
-        click(*point)
-    page.keyboard.press("Enter")
-    assert _shapes(page)[1]["colour"] == "#7c3aed"
-    expect(page.locator("[data-shape=area]")).to_have_count(2)
+    # stage: the problems list follows the role of the tile
+    page.get_by_role("button", name="Line", exact=True).click()
+    click(0, 150)
+    click(300, 150)
+    expect(page.locator("[data-problems] li")).to_have_count(0)
+    page.get_by_role("button", name="Start", exact=True).click()
+    expect(page.locator("[data-problems]")).to_contain_text("exactly one connection")
+    page.get_by_role("button", name="Normal", exact=True).click()
+    expect(page.locator("[data-problems] li")).to_have_count(0)
+    # stage: the tile is saved with its edge points
+    page.get_by_label("Name", exact=True).fill("straight")
+    page.get_by_role("button", name="Save").click()
+    page.wait_for_url("**/rescue-line-tiles/")
+    tile = RescueTileDesign.objects.get(name="straight")
+    assert tile.edges == [{"side": "east", "at": 150}, {"side": "west", "at": 150}]
 
 
 def _two_bars(page, click):
@@ -148,11 +126,12 @@ def _two_bars(page, click):
     page.keyboard.press("c")
 
 
-def test_select_changes_the_colour_and_width_of_one_drawn_line_and_undo_restores_it(
+def test_selecting_lines_changes_their_colour_and_width_and_a_filled_area_takes_a_colour(
     page, context, live_server
 ):
     click = _editor(page, context, live_server)
     _two_bars(page, click)
+    # stage: select changes the colour and width of one drawn line and undo restores it
     click(150, 100)
     expect(page.locator("[data-applies]")).to_have_text("Selected: 1 shape")
     page.get_by_role("button", name="Red", exact=True).click()
@@ -165,13 +144,7 @@ def test_select_changes_the_colour_and_width_of_one_drawn_line_and_undo_restores
     page.get_by_role("button", name="Undo").click()
     assert _shapes(page)[0]["colour"] == "#000000"
     expect(page.locator("[data-applies]")).to_have_text("New lines")
-
-
-def test_shift_adds_a_line_to_the_selection_and_a_box_round_lines_selects_them(
-    page, context, live_server
-):
-    click = _editor(page, context, live_server)
-    _two_bars(page, click)
+    # stage: shift adds a line to the selection and a box round lines selects them
     click(150, 100)
     page.keyboard.down("Shift")
     click(150, 200)
@@ -189,6 +162,19 @@ def test_shift_adds_a_line_to_the_selection_and_a_box_round_lines_selects_them(
     expect(page.locator("[data-applies]")).to_have_text("Selected: 2 shapes")
     page.keyboard.press("Delete")
     assert _shapes(page) == []
+    # stage: a filled area takes a swatch or a custom colour
+    page.get_by_role("button", name="Red", exact=True).click()
+    page.get_by_role("button", name="Filled area").click()
+    for point in ((100, 100), (200, 100), (200, 200)):
+        click(*point)
+    page.keyboard.press("Enter")
+    assert _shapes(page)[0]["colour"] == "#d62828"
+    page.get_by_label("Custom colour").fill("#7c3aed")
+    for point in ((20, 20), (80, 20), (80, 80)):
+        click(*point)
+    page.keyboard.press("Enter")
+    assert _shapes(page)[1]["colour"] == "#7c3aed"
+    expect(page.locator("[data-shape=area]")).to_have_count(2)
 
 
 def click_at(page, x_mm, y_mm):
@@ -209,10 +195,9 @@ def _tee(page, click):
     page.keyboard.press("m")
 
 
-def test_the_marker_preview_snaps_beside_the_line_and_a_click_places_it_oriented_along_it(
-    page, context, live_server
-):
+def test_markers_and_the_preview_of_the_next_part_follow_the_pointer(page, context, live_server):
     click = _editor(page, context, live_server)
+    # stage: the marker preview snaps beside the line and a click places it oriented along it
     _tee(page, click)
     click.move(100, 138)  # above the bar, left of the stem
     expect(page.locator("[data-ghost=snapped]")).to_have_count(1)
@@ -224,12 +209,8 @@ def test_the_marker_preview_snaps_beside_the_line_and_a_click_places_it_oriented
     expect(page.locator("[data-status]")).to_contain_text("Move next to a line")
     click(60, 60)
     assert len([s for s in _shapes(page) if s["kind"] == "marker"]) == 1
-
-
-def test_a_marker_beside_a_slanting_line_is_turned_with_it_and_has_no_arrow(
-    page, context, live_server
-):
-    click = _editor(page, context, live_server)
+    # stage: a marker beside a slanting line is turned with it and has no arrow
+    _clear(page)
     page.keyboard.press("l")
     click(0, 300)
     click(300, 0)
@@ -241,12 +222,8 @@ def test_a_marker_beside_a_slanting_line_is_turned_with_it_and_has_no_arrow(
     assert len([s for s in _shapes(page) if s["kind"] == "marker"]) == 1
     expect(page.locator("[data-shape=marker] rect")).to_have_count(1)
     expect(page.locator("[data-shape=marker] path")).to_have_count(0)  # nor in the drawn marker
-
-
-def test_the_next_part_of_a_polyline_and_an_arc_follows_the_pointer_before_the_click(
-    page, context, live_server
-):
-    click = _editor(page, context, live_server)
+    # stage: the next part of a polyline and an arc follows the pointer before the click
+    _clear(page)
     page.get_by_role("button", name="Polyline", exact=True).click()
     click(50, 50)
     click.move(150, 80)
@@ -265,12 +242,8 @@ def test_the_next_part_of_a_polyline_and_an_arc_follows_the_pointer_before_the_c
     assert "A" in page.locator("[data-preview-shape=arc]").get_attribute(
         "d"
     )  # a curve, not a chord
-
-
-def test_right_click_and_backspace_take_the_last_point_back_and_a_bare_right_click_is_left_alone(
-    page, context, live_server
-):
-    click = _editor(page, context, live_server)
+    page.keyboard.press("Escape")
+    # stage: right click and backspace take the last point back; a bare right click is left alone
     page.get_by_role("button", name="Polyline", exact=True).click()
     for point in ((50, 50), (100, 50), (100, 100)):
         click(*point)
@@ -290,18 +263,6 @@ def test_right_click_and_backspace_take_the_last_point_back_and_a_bare_right_cli
           new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))"""
     )
     assert prevented is False
-
-
-def test_the_problems_list_follows_the_role_of_the_tile(page, context, live_server):
-    click = _editor(page, context, live_server)
-    page.keyboard.press("l")
-    click(0, 150)
-    click(300, 150)
-    expect(page.locator("[data-problems] li")).to_have_count(0)
-    page.get_by_role("button", name="Start", exact=True).click()
-    expect(page.locator("[data-problems]")).to_contain_text("exactly one connection")
-    page.get_by_role("button", name="Normal", exact=True).click()
-    expect(page.locator("[data-problems] li")).to_have_count(0)
 
 
 def test_ticking_tiles_shows_the_bulk_bar_and_add_label_labels_them_at_once(

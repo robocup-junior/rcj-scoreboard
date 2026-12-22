@@ -6,13 +6,15 @@ from playwright.sync_api import expect
 from core.tests.factories import FieldFactory
 
 
-def test_renaming_a_field_from_its_column_header(host_page, smoke):
+def test_renaming_a_field_and_leaving_an_edited_card_asks_first(host_page, smoke):
     page = host_page
     page.set_viewport_size({"width": 1600, "height": 1000})
     field = FieldFactory(tournament=smoke.tournament, name="Field 7", short_name="F7")
     field.leagues.set([smoke.league])
+    FieldFactory(tournament=smoke.tournament, name="Field 8", short_name="F8")
     page.goto(f"/t/{smoke.tournament.slug}/fields/?day={smoke.tournament.start_date.isoformat()}")
 
+    # Stage 1, a column header opens the edit card below the grid; a rename shows in the header.
     page.locator(".cal2-lhbtn", has_text="Field 7").first.click()
     panel = page.locator("[data-loc-panel]")
     expect(panel).to_be_visible()
@@ -38,43 +40,37 @@ def test_renaming_a_field_from_its_column_header(host_page, smoke):
     assert field.name == "Pitch 7"
     assert not field.leagues.exists()  # none picked: every soccer league plays here
 
-
-def test_leaving_an_edited_card_asks_before_the_changes_are_dropped(host_page, smoke):
-    page = host_page
-    page.set_viewport_size({"width": 1600, "height": 1000})
-    for n in (7, 8):
-        FieldFactory(tournament=smoke.tournament, name=f"Field {n}", short_name=f"F{n}")
-    page.goto(f"/t/{smoke.tournament.slug}/fields/?day={smoke.tournament.start_date.isoformat()}")
+    # Stage 2, leaving an edited card asks before the changes are dropped.
     title, name = page.locator("[data-loc-title]"), page.locator("[data-loc-name]")
-    question = page.locator(".rcj-dialog", has_text="Discard the changes to Field 7?")
-
-    page.locator(".cal2-lhbtn", has_text="Field 7").first.click()
-    name.fill("Pitch 7")
-    page.locator(".cal2-lhbtn", has_text="Field 7").first.click()  # its own header: kept
+    question = page.locator(".rcj-dialog", has_text="Discard the changes to Pitch 7?")
+    page.locator(".cal2-lhbtn", has_text="Pitch 7").first.click()
+    expect(title).to_have_text("Pitch 7")
+    name.fill("Edited 7")
+    page.locator(".cal2-lhbtn", has_text="Pitch 7").first.click()  # its own header: kept
     expect(question).to_have_count(0)
-    expect(name).to_have_value("Pitch 7")
+    expect(name).to_have_value("Edited 7")
 
     page.locator(".cal2-lhbtn", has_text="Field 8").first.click()
     question.get_by_role("button", name="Keep editing").click()
-    expect(title).to_have_text("Field 7")
-    expect(name).to_have_value("Pitch 7")
+    expect(title).to_have_text("Pitch 7")
+    expect(name).to_have_value("Edited 7")
 
     name.press("Escape")
     question.get_by_role("button", name="Keep editing").click()
     expect(page.locator("[data-loc-panel]")).to_be_visible()
-    expect(name).to_have_value("Pitch 7")
+    expect(name).to_have_value("Edited 7")
 
     page.locator(".cal2-lhbtn", has_text="Field 8").first.click()
     question.get_by_role("button", name="Discard changes").click()
     expect(title).to_have_text("Field 8")
     expect(name).to_have_value("Field 8")
 
-    page.locator(".cal2-lhbtn", has_text="Field 7").first.click()  # nothing changed: no question
-    expect(title).to_have_text("Field 7")
+    page.locator(".cal2-lhbtn", has_text="Pitch 7").first.click()  # nothing changed: no question
+    expect(title).to_have_text("Pitch 7")
     expect(page.locator(".rcj-dialog")).to_have_count(0)
 
 
-def test_a_sports_entry_hides_the_other_sports_fields_and_keeps_the_rooms(host_page, smoke):
+def test_a_sports_entry_hides_other_sports_and_the_add_page_previews_then_saves(host_page, smoke):
     from core.models import Field, League
     from core.tests.factories import LeagueFactory
 
@@ -106,13 +102,7 @@ def test_a_sports_entry_hides_the_other_sports_fields_and_keeps_the_rooms(host_p
     add = page.get_by_role("link", name="+ Add fields").bounding_box()
     assert types["x"] < add["x"]
 
-
-def test_the_add_page_previews_the_new_columns_then_saves_them(host_page, smoke):
-    from core.models import Field
-
-    page = host_page
-    page.set_viewport_size({"width": 1600, "height": 1000})
-    tournament = smoke.tournament
+    # The add page previews the new columns, then saves them.
     FieldFactory(tournament=tournament, name="Arena 1", short_name="A1").leagues.set([smoke.league])
     page.goto(f"/t/{tournament.slug}/fields/?sport=soccer&day={tournament.start_date.isoformat()}")
     page.locator("[data-add-fields]").click()

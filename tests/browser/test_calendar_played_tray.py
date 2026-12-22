@@ -1,20 +1,44 @@
-"""Played matches without a time wait at the top of the calendar's tray, under their own heading;
-collapsed, the heading opens again when the matches under it change. The matches still to schedule
-below them get a heading of their own, and the stage page does not count the played ones as still
-to schedule."""
+"""The tray of the Calendar (Matches without a time). Played matches without a time wait at the
+top under their own heading; collapsed, the heading opens again when the matches under it change.
+The matches still to schedule get a heading of their own, and the stage page does not count the
+played ones as still to schedule. Its Rounds pick list filters the tray in place, and there is no
+separate "form" link: clicking a match in the tray selects it and opens its panel."""
+
+import re
 
 from playwright.sync_api import expect
 
-from soccer.tests.factories import report_match
+from core.tests.factories import StageFactory
+from soccer.tests.factories import MatchFactory, report_match
+
+SELECTED = re.compile(r"\bsel\b")
 
 
-def test_the_played_heading_opens_again_when_its_matches_change(host_page, smoke):
-    first, second = smoke.matches[0], smoke.matches[1]
-    report_match(first, 1, 0, scheduled_start=None, field=None)
+def test_the_tray_headings_the_round_filter_and_the_stage_page_count(host_page, smoke):
     page = host_page
-    page.goto(f"/t/{smoke.tournament.slug}/calendar/")
+    page.set_viewport_size({"width": 1600, "height": 1000})
+    t = smoke.tournament
+    first, waiting, third = smoke.matches
+    waiting.scheduled_start = None
+    waiting.save()
+    finals = StageFactory(league=smoke.league, name="Finals")
+    group = MatchFactory(stage=smoke.stage, scheduled_start=None)
+    final = MatchFactory(stage=finals, scheduled_start=None)
+    page.goto(f"/t/{t.slug}/calendar/?view=calendar")
     page.wait_for_function("window.RCJCalendar && RCJCalendar.data().unplaced.length > 0")
     box = page.locator("[data-tray-played]")
+    rest_head = page.locator("[data-tray-rest-head]")
+
+    # Stage: only matches to schedule: no played section, so no heading over them either.
+    expect(box).to_be_hidden()
+    expect(rest_head).to_be_hidden()
+
+    # Stage: a played match without a time gets the heading, the rest get theirs.
+    report_match(first, 1, 0, scheduled_start=None, field=None)
+    page.evaluate("RCJCalendar.reload()")
+    expect(rest_head).to_be_visible()
+    expect(rest_head).to_have_text("Still to schedule")
+    expect(page.locator("[data-tray-list] li", has_text=waiting.code)).to_be_visible()
     expect(box).to_be_visible()
     expect(box.locator("summary")).to_have_text("Played matches without a time or field")
     expect(box.locator("li")).to_have_count(1)
@@ -22,52 +46,47 @@ def test_the_played_heading_opens_again_when_its_matches_change(host_page, smoke
     # Draggable back onto the calendar, like the other matches in the tray.
     expect(box.locator("li")).to_have_attribute("draggable", "true")
 
+    # Stage: collapsed, the heading opens again when the matches under it change.
     box.locator("summary").click()
     expect(box).to_have_js_property("open", False)
     page.evaluate("RCJCalendar.reload()")  # the same matches: it stays collapsed
     expect(box).to_have_js_property("open", False)
-
-    report_match(second, 2, 0, scheduled_start=None, field=None)
+    report_match(third, 2, 0, scheduled_start=None, field=None)
     page.evaluate("RCJCalendar.reload()")
     expect(box.locator("li")).to_have_count(2)
     expect(box).to_have_js_property("open", True)
 
+    # Stage: the Rounds pick list filters the tray, and a click selects the match.
+    tray = page.locator("[data-tray]")
+    group_item = tray.locator(".cal2-tm", has_text=group.code)
+    final_item = tray.locator(".cal2-tm", has_text=final.code)
+    expect(group_item).to_be_visible()
+    expect(final_item).to_be_visible()
+    expect(tray.get_by_role("link", name="form")).to_have_count(0)
+    expect(final_item.get_by_role("link")).to_have_count(0)
+    expect(tray.locator("[data-tray-none]")).to_be_hidden()  # no round picked
+    summary = tray.locator("[data-round-summary]")
+    summary.click()
+    tray.locator(f'#cal2-rounds input[value="s{finals.pk}"]').check()
+    expect(group_item).to_have_count(0)
+    expect(final_item).to_be_visible()
+    expect(summary).to_have_text("Rounds: 1 picked")
+    summary.click()  # close the drop-down
+    expect(tray.locator("[data-tray-none]")).to_be_hidden()  # the picked round still shows a match
+    final_item.click()
+    expect(final_item).to_have_class(SELECTED)
+    expect(page.locator("[data-match-panel]")).to_contain_text(final.code)
+    page.locator("[data-league-summary]").click()  # Clear filters sits in the Leagues drop-down
+    page.locator("[data-clear-filters]").click()
+    expect(summary).to_have_text("Rounds: all")
+    expect(group_item).to_be_visible()
 
-def test_matches_still_to_schedule_get_their_own_heading_under_the_played_ones(host_page, smoke):
-    played, waiting = smoke.matches[0], smoke.matches[1]
-    page = host_page
-    rest_head = page.locator("[data-tray-rest-head]")
-    waiting.scheduled_start = None
-    waiting.save()
-    page.goto(f"/t/{smoke.tournament.slug}/calendar/")
-    page.wait_for_function("window.RCJCalendar && RCJCalendar.data().unplaced.length > 0")
-    # Only matches to schedule: no played section, so no heading over them either.
-    expect(page.locator("[data-tray-played]")).to_be_hidden()
-    expect(rest_head).to_be_hidden()
-
-    report_match(played, 1, 0, scheduled_start=None, field=None)
-    page.evaluate("RCJCalendar.reload()")
-    expect(rest_head).to_be_visible()
-    expect(rest_head).to_have_text("Still to schedule")
-    expect(page.locator("[data-tray-list] li")).to_contain_text(waiting.code)
-
-
-def test_the_stage_page_does_not_count_a_played_match_without_a_time_as_still_to_schedule(
-    host_page, smoke
-):
-    _placed, waiting, played = smoke.matches
-    waiting.scheduled_start = None
-    waiting.save()
-    report_match(played, 1, 0, scheduled_start=None, field=None)
-    page = host_page
-    page.goto(f"/t/{smoke.tournament.slug}/leagues/SMK/stages/{smoke.stage.pk}/schedule/")
-    # The schedule step counts the placed match and the one waiting, not the played one.
-    expect(page.locator(".fx2-step:nth-child(3) .fx2-st")).to_have_text("1 of 2 scheduled")
-
-
-def test_a_stage_with_only_played_matches_without_a_time_has_nothing_to_schedule(host_page, smoke):
-    for match in smoke.matches:
-        report_match(match, 1, 0, scheduled_start=None, field=None)
-    page = host_page
-    page.goto(f"/t/{smoke.tournament.slug}/leagues/SMK/stages/{smoke.stage.pk}/schedule/")
-    expect(page.locator(".fx2-step:nth-child(3) .fx2-st")).to_have_text("Nothing to schedule")
+    # Stage: the stage page does not count a played match without a time as still to schedule.
+    schedule = f"/t/{t.slug}/leagues/SMK/stages/{smoke.stage.pk}/schedule/"
+    step = page.locator(".fx2-step:nth-child(3) .fx2-st")
+    page.goto(schedule)
+    expect(step).to_have_text("0 of 2 scheduled")  # the waiting one and the group one
+    report_match(waiting, 3, 0, scheduled_start=None, field=None)
+    report_match(group, 4, 0, scheduled_start=None, field=None)
+    page.goto(schedule)
+    expect(step).to_have_text("Nothing to schedule")

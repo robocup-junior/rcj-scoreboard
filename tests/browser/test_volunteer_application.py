@@ -43,8 +43,11 @@ def _day(page, n):
     return page.locator("[data-avail-day]").nth(n)
 
 
-def test_a_day_shows_its_choice_only_when_ticked_and_its_times_only_for_from_to(applicant_page):
+def test_a_day_shows_its_choice_and_times_as_ticked_and_a_whole_day_and_a_window_are_saved(
+    applicant_page, smoke
+):
     page = applicant_page
+    # Stage 1: a day shows its choice only when ticked and its times only for from-to.
     day = _day(page, 0)
     choice = day.locator("[data-avail-span]")
     times = day.locator("[data-avail-times-box]")
@@ -61,12 +64,11 @@ def test_a_day_shows_its_choice_only_when_ticked_and_its_times_only_for_from_to(
     expect(choice).to_be_hidden()
     expect(times).to_be_hidden()
 
-
-def test_a_whole_day_and_a_window_are_saved(applicant_page, smoke):
-    page = applicant_page
+    # Stage 2: a whole day and a window are saved.
     page.get_by_role("button", name="Add Runner", exact=True).click()
-    first, second = _day(page, 0), _day(page, 1)
-    first.get_by_role("checkbox").check()  # Whole day, the default
+    second = _day(page, 1)
+    day.get_by_role("checkbox").check()
+    day.locator("[data-avail-whole]").check()
     second.get_by_role("checkbox").check()
     second.locator("[data-avail-from-to]").check()
     second.locator('input[type="time"]').nth(0).fill("10:00")
@@ -81,8 +83,26 @@ def test_a_whole_day_and_a_window_are_saved(applicant_page, smoke):
     assert picks[start + datetime.timedelta(days=1)] == (datetime.time(10), datetime.time(12, 30))
 
 
-def test_a_failed_send_lists_the_referee_card_error_in_a_summary_it_focuses(applicant_page):
+def test_the_referee_card_follows_the_referee_wish_and_a_failed_send_lists_its_error(
+    applicant_page,
+):
     page = applicant_page
+    card = page.locator("[data-referee-card]")
+    notice = page.locator("[data-card-notices]")
+    # Stage 1: the card shows only while the referee wish is picked, and says so under the wishes.
+    expect(notice).to_have_text("")
+    expect(card).to_be_hidden()
+    page.get_by_role("button", name="Add Soccer: Referee").click()
+    expect(card).to_be_visible()
+    expect(card.get_by_text("Leagues you can referee", exact=True)).to_be_visible()
+    expect(notice).to_contain_text("Referee questions added below.")
+    notice.get_by_role("link", name="Go to them").click()
+    expect(page.locator("#referee-card-title")).to_be_focused()
+    page.get_by_role("button", name="Remove Soccer: Referee").click()
+    expect(card).to_be_hidden()
+    expect(notice).to_have_text("")
+
+    # Stage 2: a failed send lists the referee card's error in a summary it focuses.
     page.get_by_role("button", name="Add Soccer: Referee").click()
     expect(page.locator("#referee-card")).to_be_visible()
     page.get_by_role("button", name="Send request", exact=True).click()
@@ -91,15 +111,3 @@ def test_a_failed_send_lists_the_referee_card_error_in_a_summary_it_focuses(appl
     expect(summary).to_contain_text("Not sent")
     expect(summary.get_by_role("link", name="Leagues you can referee")).to_be_visible()
     expect(summary).to_contain_text("Pick at least one league")
-
-
-def test_the_referee_card_announces_itself_under_the_wishes(applicant_page):
-    page = applicant_page
-    notice = page.locator("[data-card-notices]")
-    expect(notice).to_have_text("")
-    page.get_by_role("button", name="Add Soccer: Referee").click()
-    expect(notice).to_contain_text("Referee questions added below.")
-    notice.get_by_role("link", name="Go to them").click()
-    expect(page.locator("#referee-card-title")).to_be_focused()
-    page.get_by_role("button", name="Remove Soccer: Referee").click()
-    expect(notice).to_have_text("")

@@ -33,54 +33,22 @@ def item(smoke):
     return ev
 
 
-def test_typing_the_time_moves_the_item_in_the_small_calendar(host_page, smoke, item):
+def test_the_small_calendar_follows_typing_and_a_drag_writes_back_on_the_edit_page(
+    host_page, smoke, item
+):
     page = host_page
     page.goto(
         reverse("tournament:team_event_edit", kwargs={"slug": smoke.tournament.slug, "pk": item.pk})
     )
     mini = page.locator(".cal2-mini")
     moving = mini.locator(".cal2-prop")
+    from_in, to_in = page.locator("[data-item-from]"), page.locator("[data-item-to]")
+    # Stage 1, the page as loaded: the item is drawn where it is.
     expect(moving).to_contain_text("10:00-10:30")
     expect(mini.locator("[data-mini-caption]")).to_contain_text("08:30\u201312:00")
     expect(mini.locator(".cal2-lh")).to_contain_text(["Main hall"])
 
-    # From first: 14:00 is after To (10:30), so the page says so and Save does not send.
-    page.locator("[data-item-from]").fill("14:00")
-    error = page.locator("[data-when-error]")
-    expect(error).to_have_text("From must be before To.")
-    page.get_by_role("button", name="Save", exact=True).click()
-    expect(error).to_be_visible()
-    assert "/edit/" in page.url
-    item.refresh_from_db()
-    assert item.starts_at.astimezone(zoneinfo.ZoneInfo(smoke.tournament.timezone)).hour == 10
-
-    page.locator("[data-item-to]").fill("14:30")
-    expect(error).to_be_hidden()
-    expect(moving).to_contain_text("14:00-14:30")
-    expect(mini.locator("[data-mini-caption]")).to_contain_text("12:30\u201316:00")
-    # What is typed is what Save would send, at once (no wait for the server).
-    items = json.loads(page.locator('[name="items_json"]').input_value())
-    assert items[0]["start"].endswith("T14:00") and items[0]["end"].endswith("T14:30")
-
-    # A drag of 30 minutes down in the small calendar writes the new time back. Wait for the
-    # warnings check first: its answer draws the item again.
-    page.wait_for_timeout(500)  # the check waits 400 ms after the last keystroke
-    page.wait_for_load_state("networkidle")
-    box = grab(page, moving)
-    page.mouse.down()
-    page.mouse.move(box["x"] + 10, box["y"] + 5 + 45, steps=6)  # 1.5 px a minute
-    page.mouse.up()
-    expect(page.locator("[data-item-from]")).to_have_value("14:30")
-    expect(page.locator("[data-item-to]")).to_have_value("15:00")
-
-
-def test_a_check_answering_mid_drag_keeps_the_drag(host_page, smoke, item):
-    page = host_page
-    page.goto(
-        reverse("tournament:team_event_edit", kwargs={"slug": smoke.tournament.slug, "pk": item.pk})
-    )
-    moving = page.locator(".cal2-mini .cal2-prop")
-    expect(moving).to_contain_text("10:00-10:30")
+    # Stage 2, a check answering mid-drag keeps the drag. Wait for the load's own check first.
     page.wait_for_load_state("networkidle")
     box = grab(page, moving)
     before = page.evaluate("RCJCalendar.proposed()")
@@ -91,8 +59,38 @@ def test_a_check_answering_mid_drag_keeps_the_drag(host_page, smoke, item):
     page.mouse.move(box["x"] + 10, box["y"] + 5 + 90, steps=6)  # 60 minutes down
     page.evaluate("(items) => RCJCalendar.setProposed(items)", before)  # and once more, at release
     page.mouse.up()
-    expect(page.locator("[data-item-from]")).to_have_value("11:00")
-    expect(page.locator("[data-item-to]")).to_have_value("11:30")
+    expect(from_in).to_have_value("11:00")
+    expect(to_in).to_have_value("11:30")
+
+    # Stage 3, typing the time. From first: 14:00 is after To (11:30), so the page says so and
+    # Save does not send.
+    from_in.fill("14:00")
+    error = page.locator("[data-when-error]")
+    expect(error).to_have_text("From must be before To.")
+    page.get_by_role("button", name="Save", exact=True).click()
+    expect(error).to_be_visible()
+    assert "/edit/" in page.url
+    item.refresh_from_db()
+    assert item.starts_at.astimezone(zoneinfo.ZoneInfo(smoke.tournament.timezone)).hour == 10
+
+    # The check that follows the last keystroke answers and draws the item again; wait for it
+    # before the drag.
+    with page.expect_response(lambda r: "/calendar/events/probe/" in r.url):
+        to_in.fill("14:30")
+    expect(error).to_be_hidden()
+    expect(moving).to_contain_text("14:00-14:30")
+    expect(mini.locator("[data-mini-caption]")).to_contain_text("12:30\u201316:00")
+    # What is typed is what Save would send, at once (no wait for the server).
+    items = json.loads(page.locator('[name="items_json"]').input_value())
+    assert items[0]["start"].endswith("T14:00") and items[0]["end"].endswith("T14:30")
+
+    # Stage 4, a drag of 30 minutes down in the small calendar writes the new time back.
+    box = grab(page, moving)
+    page.mouse.down()
+    page.mouse.move(box["x"] + 10, box["y"] + 5 + 45, steps=6)  # 1.5 px a minute
+    page.mouse.up()
+    expect(from_in).to_have_value("14:30")
+    expect(to_in).to_have_value("15:00")
 
 
 def grab(page, card):
@@ -103,7 +101,6 @@ def grab(page, card):
         box = card.bounding_box()
         if box:
             return box
-        page.wait_for_timeout(100)
     raise AssertionError("the item kept being redrawn")
 
 
@@ -119,9 +116,11 @@ def drag_down(page, card, px):
     page.mouse.up()
 
 
-def test_a_new_item_has_no_category_and_a_drag_fills_day_from_and_to(host_page, smoke):
+def test_the_new_item_page_drag_multiple_times_names_and_save(host_page, smoke):
     page = host_page
+    page.set_viewport_size({"width": 1600, "height": 900})
     page.goto(add_url(smoke))
+    # Stage 1, a new item has no category and a drag fills Day, From and To.
     expect(page.locator('input[name="categories"]:checked')).to_have_count(0)
     moving = page.locator(".item-card .cal2-mini .cal2-prop")
     expect(moving).to_have_count(1)
@@ -137,12 +136,44 @@ def test_a_new_item_has_no_category_and_a_drag_fills_day_from_and_to(host_page, 
     items = json.loads(page.locator('[name="items_json"]').input_value())
     assert items[0]["start"].endswith("T" + later)
 
+    # Stage 2, multiple times shows every planned item at once (wide screen).
+    multiple_times_shows_every_planned_item(page)
 
-@pytest.mark.parametrize("width", [1600, 390])
-def test_multiple_times_shows_every_planned_item_at_once(host_page, smoke, width):
-    page = host_page
-    page.set_viewport_size({"width": width, "height": 900})
+    # Stage 3, with no category every instance goes under the typed name.
+    page.locator('input[name="name"]').fill("Lunch talk")
+    page.locator('input[name="instances"]').fill("2")
+    page.get_by_role("button", name="Schedule the calendar items").click()
+    expect(page.locator("[data-place-status]")).to_have_text("2 calendar items scheduled")
+    expect(page.locator("[data-check-error]")).to_be_hidden()
+    items = json.loads(page.locator('[name="items_json"]').input_value())
+    assert [i["name"] for i in items] == ["Lunch talk 1/2", "Lunch talk 2/2"]
+    expect(page.locator(".cal2-mini .cal2-prop")).to_have_count(2)  # both drawn at once
+
+    # Stage 4, a bad time, then multiple times, still saves (a fresh page: it ends in a save).
     page.goto(add_url(smoke))
+    expect(page.locator("[data-place-status]")).to_have_text("1 calendar item scheduled")
+    page.locator('input[name="name"]').fill("Quiz")
+    page.get_by_role("button", name="Add Lunch").click()
+    page.get_by_role("button", name="+ search or pick to add").click()
+    page.get_by_label("Everyone in the tournament").check()
+    # A placement still on its way is dropped once the time is wrong: no wait needed.
+    page.locator("[data-item-to]").fill("")
+    expect(page.locator("[data-when-error]")).to_have_text("Give a day, a From and a To.")
+    page.get_by_label("Multiple times").check()
+    page.locator('input[name="instances"]').fill("2")
+    expect(page.locator("[data-place-status]")).to_have_text("2 calendar items scheduled")
+    page.get_by_role("button", name="Add calendar items").click()
+    page.wait_for_url(re.compile(r"/calendar/"))
+    names = TeamEvent.objects.filter(tournament=smoke.tournament).values_list("name", flat=True)
+    assert sorted(names) == ["Quiz 1/2", "Quiz 2/2"]
+
+    # Stage 5, the same multiple times on a phone: short day names, every item still draggable.
+    page.set_viewport_size({"width": 390, "height": 900})
+    page.goto(add_url(smoke))
+    multiple_times_shows_every_planned_item(page)
+
+
+def multiple_times_shows_every_planned_item(page):
     page.get_by_label("Multiple times").check()
     page.locator('input[name="instances"]').fill("4")
     expect(page.locator("[data-place-status]")).to_have_text("4 calendar items scheduled")
@@ -176,13 +207,21 @@ def test_multiple_times_shows_every_planned_item_at_once(host_page, smoke, width
     expect(page.locator('[name="items_json"]')).to_have_value(re.compile(re.escape(moved)))
 
 
-def test_a_proposed_item_on_a_match_sits_beside_it_and_checks_warn(host_page, smoke):
+def test_a_proposed_item_beside_a_match_and_team_slots_in_their_rooms(host_page, smoke):
+    from core.tests.factories import TeamFactory
+
     t = smoke.tournament
     tz = zoneinfo.ZoneInfo(t.timezone)
     match = smoke.matches[0]
     match.scheduled_start = datetime.datetime.combine(t.start_date, datetime.time(10), tzinfo=tz)
     match.save()
+    for name in ("Alpha", "Bravo", "Charlie"):
+        TeamFactory(league=smoke.league, name=name)
+    main, side = room(t, "Main hall"), room(t, "Side hall")
     page = host_page
+    page.set_viewport_size({"width": 1600, "height": 900})
+
+    # Stage 1, a proposed item on a match sits beside it and the checks warn.
     page.goto(
         add_url(smoke)
         + f"?date={t.start_date.isoformat()}&start=10:00&end=11:00&tables={match.field_id}"
@@ -195,14 +234,8 @@ def test_a_proposed_item_on_a_match_sits_beside_it_and_checks_warn(host_page, sm
     assert a["x"] >= b["x"] + b["width"] - 1 or b["x"] >= a["x"] + a["width"] - 1  # side by side
     expect(page.locator("[data-proposed-warnings]")).to_contain_text(match.code)
 
-
-def test_picking_two_teams_plans_two_slots(host_page, smoke):
-    from core.tests.factories import TeamFactory
-
-    for name in ("Alpha", "Bravo", "Charlie"):
-        TeamFactory(league=smoke.league, name=name)
-    page = host_page
-    page.goto(add_url(smoke))
+    # Stage 2, picking two teams plans two slots.
+    page.goto(add_url(smoke) + f"?tables={main.pk}")
     page.get_by_label("One slot per team").check()
     pick = page.locator("[data-slot-pick]")
     open_picklist(pick)
@@ -210,68 +243,18 @@ def test_picking_two_teams_plans_two_slots(host_page, smoke):
     expect(pick).to_contain_text("Smoke League")  # grouped by league
     pick.get_by_label("Alpha").check()
     pick.get_by_label("Charlie").check()
-    expect(page.locator("[data-slot-count]")).to_have_text("2 teams → 2 slots.")
+    expect(page.locator("[data-slot-count]")).to_have_text("2 teams \u2192 2 slots.")
     expect(page.locator("[data-place-status]")).to_have_text("2 calendar items scheduled")
-    items = json.loads(page.locator('[name="items_json"]').input_value())
+    out = page.locator('[name="items_json"]')
+    items = json.loads(out.input_value())
     assert sorted(i["name"] for i in items) == ["Calendar item: Alpha", "Calendar item: Charlie"]
 
-
-def test_scheduling_without_a_category_places_every_instance_under_the_typed_name(host_page, smoke):
-    page = host_page
-    page.goto(add_url(smoke))
-    expect(page.locator("[data-place-status]")).to_have_text("1 calendar item scheduled")
-    expect(page.locator('input[name="categories"]:checked')).to_have_count(0)
-    page.locator('input[name="name"]').fill("Lunch talk")
-    page.get_by_label("Multiple times").check()
-    page.locator('input[name="instances"]').fill("2")
-    page.get_by_role("button", name="Schedule the calendar items").click()
-    expect(page.locator("[data-place-status]")).to_have_text("2 calendar items scheduled")
-    expect(page.locator("[data-check-error]")).to_be_hidden()
-    items = json.loads(page.locator('[name="items_json"]').input_value())
-    assert [i["name"] for i in items] == ["Lunch talk 1/2", "Lunch talk 2/2"]
-    expect(page.locator(".cal2-mini .cal2-prop")).to_have_count(2)  # both drawn at once
-
-
-def test_a_bad_time_then_multiple_times_still_saves(host_page, smoke):
-    page = host_page
-    page.goto(add_url(smoke))
-    expect(page.locator("[data-place-status]")).to_have_text("1 calendar item scheduled")
-    page.locator('input[name="name"]').fill("Quiz")
-    page.get_by_role("button", name="Add Lunch").click()
-    page.get_by_role("button", name="+ search or pick to add").click()
-    page.get_by_label("Everyone in the tournament").check()
-    # A placement still on its way is dropped once the time is wrong: no wait needed.
-    page.locator("[data-item-to]").fill("")
-    expect(page.locator("[data-when-error]")).to_have_text("Give a day, a From and a To.")
-    page.get_by_label("Multiple times").check()
-    page.locator('input[name="instances"]').fill("2")
-    expect(page.locator("[data-place-status]")).to_have_text("2 calendar items scheduled")
-    page.get_by_role("button", name="Add calendar items").click()
-    page.wait_for_url(re.compile(r"/calendar/"))
-    names = TeamEvent.objects.filter(tournament=smoke.tournament).values_list("name", flat=True)
-    assert sorted(names) == ["Quiz 1/2", "Quiz 2/2"]
-
-
-def test_one_team_slot_dragged_to_another_room_stays_there(host_page, smoke):
-    from core.tests.factories import TeamFactory
-
-    t = smoke.tournament
-    TeamFactory(league=smoke.league, name="Alpha")
-    main, side = room(t, "Main hall"), room(t, "Side hall")
-    page = host_page
-    page.set_viewport_size({"width": 1600, "height": 900})
-    page.goto(add_url(smoke) + f"?tables={main.pk}")
-    page.get_by_label("One slot per team").check()
-    open_picklist(page.locator("[data-slot-pick]"))
-    page.locator("[data-slot-pick]").get_by_label("Alpha").check()
-    # Wait for Alpha's own plan: the status line already said "1 calendar item scheduled" for
-    # "Once", and a plan answer still on its way redraws the small calendar.
-    out = page.locator('[name="items_json"]')
-    expect(out).to_have_value(re.compile("Calendar item: Alpha"))
+    # Stage 3, one team's slot dragged to another room stays there. Wait for Alpha's own plan:
+    # a plan answer still on its way redraws the small calendar.
+    pick.get_by_role("checkbox", name="Charlie").uncheck()
+    expect(out).to_have_value(re.compile(r"^(?![\s\S]*Charlie)[\s\S]*Calendar item: Alpha"))
     planned = json.loads(out.input_value())[0]
     assert planned["tables"] == [main.pk]
-
-    mini = page.locator(".cal2-mini")
     moving = mini.locator(".cal2-prop")
     expect(moving).to_contain_text("Calendar item: Alpha")
     moving.scroll_into_view_if_needed()
@@ -289,7 +272,7 @@ def test_one_team_slot_dragged_to_another_room_stays_there(host_page, smoke):
     want = f'"start":"{start:%Y-%m-%dT%H:%M}"'
     expect(out).to_have_value(re.compile(re.escape(want)))
     page.clock.run_for(1000)
-    # A re-plan, had one run, says "Placing…" until its answer is in.
+    # A re-plan, had one run, says "Placing\u2026" until its answer is in.
     expect(page.locator("[data-place-status]")).to_have_text("1 calendar item scheduled")
     items = json.loads(out.input_value())
     assert len(items) == 1
@@ -336,19 +319,13 @@ def assert_one_column(page, time_card, below):
         assert outer["width"] >= screen - 32 and mini["width"] >= screen - 60
 
 
-@pytest.mark.parametrize("width", [1600, 390])
-def test_the_item_and_run_pages_are_one_column(host_page, smoke, width):
+def test_the_item_and_run_pages_are_one_column(host_page, smoke):
     from core.tests.factories import TeamFactory
     from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
     from rescue.tests.views_helpers import _run_stage
 
     page = host_page
-    page.set_viewport_size({"width": width, "height": 900})
     slug = smoke.tournament.slug
-    page.goto(add_url(smoke))
-    expect(page.locator(".cal2-mini .cal2-prop")).to_have_count(1)
-    assert_one_column(page, "When and where", ["People", "Who it is for", "Checks"])
-
     stage = _run_stage(smoke.tournament)
     team = TeamFactory(league=stage.league, name="Line Bot")
     tz = zoneinfo.ZoneInfo(smoke.tournament.timezone)
@@ -360,11 +337,16 @@ def test_the_item_and_run_pages_are_one_column(host_page, smoke, width):
             smoke.tournament.start_date, datetime.time(10), tzinfo=tz
         ),
     )
-    page.goto(
-        reverse(
-            "rescue:stage_run",
-            kwargs={"slug": slug, "abbrev": stage.league.abbrev, "pk": stage.pk, "run_pk": run.pk},
-        )
+    run_url = reverse(
+        "rescue:stage_run",
+        kwargs={"slug": slug, "abbrev": stage.league.abbrev, "pk": stage.pk, "run_pk": run.pk},
     )
-    expect(page.locator(".cal2-mini .cal2-prop")).to_have_count(1)
-    assert_one_column(page, f"Run {run.reference}", ["Line Bot that day"])
+    for width in (1600, 390):
+        page.set_viewport_size({"width": width, "height": 900})
+        page.goto(add_url(smoke))
+        expect(page.locator(".cal2-mini .cal2-prop")).to_have_count(1)
+        assert_one_column(page, "When and where", ["People", "Who it is for", "Checks"])
+
+        page.goto(run_url)
+        expect(page.locator(".cal2-mini .cal2-prop")).to_have_count(1)
+        assert_one_column(page, f"Run {run.reference}", ["Line Bot that day"])

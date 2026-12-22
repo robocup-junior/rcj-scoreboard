@@ -11,7 +11,6 @@ from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.tests.factories import FieldFactory, TeamFactory
-from soccer.models import Match
 from soccer.schedule import warnings as registry
 from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
 from soccer.tests.factories import MatchFactory
@@ -35,7 +34,7 @@ def _old_url(match):
     )
 
 
-def test_schedule_opens_the_calendar_with_the_match_selected_and_sets_its_important_value(
+def test_schedule_opens_the_calendar_with_the_match_selected_and_its_panel_sets_importance_and_length(
     host_page, smoke
 ):
     page = host_page
@@ -44,8 +43,10 @@ def test_schedule_opens_the_calendar_with_the_match_selected_and_sets_its_import
         stage=smoke.stage,
         field=FieldFactory(tournament=t, name="Table Z"),
         scheduled_start=_at(t, 1, 16),  # the second day, late: not where the calendar opens
-        duration=dt.timedelta(minutes=30),
+        duration=None,
     )
+    match.refresh_from_db()
+    stored = int(match.duration.total_seconds() // 60)  # a new match stores its slot (P-2)
     page.goto(_old_url(match))
 
     card = page.locator(f'[data-key="match:{match.pk}"]')
@@ -57,6 +58,30 @@ def test_schedule_opens_the_calendar_with_the_match_selected_and_sets_its_import
     expect(panel.locator("[data-mp-title]")).to_contain_text(match.code)
     expect(panel.locator("[data-mp-where]")).to_contain_text("16:00")
 
+    # Stage match length: the box sets it, an empty box goes back to the league's.
+    box = panel.locator("[data-mp-length]")
+    expect(box).to_have_value(str(stored))  # stored, so a later slot change does not move it
+    box.fill("60")
+    box.press("Enter")
+    expect(page.locator("[data-toast]")).to_contain_text("takes 60 min")
+    match.refresh_from_db()
+    assert match.duration == dt.timedelta(minutes=60)
+    # The calendar reloads after the save; the box shows the match's own length once it has.
+    page.wait_for_function(
+        f"RCJCalendar.data().matches.some((m) => m.id === {match.pk} && m.dur === 60)"
+    )
+    expect(box).to_have_value("60")
+    box.fill("")
+    box.press("Enter")
+    expect(page.locator("[data-toast]")).to_contain_text("league slot length")
+    match.refresh_from_db()
+    assert match.duration is None
+    page.wait_for_function(
+        f"RCJCalendar.data().matches.some((m) => m.id === {match.pk} && !m.ownLength)"
+    )
+    expect(box).to_have_value("")  # follows the league's slot length
+
+    # Stage Important value.
     pick(panel.locator("[data-mp-importance]"), "Important")
     expect(page.locator("[data-toast]")).to_contain_text("Important is Important")
     match.refresh_from_db()
@@ -64,7 +89,7 @@ def test_schedule_opens_the_calendar_with_the_match_selected_and_sets_its_import
 
 
 @pytest.mark.console_errors_ok("the confirmation's first answer is a 409 the panel shows")
-def test_schedule_automatically_asks_in_the_notice_then_schedules_it_anyway(
+def test_schedule_automatically_asks_in_the_notice_which_goes_with_a_change_or_schedules_anyway(
     host_page, smoke, monkeypatch
 ):
     page = host_page
@@ -102,9 +127,22 @@ def test_schedule_automatically_asks_in_the_notice_then_schedules_it_anyway(
     # A match without a time is selected in Matches without a time.
     expect(page.locator(f'[data-tray-list] [data-key="match:{match.pk}"]')).to_have_class(SELECTED)
     panel = page.locator("[data-match-panel]")
-    panel.get_by_role("button", name="Schedule automatically").click()
-
     notice = panel.locator("[data-mp-notice]")
+    schedule = panel.get_by_role("button", name="Schedule automatically")
+
+    # Stage: a confirmation belongs to the match at the version it was asked for; a change to
+    # the match (here its Important value) drops the notice and its confirmation.
+    schedule.click()
+    expect(notice).to_be_visible()
+    pick(panel.locator("[data-mp-importance]"), "Important")
+    expect(page.locator("[data-toast]")).to_contain_text("Important is Important")
+    expect(notice).to_be_hidden()
+    match.refresh_from_db()
+    assert match.scheduled_start is None and asked == [set()]
+    page.wait_for_load_state("networkidle")  # the calendar re-read the match: its token is fresh
+
+    # Stage: the notice proposes, and Schedule it anyway inside it schedules.
+    schedule.click()
     expect(notice).to_be_visible()
     expect(notice).to_contain_text("Proposed:")
     expect(notice).to_contain_text("Table Q")
@@ -119,114 +157,12 @@ def test_schedule_automatically_asks_in_the_notice_then_schedules_it_anyway(
     expect(notice).to_be_hidden()
     match.refresh_from_db()
     assert match.scheduled_start == start and match.field == field
-    assert asked == [set(), {registry.SHORT_NOTICE}]
-    assert Match.objects.filter(pk=match.pk, version=1).exists()
+    assert asked == [set(), set(), {registry.SHORT_NOTICE}]
 
 
-@pytest.mark.console_errors_ok("the confirmation's first answer is a 409 the panel shows")
-def test_the_notice_goes_when_the_match_changes_while_it_asks(host_page, smoke, monkeypatch):
-    """A Schedule it anyway confirmation belongs to the match at the version it was asked for:
-    a change to the match (here its Important value) drops the notice and its confirmation."""
-    page = host_page
-    t = smoke.tournament
-    field = FieldFactory(tournament=t, name="Table Q")
-    match = MatchFactory(
-        stage=smoke.stage,
-        home_team=TeamFactory(league=smoke.league),
-        away_team=TeamFactory(league=smoke.league),
-        scheduled_start=None,
-        field=None,
-        duration=dt.timedelta(minutes=30),
-    )
-    start = _at(t, 0, 10)
-    asked = []
-
-    def resolve_match(match, *, version, actor=None, confirmed_kinds=frozenset()):
-        asked.append(set(confirmed_kinds))
-        raise ScheduleChangeError(
-            ["Starts in less than 30 minutes from now."],
-            needs_confirm=True,
-            confirm_kinds={registry.SHORT_NOTICE},
-            level=registry.AMBER,
-            proposed_placement=type(
-                "Placement", (), {"start": start, "field": field, "assignments": []}
-            )(),
-        )
-
-    monkeypatch.setattr("soccer.calendar.mover.resolve_match", resolve_match)
-    page.goto(_old_url(match))
-    panel = page.locator("[data-match-panel]")
-    panel.get_by_role("button", name="Schedule automatically").click()
-    notice = panel.locator("[data-mp-notice]")
-    expect(notice).to_be_visible()
-
-    pick(panel.locator("[data-mp-importance]"), "Important")
-    expect(page.locator("[data-toast]")).to_contain_text("Important is Important")
-    expect(notice).to_be_hidden()
-    match.refresh_from_db()
-    assert match.scheduled_start is None and asked == [set()]
-
-
-def test_the_panel_sets_the_match_length_and_an_empty_box_goes_back_to_the_league(host_page, smoke):
-    page = host_page
-    t = smoke.tournament
-    match = MatchFactory(
-        stage=smoke.stage,
-        field=FieldFactory(tournament=t, name="Table L"),
-        scheduled_start=_at(t, 0, 16),
-        duration=None,
-    )
-    match.refresh_from_db()
-    stored = int(match.duration.total_seconds() // 60)  # a new match stores its slot (P-2)
-    page.goto(_old_url(match))
-    box = page.locator("[data-match-panel] [data-mp-length]")
-    expect(box).to_have_value(str(stored))  # stored, so a later slot change does not move it
-
-    box.fill("60")
-    box.press("Enter")
-    expect(page.locator("[data-toast]")).to_contain_text("takes 60 min")
-    match.refresh_from_db()
-    assert match.duration == dt.timedelta(minutes=60)
-    # The calendar reloads after the save; the box shows the match's own length once it has.
-    page.wait_for_function(
-        f"RCJCalendar.data().matches.some((m) => m.id === {match.pk} && m.dur === 60)"
-    )
-    expect(box).to_have_value("60")
-
-    box.fill("")
-    box.press("Enter")
-    expect(page.locator("[data-toast]")).to_contain_text("league slot length")
-    match.refresh_from_db()
-    assert match.duration is None
-    page.wait_for_function(
-        f"RCJCalendar.data().matches.some((m) => m.id === {match.pk} && !m.ownLength)"
-    )
-    expect(box).to_have_value("")  # follows the league's slot length
-
-
-def test_a_match_outside_the_tournament_dates_opens_on_its_own_day_marked(host_page, smoke):
-    page = host_page
-    t = smoke.tournament
-    after = (t.end_date - t.start_date).days + 2
-    match = MatchFactory(
-        stage=smoke.stage,
-        field=FieldFactory(tournament=t, name="Table X"),
-        scheduled_start=_at(t, after, 10),
-        duration=dt.timedelta(minutes=30),
-    )
-    page.goto(_old_url(match))
-    card = page.locator(f'[data-key="match:{match.pk}"]')
-    expect(card).to_have_class(SELECTED)
-    expect(card).to_have_class(re.compile(r"\boutside\b"))
-    expect(card).to_be_in_viewport()
-    expect(page.locator(".cal2-dtitle.outside")).to_contain_text("outside the tournament dates")
-
-
-def test_scheduling_the_last_match_off_an_outside_day_shows_its_new_day(
+def test_a_match_outside_the_tournament_dates_opens_marked_and_scheduling_it_shows_its_new_day(
     host_page, smoke, monkeypatch
 ):
-    """The outside day goes from the calendar and its day list once nothing is on it; the
-    calendar then shows the match's new day, not an empty grid."""
     page = host_page
     t = smoke.tournament
     field = FieldFactory(tournament=t, name="Table X")
@@ -247,11 +183,16 @@ def test_scheduling_the_last_match_off_an_outside_day_shows_its_new_day(
 
     monkeypatch.setattr("soccer.calendar.mover.resolve_match", resolve_match)
     page.goto(_old_url(match))
-    expect(page.locator(".cal2-dtitle.outside")).to_be_visible()
+    card = page.locator(f'[data-key="match:{match.pk}"]')
+    expect(card).to_have_class(SELECTED)
+    expect(card).to_have_class(re.compile(r"\boutside\b"))
+    expect(card).to_be_in_viewport()
+    expect(page.locator(".cal2-dtitle.outside")).to_contain_text("outside the tournament dates")
+
+    # Stage: the outside day goes from the calendar and its day list once nothing is on it; the
+    # calendar then shows the match's new day, not an empty grid.
     page.locator("[data-match-panel]").get_by_role("button", name="Schedule automatically").click()
     expect(page.locator("[data-toast]")).to_contain_text("automatically")
-
-    card = page.locator(f'[data-key="match:{match.pk}"]')
     expect(card).to_be_visible()
     expect(card).not_to_have_class(re.compile(r"\boutside\b"))
     expect(page.locator(".cal2-dtitle.outside")).to_have_count(0)

@@ -105,7 +105,7 @@ def _delete_written_rows(self):
     tables = connection.introspection.django_table_names(only_existing=True, include_views=False)
     tables = sorted(set(tables) - _KEPT_TABLES)
     with transaction.atomic(), connection.cursor() as cursor:
-        cursor.execute(" UNION ALL ".join(f'(SELECT \'{t}\' FROM "{t}" LIMIT 1)' for t in tables))
+        cursor.execute(" UNION ALL ".join(f"(SELECT '{t}' FROM \"{t}\" LIMIT 1)" for t in tables))
         for (table,) in cursor.fetchall():
             cursor.execute(f'DELETE FROM "{table}"')
 

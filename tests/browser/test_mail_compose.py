@@ -26,10 +26,24 @@ def _world(smoke):
     return league
 
 
-def test_the_tree_fills_the_recipients_and_a_send_goes_out(host_page, smoke):
+def test_the_template_picker_and_the_tree_fill_the_compose_form_and_a_send_goes_out(
+    host_page, smoke
+):
     page, league = host_page, _world(smoke)
     page.goto(f"/t/{smoke.tournament.slug}/mail/")
     expect(page.get_by_role("heading", name="Send a message")).to_be_visible()
+
+    # The template picker fills the editor and Save as template adds an option.
+    pick(page.locator("#template-pick"), "Document reminder")
+    expect(page.get_by_label("Subject")).to_have_value(re.compile("Reminder"))
+    save_to = page.get_by_role("button", name='Save to "Document reminder"', exact=True)
+    expect(save_to).to_be_visible()
+    page.get_by_role("button", name="Save as template…").click()
+    page.locator("#template-name").fill("Mine")
+    page.get_by_role("button", name="Save", exact=True).click()
+    expect(page.locator("#template-status")).to_contain_text("Mine")
+
+    # The tree fills the recipients and a send goes out.
     page.get_by_label("Subject").fill("Hello")
     page.locator(".ql-editor").fill("Hi ${team_name}")
     tree = page.locator("[data-audience-tree]")
@@ -49,19 +63,4 @@ def test_the_tree_fills_the_recipients_and_a_send_goes_out(host_page, smoke):
     page.get_by_role("button", name=re.compile("Send now")).click()
     page.wait_for_url("**/mail/outgoing/**")
     assert len(mail.outbox) == 1
-    assert_no_console_errors(page)
-
-
-def test_the_template_picker_fills_the_editor_and_save_as_template_adds_an_option(host_page, smoke):
-    page = host_page
-    _world(smoke)
-    page.goto(f"/t/{smoke.tournament.slug}/mail/")
-    pick(page.locator("#template-pick"), "Document reminder")
-    expect(page.get_by_label("Subject")).to_have_value(re.compile("Reminder"))
-    save_to = page.get_by_role("button", name='Save to "Document reminder"', exact=True)
-    expect(save_to).to_be_visible()
-    page.get_by_role("button", name="Save as template…").click()
-    page.locator("#template-name").fill("Mine")
-    page.get_by_role("button", name="Save", exact=True).click()
-    expect(page.locator("#template-status")).to_contain_text("Mine")
     assert_no_console_errors(page)

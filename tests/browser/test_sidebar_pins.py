@@ -7,8 +7,11 @@ from core.models import UserPreference
 from core.web.saved_filters import PINS
 
 
-def test_pin_stage_and_unpin_after_reloading(host_page, smoke):
-    """JS builds shortcuts from the current navigation and skips unavailable destinations."""
+def test_pin_stage_and_unpin_after_reloading_and_pinned_teams_follows_the_leagues(host_page, smoke):
+    """JS builds shortcuts from the current navigation and skips unavailable destinations; the
+    saved sport tool must survive a change to its league query string."""
+    from core.tests.factories import LeagueFactory
+
     page = host_page
     UserPreference.objects.create(
         user=smoke.host, tournament=smoke.tournament, key=PINS, value=["stage-999999"]
@@ -25,12 +28,7 @@ def test_pin_stage_and_unpin_after_reloading(host_page, smoke):
     pins.get_by_role("button", name=f"Unpin {label}").click()
     expect(pins).to_be_hidden()
 
-
-def test_pinned_teams_follows_the_current_leagues(host_page, smoke):
-    """The saved sport tool must survive a change to its league query string."""
-    from core.tests.factories import LeagueFactory
-
-    page = host_page
+    # The pinned Teams tool follows the current leagues.
     page.goto(reverse("tournament:dashboard", args=[smoke.tournament.slug]))
     button = page.get_by_role("button", name="Pin Soccer · Teams", exact=True)
     button.hover()

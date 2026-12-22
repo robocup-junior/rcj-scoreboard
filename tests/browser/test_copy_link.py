@@ -17,37 +17,34 @@ def _open_short_links(page, context, live_server):
     return page.get_by_role("row", name=link.name, exact=False).locator("button[data-copy-text]")
 
 
-def test_repeated_copy_restores_the_original_label(page, context, live_server):
+def test_short_link_copy_restores_its_label_and_a_failed_copy_reports_the_failure(
+    page, context, live_server
+):
+    # One page, one clipboard stub that fails once ``window.denyCopy`` is set.
     page.add_init_script(
         """
         Object.defineProperty(navigator, "clipboard", {
-          value: {writeText: async (text) => { window.copiedText = text; }},
+          value: {writeText: async (text) => {
+            if (window.denyCopy) throw new DOMException("Denied", "NotAllowedError");
+            window.copiedText = text;
+          }},
         });
         """
     )
     page.clock.install()
     button = _open_short_links(page, context, live_server)
 
+    # A repeated copy restores the original label.
     button.click()
     expect(button).to_have_text("Copied")
     button.click()
     assert page.evaluate("window.copiedText") == f"{live_server.url}/s/rules/"
-
     page.clock.fast_forward(2500)
     expect(button).to_have_text("Copy", timeout=1000)
 
-
-def test_failed_short_link_copy_reports_the_failure(page, context, live_server):
-    page.add_init_script(
-        """
-        Object.defineProperty(navigator, "clipboard", {
-          value: {writeText: async () => { throw new DOMException("Denied", "NotAllowedError"); }},
-        });
-        """
-    )
-    button = _open_short_links(page, context, live_server)
+    # A failed copy reports the failure.
+    page.evaluate("window.denyCopy = true")
     button.click()
-
     expect(button).to_have_text("Couldn't copy", timeout=1000)
 
 

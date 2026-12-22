@@ -1,5 +1,6 @@
-"""Browser flow of the team portal: a contact fills two sections (autosave), uploads a PDF, hits
-Submit with required answers missing, completes them, submits and shares; a second browser context
+"""Browser flow of the team portal: a contact fills two sections (autosave), uploads a PDF, adds
+and removes files of a two-file question, hits Submit with required answers missing, completes
+them, submits and shares; a second browser context
 of the same contact edits another section meanwhile; staff see the team layout with View as team."""
 
 import re
@@ -53,6 +54,20 @@ BLOCKS = [
         "block_id": "b3",
         "title": "Extras",
         "questions": [{"question_id": "q_extra", "type": "url", "title": "Extra link"}],
+    },
+    {
+        "block_id": "b_files",
+        "title": "Files",
+        "questions": [
+            {"question_id": "q_text", "type": "input", "title": "Story"},
+            {
+                "question_id": "q_files",
+                "type": "file",
+                "formats": ["pdf"],
+                "max_files": 2,
+                "title": "Papers",
+            },
+        ],
     },
 ]
 
@@ -127,8 +142,25 @@ def test_contact_fills_uploads_submits_and_shares(browser, live_server, portal, 
     pdf = tmp_path / "team.pdf"
     pdf.write_bytes(PDF)
     page1.locator("#q-q_pdf").set_input_files(str(pdf))
-    page1.locator('[data-act="upload"]').click()
+    page1.locator("#block-b1").locator('[data-act="upload"]').click()
     expect(page1.get_by_role("link", name="team.pdf")).to_be_visible()
+
+    # Two files go in one question and one is removed; a written answer has an image button.
+    expect(page1.get_by_role("button", name="Insert image")).to_be_visible()
+    papers = page1.locator("[data-widget=upload]", has=page1.locator("#q-q_files"))
+    for name in ("one.pdf", "two.pdf"):
+        path = tmp_path / name
+        path.write_bytes(PDF)
+        papers.locator("#q-q_files").set_input_files(str(path))
+        papers.locator('[data-act="upload"]').click()
+        expect(page1.get_by_role("link", name=name)).to_be_visible()
+    # The question is full: no picker; one file removed brings it back, the other stays.
+    expect(papers.locator("[data-file-picker]")).to_be_hidden()
+    expect(page1.locator('[data-outline-item="b_files"]')).to_have_class(re.compile("is-complete"))
+    page1.get_by_role("button", name="Remove one.pdf").click()
+    expect(page1.get_by_role("link", name="one.pdf")).to_have_count(0)
+    expect(page1.get_by_role("link", name="two.pdf")).to_be_visible()
+    expect(papers.locator("[data-file-picker]")).to_be_visible()
 
     # Both contexts' answers are in the draft; nothing was dropped by the other save.
     submission = Submission.objects.get(document=document, team=team)
@@ -136,6 +168,7 @@ def test_contact_fills_uploads_submits_and_shares(browser, live_server, portal, 
     assert submission.answers["q_extra"] == "https://example.org/extra"
     assert submission.answers["q_video"] == "https://youtu.be/abc"
     assert submission.submitted_at is None
+    assert sorted(f.original_name for f in submission.files.all()) == ["team.pdf", "two.pdf"]
 
     # Submit now succeeds, with the share tick.
     page1.get_by_role("button", name=re.compile("Submit")).click()
@@ -166,50 +199,6 @@ def test_contact_fills_uploads_submits_and_shares(browser, live_server, portal, 
     assert errors == [], f"browser console errors: {errors}"
     first.close()
     second.close()
-
-
-def test_two_files_are_uploaded_and_one_removed_and_a_written_answer_has_an_image_button(
-    browser, live_server, portal, tmp_path
-):
-    tournament, team, document, contact = portal
-    document.blocks = [
-        {
-            "block_id": "b_files",
-            "title": "Files",
-            "questions": [
-                {"question_id": "q_text", "type": "input", "title": "Story"},
-                {
-                    "question_id": "q_files",
-                    "type": "file",
-                    "formats": ["pdf"],
-                    "max_files": 2,
-                    "title": "Papers",
-                },
-            ],
-        }
-    ]
-    document.save()
-    context = sign_in(browser, live_server, contact)
-    page = context.new_page()
-    page.goto(document_url(tournament, team, document))
-    expect(page.get_by_role("button", name="Insert image")).to_be_visible()
-
-    for name in ("one.pdf", "two.pdf"):
-        path = tmp_path / name
-        path.write_bytes(PDF)
-        page.locator("#q-q_files").set_input_files(str(path))
-        page.locator('[data-act="upload"]').click()
-        expect(page.get_by_role("link", name=name)).to_be_visible()
-    # The question is full: no picker; one file removed brings it back, the other stays.
-    expect(page.locator("[data-file-picker]")).to_be_hidden()
-    outline = page.locator('[data-outline-item="b_files"]')
-    expect(outline).to_have_class(re.compile("is-complete"))
-    page.get_by_role("button", name="Remove one.pdf").click()
-    expect(page.get_by_role("link", name="one.pdf")).to_have_count(0)
-    expect(page.get_by_role("link", name="two.pdf")).to_be_visible()
-    expect(page.locator("[data-file-picker]")).to_be_visible()
-    assert [f.original_name for f in Submission.objects.get(team=team).files.all()] == ["two.pdf"]
-    context.close()
 
 
 def test_staff_view_as_team_sees_the_team_layout(browser, live_server, portal):

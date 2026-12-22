@@ -7,13 +7,15 @@ from playwright.sync_api import expect
 
 from core.models import ContactKind
 from core.tests.factories import TeamFactory
-from tests.browser.conftest import assert_no_console_errors
 from tests.browser.picklist import pick
 
 
-def test_add_a_kind_and_it_appears_as_a_sub_tick_in_the_tree(host_page, smoke):
+def test_a_kind_is_added_shows_in_the_tree_is_deleted_in_red_and_the_roles_list_fits(
+    host_page, smoke
+):
     page = host_page
-    TeamFactory(league=smoke.league, name="Wolves")
+    team = TeamFactory(league=smoke.league, name="Wolves")
+    # Add a kind: it appears as a sub-tick in the audience tree of the compose page.
     page.goto(f"/t/{smoke.tournament.slug}/contact-kinds/")
     expect(page.get_by_label("Name of Member")).to_be_visible()
     page.get_by_label("New contact kind").fill("Coach")
@@ -24,15 +26,8 @@ def test_add_a_kind_and_it_appears_as_a_sub_tick_in_the_tree(host_page, smoke):
     hidden = page.locator('input[data-aud-contact][data-kind="coach"]')
     assert hidden.count() >= 1
     assert hidden.first.get_attribute("data-label") == "Coach"
-    assert_no_console_errors(page)
 
-
-def test_deleting_a_kind_in_use_is_a_red_confirmation_that_moves_the_contacts(host_page, smoke):
-    from core.teams import contact_kinds
-
-    page = host_page
-    team = TeamFactory(league=smoke.league, name="Wolves")
-    contact_kinds.add_kind(smoke.tournament, "Coach")
+    # Deleting a kind in use is a red confirmation that moves the contacts.
     team.contacts.create(email="c@example.test", kind="coach")
     page.goto(f"/t/{smoke.tournament.slug}/contact-kinds/")
     page.get_by_role("link", name="Delete").click()
@@ -42,13 +37,8 @@ def test_deleting_a_kind_in_use_is_a_red_confirmation_that_moves_the_contacts(ho
     page.wait_for_url(re.compile(r"/contact-kinds/$"))
     assert team.contacts.get().kind == "mentor"
     assert not ContactKind.objects.filter(tournament=smoke.tournament, key="coach").exists()
-    assert_no_console_errors(page)
 
-
-def test_the_role_list_on_the_team_page_shows_member_and_mentor(host_page, smoke):
-    page = host_page
-    team = TeamFactory(league=smoke.league, name="Wolves")
-    team.contacts.create(email="m@example.test", kind="mentor")
+    # The role list on the team page shows Member and Mentor.
     page.goto(f"/t/{smoke.tournament.slug}/leagues/{smoke.league.abbrev}/teams/{team.pk}/edit/")
     field = page.locator("#id_contacts-0-kind").locator("xpath=ancestor::*[@data-pl-popover][1]")
     field.locator("[data-pl-pop-btn]").click()

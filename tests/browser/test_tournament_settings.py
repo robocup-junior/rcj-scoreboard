@@ -11,7 +11,10 @@ def _source(page):
     return open_picklist(page, 'input[name="people_source"]')
 
 
-def test_the_slot_manager_season_opens_with_slot_manager_and_keeps_its_value(host_page, smoke):
+@pytest.mark.console_errors_ok("a failed save answers 400 by design")
+def test_the_slot_manager_season_opens_keeps_its_value_and_a_wrong_one_comes_back_with_its_error(
+    host_page, smoke
+):
     host_page.goto(f"/t/{smoke.tournament.slug}/edit/")
     season = host_page.locator("#slot-manager-season-field")
     field = host_page.get_by_label("Slot manager season")
@@ -28,12 +31,8 @@ def test_the_slot_manager_season_opens_with_slot_manager_and_keeps_its_value(hos
     pick(_source(host_page), "Slot manager")
     expect(field).to_have_value("2027")
 
-
-@pytest.mark.console_errors_ok("a failed save answers 400 by design")
-def test_a_wrong_season_comes_back_open_with_its_error(host_page, smoke):
-    host_page.goto(f"/t/{smoke.tournament.slug}/edit/")
-    pick(_source(host_page), "Slot manager")
-    host_page.get_by_label("Slot manager season").fill("1999")
+    # A wrong season comes back open with its error.
+    field.fill("1999")
     host_page.get_by_role("button", name="Save").click()
     expect(host_page.get_by_role("alert").filter(has_text="Not saved")).to_be_visible()
     expect(host_page.locator("#slot-manager-season-field")).to_be_visible()
@@ -55,72 +54,67 @@ def runs_page(host_page, smoke):
     return host_page, config
 
 
-@pytest.mark.parametrize(
-    "first",
-    ["4", pytest.param("0", marks=pytest.mark.console_errors_ok("The first value is invalid."))],
-)
-def test_runs_keep_an_edit_typed_while_saving(runs_page, first):
-    """Wait for the 500 ms autosave after releasing the first settings response."""
+@pytest.mark.console_errors_ok("The first value is invalid; a stale save answers 409 by design")
+def test_runs_keep_an_edit_typed_while_saving_and_a_late_conflict_keeps_the_draft(runs_page):
     page, config = runs_page
-    # Hold the first reply until the host has typed a second value.
-    page.evaluate("""() => {
-        const send = window.fetch;
-        window.fetch = (url, options) => {
-            const response = send(url, options);
-            if (options?.method !== "POST") return response;
-            window.fetch = send;
-            return new Promise(resolve => { window.release = () => resolve(response); });
-        };
-    }""")
     best = page.get_by_label("Best N runs")
 
     def saving(response):
         return response.request.method == "POST" and response.url == page.url
 
-    best.fill(first)
-    with page.expect_response(saving):
+    # Wait for the 500 ms autosave after releasing the first settings response.
+    for first, final in (("4", 5), ("0", 6)):
+        # Hold the first reply until the host has typed a second value.
+        page.evaluate("""() => {
+            const send = window.fetch;
+            window.fetch = (url, options) => {
+                const response = send(url, options);
+                if (options?.method !== "POST") return response;
+                window.fetch = send;
+                return new Promise(resolve => { window.release = () => resolve(response); });
+            };
+        }""")
+        best.fill(first)
+        with page.expect_response(saving):
+            best.blur()
+        best.fill(str(final))
         best.blur()
-    best.fill("5")
-    best.blur()
-    with page.expect_response(saving) as saved:
-        page.evaluate("window.release()")
-    assert saved.value.ok
-    config.refresh_from_db()
-    assert config.best_n == 5
+        with page.expect_response(saving) as saved:
+            page.evaluate("window.release()")
+        assert saved.value.ok, f"first={first}"
+        config.refresh_from_db()
+        assert config.best_n == final
 
-
-@pytest.mark.console_errors_ok("a stale save answers 409 by design")
-@pytest.mark.parametrize("redraw_fails", [False, True])
-def test_a_late_conflict_keeps_the_draft_during_a_ranking_redraw(runs_page, redraw_fails):
-    """A second card gets a 409 while the first one's redraw is in flight."""
-    page, config = runs_page
-    # Hold the GET until the other save has been refused. The POSTs go to the server.
-    page.evaluate(
-        """fail => {
-        const send = window.fetch;
-        window.fetch = (url, options) => {
-            if (options?.headers?.["X-Requested-With"] !== "tab-swap") return send(url, options);
-            window.fetch = send;
-            return new Promise((resolve, reject) => {
-                window.finishRedraw = () => fail ? reject(new Error("offline")) : resolve(send(url, options));
-            });
-        };
-    }""",
-        redraw_fails,
-    )
-    publishing = page.locator('form[aria-label="Public view of RL"]')
-    picklist = open_picklist(publishing, 'input[name$="-score_display"]')
-    picklist.locator('input[type="radio"]:not(:checked)').first.click()
-    page.wait_for_function("typeof window.finishRedraw === 'function'")
-    config.best_n = 3
-    config.save()
-    best = page.get_by_label("Best N runs")
-    best.fill("7")
-    best.blur()
-    latest = page.get_by_role("link", name="Open latest version in a new tab")
-    expect(latest).to_be_visible()
-    page.evaluate("window.finishRedraw()")
-    expect(page.locator("[data-swap-root]")).not_to_have_attribute("aria-busy", "true")
-    expect(best).to_have_value("7")
-    expect(best).to_be_disabled()
-    expect(latest).to_have_attribute("target", "_blank")
+    # A second card gets a 409 while the first one's redraw is in flight (the redraw may fail).
+    for redraw_fails, stale in ((False, 3), (True, 4)):
+        page.reload()
+        best = page.get_by_label("Best N runs")
+        # Hold the GET until the other save has been refused. The POSTs go to the server.
+        page.evaluate(
+            """fail => {
+            const send = window.fetch;
+            window.fetch = (url, options) => {
+                if (options?.headers?.["X-Requested-With"] !== "tab-swap") return send(url, options);
+                window.fetch = send;
+                return new Promise((resolve, reject) => {
+                    window.finishRedraw = () => fail ? reject(new Error("offline")) : resolve(send(url, options));
+                });
+            };
+        }""",
+            redraw_fails,
+        )
+        publishing = page.locator('form[aria-label="Public view of RL"]')
+        picklist = open_picklist(publishing, 'input[name$="-score_display"]')
+        picklist.locator('input[type="radio"]:not(:checked)').first.click()
+        page.wait_for_function("typeof window.finishRedraw === 'function'")
+        config.best_n = stale
+        config.save()
+        best.fill("7")
+        best.blur()
+        latest = page.get_by_role("link", name="Open latest version in a new tab")
+        expect(latest).to_be_visible()
+        page.evaluate("window.finishRedraw()")
+        expect(page.locator("[data-swap-root]")).not_to_have_attribute("aria-busy", "true")
+        expect(best).to_have_value("7")
+        expect(best).to_be_disabled()
+        expect(latest).to_have_attribute("target", "_blank")

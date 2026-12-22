@@ -10,21 +10,9 @@ from tests.browser.picklist import mount
 STATUS = [("", "Any"), ("a", "Alpha"), ("b", "Beta")]
 
 
-def test_clear_on_a_single_list_fires_a_native_change_for_scripts_that_save_on_it(page):
-    html = PickList(choices=STATUS, single=True, label="Status").render("status", "a", {"id": "st"})
-    mount(page, f'<form method="post">{html}</form>')
-    page.evaluate(
-        "window.changes = []; document.addEventListener('change', (e) =>"
-        " window.changes.push(e.target.value));"
-    )
-    page.locator("[data-pl-pop-btn]").click()
-    page.get_by_role("button", name="Clear").click()
-    assert page.evaluate("window.changes") == [""]
-    expect(page.locator("[data-pl-pop-btn]")).to_contain_text("Any")
-
-
-def test_enter_in_the_search_of_a_dialog_list_does_not_accept_the_dialog(host_page, smoke):
+def test_dialog_search_enter_does_not_accept_and_clear_fires_a_native_change(host_page, smoke):
     page = host_page
+    # Enter in the search of a dialog's list does not accept the dialog.
     page.goto(reverse("tournament:calendar", kwargs={"slug": smoke.tournament.slug}))
     page.wait_for_function("window.rcj && rcj.dialog")
     page.evaluate(
@@ -41,3 +29,15 @@ def test_enter_in_the_search_of_a_dialog_list_does_not_accept_the_dialog(host_pa
     search.press("Enter")
     expect(dialog).to_be_visible()
     assert page.evaluate("window.answer") is None
+
+    # Clear on a single list fires a native change for scripts that save on it (a bare page).
+    html = PickList(choices=STATUS, single=True, label="Status").render("status", "a", {"id": "st"})
+    mount(page, f'<form method="post">{html}</form>')
+    page.evaluate(
+        "window.changes = []; document.addEventListener('change', (e) =>"
+        " window.changes.push(e.target.value));"
+    )
+    page.locator("[data-pl-pop-btn]").click()
+    page.get_by_role("button", name="Clear").click()
+    assert page.evaluate("window.changes") == [""]
+    expect(page.locator("[data-pl-pop-btn]")).to_contain_text("Any")

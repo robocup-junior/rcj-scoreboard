@@ -4,7 +4,6 @@ View as team, then see it on the status page and the Open view."""
 import json
 import re
 
-import pytest
 from playwright.sync_api import expect
 
 from core.tests.factories import TeamFactory
@@ -72,16 +71,37 @@ def _no_two_overlap(boxes):
             assert apart, (name_a, a, name_b, b)
 
 
-@pytest.mark.parametrize("width", [1024, 768, 375])
-def test_the_question_row_of_the_block_builder_never_overlaps(host_page, smoke, width):
-    """Type button, title field, Required checkbox and label, and the move and remove buttons are
-    pairwise apart at every width (a view test cannot see layout)."""
+def test_block_builder_row_never_overlaps_and_a_plain_save_keeps_a_document_equal_to_its_template(
+    host_page, smoke
+):
+    """Question row: type button, title field, Required checkbox and label, and the move and
+    remove buttons are pairwise apart at every width (a view test cannot see layout).
+
+    Plain save: saving the editor without touching a block must not turn the document into a
+    changed one: the builder adds no key the template lacks (a saved ``max_files`` of 1 and a
+    default block ``weight`` once did), and a template that states the default weight still
+    matches."""
+    from core.tests.factories import LeagueFactory
+
     import_bundled()
-    site = DocumentType.objects.get(tournament__isnull=True, name="Bill of materials (PDF upload)")
-    document = add_document(smoke.league, copy_to_tournament([site], smoke.tournament)[0])
-    page = host_page
-    page.set_viewport_size({"width": width, "height": 800})
-    page.goto(f"/t/{smoke.tournament.slug}/leagues/SMK/documents/{document.pk}/?tab=blocks")
+    sites = {
+        name: DocumentType.objects.get(tournament__isnull=True, name=name)
+        for name in ("Bill of materials (PDF upload)", "Team description paper")
+    }
+    bom, paper = copy_to_tournament(list(sites.values()), smoke.tournament)
+    page, slug = host_page, smoke.tournament.slug
+
+    def plain_save(document, what):
+        assert type_differences(document) == [], what
+        page.goto(f"/t/{slug}/leagues/{document.league.abbrev}/documents/{document.pk}/?tab=blocks")
+        page.get_by_role("button", name="Save", exact=True).click()
+        page.wait_for_url(re.compile(rf"/t/{slug}/documents/(\?.*)?(#.*)?$"))
+        document.refresh_from_db()
+        assert type_differences(document) == [], what
+
+    # Question row at three widths, on one page load.
+    document = add_document(smoke.league, bom)
+    page.goto(f"/t/{slug}/leagues/SMK/documents/{document.pk}/?tab=blocks")
     card = page.locator(".document-question-card").first
     parts = {
         "type": card.locator("[data-question-type] button").first,
@@ -92,43 +112,29 @@ def test_the_question_row_of_the_block_builder_never_overlaps(host_page, smoke, 
         "down": card.locator("[data-move-question='1']"),
         "remove": card.locator("[data-remove-question]"),
     }
-    _no_two_overlap([(name, part.bounding_box()) for name, part in parts.items()])
+    for width in (1024, 768, 375):
+        page.set_viewport_size({"width": width, "height": 800})
+        try:
+            _no_two_overlap([(name, part.bounding_box()) for name, part in parts.items()])
+        except AssertionError as error:
+            raise AssertionError(f"width {width}: {error}") from error
+    page.set_viewport_size({"width": 1280, "height": 800})
 
-
-@pytest.mark.parametrize(
-    ("name", "explicit_weight"),
-    [
-        ("Bill of materials (PDF upload)", False),
-        ("Team description paper", False),
-        ("Bill of materials (PDF upload)", True),
-    ],
-)
-def test_a_plain_save_leaves_a_document_equal_to_its_shipped_template(
-    host_page, smoke, name, explicit_weight
-):
-    """Saving the editor without touching a block must not turn the document into a changed one:
-    the builder adds no key the template lacks (a saved ``max_files`` of 1 and a default block
-    ``weight`` once did), and a template that states the default weight still matches."""
-    import_bundled()
-    site = DocumentType.objects.get(tournament__isnull=True, name=name)
-    copy = copy_to_tournament([site], smoke.tournament)[0]
-    if explicit_weight:
-        for block in copy.blocks:
-            block["weight"] = 1
-        copy.save()
-    document = add_document(smoke.league, copy)
-    assert type_differences(document) == []
-
-    page = host_page
-    page.goto(f"/t/{smoke.tournament.slug}/leagues/SMK/documents/{document.pk}/?tab=blocks")
-    page.get_by_role("button", name="Save", exact=True).click()
-    page.wait_for_url(re.compile(rf"/t/{smoke.tournament.slug}/documents/(\?.*)?(#.*)?$"))
-    document.refresh_from_db()
-    assert type_differences(document) == []
+    # Plain save: the shipped Bill of materials, the Team description paper, and a Bill of
+    # materials whose template states the default block weight.
+    plain_save(document, "bill of materials")
+    plain_save(add_document(smoke.league, paper), "team description paper")
+    for block in bom.blocks:
+        block["weight"] = 1
+    bom.save()
+    other = LeagueFactory(tournament=smoke.tournament, abbrev="OTH")
+    plain_save(add_document(other, bom), "explicit weight")
     assert_no_console_errors(page)
 
 
-def test_the_deadline_bar_counts_the_ticks_and_the_shortcut_fills_it(host_page, smoke):
+def test_the_deadline_bar_counts_the_ticks_and_the_date_picker_keeps_keyboard_focus(
+    host_page, smoke
+):
     page = host_page
     seed_standard(smoke.league)
     page.goto(f"/t/{smoke.tournament.slug}/documents/")
@@ -147,11 +153,8 @@ def test_the_deadline_bar_counts_the_ticks_and_the_shortcut_fills_it(host_page, 
     page.wait_for_url("**/documents/")
     assert Document.objects.filter(league=smoke.league, default_deadline__isnull=False).count() == 3
     expect(page.get_by_text(re.compile("AoE")).first).to_be_visible()
-    assert_no_console_errors(page)
 
-
-def test_date_picker_keeps_keyboard_focus_after_a_press(host_page, smoke):
-    page = host_page
+    # The date picker keeps keyboard focus after a press (another page, same session).
     page.goto(f"/t/{smoke.tournament.slug}/edit/")
     grid = page.locator(".date-range-grid")
     first = grid.locator("button[data-key]").nth(3)
@@ -163,3 +166,4 @@ def test_date_picker_keeps_keyboard_focus_after_a_press(host_page, smoke):
     page.keyboard.press("Tab")
     page.keyboard.press("Enter")
     assert page.locator(".date-range-grid button.e").count() == 1
+    assert_no_console_errors(page)

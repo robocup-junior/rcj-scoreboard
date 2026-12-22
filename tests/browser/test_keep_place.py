@@ -9,7 +9,9 @@ from soccer.stages import series
 pytestmark = pytest.mark.ledger("FE-02", "CA-09", "DW7-L10", "SET-1")
 
 
-def test_ck_keepplace_01_02_stage_save_keeps_other_drafts_and_scroll(host_page, smoke, screenshot):
+def test_ck_keepplace_01_02_04_stage_save_keeps_other_drafts_and_scroll_and_can_ask_first(
+    host_page, smoke, screenshot
+):
     other = LeagueFactory(tournament=smoke.tournament, abbrev="OTH", name="Other league")
     for league in (smoke.league, other):
         if not league.stages.exists():
@@ -35,26 +37,7 @@ def test_ck_keepplace_01_02_stage_save_keeps_other_drafts_and_scroll(host_page, 
     expect(page.locator(".toast-stack .alert-warning")).to_contain_text("no stage is ticked")
     screenshot("CK-KEEPPLACE-01")
 
-
-def test_ck_keepplace_03_category_delete_stays_on_page(host_page, smoke):
-    from core.team_events.models import EventCategory
-
-    category = EventCategory.objects.create(
-        tournament=smoke.tournament, key="custom", label="Custom"
-    )
-    page = host_page
-    page.goto(f"/t/{smoke.tournament.slug}/event-categories/")
-    page.locator(f"#category-{category.key}").get_by_role("link", name="Delete").click()
-    expect(page.locator(".rcj-dialog")).to_be_visible()
-    page.locator('.rcj-dialog [data-rcj="action"]').click()
-    expect(page.locator(f"#category-{category.key}")).to_have_count(0)
-    assert page.url.endswith("/event-categories/")
-
-
-def test_ck_keepplace_04_save_can_ask_without_losing_the_posted_block(host_page, smoke):
-    page = host_page
-    page.goto(f"/t/{smoke.tournament.slug}/stage-series/")
-    page.wait_for_function("Boolean(window.rcj && rcj.form)")
+    # CK-KEEPPLACE-04: a save can ask for confirmation without losing the posted block (same page).
     page.evaluate("""() => {
       const realFetch = window.fetch;
       window.__formPosts = [];
@@ -76,8 +59,25 @@ def test_ck_keepplace_04_save_can_ask_without_losing_the_posted_block(host_page,
     expect(dialog.locator('[data-rcj="action"]')).to_have_text("Replace")
     expect(dialog.locator('[data-rcj="action"]')).to_have_class("btn btn-danger")
     dialog.locator('[data-rcj="action"]').click()
-    expect(page.locator(".toast-stack")).to_be_visible()
+    page.wait_for_function(
+        "window.__formPosts.length === 2 && !document.querySelector('[data-rcj-pending]')"
+    )
     posts = page.evaluate("window.__formPosts")
     assert len(posts) == 2
     assert posts[1]["confirm"] == '{"replace":true}'
     assert {k: v for k, v in posts[1].items() if k != "confirm"} == posts[0]
+
+
+def test_ck_keepplace_03_category_delete_stays_on_page(host_page, smoke):
+    from core.team_events.models import EventCategory
+
+    category = EventCategory.objects.create(
+        tournament=smoke.tournament, key="custom", label="Custom"
+    )
+    page = host_page
+    page.goto(f"/t/{smoke.tournament.slug}/event-categories/")
+    page.locator(f"#category-{category.key}").get_by_role("link", name="Delete").click()
+    expect(page.locator(".rcj-dialog")).to_be_visible()
+    page.locator('.rcj-dialog [data-rcj="action"]').click()
+    expect(page.locator(f"#category-{category.key}")).to_have_count(0)
+    assert page.url.endswith("/event-categories/")
