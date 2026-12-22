@@ -180,6 +180,8 @@ def test_rotate_shows_one_league_per_page_in_turn(client, public_tournament, sta
     for _ in range(2):
         ctx = client.get(url).context
         pages.append((ctx["league"].abbrev, ctx["sections"]))
+        # A link has no clock: each page opens with the bar empty.
+        assert ctx["page_bar"] == {"seconds": 15, "elapsed": 0}
         url = ctx["next_url"]
     assert [abbrev for abbrev, _ in pages] == ["IR", "RL"]
     for abbrev, sections in pages:

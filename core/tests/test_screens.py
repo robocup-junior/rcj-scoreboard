@@ -280,10 +280,25 @@ def test_a_screen_with_two_configurations_cycles_through_both(
         _at(monkeypatch, t, 0, 0, second)
         response = _show(client, screen)
         context = response.context
-        seen.append((context["number"], context["setting"].seconds, context["refresh_seconds"]))
+        seen.append(
+            (
+                context["number"],
+                context["setting"].seconds,
+                context["refresh_seconds"],
+                context["page_bar"]["elapsed"],
+            )
+        )
         # The footer gives the page length, not the seconds left of it.
         assert f"Every {context['setting'].seconds}s" in response.content.decode()
-    assert seen == [(1, 10, 5), (2, 20, 15), (1, 10, 9)]
+    # The page bar starts filled by the seconds of the page already gone.
+    assert seen == [(1, 10, 5, 5), (2, 20, 15, 5), (1, 10, 9, 1)]
+
+
+def test_a_screen_with_one_page_has_no_page_bar(client, public_tournament, league):
+    t = public_tournament
+    screen = Screen.objects.create(tournament=t, name="Hall")
+    screen.configs.add(_config(t, "Only", league))
+    assert _show(client, screen).context["page_bar"] is None
 
 
 def test_a_screen_with_nothing_to_show_says_so(client, public_tournament):
