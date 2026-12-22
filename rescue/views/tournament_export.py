@@ -39,6 +39,7 @@ LEFT_OUT = {
     "rescue.RescueRunCounter": "next run code allocation, not a competition result",
     "rescue.RescueRun.tournament": "the stage already identifies the tournament",
     "rescue.RescueRun.comment": PRIVATE_NOTE,
+    "rescue.RunNoteReview": PRIVATE_NOTE,
     "rescue.RescueRun.judge_log": "raw judge app events behind the exported score and raw_score",
     "rescue.RescueRun.rule_version": RULES,
     "rescue.RescueRun.version": BOOKKEEPING,

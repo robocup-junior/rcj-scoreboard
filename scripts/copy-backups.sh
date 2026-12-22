@@ -14,7 +14,7 @@ if ! rclone listremotes --type crypt --exact | grep -Fxq -- "$remote:"; then
 fi
 
 # Retry the last hour, including failed media transfers. Skip idle slots.
-set -- --max-depth 1 --max-age 1h --include '/rcj-{daily,hourly,live}-*.dump'
+set -- --max-depth 1 --max-age 1h --include '/rcj-{daily,hourly,live,manual}-*.dump'
 recent=$(rclone lsf "$dumps" --files-only "$@")
 [ -n "$recent" ] || exit 0
 

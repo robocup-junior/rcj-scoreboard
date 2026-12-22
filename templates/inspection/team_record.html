@@ -14,7 +14,7 @@
   {% with inspection=entry.inspection %}
   <div data-inspection-comparison>
   {% card title=entry.title %}
-    {% card_pills %}{% if inspection.inspection_date == today %}<span class="pill mute" data-today>today</span> {% endif %}{% if inspection.result == "pass" %}<span class="pill ok">✓ Pass</span>{% elif inspection.result == "fail" %}<span class="pill danger">✕ Fail</span>{% elif inspection.cleared_at %}<span class="pill ok">✓ Pass</span>{% else %}<span class="pill warn">Conditional (open)</span>{% endif %}{% endcard_pills %}
+    {% card_pills %}{% if inspection.inspection_date == today %}<span class="pill mute" data-today>today</span> {% endif %}{% if inspection.result == "pass" %}<span class="pill ok">✓ Pass</span>{% elif inspection.result == "fail" %}<span class="pill danger">✕ Fail</span>{% elif inspection.cleared_at %}<span class="pill ok" data-record-result="cleared">✓ Cleared</span>{% else %}<span class="pill warn">Conditional (open)</span>{% endif %}{% endcard_pills %}
     {% if inspection.point %}<div class="muted mb-3">{{ inspection.point.name }}</div>{% endif %}
     <div class="muted mb-3" data-checklist-version>Checked against {{ entry.version.checklist.name }} v{{ entry.version.number }} ({% timezone tournament.timezone %}{{ entry.version.created_at|date:"j M H:i T" }}{% endtimezone %})</div>
     <div class="mb-3">
@@ -69,7 +69,7 @@
         <div class="mre-toolbar-label">Conditions{% if inspection.cleared_at %} · cleared {% if inspection.cleared_how == "committee" %}by {% if inspection.cleared_by %}{{ inspection.cleared_by.get_full_name|default:inspection.cleared_by.email }}{% else %}the committee{% endif %}{% else %}(all met){% endif %}{% if inspection.cleared_how == "committee" %}, {% timezone tournament.timezone %}{{ inspection.cleared_at|date:"j M H:i T" }}{% endtimezone %}{% endif %}{% endif %}</div>
         {% if inspection.cleared_how == "committee" and inspection.clear_note %}<p class="muted mb-2" data-clear-note>{{ inspection.clear_note }}</p>{% endif %}
         <ul class="mb-0">
-          {% for condition in inspection.conditions.all %}
+          {% for condition in inspection.current_conditions %}
             <li>{{ condition.text }}
               {% if condition.met_at %}<span class="pill ok" data-met>{{ condition.met_text }}</span>{% elif inspection.cleared_how == "committee" %}<span class="pill ok" data-cleared>Cleared</span>{% else %}<span class="pill warn">open</span>{% endif %}</li>
           {% empty %}<li class="muted">No conditions recorded.</li>{% endfor %}

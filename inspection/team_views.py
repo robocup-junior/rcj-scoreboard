@@ -31,6 +31,7 @@ from inspection.checklists import points_for
 from inspection.forms import PhotoForm, build_inspection_form_class
 from inspection.models import (
     Inspection,
+    InspectionCondition,
     InspectionPoint,
     InspectionResult,
     Photo,
@@ -410,6 +411,15 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
             )
             status_text = STATUS_WORDS[status]
         live = clearance is not None
+        open_block = self.open_conditional(robot) if live else None
+        # Every condition of the robot's earlier records and the ones a re-save replaced; the
+        # open Conditional's current conditions are shown above them.
+        past = InspectionCondition.objects.filter(inspection__robot=robot)
+        if open_block is not None:
+            past = past.exclude(inspection=open_block.inspection, replaced_at__isnull=True)
+        past_conditions = past.select_related("met_by", "inspection__robot__team__league").order_by(
+            "-inspection__inspection_date", "-inspection_id", "position", "id"
+        )
         return {
             "robot": robot,
             "anchor": f"robot-{robot.number}",
@@ -420,7 +430,8 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
             "status": status,
             "status_text": status_text,
             "points": points,
-            "open_block": self.open_conditional(robot) if live else None,
+            "open_block": open_block,
+            "past_conditions": list(past_conditions),
             "history": [
                 {"inspection": i, "label": self.entry_label(i), "today": i.inspection_date == today}
                 for i in history
@@ -562,9 +573,15 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
                 if key
                 else robot.inspections.filter(point=point, inspection_date=day, occasion="").first()
             )
-            if previous is not None:  # a new inspection starts empty; the audit log keeps the old
-                for old in (*previous.conditions.all(), *previous.results.all()):
-                    old.delete()  # one by one, so each removal is audited
+            if previous is not None:  # a new inspection starts empty
+                # The conditions stay, marked replaced, among the robot's past conditions; the
+                # answers go (the audit log keeps them). One row at a time, so each is audited.
+                now = timezone.now()
+                for condition in previous.current_conditions():
+                    condition.replaced_at = now
+                    condition.save(update_fields=["replaced_at"])
+                for old in previous.results.all():
+                    old.delete()
             defaults = {
                 "result": result,
                 "notes": form.cleaned_data.get("notes", ""),
@@ -611,7 +628,7 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
             f"Checklist saved for {self.robot_words(robot)} ({inspection.get_result_display()}"
         )
         if inspection.result == Inspection.Result.CONDITIONAL:
-            open_count = sum(1 for c in inspection.conditions.all() if not c.is_met)
+            open_count = sum(1 for c in inspection.current_conditions() if not c.is_met)
             if inspection.cleared_at is not None:
                 message += ", cleared"
             else:

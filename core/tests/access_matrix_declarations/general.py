@@ -358,6 +358,7 @@ CAPABILITIES = {
     "rescue:stage_ranking": CapabilityRule(Cap.RANKING_VIEW, "league"),
     "rescue:stage_ranking_print": CapabilityRule(Cap.RANKING_VIEW, "league"),
     "rescue:stage_run_edit": CapabilityRule(Cap.RESULTS_ENTER, "league"),
+    "rescue:stage_run_note_review": CapabilityRule(Cap.RESULTS_CORRECT, "league"),
     "rescue:stage_technical_challenge": CapabilityRule(Cap.RESULTS_ENTER, "league"),
     "rescue:stage_map_save_as": CapabilityRule(Cap.TOURNAMENT_MAPS_COPY, "league"),
     "rescue:stage_maps_pdf": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
@@ -740,6 +741,8 @@ GLOBAL = {
     "core:tournament_create": G_SIGNED_IN,
     "core:catigoal_import": G_REGION_ADMIN,
     "core:catigoal_import_confirm": G_REGION_ADMIN,
+    "core:backup_status": G_SITE_ADMIN,
+    "core:backup_start": G_SITE_ADMIN,
     "core:mail_sending": G_SITE_ADMIN,  # the scheduler's last run and "Run now"
     "core:shortlink_list": G_SITE_ADMIN,
     "core:shortlink_create": G_SITE_ADMIN,

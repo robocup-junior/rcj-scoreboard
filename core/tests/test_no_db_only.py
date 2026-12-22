@@ -68,6 +68,7 @@ WRITERS: dict[str, str] = {
     "core.ProofFile": "tournament:volunteer_accommodation",  # upload, Delete
     "core.ReminderRule": "tournament:calendar_reminders",
     "core.NotificationOptIn": "core:notify_manage",
+    "core.BackupRun": "core:backup_start",  # Back up now; the command fills in the run
     "core.NotificationRecipientState": "tournament:calendar_publish",  # planner baseline
     "core.NotifiedItemState": "tournament:calendar_publish",  # what each person was told
     "core.TeamFollow": "tournament:team_follow",
@@ -115,6 +116,7 @@ WRITERS: dict[str, str] = {
     "soccer.LeagueScheduleOverrides": "tournament:league_edit",
     "rescue.RescueLeagueConfig": "tournament:league_create",  # provisioning of a Rescue league
     "rescue.RescueTechnicalChallengeScore": "rescue:stage_technical_challenge",
+    "rescue.RunNoteReview": "rescue:stage_run_note_review",
     "rescue.RescueRunCounter": "rescue:stage_runs",  # saving the schedule assigns codes
     "rescue.RunPerson": "rescue:stage_run",  # the run page's Judge picker
     "rescue.RescuePublishedRound": "rescue:ranking_runs",

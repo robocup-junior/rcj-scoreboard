@@ -435,6 +435,36 @@ class RunPerson(models.Model):
         return f"{self.user} @ {self.run} ({self.role})"
 
 
+class RunNoteReview(models.Model):
+    """The committee's decision about a run comment for the team's next judges
+    (``rescue.team_notes``), as ``soccer.MatchNoteReview`` is for referees. No note and no
+    condition is an explicit decision to carry nothing forward."""
+
+    run = models.ForeignKey(RescueRun, on_delete=models.CASCADE, related_name="note_reviews")
+    team = models.ForeignKey("core.Team", on_delete=models.CASCADE, related_name="+")
+    reviewed_comment = models.TextField()
+    note = models.TextField(blank=True)
+    condition = models.ForeignKey(
+        "inspection.InspectionCondition",
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="+",
+    )
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+"
+    )
+    reviewed_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["run", "team"], name="rescue_note_review_per_team"),
+        ]
+
+    def __str__(self):
+        return f"run {self.run.reference} · {self.team}"
+
+
 class RescueRankingConfig(models.Model):
     """Per-stage run counting, set on the Ranking page's Runs tab: how many of a team's best
     runs count (``best_n``) and whether they are added up or averaged after normalizing per
@@ -739,6 +769,14 @@ for _model, _path, _options in (
     # Each assigned code is already logged on the run.
     (RescueRunCounter, "stage__league__tournament", {"exclude_fields": ["last_sequence"]}),
     (RunPerson, "run__stage__league__tournament", {}),
+    (
+        RunNoteReview,
+        "run__stage__league__tournament",
+        {
+            "mask_fields": ["reviewed_comment", "note"],
+            "mask_callable": "core.activity.audit.redact_for_audit",
+        },
+    ),
     (RescuePublishing, "league__tournament", {}),
     (RescuePublishedRound, "stage__league__tournament", {}),
     # NULL tournament: the site library, which is not audited (as the checklist library).

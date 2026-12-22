@@ -61,6 +61,7 @@ __all__ = [
     "AccommodationBlock",
     "AccommodationRequest",
     "ApplicationMarker",
+    "BackupRun",
     "BadgeKind",
     "BadgeLayout",
     "CalendarExportLink",
@@ -178,6 +179,7 @@ audit_register_site(OrganizerRequest)
 audit_register_site(SiteSettings)
 
 # Bare imports so migration autodetection sees models living in feature modules.
+from core.backups.models import BackupRun  # noqa: E402
 from core.badges.models import BadgeKind, BadgeLayout, CustomBadge  # noqa: E402
 from core.enquiries.models import Enquiry, EnquiryMailbox, EnquiryMessage  # noqa: E402
 from core.ical.models import (  # noqa: E402
@@ -236,6 +238,9 @@ audit_register(NotificationSettings, tournament="tournament")
 # A short link sits above any tournament, so its entries are site-scoped (user OK 2026-11-07,
 # ML-09 b). The click counter changes on every visit and is not a change by a person.
 audit_register_site(ShortLink, exclude_fields=["click_count"])
+# A backup run sits above any tournament (#769). Only a site admin's "Back up now" writes an
+# entry: backup_nightly saves its runs with the audit log off, as the runs are the record.
+audit_register_site(BackupRun)
 # Message templates are audited per tournament (user OK 2026-11-07, ML-09 b). The built-in rows
 # without a tournament write no entry; W3-M2-fu copies them into every tournament.
 audit_register(MailTemplate, tournament="tournament", unscoped_rows=True)

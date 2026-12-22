@@ -2,6 +2,7 @@ import datetime as dt
 
 import pytest
 from django.urls import reverse
+from django.utils import timezone
 
 from core.tests.factories import (
     FieldFactory,
@@ -94,12 +95,14 @@ def test_full_payload_without_inspection_profile(stage, get_detail):
         "match_code": match.code,
         "match_number": match.number,
         "home_team": "Alpha",
+        "home_team_id": match.home_team_id,
         "home_team_notes": [],
         "home_module_macs": [],
         "home_inspection_status": "missing",
         "home_inspection_notes": [],
         "home_inspection_robots": [],
         "away_team": "Beta",
+        "away_team_id": match.away_team_id,
         "away_team_notes": [],
         "away_module_macs": [],
         "away_inspection_status": "missing",
@@ -225,6 +228,20 @@ def test_inspection_notes_and_robots_per_fielded_robot(stage, get_detail):
         row(1, "ok", "", league),
         *(row(n, "missing") for n in (2, 3, 4)),
     ]
+
+
+# clause: IN-088
+def test_a_cleared_conditional_robot_reads_cleared_and_may_play(stage, get_detail):
+    match = _inspected_match(stage, [CONDITIONAL], [PASS])
+    with unlogged_writes("test data: the committee cleared the Conditional"):
+        Inspection.objects.filter(robot__team=match.home_team).update(
+            cleared_at=timezone.now(), cleared_how="committee"
+        )
+    body = get_detail(match)
+    (robot,) = body["home_inspection_robots"]
+    assert (robot["status"], robot["can_play"], robot["needs"]) == ("cleared", True, [])
+    # The team's status is unchanged: a cleared robot counts as ok for the match.
+    assert body["home_inspection_status"] == "ok"
 
 
 def test_inspection_fields_reflect_the_current_day_only(stage, get_detail):
