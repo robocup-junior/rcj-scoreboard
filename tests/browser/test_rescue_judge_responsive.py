@@ -140,9 +140,15 @@ def test_try_it_shows_the_page_in_a_picked_tablet_size_that_turns_is_kept_and_ne
     found = page.evaluate(NO_SCROLLBARS)
     assert found == {"fits": True, "flagged": False, "scrollers": 0, "tilesHold": True}
 
+    map_tile = overlay.locator('.rj-tile[data-ref="f:sc_map"]')
+    designed = map_tile.evaluate("t => t.offsetWidth")
+
     overlay.locator(".jd-try-size [data-pl-pop-btn]").click()
     overlay.get_by_label(re.compile("iPad Air")).check()
     expect(frame).to_have_css("width", "1180px")
+    # the tiles are laid out again at that width (proportional to it), not a 1048 px frame scaled
+    wider = map_tile.evaluate("t => t.offsetWidth")
+    assert wider > designed * 1.08, (designed, wider)
     expect(frame).to_have_css("height", "820px")
     found = page.evaluate(NO_SCROLLBARS)
     assert found["scrollers"] == 0 and found["tilesHold"]
