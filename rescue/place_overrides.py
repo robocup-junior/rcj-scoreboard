@@ -12,6 +12,7 @@ PDF exports show them to the staff).
 """
 
 from core.activity.audit import audit_context
+from core.concurrency import snapshot_token
 from core.models import PlaceOverride
 from rescue.models import RescueOverallOverride
 from soccer.results.place_overrides import MAX_REASON
@@ -27,6 +28,8 @@ __all__ = [
     "set_overall",
     "set_stage",
     "stage_overrides",
+    "token",
+    "with_tokens",
 ]
 
 #: A typo guard, far above any real field.
@@ -45,6 +48,19 @@ def stage_overrides(stage) -> dict[int, tuple[int, str]]:
     """``{team id: (place, reason)}`` of a run stage's ranking."""
     rows = PlaceOverride.objects.filter(stage=stage).values_list("team_id", "place", "reason")
     return {team_id: (place, reason) for team_id, place, reason in rows}
+
+
+def token(team, override: tuple[int, str] | None) -> str:
+    """The stale-save token of ``team``'s place set by hand (``override``, or None for none) in
+    one ranking: the override form posts it back, so a save from an older page is refused."""
+    return snapshot_token(team, {"place": list(override) if override else None})
+
+
+def with_tokens(rows, overrides: dict[int, tuple[int, str]]):
+    """Give each row the ``override_token`` its place override form posts."""
+    for row in rows:
+        row.override_token = token(row.team, overrides.get(row.team.pk))
+    return rows
 
 
 def apply(rows, overrides: dict[int, tuple[int, str]]):

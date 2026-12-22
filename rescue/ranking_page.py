@@ -10,6 +10,7 @@ place by hand, with a reason, or reset it to the computed one (``rescue.place_ov
 from django.http import Http404
 from django.views.generic import TemplateView
 
+from core.concurrency import FORM_STALE, posted_token_matches
 from core.models import League
 from core.roles import Sport
 from documents.graphs.tab import ScoringGraphEditMixin, ScoringGraphListMixin
@@ -61,7 +62,8 @@ class OverallView(_RescueRanking):
         cards = []
         for league in self.filtered(ctx):
             ranking = compute_overall(league)
-            place_overrides.apply(ranking.rows, place_overrides.overall_overrides(league))
+            overrides = place_overrides.overall_overrides(league)
+            place_overrides.with_tokens(place_overrides.apply(ranking.rows, overrides), overrides)
             cards.append(
                 {
                     "league": league,
@@ -75,7 +77,7 @@ class OverallView(_RescueRanking):
 
     def act(self, request, action, league):
         if action in PLACE_ACTIONS and league is not None:
-            return _place_override(request, league)
+            return _place_override(self, request, league)
         if action in ("publish_overall", "unpublish_overall") and league is not None:
             published = action == "publish_overall"
             set_overall_published(league, published)
@@ -94,15 +96,30 @@ def _publishing_prefix(league) -> str:
 PLACE_ACTIONS = ("set_place", "reset_place")
 
 
-def _place_override(request, league, stage=None) -> tuple[str | None, str]:
+def _place_override(view, request, league, stage=None) -> tuple[str | None, str]:
     """Set or reset a team's place in the league's Overall ranking or, with ``stage``, in that
-    run stage's ranking: ``(error or None, confirmation text)``."""
+    run stage's ranking: ``(error or None, confirmation text)``. A post from a page opened before
+    the team's override changed sets ``view.stale_scores`` and saves nothing."""
     post = request.POST
     raw_team = post.get("team", "")
     team = league.teams.filter(pk=raw_team).first() if raw_team.isdecimal() else None
     if team is None:
         return "Choose a team of this league.", ""
     where = stage.name if stage is not None else "the Overall ranking"
+    if stage is not None:
+        current = place_overrides.stage_overrides(stage).get(team.pk)
+    else:
+        current = place_overrides.overall_overrides(league).get(team.pk)
+    if not posted_token_matches(place_overrides.token(team, current), post):
+        view.stale_scores = {
+            "Team": team.name,
+            "Ranking": where,
+            "Place": "Reset to computed"
+            if post.get("action") == "reset_place"
+            else post.get("place", ""),
+            "Reason": post.get("reason", ""),
+        }
+        return FORM_STALE, ""
     if post.get("action") == "reset_place":
         if stage is not None:
             done = place_overrides.reset_stage(stage, team)
@@ -156,7 +173,8 @@ class RunsView(_RescueRanking):
                     continue
                 config = ranking_config(stage)
                 rows, mode, best_n = compute_ranking(stage, config=config)
-                place_overrides.apply(rows, place_overrides.stage_overrides(stage))
+                overrides = place_overrides.stage_overrides(stage)
+                place_overrides.with_tokens(place_overrides.apply(rows, overrides), overrides)
                 published = set(
                     RescuePublishedRound.objects.filter(stage=stage).values_list(
                         "round_id", flat=True
@@ -201,7 +219,7 @@ class RunsView(_RescueRanking):
             self.saved_tokens = {form.add_prefix("token"): form.initial_token()}
             return None, "Saved"
         if action in PLACE_ACTIONS and league is not None:
-            return _place_override(request, league, _run_stage(league, request.POST))
+            return _place_override(self, request, league, _run_stage(league, request.POST))
         if action != "save_runs" or league is None:
             raise Http404
         stage = _run_stage(league, request.POST)

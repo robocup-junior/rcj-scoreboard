@@ -2,6 +2,8 @@
 set on the Ranking page with a reason, audit-logged, marked "overridden" and reset to computed.
 For the staff only: the public standings keep the computed places."""
 
+import re
+
 import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
@@ -215,6 +217,39 @@ def test_an_archived_tournament_refuses_overrides(client_for, world):
     assert _set(committee, world, "overall").status_code == 423
     assert _set(committee, world, "runs", stage=world["stage"].pk).status_code == 423
     assert not RescueOverallOverride.objects.exists() and not PlaceOverride.objects.exists()
+
+
+def _bravo_token(client, world, tab):
+    html = client.get(_url(world, tab)).content.decode()
+    pattern = rf'name="team" value="{world["bravo"].pk}">\s*<input type="hidden" name="token" value="([^"]+)"'
+    return re.search(pattern, html).group(1)
+
+
+def _shown_place(world, tab):
+    if tab == "runs":
+        return PlaceOverride.objects.get(team=world["bravo"]).place
+    return RescueOverallOverride.objects.get(team=world["bravo"]).place
+
+
+@pytest.mark.parametrize("tab", ["overall", "runs"])
+@pytest.mark.parametrize("action", ["set_place", "reset_place"])
+def test_an_override_from_a_page_opened_before_another_save_is_refused(
+    client_for, world, tab, action
+):
+    committee = client_for("rescue.committee")
+    extra = {"stage": world["stage"].pk} if tab == "runs" else {}
+    _set(committee, world, tab, **extra)
+    opened = _bravo_token(committee, world, tab)
+    _set(committee, world, tab, place=2, reason="Second protest", **extra)
+
+    stale = {"team": world["bravo"].pk, "place": 1, "reason": REASON, "token": opened, **extra}
+    response = _post(committee, world, tab, action=action, **stale)
+
+    assert response.status_code == 409
+    assert _shown_place(world, tab) == 2
+    fresh = {**stale, "token": _bravo_token(committee, world, tab)}
+    assert _post(committee, world, tab, action="set_place", **fresh).status_code == 200
+    assert _shown_place(world, tab) == 1
 
 
 def test_a_place_set_by_hand_goes_before_a_computed_one_and_places_an_unranked_team():
