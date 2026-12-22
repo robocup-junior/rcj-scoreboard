@@ -30,7 +30,7 @@
       <div class="panel-head"><h2 class="panel-title">Tournament template</h2></div>
       <div class="p-3">
         <p>Use the same artwork for every league and stage in {{ tournament.name }}.</p>
-        {% if saved %}<p class="text-break">Saved sheet · <strong>{{ saved.filename }}</strong></p>{% endif %}
+        {% if saved %}<p class="text-break">Saved sheet · <strong>{{ saved.filename }}</strong>{% if saved.original %} · <a href="{% url 'tournament:artwork_file' slug=tournament.slug file=saved.original.name %}" download>Download the original</a>{% endif %}</p>{% endif %}
         <noscript>Turn on JavaScript to place the table on your PDF.</noscript>
         <form data-pdf-form method="post" enctype="multipart/form-data" hidden>
           {% csrf_token %}

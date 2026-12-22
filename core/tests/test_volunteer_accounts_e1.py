@@ -11,6 +11,7 @@ from core.models import JoinLink, TeamContact
 from core.people.join_links import ensure_default_join_links
 from core.people.models import Person
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory, make_applicant
+from core.tests.volunteer_form_helpers import TICK
 from tests.helpers import decide_data, make_caller
 
 pytestmark = pytest.mark.django_db
@@ -139,7 +140,7 @@ def test_only_soccer_links_enlist_referees(client_for, public_t, client):
     assert "Leagues you can referee" in soccer.content.decode()
     response = client.post(
         reverse("core:join_code", kwargs={"code": links["Rescue volunteers"].code}),
-        {"first_name": "Rex", "last_name": "Rescue"},
+        {"first_name": "Rex", "last_name": "Rescue", **TICK},
     )
     assert response.status_code == 302
     assert not public_t.referees.filter(person__user=user).exists()

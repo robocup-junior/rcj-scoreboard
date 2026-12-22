@@ -67,27 +67,27 @@ def test_a_todo_card_is_open_only_while_something_is_needed(host_client, tournam
 
     league = LeagueFactory(tournament=tournament, abbrev="NDQ")
     MatchFactory(stage=StageFactory(league=league))  # a match without a time: a needed to-do
-    needy = _dashboard(host_client, tournament).split('<div data-todo-league="NDQ"')[1]
-    assert re.search(r'<details class="panel card-block"[^>]*? open>', needy)
+    needy = _dashboard(host_client, tournament).split('id="todo-dashboard"')[1]
+    assert re.search(r'<details class="panel card-block" id="todo-all"[^>]*? open>', needy)
     assert "needed</span>" in needy.split("</summary>")[0]
 
 
 def test_a_todo_card_with_nothing_needed_is_folded(host_client, tournament):
     from core.models import TodoDismissal
     from core.scopes import StaffSnapshot
-    from core.setup.todo import TodoContext, league_todo
+    from core.setup.todo import tournament_todo
     from core.tests.factories import LeagueFactory
 
-    league = LeagueFactory(tournament=tournament, abbrev="NDQ")
-    ctx = TodoContext.load(tournament, staff=StaffSnapshot(everything=True), leagues=[league])
-    items = league_todo(league, ctx=ctx)
+    LeagueFactory(tournament=tournament, abbrev="NDQ")
+    grouped = tournament_todo(tournament, staff=StaffSnapshot(everything=True))
+    items = [item for league_items in grouped.values() for item in league_items]
     needed = [item for item in items if item.required]
     assert needed and len(needed) < len(items)  # something optional stays
     for item in needed:  # dismissed: no longer open, so nothing needed is left
         TodoDismissal.objects.create(tournament=tournament, key=item.key)
     html = _dashboard(host_client, tournament)
-    card = html.split('<div data-todo-league="NDQ"')[1].split("</details>")[0]
-    opening = re.search(r'<details class="panel card-block"[^>]*>', card).group(0)
+    card = html.split('id="todo-dashboard"')[1].split("</details>")[0]
+    opening = re.search(r'<details class="panel card-block" id="todo-all"[^>]*>', card).group(0)
     assert not opening.endswith(" open>")
     assert "needed</span>" not in card.split("</summary>")[0]
 
@@ -125,12 +125,9 @@ def test_the_publish_table_marks_state_for_the_replace_warning(client, tournamen
     assert 'data-state="internal"' in html and "data-label=" in html
 
 
-def test_each_todo_card_and_settings_card_has_a_real_heading(host_client, tournament):
-    from core.tests.factories import LeagueFactory
-
-    LeagueFactory(tournament=tournament, name="Heading League", abbrev="HLQ")
+def test_the_shared_todo_card_and_settings_card_have_real_headings(host_client, tournament, league):
     html = _dashboard(host_client, tournament)
-    assert re.search(r'<h2 class="panel-title" id="todo-HLQ-title">Heading League', html)
+    assert '<h2 class="panel-title" id="todo-all-title">' in html
     settings = host_client.get(reverse("tournament:edit", kwargs={"slug": tournament.slug}))
     assert re.search(
         r'<h2 class="panel-title" id="settings-basics-title">Basics', settings.content.decode()

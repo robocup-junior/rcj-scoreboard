@@ -130,6 +130,14 @@ def admin_client(client, admin_user):
 
 
 @pytest.fixture
+def archive_deletes_data(db):
+    """Archiving deletes personal data: a site admin switched it on in the site settings."""
+    from core.models import SiteSettings
+
+    SiteSettings(archive_deletes_data=True).save()
+
+
+@pytest.fixture
 def tournament(db):
     from core.tests.factories import TournamentFactory
 

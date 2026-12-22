@@ -92,6 +92,7 @@ House style matches `rcj-slot-manager`.
      | `leagues/<abbrev>/documents/<pk>/files/` (Cabinet picker upload in the description editor) | 100 MB | `105m` |
      | `team/<pk>/documents/<pk>/answer-file/` (portal file answer, one file per request: the largest `max_file_mb` an organizer sets on a question; the shipped templates go up to 500 MB, the default is 20 MB) | the largest `max_file_mb` set on a question (500 MB in the shipped templates) | that size plus 20 MB headroom (`520m` for 500 MB) |
      | `team/<pk>/documents/<pk>/upload-image/` (answer images) | 5 MB | default |
+     | `volunteer/accommodation/` (a volunteer's proof of travel: up to 10 files of 50 MB in one request) | 50 MB, 500 MB per request | `520m` |
 
      Each cap is the largest file on that route plus headroom for the
      multipart encoding and the form's text fields. Django's own limits in
@@ -109,6 +110,10 @@ House style matches `rcj-slot-manager`.
      location ~ ^/t/[^/]+/team/\d+/documents/\d+/answer-file/$ {
          client_max_body_size 520m;
          proxy_pass http://127.0.0.1:8000;   # same proxy_* headers as below
+     }
+     location ~ ^/t/[^/]+/volunteer/accommodation/$ {
+         client_max_body_size 520m;       # proof of travel: 10 files of 50 MB
+         proxy_pass http://127.0.0.1:8000;
      }
      location ~ ^/t/[^/]+/cabinet/(everyone|sport/[^/]+|league/[^/]+|team/\d+)/$ {
          client_max_body_size 105m;
@@ -172,6 +177,73 @@ House style matches `rcj-slot-manager`.
 Some of the release notes below say a change lives in core `0001_initial` until the first production deploy.
 That was the old practice. Now a PR with model changes adds one new migration per app, and migrations on `main`
 stay as they are (AGENTS.md § Migrations).
+
+## Undoing the archive delete switch release (#753, migration core 0015_archive_policy)
+
+- **Stop deleting, keep the release:** in Django admin (`/admin/`) → Site settings, untick
+  "Archiving deletes personal data" and save. The next archive on every worker deletes
+  nothing; there is no environment variable to change.
+- **Remove the release:** while the #753 image still runs, open a console on `web` and run
+  `python manage.py migrate core 0014_artwork_files`, then deploy the previous image. Do not
+  archive in between: the running code reads the site settings table that reversing drops.
+  Reversing 0015 drops the site settings table (the switch setting is gone), removes the
+  tournament field `archived_without_deletion` (which archives were made without deletion is
+  no longer recorded), and reinstalls the dietary and symposium triggers without the policy
+  check. From then on every archive clears unretained dietary and symposium answers, and the
+  previous code deletes personal data on every archive, as before #753.
+- **Deleted data cannot be brought back** by either step, nor by unarchiving: what an archive
+  or "Delete kept data" deleted is gone, except from a database backup.
+
+## Notes for the accommodation release (Prehistoriq shape 4, migration core 0013_accommodation)
+
+This release lets volunteers ask for a bed and give a proof of travel, and those who confirm
+beds confirm them against blocks of beds. Migration core `0013_accommodation` adds the
+`core_accommodationblock`, `core_accommodationrequest` and `core_prooffile` tables, a block
+column on `core_person` and `core_role`, `beds_loc_only` on `core_role`, and the bed and
+availability settings on `core_tournament`. The new columns that can't be empty have a default in
+the database, so code that does not know them can still add tournaments and roles.
+
+- **Mail:** a confirmed bed, or a change of its nights, sends its volunteer a mail, and the LOC
+  can write to the volunteers from Mail. Going back does not take back a mail already sent:
+  before going back, tell the volunteers with a confirmed bed whether it still holds.
+- **Going back on PostgreSQL:** keep the schema. `0013_accommodation` has already set the
+  delete rules the previous app needs. Stop web writes and scheduled jobs. On the web container
+  with the production media volume mounted, run `python manage.py prepare_accommodation_rollback`
+  to count files.
+  Once you have approval to **permanently erase all travel proofs**, repeat with `--apply`.
+  This removes files, links and passwords for every tournament. It keeps bookings, dates and
+  blocks. If the command fails, keep writes paused, correct the storage problem and run it
+  again. Do not start the old app until it succeeds.
+- The previous app can now delete a volunteer with a booking or a tournament with blocks.
+  PostgreSQL removes the bookings with their owners and clears staff references when an
+  account is deleted. Do not run the old app alongside uploads: it cannot clean up files.
+  Pause archiving until the accommodation-aware archive job is back. Do not mix releases
+  on SQLite.
+- Keep the migrations, models and `proof_file_path` in any roll-forward revert PR.
+  Redeploying restores access to the surviving bookings, not to the erased proofs.
+- **Proxy:** remove the `location ~ ^/t/[^/]+/volunteer/accommodation/$` block from the nginx
+  config (see the upload size table above).
+
+## Notes for the Cvent registration release (Prehistoriq shape 7)
+
+This release tracks where an accepted volunteer of an international tournament stands with their
+RoboCup registration in Cvent, one registration case per volunteer. Migration core
+`0011_registration` adds the `core_registrationcase` table and two columns on `core_person`
+(`registration_support`, `symposium_attending`). Both columns default to false in the database,
+so code that does not know them can still add people.
+
+Apply `0011_registration` with the new image before running the previous application on
+PostgreSQL. When older workers archive a tournament, the database clears symposium
+attendance for volunteers without retention consent.
+It keeps registration cases and requests for registration support.
+Leave the schema and migration history in place. Do not drop the registration
+table or the two answers. The previous application ignores them, and they will be available
+again when you redeploy. Keep the migration files and models in a roll-forward revert PR.
+
+Deleting a volunteer or tournament also deletes the corresponding cases, even from the previous
+application. Deleting a staff account clears its name from the case without deleting the case.
+These database rules are PostgreSQL-only. Do not run mixed releases on SQLite. A rollback cannot
+recall a registration email or a CSV already shared.
 
 ## Notes for the tournament export release (#646)
 
@@ -561,6 +633,60 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   and each tournament's approval settings. Mail templates with the new purposes and outbound
   mail of kind `volunteer` stay in the database, with values the old code does not list.
 
+## Notes for the volunteer to-dos release (#723, migration core 0012)
+
+- **Deploy:** core `0012_volunteer_todo` adds response times, skip notes and timestamps for changes and
+  assignments. It dates existing assignments to the deploy. The scheduled job releases an
+  assignment only if the reply falls due after that time.
+- **Going back:** roll forward (AGENTS.md § Migrations). A revert PR restores the old code but
+  keeps this release's `templates/enquiries/detail.html`: the scheduled job writes staff notes
+  without an author, and the previous template fails on those notes. The revert also adds a
+  core migration that drops the columns `0012_volunteer_todo` adds; `makemigrations core` on the restored
+  models writes it. The `migrate` that `scripts/start-web.sh` runs at container start applies
+  it, and gunicorn starts only after it, so no page request runs the old code while the dropped
+  columns still exist. That migration deletes the skip notes, the change and assignment times
+  and the tournaments' response times. A command run in the web container before `migrate`
+  finishes does run the old code against those columns: a cron `docker exec` job, or a
+  `manage.py` command typed by hand. So does a separate worker container, if one runs the same
+  image. Their inserts still work, because the skip note is the only new column that cannot be
+  empty, and it has a database default. Deleting a user also works: on PostgreSQL, 0012 has the
+  database clear the three user links it adds, which the old code doesn't know about.
+- **Assignees:** the drop also deletes who the scheduled job took an overdue enquiry from. To
+  give the enquiries nobody has claimed since back to that person, run this in `psql` with
+  writes paused, before the revert is deployed:
+
+  ```sql
+  UPDATE core_enquiry SET assignee_id = unassigned_from_id
+  WHERE assignee_id IS NULL AND unassigned_from_id IS NOT NULL;
+  ```
+
+## Notes for the On site release (#722)
+
+Let `manage.py migrate` finish core `0010_onsite` before starting workers that collect
+dietary requirements. The web container does this at startup.
+
+When a host archives a tournament from the Archive page or Django admin, the database clears
+any dietary choices and notes that an older worker missed. Volunteers who ticked "Retain my
+data" keep their answers. Current workers log the changes in Activity with the values hidden.
+Older workers do not log the fields that the database clears. They also omit volunteers with
+only dietary data from the count, but the database still clears those answers.
+
+`0010` installs the database trigger that does this. It fires only when a tournament changes
+from not archived to archived, so it never touches tournaments that were archived before. Those
+hold no dietary answers: the fields are new in `0010` and start empty. There is no need to
+reopen them.
+
+Going back is a roll forward (AGENTS.md § Migrations). A revert PR restores the old code and
+adds one core migration that undoes `0010`. `0010` stays on `main`. The previous release can
+still add tournaments and people before that migration runs, and the trigger keeps clearing
+dietary answers when it archives a tournament. In the new migration, drop the
+`core_archive_diet` trigger and its function first (what `remove_guard` in `0010` does), then
+the columns. A plpgsql function keeps naming a dropped column, so archiving a tournament would
+fail if the function outlived `dietary` and `dietary_note`. Undoing `0010` removes the trigger,
+the check-in, food voucher and dietary question switches, every volunteer's dietary choices
+and notes, and all check-in points, check-ins and voucher records. Neither going back nor
+unarchiving restores cleared answers.
+
 ## Prometheus metrics
 
 Staff can sign in to Django and open `/metrics/`. Other visitors go to the
@@ -702,7 +828,20 @@ In addition to Django request counts and latencies, use these PromQL queries.
   which the notifier command finds in the shared cache (`CACHE_URL`); only before the first
   page was served, or with the default per-process cache, do they fall back to
   `http://localhost:8000`. Production
-  **must** set `RCJ_PRODUCTION=1` (the variable name is to be confirmed with mrshu).
+  **must** set `RCJ_PRODUCTION=1`.
+  **Archive deletion:** archiving a tournament deletes personal data (team contacts' Discord
+  and phone, the details of volunteers without "Retain my data", unsent application drafts,
+  proofs of travel, the addresses of visitors who follow teams, and those addresses in the
+  audit log) only when a site admin switches it on in Django admin (`/admin/`) → Site settings
+  → "Archiving deletes personal data". It is off until then; there is no environment variable
+  for it. A change applies to the next archive on every worker at once, and the audit log keeps
+  each change as a site entry. While it is off, archiving only makes the tournament read-only
+  and drops its queued mail, and the Archive page says so. After switching it on, an archived
+  tournament's Archive page offers "Delete kept data" for what its archive kept
+  (`docs/data-protection.md`, 2026-12-17). Apply `0015_archive_policy` and restart all web
+  workers before archiving. Older workers do not know the switch and can still delete data.
+  The database uses the policy recorded at archive time for dietary and symposium answers.
+  Changing the setting later does not delete those answers by itself.
   `PUBLIC_BASE_URL` should be set (links in mails cannot come from a request; without it
   mail waits in the outbox, marked "PUBLIC_BASE_URL is not set"); the
   `NOTIFY_*` and `FOLLOW_EMAILS_PER_HOUR` limits are in `.env.portainer.example`.

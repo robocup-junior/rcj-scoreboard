@@ -373,9 +373,9 @@ def test_archiving_drops_queued_deliveries_and_keeps_the_optins(world, optin):
     queued = OutboundEmail.objects.create(
         tournament=tournament, to_email="a@example.test", kind="reminder", subject="s"
     )
-    from core.notifications.archive import purge_for_archive
+    from core.notifications.archive import drop_queued_mail
 
-    purge_for_archive(tournament)
+    drop_queued_mail(tournament)
     queued.refresh_from_db()
     assert queued.status == "dropped" and "archived" in queued.reason
     assert NotificationOptIn.objects.filter(pk=optin.pk).exists()

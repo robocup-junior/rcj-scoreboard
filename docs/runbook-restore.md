@@ -1,12 +1,13 @@
 # Back up and restore the scoreboard database and uploads
 
 A dump covers **all tournaments** in one PostgreSQL database, including contact details,
-credentials stored by the application and queued mail. Enable the
-[encrypted copy job](#encrypted-off-host-copies-with-rclone) to back up dumps and
-the entire `media_data` volume together. This includes team and
-robot photos, PDFs, Cabinet files and document submissions. For standings artwork the
-app stores the rendered page in PostgreSQL and discards the original PDF. Keep the
-backups private and store the stack configuration and secrets separately.
+credentials stored by the application and queued mail. Beside each dump the job keeps a
+snapshot of the `media_data` volume: team and robot photos, PDFs, badge and standings
+artwork with the uploaded originals, Cabinet files and document submissions. A dump
+names these files but does not contain them, so restore a dump together with its
+snapshot. Enable the [encrypted copy job](#encrypted-off-host-copies-with-rclone) to
+copy dumps and the entire `media_data` volume off the host. Keep the backups private
+and store the stack configuration and secrets separately.
 
 ## Enable nightly backups
 
@@ -27,6 +28,23 @@ Rotation runs after each successful dump. Hourly snapshots expire after 48 hours
 the extra five-minute snapshots expire after one hour. Reserve this directory for one
 scoreboard instance.
 
+After each dump the job copies the uploads (`/data/media`) into a directory with the
+same name, ending in `.media` instead of `.dump`. A file with the same path, size and
+modification time as in the previous snapshot is a hard link to it, so the first
+snapshot copies every upload and later ones store only new and changed files. A
+snapshot expires with its dump. If the media directory is missing, a folder in it
+cannot be read or the copy fails, the job reports an error, keeps the dump, still
+rotates the older ones and still uploads the dump to S3 when `BACKUP_S3_BUCKET` is set.
+A file deleted between the dump and the copy, such as a withdrawn travel proof, is
+named by the dump but missing from its snapshot.
+
+Going back to a release from before these snapshots leaves them behind: the older job
+expires only `.dump` files, so each `.media` directory would stay in `/backups` for
+good, with copies of uploads past their retention, travel proofs included. After going
+back, keep only the snapshots you still need for a restore and delete the others.
+`docker exec <web> sh -c 'rm -rf /backups/rcj-*.media /backups/rcj-*.media.partial'`
+deletes them all.
+
 ## During tournaments
 
 Set **Settings → Dates and hours → Go-live date for five-minute backups** to a day
@@ -41,7 +59,8 @@ inside the same window. Times in cron use the Docker host's clock.
 
 Before opening the event, time a dump with a representative database. Each is a full
 copy. Budget for 30 daily, 12 monthly, 48 hourly and about 11 intervening copies
-plus a new dump in progress. During the event, monitor the newest local and remote
+plus a new dump in progress, and for one copy of the uploads plus every upload made
+since the oldest kept snapshot. During the event, monitor the newest local and remote
 timestamps and investigate missed jobs or runs approaching five minutes.
 
 ## Encrypted off-host copies with rclone
@@ -113,9 +132,9 @@ from expiry. A photo moved into history today can have a years-old modification 
 
 ## Alternative S3 or Backblaze upload
 
-The direct S3 option uploads only database dumps without rclone encryption. Enable
-the encrypted copy job above to include uploads. For direct S3, set
-`BACKUP_S3_BUCKET` to a private bucket name, `AWS_DEFAULT_REGION` to its region, and
+The direct S3 option uploads only database dumps without rclone encryption, never
+the media snapshots. Enable the encrypted copy job above to include uploads. For
+direct S3, set `BACKUP_S3_BUCKET` to a private bucket name, `AWS_DEFAULT_REGION` to its region, and
 provide `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` in the stack environment.
 For Backblaze B2 or another S3-compatible store, also set `BACKUP_S3_ENDPOINT` to its
 HTTPS S3 endpoint. The web image includes the SDK. Outside Docker, install it with
@@ -161,8 +180,11 @@ version as the dump. Keep the web service and mail jobs disconnected from this c
 Running the app with production mail enabled could send old notifications again.
 
 1. Copy the chosen file to a private directory on a machine with PostgreSQL 16 client
-   tools. For a local copy, use `docker cp <web>:/backups/<file> ./backup.dump`.
-   For disaster recovery, fetch the file from the crypt remote or private bucket.
+   tools. For a local copy, use `docker cp <web>:/backups/<file> ./backup.dump` and
+   copy its snapshot with `docker cp <web>:/backups/<name>.media ./media`, where
+   `<name>` is the dump's file name without `.dump`.
+   For disaster recovery, fetch the dump from the crypt remote or private bucket and
+   the media as described above.
 2. Set `PGHOST`, `PGPORT`, `PGUSER` and a private `PGPASSFILE` for the **destination**.
    The role must be able to create a database and should own the restored objects.
    Set `PGDATABASE` to a **new** name. The script ignores the web service's `DATABASE_URL`.
@@ -176,8 +198,10 @@ Running the app with production mail enabled could send old notifications again.
    restore fails after database creation, retry with a new name. The operator can
    inspect and remove the failed empty database separately.
 4. Check `psql -d rcj_recovery -c 'SELECT slug, end_date FROM core_tournament ORDER BY end_date DESC LIMIT 5'`.
-   Compare the latest match results with the event records. With the recovered
-   media mounted, open a photo and a document in an isolated app with mail disabled.
+   Compare the latest match results with the event records. Mount the recovered
+   media in an isolated app with mail disabled and run `python manage.py check_media`
+   there. It lists each file the database names that is missing from the media and
+   fails if there is one. Then open a photo, a document and a badge sample.
 5. For a real recovery, stop writes and scheduled jobs before switching the stack to the
    verified database and media. Review queued mail before resuming the notifier.
    Keep the old database available until the organizer confirms the results.
@@ -187,8 +211,9 @@ Running the app with production mail enabled could send old notifications again.
 At least once per quarter, an operator restores a recent off-host dump and its uploads
 using the steps above. Record UTC time, operator, dump timestamp, elapsed time, checks
 and outcome in the operations log. Never put personal data or credentials in that record.
-The CI check in `scripts/check-backup.sh` exercises a throwaway database on every
-test run. It cannot verify the production scheduler, off-host destination or media volume.
+The CI check in `scripts/check-backup.sh` exercises a throwaway database and a media
+snapshot of one test file on every test run. It cannot verify the production
+scheduler, off-host destination or media volume.
 
 To disable backups, remove the host cron file. Keep the volume and remote copies
 until the operator has verified another copy and reviewed the retention policy.

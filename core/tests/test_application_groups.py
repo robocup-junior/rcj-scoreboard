@@ -7,9 +7,9 @@ from django.urls import reverse
 
 from core.people.models import Person
 from core.tests.factories import LeagueFactory, RoleFactory, make_applicant
+from core.tests.volunteer_form_helpers import TICK, volunteer_url, wishes
 from core.tests.volunteer_form_helpers import clear_cache as clear_cache
 from core.tests.volunteer_form_helpers import volunteer as volunteer
-from core.tests.volunteer_form_helpers import volunteer_url, wishes
 from tests.helpers import make_caller, shown_rules
 
 pytestmark = pytest.mark.django_db
@@ -81,7 +81,13 @@ def test_switching_t_shirts_off_takes_the_size_off_the_volunteer_form(
     assert 'name="tshirt_size"' not in client.get(volunteer_url(public_tournament)).content.decode()
     client.post(
         volunteer_url(public_tournament),
-        {"first_name": "Grace", "last_name": "Hopper", "tshirt_size": "m", **wishes(runner)},
+        {
+            "first_name": "Grace",
+            "last_name": "Hopper",
+            **TICK,
+            "tshirt_size": "m",
+            **wishes(runner),
+        },
     )
     person = Person.objects.get(tournament=public_tournament, user=volunteer)
     assert person.tshirt_size == ""  # a size posted anyway is not kept

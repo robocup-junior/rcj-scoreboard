@@ -1,31 +1,27 @@
-"""The access matrix declarations: which caller each tournament and root route admits."""
+"""The access matrix part for the routes no other part declares: the tournament's setup,
+calendar, leagues and results, inspection, interviews, documents, mail, screens, the team
+portal and the root-mounted routes."""
 
 from __future__ import annotations
 
-import enum
-from collections.abc import Callable
-from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from core.roles import Cap
+from core.tests.access_matrix_declarations.vocabulary import (
+    G_API_TOKEN,
+    G_DJANGO_ADMIN,
+    G_LOGOUT,
+    G_PUBLIC,
+    G_REGION_ADMIN,
+    G_REQUEST_DECIDER,
+    G_SIGNED_IN,
+    G_SITE_ADMIN,
+    RESCUE,
+    SOCCER,
+    CapabilityRule,
+    Outcome,
+    Rule,
+    holds,
+)
 
-from core.people.approval_models import ApprovalMode
-from core.roles import ROLES, Cap, Sport
-
-if TYPE_CHECKING:
-    from core.tests.access_matrix_helpers import Caller, Route, World
-
-SOCCER, RESCUE, ONSTAGE = Sport.SOCCER.value, Sport.RESCUE.value, Sport.ONSTAGE.value
-
-
-class Outcome(enum.Enum):
-    ALLOW = "allowed (not 403 / 404 / login redirect)"
-    FORBIDDEN = "403"
-    NOT_FOUND = "404"
-    LOGIN = "redirect to the login page"
-
-
-# ---------------------------------------------------------------------------
-# The declarations
-# ---------------------------------------------------------------------------
 # Shared-looking league views that only work on soccer leagues (a rescue league 404s for a host
 # too, and has its own ``rescue:stage_create``); the matrix does not point them at rescue.
 SOCCER_ONLY = frozenset(
@@ -75,18 +71,6 @@ INTERVIEW_PK_ROUTES = frozenset(
     f"interviews:{name}"
     for name in ("interview_edit", "interview_delete", "team", "score_reopen", "conflict_clear")
 )
-
-
-@dataclass(frozen=True)
-class CapabilityRule:
-    """Reviewed route policy, independent of the view declaration being tested."""
-
-    get: Cap
-    scope: str | None = "league"  # URL/object league, a fixed sport, or tournament-wide
-    post: Cap | None = None
-
-    def cap(self, method: str) -> Cap:
-        return self.get if method == "GET" else (self.post or self.get)
 
 
 # Pin every capability route: changing a view must not change its own expected access.
@@ -153,6 +137,7 @@ CAPABILITIES = {
     "tournament:team_event_delete": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:delete": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:archive": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:archive_delete_kept": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:export": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:visibility": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:setup": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
@@ -168,10 +153,6 @@ CAPABILITIES = {
     "tournament:notification_reminders": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:setup_reminders": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:team_reminders": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
-    "tournament:join_link_create": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
-    "tournament:join_link_action": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
-    "tournament:join_link_new": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
-    "tournament:join_link_edit": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:todo_dismiss": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
     "tournament:todo_restore": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
     "tournament:catigoal_refresh": CapabilityRule(Cap.TOURNAMENT_CATIGOAL_REFRESH, None),
@@ -212,8 +193,6 @@ CAPABILITIES = {
     "tournament:overall_standings_pdf": CapabilityRule(Cap.TOURNAMENT_SETTINGS, "league"),
     "tournament:stage_standings_pdf": CapabilityRule(Cap.TOURNAMENT_SETTINGS, "league"),
     "tournament:stage_series": CapabilityRule(Cap.LEAGUE_CONFIGURE, SOCCER),
-    "tournament:join_link_settings": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
-    "tournament:join_warning_done": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     # The Fields & rooms page: who sees the schedule opens it; each save checks the location.
     "tournament:locations": CapabilityRule(Cap.SCHEDULE_VIEW, None),
     # Add fields: the same gate; a caller who may add nothing is refused in the view.
@@ -237,11 +216,6 @@ CAPABILITIES = {
     "tournament:referee_conflict_reason": CapabilityRule(
         Cap.TOURNAMENT_REFEREE_CONFLICT_REASONS, SOCCER
     ),
-    "tournament:applications": CapabilityRule(Cap.STAFF_GRANT, None),
-    "tournament:applications_approved": CapabilityRule(Cap.STAFF_GRANT, None),
-    "tournament:applications_declined": CapabilityRule(Cap.STAFF_GRANT, None),
-    "tournament:applications_held": CapabilityRule(Cap.STAFF_GRANT, None),
-    "tournament:join_links": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     # Hosts and the committees; a committee manages the rows of its own leagues only.
     "tournament:screens": CapabilityRule(Cap.SCREENS_MANAGE, None),
     "tournament:screen_ready_public": CapabilityRule(Cap.SCREENS_MANAGE, None),
@@ -254,19 +228,8 @@ CAPABILITIES = {
     "tournament:screen_config_create": CapabilityRule(Cap.SCREENS_MANAGE, None),
     "tournament:screen_config_edit": CapabilityRule(Cap.SCREENS_MANAGE, None),
     "tournament:screen_config_delete": CapabilityRule(Cap.SCREENS_MANAGE, None),
-    # Everyone: a sport's committee sees and adds its own sport's people; adding and removing
-    # organizers is the POST.
-    "tournament:people": CapabilityRule(
-        Cap.VOLUNTEERS_MANAGE, None, post=Cap.TOURNAMENT_HOSTS_MANAGE
-    ),
-    # The PDF of the picked badges: the same rows as the GET (a committee's own sport).
-    "tournament:people_badges_pdf": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
-    "tournament:person_create": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
-    "tournament:people_inline_assign": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
     "tournament:activity": CapabilityRule(Cap.TOURNAMENT_ACTIVITY_VIEW, None),
     "tournament:activity_csv": CapabilityRule(Cap.TOURNAMENT_ACTIVITY_VIEW, None),
-    "tournament:mail_compose": CapabilityRule(Cap.MAIL_SEND, None),
-    "tournament:mail_recipients": CapabilityRule(Cap.MAIL_SEND, None),
     "tournament:mail_template_save_text": CapabilityRule(Cap.MAIL_TEMPLATES_MANAGE, None),
     "tournament:mail_sent_log": CapabilityRule(Cap.MAIL_SEND, None),
     "tournament:mail_outgoing": CapabilityRule(Cap.MAIL_SEND, None),
@@ -279,37 +242,6 @@ CAPABILITIES = {
     "tournament:mail_template_save_as": CapabilityRule(Cap.MAIL_TEMPLATES_MANAGE, None),
     "tournament:mail_template_edit": CapabilityRule(Cap.MAIL_TEMPLATES_MANAGE, None),
     "tournament:mail_template_delete": CapabilityRule(Cap.MAIL_TEMPLATES_MANAGE, None),
-    **{
-        f"tournament:{name}": CapabilityRule(Cap.TOURNAMENT_VOLUNTEERS_MANAGE, None)
-        for name in (
-            "person_delete",
-            "application_delete",
-            "people_import",
-            "people_import_confirm",
-            "people_import_template",
-            "role_create",
-            "role_delete",
-            "qualifications",
-            "qualification_create",
-            "qualification_edit",
-            "qualification_delete",
-            "past_event_create",
-            "past_event_edit",
-            "past_event_delete",
-            "applications_settings",
-        )
-    },
-    "tournament:applications_rules": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
-    "tournament:applications_groups": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
-    "tournament:applications_remind_drafts": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
-    "tournament:applications_drafts": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
-    "tournament:applications_mail": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
-    "tournament:applications_mail_detail": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
-    # Enquiries: the list and one enquiry for whoever manages volunteers (which ones they see:
-    # core/enquiries/tests/test_access.py); naming the mailbox is the organizers'.
-    "tournament:mail_enquiries": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
-    "tournament:mail_enquiry_detail": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
-    "tournament:mail_enquiry_mailbox": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "soccer:results_entry": CapabilityRule(Cap.RESULTS_ENTER, SOCCER),
     "soccer:match_result_json": CapabilityRule(Cap.RESULTS_ENTER, "league"),
     "soccer:match_entry_row": CapabilityRule(Cap.RESULTS_ENTER, "league"),
@@ -360,9 +292,6 @@ CAPABILITIES = {
     ),
     "soccer:module_edit": CapabilityRule(Cap.SOCCER_MODULES_MANAGE, SOCCER),
     "soccer:module_delete": CapabilityRule(Cap.SOCCER_MODULES_MANAGE, SOCCER),
-    "soccer:people": CapabilityRule(Cap.VOLUNTEERS_MANAGE, SOCCER),
-    "rescue:people": CapabilityRule(Cap.VOLUNTEERS_MANAGE, RESCUE),
-    "onstage:people": CapabilityRule(Cap.VOLUNTEERS_MANAGE, ONSTAGE),
     "rescue:rule_set_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_rules": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_rescore": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
@@ -577,10 +506,10 @@ NEEDS_HUB_SPORT = frozenset(
     }
 )
 
-# Capability views whose gate is any of several capabilities, which a one-capability
-# ``CapabilityRule`` cannot say, or that also check the object (a person's page, a role's
-# sport): they are pinned by an EXCEPTIONS rule instead.
-ANY_OF_CAPS = frozenset({"inspection:hub", "tournament:person_edit", "tournament:role_edit"})
+# Capability views whose gate is any of several capabilities, or a capability or something
+# else (the LOC on the mail pages), which a one-capability ``CapabilityRule`` cannot say: they
+# are pinned by an EXCEPTIONS rule instead.
+ANY_OF_CAPS = frozenset({"inspection:hub", "tournament:mail_compose", "tournament:mail_recipients"})
 
 # Saved-screen rows read by their id. The world's display shows a soccer and a rescue league, so
 # past the gate it is a 404 for a caller who sets up screens in only one of those sports
@@ -645,27 +574,8 @@ PORTAL_RESCUE_ONLY = frozenset({"portal:cabinet_file"})
 VIEW_AS_TEAM_CAPS = frozenset({Cap.TEAM_RESOURCES, Cap.DOCS_CONFIGURE})
 
 
-@dataclass(frozen=True)
-class Rule:
-    """Who gets past a view whose gate is not a plain ``required_caps``."""
-
-    allows: Callable[[Caller, World], bool]
-    why: str
-    denied: Outcome = Outcome.FORBIDDEN
-    get_only: bool = False  # the gate sits in get(); there is no post(), so POST answers 405
-    # Past the gate the view refuses a caller not assigned to the object (the world assigns
-    # nobody): every method the view handles is a 403, the others a 405.
-    assigned_only: bool = False
-    # One name, a gate per sport of the league it is run in; ``allows`` is then unused.
-    by_sport: dict[str, Callable[[Caller, World], bool]] | None = None
-
-
-def _holds(caller, cap, sport):
-    return cap in caller.caps(sport)
-
-
 def _can_edit_match(caller, world):
-    return _holds(caller, Cap.RESULTS_ENTER, SOCCER) or caller.assigned_referee
+    return holds(caller, Cap.RESULTS_ENTER, SOCCER) or caller.assigned_referee
 
 
 def _reviews_or_configures_docs(sport):
@@ -689,7 +599,7 @@ _REVIEWER_ROW = Rule(
     },
 )
 _REFEREE_ASSIGN = Rule(
-    lambda c, w: _holds(c, Cap.REFEREES_MANAGE, SOCCER),
+    lambda c, w: holds(c, Cap.REFEREES_MANAGE, SOCCER),
     "referees.manage in the match's league (view overrides has_required_role)",
 )
 _MATCH_EDIT = Rule(
@@ -708,73 +618,20 @@ _INSPECTION_HUB = Rule(
 )
 
 
-def _approves_soccer(c, w):
-    return Cap.TOURNAMENT_SETTINGS in c.caps(SOCCER) or Cap.VOLUNTEERS_MANAGE in c.caps(SOCCER)
-
-
-_APPLICATION_DECIDER = Rule(
-    lambda c, w: (
-        (
-            w.tournament.volunteers_may_decide_requests
-            and any(ROLES[key].sport == SOCCER for key in c.roles)
-        )
-        or _approves_soccer(c, w)
-    ),
-    "organizers, the soccer committee (the world's request offers to referee, so it is a "
-    "soccer application) or a volunteer holding a soccer role (Ruling AW); other volunteers "
-    "are tested in test_applications.py",
+# mail.send, or the LOC writing to volunteers (core.mail.compose_views._LocMailMixin); no
+# caller in the world sits in a local approvers group (test_accommodation_change.py has one).
+_MAIL_COMPOSE = Rule(
+    lambda c, w: holds(c, Cap.MAIL_SEND, None),
+    "mail.send holders, and the LOC for volunteers",
 )
-_APPLICATION_APPROVER = Rule(
-    _approves_soccer,
-    "the approvers of the world's soccer application: organizers and the soccer committee. A "
-    "volunteer who decides as a peer neither comments nor handles the rejection notice; "
-    "approval group members are tested in test_application_comments.py",
-)
-
-
-def _junior_exec(c, w):
-    """A junior execs group counts only in international mode (``core.people.role_edit``)."""
-    return c.junior_exec and w.tournament.approval_mode == ApprovalMode.INTERNATIONAL
-
-
-def _manages_some_sport(c, w):
-    return (
-        c.everything
-        or any(_holds(c, Cap.VOLUNTEERS_MANAGE, sp) for sp in (SOCCER, RESCUE, ONSTAGE))
-        or _junior_exec(c, w)
-    )
-
-
-def _manages_role_sport(c, w):
-    sport = w.volunteer_role.sport
-    return (
-        c.everything
-        or (bool(sport) and _holds(c, Cap.VOLUNTEERS_MANAGE, sport))
-        or _junior_exec(c, w)
-    )
-
 
 EXCEPTIONS: dict[str, Rule] = {
-    "tournament:roles": Rule(
-        _manages_some_sport,
-        "volunteers.manage in some sport: an organizer, or a committee of a sport (the page lists "
-        "every role; committees edit only their sport's); and the junior execs in international "
-        "mode, which the world's tournament is not in (test_role_rules.py has that case)",
-    ),
-    "tournament:role_permissions": Rule(
-        _manages_some_sport,
-        "volunteers.manage in some sport, like the Roles tab beside it",
-    ),
-    "tournament:role_edit": Rule(
-        _manages_role_sport,
-        "volunteers.manage in the role's sport: an organizer, or that sport's committee; the "
-        "world's role has no sport, so only organizers pass; and the junior execs in "
-        "international mode, which the world's tournament is not in",
-    ),
+    "tournament:mail_compose": _MAIL_COMPOSE,
+    "tournament:mail_recipients": _MAIL_COMPOSE,
     "soccer:dashboard_jump_to_match": Rule(
         lambda c, w: (
-            _holds(c, Cap.RESULTS_ENTER, SOCCER)
-            or _holds(c, Cap.RESULTS_ENTER, RESCUE)
+            holds(c, Cap.RESULTS_ENTER, SOCCER)
+            or holds(c, Cap.RESULTS_ENTER, RESCUE)
             or "rescue.judge" in c.roles
         ),
         "Soccer or Rescue results staff, or a judge looking up their assigned run",
@@ -807,7 +664,7 @@ EXCEPTIONS: dict[str, Rule] = {
     ),
     **{
         f"interviews:{name}": Rule(
-            lambda c, w: _holds(c, Cap.INTERVIEW_SCORE, SOCCER),
+            lambda c, w: holds(c, Cap.INTERVIEW_SCORE, SOCCER),
             "interviews.score in the interview's league (404 for anyone else), then assigned to "
             "the team (the world's interview is soccer's; interviews/tests cover the assigned "
             "interviewer)",
@@ -850,67 +707,12 @@ EXCEPTIONS: dict[str, Rule] = {
     "tournament:my_matches_old": Rule(
         lambda c, w: True, "whoever sees the tournament: a redirect to My schedule, which gates it"
     ),
-    "tournament:application_decide": _APPLICATION_DECIDER,
-    "tournament:application_comment": _APPLICATION_APPROVER,
-    "tournament:application_rejection": _APPLICATION_APPROVER,
-    "tournament:people_peer_roles": Rule(
-        lambda c, w: (
-            (w.tournament.volunteers_may_decide_requests and any(ROLES[k].sport for k in c.roles))
-            or any(
-                {Cap.TOURNAMENT_SETTINGS, Cap.VOLUNTEERS_MANAGE} & c.caps(sport)
-                for sport in (SOCCER, RESCUE, ONSTAGE)
-            )
-        ),
-        "organizers, a committee, or a volunteer holding a role of a sport (Ruling AW); other "
-        "volunteers and the take-back rule are tested in test_volunteer_peers.py",
-    ),
-    "tournament:volunteer_form": Rule(
-        lambda c, w: (w.tournament.is_public and not w.tournament.is_archived) or c.referee_linked,
-        "the tournament is public and not archived, or the caller already is its referee; else a "
-        '404 "closed" page for all signed in, approved volunteers too (M01, #630; '
-        "test_volunteer_form.py)",
-        denied=Outcome.NOT_FOUND,
-    ),
-    "tournament:person_edit": Rule(
-        lambda c, w: Cap.VOLUNTEERS_MANAGE in c.caps(None),
-        "volunteers.manage in some sport, then the person must be one of the sports they manage "
-        "(the world's person has none: any committee); core/tests/test_person_page.py",
-    ),
-    "tournament:volunteer_retract": Rule(
-        lambda c, w: c.sees(w.tournament.is_public),
-        "whoever can see the tournament: it only asks to retract the caller's own application, "
-        "if any (a private tournament is a 404 for the rest; core/tests/test_retract.py)",
-        denied=Outcome.NOT_FOUND,
-    ),
-    **{
-        name: Rule(
-            lambda c, w: c.sees(w.tournament.is_public),
-            "whoever can see the tournament: the caller's own checklist, and a question of "
-            "their own with or without an application (a private tournament is a 404 for the "
-            "rest; core/tests/test_volunteer_checklist.py, core/enquiries/tests/test_ask.py)",
-            denied=Outcome.NOT_FOUND,
-        )
-        for name in ("tournament:volunteer_checklist", "tournament:volunteer_ask")
-    },
 }
 
-# Root-mounted routes: name -> how they are gated.
-G_PUBLIC = "public"  # no gate
-G_LOGOUT = "logout"  # POST signs out and goes to the login page; GET is a 405
-G_SIGNED_IN = "signed in"  # any account; a visitor goes to the login page
-G_REGION_ADMIN = "region admin"  # admin of some region, or a site admin
-G_SITE_ADMIN = "site admin"  # superuser
-G_DJANGO_ADMIN = "django admin"  # is_staff, framework-owned
-G_API_TOKEN = "api token"  # Authorization: Bearer, never the session
-G_DEBUG_MEDIA = "debug media"  # only mounted under DEBUG
-# 404 unless the caller may decide that request; the world holds none, so signed-in is 404.
-# The decide flow is tested in test_organizer_request_views.py.
-G_REQUEST_DECIDER = "request decider"
-# /join/<code>/ with the world's code: the form for any signed-in caller (a visitor signs in first).
-G_JOIN_CODE = "join code"
-
+# Root-mounted routes: name -> how they are gated (the G_* gates in vocabulary.py).
 GLOBAL = {
     "healthz": G_PUBLIC,
+    "favicon": G_PUBLIC,  # the static icon redirect, no login
     "metrics": G_DJANGO_ADMIN,
     "core:home": G_PUBLIC,
     "core:ical_feed": G_PUBLIC,  # the export token in the URL is the credential
@@ -932,8 +734,6 @@ GLOBAL = {
     "core:organizer_request_create": G_SIGNED_IN,  # region admins are sent on to the create form
     "core:organizer_request_list": G_SIGNED_IN,  # your own requests, plus those you may decide
     "core:organizer_request_review": G_REQUEST_DECIDER,
-    "core:join": G_PUBLIC,  # the code entry form
-    "core:join_code": G_JOIN_CODE,
     # Region admins get the form; any other account is redirected to the organizer request form.
     "core:tournament_create": G_SIGNED_IN,
     "core:catigoal_import": G_REGION_ADMIN,
@@ -984,13 +784,3 @@ GLOBAL = {
     "soccer_api:match_result": G_API_TOKEN,
     "soccer_api:match_conditions": G_API_TOKEN,
 }
-
-
-def _global_kind(route: Route) -> str | None:
-    if route.pattern.startswith("admin/"):
-        return G_DJANGO_ADMIN
-    if route.pattern.startswith("^media/"):
-        return G_DEBUG_MEDIA
-    if route.pattern == "favicon.ico":  # unnamed: a redirect to the static icon
-        return G_PUBLIC
-    return GLOBAL.get(route.name)

@@ -5,10 +5,12 @@ from io import BytesIO
 
 import pypdfium2 as pdfium
 import pytest
+from django.core.files.base import ContentFile
 from django.urls import reverse
 from PIL import Image
 from reportlab.pdfgen.canvas import Canvas
 
+from core.artwork_files import read
 from core.badges import kinds as badge_kinds
 from core.badges.pdf import MM, Sheet, render
 from core.models import BadgeKind, BadgeLayout, CustomBadge
@@ -285,7 +287,10 @@ def test_an_archived_tournament_still_prints(host_client, tournament):
 
 
 def kind(key, name, colour="", artwork=b""):
-    return BadgeKind(key=key, name=name, colour=colour, artwork=artwork)
+    badge_kind = BadgeKind(key=key, name=name, colour=colour)
+    if artwork:
+        badge_kind.artwork.save("artwork.png", ContentFile(artwork), save=False)
+    return badge_kind
 
 
 ONE = Sheet(90, 55, one_per_page=True)
@@ -307,7 +312,8 @@ def test_each_kind_prints_its_own_band(db):
         assert k.name in page_text(page)
 
 
-def test_artwork_covers_the_badge_without_a_band(db):
+def test_artwork_covers_the_badge_without_a_band(db, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
     art = kind("vip", "VIP", artwork=png("#00c000"))
     banded = kind("crew", "Crew", "#1f6fb2", artwork=png("#00c000"))
 
@@ -397,16 +403,10 @@ def test_a_new_tournament_has_the_four_built_in_kinds(tournament):
     ]
 
 
-def test_only_the_pdf_lookups_load_the_kind_artwork(tournament):
-    # Artwork can be a 2000 px PNG per kind; the pages that list kinds leave it in the database.
-    listed = badge_kinds.kinds_of(tournament)
-    drawn = badge_kinds.kinds_of(tournament, artwork=True)
-
-    assert all("artwork" in kind.get_deferred_fields() for kind in listed)
-    assert not any(kind.get_deferred_fields() for kind in drawn)
-
-
-def test_hosts_add_a_kind_with_artwork_and_an_other_badge(host_client, tournament):
+def test_hosts_add_a_kind_with_artwork_and_an_other_badge(
+    host_client, tournament, settings, tmp_path
+):
+    settings.MEDIA_ROOT = tmp_path
     setup = reverse("tournament:badge_setup", kwargs={"slug": tournament.slug})
     upload = BytesIO(one_page_pdf())
     upload.name = "press.pdf"
@@ -428,8 +428,9 @@ def test_hosts_add_a_kind_with_artwork_and_an_other_badge(host_client, tournamen
         "press.pdf",
         False,
     )
-    art = Image.open(BytesIO(bytes(press.artwork)))
+    art = Image.open(BytesIO(read(press.artwork)))
     assert art.format == "PNG"
+    assert read(press.artwork_original) == upload.getvalue()
     assert art.getpixel((10, 10))[:3] == (0, 0, 255)
     assert tournament.custom_badges.get().kind == "press"
     page = host_client.get(setup)

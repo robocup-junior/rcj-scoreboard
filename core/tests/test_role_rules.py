@@ -40,6 +40,7 @@ from core.tests.factories import (
 )
 from core.tests.people_views_helpers import _url
 from core.tests.qualification_helpers import level_rows
+from core.tests.volunteer_form_helpers import TICK
 from tests.helpers import decide_data, give_permission
 
 pytestmark = pytest.mark.django_db
@@ -441,6 +442,7 @@ def test_a_volunteer_can_untick_one_qualification_without_reversing_an_organizer
             "last_name": "Helper",
             f"wish_roles_{runner.pk}": "1",
             f"qualification_{licence.pk}": "on",
+            **TICK,
         },
     )
 
@@ -596,10 +598,14 @@ def test_an_approved_persons_yes_no_value_is_shown_ticked_and_kept(client, page,
     assert shown.context["form"].initial[name] is True
     assert re.search(rf'<input[^>]*name="{name}"[^>]*checked'.encode(), shown.content)
 
-    sent = client.post(
-        url,
-        {**_initial_inputs(shown), "first_name": "Ava", "last_name": "Helper", name: "on", **extra},
-    )
+    data = {
+        **_initial_inputs(shown),
+        "first_name": "Ava",
+        "last_name": "Helper",
+        name: "on",
+        **TICK,
+    }
+    sent = client.post(url, {**data, **extra})
     assert sent.status_code == 302
     person.refresh_from_db()
     assert person.status == Person.Status.APPROVED

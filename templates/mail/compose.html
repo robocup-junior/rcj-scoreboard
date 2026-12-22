@@ -8,10 +8,10 @@
 
 {% block tournament_heading %}{% if draft %}Draft &middot; saved {{ draft.updated_at|date:"D H:i T" }}{% if draft_saved_by %} by {{ draft_saved_by }}{% endif %}{% else %}Send a message{% endif %}{% endblock %}
 
-{% block tournament_actions %}
+{% block tournament_actions %}{% if mails_teams %}
   <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_outgoing' slug=tournament.slug %}">Outgoing messages</a>
   <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_drafts' slug=tournament.slug %}">Drafts</a>
-{% endblock %}
+{% endif %}{% endblock %}
 
 {% block tournament_content %}
 <style>
@@ -99,6 +99,7 @@
         <div class="panel-body">
           <p class="muted">Times in {{ tz_name }}.</p>
           <p><button type="submit" name="action" value="send_now" class="btn btn-primary">Send now</button></p>
+          {% if mails_teams %}
           <div class="mb-2">
             <label class="form-label" for="send-at-fixed">At</label>
             <input class="form-control mb-1" type="datetime-local" id="send-at-fixed" name="send_at_fixed" value="{{ send_at_fixed }}">
@@ -112,6 +113,7 @@
             <div class="muted">The list is worked out again at that time, so teams that hand in before then are left out.</div>
           </div>
           <p class="mb-0"><button type="submit" name="action" value="save_draft" class="btn btn-outline-secondary">Save as draft</button></p>
+          {% endif %}
         </div>
       </section>
     </div>
