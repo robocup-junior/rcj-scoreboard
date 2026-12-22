@@ -10,7 +10,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('core', '0004_displays_public_tick'),
-        ('rescue', '0006_line_tiles_are_drawings'),
+        ('rescue', '0007_run_note_review'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
