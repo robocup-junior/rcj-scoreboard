@@ -1,0 +1,6 @@
+{# When the scheduler itself last ran, apart from "Run now", whose pass hides the late warning for a few minutes. Needs notifier (NotifierStatus or None). #}
+<p class="form-text" id="scheduler-own-runs">
+  {% if notifier.last_pass_manual %}The last pass was a manual Run now at {{ notifier.last_pass_at|date:"H:i T" }}, not the scheduler. {% endif %}
+  {% if notifier.scheduler_pass_at %}The scheduler itself last sent at {{ notifier.scheduler_pass_at|date:"j M Y, H:i T" }}{% else %}The scheduler itself has not sent yet{% endif %};
+  {% if notifier.timed_work_at %}it last queued the timed volunteer messages at {{ notifier.timed_work_at|date:"j M Y, H:i T" }}.{% else %}it has not queued the timed volunteer messages yet.{% endif %}
+</p>

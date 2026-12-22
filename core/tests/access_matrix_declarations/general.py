@@ -738,6 +738,7 @@ GLOBAL = {
     "core:tournament_create": G_SIGNED_IN,
     "core:catigoal_import": G_REGION_ADMIN,
     "core:catigoal_import_confirm": G_REGION_ADMIN,
+    "core:mail_sending": G_SITE_ADMIN,  # the scheduler's last run and "Run now"
     "core:shortlink_list": G_SITE_ADMIN,
     "core:shortlink_create": G_SITE_ADMIN,
     "core:shortlink_edit": G_SITE_ADMIN,

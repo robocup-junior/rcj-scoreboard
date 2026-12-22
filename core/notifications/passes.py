@@ -11,6 +11,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from django.conf import settings
 from django.utils import timezone
 
 from core.models import Mailing, NotifierStatus
@@ -47,11 +48,23 @@ def _name(fn) -> str:
 @dataclass
 class PassResult:
     drain: DrainResult
-    error: str = ""
+    #: What the planners reported (empty if none failed); a stop of the drain is ``drain.blocked``.
+    planner_error: str = ""
     scheduled_mailings_omitted: int = 0
 
+    @property
+    def error(self) -> str:
+        """The heartbeat's problem text: the planner error, else the stop as "Stopped: ..."."""
+        stop = f"Stopped: {self.drain.blocked}" if self.drain.blocked else ""
+        return self.planner_error or stop
 
-def run_pass(now=None, *, dry_run: bool = False) -> PassResult:
+
+def manual_batch() -> int:
+    """How many messages a Run now claims: what fits the web worker's time limit."""
+    return max(1, settings.MAIL_BATCH_SECONDS // settings.EMAIL_TIMEOUT)
+
+
+def run_pass(now=None, *, dry_run: bool = False, manual: bool = False) -> PassResult:
     from core.notifications import planner  # noqa: F401 (registers plan_all)
 
     now = now or timezone.now()
@@ -74,21 +87,30 @@ def run_pass(now=None, *, dry_run: bool = False) -> PassResult:
         ).count()
         return PassResult(drain(now, dry_run=True, planned=planned), "; ".join(errors), omitted)
     started = time.monotonic()
-    error = ""
+    planner_error = ""
     for p in PLANNERS:
         try:
             p.plan(now)
         except Exception as exc:
             logger.exception("Notification planner %s failed", _name(p.plan))
-            error = f"{_name(p.plan)}: {exc}"
-    result = drain(now)
+            planner_error = f"{_name(p.plan)}: {exc}"
+    # A Run now happens inside a web request; the scheduler sends the rest.
+    result = drain(now, limit=manual_batch() if manual else None)
     status = NotifierStatus.get()
     status.last_pass_at = timezone.now()
+    status.last_pass_manual = manual
     status.last_pass_ms = int((time.monotonic() - started) * 1000)
     status.sent_last_pass = result.sent
-    error = error or (f"Stopped: {result.blocked}" if result.blocked else "")
+    fields = ["last_pass_at", "last_pass_manual", "last_pass_ms", "sent_last_pass"]
+    if not manual:
+        status.scheduler_pass_at = status.last_pass_at
+        fields.append("scheduler_pass_at")
+    pass_result = PassResult(drain=result, planner_error=planner_error)
+    error = pass_result.error
     if error:
         status.last_error = error
         status.last_error_at = status.last_pass_at
-    status.save()
-    return PassResult(drain=result, error=error)
+        fields += ["last_error", "last_error_at"]
+    # Only these fields: the timed-work loop stamps ``timed_work_at`` on the same row meanwhile.
+    status.save(update_fields=fields)
+    return pass_result
