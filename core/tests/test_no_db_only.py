@@ -68,6 +68,7 @@ WRITERS: dict[str, str] = {
     "core.ProofFile": "tournament:volunteer_accommodation",  # upload, Delete
     "core.ReminderRule": "tournament:calendar_reminders",
     "core.NotificationOptIn": "core:notify_manage",
+    "core.BackupRun": "core:backup_start",  # Back up now; the command fills in the run
     "core.NotificationRecipientState": "tournament:calendar_publish",  # planner baseline
     "core.NotifiedItemState": "tournament:calendar_publish",  # what each person was told
     "core.TeamFollow": "tournament:team_follow",

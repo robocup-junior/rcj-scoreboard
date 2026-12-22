@@ -5,20 +5,25 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from auditlog.context import disable_auditlog
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
 from django.utils import timezone
 
+from core.backups.models import BackupRun
 from core.models import Tournament, tournament_tz
 
-_DUMP = re.compile(r"rcj-(daily|hourly|live)-(\d{8}T\d{6}\.\d{6}Z)\.dump")
+_DUMP = re.compile(r"rcj-(daily|hourly|live|manual)-(\d{8}T\d{6}\.\d{6}Z)\.dump")
+#: How long each kind of snapshot is kept; the daily ones follow their own day and month rule.
+_KEEP = {"live": timedelta(hours=1), "hourly": timedelta(hours=48), "manual": timedelta(days=7)}
 #: A dump's media snapshot, or one a stopped run left half made.
-_MEDIA = re.compile(r"(rcj-(?:daily|hourly|live)-(\d{8}T\d{6}\.\d{6}Z))\.media(\.partial)?")
+_MEDIA = re.compile(r"(rcj-(?:daily|hourly|live|manual)-(\d{8}T\d{6}\.\d{6}Z))\.media(\.partial)?")
 
 
 def tournament_requested(now):
@@ -31,7 +36,8 @@ def tournament_requested(now):
 
 
 def expired(dumps, now):
-    """Keep one hour of live dumps, 48 hours of hourly dumps, 30 days and 12 completed months."""
+    """Keep one hour of live dumps, 48 hours of hourly dumps, 7 days of manual dumps, and of the
+    daily dumps 30 days and 12 completed months."""
     days, months = set(), set()
     for path in sorted(dumps, reverse=True):
         match = _DUMP.fullmatch(path.name)
@@ -40,7 +46,7 @@ def expired(dumps, now):
         kind, stamp = match.groups()
         when = datetime.fromisoformat(stamp)
         if kind != "daily":
-            if now - when >= timedelta(hours=1 if kind == "live" else 48):
+            if now - when >= _KEEP[kind]:
                 yield path
             continue
         day = when.date()
@@ -61,12 +67,14 @@ def dump(path):
     with NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
         partial = Path(tmp.name)
         try:
-            subprocess.run(
+            finished = subprocess.run(
                 ["pg_dump", "--no-password", "--format=custom", *args[1:]],
                 check=True,
                 env={**os.environ, **(env or {})},
                 stdout=tmp,
+                stderr=subprocess.PIPE,  # kept for the run's error, which the backup page shows
             )
+            sys.stderr.write(finished.stderr.decode(errors="replace"))  # warnings reach cron mail
             if not tmp.tell():
                 raise CommandError("pg_dump produced an empty file.")
             partial.replace(path)
@@ -102,18 +110,30 @@ def snapshot_media(media_root: Path, target: Path) -> None:
             for name in files:
                 source, copy = Path(folder, name), partial / relative / name
                 old = previous / relative / name if previous else None
-                if old and _unchanged(old, source.stat()):
-                    os.link(old, copy)
-                else:
+                if not (old and _unchanged(old, source.stat()) and _linked(old, copy)):
                     shutil.copy2(source, copy)
         partial.rename(target)
     finally:
         shutil.rmtree(partial, ignore_errors=True)
 
 
+def _linked(old: Path, copy: Path) -> bool:
+    try:
+        os.link(old, copy)
+    except FileNotFoundError:  # a backup running beside this one rotated the snapshot away
+        return False
+    return True
+
+
 def _raise(exc):
     """``os.walk`` skips a folder it cannot list; a snapshot missing that folder must fail."""
     raise exc
+
+
+def _removed_meanwhile(function, path, exc):
+    """``shutil.rmtree`` skips what a backup running beside this one removed first."""
+    if not isinstance(exc, FileNotFoundError):
+        raise exc
 
 
 def stale_media(directory: Path):
@@ -152,23 +172,55 @@ class Command(BaseCommand):
         window.add_argument(
             "--live", action="store_true", help="Between hourly snapshots. Keep for one hour."
         )
+        window.add_argument(
+            "--run",
+            type=int,
+            metavar="ID",
+            help="The manual run the backup page started (BackupRun id). Keep for 7 days.",
+        )
 
     def handle(self, *args, **options):
         if connection.vendor != "postgresql":
             raise CommandError("Backups require PostgreSQL.")
         now = timezone.now()
         kind = "daily"
-        if options["hourly"] or options["live"]:
+        if options["run"]:
+            kind = "manual"
+        elif options["hourly"] or options["live"]:
             if not tournament_requested(now):
                 return
             kind = "hourly" if options["hourly"] else "live"
+        # BackupRun is the record of each run; the audit log only gets the site admin's
+        # "Back up now" (written by the page when it creates the manual run).
+        with disable_auditlog():
+            run = self._run(options["run"], kind, now)
+            try:
+                self._back_up(run, now, options)
+            except BaseException as exc:
+                run.finish(error=_describe(exc))
+                raise
+            run.finish()
+
+    def _run(self, pk, kind, now):
+        if pk is None:
+            return BackupRun.objects.create(kind=kind, started_at=now)
+        try:
+            return BackupRun.objects.get(pk=pk, kind=kind, status=BackupRun.Status.RUNNING)
+        except BackupRun.DoesNotExist:
+            raise CommandError(f"There is no running manual backup {pk}.") from None
+
+    def _back_up(self, run, now, options):
         directory = Path(options["directory"])
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        path = directory / f"rcj-{kind}-{now:%Y%m%dT%H%M%S.%fZ}.dump"
+        path = directory / f"rcj-{run.kind}-{now:%Y%m%dT%H%M%S.%fZ}.dump"
         try:
             dump(path)
         except (OSError, subprocess.CalledProcessError) as exc:
-            raise CommandError(f"Could not create {path}: {exc}") from exc
+            detail = (getattr(exc, "stderr", None) or b"").decode(errors="replace").strip()
+            raise CommandError(
+                f"Could not create {path}: {exc}" + (f"\n{detail}" if detail else "")
+            ) from exc
+        run.file_name, run.size = path.name, path.stat().st_size
         # After the dump: a file uploaded in between is an extra file in the snapshot. A file
         # deleted in between (a withdrawn travel proof) is missing from it, though the dump
         # still names it.
@@ -182,18 +234,30 @@ class Command(BaseCommand):
             failed = CommandError(f"Could not create {media}: {exc}")
         # A failed snapshot still rotates and uploads the dump, then reports: a snapshot
         # failing every five minutes must neither fill the backup volume nor stop the
-        # off-host dumps.
+        # off-host dumps. "Back up now" can run beside a scheduled run, and both rotate the same
+        # directory: a file the other run removed first is not an error.
         for old in expired(directory.glob("rcj-*.dump"), now):
-            old.unlink()
+            old.unlink(missing_ok=True)
         for old in stale_media(directory):
-            shutil.rmtree(old)
+            shutil.rmtree(old, onexc=_removed_meanwhile)
         # Cron mails any output, so stay silent on success unless asked.
         verbose = options["verbosity"] >= 2
         if verbose and not failed:
             self.stdout.write(f"Saved {path} and {media.name}")
         if bucket := os.getenv("BACKUP_S3_BUCKET"):
-            upload(path, bucket)
+            try:
+                upload(path, bucket)
+            except Exception as exc:
+                exc.add_note(f"Saved {path.name}, but the upload to {bucket} failed.")
+                raise
+            run.uploaded = True
             if verbose:
                 self.stdout.write(f"Uploaded {path.name} to {bucket}")
         if failed:
             raise failed
+
+
+def _describe(exc: BaseException) -> str:
+    """The run's error: the message, after the notes saying which step failed."""
+    message = str(exc) if isinstance(exc, CommandError) else f"{type(exc).__name__}: {exc}"
+    return "\n".join([*getattr(exc, "__notes__", ()), message]).strip()

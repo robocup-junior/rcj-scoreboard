@@ -624,6 +624,8 @@ EXPECTED_GATES = {
     },
     "SiteAdminRequiredMixin": {
         "core:checkin_points",
+        "core:backup_start",
+        "core:backup_status",
         "core:mail_sending",
         "inspection:library",
         "inspection:library_edit",

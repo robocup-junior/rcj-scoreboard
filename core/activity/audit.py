@@ -6,10 +6,10 @@ stamps hand-written ones. A ``pre_save`` guard on ``LogEntry`` refuses anything 
 ``audit_context`` adds markers (and an actor) to every entry written inside it, either way.
 
 The one exception is ``SITE_MODELS``: a short, fixed list of records that sit above any
-tournament (accounts, region-admin grants, organizer requests, the site settings). Their
-entries carry ``"scope": "site"`` instead of a tournament, never appear on a tournament's
-Activity page, and are read with ``site_entries()``. Any other entry without a tournament is
-still refused.
+tournament (accounts, region-admin grants, organizer requests, short links, the site settings,
+backup runs). Their entries carry ``"scope": "site"`` instead of a tournament, never appear on
+a tournament's Activity page, and are read with ``site_entries()``. Any other entry without a
+tournament is still refused.
 
 Update entries also carry ``additional_data["unchanged"]``: the record's other audited
 fields as they stood, so the Activity page can show the whole row before and after.
@@ -68,6 +68,7 @@ SITE_MODELS = frozenset(
         "core.OrganizerRequest",
         "core.ShortLink",
         "core.SiteSettings",
+        "core.BackupRun",
     }
 )
 #: ``additional_data["scope"]`` of a site entry.

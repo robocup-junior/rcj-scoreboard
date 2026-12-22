@@ -3,6 +3,7 @@
 from django.urls import path
 
 from core import shorturl
+from core.backups import views as backup_views
 from core.ical import views as ical_views
 from core.mail import views as mail_views
 from core.notifications import views as notification_views
@@ -86,6 +87,9 @@ urlpatterns = [
         notification_views.NotifyFollowManageView.as_view(),
         name="notify_follow",
     ),
+    # --- Database backups (superuser-only) ---
+    path("backups/", backup_views.BackupStatusView.as_view(), name="backup_status"),
+    path("backups/start/", backup_views.BackupStartView.as_view(), name="backup_start"),
     # The site's default check-in points, copied by each tournament that turns check-in on.
     path("checkin-points/", onsite.SiteCheckinPointsView.as_view(), name="checkin_points"),
     # The scheduler's last run, the sending switch and "Run now" (site admins).
