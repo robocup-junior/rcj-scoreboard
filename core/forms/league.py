@@ -11,6 +11,7 @@ from django.utils.html import format_html, format_html_join
 from django.utils.safestring import mark_safe
 
 from core.calendar.default_hours import DEFAULT_DAY_END, DEFAULT_DAY_START
+from core.concurrency import ModelForm
 from core.fields import types as field_types
 from core.forms.tournament import _DAY_WINDOW_LABELS, _DAY_WINDOW_WIDGETS
 from core.models import (
@@ -90,6 +91,31 @@ def rescue_subleague_field():
 
 def _normalise_criterion(raw):
     return str(raw).strip().lower().replace(" ", "_").replace("-", "_")
+
+
+class CatalogLeaguePicker(PickList):
+    """The catalog row supplies the league's current name and why a tick is locked."""
+
+    def create_option(self, name, value, label, selected, index, subindex=None, attrs=None):
+        row = label
+        text = format_html("<strong>{}</strong> — {}", row.abbrev, row.name)
+        if row.also_called:
+            text = format_html(
+                '{} <span class="small text-muted">&middot; also called {}</span>',
+                text,
+                row.also_called,
+            )
+        if not row.entry.selectable and not row.league:
+            text = format_html('{} <span class="pill mute">coming soon</span>', text)
+        option = super().create_option(name, value, text, selected, index, subindex, attrs)
+        option["attrs"].update(id=f"league-{value}", disabled=row.disabled)
+        if row.note:
+            note_id = f"league-{value}-note"
+            option["attrs"]["aria-describedby"] = note_id
+            option["label"] = format_html(
+                '{} <span class="d-block form-text" id="{}">{}</span>', text, note_id, row.note
+            )
+        return option
 
 
 class TiebreakOrderWidget(forms.Widget):
@@ -205,7 +231,7 @@ _PLAYS_LABELS = {
 }
 
 
-class LeagueForm(forms.ModelForm):
+class LeagueForm(ModelForm):
     """Create or edit a league; ``tournament`` and ``order`` are set by the view.
 
     ``abbrev`` is a plain CharField so ``clean_abbrev`` can uppercase before
@@ -461,6 +487,17 @@ class LeagueForm(forms.ModelForm):
         if value is None:
             return None
         return max(1, round(value.total_seconds() / 60))
+
+    def token_values(self, obj):
+        settings = getattr(obj, "schedule_overrides", None)
+        return {
+            **super().token_values(obj),
+            "match_duration": settings and settings.match_duration,
+            "grid_anchor": settings and settings.grid_anchor,
+            "inherited_duration": self.inherited_minutes,
+            "inherited_anchor": self.inherited_anchor,
+            "inherited_window": self.tournament_window,
+        }
 
     def save_schedule_overrides(self, league):
         if league.league_type != League.Type.SOCCER:

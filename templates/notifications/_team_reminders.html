@@ -6,6 +6,7 @@
 {% endcomment %}
 <form method="post" action="{{ action }}" class="team-reminders">
   {% csrf_token %}
+  <input type="hidden" name="token" value="{{ reminder_token }}">
   <p class="text-muted mb-1" id="reminder-source">{{ reminder_source }}</p>
   {% if reminder_floor %}<p class="text-muted mb-2" id="reminder-floor">The tournament always sends at least {{ reminder_floor|join:", " }} before; those cannot be taken off here.</p>{% endif %}
   {% include "notifications/_reminder_rows.html" with name="own" rows=reminder_rows units=reminder_units label="Your match reminders" %}

@@ -91,6 +91,22 @@ def test_a_taken_name_is_refused_on_the_name_field(host_client, tournament, edit
     assert "already has a checklist called taken" in response.content.decode()
 
 
+def test_old_checklist_save_keeps_new_item_edit_and_unsaved_draft(host_client, edit, checklist):
+    data = editor_data(checklist, name="Draft")
+    data["token"] = host_client.get(edit).context["editor"].token
+    item = checklist.items.first()
+    item.label = "Height with antenna"
+    item.save()
+    response = host_client.post(edit, data)
+    assert response.status_code == 409
+    assert response.context["editor"].name == "Draft"
+    assert response.context["editor"].token == data["token"]
+    item.refresh_from_db()
+    checklist.refresh_from_db()
+    assert item.label == "Height with antenna"
+    assert checklist.name == "Editable"
+
+
 def test_an_item_of_another_checklist_is_refused(host_client, tournament, edit, checklist):
     other = seed_checklist(tournament, "vision", "Other")
     target = other.items.first()

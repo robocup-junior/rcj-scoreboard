@@ -108,7 +108,7 @@ class EditorMixin:
             messages.success(request, f"Saved {form.instance.name}.")
             return redirect(self.return_url())
         context = self.get_context_data(**self.editor_context(obj, form, rubric))
-        return self.render_to_response(context, status=400)
+        return self.render_to_response(context, status=form.invalid_status)
 
 
 class InterviewEditView(TournamentLockedPostMixin, EditorMixin, InterviewsScopeMixin, TemplateView):

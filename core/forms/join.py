@@ -4,17 +4,23 @@ from django import forms
 from django.conf import global_settings
 from django.db.models import Case, F, IntegerField, When
 
+from core.concurrency import ModelForm, TokenFormMixin, posted_token_matches, snapshot_token
 from core.forms.availability import DAYS_FIELD, AvailabilityFieldsMixin
-from core.forms.qualification_fields import QualificationFieldsMixin
+from core.forms.consent import BOX_FIELDS, NOTICE_FIELD, ConsentFieldsMixin
+from core.forms.dietary import dietary_fields, dietary_section_present
+from core.forms.qualification_fields import QualificationFieldsMixin, initial_values
 from core.forms.referee_card import CARD_FIELDS, RefereeCardMixin
-from core.people.applications import DETAILS
+from core.models import Tournament
+from core.people.applications import DETAILS, applicant_person
 from core.people.models import Person, Role
+from core.people.registration import offered as registration_offered
 from core.roles import ROLES, SPORTS_ORDERED, Sport
 from core.web.widgets import PickList, RankedChoiceField, RankedPicker
 from documents.review_offers import (
     MIN_TOTAL,
     TOO_FEW,
     ReviewCountsMixin,
+    offer_counts,
     reviewable_documents,
     role_league_ids,
 )
@@ -51,6 +57,25 @@ def wish_label(role) -> str:
     return f"{sport}: {name[:1].upper()}{name[1:]}"
 
 
+#: The two questions of an international tournament (Shape 7), in the card "RoboCup registration".
+REGISTRATION_FIELDS = ("registration_support", "symposium_attending")
+
+
+def registration_fields() -> dict:
+    """The volunteer's questions about their RoboCup registration in Cvent and the symposium."""
+    box = {"widget": forms.CheckboxInput(attrs={"class": "form-check-input"})}
+    return {
+        "registration_support": Person._meta.get_field("registration_support").formfield(
+            label="Do you need help with your RoboCup registration?",
+            help_text="Free registration may be available for accepted volunteers.",
+            **box,
+        ),
+        "symposium_attending": Person._meta.get_field("symposium_attending").formfield(
+            label="Will you attend the RoboCup Symposium?", help_text="", **box
+        ),
+    }
+
+
 def _sport_rank():
     """Order roles by sport (general first, then Rescue, OnStage, Soccer), league, name."""
     return Case(
@@ -60,11 +85,51 @@ def _sport_rank():
     )
 
 
+class JoinSettingsForm(ModelForm):
+    """The three join switches live on separate cards, each saved independently."""
+
+    class Meta:
+        model = Tournament
+        fields = (
+            "accept_volunteer_requests",
+            "volunteers_may_decide_requests",
+            "show_join_link_to_members",
+        )
+
+    def __init__(self, *args, fields, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields = {
+            key: field
+            for key, field in self.fields.items()
+            if key in fields or key == self.token_field
+        }
+
+
+class JoinLinkForm(TokenFormMixin, forms.Form):
+    """The host edits permissions by key. The snapshot uses the saved role IDs."""
+
+    token_required = False
+    use_version = False
+    token_extra_fields = ("code", "revoked_at")
+    label = forms.CharField(max_length=100)
+    roles = forms.MultipleChoiceField(required=False, widget=forms.CheckboxSelectMultiple)
+    active = forms.BooleanField(required=False)
+    auto_approve = forms.BooleanField(required=False)
+
+    def __init__(self, *args, instance, role_groups, **kwargs):
+        self.instance = instance
+        super().__init__(*args, **kwargs)
+        self.fields["roles"].choices = [
+            (tick.key, tick.label) for _, group in role_groups for _, tick in group
+        ]
+
+
 class VolunteerForm(
     QualificationFieldsMixin,
     ReviewCountsMixin,
     RefereeCardMixin,
     AvailabilityFieldsMixin,
+    ConsentFieldsMixin,
     forms.Form,
 ):
     """Names, the role wishes ranked best first (as many as they like), the days they can help
@@ -73,7 +138,39 @@ class VolunteerForm(
     (or joining through a link that enlists referees) asks the referee card
     (``core.forms.referee_card``). Wishing a Document reviewer role (or joining through a link
     that gives one) asks how many of each document of its leagues they can review
-    (``documents.review_offers``)."""
+    (``documents.review_offers``). Last comes the privacy notice to confirm and the two opt-in
+    boxes (``core.forms.consent``); ``person`` is the record the sender already has here."""
+
+    token = forms.CharField(required=False, widget=forms.HiddenInput)
+
+    @staticmethod
+    def application_token(tournament, person):
+        if person is None:
+            return snapshot_token(tournament, None)
+        return snapshot_token(
+            person,
+            {
+                **{name: getattr(person, name) for name in DETAILS},
+                "status": person.status,
+                "first_name": person.first_name,
+                "last_name": person.last_name,
+                "preferred_roles": person.preferred_roles,
+                "referee_answers": person.referee_answers,
+                "availability": list(
+                    person.availability.order_by("pk").values_list("starts_at", "ends_at")
+                ),
+                "offers": offer_counts(person),
+                "qualifications": initial_values(person),
+            },
+        )
+
+    def check_application(self, tournament, user):
+        """Under the tournament lock, before replacing the volunteer's details."""
+        person = applicant_person(tournament, user)
+        self.stale = not posted_token_matches(self.application_token(tournament, person), self.data)
+        if self.stale:
+            self.add_error(None, "This application changed since you opened it.")
+        return not self.stale
 
     first_name = forms.CharField(
         max_length=100, error_messages={"required": "Enter your first name."}
@@ -120,13 +217,21 @@ class VolunteerForm(
         "english_proficiency",
         "tshirt_size",
         "languages",
+        "dietary",
+        "dietary_note",
         "wish_roles",
     )
 
-    def __init__(self, *args, tournament, join_link=None, **kwargs):
+    def __init__(self, *args, tournament, join_link=None, person=None, **kwargs):
         super().__init__(*args, **kwargs)
-        if not tournament.tshirts_enabled:
-            del self.fields["tshirt_size"]  # the tournament gives no T-shirt: nothing to ask
+        if not tournament.tshirts_enabled or (
+            self.is_bound and self.add_prefix("tshirt_size") not in self.data
+        ):
+            del self.fields["tshirt_size"]
+        if tournament.asks_dietary and dietary_section_present(self):
+            self.fields.update(dietary_fields(own=True))
+        if registration_offered(tournament):
+            self.fields.update(registration_fields())
         roles = wish_choices(tournament)
         # By sport, then league and name, so each sport's roles sit together. A link that already
         # signs referees up has no use for the referee wish.
@@ -157,6 +262,7 @@ class VolunteerForm(
             (wish_label(r) for r in roles if r.is_referee), "Soccer: Referee"
         )
         self._add_review_counts(tournament, roles, join_link)
+        self.add_consent_fields(tournament, person)
         # The order of the cards on the page (people/_application_cards.html), which is also the
         # order of ``error_fields``.
         about = self.field_order.index("english_proficiency") + 1
@@ -169,7 +275,10 @@ class VolunteerForm(
                 *(name for name in self.fields if name in self.review_names),
                 DAYS_FIELD,
                 *(name for name in self.fields if name in self.availability_names),
+                *REGISTRATION_FIELDS,
                 "application_note",
+                NOTICE_FIELD,
+                *BOX_FIELDS,
             ]
         )
 

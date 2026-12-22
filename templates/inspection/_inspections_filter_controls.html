@@ -1,4 +1,4 @@
-{# The filters of the Inspections tab, inside templates/_saved_filter_bar.html, in this order: League pick list, Team search, Status, the module MAC (soccer), Day, the Due today toggle and, rightmost, the Scan QR button (static/js/mac_scanner.js fills the slot). #}
+{# The filters of the Inspections tab, inside templates/_saved_filter_bar.html, in this order: League pick list, Team search, Status, Match (the day's matches and runs), the module MAC (soccer), Day, the Due today toggle and, rightmost, the Scan QR button (static/js/mac_scanner.js fills the slot). #}
 {% load picklist_tags form_extras %}
 <div>{% include "_league_filter.html" with filter_id="inspections-league" %}</div>
 <div>
@@ -9,6 +9,12 @@
   <label>Status</label>
   {% picklist "status" status_choices|with_none:"All" selected=state.values.status single=True popover="Status" label="Status" id="f-insp-status" %}
 </div>
+{% if occasion_choices %}
+<div>
+  <label>{{ occasion_label }}</label>
+  {% picklist "occasion" occasion_choices|with_none:"All" selected=state.values.occasion single=True popover=occasion_label label=occasion_label id="f-insp-occasion" %}
+</div>
+{% endif %}
 {% if can_scan %}
 <div>
   <label for="f-insp-mac">Module</label>

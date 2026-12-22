@@ -12,7 +12,7 @@ from django.template.loader import render_to_string
 from django.views.generic import TemplateView
 
 from core.archive import TournamentArchived, lock_tournament
-from core.concurrency import Stale, check_token, token_for
+from core.concurrency import Stale, check_token, page_submitted, token_for
 from core.mixins import archived_response
 from core.team_events.models import TeamEvent
 from core.team_events.service import (
@@ -67,6 +67,7 @@ class _EventConfirmView(_EventObjectMixin, _EventAccessMixin, TemplateView):
         ctx.update(
             event=self.event,
             heading=self.heading,
+            token=self.request.POST.get("token", token_for(self.event)),
             warning=self.warning,
             submit_label=self.submit_label,
             danger=self.danger,
@@ -113,6 +114,15 @@ class _EventConfirmView(_EventObjectMixin, _EventAccessMixin, TemplateView):
             "next": self.url("tournament:calendar"),
         }
 
+    def apply_if_current(self, posted):
+        with transaction.atomic():
+            lock_tournament(self.tournament.pk)
+            current = TeamEvent.objects.get(pk=self.event.pk, tournament=self.tournament)
+            if _wants_json(self.request) or page_submitted(posted):
+                check_token(current, posted.get("token"))
+            self.event = current
+            self.apply()
+
     def command(self, request):
         """The four answers: 200 {ok, message, state}; 409 needs_confirm (a league you may not
         edit); 423 archived; 404."""
@@ -139,11 +149,7 @@ class _EventConfirmView(_EventObjectMixin, _EventAccessMixin, TemplateView):
             )
         name = self.event.name
         try:
-            with transaction.atomic():
-                lock_tournament(self.tournament.pk)
-                current = TeamEvent.objects.get(pk=self.event.pk, tournament=self.tournament)
-                check_token(current, _posted(request).get("token"))
-                self.apply()
+            self.apply_if_current(posted)
         except Stale as exc:
             return JsonResponse(
                 {"stale": True, "message": str(exc), "state": self.state()}, status=409
@@ -170,7 +176,9 @@ class _EventConfirmView(_EventObjectMixin, _EventAccessMixin, TemplateView):
             context = self.get_context_data(leagues_unconfirmed=True)
             return self.render_to_response(context, status=400)
         try:
-            self.apply()
+            self.apply_if_current(request.POST)
+        except Stale as exc:
+            return self.render_to_response(self.get_context_data(stale=str(exc)), status=409)
         except TournamentArchived as exc:
             return _archived(request, exc)
         except TeamEvent.DoesNotExist:

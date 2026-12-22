@@ -220,6 +220,15 @@ TAGS: dict[str, Tags] = {
     "core.TournamentMembership": _none(ACCESS, "an organizer of the whole tournament"),
     "core.Person": _none(SETUP, "people are tournament-wide"),
     "core.ApplicationMarker": _none(SETUP, "what stays of a deleted application"),
+    "core.CheckinPoint": _none(
+        SETUP, "a check-in point is tournament-wide, or one of the site's defaults"
+    ),
+    "core.Checkin": Tags(SETUP, referees=("person__referee__pk",)),
+    "core.VoucherIssue": _none(SETUP, "a food voucher is for the whole tournament"),
+    "core.RegistrationCase": Tags(SETUP, referees=("person__referee__pk",)),
+    "core.AccommodationBlock": _none(SETUP, "a block of beds is tournament-wide"),
+    "core.AccommodationRequest": Tags(SETUP, referees=("person__referee__pk",)),
+    "core.ProofFile": Tags(SETUP, referees=("request__person__referee__pk",)),
     "core.Role": Tags(SETUP, leagues=("league_id",)),  # league is null for a tournament-wide role
     "core.Qualification": _none(SETUP, "a qualification is tournament-wide"),
     "core.PersonQualification": _none(SETUP, "people are tournament-wide"),
@@ -232,6 +241,7 @@ TAGS: dict[str, Tags] = {
     "core.ApplicationDraft": _none(SETUP, "a partly filled application"),
     "core.ApprovalGroup": _none(ACCESS, "an approver or junior execs group is tournament-wide"),
     "core.ApprovalGroupMember": _none(ACCESS, "a member of an approver or junior execs group"),
+    "core.PrivacyNotice": _none(SETUP, "a privacy notice text is for the whole tournament"),
     "core.Enquiry": _none(SETUP, "a question to the tournament"),
     "core.EnquiryMessage": _none(SETUP, "a message of one enquiry"),
     "core.EnquiryMailbox": _none(SETUP, "the mailbox the tournament reads for enquiries"),

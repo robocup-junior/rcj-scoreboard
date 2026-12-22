@@ -12,7 +12,7 @@ from django.utils import timezone
 
 from core.mail.models import Mailing
 from core.models import NotificationSettings, NotifiedItemState, OutboundEmail, TeamFollow
-from core.notifications.archive import purge_for_archive
+from core.notifications.archive import drop_queued_mail, forget_followers
 from core.notifications.planner import plan_tournament
 from core.tests.factories import (
     LeagueFactory,
@@ -463,6 +463,7 @@ def test_a_hosts_dropped_held_visitor_record_stays_private_and_is_purged_on_arch
     world.match.delete()
     world.home.delete()
     assert not TeamFollow.objects.filter(email=email).exists()
-    purge_for_archive(world.tournament)
+    drop_queued_mail(world.tournament)
+    forget_followers(world.tournament)
     dropped.refresh_from_db()
     assert dropped.to_email == ""

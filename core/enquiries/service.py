@@ -1,7 +1,8 @@
 """Opening an enquiry, adding to it, answering it. Callers hold the tournament's lock
 (``core.archive.lock_tournament``), so an archived tournament takes none of this. The exceptions
 run without it: ``deliver_reply`` (it talks to the e-mail server) and ``record_sent_reply``
-(called from the mail views, ``deliver_reply`` and the outbox drain)."""
+(called from the mail views, ``deliver_reply`` and the outbox drain), and an archive may delete
+the enquiry meanwhile."""
 
 from django.db import transaction
 from django.db.models import Q
@@ -208,17 +209,21 @@ def deliver_reply(message: EnquiryMessage) -> bool:
 @transaction.atomic
 def record_sent_reply(row: OutboundEmail) -> None:
     """Commit delivery and the state change together, whether sent now or by the outbox."""
-    row.sent_at = timezone.now()
-    row.save(update_fields=["sent_at"])
-    row.record_event("sent", status=OutboundEmail.Status.SENT)
+    # Archive deletes enquiries before their mail. Lock in that order after SMTP returns.
     message = (
         EnquiryMessage.objects.filter(outbound=row, kind=EnquiryMessage.Kind.REPLY)
         .only("enquiry_id")
         .first()
     )
-    if message is None:
-        return  # the enquiry was deleted during the send
-    enquiry = Enquiry.objects.select_for_update().filter(pk=message.enquiry_id).first()
+    enquiry = None
+    if message is not None:
+        enquiry = Enquiry.objects.select_for_update().filter(pk=message.enquiry_id).first()
+    row.sent_at = timezone.now()
+    if not OutboundEmail.objects.filter(pk=row.pk).update(sent_at=row.sent_at):
+        # The archive deleted the mail during delivery. Don't recreate it.
+        row.status = OutboundEmail.Status.SENT
+        return
+    row.record_event("sent", status=OutboundEmail.Status.SENT)
     if enquiry is None:
         return
     # Messages are inserted under the tournament lock. IDs order even simultaneous messages.

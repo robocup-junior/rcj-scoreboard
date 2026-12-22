@@ -159,6 +159,10 @@
       })
       .then(function (page) {
         if (ticket !== latest) return; // a newer request won
+        if (options.canReplace && !options.canReplace()) {
+          current.removeAttribute("aria-busy");
+          return;
+        }
         var doc = new DOMParser().parseFromString(page.text, "text/html");
         var now = region(document, options.part);
         var next = region(doc, options.part);
@@ -173,9 +177,21 @@
       })
       .catch(function (error) {
         if (error && error.name === "AbortError") return; // superseded by a newer request
-        if (ticket === latest) location.assign(href);
+        if (ticket !== latest) return;
+        if (options.canReplace) {
+          current.removeAttribute("aria-busy");
+          window.rcj.toast("Saved, but the page could not refresh.", { level: "warning" });
+        } else {
+          location.assign(href);
+        }
       });
   }
+
+  // Background refresh after a save, never a navigation. A draft might appear
+  // while the GET is in flight, so ask the editor again just before swapping.
+  window.rcj.refresh = function (canReplace) {
+    go(location.href, { filter: true, canReplace: canReplace });
+  };
 
   document.addEventListener("click", function (event) {
     if (event.defaultPrevented || !plain(event)) return;

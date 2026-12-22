@@ -20,7 +20,7 @@ from inspection.team_notes import NoteReviewMixin
 from rescue.forms import RescueRunForm
 from rescue.inspection_gate import KIND
 from rescue.models import RescueRun
-from rescue.run_writes import lock_run, run_version
+from rescue.run_writes import lock_run
 from rescue.team_notes import is_reviewable, judge_notes
 from rescue.views.guards import (
     _require_rescue_stage,
@@ -108,17 +108,6 @@ class RescueRunEditView(CapabilityRequiredMixin, StageScopedMixin, View):
         stage = _require_run_stage(_require_rescue_stage(self.stage))
         with transaction.atomic():
             run = lock_run(stage, self.kwargs["run_pk"])
-            if request.POST.get("version") != run_version(run):
-                messages.error(
-                    request,
-                    f"This run was changed after you opened the form (now "
-                    f"{run.get_status_display()}, score {run.score}). Your changes were not "
-                    "saved; check the current values and save again.",
-                )
-                form = RescueRunForm(instance=run, stage=stage)
-                return render(
-                    request, self.template_name, self._context(stage, run, form), status=409
-                )
             form = RescueRunForm(request.POST, instance=run, stage=stage)
             saved_status = run.status  # validating writes the posted status onto ``run``
             # A form rendered locked (the run's team was blocked) omits its disabled result
@@ -127,6 +116,11 @@ class RescueRunEditView(CapabilityRequiredMixin, StageScopedMixin, View):
                 if name not in request.POST:
                     form.fields[name].disabled = True
             form.is_valid()
+            if form.stale:
+                run.refresh_from_db()
+                return render(
+                    request, self.template_name, self._context(stage, run, form), status=409
+                )
             blocks = [b for b in KIND.block(_run_as_posted(form, saved_status)) if b.blocked]
             if blocks and _posts_play_change(form):
                 messages.error(request, f"Inspection: {block_message(blocks)}")
@@ -150,7 +144,7 @@ class RescueRunEditView(CapabilityRequiredMixin, StageScopedMixin, View):
             "stage": stage,
             "run": run,
             "form": form,
-            "run_version": run_version(run),
+            "run_version": form["version"].value(),
             "judge_notes": judge_notes(run),
             "can_correct": Cap.RESULTS_CORRECT in caps,
             "can_review_note": Cap.RESULTS_CORRECT in caps and is_reviewable(run),

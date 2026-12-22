@@ -292,6 +292,9 @@
 .photo-thumb { display: block; max-width: 100%; height: auto; max-height: 220px; border-radius: 6px; border: 1px solid var(--line); }
 .photo-empty { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 110px; border: 1px dashed var(--line); border-radius: 6px; font-size: 13px; }
 .photo-list-flush { padding: 8px 0 14px; }
+/* A robot photo's number (inspection/_team_photos.html) sits on its thumbnail. */
+.photo-link { position: relative; display: inline-block; }
+.photo-num { position: absolute; top: 6px; left: 6px; min-width: 1.7em; padding: 0 6px; border-radius: 999px; background: rgb(0 0 0 / 72%); color: #fff; font-size: 12px; font-weight: 600; line-height: 1.7; text-align: center; }
 /* The team inspection page and form (templates/inspection/team*.html): one column, big targets. */
 .insp-photos { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
 .insp-photo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; }
@@ -312,7 +315,6 @@
 .insp-robots .panel-body > * { margin-top: 0; margin-bottom: 0; }
 .insp-robots .panel-body > * + * { margin-top: 20px; }
 .insp-robots .panel-body > .insp-sub + *, .insp-robots .panel-body > .photo-upload-row + .photo-upload-row { margin-top: 10px; }
-.insp-robots .panel-body > .just-saved + * { margin-top: 12px; }
 .insp-robots .panel-head { gap: 8px 12px; padding-top: 12px; padding-bottom: 12px; }
 .insp-robots .table td { padding: 8px; vertical-align: middle; }
 .insp-robots .insp-open .photo-upload-row { margin-top: 4px; }
@@ -343,7 +345,9 @@
   0%, 40% { box-shadow: 0 0 0 3px rgba(26, 140, 70, 0.75); background-color: rgba(26, 140, 70, 0.12); }
   100% { box-shadow: 0 0 0 3px rgba(26, 140, 70, 0); background-color: transparent; }
 }
-@media (prefers-reduced-motion: reduce) { .just-saved { animation: none; box-shadow: 0 0 0 3px rgba(26, 140, 70, 0.75); } }
+/* Reduced motion: the outline holds without fading and goes when the 3 s are up. */
+@keyframes just-saved-hold { from, to { box-shadow: 0 0 0 3px rgba(26, 140, 70, 0.75); } }
+@media (prefers-reduced-motion: reduce) { .just-saved { animation: just-saved-hold 3s step-end 1; } }
 
 /* Row actions */
 .row-actions { display: inline-flex; gap: 6px; align-items: center; justify-content: flex-end; }
@@ -546,6 +550,8 @@
 .record-fields > .record-changed { background: var(--accent-soft); }
 .record-fields > .record-changed dt { color: var(--ink); font-weight: 600; }
 .record-unknown { color: var(--mute); font-style: italic; }
+/* A long value with no break (an artwork file name) wraps, so an open record still fits beside it. */
+.activity-change .diff-old, .activity-change .diff-new { overflow-wrap: anywhere; }
 @media screen and (max-width: 760px) {
   /* On a card: two collapsed sections at the bottom, full width. */
   /* :not(.hide-sm): a side the entry has no record for stays hidden on a card. */
@@ -694,6 +700,80 @@
 .sport-league-stages a.pill { text-decoration: none; }
 .sport-league-stages a.pill:hover { border-color: var(--accent); color: var(--accent); }
 
+/* Accommodation: a block inside another is indented by its depth. */
+.block-depth { padding-left: calc(var(--depth, 0) * 1.25rem); }
+.block-depth .tree-mark { color: var(--mute); margin-right: .25rem; }
+
+/* Accommodation, Overview: the beds pending confirmation beside the allocated ones, red once
+   they go over. */
+.beds-pending { color: var(--warn); white-space: nowrap; }
+.beds-pending.over { color: var(--danger); font-weight: 600; }
+
+/* Accommodation, Blocks tab: the beds on each night, shown while "Nights differ" is ticked. */
+.night-beds-wrap:not(:has([data-nights-differ]:checked)) .night-beds,
+tr:not(:has([data-nights-differ]:checked)) + .night-beds-row { display: none; }
+.night-beds-boxes { display: flex; flex-wrap: wrap; gap: .5rem; }
+.night-beds-box { width: 8rem; }
+.night-beds-box input.own { background: var(--accent-soft); border-color: var(--accent); }
+
+/* The nights picker (people/_nights_picker.html): the days as boxes, a night the bar between two. */
+.nights-days { display: flex; align-items: stretch; overflow-x: auto; padding: 2px 2px 6px; }
+.nights-day {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 3.25rem;
+  padding: 4px 6px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: var(--surface);
+  line-height: 1.2;
+}
+.nights-day .wd, .nights-day .m { font-size: .75rem; color: var(--ink-2); }
+.nights-day .d { font-size: 1.05rem; font-weight: 600; }
+.nights-bar {
+  flex: 0 0 auto;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 4.5rem;
+  margin: 0;
+  cursor: pointer;
+}
+.nights-bar::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  border-top: 2px dashed var(--line-2);
+}
+.nights-bar:has(input:checked)::before { border-top: 5px solid var(--accent); transform: translateY(-2px); }
+.nights-bar input { position: relative; width: 1.1rem; height: 1.1rem; margin: 0; accent-color: var(--accent); }
+.nights-mark {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 1px;
+  font-size: .7rem;
+  line-height: 1;
+  text-align: center;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.nights-bar.gap .nights-mark { color: var(--warn); }
+.nights-bar.new .nights-mark { color: var(--accent); font-weight: 600; }
+.nights-bar.dropped .nights-mark { color: var(--danger); font-weight: 600; }
+.nights-said { color: var(--ink-2); }
+
+/* Everyone's On site layout (templates/people/_onsite.html): the count tiles and the arrived rows. */
+.onsite-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.onsite-tile .panel-body { padding: 10px 14px; }
+.onsite-n { font-size: 22px; font-weight: 600; line-height: 1.2; }
+.onsite-list tr.onsite-here > td { background: var(--ok-soft); }
 /* What's new (templates/changelog/) */
 .changelog-page { display: flex; flex-direction: column; gap: 18px; max-width: 760px; }
 .changelog-home { max-width: 760px; }

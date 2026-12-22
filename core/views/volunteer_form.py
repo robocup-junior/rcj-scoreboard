@@ -19,6 +19,7 @@ from django_ratelimit.core import is_ratelimited
 
 from core.archive import TournamentArchived, lock_tournament
 from core.forms.availability import availability_initial
+from core.forms.consent import NOTICE_FIELD
 from core.forms.join import VolunteerForm, wish_choices
 from core.forms.qualification_fields import initial_values
 from core.forms.referee_card import card_initial
@@ -35,6 +36,7 @@ from core.people.applications import (
 )
 from core.people.approval import Rejected, accept_sports, decision_toast_text, make_referee
 from core.people.availability import day_picks
+from core.people.consent import earlier_answers, record_answers
 from core.people.default_roles import grant_default_roles
 from core.people.drafts import delete_draft, draft_for, save_draft
 from core.people.models import Person
@@ -84,6 +86,14 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         if not self.request.user.is_authenticated:
             return None
         return self.tournament.people.filter(user=self.request.user).first()
+
+    @cached_property
+    def applicant(self) -> Person | None:
+        """The person this application updates: the caller's own, else one an organizer added
+        by hand with their e-mail (``applicant_person``)."""
+        if not self.request.user.is_authenticated:
+            return None
+        return self.person or applicant_person(self.tournament, self.request.user)
 
     @cached_property
     def referee(self):
@@ -176,23 +186,35 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
     def get_initial(self):
         user, person = self.request.user, self.person
         initial = self._sent_initial(user, person)
-        draft = draft_for(self.tournament, user) if person is None else None
-        # A new applicant picks up where their saved draft left off.
-        return {**initial, **draft.data} if draft is not None else initial
+        if person is not None:
+            return initial
+        # A new applicant picks up where their saved draft left off, and else ticks the two
+        # boxes as they did at their last tournament.
+        draft = draft_for(self.tournament, user)
+        if draft is not None:
+            return {**initial, **draft.data}
+        if self.applicant is not None:
+            return initial
+        return {**earlier_answers(user, self.tournament), **initial}
 
     def _sent_initial(self, user, person):
         if person is None or person.status in WAITING:
             # The custom qualification values of the person this application updates (one an
             # organizer added by hand, found by e-mail), so an untouched yes/no box keeps them.
-            found = person or applicant_person(self.tournament, user)
+            found = self.applicant
             return {
                 "first_name": user.first_name,
                 "last_name": user.last_name,
+                "token": VolunteerForm.application_token(self.tournament, found),
                 **(initial_values(found) if found else {}),
             }
         # Asking again (after a decline, or changing an approved application) starts from what
         # they sent last time.
-        initial = {"first_name": person.first_name, "last_name": person.last_name}
+        initial = {
+            "first_name": person.first_name,
+            "last_name": person.last_name,
+            "token": VolunteerForm.application_token(self.tournament, person),
+        }
         initial["wish_roles"] = wished_roles(person, wish_choices(self.tournament))
         initial.update({name: getattr(person, name) for name in DETAILS})
         initial.update(availability_initial(day_picks(person)), **card_initial(person))
@@ -201,7 +223,8 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         return initial
 
     def get_form_kwargs(self):
-        return {**super().get_form_kwargs(), "tournament": self.tournament}
+        kwargs = {**super().get_form_kwargs(), "tournament": self.tournament}
+        return {**kwargs, "person": self.applicant}
 
     def get_context_data(self, **kwargs):
         person = self.person
@@ -245,6 +268,8 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
                 if tournament.people.filter(user=user, status__in=WAITING).exists():
                     # A double submit: the first POST already left the application.
                     return redirect("tournament:volunteer_form", slug=tournament.slug)
+                if not form.check_application(tournament, user):
+                    return self.render_to_response(self.get_context_data(form=form), status=409)
                 person = record_application(
                     tournament,
                     user,
@@ -257,6 +282,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
                     availability=form.availability_picks(),
                     qualifications=form.qualification_values(),
                 )
+                record_answers(person, **form.consent_answers())
                 delete_draft(tournament, user)
                 if person.status in WAITING:
                     notify_hosts(
@@ -292,10 +318,12 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
 
 
 def _draft_data(form) -> dict:
-    """What was typed into the bound ``form``, field by field, as plain JSON: not validated."""
+    """What was typed into the bound ``form``, field by field, as plain JSON: not validated.
+    Without the tick under the privacy notice: it is asked when the application is sent."""
     typed = {
         name: field.widget.value_from_datadict(form.data, form.files, form.add_prefix(name))
         for name, field in form.fields.items()
+        if name != NOTICE_FIELD
     }
     return {name: value for name, value in typed.items() if value is not None}
 

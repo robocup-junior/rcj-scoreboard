@@ -70,7 +70,9 @@ class EnquiryListView(CapabilityRequiredMixin, TemplateView):
         elif assigned == "nobody":
             rows = rows.filter(assignee__isnull=True)
         total = rows.count()
-        rows = rows.select_related("assignee", "person").annotate(message_count=Count("messages"))
+        rows = rows.select_related("assignee", "unassigned_from", "person").annotate(
+            message_count=Count("messages")
+        )
         ctx.update(
             tabs=tabs,
             status=status,
@@ -103,7 +105,7 @@ class EnquiryDetailView(CapabilityRequiredMixin, TemplateView):
             # Delivery may change status and awaits_staff outside the tournament lock.
             visible = visible.select_for_update(of=("self",))
         enquiry = (
-            visible.select_related("assignee", "person", "tournament")
+            visible.select_related("assignee", "unassigned_from", "person", "tournament")
             .filter(pk=self.kwargs["pk"])
             .first()
         )
@@ -149,7 +151,10 @@ class EnquiryDetailView(CapabilityRequiredMixin, TemplateView):
             if action == "update":
                 form = EnquiryUpdateForm(request.POST, instance=enquiry)
                 if not form.is_valid():
-                    return self._page(self._enquiry(), update_form=form)
+                    response = self._page(self._enquiry(), update_form=form)
+                    if form.stale:
+                        response.status_code = 409
+                    return response
                 form.save()
                 messages.success(request, "Saved.")
             elif action == "note":
@@ -222,7 +227,10 @@ class EnquiryMailboxView(CapabilityRequiredMixin, TemplateView):
             previous = mailbox.address
             form = EnquiryMailboxForm(request.POST, instance=mailbox)
             if not form.is_valid():
-                return self._page(form)
+                response = self._page(form)
+                if form.stale:
+                    response.status_code = 409
+                return response
             if mailbox.address != previous:
                 mailbox.last_checked_at = None
                 mailbox.last_fetched = mailbox.set_aside = 0

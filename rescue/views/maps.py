@@ -3,6 +3,7 @@
 import copy
 import io
 import json
+from contextlib import suppress
 from itertools import groupby
 
 from django.contrib import messages
@@ -11,6 +12,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Count, ProtectedError
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils.http import content_disposition_header
 from django.views.generic import TemplateView, View
 
@@ -50,6 +52,18 @@ from rescue.views.map_elements import (
     map_cards,
     maze_builder_context,
 )
+
+
+def _editor_url(tournament, stage, map_):
+    return reverse(
+        "rescue:stage_map_editor",
+        kwargs={
+            "slug": tournament.slug,
+            "abbrev": stage.league.abbrev,
+            "pk": stage.pk,
+            "map_pk": map_.pk,
+        },
+    )
 
 
 def _map_has_locked_runs(map_):
@@ -198,13 +212,7 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
         map_ = get_object_or_404(
             RescueMap.objects.select_for_update(), pk=kwargs["map_pk"], stage=stage
         )
-        back_to_editor = redirect(
-            "rescue:stage_map_editor",
-            slug=self.tournament.slug,
-            abbrev=stage.league.abbrev,
-            pk=stage.pk,
-            map_pk=map_.pk,
-        )
+        back_to_editor = redirect(_editor_url(self.tournament, stage, map_))
         if request.POST.get("action") == "elements_preview":
             # The builder's cards for the definition on screen: nothing is stored.
             return self._elements_cards(request, stage)
@@ -221,7 +229,10 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
             messages.success(request, "Map saved.")
             return back_to_editor
         return render(
-            request, self._template_name(stage), self._context(stage, map_, form), status=400
+            request,
+            self._template_name(stage),
+            self._context(stage, map_, form),
+            status=form.invalid_status,
         )
 
     def _duplicate(self, request, stage, source):
@@ -265,6 +276,11 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
             "name": map_.name,
             "finished": map_.is_finished,
         }
+        # A stale form stops before its league-specific clean() runs. Only give
+        # the builder a draft that passes the same document check as an import.
+        if form.is_bound and (draft := form.cleaned_data.get("definition_json")):
+            with suppress(map_format.MapFormatError):
+                document = map_format.read({**draft, "league": stage.stage_type})
         if is_maze:
             builder = maze_builder_context(stage, document, map_row=map_, locked=locked)
         else:
@@ -355,18 +371,25 @@ class RescueMapImportView(CapabilityRequiredMixin, StageScopedMixin, View):
         else:
             form = RescueMapImportForm(request.POST, request.FILES, instance=map_)
             if not form.is_valid():
+                if form.stale:
+                    return render(
+                        request,
+                        "crud/conflict.html",
+                        {
+                            "error": " ".join(form.non_field_errors()),
+                            "settings": {"File to import": request.FILES["file"].name}
+                            if "file" in request.FILES
+                            else {},
+                            "latest_url": _editor_url(self.tournament, stage, map_),
+                        },
+                        status=409,
+                    )
                 messages.error(
                     request, f"Could not import that file. {' '.join(form.errors.get('file', []))}"
                 )
             else:
                 self._import(request, stage, map_, form.cleaned_data["file"])
-        return redirect(
-            "rescue:stage_map_editor",
-            slug=self.tournament.slug,
-            abbrev=stage.league.abbrev,
-            pk=stage.pk,
-            map_pk=map_.pk,
-        )
+        return redirect(_editor_url(self.tournament, stage, map_))
 
     def _import(self, request, stage, map_, document):
         imported_name = document["name"] or map_.name
@@ -420,13 +443,7 @@ class RescueMapSaveAsView(CapabilityRequiredMixin, StageScopedMixin, View):
     def post(self, request, *args, **kwargs):
         stage = _require_map_stage(_require_rescue_stage(self.stage))
         map_ = get_object_or_404(RescueMap, pk=kwargs["map_pk"], stage=stage)
-        back_to_editor = redirect(
-            "rescue:stage_map_editor",
-            slug=self.tournament.slug,
-            abbrev=stage.league.abbrev,
-            pk=stage.pk,
-            map_pk=map_.pk,
-        )
+        back_to_editor = redirect(_editor_url(self.tournament, stage, map_))
         new_name = (request.POST.get("name") or "").strip()
         if not new_name:
             messages.error(request, "Enter a name for the new map.")

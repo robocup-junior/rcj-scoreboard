@@ -3,7 +3,9 @@ and sorting (staff), and choosing the tournament's mailbox (organizers)."""
 
 from django import forms
 from django.contrib.auth import get_user_model
+from django.utils import timezone
 
+from core.concurrency import ModelForm
 from core.enquiries.access import assignment_scopes
 from core.enquiries.mailboxes import accounts_for
 from core.enquiries.models import Enquiry, EnquiryMailbox
@@ -95,7 +97,7 @@ class MessageForm(forms.Form):
     body = _message_field("Text", rows=6)
 
 
-class EnquiryUpdateForm(forms.ModelForm):
+class EnquiryUpdateForm(ModelForm):
     """Sorting an enquiry: its status, who works on it, and what it is about."""
 
     class Meta:
@@ -150,8 +152,15 @@ class EnquiryUpdateForm(forms.ModelForm):
             )
         return data
 
+    def save(self, commit=True):
+        if self.instance.assignee_id != self._saved[0]:
+            # The new assignee's turn starts now, and the timed release before it is history.
+            self.instance.assigned_at = timezone.now()
+            self.instance.unassigned_from = None
+        return super().save(commit)
 
-class EnquiryMailboxForm(forms.ModelForm):
+
+class EnquiryMailboxForm(ModelForm):
     """Which of the deployment's mailboxes the tournament reads. The sign-in of a mailbox is in
     the deployment's settings, so this form has no server, user name or password."""
 

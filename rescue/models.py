@@ -538,7 +538,7 @@ class RescuePublishedRound(models.Model):
 
 
 class RescueTileDesign(models.Model):
-    """A Line tile: a shipped picture or a drawing of shapes, its role (normal, start, end; D89,
+    """A Line tile: a drawing of shapes, its role (normal, start, end; D89,
     D101), the per-tile ``links`` to rule set inputs (``[{"input", "count"}]``) and the ``labels`` it
     is filtered by.
 
@@ -558,13 +558,12 @@ class RescueTileDesign(models.Model):
     input for when they became none: the tile asks to be relinked.
 
     ``shapes`` are the drawing (coloured lines and areas, in tile millimetres); ``edges`` the points
-    where its line meets the tile's edges, derived from them whenever the design is saved. A picture
-    has no shapes; its ``paths`` (``{"left": "right", ...}``, the committee's) say how its track joins
-    its sides and its ``edges`` are the middles of those sides. Rules: :mod:`rescue.maps.tile_library`.
+    where its line meets the tile's edges, derived from them whenever the design is saved. A tile that
+    was a picture once is a drawing with no shapes: it shows blank and can be redrawn. Rules:
+    :mod:`rescue.maps.tile_library`.
     """
 
     class Kind(models.TextChoices):
-        PICTURE = "picture", "Picture"
         DRAWING = "drawing", "Drawing"
 
     class Role(models.TextChoices):
@@ -588,11 +587,6 @@ class RescueTileDesign(models.Model):
     name = models.CharField(max_length=120)
     kind = models.CharField(max_length=10, choices=Kind.choices)
     role = models.CharField(max_length=16, choices=Role.choices, default=Role.NORMAL)
-    image = models.CharField(
-        max_length=80,
-        blank=True,
-        help_text="File name under static/images/rescue/line/tiles/ (a picture design).",
-    )
     shapes = models.JSONField(default=list, blank=True)
     edges = models.JSONField(default=list, blank=True)
     links = models.JSONField(default=list, blank=True)

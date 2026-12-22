@@ -164,7 +164,10 @@ def test_a_stale_cancel_keeps_what_is_typed_and_updates_the_page_in_place(host_p
     dialog = page.locator(".rcj-dialog")
     dialog.locator('[data-rcj="action"]').click()
     expect(dialog).to_contain_text("Nothing was saved")
-    expect(dialog.locator('[data-rcj="action"]')).to_have_text("Reload")
+    with page.expect_popup() as popup:
+        dialog.get_by_role("link", name="Open latest version in a new tab").click()
+    expect(popup.value.locator('input[name="name"]')).to_have_value(item.name)
+    popup.value.close()
     dialog.locator('[data-rcj="action"]').click()
     expect(dialog).to_have_count(0)
     assert page.evaluate("window.__noReload") is True  # the page was not reloaded

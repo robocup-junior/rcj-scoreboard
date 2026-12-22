@@ -24,9 +24,11 @@ from core.models import (
     TournamentMembership,
 )
 from core.people.applications import decidable_count
-from core.people.approval_models import ApprovalMode
+from core.people.approval_models import ApprovalGroup, ApprovalMode
+from core.people.approvers import group_sides
 from core.people.models import Person
-from core.people.role_edit import is_junior_exec, opens_roles_page
+from core.people.registration import international_seats
+from core.people.role_edit import opens_roles_page
 from core.people.service import JUDGE, role_names
 from core.roles import Cap
 from core.scopes import (
@@ -189,7 +191,17 @@ _PEOPLE_CAPS = frozenset({Cap.STAFF_GRANT, Cap.VOLUNTEERS_MANAGE, Cap.TOURNAMENT
 
 
 def people_links(
-    snapshot, slug, view_name, application_count, *, slot_manager=False, junior_exec=False
+    snapshot,
+    slug,
+    view_name,
+    application_count,
+    *,
+    slot_manager=False,
+    junior_exec=False,
+    on_site=False,
+    on_site_view=False,
+    registration=False,
+    accommodation=False,
 ) -> list[dict]:
     """The sidebar's People group: label, url, active flag and badge of each nested page the
     caller may open, in order; the group links to the first. Everyone is a sport committee's too
@@ -200,31 +212,48 @@ def people_links(
     applications stays while applications from before still wait (Ruling AV), else it leads
     organizers to its Settings tab (past tournaments) and is gone for the rest. Such a
     tournament serves no join links (Ruling BA): there is no Join links item, and its page is
-    only a notice."""
+    only a notice. On site is for those who manage all volunteers, ``on_site``: while the
+    tournament checks volunteers in, hands out food vouchers or asks for dietary requirements.
+    It opens Everyone's On site layout (``?view=onsite``), so it is the active item there
+    (``on_site_view``) and Everyone is not. Cvent registration is the international side's in an
+    international tournament (``registration``, ``core.people.registration.works_cases``), not
+    the LOC's. Accommodation is for those who manage all volunteers and, while the tournament
+    offers beds, an approver group's members (``accommodation``,
+    ``core.people.accommodation.confirm_side``)."""
     caps = snapshot.caps()
-    if not caps & _PEOPLE_CAPS and not junior_exec:
+    if not caps & _PEOPLE_CAPS and not junior_exec and not registration and not accommodation:
         return []
-    items = []  # (label, url name, other pages of the tournament namespace it is active on)
+    # (label, url name, other pages of the tournament namespace it is active on, query)
+    items = []
     if Cap.VOLUNTEERS_MANAGE in caps:
-        items.append(("Everyone", "people", ("person_", "people_import")))
+        items.append(("Everyone", "people", ("person_", "people_import"), ""))
     applications = ("application", "past_event_")
     if Cap.STAFF_GRANT in caps and (not slot_manager or application_count):
-        items.append(("Volunteer applications", "applications", applications))
+        items.append(("Volunteer applications", "applications", applications, ""))
     elif slot_manager and Cap.TOURNAMENT_VOLUNTEERS_MANAGE in caps:
-        items.append(("Volunteer applications", "applications_settings", applications))
+        items.append(("Volunteer applications", "applications_settings", applications, ""))
     if Cap.TOURNAMENT_SETTINGS in caps and not slot_manager:
-        items.append(("Join links", "join_links", ("join_link_", "join_warning_done")))
+        items.append(("Join links", "join_links", ("join_link_", "join_warning_done"), ""))
     if opens_roles_page(snapshot) or junior_exec:
-        items.append(("Roles", "roles", ("role", "qualification")))
+        items.append(("Roles", "roles", ("role", "qualification"), ""))
+    if accommodation or Cap.TOURNAMENT_VOLUNTEERS_MANAGE in caps:
+        items.append(("Accommodation", "accommodation", ("accommodation_",), ""))
+    on_site_item = on_site and Cap.TOURNAMENT_VOLUNTEERS_MANAGE in caps
+    if on_site_item:
+        items.append(("On site", "people", ("onsite",), "?view=onsite"))
+    if registration:
+        items.append(("Cvent registration", "registration", ("registration_",), ""))
     namespace, _, page = (view_name or "").rpartition(":")
+    in_on_site = on_site_item and on_site_view
     return [
         {
             "label": label,
-            "url": reverse(f"tournament:{name}", kwargs={"slug": slug}),
-            "active": namespace == "tournament" and (page == name or page.startswith(others)),
+            "url": reverse(f"tournament:{name}", kwargs={"slug": slug}) + query,
+            "active": namespace == "tournament"
+            and (page.startswith(others) or (page == name and bool(query) == in_on_site)),
             "badge": application_count if name == "applications" else 0,
         }
-        for label, name, others in items
+        for label, name, others, query in items
     ]
 
 
@@ -249,8 +278,9 @@ def has_application_page(user, slug, is_referee) -> bool:
 def _tournament_context(user, slug, is_region_admin, request, match):
     """Signed-in tournament context, plus the page's league and sidebar section (both reused
     by the breadcrumb trail)."""
-    # One query for the caller's membership, how volunteers apply and how they are approved.
-    tournament_id, membership_role, people_source, approval_mode = (
+    # One query for the caller's membership, how volunteers apply and how they are approved, and
+    # whether anything is on site.
+    tournament_id, membership_role, people_source, approval_mode, accommodation, *on_site = (
         Tournament.objects.filter(slug=slug)
         .annotate(
             membership_role=Subquery(
@@ -259,9 +289,18 @@ def _tournament_context(user, slug, is_region_admin, request, match):
                 )[:1]
             )
         )
-        .values_list("pk", "membership_role", "people_source", "approval_mode")
+        .values_list(
+            "pk",
+            "membership_role",
+            "people_source",
+            "approval_mode",
+            "accommodation_enabled",
+            "checkin_enabled",
+            "vouchers_enabled",
+            "asks_dietary",
+        )
         .first()
-    ) or (None, None, None, None)
+    ) or (None, None, None, None, None)
     leagues = list(
         League.objects.filter(tournament__slug=slug)
         .order_by("order", "name")
@@ -316,6 +355,14 @@ def _tournament_context(user, slug, is_region_admin, request, match):
     application_count = (
         decidable_count(user, slug, snapshot) if Cap.STAFF_GRANT in snapshot.caps() else 0
     )
+    # Junior execs (who open Roles) and the case workers of Cvent registration
+    # (``core.people.registration.works_cases``) exist only in an international tournament: one
+    # query there answers both, none elsewhere.
+    seats = (
+        international_seats(user, tournament_id)
+        if approval_mode == ApprovalMode.INTERNATIONAL
+        else frozenset()
+    )
     ctx = {
         "nav_tournament_leagues": leagues,
         "nav_has_soccer": any(league.league_type == League.Type.SOCCER for league in leagues),
@@ -343,11 +390,13 @@ def _tournament_context(user, slug, is_region_admin, request, match):
             getattr(match, "view_name", None),
             application_count,
             slot_manager=people_source == Tournament.PeopleSource.SLOT_MANAGER,
-            # Only an international tournament has junior execs; a seat that opens Roles needs no
-            # lookup.
-            junior_exec=approval_mode == ApprovalMode.INTERNATIONAL
-            and not opens_roles_page(snapshot)
-            and is_junior_exec(user, tournament_id),
+            junior_exec=ApprovalGroup.Kind.JUNIOR_EXECS in seats,
+            on_site=any(on_site),
+            # Everyone shows Table for ?view=onsite on a sport's page (core.views.onsite).
+            on_site_view=request.GET.get("view") == "onsite"
+            and request.GET.get("sport") not in League.Type.values,
+            registration=bool(seats),
+            accommodation=bool(accommodation) and bool(seats or group_sides(user, tournament_id)),
         ),
         "nav_application_count": application_count,
         # Sport-wide: a committee member has the results desk before the first soccer league

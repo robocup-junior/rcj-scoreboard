@@ -111,7 +111,9 @@ def test_first_save_creates_review_with_reviewed_version(client, world):
     assert not Review.objects.exists()
     response = _save(client, world, "score", world["required"].id, 4)
     assert response.status_code == 200
-    assert response.json() == {"saved": True, "scored": 1, "total": 2}
+    data = response.json()
+    assert data.pop("revision")
+    assert data == {"saved": True, "scored": 1, "total": 2}
     review = Review.objects.get()
     assert review.scores == {str(world["required"].id): 4}
     assert review.reviewed_version == world["submission"].submitted_version()
@@ -250,3 +252,28 @@ def test_an_optional_leveled_question_can_be_cleared(client, world, cleared):
     assert Review.objects.get().scores[str(question.pk)] == 3
     assert _save(client, world, "score", question.pk, cleared).status_code == 200
     assert str(question.pk) not in Review.objects.get().scores
+
+
+def test_stale_review_cannot_overwrite_a_score_or_submit_unseen_changes(client, world):
+    client.force_login(world["user"])
+    key = str(world["required"].id)
+    assert _save(client, world, "score", key, 3).status_code == 200
+    previous = client.get(_url(world, "team")).context["review_revisions"]
+    item = {"kind": "score", "key": key, "revision": previous[f"q:{key}"]}
+    url = _url(world, "save")
+    saved = client.post(url, item | {"value": 4}, content_type="application/json")
+    assert saved.status_code == 200
+    stale = client.post(url, item | {"value": 5}, content_type="application/json")
+    assert stale.status_code == 409
+    submit = {"version": world["submission"].submitted_version().pk, "revisions": previous}
+    assert (
+        client.post(_url(world, "submit"), submit, content_type="application/json").status_code
+        == 409
+    )
+    review = Review.objects.get()
+    assert review.submitted_at is None and review.scores[key] == 4
+    previous[f"q:{key}"] = saved.json()["revision"]
+    assert (
+        client.post(_url(world, "submit"), submit, content_type="application/json").status_code
+        == 200
+    )

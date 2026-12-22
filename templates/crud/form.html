@@ -15,13 +15,13 @@
 <h2 class="h4 mb-3">{{ form_title }}</h2>
 {% block form_before %}{% endblock %}
 <form method="post" novalidate{% if form.is_multipart %} enctype="multipart/form-data"{% endif %}>
-  {% csrf_token %}
+  {% csrf_token %}{{ form.token }}
   {% include "_next_field.html" %}
   {% block error_summary %}{% include "_error_summary.html" %}{% endblock %}
   {% block form_fields %}
-    {% for field in form %}
+    {% for field in form %}{% if field.name != "token" %}
       {% include "tournament/_form_field.html" with field=field %}
-    {% endfor %}
+    {% endif %}{% endfor %}
   {% endblock %}
   {% if replace_confirm %}
     {% include "_replace_confirm.html" with inline=True replaces=replace_confirm.replaces by=replace_confirm.by kind="danger" %}

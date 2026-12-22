@@ -14,7 +14,14 @@ from rescue.maps import line_route, line_zone, model
 from rescue.rules import library
 from rescue.rules.models import RescueRuleSet
 from rescue.tests import fixture_io
-from rescue.tests.line_map_helpers import ZONE_MARKS, ZONE_ROWS, ZONE_WALLS, line_doc, route_of
+from rescue.tests.line_map_helpers import (
+    ZONE_MARKS,
+    ZONE_ROWS,
+    ZONE_WALLS,
+    design,
+    line_doc,
+    route_of,
+)
 
 FIXTURES = fixture_io.load("line_route")
 LINE = next(
@@ -64,7 +71,7 @@ def test_an_intersection_gives_one_exit_per_entry_side():
     assert route_of(straight)[1] == (1, 1, "west", "east")
     marked = line_doc(
         [". goal .", "h* cross h"],
-        extra_designs={"cross": {"paths": {"west": "north", "north": "south"}}},
+        extra_designs={"cross": design({"west": "north", "north": "south"})},
     )
     assert route_of(marked)[1] == (1, 1, "west", "north")
     assert end(marked) == "goal"
@@ -234,22 +241,18 @@ def test_hazards_in_the_evacuation_zone_never_score():
 #: A T whose marker on the west branch sends the robot north up a stub (the stub's tile is a dead
 #: end: the robot turns round at its two markers), and which, entered from the stub, goes on east.
 STUB = {
-    "t_n": {
-        "paths": {"west": "north", "north": "east"},
-        "links": [{"input": "in_intersection", "count": 1}],
-    },
-    "dead_link_s": {
-        "paths": {"south": "south"},
-        "links": [{"input": "in_intersection", "count": 1}],
-    },
+    "t_n": design(
+        {"west": "north", "north": "east"}, links=[{"input": "in_intersection", "count": 1}]
+    ),
+    "dead_link_s": design({"south": "south"}, links=[{"input": "in_intersection", "count": 1}]),
 }
 STUB_ROWS = [". dead_link_s . .", ". v . .", "h* t_n h goal"]
 
 #: A loop out of a T and a dead end half way round it: the robot goes round one way, turns, and
 #: comes back round the other way to the T, which it leaves by its third branch.
 LOOP = {
-    "x": {"paths": {"west": "north", "north": "south"}, "links": STUB["t_n"]["links"]},
-    "dead_link_n": {"paths": {"north": "north"}, "links": STUB["t_n"]["links"]},
+    "x": design({"west": "north", "north": "south"}, links=STUB["t_n"]["links"]),
+    "dead_link_n": design({"north": "north"}, links=STUB["t_n"]["links"]),
 }
 LOOP_ROWS = [". es ws", "h* x dead_link_n", ". goal ."]
 

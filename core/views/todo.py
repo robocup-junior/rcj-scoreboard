@@ -23,7 +23,7 @@ class _TodoWriteView(TournamentLockedPostMixin, CapabilityRequiredMixin, View):
     http_method_names = ["post", "options"]
 
     def current_items(self):
-        grouped = tournament_todo(self.tournament, staff=self.staff)
+        grouped = tournament_todo(self.tournament, staff=self.staff, user=self.request.user)
         return {item.key: item for items in grouped.values() for item in items}
 
     def done_url(self):

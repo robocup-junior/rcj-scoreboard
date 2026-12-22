@@ -30,6 +30,8 @@ from core.tests.factories import (
     VolunteerEventFactory,
     make_applicant,
 )
+from core.tests.test_approval_rules import group_member
+from core.tests.volunteer_form_helpers import TICK, sent
 from documents.models import Reviewer
 from soccer.models import Referee
 from soccer.tests.factories import RefereeFactory
@@ -150,6 +152,32 @@ def test_link_roles_are_preticked_whatever_the_wishes_which_only_add(host_client
         str(inspector.pk),
         str(helper.pk),
     }
+
+
+def test_an_approval_group_is_offered_every_wish_ticked_but_no_committee_or_permission_tick(
+    tournament,
+):
+    desk = RoleFactory(tournament=tournament, name="Registration desk")
+    runner = RoleFactory(tournament=tournament, name="Runner")
+    judge = permission_role(tournament, "rescue.judge")
+    committee = permission_role(tournament, "soccer.committee")
+    person = make_applicant(tournament=tournament, referee=False)
+    person.preferred_roles = [
+        {"rank": rank, "role_name": role.name, "league": None}
+        for rank, role in enumerate((runner, desk, judge, committee), start=1)
+    ]
+    person.save(update_fields=["preferred_roles"])
+    tournament.default_roles.clear()  # a default role starts ticked whatever was wished
+    member = group_member(tournament, "international")
+
+    [row] = applications.add_role_picks(
+        member, tournament, [person], {person.pk: applications.GROUP}
+    )
+
+    picks = {int(tick.key): tick.checked for tick in row.role_picks}
+    # Every wish is offered and ticked to untick; a permission is offered unticked (Ruling AO),
+    # a committee role not at all.
+    assert picks == {runner.pk: True, desk.pk: True, judge.pk: False}
 
 
 def _apply(tournament, last_name, *roles, user=None):
@@ -967,12 +995,7 @@ def approve(public_tournament):
     def action(referee=False):
         # A wish of the referee role is the offer to referee.
         wish = referee_role(public_tournament) if referee else runner
-        data = {
-            "first_name": "Grace",
-            "last_name": "Hopper",
-            f"wish_roles_{wish.pk}": "1",
-            "application_note": "Happy to help",
-        }
+        data = sent(wish, application_note="Happy to help")
         assert requester.post(path, data).status_code == 302
         request = Person.objects.get(tournament=public_tournament, user=user)
         assert request.offers_to_referee is referee
@@ -1023,10 +1046,7 @@ def test_an_approved_volunteer_gets_the_right_mail_status_and_no_second_request(
 
     # Sending the form again makes no second request: the same person, marked changed.
     runner = request.tournament.roles.get(name="Runner")
-    response = requester.post(
-        path,
-        {"first_name": "Again", "last_name": "Again", f"wish_roles_{runner.pk}": "1"},
-    )
+    response = requester.post(path, sent(runner, first_name="Again", last_name="Again"))
     assert response.status_code == 302
     assert Person.objects.filter(tournament=request.tournament, user=request.user).count() == 1
     if not referee:
@@ -1036,11 +1056,7 @@ def test_an_approved_volunteer_gets_the_right_mail_status_and_no_second_request(
 def test_a_former_referee_who_offers_again_waits_on_the_approved_tab(approve):
     requester, request, path = approve(True)
     take_role(request, referee_role(request.tournament))  # no matches: the record goes
-    data = {
-        "first_name": "Grace",
-        "last_name": "Hopper",
-        f"wish_roles_{referee_role(request.tournament).pk}": "1",
-    }
+    data = sent(referee_role(request.tournament))
     response = requester.post(path, data)
     assert response.status_code == 302, response.context["form"].errors
     request.refresh_from_db()
@@ -1071,11 +1087,7 @@ def test_an_approved_nonreferee_can_request_after_volunteer_membership_removal(a
     response = requester.get(path)
     assert response.status_code == 200
     assert b'name="first_name"' in response.content
-    data = {
-        "first_name": "Grace",
-        "last_name": "Hopper",
-        f"wish_roles_{referee_role(request.tournament).pk}": "1",
-    }
+    data = sent(referee_role(request.tournament))
     assert requester.post(path, data).status_code == 302
     assert request.tournament.people.filter(user=request.user, status="applied").exists()
 
@@ -1120,6 +1132,7 @@ def test_ranked_wishes_and_languages_show_on_the_applications_page(host_client, 
         {
             "first_name": "Rana",
             "last_name": "Ranked",
+            **TICK,
             # Ranked: Judge first, then the referee role, then Runner.
             f"wish_roles_{runner.pk}": "3",
             f"wish_roles_{judge.pk}": "1",

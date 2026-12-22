@@ -135,6 +135,13 @@ def test_expired_row_is_dropped_as_too_late(tourney):
     assert delivery.status == "dropped" and "Too late" in delivery.reason
 
 
+def test_a_drain_with_a_limit_claims_at_most_that_many_rows(tourney):
+    for i in range(5):
+        queue(tourney, email=f"p{i}@example.test")
+    assert outbox.drain(limit=2).sent == 2
+    assert OutboundEmail.objects.filter(status="queued").count() == 3
+
+
 @override_settings(NOTIFY_SEND_PER_MINUTE=2)
 def test_per_minute_limit_leaves_the_rest_queued(tourney):
     for i in range(5):
@@ -309,6 +316,7 @@ def test_check_fails_without_a_recent_pass_and_passes_after_one(tourney):
     with pytest.raises(SystemExit) as stale:
         call_command("send_due_notifications", "--check")
     assert stale.value.code == 1
+    call_command("generate_regular_notifications")  # the healthcheck covers both loops
     call_command("send_due_notifications")
     call_command("send_due_notifications", "--check")
 
@@ -344,6 +352,7 @@ def test_check_fails_while_the_last_pass_had_a_planner_error(tourney):
 
     entry = Planner(planner, preview=lambda now: ([], ""))
     PLANNERS.append(entry)
+    call_command("generate_regular_notifications")  # the healthcheck covers both loops
     try:
         run_pass()
     finally:
@@ -358,6 +367,7 @@ def test_check_fails_while_the_last_pass_had_a_planner_error(tourney):
 def test_check_stays_green_when_only_the_hourly_fuse_stopped_the_pass(tourney):
     queue(tourney, email="r1@example.test")
     queue(tourney, email="r2@example.test")
+    call_command("generate_regular_notifications")  # the healthcheck covers both loops
     run_pass()
     assert "Stopped" in NotifierStatus.get().last_error
     call_command("send_due_notifications", "--check")

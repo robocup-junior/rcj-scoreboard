@@ -92,6 +92,7 @@ House style matches `rcj-slot-manager`.
      | `leagues/<abbrev>/documents/<pk>/files/` (Cabinet picker upload in the description editor) | 100 MB | `105m` |
      | `team/<pk>/documents/<pk>/answer-file/` (portal file answer, one file per request: the largest `max_file_mb` an organizer sets on a question; the shipped templates go up to 500 MB, the default is 20 MB) | the largest `max_file_mb` set on a question (500 MB in the shipped templates) | that size plus 20 MB headroom (`520m` for 500 MB) |
      | `team/<pk>/documents/<pk>/upload-image/` (answer images) | 5 MB | default |
+     | `volunteer/accommodation/` (a volunteer's proof of travel: up to 10 files of 50 MB in one request) | 50 MB, 500 MB per request | `520m` |
 
      Each cap is the largest file on that route plus headroom for the
      multipart encoding and the form's text fields. Django's own limits in
@@ -109,6 +110,10 @@ House style matches `rcj-slot-manager`.
      location ~ ^/t/[^/]+/team/\d+/documents/\d+/answer-file/$ {
          client_max_body_size 520m;
          proxy_pass http://127.0.0.1:8000;   # same proxy_* headers as below
+     }
+     location ~ ^/t/[^/]+/volunteer/accommodation/$ {
+         client_max_body_size 520m;       # proof of travel: 10 files of 50 MB
+         proxy_pass http://127.0.0.1:8000;
      }
      location ~ ^/t/[^/]+/cabinet/(everyone|sport/[^/]+|league/[^/]+|team/\d+)/$ {
          client_max_body_size 105m;
@@ -168,10 +173,80 @@ House style matches `rcj-slot-manager`.
 - Health: Docker probes `/healthz/` (200 = DB reachable, 503
   otherwise); `db` has a `pg_isready` healthcheck and `web` waits for
   it to be healthy.
+- The `scheduler` container (same image, `scripts/run-scheduler.sh`) is recreated with
+  `web`. Until `web` has migrated, its commands fail and the next round tries again. Its
+  healthcheck is `send_due_notifications --check` (see Operational notes, Notifications).
 
 Some of the release notes below say a change lives in core `0001_initial` until the first production deploy.
 That was the old practice. Now a PR with model changes adds one new migration per app, and migrations on `main`
 stay as they are (AGENTS.md § Migrations).
+
+## Undoing the archive delete switch release (#753, migration core 0015_archive_policy)
+
+- **Stop deleting, keep the release:** in Django admin (`/admin/`) → Site settings, untick
+  "Archiving deletes personal data" and save. The next archive on every worker deletes
+  nothing; there is no environment variable to change.
+- **Remove the release:** while the #753 image still runs, open a console on `web` and run
+  `python manage.py migrate core 0014_artwork_files`, then deploy the previous image. Do not
+  archive in between: the running code reads the site settings table that reversing drops.
+  Reversing 0015 drops the site settings table (the switch setting is gone), removes the
+  tournament field `archived_without_deletion` (which archives were made without deletion is
+  no longer recorded), and reinstalls the dietary and symposium triggers without the policy
+  check. From then on every archive clears unretained dietary and symposium answers, and the
+  previous code deletes personal data on every archive, as before #753.
+- **Deleted data cannot be brought back** by either step, nor by unarchiving: what an archive
+  or "Delete kept data" deleted is gone, except from a database backup.
+
+## Notes for the accommodation release (Prehistoriq shape 4, migration core 0013_accommodation)
+
+This release lets volunteers ask for a bed and give a proof of travel, and those who confirm
+beds confirm them against blocks of beds. Migration core `0013_accommodation` adds the
+`core_accommodationblock`, `core_accommodationrequest` and `core_prooffile` tables, a block
+column on `core_person` and `core_role`, `beds_loc_only` on `core_role`, and the bed and
+availability settings on `core_tournament`. The new columns that can't be empty have a default in
+the database, so code that does not know them can still add tournaments and roles.
+
+- **Mail:** a confirmed bed, or a change of its nights, sends its volunteer a mail, and the LOC
+  can write to the volunteers from Mail. Going back does not take back a mail already sent:
+  before going back, tell the volunteers with a confirmed bed whether it still holds.
+- **Going back on PostgreSQL:** keep the schema. `0013_accommodation` has already set the
+  delete rules the previous app needs. Stop web writes and scheduled jobs. On the web container
+  with the production media volume mounted, run `python manage.py prepare_accommodation_rollback`
+  to count files.
+  Once you have approval to **permanently erase all travel proofs**, repeat with `--apply`.
+  This removes files, links and passwords for every tournament. It keeps bookings, dates and
+  blocks. If the command fails, keep writes paused, correct the storage problem and run it
+  again. Do not start the old app until it succeeds.
+- The previous app can now delete a volunteer with a booking or a tournament with blocks.
+  PostgreSQL removes the bookings with their owners and clears staff references when an
+  account is deleted. Do not run the old app alongside uploads: it cannot clean up files.
+  Pause archiving until the accommodation-aware archive job is back. Do not mix releases
+  on SQLite.
+- Keep the migrations, models and `proof_file_path` in any roll-forward revert PR.
+  Redeploying restores access to the surviving bookings, not to the erased proofs.
+- **Proxy:** remove the `location ~ ^/t/[^/]+/volunteer/accommodation/$` block from the nginx
+  config (see the upload size table above).
+
+## Notes for the Cvent registration release (Prehistoriq shape 7)
+
+This release tracks where an accepted volunteer of an international tournament stands with their
+RoboCup registration in Cvent, one registration case per volunteer. Migration core
+`0011_registration` adds the `core_registrationcase` table and two columns on `core_person`
+(`registration_support`, `symposium_attending`). Both columns default to false in the database,
+so code that does not know them can still add people.
+
+Apply `0011_registration` with the new image before running the previous application on
+PostgreSQL. When older workers archive a tournament, the database clears symposium
+attendance for volunteers without retention consent.
+It keeps registration cases and requests for registration support.
+Leave the schema and migration history in place. Do not drop the registration
+table or the two answers. The previous application ignores them, and they will be available
+again when you redeploy. Keep the migration files and models in a roll-forward revert PR.
+
+Deleting a volunteer or tournament also deletes the corresponding cases, even from the previous
+application. Deleting a staff account clears its name from the case without deleting the case.
+These database rules are PostgreSQL-only. Do not run mixed releases on SQLite. A rollback cannot
+recall a registration email or a CSV already shared.
 
 ## Notes for the tournament export release (#646)
 
@@ -548,6 +623,12 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
 
 - **Mail:** volunteers get an e-mail when they apply, are accepted, are declined or get a role,
   and approvers get a daily digest. Going back does not recall mail already sent.
+- **Notifier:** the stack's `scheduler` service queues these mails
+  (`generate_regular_notifications`, every five minutes) and sends them
+  (`send_due_notifications`, every minute); no cron line is needed. Sending starts switched
+  off: mail is queued and listed under Outgoing messages, but none goes out until a site
+  admin switches on "Send messages" in Django admin (`/admin/`) → Site settings (see the
+  notes for the scheduler release, migration core 0017).
 - **Going back:** roll forward, as AGENTS.md § Migrations says. A revert PR restores the old
   code and adds one core migration. `makemigrations` writes the drop of what `0007` added (the
   approval groups, group members, comments, decisions and drafts tables, and the new columns on
@@ -560,6 +641,87 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   approval groups and their members, comments, decisions, drafts, the late flag on each person
   and each tournament's approval settings. Mail templates with the new purposes and outbound
   mail of kind `volunteer` stay in the database, with values the old code does not list.
+
+## Notes for the volunteer to-dos release (#723, migration core 0012)
+
+- **Deploy:** core `0012_volunteer_todo` adds response times, skip notes and timestamps for changes and
+  assignments. It dates existing assignments to the deploy. The scheduled job releases an
+  assignment only if the reply falls due after that time.
+- **Going back:** roll forward (AGENTS.md § Migrations). A revert PR restores the old code but
+  keeps this release's `templates/enquiries/detail.html`: the scheduled job writes staff notes
+  without an author, and the previous template fails on those notes. The revert also adds a
+  core migration that drops the columns `0012_volunteer_todo` adds; `makemigrations core` on the restored
+  models writes it. The `migrate` that `scripts/start-web.sh` runs at container start applies
+  it, and gunicorn starts only after it, so no page request runs the old code while the dropped
+  columns still exist. That migration deletes the skip notes, the change and assignment times
+  and the tournaments' response times. A command run in the web container before `migrate`
+  finishes does run the old code against those columns: a cron `docker exec` job, or a
+  `manage.py` command typed by hand. So does a separate worker container, if one runs the same
+  image. Their inserts still work, because the skip note is the only new column that cannot be
+  empty, and it has a database default. Deleting a user also works: on PostgreSQL, 0012 has the
+  database clear the three user links it adds, which the old code doesn't know about.
+- **Assignees:** the drop also deletes who the scheduled job took an overdue enquiry from. To
+  give the enquiries nobody has claimed since back to that person, run this in `psql` with
+  writes paused, before the revert is deployed:
+
+  ```sql
+  UPDATE core_enquiry SET assignee_id = unassigned_from_id
+  WHERE assignee_id IS NULL AND unassigned_from_id IS NOT NULL;
+  ```
+
+## Notes for the scheduler release (#184, migration core 0017)
+
+- **Deploy:** redeploy the stack from `docker-compose.portainer.yml`; it adds the `scheduler`
+  service next to `web`. Check in Portainer that the `scheduler` container is up and turns
+  healthy within a few minutes. Remove any cron line or worker container that already runs
+  `send_due_notifications` or `generate_regular_notifications`: running them twice is safe,
+  but it is not needed. Core `0017_mail_sending_switch` adds the switch with a database
+  default (off), so the previous release still saves Site settings while the deploy runs.
+- **Switch sending on:** sign in as a site admin, open Django admin (`/admin/`) → Site
+  settings and tick "Send messages". The change applies to the next pass of the scheduler
+  and the audit log keeps it as a site entry. Mail leaves the server only when this switch is
+  on and `RCJ_PRODUCTION=1` is set; with either one off, nothing is delivered. The switch
+  stops the outbox (scheduled and queued mail), not mail a person sends from a page:
+  sign-in links, a message sent from the compose page, an enquiry reply and the volunteer
+  mails sent by a button still go out at once (in test mode they are only marked sent).
+- **Sending messages page:** site admins find it in the sidebar (`/mail-sending/`). It shows
+  when the scheduler last ran, warns when that is more than `NOTIFIER_STALE_SECONDS` ago (3
+  minutes by default), shows the switch and the queue, and "Run now" runs both commands once
+  (each on its own, so one failing does not stop the other). Run now runs inside the page
+  request, so it sends at most `MAIL_BATCH_SECONDS / EMAIL_TIMEOUT` messages (9 by default)
+  and leaves the rest to the scheduler: use it to check the scheduler, not as the way to send.
+- **Going back:** roll forward (AGENTS.md § Migrations). The previous release ignores the
+  column, so any revert, with or without dropping it, loses the switch: the old code sends
+  whatever is queued as soon as anything calls `send_due_notifications`. Before deploying a
+  revert, stop the `scheduler` service and check Outgoing messages; drop the queued mail that
+  must not go out. Reminders that expired while sending was off are gone and do not come back.
+
+## Notes for the On site release (#722)
+
+Let `manage.py migrate` finish core `0010_onsite` before starting workers that collect
+dietary requirements. The web container does this at startup.
+
+When a host archives a tournament from the Archive page or Django admin, the database clears
+any dietary choices and notes that an older worker missed. Volunteers who ticked "Retain my
+data" keep their answers. Current workers log the changes in Activity with the values hidden.
+Older workers do not log the fields that the database clears. They also omit volunteers with
+only dietary data from the count, but the database still clears those answers.
+
+`0010` installs the database trigger that does this. It fires only when a tournament changes
+from not archived to archived, so it never touches tournaments that were archived before. Those
+hold no dietary answers: the fields are new in `0010` and start empty. There is no need to
+reopen them.
+
+Going back is a roll forward (AGENTS.md § Migrations). A revert PR restores the old code and
+adds one core migration that undoes `0010`. `0010` stays on `main`. The previous release can
+still add tournaments and people before that migration runs, and the trigger keeps clearing
+dietary answers when it archives a tournament. In the new migration, drop the
+`core_archive_diet` trigger and its function first (what `remove_guard` in `0010` does), then
+the columns. A plpgsql function keeps naming a dropped column, so archiving a tournament would
+fail if the function outlived `dietary` and `dietary_note`. Undoing `0010` removes the trigger,
+the check-in, food voucher and dietary question switches, every volunteer's dietary choices
+and notes, and all check-in points, check-ins and voucher records. Neither going back nor
+unarchiving restores cleared answers.
 
 ## Prometheus metrics
 
@@ -624,20 +786,31 @@ In addition to Django request counts and latencies, use these PromQL queries.
 - **Notifications** (#184: reminders and change notices) are queued in the database and sent
   by `python manage.py send_due_notifications`. One call is one idempotent pass (plan what
   is due, send what is queued, record a heartbeat), and it is safe to run from several
-  places at once, so whatever scheduler the team picks can call it. **That choice is open**
-  (a `notifier` container looping every minute, a host cron line such as
-  `* * * * * docker exec <web> python manage.py send_due_notifications`, or a task queue;
-  discussed on #184) and no worker is deployed yet: until something calls the command,
-  messages stay queued and the Notifications settings page shows "Not running".
-  Volunteer application timers (a hold that ran out, the daily list of pending applications,
-  draft reminders) are queued by `python manage.py generate_regular_notifications`, which sends
-  nothing itself. Run it every few minutes as its own cron entry, not chained to
-  `send_due_notifications` on one line (for example
-  `*/5 * * * * docker exec <web> python manage.py generate_regular_notifications`), so that a
-  failure in one never stops the other; each mail is queued once, so repeated runs are safe. A
-  tournament whose run fails is logged with its id and skipped; the others still get theirs.
-  Until something calls it, held applications stay held past their hold and none of these
-  mails go out.
+  places at once. The stack's `scheduler` service (`scripts/run-scheduler.sh`, a plain loop,
+  no cron) runs it every minute. Volunteer application timers (a hold that ran out, the daily
+  list of pending applications, draft reminders) are queued by
+  `python manage.py generate_regular_notifications`, which sends nothing itself; a second
+  loop of the same service runs it every five minutes, side by side with the first, so that
+  a failing or slow run of one never stops or delays the other. Each mail is queued once, so
+  repeated runs are safe. A tournament whose run fails
+  is logged with its id and skipped; the others still get theirs. If the scheduler stops,
+  messages stay queued, held applications stay held past their hold, the Notifications
+  settings page shows "Not sending" and the Sending messages page (site admins,
+  `/mail-sending/`) warns once the last run is more than `NOTIFIER_STALE_SECONDS` old (3
+  minutes by default); its "Run now"
+  runs both commands once. A Run now pass counts as a run, so it hides that warning (and
+  the "Not sending" state) for that long even when the scheduler has stopped; both pages
+  then say the last pass was a manual Run now and when the scheduler itself last ran, and
+  the container healthcheck counts only the scheduler's own runs.
+  **Sending switch:** the outbox sends nothing until a site admin switches on "Send
+  messages" in Django admin (`/admin/`) → Site settings. While it is off, the pass still
+  runs, plans and queues, records its heartbeat, and marks the due mail "Sending is switched
+  off in Site settings."; the Outgoing messages pages list it. A due scheduled message stays
+  scheduled (and can still be held) until sending is on; its recipients are worked out then.
+  The switch stops the outbox
+  (scheduled and queued mail), not mail a person sends from a page (sign-in links, compose,
+  enquiry replies, volunteer mails sent by a button). There is no environment variable for
+  it, and the audit log keeps each change as a site entry.
 
   **Enquiries by e-mail** (#690). Use a dedicated inbox. Keep `ENQUIRY_MAILBOXES` in the
   deployment's private environment. For each address, put the tournament's numeric database
@@ -658,9 +831,9 @@ In addition to Django request counts and latencies, use these PromQL queries.
   It sends nothing. **Test mode does not prevent IMAP changes.** If the server refuses to mark
   a message read, the next run retries without storing it twice. For mail without a usable
   Message-ID, the command uses the folder's IMAP UIDVALIDITY and the message UID.
-  Run it every few minutes on a cron line of its own, for
-  example `*/5 * * * * docker exec <web> python manage.py fetch_enquiry_mail`, not chained to
-  either command above: a mail server that hangs (each call gives up after 20 s)
+  The `scheduler` service does not run it. Run it every few minutes on a cron line of its
+  own, for example `*/5 * * * * docker exec <web> python manage.py fetch_enquiry_mail`, not
+  chained to either command above: a mail server that hangs (each call gives up after 20 s)
   must not delay the notifications. A mailbox that cannot be read is noted on the
   tournament's "Enquiry mailbox" page and tried again on the next run; the next mailbox is
   still read. An e-mail that cannot be processed (it names no sender address, or storing it
@@ -695,19 +868,37 @@ In addition to Django request counts and latencies, use these PromQL queries.
   A rollback cannot recall sent mail or restore IMAP flags.
   Check the inbox in a mail client before handing it back to other readers.
 
-  **Test mode:** unless `RCJ_PRODUCTION=1` is set, no mail is delivered: outgoing mail is
+  **Test mode:** unless `RCJ_PRODUCTION=1` is set, no mail is delivered (and with it set, the
+  outbox still waits for the sending switch above): outgoing mail is
   marked sent with the reason "would have been sent (test mode)" and every signed-in user
   sees a "Test mode" strip. Without `PUBLIC_BASE_URL`, links in mail and calendar feeds use
   the address the instance's pages are served on (for example `http://localhost:8040`),
   which the notifier command finds in the shared cache (`CACHE_URL`); only before the first
   page was served, or with the default per-process cache, do they fall back to
   `http://localhost:8000`. Production
-  **must** set `RCJ_PRODUCTION=1` (the variable name is to be confirmed with mrshu).
+  **must** set `RCJ_PRODUCTION=1`.
+  **Archive deletion:** archiving a tournament deletes personal data (team contacts' Discord
+  and phone, the details of volunteers without "Retain my data", unsent application drafts,
+  proofs of travel, the addresses of visitors who follow teams, and those addresses in the
+  audit log) only when a site admin switches it on in Django admin (`/admin/`) → Site settings
+  → "Archiving deletes personal data". It is off until then; there is no environment variable
+  for it. A change applies to the next archive on every worker at once, and the audit log keeps
+  each change as a site entry. While it is off, archiving only makes the tournament read-only
+  and drops its queued mail, and the Archive page says so. After switching it on, an archived
+  tournament's Archive page offers "Delete kept data" for what its archive kept
+  (`docs/data-protection.md`, 2026-12-17). Apply `0015_archive_policy` and restart all web
+  workers before archiving. Older workers do not know the switch and can still delete data.
+  The database uses the policy recorded at archive time for dietary and symposium answers.
+  Changing the setting later does not delete those answers by itself.
   `PUBLIC_BASE_URL` should be set (links in mails cannot come from a request; without it
   mail waits in the outbox, marked "PUBLIC_BASE_URL is not set"); the
   `NOTIFY_*` and `FOLLOW_EMAILS_PER_HOUR` limits are in `.env.portainer.example`.
-  `send_due_notifications --check` exits 1 when no pass ran in the last
-  `NOTIFIER_STALE_SECONDS` (180), for use as a healthcheck; `--dry-run` writes and sends
+  `send_due_notifications --check`, the scheduler's healthcheck, exits 1 when the scheduler
+  did not run `send_due_notifications` in the last `NOTIFIER_STALE_SECONDS` (180) or
+  `generate_regular_notifications` in the last 15 minutes, when the last pass had a planner
+  error, or when `PUBLIC_BASE_URL` is not set in production. A Run now does not count. It
+  also needs both loops: with a host cron line instead of the scheduler, run both commands
+  there, or the check stays red. `--dry-run` writes and sends
   nothing. Its forecast includes newly due notifications and the existing queue under current
   send limits. Due scheduled mailings are not expanded, and the command warns when they are
   omitted. Delivery is at-least-once: a crash between the SMTP send and the status update

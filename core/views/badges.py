@@ -71,12 +71,15 @@ def badge_pdf(request, tournament, badges):
     if not form.is_valid():
         errors = " ".join(e for errs in form.errors.values() for e in errs)
         return HttpResponseBadRequest(errors, content_type="text/plain")
-    pdf = render(
-        chosen,
-        badge_kinds.by_key(tournament, artwork=True),
-        Sheet.of(form.cleaned_data),
-        tournament.name,
-    )
+    try:
+        pdf = render(
+            chosen,
+            badge_kinds.by_key(tournament),
+            Sheet.of(form.cleaned_data),
+            tournament.name,
+        )
+    except ValueError as exc:  # a kind's artwork file is missing (core.artwork_files.read)
+        return HttpResponseBadRequest(str(exc), content_type="text/plain")
     response = HttpResponse(pdf, content_type="application/pdf")
     response["Content-Disposition"] = 'inline; filename="badges.pdf"'
     response["X-Frame-Options"] = "SAMEORIGIN"  # the preview page embeds it

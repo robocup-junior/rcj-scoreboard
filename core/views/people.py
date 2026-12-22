@@ -31,13 +31,9 @@ from core.activity.audit import import_context
 from core.archive import lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.forms.team import CsvUploadForm
-from core.forms.volunteer import (
-    VolunteerEventForm,
-    VolunteerForm,
-    VolunteerRoleCreateForm,
-)
+from core.forms.volunteer import VolunteerEventForm, VolunteerForm, VolunteerRoleCreateForm
 from core.ids import parse_pk
-from core.mail.volunteer_texts import notify_grant
+from core.mail.volunteer_texts import address, notify_grant
 from core.mixins import CapabilityRequiredMixin
 from core.models import (
     League,
@@ -48,6 +44,7 @@ from core.models import (
     TournamentMembership,
     VolunteerEvent,
 )
+from core.people.accommodation import astray_pks, astray_warnings
 from core.people.applications import rename_role_wishes, wishes_changed
 from core.people.assign_warnings import gained_warnings
 from core.people.csv_import import (
@@ -60,7 +57,8 @@ from core.people.csv_import import (
 )
 from core.people.default_roles import default_keys_given_by, may_move_account
 from core.people.grid import attach_role_summaries, grid_groups
-from core.people.models import in_discipline
+from core.people.models import in_discipline, in_leagues
+from core.people.onsite import onsite_delete_refusal
 from core.people.referee_loss import (
     referee_delete_loss,
     referee_delete_refusal,
@@ -92,6 +90,7 @@ from core.roles import REVIEWER_ROLES, ROLES, Cap, Sport
 from core.teams.csv_import import MAX_ROWS
 from core.views.auth import _get_or_create_user
 from core.views.badges import people_badge_context
+from core.views.onsite import PeopleLayoutMixin, onsite_context
 from core.views.role_gates import RoleEditGate, RoleRulesGate, RolesPageGate
 from core.views.role_requirements import RoleRequirementsMixin
 from core.views.role_tabs import RolesTabsMixin
@@ -125,12 +124,11 @@ def _session_key_for(tournament) -> str:
 
 def _notify(granted) -> None:
     """Mail each ``(person, newly granted permission keys)`` pair once: their account, or their
-    e-mail before they have one."""
+    e-mail before they have one (``address``)."""
     for volunteer, keys in granted:
-        recipient = volunteer.user if volunteer.user_id is not None else volunteer
-        if keys and recipient.email:
+        if keys and address(volunteer):
             roles = [permission_role(volunteer.tournament, key) for key in keys]
-            notify_grant(recipient, volunteer.tournament, roles)
+            notify_grant(volunteer, volunteer.tournament, roles)
 
 
 class _PersonScopedMixin(_PeopleManagerMixin):
@@ -222,9 +220,10 @@ def _reviewer_drop_warnings(people, tournament) -> dict[int, dict[str, str]]:
 NOT_SET = "none"
 
 
-class PeopleListView(_PeopleAccessMixin, ListView):
+class PeopleListView(PeopleLayoutMixin, _PeopleAccessMixin, ListView):
     """Everyone: the organizers, then every approved person with their roles (table or grid,
-    saved as they are ticked). Its POST adds and removes organizers (organizers only)."""
+    saved as they are ticked); organizers also get the On site layout, check-ins and food
+    vouchers (``core.views.onsite``). Its POST adds and removes organizers (organizers only)."""
 
     required_caps = {"GET": Cap.VOLUNTEERS_MANAGE, "POST": Cap.TOURNAMENT_HOSTS_MANAGE}
     template_name = "people/list.html"
@@ -281,6 +280,8 @@ class PeopleListView(_PeopleAccessMixin, ListView):
         return in_discipline(people, self.sport) if self.sport else people
 
     def get_queryset(self):
+        if self.layout == "onsite":  # it lists its own rows
+            return Person.objects.none()
         filters = self.filters
         qs = self.tournament.people.filter(status=Person.Status.APPROVED).annotate(
             experience_count=Count("experience", distinct=True)
@@ -295,12 +296,7 @@ class PeopleListView(_PeopleAccessMixin, ListView):
                 | Q(external_id__iexact=query)
             )
         if filters["leagues"]:
-            # A league's people: who holds one of its roles, and its referees.
-            leagues = filters["leagues"]
-            qs = qs.filter(
-                Q(assignments__role__league__in=leagues)
-                | Q(referee__league_eligibilities__league__in=leagues)
-            )
+            qs = in_leagues(qs, filters["leagues"])
         if filters["league_types"]:
             wanted = Q(pk__in=[])
             for kind in filters["league_types"]:
@@ -334,10 +330,6 @@ class PeopleListView(_PeopleAccessMixin, ListView):
             output_field=IntegerField(),
         )
         return qs.distinct().order_by(not_set, by_type, "last_name", "first_name", "id")
-
-    @cached_property
-    def layout(self) -> str:
-        return "grid" if self.request.GET.get("view") == "grid" else "table"
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -373,6 +365,11 @@ class PeopleListView(_PeopleAccessMixin, ListView):
             .select_related("user")
             .order_by("user__email")
         )
+        ctx["layout"], ctx["layout_queries"] = self.layout, self.layout_queries()
+        ctx["onsite_offered"] = self.onsite_offered
+        ctx.update(assignment_stats(self.tournament, sport=self.sport))
+        if self.layout == "onsite":
+            return ctx | onsite_context(self)
         ctx["filters"] = self.filters
         ctx["filter_league_types"] = League.Type.ordered_choices()
         discipline_pick = [*League.Type.ordered_choices(), (NOT_SET, "Not set")]
@@ -404,8 +401,6 @@ class PeopleListView(_PeopleAccessMixin, ListView):
             )
         )
         ctx["other_raw"] = {"view": "grid"} if self.layout == "grid" else {}
-        ctx["layout"] = self.layout
-        ctx["layout_queries"] = self.layout_queries()
         # The "Updated" mark: an application changed since the last decision, or (for those who
         # read the referee answers) answers with an open row.
         referee_updated = referee_updated_ids(self.staff, people)
@@ -432,19 +427,7 @@ class PeopleListView(_PeopleAccessMixin, ListView):
                 person.grid_cells = grid_cells(
                     person, ctx["grid_groups"], warnings.get(person.pk, {})
                 )
-        ctx.update(assignment_stats(self.tournament, sport=self.sport))
         return ctx
-
-    def layout_queries(self) -> dict[str, str]:
-        """The current query under each layout, so switching keeps what was filtered."""
-        queries = {}
-        for layout in ("table", "grid"):
-            params = self.request.GET.copy()
-            params.pop("view", None)
-            if layout == "grid":
-                params["view"] = "grid"
-            queries[layout] = params.urlencode()
-        return queries
 
     # -- organizers -------------------------------------------------------------------
 
@@ -640,6 +623,7 @@ class PeopleInlineAssignView(TournamentLockedPostMixin, _PeopleAccessMixin, View
         held = assigned_tokens(people)
         if refused := self.refused(people, held):
             return self.respond(request, refused_message(refused), ok=False, status=403)
+        astray = astray_pks(self.tournament, people)
         granted = []
         try:
             with transaction.atomic():
@@ -665,6 +649,7 @@ class PeopleInlineAssignView(TournamentLockedPostMixin, _PeopleAccessMixin, View
             f"Saved {people[0].full_name}." if len(people) == 1 else f"Saved {len(people)} row(s)."
         )
         notes = gained_warnings(self.tournament, people, held)
+        notes += astray_warnings(self.tournament, people, astray)
         return self.respond(request, " ".join([message, *notes]), ok=True)
 
     def refused(self, people, held) -> set[str]:
@@ -736,6 +721,7 @@ class _PersonFormMixin(FormPageMixin, NextUrlMixin):
             "actor": self.request.user,
             "sport": self.form_sport,
             "referee_hours": Cap.REFEREES_MANAGE in self.staff.caps(None, Sport.SOCCER),
+            "dietary": Cap.TOURNAMENT_VOLUNTEERS_MANAGE in self.staff.caps(),
         }
 
     def form_valid(self, form):
@@ -747,8 +733,9 @@ class _PersonFormMixin(FormPageMixin, NextUrlMixin):
             form.add_error("assigned_roles", exc)
             return self.form_invalid(form)
         _notify([(self.object, granted)])
-        if warning := form.discipline_warning():
-            messages.warning(self.request, warning)
+        for warning in (form.discipline_warning(), *form.bed_warnings):
+            if warning:
+                messages.warning(self.request, warning)
         return redirect(self.get_success_url())
 
     def back_url(self) -> str:
@@ -838,9 +825,9 @@ class PersonDeleteView(_PersonScopedMixin, ConfirmDeleteView):
 
     @cached_property
     def _refusal(self) -> str | None:  # once per request: the refusal page asks again
-        return referee_delete_refusal(self.object)
+        return referee_delete_refusal(self.object) or onsite_delete_refusal(self.object)
 
-    def check_deletable(self) -> str | None:  # a referee's match or seat keeps the person
+    def check_deletable(self) -> str | None:  # a referee's seat or an on-site record keeps them
         return self._refusal
 
     def form_valid(self, form):
@@ -1202,7 +1189,7 @@ class PeopleImportConfirmView(_PeopleManagerMixin, View):
         if creating:
             volunteer = Person(tournament=self.tournament)
         else:
-            volunteer = Person.objects.select_for_update().get(
+            volunteer = Person.objects.select_for_update(no_key=True).get(
                 pk=row["existing_pk"], tournament=self.tournament
             )
         if not creating:
@@ -1477,7 +1464,7 @@ class PastEventCreateView(_PastEventMixin, _SetupFormMixin, CreateView):
     submit_label = "Create"
 
 
-class PastEventUpdateView(_PastEventMixin, _SetupFormMixin, UpdateView):
+class PastEventUpdateView(TournamentLockedPostMixin, _PastEventMixin, _SetupFormMixin, UpdateView):
     form_class = VolunteerEventForm
     model = VolunteerEvent
 

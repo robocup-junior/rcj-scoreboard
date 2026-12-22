@@ -11,7 +11,6 @@ from urllib.parse import urlencode
 
 from django import forms
 from django.contrib import messages
-from django.contrib.staticfiles import finders
 from django.core.exceptions import ValidationError
 from django.http import HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
@@ -19,7 +18,6 @@ from django.urls import reverse
 from django.utils.http import content_disposition_header
 from django.utils.safestring import mark_safe
 from django.views.generic import FormView, TemplateView, View
-from PIL import Image
 
 from core.shorturl import SiteAdminRequiredMixin
 from core.web.library_copy import LibraryCopyView
@@ -43,7 +41,6 @@ from rescue.models import RescueTileDesign
 
 SPEC_KEY = "rescue_tiles_site"
 KINDS = dict(RescueTileDesign.Kind.choices)
-IMAGE_URL = "images/rescue/line/tiles/"
 LABEL_MAX = 120
 
 
@@ -79,7 +76,7 @@ def relabel_response(request, designs, *, redirect_to):
     """Add (``action`` ``label_add``) or remove (``label_remove``) the posted label on each of
     ``designs``, at once. Returns the response that shows the list again."""
     action = request.POST.get("action")
-    label = clean_label(request.POST.get("label"))
+    label = clean_label(request.POST.get("existing_label") or request.POST.get("label"))
     if not designs:
         messages.error(request, "Tick the tiles to change first.")
     elif not label:
@@ -108,7 +105,7 @@ class TileLibraryView(SiteAdminRequiredMixin, TemplateView):
         rows = [
             {
                 "design": d,
-                "svg": preview_svg(d) if d.kind == d.Kind.DRAWING else "",
+                "svg": preview_svg(d),
                 "links": [(names.get(k["input"], k["input"]), k["count"]) for k in d.links],
             }
             for d in shown
@@ -119,7 +116,6 @@ class TileLibraryView(SiteAdminRequiredMixin, TemplateView):
             rows=rows,
             pdf_url=f"{reverse('rescue_tiles:library_pdf')}?"
             + urlencode({**state.raw, ONCE_PARAM: 1}),
-            image_url=IMAGE_URL,
             kind_choices=list(KINDS.items()),
             label_choices=list(labels.items()),
             **filter_bar_context(
@@ -200,15 +196,14 @@ class DesignForm(forms.Form):
         self.design = design
         self.fields["name"].initial = design.name
         self.fields["name"].widget.attrs["class"] = "form-control"
-        if design.kind == design.Kind.DRAWING:
-            self.fields["shapes"] = forms.CharField(
-                required=False, widget=forms.HiddenInput, initial=json.dumps(design.shapes)
-            )
-            self.fields["role"] = forms.ChoiceField(
-                choices=RescueTileDesign.Role.choices,
-                widget=forms.HiddenInput,
-                initial=design.role,
-            )
+        self.fields["shapes"] = forms.CharField(
+            required=False, widget=forms.HiddenInput, initial=json.dumps(design.shapes)
+        )
+        self.fields["role"] = forms.ChoiceField(
+            choices=RescueTileDesign.Role.choices,
+            widget=forms.HiddenInput,
+            initial=design.role,
+        )
         known = stage_tiles.labels_of(self.siblings())
         self.fields["labels"].choices = [(n, n) for n in dict.fromkeys([*known, *design.labels])]
         self.fields["labels"].initial = list(design.labels)
@@ -309,13 +304,11 @@ class DesignFormPage:
 
     def get_context_data(self, **kwargs):
         design = self.design
-        is_drawing = design.kind == design.Kind.DRAWING
         return super().get_context_data(
             **kwargs,
             design=design,
-            svg=preview_svg(design) if is_drawing and design.pk else "",
-            image_url=IMAGE_URL,
-            preview_url=self.preview_url() if is_drawing else "",
+            svg=preview_svg(design) if design.pk else "",
+            preview_url=self.preview_url(),
             colours=drawing.COLOURS,
             back_url=self.back_url(),
             lost=[
@@ -397,17 +390,6 @@ class DesignCopyView(LibraryCopyView):
         return library.copy_in_library(row)
 
 
-def read_picture(image: str) -> tuple[int, int, bytes] | None:
-    """A shipped tile picture as ``(width, height, RGB bytes)`` on white, None when it is not there."""
-    path = finders.find(library.PICTURES + image) if library.PICTURE_NAME.match(image) else None
-    if not path:
-        return None
-    with Image.open(path) as opened:
-        flat = Image.new("RGBA", opened.size, "white")
-        flat.alpha_composite(opened.convert("RGBA"))
-    return (*flat.size, flat.convert("RGB").tobytes())
-
-
 class TileSetPdfView(SiteAdminRequiredMixin, View):
     """The tiles the library page shows (same filter) as a PDF to print, each drawn to scale."""
 
@@ -415,7 +397,7 @@ class TileSetPdfView(SiteAdminRequiredMixin, View):
         everything = library.library_rows()
         labels = {n: n for n in stage_tiles.labels_of(everything)}
         state = resolve_filters(request, None, filter_spec(SPEC_KEY, labels))
-        pdf = tile_set_pdf.render(shown_designs(everything, state.values), read_picture)
+        pdf = tile_set_pdf.render(shown_designs(everything, state.values))
         response = HttpResponse(pdf, content_type="application/pdf")
         response["Content-Disposition"] = content_disposition_header(
             as_attachment=True, filename="line-tiles.pdf"

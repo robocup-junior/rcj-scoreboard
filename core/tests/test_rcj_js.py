@@ -163,8 +163,8 @@ def test_command_keeps_earlier_confirmations_across_rounds():
     }
 
 
-def test_command_sends_the_token_from_the_store_and_applies_state_on_stale_with_a_reload_dialog():
-    """RA-S2: stale -> applyState(state), then rcj.dialog.info with the message and "Reload"."""
+def test_command_applies_state_on_stale_and_offers_the_latest_version():
+    """RA-S2: stale -> applyState(state), then rcj.dialog.info with the message and a new-tab link."""
     out = run_js(
         """const infos = [];
         rcj.dialog.info = (o) => { infos.push(o); return Promise.resolve(); };
@@ -176,7 +176,7 @@ def test_command_sends_the_token_from_the_store_and_applies_state_on_stale_with_
     assert out["sent"] == {"x": 1, "token": "T1"}
     assert out["kind"] == "stale" and out["handled"] is True and out["token"] == "T2"
     assert len(out["infos"]) == 1
-    assert out["infos"][0]["action"] == "Reload" and "Nothing was saved" in out["infos"][0]["body"]
+    assert out["infos"][0]["latest"] and "Nothing was saved" in out["infos"][0]["body"]
 
 
 def test_command_shows_errors_and_archived_in_the_dialog_and_can_opt_out():

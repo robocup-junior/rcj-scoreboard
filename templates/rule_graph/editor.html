@@ -11,7 +11,12 @@
 {% if old_format %}
 <div class="alert alert-warning" role="status">This rule set is in an old format that this site no longer scores with. Stages that use it have no scoring rules yet. The editor starts from an empty graph: build the rules here and save, or choose another rule set.</div>
 {% endif %}
-{% if page_errors or summary_lines %}
+{% if stale %}
+  <div class="alert alert-danger" role="alert" tabindex="-1" data-error-summary>
+    <h2 class="h6 alert-heading mb-1">Someone else changed this graph</h2>
+    {% include "_stale_form.html" %}
+  </div>
+{% elif page_errors or summary_lines %}
 <div class="alert alert-danger" role="alert" tabindex="-1" data-error-summary id="rg-not-saved">
   <h2 class="h6 alert-heading mb-1">{{ summary_title }}</h2>
   <p class="mb-1">{% if problem_card %}Fix the problems below and try again.{% else %}Fix these and try again.{% endif %}</p>

@@ -1,6 +1,6 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load ui picklist_tags %}
-{# Volunteer applications, Settings tab (organizers): the rules, who may approve, the draft reminder, and the past tournaments a volunteer can tick. #}
+{# Volunteer applications, Settings tab (organizers): the rules, the privacy notice, who may approve, the draft reminder, and the past tournaments a volunteer can tick. #}
 
 {% block tournament_content %}
 {% include "_back_link.html" %}
@@ -10,9 +10,9 @@
 {% card title="Peer approval" id="applications-deciders" %}
   <form method="post" action="{% url 'tournament:join_link_settings' slug=tournament.slug %}">
     {% csrf_token %}
+    {{ decision_switch.token }}
     <input type="hidden" name="fields" value="volunteers_may_decide_requests">
     <input type="hidden" name="next" value="{{ request.get_full_path }}">
-    <input type="hidden" name="token" value="{{ tournament.updated_at.isoformat }}">
     <p class="form-text mt-0">Organizers and the committees of the wished leagues' sports always may.</p>
     <div class="form-check"><input class="form-check-input" type="checkbox" id="decide-peers" name="volunteers_may_decide_requests" aria-describedby="decide-peers-help"{% if tournament.volunteers_may_decide_requests %} checked{% endif %}><label class="form-check-label" for="decide-peers">Other volunteers may accept or decline volunteer requests</label></div>
     <p class="form-text mt-0 ms-4 mb-2" id="decide-peers-help">Only for applications of their own sport: a volunteer holding a role of a sport (a referee: soccer) decides the applications for that sport and gives only roles of it they hold themselves.</p>
@@ -35,6 +35,70 @@
     {% endfor %}
     <button class="btn btn-sm btn-primary" type="submit">Save</button>
   </form>
+{% endcard %}
+
+{% card title="Response times for volunteer to-dos" id="applications-response-times" %}
+  <p class="card-intro">How soon each volunteer to-do on the dashboard is due: a number of days after what started it, a date, or both (the sooner one counts). Leave both empty and that to-do has no due date. A date means the start of that day. Something that starts on a day of the tournament is due at once. A held application is due when its hold ends.</p>
+  <form method="post" action="{% url 'tournament:applications_response_times' slug=tournament.slug %}">
+    {% csrf_token %}{{ times_form.token }}
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <div class="table-wrap">
+      <table class="table table-sm align-middle stack">
+        <thead>
+          <tr><th scope="col">To-do</th><th scope="col">Days after</th><th scope="col">Due by</th></tr>
+        </thead>
+        <tbody>
+          {% for kind, days, by in times_form.rows %}
+            <tr data-response-time="{{ kind.key }}">
+              <td class="stack-title">{{ kind.label }}</td>
+              <td data-label="Days after">
+                <label class="visually-hidden" for="{{ days.id_for_label }}">{{ days.label }}</label>
+                <div class="input-group input-group-sm">{{ days }}<span class="input-group-text">days after {{ kind.after }}</span></div>
+                {% for error in days.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+              </td>
+              <td data-label="Due by">
+                <label class="visually-hidden" for="{{ by.id_for_label }}">{{ by.label }}</label>{{ by }}
+                {% for error in by.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <button class="btn btn-sm btn-primary" type="submit">Save</button>
+  </form>
+{% endcard %}
+
+{% card title="Privacy notice" id="applications-notice" %}
+  <p class="card-intro">Volunteers confirm this text when they send their application. Leave the field empty to show the site's notice. Every saved text is kept: a volunteer's page names the one they confirmed and offers a newer one to confirm. Nobody gets an e-mail about a change unless you send it below.</p>
+  <form method="post" action="{% url 'tournament:applications_notice' slug=tournament.slug %}">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <label class="form-label" for="notice-body">This tournament's own text</label>
+    <textarea class="form-control" id="notice-body" name="body" rows="8" maxlength="10000" aria-describedby="notice-body-help">{{ notice_own }}</textarea>
+    <div class="form-text" id="notice-body-help">Plain text. Line breaks are kept.</div>
+    <button class="btn btn-sm btn-primary mt-2" type="submit">Save</button>
+  </form>
+  {% if not notice_own %}
+    <p class="form-label mt-3 mb-1">Shown now: the site's notice</p>
+    {% if notice_shown %}
+      <div class="border rounded p-2" data-site-notice>{{ notice_shown.body|linebreaksbr }}</div>
+    {% else %}
+      <p class="text-muted mb-0" data-site-notice>The site has no notice text, so volunteers are shown none and confirm none.</p>
+    {% endif %}
+  {% endif %}
+  <div class="border-top mt-3 pt-3" data-notice-mail>
+    {% if notice_mail_count %}
+      <p class="mb-2">{{ notice_mail_count }} volunteer{{ notice_mail_count|pluralize }} confirmed an older text and {{ notice_mail_count|pluralize:"has,have" }} not had an e-mail about this one. The e-mail is the text Privacy notice changed, under Messages, Templates; it links their page "Your data".</p>
+      <form method="post" action="{% url 'tournament:applications_notice_mail' slug=tournament.slug %}">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <button class="btn btn-sm btn-outline-primary" type="submit">E-mail {{ notice_mail_count }} volunteer{{ notice_mail_count|pluralize }}</button>
+      </form>
+    {% else %}
+      <p class="text-muted mb-0">No volunteer needs an e-mail about the notice: none confirmed an older text, or each has had one about this text.</p>
+    {% endif %}
+  </div>
 {% endcard %}
 
 {% card title="Approvers and junior execs" id="applications-groups" %}

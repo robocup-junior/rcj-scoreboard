@@ -17,6 +17,7 @@
   <form method="post" novalidate class="mb-4">
     {% csrf_token %}
     {% include "_error_summary.html" %}
+    {{ form.token }}
     {% include "tournament/_form_field.html" with field=form.address %}
     <div class="form-check mb-3">
       {{ form.takes_unknown_senders }}

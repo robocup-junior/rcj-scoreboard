@@ -16,7 +16,6 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
-from core.concurrency import FORM_STALE
 from core.mail.models import MailTemplate, OutboundEmail
 from core.mail.volunteer_texts import acceptance_mails, rejection_text
 from core.models import RoleAssignment, RoleRequirement
@@ -192,8 +191,8 @@ def test_a_rules_form_from_before_another_organizer_saved_saves_nothing(
     assert tournament.approval_mode == ApprovalMode.INTERNATIONAL
     hours = tournament.approval_hold_hours
 
-    said = _said(host_client.post(rules, {**stale, "approval_hold_hours": hours + 1}))
-    assert FORM_STALE in said
+    refused = host_client.post(rules, {**stale, "approval_hold_hours": hours + 1})
+    assert refused.status_code == 409 and refused.context["form"].stale
     tournament.refresh_from_db()
     assert (tournament.approval_mode, tournament.approval_hold_hours) == (
         ApprovalMode.INTERNATIONAL,
@@ -217,8 +216,8 @@ def test_a_peer_approval_switch_from_before_another_organizer_saved_saves_nothin
     tournament.refresh_from_db()
     assert not tournament.volunteers_may_decide_requests
 
-    said = _said(host_client.post(switch, stale))
-    assert "Nothing was saved." in said
+    refused = host_client.post(switch, stale)
+    assert refused.status_code == 409
     tournament.refresh_from_db()
     assert not tournament.volunteers_may_decide_requests
 
@@ -242,6 +241,8 @@ def test_a_roles_own_acceptance_text_is_set_in_the_role_editor_and_sent(tourname
     # Half a text is refused; emptied, the role sends the general text again.
     half = host_client.post(url, {**kept, "acceptance_subject": "Only a subject"})
     assert half.context["form"].errors
+    # The saved text is part of the page's token: empty it from a page opened after that save.
+    kept["token"] = host_client.get(url).context["form"]["token"].value()
     assert host_client.post(url, kept).status_code == 302
     helper.refresh_from_db()
     assert helper.acceptance_template is None
@@ -316,6 +317,21 @@ def test_a_group_member_sees_the_warnings_with_their_values_and_they_are_kept(to
     _decide(member, person, decision="approve", roles=[inspector.pk], roles_shown="1")
     [decision] = person.application_decisions.all()
     assert decision.warnings == shown
+
+
+def test_a_group_member_who_can_give_none_of_the_roles_asked_for_is_told_why(tournament):
+    # The group gives no committee role, and this member holds no role to pass on.
+    committee = permission_role(tournament, "soccer.committee")
+    person = record_application(
+        tournament, UserFactory(), first_name="Ada", last_name="Chair", wishes=[committee]
+    )
+    member = Client()
+    member.force_login(group_member(tournament, "local"))
+    page = member.get(_url("dashboard", tournament))
+    [row] = page.context["decidable_requests"]
+    assert row.role_picks == []
+    dialog = page.content.decode().split(f'id="accept-{person.pk}"')[1].split("</dialog>")[0]
+    assert 'name="roles"' not in dialog and 'class="form-text mt-0 mb-1"' in dialog
 
 
 def _rules(client, tournament, **data):

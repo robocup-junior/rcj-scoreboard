@@ -9,6 +9,7 @@ from django.urls import reverse
 from core.tests.person_page_helpers import person_page_data, person_url
 from soccer.models import MatchReferee
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
+from tests.helpers import team_edit_token
 
 pytestmark = pytest.mark.django_db
 
@@ -44,6 +45,7 @@ def _team_post(match, **extra):
         "start_number": team.start_number or "",
         "seed": team.seed or "",
         "organizations": "Ada School",
+        "token": team_edit_token(team),
         "contacts-TOTAL_FORMS": 0,
         "contacts-INITIAL_FORMS": 0,
         "contacts-MIN_NUM_FORMS": 0,

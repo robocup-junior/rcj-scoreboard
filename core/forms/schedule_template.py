@@ -5,12 +5,13 @@ import datetime
 from django import forms
 from django.db import transaction
 
+from core.concurrency import ModelForm
 from core.forms.league import set_league_overrides
 from core.models import League
 from soccer.models import ScheduleTemplate
 
 
-class ScheduleTemplateForm(forms.ModelForm):
+class ScheduleTemplateForm(ModelForm):
     """Edits the tournament's existing template (created by signal) in whole minutes."""
 
     default_match_duration_minutes = forms.IntegerField(
@@ -58,6 +59,8 @@ class ScheduleTemplateForm(forms.ModelForm):
         "default_period_duration": "default_period_duration_minutes",
         "default_half_time_duration": "default_half_time_duration_minutes",
     }
+
+    token_extra_fields = tuple(DURATION_FIELDS)
 
     #: The "Warnings" section of the page, in order (``templates/tournament/schedule_settings.html``).
     WARNING_LABELS = {

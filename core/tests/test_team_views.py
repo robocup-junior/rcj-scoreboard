@@ -18,7 +18,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from soccer.tests.factories import MatchFactory
-from tests.helpers import give_permission
+from tests.helpers import give_permission, team_edit_token
 
 pytestmark = pytest.mark.django_db
 
@@ -233,7 +233,7 @@ def test_update_prefills_and_saves(host_client, league):
     )
     url = _url("team_edit", league, pk=team.pk)
     assert b"Original" in host_client.get(url).content
-    response = host_client.post(url, {"name": "Renamed", **BLANK})
+    response = host_client.post(url, {"name": "Renamed", "token": team_edit_token(team), **BLANK})
     assert response.status_code == 302
     team.refresh_from_db()
     assert team.name == "Renamed"
@@ -244,9 +244,76 @@ def test_update_prefills_and_saves(host_client, league):
     )
 
 
+def test_failed_team_edit_keeps_the_first_token_and_the_draft(host_client, host, league, team):
+    from auditlog.context import set_actor
+
+    url = _url("team_edit", league, pk=team.pk)
+    opened = host_client.get(url).context["form"]["token"].value()
+    with set_actor(host):
+        team.name = "Other editor"
+        team.save()
+    invalid = host_client.post(url, {**BLANK, "name": "", "token": opened})
+    form = invalid.context["form"]
+    assert form.has_error("name")
+    assert form["token"].value() == opened
+    retry = host_client.post(url, {**BLANK, "name": "My draft", "token": form["token"].value()})
+    assert retry.status_code == 409
+    draft = retry.context["form"]
+    assert draft["name"].value() == "My draft"
+    assert draft["token"].value() == opened
+    assert (host.get_full_name() or str(host)) in " ".join(draft.non_field_errors())
+    team.refresh_from_db()
+    assert team.name == "Other editor"
+
+
+def test_a_contact_edit_blocks_the_whole_stale_team_save(host_client, host, league, team):
+    from auditlog.context import set_actor
+
+    contact = team.contacts.create(name="Mentor", kind="mentor", email="mentor@example.test")
+    url = _url("team_edit", league, pk=team.pk)
+    opened = host_client.get(url).context["form"]["token"].value()
+    assert contact.email not in opened
+    contact.name = "Edited mentor"
+    with set_actor(host):
+        contact.save()
+    response = host_client.post(
+        url,
+        {
+            **BLANK,
+            "name": "Draft",
+            "token": opened,
+            "contacts-TOTAL_FORMS": 1,
+            "contacts-INITIAL_FORMS": 1,
+            "contacts-0-id": contact.pk,
+            "contacts-0-kind": contact.kind,
+            "contacts-0-email": contact.email,
+            "contacts-0-name": "My mentor",
+        },
+    )
+    assert response.status_code == 409
+    assert response.context["contact_formset"][0]["name"].value() == "My mentor"
+    assert (host.get_full_name() or str(host)) in " ".join(
+        response.context["form"].non_field_errors()
+    )
+    team.refresh_from_db()
+    contact.refresh_from_db()
+    assert (team.name, contact.name) == ("Goner", "Edited mentor")
+
+
+def test_a_team_edit_needs_the_original_snapshot(host_client, league, team):
+    url = _url("team_edit", league, pk=team.pk)
+    response = host_client.post(url, {**BLANK, "name": "Missing token"})
+    assert response.status_code == 409
+    team.refresh_from_db()
+    assert team.name == "Goner"
+
+
 def test_update_collision_rerenders(host_client, league, team):
     mine = TeamFactory(league=league, name="Mine")
-    response = host_client.post(_url("team_edit", league, pk=mine.pk), {"name": "Goner", **BLANK})
+    response = host_client.post(
+        _url("team_edit", league, pk=mine.pk),
+        {"name": "Goner", "token": team_edit_token(mine), **BLANK},
+    )
     assert response.status_code == 400
     mine.refresh_from_db()
     assert mine.name == "Mine"
@@ -482,7 +549,8 @@ def test_save_and_cancel_go_back_to_a_safe_next(host_client, league, team):
     )
     assert created.url == back
     saved = host_client.post(
-        _url("team_edit", league, pk=team.pk), {"name": "Goner", "next": back, **BLANK}
+        _url("team_edit", league, pk=team.pk),
+        {"name": "Goner", "token": team_edit_token(team), "next": back, **BLANK},
     )
     assert saved.url == back
 
@@ -491,5 +559,8 @@ def test_save_and_cancel_ignore_an_unsafe_next(host_client, league, team):
     edit = _url("team_edit", league, pk=team.pk)
     page = host_client.get(f"{edit}?next=https://evil.example/").content.decode()
     assert f'href="{_url("team_list", league)}">Cancel</a>' in page
-    saved = host_client.post(edit, {"name": "Goner", "next": "https://evil.example/", **BLANK})
+    saved = host_client.post(
+        edit,
+        {"name": "Goner", "token": team_edit_token(team), "next": "https://evil.example/", **BLANK},
+    )
     assert saved.url == _url("team_list", league)

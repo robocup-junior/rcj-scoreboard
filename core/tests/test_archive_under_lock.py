@@ -23,7 +23,6 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.archive import ARCHIVED_MESSAGE, TournamentArchived, lock_tournament
-from core.forms.stage import blank_if_none
 from core.models import Field, League, Person, Stage, StageEntry, Tournament
 from core.people.csv_import import COLUMN_ORDER as VOLUNTEER_COLUMNS
 from core.referees.csv_import import COLUMNS
@@ -87,6 +86,7 @@ from soccer.tests.factories import (
 )
 from soccer.tests.scheduling_helpers import at, open_field, pending_match
 from tests.audit_guard import unlogged_writes
+from tests.helpers import stage_entry_tokens
 
 pytestmark = pytest.mark.django_db
 
@@ -509,8 +509,7 @@ def stage_entry_writes(w, name):
                 "form-0-id": str(entry.pk),
                 "form-0-group": "2",
                 "form-0-seed": "2",
-                "form-0-orig_group": blank_if_none(entry.group),
-                "form-0-orig_seed": blank_if_none(entry.seed),
+                "form-0-token": stage_entry_tokens([entry])[entry],
             },
         ),
     }[name]

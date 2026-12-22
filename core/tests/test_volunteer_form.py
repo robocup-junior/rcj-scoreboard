@@ -27,9 +27,9 @@ from core.tests.factories import (
     UserFactory,
     make_applicant,
 )
+from core.tests.volunteer_form_helpers import TICK, volunteer_url, wishes
 from core.tests.volunteer_form_helpers import clear_cache as clear_cache
 from core.tests.volunteer_form_helpers import volunteer as volunteer
-from core.tests.volunteer_form_helpers import volunteer_url, wishes
 from core.views import volunteer_form as volunteer_views
 from core.views.auth import SESSION_CHALLENGE_KEY, SESSION_NEXT_KEY
 from core.views.volunteer_form import VolunteerFormView
@@ -55,7 +55,7 @@ def runner(public_tournament):
 
 
 def _payload(**overrides):
-    return {"first_name": "Grace", "last_name": "Hopper", **overrides}
+    return {"first_name": "Grace", "last_name": "Hopper", **TICK, **overrides}
 
 
 def _day(tournament, n):
@@ -330,6 +330,22 @@ class TestStatus:
         assert b"Contact the organizers" in response.content
         [person] = Person.objects.filter(user=volunteer)
         assert person.status == "declined"
+
+    def test_an_old_application_cannot_replace_updated_availability(
+        self, client, volunteer, public_tournament, runner
+    ):
+        person = make_applicant(tournament=public_tournament, user=volunteer, status="approved")
+        url = volunteer_url(public_tournament)
+        token = client.get(url).context["form"]["token"].value()
+        save_days(person, {public_tournament.start_date: None})
+        response = client.post(
+            url, _payload(**wishes(runner), application_note="Draft", token=token)
+        )
+        assert response.status_code == 409
+        assert response.context["form"]["application_note"].value() == "Draft"
+        person.refresh_from_db()
+        assert person.application_note != "Draft"
+        assert _stored_days(person) == [_day(public_tournament, 0)]
 
     def test_changing_an_application_prefills_the_last_wishes_and_details(
         self, client, volunteer, public_tournament, runner

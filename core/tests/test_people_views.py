@@ -707,6 +707,7 @@ def test_the_grid_lays_out_filtered_rows_against_the_roles_that_matter(
     assert response.context["layout_queries"] == {
         "table": "league_type=rescue",
         "grid": "league_type=rescue&view=grid",
+        "onsite": "league_type=rescue&view=onsite",
     }, "switching layout keeps the filters"
 
 
@@ -1479,7 +1480,8 @@ def test_an_organizer_renames_a_built_in_role_but_not_what_it_carries(
     # An organizer's form offers the name, the position, the description and the role's own
     # acceptance e-mail, never what it carries; the requirements are their own rows.
     fields = "name position description acceptance_subject acceptance_body"
-    assert set(host_client.get(url).context["form"].fields) == set(fields.split())
+    form = host_client.get(url).context["form"]
+    assert {field.name for field in form.visible_fields()} == set(fields.split())
 
     response = host_client.post(
         url,

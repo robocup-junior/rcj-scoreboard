@@ -4,9 +4,10 @@
   The one page of a person (core.views.person_page.PersonUpdateView) and the Add person page: one <form>, one card per
   section, Save and Cancel at the end. Header (name, status, who decided and when, the count of updated fields),
   Roles (their wishes read-only next to the assigned roles), Days they can help, Referee (referees.manage in Soccer, a
-  referee only), About them, the volunteer's note, Organizer notes, Sign-in account. The wishes and the referee's fields
-  the application updated have an update row (people/_update_row.html); nothing is saved until Save. Personal details
-  and days are the volunteer's own and carry no row.
+  referee only), About them, the volunteer's note, Organizer notes, Sign-in account, Privacy and consent (what the
+  volunteer answered, read-only: people/_consent_record.html). The wishes and the referee's fields the application
+  updated have an update row (people/_update_row.html); nothing is saved until Save. Personal details and days are
+  the volunteer's own and carry no row.
 {% endcomment %}
 
 {% block tournament_actions %}{% endblock %}
@@ -63,9 +64,8 @@
 {% endif %}
 
 {% include "_error_summary.html" %}
-{% if form.stale_details %}
+{% if form.stale %}
   <div class="alert alert-warning" role="status">
-    <p class="mb-1"><a class="alert-link" href="{{ request.path }}" data-stale-reload>Show the current details</a> (a fresh page: reloading this one would send the same save again).</p>
     {% if form.stale_changes %}
       <p class="mb-1">Values on this page that differ from what is stored now (some may be what you left as it was):</p>
       <ul class="mb-0">{% for label, value in form.stale_changes %}<li>{{ label }}: {{ value|default:"(empty)" }}</li>{% endfor %}</ul>
@@ -77,7 +77,7 @@
 <form method="post" id="person-form" novalidate>
   {% csrf_token %}
   {% include "_next_field.html" %}
-  {% if object.pk %}<input type="hidden" name="shown_wishes" value="{{ shown.wishes }}"><input type="hidden" name="shown_answers" value="{{ shown.answers }}"><input type="hidden" name="shown_note" value="{{ shown.note }}"><input type="hidden" name="shown_details" value="{{ shown.details }}">{% endif %}
+  {% if object.pk %}<input type="hidden" name="shown_wishes" value="{{ shown.wishes }}"><input type="hidden" name="shown_answers" value="{{ shown.answers }}"><input type="hidden" name="shown_note" value="{{ shown.note }}">{{ form.token }}{{ referee_form.token }}{% endif %}
   <input type="hidden" name="shown_roles" value="">{% for token in form.shown_roles %}<input type="hidden" name="shown_roles" value="{{ token }}">{% endfor %}
 
   {% card title="Roles" id="roles" %}
@@ -137,6 +137,10 @@
       {% for field in form.qualification_fields %}{% include "tournament/_form_field.html" with field=field %}{% endfor %}
       {% if "tshirt_size" in form.fields %}{% include "tournament/_form_field.html" with field=form.tshirt_size %}{% endif %}
       {% include "tournament/_form_field.html" with field=form.languages %}
+      {% if "dietary" in form.fields %}
+        {% include "tournament/_form_field.html" with field=form.dietary %}
+        {% include "tournament/_form_field.html" with field=form.dietary_note %}
+      {% endif %}
     </div>
   {% endcard %}
 
@@ -173,6 +177,13 @@
       {% if "link_account" in form.fields %}{% include "people/_check.html" with field=form.link_account %}<p class="form-text mt-0">{{ form.link_account.help_text }}</p>{% endif %}
       {% if form.confirm_reviews.errors or form.confirm_reviews.value %}{% include "tournament/_form_field.html" with field=form.confirm_reviews %}{% endif %}
       {% if known_accounts %}{% include "people/_known_accounts.html" %}{% endif %}
+    {% endcard %}
+  {% endif %}
+
+  {% if consent %}
+    {% card title="Privacy and consent" id="consent" %}
+      {% include "people/_consent_record.html" %}
+      <p class="form-text mb-0 mt-2">Only the volunteer changes these answers, on their page "Your data".</p>
     {% endcard %}
   {% endif %}
 

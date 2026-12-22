@@ -36,7 +36,7 @@
         <dd class="col-sm-9">{{ about }} <span class="muted small">(a step of the volunteer checklist)</span></dd>
       {% endif %}
       <dt class="col-sm-3">Assigned to</dt>
-      <dd class="col-sm-9">{% if enquiry.assignee %}{{ enquiry.assignee.get_full_name|default:enquiry.assignee.email }}{% else %}Nobody{% endif %}</dd>
+      <dd class="col-sm-9">{% if enquiry.assignee %}{{ enquiry.assignee.get_full_name|default:enquiry.assignee.email }}{% else %}Nobody{% if enquiry.unassigned_from %} <span class="muted small">(no longer assigned to {{ enquiry.unassigned_from.get_full_name|default:enquiry.unassigned_from.email }}: the reply was overdue)</span>{% endif %}{% endif %}</dd>
       <dt class="col-sm-3">Opened</dt>
       <dd class="col-sm-9">{{ enquiry.created_at|date:"j M Y, H:i T" }}, {{ enquiry.get_source_display|lower }}</dd>
     </dl>
@@ -52,10 +52,11 @@
           <strong>{{ message.from_email }}</strong>
           <span class="pill mute">{% if message.by_email %}e-mail in{% elif enquiry.source == "question" %}from the checklist{% else %}from the contact form{% endif %}</span>
         {% elif message.kind == "out" %}
-          <strong>{{ message.author.get_full_name|default:message.author.email|default:"Staff" }}</strong>
+          <strong>{% if message.author %}{{ message.author.get_full_name|default:message.author.email }}{% else %}Staff{% endif %}</strong>
           {% if message.outbound.status == "error" or message.outbound.status == "dropped" %}<span class="pill danger">reply, not sent</span>{% elif message.outbound and message.outbound.status == "sending" or message.outbound.status == "queued" %}<span class="pill mute">reply, being sent</span>{% else %}<span class="pill ok">reply by e-mail</span>{% endif %}
         {% else %}
-          <strong>{{ message.author.get_full_name|default:message.author.email|default:"Staff" }}</strong>
+          {# A note of the timed job (an overdue assignment released) has no author. #}
+          <strong>{% if message.author %}{{ message.author.get_full_name|default:message.author.email }}{% else %}Staff{% endif %}</strong>
           <span class="pill warn">staff note, not sent</span>
         {% endif %}
         {% if message.attachments_dropped %}<span class="pill warn">{{ message.attachments_dropped }} attachment{{ message.attachments_dropped|pluralize }} not kept</span>{% endif %}
@@ -101,6 +102,7 @@
         <form method="post" novalidate>
           {% csrf_token %}
           {% include "_error_summary.html" with form=update_form %}
+          {{ update_form.token }}
           {% include "tournament/_form_field.html" with field=update_form.status %}
           {% include "tournament/_form_field.html" with field=update_form.category %}
           {% include "tournament/_form_field.html" with field=update_form.sport %}

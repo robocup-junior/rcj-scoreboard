@@ -13,10 +13,10 @@
 
 <h3 class="h5 mt-4">Size</h3>
 <form method="post" class="panel badge-settings" novalidate>
-  {% csrf_token %}
+  {% csrf_token %}{{ form.token }}
   {% include "_error_summary.html" %}
   <div class="badge-controls">
-    {% for field in form %}{% include "tournament/_form_field.html" with field=field %}{% endfor %}
+    {% for field in form.visible_fields %}{% include "tournament/_form_field.html" with field=field %}{% endfor %}
   </div>
   <p>The default for every print; the print page can change it for one print.</p>
   {% if can_edit %}<button class="btn btn-primary mt-2" type="submit">Save</button>{% endif %}
@@ -31,7 +31,7 @@
       <tr id="badge-kind-{{ kind.key }}">
         <td>{{ kind.name }}{% if kind.built_in %} <span class="pill mute">built in</span>{% endif %}</td>
         <td>{% if kind.colour %}<span class="badge-kind-swatch" style="background: {{ kind.colour }}"></span> {{ kind.colour }}{% elif kind.artwork_name %}None{% else %}Grey{% endif %}</td>
-        <td>{{ kind.artwork_name|default:"None" }}</td>
+        <td>{% if kind.artwork_original %}<a href="{% url 'tournament:artwork_file' slug=tournament.slug file=kind.artwork_original.name %}" download>{{ kind.artwork_name }}</a>{% else %}{{ kind.artwork_name|default:"None" }}{% endif %}</td>
         <td class="text-end">{{ used }}</td>
         <td class="text-end text-nowrap">
           {% if can_edit %}

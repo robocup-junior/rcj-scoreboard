@@ -6,6 +6,7 @@ from django import forms
 from django.urls import reverse
 
 from core import audience as aud
+from core.concurrency import ModelForm
 from core.forms.audience import AudienceField
 from core.mail.models import MailTemplate
 from core.mail.texts import DEFAULTS
@@ -24,6 +25,7 @@ class MailDirectory(aud.Directory):
         self.allowed = set(scope.get("leagues") or [])
         self.see_referees = bool(scope.get("referees"))
         self.see_people = bool(scope.get("people"))
+        self.see_volunteers = bool(scope.get("volunteers"))
 
     @cached_property
     def by_discipline(self):
@@ -50,11 +52,11 @@ class MailDirectory(aud.Directory):
 
     @cached_property
     def volunteers(self):
-        return super().volunteers if self.see_people else {}
+        return super().volunteers if self.see_volunteers else {}
 
     @cached_property
     def volunteer_leagues(self):
-        if not self.see_people:
+        if not self.see_volunteers:
             return {}
         return {v: ls for v, ls in super().volunteer_leagues.items() if v in self.volunteers}
 
@@ -146,7 +148,7 @@ class MailComposeForm(forms.Form):
             self.initial["teams"] = list(self.fields["teams"].queryset.values_list("pk", flat=True))
 
 
-class MailTemplateForm(forms.ModelForm):
+class MailTemplateForm(ModelForm):
     """Create/edit a tournament-scoped (non-system) MailTemplate.
     ``tournament``/``is_system`` are set by the view, not exposed here —
     system templates are never editable through this form (see

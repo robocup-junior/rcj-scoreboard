@@ -12,6 +12,7 @@ from django.views.generic.edit import UpdateView
 from core.archive_views import TournamentLockedPostMixin
 from core.mixins import CapabilityRequiredMixin
 from core.people.applications import person_in_scope, scope_sports, shown_wishes, wishes_changed
+from core.people.consent import consent_record
 from core.people.models import Person
 from core.people.referee_answers import keep_decided, may_see_answers
 from core.people.retract import application_email, markers_by_email, retractable
@@ -20,7 +21,6 @@ from core.people.updates import (
     note_unread,
     read_note,
     settle_application,
-    shown_details,
     shown_state,
 )
 from core.roles import Cap
@@ -95,8 +95,9 @@ class PersonUpdateView(
         if form.unassigned:
             codes = ", ".join(match.code for match in form.unassigned)
             messages.info(self.request, f"Unassigned {self.object.full_name} from {codes}.")
-        if warning := form.discipline_warning():
-            messages.warning(self.request, warning)
+        for warning in (form.discipline_warning(), *form.bed_warnings):
+            if warning:
+                messages.warning(self.request, warning)
         return redirect(self.get_success_url())
 
     def shown(self) -> dict[str, str]:
@@ -154,14 +155,14 @@ class PersonUpdateView(
             # next save is still judged against what was shown then (``person`` carries the
             # posted fields now, so a token the post lacks is the stored state's).
             stored_person = Person.objects.get(pk=person.pk)
-            stored = {**shown_state(stored_person), "details": shown_details(stored_person)}
+            stored = shown_state(stored_person)
             shown = {
                 part: self.request.POST.get(f"shown_{part}", token)
                 for part, token in stored.items()
             }
         else:
             stored_person = person
-            shown = {**shown_state(person), "details": shown_details(person)}
+            shown = shown_state(person)
         ctx.update(
             person=person,
             update_rows={row.key: row for row in rows},
@@ -183,6 +184,7 @@ class PersonUpdateView(
                 [role.label for role in person.join_link.roles.all()] if person.join_link_id else []
             ),
             is_referee=Referee.objects.filter(person=person).first(),
+            consent=consent_record(person),
         )
         ctx.update(self.referee_context())
         # The approvers' decisions and comments: their forms decide the application as stored,

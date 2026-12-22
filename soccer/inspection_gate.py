@@ -92,10 +92,10 @@ class SoccerOccasions(OccasionKind):
     other_link_label = ""
     # The soccer pages of the inspection section (the module registry is the Modules tool).
     view_prefixes = ("soccer:inspection_surplus_robots", "soccer:robot_")
-    # What the modules panel of a robot on the team page needs: the MAC field and its QR scanner.
+    # What the modules panel of a robot on the team page needs: the MAC field and its QR scanner
+    # (the page loads camera.js itself, for its photos).
     page_scripts = (
         "js/mac_input.js",
-        "js/camera.js",
         "js/jsqr.min.js",
         "js/mac_scanner.js",
     )
@@ -118,6 +118,9 @@ class SoccerOccasions(OccasionKind):
 
     def label(self, match) -> str:
         return f"match {match.label}"
+
+    def heading(self, match) -> str:
+        return f"match {match.label} ({match.home_label} vs {match.away_label})"
 
     def code(self, match) -> str:
         return match.code

@@ -88,6 +88,21 @@ def held_keys(tournament, user) -> set[str]:
     return set(permission_assignments(tournament, user).values_list("role__permission", flat=True))
 
 
+def join_settings_token(tournament, fields=None) -> str:
+    """The ``token`` a join settings form renders now for ``fields`` (all three by default)."""
+    from core.forms.join import JoinSettingsForm
+
+    names = fields or JoinSettingsForm.Meta.fields
+    return JoinSettingsForm(instance=tournament, fields=names)["token"].value()
+
+
+def switch_off_join_links(tournament) -> None:
+    """Turn off every join link of ``tournament``, one save each."""
+    for link in tournament.join_links.all():
+        link.active = False
+        link.save()
+
+
 def link_keys(link) -> list[str]:
     """The permission keys of a join link's roles, in role order."""
     from core.people.default_roles import in_role_order
@@ -432,6 +447,31 @@ def race(tournament, write, *, archive=True, while_blocked=None):
             locked.save(update_fields=["is_archived", "updated_at"])
 
     return race_writes(lock_tournament, write, while_blocked=while_blocked)
+
+
+def unchanged_post(form):
+    """What the page posts when Save is pressed without edits, its hidden edit token included."""
+    data = {}
+    for field in form:
+        value = field.value()
+        data[field.html_name] = "" if value is None else value
+    return data
+
+
+def team_edit_token(team):
+    """The snapshot an editor opening this team now would post."""
+    from core.forms.team import TeamEditForm
+
+    return TeamEditForm(instance=team)["token"].value()
+
+
+def stage_entry_tokens(entries):
+    """The inline group / seed rows' tokens as a Fixtures page opened now renders them."""
+    from core.forms.stage import StageEntryBulkFormSet
+    from core.models import StageEntry
+
+    rows = StageEntry.objects.filter(pk__in=[e.pk for e in entries])
+    return {form.instance: form["token"].value() for form in StageEntryBulkFormSet(queryset=rows)}
 
 
 def race_writes(first, second, *, while_blocked=None):

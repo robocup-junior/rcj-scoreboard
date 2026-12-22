@@ -25,6 +25,7 @@ from core.tests.factories import (
 from soccer.tests.factories import RefereeFactory
 from tests.browser.conftest import open_picklist
 from tests.browser.picklist import pick
+from tests.helpers import decide_data
 
 
 def _sign_in(context, live_server, user):
@@ -89,6 +90,7 @@ def test_apply_with_ranked_roles_and_languages_then_the_approved_role_shows_in_t
     page.get_by_label("English", exact=True).check()
     page.get_by_label("German", exact=True).check()
     page.keyboard.press("Escape")  # close the list: it covers the Send button
+    page.get_by_label("I have read this privacy notice", exact=True).check()
     page.get_by_role("button", name="Send request", exact=True).click()
     expect(page.get_by_text("pending", exact=True)).to_be_visible()
     expect(page.get_by_text("Referee, Runner", exact=True)).to_be_visible()
@@ -316,6 +318,7 @@ def test_join_link_created_edited_and_auto_approved_gives_its_roles(
     page.goto(f"/join/{link.code}/")
     page.get_by_label("First name", exact=True).fill("Jo")
     page.get_by_label("Last name", exact=True).fill("Joiner")
+    page.get_by_label("I have read this privacy notice", exact=True).check()
     page.get_by_role("button", name="Join", exact=True).click()
     expect(page.get_by_text(f"You joined {tournament.name} as a volunteer.")).to_be_visible()
     person = Person.objects.get(tournament=tournament, user=joiner)
@@ -423,6 +426,7 @@ def test_ck_vol_54_non_soccer_link_does_not_make_a_referee(host_page, smoke, spo
     expect(page.get_by_text("Leagues you can referee", exact=True)).to_have_count(0)
     page.get_by_label("First name", exact=True).fill("Nora")
     page.get_by_label("Last name", exact=True).fill("Volunteer")
+    page.get_by_label("I have read this privacy notice", exact=True).check()
     page.get_by_role(
         "button", name="Join" if link.approves_at_once else "Send request", exact=True
     ).click()
@@ -443,6 +447,60 @@ def test_ck_vol_53_request_button_hidden_for_permissions(host_page, smoke):
     smoke.tournament.save()
     host_page.goto(f"/t/{smoke.tournament.slug}/")
     expect(host_page.get_by_role("link", name="Request to volunteer", exact=True)).to_have_count(0)
+
+
+@pytest.mark.parametrize("width", [1600, 390])
+def test_confirm_now_on_a_held_card_sits_beside_the_name_and_opens_the_hold_s_roles(
+    page, context, live_server, smoke, width
+):
+    """On the dashboard, an approval group member's "Confirm now" on a held application sits
+    beside the name on a wide screen, and its dialog offers the roles the hold started with,
+    ticked, and the block picker."""
+    from core.people.accommodation_models import AccommodationBlock
+    from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, ApprovalMode
+
+    tournament = smoke.tournament
+    tournament.approval_mode = ApprovalMode.INTERNATIONAL
+    tournament.accommodation_enabled = True
+    tournament.save(update_fields=["approval_mode", "accommodation_enabled"])
+    AccommodationBlock.objects.create(
+        tournament=tournament, name="Everyone else", beds=3, is_default=True
+    )
+    person = make_applicant(
+        tournament=tournament, first_name="Clara", last_name="Jensen", referee=False
+    )
+    host = Client()
+    host.force_login(smoke.host)
+    host.post(_url("application_decide", tournament, pk=person.pk), decide_data(person, "hold"))
+    person.refresh_from_db()
+    assert person.status == Person.Status.HELD
+    approver = UserFactory()
+    group = ApprovalGroup.objects.create(
+        tournament=tournament,
+        name="RCJ International",
+        kind=ApprovalGroup.Kind.APPROVERS,
+        side="international",
+    )
+    ApprovalGroupMember.objects.create(group=group, user=approver)
+    # The tournament is private: the approver reaches it as one of its people.
+    PersonFactory(tournament=tournament, status=Person.Status.APPROVED, user=approver)
+    _sign_in(context, live_server, approver)
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(_url("dashboard", tournament))
+
+    card = page.locator(".dash-request").filter(has_text="Clara Jensen")
+    confirm = card.get_by_role("button", name="Confirm now", exact=True)
+    who = card.locator(".dash-request-who").bounding_box()
+    box = confirm.bounding_box()
+    # Beside the name on a wide screen; a phone may wrap it under the name.
+    if width > 760:
+        assert box["y"] < who["y"] + who["height"] and who["y"] < box["y"] + box["height"]
+    confirm.click()
+    dialog = page.get_by_role("dialog", name="Accept Clara Jensen")
+    open_picklist(dialog, 'input[name="roles"]')
+    expect(dialog.get_by_label("Rescue judge", exact=True)).to_be_checked()
+    page.keyboard.press("Escape")
+    expect(dialog.locator(".form-label", has_text="Accommodation block")).to_be_visible()
 
 
 @pytest.mark.parametrize("width", [1600, 1000, 390])

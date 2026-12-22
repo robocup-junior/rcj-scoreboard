@@ -2,7 +2,8 @@
 
 Extends ``test_role_link_crawl.py`` (which proves no link leads to a refusal) with the opposite
 direction: a screen that the access matrix lets a caller open must be reachable by clicking from
-the tournament dashboard (depth 3). A screen that is only reachable by typing its URL is a
+the tournament dashboard (depth 3, then inside a linked Rescue map and its tabs).
+A screen that is only reachable by typing its URL is a
 "DB-only" feature of the navigation (DBONLY.md section d) and fails here, naming the route and
 the caller.
 
@@ -58,7 +59,9 @@ pytestmark = pytest.mark.django_db
 
 SOCCER, RESCUE = Sport.SOCCER.value, Sport.RESCUE.value
 
-_LINK = re.compile(r"""(?:href|data-href)=["']([^"'#]+)""")
+# Check course polls the saved ticks through data-tick-url (rescue_course_check.js).
+_LINK = re.compile(r"""(?:href|data-href|data-tick-url)=["']([^"'#]+)""")
+_MAP_PAGE = re.compile(r"(.*/rescue/maps/\d+/)(?:edit|check|tiles|element-types)/$")
 # Never requested while crawling (they act or download), but still counted as "linked".
 _NO_FETCH = re.compile(r"logout|/export|\.csv|/download|/print|/ics")
 _DEPTH = 3
@@ -111,6 +114,11 @@ UNLINKED: dict[str, str] = {
     "portal:answer_file": (
         "file download: linked from the team's document page per uploaded file "
         "(templates/portal/document.html; user OK 2026-11-13)"
+    ),
+    "tournament:artwork_file": (
+        "file download: linked once artwork is uploaded, from the Badges page per badge kind "
+        "(templates/badges/setup.html) and the standings export's saved sheet "
+        "(templates/standings_pdf/export.html)"
     ),
     "portal:cabinet_file": (
         "file download: linked from the team's Files page per file (templates/portal/files.html)"
@@ -333,23 +341,10 @@ UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
 _WITHOUT_APPLICATION = (
     "host-private",
     "host-public",
-    "onstage.committee-private",
-    "onstage.judge-private",
-    "onstage.reviewer-private",
     "region_admin-private",
     "region_admin-public",
-    "rescue.committee-private",
-    "rescue.inspector-private",
-    "rescue.interviewer-private",
-    "rescue.judge-private",
-    "rescue.reviewer-private",
     "reviewer_row-private",
     "reviewer_row-public",
-    "scorer-private",
-    "soccer.committee-private",
-    "soccer.inspector-private",
-    "soccer.interviewer-private",
-    "soccer.reviewer-private",
     "superuser-private",
     "superuser-public",
 )
@@ -501,16 +496,12 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             "region_admin-public",
             "rescue.committee-private",
             "rescue.committee-public",
-            "scorer-private",
-            "scorer-public",
-            "soccer.committee-private",
-            "soccer.committee-public",
             "superuser-private",
             "superuser-public",
         ),
         "GAP-entry_withdraw",
         "",
-        "Soccer's fixtures page links it only from the row of an active entry (Withdraw pop-up); the Rescue list page that links this page has no link itself (NEW-WITHDRAW)",
+        "Rescue stage team list: reached from the list page, which no Rescue page links",
     ),
     "tournament:person_edit": (
         (
@@ -597,7 +588,11 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             " in the sidebar, which shows only to someone with an application; these callers"
             " hold a role and never applied",
         )
-        for name in ("tournament:volunteer_checklist", "tournament:volunteer_ask")
+        for name in (
+            "tournament:volunteer_checklist",
+            "tournament:volunteer_ask",
+            "tournament:volunteer_accommodation",
+        )
     },
 }
 
@@ -614,21 +609,32 @@ def reach_world(public: bool):
 
     * (the stages sit in this order: Bracket, Group, the stage Group feeds, Swiss)
     * a Swiss stage with round 1 generated (so its team list is locked) and reported, rounds
-      left: the fixtures page offers "Next round" and "Unlock the team list", and the to-do list
-      offers "Generate round 2" (``stage_next_round``, ``stage_next_round_confirm``,
-      ``stage_unfreeze``);
+      left: the fixtures page offers "Next round" and "Delete all matches of this stage", and
+      the to-do list offers "Generate round 2" (``stage_next_round``,
+      ``stage_next_round_confirm``, ``stage_unfreeze``);
     * a finished round-robin stage that a later stage takes teams from: the League page's
       "Advance to ..." button (``advance_preview``);
     * an empty single-elimination stage: "Plan the bracket ahead" (``stage_plan_fixtures_confirm``);
     * a message sent today: the "View" button of the outgoing list (``mail_detail``);
     * a soccer document edited after it was made from its template (``documents:reset``);
-    * a rubric on each handed-in document, so My reviews lists the teams (``documents:review_team``).
+    * a rubric on each handed-in document, so My reviews lists the teams (``documents:review_team``);
+    * accommodation on: the volunteer links show "Accommodation" (``volunteer_accommodation``).
     """
     from django.utils import timezone
 
+    from core.models import BadgeKind
     from core.tests.factories import OutboundEmailFactory
+    from rescue.maps.tile_library.stage_tiles import stage_label
 
     world = build_world(public)
+    # Badge setup offers Delete only for a custom kind that no badge uses.
+    BadgeKind.objects.create(tournament=world.tournament, key="guest", name="Guest")
+    # The Tile set tab starts filtered to the label the stage loaded.
+    if label := stage_label(world.stage_tile.stage):
+        world.stage_tile.labels = [label]
+        world.stage_tile.save(update_fields=["labels"])
+    world.tournament.accommodation_enabled = True
+    world.tournament.save(update_fields=["accommodation_enabled"])
     league = world.league[SOCCER]
     # A document edited after it was made from its template: the hub's "Update from template".
     changed = world.item[SOCCER]
@@ -711,7 +717,10 @@ def _crawl(client, world, sports_by_abbrev):
         response = send(client, "get", path)  # closes file streams, rolls back
         if depth == 0 and (key := _key(path, sports_by_abbrev)):
             linked.add(key)  # the dashboard is where everyone starts
-        if depth >= _DEPTH or response.status_code != 200:
+        # The third click opens a map editor or Check course. Follow the builder tabs
+        # and their actions within that map, without extending the dashboard crawl.
+        map_page = _MAP_PAGE.fullmatch(path) if depth >= _DEPTH else None
+        if response.status_code != 200 or (depth >= _DEPTH and not map_page):
             continue
         if not response.get("Content-Type", "").startswith("text/html"):
             continue
@@ -723,9 +732,12 @@ def _crawl(client, world, sports_by_abbrev):
                 href = urlsplit(path).path + href
             parts = urlsplit(href)
             target = parts.path
+            if map_page and not target.startswith(map_page[1]):
+                continue
             # The sport tools of the sidebar open a page through ``?sport=``: that is a
             # different screen (the Cabinet's "All <sport> teams" card), so it is followed.
-            keep_query = "sport=" in parts.query or "earlier=1" in parts.query
+            # So is Everyone's On site layout (``?view=onsite``), which links its own pages.
+            keep_query = any(q in parts.query for q in ("sport=", "earlier=1", "view=onsite"))
             fetch = f"{target}?{parts.query}" if keep_query else target
             # "Home" is in everyone's sidebar; the tournament pages it lists (an assigned
             # referee's own matches) are two clicks from the dashboard.
@@ -738,6 +750,8 @@ def _crawl(client, world, sports_by_abbrev):
                 continue
             if key := _key(target, sports_by_abbrev):
                 linked.add(key)
+            if map_page and (depth > _DEPTH or not _MAP_PAGE.fullmatch(target)):
+                continue
             if fetch in seen or _NO_FETCH.search(target):
                 continue
             seen.add(fetch)
