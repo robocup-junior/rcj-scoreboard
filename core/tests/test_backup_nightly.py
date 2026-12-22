@@ -1,5 +1,6 @@
 """Backup policy and error paths. scripts/check-backup.sh exercises PostgreSQL in CI."""
 
+import fnmatch
 import os
 import re
 import subprocess
@@ -295,6 +296,17 @@ def test_offsite_media_uses_same_crypt_remote_and_separate_history(copy_backups)
     assert re.fullmatch(
         r"sync uploads private:media --backup-dir private:media-versions/\d{8}T\d{6}Z", media
     )
+
+
+@pytest.mark.parametrize("kind", ["daily", "hourly", "live", "manual"])
+def test_offsite_copies_every_kind_of_dump(copy_backups, kind):
+    name = f"rcj-{kind}-20270303T150000.000000Z.dump"
+    result = copy_backups(recent=name)
+    assert result.returncode == 0, result.stderr
+    # rclone's filter: one brace group of kinds, then a glob; check the dump falls inside it.
+    pattern = re.search(r"--include /(\S+)", result.stdout.splitlines()[0])[1]
+    prefix, kinds, rest = re.fullmatch(r"(.*)\{(.*)\}(.*)", pattern).groups()
+    assert any(fnmatch.fnmatchcase(name, prefix + k + rest) for k in kinds.split(","))
 
 
 def test_offsite_rejects_plain_remote_before_either_transfer(copy_backups):
