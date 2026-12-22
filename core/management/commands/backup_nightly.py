@@ -108,13 +108,19 @@ def snapshot_media(media_root: Path, target: Path) -> None:
             for name in files:
                 source, copy = Path(folder, name), partial / relative / name
                 old = previous / relative / name if previous else None
-                if old and _unchanged(old, source.stat()):
-                    os.link(old, copy)
-                else:
+                if not (old and _unchanged(old, source.stat()) and _linked(old, copy)):
                     shutil.copy2(source, copy)
         partial.rename(target)
     finally:
         shutil.rmtree(partial, ignore_errors=True)
+
+
+def _linked(old: Path, copy: Path) -> bool:
+    try:
+        os.link(old, copy)
+    except FileNotFoundError:  # a backup running beside this one rotated the snapshot away
+        return False
+    return True
 
 
 def _raise(exc):

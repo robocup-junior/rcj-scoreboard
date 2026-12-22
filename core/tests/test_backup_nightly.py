@@ -204,6 +204,25 @@ def test_a_media_snapshot_shares_unchanged_files_with_the_one_before(tmp_path):
     assert not (first / "badges/1/added.png").exists()
 
 
+def test_a_media_snapshot_copies_what_a_backup_beside_it_rotated_away(tmp_path, monkeypatch):
+    media = tmp_path / "media"
+    media.mkdir()
+    (media / "kept.png").write_bytes(b"kept")
+    first = tmp_path / "rcj-live-20270301T100000.000000Z.media"
+    backup_nightly.snapshot_media(media, first)
+    unchanged = backup_nightly._unchanged
+
+    def rotated_after_the_check(old, stat):
+        found = unchanged(old, stat)
+        shutil.rmtree(first)  # the other run's rotation, between the check and the link
+        return found
+
+    monkeypatch.setattr(backup_nightly, "_unchanged", rotated_after_the_check)
+    second = tmp_path / "rcj-manual-20270301T110000.000000Z.media"
+    backup_nightly.snapshot_media(media, second)
+    assert (second / "kept.png").read_bytes() == b"kept"
+
+
 def test_a_media_snapshot_expires_with_its_dump(tmp_path, postgres_dump, monkeypatch, settings):
     (Path(settings.MEDIA_ROOT) / "kept.png").write_bytes(b"kept")
     old = "rcj-hourly-20250315T030000.000000Z"
