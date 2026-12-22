@@ -3,6 +3,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import League
+from core.roles import Cap
 from core.tests.factories import (
     LeagueFactory,
     StageEntryFactory,
@@ -299,3 +300,74 @@ def test_knockout_without_results_keeps_the_empty_state(linked, public_tournamen
     html = body(linked, _played_final(public_tournament, finish=False))
     assert "No results recorded yet" in html
     assert "Final ranking" not in html and "Ranking so far" not in html
+
+
+def _public_pages(client, league):
+    """The full standings page and the league page's standings panel, as ``client`` sees them."""
+    full = client.get(leaf_url(league)).content.decode()
+    page = reverse(
+        "tournament:league_detail",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
+    )
+    panel = client.get(page).content.decode().split('id="league-standings"')[1]
+    return full, panel
+
+
+def test_public_pages_hide_a_knockout_ranking_until_published(client, public_tournament):
+    """S08b: until the final ranking is published, the public sees no knockout places."""
+    stage = _played_final(public_tournament)
+    for html in _public_pages(client, stage.league):
+        assert "Won the final" not in html and "Ranking so far" not in html
+        assert "The ranking shows here once it is published." in html
+
+
+def test_teams_and_referees_do_not_see_an_unpublished_knockout_ranking(linked, public_tournament):
+    html = body(linked, _played_final(public_tournament))
+    assert "Won the final" not in html
+    assert "The ranking shows here once it is published." in html
+
+
+def test_public_pages_show_a_knockout_ranking_once_published(client, public_tournament):
+    stage = _played_final(public_tournament)
+    stage.league.final_ranking_published_at = timezone.now()
+    stage.league.save(update_fields=["final_ranking_published_at"])
+    for html in _public_pages(client, stage.league):
+        assert "Won the final" in html and "Final ranking" in html
+        assert "once it is published" not in html
+
+
+def test_hosts_see_an_unpublished_knockout_ranking(client_for, public_tournament):
+    stage = _played_final(public_tournament)
+    host = client_for("host")
+    for html in (body(host, stage), *_public_pages(host, stage.league)):
+        assert "Won the final" in html and "Final ranking internal" in html
+        assert "once it is published" not in html
+
+
+def test_hosts_see_an_unfinished_knockout_ranking_marked_internal(client_for, public_tournament):
+    """Before the last stage is done there is no publish button; the ranking itself says internal."""
+    from soccer.views.standings import pdf_tables
+
+    stage = _played_final(public_tournament)
+    league = stage.league
+    StageFactory(league=league, name="Extra stage", order=stage.order + 1)
+    host = client_for("host")
+    for html in (body(host, stage), _public_pages(host, league)[1]):
+        assert "Ranking so far" in html and "data-ranking-internal" in html
+        assert "Final ranking internal" not in html
+    (table,) = pdf_tables(league, stage, frozenset({Cap.SCHEDULE_EDIT}), overall=False)
+    assert table.title.endswith(" · Internal")
+
+    league.final_ranking_published_at = timezone.now()
+    league.save(update_fields=["final_ranking_published_at"])
+    for html in (body(host, stage), _public_pages(host, league)[1]):
+        assert "Ranking so far" in html and "data-ranking-internal" not in html
+    (table,) = pdf_tables(league, stage, frozenset({Cap.SCHEDULE_EDIT}), overall=False)
+    assert "Internal" not in table.title
+
+
+def test_publish_hint_says_knockout_rankings_stay_hidden(client_for, public_tournament):
+    stage = _played_final(public_tournament)
+    html = body(client_for("host"), stage)
+    assert "knockout rankings stay hidden" in html
+    assert "The public sees the live standings only" not in html

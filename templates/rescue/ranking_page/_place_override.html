@@ -1,0 +1,19 @@
+{% comment %}A place set by hand on the Rescue Ranking page (rescue.place_overrides): the "overridden" mark, the computed place and the reason, and the form that sets, changes or resets it. Expects row (with its override_token, see place_overrides.with_tokens), league, tournament and, for a run stage's ranking, stage.{% endcomment %}
+{% if row.overridden %}
+  <span class="pill warn" data-overridden>overridden</span>
+  <div class="small text-muted" data-computed-place>Computed {{ row.computed_place|default_if_none:"&ndash;" }}. Reason: {{ row.override_reason }}</div>
+{% endif %}
+{% if not tournament.is_archived %}
+  <details class="place-override"><summary class="small">{% if row.overridden %}Change or reset{% else %}Override place{% endif %}</summary>
+    <form method="post" class="d-flex flex-wrap gap-1">{% csrf_token %}
+      <input type="hidden" name="league" value="{{ league.pk }}">
+      {% if stage %}<input type="hidden" name="stage" value="{{ stage.pk }}">{% endif %}
+      <input type="hidden" name="team" value="{{ row.team.pk }}">
+      <input type="hidden" name="token" value="{{ row.override_token }}">
+      <input type="number" name="place" min="1" max="999" required class="form-control form-control-sm" style="width:5rem" aria-label="Place of {{ row.team.name }}" value="{{ row.rank|default_if_none:'' }}">
+      <input type="text" name="reason" maxlength="200" required class="form-control form-control-sm" placeholder="Reason (required)" aria-label="Reason" value="{{ row.override_reason }}">
+      <button class="btn btn-sm" type="submit" name="action" value="set_place">Override</button>
+      {% if row.overridden %}<button class="btn btn-sm" type="submit" name="action" value="reset_place" formnovalidate>Reset to computed</button>{% endif %}
+    </form>
+  </details>
+{% endif %}

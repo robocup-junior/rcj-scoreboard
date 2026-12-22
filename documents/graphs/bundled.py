@@ -367,6 +367,10 @@ def _library() -> list[dict]:
                 "notes": (
                     "One run stage (the first counts 80%), the documents together 20%; the Technical "
                     "Challenge and the interview count 0 until given a weight."
+                    if entry.key == "rescue_simulation"
+                    else "One run stage (the first counts 80%, or 60% once a Technical Challenge "
+                    "is added, which then counts 20%), the documents together 20%; the interview "
+                    "counts 0 until given a weight."
                     if sport == "rescue"
                     else "Gameplay points (Table 1), the documents out of 13, the interview out of 5, "
                     "sportsmanship out of 3 and community out of 5."
@@ -378,6 +382,49 @@ def _library() -> list[dict]:
 
 
 LIBRARY = _library()
+
+# A league gets its graph before its stages exist. Only a bundled graph whose weights are
+# untouched may pick up the challenge weight later, when the challenge role binds.
+_RESCUE_DEFAULTS = {
+    row["name"]: row["definition"] for row in LIBRARY if row["league_kind"].startswith("rescue_")
+}
+_RESCUE_DEFAULTS["Rescue ranking"] = {
+    **next(iter(_RESCUE_DEFAULTS.values())),
+    "name": "Rescue ranking",
+}
+
+
+def _weights_of(graph):
+    """The Weights node's settings and wiring, or None without one: what a host changes to make
+    the bundled graph weigh its parts differently. Binding parts does not change it."""
+    node = next((n for n in graph["nodes"] if n["type"] == "weighted"), None)
+    if node is None:
+        return None
+    wires = sorted(
+        (link["from"]["node"], link["from"]["port"], link["to"]["node"], link["to"]["port"])
+        for link in graph["links"]
+        if node["id"] in (link["from"]["node"], link["to"]["node"])
+    )
+    return node["settings"], wires
+
+
+def bind_challenge_weights(graph, main_stage) -> None:
+    """Give the first challenge its share of a stock Line or Maze graph whose weights and their
+    wiring nobody changed. Its parts may be bound already: the graph was stored after they were
+    made."""
+    from rescue.ranking import MEAN_DEFAULT_STAGE_TYPES
+
+    if main_stage.stage_type not in MEAN_DEFAULT_STAGE_TYPES:
+        return
+    stock = _RESCUE_DEFAULTS.get(str(graph.get("name")))
+    weights = _weights_of(graph)
+    if stock is None or weights is None or weights != _weights_of(stock):
+        return
+    for entry in weights[0]["entries"]:
+        if entry["key"] == "run_1":
+            entry["weight"] = "60"
+        elif entry["key"] == "challenge_1":
+            entry["weight"] = "20"
 
 
 def empty_graph(name: str) -> dict:

@@ -290,6 +290,12 @@ def test_part_status_says_counts_weight_zero_or_missing_and_names_the_node(rescu
     )
     StageFactory(league=rescue, league_app="rescue", stage_type="maze", name="Second", order=6)
     graph = overall.graph_of(rescue)
+    weights = next(n for n in graph["nodes"] if n["type"] == "weighted")
+    for entry in weights["settings"]["entries"]:
+        if entry["key"] == "challenge_1":
+            entry["weight"] = "0"
+        elif entry["key"] == "run_1":
+            entry["weight"] = "80"
     main, _challenge, _second = parts_of(rescue)
     rows = {label: (status, node) for label, status, node in overall.part_status(rescue, graph)}
     assert rows["Main"][0] == "counts"

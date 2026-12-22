@@ -4,7 +4,9 @@
 Nothing is public by default. Stage rankings (ranks, sums of best runs) are never public; the
 public gets, per stage with a published round, a table of team x published round with the counting
 run's score, and the league's Overall ranking after the committee publishes it
-(``League.final_ranking_published_at``, the same switch soccer uses for its final ranking).
+(``League.final_ranking_published_at``, the same switch soccer uses for its final ranking), with
+the computed places: the places set by hand (``rescue.place_overrides``) stay with the staff until
+publishing them is built.
 """
 
 from dataclasses import dataclass

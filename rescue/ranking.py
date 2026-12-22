@@ -13,6 +13,9 @@ set on the Ranking page's Runs tab):
 - ``mean``: the mean of the best N runs' scores, each normalized against the best run of its
   normalization group (0 to 1).
 
+A stage without saved settings counts as ``default_config`` says: Line and Maze (and their
+Entry leagues) the mean of the best 7, Simulation the sum of the best 20.
+
 A team's runs of one round count once: its best or its last run of the round, as the league's
 ``RescuePublishing.rerun_rule`` says (runs without a round all count).
 
@@ -28,9 +31,28 @@ run's aggregate ``score``/``time_seconds``; the judge event log
 from dataclasses import dataclass, field
 from decimal import Decimal
 
+from rescue.constants import RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE
 from rescue.models import RescuePublishing, RescueRankingConfig, RescueRun
 
-DEFAULT_BEST_N = 20
+#: The stage types (Line, Line Entry, Maze, Maze Entry) whose runs count, by default, as the
+#: mean of the normalized best ``MEAN_BEST_N``: the rules' ranking. Simulation keeps the model
+#: defaults (the sum of the best 20) until the Rescue people give its values.
+MEAN_DEFAULT_STAGE_TYPES = frozenset({RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE})
+MEAN_BEST_N = 7
+
+
+def default_config(stage) -> RescueRankingConfig:
+    """An unsaved config holding how ``stage`` counts its runs without saved settings."""
+    if stage.stage_type in MEAN_DEFAULT_STAGE_TYPES:
+        return RescueRankingConfig(
+            stage=stage, count_mode=RescueRankingConfig.Counting.MEAN, best_n=MEAN_BEST_N
+        )
+    return RescueRankingConfig(stage=stage)
+
+
+def ranking_config(stage) -> RescueRankingConfig:
+    """``stage``'s saved config, else its unsaved ``default_config``."""
+    return RescueRankingConfig.objects.filter(stage=stage).first() or default_config(stage)
 
 
 @dataclass
@@ -48,6 +70,11 @@ class RankingRow:
     final_score: Decimal = Decimal(0)
     total_time_seconds: int = 0
     rank: int = 0
+    #: An organizer set ``rank`` by hand (``rescue.place_overrides``): ``computed_place`` is the
+    #: computed one, ``override_reason`` why.
+    overridden: bool = False
+    computed_place: int | None = None
+    override_reason: str = ""
 
 
 def effective_score(run):
@@ -106,10 +133,11 @@ def compute_ranking(stage, *, config=None):
     ``rows`` is the final per-team ranking, best-first, each with ``rank``
     set. Each row's ``games`` list is sorted best-first with ``.used``
     marking the best-N games that count toward ``final_score`` -- mirrors
-    the source's ``used`` flag on each game row.
+    the source's ``used`` flag on each game row. Without ``config`` the
+    stage counts as ``default_config`` says.
     """
-    count_mode = config.count_mode if config else RescueRankingConfig.Counting.SUM
-    best_n = config.best_n if config else DEFAULT_BEST_N
+    config = config or default_config(stage)
+    count_mode, best_n = config.count_mode, config.best_n
     normalized = count_mode == RescueRankingConfig.Counting.MEAN
 
     runs = counting_runs(

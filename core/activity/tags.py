@@ -359,6 +359,7 @@ TAGS: dict[str, Tags] = {
     ),
     "rescue.RescuePublishing": Tags(SETUP, leagues=("league_id",)),
     "rescue.RescuePublishedRound": Tags(SETUP, leagues=("stage__league_id",)),
+    "rescue.RescueOverallOverride": Tags(GAMEPLAY, leagues=("league_id",), teams=("team_id",)),
     "soccer.AwardScore": Tags(SETUP, leagues=("team__league_id",), teams=("team_id",)),
     "documents.Document": Tags(SETUP, leagues=("league_id",)),
     "documents.Submission": Tags(SETUP, leagues=("team__league_id",), teams=("team_id",)),

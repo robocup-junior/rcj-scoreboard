@@ -10,7 +10,7 @@
       <tbody>
         {% for row in rows %}
           <tr>
-            <td>{{ row.rank }}</td>
+            <td>{{ row.rank }}{% if row.overridden %} <span class="pill warn" data-overridden title="An organizer set this place by hand">overridden</span> <span class="muted small" data-computed-place>computed {{ row.computed_place }}</span>{% if row.override_reason %} <span class="muted small" data-override-reason>&middot; {{ row.override_reason }}</span>{% endif %}{% endif %}</td>
             <td>{{ row.team.name }}</td>
             <td>{{ row.final_score|floatformat:2 }}</td>
             <td>{{ row.total_time_seconds }}s</td>
