@@ -8,7 +8,7 @@ import pytest
 from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
-from documents.graphs import overall
+from documents.graphs import library, overall
 from documents.models import RankingSettings
 from documents.tests.scoring_helpers import _scored_document, fit_graph
 from rescue.constants import (
@@ -156,6 +156,21 @@ def test_binding_a_new_challenge_preserves_custom_graph_weights():
         entry["weight"] = {"run_1": "70", "documents": "30"}.get(entry["key"], "0")
     graph.save()
     assert _weights(league) == {"run_1": 70, "documents": 30}
+
+
+def test_a_stock_graph_stored_before_the_challenge_exists_gives_it_20_once_added():
+    league, *_ = _league(challenge=False)
+    library.update_from_library(league)
+    stored = RankingSettings.objects.get(league=league).scoring_graph.definition
+    assert "run#1" not in str(stored)
+    StageFactory(
+        league=league,
+        name="Technical Challenge",
+        league_app="rescue",
+        stage_type="technical_challenge",
+        order=2,
+    )
+    assert _weights(league) == {"run_1": 60, "challenge_1": 20, "documents": 20}
 
 
 def test_the_runs_tab_shows_the_default_counting_of_an_unsaved_stage(client):

@@ -367,6 +367,10 @@ def _library() -> list[dict]:
                 "notes": (
                     "One run stage (the first counts 80%), the documents together 20%; the Technical "
                     "Challenge and the interview count 0 until given a weight."
+                    if entry.key == "rescue_simulation"
+                    else "One run stage (the first counts 80%, or 60% once a Technical Challenge "
+                    "is added, which then counts 20%), the documents together 20%; the interview "
+                    "counts 0 until given a weight."
                     if sport == "rescue"
                     else "Gameplay points (Table 1), the documents out of 13, the interview out of 5, "
                     "sportsmanship out of 3 and community out of 5."
@@ -380,7 +384,7 @@ def _library() -> list[dict]:
 LIBRARY = _library()
 
 # A league gets its graph before its stages exist. Only an untouched bundled graph
-# may pick up the challenge weight later, when the two stage roles bind.
+# may pick up the challenge weight later, when the challenge role binds.
 _RESCUE_DEFAULTS = {
     row["name"]: row["definition"] for row in LIBRARY if row["league_kind"].startswith("rescue_")
 }
@@ -390,13 +394,23 @@ _RESCUE_DEFAULTS["Rescue ranking"] = {
 }
 
 
-def bind_challenge_weights(graph, main_stage) -> None:
-    """Give the first challenge its share of a stock Line or Maze graph."""
+def bind_challenge_weights(graph, main_stage, main_key) -> None:
+    """Give the first challenge its share of a stock Line or Maze graph. The graph may already
+    name the main stage (``main_key``) instead of ``run#1``: it was stored after that stage bound."""
     from rescue.ranking import MEAN_DEFAULT_STAGE_TYPES
 
     if main_stage.stage_type not in MEAN_DEFAULT_STAGE_TYPES:
         return
-    if graph != _RESCUE_DEFAULTS.get(str(graph.get("name"))):
+    unbound = {
+        **graph,
+        "nodes": [
+            {**n, "settings": {**n["settings"], "part": "run#1"}}
+            if n["settings"].get("part") == main_key
+            else n
+            for n in graph["nodes"]
+        ],
+    }
+    if unbound != _RESCUE_DEFAULTS.get(str(graph.get("name"))):
         return
     weights = next(n for n in graph["nodes"] if n["type"] == "weighted")
     for entry in weights["settings"]["entries"]:
