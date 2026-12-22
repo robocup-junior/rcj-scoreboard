@@ -219,9 +219,11 @@ PUBLIC_PAGES = frozenset(
         "tournament:league_detail",
         "tournament:venue_screen",
         "tournament:saved_screen",
+        "tournament:show_display",  # the Displays card's Show
         "tournament:public_calendar",  # the read-only calendar's items (core.calendar.public)
         "tournament:team_schedule",  # Find your team
         "tournament:team_follow",  # the team schedule's Follow form
+        "tournament:contact",  # the contact form (core.enquiries)
         "soccer:landing",
         "rescue:landing",
         "onstage:landing",
@@ -282,9 +284,12 @@ class RoleRequiredMixin(TournamentScopedMixin):
     through here (or ``PublicOrMemberMixin`` / the ``documents.portal.TeamPortalMixin``), so an
     archived tournament refuses it after the role check (outsiders still get
     404/403). A write that finds the archive only on its locked tournament row
-    answers the same 423 (``refusing_late_archive``). Only two kinds of view may set
-    ``allow_when_archived``: one whose POST writes nothing, and ``TournamentArchiveView``,
-    whose POST is the archive toggle itself (it must be able to unarchive).
+    answers the same 423 (``refusing_late_archive``). Only four kinds of view may set
+    ``allow_when_archived``: one whose POST writes nothing, ``TournamentArchiveView``,
+    whose POST is the archive toggle itself (it must be able to unarchive),
+    ``TournamentArchiveDeleteKeptView``, whose POST deletes what an archive kept while
+    deleting personal data was switched off, and ``VolunteerDataView``, whose POST only
+    withdraws a consent answer there.
     """
 
     required_role = ""
@@ -312,6 +317,27 @@ class RoleRequiredMixin(TournamentScopedMixin):
 class LoginRequiredVisibleMixin(RoleRequiredMixin):
     def has_required_role(self, user, tournament) -> bool:
         return True
+
+
+class OwnRecordVisibleMixin(LoginRequiredVisibleMixin):
+    """Whoever has a volunteer record at the tournament opens the page, whatever the tournament's
+    visibility: a rejected applicant of a private tournament keeps their way to their own data."""
+
+    def ensure_visible(self, request):
+        user = request.user
+        slug = self.kwargs.get("slug")
+        if user.is_authenticated and user.person_records.filter(tournament__slug=slug).exists():
+            return
+        super().ensure_visible(request)
+
+    def get_context_data(self, **kwargs):
+        # The tournament's other pages stay closed to a record holder who cannot see it, so the
+        # page links them (checklist, contact form) only when ``sees_tournament``.
+        ctx = super().get_context_data(**kwargs)
+        ctx["sees_tournament"] = (
+            tournaments_visible_to(self.request.user).filter(pk=self.tournament.pk).exists()
+        )
+        return ctx
 
 
 class CapabilityRequiredMixin(RoleRequiredMixin):

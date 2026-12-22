@@ -82,8 +82,7 @@ def test_scheduled_start_renders_in_tournament_timezone(scorer_client, tournamen
     with unlogged_writes("test data: a scheduled start"):
         Match.objects.filter(pk=match.pk).update(**fields)
     content = scorer_client.get(_url(match)).content
-    assert b"Scheduled: 2026-06-28 08:30" in content
-    assert b"2026-06-27 23:30" not in content
+    assert b"Scheduled: Sun 28 Jun 08:30 JST" in content
 
 
 def test_get_completed_match_shows_per_team_confirmation(scorer_client, scorer, match):
@@ -330,6 +329,34 @@ def test_resubmit_at_current_version_saves(scorer_client, scorer, match, resolut
     assert match.version == 2
 
 
+def test_a_save_that_loses_the_race_offers_the_current_version(scorer_client, scorer, match):
+    """The page was current when validated, but another write landed before the UPDATE."""
+    from soccer.views import match_edit
+
+    real = match_edit.commit_match_result_cas
+
+    def race(**kwargs):
+        _write_elsewhere(match, scorer)
+        return real(**kwargs)
+
+    with patch.object(match_edit, "commit_match_result_cas", race):
+        lost = _post(scorer_client, match, home_goals="9", away_goals="0", comment="mine")
+    assert lost.status_code == 409
+    version = lost.context["form"]["version"].value()
+    assert version == "1"
+    response = _post(
+        scorer_client,
+        match,
+        version=version,
+        home_goals="9",
+        away_goals="0",
+        resolution="keep_mine",
+    )
+    assert response.status_code == 302
+    match.refresh_from_db()
+    assert (match.home_goals, match.version) == (9, 2)
+
+
 def test_use_theirs_writes_nothing(scorer_client, scorer, match):
     _write_elsewhere(match, scorer)
     match.refresh_from_db()
@@ -399,22 +426,6 @@ def test_stale_submit_to_now_cancelled_match_is_a_conflict(scorer_client, match)
     assert b"cancelled" in response.content.lower()
 
 
-@pytest.mark.parametrize("version", ["not-a-number", ""])
-def test_unusable_version_is_a_form_error_not_a_conflict(scorer_client, match, version):
-    response = _post(scorer_client, match, version=version)
-    assert response.status_code == 400
-    match.refresh_from_db()
-    assert match.status == Match.Status.SCHEDULED
-    assert match.version == 0
-
-
-def test_unusable_version_on_terminal_match_redirects(scorer_client, match):
-    _cancel_elsewhere(match)
-    response = _post(scorer_client, match, version="not-a-number")
-    assert response.status_code == 302
-    assert response["Location"] == _dashboard(match)
-
-
 @pytest.mark.parametrize("resolution", ["manual", "keep_mine", "use_theirs"])
 def test_terminal_match_is_never_written(scorer_client, match, resolution):
     # A forged keep_mine must not bump the version through cancelled->cancelled.
@@ -458,7 +469,6 @@ def test_the_conflict_page_carries_the_device_time_through_keep_mine(scorer_clie
     assert stale.status_code == 409
     page = stale.content.decode()
     assert 'name="my_device_submitted_at" value="2026-11-03T12:05:09+00:00"' in page
-    assert 'name="device_submitted_at" value=""' in page
     match.refresh_from_db()
     assert match.device_submitted_at is None  # the lost entry stored nothing
     # "Keep mine" posts the page's form: the first press's clock, not a new one.
@@ -477,25 +487,6 @@ def test_the_conflict_page_carries_the_device_time_through_keep_mine(scorer_clie
         6,
         "2026-11-03T12:05:09+00:00",
     )
-
-
-def test_conflict_merge_stores_the_merge_saves_own_device_time(scorer_client, scorer, match):
-    _write_elsewhere(match, scorer)
-    stale = _post(scorer_client, match, home_goals="6", away_goals="3")
-    assert stale.status_code == 409
-    response = _post(
-        scorer_client,
-        match,
-        home_goals="5",
-        away_goals="3",
-        resolution="manual",
-        version=Match.objects.get(pk=match.pk).version,
-        my_device_submitted_at="2026-11-03T12:05:09+00:00",
-        device_submitted_at="2026-11-03T12:09:00+00:00",
-    )
-    assert response.status_code == 302
-    match.refresh_from_db()
-    assert match.device_submitted_at.isoformat() == "2026-11-03T12:09:00+00:00"
 
 
 def test_conflict_use_theirs_keeps_their_device_time(scorer_client, scorer, match):
@@ -517,7 +508,7 @@ def test_conflict_use_theirs_keeps_their_device_time(scorer_client, scorer, matc
 def test_the_conflict_page_drops_a_bad_device_time(scorer_client, scorer, match):
     _write_elsewhere(match, scorer)
     page = _post(scorer_client, match, device_submitted_at="junk").content.decode()
-    assert 'name="device_submitted_at" value=""' in page
+    assert 'name="my_device_submitted_at" value=""' in page
 
 
 def test_form_ignores_a_bad_device_time(scorer_client, scorer, match):
@@ -535,7 +526,8 @@ def test_conflict_page_shows_and_keeps_my_awarded_points(scorer_client, scorer, 
     )
     assert stale.status_code == 409
     page = stale.content.decode()
-    assert re.search(r'name="home_points"[^>]*value="5"', page)
+    # Only the two buttons: my entry travels in hidden fields, not an editable form.
+    assert re.search(r'type="hidden" name="home_points" value="5"', page)
     assert "Home points</th><td>5</td>" in page
     assert "Away points</th><td>2</td>" in page
     assert not re.search(r'name="home_points"[^>]*value="7"', page)

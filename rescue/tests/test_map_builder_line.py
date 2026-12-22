@@ -16,13 +16,15 @@ from rescue.maps import format as map_format
 from rescue.maps import line_placement, line_route
 from rescue.maps import model as map_model
 from rescue.maps.checks import check_line
-from rescue.maps.tile_library import palette, sets
+from rescue.maps.tile_library import palette, sets, stage_tiles
 from rescue.models import RescueMap, RescueTileDesign
 from rescue.tests.factories import RescueMapFactory
 from rescue.tests.line_map_helpers import (
     ZONE_MARKS,
     ZONE_ROWS,
     ZONE_WALLS,
+    design,
+    drawn,
     library_designs,
     line_doc,
     without_input,
@@ -57,24 +59,12 @@ def line_page(client, tournament, doc=None, stage=None, **map_fields):
 def test_a_library_design_becomes_a_palette_design_with_the_documents_sides():
     design = RescueTileDesign.objects.create(
         name="Corner",
-        kind=RescueTileDesign.Kind.PICTURE,
-        image="tile-3.png",
-        paths={"left": "bottom", "bottom": "left"},
+        kind=RescueTileDesign.Kind.DRAWING,
+        shapes=drawn({"west": "south", "south": "west"}),
     )
-    assert palette.entry(design) | {"id": "x"} == {
-        "id": "x",
-        "name": "Corner",
-        "kind": "picture",
-        "role": "normal",
-        "image": "tile-3.png",
-        "shapes": [],
-        "edges": [{"side": "south", "at": 150}, {"side": "west", "at": 150}],
-        "links": [],
-        "svg": "",
-        "paths": {"west": "south", "south": "west"},
-        "tagged": True,
-        "library": True,
-    }
+    shown = palette.entry(design)
+    assert shown["edges"] == [{"side": "south", "at": 150}, {"side": "west", "at": 150}]
+    assert shown["paths"] == {"west": "south", "south": "west"}
 
 
 def test_a_drawn_design_brings_its_picture_and_the_paths_worked_out_from_its_strokes():
@@ -85,7 +75,7 @@ def test_a_drawn_design_brings_its_picture_and_the_paths_worked_out_from_its_str
         links=[{"input": "in_gap", "count": 1}],
     )
     shown = palette.entry(design)
-    assert shown["svg"].startswith("<svg") and shown["image"] == ""
+    assert shown["svg"].startswith("<svg")
     assert shown["paths"] == {"east": "west", "west": "east"}  # connections.design_paths
     assert shown["links"] == [{"input": "in_gap", "count": 1}]
 
@@ -115,44 +105,73 @@ def test_a_placed_drawn_design_is_embedded_with_its_strokes_and_paths_and_the_fi
     ]
 
 
-def test_the_palette_marks_the_designs_tagged_for_the_stages_rule_set(host_client, tournament):
+def test_the_palette_offers_the_stages_own_tiles_and_its_filter_starts_on_their_label(
+    host_client, tournament
+):
     stage = _run_stage(tournament)
     mine = library_designs(stage)
-    other = RescueTileDesign.objects.create(
-        name="Untagged", kind=RescueTileDesign.Kind.PICTURE, image="tile-0.png"
+    elsewhere = RescueTileDesign.objects.create(
+        name="Library only",
+        kind=RescueTileDesign.Kind.DRAWING,
+        shapes=DRAWN["strokes"],
+        labels=["Other"],
     )
     resp = line_page(host_client, tournament, stage=stage)[3]
     env = resp.context["builder_environment"]
-    tagged = {d["name"]: d["tagged"] for d in env["palette"].values()}
-    assert tagged[other.name] is False
-    assert all(tagged[d.name] for d in mine.values())
-    assert [value for value, _label in resp.context["tile_set_choices"]] == ["all", "tagged"]
-    assert env["tileSet"] == "tagged"
+    offered = {d["name"] for d in env["palette"].values()}
+    assert {d.name for d in mine.values()} <= offered and elsewhere.name not in offered
+    label = stage_tiles.stage_label(stage)
+    assert label and env["tileLabels"] == resp.context["tile_labels"] == [label]
+    assert resp.context["tile_label_choices"] == [(label, label)]
+    own = {d.name for d in mine.values()}
+    assert all(d["labels"] == [label] for d in env["palette"].values() if d["name"] in own)
     assert ("Line common", "Line common") in resp.context["palette_group_choices"]
 
 
+def test_a_map_embedding_a_library_tile_finds_the_stages_copy_under_the_same_id(
+    host_client, tournament
+):
+    stage = _run_stage(tournament)
+    site = RescueTileDesign.objects.create(
+        name="Corner",
+        kind=RescueTileDesign.Kind.DRAWING,
+        shapes=drawn({"west": "south", "south": "west"}),
+        labels=["L"],
+    )
+    stage_tiles.load(stage, "L")
+    copy = RescueTileDesign.objects.get(stage=stage)
+    assert copy.source == site and palette.key_of(copy) == palette.key_of(site) == f"lib-{site.pk}"
+    doc = line_doc(["h* h"], extra_designs={palette.key_of(site): {"name": "Corner"}})
+    env = line_page(host_client, tournament, doc, stage=stage)[3].context["builder_environment"]
+    assert [d["name"] for d in env["palette"].values()].count("Corner") == 1
+    key = palette.key_of(site)
+    copy.source = None  # what deleting the library tile does to the copy
+    copy.save()
+    assert palette.key_of(copy) == key  # the id the maps embed stays
+    env = line_page(host_client, tournament, doc, stage=stage)[3].context["builder_environment"]
+    assert [d["name"] for d in env["palette"].values()].count("Corner") == 1
+
+
+def test_the_label_filter_lists_the_stages_label_when_none_of_its_tiles_carry_it(
+    host_client, tournament
+):
+    stage = _run_stage(tournament)
+    label = stage_tiles.stage_label(stage)
+    stage_tiles.rows(stage).update(labels=["Other"])
+    resp = line_page(host_client, tournament, stage=stage)[3]
+    assert resp.context["tile_labels"] == [label]
+    assert (label, label) in resp.context["tile_label_choices"]
+
+
 def test_a_design_the_map_carries_that_the_library_lacks_is_still_offered(host_client, tournament):
-    doc = line_doc(["h* h"], extra_designs={"h": {"paths": {"west": "east", "east": "west"}}})
+    doc = line_doc(["h* h"])
     env = line_page(host_client, tournament, doc)[3].context["builder_environment"]
     carried = env["palette"]["h"]
-    assert (carried["tagged"], carried["paths"]) == (False, {"east": "west", "west": "east"})
+    assert (carried["labels"], carried["paths"]) == ([], {"east": "west", "west": "east"})
     assert carried["routes"]  # the ways through the tile, which the browser walks
 
 
-@pytest.mark.parametrize(
-    ("rule_set", "chosen", "expected"),
-    [(None, "tagged", "all"), (object(), "", "tagged"), (object(), "all", "all")],
-    ids=[
-        "no rule set: everything is usable",
-        "default inside a tournament",
-        "the map's own choice",
-    ],
-)
-def test_the_chosen_tile_set(rule_set, chosen, expected):
-    assert palette.chosen({"tile_set": {"id": chosen}}, rule_set) == expected
-
-
-def test_a_rule_set_without_a_gap_input_clears_the_gap_with_the_note_and_public_mode_keeps_it(
+def test_a_rule_set_without_a_gap_input_makes_the_gap_link_none_and_the_tile_asks_to_be_relinked(
     host_client, tournament
 ):
     stage = _run_stage(tournament)
@@ -161,14 +180,16 @@ def test_a_rule_set_without_a_gap_input_clears_the_gap_with_the_note_and_public_
         "builder_environment"
     ]["notes"]
     assert notes() == {}
-    without_input(stage, "in_gap")
-    shown = notes()
     gap = RescueTileDesign.objects.get(name="Gap tile")
-    assert shown == {palette.key_of(gap): ["Gap: not available with the current rule set"]}
-    # the public builder has no rule set to check against: every attribute stays linked, no note
-    designs = [palette.entry(gap)]
-    assert palette.notes_for(designs, None) == {}
-    assert sets.link_attrs(designs[0], None).kept == [{"input": "in_gap", "count": 1}]
+    without_input(stage, "in_gap")
+    gap.refresh_from_db()
+    assert (gap.links, gap.lost_links) == ([], [{"input": "in_gap", "count": 1}])
+    assert notes() == {
+        palette.key_of(gap): ["Gap tile: no link to Gap any more; relink it on the Tile set tab"]
+    }
+    # the public builder has no rule set to check against: no note
+    assert palette.notes_for([palette.entry(gap)], None) == {}
+    assert sets.link_attrs({"links": [{"input": "in_gap", "count": 1}]}, None).kept
 
 
 def test_the_checks_name_the_tiles_of_a_design_with_an_attribute_the_rules_lack(
@@ -179,10 +200,9 @@ def test_the_checks_name_the_tiles_of_a_design_with_an_attribute_the_rules_lack(
     doc = line_doc(
         ["h* gapped"],
         extra_designs={
-            "gapped": {
-                "paths": {"west": "east", "east": "west"},
-                "links": [{"input": "in_gap", "count": 1}],
-            }
+            "gapped": design(
+                {"west": "east", "east": "west"}, links=[{"input": "in_gap", "count": 1}]
+            )
         },
     )
     resp = line_page(host_client, tournament, doc, stage=stage)[3]
@@ -305,7 +325,7 @@ def test_the_png_draws_a_drawn_design_the_tinted_zone_and_its_walls():
         ["drawn* . ."],
         {(0, 0): {"zone_entrance": "east"}},
         extra_designs={
-            "drawn": {"paths": {"west": "east", "east": "west"}, "shapes": DRAWN["strokes"]},
+            "drawn": {"shapes": DRAWN["strokes"]},
         },
     )
     doc = map_format.read({**doc, "walls": [{"x": 2, "y": 0, "z": 0, "side": "west"}]})
@@ -330,7 +350,7 @@ def test_the_png_draws_the_colours_and_areas_of_a_drawn_design():
         {"kind": "area", "colour": "#d62828", "width": 0, "points": [[0, 0], [150, 0], [150, 150]]},
         {"kind": "line", "colour": "#9ca3af", "width": 30, "points": [[0, 250], [300, 250]]},
     ]
-    doc = line_doc(["drawn*"], extra_designs={"drawn": {"paths": {}, "shapes": shapes}})
+    doc = line_doc(["drawn*"], extra_designs={"drawn": {"shapes": shapes}})
     map_ = RescueMapFactory(stage=_run_stage(), definition=doc, width=1, length=1)
     image = map_render.render_line_map_png(map_model.load(map_))
     assert image.size == (64, 64)

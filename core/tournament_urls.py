@@ -2,15 +2,21 @@
 
 from django.urls import include, path
 
+from core.enquiries import public_views as enquiry_public_views
+from core.enquiries import views as enquiry_views
 from core.ical import views as ical_views
 from core.mail import compose_views as mail_compose_views
 from core.mail import template_views as mail_template_views
 from core.notifications import views as notification_views
 from core.standings_pdf import views as standings_pdf
 from core.views import (
+    accommodation,
     activity,
+    application_pages,
     application_retract,
+    application_settings,
     applications,
+    artwork_files,
     audience,
     badge_pdfs,
     badge_setup,
@@ -19,17 +25,22 @@ from core.views import (
     catigoal_import,
     contact_kinds,
     event_categories,
+    export,
     field_types,
     join,
     league,
     locations,
+    onsite,
     outgoing_mails,
     people,
     person_page,
     publish_popup,
+    qualifications,
     referee,
     referee_calendar,
     referee_import,
+    registration,
+    role_tabs,
     screens,
     setup_breaks,
     setup_modules,
@@ -49,6 +60,8 @@ from core.views import (
     todo,
     tournament,
     venue_screen,
+    volunteer_checklist,
+    volunteer_data,
     volunteer_form,
     volunteer_peers,
 )
@@ -223,6 +236,17 @@ people_patterns = [
     path("", people.PeopleListView.as_view(), name="people"),
     path("badges.pdf", badge_pdfs.PeopleBadgesPdfView.as_view(), name="people_badges_pdf"),
     path("new/", people.PersonCreateView.as_view(), name="person_create"),
+    path("accommodation/", accommodation.AccommodationView.as_view(), name="accommodation"),
+    path(
+        "accommodation/blocks/",
+        accommodation.AccommodationBlocksView.as_view(),
+        name="accommodation_blocks",
+    ),
+    path(
+        "<int:pk>/accommodation/",
+        accommodation.AccommodationConfirmView.as_view(),
+        name="accommodation_confirm",
+    ),
     path("<int:pk>/edit/", person_page.PersonUpdateView.as_view(), name="person_edit"),
     path(
         "<int:pk>/delete/",
@@ -256,9 +280,26 @@ people_patterns = [
         name="people_peer_roles",
     ),
     path("roles/", people.RolesView.as_view(), name="roles"),
+    path("roles/permissions/", role_tabs.RolePermissionsView.as_view(), name="role_permissions"),
     path("roles/new/", people.RoleCreateView.as_view(), name="role_create"),
     path("roles/<int:pk>/edit/", people.RoleUpdateView.as_view(), name="role_edit"),
     path("roles/<int:pk>/delete/", people.RoleDeleteView.as_view(), name="role_delete"),
+    path("qualifications/", qualifications.QualificationsView.as_view(), name="qualifications"),
+    path(
+        "qualifications/new/",
+        qualifications.QualificationCreateView.as_view(),
+        name="qualification_create",
+    ),
+    path(
+        "qualifications/<int:pk>/edit/",
+        qualifications.QualificationUpdateView.as_view(),
+        name="qualification_edit",
+    ),
+    path(
+        "qualifications/<int:pk>/delete/",
+        qualifications.QualificationDeleteView.as_view(),
+        name="qualification_delete",
+    ),
     path(
         "past-tournaments/new/",
         people.PastEventCreateView.as_view(),
@@ -280,6 +321,11 @@ people_patterns = [
         name="applications",
     ),
     path(
+        "applications/held/",
+        applications.ApplicationListView.as_view(tab="held"),
+        name="applications_held",
+    ),
+    path(
         "applications/approved/",
         applications.ApplicationListView.as_view(tab="approved"),
         name="applications_approved",
@@ -299,9 +345,73 @@ people_patterns = [
         applications.ApplicationDecideView.as_view(),
         name="application_decide",
     ),
+    path(
+        "applications/rules/",
+        application_settings.ApplicationRulesView.as_view(),
+        name="applications_rules",
+    ),
+    path(
+        "applications/response-times/",
+        application_settings.ResponseTimesView.as_view(),
+        name="applications_response_times",
+    ),
+    path(
+        "applications/groups/",
+        application_settings.ApplicationGroupsView.as_view(),
+        name="applications_groups",
+    ),
+    path(
+        "applications/notice/",
+        application_settings.ApplicationNoticeView.as_view(),
+        name="applications_notice",
+    ),
+    path(
+        "applications/notice/mail/",
+        application_settings.ApplicationNoticeMailView.as_view(),
+        name="applications_notice_mail",
+    ),
+    path(
+        "applications/drafts/",
+        application_pages.ApplicationDraftsView.as_view(),
+        name="applications_drafts",
+    ),
+    path(
+        "applications/drafts/remind/",
+        application_settings.ApplicationRemindDraftsView.as_view(),
+        name="applications_remind_drafts",
+    ),
+    path(
+        "applications/mail/",
+        application_pages.VolunteerMailLogView.as_view(),
+        name="applications_mail",
+    ),
+    path(
+        "applications/mail/<int:pk>/",
+        application_pages.VolunteerMailDetailView.as_view(),
+        name="applications_mail_detail",
+    ),
+    path(
+        "applications/<int:pk>/comment/",
+        applications.ApplicationCommentView.as_view(),
+        name="application_comment",
+    ),
+    path(
+        "applications/<int:pk>/rejection/",
+        applications.ApplicationRejectionView.as_view(),
+        name="application_rejection",
+    ),
     path("join-links/", staff.JoinLinksView.as_view(), name="join_links"),
     path("join-links/new/", staff.JoinLinkEditView.as_view(), name="join_link_new"),
     path("join-links/<int:pk>/edit/", staff.JoinLinkEditView.as_view(), name="join_link_edit"),
+    path("on-site/", onsite.OnsiteDeskView.as_view(), name="onsite"),
+    path("on-site/points/", onsite.OnsitePointsView.as_view(), name="onsite_points"),
+    path("on-site/catering/", onsite.OnsiteCateringView.as_view(), name="onsite_catering"),
+    path("registration/", registration.RegistrationView.as_view(), name="registration"),
+    path(
+        "registration/export/",
+        registration.RegistrationExportView.as_view(),
+        name="registration_export",
+    ),
     path("join-links/settings/", staff.JoinSettingsView.as_view(), name="join_link_settings"),
     path(
         "join-links/warning-done/",
@@ -328,7 +438,13 @@ urlpatterns = [
     path("setup/review/", setup_wizard.SetupOverviewView.as_view(), name="setup_review"),
     path("visibility/", tournament.TournamentVisibilityView.as_view(), name="visibility"),
     path("delete/", tournament.TournamentDeleteView.as_view(), name="delete"),
+    path("export/", export.TournamentExportView.as_view(), name="export"),
     path("archive/", tournament.TournamentArchiveView.as_view(), name="archive"),
+    path(
+        "archive/delete-kept/",
+        tournament.TournamentArchiveDeleteKeptView.as_view(),
+        name="archive_delete_kept",
+    ),
     path(
         "refresh-catigoal/",
         catigoal_import.CatigoalRefreshView.as_view(),
@@ -346,7 +462,13 @@ urlpatterns = [
     path("calendar/", calendar.CalendarView.as_view(), name="calendar"),
     path("screen/", venue_screen.VenueScreenView.as_view(), name="venue_screen"),
     path("screen/<slug:code>/", screens.SavedScreenView.as_view(), name="saved_screen"),
+    path("displays/show/", screens.ShowDisplayView.as_view(), name="show_display"),
     path("screens/", screens.ScreensView.as_view(), name="screens"),
+    path(
+        "screens/ready/public/",
+        screens.ReadyDisplayPublicView.as_view(),
+        name="screen_ready_public",
+    ),
     path("screens/new/", screens.ScreenCreateView.as_view(), name="screen_create"),
     path("screens/<int:pk>/edit/", screens.ScreenUpdateView.as_view(), name="screen_edit"),
     path("screens/<int:pk>/delete/", screens.ScreenDeleteView.as_view(), name="screen_delete"),
@@ -469,6 +591,7 @@ urlpatterns = [
     ),
     path("badges/", badge_setup.BadgeSetupView.as_view(), name="badge_setup"),
     path("badges/sample.pdf", badge_setup.BadgeSampleView.as_view(), name="badge_sample"),
+    path("artwork/<path:file>", artwork_files.ArtworkFileView.as_view(), name="artwork_file"),
     path("badges/kinds/new/", badge_setup.BadgeKindCreateView.as_view(), name="badge_kind_create"),
     path(
         "badges/kinds/<int:pk>/edit/",
@@ -670,5 +793,38 @@ urlpatterns = [
         "volunteer/retract/",
         application_retract.VolunteerRetractView.as_view(),
         name="volunteer_retract",
+    ),
+    path(
+        "volunteer/checklist/",
+        volunteer_checklist.VolunteerChecklistView.as_view(),
+        name="volunteer_checklist",
+    ),
+    path(
+        "volunteer/accommodation/",
+        accommodation.VolunteerAccommodationView.as_view(),
+        name="volunteer_accommodation",
+    ),
+    path(
+        "volunteer/accommodation/files/<int:file_pk>/",
+        accommodation.AccommodationFileView.as_view(),
+        name="accommodation_file",
+    ),
+    path("volunteer/data/", volunteer_data.VolunteerDataView.as_view(), name="volunteer_data"),
+    path(
+        "volunteer/ask/",
+        enquiry_public_views.VolunteerAskView.as_view(),
+        name="volunteer_ask",
+    ),
+    path("contact/", enquiry_public_views.ContactView.as_view(), name="contact"),
+    path("mail/enquiries/", enquiry_views.EnquiryListView.as_view(), name="mail_enquiries"),
+    path(
+        "mail/enquiries/mailbox/",
+        enquiry_views.EnquiryMailboxView.as_view(),
+        name="mail_enquiry_mailbox",
+    ),
+    path(
+        "mail/enquiries/<int:pk>/",
+        enquiry_views.EnquiryDetailView.as_view(),
+        name="mail_enquiry_detail",
     ),
 ]

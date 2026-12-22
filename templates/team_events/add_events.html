@@ -17,8 +17,8 @@
   {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
   {% if leagues_confirmed %}<input type="hidden" name="confirm_leagues" value="1">{% endif %}
   <input type="hidden" name="public_present" value="1">
-  {% if edit %}<input type="hidden" name="reminders_present" value="1">{% endif %}
-  {{ form.items_json }}
+  {% if edit %}<input type="hidden" name="reminders_present" value="1"><input type="hidden" name="reminder_token" value="{{ reminder_token }}">{% endif %}
+  {{ form.items_json }}{{ form.token }}
 
   <div class="item-main">
     <section class="panel item-card" aria-labelledby="card-what">
@@ -64,6 +64,7 @@
             <div><label class="form-label" for="item-from">From</label><input type="time" class="form-control" id="item-from" data-item-from></div>
             <div><label class="form-label" for="item-to">To</label><input type="time" class="form-control" id="item-to" data-item-to></div>
           </div>
+          <p class="form-text mt-1 mb-0">Local time in {{ tournament.timezone }}.</p>
           <div class="invalid-feedback d-block" data-when-error role="alert" hidden></div>
           {% if edit %}<p class="form-text mt-1 mb-0" data-edit-line aria-live="polite"></p>{% endif %}
         </div>
@@ -76,11 +77,15 @@
         </fieldset>
         <div class="mb-1 form-label" id="loc-label">{{ form.tables.label }}</div>
         <div class="item-chips" data-loc-chips role="group" aria-labelledby="loc-label"></div>
-        <details class="item-pick" data-loc-pick{% if form.tables.errors or form.new_room.errors or form.new_room.value %} open{% endif %}>
-          <summary>+ add location or new room</summary>
+        <details class="item-pick" data-loc-pick{% if form.tables.errors %} open{% endif %}>
+          <summary>+ add location</summary>
           {{ form.tables }}
+          {# A search that finds no location (static/js/add_events.js): set it up in a new tab. #}
+          <div class="alert alert-warning py-2 mb-2" role="status" data-loc-missing data-heading="{{ shared_heading }}"{% if room_setup_url %} data-setup-url="{{ room_setup_url }}"{% endif %} hidden>
+            <span data-loc-missing-text></span>
+            {% if room_setup_url %}<button type="button" class="btn btn-sm btn-outline-primary ms-1" data-loc-setup></button>{% endif %}
+          </div>
           <div class="form-text mb-2">{{ form.tables.help_text }}</div>
-          {% include "tournament/_form_field.html" with field=form.new_room %}
         </details>
         {% if form.tables.errors %}<div class="invalid-feedback d-block">{{ form.tables.errors|join:" " }}</div>{% endif %}
       </div>

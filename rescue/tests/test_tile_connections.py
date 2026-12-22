@@ -83,11 +83,6 @@ def test_the_edge_points_are_where_a_line_meets_the_tiles_border(shapes, edges):
     assert connections.design_edges(design(*shapes)) == edges
 
 
-def test_a_picture_has_edge_points_at_the_middles_of_the_sides_its_paths_use():
-    picture = {"kind": "picture", "paths": {"left": "bottom", "bottom": "left", "top": "top"}}
-    assert connections.design_edges(picture) == pts(("north", 150), ("south", 150), ("west", 150))
-
-
 # --- what joins ---------------------------------------------------------------------------------
 
 
@@ -175,14 +170,6 @@ def test_a_loop_with_a_gap_in_it_is_not_a_loose_end():
     assert connections.design_edges(loop) == pts(("east", 150), ("west", 150))
 
 
-def test_a_picture_with_three_sides_is_an_intersection_and_with_two_a_pair():
-    three = {"kind": "picture", "paths": {"left": "right", "right": "top", "top": "right"}}
-    assert len(connections.design_connections(three)) == 3
-    two = {"kind": "picture", "paths": {"left": "right", "right": "left"}}
-    assert len(connections.design_connections(two)) == 1
-    assert connections.design_connections({"kind": "picture", "paths": {}}) == []
-
-
 @pytest.mark.parametrize(
     "shapes, paths",
     [
@@ -230,14 +217,6 @@ def test_the_routes_name_the_edge_point_a_robot_leaves_by():
 def test_a_marker_that_is_not_beside_a_branch_is_ignored():
     stray = marker(250, 40, 0)  # far from the line, and a heading no branch is entered by here
     assert connections.design_paths(design(*PLUS, stray)) == connections.design_paths(design(*PLUS))
-
-
-def test_a_picture_gives_its_stored_paths_and_routes_at_the_side_middles():
-    picture = {"kind": "picture", "paths": {"left": "right", "right": "left", "top": "left"}}
-    assert connections.design_paths(picture) == picture["paths"]
-    assert {
-        (r["enter"]["side"], r["exit"]["side"]) for r in connections.design_routes(picture)
-    } == {("west", "east"), ("east", "west"), ("north", "west")}
 
 
 def test_joins_are_read_as_words():
@@ -363,14 +342,10 @@ def test_a_start_or_end_tile_has_exactly_one_connection():
     assert "0 edge points" in none
 
 
-def test_a_bad_role_is_one_problem_and_a_picture_is_not_checked():
+def test_a_bad_role_is_one_problem():
     assert connections.check_design(design(ACROSS, role="goal")) == [
         "The role is normal, start or end."
     ]
-    assert (
-        connections.check_design({"kind": "picture", "paths": {"left": "left"}, "role": "start"})
-        == []
-    )
 
 
 def test_a_design_row_is_read_like_its_dict():

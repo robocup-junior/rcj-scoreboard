@@ -20,7 +20,7 @@ from rescue.constants import (
 from rescue.elements.seeds import seed_types
 from rescue.maps import format as map_format
 from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
-from rescue.tests.line_map_helpers import line_doc
+from rescue.tests.line_map_helpers import DESIGNS, design, line_doc
 from tests.helpers import give_permission
 
 JUDGE_URLS = {
@@ -166,14 +166,14 @@ def _line_map_document(**overrides):
                 "tile_set": {
                     "id": "line-2026",
                     "designs": {
-                        "straight": {"image": "straight.png"},
-                        "corner": {
-                            "image": "corner.png",
-                            "links": [
+                        "straight": DESIGNS["h"],
+                        "corner": design(
+                            {"west": "south", "south": "west"},
+                            links=[
                                 {"input": "in_gap", "count": 1},
                                 {"input": "in_intersection", "count": 1},
                             ],
-                        },
+                        ),
                     },
                 },
                 "tiles": [
@@ -230,7 +230,7 @@ def _map_with_two_checkpoints():
         ["t0* t1 t2 t3 t4", ". . . . .", ". . . . ."],
         marks,
         walls=[(1, 1, "west"), (0, 2, "north")],
-        extra_designs={f"t{n}": {"paths": {"west": "east", "east": "west"}} for n in range(5)},
+        extra_designs={f"t{n}": DESIGNS["h"] for n in range(5)},
     )
     return {**document, "name": "CMS Final", "finished": True, "victims": {"live": 0, "dead": 0}}
 

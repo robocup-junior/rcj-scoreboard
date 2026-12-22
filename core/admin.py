@@ -6,17 +6,21 @@ from django.core.exceptions import ValidationError
 from django.http import HttpResponseRedirect
 
 from core.archive import TournamentArchived, lock_tournament
+from core.enquiries.retention import lock_replies_for_archive
 from core.forms.league import (
     TiebreakOrderField,
     clean_league_type_scoring,
     rescue_subleague_field,
 )
 from core.forms.team import TeamContactForm, check_unique_contact_emails
+from core.mail.volunteer_texts import lock_rejection_notices_for_archive
 from core.models import (
     Field,
     League,
     OrganizerRequest,
+    PrivacyNotice,
     RegionAdmin,
+    SiteSettings,
     Stage,
     StageEntry,
     Team,
@@ -25,7 +29,10 @@ from core.models import (
     TournamentMembership,
     _leagues_error,
 )
-from core.teams.contact_retention import purge_unconsented_messaging
+from core.notifications.archive import drop_queued_mail
+from core.people.consent import NOTICE_MAX, NOTICE_TOO_LONG, clean_text, save_notice, site_notice
+from core.retention_switch import deletes_data
+from core.teams.contact_retention import NOTHING_DELETED, purge_kept_data
 from core.web.widgets import PickList
 from soccer.match_codes import MatchCodeTaken, renaming_matches
 
@@ -78,6 +85,18 @@ class OrganizerRequestModelAdmin(admin.ModelAdmin):
     readonly_fields = ("created_at",)
 
 
+@admin.register(SiteSettings)
+class SiteSettingsModelAdmin(admin.ModelAdmin):
+    """The one row of site settings: added once, never deleted (deleting it would reset
+    every setting to its default)."""
+
+    def has_add_permission(self, request):
+        return super().has_add_permission(request) and not SiteSettings.objects.exists()
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
 @admin.register(Tournament)
 class TournamentModelAdmin(admin.ModelAdmin):
     list_display = ("name", "slug", "region", "start_date", "end_date", "is_public", "is_archived")
@@ -93,13 +112,40 @@ class TournamentModelAdmin(admin.ModelAdmin):
         ("Timestamps", {"fields": ("created_at", "updated_at")}),
     )
 
+    def get_form(self, request, obj=None, **kwargs):
+        if deletes_data():
+            archive_help = (
+                "Archiving makes the tournament read-only and deletes for good: the Discord "
+                "handles and phone numbers of team contacts who did not agree to keep them, the "
+                'personal details of volunteers who did not tick "Retain my data" (their names '
+                "and roles stay), their enquiries and the e-mails sent to them, the application "
+                "drafts nobody sent, the proofs of travel and the e-mail addresses of visitors "
+                "who follow teams. Unarchiving brings none of it back."
+            )
+        else:
+            archive_help = (
+                "Archiving makes the tournament read-only. Deleting personal data is switched "
+                "off in the site settings, so archiving deletes nothing."
+            )
+        kwargs["help_texts"] = {"is_archived": archive_help}
+        return super().get_form(request, obj, **kwargs)
+
     def save_model(self, request, obj, form, change):
-        # Archiving from here purges contacts' Discord/phone like the Archive page does
-        # (#384), under the same tournament lock; the admin changeform is one transaction.
+        # Archiving from here drops the queued mail and deletes what the Archive page deletes
+        # (#384, #692), under the same tournament lock; the admin changeform is one
+        # transaction.
         if change and "is_archived" in form.changed_data and obj.is_archived:
             locked = lock_tournament(obj.pk, refuse_archived=False)
             if not locked.is_archived:
-                purge_unconsented_messaging(locked, request.user)
+                lock_rejection_notices_for_archive(locked)
+                lock_replies_for_archive(locked)
+                drop_queued_mail(locked)
+                purged = purge_kept_data(locked, request.user)
+                obj.archived_without_deletion = purged is None
+                if purged is None:
+                    messages.info(request, NOTHING_DELETED)
+                elif summary := purged.summary():
+                    messages.warning(request, summary)
         super().save_model(request, obj, form, change)
 
 
@@ -111,6 +157,17 @@ class TournamentMembershipModelAdmin(admin.ModelAdmin):
     search_fields = ("user__email", "tournament__name")
     autocomplete_fields = ("user", "tournament")
     readonly_fields = ("created_at",)
+
+
+def _stays_in_tournament(what):
+    """A league or stage keeps its tournament, which numbers and codes its matches and Rescue
+    runs. The audit layer refuses the move on save with a server error; the form refuses it
+    first, with this message. A read-only field would not do: the unique checks on
+    (tournament, …) and (league, …) skip a field the form does not have."""
+    return (
+        f"A {what} stays in its tournament: its matches and Rescue runs are numbered and coded "
+        "there, and would collide with the other tournament's."
+    )
 
 
 class _LeagueAdminForm(forms.ModelForm):
@@ -136,6 +193,12 @@ class _LeagueAdminForm(forms.ModelForm):
             "tiebreak_order",
         )
 
+    def clean_tournament(self):
+        tournament = self.cleaned_data["tournament"]
+        if self.instance.pk and tournament.pk != self.instance.tournament_id:
+            raise forms.ValidationError(_stays_in_tournament("league"))
+        return tournament
+
     def clean(self):
         cleaned = super().clean()
         return clean_league_type_scoring(
@@ -143,6 +206,14 @@ class _LeagueAdminForm(forms.ModelForm):
             instance=self.instance,
             add_error=self.add_error,
         )
+
+
+class _StageAdminForm(forms.ModelForm):
+    def clean_league(self):
+        league = self.cleaned_data["league"]
+        if self.instance.pk and league.tournament_id != self.instance.league.tournament_id:
+            raise forms.ValidationError(_stays_in_tournament("stage"))
+        return league
 
 
 @admin.register(League)
@@ -213,6 +284,7 @@ class StageModelAdmin(admin.ModelAdmin):
     search_fields = ("name", "league__name", "league__tournament__name")
     autocomplete_fields = ("league",)
     readonly_fields = ("created_at",)
+    form = _StageAdminForm
 
 
 MESSAGING_CONTACT_FIELDS = frozenset({"discord_handle", "phone", "consent", "keep_after_archive"})
@@ -372,6 +444,60 @@ class StageEntryModelAdmin(admin.ModelAdmin):
     search_fields = ("team__name", "stage__name", "stage__league__name")
     autocomplete_fields = ("stage", "team")
     readonly_fields = ("entered_at",)
+
+
+class _PrivacyNoticeAdminForm(forms.ModelForm):
+    """Measures and compares the text as it is stored, like a tournament's Settings page: a
+    line break counts once (the browser sends two), and the site's current text is refused."""
+
+    body = forms.CharField(
+        required=False,
+        strip=False,
+        widget=forms.Textarea(attrs={"maxlength": NOTICE_MAX}),
+        help_text="Plain text. A blank text means no notice is shown, and none is confirmed.",
+    )
+
+    class Meta:
+        model = PrivacyNotice
+        fields = ("body",)
+
+    def clean_body(self) -> str:
+        body = clean_text(self.cleaned_data["body"])
+        if len(body) > NOTICE_MAX:
+            raise ValidationError(NOTICE_TOO_LONG)
+        if body == site_notice().body:
+            raise ValidationError("This is the site's notice already.")
+        return body
+
+
+@admin.register(PrivacyNotice)
+class PrivacyNoticeModelAdmin(admin.ModelAdmin):
+    """The site's privacy notice, shown by every tournament without its own text. "Add" saves a
+    new text; a saved one is never changed or deleted here, because volunteers confirmed it.
+    A tournament's own text is saved on its Volunteer applications settings."""
+
+    form = _PrivacyNoticeAdminForm
+    list_display = ("__str__", "created_by")
+    fields = ("body",)
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).filter(tournament=None)
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def get_changeform_initial_data(self, request):
+        return {"body": site_notice().body}
+
+    def save_model(self, request, obj, form, change):
+        # Saved as the Settings page saves a tournament's text; ``obj`` becomes the row for the
+        # admin's log and message. The form refused the current text, but another admin can
+        # save the same words after that check: then their row is the site's notice already.
+        obj.pk = (save_notice(None, obj.body, by=request.user) or site_notice()).pk
+        obj.refresh_from_db()
 
 
 class FrozenOneToOneMixin:

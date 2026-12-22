@@ -1,0 +1,108 @@
+{% load tz %}
+{# Everyone's On site layout (core.views.onsite.onsite_context): one row per accepted volunteer, a cell per check-in point of the day and one for the day's food voucher. Each button posts to tournament:onsite and comes back here; a tick is taken back after a confirmation (confirm_forms.js). #}
+{% if tournament.checkin_enabled or tournament.vouchers_enabled %}
+<div class="onsite-tiles mb-3">
+  {% if tournament.checkin_enabled %}
+  <div class="panel onsite-tile"><div class="panel-body"><div class="eyebrow">Arrived</div><div class="onsite-n">{{ arrived }} / {{ total }}</div></div></div>
+  {% for point, count in point_counts %}
+  <div class="panel onsite-tile"><div class="panel-body"><div class="eyebrow">{{ point.name }}{% if point.daily or point.day %}, {{ day|date:"D" }}{% endif %}</div><div class="onsite-n">{{ count }} / {{ total }}</div></div></div>
+  {% endfor %}
+  {% endif %}
+  {% if tournament.vouchers_enabled %}
+  <div class="panel onsite-tile"><div class="panel-body"><div class="eyebrow">Food vouchers, {{ day|date:"D" }}</div><div class="onsite-n">{{ vouchers }} / {{ total }}</div></div></div>
+  {% endif %}
+</div>
+{% endif %}
+{# The filter bar stays visible on an empty result, or a bad filter cannot be cleared. #}
+{% include "_saved_filter_bar.html" with controls="people/_onsite_filters.html" bar_actions="people/_onsite_actions.html" live=1 %}
+{% if not tournament.checkin_enabled and not tournament.vouchers_enabled %}
+<p class="small">Check-in and food vouchers are off for this tournament. An organizer turns them on under <a href="{% url 'tournament:applications_settings' slug=tournament.slug %}">Volunteer applications, Settings</a>.</p>
+{% else %}
+{% if tournament.checkin_enabled and not points %}
+<p class="small">No check-in point checks in on {{ day|date:"D j M" }}. Add them under <a href="{% url 'tournament:onsite_points' slug=tournament.slug %}">Check-in points</a>.</p>
+{% endif %}
+{% if rows %}
+{% timezone tournament.timezone %}
+<p class="small text-muted">All times in {{ tournament.timezone }}.</p>
+<div class="table-wrap">
+  <table class="table table-sm align-middle stack onsite-list">
+    <thead>
+      <tr>
+        <th scope="col">Name</th>
+        <th scope="col">{{ day|date:"D j M" }}</th>
+        {% for point in points %}
+        <th scope="col">{{ point.name }}{% if point.daily or point.day %} <span class="text-muted fw-normal">{{ day|date:"D" }}</span>{% endif %}</th>
+        {% endfor %}
+        {% if tournament.vouchers_enabled %}<th scope="col">Food voucher <span class="text-muted fw-normal">{{ day|date:"D" }}</span></th>{% endif %}
+        {% if no_show_offered %}<th scope="col" class="text-end"><span class="visually-hidden">Actions</span></th>{% endif %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr id="onsite-{{ row.person.pk }}"{% if row.arrived %} class="onsite-here"{% endif %}>
+        <td class="stack-title">{% include "people/_person_link.html" with person=row.person %}<div><small class="text-muted">{{ row.person.email }}</small></div></td>
+        <td data-label="{{ day|date:'D j M' }}">
+          {% if row.expected is None %}<span class="text-muted">No days stated</span>
+          {% elif not row.expected %}<span class="pill warn">Not this day</span>
+          {% elif row.hours %}{{ row.hours }} only
+          {% else %}Whole day{% endif %}
+        </td>
+        {% for point, checkin in row.cells %}
+        <td data-label="{{ point.name }}">
+          <form method="post" action="{% url 'tournament:onsite' slug=tournament.slug %}" class="d-inline"{% if checkin %} data-confirm="Take back the check-in of {{ row.person.full_name }} at {{ point.name }}{% if point.daily %} on {{ day|date:'D j M' }}{% endif %}?" data-confirm-label="Untick"{% endif %}>
+            {% csrf_token %}
+            <input type="hidden" name="person" value="{{ row.person.pk }}">
+            <input type="hidden" name="point" value="{{ point.pk }}">
+            <input type="hidden" name="day" value="{{ day_value }}">
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            {% if checkin %}
+            <span class="pill ok"{% if checkin.by %} title="by {{ checkin.by.email }}"{% endif %}>✓ {{ checkin.at|date:"D H:i" }}</span>
+            <button class="btn btn-link btn-sm p-0 ms-1 text-muted" type="submit" name="action" value="undo_checkin">Untick<span class="visually-hidden"> {{ point.name }}</span></button>
+            {% else %}
+            <button class="btn btn-sm btn-primary" type="submit" name="action" value="checkin">Check in<span class="visually-hidden"> at {{ point.name }}</span></button>
+            {% endif %}
+          </form>
+        </td>
+        {% endfor %}
+        {% if tournament.vouchers_enabled %}
+        <td data-label="Food voucher">
+          {% if row.voucher or row.voucher_offered %}
+          <form method="post" action="{% url 'tournament:onsite' slug=tournament.slug %}" class="d-inline"{% if row.voucher %} data-confirm="Take back the {{ day|date:'D j M' }} voucher of {{ row.person.full_name }}?" data-confirm-label="Untick"{% endif %}>
+            {% csrf_token %}
+            <input type="hidden" name="person" value="{{ row.person.pk }}">
+            <input type="hidden" name="day" value="{{ day_value }}">
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            {% if row.voucher %}
+            <span class="pill ok"{% if row.voucher.by %} title="by {{ row.voucher.by.email }}"{% endif %}>✓ {{ row.voucher.at|date:"H:i" }}</span>
+            <button class="btn btn-link btn-sm p-0 ms-1 text-muted" type="submit" name="action" value="undo_voucher">Untick<span class="visually-hidden"> voucher</span></button>
+            {% else %}
+            <button class="btn btn-sm btn-outline-primary" type="submit" name="action" value="voucher">Give voucher</button>
+            {% endif %}
+          </form>
+          {% elif desk %}
+          <span class="small text-muted">After {{ desk.name }}</span>
+          {% else %}
+          <span class="small text-muted">No registration point</span>
+          {% endif %}
+        </td>
+        {% endif %}
+        {% if no_show_offered %}
+        <td class="text-end stack-actions" data-label="">
+          {% if row.person.pk in no_show_ids %}<a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:application_delete' slug=tournament.slug pk=row.person.pk %}?kind=no_show">Delete application as no-show</a>{% endif %}
+        </td>
+        {% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endtimezone %}
+{% elif total %}
+<p class="small text-muted">Nobody matches this filter.</p>
+{% else %}
+<p class="small text-muted">No accepted volunteers yet.</p>
+{% endif %}
+{% if tournament.checkin_enabled %}
+<p class="small text-muted">From the second day, you can delete the application of a volunteer who never arrived or helped. You’ll be asked to confirm. Deletion is permanent.</p>
+{% endif %}
+{% endif %}

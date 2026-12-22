@@ -25,7 +25,8 @@ from django.views.generic import TemplateView
 from core import audience as audience_module
 from core import audience_readers
 from core.archive import TournamentArchived
-from core.concurrency import token_for
+from core.archive_views import TournamentLockedPostMixin
+from core.concurrency import FORM_STALE, posted_token_matches, token_for
 from core.forms.team_event import AddEventsForm, EditEventForm
 from core.mixins import CapabilityRequiredMixin, archived_response, role_denied_message
 from core.roles import Cap
@@ -141,7 +142,13 @@ class _ScreenMixin:
         self, form, *, warnings=(), errors=(), foreign=(), leagues_ok=False, mini=None, **extra
     ):
         from core.calendar.component import mini_context
+        from core.fields.locations import SHARED_HEADING
+        from core.views.locations import may_add_rooms
 
+        # A location the search does not find: "Set up “X”…" opens the room page in a new tab.
+        setup = ""
+        if may_add_rooms(self.staff) and not self.tournament.is_archived:
+            setup = self.url("tournament:locations_add") + "?sport=rooms&from=item"
         return self.get_context_data(
             form=form,
             warnings=summarise(list(warnings)),
@@ -155,6 +162,8 @@ class _ScreenMixin:
             probe_url=self.url("tournament:event_probe"),
             edit=self.edit,
             category_info=_category_info(self.tournament),
+            room_setup_url=setup,
+            shared_heading=SHARED_HEADING,
             **extra,
             **mini_context(self.tournament, self.staff, **(mini or {})),
         )
@@ -361,7 +370,9 @@ class _EventObjectMixin:
         return line
 
 
-class TeamEventUpdateView(_EventObjectMixin, _ScreenMixin, _EventAccessMixin, TemplateView):
+class TeamEventUpdateView(
+    TournamentLockedPostMixin, _EventObjectMixin, _ScreenMixin, _EventAccessMixin, TemplateView
+):
     """The calendar item page in edit mode (P-C16', AUD-4, AUD-5 b): the same template and the
     same write path with one item, the event at its time, drawn in the small calendar where it is
     dragged and resized (its Day and From-to follow). The title's pill says what people see; the
@@ -419,9 +430,13 @@ class TeamEventUpdateView(_EventObjectMixin, _ScreenMixin, _EventAccessMixin, Te
         sel = reminders_describe.selection(self.tournament, [f"event:{self.event.pk}"])
         rules = reminders.load_rules(self.tournament)
         eff = reminders.effective_with_source(rules, sel[0].target) if sel else None
+        token = reminders.edit_token(
+            self.tournament, (r for r in rules if sel and reminders.matches(r, sel[0].target))
+        )
         if eff is None:
-            return {"text": "none", "rows": [], "at": []}
+            return {"text": "none", "rows": [], "at": [], "token": token}
         return {
+            "token": token,
             "text": f"{reminders_describe._words(eff.befores, eff.fixed_times, tz)} · from "
             f"{reminders_describe._source(eff)}",
             "rows": reminders.rows(eff.befores),
@@ -437,7 +452,7 @@ class TeamEventUpdateView(_EventObjectMixin, _ScreenMixin, _EventAccessMixin, Te
         event = self.event
         tz = zoneinfo.ZoneInfo(self.tournament.timezone)
         starts = event.starts_at.astimezone(tz)
-        lead = f"{starts:%A} {starts.day} {starts:%B, %H:%M} \u00b7 {event.get_kind_display()}"
+        lead = f"{starts:%A} {starts.day} {starts:%B, %H:%M %Z} \u00b7 {event.get_kind_display()}"
         if event.place_label:
             lead += f" \u00b7 {event.place_label}"
         foreign = unschedulable_leagues(
@@ -481,6 +496,7 @@ class TeamEventUpdateView(_EventObjectMixin, _ScreenMixin, _EventAccessMixin, Te
             status_line=self.status_line(),
             item_box=self.item_box(),
             reminder_now=now["text"],
+            reminder_token=form.data.get("reminder_token", "") if form.is_bound else now["token"],
             reminder_own=now.get("own", False),
             reminder_rows=rows,
             reminder_at=at,
@@ -508,10 +524,17 @@ class TeamEventUpdateView(_EventObjectMixin, _ScreenMixin, _EventAccessMixin, Te
     def get(self, request, *args, **kwargs):
         return self.render(self.get_form())
 
-    def post(self, request, *args, **kwargs):
+    def locked_post(self, request, *args, **kwargs):
         form = self.get_form()
         if not form.is_valid():
-            return self.render(form, status=400)
+            return self.render(form, status=form.invalid_status)
+        if form.reminder_rows is not None and not posted_token_matches(
+            self.reminders_now()["token"], request.POST, "reminder_token"
+        ):
+            from django.core.exceptions import ValidationError
+
+            form.add_error(None, ValidationError(FORM_STALE, code="stale"))
+            return self.render(form, status=409)
         confirm = request.POST.get("confirm_overlaps") == "1"
         data = form.service_data()
         # C-CAL-1: touching leagues the caller may not schedule asks for a confirmation first,

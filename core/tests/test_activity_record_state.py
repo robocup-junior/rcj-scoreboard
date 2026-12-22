@@ -95,7 +95,7 @@ def test_match_lifecycle_before_and_after(lifecycle):
     before, after, changed, rebuilt = states(scheduled)
     assert changed == {"scheduled start", "field"}
     assert (before["field"], after["field"]) == ("—", "Field 3")
-    start = dateformat.format(match.scheduled_start, "D j M H:i")
+    start = dateformat.format(match.scheduled_start, "D j M H:i T")
     assert (before["scheduled start"], after["scheduled start"]) == ("—", start)
     assert before["home team"] == after["home team"] == home
     assert before["status"] == after["status"] == "Scheduled"
@@ -357,23 +357,24 @@ def test_many_to_many_fields_show_their_full_membership(tournament):
         assert rebuilt == (False, False)  # the membership is replayed, not a rebuilt record
 
 
-def test_many_to_many_membership_of_an_older_entry_and_a_volunteer(tournament):
-    role = VolunteerEventFactory(tournament=tournament)
+def test_a_volunteers_past_tournaments_are_masked(tournament):
+    # #692: the log says that the list changed, never which tournaments are on it; the record
+    # columns leave the field out (its entries name no member to replay).
+    event = VolunteerEventFactory(tournament=tournament)
     volunteer = PersonFactory(tournament=tournament)
-    volunteer.experience.add(role)
+    volunteer.experience.add(event)
     volunteer.first_name = "Renamed"
     volunteer.save()
-    volunteer.experience.remove(role)
+    volunteer.experience.remove(event)
     _, added, renamed, removed = (_strip_record(e) for e in entries_for(volunteer))
-    assert states(added)[:2] == (
-        {**states(added)[0], "experience": "—"},
-        {**states(added)[1], "experience": str(role)},
-    )
-    before, after, changed, rebuilt = states(renamed)
-    assert before["experience"] == after["experience"] == str(role)
-    assert changed == {"first name"} and rebuilt == (True, True)
-    before, after, _, _ = states(removed)
-    assert (before["experience"], after["experience"]) == (str(role), "—")
+    for entry, operation in ((added, "add"), (removed, "delete")):
+        link = entry.changes_dict["experience"]
+        assert (link["operation"], link["objects"]) == (operation, ["[redacted]"])
+    for entry in (added, renamed, removed):
+        before, after, _, _ = states(entry)
+        assert "experience" not in before and "experience" not in after
+        assert event.name not in json.dumps([before, after])
+    assert states(renamed)[2] == {"first name"}
 
 
 def test_membership_changed_from_the_other_side_reads_unknown(tournament):

@@ -4,9 +4,13 @@ import hashlib
 import io
 import os
 import pathlib
+import re
+import threading
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
+from django.test import Client
 from django.urls import reverse
 from PIL import Image
 
@@ -16,12 +20,16 @@ from inspection.models import ChecklistTemplate, Photo
 from inspection.photos import ROBOT_PHOTO_THUMB_EDGE
 from inspection.service import tournament_today
 from inspection.tests.factories import (
+    ChecklistTemplateFactory,
+    InspectionFactory,
+    InspectionPointFactory,
     PhotoFactory,
     RobotFactory,
     gps_jpeg,
     pixels_equal,
     png,
     robot_url,
+    staff_client,
 )
 from inspection.tests.factories import upload as make_upload
 
@@ -39,6 +47,15 @@ def team(league, profile):
     checklist.team_photo = True
     checklist.save()
     return TeamFactory(league=league)
+
+
+def _ask_slots(team):
+    checklist = ChecklistTemplate.objects.get(tournament=team.league.tournament)
+    checklist.photo_slots = [
+        {"key": key, "label": key.capitalize(), "required": False}
+        for key in ("top", "front", "bottom")
+    ]
+    checklist.save()
 
 
 def _url(team, name, **extra):
@@ -108,6 +125,82 @@ class TestUploadAndServe:
         )
         assert bad.status_code == 400 and bad.json()["ok"] is False
         assert Photo.objects.count() == 1
+
+    # clause: IN-109
+    @pytest.mark.parametrize(
+        ("robot", "slot", "message", "number"),
+        [
+            (1, "front", "Front photo saved.", 2),
+            (1, "", "Photo 2 saved.", 2),
+            (None, "", "Team photo saved.", None),
+        ],
+    )
+    def test_the_saved_message_names_the_photo(
+        self, inspector_client, team, robot, slot, message, number
+    ):
+        _ask_slots(team)
+        _post(inspector_client, team, slot="top")
+        extra = {"slot": slot} if slot else {}
+        body = inspector_client.post(
+            _url(team, "photo_upload"),
+            {"image": png(), **({"robot": robot} if robot else {}), **extra},
+            headers={"X-Requested-With": "fetch"},
+        ).json()
+        assert (body["message"], body["number"]) == (message, number)
+        page = _post(inspector_client, team, robot=robot, follow=True, **extra)
+        assert message.replace(" 2 ", " 3 ") in page.content.decode()
+
+    def test_a_points_form_names_the_slot_as_its_checklist_does(self, inspector_client, team):
+        """Two checklists may label one slot key differently: the message uses the label of
+        the checklist whose form the photo came from, as the form shows it now."""
+        _ask_slots(team)  # the league's first point: "front" is "Front"
+        wiring = ChecklistTemplateFactory(
+            tournament=team.league.tournament,
+            sport=team.league.league_type,
+            photo_slots=[{"key": "front", "label": "Wiring", "required": False}],
+        )
+        point = InspectionPointFactory(league=team.league, checklist=wiring, name="Repairs")
+
+        def saved():
+            return inspector_client.post(
+                _url(team, "photo_upload"),
+                {"image": png(), "robot": 1, "slot": "front", "point": point.pk},
+                headers={"X-Requested-With": "fetch"},
+            ).json()["message"]
+
+        assert saved() == "Wiring photo saved."
+        # Recorded there today, then relabelled: a new inspection's form shows the new label,
+        # which here ends in "photo" already.
+        robot = team.robots.get(number=1)
+        InspectionFactory(
+            robot=robot, point=point, inspection_date=tournament_today(team.league.tournament)
+        )
+        wiring.photo_slots = [{"key": "front", "label": "Wiring harness photo", "required": False}]
+        wiring.save()
+        assert saved() == "Wiring harness photo saved."
+        # A form loaded before the slot was removed: the recorded version still names it.
+        wiring.photo_slots = []
+        wiring.save()
+        assert saved() == "Wiring photo saved."
+
+    # clause: IN-109
+    def test_every_robot_photo_shows_its_number(self, inspector_client, team):
+        _ask_slots(team)
+        _post(inspector_client, team, slot="top")
+        _post(inspector_client, team)
+        _post(inspector_client, team)
+        page = inspector_client.get(robot_url(team)).content.decode()
+        assert sorted(re.findall(r"data-photo-number>(\d+)<", page)) == ["1", "2", "3"]
+
+    # clause: IN-109
+    def test_the_record_page_numbers_its_photos_as_the_team_page_does(self, inspector_client, team):
+        robot = RobotFactory(team=team, number=1)
+        PhotoFactory(robot=robot)  # photo 1: of no record
+        inspection = InspectionFactory(robot=robot)
+        PhotoFactory(robot=robot, inspection=inspection)
+        PhotoFactory(robot=robot, inspection=inspection)
+        page = inspector_client.get(robot_url(team, inspection=inspection.pk)).content.decode()
+        assert sorted(re.findall(r"data-photo-number>(\d+)<", page)) == ["2", "3"]
 
     def test_uploads_add_and_never_replace(
         self, inspector_client, team, django_capture_on_commit_callbacks
@@ -243,6 +336,51 @@ class TestUploadAndServe:
         assert resp.redirect_chain[-1][0] == robot_url(team)
         assert "Photo deleted." in resp.content.decode()
         assert not Photo.objects.exists()
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores select_for_update.")
+def test_two_uploads_at_once_never_name_the_same_number(tournament, team, monkeypatch):
+    """The first upload stops after taking its upload time, before its row is in, and the
+    second runs meanwhile. Each message still names a number of its own. Takes about 2 s: the
+    second upload gets 2 s to finish, which it does only when nothing makes it wait."""
+    RobotFactory(team=team, number=1)
+    created_at = Photo._meta.get_field("created_at")
+    stamp, reached, release = created_at.pre_save, threading.Event(), threading.Event()
+    messages = []
+
+    def paused_stamp(photo, add):
+        if threading.current_thread() is not first:
+            return stamp(photo, add)
+        if reached.is_set():  # Django asks again for the insert: keep the first time
+            return photo.created_at
+        value = stamp(photo, add)
+        reached.set()
+        release.wait(timeout=30)
+        return value
+
+    def upload():
+        client = staff_client(Client(), tournament, "soccer.inspector")
+        try:
+            response = client.post(
+                _url(team, "photo_upload"),
+                {"image": png(), "robot": 1},
+                headers={"X-Requested-With": "fetch"},
+            )
+            messages.append(response.json()["message"])
+        finally:
+            connection.close()
+
+    monkeypatch.setattr(created_at, "pre_save", paused_stamp)
+    first, second = threading.Thread(target=upload), threading.Thread(target=upload)
+    first.start()
+    assert reached.wait(timeout=30)
+    second.start()
+    second.join(timeout=2)  # done by now, unless it waits for the first
+    release.set()
+    first.join(timeout=30)
+    second.join(timeout=30)
+    assert sorted(messages) == ["Photo 1 saved.", "Photo 2 saved."]
 
 
 class TestStorageCleanup:

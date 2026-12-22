@@ -37,12 +37,12 @@ floor. Sides are ``north``, ``east``, ``south``, ``west``; corners ``ne``, ``se`
                 Ids are stable (``<type>@x,y,z#<wall, corner or n>``), never reused for another type.
     -- Line only --
     tiles       [{x, y, z, design, rotation: 0 | 90 | 180 | 270, mirror}]  every placed tile
-    tile_set    {id, designs: {<design id>: {name?, kind, role, image, shapes, edges, links, paths,
+    tile_set    {id, designs: {<design id>: {name?, kind, role, shapes, edges, links, paths,
                 source?}}}. ``id`` is the tile set the builder chose (``all``,
-                ``tagged``). ``kind`` is ``drawing`` (``shapes``: :mod:`rescue.maps.tile_library.
-                drawing`) or ``picture`` (``image``, ``paths``); ``edges`` (where the line meets the
-                tile's edges, in mm) and, for a drawing, ``paths`` (the sides the line joins) are
-                derived on read; ``links`` is ``[{input, count}]``, what the tile gives the rule set
+                ``tagged``). Every design is a ``drawing`` (``shapes``: :mod:`rescue.maps.tile_library.
+                drawing`); a file that holds a ``picture`` design (an older one) reads it as a drawing
+                with no shapes: that tile is blank and can be redrawn. ``edges`` (where the line meets
+                the tile's edges, in mm) and ``paths`` (the sides the line joins) are derived on read; ``links`` is ``[{input, count}]``, what the tile gives the rule set
                 (a gap, an intersection); ``role`` normal, start or end (the route ends at an end tile).
                 The evacuation zone's entrance and exit are not tile roles but elements of types with
                 the ``zone_entrance`` and ``zone_exit`` effects, placed on the tile edge that is their
@@ -83,7 +83,6 @@ MAX_TEXT, MAX_LIST = 200, 64
 MAX_BYTES = 4_000_000
 
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,59}$")
-_IMAGE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
 
 
 class MapFormatError(ValueError):
@@ -212,49 +211,33 @@ def _not_hole(spot, holes, what):
 # --- Line designs and tiles ------------------------------------------------------------------
 
 
-def _design_paths(raw, key) -> dict:
-    out = {}
-    for entry, leave in _dict(raw or {}, f"Design {key}: paths").items():
-        out[_side(entry, f"Design {key}: a path side", none=False)] = _side(
-            leave, f"Design {key}: a path side", none=False
-        )
-    return dict(sorted(out.items()))
-
-
 def canonical_design(key, design) -> dict:
     """The design ``key`` of a tile set as the document keeps it (see the module docstring), or
     :class:`MapFormatError`: shapes and links checked, edges and a drawing's paths worked out."""
     if not isinstance(key, str) or not _NAME.match(key):
         raise MapFormatError("A tile design has an id that is not a plain word.")
     _dict(design, f"Design {key}")
-    image = design.get("image", "")
-    if image and (not isinstance(image, str) or not _IMAGE.match(image)):
-        raise MapFormatError(f"Design {key}: the picture must be a plain file name.")
+    kind = design.get("kind") or "drawing"
+    if kind not in ("drawing", "picture"):
+        raise MapFormatError(f"Design {key}: the kind is drawing.")
     try:
-        shapes = drawing.canonical_shapes(design.get("shapes") or [])
+        # a picture (an older file's) has no shapes here: its tile is blank
+        shapes = [] if kind == "picture" else drawing.canonical_shapes(design.get("shapes") or [])
         links = sets.canonical_links(design.get("links") or [])
     except (drawing.DrawingError, sets.LinksError) as error:
         raise MapFormatError(f"Design {key}: {error}") from error
-    kind = design.get("kind") or ("drawing" if shapes else "picture")
-    if kind not in ("drawing", "picture"):
-        raise MapFormatError(f"Design {key}: the kind is drawing or picture.")
     role = design.get("role", "normal")
     if role not in connections.ROLES:
         raise MapFormatError(f"Design {key}: the role is normal, start or end.")
-    paths = _design_paths(design.get("paths"), key)
-    read = connections.document_design(
-        {"kind": kind, "role": role, "shapes": shapes, "paths": paths}
-    )
-    if kind == "drawing":  # a drawing's paths and edges are worked out from its shapes
-        paths = {
-            connections.FROM_LEGACY[a]: connections.FROM_LEGACY[b]
-            for a, b in connections.design_paths(read).items()
-        }
+    read = {"role": role, "shapes": shapes}
+    paths = {  # the sides the line joins, worked out from the shapes
+        connections.FROM_LEGACY[a]: connections.FROM_LEGACY[b]
+        for a, b in connections.design_paths(read).items()
+    }
     return {
         "name": _text(design.get("name", ""), f"Design {key}: the name", empty=True),
-        "kind": kind,
+        "kind": "drawing",
         "role": role,
-        "image": image,
         "shapes": shapes,
         "edges": connections.design_edges(read),
         "links": links,

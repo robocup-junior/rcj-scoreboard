@@ -256,6 +256,7 @@ class ScoringGraphListMixin(RankingPageMixin):
     """The Scoring graph tab: one row per league the caller configures, with where its graph comes
     from, whether it checks out, and Edit."""
 
+    http_method_names = ["get", "head", "options"]  # only the league editor takes graph POSTs
     active_tab = "graph"
     template_name = "documents/scoring_graph_list.html"
 

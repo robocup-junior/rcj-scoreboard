@@ -229,7 +229,7 @@ def occasion_clearances(requests) -> dict:
         max_date = max(r.date for r in profiled)
         for inspection in (
             Inspection.objects.filter(robot__team_id__in=team_ids, inspection_date__lte=max_date)
-            .select_related("checklist_version__checklist")
+            .select_related("point", "checklist_version__checklist")
             .order_by("robot_id", "-inspection_date", "-pk")
         ):
             by_robot.setdefault(inspection.robot_id, []).append(inspection)
@@ -286,8 +286,11 @@ def _counts_for(inspection, occasion: str, occasion_start) -> bool:
     starts at ``occasion_start``.
 
     A record made for an occasion later than this one (registered ahead of time) must not block
-    an earlier one, even on the same day; one for this or an earlier occasion does.
+    an earlier one, even on the same day; one for this or an earlier occasion does. An Extra
+    inspection counts for none.
     """
+    if inspection.is_extra:
+        return False
     if not inspection.occasion or not occasion or inspection.occasion == occasion:
         return True
     start = inspection.occasion_start

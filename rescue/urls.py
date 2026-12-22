@@ -19,6 +19,7 @@ from rescue import (
     technical_challenge,
 )
 from rescue.elements import views as element_views
+from rescue.maps.tile_library import stage_views as tile_views
 from rescue.rules import views as rules_views
 from rescue.views import map_check, map_targets
 from rescue.views import maps as map_views
@@ -120,6 +121,31 @@ urlpatterns = [
         name="stage_map_import",
     ),
     path(
+        "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/tiles/",
+        tile_views.StageTilesView.as_view(),
+        name="map_tiles",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/tiles/pdf/",
+        tile_views.StageTilesPdfView.as_view(),
+        name="map_tiles_pdf",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/tiles/new/",
+        tile_views.StageTileEditView.as_view(),
+        name="map_tile_new",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/tiles/preview/",
+        tile_views.StageTilePreviewView.as_view(),
+        name="map_tile_preview",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/tiles/<int:tile>/",
+        tile_views.StageTileEditView.as_view(),
+        name="map_tile_edit",
+    ),
+    path(
         "leagues/<str:abbrev>/stages/<int:pk>/rescue/runs/",
         schedule_views.RescueRunsView.as_view(),
         name="stage_runs",
@@ -195,18 +221,18 @@ urlpatterns = [
         name="stage_rescore",
     ),
     path(
-        "leagues/<str:abbrev>/rescue/stages/<int:pk>/element-types/",
+        "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/element-types/",
         element_views.StageElementTypesView.as_view(),
-        name="stage_element_types",
+        name="stage_map_element_types",
     ),
     path(
-        "leagues/<str:abbrev>/rescue/stages/<int:pk>/element-types/new/",
+        "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/element-types/new/",
         element_views.StageElementTypeEditView.as_view(),
-        name="stage_element_type_new",
+        name="stage_map_element_type_new",
     ),
     path(
-        "leagues/<str:abbrev>/rescue/stages/<int:pk>/element-types/<int:element>/",
+        "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/element-types/<int:element>/",
         element_views.StageElementTypeEditView.as_view(),
-        name="stage_element_type_edit",
+        name="stage_map_element_type_edit",
     ),
 ]

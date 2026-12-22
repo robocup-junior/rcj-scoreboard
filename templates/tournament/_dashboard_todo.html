@@ -1,28 +1,35 @@
-{% load ui %}{% comment %}
-  The to-do cards of the dashboard, one per league and one for the whole tournament. A card is open
-  while something is needed from the viewer and folded otherwise; the browser remembers each card's
-  choice. Context: todo_groups, dates_in_past (core.views.tournament.TournamentDashboardView).
+{% load ui static %}{% comment %}
+  The dashboard's to-dos: every league's in one list, each row tagged with the leagues it counts for.
+  Above it, the filter (League, the tournament-wide switch and, while the viewer has a volunteer to-do
+  or it is on, Show; saved per user). The card is open while something is needed from the viewer or
+  a filter is on, folded otherwise; the browser remembers the viewer's choice. Context: todo_panel,
+  todo_filter, dates_in_past
+  (core.views.tournament.TournamentDashboardView._todo_panel).
 {% endcomment %}
-{% if todo_groups %}
+{% if todo_panel %}
   {% if dates_in_past and not tournament.is_archived %}
     <p class="form-text" role="note" data-dates-in-past>
       This tournament's dates are in the past ({{ tournament.start_date|date:"j M Y" }} to {{ tournament.end_date|date:"j M Y" }}), so dated to-dos show as overdue.
       {% if "tournament.settings" in caps %}<a href="{% url 'tournament:edit' slug=tournament.slug %}">Change the dates</a> to plan a new one.{% else %}Ask an organizer to change the dates to plan a new one.{% endif %}
     </p>
   {% endif %}
+  <script defer src="{% static 'js/todo_review.js' %}"></script>
   <div id="todo-dashboard">
-    {% for group in todo_groups %}
-      <div data-todo-league="{{ group.key }}">
-        {% card title=group.label id=group.card_id heading=2 collapsible=True collapsed=group.collapsed remember=True %}
-          {% card_pills %}
-            {% if group.panel.needed_count %}<span class="pill warn">{{ group.panel.needed_count }} needed</span>{% endif %}
-            <span class="pill mute">{{ group.panel.open_count }} open</span>
-            {% if tournament.is_archived %}<span class="pill mute">Archived: read-only</span>{% endif %}
-          {% endcard_pills %}
-              {% include "todo/_list.html" with panel=group.panel next_url=request.path others_open=group.others_open is_tournament=group.tournament_wide %}
-          {% if group.abbrev %}<p class="dash-more"><a href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=group.abbrev %}">Open league {{ group.abbrev }}</a></p>{% endif %}
-        {% endcard %}
-      </div>
-    {% endfor %}
+    {% include "_saved_filter_bar.html" with state=todo_filter.state chips=todo_filter.chips count_label=todo_filter.count_label controls="tournament/_todo_filter_controls.html" live=1 %}
+    {% if todo_filter.every_note %}
+      <p class="form-text" data-todo-every>"All volunteer to-dos" shows every volunteer to-do, whatever leagues are ticked and whether "Show tournament-wide to-dos" is on.</p>
+    {% endif %}
+    {% card title="To-dos" id="todo-all" heading=2 collapsible=True collapsed=todo_filter.collapsed remember=True %}
+      {% card_pills %}
+        {% if todo_panel.needed_count %}<span class="pill warn">{{ todo_panel.needed_count }} needed</span>{% endif %}
+        <span class="pill mute">{{ todo_panel.open_count }} open</span>
+        {% if tournament.is_archived %}<span class="pill mute">Archived: read-only</span>{% endif %}
+      {% endcard_pills %}
+      {% if todo_panel.empty %}
+        <p class="form-text" data-todo-none>No open to-dos match this filter.</p>
+      {% else %}
+        {% include "todo/_list.html" with panel=todo_panel next_url=request.get_full_path league_tags=True %}
+      {% endif %}
+    {% endcard %}
   </div>
 {% endif %}

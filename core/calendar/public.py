@@ -103,21 +103,7 @@ def _runs(rows):
     )
 
 
-def _played_pairs(matches) -> dict:
-    """The working teams of the reported matches that have a snapshot. A result belongs to the
-    teams that played it, which differ from the published teams after an unpublished swap."""
-    ids = [
-        m.pk
-        for m in matches
-        if m.published_snapshot is not None and m.status in Match.REPORTED_STATUSES
-    ]
-    if not ids:
-        return {}
-    rows = Match.objects.filter(pk__in=ids).values_list("pk", "home_team_id", "away_team_id")
-    return {pk: (home, away) for pk, home, away in rows}
-
-
-def _match_item(match, ctx, played) -> dict | None:
+def _match_item(match, ctx) -> dict | None:
     if match.scheduled_start is None or match.field_id is None:
         return None
     try:
@@ -126,12 +112,8 @@ def _match_item(match, ctx, played) -> dict | None:
         return None
     group_key, group = group_label(match)
     start = ctx.local(match.scheduled_start)
-    pair = (match.home_team_id, match.away_team_id)
-    reported = (
-        match.status in Match.REPORTED_STATUSES
-        and match.home_goals is not None
-        and played.get(match.pk, pair) == pair
-    )
+    # published_view shows no result a published pairing did not play.
+    reported = match.status in Match.REPORTED_STATUSES and match.home_goals is not None
     return {
         "id": match.pk,
         "kind": "match",
@@ -159,7 +141,7 @@ def _run_item(run, ctx, limits) -> dict:
     return {
         "id": run.pk,
         "kind": "run",
-        "code": run.round.name if run.round_id else "Run",
+        "code": f"#{run.reference}" + (f" · {run.round.name}" if run.round_id else ""),
         "league": run.stage.league_id,
         "stage": run.stage_id,
         "group": f"{run.stage.league.abbrev} {run.stage.name}",
@@ -210,8 +192,7 @@ def _build(tournament, matches, runs, events) -> dict:
     days = event_days(tournament)
     ctx = FeedContext(tournament=tournament, staff=None, visible_leagues=[], days=days)
     cats = {c.key: c for c in categories_of(tournament)}
-    played = _played_pairs(matches)
-    items = [i for i in (_match_item(m, ctx, played) for m in matches) if i is not None]
+    items = [i for i in (_match_item(m, ctx) for m in matches) if i is not None]
     runs = list(runs)
     limits = time_limits({r.stage_id for r in runs})
     items += [_run_item(r, ctx, limits) for r in runs]

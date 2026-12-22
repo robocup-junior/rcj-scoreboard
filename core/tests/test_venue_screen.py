@@ -93,7 +93,7 @@ def test_room_link_refreshes_without_exposing_private_interviews(host_client, pu
     event.fields.add(room)
     set_published([event], "publish")
 
-    (listed,) = host_client.get(reverse("tournament:screens", args=[t.slug])).context["rooms"]
+    (listed,) = host_client.get(reverse("tournament:screens", args=[t.slug])).context["ready"]
     response = host_client.get(listed.link)
     assert response.context["door"] == {"room": "", "current": [], "upcoming": []}
     assert response.context["next_url"] == reverse(
@@ -180,6 +180,8 @@ def test_rotate_shows_one_league_per_page_in_turn(client, public_tournament, sta
     for _ in range(2):
         ctx = client.get(url).context
         pages.append((ctx["league"].abbrev, ctx["sections"]))
+        # A link has no clock: each page opens with the bar empty.
+        assert ctx["page_bar"] == {"seconds": 15, "elapsed": 0}
         url = ctx["next_url"]
     assert [abbrev for abbrev, _ in pages] == ["IR", "RL"]
     for abbrev, sections in pages:

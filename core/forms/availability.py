@@ -6,7 +6,7 @@ import zoneinfo
 
 from django import forms
 
-from core.calendar.hours import day_label, tournament_days
+from core.calendar.hours import availability_days, day_label
 from core.people.availability import day_picks, time_exists
 
 DAYS_FIELD = "available_days"
@@ -23,7 +23,7 @@ class AvailabilityFieldsMixin:
 
     def add_availability_fields(self, tournament, person=None) -> None:
         self.availability_tz = zoneinfo.ZoneInfo(tournament.timezone)
-        self.availability_days = tournament_days(tournament)
+        self.availability_days = availability_days(tournament)
         picks = day_picks(person) if person is not None and person.pk else {}
         self._picks_before = picks
         if picks:

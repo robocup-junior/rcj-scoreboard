@@ -530,6 +530,12 @@ class Inspection(models.Model):
         """The conditions of the record as last saved, without the ones a re-save replaced."""
         return self.conditions.filter(replaced_at__isnull=True)
 
+    @property
+    def is_extra(self) -> bool:
+        """An Extra inspection: made at a "before each" point for no occasion. It counts for
+        no match or run, so it neither sets nor lifts a block."""
+        return not self.occasion and self.point.moment == InspectionPoint.Moment.BEFORE_EACH
+
 
 class InspectionCondition(models.Model):
     """One thing a Conditional robot must still fix, confirmed at the next occasion."""

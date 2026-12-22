@@ -19,7 +19,7 @@ from core.tests.person_page_helpers import person_url
 from core.tests.retract_helpers import make_volunteer, signed_in, soccer_match
 from core.tests.volunteer_form_helpers import clear_cache as clear_cache
 from soccer.models import Match, Referee
-from tests.helpers import give_permission, make_caller
+from tests.helpers import decide_data, give_permission, make_caller
 
 pytestmark = pytest.mark.django_db
 
@@ -152,7 +152,7 @@ def test_a_decline_drops_a_pending_request(tour):
     host = signed_in(make_caller("host", tour))
     decide = reverse("tournament:application_decide", kwargs={"slug": tour.slug, "pk": person.pk})
 
-    assert host.post(decide, {"decision": "decline"}).status_code == 302
+    assert host.post(decide, decide_data(person, "decline")).status_code == 302
 
     person.refresh_from_db()
     assert person.status == Person.Status.DECLINED

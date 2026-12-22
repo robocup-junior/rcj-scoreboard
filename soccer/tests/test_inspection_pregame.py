@@ -135,6 +135,46 @@ class TestPregame:
         page = inspector_client.get(robot_url(team)).content.decode()
         assert "<td>Extra inspection</td>" in page
 
+    # clause: IN-071
+    def test_an_extra_pass_leaves_a_matchs_open_conditions(self, inspector_client, stage, team):
+        first, _ = two_matches(stage, team)
+        before_each = InspectionPoint.objects.get(league=stage.league, moment="before_each")
+        conditional = {"result": "conditional", "conditions": "Tape it"}
+        inspector_client.post(
+            robot_url(team), {**FULL_PASS, **conditional, "occasion": KIND.key(first)}
+        )
+        inspector_client.post(robot_url(team), {**FULL_PASS, "point": before_each.pk})
+        assert Inspection.objects.count() == 2
+        assert match_needs(first) == ["conditions"]
+
+    # clause: IN-071
+    def test_an_extra_conditional_leaves_a_passed_match_cleared(
+        self, inspector_client, stage, team
+    ):
+        first, _ = two_matches(stage, team)
+        before_each = InspectionPoint.objects.get(league=stage.league, moment="before_each")
+        conditional = {"result": "conditional", "conditions": "Tape it"}
+        inspector_client.post(robot_url(team), {**FULL_PASS, "occasion": KIND.key(first)})
+        inspector_client.post(
+            robot_url(team), {**FULL_PASS, **conditional, "point": before_each.pk}
+        )
+        assert Inspection.objects.count() == 2
+        assert match_needs(first) == []
+
+    def test_a_next_match_on_a_later_day_is_offered_with_its_day(
+        self, inspector_client, stage, team
+    ):
+        tournament = stage.league.tournament
+        tz = tournament_tz(tournament)
+        day = tournament_today(tournament) + dt.timedelta(days=2)
+        MatchFactory(
+            stage=stage,
+            home_team=team,
+            scheduled_start=dt.datetime.combine(day, dt.time(9), tzinfo=tz),
+        )
+        page = inspector_client.get(robot_url(team)).content.decode()
+        assert f"at 09:00 on {day:%a} {day.day} {day:%b}" in page
+
     def test_registering_ahead_for_a_later_match_is_a_deliberate_choice(
         self, inspector_client, stage, team
     ):

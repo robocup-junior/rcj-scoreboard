@@ -8,15 +8,29 @@
 - If you forget to claim one, `.github/workflows/assign-linked-issues.yml` assigns a PR's linked issues to its author (see the file for when it runs). It never unassigns anyone.
 - CI does not run on pull requests, so before asking for a review, run what the nightly CI would run: the checks in CONTRIBUTING.md § Run the checks yourself. Prehistoriq (prehistoriq.com) shows each pull request with a set of answers called stones; the Proof stone shows what ran and what passed. Save your check run there (CONTRIBUTING.md § Record your check run on Prehistoriq).
 - If you do not use Prehistoriq, comment on the pull request which checks you ran and the commit they ran on. After you push more commits, run the checks again and post a new comment.
+- Effects that cannot be taken back by nature (emails sent, files downloaded) are always marked as accepted on the Undo stone. They do not block a PR from going ahead.
 
 ## Filters and tables
 
 - New filters and tables must follow docs/DESIGN.md § Filters and tables.
 
+## Dates and times
+
+- Dates and times must follow docs/DESIGN.md § Writing style: month names, the tournament's zone, and the zone named with every time.
+
+## Forms and pages that save
+
+- Every form or page that saves an edit uses the shared check in `core/concurrency.py`, including the ones you add. Project model forms inherit `core.concurrency.ModelForm`; other editors call `check_token` before they write (docs/ARCHITECTURE.md § Saving an edit form). A save made over a newer edit is refused with a 409 that says who changed it, keeps what the person typed, and links the newest version in a new tab. Only game events from the referee app keep their own check (`expected_feeder_version`).
+
 ## Code layout
 
 - docs/ARCHITECTURE.md says where code lives. Put a new module in its domain's package, not at the top level of an app.
 - A source file is at most 1,000 lines. Run `scripts/check_file_size.py` yourself; CI runs it only at night.
+
+## Data model changes
+
+- A data model change (a new model with a foreign key path to a tournament, or a new, renamed or removed field of an exported model) updates the tournament export in the same change: export the model or field in `_FIELDS` in `core/setup/tournament_export.py`, or list it in `_LEFT_OUT` next to it with a reason. Soccer and Rescue models use `FIELDS` and `LEFT_OUT` in their own `tournament_export.py`.
+- `test_every_tournament_model_is_exported_or_left_out` and `test_every_field_of_an_exported_model_is_exported_or_left_out` (`core/tests/test_tournament_export.py`) fail until you do.
 
 ## Migrations
 
@@ -31,13 +45,13 @@
 
 ## Text that agents post to GitHub or Prehistoriq
 
-- As an agent, run every text you post to GitHub or Prehistoriq through the writing skill that `p9q writing` names, and follow its instructions. `p9q` is the Prehistoriq command-line tool (CONTRIBUTING.md § Record your check run on Prehistoriq). The rule covers pull request and issue titles and bodies, comments, review comments, replies, the commit messages you push (they end up in the squash commit on `main`), and Prehistoriq reports, shapes and stone answers. No exceptions, not for a one-line reply or an edit of text already posted.
+- As an agent, run every text you post to GitHub or Prehistoriq through the writing skill that `p9q writing` names, and follow its instructions. `p9q` is the Prehistoriq command-line tool (CONTRIBUTING.md § Record your check run on Prehistoriq). The rule covers pull request and issue titles and bodies, comments, review comments, replies, the commit messages you push (they end up on `main`), and Prehistoriq reports, shapes and stone answers. No exceptions, not for a one-line reply or an edit of text already posted.
 - If the writing check cannot run, post nothing, even where `p9q` allows posting the text marked `unavailable`. Stop and tell the person who gave you the task, with the setup fix that `p9q` suggests. Unchecked text does not go where people are expected to read it.
 
 ## Tests in a feature PR
 
 - Test each rule once, at the lowest level that can see it: pure function, then view, then browser. Write a browser test only for what a view test cannot see (JS, focus, layout). Never assert the same rule at two levels.
-- Do not add: a test per role for a new route's 403/404 (add the route to `core/tests/access_matrix_declarations.py` instead), "page renders" tests, template-wording tests, or a browser test of a shared widget on one more page (picklist, dialog, calendar toolbar).
+- Do not add: a test per role for a new route's 403/404 (add the route to its area's part in `core/tests/access_matrix_declarations/`, or a new part module, instead), "page renders" tests, template-wording tests, or a browser test of a shared widget on one more page (picklist, dialog, calendar toolbar).
 - Parametrize near-copies, and vary one axis at a time (no full cross-product).
 - Reuse the shared test data instead of building your own: the fixtures in the root `conftest.py` (`tournament`, `league`, `stage`, `host_client`, `client_for`) and the access matrix `World` (`core/tests/access_matrix_helpers.py`).
 - Do not commit a big fixture per test. Tests of the CatiGoal import (`soccer/catigoal`, which reads CatiGoal's public JSON feed) use the trimmed feed from `soccer/tests/catigoal_fixtures.py`, about a dozen rows. Pass `keep=` with the match numbers a test needs. Use `full=True` only for a smoke import or a test that counts what a whole feed holds.

@@ -90,9 +90,9 @@ def test_query_count_does_not_grow_with_the_tournament(host_client, tournament, 
 
     # The shell counts the Drafts (P-N12b) and the events waiting to be published (P-C19).
     assert (
-        count <= 31
+        count <= 32
     )  # + the running-tournaments banner, the Stage pick list, the sidebar's application link
-    # and the clash notices' one read of the scheduled matches
+    # and enquiry count, and the clash notices' one read of the scheduled matches
     # The page lists drafts without loading their (large) proposals.
     assert len(response.context["drafts"]) == RefereePlanDraft.KEEP
     assert all("result" in d.get_deferred_fields() for d in response.context["drafts"])

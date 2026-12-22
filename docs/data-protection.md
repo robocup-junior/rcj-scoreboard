@@ -5,6 +5,21 @@ open. Add an entry (with its date) whenever a decision is made or changed.
 
 ## Decided
 
+- **Archiving deletes no personal data for now** ([#692](https://github.com/robocup-junior/rcj-scoreboard/issues/692)).
+  Decided 2026-12-17: deleting on archive is switched off. Since 2026-12-20 (#753) the switch is
+  a site setting: Django admin (`/admin/`) → Site settings → "Archiving deletes personal data",
+  off until a site admin ticks it, and each change is a site entry in the audit log (see
+  `docs/deploy.md`). Archiving makes the tournament read-only and drops its
+  queued mail, nothing more. Every archive deletion below (team contacts' Discord and phone,
+  volunteers' details, their enquiries and the mail sent to them, unsent drafts, proofs of
+  travel, visitors' follow addresses) runs only with the switch on. While it is off, archiving
+  rewrites or deletes no audit log entry either. A visitor who follows a team again still has
+  their address masked in the audit entries of the queued reminders that are deleted then,
+  and a deleted enquiry (deleting an application deletes its enquiries) still has its subject
+  masked in its entries, switch or not.
+  The volunteer form texts still say what archiving deletes, and that promise is kept later:
+  with the switch on, "Delete kept data" on an archived tournament's Archive page deletes what
+  its archive kept, and the page shows how much that is.
 - **Audit log entries keep personal data of deleted volunteers and accounts.** Names and
   emails stay in the entries written before the deletion. Decided 2026-10-29: kept for now,
   to be revisited (see Open).
@@ -16,10 +31,13 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     `consent_source`) records consent to store the Discord handle and phone at all; a database
     constraint refuses a handle or phone without it. `keep_after_archive` is a separate
     opt-in to keep them after the archive (it needs consent too).
-  - **Archive:** archiving a tournament (the Archive page or the Django admin) deletes the
+  - **Archive** (only with the site switch on, see 2026-12-17): archiving a tournament
+    (the Archive page or the Django admin) deletes the
     handle, phone and consent of every contact without `keep_after_archive`, under the
     tournament row lock, in the same transaction. Unarchiving does not bring them back. The
-    confirm page shows how many contacts are affected.
+    confirm page shows how many contacts are affected. In the Django admin, the help text of
+    the archive checkbox says what archiving deletes, and a warning after saving says how many
+    contacts it cleared.
   - **Audit log:** the values are masked (`[redacted]`); the log shows only that they were
     set, changed or cleared, and who cleared them on archive.
 - **Team contact and mentor emails stay readable in the audit log** (organizer-only). Decided
@@ -33,10 +51,15 @@ open. Add an entry (with its date) whenever a decision is made or changed.
 - **Inspection photos** ([#380](https://github.com/robocup-junior/rcj-scoreboard/issues/380))
   are kept at their original resolution.
 - **Masked fields in the audit log.** The log records that a value was set, changed or
-  cleared, never what it was, for: referee notes, a person's personal fields (gender, age,
-  country, notes, preferences, languages, application note) and `Person.external_id`. A
-  person's days available, T-shirt size and application status are stored as written. Other
-  audited fields are stored as written.
+  cleared, never what it was, for: referee notes, a person's personal fields (e-mail, gender,
+  age, country, English level, T-shirt size, notes, preferences, languages, dietary
+  requirements, the symposium answer, the wishes, the application note, the retraction reason), the past tournaments they worked at, the days and
+  times they can help, the person's values of the tournament's own qualifications
+  (`PersonQualification.value`), `Person.external_id`, and the e-mail and reason of a deleted
+  application's marker. From the release of #692 on, that covers everything archiving blanks; a
+  past tournament or a time to help is logged as `[redacted]`, and an entry about when a
+  person can help is named by the person alone. Entries written before stay as they are. A
+  person's application status and other audited fields are stored as written.
 - **Gender and age stay on Person.** Decided 2026-11-20 by the user: `Person.gender` and
   `Person.age` are kept (both optional, masked in the audit log; organizers and the committee of the person's sport see them, see "Sport committees see volunteers' age, gender and preferences"); the volunteer form
   asks for them.
@@ -59,20 +82,26 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   (people phase 1): the former volunteer, volunteer request and staff grant records of one
   human merge into one `Person` row per tournament (the referee hangs on it). The volunteer
   form stores on that row what the volunteer sends: names, gender and age (both kept, see
-  2026-11-20), up to three ranked wishes, `tshirt_size`, `languages` and
-  `application_note`, plus `wishes_changed_at` (when an approved person last changed their
-  wishes). All of it is optional except the names and (without a join link) the first wish. The
+  2026-11-20), the English level, up to three ranked wishes, `tshirt_size`, `languages` and
+  `application_note`, an answer for each qualification the tournament adds (#683,
+  `PersonQualification` rows, deleted with the application), plus `wishes_changed_at` (when an
+  approved person last changed their wishes). All of it is optional except the names and
+  (without a join link) the first wish. The
   Volunteer applications page is for organizers and committee members only (`staff.grant`): it
-  shows the applicant's e-mail, days and times, T-shirt size, languages and note (never gender or age).
+  shows the applicant's e-mail, days and times, T-shirt size, languages and note (never gender).
+  Age, English level and qualification values show only in a role's warning (#683): under a
+  pre-ticked role, after approving, and after giving a role on the People list, when the person
+  falls short of what the role asks.
   Organizers see every application; a committee member sees only the applications for their
   sports (the wished leagues' and roles' sports and the join link's disciplines) plus those with
   no wishes and no join-link discipline (one wishing only for roles of no sport is the
   organizers' alone), and the peer-deciding switch never widens that page or its badge. Other
   volunteers or referees who may decide (where the organizers allow it) decide only on the
   tournament dashboard, which shows the name, the referee offer, the wished leagues and a note
-  excerpt of up to 80 characters. In the audit log gender, age, languages, the note and the
-  referee card's answers (and the copies the deciders last decided on) are masked;
-  days, T-shirt size and `wishes_changed_at` are stored as written. The fields are kept with the
+  excerpt of up to 80 characters, and no role warnings. In the audit log the e-mail, gender,
+  age, English level, languages, the wishes, the T-shirt size, the days and times, the note, the
+  qualification values and the referee card's answers (and the copies the deciders last decided
+  on) are masked; `wishes_changed_at` is stored as written. The fields are kept with the
   tournament like the rest of the person. A person's notes are for organizers only: the person's
   page (the only page of a person, with the Referee card for a referee) shows them to organizers alone.
 - **Mail open and click tracking continues on archived tournaments.** Decided 2026-10-29:
@@ -117,7 +146,8 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   limits are 10 per hour per client, 3 per day per address and `FOLLOW_EMAILS_PER_HOUR` site
   wide. Follow records are not audit-logged (a stranger's address, like volunteers; they carry
   their own events trail), only organizers see follower addresses, and they are deleted when the
-  tournament is archived. Follow mails are tracked like all notification mail.
+  tournament is archived (with the site switch on, see 2026-12-17). Follow mails are
+  tracked like all notification mail.
 - **Sport committees see volunteers' age, gender and preferences** on their sport's volunteer
   page. Decided 2026-10-29, intended: they plan the volunteers.
 
@@ -161,7 +191,231 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     applications of a later application with the same e-mail. Not committees, not other
     tournaments (see #602).
   - *How long:* kept until deleted by hand for now; automatic deletion is #601.
-  - *Audit log:* the marker's reason is masked like a person's notes.
+  - *Audit log:* the marker's e-mail and reason are masked like a person's.
+
+- **Enquiries: volunteer questions, the contact form and e-mails to the tournament** (#690,
+  proposed 2026-12-13, to be confirmed by the owner):
+  - *What is kept:* the sender's name and e-mail address as they typed them or as the e-mail
+    said, the subject, the text of each message, the staff's replies and notes, the status
+    and who took it. Of an e-mail only the text is kept (cut after 20,000 characters): no
+    HTML, no attachments (the enquiry says "attachment not kept").
+  - *Who sees it:* organizers see every enquiry. A volunteer's question is seen by everyone
+    who manages volunteers; an enquiry about a league by those who manage that league's
+    volunteers. The person who asked sees their own questions and the replies, never the
+    staff notes. Not other tournaments.
+  - *A sender's address proves nothing.* An e-mail or a form entry whose address belongs to
+    a volunteer is shown with that volunteer, with the note that a sender's address can be
+    forged. Only a reply to one of our e-mails (its signed Message-ID) joins an existing
+    enquiry.
+  - *How long:* deleting an application deletes its enquiries. With the site switch on (see
+    2026-12-17), archiving also deletes enquiries from volunteers who did not tick "Retain my
+    data". Other enquiries stay until the tournament is deleted.
+  - *Audit log:* the log masks the sender's name, address and subject in field changes. It
+    never records message text. Entries show the subject as their label. Deleting an enquiry
+    replaces that label with "[redacted]" on all its entries, whatever the site switch says.
+    With it off, archiving deletes no enquiry, so their labels stay as they were.
+  - *Mailbox access:* the server operator names the tournaments that may use each address in
+    `ENQUIRY_MAILBOXES`. Only those tournaments can choose or share the inbox. The password
+    stays in the deployment settings. It is not in the database, the audit log or any page.
+    To avoid importing the same message twice, the app keeps its Message-ID or, if missing,
+    its IMAP UID with a hash that identifies the mailbox and folder generation.
+
+- **Volunteer privacy notice and the two opt-in boxes** (#692, proposed 2026-12-14; archive
+  blanking, the start from earlier answers, the notice draft and who must tick it decided by
+  the owner 2026-12-15):
+  - *What is asked:* the volunteer form and the join-link form show a privacy notice and two
+    boxes, both unticked: "Retain my data and my volunteering record for easier sign up in the
+    future" and "Notify me of other RoboCup and related events that are looking for
+    volunteers". To send either form, a volunteer must tick that they have read the notice,
+    unless they already confirmed the text the tournament shows now. This applies to someone
+    who already has a record at the tournament too, whether they applied themselves or the
+    organizers entered them with their e-mail address. The page "Your data" offers the same
+    tick without requiring it.
+  - *What is kept:* on the volunteer's record of that tournament: which text of the notice they
+    confirmed and when, and since when each box is ticked. Every saved text of a notice is kept
+    and never changed, so the record names the words that were read. A tick is refused when the
+    post does not name the words the page showed (a hidden field of the form), or names other
+    words because the text changed while the page was open. The form comes back with the text
+    shown now and the choices as sent; nothing is saved until that text is confirmed.
+  - *How long:* the answers are part of the application: deleting it deletes them, and the
+    marker of a deleted application (#590) keeps none of them. A tournament's notice texts stay
+    until the tournament is deleted, the site's for good.
+  - *Archive* (only with the site switch on, see 2026-12-17): archiving a tournament
+    (the Archive page or the Django admin) blanks the
+    personal details of every volunteer there without "Retain my data", including people the
+    organizers entered or imported, under the tournament row lock in the same transaction.
+    Blanked: the contact address, the id from an imported CSV, gender, age, country, English
+    level, languages, T-shirt size, dietary requirements, the symposium answer, notes,
+    preferences, the application
+    note, the retraction reason, the wishes, the referee answers (and the copies a decider last saw), the past
+    tournaments they worked at, their availability, their custom qualifications and the warnings kept with their decisions
+    (they quote the age, the level and the qualification values). Kept: the
+    name, the sign-in account, the status and roles, the referee record and its matches, the
+    decisions and comments on the application, the Cvent registration, the check-ins on site
+    and the food vouchers collected, and the two answers. A database trigger also clears the
+    dietary answers when a tournament changes to archived, even when something other than the
+    app writes the change. Match records do not change. Archiving also deletes every
+    application draft of the tournament that nobody sent,
+    with "Retain my data" ticked or not: a draft was never sent, so its tick was never given.
+    It also deletes the enquiries linked to a volunteer without "Retain my data", with their
+    messages, and the e-mails sent to that volunteer: the replies to those enquiries and the
+    mail the volunteer mail log lists to them, also to an address they have since changed
+    (decided 2026-12-17). Each such mail records the volunteer it went to; mail from before
+    that record counts by the address they applied with or their account's, matched against
+    the tournament's current volunteers. Mail of an application deleted before the archive
+    keeps its row, with its volunteer link cleared. An enquiry from a sender who is no
+    volunteer stays, and so does such mail to an address that a volunteer with "Retain my
+    data" also uses. The archive page
+    says how many volunteers it will blank, how many drafts and how many e-mails it will
+    delete; it lists the enquiries it will delete (last message, sender, subject, status,
+    number of messages) and marks those still waiting for an answer, which does not stop the
+    archive. The message after archiving says how many it did. Archiving in the Django admin
+    gives the same counts as a warning after saving. Unarchiving does not bring anything back.
+    Nobody is e-mailed. The activity log records that each field was cleared and who archived
+    (`archive_purge`), never a value before or after: every blanked field is masked there
+    (decided 15 Dec 2026). Entries written before the release keep what they held (see "Audit
+    log and deleted people" under Open). The entries about the deleted enquiries and e-mails
+    stay, with the subject and the address masked. Those who ticked "Retain my data" keep
+    everything. Withdrawing that tick after the archive blanks nothing; the volunteer asks the
+    organizers, as for any deletion.
+  - *The next tournament:* the answers are stored per tournament. A volunteer's first form
+    at another tournament starts with the boxes as they answered them last (the record whose
+    answers changed last, where withdrawing a box is a change); they can change them before
+    sending, and the answer is stored for that tournament only. Leaving both boxes clear
+    on the first submission counts as an answer even if there is no notice. A saved draft
+    starts from its own boxes.
+  - *"Notify me" is a record only:* nobody can read a list of these people or write to them
+    yet (see Open).
+  - *Minors:* no guardian step; the organizers review each application. The age field allows
+    10 to 120, a rule from before #692.
+  - *Who writes the notice:* a site admin sets the site's text in the Django admin; until then
+    a built-in draft is shown. The first confirmation keeps that draft as the site's text, so a
+    later change of the draft in the code reaches the site only when an admin saves it there.
+    Decided again 2026-12-17 (Shape 6): the dietary sentence added to the draft reaches a site
+    that kept the earlier draft only when its admin saves the notice.
+    A text an admin saves always replaces the kept draft, even when a volunteer confirms the
+    draft at the same moment. The admin counts a line break once, as the Settings page does,
+    and refuses the text the site already shows, so the same words never get a second row.
+    A tournament's organizers may replace it with their own text
+    (Volunteer applications, Settings). A blank site text with no tournament text means no
+    notice is shown and none is confirmed.
+  - *A changed notice:* nobody is blocked. Volunteers can read the exact text they confirmed
+    under "What is recorded" on "Your data". That page and their
+    checklist say that the text changed since they confirmed it, and they can confirm the new
+    one there. An organizer can send one e-mail about it (Volunteer applications, Settings,
+    with the number of recipients shown before sending; the owner decided this 2026-12-15): to
+    every volunteer of the tournament who confirmed an older text and has an address. It is the
+    saved text "Privacy notice changed" and links their page "Your data". A volunteer gets it
+    once per text; the site never sends it on its own, and an archived tournament refuses it.
+  - *A tournament copied from another* ("Copy the setup of"): starts with the other
+    tournament's own notice text, saved as its own; its organizers can change it, and its
+    volunteers confirm the copy. Nobody is e-mailed. A tournament on the site's notice is
+    copied onto the site's notice.
+  - *Who sees the answers:* the volunteer on "Your data", where they also change them, and
+    whoever may open the person's page (organizers, and a sport's committee for the people of
+    its sport), read-only. Not other tournaments. Anyone with a record at the tournament opens
+    their own "Your data" there, whether the tournament is private or archived and whether
+    their application was rejected, and can withdraw a box.
+  - *Archived tournaments:* withdrawing a box works; ticking one or confirming the notice
+    there is refused.
+  - *Not asked:* people the organizers entered or imported, and applications from before the
+    notice, have no answer. Their pages say "not asked".
+  - *Audit log:* a changed answer is logged like any other change to the volunteer's record.
+    The log never holds what archiving blanks: those fields are masked (see "Masked fields in
+    the audit log").
+
+- **On site: check-ins, food vouchers and dietary requirements** (Shape 6, decided by the
+  owner). Three switches of a tournament (Volunteer applications, Rules), all off until its
+  organizers turn them on.
+  - *Check-ins and vouchers* are records of the tournament: who was checked in at which point on
+    which day, who collected a food voucher on which day, when and by whom. Organizers and those
+    who manage all volunteers (`tournament.volunteers.manage`) record and see them on the On site
+    desk. A check-in or a voucher counts as having helped: the application can no longer be
+    deleted, as retracted or as did not show up. Archiving keeps them, like the status and roles.
+  - *Dietary requirements* (`Person.dietary`, a list of fixed choices, and `dietary_note`, up to
+    200 characters) are asked on the volunteer and join-link forms only while the tournament asks
+    for them. Only organizers and those who manage all volunteers see them, on the person's
+    edit form; no other page lists them with a name. The On site catering page gives the counts
+    per choice and the free-text notes, without names, for the caterer. They are masked in the
+    audit log, blanked at the archive for those without "Retain my data", and deleted with the
+    application. The built-in privacy notice says who sees them; a site that kept the earlier
+    draft shows that sentence once its admin saves the notice (see "Who writes the notice").
+
+- **Cvent system registration and the symposium** (Shape 7, decided by the owner). Only an
+  international tournament asks, on the volunteer form: "Do you need help with your RoboCup
+  registration?" and "Will you attend the RoboCup Symposium?". Both are off until ticked.
+  - *Who sees them:* the international side on the Cvent registration page: the junior execs
+    and the members of an international approvers group (`core.people.registration`). The LOC,
+    organizers included, does not open it.
+  - *What leaves the site:* the Cvent file, a CSV of the accepted volunteers who asked or were
+    added and are not registered yet: last and first name, e-mail, the league or sport they
+    work in, country, when they applied, and the case's state. Someone on the international
+    side downloads it and uploads it to Cvent or sends it to the slot manager. The site
+    sends it nowhere by itself. Volunteers who did not ask and were not added are never in it.
+  - *The case:* requested, sent (when and by whom), registered (when and by whom). Marking
+    someone registered sends them the text "Registered in Cvent" at once. The case is a record
+    of the tournament: archiving keeps it. It is deleted with the application.
+  - *The symposium answer* is shown to the same people and grants nothing. It is masked in the
+    audit log, blanked at the archive for those without "Retain my data", and deleted with the
+    application.
+  - The built-in privacy notice does not mention Cvent yet. The transfer happens only for
+    volunteers who ask, or whom the international side (the junior execs and the international
+    approvers) adds.
+
+- **Accommodation and proof of travel** (Shape 4, decided by the owner). While a tournament
+  offers beds, an accepted volunteer asks for one on their accommodation page: the nights,
+  a free note, optional arrival and departure times, and a proof of travel (files, a link, or
+  both, with an optional note). Only those who ask give a proof; a missing one only warns.
+  - *Who sees it:* the volunteer, and those who confirm beds: whoever manages all volunteers
+    and, while the tournament offers beds, the members of an approver group
+    (`core.people.accommodation.confirm_side`). Nobody else, organizers without those rights
+    included. The files are served only by an access-checked view, never from a public media
+    URL.
+  - *Mail:* the local side's bed confirmers can write to the tournament's volunteers from Mail,
+    one, several or all, without "Email teams of the sport and read the outgoing messages": they
+    send at once, with no drafts and no scheduling. Their mails take the normal send path and are
+    listed in Outgoing messages, where only the organizers see them; the sender does not
+    (`core.mail.compose_views._LocMailMixin`).
+  - *Files:* at most 10 per request and 50 MB each, stored under `MEDIA_ROOT`. The volunteer
+    deletes any of them at any time.
+  - *Deleted:* the proof (files, link and its note) when the volunteer no longer needs a bed,
+    when the application is retracted or deleted, and at the archive for everyone, "Retain my
+    data" or not (with the site switch on, see 2026-12-17). The archive also blanks the
+    free note and the times for those without
+    "Retain my data"; the nights and the decision stay as a record of the tournament.
+  - *Audit log:* the notes, times, link and file names are masked: the entry says who asked
+    or decided and which nights were asked and confirmed (the beds are counted by night), never
+    which ticket.
+  - *Consent:* the page says who sees the proof and when it is deleted. It is a notice; there
+    is nothing to tick.
+  - *Backups:* every backup run copies all uploads, artwork and proof included, into a media
+    snapshot beside its database dump (`backup_nightly`, `docs/runbook-restore.md`). A snapshot
+    is deleted with its dump: five-minute ones after one hour, hourly ones after 48 hours, daily
+    ones once they are no longer the last copy of one of the latest 30 days or of one of the
+    latest 12 completed months with backups. A proof deleted from the scoreboard can therefore
+    stay in the local backups for about 13 months, and longer when some of those months have
+    no backup. The optional encrypted off-site copy moves deleted files
+    into dated version folders that the scoreboard never prunes; their retention is whatever
+    the operator sets on the remote.
+
+## Tournament downloads
+
+Hosts can download a private ZIP from Tournament settings before or after archiving.
+The copy includes internal results, referee names and assignments, every submitted
+version of a team's document answers with the files and inline images it handed in,
+every submitted review with its scores, comments and reviewer name (the full name,
+or the e-mail address when no name is set, as the review pages show organizers), and
+every submitted interview score with its comments, interviewer name and the team's
+interview result. For a review or score marked as a conflict of interest the copy
+includes the reason the reviewer or interviewer gave, and it says when one was
+unassigned. The owner decided on 2026-12-16 and 2026-12-17 that judging is part of the
+competition record. Drafts and scores or reviews not yet submitted stay out. A
+handed-in file missing from storage is skipped and listed in the ZIP's README. The
+audit CSV lists actions, actor and object IDs, and changed field names. It leaves out
+record descriptions and field values, which may contain personal data even after
+deletion. The JSON snapshot includes selected competition fields and excludes login
+credentials, contact records, private notes and other uploaded files. Updates and
+deletions on the server cannot change a copy a host has downloaded.
 
 ## Open
 
@@ -173,7 +427,8 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   are kept with the tournament and are not purged by the archive. Whether and when to delete
   them is open. A visitor's follow-by-email address is deleted on archive, and so is the
   address in the mail rows sent to it (confirmation, reminders, change notices); the rows
-  stay without an address.
+  stay without an address. Both only with the site switch on (see Decided,
+  2026-12-17).
 - **Self-service team accounts.** "Anyone may start a team" does not exist yet; to be designed
   later.
 - **Audit log and deleted people.** Should entries of deleted volunteers or accounts be
@@ -185,3 +440,8 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   in the same edit; review whether a separate confirmation from the contact is needed.
 - **Notifications are on by default.** Notifications are on by default; depending on how we
   notify, some form of authorization or consent may be needed. Review before production.
+- **Writing to the people who ticked "Notify me of other events"** (#692). Who may read that
+  list or write to them, and for which events? Today nobody can: there is no list and no mail.
+  A follow-up issue will settle it.
+- **Who may edit the site's notice text** (#692). Today a site admin in the Django admin; a
+  tournament's organizers replace it for their tournament.

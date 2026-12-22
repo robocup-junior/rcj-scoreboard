@@ -15,7 +15,7 @@ from inspection.models import Inspection, LeagueInspection
 from inspection.service import tournament_today
 from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
 from soccer.models import Match
-from soccer.tests.factories import MatchFactory, ModuleFactory
+from soccer.tests.factories import MatchFactory, ModuleFactory, report_match
 from soccer.tests.referee_api_helpers import mint_scorer_token
 from tests.audit_guard import unlogged_writes
 
@@ -95,11 +95,13 @@ def test_full_payload_without_inspection_profile(stage, get_detail):
         "match_code": match.code,
         "match_number": match.number,
         "home_team": "Alpha",
+        "home_team_notes": [],
         "home_module_macs": [],
         "home_inspection_status": "missing",
         "home_inspection_notes": [],
         "home_inspection_robots": [],
         "away_team": "Beta",
+        "away_team_notes": [],
         "away_module_macs": [],
         "away_inspection_status": "missing",
         "away_inspection_notes": [],
@@ -124,6 +126,16 @@ def test_full_payload_without_inspection_profile(stage, get_detail):
         "version": match.version,
         "status": Match.Status.SCHEDULED,
     }
+
+
+def test_team_notes_follow_the_team_when_it_switches_sides(stage, get_detail):
+    first = report_match(_match(stage), 1, 0, comment="Home broke a wheel.")
+    first.note_reviews.create(
+        team=first.home_team, reviewed_comment=first.comment, note="Check the wheel."
+    )
+    body = get_detail(MatchFactory(stage=stage, away_team=first.home_team))
+    assert body["home_team_notes"] == []
+    assert body["away_team_notes"] == ["Check the wheel."]
 
 
 def test_timing_follows_the_schedule_template(stage, get_detail):

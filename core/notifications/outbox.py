@@ -32,6 +32,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
+from core import sending_switch
 from core.activity.audit import log_change, updated_changes
 from core.mail.models import TEST_MODE_REASON, Mailing
 from core.mail.views import (
@@ -50,8 +51,10 @@ from core.models import (
     Tournament,
     tournament_tz,
 )
+from core.notifications.archive_prompt import prompt_due
 from core.notifications.audience import FollowerPrefs, audience
 from core.notifications.items import all_items
+from core.notifications.models import base_url_missing_in_production
 from core.notifications.render import BaseUrlMissing, absolute_url, apply_rendered, render_delivery
 
 logger = logging.getLogger(__name__)
@@ -75,7 +78,10 @@ class DrainResult:
     retried: int = 0
     dropped: int = 0
     requeued_stale: int = 0
-    #: Why the pass stopped early, for the heartbeat: "", "no PUBLIC_BASE_URL", "hourly fuse".
+    #: Mailings whose expansion failed this pass (logged; they stay scheduled for the next one).
+    unexpanded: list[int] = field(default_factory=list)
+    #: Why the pass stopped early, for the heartbeat: "", ``SENDING_OFF``, "no PUBLIC_BASE_URL",
+    #: "hourly fuse".
     blocked: str = ""
     #: Dry run only: ids that would be attempted.
     would_send: list[int] = field(default_factory=list)
@@ -111,7 +117,9 @@ def _requeue_stale(now) -> int:
     )
 
 
-def _claim(now, *, dry_run: bool, planned=()) -> tuple[list[OutboundEmail], str]:
+def _claim(
+    now, *, dry_run: bool, planned=(), limit: int | None = None
+) -> tuple[list[OutboundEmail], str]:
     # ``sent_at`` is only set once a mail went out, whatever happened to it afterwards
     # (opened, clicked), so the windows count those too.
     minute_left = (
@@ -130,6 +138,8 @@ def _claim(now, *, dry_run: bool, planned=()) -> tuple[list[OutboundEmail], str]
     blocked = ""
     if fuse_left <= 0:
         blocked = "hourly fuse"
+    if limit is not None:
+        minute_left = min(minute_left, limit)
     if minute_left <= 0:
         return [], blocked
     with transaction.atomic():
@@ -194,6 +204,17 @@ def _drop_reason(delivery: OutboundEmail, now, *, conf=None, recipients=None, it
     )
     if tournament.is_archived:
         return "Tournament archived."
+    if delivery.kind == Kind.ARCHIVE_PROMPT:
+        if not tournament.memberships.filter(
+            user__is_active=True, user__email=delivery.to_email, role="host"
+        ).exists():
+            return "The recipient no longer hosts this tournament."
+        # A queued prompt still fits if the next pass lands on the revised day 30.
+        if tournament.end_date.isoformat() != delivery.payload["end_date"] and not prompt_due(
+            tournament, now
+        ):
+            return "The tournament end date changed."
+        return ""
     if not _is_notification(delivery) or delivery.kind == Kind.REVIEW_DIGEST:
         # Composed mail follows the host's send, the review digest the reviewer's role: neither
         # follows the schedule notification switches or opt-ins.
@@ -392,6 +413,9 @@ def _send_one(mail: OutboundEmail, connection, now, result: DrainResult) -> None
                     reminded_points__start=mail.payload["expires_at"],
                 ).update(reminded_for=None, reminded_points={})
                 fields["dedupe_key"] = None
+            if mail.kind == Kind.ARCHIVE_PROMPT and mail.sent_at is None:
+                # A changed end date or host can make a new prompt due later.
+                fields["dedupe_key"] = None
             _finish(mail, **fields)
         result.dropped += 1
         return
@@ -414,14 +438,20 @@ def _send_one(mail: OutboundEmail, connection, now, result: DrainResult) -> None
         apply_rendered(mail, rendered)
         headers = rendered.headers
     # The row stays "sending" (claimed) through the SMTP call; the send moves it to sent or error.
-    mail.record_event("retry" if mail.events else "queued")
+    try:
+        mail.record_event("retry" if mail.events else "queued")
+    except OutboundEmail.NotUpdated:
+        result.dropped += 1  # archiving deleted the claimed row (#692)
+        return
     send_outbound_email(mail, connection=connection, headers=headers)
     settled = (Status.SENT, Status.ERROR)
-    if mail.status != Status.ERROR:
+    if mail.status == Status.DROPPED:
+        result.dropped += 1
+    elif mail.status != Status.ERROR:
         _finish(
             mail,
             only=settled,
-            sent_at=timezone.now(),
+            sent_at=mail.sent_at if mail.kind == Kind.ENQUIRY else timezone.now(),
             reason=TEST_MODE_REASON if settings.MAIL_TEST_MODE else "",
         )
         result.sent += 1
@@ -562,8 +592,9 @@ def _expand(mailing: Mailing, now) -> int | None:
     return created
 
 
-def expand_due_mailings(now=None) -> int:
-    """Expand every scheduled Mailing whose ``send_at`` has come. Returns the rows created."""
+def expand_due_mailings(now=None, *, failed: list[int] | None = None) -> int:
+    """Expand every scheduled Mailing whose ``send_at`` has come. Returns the rows created;
+    the ids of mailings that could not be expanded are appended to ``failed``."""
     now = now or timezone.now()
     total = 0
     due = Mailing.objects.filter(
@@ -574,25 +605,47 @@ def expand_due_mailings(now=None) -> int:
             total += _expand(mailing, now) or 0
         except Exception:
             logger.exception("Mailing %s could not be expanded", mailing.pk)
+            if failed is not None:
+                failed.append(mailing.pk)
     return total
 
 
-def drain(now=None, *, dry_run: bool = False, planned=()) -> DrainResult:
-    """Send what is due. Safe to call from several processes at once."""
+#: ``DrainResult.blocked`` while a site admin has not switched sending on (``core.sending_switch``).
+SENDING_OFF = "sending is switched off"
+SENDING_OFF_REASON = "Sending is switched off in Site settings."
+
+
+def _hold(result: DrainResult, now, blocked: str, reason: str, *, dry_run: bool) -> DrainResult:
+    """Stop the pass before it claims a row. The due rows stay queued and say why they wait:
+    the Outgoing messages page shows the reason."""
+    result.blocked = blocked
+    if not dry_run:
+        _outbox().filter(status=Status.QUEUED, send_after__lte=now).exclude(reason=reason).update(
+            reason=reason
+        )
+    return result
+
+
+def drain(now=None, *, dry_run: bool = False, planned=(), limit: int | None = None) -> DrainResult:
+    """Send what is due, at most ``limit`` rows if given. Safe to call from several processes
+    at once."""
     now = now or timezone.now()
     result = DrainResult()
+    # Before the expansion: a due scheduled mailing stays scheduled (and can still be held as a
+    # whole) while sending is off, and its recipient rule is evaluated when it can go out.
+    if not sending_switch.sends_mail():
+        return _hold(result, now, SENDING_OFF, SENDING_OFF_REASON, dry_run=dry_run)
     if not dry_run:
-        expand_due_mailings(now)
-    if not settings.PUBLIC_BASE_URL and not settings.MAIL_TEST_MODE:
-        result.blocked = "no PUBLIC_BASE_URL"
-        if not dry_run:  # say why they wait: the Outgoing mails page shows this reason
-            _outbox().filter(status=Status.QUEUED, send_after__lte=now).update(
-                reason="PUBLIC_BASE_URL is not set."
-            )
-        return result
+        # Sending is on again: a backlog bigger than one pass must not keep saying it is off.
+        _outbox().filter(status=Status.QUEUED, reason=SENDING_OFF_REASON).update(reason="")
+        expand_due_mailings(now, failed=result.unexpanded)
+    if base_url_missing_in_production():
+        return _hold(
+            result, now, "no PUBLIC_BASE_URL", "PUBLIC_BASE_URL is not set.", dry_run=dry_run
+        )
     if not dry_run:
         result.requeued_stale = _requeue_stale(now)
-    claimed, blocked = _claim(now, dry_run=dry_run, planned=planned)
+    claimed, blocked = _claim(now, dry_run=dry_run, planned=planned, limit=limit)
     result.blocked = blocked
     if dry_run:
         eligible = [d for d in claimed if not _drop_reason(deepcopy(d), now)]

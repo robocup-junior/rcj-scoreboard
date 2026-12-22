@@ -71,6 +71,7 @@ def test_a_whole_day_and_a_window_are_saved(applicant_page, smoke):
     second.locator("[data-avail-from-to]").check()
     second.locator('input[type="time"]').nth(0).fill("10:00")
     second.locator('input[type="time"]').nth(1).fill("12:30")
+    page.get_by_label("I have read this privacy notice", exact=True).check()
     page.get_by_role("button", name="Send request", exact=True).click()
     expect(page.get_by_text("pending", exact=True)).to_be_visible()
     person = Person.objects.get(user=page.user)

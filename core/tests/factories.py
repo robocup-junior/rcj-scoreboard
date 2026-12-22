@@ -170,6 +170,19 @@ class PersonFactory(factory.django.DjangoModelFactory):
             sync_reviewer_rows(self, role)
 
 
+def group_member(tournament, side):
+    """An accepted volunteer of ``tournament`` in an approval group of ``side``."""
+    from core.people.approval_models import ApprovalGroup, ApprovalGroupMember
+
+    user = UserFactory()
+    PersonFactory(tournament=tournament, user=user, email=user.email, status="approved")
+    group, _ = ApprovalGroup.objects.get_or_create(
+        tournament=tournament, name=f"{side} approvers", defaults={"side": side}
+    )
+    ApprovalGroupMember.objects.create(group=group, user=user)
+    return user
+
+
 def make_applicant(*, leagues=(), referee=True, **fields):
     """A waiting volunteer application: ``PersonFactory(status="applied")`` with an account (its
     e-mail), offering to referee ``leagues`` (``Referee`` wishes in that order; one without a

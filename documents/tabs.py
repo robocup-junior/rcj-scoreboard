@@ -87,10 +87,11 @@ def save_editor(form, rubric, store_rubric, *, after_form=None) -> bool:
     """One save for the whole editor: the settings form, the blocks and the rubric together, or
     nothing. ``store_rubric(saved, payload)`` writes the rubric when the page posted one;
     ``after_form(saved)`` runs between. False (nothing saved) while the form or the rubric has
-    errors."""
-    if not form.is_valid() or rubric.errors:
-        return False
+    errors. The form is checked in the same transaction as the write, so its stale check holds
+    the row lock (the site editors have no tournament lock around them)."""
     with transaction.atomic():
+        if not form.is_valid() or rubric.errors:
+            return False
         saved = form.save()
         if after_form is not None:
             after_form(saved)

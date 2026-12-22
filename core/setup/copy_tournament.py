@@ -4,11 +4,19 @@ What is copied is the *setup*, never the people or the results: leagues (with th
 scoring and daily hours), the schedule template and each league's overrides, soccer stages with
 their configs and seed links, tables with their leagues and availability windows, event blocks,
 the inspection profile and checklist amendments, the saved mail texts (the document
-reminder), and the Rescue rounds, fields and run-counting settings, and the rule sets of the Rescue run stages (a copy of each, linked to the new stage), the
-interview templates and each league's interview (settings and rubric), and the role
-list (names, sports, leagues, permission sets, the referee mark, which roles are defaults).
+reminder), the tournament's own privacy notice text (its latest, saved as the new tournament's
+own; volunteers confirm the copy, nobody is mailed), the check-in points (their day mapped; the
+On site switches are not copied), and the Rescue rounds, fields and run-counting settings, and the rule sets of the Rescue run stages (a copy of each, linked to the new stage), the
+interview templates and each league's interview (settings and rubric), the role
+list (names, descriptions, sports, leagues, permission sets, the referee mark, which roles are
+defaults, whether the international side confirms beds first), the accommodation blocks
+(nesting and the default block kept) with the roles that use them (not the switch or the
+total), the qualifications with what each role asks for (never anyone's values), the badge
+kinds with their artwork, and the standings template. Artwork files are copied as new files in
+the target's own folders (``core.artwork_files``); one missing on the server is reported.
 Dates map by day index (the source's day 1 is the target's day 1); a window or block on
-a day the target does not have is dropped and reported.
+a day the target does not have is dropped and reported. A check-in point on such a day is not
+dropped: it becomes a point on any day, and nothing is reported.
 
 NEVER copied (a test pins this): teams and their contacts, referees, volunteers and their
 requests, who holds which role, memberships, matches, runs, maps, submissions, sent mail,
@@ -27,10 +35,29 @@ import datetime
 import zoneinfo
 from copy import deepcopy
 from dataclasses import dataclass, field
+from pathlib import PurePosixPath
+
+from django.core.files.base import File
 
 from core import audience, audience_readers
+from core.badges import kinds as badge_kinds
 from core.mail.models import MailTemplate
-from core.models import Field, FieldType, League, Role, Stage, TeamEvent
+from core.models import (
+    BadgeKind,
+    Field,
+    FieldType,
+    League,
+    Qualification,
+    Role,
+    RoleRequirement,
+    Stage,
+    StandingsTemplate,
+    TeamEvent,
+)
+from core.people.accommodation_models import AccommodationBlock
+from core.people.consent import own_text, save_notice
+from core.people.onsite_models import CheckinPoint
+from core.people.qualification_service import ensure_builtin_qualifications
 from core.team_events.models import VENUE_KINDS
 from inspection.checklists import copy_checklist
 from inspection.models import (
@@ -137,7 +164,13 @@ def copy_setup(source, target) -> CopyReport:
     _copy_inspection(source, target, leagues, report)
     _copy_interviews(source, target, leagues, report)
     _copy_mail_texts(source, target, report)
-    _copy_roles(source, target, leagues, report)
+    _copy_privacy_notice(source, target, report)
+    _copy_checkin_points(source, target, shift, report)
+    roles = _copy_roles(source, target, leagues, report)
+    _copy_accommodation(source, target, roles, report)
+    _copy_qualifications(source, target, roles, report)
+    _copy_badge_kinds(source, target, report)
+    _copy_standings_template(source, target, report)
     return report
 
 
@@ -448,12 +481,123 @@ def _copy_mail_texts(source, target, report) -> None:
         report.add("message text")
 
 
-def _copy_roles(source, target, leagues, report) -> None:
+def _copy_privacy_notice(source, target, report) -> None:
+    """The source's own privacy notice text (its latest), saved as the target's own text, which
+    its organizers can change. None while the source shows the site's notice: then so does the
+    target. Earlier texts and who confirmed them stay with the source."""
+    text = own_text(source)
+    if text and save_notice(target, text, by=None):
+        report.add("privacy notice")
+
+
+def _copy_checkin_points(source, target, shift, report) -> None:
+    """The source's check-in points, never who was checked in. A point on a day the target does
+    not have is on any day."""
+    for point in source.checkin_points.all():
+        CheckinPoint.objects.create(
+            **_values(point, tournament_id=target.pk, day=shift(point.day) if point.day else None)
+        )
+        report.add("check-in points")
+
+
+def _copy_artwork_file(source_file, target_file, stem: str) -> bool:
+    """``source_file``'s content as a new file of ``target_file`` (named by ``stem``, ``artwork``
+    or ``original``, as the upload paths expect); False when the source file is missing."""
+    if not source_file:
+        return True
+    try:
+        with source_file.storage.open(source_file.name, "rb") as handle:
+            suffix = PurePosixPath(source_file.name).suffix
+            target_file.save(f"{stem}{suffix}", File(handle), save=False)
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def _copy_badge_kinds(source, target, report) -> None:
+    """The badge kinds: names, colours, order and artwork. A built-in kind, which the target
+    has already, is matched by key and takes the source's look; the others are added. Names are
+    unique per tournament (case-insensitive), so a kind is saved once no other kind of the
+    target holds its name (``_save_kinds``)."""
+    badge_kinds.ensure(target)
+    existing = {kind.key: kind for kind in BadgeKind.objects.filter(tournament=target)}
+    holders = {kind.name.lower(): key for key, kind in existing.items()}
+    kinds = BadgeKind.objects.filter(tournament=source).order_by("-built_in", "order", "pk")
+    copies = []
+    for kind in kinds:
+        copy = existing.get(kind.key) or BadgeKind(
+            tournament=target, key=kind.key, built_in=kind.built_in
+        )
+        copy.name, copy.colour, copy.order = kind.name, kind.colour, kind.order
+        copy.artwork_name = kind.artwork_name
+        if not (
+            _copy_artwork_file(kind.artwork, copy.artwork, "artwork")
+            and _copy_artwork_file(kind.artwork_original, copy.artwork_original, "original")
+        ):
+            copy.artwork = copy.artwork_original = copy.artwork_name = ""
+            report.dropped.append(f"the artwork of the badge kind {kind.name} (file missing)")
+        copies.append(copy)
+    _save_kinds(copies, holders, report)
+
+
+def _save_kinds(copies, holders, report) -> None:
+    """Save ``copies`` in an order that never gives two kinds of the target one name. Kinds
+    whose names the source swapped wait on each other: one of them is parked under its key
+    first. A name held by a target kind the source does not have is dropped and reported.
+    ``holders`` maps each lower-cased name in the target to the key of the kind holding it."""
+    pending = {copy.key: copy for copy in copies}
+
+    def save(copy, name):
+        holders.pop(next((n for n, key in holders.items() if key == copy.key), None), None)
+        copy.name, holders[name.lower()] = name, copy.key
+        copy.save()
+
+    while pending:
+        blocked = {key: holders.get(copy.name.lower(), key) for key, copy in pending.items()}
+        ready = [key for key, holder in blocked.items() if holder == key]
+        for key in ready:
+            copy = pending.pop(key)
+            save(copy, copy.name)
+            report.add("badge kinds")
+        if ready:
+            continue
+        key, holder = next(iter(blocked.items()))
+        if holder in pending:
+            name, park = pending[holder].name, f"~{holder}"
+            while park.lower() in holders:
+                park = f"~{park}"
+            save(pending[holder], park)
+            pending[holder].name = name
+        else:
+            report.dropped.append(f"the badge kind {pending.pop(key).name} (name taken)")
+
+
+def _copy_standings_template(source, target, report) -> None:
+    """The standings template: its artwork, original PDF and table area."""
+    saved = StandingsTemplate.objects.filter(tournament=source).first()
+    if saved is None:
+        return
+    copy = StandingsTemplate(
+        tournament=target, filename=saved.filename, digest=saved.digest, box=deepcopy(saved.box)
+    )
+    if not (
+        _copy_artwork_file(saved.background, copy.background, "artwork")
+        and _copy_artwork_file(saved.original, copy.original, "original")
+    ):
+        report.dropped.append("the standings template (file missing)")
+        return
+    copy.save()
+    report.add("standings template")
+
+
+def _copy_roles(source, target, leagues, report) -> dict[int, Role]:
     """The role list, never who holds a role. A role the target has already (a built-in role,
     made with the tournament) keeps the target's default choice, made on the create form. A
     built-in role is the target's role carrying the same permission set, or its general
-    referee role, whatever either is named."""
+    referee role, whatever either is named; it takes the source role's description and its
+    beds_loc_only. Returns each source role's pk -> the target's role."""
     defaults = set(source.default_roles.values_list("pk", flat=True))
+    roles = {}
     for role in source.roles.order_by("pk"):
         builtin = None
         if role.permission:
@@ -461,6 +605,11 @@ def _copy_roles(source, target, leagues, report) -> None:
         elif role.is_referee and role.league_id is None:
             builtin = target.roles.filter(is_referee=True, league=None).first()
         if builtin is not None:
+            if role.description:
+                builtin.description = role.description
+            builtin.beds_loc_only = role.beds_loc_only
+            builtin.save(update_fields=["description", "beds_loc_only"])
+            roles[role.pk] = builtin
             continue
         copy, created = Role.objects.get_or_create(
             tournament=target,
@@ -471,9 +620,73 @@ def _copy_roles(source, target, leagues, report) -> None:
                 "position": role.position,
                 "permission": role.permission,
                 "is_referee": role.is_referee,
+                "description": role.description,
+                "beds_loc_only": role.beds_loc_only,
             },
         )
+        roles[role.pk] = copy
         if created:
             report.add("roles")
             if role.pk in defaults:
                 target.default_roles.add(copy)
+    return roles
+
+
+def _copy_accommodation(source, target, roles, report) -> None:
+    """The accommodation blocks (name, beds, the default, which is inside which) and which copied
+    role uses which; never a request."""
+    blocks = {}
+    source_blocks = list(AccommodationBlock.objects.filter(tournament=source).order_by("pk"))
+    for block in source_blocks:
+        blocks[block.pk] = AccommodationBlock.objects.create(
+            tournament=target, name=block.name, beds=block.beds, is_default=block.is_default
+        )
+    if not blocks:
+        return
+    for block in source_blocks:
+        if block.parent_id is not None:
+            copy = blocks[block.pk]
+            copy.parent = blocks[block.parent_id]
+            copy.save(update_fields=["parent"])
+    report.add("accommodation blocks")
+    for role in source.roles.filter(accommodation_block__isnull=False).order_by("pk"):
+        copy = roles.get(role.pk)
+        if copy is not None and copy.accommodation_block_id is None:
+            copy.accommodation_block = blocks[role.accommodation_block_id]
+            copy.save(update_fields=["accommodation_block"])
+
+
+def _copy_qualifications(source, target, roles, report) -> None:
+    """The qualifications and what each role asks for, never anyone's values. A built-in
+    (Age, English) is the target's own; a custom one with the same name already there is kept as
+    it is. A new tournament gets its built-ins on save, but one loaded from a fixture skips that
+    hook (a raw save), so they are made here if missing."""
+    ensure_builtin_qualifications(target)
+    qualifications = {}
+    for qualification in source.qualifications.order_by("pk"):
+        if qualification.person_field:
+            qualifications[qualification.pk] = target.qualifications.get(
+                person_field=qualification.person_field
+            )
+            continue
+        copy, created = Qualification.objects.get_or_create(
+            tournament=target,
+            name=qualification.name,
+            defaults={
+                "kind": qualification.kind,
+                "levels": list(qualification.levels),
+                "position": qualification.position,
+            },
+        )
+        qualifications[qualification.pk] = copy
+        if created:
+            report.add("qualifications")
+    requirements = RoleRequirement.objects.filter(role__tournament=source).order_by("pk")
+    for requirement in requirements:
+        _, created = RoleRequirement.objects.get_or_create(
+            role=roles[requirement.role_id],
+            qualification=qualifications[requirement.qualification_id],
+            defaults={"minimum": requirement.minimum},
+        )
+        if created:
+            report.add("role requirements")

@@ -1,0 +1,37 @@
+{% load static %}
+{# The Export tile set dialog of the Tile set tab (rescue/maps/tile_library/tile_set_pdf.py, static/js/tile_export.js). #}
+{# The page count, file name and page drawing come from tile_set_pdf.options, the same layouts the PDF is printed from. #}
+<link rel="stylesheet" href="{% static 'css/tile_export.css' %}">
+<dialog id="tile-export" aria-labelledby="tile-export-title" data-pdf-url="{{ pdf_url }}" data-count="{{ export_count }}">
+  <h3 id="tile-export-title">Export tile set</h3>
+  <div class="tile-export-body">
+    <div>
+      <fieldset class="mb-3">
+        <legend class="form-label">What is it for?</legend>
+        {% for option in export_options %}
+          <div class="form-check tile-export-option">
+            <input class="form-check-input" type="radio" name="tile-export-format" id="tile-export-{{ option.key }}" value="{{ option.key }}"{% if forloop.first %} checked{% endif %}>
+            <label class="form-check-label" for="tile-export-{{ option.key }}">{{ option.label }}<span class="d-block small text-muted">{{ option.hint }}</span></label>
+          </div>
+        {% endfor %}
+      </fieldset>
+      <div class="mb-3" data-scale-row>
+        <label class="form-label" for="tile-export-scale">Scale of the overview, 1 :</label>
+        <input type="number" class="form-control form-control-sm tile-export-scale" id="tile-export-scale" min="2" max="30" step="1" value="5" aria-describedby="tile-export-scale-help">
+        <div class="small text-muted" id="tile-export-scale-help">A whole number from 2 to 30: 1:2 is a tile of 15 cm, 1:30 one of 1 cm.</div>
+      </div>
+      <p class="small text-muted mb-0" role="status" data-summary></p>
+    </div>
+    <figure class="tile-export-preview mb-0">
+      <div data-preview></div>
+      <figcaption class="small text-muted" data-caption></figcaption>
+    </figure>
+  </div>
+  <div class="tile-export-actions">
+    <span class="small text-muted me-auto" data-file></span>
+    <button type="button" class="btn" data-close>Cancel</button>
+    <a class="btn btn-primary" href="{{ pdf_url }}" data-download>Download PDF</a>
+  </div>
+</dialog>
+{{ export_options|json_script:"tile-export-options" }}
+<script src="{% static 'js/tile_export.js' %}" defer></script>

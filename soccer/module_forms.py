@@ -1,12 +1,13 @@
 from django import forms
 
+from core.concurrency import ModelForm
 from core.models import Team
 from core.web.widgets import PickList, team_league_group
 from soccer.models import Module
 from soccer.modules import normalize_mac
 
 
-class ModuleForm(forms.ModelForm):
+class ModuleForm(ModelForm):
     DUPLICATE_MAC_ERROR = "This MAC is already registered for this tournament."
 
     class Meta:

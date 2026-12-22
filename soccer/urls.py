@@ -3,6 +3,7 @@
 from django.urls import include, path
 
 from core.models import League
+from core.views.jump import JumpView
 from core.views.people import SoccerPeopleListView
 from core.views.sport import SportOverviewView
 from soccer.results import ranking_page
@@ -22,13 +23,16 @@ from soccer.views import (
     ripple,
     schedule,
     standings,
+    team_notes,
 )
 
 app_name = "soccer"
 
 match_patterns = [
     path("schedule/", schedule.MatchScheduleView.as_view(), name="match_schedule"),
+    path("review-note/", team_notes.MatchNoteReviewView.as_view(), name="match_note_review"),
     path("edit/", match_edit.MatchEditView.as_view(), name="match_edit"),
+    path("teams/", match_edit.MatchTeamsView.as_view(), name="match_teams"),
     path(
         "referee-app/",
         match_edit.MatchCapabilityTokenCreateView.as_view(),
@@ -219,7 +223,7 @@ urlpatterns = [
     ),
     path(
         "enter-result/",
-        results_entry.DashboardJumpToMatchView.as_view(),
+        JumpView.as_view(),
         name="dashboard_jump_to_match",
     ),
     path("leagues/<str:abbrev>/", include(league_patterns)),

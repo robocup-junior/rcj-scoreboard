@@ -1,0 +1,2 @@
+{# Settings not saved yet have no token; an empty one lets the first autosave hand back the new token. #}
+{% if form.token %}{{ form.token }}{% else %}<input type="hidden" name="{{ form.prefix }}-token" value="">{% endif %}

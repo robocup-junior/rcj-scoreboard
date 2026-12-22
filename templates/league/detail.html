@@ -201,8 +201,8 @@
                   {% endwith %}{% endif %}
                   {% if "league.configure" in caps and stage.league_app != "rescue" %}
                     {% if stage.has_frozen_entries %}
-                      <a class="btn btn-sm btn-outline-warning"
-                         href="{% url 'tournament:stage_unfreeze' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Unlock the team list…</a>
+                      <a class="btn btn-sm btn-outline-danger"
+                         href="{% url 'tournament:stage_unfreeze' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Delete all matches of this stage…</a>
                     {% endif %}
                     <a class="btn btn-sm"
                        href="{% url 'tournament:stage_edit' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Edit</a>

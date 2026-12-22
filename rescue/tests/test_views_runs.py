@@ -15,7 +15,6 @@ from rescue.tests.factories import (
 )
 from rescue.tests.views_helpers import (
     _edit_version,
-    _error_messages,
     _map_editor_url,
     _maps_url,
     _member,
@@ -195,13 +194,13 @@ def test_run_edit_rejects_form_opened_before_the_run_was_scored(client):
     )
 
     assert resp.status_code == 409
-    assert any("changed after you opened the form" in m for m in _error_messages(resp))
+    assert resp.context["form"].stale
     run.refresh_from_db()
     assert (run.status, run.score) == (RescueRun.Status.SCORED, 120)
-    # The re-rendered form carries the current values and version, so a
-    # deliberate second save goes through.
-    assert resp.context["run_version"] == str(RescueRun.objects.get(pk=run.pk).version)
-    assert resp.context["form"]["score"].value() == 120
+    # Keep the draft and the original token. Retrying cannot overwrite the judge.
+    assert resp.context["run_version"] == stale_version
+    assert str(resp.context["form"]["score"].value()) == "0"
+    assert b"data-stale-reload" in resp.content
 
 
 def test_run_edit_rejects_post_without_version(client):

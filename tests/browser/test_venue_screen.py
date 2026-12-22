@@ -1,15 +1,13 @@
 """Layout of the public venue screen on a 16:9 TV and a phone."""
 
 import datetime
-from urllib.parse import parse_qs, urlsplit
 
 from django.urls import reverse
 from django.utils import timezone
 from playwright.sync_api import expect
 
-from core.models import TeamEvent, tournament_tz
-from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory
-from tests.browser.picklist import pick
+from core.models import Screen, ScreenConfig, TeamEvent, tournament_tz
+from core.tests.factories import FieldFactory, TeamFactory
 from tests.helpers import venue_screen_world
 
 
@@ -110,6 +108,46 @@ def test_a_line_too_long_for_its_place_slides_to_its_end_before_the_page_turns(
     assert page.locator(".venue li > .scrolls", has_text="Room 1").count() == 0
 
 
+def test_the_page_bar_fills_along_the_bottom_edge_from_where_the_page_is(
+    monkeypatch, page, public_tournament, league
+):
+    """The fill is a CSS animation, which a view test cannot see: a TV that loads 5 s into a
+    20 s page shows the bar a quarter full, growing for the 15 s left."""
+    t = public_tournament
+    screen = Screen.objects.create(tournament=t, name="Hall")
+    for name, seconds in (("First", 10), ("Second", 20)):
+        config = ScreenConfig.objects.create(tournament=t, name=name, seconds=seconds)
+        config.leagues.set([league])
+        screen.configs.add(config)
+    # Second 15 of the 30 s cycle from midnight: 5 s into the second configuration's page.
+    moment = datetime.datetime.combine(
+        t.start_date, datetime.time(0, 0, 15), tzinfo=tournament_tz(t)
+    )
+    monkeypatch.setattr(timezone, "now", lambda: moment)
+    page.set_viewport_size({"width": 1920, "height": 1080})
+    page.goto(reverse("tournament:saved_screen", args=[t.slug, screen.code]))
+    shown, length, filled, edge = page.locator(".venue-bar").evaluate(
+        """(bar) => {
+            const [fill] = bar.getAnimations();
+            fill.pause();
+            const box = bar.getBoundingClientRect();
+            // currentTime counts from the page load; the negative delay is the time already gone.
+            return [
+                (fill.currentTime - fill.effect.getTiming().delay) / 1000,
+                fill.effect.getComputedTiming().duration / 1000,
+                box.width / bar.offsetWidth,
+                [box.left, box.bottom, document.documentElement.clientHeight],
+            ];
+        }"""
+    )
+    assert length == 20
+    # 5 s gone when the page loaded, plus however long the browser took to get here.
+    assert 5 <= shown < 8
+    assert abs(filled - shown / length) < 0.01
+    left, bottom, height = edge
+    assert left == 0 and bottom == height
+
+
 def test_field_names_and_league_tags_read_large_on_a_tv(page, public_tournament, stage):
     """A TV opens a shared link signed out; both chosen leagues' rows render with large labels."""
     t = public_tournament
@@ -126,37 +164,6 @@ def test_field_names_and_league_tags_read_large_on_a_tv(page, public_tournament,
     )
     assert len(ratios) == 4
     assert round(min(ratios), 3) >= 1.1
-
-
-def test_sidebar_chooser_refuses_nothing_ticked_and_opens_a_rotation(host_page, smoke):
-    page = host_page
-    smoke.tournament.is_public = True
-    smoke.tournament.save(update_fields=["is_public"])
-    LeagueFactory(tournament=smoke.tournament, name="Second League", abbrev="SEC")
-    LeagueFactory(tournament=smoke.tournament, name="Third League", abbrev="THD")
-    page.goto(f"/t/{smoke.tournament.slug}/")
-    sidebar = page.get_by_role("complementary", name="Primary navigation")
-    chooser = sidebar.locator("form.screen-chooser")
-
-    chooser.get_by_role("button", name="Open").click()
-    expect(chooser.get_by_role("alert")).to_have_text("Tick at least one league.")
-    assert len(page.context.pages) == 1
-
-    leagues = chooser.locator("#side-displays")
-    pick(leagues, "Smoke League (SMK)")
-    pick(leagues, "Second League (SEC)")
-    page.keyboard.press("Escape")
-    with page.expect_popup() as launched:
-        chooser.get_by_role("button", name="Open").click()
-    screen = launched.value
-    try:
-        screen.wait_for_load_state()
-        query = parse_qs(urlsplit(screen.url).query)
-        assert query["leagues"] == ["SMK", "SEC"] and query["mode"] == ["rotate"]
-        # The folded options go along at their defaults; a ticked box's "1" follows its "0".
-        assert query["now"] == ["0", "1"] and query["every"] == ["15"]
-    finally:
-        screen.close()
 
 
 def test_long_team_names_fit_both_door_slots_after_rotation(page, public_tournament, league):

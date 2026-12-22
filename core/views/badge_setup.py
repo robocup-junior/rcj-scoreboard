@@ -6,7 +6,7 @@ kind an other badge uses can't be deleted either.
 """
 
 from django.contrib import messages
-from django.http import HttpResponse
+from django.http import HttpResponse, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect
 from django.views.generic import TemplateView, View
 from django.views.generic.edit import CreateView, UpdateView
@@ -58,7 +58,9 @@ class BadgeSetupView(_SetupMixin, TournamentLockedPostMixin, TemplateView):
     def locked_post(self, request, *args, **kwargs):
         form = BadgeLayoutForm(request.POST, instance=layout_of(self.tournament))
         if not form.is_valid():
-            return self.render_to_response(self.get_context_data(form=form), status=400)
+            return self.render_to_response(
+                self.get_context_data(form=form), status=form.invalid_status
+            )
         form.save()
         messages.success(request, "Saved the badge size.")
         return redirect(self.get_success_url())
@@ -68,14 +70,17 @@ class BadgeSampleView(_SetupMixin, View):
     """A PDF with one sample badge of each kind, at the saved size."""
 
     def get(self, request, *args, **kwargs):
-        kinds = badge_kinds.kinds_of(self.tournament, artwork=True)
+        kinds = badge_kinds.kinds_of(self.tournament)
         badges = [Badge("Alex Example", "", "Sample badge", kind.key, kind.key) for kind in kinds]
-        pdf = render(
-            badges,
-            {kind.key: kind for kind in kinds},
-            Sheet.of(layout_of(self.tournament)),
-            self.tournament.name,
-        )
+        try:
+            pdf = render(
+                badges,
+                {kind.key: kind for kind in kinds},
+                Sheet.of(layout_of(self.tournament)),
+                self.tournament.name,
+            )
+        except ValueError as exc:  # a kind's artwork file is missing (core.artwork_files.read)
+            return HttpResponseBadRequest(str(exc), content_type="text/plain")
         response = HttpResponse(pdf, content_type="application/pdf")
         response["Content-Disposition"] = 'inline; filename="badge-kinds.pdf"'
         return response

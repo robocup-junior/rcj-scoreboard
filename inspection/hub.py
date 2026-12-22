@@ -47,8 +47,11 @@ def _clean_day(raw: str) -> str | None:
     return day.isoformat() if _FIRST_DAY <= day <= _LAST_DAY else None
 
 
-def _clean_occasion(raw: str) -> str | None:
-    return raw if hooks_of_key(raw) is not None else None
+def _clean_occasion(raw: str, tournament) -> str | None:
+    """``raw`` when it is the key of a match or run of ``tournament``, else None."""
+    hooks = hooks_of_key(raw)
+    found = hooks.get(raw) if hooks is not None else None
+    return raw if found is not None and found.stage.league.tournament_id == tournament.pk else None
 
 
 def occasion_choices(leagues, day, selected="") -> tuple[str, list[tuple[str, str]]]:
@@ -179,7 +182,7 @@ class HubView(InspectionTabMixin, TemplateView):
                 "day": _clean_day,
                 "due": lambda raw: raw if raw == "1" else None,
                 "mac": clean_text,
-                "occasion": _clean_occasion,
+                "occasion": lambda raw: _clean_occasion(raw, self.tournament),
             },
             multi=frozenset({"league"}),
             carry=("sport",),

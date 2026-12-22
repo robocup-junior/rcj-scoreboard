@@ -2,6 +2,7 @@ from django import forms
 from django.core.files.uploadedfile import SimpleUploadedFile
 from PIL import Image
 
+from core.concurrency import ModelForm
 from core.web.widgets import PickList
 from inspection.checklists import rulebook_criteria
 from inspection.criteria import (
@@ -16,7 +17,7 @@ from inspection.models import Inspection, Photo
 from inspection.photos import make_thumbnail, strip_metadata, validate_original
 
 
-class PhotoForm(forms.ModelForm):
+class PhotoForm(ModelForm):
     class Meta:
         model = Photo
         fields = ["image", "slot"]

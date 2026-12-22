@@ -8,7 +8,11 @@
   window.addEventListener("pageshow", function () {
     try {
       var value = sessionStorage.getItem(key());
-      if (value) { sessionStorage.removeItem(key()); var xy = JSON.parse(value); requestAnimationFrame(function () { scrollTo(xy[0], xy[1]); }); }
+      if (!value) return;
+      sessionStorage.removeItem(key());
+      if (document.querySelector("[data-error-summary]")) return;
+      var xy = JSON.parse(value);
+      requestAnimationFrame(function () { scrollTo(xy[0], xy[1]); });
     } catch (e) {}
   });
 })();

@@ -18,6 +18,22 @@ ROOT = Path(__file__).resolve().parents[2]
 
 #: Data migrations that write no summary entry, each with its reason.
 EXEMPT_DATA_MIGRATIONS = {
+    "core/migrations/0016_outboundemail_volunteer_person.py": (
+        "links earlier volunteer mail to its volunteer in a new column no page shows, and sets "
+        "its delete action on PostgreSQL"
+    ),
+    "core/migrations/0015_archive_policy.py": (
+        "makes both archive triggers respect the deletion policy without changing personal data"
+    ),
+    "core/migrations/0013_accommodation.py": (
+        "changes only PostgreSQL foreign key actions for the previous release"
+    ),
+    "core/migrations/0011_registration.py": (
+        "installs delete rules and an archive trigger for the new registration fields"
+    ),
+    "core/migrations/0010_onsite.py": (
+        "installs the archive trigger for the new dietary fields without changing existing data"
+    ),
     "documents/migrations/0002_scoring_graph.py": (
         "fills the new internal template id (``uid``), which no host or visitor sees"
     ),
@@ -27,6 +43,17 @@ EXEMPT_DATA_MIGRATIONS = {
     "core/migrations/0003_system_mail_templates_and_log_indexes.py": (
         "seeds the site-wide system mail templates of a new database (tournament=None: no "
         "tournament to log against) and builds two indexes"
+    ),
+    "core/migrations/0008_enquiries.py": (
+        "sets the delete actions of the enquiry tables' foreign keys on PostgreSQL; no row changes"
+    ),
+    "core/migrations/0012_volunteer_todo.py": (
+        "dates the enquiries assigned before it to the migration in the new assigned_at, which "
+        "no page shows"
+    ),
+    "core/migrations/0014_artwork_files.py": (
+        "moves badge and standings artwork from database columns into files with the same bytes; "
+        "what a host sees does not change"
     ),
 }
 
