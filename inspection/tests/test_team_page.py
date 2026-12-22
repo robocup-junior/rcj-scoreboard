@@ -537,6 +537,7 @@ def test_another_tournaments_match_key_shows_none_of_its_teams(soccer_inspector,
     assert response.status_code == 400 and not Inspection.objects.exists()
     page = response.content.decode()
     assert "Foreign Home" not in page and "Foreign Away" not in page
+    assert "Before ." not in page
 
 
 def test_a_before_each_league_with_no_next_match_offers_only_an_extra_inspection(
