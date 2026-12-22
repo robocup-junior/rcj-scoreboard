@@ -522,6 +522,15 @@ class Inspection(models.Model):
         return self.result == self.Result.CONDITIONAL and self.cleared_at is None
 
     @property
+    def is_cleared(self) -> bool:
+        """A Conditional whose conditions were all met or that the committee cleared."""
+        return self.result == self.Result.CONDITIONAL and self.cleared_at is not None
+
+    def current_conditions(self):
+        """The conditions of the record as last saved, without the ones a re-save replaced."""
+        return self.conditions.filter(replaced_at__isnull=True)
+
+    @property
     def is_extra(self) -> bool:
         """An Extra inspection: made at a "before each" point for no occasion. It counts for
         no match or run, so it neither sets nor lifts a block."""
@@ -545,12 +554,17 @@ class InspectionCondition(models.Model):
     met_occasion = models.CharField(max_length=40, blank=True)
     met_via = models.CharField(max_length=4, choices=Via.choices, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    # Set when the record is saved again with a new checklist: the condition stays, listed
+    # among the robot's past conditions, and no longer counts.
+    replaced_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["inspection", "position", "id"]
 
     def __str__(self):
-        return self.text
+        # The robot names the team, so the Activity line still says whose it was once the
+        # team is removed (the log keeps this text, not the team).
+        return f"{self.inspection.robot}: {self.text}"
 
     @property
     def met_text(self) -> str:
@@ -604,7 +618,7 @@ class InspectionResult(models.Model):
             value = self.value_bool
         else:
             value = self.value_choice or None
-        return f"{self.criterion_key} = {value}"
+        return f"{self.inspection.robot}: {self.criterion_key} = {value}"
 
 
 def _photo_team(instance):

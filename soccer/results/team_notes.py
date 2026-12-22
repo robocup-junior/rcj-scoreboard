@@ -13,8 +13,12 @@ def pending_reviews(tournament) -> list[Match]:
     including later stages, so a change of opponents also moves the deadline.
     """
     matches = Match.objects.filter(stage__league__tournament=tournament, is_bye=False)
+    # A review that carried a condition a re-save has since replaced is asked again, as when
+    # the condition is deleted (and the review with it).
     reviewed = MatchNoteReview.objects.filter(
-        match=OuterRef("pk"), reviewed_comment=OuterRef("comment")
+        match=OuterRef("pk"),
+        reviewed_comment=OuterRef("comment"),
+        condition__replaced_at__isnull=True,
     )
     pending = list(
         matches.filter(

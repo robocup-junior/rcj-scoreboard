@@ -199,7 +199,7 @@ def snapshot(inspection):
         },
         "conditions": [
             _condition(c.text, c.position, c.met_at, c.met_by_id, c.met_occasion, c.met_via)
-            for c in inspection.conditions.order_by("position")
+            for c in inspection.current_conditions().order_by("position")
         ],
         "saved_at": inspection.updated_at,
         "version_items": inspection.checklist_version.items,
@@ -271,8 +271,8 @@ def rebuild(inspection_pk, upto, *, only_deletes=False):
         )
     for pk in _children(InspectionCondition, inspection_pk, upto, only_deletes):
         c, c_alive, c_used = _replay(InspectionCondition, pk, upto, only_deletes=only_deletes)
-        if not (c_alive or only_deletes):
-            continue
+        if not (c_alive or only_deletes) or _when(c.get("replaced_at")):
+            continue  # gone, or replaced by a later save of the record
         stamps += [e.timestamp for e in c_used]
         conditions.append(
             _condition(
@@ -347,7 +347,7 @@ def test_resaving_the_same_day_leaves_the_first_save_fully_in_the_log(world):
     after = snapshot(second)
     assert after["result"] == "fail" and after["notes"] == "second look"
     assert after["answers"]["battery_v"]["inputs"]["mode"] == "measured"
-    # A new inspection starts empty: the Conditional's condition rows are gone (still in the log).
+    # A new inspection starts empty: the Conditional's conditions are kept, marked replaced.
     assert after["conditions"] == []
 
     # The first save, rebuilt from the log alone, is complete...
@@ -368,7 +368,7 @@ def test_the_first_saves_checklist_version_is_recoverable_when_the_second_pins_a
     _edit_checklist(world.host, world)
     second = save(world.inspector2, world.team, {**SECOND, "result": "conditional"})
     assert second.checklist_version_id != first.checklist_version_id  # the second pins a newer one
-    assert [c.text for c in second.conditions.all()] == ["Re-weigh"]  # "Tape the handle" deleted
+    assert [c.text for c in second.current_conditions()] == ["Re-weigh"]  # the first's replaced
 
     rebuilt = rebuild(first.pk, at)
     assert rebuilt["checklist_version"] == before["checklist_version"]
@@ -632,6 +632,20 @@ def test_a_cascade_delete_entry_itself_says_it_was_removed_by_the_cascade(world)
         content_type=_ct(Inspection), object_pk=str(inspection.pk), action=DELETE, pk__gt=at
     )
     assert entry.additional_data["removed_with"] == "robot"
+
+
+# clause: IN-066
+def test_answer_and_condition_lines_still_name_the_team_after_it_is_removed(world):
+    save(world.inspector, world.team, FIRST)
+    at = mark()
+    name = world.team.name
+    world.team.delete()
+    for model in (InspectionResult, InspectionCondition):
+        entries = LogEntry.objects.filter(content_type=_ct(model))
+        assert entries.filter(action=CREATE).exists()
+        assert entries.filter(action=DELETE, pk__gt=at).exists()
+        for entry in entries:
+            assert entry.object_repr.startswith(f"{name} — robot 1: "), entry.object_repr
 
 
 # --- case 6: an archived tournament -------------------------------------------------------------------

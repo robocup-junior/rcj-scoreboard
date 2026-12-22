@@ -31,8 +31,8 @@ from inspection.rules import (
     NEED_TEXT,
     Need,
     attach_occasion_starts,
+    blocking_record,
     judge_point,
-    latest_counting,
     worst_status,
 )
 from inspection.service import robots_per_team
@@ -54,6 +54,7 @@ class RobotCell:
     status: str
     marker: str
     url: str
+    due: bool = False  # has work an inspector can do on the row's day (``_is_due``)
 
 
 @dataclass
@@ -75,11 +76,14 @@ class Row:
 
     @property
     def inspect_url(self) -> str | None:
-        """Where the first robot not passed goes (else the first robot): its page, or the form
-        for its next occasion (``_cell_url``)."""
+        """Where the first robot with work due goes, else the first not passed, else the first
+        robot: its page, or the form for its next occasion (``_cell_url``)."""
         return next(
-            (c.url for c in self.robots if c.status != "ok"),
-            self.robots[0].url if self.robots else None,
+            (c.url for c in self.robots if c.due),
+            next(
+                (c.url for c in self.robots if c.status != "ok"),
+                self.robots[0].url if self.robots else None,
+            ),
         )
 
     @property
@@ -108,24 +112,36 @@ def point_status(point, history, day, occasion) -> str:
     """The status of ``point`` for a robot whose inspections (newest first, with
     ``occasion_start`` attached) are ``history``: ``inspection.rules.judge_point``, the gate's
     own rule. "Before each" asks for the team's next ``occasion``; with none to come, the
-    latest inspection counts as for "once". An open Conditional on the latest inspection that
-    counts blocks every point."""
+    latest inspection counts as for "once". An open Conditional on ``rules.blocking_record``
+    blocks every point."""
     key = occasion.key if occasion else ""
     start = occasion.starts_at if occasion else None
-    blocking = latest_counting(history, day, key, start)
+    recorded = next((i for i in history if i.occasion == key), None) if key else None
+    blocking = blocking_record(history, day, key, start, recorded)
     judged = judge_point(
         point, history, day, key, start, blocking=blocking, once_without_occasion=True
     )
     return "missing" if judged.status == "pregame" else judged.status
 
 
-def _is_due(point, status, day, occasion, tz) -> bool:
+def _is_due(point, status, day, judged_on, occasion, tz, inspects) -> bool:
+    """Whether a robot with ``status`` at ``point`` has work an inspector can do on ``day``."""
     if status == "ok":
         return False
-    if point.moment != InspectionPoint.Moment.BEFORE_EACH:
+    if status == "conditional":  # its conditions can be met or cleared on ``day``
         return True
-    start = occasion.starts_at if occasion else None
-    return start is not None and start.astimezone(tz).date() == day
+    if point.moment == InspectionPoint.Moment.BEFORE_EACH:
+        start = occasion.starts_at if occasion else None
+        if start is None:
+            return False
+        on = start.astimezone(tz).date()
+        # An occasion left over from an earlier day and still open takes its record on ``day``.
+        return on == day or (inspects and on < day)
+    # A check made on ``day`` counts for a daily point on that day only, and for a once point
+    # from that day on: none counts for an occasion chosen on an earlier day.
+    if point.moment == InspectionPoint.Moment.DAILY:
+        return judged_on == day
+    return judged_on >= day
 
 
 def _occasions(teams, hooks, day, today, now) -> dict:
@@ -166,18 +182,24 @@ def rows(
     ``q`` (part of a team's name) and ``team_ids`` narrow the teams before anything else is
     read, so the cost follows the rows shown: a constant number of queries per league, however
     many teams it has. ``occasion_key`` (a match or run) keeps its teams and judges them for it
-    in place of their next one. Filters on a row's status are ``select``'s."""
+    in place of their next one, on its own local date (today when unscheduled) as the gate does.
+    Filters on a row's status are ``select``'s."""
     now = now or timezone.now()
     tz = tournament_tz(tournament)
     today = now.astimezone(tz).date()
     day = day or today
     chosen = None
+    judged_on = upto = day
     if occasion_key:
         hooks = hooks_of_key(occasion_key)
         chosen = hooks.occasion_teams(occasion_key) if hooks is not None else None
         if chosen is None:
             return []
         team_ids = set(chosen[1]) if team_ids is None else set(chosen[1]) & set(team_ids)
+        start = chosen[0].starts_at
+        judged_on = start.astimezone(tz).date() if start else today
+        # Its own record can be made after its day, up to today.
+        upto = max(judged_on, today)
     out = []
     for league in inspected_leagues(leagues):
         setup = LeagueInspection.objects.get(league=league)
@@ -195,7 +217,7 @@ def rows(
         robots = {(r.team_id, r.number): r for r in Robot.objects.filter(team__in=teams)}
         history = {}
         inspections = list(
-            Inspection.objects.filter(robot__team__in=teams, inspection_date__lte=day)
+            Inspection.objects.filter(robot__team__in=teams, inspection_date__lte=upto)
             .select_related("point")
             .order_by("robot_id", "-inspection_date", "-pk")
         )
@@ -219,7 +241,7 @@ def rows(
                 robot = robots.get((team.pk, number))
                 inspections = history.get(robot.pk, []) if robot else []
                 for point in points:
-                    statuses[point.pk].append(point_status(point, inspections, day, occasion))
+                    statuses[point.pk].append(point_status(point, inspections, judged_on, occasion))
             for point in points:
                 inspects = _inspects_for(point, occasion, open_keys)
                 cells = [
@@ -228,11 +250,14 @@ def rows(
                         status,
                         MARKERS[status],
                         _cell_url(tournament, team, number, occasion, inspects and status != "ok"),
+                        _is_due(point, status, day, judged_on, occasion, tz, inspects),
                     )
                     for number, status in enumerate(statuses[point.pk], start=1)
                 ]
                 row = Row(team, league, point, count == 1, cells, shown)
-                row.due = _is_due(point, row.status, day, occasion, tz)
+                # Any robot with work to do, not the worst status: an open Conditional stays
+                # due beside a robot whose missing check cannot count for this occasion.
+                row.due = any(cell.due for cell in cells)
                 # Open conditions or a failure are the robot's own status, as at the gate.
                 if inspects and any(cell.status == "missing" for cell in cells):
                     row.need = need
