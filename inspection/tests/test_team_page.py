@@ -517,6 +517,28 @@ def test_a_before_each_league_records_new_inspections_for_the_next_match(
     assert "Inspect before the next match" not in page
 
 
+def test_another_tournaments_match_key_shows_none_of_its_teams(soccer_inspector, before_each):
+    from core.tests.factories import StageFactory
+    from soccer.tests.factories import MatchFactory
+
+    stage = StageFactory()  # of another tournament
+    assert stage.league.tournament != before_each.stage.league.tournament
+    foreign = MatchFactory(
+        stage=stage,
+        home_team=TeamFactory(league=stage.league, name="Foreign Home"),
+        away_team=TeamFactory(league=stage.league, name="Foreign Away"),
+    )
+
+    response = soccer_inspector.post(
+        page_url(before_each.home_team),
+        {"robot": 1, "occasion": f"match:{foreign.pk}", **FULL_PASS},
+    )
+
+    assert response.status_code == 400 and not Inspection.objects.exists()
+    page = response.content.decode()
+    assert "Foreign Home" not in page and "Foreign Away" not in page
+
+
 def test_a_before_each_league_with_no_next_match_offers_only_an_extra_inspection(
     soccer_inspector, before_each
 ):

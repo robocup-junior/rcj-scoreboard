@@ -428,10 +428,13 @@ class OccasionKind:
         obj = self.get(key)
         return self.label(obj) if obj is not None else ""
 
-    def occasion_heading(self, key: str) -> str:
-        """``heading`` for one occasion key; ``""`` when it is gone."""
+    def occasion_heading(self, key: str, tournament) -> str:
+        """``heading`` for one occasion key of ``tournament``; ``""`` when it is gone or is
+        another tournament's, whose team names are not shown."""
         obj = self.get(key)
-        return self.heading(obj) if obj is not None else ""
+        if obj is None or obj.stage.league.tournament_id != tournament.pk:
+            return ""
+        return self.heading(obj)
 
     def occasion_error(self, robot, setup, key: str, *, correcting: bool = False) -> str | None:
         """Why an inspection cannot be recorded for the occasion ``key`` (None when it can)."""
