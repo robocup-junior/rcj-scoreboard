@@ -60,7 +60,7 @@
       {{ form.note }}
       {% include "people/_field_errors.html" with field=form.note %}
     </div>
-    <button class="btn btn-sm btn-primary" type="submit" data-accommodation-save>{% if ask %}Confirm anyway{% elif bed.state == "confirmed" and local %}Save the change{% else %}Save{% endif %}</button>
+    <button class="btn btn-sm btn-primary" type="submit" data-accommodation-save>{% if ask %}Confirm anyway{% else %}Save{% endif %}</button>
     <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:accommodation' slug=tournament.slug %}">Cancel</a>
   </form>
 {% endcard %}
