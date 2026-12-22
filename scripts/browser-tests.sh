@@ -87,7 +87,7 @@ fi
     pip install --quiet --break-system-packages "uv=='"$UV_VERSION"'"
     uv sync --frozen --group browser
     uv run --frozen --group browser pytest tests/browser -v -p no:cacheprovider \
-      -o addopts="" --create-db "$@"
+      -o addopts="" --create-db --no-migrations "$@"
   ' bash "$@" >/dev/null
 
 # Tracked plus untracked-but-not-ignored files: the working tree as it is, minus .venv etc.
