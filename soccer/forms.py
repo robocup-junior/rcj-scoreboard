@@ -66,6 +66,13 @@ class MatchResultForm(TokenFormMixin, forms.ModelForm):
     away_points = forms.IntegerField(
         required=False, min_value=0, widget=_NumericStepperWidget(), label="Away points"
     )
+    # The teams the comment is about: the committee starts a note from it only for these (#141).
+    comment_teams = forms.TypedMultipleChoiceField(
+        coerce=int,
+        required=False,
+        widget=forms.CheckboxSelectMultiple(attrs={"class": "form-check-input"}),
+        label="The comment is about",
+    )
 
     class Meta:
         model = Match
@@ -88,6 +95,12 @@ class MatchResultForm(TokenFormMixin, forms.ModelForm):
         self.fields["status"].choices = [(s.value, s.label) for s in Match.Status if s in allowed]
         self.fields["home_goals"].required = False
         self.fields["away_goals"].required = False
+        sides = (
+            (instance.home_team, instance.comment_about_home),
+            (instance.away_team, instance.comment_about_away),
+        )
+        self.fields["comment_teams"].choices = [(t.pk, t.name) for t, _ in sides if t]
+        self.fields["comment_teams"].initial = [t.pk for t, marked in sides if t and marked]
         self._seed_awarded_points(instance)
 
     def _seed_awarded_points(self, instance):

@@ -32,6 +32,7 @@ from rescue.run_writes import (
     plan_status,
     set_no_show,
 )
+from rescue.team_notes import judge_notes
 from rescue.views.guards import _require_rescue_stage
 
 
@@ -217,6 +218,7 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
             "can_edit_run": self.holds(Cap.RESULTS_ENTER),
             # A seated judge without the Runs page gets no Cancel link to it.
             "can_list": self.holds(Cap.SCHEDULE_VIEW),
+            "judge_notes": judge_notes(run),
             **KIND.panel(run, self.staff.caps(stage.league), next_url=self.request.path),
             **extra,
         }

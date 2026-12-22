@@ -157,6 +157,8 @@ auto-configure its screen.
     appear. The original comments stay on the matches where they were made.
     A side without notes, an unresolved side or a match with a result gets
     `[]`. Inspection conditions keep their own fields and confirmation flow.
+  - `home_team_id`/`away_team_id` (#141) — each side's team id, `null` for an
+    unresolved side. The app sends them back in `comment_teams`.
   - `home_inspection_notes`/`away_inspection_notes` (#112) — the free-text
     inspection notes recorded for that side's fielded robots on the same **current
     competition day**, as a list of `{"robot": <number>, "note": <text>}` objects
@@ -232,6 +234,15 @@ Optional `device_submitted_at` (ISO-8601 with an offset, e.g. `2026-11-03T14:05:
 `Match.device_submitted_at` next to the server's `reported_at`, and shows in the match's audit
 entry. A missing, naive (no offset) or unparseable value is ignored, never an error, and the
 field is not part of the idempotency hash. Older app versions need not send it.
+
+Optional `comment_teams` (#141): a list of the team ids (`home_team_id`/`away_team_id`) the
+comment is about. The soccer committee's review starts a note from the comment for those teams
+only. Anything other than a list of integers is a `422` (`"must be a list of ids"`); ids of
+teams not in the match are ignored, and an empty comment marks no team. Each result write
+replaces the marks, so a client that sends none marks no team. A non-empty `comment_teams`
+(deduplicated and sorted) is part of the idempotency hash, so a retry with the same key must send
+the same marks or gets the `409` for key reuse. An empty or missing list hashes the same as a
+request without the field, so hashes stored before the field existed still match.
 
 **Important constraint discovered in the code:** `commit_match_result_cas()` opens
 its *own* `transaction.atomic()` over the match update + auditlog
