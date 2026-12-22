@@ -131,4 +131,5 @@ def test_stale_run_is_refused(committee, scored):
     scored.save()
     response = committee.post(review_url(scored), stale)
     assert response.status_code == 409
+    assert "Nothing was saved." in response.content.decode()
     assert not scored.note_reviews.exists()

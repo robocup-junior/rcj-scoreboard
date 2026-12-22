@@ -144,12 +144,13 @@ class NoteReviewMixin:
             "note": f"Show a note to {self.readers}",
         }
 
-    def _stale(self, occasion, data) -> bool:
+    def _stale(self, occasion, data) -> str:
+        """Who changed the match or run since the page was loaded, or "" when nobody did."""
         try:
             check_token(occasion, data.get("version"))
-        except Stale:
-            return True
-        return False
+        except Stale as exc:
+            return str(exc)
+        return ""
 
     def review(self, request, data=None):
         occasion = self.get_occasion()
@@ -173,9 +174,10 @@ class NoteReviewMixin:
         setup = getattr(occasion.stage.league, "inspection_setup", None)
         conditions = next_conditions(self.kind, teams) if setup and reviewable else {}
         words = self.words()
+        stale = self._stale(occasion, data) if data is not None else ""
         if data is not None and (
             not reviewable
-            or self._stale(occasion, data)
+            or stale
             or data.get("review_revision", "") != revision
             or any(
                 (choice := data.get(f"{team.pk}-decision", "")).isdigit()
@@ -205,7 +207,12 @@ class NoteReviewMixin:
                 request,
                 self.template_name,
                 self.review_context(
-                    occasion, conflict=True, drafts=drafts, reviewable=reviewable, words=words
+                    occasion,
+                    conflict=True,
+                    stale=stale,
+                    drafts=drafts,
+                    reviewable=reviewable,
+                    words=words,
                 ),
                 status=409,
             )

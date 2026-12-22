@@ -6,12 +6,12 @@
 {% endcomment %}
 {% if conflict %}
   <div class="alert alert-danger" role="alert">
-    The {{ words.noun }}, review or available checks changed. We didn’t save your decisions.
+    {% if stale %}{{ stale }}{% else %}The {{ words.noun }}, review or available checks changed. We didn’t save your decisions.{% endif %}
     {% if reviewable %}
       <a href="{{ request.path }}" target="_blank" rel="noopener">Open the latest review in a new tab</a> to compare and copy any notes you still need.
     {% else %}
       This {{ words.noun }} is no longer open for review.
-      <a href="{{ cancel_url }}">Open the {{ words.noun }}</a>
+      <a href="{{ cancel_url }}" target="_blank" rel="noopener">Open the {{ words.noun }} in a new tab</a>
     {% endif %}
   </div>
   <h2 class="h4">Your unsaved decisions</h2>
