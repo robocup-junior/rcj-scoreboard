@@ -104,10 +104,11 @@ class TestOccasionError:
         assert error == "That match does not exist."
         assert HOOKS.occasion_error(self.robot(team), setup, "junk") == "That match does not exist."
 
-    def test_wrong_team(self, stage, team, setup):
-        match = MatchFactory(stage=stage, home_team=TeamFactory(league=stage.league))
+    def test_another_tournaments_match_is_not_described(self, team, setup):
+        """The key may name any match; the error says nothing of one that is not the team's."""
+        match = MatchFactory()  # in a tournament of its own
         error = HOOKS.occasion_error(self.robot(team), setup, KIND.key(match))
-        assert error == f"Match {match.code} is not a match of this team."
+        assert error == "That is not a match of this team."
 
     def test_league_not_inspecting_before_every_match(self, stage, team, setup):
         match = MatchFactory(stage=stage, home_team=team, scheduled_start=at(1))
