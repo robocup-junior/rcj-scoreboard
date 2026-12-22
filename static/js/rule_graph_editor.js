@@ -75,7 +75,7 @@
   }
 
   RG.on = function (name, fn) {
-    if (!listeners[name]) throw new Error("RuleGraph has no event " + name);
+    if (!listeners[name]) throw new Error("Unknown RuleGraph listener key: " + name);
     listeners[name].push(fn);
   };
 

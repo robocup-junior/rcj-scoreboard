@@ -18,17 +18,13 @@
     return node;
   }
 
-  // A design as an <img> that fills its tile: a picture, or its shapes drawn as an SVG image.
-  function designImage(design, tile, base) {
+  // A design as an <img> that fills its tile: its shapes drawn as an SVG image.
+  function designImage(design, tile) {
     const img = el("img", "line-design");
     img.alt = "";
-    if (design.kind === "picture" || !(design.shapes || []).length) {
-      img.src = base + design.image;
-    } else {
-      const svg = E.draw.svg("svg", { xmlns: "http://www.w3.org/2000/svg", viewBox: "0 0 300 300", width: 300, height: 300 });
-      svg.appendChild(E.draw.design(design, base));
-      img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(svg));
-    }
+    const svg = E.draw.svg("svg", { xmlns: "http://www.w3.org/2000/svg", viewBox: "0 0 300 300", width: 300, height: 300 });
+    svg.appendChild(E.draw.design(design));
+    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(svg));
     const turns = [];
     if (tile.mirror) turns.push("scaleX(-1)");
     if (tile.rotation) turns.push("rotate(" + tile.rotation + "deg)");
@@ -53,7 +49,7 @@
         const tile = placed.get(key);
         if (!tile) return node;
         node.dataset.checkTile = key;
-        node.appendChild(designImage(doc.tile_set.designs[tile.design], tile, env.tileBase || ""));
+        node.appendChild(designImage(doc.tile_set.designs[tile.design], tile));
       } else {
         node.dataset.checkTile = key;
       }

@@ -21,11 +21,13 @@
       {% for value in state.values.kind %}<input type="hidden" name="kind" value="{{ value }}">{% endfor %}
       <button type="submit" class="btn btn-outline-secondary btn-field" data-sync{% if not plan.changes %} disabled{% endif %}>Update from the site library</button>
     </form>
+    <button type="button" class="btn btn-outline-secondary btn-field" data-tile-export-open>Export tile set (PDF)</button>
   </div>
   <p class="mt-3 mb-0" role="status" data-plan>{{ plan_text }}</p>
   {% if relink %}<div class="alert alert-warning mt-3 mb-0" role="note">{{ relink }} tile{{ relink|pluralize }} lost links to inputs {{ rules_name }} lacks. Relink {{ relink|pluralize:"it,them" }}: Edit, then pick what each counts for.</div>{% endif %}
-  <p class="muted mt-2 mb-0">The Map tab offers this stage's tiles; its label filter starts on {% if start_label %}{{ start_label }}, the label this stage loaded its tiles with{% else %}no label: this stage loaded no tiles{% endif %}. "Update from the site library" works on the labels and kinds filtered below.</p>
+  <p class="muted mt-2 mb-0">The Map tab offers this stage's tiles; its label filter starts on {% if start_label %}{{ start_label }}, the label this stage loaded its tiles with{% else %}no label: this stage loaded no tiles{% endif %}. "Update from the site library" works on the labels and kinds filtered below. "Export tile set (PDF)" prints the tiles shown (with the filters below applied); its dialog offers the overview on A4 (1:5, or any scale from 1:2 to 1:30), or every tile at full size on 30 × 30 cm pages or on borderless A3.</p>
 {% endcard %}
+{% include "rescue/_tile_export_dialog.html" %}
 
 {% include "_saved_filter_bar.html" with controls="rescue/_tile_filter_controls.html" live=1 %}
 
@@ -40,7 +42,7 @@
         {% with d=row.design %}
         <tr data-design="{{ d.pk }}">
           <td><input type="checkbox" name="tiles" value="{{ d.pk }}" form="tiles-bulk" aria-label="Tick {{ d.name }}"></td>
-          <td style="width:5rem">{% if d.kind == "picture" %}{% with path=image_url|add:d.image %}<img src="{% static path %}" alt="" width="64" height="64" loading="lazy">{% endwith %}{% else %}<span class="d-inline-block" style="width:64px;height:64px">{{ row.svg }}</span>{% endif %}</td>
+          <td style="width:5rem"><span class="d-inline-block" style="width:64px;height:64px">{{ row.svg }}</span></td>
           <td>{{ d.name }}<span class="d-block muted">{% if not d.source %}{% if d.stage_id %}drawn on this stage{% endif %}{% elif d.edited %}from the site library, changed here{% else %}from the site library{% endif %}</span>{% if row.newer %}<span class="pill warn">newer in the site library</span>{% endif %}</td>
           <td>{{ d.get_kind_display }}</td>
           <td>{{ d.get_role_display }}</td>

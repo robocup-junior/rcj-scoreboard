@@ -155,7 +155,7 @@ def test_a_tile_copied_in_under_rules_made_from_scratch_arrives_without_links():
 
 def test_update_adds_missing_tiles_updates_unchanged_copies_and_keeps_edited_ones():
     one, two, three = (site_tile(n, [LINE]) for n in ("One", "Two", "Three"))
-    picture = site_tile("Pic", ["Other"], kind="picture", image="tile-0.png")
+    other = site_tile("Pic", ["Other"])
     stage = main_stage(TournamentFactory())
     two_copy = mine(stage).get(name="Two")
     two_copy.name, two_copy.edited = "Mine", True
@@ -177,9 +177,8 @@ def test_update_adds_missing_tiles_updates_unchanged_copies_and_keeps_edited_one
     assert names(stage) == ["Four", "Mine", "Three", "Uno"]
     assert not mine(stage).get(name="Uno").edited and mine(stage).get(name="Three").source == three
     assert stage_tiles.plan(stage, [LINE], []).changes == 0
-    # only the labels and kinds filtered: another label, and a kind that matches nothing there
-    assert stage_tiles.plan(stage, ["Other"], []).add == [picture]
-    assert stage_tiles.plan(stage, ["Other"], ["drawing"]).changes == 0
+    # only the labels filtered: another label
+    assert stage_tiles.plan(stage, ["Other"], []).add == [other]
     assert stage_tiles.plan(stage, ["Nothing"], []).changes == 0
     assert (
         entries(RescueTileDesign).count() == logged
@@ -391,3 +390,35 @@ def test_the_tab_belongs_to_line_stages_only(host_client, tournament):
     stage = _run_stage(tournament, stage_type=RESCUE_STAGE_TYPE_MAZE)
     map_ = RescueMapFactory(stage=stage)
     assert host_client.get(page("map_tiles", stage, map_)).status_code == 404
+
+
+def test_the_export_downloads_a_pdf_of_the_tiles_the_tab_shows(tab):
+    client, _stage, _map, url = tab
+    client.post(url, {"action": "update_all", "label": "Other"})  # the stage now holds 3 tiles
+    response = client.get(client.get(url).context["pdf_url"])  # the start label's filter travels
+    assert response["Content-Type"] == "application/pdf"
+    body = response.content.decode("latin-1")
+    assert "(Straight) Tj" in body and "(Gap) Tj" in body and "(Other kind) Tj" not in body
+    everything = client.get(client.get(url, {"label": ""}).context["pdf_url"])
+    assert "(Other kind) Tj" in everything.content.decode("latin-1")
+
+
+def test_the_export_of_another_stages_map_is_not_found(tab):
+    client, stage, _map, _url = tab
+    other = RescueMapFactory(stage=_run_stage(league=stage.league))
+    assert client.get(page("map_tiles_pdf", stage, other)).status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("key", "scale", "pages"),
+    [("sheet", "2", 2), ("full", "", 2)],
+)
+def test_the_export_dialog_names_the_pages_and_file_the_download_has(tab, key, scale, pages):
+    client, _stage, _map, url = tab
+    client.post(url, {"action": "update_all", "label": "Other"})  # 3 tiles, the tab shows 2
+    context = client.get(url).context
+    query = f"&format={key}" + (f"&scale={scale}" if scale else "")
+    response = client.get(context["pdf_url"] + query)
+    chosen = {o["key"]: o for o in context["export_options"]}[key]["variants"][scale or "1"]
+    assert response.content.decode("latin-1").count("/Type /Page ") == chosen["pages"] == pages
+    assert chosen["file"] in response["Content-Disposition"] and context["export_count"] == 2

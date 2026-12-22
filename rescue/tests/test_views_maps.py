@@ -144,7 +144,10 @@ def test_map_editor_post_persists_the_document_and_its_columns(client):
     assert document["start"] == {"x": 0, "y": 0, "z": 0}
     tiles = {(t["x"], t["y"], t["z"]): t for t in document["tiles"]}
     assert tiles[0, 0, 0]["rotation"] == 90
-    assert document["tile_set"]["designs"][tiles[1, 0, 1]["design"]]["image"] == "corner.png"
+    assert document["tile_set"]["designs"][tiles[1, 0, 1]["design"]]["paths"] == {
+        "west": "south",
+        "south": "west",
+    }
     speed_bump = next(e for e in document["elements"] if e["type"] == "speedbump")
     assert (speed_bump["tile"], speed_bump["attrs"]) == ([1, 0, 1], {"count": 1})
 

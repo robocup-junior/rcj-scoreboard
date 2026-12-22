@@ -3,12 +3,14 @@
 from io import BytesIO
 
 import pytest
+from django.core.files.base import ContentFile
 from django.urls import reverse
 from playwright.sync_api import expect
 from reportlab.pdfgen.canvas import Canvas
 
 from core.models import StandingsTemplate
 from core.standings_pdf.render import template_png
+from tests.browser.picklist import pick
 
 
 def _sheet():
@@ -46,7 +48,7 @@ def test_drag_from_bottom_right_sets_relative_coordinates(host_page, smoke):
     page.mouse.down()
     page.mouse.move(rect["x"] + rect["width"] * 0.1, rect["y"] + rect["height"] * 0.2)
     page.mouse.up()
-    page.get_by_role("button", name="Save template").click()
+    page.get_by_role("button", name="Save", exact=True).click()
     expect(page.get_by_text("sheet.pdf")).to_be_visible()
     expect(sheet).to_be_visible()
     rect = sheet.bounding_box()  # The saved notice may move the preview.
@@ -62,7 +64,8 @@ def test_sign_download_keeps_the_upload_for_another_batch(host_page, smoke):
     page = host_page
     page.goto(reverse("tournament:locations", kwargs={"slug": smoke.tournament.slug}))
     page.get_by_role("link", name="Print signs").click()
-    page.get_by_label("Font", exact=True).select_option(label="Times")
+    pick(page.locator("#sign-font"), "Times")
+    expect(page.locator("[data-pdf-hint] strong")).to_have_css("font-family", "Times, serif")
     page.get_by_label("Name color").fill("#103653")
     expect(page.locator("[data-pdf-hint] strong")).to_have_css("color", "rgb(16, 54, 83)")
     _upload_sheet(page)
@@ -95,7 +98,7 @@ def test_a_stale_template_save_keeps_the_placement_on_screen_and_locks_it(host_p
     saved = StandingsTemplate.objects.create(
         tournament=smoke.tournament,
         filename="sheet.pdf",
-        background=template_png(_sheet()),
+        background=ContentFile(template_png(_sheet()), name="artwork.png"),
         digest="first",
         box=[8, 18, 84, 74],
     )
@@ -110,7 +113,7 @@ def test_a_stale_template_save_keeps_the_placement_on_screen_and_locks_it(host_p
     left.fill("20")
     saved.box = [10, 10, 80, 80]
     saved.save()
-    page.get_by_role("button", name="Save template").click()
+    page.get_by_role("button", name="Save", exact=True).click()
     dialog = page.locator(".rcj-dialog")
     expect(dialog.get_by_role("link", name="Open latest version in a new tab")).to_be_visible()
     dialog.locator('[data-rcj="action"]').click()
