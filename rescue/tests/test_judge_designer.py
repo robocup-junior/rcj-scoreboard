@@ -5,8 +5,10 @@ to a score in the evaluator's tests."""
 
 import pytest
 
+from rescue.elements.schema import validate_type
 from rescue.judge import bundle, designer_state, screen
 from rescue.judge.models import RescueJudgeScreen, RescueJudgeScreenTemplate
+from rescue.models import RescueElementType
 from rescue.rules.models import RescueStageRules
 from rescue.rules.service import rule_set_for
 from rescue.tests.factories import RescueMapFactory
@@ -22,6 +24,7 @@ from rescue.tests.judge_designer_helpers import (
     tile,
     use_template,
 )
+from rescue.tests.line_map_helpers import design, line_doc
 from rescue.tests.rules_helpers import host_client, stage_url
 from rescue.tests.views_helpers import (
     _map_with_two_checkpoints,
@@ -248,12 +251,16 @@ def test_choosing_a_template_and_update_available_replace_the_presentation(clien
     row.refresh_from_db()
     assert row.layout["blocks"][0]["label"] == "Lack of progress"
 
-    template.layout = {**template.layout, "chips": []}
+    template.layout = {
+        **template.layout,
+        "blocks": [{**b, "label": "Renamed"} for b in template.layout["blocks"][:1]]
+        + template.layout["blocks"][1:],
+    }
     template.source_hash = screen.layout_hash(template.layout)
     template.save()
     client.post(page, {"action": "update"})
     row.refresh_from_db()
-    assert row.layout["chips"] == []
+    assert row.layout["blocks"][0]["label"] == "Renamed"
     draft = {"action": "template", "template": 0, "layout": row.layout}
     assert post_json(client, stage, draft).status_code == 404
 
@@ -370,7 +377,7 @@ def test_a_field_every_stretch_has_is_one_target_for_a_rule_and_a_rule_is_writte
     }
 
 
-def test_an_empty_screen_takes_a_new_group_a_block_in_it_and_a_chip_for_an_element_type(client):
+def test_an_empty_screen_takes_a_new_group_and_a_block_in_it(client):
     stage = _run_stage()
     RescueMapFactory(stage=stage, definition=_map_with_two_checkpoints())
     rule_set = rule_set_for(stage)
@@ -378,9 +385,7 @@ def test_an_empty_screen_takes_a_new_group_a_block_in_it_and_a_chip_for_an_eleme
     rule_set.save()
     design = opened(client, stage)
     layout = design["bundle"]["screen"]
-    assert layout["chips"] == [] and layout["blocks"] == [] and layout["groups"] == []
-    types = [c for c in design["choices"] if c["group"] == "types"]
-    assert types
+    assert layout["blocks"] == [] and layout["groups"] == []
     layout["blocks"].append(
         {"id": "blk_1", "kind": "checkbox", "label": "Silver", "enter": "checkbox", "link": None}
     )
@@ -388,15 +393,12 @@ def test_an_empty_screen_takes_a_new_group_a_block_in_it_and_a_chip_for_an_eleme
         {"id": "grp_1", "label": "Extras", "members": ["blk_1"], "repeat": "once", "show": "always"}
     )
     layout["layouts"]["scoring"]["land"].append(
-        {"ref": "g:grp_1", "x": 683, "y": 128, "w": 328, "h": 120}
+        {"ref": "g:grp_1", "x": 683, "y": 400, "w": 328, "h": 120}
     )
-    layout["chips"] = [{"id": "chip_1", "label": types[0]["title"], "link": types[0]["link"]}]
     resp = post_json(client, stage, save_body(design, layout=layout))
     assert resp.status_code == 200
     stored = RescueJudgeScreen.objects.get(stage=stage).layout
     assert stored["groups"][0]["members"] == ["blk_1"]
-    assert stored["chips"][0]["link"] == types[0]["link"]
-    assert bundle.build(stage)["map"]["chips"]
 
 
 def test_a_new_question_is_per_round_when_its_block_is_in_a_group_repeated_per_stretch(client):
@@ -429,17 +431,16 @@ def test_a_new_question_is_per_round_when_its_block_is_in_a_group_repeated_per_s
 # --- the arrangement of a page ----------------------------------------------------------------------
 
 
-def test_a_resized_clock_is_saved_and_the_stretches_tile_keeps_its_width(client):
+def test_the_clock_and_the_stretches_tile_are_saved_where_and_as_big_as_they_were_placed(client):
     stage = _run_stage()
     body = save_body(opened(client, stage))
-    tile(body, "f:sc_clock", "phone").update(w=248)  # the left part of the phone's top row
+    tile(body, "f:sc_clock", "phone").update(w=248)
+    tile(body, "f:sc_stretches", "phone").update(x=134, y=1200, w=248, h=112)
     assert post_json(client, stage, body).status_code == 200
     stored = RescueJudgeScreen.objects.get(stage=stage).layout["layouts"]["scoring"]["phone"]
     by_ref = {t["ref"]: t for t in stored}
     assert by_ref["f:sc_clock"]["w"] == 248
-    # the Stretches tile follows the clock, right below it, and keeps its own width
-    below = {"x": 0, "y": by_ref["f:sc_clock"]["y"] + by_ref["f:sc_clock"]["h"] + 8, "w": 382}
-    assert {k: by_ref["f:sc_stretches"][k] for k in below} == below
+    assert {k: by_ref["f:sc_stretches"][k] for k in "xywh"} == dict(x=134, y=1200, w=248, h=112)
 
 
 @pytest.mark.parametrize(
@@ -545,3 +546,42 @@ def test_the_preview_is_drawn_on_the_map_asked_for_else_the_stages_first(client)
     assert f"/rescue/maps/{second.pk}/png/?detail=2" in asked["bundle"]["map"]["png"]
     odd = post_json(client, stage, {**body, "map": "not a number"}).json()
     assert odd["bundle"]["map"]["id"] == first.pk
+
+
+def test_a_placed_element_is_tapped_through_its_element_types_link_with_no_screen_config(client):
+    stage = _run_stage()
+    rule_set = rule_set_for(stage)
+    rule_set.year = 2031  # matches no template: nothing is configured on the screen
+    rule_set.save()
+    straight = design({"west": "east", "east": "west"}, links=[{"input": "in_gap", "count": 1}])
+    RescueMapFactory(
+        stage=stage,
+        definition=line_doc(
+            ["h* h gap h"], {(1, 0): {"speedbump": True}}, extra_designs={"gap": straight}
+        ),
+    )
+    built = bundle.build(stage)
+    assert built["screen"]["blocks"] == [] and "chips" not in built["screen"]
+    rows = {(r["type"], r["input"], r["tile"]) for r in built["map"]["rows"]}
+    # the element through its type's link; the tile graphic through the input its design links to
+    assert rows == {("speedbump", "in_speedbump", "1,0,0"), (None, "in_gap", "2,0,0")}
+
+
+def test_an_element_type_placed_on_the_map_that_feeds_no_rule_input_is_a_to_do_that_links_to_its_page(
+    client,
+):
+    stage = _run_stage()
+    flag = {"id": "flag", "name": "Flag", "placement": "icon", "league": "line"}
+    row = RescueElementType(stage=stage, league="line")
+    row.set_document(validate_type(flag))
+    row.save()
+    RescueMapFactory(
+        stage=stage,
+        definition=line_doc(["h* h h"], {(1, 0): {"flag": 1}}, extra_types=[validate_type(flag)]),
+    )
+    mine = [c for c in opened(client, stage)["checks"] if "Flag" in c["text"]]
+    assert [(c["level"], c["text"], c["sel"]) for c in mine] == [
+        ("todo", "Element type Flag on this map feeds no rule input.", None)
+    ]
+    assert mine[0]["href"].endswith(f"/element-types/{row.pk}/")
+    assert screen.todos_for(stage).sentence() == "1 element type feeds no input"

@@ -53,15 +53,6 @@
       return panel("Groups", c.doc.groups.length, "new-group", "+ New group", rows, "No groups yet.");
     }
 
-    // The template names the map chips (a kind of tap on the Scoring map); the stage only says what each one shows. A template links nothing, so it has no list.
-    function chipsCard(c) {
-      if (api.library() || !c.doc.chips.length) return "";
-      return panel("Map chips", c.doc.chips.length, "", "", c.doc.chips.map(function (ch) {
-        var key = "chip:" + ch.id, open = isSel("chip", ch.id);
-        return row(key, open, head(key, open, ch.label || ch.id, [part(I.linkWords(c, ch)), ch.link ? "" : part(U.pill("To do", "warn"))]), I.chip(c, ch));
-      }).join(""), "");
-    }
-
     // The Checks card is the shell's (D.Cards), docked under the lists.
     var shown = "", refocus = ""; // refocus: the row head to put the focus on after the next paint
     // A Check named a rule input no block reaches (selection "np"): the form for a new block starts linked to it.
@@ -82,7 +73,7 @@
         el.innerHTML = '<div class="bk-main"></div><div class="bk-foot" data-jd-cards></div>';
         main = el.querySelector(".bk-main");
       }
-      U.paint(main, blocksCard(c) + groupsCard(c) + chipsCard(c));
+      U.paint(main, blocksCard(c) + groupsCard(c));
       D.Cards.dock();
       if (refocus) {
         var head = main.querySelector('[data-toggle="' + CSS.escape(refocus) + '"]');
@@ -211,7 +202,6 @@
       if (f === "nb-kind") { form.kind = v; form.link = api.library() || v === "text" || v === "button" ? "" : v === "yesno" ? "none" : "__pick"; form.err = ""; return render(); }
       if (f === "nb-link") { form.link = v; form.err = ""; return; }
       if (f === "ng-m") { form.members = form.members.filter(function (m) { return m !== id; }); if (t.checked) form.members.push(id); return; }
-      if (f === "c-link") return change("Link the map chip " + id, function (x) { O.setChipLink(x, id, v); });
       if (f === "b-kind") return change("Make " + b.label + " a " + U.KIND[v].toLowerCase(), function (x) { O.setKind(x, O.block(x.doc, id), v); });
       if (f === "b-link") {
         ch = v === "none" ? null : c.data.choices.filter(function (k) { return k.key === v; })[0];

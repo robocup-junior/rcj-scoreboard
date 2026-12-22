@@ -37,8 +37,6 @@ GROUP_NOT_ON_PHONE = """
   doc.layouts.scoring.phone = doc.layouts.scoring.phone.filter((t) => t.ref !== "g:sc_last");"""
 NODE_WITHOUT_INPUT = """
   doc.flows.sc_stretch.nodes.push({ id: "zz1", type: "act", do: "raise", tgt: "i:in_lop", scope: "stretch", n: 2, x: 40, y: 40 });"""
-UNLINKED_CHIP = """
-  doc.chips.push({ id: "zz_chip", label: "Odd chip", link: null });"""
 LIST_AT_ITS_LEAST = """
   Object.assign(doc.layouts.review.land.find((t) => t.ref === "f:rv_list"), { w: 328, h: 312 });"""
 
@@ -71,13 +69,6 @@ KINDS = {
         "blocks",
         ROW.format("grp:zz_grp"),
         "#bk-g-add",
-    ),
-    "a map chip nothing is linked to": (
-        UNLINKED_CHIP,
-        "chip:zz_chip#link",
-        "blocks",
-        ROW.format("chip:zz_chip"),
-        "#bk-chip-link",
     ),
     "a rule input no block fills": (
         NO_BLOCK_FOR_INPUT,
@@ -182,6 +173,20 @@ def test_a_click_on_a_check_goes_to_the_problem_and_shows_it(designer, kind):
             "aria-pressed", "true"
         )
         expect(page.locator(flashed)).to_have_class(re.compile(r"\bis-selected\b"))
+
+
+def test_a_check_about_an_element_type_that_feeds_no_rule_input_opens_its_edit_page(
+    db, context, live_server, page
+):
+    """The Check is a link: the answer (a rule input for the type) is on the element type's page, not in the designer."""
+    open_designer(context, live_server, page, flag=True)
+    link = page.locator("#jd-cards a.jd-check", has_text="Element type Flag on this map")
+    expect(link).to_be_attached()
+    if not link.is_visible():
+        page.locator("details[data-card=checks] > summary").click()
+    link.click()
+    expect(page).to_have_url(re.compile(r"/element-types/\d+/$"))
+    expect(page.get_by_label("Name", exact=True)).to_have_value("Flag")
 
 
 def test_the_flow_tabs_own_checks_go_to_the_node_the_same_way(designer):

@@ -85,6 +85,7 @@ V1_LINE = {
 def test_a_version_1_screen_reads_as_version_4_with_groups_flows_and_arrangements_that_fit():
     layout = screen.read(V1_LINE)
     assert layout["version"] == 4 and "elements" not in layout and "pages" not in layout
+    assert "chips" not in layout  # the map chips of the old format are ignored
     assert [b["id"] for b in layout["blocks"]] == ["lop", "yn", "exit", "mine"]
     groups = {g["id"]: g for g in layout["groups"]}
     assert list(groups) == ["sc_stretch", "sc_last", "sc_mine"]  # the empty start section is gone
@@ -206,7 +207,6 @@ def test_an_arrangement_that_does_not_fit_the_screen_is_refused_with_a_sentence(
             lambda s: s["blocks"].extend({"id": f"x{i}", "kind": "text"} for i in range(300)),
             "too many blocks",
         ),
-        (lambda s: s.update(chips=[{"id": "c", "label": "x" * 201}]), "label of the chip"),
     ],
 )
 def test_blocks_and_groups_that_do_not_hold_together_are_refused(change, said):
@@ -249,10 +249,6 @@ def test_a_template_copied_into_a_stage_links_by_id_and_leaves_the_rest_not_link
     assert links["in_exit"] == {"input": "in_exit"}
     assert links["in_order"] == {"input": "in_order"}
     assert links["reached"] == {"control": "reached"}  # the starter's control of the rules
-    chips = {c["id"]: c["link"] for c in linked["chips"]}
-    assert chips["in_gap"] == {"input": "in_gap"}  # from the tile graphics: an input, no type
-    assert chips["ramp"] == {"element_type": "ramp"}
-    assert chips["seesaw"] is None  # the stage has no such element type
 
 
 def test_a_link_to_something_the_rules_no_longer_have_is_dropped_and_a_wrong_kind_is_refused():
@@ -288,13 +284,17 @@ def test_a_block_linked_to_an_element_type_fills_the_input_the_type_names_when_i
     assert not screen.fits("checkbox", {"element_type": "ramp"}, targets())  # it fills map ticks
 
 
-def test_the_to_dos_name_inputs_on_no_page_and_blocks_and_chips_not_linked():
+def test_the_to_dos_name_inputs_on_no_page_blocks_not_linked_and_element_types_that_feed_nothing():
     layout = screen.link(line_screen(), targets())
     found = screen.todos(layout, targets())
-    assert [i["id"] for i in found.inputs] == ["in_seesaw"]  # no element type, no chip: on no page
-    assert [c["id"] for c in found.chips] == ["seesaw"]
-    assert found.blocks == []
-    assert found.sentence() == "1 input not used, 1 map chip not linked"
+    assert found.inputs == [] and found.blocks == []  # a map input is tapped on the map, not placed
+    assert found.sentence() == ""
+    found = screen.todos(
+        layout, targets(), [placed_doc("Final", flag=None, ramp={"input": "in_ramp"})]
+    )
+    assert [(t["id"], t["maps"]) for t in found.types] == [("flag", ["Final"])]
+    assert found.types[0]["text"] == "Element type Flag on this map feeds no rule input."
+    assert found.sentence() == "1 element type feeds no input"
 
     layout["blocks"] += [
         {"id": "silver", "kind": "checkbox", "label": "Silver", "enter": "checkbox", "link": None},
@@ -302,6 +302,25 @@ def test_the_to_dos_name_inputs_on_no_page_and_blocks_and_chips_not_linked():
     ]
     found = screen.todos(layout, targets())
     assert [b["id"] for b in found.blocks] == ["silver"]  # instruction text never needs a link
+
+
+def placed_doc(name, **types):
+    """A map document with one placement of each type in ``types``: {id: link | None}."""
+    return {
+        "name": name,
+        "elements": [{"type": t} for t in types],
+        "types": [
+            {
+                "id": t,
+                "name": t.title(),
+                "link": link,
+                "role": "",
+                "source": "stage:1",
+                "effects": {"no_entry": False},
+            }
+            for t, link in types.items()
+        ],
+    }
 
 
 def test_an_input_is_used_only_by_a_block_that_is_placed_somewhere():
@@ -320,7 +339,7 @@ def test_an_input_is_used_only_by_a_block_that_is_placed_somewhere():
     }  # but it is not on all three
 
 
-def test_a_round_field_is_every_round_lists_and_a_map_chip_covers_the_input_its_type_feeds():
+def test_a_round_field_is_every_round_lists_and_the_inputs_tapped_on_the_map_are_used():
     layout = screen.link(line_screen(), targets())
     used = screen.used_inputs(layout, targets())
     assert {"in_stretches", "list1", "in_speedbump", "in_gap"} <= used
@@ -340,14 +359,20 @@ def test_a_stage_gets_its_own_copy_of_the_matching_template_and_keeps_it_when_th
     block(row.layout, "in_stretches.lop")["label"] = "Lack of progress (ours)"
     row.save()
     template = row.template
-    template.layout = {**template.layout, "chips": []}
+    template.layout = {
+        **template.layout,
+        "blocks": [
+            {**b, "label": "Lack of progress (new)"} if b["id"] == "in_stretches.lop" else b
+            for b in template.layout["blocks"]
+        ],
+    }
     template.source_hash = screen.layout_hash(template.layout)
     template.save()
     row.refresh_from_db()
     assert block(row.layout, "in_stretches.lop")["label"] == "Lack of progress (ours)"
     assert screen.update_available(row)
     screen.apply_template(row, template)
-    assert block(row.layout, "in_stretches.lop")["label"] == "Lack of progress"
+    assert block(row.layout, "in_stretches.lop")["label"] == "Lack of progress (new)"
     assert not screen.update_available(row)
 
 
@@ -399,8 +424,6 @@ def test_a_stage_is_offered_its_own_element_types_and_no_other_stages():
     RescueElementType.objects.filter(pk=mine.pk).delete()
     assert "speedbump" not in screen.targets_for(first).types
     assert "speedbump" in screen.targets_for(second).types
-    row = screen.for_stage(first)
-    assert all(e["link"] != {"element_type": "speedbump"} for e in row.layout["chips"])
 
 
 @pytest.mark.django_db
@@ -650,42 +673,50 @@ def _scoring(layout, device="land"):
 
 
 @pytest.mark.parametrize("device", ["land", "port", "phone"])
-def test_a_line_screen_has_the_stretches_tile_right_below_the_clock_and_a_maze_screen_none(device):
+def test_a_line_screen_has_the_stretches_tile_and_a_maze_screen_none(device):
     line = _scoring(line_screen(), device)
-    clock, strip = line["f:sc_clock"], line["f:sc_stretches"]
-    assert (strip["x"], strip["y"]) == (clock["x"], clock["y"] + clock["h"] + tiles.GAP)
     assert not any(tiles.overlap(a, b) for a in line.values() for b in line.values() if a is not b)
+    assert "f:sc_stretches" in line
     assert "f:sc_stretches" not in _scoring(
         screen.read(TEMPLATES["Rescue Maze 2026"], league="maze"), device
     )
 
 
-def test_reading_an_old_line_screen_puts_the_tile_under_the_clock_and_pushes_the_tiles_below_down():
+def test_reading_adds_a_missing_stretches_tile_where_it_is_free_and_moves_nothing_else():
+    """Below the clock when that is free, else the first free spot; every tile that is there stays as it is."""
     old = line_screen()
     for devices in old["layouts"]["scoring"].values():
         devices[:] = [t for t in devices if t["ref"] != "f:sc_stretches"]
-    clock = _scoring(old)["f:sc_clock"]
-    _scoring(old)["g:sc_stretch"].update(
-        y=clock["y"] + clock["h"]
-    )  # as stored before the tile existed
-    read = _scoring(screen.read(old, league="line"))
-    strip = read["f:sc_stretches"]
-    assert read["g:sc_stretch"]["y"] == strip["y"] + strip["h"] + tiles.GAP
-    assert screen.read(screen.read(old, league="line"), league="line") == screen.read(
-        old, league="line"
-    )  # and reading it again changes nothing
+    before = {d: [dict(t) for t in a] for d, a in old["layouts"]["scoring"].items()}
+    read = screen.read(old, league="line")
+    for device, arrangement in before.items():
+        tiles_now = {t["ref"]: t for t in read["layouts"]["scoring"][device]}
+        assert all(tiles_now[t["ref"]] == t for t in arrangement)
+        clock, strip = tiles_now["f:sc_clock"], tiles_now["f:sc_stretches"]
+        assert not any(tiles.overlap(strip, t) for r, t in tiles_now.items() if r != strip["ref"])
+        if device == "land":  # the template's landscape leaves the place below the clock free
+            assert (strip["x"], strip["y"]) == (clock["x"], clock["y"] + clock["h"] + tiles.GAP)
+    assert screen.read(read, league="line") == read  # reading it again changes nothing
 
 
-def test_the_tile_follows_the_clock_and_keeps_its_own_size():
-    """A clock that grows taller pushes the tile down by the same amount; it never resizes it (D144)."""
+def test_the_clock_and_the_stretches_tile_are_placed_independently_and_neither_can_be_left_out():
     moved = line_screen()
-    before = _scoring(moved)["f:sc_stretches"]
-    size = (before["w"], before["h"])
-    clock = _scoring(moved)["f:sc_clock"]
+    clock, strip = _scoring(moved)["f:sc_clock"], _scoring(moved)["f:sc_stretches"]
     clock.update(y=8, h=152, w=248)
-    strip = _scoring(screen.read(moved, league="line"))["f:sc_stretches"]
-    assert (strip["x"], strip["y"]) == (clock["x"], 8 + 152 + tiles.GAP)
-    assert (strip["w"], strip["h"]) == size
+    strip.update(x=680, y=424, w=248, h=64)
+    read = _scoring(screen.read(moved, league="line"))
+    assert (read["f:sc_clock"], read["f:sc_stretches"]) == (
+        clock,
+        strip,
+    )  # read moves and resizes nothing
+
+    without_clock = line_screen()
+    without_clock["layouts"]["scoring"]["land"].remove(_scoring(without_clock)["f:sc_clock"])
+    with pytest.raises(screen.ScreenFormatError, match="missing the tile"):
+        screen.read(without_clock, league="line")
+    without_strip = line_screen()
+    without_strip["layouts"]["scoring"]["land"].remove(_scoring(without_strip)["f:sc_stretches"])
+    assert "f:sc_stretches" in _scoring(screen.read(without_strip, league="line"))  # put back
 
 
 def test_the_league_type_decides_the_tile_not_the_run_flow():

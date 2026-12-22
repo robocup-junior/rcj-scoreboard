@@ -8,7 +8,6 @@ changes a score (how an input is entered, the score rules) stays on the rule set
     {"format": "rcj-judge-screen", "version": 4,
      "blocks": [{"id", "kind", "label", "enter", "link", "show_points"?, "start_hidden"?, "origin"?}],
      "groups": [{"id", "label", "members": [block id], "origin"?}],
-     "chips": [{"id", "label", "link": {"element_type": id} | {"input": id} | None}],
      "clock": {"link": {"input": <Time input id>} | None},      # optional: absent is not linked
      "flows": {"run": FLOW, "<group id>": FLOW},                 # :mod:`rescue.judge.flows`
      "layouts": {"start" | "scoring" | "review": {"land" | "port" | "phone": [tile]}}}
@@ -24,9 +23,10 @@ changes a score (how an input is entered, the score rules) stays on the rule set
   only through its group's tile. When and how often a group is drawn (once per stretch, once per tile,
   once; only on the stretch with the evacuation zone) is the **Run flow**'s to say
   (:func:`repeat_of`); what its blocks do is the group's own **flow**.
-* A **chip** is one kind of tap on the Scoring page's map (what the map holds is fixed by the map and
-  its element types): linked to an **element type** (the type names its input, D110) or, for what
-  comes from the Line tile graphics (a gap, an intersection), to a map-entered **input**.
+* The **map** is not configured here: a placed element is tapped through the rule input its element
+  type links to, and a Line tile graphic (a gap, an intersection) through the input its design
+  links to (:mod:`rescue.judge.bundle`). A ``chips`` list in a stored screen or template (the
+  format before this) is ignored on read and left out when the screen is written.
 * The **clock** (optional) names the rule set's Time input the run clock fills; not linked (or
   absent), it is the graph's first Time input with a limit (:func:`rescue.rules.service.clock_node`).
 * A **tile** is ``{"ref", "x", "y", "w", "h"}`` in pixels of the device's reference screen
@@ -35,7 +35,7 @@ changes a score (how an input is entered, the score rules) stays on the rule set
 Versions 1 and 2 are read as version 3 (:mod:`rescue.judge.upgrade`; the rules of the rule set's
 controls become group flows when :func:`read` is given them), and version 3, whose tiles lie on a grid of 12
 columns and 56 px rows, as version 4 (:func:`rescue.judge.layouts.cells_to_px`: the same visual places). A template's links are empty; copied
-into a stage, :func:`link` links every block and chip whose **id** names an input (``in_exit``;
+into a stage, :func:`link` links every block whose **id** names an input (``in_exit``;
 ``in_stretches.lop`` for a field), a control or an element type of the stage, and leaves the rest
 *Not linked*. A stage keeps its screen when its rule set changes: :func:`resolved` links it again
 against the rules in force.
@@ -52,6 +52,8 @@ from django.db import IntegrityError, models, transaction
 
 from core.rule_graph.catalogue import list_fields
 from rescue.judge import flows, layouts, tiles
+from rescue.maps import model as map_model
+from rescue.maps.taps import read_on_map
 from rescue.rules import library
 from rescue.rules.layout.starter import INPUT_TYPES
 
@@ -69,7 +71,7 @@ ENTRIES = {
     "button": ("button",),
 }
 LABEL_MAX = 200
-MAX_ITEMS = 300  # blocks, groups, chips (and a version 1 screen's elements) a screen may hold
+MAX_ITEMS = 300  # blocks, groups (and a version 1 screen's elements) a screen may hold
 #: How a rule input is entered that nobody taps: the clock, a derived count, the flow's own tick.
 NOT_TAPPED = ("clock", "derived", "flow")
 #: List sources whose rows are the stretches of a Line run (the judge's rounds).
@@ -111,10 +113,6 @@ def canonical(layout: dict) -> dict:
         "version": VERSION,
         "blocks": [_block(b) for b in layout.get("blocks") or []],
         "groups": [_group(g) for g in layout.get("groups") or []],
-        "chips": [
-            {"id": c["id"], "label": c.get("label", ""), "link": c.get("link")}
-            for c in layout.get("chips") or []
-        ],
         **({"clock": {"link": clock}} if clock else {}),
         "flows": flows.canonical(
             layout.get("flows"), [g["id"] for g in layout.get("groups") or []]
@@ -216,19 +214,6 @@ def _check_groups(groups, block_ids: set[str]) -> None:
             grouped.add(m)
 
 
-def _check_chips(chips_data) -> None:
-    if not isinstance(chips_data, list):
-        raise ScreenFormatError("The map chips of the judge screen are malformed.")
-    chips = set()
-    for c in chips_data:
-        if not isinstance(c, dict) or not isinstance(c.get("id"), str) or c["id"] in chips:
-            raise ScreenFormatError("A map chip of the judge screen has no id of its own.")
-        chips.add(c["id"])
-        if not isinstance(c.get("label", ""), str) or len(c.get("label", "")) > LABEL_MAX:
-            raise ScreenFormatError(f"The label of the chip “{c['id']}” is too long.")
-        _check_link(c.get("link"), f"The link of the chip “{c['id']}”")
-
-
 def read(data, controls: dict | None = None, league: str | None = None) -> dict:
     """``data`` as a judge screen of the current version (an older one is upgraded; ``controls``, the
     rule set's, give a version 2 screen the flows its controls' rules become), or
@@ -240,7 +225,7 @@ def read(data, controls: dict | None = None, league: str | None = None) -> dict:
         raise ScreenFormatError(
             f"The judge screen is version {version}; this site reads version {VERSION} and older."
         )
-    for key in ("blocks", "groups", "chips", "elements"):
+    for key in ("blocks", "groups", "elements"):
         if isinstance(data.get(key), list) and len(data[key]) > MAX_ITEMS:
             raise ScreenFormatError(f"The judge screen has too many {key} (at most {MAX_ITEMS}).")
     if version < 3:
@@ -249,7 +234,6 @@ def read(data, controls: dict | None = None, league: str | None = None) -> dict:
         data = upgrade.v1_to_v2(data) if version == 1 else data
         data = upgrade.v2_to_v3(data, controls)
     _check_groups(data.get("groups", []), _check_blocks(data.get("blocks", [])))
-    _check_chips(data.get("chips", []))
     _check_clock(data.get("clock"))
     group_ids = [g["id"] for g in data.get("groups", [])]
     if found := flows.problem(data.get("flows"), group_ids):
@@ -338,8 +322,14 @@ class Targets:
         """The list inputs whose rows are the stretches of a Line run, in graph order."""
         return [i for i in self.nodes if self.inputs.get(i, {}).get("rows") in ROUND_ROWS]
 
+    def on_map(self, ident: str) -> bool:
+        """Whether the judge enters input ``ident`` by tapping the map (what the placed elements and
+        tile graphics of a map feed it)."""
+        node, entry = self.nodes.get(ident), self.inputs.get(ident)
+        return bool(entry) and node["type"] in ("ticks", "list") and read_on_map(entry, node)
+
     def fed(self, link: dict) -> str | None:
-        """The rule input a (block or chip) link fills: its own, or the one its element type names."""
+        """The rule input a block's link fills: its own, or the one its element type names."""
         if "element_type" in link:
             return ((self.types.get(link["element_type"]) or {}).get("link") or {}).get("input")
         return link.get("input")
@@ -378,12 +368,10 @@ class Targets:
         return "added" if entry.get("rows") == "added" else None
 
 
-def fits(kind: str | None, link: dict, targets: Targets) -> bool:
-    """Whether ``link`` suits a block of ``kind`` (a chip: None). An element type suits a checkbox
+def fits(kind: str, link: dict, targets: Targets) -> bool:
+    """Whether ``link`` suits a block of ``kind``. An element type suits a checkbox
     or counter only when the input it names does."""
     what = targets.what(link)
-    if kind is None:  # a chip
-        return what in ("type", "ticks")
     if what == "type":
         return (
             "type" in FITS.get(kind, ())
@@ -392,9 +380,9 @@ def fits(kind: str | None, link: dict, targets: Targets) -> bool:
     return what in FITS.get(kind, ())
 
 
-def link_by_id(ident: str, kind: str | None, targets: Targets) -> dict | None:
-    """The link a block or chip called ``ident`` gets when copied into a stage: an input (or an
-    ``input.field``), a control or an element type of that name that fits ``kind`` (a chip: None)."""
+def link_by_id(ident: str, kind: str, targets: Targets) -> dict | None:
+    """The link a block called ``ident`` gets when copied into a stage: an input (or an
+    ``input.field``), a control or an element type of that name that fits ``kind``."""
     candidates = []
     base, _, key = ident.partition(".")
     if key:
@@ -405,7 +393,7 @@ def link_by_id(ident: str, kind: str | None, targets: Targets) -> dict | None:
 
 def link(layout: dict, targets: Targets) -> dict:
     """``layout`` (read first) with every link checked against ``targets``: one that points at
-    nothing the stage has (or at the wrong kind of thing) is dropped, and a block or chip with no
+    nothing the stage has (or at the wrong kind of thing) is dropped, and a block with no
     link takes the one its id names. The rest stays *Not linked*. A link to an element type is
     stored as that type alone; :func:`with_inputs` adds the input it fills for the judge."""
     out = read(layout, targets.controls, targets.league)
@@ -423,11 +411,6 @@ def link(layout: dict, targets: Targets) -> dict:
         "type"
     ) != "time":
         del out["clock"]  # it points at nothing that is a Time input here
-    for c in out["chips"]:
-        if c["link"] and not fits(None, c["link"], targets):
-            c["link"] = None
-        if c["link"] is None:
-            c["link"] = link_by_id(c["id"], None, targets)
     return out
 
 
@@ -543,17 +526,16 @@ def copy_tournament_templates(source, target) -> None:
 
 
 def without_links(layout: dict) -> tuple[dict, int]:
-    """``layout`` with every block's and chip's link emptied (a template links nothing: a stage
+    """``layout`` with every block's link emptied (a template links nothing: a stage
     makes the links when it copies the template) and nothing marked as added in a stage, and how
     many links were there (the clock's included)."""
     out = {
         **layout,
-        "chips": [dict(c) for c in layout["chips"]],
         "blocks": [dict(b) for b in layout["blocks"]],
         "groups": [dict(g) for g in layout["groups"]],
     }
     cleared = 0
-    for item in (*out["chips"], *out["blocks"]):
+    for item in out["blocks"]:
         cleared += item["link"] is not None
         item["link"] = None
     for item in (*out["blocks"], *out["groups"]):
@@ -621,17 +603,17 @@ def resolved(row, targets: Targets) -> dict:
 
 @dataclass
 class Todos:
-    """What a judge screen still needs: rule inputs on no page and not tapped on the map, and
-    blocks or map chips that are *Not linked*. One list for the designer's Checks, the tile's
-    count and the Rules page's strip."""
+    """What a judge screen still needs: rule inputs on no page and not tapped on the map, blocks
+    that are *Not linked* and element types placed on a map that feed no rule input. One list for
+    the designer's Checks, the tile's count and the Rules page's strip."""
 
     inputs: list[dict] = field(default_factory=list)
     blocks: list[dict] = field(default_factory=list)
-    chips: list[dict] = field(default_factory=list)
+    types: list[dict] = field(default_factory=list)
 
     @property
     def count(self) -> int:
-        return len(self.inputs) + len(self.blocks) + len(self.chips)
+        return len(self.inputs) + len(self.blocks) + len(self.types)
 
     def sentence(self) -> str:
         """``2 inputs not used, 1 block not linked``; empty when there is nothing to do."""
@@ -639,7 +621,7 @@ class Todos:
         for items, noun, what in (
             (self.inputs, "input", "not used"),
             (self.blocks, "block", "not linked"),
-            (self.chips, "map chip", "not linked"),
+            (self.types, "element type", "feeds no input"),
         ):
             if items:
                 parts.append(f"{len(items)} {noun}{'s' if len(items) != 1 else ''} {what}")
@@ -691,8 +673,9 @@ def partly_placed(layout: dict) -> list[dict]:
 
 
 def used_inputs(layout: dict, targets: Targets) -> set[str]:
-    """The rule inputs some placed block or chip of the (linked) ``layout`` reaches. A round field
-    (Line's Lack of progress) is every round list's: the judge sees it on every stretch."""
+    """The rule inputs some placed block of the (linked) ``layout`` reaches, and the ones the judge
+    taps on the map. A round field (Line's Lack of progress) is every round list's: the judge sees
+    it on every stretch."""
     used: set[str] = set()
     rounds = targets.rounds()
     shown = placed_blocks(layout)
@@ -701,14 +684,30 @@ def used_inputs(layout: dict, targets: Targets) -> set[str]:
             used.add(fed)
             if fed in rounds:
                 used.update(rounds)
-    for c in layout["chips"]:
-        if c["link"] and (fed := targets.fed(c["link"])):
-            used.add(fed)
+    used.update(i for i in targets.inputs if targets.on_map(i))
     return used
 
 
-def todos(layout: dict, targets: Targets) -> Todos:
-    """The To dos of an already linked ``layout`` (:func:`link`) under ``targets``."""
+def unlinked_types(docs: list[dict]) -> list[dict]:
+    """The element types some map of ``docs`` (map documents) has placed that do nothing for the
+    rules: no ``link``, no role, no effect and not built in. ``{"id", "name", "maps": [map names]}``
+    in the order the types are first met."""
+    found: dict[str, dict] = {}
+    for doc in docs:
+        placed = {e["type"] for e in doc["elements"]}
+        for tid, t in map_model.types(doc).items():
+            if tid in placed and not (
+                t["link"] or t["role"] or t["source"] == "builtin" or any(t["effects"].values())
+            ):
+                found.setdefault(tid, {"id": tid, "name": t["name"] or tid, "maps": []})[
+                    "maps"
+                ].append(doc.get("name") or "")
+    return list(found.values())
+
+
+def todos(layout: dict, targets: Targets, docs: list[dict] = ()) -> Todos:
+    """The To dos of an already linked ``layout`` (:func:`link`) under ``targets``; ``docs``: the
+    documents of the stage's maps (the element types placed on them)."""
     out = Todos()
     used = used_inputs(layout, targets)
     for ident, node in targets.nodes.items():
@@ -745,12 +744,11 @@ def todos(layout: dict, targets: Targets) -> Todos:
                     "text": f"{label} is not linked, so it fills nothing.",
                 }
             )
-    for c in layout["chips"]:
-        if not c["link"]:
-            label = c["label"] or c["id"]
-            out.chips.append(
-                {"id": c["id"], "label": label, "text": f"The map chip {label} is not linked."}
-            )
+    for t in unlinked_types(docs):
+        where = "this map" if len(docs) == 1 else ", ".join(f"“{m}”" for m in t["maps"] if m)
+        out.types.append(
+            {**t, "text": f"Element type {t['name']} on {where or 'a map'} feeds no rule input."}
+        )
     return out
 
 
@@ -763,4 +761,5 @@ def todos_for(stage) -> Todos | None:
         targets = targets_for(stage)
     except NoRuleSet:
         return None
-    return todos(resolved(row, targets), targets)
+    docs = [map_model.load(m) for m in stage.rescue_maps.order_by("pk")]
+    return todos(resolved(row, targets), targets, docs)

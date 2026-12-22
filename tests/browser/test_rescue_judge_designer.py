@@ -15,64 +15,27 @@ from rescue.judge.models import RescueJudgeScreenTemplate
 from rescue.rules import library
 from rescue.tests.rules_helpers import stage_url
 from rescue.tests.views_helpers import _member, _run_stage
+from tests.browser.designer_pages import (
+    CLOCK,
+    MAP,
+    arrangement,
+    box_of,
+    drag,
+    grab,
+    limits,
+    problems,
+    scale,
+    settled,
+    tile,
+)
 from tests.browser.judge_pages import open_designer
 
 # The tile a test grabs: a locked one that always exists on the Scoring page.
-CLOCK = "f:sc_clock"
-MAP = "f:sc_map"
 
 
 @pytest.fixture
 def designer(db, context, live_server, page):
     return open_designer(context, live_server, page)
-
-
-def tile(page, ref):
-    return page.locator(f'#jd-preview .jd-ot[data-ref="{ref}"]')
-
-
-def arrangement(page):
-    """What the preview draws: {ref: (x, y, w, h)} of the page and device on show."""
-    return page.evaluate(
-        """() => Object.fromEntries([...document.querySelectorAll('#jd-preview .rj-tile')].map(
-            t => [t.dataset.ref, ['x', 'y', 'w', 'h'].map(k => Number(t.dataset[k]))]))"""
-    )
-
-
-def problems(page):
-    """Why the draft's arrangements would be refused (an empty list when none): outside the area, outside the limits
-    (a group's height measured at its width), or on another tile."""
-    found = page.evaluate(
-        """() => {
-        const D = window.RCJDesigner, S = D.App.state(), info = S.data.bundle.tiles, out = [];
-        Object.entries(S.doc.layouts).forEach(([pg, devices]) => Object.entries(devices).forEach(([dev, arr]) => {
-          const box = D.Layouts.area(info.grid, pg, dev);
-          arr.forEach((t, i) => {
-            const lim = D.Layouts.limits(S.doc, info, t.ref, t.w);
-            if (t.x < 0 || t.y < 0 || t.x + t.w > box.w || t.y + t.h > box.h) out.push(pg + dev + ' outside ' + t.ref);
-            if (t.w < lim.min[0] || t.w > lim.max[0] || t.h < lim.min[1] || t.h > lim.max[1]) out.push(pg + dev + ' limits ' + t.ref);
-            arr.slice(i + 1).forEach(o => { if (D.Layouts.overlap(t, o)) out.push(pg + dev + ' overlap ' + t.ref + ' ' + o.ref); });
-          });
-        }));
-        return out;
-      }"""
-    )
-    return found
-
-
-def scale(page):
-    """How much the preview scales the frame: screen px per reference px."""
-    return page.evaluate(
-        "() => { const g = document.querySelector('#jd-preview .rj-grid'); return g.getBoundingClientRect().width / g.offsetWidth; }"
-    )
-
-
-def limits(page, ref, width=None):
-    """The tile's limits {min: [w, h], max: [w, h]} in px, as the designer computes them (a group's least height at `width`)."""
-    return page.evaluate(
-        "([ref, w]) => { const D = window.RCJDesigner, S = D.App.state(); return D.Layouts.limits(S.doc, S.data.bundle.tiles, ref, w); }",
-        [ref, width],
-    )
 
 
 def flow_height(page, ref):
@@ -81,47 +44,6 @@ def flow_height(page, ref):
         """(ref) => document.querySelector(`#jd-preview .rj-tile[data-ref="${ref}"] .rj-flow`).getBoundingClientRect().height""",
         ref,
     )
-
-
-def settled(page, ref, **want):
-    """Waits for the preview to draw `ref` with the given x, y, w, h (a change is drawn on the next frame)."""
-    for key, value in want.items():
-        expect(page.locator(f'#jd-preview .rj-tile[data-ref="{ref}"]')).to_have_attribute(
-            f"data-{key}", str(value)
-        )
-
-
-def box_of(locator):
-    """The box of a control the page may be drawing again (the server's preview answer redraws it)."""
-    for _ in range(20):
-        found = locator.bounding_box()
-        if found:
-            return found
-        locator.page.evaluate(
-            "() => new Promise(requestAnimationFrame)"
-        )  # a frame, not a fixed wait
-    raise AssertionError(f"{locator} is not on screen")
-
-
-def grab(page, source):
-    """Press the mouse on the middle of `source`; returns that point on screen."""
-    box = box_of(source)
-    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
-    page.mouse.move(x, y)
-    page.mouse.down()
-    return x, y
-
-
-def drag(page, source, dx, dy, steps=6, alt=False):
-    """Press on `source` and release `dx` px across and `dy` down, in the frame's reference px; Alt held for free placement."""
-    k = scale(page)
-    x, y = grab(page, source)
-    if alt:
-        page.keyboard.down("Alt")
-    page.mouse.move(x + dx * k, y + dy * k, steps=steps)
-    page.mouse.up()
-    if alt:
-        page.keyboard.up("Alt")
 
 
 def first_group(page):
@@ -328,77 +250,6 @@ def test_the_inspector_sets_the_size_and_place_in_px(designer):
     page.locator('#jd-insp [data-f="x"]').fill(str(x + 3))
     page.locator('#jd-insp [data-f="x"]').press("Tab")
     settled(page, MAP, x=x + 3, w=w - 13)
-    assert problems(page) == []
-
-
-def test_the_stretches_tile_sits_below_the_clock_and_follows_it_with_a_size_of_its_own(designer):
-    page = designer
-    strip, clock = "f:sc_stretches", "f:sc_clock"
-
-    def below(a):
-        return a[strip][:2] == [a[clock][0], a[clock][1] + a[clock][3] + 8]
-
-    land = arrangement(page)
-    assert below(land)
-    expect(tile(page, strip).locator("[data-rm]")).to_have_count(0)  # it is resized, never removed
-    expect(tile(page, strip).locator("[data-rh]")).to_have_count(1)
-
-    tile(page, strip).focus()
-    page.keyboard.press("ArrowLeft")  # nothing moves it
-    assert arrangement(page)[strip] == land[strip]
-    page.keyboard.press("Delete")
-    assert arrangement(page)[strip] == land[strip]
-    expect(page.locator("#jd-say")).to_contain_text("Stretches tile is locked")
-
-    tile(page, clock).focus()
-    page.keyboard.press(
-        "Shift+ArrowLeft"
-    )  # a narrower clock leaves the Stretches tile as wide as it is
-    settled(page, clock, w=land[clock][2] - 8)
-    after = arrangement(page)
-    assert below(after) and after[strip][2:] == land[strip][2:]
-
-    tile(page, strip).focus()
-    page.keyboard.press(
-        "Shift+ArrowLeft"
-    )  # and a narrower Stretches tile leaves the clock as it is
-    settled(page, strip, w=land[strip][2] - 8)
-    assert arrangement(page)[clock] == after[clock]
-    expect(
-        tile(page, strip)
-    ).to_be_focused()  # the designer gives the focus back to the tile it changed
-
-    tile(page, clock).focus()
-    expect(tile(page, clock)).to_be_focused()
-    page.keyboard.press(
-        "Shift+ArrowDown"
-    )  # a taller clock pushes the tile down by as much, never resizes it
-    settled(page, clock, h=land[clock][3] + 8)
-    grown = arrangement(page)
-    assert below(grown) and grown[strip][2:] == [land[strip][2] - 8, land[strip][3]]
-    assert problems(page) == []
-
-    page.get_by_role("button", name="Phone").click()
-    page.get_by_role("button", name="Copy from tablet landscape").click()
-    phone = arrangement(page)
-    assert below(phone) and problems(page) == []
-
-
-@pytest.mark.parametrize("ref", [CLOCK, "f:sc_stretches"])
-def test_the_clock_and_stretches_tiles_shrink_to_their_content_and_no_further(designer, ref):
-    """The least height of the two tiles is what their real content measures at the tile's width."""
-    page = designer
-    drag(page, tile(page, ref).locator("[data-rh]"), -2000, -2000)
-    least = limits(page, ref, limits(page, ref)["min"][0])["min"]
-    settled(page, ref, w=least[0], h=least[1])
-    clipped = page.evaluate(
-        """(ref) => {
-          const t = document.querySelector(`#jd-preview .rj-tile[data-ref="${ref}"]`);
-          return t.scrollHeight - t.clientHeight;
-        }""",
-        ref,
-    )
-    assert clipped <= 0  # the content fits
     assert problems(page) == []
 
 

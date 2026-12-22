@@ -58,38 +58,6 @@
             ]
           }
         ],
-        "chips": [
-          {
-            "id": "in_gap",
-            "label": "Gap",
-            "link": null
-          },
-          {
-            "id": "speedbump",
-            "label": "Speed bump",
-            "link": null
-          },
-          {
-            "id": "in_intersection",
-            "label": "Intersection",
-            "link": null
-          },
-          {
-            "id": "ramp",
-            "label": "Ramp",
-            "link": null
-          },
-          {
-            "id": "obstacle",
-            "label": "Obstacle",
-            "link": null
-          },
-          {
-            "id": "seesaw",
-            "label": "Seesaw",
-            "link": null
-          }
-        ],
         "flows": {
           "run": {
             "nodes": [
@@ -148,27 +116,27 @@
           "scoring": {
             "land": [
               {"ref": "f:sc_map", "x": 0, "y": 0, "w": 648, "h": 416},
-              {"ref": "f:sc_clock", "x": 680, "y": 0, "w": 336, "h": 128},
-              {"ref": "f:sc_stretches", "x": 680, "y": 136, "w": 336, "h": 112},
-              {"ref": "g:sc_stretch", "x": 680, "y": 256, "w": 336, "h": 152},
+              {"ref": "f:sc_clock", "x": 680, "y": 0, "w": 336, "h": 78},
+              {"ref": "f:sc_stretches", "x": 680, "y": 86, "w": 336, "h": 112},
+              {"ref": "g:sc_stretch", "x": 680, "y": 206, "w": 336, "h": 152},
               {"ref": "f:sc_runctl", "x": 0, "y": 424, "w": 672, "h": 120},
               {"ref": "g:sc_last", "x": 0, "y": 552, "w": 672, "h": 208}
             ],
             "port": [
-              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 376, "h": 128},
+              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 376, "h": 78},
               {"ref": "f:sc_runctl", "x": 384, "y": 0, "w": 376, "h": 120},
-              {"ref": "f:sc_stretches", "x": 0, "y": 136, "w": 376, "h": 112},
-              {"ref": "f:sc_map", "x": 0, "y": 256, "w": 760, "h": 488},
-              {"ref": "g:sc_stretch", "x": 0, "y": 752, "w": 376, "h": 152},
-              {"ref": "g:sc_last", "x": 384, "y": 752, "w": 376, "h": 296}
+              {"ref": "f:sc_stretches", "x": 0, "y": 86, "w": 376, "h": 112},
+              {"ref": "f:sc_map", "x": 0, "y": 206, "w": 760, "h": 488},
+              {"ref": "g:sc_stretch", "x": 0, "y": 702, "w": 376, "h": 152},
+              {"ref": "g:sc_last", "x": 384, "y": 702, "w": 376, "h": 296}
             ],
             "phone": [
-              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 382, "h": 128},
-              {"ref": "f:sc_stretches", "x": 0, "y": 136, "w": 382, "h": 112},
-              {"ref": "f:sc_map", "x": 0, "y": 256, "w": 382, "h": 248},
-              {"ref": "f:sc_runctl", "x": 0, "y": 512, "w": 382, "h": 184},
-              {"ref": "g:sc_stretch", "x": 0, "y": 704, "w": 382, "h": 152},
-              {"ref": "g:sc_last", "x": 0, "y": 864, "w": 382, "h": 296}
+              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 382, "h": 78},
+              {"ref": "f:sc_stretches", "x": 0, "y": 86, "w": 382, "h": 112},
+              {"ref": "f:sc_map", "x": 0, "y": 206, "w": 382, "h": 248},
+              {"ref": "f:sc_runctl", "x": 0, "y": 462, "w": 382, "h": 184},
+              {"ref": "g:sc_stretch", "x": 0, "y": 654, "w": 382, "h": 152},
+              {"ref": "g:sc_last", "x": 0, "y": 814, "w": 382, "h": 296}
             ]
           },
           "review": {
@@ -246,38 +214,6 @@
             ]
           }
         ],
-        "chips": [
-          {
-            "id": "in_gap",
-            "label": "Gap",
-            "link": null
-          },
-          {
-            "id": "speedbump",
-            "label": "Speed bump",
-            "link": null
-          },
-          {
-            "id": "in_intersection",
-            "label": "Intersection",
-            "link": null
-          },
-          {
-            "id": "ramp",
-            "label": "Ramp",
-            "link": null
-          },
-          {
-            "id": "obstacle",
-            "label": "Obstacle",
-            "link": null
-          },
-          {
-            "id": "seesaw",
-            "label": "Seesaw",
-            "link": null
-          }
-        ],
         "flows": {
           "run": {
             "nodes": [
@@ -334,27 +270,27 @@
           "scoring": {
             "land": [
               {"ref": "f:sc_map", "x": 0, "y": 0, "w": 648, "h": 416},
-              {"ref": "f:sc_clock", "x": 680, "y": 0, "w": 336, "h": 128},
-              {"ref": "f:sc_stretches", "x": 680, "y": 136, "w": 336, "h": 112},
-              {"ref": "g:sc_stretch", "x": 680, "y": 256, "w": 336, "h": 152},
+              {"ref": "f:sc_clock", "x": 680, "y": 0, "w": 336, "h": 78},
+              {"ref": "f:sc_stretches", "x": 680, "y": 86, "w": 336, "h": 112},
+              {"ref": "g:sc_stretch", "x": 680, "y": 206, "w": 336, "h": 152},
               {"ref": "f:sc_runctl", "x": 0, "y": 424, "w": 672, "h": 120},
               {"ref": "g:sc_last", "x": 0, "y": 552, "w": 672, "h": 208}
             ],
             "port": [
-              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 376, "h": 128},
+              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 376, "h": 78},
               {"ref": "f:sc_runctl", "x": 384, "y": 0, "w": 376, "h": 120},
-              {"ref": "f:sc_stretches", "x": 0, "y": 136, "w": 376, "h": 112},
-              {"ref": "f:sc_map", "x": 0, "y": 256, "w": 760, "h": 488},
-              {"ref": "g:sc_stretch", "x": 0, "y": 752, "w": 376, "h": 152},
-              {"ref": "g:sc_last", "x": 384, "y": 752, "w": 376, "h": 296}
+              {"ref": "f:sc_stretches", "x": 0, "y": 86, "w": 376, "h": 112},
+              {"ref": "f:sc_map", "x": 0, "y": 206, "w": 760, "h": 488},
+              {"ref": "g:sc_stretch", "x": 0, "y": 702, "w": 376, "h": 152},
+              {"ref": "g:sc_last", "x": 384, "y": 702, "w": 376, "h": 296}
             ],
             "phone": [
-              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 382, "h": 128},
-              {"ref": "f:sc_stretches", "x": 0, "y": 136, "w": 382, "h": 112},
-              {"ref": "f:sc_map", "x": 0, "y": 256, "w": 382, "h": 248},
-              {"ref": "f:sc_runctl", "x": 0, "y": 512, "w": 382, "h": 184},
-              {"ref": "g:sc_stretch", "x": 0, "y": 704, "w": 382, "h": 152},
-              {"ref": "g:sc_last", "x": 0, "y": 864, "w": 382, "h": 296}
+              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 382, "h": 78},
+              {"ref": "f:sc_stretches", "x": 0, "y": 86, "w": 382, "h": 112},
+              {"ref": "f:sc_map", "x": 0, "y": 206, "w": 382, "h": 248},
+              {"ref": "f:sc_runctl", "x": 0, "y": 462, "w": 382, "h": 184},
+              {"ref": "g:sc_stretch", "x": 0, "y": 654, "w": 382, "h": 152},
+              {"ref": "g:sc_last", "x": 0, "y": 814, "w": 382, "h": 296}
             ]
           },
           "review": {
@@ -432,48 +368,6 @@
             ]
           }
         ],
-        "chips": [
-          {
-            "id": "checkpoint",
-            "label": "Checkpoint",
-            "link": null
-          },
-          {
-            "id": "speedbump",
-            "label": "Speed bump",
-            "link": null
-          },
-          {
-            "id": "ramp",
-            "label": "Ramp",
-            "link": null
-          },
-          {
-            "id": "stair",
-            "label": "Stair",
-            "link": null
-          },
-          {
-            "id": "blue",
-            "label": "Blue tile",
-            "link": null
-          },
-          {
-            "id": "phi",
-            "label": "PHI victim",
-            "link": null
-          },
-          {
-            "id": "psi",
-            "label": "PSI victim",
-            "link": null
-          },
-          {
-            "id": "omega",
-            "label": "OMEGA victim",
-            "link": null
-          }
-        ],
         "flows": {
           "run": {
             "nodes": [
@@ -524,24 +418,24 @@
           "scoring": {
             "land": [
               {"ref": "f:sc_map", "x": 0, "y": 0, "w": 672, "h": 432},
-              {"ref": "f:sc_clock", "x": 680, "y": 0, "w": 336, "h": 128},
-              {"ref": "g:sc_run", "x": 680, "y": 136, "w": 336, "h": 200},
+              {"ref": "f:sc_clock", "x": 680, "y": 0, "w": 336, "h": 78},
+              {"ref": "g:sc_run", "x": 680, "y": 86, "w": 336, "h": 200},
               {"ref": "f:sc_runctl", "x": 0, "y": 440, "w": 672, "h": 120},
-              {"ref": "g:sc_tile", "x": 680, "y": 344, "w": 336, "h": 112}
+              {"ref": "g:sc_tile", "x": 680, "y": 294, "w": 336, "h": 112}
             ],
             "port": [
-              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 376, "h": 128},
+              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 376, "h": 78},
               {"ref": "f:sc_runctl", "x": 384, "y": 0, "w": 376, "h": 120},
-              {"ref": "f:sc_map", "x": 0, "y": 136, "w": 760, "h": 488},
-              {"ref": "g:sc_run", "x": 0, "y": 632, "w": 376, "h": 200},
-              {"ref": "g:sc_tile", "x": 384, "y": 632, "w": 376, "h": 112}
+              {"ref": "f:sc_map", "x": 0, "y": 128, "w": 760, "h": 488},
+              {"ref": "g:sc_run", "x": 0, "y": 624, "w": 376, "h": 200},
+              {"ref": "g:sc_tile", "x": 384, "y": 624, "w": 376, "h": 112}
             ],
             "phone": [
-              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 382, "h": 128},
-              {"ref": "f:sc_map", "x": 0, "y": 136, "w": 382, "h": 256},
-              {"ref": "f:sc_runctl", "x": 0, "y": 400, "w": 382, "h": 184},
-              {"ref": "g:sc_run", "x": 0, "y": 592, "w": 382, "h": 200},
-              {"ref": "g:sc_tile", "x": 0, "y": 800, "w": 382, "h": 112}
+              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 382, "h": 78},
+              {"ref": "f:sc_map", "x": 0, "y": 86, "w": 382, "h": 256},
+              {"ref": "f:sc_runctl", "x": 0, "y": 350, "w": 382, "h": 184},
+              {"ref": "g:sc_run", "x": 0, "y": 542, "w": 382, "h": 200},
+              {"ref": "g:sc_tile", "x": 0, "y": 750, "w": 382, "h": 112}
             ]
           },
           "review": {
@@ -619,43 +513,6 @@
             ]
           }
         ],
-        "chips": [
-          {
-            "id": "checkpoint",
-            "label": "Checkpoint",
-            "link": null
-          },
-          {
-            "id": "speedbump",
-            "label": "Speed bump",
-            "link": null
-          },
-          {
-            "id": "ramp",
-            "label": "Ramp",
-            "link": null
-          },
-          {
-            "id": "stair",
-            "label": "Stair",
-            "link": null
-          },
-          {
-            "id": "blue",
-            "label": "Blue tile",
-            "link": null
-          },
-          {
-            "id": "smiley",
-            "label": "Smiley victim",
-            "link": null
-          },
-          {
-            "id": "cognitive",
-            "label": "Cognitive target",
-            "link": null
-          }
-        ],
         "flows": {
           "run": {
             "nodes": [
@@ -706,24 +563,24 @@
           "scoring": {
             "land": [
               {"ref": "f:sc_map", "x": 0, "y": 0, "w": 672, "h": 432},
-              {"ref": "f:sc_clock", "x": 680, "y": 0, "w": 336, "h": 128},
-              {"ref": "g:sc_run", "x": 680, "y": 136, "w": 336, "h": 200},
+              {"ref": "f:sc_clock", "x": 680, "y": 0, "w": 336, "h": 78},
+              {"ref": "g:sc_run", "x": 680, "y": 86, "w": 336, "h": 200},
               {"ref": "f:sc_runctl", "x": 0, "y": 440, "w": 672, "h": 120},
-              {"ref": "g:sc_tile", "x": 680, "y": 344, "w": 336, "h": 112}
+              {"ref": "g:sc_tile", "x": 680, "y": 294, "w": 336, "h": 112}
             ],
             "port": [
-              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 376, "h": 128},
+              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 376, "h": 78},
               {"ref": "f:sc_runctl", "x": 384, "y": 0, "w": 376, "h": 120},
-              {"ref": "f:sc_map", "x": 0, "y": 136, "w": 760, "h": 488},
-              {"ref": "g:sc_run", "x": 0, "y": 632, "w": 376, "h": 200},
-              {"ref": "g:sc_tile", "x": 384, "y": 632, "w": 376, "h": 112}
+              {"ref": "f:sc_map", "x": 0, "y": 128, "w": 760, "h": 488},
+              {"ref": "g:sc_run", "x": 0, "y": 624, "w": 376, "h": 200},
+              {"ref": "g:sc_tile", "x": 384, "y": 624, "w": 376, "h": 112}
             ],
             "phone": [
-              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 382, "h": 128},
-              {"ref": "f:sc_map", "x": 0, "y": 136, "w": 382, "h": 256},
-              {"ref": "f:sc_runctl", "x": 0, "y": 400, "w": 382, "h": 184},
-              {"ref": "g:sc_run", "x": 0, "y": 592, "w": 382, "h": 200},
-              {"ref": "g:sc_tile", "x": 0, "y": 800, "w": 382, "h": 112}
+              {"ref": "f:sc_clock", "x": 0, "y": 0, "w": 382, "h": 78},
+              {"ref": "f:sc_map", "x": 0, "y": 86, "w": 382, "h": 256},
+              {"ref": "f:sc_runctl", "x": 0, "y": 350, "w": 382, "h": 184},
+              {"ref": "g:sc_run", "x": 0, "y": 542, "w": 382, "h": 200},
+              {"ref": "g:sc_tile", "x": 0, "y": 750, "w": 382, "h": 112}
             ]
           },
           "review": {

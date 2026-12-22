@@ -2,7 +2,7 @@
  * once the tab that draws it has painted (the Flow tab loads its editor on first use, so it may take a moment), scrolls
  * it into view, flashes it (an outline that fades; a steady one when the visitor prefers reduced motion) and puts the focus on
  * the field the Check is about. The shell has already selected the target and opened its tab (designer.js `jump`).
- *   target: {t, id}  t = blk | grp | chip (a row of the Blocks tab), np (the new-block form), node (a node of the Flow
+ *   target: {t, id}  t = blk | grp (a row of the Blocks tab), np (the new-block form), node (a node of the Flow
  *                    tab), flow (the Flow tab's flow bar), tile | pal (a tile or a palette chip of the Screen tab:
  *                    the id may end in `@<device>/<page>`, the grid has switched to it).
  *   field: "label", "link", "hidden", "members": which input of the open row to focus (FIELD). */
@@ -13,7 +13,6 @@
   var FIELD = {
     blk: { label: "#bk-label", link: "#bk-link", hidden: "#bk-hidden" },
     grp: { label: "#bk-g-label", members: "#bk-g-add" },
-    chip: { link: "#bk-chip-link" },
   };
 
   function quoted(text) { return '"' + CSS.escape(text) + '"'; }
@@ -22,7 +21,7 @@
   function find(t) {
     var id = ref(t.id);
     switch (t.t) {
-      case "blk": case "grp": case "chip": return document.querySelector('[data-row=' + quoted(t.t + ":" + id) + ']');
+      case "blk": case "grp": return document.querySelector('[data-row=' + quoted(t.t + ":" + id) + ']');
       case "np": return document.querySelector('[data-row="new-block"]');
       case "node": return document.getElementById("rg-node-" + id.slice(id.indexOf(":") + 1));
       case "flow": return document.querySelector('#jd-panel-flow .fw-sub-bar [aria-pressed="true"]');

@@ -1,7 +1,8 @@
 /* The judge screen designer's Checks card, under the tabs. It reads what the server sent (`checks`; the To dos in it come
  * from the one function the Judge screen tile and the Rules page's strip use, so the lists are the same). Each row is a
  * button that jumps to the problem: it opens the tab, selects the region, scrolls it into view, flashes it and focuses the field
- * the Check is about (D.Reveal, designer.js `jump`). */
+ * the Check is about (D.Reveal, designer.js `jump`). A Check with an `href` (an element type that feeds no rule input) is a link to
+ * the page that answers it. */
 (function () {
   "use strict";
   var D = (window.RCJDesigner = window.RCJDesigner || {});
@@ -18,13 +19,14 @@
   function isSel(sel, text) { return !!sel && sel.t + ":" + sel.id === text.replace(/[#@].*$/, ""); }
 
   function checks(S) {
-    var list = S.data.checks.concat(D.Fit.checks(S)); // the server's, and the ones the page measures (designer_fit.js)
+    var list = S.data.checks.concat(D.Layouts.sizeChecks(S.doc, S.data.bundle.tiles), D.Fit.checks(S)); // the server's, and the ones the page measures (designer_fit.js)
     if (S.problem) list.unshift({ level: "must", text: S.problem, sel: null });
     var counts = { must: 0, todo: 0, note: 0 };
     list.forEach(function (c) { counts[c.level] += 1; });
     var pills = (S.mode === "library" ? ["must"] : ["must", "todo", "note"]).map(function (l) { return BU.pill(counts[l] + " " + BU.LEVEL[l][1], BU.LEVEL[l][0]); }).join("");
     var rows = list.map(function (c) {
       var pill = BU.levelPill(c.level);
+      if (c.href) return '<a class="jd-check" href="' + esc(c.href) + '">' + pill + "<span>" + esc(c.text) + " Open the element type →</span></a>"; // answered on another page
       return c.sel
         ? '<button type="button" class="jd-check' + (isSel(S.sel, c.sel) ? " is-selected" : "") + '" data-sel="' + esc(c.sel) + '">' + pill + "<span>" + esc(c.text) + "</span></button>"
         : '<div class="jd-check">' + pill + "<span>" + esc(c.text) + "</span></div>";

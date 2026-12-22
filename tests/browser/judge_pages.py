@@ -10,7 +10,9 @@ from playwright.sync_api import expect
 
 from core.models import TournamentMembership
 from rescue.constants import RESCUE_STAGE_TYPE_MAZE
-from rescue.models import RunPerson
+from rescue.elements.schema import validate_type
+from rescue.maps import format as map_format
+from rescue.models import RescueElementType, RunPerson
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from rescue.tests.judge_views_helpers import judge_url
 from rescue.tests.line_map_helpers import DESIGNS, line_doc
@@ -118,9 +120,10 @@ def no_advance(bundle):
         flow["links"] = [x for x in flow["links"] if x["to"] not in gone]
 
 
-def open_designer(context, live_server, page, archived=False, second_map=False):
+def open_designer(context, live_server, page, archived=False, second_map=False, flag=False):
     """A host in the judge screen designer of a Line stage with a map of three stretches (``second_map``:
-    two maps, a speed bump on the first), on the Scoring page with the preview drawn."""
+    two maps, a speed bump on the first; ``flag``: a Flag on the map, an element type that feeds no rule
+    input), on the Scoring page with the preview drawn."""
     stage = _run_stage()
     if archived:
         stage.league.tournament.is_archived = True
@@ -137,6 +140,15 @@ def open_designer(context, live_server, page, archived=False, second_map=False):
             extra_designs={f"t{n}": DESIGNS["h"] for n in range(5)},
         )
         first = {**first, "name": "CMS Final", "finished": True}
+    if flag:
+        spec = validate_type({"id": "flag", "name": "Flag", "placement": "icon", "league": "line"})
+        row = RescueElementType(stage=stage, league="line")
+        row.set_document(spec)
+        row.save()
+        placed = {"id": "flag@1,0,0#0", "type": "flag", "tile": [1, 0, 0], "attrs": {}}
+        first = map_format.read(
+            {**first, "types": [*first["types"], spec], "elements": [*first["elements"], placed]}
+        )
     RescueMapFactory(stage=stage, definition=first)
     if second_map:  # one checkpoint fewer: two stretches instead of three
         short = line_doc(

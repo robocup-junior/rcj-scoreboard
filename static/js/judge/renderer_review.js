@@ -80,21 +80,21 @@
   function mapGroup(ctx) {
     const { b, s } = ctx;
     if (ctx.design) {
-      const chips = b.screen.chips;
-      return group(ctx, "map", "On the map", () => `<div class="rj-items">${chips.map((c, i) => `<div class="rj-item"><span class="rj-item-t">${ctx.esc(c.label)}${c.link || ctx.library ? "" : " · Not linked"}</span><b>${i % 2 ? "✕ none" : "✓ ×1"}</b></div>`).join("") || `<p class="rj-note">No chips on this screen.</p>`}</div>`, true);
+      const rows = M.mapRows(b);
+      return group(ctx, "map", "On the map", () => `<div class="rj-items">${rows.map((row, i) => `<div class="rj-item"><span class="rj-item-t">${ctx.esc(M.rowName(b, row))}</span><b>${i % 2 ? "✕ none" : "✓ ×1"}</b></div>`).join("") || `<p class="rj-note">Nothing placed on a map yet.</p>`}</div>`, true);
     }
-    const rows = M.chipRows(b);
+    const rows = M.mapRows(b);
     if (!rows.length) return null;
-    return group(ctx, "map", "On the map", (open) => `${open ? `<p class="rj-note">Tap an item to change it.</p>` : ""}<div class="rj-items">${rows.map(({ chip, row }) => {
+    return group(ctx, "map", "On the map", (open) => `${open ? `<p class="rj-note">Tap an item to change it.</p>` : ""}<div class="rj-items">${rows.map((row) => {
       const st = M.rowState(b, s, row);
       const f = M.rowFields(b, row);
-      const name = M.rowName(b, chip, row);
+      const name = M.rowName(b, row);
       const extra = f.numbers.map((n) => `${n.label.toLowerCase()} ${st.values[n.key]}`).join(", ");
       const text = `${st.done ? "✓" : "✕"} ${st.done ? "scored" : "not scored"}${extra ? " · " + extra : ""}`;
       const mark = badge(corrected(ctx, ["inputs", row.input, row.id]));
       if (!open) return `<div class="rj-item"><span class="rj-item-t">${ctx.esc(name)} ${mark}</span><b>${ctx.esc(text)}</b></div>`;
-      const toggle = f.kind === "ticks" || f.tick ? ctx.btn(ctx, `<span class="rj-box" aria-hidden="true">${st.done ? "✓" : ""}</span> ${ctx.esc(name)}`, { a: "row", id: row.id, chip }, `rj-toggle ${st.done ? "is-on" : ""}`, { pressed: st.done }) : `<span>${ctx.esc(name)}</span>`;
-      const steps = f.numbers.map((n) => `<span class="rj-stepper">${ctx.btn(ctx, "−", { a: "row-step", id: row.id, chip, key: n.key, d: -1 }, "rj-sq", { aria: `One less: ${n.label}`, disabled: st.values[n.key] <= (n.min || 0) })}<span class="rj-n" aria-label="${ctx.esc(n.label)}: ${st.values[n.key]}">${st.values[n.key]}</span>${ctx.btn(ctx, "+", { a: "row-step", id: row.id, chip, key: n.key, d: 1 }, "rj-sq", { aria: `One more: ${n.label}`, disabled: n.max != null && st.values[n.key] >= n.max })}</span>`).join("");
+      const toggle = f.kind === "ticks" || f.tick ? ctx.btn(ctx, `<span class="rj-box" aria-hidden="true">${st.done ? "✓" : ""}</span> ${ctx.esc(name)}`, { a: "row", id: row.id }, `rj-toggle ${st.done ? "is-on" : ""}`, { pressed: st.done }) : `<span>${ctx.esc(name)}</span>`;
+      const steps = f.numbers.map((n) => `<span class="rj-stepper">${ctx.btn(ctx, "−", { a: "row-step", id: row.id, key: n.key, d: -1 }, "rj-sq", { aria: `One less: ${n.label}`, disabled: st.values[n.key] <= (n.min || 0) })}<span class="rj-n" aria-label="${ctx.esc(n.label)}: ${st.values[n.key]}">${st.values[n.key]}</span>${ctx.btn(ctx, "+", { a: "row-step", id: row.id, key: n.key, d: 1 }, "rj-sq", { aria: `One more: ${n.label}`, disabled: n.max != null && st.values[n.key] >= n.max })}</span>`).join("");
       return `<div class="rj-item">${toggle}${steps}${mark}</div>`;
     }).join("")}</div>`, !locked(ctx));
   }

@@ -109,9 +109,9 @@
     const left = b.limit != null ? Math.max(0, b.limit - el) : null;
     const state = ended(s) ? pill(`✓ Ended at ${mmss(s.clock.seconds)}`, "ok") : limitReached(b, s, now) ? pill("✕ Limit reached", "danger") : running(b, s, now) ? pill("● Clock running", "warn") : "";
     const start = (!(s.clock || {}).started_ms || ctx.design) && withStart ? btn(ctx, "▶", { a: "start-clock" }, "rj-icon rj-fill", { aria: "Start clock", title: "Start clock" }) : "";
-    // The digits and the ▶ share one row that never wraps; the state pill has a line of its own, so it
-    // appearing or going moves nothing above it.
-    return `<div class="rj-clock"><div class="rj-clock-row"><div><div class="rj-k">Elapsed</div><div class="rj-time" data-el>${mmss(el)}</div></div>${left == null ? "" : `<div><div class="rj-k">Time left</div><div class="rj-time" data-left>${mmss(left)}</div></div>`}${start}</div><div class="rj-clock-state">${state}</div></div>`;
+    // The digits, the state pill and the ▶ share one row that never wraps. The ▶ is there until the clock has started, the
+    // pill after it, so the row keeps its height and the tile no spare room: it is as tall as its content.
+    return `<div class="rj-clock"><div class="rj-clock-row"><div><div class="rj-k">Elapsed</div><div class="rj-time" data-el>${mmss(el)}</div></div>${left == null ? "" : `<div><div class="rj-k">Time left</div><div class="rj-time" data-left>${mmss(left)}</div></div>`}${state ? `<div class="rj-clock-state">${state}</div>` : ""}${start}</div></div>`;
   }
 
   J.util = { esc, two, mmss, lateText, elapsed, ended, running, limitReached, dataAttrs, btn, linkBtn, pill, stepper, syncHtml, syncPill, patchSync, head, runSub, lockedBanner, clockBlock };

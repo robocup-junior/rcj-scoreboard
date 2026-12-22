@@ -126,9 +126,6 @@ def read_draft(stage, payload: dict, *, preview: bool = True) -> Draft:
             raise Refused(
                 f"“{b['label']}” asks a question with rules, so it needs Yes and No buttons."
             )
-    for c in layout["chips"]:
-        if c["link"] and not screen.fits(None, c["link"], targets):
-            raise Refused(f"The map chip “{c['label']}” cannot show that.")
     rules, blocked = None, []
     if preview and (mine := _compile(layout, targets, strict=False)) is not None:
         rule_set = rule_set_for(stage)
@@ -481,6 +478,4 @@ def template_changes(row: RescueJudgeScreen, targets: screen.Targets, limit: int
             lines.append(f"Renamed: {have[b['id']]['label']} → {b['label']}")
     ours = {b["id"] for b in theirs["blocks"]}
     lines += [f"Removed: {b['label'] or b['id']}" for b in mine["blocks"] if b["id"] not in ours]
-    chips = {c["id"] for c in mine["chips"]}
-    lines += [f"New map chip: {c['label']}" for c in theirs["chips"] if c["id"] not in chips]
     return lines[:limit] + (["and more"] if len(lines) > limit else [])

@@ -15,7 +15,7 @@
  * small list anchored to the tile with one row per element and direction:
  * a check box, and a stepper for each number. The tile shows ticked/total (e.g. "2/3 ✓") and the
  * count entered. Tiles are real buttons: Enter and Space tap, Esc closes the list and gives the tile
- * the focus back (renderer.js). The design preview draws a sample tile per chip and no taps.
+ * the focus back (renderer.js). The design preview draws the tiles of its map and no taps.
  *
  * Browser: window.RCJJudge.maps.view.
  */
@@ -30,7 +30,7 @@
   const tileOf = (key) => key.split(",").map(Number);
 
   // The map used when the stage has none yet, so the designer can still show tiles.
-  const FAKE = { id: 0, name: "", width: 8, length: 5, floors: 1, rounds: [], chips: {} };
+  const FAKE = { id: 0, name: "", width: 8, length: 5, floors: 1, rounds: [], rows: [] };
   const ARROWS = ["→", "←", "↑", "↓"];
 
   // --- what a tile says ---------------------------------------------------------------------------
@@ -46,7 +46,7 @@
 
   function tileLabel(ctx, key, sum) {
     const [x, y, z] = tileOf(key);
-    const names = sum.rows.map(({ chip, row }) => M.rowName(ctx.b, chip, row)).join(", ") || "Tile";
+    const names = sum.rows.map((row) => M.rowName(ctx.b, row)).join(", ") || "Tile";
     const where = `column ${x + 1}, row ${y + 1}${(ctx.map.floors || 1) > 1 ? `, floor ${z + 1}` : ""}`;
     const state = sum.lone ? (sum.done ? "scored" : "not scored") : badge(sum).join(", ") || "nothing yet";
     return `${names}, ${where}: ${state}${sum.lone ? ", tap to change" : ", tap to open"}`;
@@ -58,7 +58,7 @@
     const r = geo.rect(map, x, y);
     const sum = M.tileSummary(b, s, key);
     const all = sum.ticks > 0 && sum.done === sum.ticks;
-    const other = !!cur && sum.rows.length > 0 && sum.rows.every(({ row }) => row.round && row.round !== cur.id);
+    const other = !!cur && sum.rows.length > 0 && sum.rows.every((row) => row.round && row.round !== cur.id);
     const open = s.selected_row === key;
     const cls = `rj-maptile${all ? " is-on" : ""}${other ? " is-other" : ""}${open ? " is-seltile" : ""}`;
     const pos = `left:${pct(r.l)};top:${pct(r.t)};width:${pct(r.w)};height:${pct(r.h)}`;
@@ -70,8 +70,8 @@
   // --- the list of a tile ---------------------------------------------------------------------------
 
   // The name of a row with the way the route passes the tile (an arrow) when one element is on it twice.
-  function rowTitle(ctx, chip, row, same) {
-    const name = ctx.esc(M.rowName(ctx.b, chip, row));
+  function rowTitle(ctx, row, same) {
+    const name = ctx.esc(M.rowName(ctx.b, row));
     const dir = /#(\d+)$/.exec(row.id);
     return dir && same > 1 && ctx.b.league === "line" ? `<span class="rj-dir" aria-hidden="true">${ARROWS[Number(dir[1])] || "↔"}</span> ${name}` : name;
   }
@@ -83,19 +83,19 @@
     const [x, y, z] = tileOf(sel);
     // A number a block shown on this tile fills is entered there, once: the row does not draw its own stepper for it.
     const claimed = J.Flow.tileFields(b, s, sel);
-    const items = sum.rows.map(({ chip, row }) => {
+    const items = sum.rows.map((row) => {
       const st = M.rowState(b, s, row);
       const f = { ...M.rowFields(b, row) };
       f.numbers = f.numbers.filter((n) => !claimed.has(`${row.id}.${n.key}`));
       if (f.kind === "list" && !f.tick && !f.numbers.length) return "";
-      const same = sum.rows.filter((o) => o.chip === chip).length;
-      const title = rowTitle(ctx, chip, row, same);
+      const same = sum.rows.filter((o) => o.input === row.input && o.type === row.type).length;
+      const title = rowTitle(ctx, row, same);
       const toggle = f.kind === "ticks" || f.tick
-        ? ctx.btn(ctx, `<span class="rj-box" aria-hidden="true">${st.done ? "✓" : ""}</span> ${title}`, { a: "row", id: row.id, chip }, `rj-toggle ${st.done ? "is-on" : ""}`, { pressed: st.done, aria: `${M.rowName(b, chip, row)}: ${st.done ? "scored" : "not scored"}` })
+        ? ctx.btn(ctx, `<span class="rj-box" aria-hidden="true">${st.done ? "✓" : ""}</span> ${title}`, { a: "row", id: row.id }, `rj-toggle ${st.done ? "is-on" : ""}`, { pressed: st.done, aria: `${M.rowName(b, row)}: ${st.done ? "scored" : "not scored"}` })
         : `<div class="rj-label">${title}</div>`;
       const steps = f.numbers.map((n) => {
         const v = st.values[n.key];
-        const act = (op) => ({ a: "row-step", id: row.id, chip, key: n.key, d: op === "inc" ? 1 : -1 });
+        const act = (op) => ({ a: "row-step", id: row.id, key: n.key, d: op === "inc" ? 1 : -1 });
         return `<div class="rj-row rj-between"><span>${ctx.esc(n.label)}</span>${J.util.stepper(ctx, n.label, v, { min: n.min || 0, max: n.max == null ? null : n.max }, act, true)}</div>`;
       }).join("");
       return `<div class="rj-tile-row">${toggle}${steps}</div>`;
@@ -104,29 +104,7 @@
     return `<section class="rj-tilepop" role="dialog" aria-label="${ctx.esc(title)}" data-tile="${sel}"><div class="rj-row rj-between"><h3>${ctx.esc(title)}</h3>${ctx.btn(ctx, "Close", { a: "select-tile", id: "" }, "rj-link rj-secondary", { always: true })}</div>${items}</section>`;
   }
 
-  // --- the design preview ---------------------------------------------------------------------------
-
-  // One sample tile per chip of a screen with no map (a template): where there is a map, the design preview draws the
-  // map's own tiles, as Try it does.
-  function designTiles(ctx, map, geo, taken) {
-    const chips = ctx.b.screen.chips;
-    const cols = map.width;
-    const used = new Set(taken.map((k) => k.split(",").slice(0, 2).join(",")));
-    return chips.map((c, i) => {
-      if (((map.chips || {})[c.id] || []).length) return "";
-      let x = (i * 2 + 1) % cols, y = Math.min(1 + 2 * Math.floor((i * 2 + 1) / cols), map.length - 1);
-      // the next free tile, row by row (a map with fewer tiles than chips ends the search: the samples overlap)
-      for (let left = cols * map.length; used.has(`${x},${y}`) && left > 0; left--) {
-        x += 1;
-        if (x >= cols) { x = 0; y = (y + 1) % map.length; }
-      }
-      used.add(`${x},${y}`);
-      const r = geo.rect(map, x, y);
-      const unlinked = !c.link && !ctx.library;
-      const on = i % 2 === 0 && !unlinked;
-      return `<span class="rj-maptile${on ? " is-on" : ""}${unlinked ? " is-unlinked" : ""}" style="left:${pct(r.l)};top:${pct(r.t)};width:${pct(r.w)};height:${pct(r.h)}"><span class="rj-box" aria-hidden="true">${on ? "✓" : unlinked ? "?" : ""}</span><span class="rj-maptile-t">${ctx.esc(c.label || "Tile")}</span></span>`;
-    }).join("");
-  }
+  // --- the whole map ---------------------------------------------------------------------------
 
   function floorBar(ctx, map, z) {
     if ((map.floors || 1) < 2) return "";
@@ -149,10 +127,10 @@
     let layer, pop = "";
     const cur = M.viewRound(b, s);
     // A tile has a button when something is scored on it or a flow shows blocks on it (a blue tile's visits). The
-    // design preview draws exactly these (its taps are off); only a screen with no map (a template) gets a sample tile per chip.
+    // design preview draws exactly these (its taps are off); a screen with no map (a template) draws an empty frame.
     const flowed = Object.keys((map && map.tiles) || {}).filter((k) => J.Flow.tileGroups(b, s, k).length);
-    const keys = [...new Set([...M.chipRows(b).map((x) => x.row.tile), ...flowed])].filter((k) => tileOf(k)[2] === z);
-    layer = `${img}${overlay}${keys.map((k) => tileHtml(ctx, geo, map, k, cur)).join("")}${design && !b.map ? designTiles(ctx, map, geo, keys) : ""}`;
+    const keys = [...new Set([...M.mapRows(b).map((row) => row.tile), ...flowed])].filter((k) => tileOf(k)[2] === z);
+    layer = `${img}${overlay}${keys.map((k) => tileHtml(ctx, geo, map, k, cur)).join("")}`;
     if (!design && s.selected_row && tileOf(s.selected_row)[2] === z) pop = popup(ctx, s.selected_row);
     const legend = design ? "" : `<div class="rj-legend"><span>Tap a tile to score it. A tile with several things opens a list.</span>${b.league === "line" ? `<span class="rj-legend-frame">Orange frame: the stretch on show</span>` : ""}</div>`;
     return `${floorBar(ctx, map, z)}<div class="rj-mapwrap"${(map.floors || 1) > 1 ? ` style="--rj-floors:52px"` : ""}><div class="rj-mapscroll" data-cols="${map.width}" data-tile="${geo.rect(map, 0, 0).w}"><div class="rj-map" style="aspect-ratio:${w}/${h};--ar:${(w / h).toFixed(4)}">${layer}</div></div>${pop}</div>${legend}`;

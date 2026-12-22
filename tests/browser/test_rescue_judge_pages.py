@@ -146,10 +146,9 @@ def test_a_type_named_with_markup_is_drawn_as_text_on_the_map_and_runs_nothing(p
     name = '<img src=x onerror="window.__xss=1">'
 
     def rename(bundle):
-        for chips in bundle["map"]["chips"].values():
-            for chip in chips:
-                if chip["type"] == "phi":
-                    chip["name"] = name
+        for row in bundle["map"]["rows"]:
+            if row["type"] == "phi":
+                row["name"] = name
 
     with_flows(page, rename)
     judged.started(FRESH)
@@ -466,7 +465,6 @@ def test_library_mode_draws_no_not_linked_notes_or_marks(page, judged):
           const bundle = JSON.parse(document.getElementById('judge-bundle').textContent);
           delete bundle.run;
           bundle.screen.blocks.forEach((b) => { if (b.kind !== 'text') delete b.link; });
-          bundle.screen.chips.forEach((c) => { delete c.link; });
           const draw = (library) => {
             const holder = document.createElement('div');
             document.body.prepend(holder);

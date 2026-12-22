@@ -99,12 +99,6 @@
     return out;
   }
 
-  // A map chip: one kind of tap on the Scoring page's map. The template names it; the stage says what it shows.
-  function chip(ctx, ch) {
-    return field("Linked to", "bk-chip-link", linkSelect(ctx, "chip", O.linkKey(ch.link), 'id="bk-chip-link" data-f="c-link" data-id="' + esc(ch.id) + '"', {}),
-      ch.link ? linkNote(ctx, ch) : '<span class="jd-err">Not linked: the chip shows nothing.</span>');
-  }
-
   function groupInspector(ctx, g) {
     var F = D.Flow, id = esc(g.id), avail = ctx.doc.blocks.filter(function (b) { return !O.groupOf(ctx.doc, b.id); }), rules = F.ruleSentences(ctx, g.id);
     var out = "";
@@ -164,6 +158,6 @@
 
   D.BlockInspector = {
     srcTag: srcTag, linkWords: linkWords,
-    block: block, group: groupInspector, chip: chip, newBlock: newBlock, newGroup: newGroup,
+    block: block, group: groupInspector, newBlock: newBlock, newGroup: newGroup,
   };
 })();

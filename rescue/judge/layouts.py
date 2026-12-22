@@ -164,9 +164,9 @@ def _settle(arr: list[dict], page: str, device: str) -> list[dict]:
     return out
 
 
-#: What the Run clock's content measures in the browser (the clock and its play button, ``Renderer.measureGroup``), snapped up
-#: to 8 px: the height of the clock in a default arrangement, the least the designer lets a clock be.
-CLOCK_HEIGHT = 128
+#: What the Run clock's content measures in the browser (the clock and its play button, ``Renderer.measureGroup``; exact),
+#: the height of the clock in a default arrangement, the least the designer lets a clock be.
+CLOCK_HEIGHT = 78
 
 
 def _default_px(page: str, device: str) -> list[dict]:
@@ -210,11 +210,10 @@ def repair_review(layouts: dict) -> dict:
 
 def repair_stretches(layouts: dict, stretches: bool) -> dict:
     """``layouts`` with the Stretches tile where a Line screen has it (``stretches``: the league type is Line) and nowhere else:
-    on the Scoring page of every device, directly below the clock (an 8 px gap, at the clock's left edge) and keeping
-    its own size (the clock's width and 120 px high at first; D144). A tile in its way moves down, in reading order, as far as it must; one that
-    then leaves the screen finds free room, or goes from that arrangement (the Checks say it is not on every
-    device). When a locked tile would leave the screen, the device gets the default arrangement. Works on a
-    copy; idempotent."""
+    on the Scoring page of every device. A missing one is added, right below the clock (an 8 px gap, at its left edge, the
+    clock's width) when that is free, else in the first free spot; one that exists is never moved or resized (the clock and
+    the tile are placed independently, D144). A device with no free room for it is left as it is. Works on a copy;
+    idempotent."""
     scoring = layouts.get("scoring")
     if not isinstance(scoring, dict):
         return layouts
@@ -229,12 +228,12 @@ def repair_stretches(layouts: dict, stretches: bool) -> dict:
             return layouts  # malformed: the check says so
         kept = [dict(t) for t in arrangement if t.get("ref") != STRIP]
         old = next((t for t in arrangement if t.get("ref") == STRIP), None)
-        clock = next((t for t in kept if t.get("ref") == CLOCK), None)
-        if not stretches or clock is None:
+        if not stretches:
             fixed[device] = kept
-            continue
-        size = (old["w"], old["h"]) if old else (clock["w"], tiles.FIXED["sc_stretches"]["def"][1])
-        fixed[device] = _pin(kept, clock, size, device)
+        elif old is not None:
+            fixed[device] = [*kept, dict(old)]
+        else:
+            fixed[device] = _with_strip(kept, device)
     return {**layouts, "scoring": fixed}
 
 
@@ -247,39 +246,25 @@ def _first_fit_px(placed: list[dict], w: int, h: int, width: int, height: int) -
     return None
 
 
-def _pin(kept: list[dict], clock: dict, size: tuple[int, int], device: str) -> list[dict]:
+def _strip_size(clock: dict | None) -> tuple[int, int]:
     lim = tiles.FIXED["sc_stretches"]
-    screen_h, screen_w = tiles.HEIGHT[device], tiles.WIDTH[device]
-    strip = {
-        "ref": STRIP,
-        "x": clock["x"],
-        "y": clock["y"] + clock["h"] + GAP,
-        "w": min(max(size[0], lim["min"][0]), lim["max"][0], screen_w - clock["x"]),
-        "h": min(max(size[1], lim["min"][1]), lim["max"][1]),
-    }
-    # moved: the strip and every tile it pushed; placed: the tiles that stay where they are
-    placed, moved = [clock], [strip]
-    out = [clock, strip]
-    todo = sorted((t for t in kept if t is not clock), key=lambda t: (t["y"], t["x"]))
-    for i, t in enumerate(todo):
-        if any(tiles.overlap(t, o) for o in moved):
-            while hit := [o for o in (*moved, *placed) if tiles.overlap(t, o)]:
-                t["y"] = max(o["y"] + o["h"] + GAP for o in hit)
-            if t["y"] + t["h"] > screen_h:
-                if str(t.get("ref")).startswith("f:"):
-                    return _default(device, (strip["w"], strip["h"]))
-                room = _first_fit_px([*out, *todo[i + 1 :]], t["w"], t["h"], screen_w, screen_h)
-                if room is None:
-                    continue
-                t.update(room)
-            moved.append(t)
-        else:
-            placed.append(t)
-        out.append(t)
-    return out
+    width = clock["w"] if clock else lim["def"][0]
+    return min(max(width, lim["min"][0]), lim["max"][0]), lim["def"][1]
 
 
-def _default(device: str, size: tuple[int, int]) -> list[dict]:
-    base = _default_px("scoring", device)
-    clock = next(t for t in base if t["ref"] == CLOCK)
-    return _pin(base, clock, size, device)
+def _with_strip(kept: list[dict], device: str) -> list[dict]:
+    """``kept`` (a Line Scoring arrangement without the Stretches tile) with the tile added; unchanged when nothing is
+    free (the check then says the tile is missing)."""
+    screen_w, screen_h = tiles.WIDTH[device], tiles.HEIGHT[device]
+    clock = next((t for t in kept if t.get("ref") == CLOCK), None)
+    w, h = _strip_size(clock)
+    spots = []
+    if clock:
+        spots.append({"x": clock["x"], "y": clock["y"] + clock["h"] + GAP, "w": w, "h": h})
+    if (fit := _first_fit_px(kept, w, h, screen_w, screen_h)) is not None:
+        spots.append(fit)
+    for spot in spots:
+        inside = spot["x"] + spot["w"] <= screen_w and spot["y"] + spot["h"] <= screen_h
+        if inside and not any(tiles.overlap(spot, t) for t in kept):
+            return [*kept, {"ref": STRIP, **spot}]
+    return kept

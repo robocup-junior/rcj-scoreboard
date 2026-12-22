@@ -368,7 +368,7 @@
       const all = M().rounds(b);
       return all.map((r, i) => ({ scope, round: r, number: i + 1, last: i === all.length - 1 }));
     }
-    const entered = o.entered || M().chipRows(b).filter(({ row }) => row.tile && M().rowEntry(s, row) != null).map(({ row }) => row.tile);
+    const entered = o.entered || M().mapRows(b).filter((row) => row.tile && M().rowEntry(s, row) != null).map((row) => row.tile);
     const answered = Object.keys(b.controls).filter((id) => b.controls[id].per === "tile").flatMap((id) => Object.keys((s.controls || {})[id] || {}).filter((k) => s.controls[id][k] != null));
     return [...new Set([...entered, ...answered])].map((tile) => ({ scope, tile, number }));
   }
@@ -455,7 +455,7 @@
     const x = context, raw = x.raw;
     const bb = {
       controls: b.controls, score_rules: b.score_rules, limit: raw.limit, run: { round: raw.round_name },
-      map: { rounds: x.rounds.map((r) => ({ ...r, input: key[0] })), facts: { victims: x.victims }, tiles: x.tiles, chips: {} },
+      map: { rounds: x.rounds.map((r) => ({ ...r, input: key[0] })), facts: { victims: x.victims }, tiles: x.tiles, rows: [] },
       inputs: { [key[0]]: { rows: "stretches", fields: key[2] ? { [key[2]]: {} } : {} } },
     };
     const s = { controls: values, clock: {} };

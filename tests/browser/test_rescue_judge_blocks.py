@@ -157,7 +157,7 @@ def test_the_checks_card_sits_below_the_lists_and_an_input_no_block_reaches_open
 
     checks = page.locator("#jd-cards .jd-card[data-card=checks]")
     lists = panel.locator(".bk-main .panel")
-    expect(lists).to_have_count(3)  # Blocks, Groups, Map chips
+    expect(lists).to_have_count(2)  # Blocks, Groups
     assert box(checks)["y"] >= box(lists.last)["y"] + box(lists.last)["height"]
     assert box(checks)["width"] == box(lists.last)["width"]  # not a side column
 

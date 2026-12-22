@@ -20,7 +20,7 @@
       stored: {}, // control id -> its `per` as the server stores it
       tokens: data.tokens,
       template: data.template || "", // stage: the Template pick list's value ("empty" or a template id); a library template has none
-      sel: null, // {t: "blk"|"grp"|"tile"|"chip"|"node"|"np", id}
+      sel: null, // {t: "blk"|"grp"|"tile"|"node"|"np", id}
       past: [],
       future: [],
       rev: 0,
@@ -87,7 +87,7 @@
     S.template = o.template;
     S.rev += 1;
     var sel = S.sel;
-    if (sel && ((sel.t === "blk" && !findBlock(sel.id)) || (sel.t === "grp" && !findGroup(sel.id)) || (sel.t === "chip" && !findChip(sel.id)))) S.sel = null;
+    if (sel && ((sel.t === "blk" && !findBlock(sel.id)) || (sel.t === "grp" && !findGroup(sel.id)))) S.sel = null;
   }
 
   function undo() {
@@ -113,7 +113,6 @@
 
   function findBlock(id) { return S.doc.blocks.filter(function (b) { return b.id === id; })[0] || null; }
   function findGroup(id) { return S.doc.groups.filter(function (g) { return g.id === id; })[0] || null; }
-  function findChip(id) { return S.doc.chips.filter(function (c) { return c.id === id; })[0] || null; }
 
   // A fresh id for a block, group or control: `prefix`, an underscore and eight random base36 characters.
   // Stages add their own, and a score action shared by the stages names its blocks by id, so an id is
@@ -122,13 +121,13 @@
     for (;;) {
       var id = prefix + "_";
       while (id.length < prefix.length + 9) id += Math.floor(Math.random() * 36).toString(36);
-      if (!findBlock(id) && !findGroup(id) && !findChip(id) && !S.controls[id]) return id;
+      if (!findBlock(id) && !findGroup(id) && !S.controls[id]) return id;
     }
   }
 
   D.Model = {
     init: init, state: state, snapshot: snapshot, dirty: dirty, markSaved: markSaved, payload: payload,
     commit: commit, undo: undo, redo: redo, nextUndo: nextUndo, nextRedo: nextRedo,
-    findBlock: findBlock, findGroup: findGroup, findChip: findChip, newId: newId,
+    findBlock: findBlock, findGroup: findGroup, newId: newId,
   };
 })();

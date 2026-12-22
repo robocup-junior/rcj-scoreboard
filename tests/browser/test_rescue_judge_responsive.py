@@ -50,8 +50,12 @@ FRAME_CHECK = """() => {
       return [(n.getAttribute('aria-label') || n.textContent).trim().slice(0, 30), r.width, r.height, floor, icon];
     })
     .filter(([, w, h, floor, icon]) => h < floor - 0.5 || (icon && w < floor - 0.5) || (!icon && w < 24));
+  // the clock tile is never narrower than its play button: the button's right edge is inside the tile's inner padding (4 px)
+  const clock = tiles.find((n) => n.dataset.ref === 'f:sc_clock');
+  const play = clock && clock.querySelector('.rj-icon');
+  const playCut = play && rect(play).right > rect(clock).right - 4 + 0.5 ? [rect(play).right, rect(clock).right] : null;
   const doc = document.documentElement;
-  return { tiles: tiles.length, columns: columns.length, overlaps, clipped, misaligned, small, sideways: doc.scrollWidth - doc.clientWidth };
+  return { tiles: tiles.length, columns: columns.length, overlaps, clipped, misaligned, small, playCut, sideways: doc.scrollWidth - doc.clientWidth };
 }"""
 
 
@@ -74,6 +78,7 @@ def test_the_tiles_keep_their_arrangement_and_their_content_at_every_tablet_size
     assert found["clipped"] == [], found
     assert found["misaligned"] == [], found
     assert found["small"] == [], found
+    assert not found["playCut"], found
     assert found["sideways"] <= 0, found
 
 

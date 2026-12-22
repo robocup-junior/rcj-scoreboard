@@ -64,7 +64,7 @@ def with_map(page, stretches, gaps):
         rounds = bundle["map"]["rounds"]
         for n in range(len(rounds), stretches):
             rounds.insert(-1, {**rounds[0], "id": f"cp:{n + 1}", "zone": False, "last": False})
-        bundle["map"]["chips"]["in_gap"] = [
+        bundle["map"]["rows"] = [r for r in bundle["map"]["rows"] if r["input"] != "in_gap"] + [
             {
                 "id": f"in_gap@{n},0,0#0",
                 "input": "in_gap",

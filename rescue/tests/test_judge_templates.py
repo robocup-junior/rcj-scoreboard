@@ -155,15 +155,14 @@ def test_links_in_a_templates_layout_are_cleared_and_counted(admin_client):
     layout = copy.deepcopy(row.layout)
     layout["blocks"][0]["link"] = {"input": "in_exit"}
     layout["blocks"][1]["origin"] = "stage"  # nothing in a template was added in a stage
-    layout["chips"][0]["link"] = {"element_type": "ramp"}
     layout["clock"] = {"link": {"input": "time1"}}
 
     answer = post_json(admin_client, row, save_body(row, layout=layout)).json()
 
     row.refresh_from_db()
-    assert answer["cleared"] == 3
+    assert answer["cleared"] == 2
     assert all(b["link"] is None and "origin" not in b for b in row.layout["blocks"])
-    assert all(c["link"] is None for c in row.layout["chips"]) and "clock" not in row.layout
+    assert "clock" not in row.layout
 
 
 @pytest.mark.parametrize(
@@ -314,7 +313,8 @@ def test_the_library_says_when_the_bundled_templates_are_newer_than_its_rows(adm
     assert "Newer bundled templates available" not in page()  # the first visit loaded them
 
     row = RescueJudgeScreenTemplate.objects.get(name=LINE)
-    row.layout = {**row.layout, "chips": []}  # an old or edited row
+    first, *rest = row.layout["blocks"]
+    row.layout = {**row.layout, "blocks": [{**first, "label": "Edited"}, *rest]}  # an edited row
     row.save()
     html = page()
     assert "Newer bundled templates available" in html and LINE in html

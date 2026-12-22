@@ -1,5 +1,5 @@
 /*
- * What an entry on the judge screen means: where each element, chip and control reads and writes in
+ * What an entry on the judge screen means: where each element, map row and control reads and writes in
  * the judge log (v2: inputs, controls, clock), and the one place that knows a screen's links. Pure
  * functions of the bundle (rescue.judge.bundle.build) and the state; nothing here draws, stores or
  * scores (the score is the server's, D117).
@@ -160,8 +160,8 @@
     if (!link.field) return ["inputs", link.input];
     // A block of a tile group fills the field of the row on the open tile (a blue tile's visits).
     if (r && r.tile) {
-      const found = chipRows(b).find((x) => x.row.input === link.input && x.row.tile === r.id);
-      return found && (input(b, link.input).fields || {})[link.field] ? ["inputs", link.input, found.row.id, link.field] : null;
+      const found = mapRows(b).find((row) => row.input === link.input && row.tile === r.id);
+      return found && (input(b, link.input).fields || {})[link.field] ? ["inputs", link.input, found.id, link.field] : null;
     }
     if (isRoundInput(b, link.input)) {
       if (!r || !r.input || !(input(b, r.input).fields || {})[link.field]) return null;
@@ -324,7 +324,7 @@
     return { done: fields.tick ? e[fields.tick] === true : counted, values };
   }
 
-  // Tapping a row's chip: toggles its tick; a row with only numbers (a blue tile) just gets selected.
+  // Tapping a row: toggles its tick; a row with only numbers (a blue tile) just gets selected.
   function rowToggle(b, s, row, name) {
     const fields = rowFields(b, row);
     if (fields.kind === "ticks") {
@@ -354,22 +354,17 @@
     };
   }
 
-  // Every chip row of the map as { chip (id), row }, in the order the bundle lists them.
-  function chipRows(b) {
-    const out = [];
-    const chips = (b.map && b.map.chips) || {};
-    Object.keys(chips).forEach((id) => chips[id].forEach((row) => out.push({ chip: id, row })));
-    return out;
-  }
+  // Every row the map gives the judge to tap (a placed element, through its element type's input), in the order the bundle lists them.
+  const mapRows = (b) => (b.map && b.map.rows) || [];
 
-  const tileRows = (b, key) => chipRows(b).filter((x) => x.row.tile === key);
+  const tileRows = (b, key) => mapRows(b).filter((row) => row.tile === key);
 
   // What a map tile shows and does: its rows, how many of its ticks are done, the count entered on it.
   // `lone` is the one-tap case: exactly one row and it is a plain tick (no numbers to enter).
   function tileSummary(b, s, key) {
     const rows = tileRows(b, key);
     let ticks = 0, done = 0, count = 0, numbers = false;
-    rows.forEach(({ row }) => {
+    rows.forEach((row) => {
       const f = rowFields(b, row);
       const st = rowState(b, s, row);
       if (f.kind === "ticks" || f.tick) { ticks += 1; if (st.done) done += 1; }
@@ -380,15 +375,12 @@
     return { rows, ticks, done, count, numbers, extra, lone: rows.length === 1 && ticks === 1 && !numbers && !extra };
   }
 
-  const chipLabel = (b, id) => (b.screen.chips.find((c) => c.id === id) || {}).label || id;
-
-  // The name a row goes by: its chip's word, with the direction on a Line tile passed both ways.
-  function rowName(b, chip, row) {
-    const same = ((b.map.chips || {})[chip] || []).filter((r) => r.tile === row.tile);
+  // The name a row goes by: its element type's (a tile graphic: its input's), with the direction on a Line tile passed both ways.
+  function rowName(b, row) {
+    const same = mapRows(b).filter((r) => r.tile === row.tile && r.input === row.input && r.type === row.type);
     const dir = /#(\d+)$/.exec(row.id);
-    const word = row.name || chipLabel(b, chip);
-    if (row.wall) return `${word} · ${row.wall.length === 2 ? `${row.wall.toUpperCase()} corner` : `${row.wall} wall`}`;
-    return same.length > 1 && dir && b.league === "line" ? `${word} · direction ${Number(dir[1]) + 1}` : word;
+    if (row.wall) return `${row.name} · ${row.wall.length === 2 ? `${row.wall.toUpperCase()} corner` : `${row.wall} wall`}`;
+    return same.length > 1 && dir && b.league === "line" ? `${row.name} · direction ${Number(dir[1]) + 1}` : row.name;
   }
 
   // The paths a review correction touched, as strings, for the "Corrected in review" mark.
@@ -438,8 +430,8 @@
         const sum = tileSummary(b, s, a.id);
         if (!sum.rows.length && !sum.extra) return null;
         if (!sum.lone) return { set: { selected_row: s.selected_row === a.id ? null : a.id } };
-        const { chip, row } = sum.rows[0];
-        const name = rowName(b, chip, row);
+        const row = sum.rows[0];
+        const name = rowName(b, row);
         const change = rowToggle(b, s, row, name);
         const cur = viewRound(b, s);
         const away = change && cur && row.round && row.round !== cur.id;
@@ -449,17 +441,17 @@
           toast: away ? `${name} is in stretch ${roundNumber(b, rounds(b).find((x) => x.id === row.round))}. ${on ? "Counted" : "Removed"}.` : null,
         };
       }
-      case "row": { const { chip, row } = rowById(b, a.id, a.chip); return { change: rowToggle(b, s, row, rowName(b, chip, row)) }; }
-      case "row-step": { const { chip, row } = rowById(b, a.id, a.chip); return { change: rowStep(b, s, row, a.key, Number(a.d), rowName(b, chip, row)) }; }
+      case "row": { const row = rowById(b, a.id); return { change: rowToggle(b, s, row, rowName(b, row)) }; }
+      case "row-step": { const row = rowById(b, a.id); return { change: rowStep(b, s, row, a.key, Number(a.d), rowName(b, row)) }; }
       default: return null;
     }
   }
-  const rowById = (b, id, chip) => ({ chip, row: b.map.chips[chip].find((x) => x.id === id) });
+  const rowById = (b, id) => mapRows(b).find((x) => x.id === id);
 
   J.Model = {
     get, set, copy, rounds, round, viewRound, isLastRound, input, label, control, controlRow,
     block, group, groupShown, arrangement, controlValue, controlEffect, resolveEntry, clearAnswer, closesLater, elementPath, elementValue, elementEdit, endedEdit, bounds,
     listChoice, countOf, optionLabel, roundNumber, rowFields, rowEntry, rowState, rowToggle, rowStep,
-    chipRows, tileRows, tileSummary, chipLabel, rowName, correctedPaths, isRoundInput, tap,
+    mapRows, tileRows, tileSummary, rowName, correctedPaths, isRoundInput, tap,
   };
 })(window);

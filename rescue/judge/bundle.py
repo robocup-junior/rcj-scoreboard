@@ -1,6 +1,6 @@
 """What the judge pages and the designer's preview get as JSON: the stage's judge screen (blocks,
-groups, chips and arrangements) with its links filled, the tile tables, the rules' side of every input (how it is entered, its fields and limits), the controls, the run
-limit and, for a Line or Maze stage with a map, what the map holds as chips.
+groups and arrangements) with its links filled, the tile tables, the rules' side of every input (how it is entered, its fields and limits), the controls, the run
+limit and, for a Line or Maze stage with a map, the rows the map gives the judge to tap.
 
 ``build(stage, run)`` is the one function: ``run`` None draws the designer's preview (on the map the
 designer picked, else the stage's first, if it has one); a judge page gets :func:`for_run`, which adds ``run`` and
@@ -21,10 +21,12 @@ designer picked, else the stage's first, if it has one); a judge page gets :func
                     "rounds": [{"id", "input", "tiles": [tile keys], "zone": bool, "last": bool}],
                     "facts": {"victims": n},                                  # what the flows read
                     "tiles": {"x,y,z": {"kind": "normal|blue|black", "linear": bool}},   # Maze
-                    "chips": {chip id: [{"id", "input", "tile", "wall", "type", "name", "round",
-                                         "values"}]}}}
+                    "rows": [{"id", "input", "tile", "wall", "type", "name", "round", "values"}]}}
 
-A row's ``id`` is the key the judge's entry uses (``inputs[input][id]``); ``tile`` is ``"x,y,z"``;
+A map row is a placed element, tapped through the rule input its element type links to (``type`` is
+the element type's id; ``name`` its name), or (Line) a tile graphic, tapped through the input its
+design links to (``type`` None; ``name`` the input's). The map builder and the element types decide
+the rows; the judge screen does not. A row's ``id`` is the key the judge's entry uses (``inputs[input][id]``); ``tile`` is ``"x,y,z"``;
 ``wall`` the edge a Maze victim sits on; ``round`` the Line stretch (``cp:<n>`` or ``last``) the tile
 belongs to (None off the route).
 """
@@ -141,9 +143,7 @@ def _victims(doc: dict, league: str) -> int:
     return sum(map_model.victim_counts(doc).values())
 
 
-def _map_part(
-    targets: screen.Targets, layout: dict, doc: dict, league: str, entry: bool, map_id: int
-) -> dict:
+def _map_part(targets: screen.Targets, doc: dict, league: str, entry: bool, map_id: int) -> dict:
     placed = Placed(league, doc, {i: e for i, e in targets.inputs.items()}, entry=entry)
     rounds, round_of = [], {}
     if league == "line":
@@ -165,43 +165,26 @@ def _map_part(
             for tile in tiles:
                 round_of.setdefault(tile, rid)
     elements = {e["id"]: e for e in doc["elements"]}
-    chips = {c["id"]: c for c in layout["chips"] if c["link"]}
-    feeds = {}  # input -> chip that claims the rows no element type names (tile graphics)
-    for chip in chips.values():
-        link = chip["link"]
-        fed = (
-            link["input"]
-            if "input" in link
-            else (targets.types[link["element_type"]].get("link") or {}).get("input")
-        )
-        if fed and (fed not in feeds or "input" in link):
-            feeds[fed] = chip["id"]
-    shown: dict[str, list[dict]] = {}
-    for chip in chips.values():
-        link = chip["link"]
-        if "input" in link:
-            ident, kind = link["input"], None
-        else:
-            kind = link["element_type"]
-            ident = (targets.types[kind].get("link") or {}).get("input")
-        rows = []
-        for r in placed.of_input(ident) if ident else []:
-            if r["type"] == kind or (r["type"] is None and feeds.get(ident) == chip["id"]):
-                element = elements.get(r["id"]) or {}
-                rows.append(
-                    {
-                        "id": r["id"],
-                        "input": ident,
-                        "tile": r["tile"],
-                        "wall": element.get("wall") or element.get("corner"),
-                        "type": r["type"],
-                        "name": (targets.types.get(r["type"] or "") or {}).get("name")
-                        or chip["label"],
-                        "round": round_of.get(r["tile"]),
-                        "values": r["values"],
-                    }
-                )
-        shown[chip["id"]] = rows
+    rows = []
+    for ident, node in targets.nodes.items():
+        if not targets.on_map(ident):
+            continue
+        for r in placed.of_input(ident):
+            element = elements.get(r["id"]) or {}
+            rows.append(
+                {
+                    "id": r["id"],
+                    "input": ident,
+                    "tile": r["tile"],
+                    "wall": element.get("wall") or element.get("corner"),
+                    "type": r["type"],
+                    "name": (targets.types.get(r["type"] or "") or {}).get("name")
+                    or node.get("label")
+                    or ident,
+                    "round": round_of.get(r["tile"]),
+                    "values": r["values"],
+                }
+            )
     width, length, floors = map_model.size(doc)
     return {
         "id": map_id,
@@ -212,7 +195,7 @@ def _map_part(
         "rounds": rounds,
         "facts": {"victims": _victims(doc, league)},
         "tiles": _maze_tiles(doc) if league == "maze" else {},
-        "chips": shown,
+        "rows": rows,
     }
 
 
@@ -222,18 +205,18 @@ def _design_map(stage, map_pk=None):
     return (maps.filter(pk=map_pk).first() if map_pk else None) or maps.first()
 
 
-def review_facts(stage, targets: screen.Targets, layout: dict) -> list[dict]:
+def review_facts(stage, targets: screen.Targets) -> list[dict]:
     """What the Review list holds for each map of ``stage`` (:mod:`rescue.judge.review_fit`): its name,
     its stretches (Line) and the rows of "On the map"."""
     entry = wanted_variant(stage) == "entry"
     out = []
     for row in stage.rescue_maps.order_by("pk"):
-        part = _map_part(targets, layout, map_model.load(row), stage.stage_type, entry, row.pk)
+        part = _map_part(targets, map_model.load(row), stage.stage_type, entry, row.pk)
         out.append(
             {
                 "name": row.name or f"Map {row.pk}",
                 "stretches": len(part["rounds"]) or None,
-                "map_rows": sum(len(rows) for rows in part["chips"].values()),
+                "map_rows": len(part["rows"]),
             }
         )
     return out
@@ -295,7 +278,7 @@ def _assemble(rule_set, targets, layout, league, entry, map_row, score_rules) ->
         "controls": targets.controls,
         "score_rules": score_rules,
         "flow": [i for i, e in targets.inputs.items() if e.get("enter") == "flow"],
-        "map": _map_part(targets, layout, doc, league, entry, map_row.pk) if doc else None,
+        "map": _map_part(targets, doc, league, entry, map_row.pk) if doc else None,
     }
 
 

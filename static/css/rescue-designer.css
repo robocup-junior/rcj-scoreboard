@@ -100,8 +100,9 @@ button.page-tab.active { background: var(--surface); }
 .jd-num { width: 72px; min-height: 32px; }
 
 .jd-check { display: flex; gap: 8px; align-items: flex-start; width: 100%; min-height: 32px; padding: 6px 4px; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; font: inherit; color: inherit; }
-button.jd-check { cursor: pointer; }
-button.jd-check:hover, .jd-check.is-selected { background: var(--accent-soft); }
+button.jd-check, a.jd-check { cursor: pointer; }
+a.jd-check { text-decoration: none; }
+button.jd-check:hover, a.jd-check:hover, .jd-check.is-selected { background: var(--accent-soft); }
 .jd-check .pill { flex: none; }
 .jd-card .jd-pills { margin-bottom: 4px; }
 .jd .btn:focus-visible, .jd-check:focus-visible, .jd-fields :focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }

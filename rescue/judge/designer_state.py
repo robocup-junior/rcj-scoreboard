@@ -1,4 +1,4 @@
-"""What the judge screen designer works with: the bundle of a draft, the links a block or chip
+"""What the judge screen designer works with: the bundle of a draft, the links a block
 may take, the targets of a control's rules and the Checks (Must fix, To do, Note). Everything the
 page's script shows comes from here, so the tile, the Rules page's strip and the Checks count the
 same To dos (:func:`rescue.judge.screen.todos`)."""
@@ -8,8 +8,10 @@ from __future__ import annotations
 from django.urls import reverse
 
 from core.rule_graph.catalogue import list_fields
+from rescue.elements import copies
 from rescue.judge import bundle, flow_checks, flow_share, flows, review_fit, screen, tiles
 from rescue.judge.flow_share import bare_rules
+from rescue.maps import model as map_model
 from rescue.rules.layout import check as layout_check
 from rescue.rules.layout.starter import starter
 from rescue.rules.service import clock_node
@@ -32,8 +34,8 @@ def _name(node: dict) -> str:
 def link_choices(targets: screen.Targets) -> list[dict]:
     """Everything a link can point at, each with what it is (:meth:`Targets.what`) and its group:
     ``types`` (element types on the map), ``inputs`` (rule inputs not on the map) or ``controls``.
-    The script offers a block the ones that fit its kind (``screen.FITS``) and a chip the ones
-    that fit a chip. A ``types`` choice has ``kinds``: the block kinds whose input the type fills
+    The script offers a block the ones that fit its kind (``screen.FITS``). A ``types`` choice has
+    ``kinds``: the block kinds whose input the type fills
     fits (a checkbox for a Yes/No input, a counter for a number)."""
     out = []
 
@@ -192,13 +194,41 @@ def _rule_problems(layout: dict, targets: screen.Targets, league: str) -> list[d
     return flow_checks.rule_checks(layout, rules, targets, league)
 
 
-def checks(layout: dict, targets: screen.Targets, league: str) -> list[dict]:
+def _type_urls(stage) -> dict[str, str]:
+    """Where each of the stage's element types is edited: its page under the stage's first map
+    (empty while the stage has no map)."""
+    first = stage.rescue_maps.order_by("pk").first()
+    if first is None:
+        return {}
+    kwargs = {
+        "slug": stage.league.tournament.slug,
+        "abbrev": stage.league.abbrev,
+        "pk": stage.pk,
+        "map_pk": first.pk,
+    }
+    return {
+        row.document["id"]: reverse(
+            "rescue:stage_map_element_type_edit", kwargs={**kwargs, "element": row.pk}
+        )
+        for row in copies.rows(stage)
+    }
+
+
+def checks(
+    layout: dict,
+    targets: screen.Targets,
+    league: str,
+    docs: list[dict] = (),
+    type_urls: dict[str, str] | None = None,
+) -> list[dict]:
     """Must fix / To do / Note of a linked ``layout`` under ``targets`` (``league``: ``line`` or
-    ``maze``): ``{level, text, sel}``, ``sel`` where a click on the Check goes and shows the problem
-    (``blk:<id>``, ``grp:<id>``, ``chip:<id>`` and ``#<field>`` after one of them: the field to focus;
+    ``maze``; ``docs``: the stage's map documents, ``type_urls``: :func:`_type_urls`):
+    ``{level, text, sel}``, ``sel`` where a click on the Check goes and shows the problem
+    (``blk:<id>``, ``grp:<id>`` and ``#<field>`` after one of them: the field to focus;
     ``np:<input>``, ``node:<flow key>:<node id>``, ``flow:<flow key>``, ``pal:<tile ref>[@<device>/<page>]``
     the block or group chip of the Screen tab's palette) or None (nothing in the designer
-    fixes it). Save is refused while a Must fix is open. A tile arrangement the site would refuse never
+    fixes it). A Check about an element type placed on a map that feeds no rule input has no ``sel``
+    but an ``href``: that element type's edit page. Save is refused while a Must fix is open. A tile arrangement the site would refuse never
     gets here: :func:`screen.read` refuses it first."""
     found = label_checks(layout) + flow_checks.flow_checks(layout, league=league, targets=targets)
     found += _rule_problems(layout, targets, league)
@@ -219,7 +249,7 @@ def checks(layout: dict, targets: screen.Targets, league: str) -> list[dict]:
                     else None,  # the rules' own: no block
                 }
             )
-    todos = screen.todos(layout, targets)
+    todos = screen.todos(layout, targets, docs)
     for t in todos.inputs:
         # a block already linked to the input is placed on a page; else a new block gets made
         sel = f"pal:{_place_ref(layout, t['block'])}" if "block" in t else f"np:{t['id']}"
@@ -228,7 +258,8 @@ def checks(layout: dict, targets: screen.Targets, league: str) -> list[dict]:
         {"level": "todo", "text": t["text"], "sel": f"blk:{t['id']}#link"} for t in todos.blocks
     ]
     found += [
-        {"level": "todo", "text": t["text"], "sel": f"chip:{t['id']}#link"} for t in todos.chips
+        {"level": "todo", "text": t["text"], "sel": None, "href": (type_urls or {}).get(t["id"])}
+        for t in todos.types
     ]
     for p in layout_check._check_controls({"controls": targets.controls}, targets.nodes):
         if p.level == layout_check.NOTE:
@@ -258,7 +289,7 @@ def checks(layout: dict, targets: screen.Targets, league: str) -> list[dict]:
 
 def review_checks(stage, layout: dict, targets: screen.Targets) -> list[dict]:
     """The Review page's one-screen Checks against each map of ``stage`` (D134)."""
-    return review_fit.checks(layout, targets, bundle.review_facts(stage, targets, layout))
+    return review_fit.checks(layout, targets, bundle.review_facts(stage, targets))
 
 
 def facts_info(built: dict) -> dict:
@@ -325,6 +356,7 @@ def state(stage, draft: dict | None = None, map_pk: int | None = None) -> dict:
     read screen, "controls": clean controls, "score_rules": what its flows compile to}``) in its
     place, on the stage's map ``map_pk`` (default: its first)."""
     built = bundle.build(stage, draft=draft, map_pk=map_pk)
+    docs = [map_model.load(m) for m in stage.rescue_maps.order_by("pk")]
     if built["map"]:  # the preview and Try it lay the map builder's picture under the tiles
         built["map"]["png"] = (
             reverse(
@@ -351,7 +383,7 @@ def state(stage, draft: dict | None = None, map_pk: int | None = None) -> dict:
         "time_inputs": time_inputs(targets),
         "rounds": targets.rounds(),
         "rule_targets": rule_targets(targets),
-        "checks": checks(built["screen"], targets, built["league"])
+        "checks": checks(built["screen"], targets, built["league"], docs, _type_urls(stage))
         + review_checks(stage, built["screen"], targets)
         + _others_note(stage, built["screen"], targets, built["score_rules"])
         + (draft or {}).get("blocked", []),

@@ -348,24 +348,22 @@
       var sized = c.w !== t.w || c.h !== t.h;
       if (sized && (c.w < lim.min[0] || c.w > lim.max[0] || c.h < lim.min[1] || c.h > lim.max[1])) { refuse(limitText(ref, lim)); return false; }
       if (c.x < 0 || c.y < 0 || c.x + c.w > box().w || c.y + c.h > box().h) { refuse("That is outside the tile area."); return false; }
-      if (ref === L.STRIP && (c.x !== t.x || c.y !== t.y)) { refuse("The Stretches tile stays right below the clock. Move the clock instead."); return false; }
-      if (L.blockedMove(a, ref, c, box())) { refuse("Another tile is in the way. Nothing changed."); return false; }
+      if (L.blocked(a, c, box(), ref)) { refuse("Another tile is in the way. Nothing changed."); return false; }
       error = "";
       pendingFocus = ref;
       live(ref, c);
-      return api.commit(label + " " + nameOf(ref), function () { var arr2 = arr(), t2 = L.find(arr2, ref); t2.x = c.x; t2.y = c.y; t2.w = c.w; t2.h = c.h; L.pinStretches(arr2); });
+      return api.commit(label + " " + nameOf(ref), function () { var arr2 = arr(), t2 = L.find(arr2, ref); t2.x = c.x; t2.y = c.y; t2.w = c.w; t2.h = c.h; });
     }
 
     function nudge(ref, dx, dy, resize) {
       var t = L.find(arr(), ref), c = { x: t.x, y: t.y, w: t.w, h: t.h };
       // narrowing a tile whose content is measured (a group, the clock, Stretches) raises its height as needed
-      if (resize) { c.w += dx * SNAP; c.h = Math.max(c.h + dy * SNAP, (ref[0] === "g" || ref === L.CLOCK || ref === L.STRIP) && dx ? api.limits(ref, c.w).min[1] : 0); } else { c.x += dx * SNAP; c.y += dy * SNAP; }
+      if (resize) { c.w += dx * SNAP; c.h = Math.max(c.h + dy * SNAP, "gf".indexOf(ref[0]) >= 0 && dx ? api.limits(ref, c.w).min[1] : 0); } else { c.x += dx * SNAP; c.y += dy * SNAP; }
       if (setRect(ref, c, resize ? "Resize" : "Move")) api.say(tileName(ref) + ", " + c.x + " px from the left, " + c.y + " px from the top, " + c.w + " by " + c.h + " px.");
     }
 
     function removeTile(ref) {
       if (readonly()) return refuse("This tournament is archived: nothing can be changed.");
-      if (ref === L.STRIP) return refuse("The Stretches tile is locked: it stays right below the clock and cannot be moved or removed. It can be resized.");
       if (ref[0] === "f") return refuse("This tile is locked. It can be moved and resized, not removed.");
       var name = tileName(ref), plain = nameOf(ref);
       error = "";
@@ -405,7 +403,7 @@
     function copyFromLand() {
       var land = L.arrangement(api.doc(), page, "land");
       if (readonly() || device === "land" || !land) return;
-      var result = L.reflowWithStretches(land, box(), function (ref, w) { return api.limits(ref, w); }, device === "phone");
+      var result = L.reflow(land, box(), function (ref, w) { return api.limits(ref, w); }, device === "phone");
       api.commit("Copy " + PAGES[page] + " from tablet landscape to " + DEVICES[device].toLowerCase(), function () { api.doc().layouts[page][device] = result.tiles; });
       error = "";
       api.say("Copied the tablet landscape arrangement into " + DEVICES[device] + "." + (result.left.length ? " No room for " + result.left.map(nameOf).join(", ") + "." : ""));
@@ -418,9 +416,9 @@
       if (!ot || e.target.closest("[data-rm]") || e.button > 0) return;
       var ref = ot.dataset.ref, t = L.find(arr(), ref), g = geometry();
       var onHandle = !!e.target.closest("[data-rh]");
-      if (!t || !g || readonly() || (ref === L.STRIP && !onHandle)) { api.select({ t: "tile", id: ref }); return; } // the Stretches tile only resizes: it follows the clock
+      if (!t || !g || readonly()) { api.select({ t: "tile", id: ref }); return; }
       api.select({ t: "tile", id: ref });
-      drag = { ref: ref, rh: onHandle, sx: e.clientX, sy: e.clientY, o: { x: t.x, y: t.y, w: t.w, h: t.h }, g: g, edges: L.edges(arr(), ref === L.CLOCK ? [ref, L.STRIP] : [ref], box()), moved: false, el: ot, cand: null, bad: false, id: e.pointerId };
+      drag = { ref: ref, rh: onHandle, sx: e.clientX, sy: e.clientY, o: { x: t.x, y: t.y, w: t.w, h: t.h }, g: g, edges: L.edges(arr(), [ref], box()), moved: false, el: ot, cand: null, bad: false, id: e.pointerId };
       ot.setPointerCapture(e.pointerId);
       ot.focus({ preventScroll: true });
       e.preventDefault();
@@ -449,7 +447,7 @@
       }
       guides({ x: mx.guide != null ? [mx.guide] : [], y: my.guide != null ? [my.guide] : [] });
       drag.cand = c;
-      drag.bad = L.blockedMove(arr(), drag.ref, c, b);
+      drag.bad = L.blocked(arr(), c, b, drag.ref);
       drag.el.style.cssText = place(c);
       live(drag.ref, c);
       drag.el.classList.add("drag");

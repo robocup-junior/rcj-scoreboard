@@ -256,12 +256,11 @@ def test_a_block_problem_names_the_field_to_fix_and_a_check_reads_as_a_sentence(
     )
     doc["groups"].append({"id": "zz_g", "label": "Empty", "members": []})
     doc["flows"]["zz_g"] = flows.empty_flow()
-    doc["chips"].append({"id": "zz_chip", "label": "Odd", "link": None})
     found = {c["sel"]: c["text"] for c in designer_state.checks(doc, targets, "line")}
     assert found["blk:zz_c#label"] == "A block has no label."
     assert found["blk:zz_t#label"] == "An instruction has no text."
     assert "blk:zz_c#link" in found  # linked to nothing: the To do points at the link field
-    assert "grp:zz_g#members" in found and "chip:zz_chip#link" in found
+    assert "grp:zz_g#members" in found
 
 
 # --- the document the designer is given ---------------------------------------------------------

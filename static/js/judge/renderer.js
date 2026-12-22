@@ -235,7 +235,7 @@
     }
     resetState();
 
-    const focusKey = (n) => n.dataset.fk || (n.dataset.a ? ["a", n.dataset.a, n.dataset.id, n.dataset.op, n.dataset.k, n.dataset.i, n.dataset.chip, n.dataset.key, n.dataset.d, n.dataset.v, n.dataset.tile, n.dataset.slot].join("|") : n.dataset.in ? "in|" + n.dataset.in : "");
+    const focusKey = (n) => n.dataset.fk || (n.dataset.a ? ["a", n.dataset.a, n.dataset.id, n.dataset.op, n.dataset.k, n.dataset.i, n.dataset.key, n.dataset.d, n.dataset.v, n.dataset.tile, n.dataset.slot].join("|") : n.dataset.in ? "in|" + n.dataset.in : "");
 
     function ctx() {
       return ctxFor(bundle, {
@@ -420,6 +420,24 @@
 
   // --- measuring a group ---------------------------------------------------------------------------
 
+  // `read(tile, body)` of a tile drawn in a hidden design frame: `width` is the tile's CSS width (px or "max-content").
+  function drawn(bundle, id, width, device, read) {
+    const ctx = ctxFor(bundle, { mode: "design", device, page: "scoring" });
+    const box = document.createElement("div");
+    box.className = "rj rj-design";
+    box.style.cssText = `${cssVars(bundle)};position:absolute;left:-10000px;top:0;visibility:hidden;pointer-events:none`;
+    const fixed = id.startsWith("f:");
+    const cls = fixed ? `rj-tile-fixed rj-t-${id.slice(2)}` : "rj-tile-card";
+    const css = typeof width === "number" ? `${width}px` : width;
+    box.innerHTML = `<div class="rj-grid" data-page="scoring" data-device="${device}" style="width:${bundle.tiles.grid.width[device]}px"><div class="rj-tile ${cls}" style="left:0;top:0;width:${css}"><div class="rj-tile-body">${fixed ? tileBody(ctx, id) : J.blocks.groupTile(ctx, id)}</div></div></div>`;
+    document.body.appendChild(box);
+    try {
+      return read(box.querySelector(".rj-tile"), box.querySelector(".rj-tile-body"));
+    } finally {
+      box.remove();
+    }
+  }
+
   // The px height a tile's content needs at tile width `width` (the whole tile: border and padding too): the tile
   // body drawn with the tile's own markup and CSS (design mode, as the designer's preview) in a hidden box of that
   // width, so the heading and the wrapping row of blocks lay out exactly as in the tile. `id` is a group's id or a
@@ -432,18 +450,22 @@
     let cache = measured.get(bundle.screen);
     if (!cache) measured.set(bundle.screen, (cache = new Map()));
     if (cache.has(key)) return cache.get(key);
-    const ctx = ctxFor(bundle, { mode: "design", device, page: "scoring" });
-    const box = document.createElement("div");
-    box.className = "rj rj-design";
-    box.style.cssText = `${cssVars(bundle)};position:absolute;left:-10000px;top:0;visibility:hidden;pointer-events:none`;
-    const fixed = id.startsWith("f:");
-    const cls = fixed ? `rj-tile-fixed rj-t-${id.slice(2)}` : "rj-tile-card";
-    box.innerHTML = `<div class="rj-grid" data-page="scoring" data-device="${device}" style="width:${bundle.tiles.grid.width[device]}px"><div class="rj-tile ${cls}" style="left:0;top:0;width:${width}px"><div class="rj-tile-body">${fixed ? tileBody(ctx, id) : J.blocks.groupTile(ctx, id)}</div></div></div>`;
-    document.body.appendChild(box);
-    const height = Math.ceil(box.querySelector(".rj-tile-body").getBoundingClientRect().height);
-    box.remove();
+    const height = drawn(bundle, id, width, device, (tile, body) => Math.ceil(body.getBoundingClientRect().height));
     if (!document.fonts || document.fonts.status === "loaded") cache.set(key, height); // a font still loading changes the text
     return height;
+  }
+
+  // The least width a tile can be drawn at without cutting its content: the tile laid out at its max-content width, its
+  // border and padding included (for the clock, the ▶'s right edge plus the tile's inner padding). The caller snaps it up.
+  function measureMinWidth(bundle, id, device) {
+    device = device || "land";
+    const key = `${id}|min-width|${device}`;
+    let cache = measured.get(bundle.screen);
+    if (!cache) measured.set(bundle.screen, (cache = new Map()));
+    if (cache.has(key)) return cache.get(key);
+    const width = drawn(bundle, id, "max-content", device, (tile) => Math.ceil(tile.getBoundingClientRect().width));
+    if (!document.fonts || document.fonts.status === "loaded") cache.set(key, width);
+    return width;
   }
 
   // Does the page `page` of the screen in `bundle` overflow Try it's frame at `size` ({ w, h }; none: the device's designed
@@ -462,5 +484,5 @@
     }
   }
 
-  J.Renderer = { create, tileBody, measureGroup, frameOverflow, overflows, designedSize };
+  J.Renderer = { create, tileBody, measureGroup, measureMinWidth, frameOverflow, overflows, designedSize };
 })(window);

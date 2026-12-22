@@ -18,7 +18,7 @@ from rescue.maps import model as map_model
 TAPPED_COLOUR = "#6b7280"
 
 
-def _read_on_map(spec: dict, node: dict) -> bool:
+def read_on_map(spec: dict, node: dict) -> bool:
     return spec.get("enter") == "map" or (node["type"] == "list" and spec.get("rows") == "element")
 
 
@@ -44,7 +44,7 @@ def tapped_inputs(doc: dict, layout: dict, graph: dict, league: str) -> list[dic
     out = []
     for node in graph["nodes"]:
         spec = layout["inputs"].get(node["id"])
-        if not spec or node.get("type") not in ("ticks", "list") or not _read_on_map(spec, node):
+        if not spec or node.get("type") not in ("ticks", "list") or not read_on_map(spec, node):
             continue
         name = str(node.get("label") or node["id"])
         feeding = [t for t in types.values() if (t["link"] or {}).get("input") == node["id"]]

@@ -110,7 +110,6 @@ def v1_to_v2(data: dict) -> dict:
         "version": 2,
         "blocks": blocks,
         "groups": groups,
-        "chips": data.get("chips", []),
         "layouts": layouts.default_cells(
             doc, pages
         ),  # on the version 3 grid; screen.read converts it

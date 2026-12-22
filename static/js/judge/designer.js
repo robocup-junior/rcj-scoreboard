@@ -11,7 +11,7 @@
  *   data()       what the server sent: bundle, choices, fits, entries, rule_targets, checks...
  *   commit(label, fn, key?)  fn changes doc/controls; one named Undo step (the same key within two
  *                seconds is one step), marks the draft unsaved, draws again, asks the server for a preview
- *   select(sel) / sel()      {t: "blk"|"grp"|"tile"|"chip"|"node"|"np"|"flow"|"pal", id}; selecting opens the tab it lives in
+ *   select(sel) / sel()      {t: "blk"|"grp"|"tile"|"node"|"np"|"flow"|"pal", id}; selecting opens the tab it lives in
  *   jump(text)  what a click on a Check does: `text` is the Check's `sel` ("blk:b1#label", "node:run:n3",
  *               "pal:g:sc_last@phone/scoring"...): selects it, opens its tab and shows it (designer_reveal.js)
  *   newId(prefix), limits(ref, width?), say(text), setTab(name), rev(), readonly(), library()  (library: a site template, no links)
@@ -24,7 +24,7 @@
   var tab = "screen", tabs = {}, facts = null, saveLabel = "", plQuiet = false, leaving = false, libraryHome = "", templateTouched = false;
   var MAP_KEY = "rcj:judge-designer:map:" + location.pathname;
   var $ = function (id) { return document.getElementById(id); };
-  var TAB_OF = { tile: "screen", pal: "screen", blk: "blocks", grp: "blocks", chip: "blocks", np: "blocks", node: "flow", flow: "flow" };
+  var TAB_OF = { tile: "screen", pal: "screen", blk: "blocks", grp: "blocks", np: "blocks", node: "flow", flow: "flow" };
   var MODULE = { screen: "Grid", blocks: "Blocks", flow: "FlowTab" };
 
   function post(body) {
@@ -41,10 +41,17 @@
   // It caches by the screen object, and the draft is edited in place, so it gets a copy of the draft as it reads now
   // (kept while the draft does not change).
   var seen = { json: "", screen: null };
-  D.Layouts.measure = function (doc, id, w) {
+  function measureBundle(doc) {
     var json = JSON.stringify(doc);
     if (seen.json !== json) seen = { json: json, screen: JSON.parse(json) };
-    return window.RCJJudge.Renderer.measureGroup(Object.assign({}, S.data.bundle, { screen: seen.screen }), id, w);
+    return Object.assign({}, S.data.bundle, { screen: seen.screen });
+  }
+  D.Layouts.measure = function (doc, id, w) {
+    return window.RCJJudge.Renderer.measureGroup(measureBundle(doc), id, w);
+  };
+  // The least width a tile can be drawn at without cutting its content off (the clock: up to the ▶ and the tile's padding).
+  D.Layouts.measureMinWidth = function (doc, id) {
+    return window.RCJJudge.Renderer.measureMinWidth(measureBundle(doc), id);
   };
 
   var api = {
@@ -91,7 +98,7 @@
 
   // The Must fix the server found (and a refusal of the draft): Save waits until there are none.
   function mustCount() {
-    return (S.data.checks || []).filter(function (c) { return c.level === "must"; }).length + (S.problem ? 1 : 0);
+    return (S.data.checks || []).filter(function (c) { return c.level === "must"; }).length + D.Layouts.sizeChecks(S.doc, S.data.bundle.tiles).length + (S.problem ? 1 : 0);
   }
 
   function showProblems() {

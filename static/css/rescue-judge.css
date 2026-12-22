@@ -102,9 +102,12 @@
 .rj-photo { display: block; width: 100%; max-width: 260px; height: 110px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); background: var(--surface-2); margin: 0 0 8px; }
 .rj-photo-none { display: flex; align-items: center; justify-content: center; color: var(--ink-2); font-size: 14px; }
 .rj-bigname { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; margin: 0 0 8px; overflow-wrap: anywhere; }
-.rj-clock { padding: 4px 0; }
+.rj-clock { padding: 0; }
+/* the clock tile hugs its content: a thin border and 4 px of padding all round (its least size is what it measures) */
+.rj-t-sc_clock > .rj-tile-body > .rj-card:only-child { padding: 4px; }
 .rj-clock-row { display: flex; align-items: flex-end; gap: 12px 22px; flex-wrap: nowrap; }
-.rj-clock-state { min-height: 26px; margin-top: 4px; }
+.rj-clock-state { align-self: center; min-width: 0; margin-left: auto; }
+.rj-clock-state .rj-pill { white-space: normal; }
 /* the digits keep their width: tabular figures, room for mm:ss */
 .rj-time { font-family: 'Geist Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; font-size: 34px; font-weight: 600; line-height: 1.3; letter-spacing: -0.02em; min-width: 5ch; white-space: nowrap; }
 .rj-actions { margin-top: 0; justify-content: center; height: 100%; }
@@ -172,8 +175,6 @@
 .rj-maptile.is-on .rj-badge { background: var(--ok); border-color: var(--ok); color: #fff; }
 .rj-maptile.is-other { opacity: 0.8; }
 .rj-maptile.is-seltile { outline: 3px solid var(--rj-fill); outline-offset: 2px; }
-.rj-maptile.is-unlinked { border-color: var(--warn); background: var(--warn-soft); }
-.rj-maptile-t { font-size: 11px; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; }
 .rj-badge { font-variant-numeric: tabular-nums; max-width: 96%; padding: 2px 8px; border: 2px solid var(--ink); border-radius: 999px; background: var(--surface); font-size: 15px; line-height: 1.2; white-space: nowrap; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); }
 /* the list of a tile: anchored under it (map_view.js places it) */
 .rj-tilepop { position: absolute; left: 0; top: 0; z-index: 30; width: min(340px, calc(100% - 8px)); max-height: 480px; overflow: auto; background: var(--surface); border: 2px solid var(--ink); border-radius: 12px; padding: 8px; box-shadow: 0 8px 28px rgba(44, 26, 16, 0.3); }
