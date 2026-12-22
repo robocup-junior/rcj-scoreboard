@@ -74,6 +74,14 @@ def test_review_waits_for_the_teams_next_run(scored):
     assert not can_dismiss(staff, review)
 
 
+def test_review_stays_while_the_next_run_is_running(scored):
+    start = timezone.now()
+    _simulation_run(
+        scored.stage, team=scored.team, status=RescueRun.Status.RUNNING, start_time=start
+    )
+    assert [run.next_start for run in pending_reviews(scored.stage.league.tournament)] == [start]
+
+
 def test_the_comment_is_the_starting_note(committee, scored):
     form = committee.get(review_url(scored)).context["decisions"][0]
     assert form.initial == {"note": scored.comment}

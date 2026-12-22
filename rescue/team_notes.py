@@ -12,8 +12,8 @@ def is_reviewable(run) -> bool:
 
 
 def pending_reviews(tournament) -> list[RescueRun]:
-    """Finished runs with an unreviewed comment whose team has a run still to come, the
-    soonest first. ``next_start`` is that run's start (None before it has one)."""
+    """Finished runs with an unreviewed comment whose team has a run still to come or under
+    way, the soonest first. ``next_start`` is that run's start (None before it has one)."""
     runs = RescueRun.objects.filter(stage__league__tournament=tournament)
     reviewed = RunNoteReview.objects.filter(
         run=OuterRef("pk"), team=OuterRef("team_id"), reviewed_comment=OuterRef("comment")
@@ -30,7 +30,7 @@ def pending_reviews(tournament) -> list[RescueRun]:
     starts = {}
     upcoming = runs.filter(
         team_id__in={run.team_id for run in pending},
-        status__in=RescueRun.UNPLAYED_STATUSES,
+        status__in=RescueRun.OPEN_STATUSES,
     ).order_by(F("start_time").asc(nulls_last=True))
     for team_id, start in upcoming.values_list("team_id", "start_time"):
         starts.setdefault(team_id, start)
