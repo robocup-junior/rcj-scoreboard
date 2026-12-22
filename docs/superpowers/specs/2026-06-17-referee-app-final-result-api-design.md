@@ -168,9 +168,11 @@ auto-configure its screen.
     `_team_inspection_notes` in `soccer/api/views.py`.
   - `home_inspection_robots`/`away_inspection_robots` (#112) — per-**robot**
     inspection for the current competition day: a list of `{"robot": <number>,
-    "status": "ok"|"failed"|"missing", "note": <text>}`, one entry per fielded
-    robot (`number <= robots_per_team`) ordered by number. `status` uses the same
-    vocabulary as `_inspection_status`; a not-yet-minted robot reads `"missing"`.
+    "status": "ok"|"cleared"|"failed"|"missing", "note": <text>}`, one entry per fielded
+    robot (`number <= robots_per_team`) ordered by number. `status` uses the
+    vocabulary of `_inspection_status`, plus `"cleared"` (#735): an `"ok"` robot whose
+    Conditional had its conditions met or was cleared, which the team-level status still
+    counts as `"ok"`. A not-yet-minted robot reads `"missing"`.
     `note` folds in the per-robot comment (`""` when none). `[]` for an
     unresolved side or a non-inspecting league. The team-level `_inspection_status`
     / `_inspection_notes` keys are retained unchanged for existing consumers. See
