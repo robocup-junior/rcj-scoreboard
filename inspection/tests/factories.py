@@ -184,6 +184,7 @@ FULL_PASS = {
     "crit_handle": "true",
     "crit_kicker_compliant": "yes",
     "crit_colors_ok": "true",
+    "crit_comm_module": "true",
     "result": "pass",
     "notes": "",
 }

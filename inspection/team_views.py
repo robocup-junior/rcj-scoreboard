@@ -301,8 +301,11 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
         the teams, "Before match #3 (Alpha vs Bravo)"); "Extra inspection" when made at a
         "before each" point without one; else its point's name."""
         if inspection.occasion:
-            words = (occasion_heading if full else occasion_label)(
-                self.league.league_type, inspection.occasion
+            sport, key = self.league.league_type, inspection.occasion
+            words = (
+                occasion_heading(sport, key, self.tournament)
+                if full
+                else occasion_label(sport, key)
             )
             return f"Before {words}" if words else "Before an earlier occasion"
         if inspection.is_extra:
@@ -523,7 +526,9 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
             words=self.robot_words(robot),
             occasion=key,
             point=point,
-            occasion_words=occasion_heading(self.league.league_type, key) if key else "",
+            occasion_words=occasion_heading(self.league.league_type, key, self.tournament)
+            if key
+            else "",
             extra_note=f"Extra inspection: it does not count for a {self.noun}."
             if not key and point is not None and point == self.before_each_point
             else "",

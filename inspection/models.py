@@ -281,6 +281,9 @@ class ChecklistItem(models.Model):
     measured_allowance = models.CharField(max_length=16, default="full_charge")
     position = models.PositiveSmallIntegerField(default=0)
     active = models.BooleanField(default=True)
+    # A shipped default nobody has reviewed yet (IN-024). It marks the library's value, so it is
+    # not part of the checklist's content: not in ITEM_FIELDS, never versioned or hashed.
+    pending_review = models.BooleanField(default=False)
 
     class Meta:
         ordering = ["position", "pk"]
