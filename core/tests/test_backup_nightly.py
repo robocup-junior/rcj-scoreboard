@@ -1,7 +1,9 @@
 """Backup policy and error paths. scripts/check-backup.sh exercises PostgreSQL in CI."""
 
+import fnmatch
 import os
 import re
+import shutil
 import subprocess
 import sys
 from datetime import UTC, date, datetime, timedelta
@@ -15,6 +17,7 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db.backends.postgresql.client import DatabaseClient
 
+from core.backups.models import BackupRun
 from core.forms.tournament import TournamentUpdateForm
 from core.management.commands import backup_nightly
 from core.tests.tournament_views_helpers import _update_payload
@@ -62,10 +65,12 @@ def test_rotation_keeps_latest_per_day_and_month(tmp_path):
         file(datetime(2026, month, 20, tzinfo=UTC))
     file(now - timedelta(minutes=55), "live")
     file(now - timedelta(hours=47), "hourly")
+    file(now - timedelta(days=6, hours=23), "manual")
     (tmp_path / "rcj-manual.dump").touch()
     expired = {
         file(now - timedelta(hours=1), "live"),
         file(now - timedelta(hours=48), "hourly"),
+        file(now - timedelta(days=7), "manual"),
         file(now - timedelta(hours=1)),
         file(now - timedelta(days=30)),
         file(datetime(2026, 12, 19, tzinfo=UTC)),
@@ -75,7 +80,7 @@ def test_rotation_keeps_latest_per_day_and_month(tmp_path):
 
 
 @pytest.fixture
-def postgres_dump(monkeypatch, settings, tmp_path_factory):
+def postgres_dump(monkeypatch, settings, tmp_path_factory, db):
     database = {"NAME": "test_db", "PASSWORD": "test_password", "OPTIONS": {"sslmode": "require"}}
     connection = Mock(vendor="postgresql", settings_dict=database, client=DatabaseClient)
     monkeypatch.setattr(backup_nightly, "connection", connection)
@@ -93,6 +98,7 @@ def test_between_hour_dumps_follow_the_tournament_window(
     out = StringIO()
     call_command("backup_nightly", "--live", directory=tmp_path, stdout=out)
     assert len(list(tmp_path.glob("rcj-live-*.dump"))) == int(requested)
+    assert BackupRun.objects.filter(kind="live", status="ok").count() == int(requested)
     assert len(list(tmp_path.glob("rcj-live-*.media"))) == int(requested)
     # Cron mails any output: skipped and successful runs print nothing by default.
     assert out.getvalue() == ""
@@ -107,20 +113,67 @@ def test_failed_dump_leaves_previous_files_intact(tmp_path, postgres_dump, monke
 
     def fail(*args, stdout, **kwargs):
         stdout.write(b"incomplete")
-        raise subprocess.CalledProcessError(1, "pg_dump")
+        raise subprocess.CalledProcessError(1, "pg_dump", stderr=b"server version mismatch\n")
 
     monkeypatch.setattr(backup_nightly.subprocess, "run", fail)
     with pytest.raises(CommandError, match="pg_dump"):
         call_command("backup_nightly", directory=tmp_path)
     assert list(tmp_path.iterdir()) == [previous]
+    run = BackupRun.objects.get()
+    assert run.status == "failed" and run.error.endswith("server version mismatch")
+
+
+def test_a_manual_run_fills_the_row_the_page_created(tmp_path, postgres_dump, monkeypatch):
+    monkeypatch.setattr(backup_nightly, "dump", lambda path: path.write_bytes(b"dump"))
+    run = BackupRun.objects.create(kind="manual")
+    call_command("backup_nightly", run=run.pk, directory=tmp_path)
+    run.refresh_from_db()
+    (path,) = tmp_path.glob("rcj-manual-*.dump")
+    assert (run.status, run.file_name, run.size) == ("ok", path.name, 4)
+    with pytest.raises(CommandError, match="no running manual backup"):
+        call_command("backup_nightly", run=run.pk, directory=tmp_path)
+
+
+def test_a_run_rotating_beside_another_one_still_succeeds(tmp_path, postgres_dump, monkeypatch):
+    monkeypatch.setattr(backup_nightly, "dump", lambda path: path.write_bytes(b"dump"))
+    old = tmp_path / "rcj-live-20250315T030000.000000Z.dump"
+    old.write_bytes(b"old")
+    (tmp_path / "rcj-live-20250315T030000.000000Z.media/badges").mkdir(parents=True)
+    expired, stale_media = backup_nightly.expired, backup_nightly.stale_media
+
+    def removed_first(found, remove):  # the other run removes each file just before this one
+        for path in found:
+            remove(path)
+            yield path
+
+    monkeypatch.setattr(
+        backup_nightly, "expired", lambda *a: removed_first(expired(*a), Path.unlink)
+    )
+    monkeypatch.setattr(
+        backup_nightly, "stale_media", lambda *a: removed_first(stale_media(*a), shutil.rmtree)
+    )
+    call_command("backup_nightly", directory=tmp_path)
+    assert BackupRun.objects.get().status == "ok"
+    assert sorted(p.suffix for p in tmp_path.iterdir()) == [".dump", ".media"]
+
+
+def test_pg_dump_warnings_still_reach_cron_mail(tmp_path, monkeypatch, capsys):
+    def warn(args, *, check, env, stdout, stderr):
+        stdout.write(b"dump")
+        return subprocess.CompletedProcess(args, 0, stderr=b"pg_dump: warning: x\n")
+
+    monkeypatch.setattr(backup_nightly.subprocess, "run", warn)
+    backup_nightly.dump(tmp_path / "rcj-daily-20270301T020000.000000Z.dump")
+    assert capsys.readouterr().err == "pg_dump: warning: x\n"
 
 
 def test_offsite_failure_preserves_private_local_dump(tmp_path, postgres_dump, monkeypatch):
-    def write(args, *, check, env, stdout):
+    def write(args, *, check, env, stdout, stderr):
         assert check and args[-1] == "test_db"
         assert env["PGPASSWORD"] == "test_password" and "test_password" not in args
         assert env["PGSSLMODE"] == "require"
         stdout.write(b"dump")
+        return subprocess.CompletedProcess(args, 0, stderr=b"")
 
     monkeypatch.setattr(backup_nightly.subprocess, "run", write)
     monkeypatch.setenv("BACKUP_S3_BUCKET", "backups")
@@ -135,6 +188,9 @@ def test_offsite_failure_preserves_private_local_dump(tmp_path, postgres_dump, m
     assert path.stat().st_mode & 0o077 == 0
     postgres_dump.client.assert_called_once_with("s3", endpoint_url="https://s3.example.test")
     store.upload_file.assert_called_once_with(str(path), "backups", path.name)
+    run = BackupRun.objects.get()
+    assert (run.status, run.file_name, run.uploaded) == ("failed", path.name, False)
+    assert run.error.startswith(f"Saved {path.name}, but the upload to backups failed.")
 
 
 def test_a_media_snapshot_shares_unchanged_files_with_the_one_before(tmp_path):
@@ -157,6 +213,25 @@ def test_a_media_snapshot_shares_unchanged_files_with_the_one_before(tmp_path):
     assert (second / "changed.png").read_bytes() == b"newer"
     assert (second / "badges/1/added.png").read_bytes() == b"added"
     assert not (first / "badges/1/added.png").exists()
+
+
+def test_a_media_snapshot_copies_what_a_backup_beside_it_rotated_away(tmp_path, monkeypatch):
+    media = tmp_path / "media"
+    media.mkdir()
+    (media / "kept.png").write_bytes(b"kept")
+    first = tmp_path / "rcj-live-20270301T100000.000000Z.media"
+    backup_nightly.snapshot_media(media, first)
+    unchanged = backup_nightly._unchanged
+
+    def rotated_after_the_check(old, stat):
+        found = unchanged(old, stat)
+        shutil.rmtree(first)  # the other run's rotation, between the check and the link
+        return found
+
+    monkeypatch.setattr(backup_nightly, "_unchanged", rotated_after_the_check)
+    second = tmp_path / "rcj-manual-20270301T110000.000000Z.media"
+    backup_nightly.snapshot_media(media, second)
+    assert (second / "kept.png").read_bytes() == b"kept"
 
 
 def test_a_media_snapshot_expires_with_its_dump(tmp_path, postgres_dump, monkeypatch, settings):
@@ -275,6 +350,17 @@ def test_offsite_media_uses_same_crypt_remote_and_separate_history(copy_backups)
     assert re.fullmatch(
         r"sync uploads private:media --backup-dir private:media-versions/\d{8}T\d{6}Z", media
     )
+
+
+@pytest.mark.parametrize("kind", ["daily", "hourly", "live", "manual"])
+def test_offsite_copies_every_kind_of_dump(copy_backups, kind):
+    name = f"rcj-{kind}-20270303T150000.000000Z.dump"
+    result = copy_backups(recent=name)
+    assert result.returncode == 0, result.stderr
+    # rclone's filter: one brace group of kinds, then a glob; check the dump falls inside it.
+    pattern = re.search(r"--include /(\S+)", result.stdout.splitlines()[0])[1]
+    prefix, kinds, rest = re.fullmatch(r"(.*)\{(.*)\}(.*)", pattern).groups()
+    assert any(fnmatch.fnmatchcase(name, prefix + k + rest) for k in kinds.split(","))
 
 
 def test_offsite_rejects_plain_remote_before_either_transfer(copy_backups):

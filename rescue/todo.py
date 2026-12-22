@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from django.db.models import Count, Min, Q
 from django.urls import reverse
@@ -25,6 +25,7 @@ from rescue.models import (
     RescueRound,
     RescueRun,
 )
+from rescue.team_notes import pending_reviews
 
 
 @dataclass
@@ -42,6 +43,7 @@ class RescueData:
     finished_maps: set[int]  # stage ids with a finished map
     ranking_configs: set[int]  # stage ids with ranking settings
     runs: dict[int, RunStats]
+    note_reviews: list = field(default_factory=list)  # runs whose comment awaits review
 
 
 def load(ctx: TodoContext) -> RescueData:
@@ -87,6 +89,13 @@ def load(ctx: TodoContext) -> RescueData:
             )
         ),
         runs=runs,
+        note_reviews=(
+            pending_reviews(ctx.tournament)
+            if ctx.setup
+            and not ctx.tournament.is_archived
+            and (ctx.staff is None or Cap.RESULTS_CORRECT in ctx.staff.caps(sport="rescue"))
+            else []
+        ),
     )
 
 
@@ -216,6 +225,27 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
                 done=False,
                 ready=ready,
             )
+        )
+    for run in data.note_reviews:
+        if run.stage.league_id != league.pk:
+            continue
+        add(
+            key=f"league:{league.pk}:run_note:{run.pk}",
+            stage=run.stage,
+            phase=PHASE_STAGES,
+            step="run_note",
+            title=f"Review the note on run {run.reference}",
+            hint=f"{run.team.name}. Decide what the next judges should see.",
+            url=reverse(
+                "rescue:stage_run_note_review",
+                kwargs={**league_kw, "pk": run.stage_id, "run_pk": run.pk},
+            ),
+            cap=Cap.RESULTS_CORRECT,
+            required=True,
+            requires_confirmation=True,
+            during_event=True,
+            due=run.next_start,
+            done=False,
         )
     return out
 

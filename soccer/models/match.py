@@ -125,6 +125,9 @@ class Match(models.Model):
     )
 
     comment = models.TextField(blank=True, default="")
+    # Which teams the comment is about: the committee's review starts their note from it (#141).
+    comment_about_home = models.BooleanField(default=False)
+    comment_about_away = models.BooleanField(default=False)
     home_confirmed = models.BooleanField(
         default=False,
         help_text="Home team agreed with the submitted result (referee app).",

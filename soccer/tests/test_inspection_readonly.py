@@ -26,6 +26,7 @@ from inspection.tests.factories import (
 from soccer.inspection_gate import KIND
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory
+from tests.audit_guard import unlogged_writes
 from tests.helpers import give_permission, pick_rows, picked
 
 pytestmark = pytest.mark.django_db
@@ -96,7 +97,10 @@ def test_a_new_inspection_opens_empty_and_replaces_the_record(inspector, team, p
     page = html(inspector.get(robot_url(team, new=1)))
     assert 'id="insp-form"' in page
     form = page.split('id="insp-form"')[1].split("</form>")[0]
-    assert "Tape the handle" not in form and "1490" not in form and 'value="12"' not in form
+    assert "Tape the handle" not in form and "1490" not in form
+    # The voltage field's own input: a bare 'value="12"' also matches a pk, as of the point.
+    voltage = re.search(r'<input[^>]*name="crit_voltage_v"[^>]*>', form)
+    assert voltage and 'value="12"' not in voltage[0]
     assert 'name="result"' in page and not re.search(
         r'value="[^"]+"[^>]* checked', form
     )  # the result pick list sits in the bar
@@ -135,6 +139,28 @@ def test_a_new_inspection_for_the_same_match(inspector, team, stage):
     assert 'id="insp-form"' in fresh and f'name="occasion" value="{key}"' in fresh
     assert inspector.post(robot_url(team), {**body, "result": "fail"}).status_code == 302
     assert Inspection.objects.get(occasion=key).result == "fail"
+
+
+# clause: IN-092
+def test_a_condition_replaced_on_a_later_day_keeps_its_own_date(inspector, team, stage):
+    match = _every_game_match(team, stage)
+    body = {**CONDITIONAL_BODY, "occasion": KIND.key(match)}
+    assert inspector.post(robot_url(team), body).status_code == 302
+    record = Inspection.objects.get()
+    condition = record.conditions.get()
+    # Recorded the day before; the same match's record is saved again today.
+    yesterday = record.inspection_date - dt.timedelta(days=1)
+    with unlogged_writes("test data: the record and its condition are moved to yesterday"):
+        Inspection.objects.filter(pk=record.pk).update(inspection_date=yesterday)
+        InspectionCondition.objects.filter(pk=condition.pk).update(
+            created_at=condition.created_at - dt.timedelta(days=1)
+        )
+    assert inspector.post(robot_url(team), {**body, "conditions": "Re-weigh"}).status_code == 302
+    page = html(inspector.get(robot_url(team)))
+    shown = re.search(
+        rf'data-past-condition="{condition.pk}"[^>]*><span class="muted">([^<]+)</span>', page
+    )
+    assert shown[1] == f"{yesterday.day} {yesterday:%b}"
 
 
 # clause: IN-04.ro-1

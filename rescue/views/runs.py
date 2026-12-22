@@ -16,10 +16,12 @@ from core.roles import Cap
 from core.web.nav import safe_next_url
 from inspection.gate_views import confirm_conditions_post
 from inspection.rules import block_message
+from inspection.team_notes import NoteReviewMixin
 from rescue.forms import RescueRunForm
 from rescue.inspection_gate import KIND
 from rescue.models import RescueRun
 from rescue.run_writes import lock_run
+from rescue.team_notes import is_reviewable, judge_notes
 from rescue.views.guards import (
     _require_rescue_stage,
     _require_run_stage,
@@ -135,6 +137,7 @@ class RescueRunEditView(CapabilityRequiredMixin, StageScopedMixin, View):
         return render(request, self.template_name, self._context(stage, run, form), status=400)
 
     def _context(self, stage, run, form):
+        caps = self.staff.caps(stage.league)
         return {
             "tournament": self.tournament,
             "league": stage.league,
@@ -142,7 +145,10 @@ class RescueRunEditView(CapabilityRequiredMixin, StageScopedMixin, View):
             "run": run,
             "form": form,
             "run_version": form["version"].value(),
-            **KIND.panel(run, self.staff.caps(stage.league), next_url=self.request.path),
+            "judge_notes": judge_notes(run),
+            "can_correct": Cap.RESULTS_CORRECT in caps,
+            "can_review_note": Cap.RESULTS_CORRECT in caps and is_reviewable(run),
+            **KIND.panel(run, caps, next_url=self.request.path),
         }
 
 
@@ -171,3 +177,60 @@ class RescueRunInspectionConfirmView(
                 },
             )
         )
+
+
+class RunNoteReviewView(
+    NoteReviewMixin, TournamentLockedPostMixin, CapabilityRequiredMixin, StageScopedMixin, View
+):
+    """The committee's review of a run comment for the team's next judges
+    (``inspection.team_notes``)."""
+
+    required_caps = Cap.RESULTS_CORRECT
+    kind = KIND
+    template_name = "rescue/run_note_review.html"
+    readers = "judges"
+
+    def get_occasion(self):
+        stage = _require_run_stage(_require_rescue_stage(self.stage))
+        return get_object_or_404(
+            RescueRun.objects.select_related("stage__league__tournament", "team", "field"),
+            pk=self.kwargs["run_pk"],
+            stage=stage,
+        )
+
+    def review_teams(self, run):
+        return (run.team,)
+
+    def is_reviewable(self, run):
+        return is_reviewable(run)
+
+    def marked_teams(self, run):
+        return {run.team_id}
+
+    def nothing_to_review(self, run):
+        messages.info(self.request, "There is no run comment to review for this run.")
+        return redirect(self.done_url(run))
+
+    def occasion_label(self, run):
+        return f"run {run.reference}"
+
+    def done_url(self, run):
+        return reverse(
+            "rescue:stage_run_edit",
+            kwargs={
+                "slug": self.tournament.slug,
+                "abbrev": run.stage.league.abbrev,
+                "pk": run.stage_id,
+                "run_pk": run.pk,
+            },
+        )
+
+    def review_context(self, run, **context):
+        return {
+            "tournament": self.tournament,
+            "league": run.stage.league,
+            "stage": run.stage,
+            "run": run,
+            "cancel_url": self.done_url(run),
+            **context,
+        }

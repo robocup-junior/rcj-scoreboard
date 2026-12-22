@@ -107,6 +107,7 @@ def test_invalid_body_is_422_and_leaves_match_untouched(submit, match):
         ({"away_goals": True}, "away_goals"),
         ({"version": "1.0"}, "version"),
         *(({"comment": bad}, "comment") for bad in (False, 0, [], {}, "a\x00b")),
+        *(({"comment_teams": bad}, "comment_teams") for bad in (1, "1", [True], ["1"], {})),
         *(
             ({field: bad}, field)
             for field in ("home_confirmed", "away_confirmed")
@@ -135,6 +136,14 @@ def test_non_object_json_body_is_422(client, minted):
 
 
 # -- happy path and replays --------------------------------------------------------
+
+
+def test_comment_marks_only_the_matchs_teams(submit, match):
+    other = TeamFactory(league=match.stage.league)
+    resp = submit(comment="Loose bumper", comment_teams=[match.away_team_id, other.pk])
+    assert resp.status_code == 200
+    match.refresh_from_db()
+    assert (match.comment_about_home, match.comment_about_away) == (False, True)
 
 
 def test_happy_path_completes_consumes_and_audits(submit, match, token, scorer):
@@ -225,6 +234,7 @@ def test_same_key_replay_returns_the_stored_response(submit, token, extra):
             {"home_confirmed": True, "away_confirmed": False},
         ),
         ({"actual_modules": _modules_report(OLD_MAC)}, {"actual_modules": _modules_report()}),
+        ({"comment": "Loose bumper"}, {"comment": "Loose bumper", "comment_teams": [1]}),
     ],
 )
 def test_same_key_different_payload_is_409_reuse(submit, first, second):
@@ -240,6 +250,9 @@ def test_same_key_different_payload_is_409_reuse(submit, first, second):
         (_legacy_request_hash(2, 1, ""), {}, True),
         (_legacy_request_hash(2, 1, ""), {"home_confirmed": True}, False),
         (_request_hash(2, 1, "", False, False), {"actual_modules": _modules_report()}, True),
+        (_request_hash(2, 1, "", False, False), {"comment_teams": []}, True),
+        (_request_hash(2, 1, "", False, False), {"comment_teams": [1]}, False),
+        (_legacy_request_hash(2, 1, ""), {"comment_teams": [1]}, False),
     ],
 )
 def test_historical_hash_shapes(submit, token, stored_hash, extra, replayed):
@@ -433,6 +446,16 @@ def test_own_committed_but_unrecorded_write_is_recovered(submit, match, token, s
     assert body["propagation_failed"] is True
     token.refresh_from_db()
     assert token.consumed_at is not None
+
+
+@pytest.mark.parametrize("marked, recovered", [("away", True), ("home", False)])
+def test_recovery_needs_the_saved_comment_marks(submit, match, token, scorer, marked, recovered):
+    _complete(match, scorer, comment="Loose bumper", comment_about_away=True)
+    team = match.away_team_id if marked == "away" else match.home_team_id
+    resp = submit(comment="Loose bumper", comment_teams=[team])
+    assert (resp.status_code == 200) is recovered
+    token.refresh_from_db()
+    assert (token.consumed_at is not None) is recovered
 
 
 def test_recovery_still_records_a_committed_result_after_archive(

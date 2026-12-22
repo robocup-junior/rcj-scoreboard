@@ -443,7 +443,7 @@ def test_a_preview_is_saved_once_a_second_post_of_the_same_save_writes_nothing(c
 def test_a_preview_made_before_the_runs_changed_is_refused(client):
     w = World(client)
     response = w.generate()
-    RescueRunFactory(stage=w.stage)  # someone adds a run in another tab
+    RescueRunFactory(stage=w.stage, field=w.fields[0])  # someone adds a run in another tab
     assert w.save(_items(response), plan_state=response.context["plan_state"]).status_code == 302
     assert RescueRun.objects.filter(stage=w.stage).count() == 1
 
