@@ -301,8 +301,7 @@
     if (setup) setup.textContent = 'Set up “' + q + '”…';
   }
   if (missing && locList) {
-    // The search box sits above the list, in the same drop-down.
-    locPick.addEventListener('input', (e) => { if (e.target.classList.contains('pl-search')) drawMissing(); });
+    locList.addEventListener('picklist:search', drawMissing);
     const setup = $('[data-loc-setup]', missing);
     if (setup) setup.addEventListener('click', () => {
       const url = new URL(missing.dataset.setupUrl, location.href);
