@@ -218,12 +218,11 @@ class NotifierStatus(models.Model):
             return "PUBLIC_BASE_URL is not set, so nothing is sent."
         return ""
 
-    def planning_failed(self, at=None) -> bool:
-        """The pass at ``at`` (default: the latest pass, ``last_pass_at``) hit a planner error
-        (not a normal "Stopped: ..." early stop)."""
+    def planning_failed(self, at) -> bool:
+        """The pass at ``at`` hit a planner error (not a normal "Stopped: ..." early stop)."""
         return (
             self.last_error_at is not None
-            and self.last_error_at == (at or self.last_pass_at)
+            and self.last_error_at == at
             and not self.last_error.startswith("Stopped:")
         )
 

@@ -59,6 +59,11 @@ class PassResult:
         return self.planner_error or stop
 
 
+def manual_batch() -> int:
+    """How many messages a Run now claims: what fits the web worker's time limit."""
+    return max(1, settings.MAIL_BATCH_SECONDS // settings.EMAIL_TIMEOUT)
+
+
 def run_pass(now=None, *, dry_run: bool = False, manual: bool = False) -> PassResult:
     from core.notifications import planner  # noqa: F401 (registers plan_all)
 
@@ -89,9 +94,8 @@ def run_pass(now=None, *, dry_run: bool = False, manual: bool = False) -> PassRe
         except Exception as exc:
             logger.exception("Notification planner %s failed", _name(p.plan))
             planner_error = f"{_name(p.plan)}: {exc}"
-    # A Run now happens inside a web request: claim only what fits the worker's time limit.
-    limit = max(1, settings.MAIL_BATCH_SECONDS // settings.EMAIL_TIMEOUT) if manual else None
-    result = drain(now, limit=limit)
+    # A Run now happens inside a web request; the scheduler sends the rest.
+    result = drain(now, limit=manual_batch() if manual else None)
     status = NotifierStatus.get()
     status.last_pass_at = timezone.now()
     status.last_pass_manual = manual

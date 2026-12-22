@@ -50,7 +50,7 @@ def test_while_sending_is_off_messages_wait_in_the_outbox_until_it_is_switched_o
     assert err.getvalue().count("sending is switched off") == 1  # Run now shows it once
     status = NotifierStatus.get()
     assert status.last_pass_at is not None  # the scheduler still reports that it runs
-    assert not status.planning_failed()
+    assert not status.planning_failed(status.last_pass_at)
 
     SiteSettings(mail_sending_enabled=True).save()
     call_command("send_due_notifications", stdout=StringIO(), stderr=StringIO())
@@ -237,30 +237,47 @@ def _healthy():
     )
 
 
+def test_a_clean_run_now_does_not_hide_a_failed_scheduler_pass():
+    now = timezone.now()
+    later = now + timedelta(seconds=30)
+    status = NotifierStatus(
+        scheduler_pass_at=now,
+        timed_work_at=now,
+        last_error="boom",
+        last_error_at=now,
+        last_pass_at=later,
+        last_pass_manual=True,
+    )
+    assert status.health_problem(later) == "The last pass failed: boom"
+
+
+@pytest.mark.parametrize(
+    ("error_age", "current"),
+    [(timedelta(0), "Stopped: sending is switched off"), (timedelta(minutes=1), "")],
+    ids=["from the latest pass", "resolved by a later clean pass"],
+)
+def test_only_the_latest_pass_s_problem_is_current(error_age, current):
+    now = timezone.now()
+    status = NotifierStatus(
+        last_pass_at=now,
+        last_error="Stopped: sending is switched off",
+        last_error_at=now - error_age,
+    )
+    assert status.current_problem() == current
+
+
 @pytest.mark.parametrize(
     ("change", "problem"),
     [
         ({}, ""),
         ({"scheduler_pass_at": None}, "send_due_notifications"),
         ({"timed_work_at": timedelta(minutes=16)}, "generate_regular_notifications"),
-        ({"last_error": "boom"}, "The last pass failed: boom"),
     ],
-    ids=[
-        "both loops ran",
-        "sending loop never ran",
-        "timed-work loop stalled",
-        "scheduler pass failed, then a clean Run now",
-    ],
+    ids=["both loops ran", "sending loop never ran", "timed-work loop stalled"],
 )
 def test_the_healthcheck_covers_both_loops_of_the_scheduler(change, problem):
     _healthy()
     for field, age in change.items():
-        if field == "last_error":  # the scheduler's pass failed; a later Run now was clean
-            at = NotifierStatus.get().scheduler_pass_at
-            NotifierStatus.objects.filter(pk=1).update(
-                last_error=age, last_error_at=at, last_pass_at=at + timedelta(seconds=30)
-            )
-            continue
         value = None if age is None else timezone.now() - age
         NotifierStatus.objects.filter(pk=1).update(**{field: value})
     err = StringIO()

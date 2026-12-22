@@ -20,6 +20,7 @@ from django.views.generic import TemplateView
 
 from core import sending_switch
 from core.models import NotifierStatus, OutboundEmail
+from core.notifications.passes import manual_batch
 from core.shorturl import SiteAdminRequiredMixin
 
 logger = logging.getLogger(__name__)
@@ -78,6 +79,7 @@ def manual_run_notice(status: NotifierStatus | None) -> str:
         else "the scheduler itself has not run yet"
     )
     return (
-        f"This manual run hides the \u201cscheduler has not run\u201d warning for {minutes} "
+        f"This manual run sends at most {manual_batch()} messages; the scheduler sends the rest. "
+        f"It hides the \u201cscheduler has not run\u201d warning for {minutes} "
         f"minute{'s' if minutes != 1 else ''}; {since}."
     )

@@ -41,9 +41,9 @@
         {% endif %}
       </p>
       {% include "notifications/_scheduler_own_runs.html" %}
-      {% if notifier.last_error %}
-        <p class="form-text">Last problem ({{ notifier.last_error_at|date:"j M Y, H:i T" }}): {{ notifier.last_error }}</p>
-      {% endif %}
+      {% with problem=notifier.current_problem %}{% if problem %}
+        <p class="form-text">Last problem ({{ notifier.last_error_at|date:"j M Y, H:i T" }}): {{ problem }}</p>
+      {% endif %}{% endwith %}
       <p id="sending-switch">
         {% if sending_on %}
           <span class="pill ok">Sending on</span>

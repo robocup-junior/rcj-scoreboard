@@ -685,10 +685,11 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   sign-in links, a message sent from the compose page, an enquiry reply and the volunteer
   mails sent by a button still go out at once (in test mode they are only marked sent).
 - **Sending messages page:** site admins find it in the sidebar (`/mail-sending/`). It shows
-  when the scheduler last ran, warns when that is more than `NOTIFIER_STALE_SECONDS` ago (3 minutes by default), shows the switch
-  and the queue, and "Run now" runs both commands once (each on its own, so one failing does
-  not stop the other). Run now runs inside the page request: a slow mail server can make it
-  take a while, so use it to check the scheduler, not as the way to send.
+  when the scheduler last ran, warns when that is more than `NOTIFIER_STALE_SECONDS` ago (3
+  minutes by default), shows the switch and the queue, and "Run now" runs both commands once
+  (each on its own, so one failing does not stop the other). Run now runs inside the page
+  request, so it sends at most `MAIL_BATCH_SECONDS / EMAIL_TIMEOUT` messages (9 by default)
+  and leaves the rest to the scheduler: use it to check the scheduler, not as the way to send.
 - **Going back:** roll forward (AGENTS.md § Migrations). The previous release ignores the
   column, so any revert, with or without dropping it, loses the switch: the old code sends
   whatever is queued as soon as anything calls `send_due_notifications`. Before deploying a
