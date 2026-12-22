@@ -1,0 +1,14 @@
+{# Everyone's layouts, in its filter bar: Table, Grid and (onsite_offered) On site. The switch keeps the filters and swaps the list in place (tab_swap.js, data-view-swap). #}
+<span class="btn-group" role="group" aria-label="Layout">
+  <a class="btn btn-sm {% if layout == 'table' %}btn-primary{% else %}btn-outline-secondary{% endif %}"
+     href="{{ request.path }}{% if layout_queries.table %}?{{ layout_queries.table }}{% endif %}"
+     data-view-swap{% if layout == 'table' %} aria-current="page"{% endif %}>Table</a>
+  <a class="btn btn-sm {% if layout == 'grid' %}btn-primary{% else %}btn-outline-secondary{% endif %}"
+     href="{{ request.path }}?{{ layout_queries.grid }}"
+     data-view-swap{% if layout == 'grid' %} aria-current="page"{% endif %}>Grid</a>
+  {% if onsite_offered %}
+  <a class="btn btn-sm {% if layout == 'onsite' %}btn-primary{% else %}btn-outline-secondary{% endif %}"
+     href="{{ request.path }}?{{ layout_queries.onsite }}"
+     data-view-swap{% if layout == 'onsite' %} aria-current="page"{% endif %}>On site</a>
+  {% endif %}
+</span>

@@ -1,5 +1,6 @@
-"""The changes the Settings tab of Volunteer applications posts: the decision rules and the
-groups, approvers or junior execs (organizers), and the draft reminder (anyone who manages
+"""The changes the Settings tab of Volunteer applications posts: the decision rules, the
+response times of the volunteer to-dos, the groups, approvers or junior execs, the privacy
+notice and the mail about its change (organizers), and the draft reminder (anyone who manages
 volunteers). Each change runs under the tournament lock and an archived tournament refuses it."""
 
 from django.contrib import messages
@@ -11,11 +12,14 @@ from django.views.generic import View
 
 from core.archive import TournamentArchived, lock_tournament
 from core.forms.application_rules import ApplicationRulesForm
+from core.forms.response_times import ResponseTimesForm
 from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, Side
 from core.people.approvers import may_join_group
+from core.people.consent import NOTICE_MAX, NOTICE_TOO_LONG, clean_text, save_notice
 from core.people.drafts import remind_drafts
+from core.people.notice_mail import mail_notice_change
 from core.roles import Cap
 from core.web.nav import safe_next_url
 
@@ -72,6 +76,60 @@ class ApplicationRulesView(_SettingsWrite):
         else:
             errors = [error for errs in form.errors.values() for error in errs]
             messages.error(request, " ".join(errors))
+
+
+class ResponseTimesView(_SettingsWrite):
+    """When the volunteer to-dos are due (``core.people.response_times``): per kind, the days
+    after what started the wait and a date."""
+
+    required_caps = Cap.TOURNAMENT_SETTINGS
+
+    def _apply(self, request, tournament):
+        form = ResponseTimesForm(request.POST, instance=tournament)
+        if form.is_valid():
+            form.save()
+            messages.success(request, "Saved the response times.")
+        else:
+            errors = [
+                f"{form.fields[name].label}: {error}"
+                for name, errs in form.errors.items()
+                for error in errs
+            ]
+            messages.error(request, " ".join(errors))
+
+
+class ApplicationNoticeView(_SettingsWrite):
+    """The tournament's own privacy notice (``core.people.consent``): the posted ``body`` becomes
+    its newest text. A blank one shows the site's notice again. Earlier texts are kept."""
+
+    required_caps = Cap.TOURNAMENT_SETTINGS
+
+    def _apply(self, request, tournament):
+        # Measured as it is stored: the browser counts a line break as one character (the
+        # field's maxlength) but sends two.
+        body = clean_text(request.POST.get("body") or "")
+        if len(body) > NOTICE_MAX:
+            messages.error(request, NOTICE_TOO_LONG)
+        elif not save_notice(tournament, body, by=request.user):
+            messages.info(request, "The privacy notice is unchanged.")
+        elif body:
+            messages.success(request, "Saved the privacy notice.")
+        else:
+            messages.success(request, "This tournament shows the site's privacy notice again.")
+
+
+class ApplicationNoticeMailView(_SettingsWrite):
+    """Send the mail about the changed privacy notice (``core.people.notice_mail``) to every
+    volunteer who confirmed an older text and has not had it for this one."""
+
+    required_caps = Cap.TOURNAMENT_SETTINGS
+
+    def _apply(self, request, tournament):
+        count = mail_notice_change(tournament, request.user)
+        messages.success(
+            request,
+            f"Queued {count} e-mail{'' if count == 1 else 's'} about the changed privacy notice.",
+        )
 
 
 class ApplicationGroupsView(_SettingsWrite):

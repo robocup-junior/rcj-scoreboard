@@ -180,6 +180,10 @@ class ActivityListView(_ActivityMixin, ListView):
             count_label=self._count_label(ctx["paginator"].count, flt),
             unindexed=unindexed_entries_exist(self.tournament),
             gameplay_only=flt.categories == ("gameplay",),
+            # Artwork file names link to their download for those who may download them.
+            artwork_tournament=(
+                self.tournament if Cap.TOURNAMENT_SETTINGS in self.staff.caps() else None
+            ),
         )
         return ctx
 

@@ -1,0 +1,4 @@
+{# The On site layout's actions, at the end of its filter bar: the layout switch, then the other On site pages. #}
+{% include "people/_layout_switch.html" %}
+{% if tournament.checkin_enabled %}<a class="btn btn-outline-secondary btn-sm" href="{% url 'tournament:onsite_points' slug=tournament.slug %}">Check-in points</a>{% endif %}
+{% if tournament.asks_dietary %}<a class="btn btn-outline-secondary btn-sm" href="{% url 'tournament:onsite_catering' slug=tournament.slug %}">Catering</a>{% endif %}

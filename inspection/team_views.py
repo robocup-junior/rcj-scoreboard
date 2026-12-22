@@ -96,11 +96,19 @@ def photo_context(photos, day=None) -> dict:
     return {"newest": newest, "older": photos[1:] if newest else photos, "count": len(photos)}
 
 
+# Upload order: a robot photo's number is its place in it (``slot_blocks``, ``numbered``).
+UPLOAD_ORDER = ("created_at", "pk")
+
+
 def slot_blocks(robot, slots, day=None):
     """The robot's photos by slot: one block per slot of ``slots`` (with ``missing`` set for a
     required slot that has no photo of ``day``) and the rest (the "Other photos", also the
-    photos of a slot the checklist no longer has)."""
-    photos = list(robot.photos.order_by("-created_at", "-pk"))
+    photos of a slot the checklist no longer has). Every photo carries its ``number``: its place
+    among the robot's photos in upload order, the first one 1 (as ``numbered`` gives it)."""
+    photos = list(robot.photos.order_by(*UPLOAD_ORDER))
+    for number, photo in enumerate(photos, start=1):
+        photo.number = number
+    photos.reverse()  # newest first
     keys = {slot["key"] for slot in slots}
     blocks = []
     for slot in slots:
@@ -113,6 +121,15 @@ def slot_blocks(robot, slots, day=None):
             }
         )
     return blocks, photo_context([p for p in photos if p.slot not in keys])
+
+
+def numbered(photos, robot):
+    """``photos`` (of ``robot``), each with its ``number`` as ``slot_blocks`` gives it."""
+    order = robot.photos.order_by(*UPLOAD_ORDER).values_list("pk", flat=True)
+    numbers = {pk: index for index, pk in enumerate(order, start=1)}
+    for photo in photos:
+        photo.number = numbers[photo.pk]
+    return photos
 
 
 class _TeamMixin(CapabilityRequiredMixin):
@@ -174,6 +191,31 @@ class _TeamMixin(CapabilityRequiredMixin):
     def plan(self):
         """What the league's checklists ask to be photographed."""
         return league_plan(self.league)
+
+    @cached_property
+    def point_list(self):
+        return points_for(self.league)
+
+    @cached_property
+    def standing_points(self):
+        """The league's points that are not "before each": a generic inspection is recorded at
+        one of them. Without any an inspection is only counted for an occasion."""
+        return [p for p in self.point_list if p.moment != InspectionPoint.Moment.BEFORE_EACH]
+
+    def recording_point(self, key, raw=None):
+        """The point an inspection is recorded at: for an occasion (``key``) the league's
+        "before each" point; else the standing point named by ``raw`` (its id), or the only one
+        the league has. ``None`` when ``raw`` names no standing point or none was chosen among
+        several."""
+        if key:
+            return next(
+                (p for p in self.point_list if p.moment == InspectionPoint.Moment.BEFORE_EACH),
+                None,
+            )
+        if raw:
+            pk = parse_pk(raw)
+            return next((p for p in self.standing_points if p.pk == pk), None)
+        return self.standing_points[0] if len(self.standing_points) == 1 else None
 
     def posted_robot(self) -> Robot:
         """The robot a POST is about: ``robot`` in the form, else in the URL."""
@@ -261,36 +303,11 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
         ]
 
     @cached_property
-    def point_list(self):
-        return points_for(self.league)
-
-    @cached_property
     def next_occasion(self):
         hooks = hooks_for(self.league.league_type)
         if hooks is None:
             return None
         return hooks.next_occasion(self.team, timezone.now())
-
-    @cached_property
-    def standing_points(self):
-        """The league's points that are not "before each": a generic inspection is recorded at
-        one of them. Without any an inspection is only counted for an occasion."""
-        return [p for p in self.point_list if p.moment != InspectionPoint.Moment.BEFORE_EACH]
-
-    def recording_point(self, key, raw=None):
-        """The point an inspection is recorded at: for an occasion (``key``) the league's
-        "before each" point; else the standing point named by ``raw`` (its id), or the only one
-        the league has. ``None`` when ``raw`` names no standing point or none was chosen among
-        several."""
-        if key:
-            return next(
-                (p for p in self.point_list if p.moment == InspectionPoint.Moment.BEFORE_EACH),
-                None,
-            )
-        if raw:
-            pk = parse_pk(raw)
-            return next((p for p in self.standing_points if p.pk == pk), None)
-        return self.standing_points[0] if len(self.standing_points) == 1 else None
 
     def point_missing(self, robot):
         """No point chosen for a standing inspection: a league with only "before each" points
@@ -432,6 +449,7 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
             robot=robot,
             words=self.robot_words(robot),
             entry=entry,
+            photos=numbered(list(inspection.photos.all()), robot),
             compare_choices=choices,
             back_url=team_url(self.tournament.slug, self.team, robot.number),
             record_url=team_url(
@@ -610,6 +628,17 @@ class PhotoUploadView(_TeamMixin, View):
     """Add a photo of a robot (``robot`` = its number) or, without one, of the team. ``fetch``
     callers get JSON, others a redirect back."""
 
+    def shown_label(self, slot, occasion, raw_point, recorded):
+        """The label the form showed for ``slot``. A point's or occasion's form lists its point's
+        checklist as it is now, and two checklists may label one key differently; a stale form
+        may still send a slot only the ``recorded`` plan (``plan_of``) asks for. ``post`` has
+        checked that one of the plans asks for ``slot``."""
+        point = self.recording_point(occasion, raw_point) if occasion or raw_point else None
+        shown = point.checklist.photo_slots if point else ()
+        return next(
+            s["label"] for s in (*shown, *recorded.slots, *self.plan.slots) if s["key"] == slot
+        )
+
     def fail(self, message, robot=None):
         if _wants_json(self.request):
             return JsonResponse({"ok": False, "error": message}, status=400)
@@ -644,7 +673,8 @@ class PhotoUploadView(_TeamMixin, View):
                 ).first()
             else:
                 recorded = inspections.filter(inspection_date=today).order_by("-pk").first()
-            asked = plan_of(recorded, self.plan).keys
+            asked_plan = plan_of(recorded, self.plan)
+            asked = asked_plan.keys
             is_other = photo.slot == Photo.SLOT_OTHER
             if not is_other and photo.slot not in asked and photo.slot not in self.plan.keys:
                 return self.fail("that photo is not asked for on this team's checklists.", robot)
@@ -654,12 +684,27 @@ class PhotoUploadView(_TeamMixin, View):
             photo.slot = Photo.SLOT_OTHER  # the team photo has no slots
             photo.team = self.team
         photo.thumbnail.save(form.thumbnail.name, form.thumbnail, save=False)
-        photo.save()
+        with transaction.atomic():
+            # Uploads for one robot take turns, so two at once never count the same number.
+            if robot is not None:
+                # no_key: an inspection saved for the robot meanwhile need not wait.
+                Robot.objects.select_for_update(no_key=True).filter(pk=robot.pk).first()
+            photo.save()
+            number = numbered([photo], robot)[0].number if robot is not None else None
+        if robot is None:
+            saved = "Team photo saved"
+        elif is_other:
+            saved = f"Photo {number} saved"
+        else:
+            label = self.shown_label(photo.slot, occasion, request.POST.get("point"), asked_plan)
+            # A committee may name a slot "Wiring photo": no "Wiring photo photo saved".
+            saved = f"{label} saved" if label.lower().endswith("photo") else f"{label} photo saved"
         reduced = (
             f" (a reduced copy: the original was over {ROBOT_PHOTO_MAX_BYTES // (1024 * 1024)} MB)"
             if request.POST.get("reduced")
             else ""
         )
+        message = f"{saved}{reduced}."
         if _wants_json(request):
             return JsonResponse(
                 {
@@ -672,10 +717,11 @@ class PhotoUploadView(_TeamMixin, View):
                         "inspection:photo_image", team_pk=self.team.pk, photo_pk=photo.pk
                     )
                     + "?variant=thumb",
-                    "reduced": bool(reduced),
+                    "number": number,
+                    "message": message,
                 }
             )
-        messages.success(request, f"{'Robot' if robot else 'Team'} photo saved{reduced}.")
+        messages.success(request, message)
         return self.redirect_to_team(robot)
 
 

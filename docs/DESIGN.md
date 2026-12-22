@@ -452,7 +452,7 @@ Every filtered list and every table behaves the same way:
 - **In place, no page reload.** `static/js/tab_swap.js` catches every filter form submit and
   every `data-filter-swap` link (chips, Clear filters), swaps the page region in and replaces
   the URL. Focus, caret and an open pick list stay. Filter JS ends in `form.requestSubmit()`,
-  never `form.submit()`. A layout switch (the Table/Grid links on Everyone) marks its links
+  never `form.submit()`. A layout switch (the Table/Grid links on Everyone and On site) marks its links
   `data-view-swap`: they fetch the same page in the other layout and swap only the
   `[data-swap-part]` element around the list, pushing the URL.
 - **The team-access table** (`documents/teams.html`) is the exception: it filters client-side with `static/js/team_access_filter.js`, because its rows are live forms a swapped page would lose. The count reads "x of y teams".

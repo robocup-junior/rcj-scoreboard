@@ -5,7 +5,7 @@ from rescue.rules.adapters import line, maze, simulation
 from rescue.rules.adapters.binds import inputs_by_binds
 from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory
 from rescue.tests.graph_builder import GraphBuilder
-from rescue.tests.line_map_helpers import line_doc
+from rescue.tests.line_map_helpers import DESIGNS, line_doc
 from rescue.tests.maze_map_editor_helpers import _maze_map_document
 from rescue.tests.views_helpers import _map_with_two_checkpoints
 
@@ -103,7 +103,7 @@ def test_a_line_entry_run_collapses_ramp_tiles_into_one_ramp():
 
 def test_a_tile_with_two_of_a_weighted_item_gives_two_rows_on_the_one_mark_and_a_gap_one():
     counted = {
-        "paths": {"west": "east", "east": "west"},
+        **DESIGNS["h"],
         "links": [
             {"input": "in_intersection", "count": 2},
             {"input": "in_gap", "count": 2},

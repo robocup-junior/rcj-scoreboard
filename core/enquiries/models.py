@@ -54,6 +54,13 @@ class Enquiry(models.Model):
     assignee = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
+    #: When the assignee was last set; a reply overdue since before it frees the enquiry
+    #: (``core.enquiries.overdue``).
+    assigned_at = models.DateTimeField(null=True, blank=True)
+    #: Who held it until the reply went overdue and the timed job unassigned them.
+    unassigned_from = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
     #: The asker wrote last: the staff have not answered yet.
     awaits_staff = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)

@@ -18,6 +18,7 @@ from core.archive_views import TournamentLockedPostMixin
 from core.calendar.public import page_context, public_data
 from core.calendar.ready_displays import public_choices
 from core.changelog.loader import latest_release
+from core.enquiries.retention import enquiries_to_delete
 from core.forms.schedule_template import ScheduleTemplateForm
 from core.forms.tournament import TournamentCreateForm, TournamentUpdateForm
 from core.mixins import (
@@ -27,13 +28,14 @@ from core.mixins import (
     archived_response,
 )
 from core.models import (
+    League,
     NotificationSettings,
     Team,
     Tournament,
     TournamentMembership,
     tournament_tz,
 )
-from core.notifications.archive import purge_for_archive as purge_notifications_for_archive
+from core.people import todo as volunteer_todo
 from core.people.applications import (
     WAITING,
     decidable_count,
@@ -46,6 +48,7 @@ from core.referees.schedule import (
     partition_assignments,
     published_assignments,
 )
+from core.retention_switch import deletes_data
 from core.roles import Cap
 from core.scopes import (
     can_create_tournaments,
@@ -56,9 +59,21 @@ from core.scopes import (
 from core.setup import setup_templates, wizard
 from core.setup.apply_template import apply_template
 from core.setup.copy_tournament import copy_setup
-from core.setup.todo import TodoContext, build_panel, tournament_todo
+from core.setup.todo import (
+    State,
+    TodoContext,
+    build_panel,
+    split_by_state,
+    tournament_todo,
+    visible_items,
+)
 from core.sports import SPORTS_BY_KEY
-from core.teams.contact_retention import archive_tournament, contacts_to_purge
+from core.teams.contact_retention import (
+    NOTHING_DELETED,
+    archive_tournament,
+    kept_data,
+    purge_kept_data,
+)
 from core.teams.contacts import linked_teams
 from core.views.application_panels import mark_rows
 from core.views.join import join_link_context
@@ -80,9 +95,34 @@ from core.web.landing import (
     tournament_status,
 )
 from core.web.nav import NextUrlMixin
+from core.web.picklists import league_filter_groups
+from core.web.saved_filters import (
+    FilterSpec,
+    filter_bar_context,
+    multi_cleaner,
+    resolve_filters,
+)
+from core.web.widgets import league_label
 
 #: How many upcoming calendar items the staff dashboard lists.
 NEXT_EVENTS = 5
+#: The League filter's row for the to-dos of the whole tournament.
+NO_LEAGUE = "none"
+
+
+def todo_filter_spec(leagues) -> FilterSpec:
+    """The dashboard's to-do filter, saved per user: ``?todo=`` (one of
+    ``core.people.todo.CATEGORIES``), ``?league=`` (ids of ``leagues``, or :data:`NO_LEAGUE`)
+    and ``?wide=off`` (the tournament-wide to-dos hidden)."""
+    return FilterSpec(
+        key="dashboard_todo",
+        fields={
+            "todo": lambda raw: raw if raw in dict(volunteer_todo.CATEGORIES) else None,
+            "league": multi_cleaner({NO_LEAGUE, *(str(league.pk) for league in leagues)}),
+            "wide": lambda raw: raw if raw == "off" else None,
+        },
+        multi=frozenset({"league"}),
+    )
 
 
 class HomeView(TemplateView):
@@ -193,7 +233,9 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             )
             if user.is_authenticated:
                 ctx["my_tasks"] = self._my_tasks()
-        ctx["todo_groups"] = self._todo_groups() if self.has_staff_role else []
+        ctx["todo_panel"], ctx["todo_filter"] = (
+            self._todo_panel() if self.has_staff_role else (None, None)
+        )
         if not public_view:
             manage = (
                 not self.tournament.is_archived
@@ -314,45 +356,96 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         ).exists()
         return tasks
 
-    def _todo_groups(self):
-        """Per league: what is left, what is done and what was dismissed (#386).
+    def _todo_panel(self):
+        """Every league's to-dos in one list: what is left, what is done and what was dismissed
+        (#386), each row tagged with the leagues it counts for; and its filter
+        (:func:`todo_filter_spec`, saved per user).
 
-        Leaves the dashboard only when every item of every league is done.
+        The League filter offers the leagues whose to-dos the viewer sees or which they hold a
+        capability in (OnStage has no to-dos of its own), and "No league" for the to-dos of the
+        whole tournament; ticking none means every league. A row of the whole tournament shows
+        while the "Show tournament-wide to-dos" switch is on ("No league" turns it on); a row of
+        leagues while no league is ticked or one of its leagues is. "All volunteer to-dos"
+        (``?todo=volunteers``) shows every volunteer to-do, whatever the League filter and the
+        switch say.
+
+        The list leaves the dashboard when every item is done and no filter is on.
         """
-        todo_ctx = TodoContext.load(self.tournament, staff=self.staff)
+        todo_ctx = TodoContext.load(self.tournament, staff=self.staff, user=self.request.user)
         started = todo_ctx.now >= todo_ctx.event_start
-        groups = []
-        for league, items in tournament_todo(
-            self.tournament, staff=self.staff, ctx=todo_ctx
-        ).items():
-            panel = build_panel(
-                items,
-                staff=self.staff,
-                now=todo_ctx.now,
-                started=started,
-                read_only=self.tournament.is_archived,
-            )
-            if not panel.empty:
-                label = league.name if league else "Whole tournament"
-                groups.append(
+        grouped = tournament_todo(self.tournament, staff=self.staff, ctx=todo_ctx)
+        items = [item for league_items in grouped.values() for item in league_items]
+        visible = visible_items(items, self.staff)
+        tagged = {pk for item in visible for pk in item.league_ids}
+        offered = [
+            league
+            for league in todo_ctx.leagues
+            if league.league_type != League.Type.ONSTAGE
+            and (league.pk in tagged or self.staff.caps(league))
+        ]
+        spec = todo_filter_spec(offered)
+        state = resolve_filters(self.request, self.tournament, spec)
+        ticked = set(state.values.get("league", []))
+        if NO_LEAGUE in ticked:  # "No league" shows the tournament's to-dos: the switch is on
+            state.values.pop("wide", None)
+            state.raw.pop("wide", None)
+        wide_on = "wide" not in state.values
+        only = state.values.get("todo", "")
+        if only:
+            items = [item for item in items if volunteer_todo.in_category(item, only)]
+        if (ticked or not wide_on) and only != volunteer_todo.ALL:
+            pks = {int(pk) for pk in ticked - {NO_LEAGUE}}
+            items = [
+                item
+                for item in items
+                if (wide_on if item.tournament_wide else not ticked or item.league_ids & pks)
+            ]
+        panel = build_panel(
+            items,
+            staff=self.staff,
+            now=todo_ctx.now,
+            started=started,
+            read_only=self.tournament.is_archived,
+        )
+        labels = dict(volunteer_todo.CATEGORIES)
+        todo_filter = {
+            "value": only,
+            "label": labels.get(only, ""),
+            "choices": [("", "All to-dos"), *volunteer_todo.CATEGORIES],
+            # The Show control, while the viewer has a volunteer to-do or it is on.
+            "categories": bool(only)
+            or any(volunteer_todo.is_volunteer_item(item) for item in visible),
+            "league_choices": [(NO_LEAGUE, "No league"), *league_filter_groups(offered)],
+            "league_selected": state.values.get("league", []),
+            "wide_on": wide_on,
+            # "All volunteer to-dos" passes over the League filter and the switch: say so.
+            "every_note": only == volunteer_todo.ALL and bool(ticked or not wide_on),
+        }
+        todo_filter |= filter_bar_context(
+            spec,
+            state,
+            shown=panel.open_count,
+            total=len(split_by_state(visible)[State.OPEN]),
+            noun="open to-do",
+            league_field="",
+            choices=(
+                (
+                    "league",
+                    "League",
                     {
-                        "key": league.abbrev if league else "tournament",
-                        "card_id": f"todo-{league.abbrev if league else 'tournament'}",
-                        # Open while something is needed from the viewer, folded otherwise.
-                        "collapsed": not panel.needed_count,
-                        "label": label,
-                        "abbrev": league.abbrev if league else "",
-                        "tournament_wide": league is None,
-                        "panel": panel,
-                    }
-                )
-        if all(group["panel"].all_done for group in groups):
-            return []
-        # A group with nothing open must not claim "Everything is done" while another has tasks.
-        total_open = sum(group["panel"].open_count for group in groups)
-        for group in groups:
-            group["others_open"] = total_open - group["panel"].open_count
-        return groups
+                        NO_LEAGUE: "No league",
+                        **{str(league.pk): league_label(league) for league in offered},
+                    },
+                ),
+                ("wide", "Whole tournament", {"off": "hidden"}),
+                ("todo", "Show", labels),
+            ),
+        )
+        if (panel.empty or panel.all_done) and not state.values:
+            return None, todo_filter
+        # The card is open while something is needed from the viewer or a filter is on.
+        todo_filter["collapsed"] = not panel.needed_count and not state.values
+        return panel, todo_filter
 
     def staff_notify_toggle(self):
         """The own schedule-email switch for a staff or volunteer account that can run team
@@ -600,7 +693,19 @@ class TournamentArchiveView(CapabilityRequiredMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["purge_count"] = contacts_to_purge(self.tournament).count()
+        ctx["deletes_data"] = deletes_data()
+        ctx["kept"] = kept = kept_data(self.tournament)
+        ctx["purge_count"] = kept.contacts
+        ctx["blank_count"] = kept.people
+        ctx["draft_count"] = kept.drafts
+        ctx["proof_count"] = kept.proofs
+        if ctx["deletes_data"] and kept.enquiries:
+            ctx["archive_enquiries"] = enquiries = list(
+                enquiries_to_delete(self.tournament)
+                .annotate(message_count=Count("messages"))
+                .order_by("-last_message_at", "-id")
+            )
+            ctx["waiting_count"] = sum(e.awaits_staff and not e.is_done for e in enquiries)
         return ctx
 
     def post(self, request, *args, **kwargs):
@@ -608,16 +713,36 @@ class TournamentArchiveView(CapabilityRequiredMixin, TemplateView):
         if target is None:
             return HttpResponseBadRequest("Missing archive direction.")
         with transaction.atomic():
-            tournament, purged = archive_tournament(
-                self.tournament.pk, actor=request.user, archived=target
-            )
-            if target and tournament.archive_changed:
-                purge_notifications_for_archive(tournament)
-        if target:
-            message = "Tournament archived; it is now read-only."
-            if purged:
-                message += f" Deleted the Discord handles and phone numbers of {purged} contacts."
-        else:
+            _, purged = archive_tournament(self.tournament.pk, actor=request.user, archived=target)
+        if not target:
             message = "Tournament unarchived; editing is enabled again."
+        elif purged is None:
+            message = f"Tournament archived; it is now read-only. {NOTHING_DELETED}"
+        else:
+            message = f"Tournament archived; it is now read-only. {purged.summary()}".rstrip()
         messages.success(request, message)
         return redirect(self.url("tournament:dashboard"))
+
+
+class TournamentArchiveDeleteKeptView(CapabilityRequiredMixin, View):
+    """POST "Delete kept data": delete what an archive kept while the site switch
+    ``archive_deletes_data`` was off (#692). Writes nothing while it is off or the tournament
+    is live."""
+
+    required_caps = Cap.TOURNAMENT_SETTINGS
+    allow_when_archived = True  # it exists for archived tournaments only
+
+    def post(self, request, *args, **kwargs):
+        with transaction.atomic():
+            tournament = lock_tournament(self.tournament.pk, refuse_archived=False)
+            if not tournament.is_archived:
+                messages.error(
+                    request,
+                    "Only an archived tournament has kept data to delete; archiving this one "
+                    "deletes it.",
+                )
+            elif (purged := purge_kept_data(tournament, request.user)) is None:
+                messages.error(request, NOTHING_DELETED)
+            else:
+                messages.success(request, purged.summary() or "Nothing was left to delete.")
+        return redirect(self.url("tournament:archive"))

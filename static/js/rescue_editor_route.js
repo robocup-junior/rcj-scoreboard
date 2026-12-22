@@ -151,17 +151,11 @@
     return design.role === "end";
   }
 
-  // A design with the edge points and routes the walk reads: a picture's are the middles of the sides
-  // its `paths` use; a drawing's come from the server with the design (it analyses the shapes).
+  // A design with the edge points and routes the walk reads: they come from the server with the
+  // design (it analyses the shapes); a design without them (a blank tile) has none.
   function normalized(design) {
     if (design.routes && design.edges) return design;
-    const paths = design.paths || {};
-    const sides = new Set();
-    Object.keys(paths).forEach((a) => { sides.add(a); sides.add(paths[a]); });
-    return Object.assign({}, design, {
-      edges: design.edges || Array.from(sides).map((side) => point(side, 150)).sort(byPoint),
-      routes: design.routes || Object.keys(paths).map((a) => ({ enter: point(a, 150), exit: point(paths[a], 150) })),
-    });
+    return Object.assign({}, design, { edges: design.edges || [], routes: design.routes || [] });
   }
 
   // The tiles of one map by place, with what the walk asks of them.

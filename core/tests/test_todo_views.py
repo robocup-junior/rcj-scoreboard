@@ -1,12 +1,16 @@
 """The to-do panels, the dashboard list and dismiss / undo (#386)."""
 
+from types import SimpleNamespace
+
 import pytest
 from django.urls import reverse
 
 from core.models import TodoDismissal
+from core.people.todo import ALL
 from core.scopes import StaffSnapshot
 from core.setup.todo import TodoContext
 from core.tests.factories import LeagueFactory
+from core.views.tournament import NO_LEAGUE
 
 pytestmark = pytest.mark.django_db
 
@@ -200,7 +204,8 @@ def test_a_committee_sees_dismiss_buttons_only_where_it_may_act(client_for, socc
     assert "/todo/dismiss/" in soccer_body
     # Rescue items are not its business: no row, and no link the pages would refuse.
     dash = client.get(_dashboard(soccer.tournament)).content.decode()
-    assert 'data-todo-league="RL"' not in dash
+    assert 'title="Soccer">SO</span>' in dash
+    assert 'title="Line">RL</span>' not in dash
 
 
 def test_dismissals_are_logged(host_client, soccer):
@@ -213,8 +218,8 @@ def test_dismissals_are_logged(host_client, soccer):
 # --- the dashboard ---------------------------------------------------------------------------
 
 
-def test_dashboard_groups_by_league(host_client, public_tournament):
-    one = LeagueFactory(
+def test_dashboard_lists_every_league_in_one_card_with_tags(host_client, public_tournament):
+    LeagueFactory(
         tournament=public_tournament, abbrev="S1", name="First", league_type="soccer", order=1
     )
     LeagueFactory(
@@ -222,12 +227,16 @@ def test_dashboard_groups_by_league(host_client, public_tournament):
     )
     body = host_client.get(_dashboard(public_tournament)).content.decode()
     assert 'id="todo-dashboard"' in body
-    positions = [body.index(f'data-todo-league="{key}"') for key in ("tournament", "S1", "RL")]
-    assert positions == sorted(positions)
-    assert "Whole tournament" in body
-    assert 'data-todo-league="S1"' in body and 'data-todo-league="RL"' in body
-    assert "aria-expanded" in body
-    assert one.name in body
+    assert body.count('<details class="panel card-block" id="todo-all"') == 1
+    tags = [
+        '<span class="pill todo-league-tag">Whole tournament</span>',
+        '<span class="pill accent todo-league-tag" title="First">S1</span>',
+        '<span class="pill accent todo-league-tag" title="Line">RL</span>',
+    ]
+    positions = [body.index(tag) for tag in tags]
+    assert positions == sorted(positions)  # shared items first, then each league in order
+    assert "Open league" not in body and "data-todo-league" not in body
+    assert 'name="league"' in body and 'name="wide"' in body
 
 
 @pytest.mark.parametrize("role", ["anon", "viewer", "referee", "soccer.inspector"])
@@ -294,10 +303,10 @@ def _items(ctx, league, done, n, prefix):
     ]
 
 
-def test_an_empty_tournament_wide_group_does_not_claim_everything_is_done(
+def test_finished_tournament_wide_tasks_fold_beside_open_league_tasks(
     host_client, public_tournament, monkeypatch
 ):
-    """U001: "Whole tournament, 0 open, Everything is done" while a league still has tasks."""
+    """One list: the done shared tasks go to its Done fold, the open count is the league's."""
     league = LeagueFactory(tournament=public_tournament, league_type="soccer", name="Soccer Vision")
     ctx = TodoContext.load(public_tournament, staff=StaffSnapshot(everything=True))
     groups = {
@@ -308,27 +317,9 @@ def test_an_empty_tournament_wide_group_does_not_claim_everything_is_done(
 
     monkeypatch.setattr(views, "tournament_todo", lambda *a, **k: groups)
     body = host_client.get(_dashboard(public_tournament)).content.decode()
-    assert "No tournament-wide tasks left" in body
     assert "Everything is done" not in body
-    assert "3 open" in body  # the league's count is unchanged
-    assert "0 open" in body
-
-
-def test_a_finished_league_beside_open_tournament_tasks_says_no_tasks_left_here(
-    host_client, public_tournament, monkeypatch
-):
-    league = LeagueFactory(tournament=public_tournament, league_type="soccer")
-    ctx = TodoContext.load(public_tournament, staff=StaffSnapshot(everything=True))
-    groups = {
-        None: _items(ctx, None, False, 1, "wide"),
-        league: _items(ctx, league, True, 2, "own"),
-    }
-    import core.views.tournament as views
-
-    monkeypatch.setattr(views, "tournament_todo", lambda *a, **k: groups)
-    body = host_client.get(_dashboard(public_tournament)).content.decode()
-    assert "No tasks left here" in body
-    assert "Everything is done" not in body
+    assert '<span class="pill mute">3 open</span>' in body
+    assert "Done (2)" in body
 
 
 def test_everything_is_done_only_when_nothing_is_open_anywhere(
@@ -343,7 +334,94 @@ def test_everything_is_done_only_when_nothing_is_open_anywhere(
     monkeypatch.setattr(views, "tournament_todo", lambda *a, **k: groups)
     body = host_client.get(_dashboard(public_tournament)).content.decode()
     assert "todo-dashboard" not in body
-    assert "No tournament-wide tasks left" not in body
+
+
+# --- the dashboard's League filter ----------------------------------------------------------------
+
+
+@pytest.fixture
+def filtered(host_client, public_tournament, monkeypatch):
+    """A dashboard with a shared to-do, one of S1, a volunteer one counting for RL and nothing
+    of the OnStage league; ``get(**query)`` -> ``(keys of the open rows, todo_filter, body)``."""
+    s1 = LeagueFactory(tournament=public_tournament, abbrev="S1", league_type="soccer", order=1)
+    rl = LeagueFactory(tournament=public_tournament, abbrev="RL", league_type="rescue", order=2)
+    onstage = LeagueFactory(
+        tournament=public_tournament, abbrev="OS", league_type="onstage", order=3
+    )
+    ctx = TodoContext.load(public_tournament, staff=StaffSnapshot(everything=True))
+    volunteer = ctx.item(
+        key=VOLUNTEER,
+        done=False,
+        league=None,
+        leagues=(rl,),
+        stage=None,
+        phase=0,
+        title="Application",
+        hint="",
+        url=None,
+        cap=None,
+        required=True,
+        due=None,
+    )
+    groups = {
+        None: [*_items(ctx, None, False, 1, "wide"), volunteer],
+        s1: _items(ctx, s1, False, 1, "own"),
+    }
+    import core.views.tournament as views
+
+    monkeypatch.setattr(views, "tournament_todo", lambda *a, **k: groups)
+
+    def get(**query):
+        response = host_client.get(_dashboard(public_tournament), query)
+        panel = response.context["todo_panel"]
+        keys = [row.item.key for _, _, rows in panel.groups for row in rows] if panel else []
+        return keys, response.context["todo_filter"], response.content.decode()
+
+    return SimpleNamespace(get=get, s1=s1, rl=rl, onstage=onstage)
+
+
+VOLUNTEER = "volunteers:applications:1"
+
+
+def test_the_league_filter_keeps_the_leagues_ticked_and_the_switch_the_shared_to_dos(filtered):
+    s1 = str(filtered.s1.pk)
+    keys, todo_filter, body = filtered.get(league=s1)
+    assert set(keys) == {"wide0", "own0"}
+    assert "2 of 3 open to-dos" in body
+    keys, _, _ = filtered.get(league=s1, wide="off")
+    assert keys == ["own0"]
+    keys, _, _ = filtered.get(league=str(filtered.rl.pk), wide="off")
+    assert keys == [VOLUNTEER]
+    keys, todo_filter, _ = filtered.get(wide="off")
+    assert set(keys) == {VOLUNTEER, "own0"}
+    assert not todo_filter["wide_on"]
+
+
+def test_no_league_turns_the_switch_back_on(filtered):
+    keys, todo_filter, body = filtered.get(league=NO_LEAGUE, wide="off")
+    assert keys == ["wide0"]
+    assert todo_filter["wide_on"]
+    assert 'name="wide" value="on" id="todo-wide" checked' in body
+
+
+def test_all_volunteer_to_dos_ignores_the_league_filter_and_says_so(filtered):
+    keys, todo_filter, body = filtered.get(league=str(filtered.s1.pk), wide="off", todo=ALL)
+    assert keys == [VOLUNTEER]
+    assert todo_filter["every_note"]
+    assert "data-todo-every" in body
+    _, todo_filter, body = filtered.get(league=str(filtered.s1.pk))
+    assert not todo_filter["every_note"] and "data-todo-every" not in body
+
+
+def test_the_league_filter_offers_no_onstage_league(filtered):
+    _, todo_filter, _ = filtered.get()
+    offered = {
+        str(value)
+        for choice in todo_filter["league_choices"]
+        for value, _ in (choice[1] if isinstance(choice[1], list) else [choice])
+    }
+    assert {str(filtered.s1.pk), str(filtered.rl.pk), NO_LEAGUE} <= offered
+    assert str(filtered.onstage.pk) not in offered
 
 
 # --- the Next button ---------------------------------------------------------------------------

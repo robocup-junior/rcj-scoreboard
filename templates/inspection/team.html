@@ -107,6 +107,7 @@
   {% endcard %}
 {% endfor %}
 </div>
+<script src="{% static 'js/camera.js' %}" defer></script>
 {% for src in scripts %}<script src="{% static src %}" defer></script>{% endfor %}
 <script src="{% static 'js/inspection_form.js' %}" defer></script>
 {% endblock %}

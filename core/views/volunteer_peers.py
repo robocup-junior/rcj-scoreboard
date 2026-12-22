@@ -113,6 +113,6 @@ class VolunteerPeerRolesView(_PeerRolesGate, View):
             take_role(holder, grants[key].role)
         if newly:
             roles = [permission_role(tournament, k) for k in newly]
-            notify_grant(person, tournament, roles)
+            notify_grant(holder, tournament, roles)  # to their account, linked to the volunteer
         message = f"Roles updated for {person.email}." if (added or removed) else ""
         return self._answer(request, message)

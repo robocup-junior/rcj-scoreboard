@@ -1,5 +1,6 @@
 """A volunteer's checklist (``/t/<slug>/volunteer/checklist/``): the state of each step as the
-application moves on, and the T-shirt step that the tournament's switch adds or removes."""
+application moves on, and the T-shirt step that the tournament's switch adds or removes. The
+privacy step is open in every row here; core/tests/test_consent_pages.py closes it."""
 
 import datetime
 from importlib import import_module
@@ -59,7 +60,7 @@ def test_each_step_shows_where_the_volunteer_stands(
     if applied is not None:
         make_applicant(tournament=public_tournament, user=volunteer, **applied)
     page = _checklist(client, public_tournament)
-    assert _states(page) == expected
+    assert _states(page) == {**expected, "privacy": "todo"}
     assert page.context["done"] == done
     html = page.content.decode()
     for key in expected:  # every step has its own way to ask
@@ -100,7 +101,7 @@ def test_a_tournament_without_t_shirts_has_no_t_shirt_step(client, volunteer, pu
     public_tournament.save(update_fields=["tshirts_enabled"])
     make_applicant(tournament=public_tournament, user=volunteer, status="approved")
     page = _checklist(client, public_tournament)
-    assert _states(page) == {"application": "done", "accepted": "done"}
+    assert _states(page) == {"application": "done", "privacy": "todo", "accepted": "done"}
     assert page.context["done"] == 2
     assert "T-shirt" not in page.content.decode()
 

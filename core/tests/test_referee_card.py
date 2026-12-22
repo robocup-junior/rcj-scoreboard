@@ -26,9 +26,9 @@ from core.tests.factories import (
     TeamFactory,
 )
 from core.tests.person_page_helpers import post_person_page
+from core.tests.volunteer_form_helpers import TICK, volunteer_url, wishes
 from core.tests.volunteer_form_helpers import clear_cache as clear_cache
 from core.tests.volunteer_form_helpers import volunteer as volunteer
-from core.tests.volunteer_form_helpers import volunteer_url, wishes
 from soccer.referees.conflicts import conflict_map
 from soccer.referees.experience import fill_level_if_blank, suggested_level
 from soccer.tests.factories import RefereeFactory
@@ -51,7 +51,13 @@ def setup(public_tournament):
 def _post(client, tournament, *roles, **extra):
     return client.post(
         volunteer_url(tournament),
-        {"first_name": "Grace", "last_name": "Hopper", **wishes(*roles), **extra},
+        {
+            "first_name": "Grace",
+            "last_name": "Hopper",
+            **TICK,
+            **wishes(*roles),
+            **extra,
+        },
     )
 
 
@@ -740,6 +746,7 @@ def test_the_form_is_one_card_per_section_in_order(client, volunteer, public_tou
         "referee-card",
         "availability",
         "anything-else",
+        "your-data",
     ]
     assert "Apply to volunteer" in html and "Send request" in html
 

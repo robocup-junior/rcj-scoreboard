@@ -6,8 +6,9 @@ first needed and edited on the mail templates page. A mail is an ``OutboundEmail
 outbox keeps the text that went out, to whom and when (:func:`volunteer_mail_log`). The body is
 cleaned like any staff-written HTML and every placeholder value is escaped, whoever typed it.
 
-:func:`send_now` sends a mail at once, from the request that caused it; :func:`queue` leaves it
-to the notifier (``send_due_notifications``).
+:func:`send_now` sends a mail at once, from the request that caused it (:func:`claim` and
+:func:`send_claimed` are its two halves); :func:`queue` leaves it to the notifier
+(``send_due_notifications``).
 
 This module sits below the people code: of it, it imports only
 :mod:`core.people.approval_models`.
@@ -44,6 +45,9 @@ VOLUNTEER_LOG_PURPOSES = (
     Purpose.ROLE_ASSIGNED,
     Purpose.REJECTED,
     Purpose.DRAFT_REMINDER,
+    Purpose.NOTICE_CHANGED,
+    Purpose.CVENT_REGISTERED,
+    Purpose.ACCOMMODATION_CONFIRMED,
 )
 #: A rejection notice nobody has sent yet.
 OPEN_NOTICES = (NoticeState.PENDING, NoticeState.SKIPPED)
@@ -105,13 +109,15 @@ def compose(
     role_names: str = "",
     page: str = VOLUNTEER_PAGE,
     waiting: str = "",
+    nights: str = "",
     dedupe_key: str | None = None,
 ) -> OutboundEmail:
     """An unsaved volunteer mail with its text filled in. ``${first_name}`` and ``${last_name}``
     are ``applicant``'s, empty for no applicant; ``${role_names}`` names the roles the mail is
     about, ``${my_page_url}`` is the address of ``page``, the reader's own page in the
-    tournament, and ``${waiting}`` is what the approval digest says waits. ``html`` is cleaned
-    here, so a caller may pass what a staff member typed."""
+    tournament, ``${waiting}`` is what the approval digest says waits and ``${nights}`` the
+    nights of a confirmed bed. ``html`` is cleaned here, so a caller may pass what a staff
+    member typed."""
     variables = {
         "first_name": getattr(applicant, "first_name", ""),
         "last_name": getattr(applicant, "last_name", ""),
@@ -120,10 +126,16 @@ def compose(
         "role_names": role_names,
         "my_page_url": page_url(tournament, page),
         "waiting": waiting,
+        "nights": nights,
     }
+    to_volunteer = purpose in VOLUNTEER_LOG_PURPOSES and (
+        getattr(getattr(applicant, "_meta", None), "label", "") == "core.Person"
+    )
     return OutboundEmail(
         tournament=tournament,
         to_email=to,
+        # The log's mail goes to the volunteer it is about; the approvers' mail does not.
+        person=applicant if to_volunteer else None,
         types=[OutboundEmail.Kind.VOLUNTEER, purpose],
         dedupe_key=dedupe_key,
         send_after=timezone.now(),
@@ -134,10 +146,17 @@ def compose(
 
 
 def volunteer_mail(
-    tournament, purpose, *, to: str, applicant=None, dedupe_key: str | None = None, **fill
+    tournament,
+    purpose,
+    *,
+    to: str,
+    applicant=None,
+    page: str = VOLUNTEER_PAGE,
+    dedupe_key: str | None = None,
+    **fill,
 ):
-    """An unsaved mail of the tournament's saved text for ``purpose``, greeting ``applicant``
-    (``fill``: the other values :func:`compose` fills in)."""
+    """An unsaved mail of the tournament's saved text for ``purpose``, greeting ``applicant``;
+    ``${my_page_url}`` links ``page`` (``fill``: the other values :func:`compose` fills in)."""
     text = ensure_volunteer_texts(tournament)[purpose]
     return compose(
         tournament,
@@ -146,6 +165,7 @@ def volunteer_mail(
         subject=text.subject,
         html=text.html_body,
         applicant=applicant,
+        page=page,
         dedupe_key=dedupe_key,
         **fill,
     )
@@ -153,20 +173,33 @@ def volunteer_mail(
 
 def send_now(row: OutboundEmail) -> bool:
     """Save ``row`` and send it at once, from the request that caused it. False when it has
-    nobody to go to or the send failed; a failed send leaves its error on the saved row. The row
-    is saved claimed, as the notifier claims what it sends, so a notifier pass during the send
-    leaves it alone; should this process die mid-send, the notifier sends it once the claim is
-    stale."""
+    nobody to go to or the send failed; a failed send leaves its error on the saved row."""
+    return claim(row) and send_claimed(row)
+
+
+def claim(row: OutboundEmail) -> bool:
+    """Save ``row`` claimed, as the notifier claims what it sends, for :func:`send_claimed`: a
+    notifier pass leaves it alone, and should this process die before the send ends, the
+    notifier sends it once the claim is stale. False, and nothing saved, when it has nobody to
+    go to. A caller may claim inside a transaction and send once it commits, so the row is
+    saved with what caused it and the send holds no lock."""
     if not row.to_email:
         return False
     row.status, row.claimed_at, row.attempts = OutboundEmail.Status.SENDING, timezone.now(), 1
     row.save()
     row.record_event("queued")
+    return True
+
+
+def send_claimed(row: OutboundEmail) -> bool:
+    """Send ``row``, saved by :func:`claim`. False when the send failed; its error stays on the
+    row."""
     send_outbound_email(row)
     if row.status != OutboundEmail.Status.SENT:
         return False
     row.sent_at = timezone.now()
-    row.save(update_fields=["sent_at"])
+    # An update, not a save: archiving may have deleted the row during the send.
+    OutboundEmail.objects.filter(pk=row.pk).update(sent_at=row.sent_at)
     return True
 
 
@@ -329,13 +362,32 @@ def send_rejection_notice(decision, subject: str, body: str, by) -> bool:
     return True
 
 
-def skip_rejection_notice(decision, by) -> bool:
+def skip_rejection_notice(decision, by, *, note: str = "", asked=None) -> bool:
     """Leave ``decision``'s rejection unsent, as the organizer chose; it stays in
-    :func:`open_rejection_notices` and can still be sent. False when it was not pending."""
-    skipped = _move_notice(decision, [NoticeState.PENDING], notice_state=NoticeState.SKIPPED)
+    :func:`open_rejection_notices` and can still be sent. ``note`` says why and ``asked`` is
+    the approver asked to look; the to-do shows both. Skipping a skipped notice again replaces
+    them. False when it was no longer open."""
+    skipped = _move_notice(
+        decision,
+        OPEN_NOTICES,
+        notice_state=NoticeState.SKIPPED,
+        skip_note=note,
+        skip_asked=asked,
+        skipped_by=by,
+    )
     if skipped:
         logger.info("Rejection notice for person %s skipped by user %s", decision.person_id, by.pk)
     return skipped
+
+
+def link_draft_reminders(person) -> None:
+    """Name ``person`` on the draft reminders their account got before they sent the application
+    (those went to the account, which no volunteer had yet), so archiving finds them by the link."""
+    volunteer_mail_log(person.tournament).filter(
+        types__has_tag=Purpose.DRAFT_REMINDER,
+        person__isnull=True,
+        to_email__iexact=address(person.user),
+    ).update(person=person)
 
 
 def volunteer_mail_log(tournament):

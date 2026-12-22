@@ -34,6 +34,21 @@ def test_a_recent_pass_shows_as_running(host_client):
     assert b"Running" in host_client.get(host_client.url).content
 
 
+@pytest.mark.sending_switch
+def test_a_host_sees_that_sending_is_switched_off_although_the_scheduler_runs(host_client):
+    from django.utils import timezone
+
+    from core.models import SiteSettings
+
+    NotifierStatus.objects.create(pk=1, last_pass_at=timezone.now())
+    off = host_client.get(host_client.url).content
+    assert b'id="sending-off"' in off and b"Running" not in off
+
+    SiteSettings(mail_sending_enabled=True).save()
+    on = host_client.get(host_client.url).content
+    assert b'id="sending-off"' not in on and b"Running" in on
+
+
 @override_settings(PUBLIC_BASE_URL="https://x.example.test")
 def test_enabling_records_who_and_is_audited(host_client):
     first = host_client.post(host_client.url, {**VALID, "enabled": "on"})

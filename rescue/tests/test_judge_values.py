@@ -21,7 +21,13 @@ from rescue.rules.models import RescueRuleSet
 from rescue.run_writes import InvalidJudgeLog
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from rescue.tests.graph_builder import GraphBuilder
-from rescue.tests.line_map_helpers import ZONE_MARKS, ZONE_ROWS, ZONE_WALLS, line_doc
+from rescue.tests.line_map_helpers import (
+    DESIGNS,
+    ZONE_MARKS,
+    ZONE_ROWS,
+    ZONE_WALLS,
+    line_doc,
+)
 from rescue.tests.maze_map_editor_helpers import maze_document
 from rescue.tests.views_helpers import _map_with_two_checkpoints, _run_stage
 
@@ -334,7 +340,7 @@ def line_definition(rng, entry):
         counts = (rng.choice([0, 0, 1]), rng.choice([0, 0, 1, 2]), rng.choice([0, 0, 1]))
         name = "s{}{}{}".format(*counts)  # a design is its counts
         designs[name] = {
-            "paths": {"west": "east", "east": "west"},
+            **DESIGNS["h"],
             "links": [
                 {"input": f"in_{kind}", "count": n}
                 for kind, n in zip(("gap", "intersection", "seesaw"), counts, strict=True)

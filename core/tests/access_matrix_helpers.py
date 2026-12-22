@@ -287,10 +287,11 @@ CALLERS = {
 # The world: one of everything a route can point at
 # ---------------------------------------------------------------------------
 
+#: A 1x1 red PNG that decodes: the badge sample draws the press kind's artwork.
 _PNG = (
     b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00"
-    b"\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\x9cc\xf8\xcf\xc0\x00\x00\x03\x01\x01\x00\xc9\xfe\x92"
-    b"\xef\x00\x00\x00\x00IEND\xaeB`\x82"
+    b"\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\x9cc\xf8\xcf\xc0\xf0\x1f\x00\x05\x00\x01\xff\x89\x99=\x1d"
+    b"\x00\x00\x00\x00IEND\xaeB`\x82"
 )
 
 
@@ -385,7 +386,10 @@ def _screens(tournament, leagues) -> dict:
 
 
 def build_world(public: bool) -> World:
-    tournament = TournamentFactory(is_public=public)
+    # On site on, so its desk, points and catering pages are linked and crawled.
+    tournament = TournamentFactory(
+        is_public=public, checkin_enabled=True, vouchers_enabled=True, asks_dietary=True
+    )
     JoinLink.create_for(tournament)  # for the root-mounted /join/<code>/ route
     so = LeagueFactory(tournament=tournament, abbrev="SO", league_type=League.Type.SOCCER)
     rl = LeagueFactory(tournament=tournament, abbrev="RL", league_type=League.Type.RESCUE)
@@ -511,7 +515,12 @@ def build_world(public: bool) -> World:
         event_category=add_category(tournament, "Jury walk"),
         field_type=add_field_type(tournament, "Jury arena"),
         contact_kind=add_kind(tournament, "Coach"),
-        badge_kind=BadgeKind.objects.create(tournament=tournament, key="press", name="Press"),
+        badge_kind=BadgeKind.objects.create(
+            tournament=tournament,
+            key="press",
+            name="Press",
+            artwork=ContentFile(_PNG, name="artwork.png"),
+        ),
         custom_badge=CustomBadge.objects.create(tournament=tournament, name="Robin", kind="press"),
         item=item,
         doc_type=doc_type,
@@ -655,6 +664,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
         "module_pk": world.module.pk,
         "photo_pk": world.photo.pk,
         "key": world.answer_image.access_key,
+        "file": world.badge_kind.artwork.name,
     }
     kwargs = {}
     for name in route.kwarg_names:
@@ -742,7 +752,7 @@ def route_class(route: Route) -> str:
     raise AssertionError(
         f"{route.label} ({view.__module__}.{view.__name__}) is not classified: give the view "
         "`required_caps` and pin it in CAPABILITIES, or list it in PUBLIC, EXCEPTIONS or TOKEN "
-        "in core/tests/access_matrix_declarations.py"
+        "in a part of core/tests/access_matrix_declarations/"
     )
 
 

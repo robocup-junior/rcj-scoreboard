@@ -157,6 +157,12 @@ class OutboundEmail(models.Model):
     team = models.ForeignKey(
         "core.Team", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
+    #: The volunteer a volunteer mail went to (``volunteer_texts.compose``), so archiving finds
+    #: it after the volunteer changed address (#692). Empty on other mail and on mail older
+    #: than the field that no single volunteer's address matched (migration 0016).
+    person = models.ForeignKey(
+        "core.Person", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
     #: Copies taken at send time (``stamp_from_teams``), kept when the team is deleted.
     #: ``sport`` is a ``League.Type`` value, empty when unknown or when a notification
     #: covers teams of several sports.
@@ -395,6 +401,9 @@ class MailTemplate(models.Model):
         PENDING_APPROVALS = "pending_approvals", "Pending approvals"
         NEW_COMMENT = "new_comment", "New comment"
         DRAFT_REMINDER = "draft_reminder", "Draft reminder"
+        NOTICE_CHANGED = "notice_changed", "Privacy notice changed"
+        CVENT_REGISTERED = "cvent_registered", "Registered in Cvent"
+        ACCOMMODATION_CONFIRMED = "accommodation_confirmed", "Accommodation confirmed"
 
     #: A *saved text* (glossary): the tournament's text for one purpose, which every send of
     #: that purpose opens in the editor prefilled. Blank for an ordinary template.
