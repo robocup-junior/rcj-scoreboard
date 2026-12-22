@@ -160,6 +160,7 @@ def test_a_graph_with_any_field_of_the_wrong_type_is_refused_or_read_without_rai
     assert seen > 100 and refused > 100
 
 
+@pytest.mark.sweep
 def test_the_editor_sweep_forges_more_than_100_graphs():
     """Together the editor shards post more than 100 forgeries, whatever SHARDS is, as the single
     test they replaced did."""
@@ -172,6 +173,9 @@ def test_the_editor_sweep_forges_more_than_100_graphs():
 SHARDS = 32
 
 
+# 500 s of the default run for one rule the single forged-editor test above and the pop-up test
+# below already check on a handful of forgeries: the exhaustive pass runs in the nightly sweeps.
+@pytest.mark.sweep
 @pytest.mark.parametrize("shard", range(SHARDS))
 def test_a_graph_with_any_field_of_the_wrong_type_never_500_in_the_editor(client, shard):
     """Each shard posts every SHARDS-th forgery, so the sweep spreads over the test workers."""

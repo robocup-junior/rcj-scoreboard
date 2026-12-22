@@ -36,7 +36,7 @@ _SWEEP_PREFIXES = (
     "test_choosers_are_picklists",
     "test_glossary_words",  # scans every source and renders ~25 pages; wording, not behaviour
 )
-_MIGRATION_FILE = re.compile(r"^test_migration_\d+_.*\.py$|_migration\.py$")
+_MIGRATION_FILE = re.compile(r"^test_migration_(?!audit).*\.py$|_migration\.py$")
 
 
 @pytest.hookimpl(tryfirst=True)  # mark before `-m` deselects
