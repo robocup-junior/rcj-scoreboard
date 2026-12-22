@@ -795,6 +795,9 @@ def wait_for(condition, timeout=30):
 
 TEST_X = {"test_x.py": "def test_x():\n    pass\n"}
 
+# Each script test below starts a nested pytest (2-3 s); they check the dev-side tool, not the app, so
+# only the happy path (records_a_base_that_predates_the_plugin) and the cheap refusals run per push.
+
 
 def test_script_records_a_base_that_predates_the_plugin(tmp_path):
     # The checkout has the plugin (in conftest.py), the base it records at does not: the
@@ -814,6 +817,7 @@ def test_script_records_a_base_that_predates_the_plugin(tmp_path):
     assert (done.stdout + done.stderr).count("impact: details in") == 1
 
 
+@pytest.mark.sweep
 def test_script_rejects_a_recording_that_pytest_failed(tmp_path):
     # The plugin writes the map even when the session ends in an error; pytest's exit status
     # tells the script not to keep it.
@@ -838,6 +842,7 @@ def test_script_refuses_to_record_without_postgres(tmp_path, env_file):
     assert not (tmp_path / "cache" / "maps" / f"{base}.json.gz").exists()
 
 
+@pytest.mark.sweep
 def test_script_takes_the_recording_database_from_the_checkout_s_env_file(tmp_path):
     repo, base, env = script_repo(tmp_path, TEST_X)
     (repo / ".env").write_text('DATABASE_URL="postgres://from-env-file/db"\n')
@@ -848,6 +853,7 @@ def test_script_takes_the_recording_database_from_the_checkout_s_env_file(tmp_pa
     assert done.returncode == 0, done.stderr[-800:]
 
 
+@pytest.mark.sweep
 def test_script_does_not_keep_a_map_where_most_tests_failed(tmp_path):
     # A broken set-up (every test erroring on the database) would make each later run select all.
     done, base = run_script(tmp_path, {"test_x.py": "def test_x():\n    assert False\n"})
@@ -856,6 +862,7 @@ def test_script_does_not_keep_a_map_where_most_tests_failed(tmp_path):
     assert not (tmp_path / "cache" / "maps" / f"{base}.json.gz").exists()
 
 
+@pytest.mark.sweep
 def test_script_records_with_its_own_tool_when_the_base_has_an_older_one(tmp_path):
     # The base registers its own plugin, which writes an older map version: recorded with that
     # copy, the map would be one the selection cannot read.
@@ -877,6 +884,7 @@ def test_script_records_with_its_own_tool_when_the_base_has_an_older_one(tmp_pat
     assert recorded.tests == ["test_x.py::test_x"]
 
 
+@pytest.mark.sweep
 def test_script_records_again_over_a_cached_map_it_cannot_use(tmp_path):
     repo, base, env = script_repo(tmp_path, TEST_X)
     cached = tmp_path / "cache" / "maps" / f"{base}.json.gz"
@@ -889,6 +897,7 @@ def test_script_records_again_over_a_cached_map_it_cannot_use(tmp_path):
     assert impact.ImpactMap.load(cached).tests == ["test_x.py::test_x"]
 
 
+@pytest.mark.sweep
 def test_script_runs_everything_when_the_new_recording_is_unusable_too(tmp_path):
     uv = (  # the recording writes a map no version can read; other uv calls run python
         'case "$*" in *--impact-record*)\n  for a; do case "$a" in --impact-map=*)\n'
@@ -911,6 +920,7 @@ HELD_UV = (  # a recording runs until the test releases it; other uv calls run p
 )
 
 
+@pytest.mark.sweep
 def test_script_waiting_for_the_lock_leaves_the_running_tool_files_alone(tmp_path):
     # Two checkouts share the cache: the second run must not swap the files the first imports.
     repo, base, env = script_repo(tmp_path, TEST_X, uv=HELD_UV)
@@ -941,6 +951,7 @@ def test_script_waiting_for_the_lock_leaves_the_running_tool_files_alone(tmp_pat
             run.wait(timeout=60)
 
 
+@pytest.mark.sweep
 def test_script_stopped_while_recording_removes_its_worktree(tmp_path):
     repo, base, env = script_repo(tmp_path, TEST_X, uv=HELD_UV)
     (tmp_path / "tmp").mkdir()
