@@ -15,7 +15,12 @@ from core.models import tournament_tz
 from core.tests.factories import TeamFactory
 from inspection import status
 from inspection.rules import day_clearances
-from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
+from inspection.tests.factories import (
+    InspectionFactory,
+    InspectionPointFactory,
+    LeagueInspectionFactory,
+    RobotFactory,
+)
 from soccer.inspection_gate import KIND
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory
@@ -119,3 +124,32 @@ def test_before_each_agrees_with_the_gate(tournament, stage, first_played, name)
         _record(robot, spec, day, matches)
     gate = KIND.clearances([asked], today=day)[(asked.pk, "home")]
     assert _hub(tournament, league, team) == _gate(gate)
+
+
+@pytest.mark.parametrize("name", ["pass for it", "cond for it", "older cond, then pass for it"])
+def test_a_chosen_match_left_from_yesterday_and_inspected_today_agrees(tournament, stage, name):
+    """The hub judges a chosen match on its own day, and counts its own record made later, as
+    the gate does (a match left over from yesterday, inspected today)."""
+    league, team, robot = _world(stage, "every_game")
+    day = NOW.astimezone(tournament_tz(tournament)).date()
+    match = MatchFactory(stage=stage, home_team=team, scheduled_start=NOW - DAY)
+    for spec in OCCASION_CASES[name]:
+        _record(robot, spec, day, {"A": match})
+    gate = KIND.clearances([match], today=day)[(match.pk, "home")]
+    rows = status.rows(tournament, [league], now=NOW, occasion_key=f"match:{match.pk}")
+    assert next(r for r in rows if r.team == team).status == _gate(gate)
+
+
+def test_a_chosen_match_record_made_later_replaces_an_open_conditional_at_every_point(
+    tournament, stage
+):
+    league, team, robot = _world(stage, "every_game")
+    morning = InspectionPointFactory(league=league, name="Morning", moment="daily")
+    day = NOW.astimezone(tournament_tz(tournament)).date()
+    match = MatchFactory(stage=stage, home_team=team, scheduled_start=NOW - DAY)
+    InspectionFactory(robot=robot, point=morning, inspection_date=day - DAY, result=COND)
+    _record(robot, (PASS, "today", "A"), day, {"A": match})
+    gate = KIND.clearances([match], today=day)[(match.pk, "home")]
+    rows = status.rows(tournament, [league], now=NOW, occasion_key=f"match:{match.pk}")
+    assert _gate(gate) == "ok"
+    assert {r.point.name: r.status for r in rows if r.team == team}[morning.name] == "ok"

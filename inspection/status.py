@@ -31,8 +31,8 @@ from inspection.rules import (
     NEED_TEXT,
     Need,
     attach_occasion_starts,
+    blocking_record,
     judge_point,
-    latest_counting,
     worst_status,
 )
 from inspection.service import robots_per_team
@@ -108,11 +108,12 @@ def point_status(point, history, day, occasion) -> str:
     """The status of ``point`` for a robot whose inspections (newest first, with
     ``occasion_start`` attached) are ``history``: ``inspection.rules.judge_point``, the gate's
     own rule. "Before each" asks for the team's next ``occasion``; with none to come, the
-    latest inspection counts as for "once". An open Conditional on the latest inspection that
-    counts blocks every point."""
+    latest inspection counts as for "once". An open Conditional on ``rules.blocking_record``
+    blocks every point."""
     key = occasion.key if occasion else ""
     start = occasion.starts_at if occasion else None
-    blocking = latest_counting(history, day, key, start)
+    recorded = next((i for i in history if i.occasion == key), None) if key else None
+    blocking = blocking_record(history, day, key, start, recorded)
     judged = judge_point(
         point, history, day, key, start, blocking=blocking, once_without_occasion=True
     )
@@ -173,7 +174,7 @@ def rows(
     today = now.astimezone(tz).date()
     day = day or today
     chosen = None
-    judged_on = day
+    judged_on = upto = day
     if occasion_key:
         hooks = hooks_of_key(occasion_key)
         chosen = hooks.occasion_teams(occasion_key) if hooks is not None else None
@@ -182,6 +183,8 @@ def rows(
         team_ids = set(chosen[1]) if team_ids is None else set(chosen[1]) & set(team_ids)
         start = chosen[0].starts_at
         judged_on = start.astimezone(tz).date() if start else today
+        # Its own record can be made after its day, up to today.
+        upto = max(judged_on, today)
     out = []
     for league in inspected_leagues(leagues):
         setup = LeagueInspection.objects.get(league=league)
@@ -199,7 +202,7 @@ def rows(
         robots = {(r.team_id, r.number): r for r in Robot.objects.filter(team__in=teams)}
         history = {}
         inspections = list(
-            Inspection.objects.filter(robot__team__in=teams, inspection_date__lte=judged_on)
+            Inspection.objects.filter(robot__team__in=teams, inspection_date__lte=upto)
             .select_related("point")
             .order_by("robot_id", "-inspection_date", "-pk")
         )
