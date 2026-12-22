@@ -74,7 +74,7 @@
               <th>Status</th>
               <th class="text-end">Took</th>
               <th class="text-end">Size</th>
-              <th>Offsite</th>
+              <th>S3 upload</th>
               <th>Started by</th>
               <th>Error</th>
             </tr>
@@ -87,7 +87,7 @@
                 <td data-label="Status"><span class="pill {% if run.status == 'ok' %}ok{% elif run.status == 'failed' %}danger{% else %}mute{% endif %}">{{ run.get_status_display }}</span></td>
                 <td class="mono text-end" data-label="Took">{% if run.duration %}{{ run.duration.total_seconds|floatformat:0 }} s{% endif %}</td>
                 <td class="mono text-end" data-label="Size">{% if run.size is not None %}{{ run.size|filesizeformat }}{% endif %}</td>
-                <td data-label="Offsite">{% if run.uploaded %}Uploaded{% elif run.status == "ok" %}<span class="muted">Local only</span>{% endif %}</td>
+                <td data-label="S3 upload">{% if run.uploaded %}Uploaded{% endif %}</td>
                 <td data-label="Started by">{% if run.started_by %}{{ run.started_by.get_full_name|default:run.started_by.email }}{% elif run.kind != "manual" %}<span class="muted">Schedule</span>{% endif %}</td>
                 <td class="small" data-label="Error" style="white-space: pre-wrap">{{ run.error }}</td>
               </tr>
