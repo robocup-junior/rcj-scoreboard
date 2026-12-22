@@ -164,11 +164,20 @@ def _settle(arr: list[dict], page: str, device: str) -> list[dict]:
     return out
 
 
+#: What the Run clock's content measures in the browser (the clock and its play button, ``Renderer.measureGroup``), snapped up
+#: to 8 px: the height of the clock in a default arrangement, the least the designer lets a clock be.
+CLOCK_HEIGHT = 128
+
+
 def _default_px(page: str, device: str) -> list[dict]:
-    return [
+    out = [
         {"ref": f"f:{ident}", **tiles.cell_rect(device, x, y, w, h)}
         for ident, x, y, w, h in ANCHORS[page][device]
     ]
+    for t in out:
+        if t["ref"] == CLOCK:
+            t["h"] = CLOCK_HEIGHT
+    return out
 
 
 def repair_review(layouts: dict) -> dict:
@@ -201,8 +210,8 @@ def repair_review(layouts: dict) -> dict:
 
 def repair_stretches(layouts: dict, stretches: bool) -> dict:
     """``layouts`` with the Stretches tile where a Line screen has it (``stretches``: the league type is Line) and nowhere else:
-    on the Scoring page of every device, directly below the clock (an 8 px gap) and as wide as the clock, keeping
-    its height (120 px at first). A tile in its way moves down, in reading order, as far as it must; one that
+    on the Scoring page of every device, directly below the clock (an 8 px gap, at the clock's left edge) and keeping
+    its own size (the clock's width and 120 px high at first; D144). A tile in its way moves down, in reading order, as far as it must; one that
     then leaves the screen finds free room, or goes from that arrangement (the Checks say it is not on every
     device). When a locked tile would leave the screen, the device gets the default arrangement. Works on a
     copy; idempotent."""
@@ -224,8 +233,8 @@ def repair_stretches(layouts: dict, stretches: bool) -> dict:
         if not stretches or clock is None:
             fixed[device] = kept
             continue
-        height = old["h"] if old else tiles.FIXED["sc_stretches"]["def"][1]
-        fixed[device] = _pin(kept, clock, height, device)
+        size = (old["w"], old["h"]) if old else (clock["w"], tiles.FIXED["sc_stretches"]["def"][1])
+        fixed[device] = _pin(kept, clock, size, device)
     return {**layouts, "scoring": fixed}
 
 
@@ -238,16 +247,16 @@ def _first_fit_px(placed: list[dict], w: int, h: int, width: int, height: int) -
     return None
 
 
-def _pin(kept: list[dict], clock: dict, height: int, device: str) -> list[dict]:
+def _pin(kept: list[dict], clock: dict, size: tuple[int, int], device: str) -> list[dict]:
     lim = tiles.FIXED["sc_stretches"]
+    screen_h, screen_w = tiles.HEIGHT[device], tiles.WIDTH[device]
     strip = {
         "ref": STRIP,
         "x": clock["x"],
         "y": clock["y"] + clock["h"] + GAP,
-        "w": min(max(clock["w"], lim["min"][0]), lim["max"][0]),
-        "h": min(max(height, lim["min"][1]), lim["max"][1]),
+        "w": min(max(size[0], lim["min"][0]), lim["max"][0], screen_w - clock["x"]),
+        "h": min(max(size[1], lim["min"][1]), lim["max"][1]),
     }
-    screen_h, screen_w = tiles.HEIGHT[device], tiles.WIDTH[device]
     # moved: the strip and every tile it pushed; placed: the tiles that stay where they are
     placed, moved = [clock], [strip]
     out = [clock, strip]
@@ -258,7 +267,7 @@ def _pin(kept: list[dict], clock: dict, height: int, device: str) -> list[dict]:
                 t["y"] = max(o["y"] + o["h"] + GAP for o in hit)
             if t["y"] + t["h"] > screen_h:
                 if str(t.get("ref")).startswith("f:"):
-                    return _default(device, strip["h"])
+                    return _default(device, (strip["w"], strip["h"]))
                 room = _first_fit_px([*out, *todo[i + 1 :]], t["w"], t["h"], screen_w, screen_h)
                 if room is None:
                     continue
@@ -270,7 +279,7 @@ def _pin(kept: list[dict], clock: dict, height: int, device: str) -> list[dict]:
     return out
 
 
-def _default(device: str, height: int) -> list[dict]:
+def _default(device: str, size: tuple[int, int]) -> list[dict]:
     base = _default_px("scoring", device)
     clock = next(t for t in base if t["ref"] == CLOCK)
-    return _pin(base, clock, height, device)
+    return _pin(base, clock, size, device)

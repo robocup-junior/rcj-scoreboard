@@ -4,14 +4,19 @@ map tile by its name and the Maze world."""
 import json
 import re
 
+from django.conf import settings
+from django.test import Client
 from playwright.sync_api import expect
 
+from core.models import TournamentMembership
 from rescue.constants import RESCUE_STAGE_TYPE_MAZE
 from rescue.models import RunPerson
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from rescue.tests.judge_views_helpers import judge_url
+from rescue.tests.line_map_helpers import DESIGNS, line_doc
 from rescue.tests.maze_map_editor_helpers import maze_document
-from rescue.tests.views_helpers import _run_stage
+from rescue.tests.rules_helpers import stage_url
+from rescue.tests.views_helpers import _map_with_two_checkpoints, _member, _run_stage
 
 #: What the judge has entered when a test starts: the checks done, the clock not started.
 FRESH = {
@@ -111,3 +116,43 @@ def no_advance(bundle):
         gone = {n["id"] for n in flow["nodes"] if n["type"] == "act" and n["do"] == "advance"}
         flow["nodes"] = [n for n in flow["nodes"] if n["id"] not in gone]
         flow["links"] = [x for x in flow["links"] if x["to"] not in gone]
+
+
+def open_designer(context, live_server, page, archived=False, second_map=False):
+    """A host in the judge screen designer of a Line stage with a map of three stretches (``second_map``:
+    two maps, a speed bump on the first), on the Scoring page with the preview drawn."""
+    stage = _run_stage()
+    if archived:
+        stage.league.tournament.is_archived = True
+        stage.league.tournament.save()
+    first = _map_with_two_checkpoints()
+    if second_map:  # a speed bump on it, so the preview has a scoring element to draw
+        first = line_doc(
+            ["t0* t1 t2 t3 t4", ". . . . .", ". . . . ."],
+            {
+                (1, 0): {"checkpoint": True},
+                (3, 0): {"speedbump": True},
+                (4, 0): {"checkpoint": True},
+            },
+            extra_designs={f"t{n}": DESIGNS["h"] for n in range(5)},
+        )
+        first = {**first, "name": "CMS Final", "finished": True}
+    RescueMapFactory(stage=stage, definition=first)
+    if second_map:  # one checkpoint fewer: two stretches instead of three
+        short = line_doc(
+            ["t0* t1 t2 t3 t4", ". . . . ."],
+            {(2, 0): {"checkpoint": True}},
+            extra_designs={f"t{n}": DESIGNS["h"] for n in range(5)},
+        )
+        RescueMapFactory(
+            stage=stage, name="Short", definition={**short, "name": "Short", "finished": True}
+        )
+    client = Client()
+    client.force_login(_member(stage.league.tournament, TournamentMembership.Role.HOST))
+    cookie = client.cookies[settings.SESSION_COOKIE_NAME].value
+    context.add_cookies(
+        [{"name": settings.SESSION_COOKIE_NAME, "value": cookie, "url": live_server.url}]
+    )
+    page.goto(stage_url("rescue:stage_judge_screen", stage))
+    expect(page.locator("#jd-preview .rj-tile").first).to_be_visible()
+    return page

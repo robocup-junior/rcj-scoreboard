@@ -23,12 +23,18 @@
   }
 
   function fitsChoice(data, kind, c) {
+    if (kind === "chip") return c.what === "type" || c.what === "ticks"; // screen.fits(None, ...): a map chip takes an element type or a map-entered input
     return (data.fits[kind] || []).indexOf(c.what) >= 0 && (c.what !== "type" || (c.kinds || []).indexOf(kind) >= 0);
   }
 
   // The links a block of `kind` is offered.
   function choicesFor(data, kind) {
     return data.choices.filter(function (c) { return fitsChoice(data, kind, c); });
+  }
+
+  function setChipLink(ctx, id, key) {
+    var chip = ctx.doc.chips.filter(function (c) { return c.id === id; })[0], c = ctx.data.choices.filter(function (x) { return x.key === key; })[0];
+    if (chip && (key === "" || (c && fitsChoice(ctx.data, "chip", c)))) chip.link = key === "" ? null : clone(c.link);
   }
 
   // Does `link` still suit a block of `kind`? (No link suits every kind.) A control of this draft the
@@ -198,7 +204,7 @@
   }
 
   D.BlockOps = {
-    block: block, group: group, groupOf: groupOf, linkKey: linkKey, choiceOf: choiceOf, choicesFor: choicesFor, fits: fits,
+    block: block, group: group, groupOf: groupOf, linkKey: linkKey, choiceOf: choiceOf, choicesFor: choicesFor, fits: fits, setChipLink: setChipLink,
     inferPer: inferPer, controlOf: controlOf, usedBy: usedBy, applyLink: applyLink, setLabel: setLabel, setKind: setKind,
     addBlock: addBlock, deleteBlock: deleteBlock, orphaned: orphaned, addGroup: addGroup, addMember: addMember,
     removeMember: removeMember, moveMember: moveMember, deleteGroup: deleteGroup, setHidden: setHidden, entriesOf: entriesOf,

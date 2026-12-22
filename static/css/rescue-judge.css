@@ -2,10 +2,11 @@
  * The Rescue judge screens (Start, Scoring, Review) and the designer's live preview of them, drawn by
  * static/js/judge/renderer.js. Judge sizing: 16 px text, targets of at least 44 px (40 px for a
  * secondary control marked rj-secondary), map tiles of at least 44 px. Colours come from the app's tokens (rcj-theme.css) except the filled orange #c24814
- * (5.0:1 with white). A page is tiles placed freely in px on a device screen (renderer.js); what depends on
+ * (5.0:1 with white). A page is tiles placed freely on a device screen (renderer.js); what depends on
  * the device (land, port, phone) keys on the grid's data-device, so the designer's device frames and a real
- * tablet or phone use the same rules. The judge's page draws that screen at its reference size and scales it
- * uniformly (transform), so sizes here are the reference sizes.
+ * tablet or phone use the same rules. The judge's page draws that screen as wide as the window (at most 1.25 times its
+ * reference width) with the tiles as proportions of it; what is inside a tile is normal CSS at its normal size, and a
+ * tile that needs more room than it has grows (renderer.js flowGrid), so nothing is scaled, clipped or covered.
  */
 
 .rj { font-size: 16px; line-height: 1.45; color: var(--ink); --rj-fill: #c24814; --rj-ring: var(--ink); }
@@ -17,9 +18,8 @@
 .rj p { margin: 0 0 6px; }
 .rj :is(button, a, input, textarea, select, [tabindex]):focus-visible { outline: 3px solid var(--rj-ring); outline-offset: 2px; }
 .rj-scr { min-width: 0; padding: 4px 0 24px; }
-/* the judge's screen: one box at the reference width, scaled by renderer.js (fitJudge), which sets the height of .rj-fit */
-.rj-fit { position: relative; }
-.rj-judge .rj-scr { position: absolute; top: 0; left: 0; padding: 14px var(--rj-screen-side) 16px; } /* out of flow: its unscaled width must not widen the page */
+/* the judge's screen: as wide as the window up to --rj-max-w (renderer.js: 1.25 times the reference width), centred; the signing section and Next: sign line up with it */
+:is(.rj-judge, .rj-try) .rj-scr { width: 100%; padding: 14px var(--rj-screen-side) 16px; max-width: var(--rj-max-w); margin-inline: auto; }
 /* one banner's height is kept above the tiles of the Scoring page, so the screen does not change size when a banner comes or goes */
 .rj-slot { height: 44px; margin-bottom: 8px; }
 .rj-slot > .rj-banner, .rj-slot > .rj-strip { height: 44px; margin: 0; padding-block: 0; line-height: 1.25; display: flex; align-items: center; }
@@ -75,8 +75,7 @@
 .rj-grid { position: relative; }
 .rj-tile { position: absolute; min-width: 0; display: flex; }
 .rj-tile-body { flex: 1; min-width: 0; min-height: 0; }
-.rj-tile-fixed > .rj-tile-body { overflow: auto; }
-.rj-tile-card > .rj-tile-body { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: var(--rj-tile-pad); display: flex; flex-direction: column; justify-content: safe center; overflow: auto; }
+.rj-tile-card > .rj-tile-body { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: var(--rj-tile-pad); display: flex; flex-direction: column; justify-content: safe center; }
 /* a group: the heading, then its blocks from the top left in a wrapping row, each at its natural size */
 .rj-tile-card > .rj-tile-body:has(> .rj-flow) { justify-content: flex-start; }
 .rj-flow { display: flex; flex-wrap: wrap; align-content: flex-start; align-items: flex-start; gap: 8px; }
@@ -107,7 +106,7 @@
 .rj-clock-row { display: flex; align-items: flex-end; gap: 12px 22px; flex-wrap: nowrap; }
 .rj-clock-state { min-height: 26px; margin-top: 4px; }
 /* the digits keep their width: tabular figures, room for mm:ss */
-.rj-time { font-family: 'Geist Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; font-size: 34px; font-weight: 600; line-height: 1.1; letter-spacing: -0.02em; min-width: 5ch; white-space: nowrap; }
+.rj-time { font-family: 'Geist Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; font-size: 34px; font-weight: 600; line-height: 1.3; letter-spacing: -0.02em; min-width: 5ch; white-space: nowrap; }
 .rj-actions { margin-top: 0; justify-content: center; height: 100%; }
 
 /* controls on a block tile */
@@ -115,7 +114,7 @@
 .rj-el:last-child { margin-bottom: 0; }
 .rj-label { font-weight: 600; margin-bottom: 4px; }
 .rj-stepper { display: flex; align-items: center; gap: 4px; }
-.rj-n { min-width: 40px; text-align: center; font-size: 24px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; font-family: 'Geist Mono', ui-monospace, monospace; }
+.rj-n { min-width: 40px; text-align: center; font-size: 24px; line-height: 1.2; font-weight: 700; font-variant-numeric: tabular-nums; font-family: 'Geist Mono', ui-monospace, monospace; }
 .rj-yn { display: flex; gap: 10px; }
 .rj-yn > .rj-btn { flex: 1; justify-content: flex-start; }
 .rj-yn > .rj-main:not(.rj-toggle) { justify-content: center; }
@@ -149,10 +148,13 @@
 /* the map */
 .rj-floors { display: flex; gap: 8px; margin-bottom: 8px; }
 .rj-floor.is-cur { background: var(--ink); border-color: var(--ink); color: #fff; }
-.rj-mapwrap { position: relative; }
+/* the map tile: the floor buttons, the map and the legend one under the other; the map is as wide as the tile (the tile is as tall as it needs, or grows) and is centred in the room the tile has */
+.rj-t-sc_map > .rj-tile-body { display: flex; flex-direction: column; }
+.rj-mapwrap { position: relative; flex: 1 1 auto; display: flex; flex-direction: column; justify-content: center; }
 .rj-mapscroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 8px; }
-/* as tall as its tile allows (--th is the tile's height), so the map and the buttons under it are in view together */
-.rj-map { position: relative; width: 100%; max-width: calc((var(--th, 100vh) - 100px) * var(--ar, 1.6)); margin: 0 auto; background: var(--surface); }
+.rj-map { position: relative; width: 100%; margin: 0 auto; background: var(--surface); }
+/* the edit view keeps the stored height, so the map is fitted into it: no taller than the tile less the frame of the map (8 px padding, 1 px border) and the floor buttons */
+.rj-design .rj-map { max-width: calc((var(--th, 9999px) - 18px - var(--rj-floors, 0px)) * var(--ar, 1.6)); }
 .rj-img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; image-rendering: auto; user-select: none; }
 .rj-maplines { position: absolute; inset: 0; pointer-events: none; background-image: linear-gradient(to right, var(--line) 1px, transparent 1px), linear-gradient(to bottom, var(--line) 1px, transparent 1px); background-size: calc(100% / var(--w)) calc(100% / var(--h)); }
 .rj-frame-tile { position: absolute; box-sizing: border-box; pointer-events: none; background: rgba(var(--accent-rgb), 0.12); border: 0 solid var(--rj-fill); }
@@ -245,11 +247,14 @@
 .rj-dev-land { width: calc(var(--rj-screen-land) + 2 * var(--rj-frame-pad)); }
 .rj-dev-port { width: calc(var(--rj-screen-port) + 2 * var(--rj-frame-pad)); }
 .rj-dev-phone { width: calc(var(--rj-screen-phone) + 2 * var(--rj-frame-pad)); border-radius: 34px; }
-/* a frame is one fixed size per device and page (--gh, the tile area's height, plus the head and padding); what the screen
-   holds beyond it (a banner above the tiles) scrolls inside it */
-.rj-dev .rj-scr { background: var(--bg); border-radius: 14px; padding: 14px var(--rj-screen-side) 16px; overflow: hidden; height: calc(var(--gh) + var(--rj-chrome)); }
-.rj-try .rj-scr { overflow-y: auto; }
-.rj-try .rj-tile-body { overflow: auto; }
+/* the edit view's frame is one fixed size per device and page (--gh, the tile area's height, plus the head and padding) */
+.rj-design .rj-dev .rj-scr { background: var(--bg); border-radius: 14px; padding: 14px var(--rj-screen-side) 16px; overflow: hidden; height: calc(var(--gh) + var(--rj-chrome)); }
+/* Try it: a window of its own size (renderer.js sets it inline) that never scrolls: what does not fit is cut off (the frame says so, data-overflow) */
+.rj-viewport { position: relative; display: flex; flex-direction: column; overflow: clip; background: var(--bg); border-radius: 14px; }
+.rj-viewport > * { flex-shrink: 0; }
+.rj-try .rj-zone-score { flex: 1 0 auto; }
+.rj-try .rj-zone-sign { display: none; }
+.rj-try .rj-mapscroll { overflow: hidden; }
 /* design: the bodies are inert (the designer's overlay takes the pointer) */
 .rj-design .rj-tile-body { pointer-events: none; overflow: hidden; user-select: none; }
 .rj-design .rj-tile-card > .rj-tile-body { justify-content: flex-start; }
@@ -275,15 +280,15 @@ span.rj-dot { display: inline-flex; align-items: center; justify-content: center
 .rj-ghost { opacity: 0.55; border: 1px dashed var(--line-2); border-radius: 8px; padding: 6px; }
 .rj-tilegroup { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
 
-/* review zones (D134): the scoring zone is one device screen with no scrolling and ends in Next: sign; the signing section is under its fold and is not a tile */
+/* review zones (D134): the scoring zone aims at one device screen and ends in Next: sign (taller tiles make the page scroll); the signing section is under its fold and is not a tile */
 .rj-zone-score { display: flex; flex-direction: column; outline: none; }
-.rj-judge .rj-zone-score { min-height: calc(100dvh - var(--rj-top)); } /* --rj-top is measured by settle(); until it is, the zone is as tall as its content */
+.rj-judge .rj-zone-score { min-height: calc(100dvh - var(--rj-top)); } /* --rj-top is measured by fillZone(); until it is, the zone is as tall as its content */
 .rj .rj-zone-score:focus-visible { outline: none; }
-.rj-page-review .rj-tile-body { overflow: auto; }
 .rj-next { position: sticky; bottom: 0; z-index: 15; margin-top: auto; padding: 8px 0; display: flex; justify-content: flex-end; background: linear-gradient(to bottom, transparent, var(--bg) 30%); }
+:is(.rj-judge, .rj-try) .rj-next { padding-inline: max(var(--rj-screen-side), calc((100% - var(--rj-max-w)) / 2 + var(--rj-screen-side))); }
 .rj-next .rj-btn { min-width: 220px; }
 .rj-zone-sign { padding-top: 8px; scroll-margin-top: 56px; }
-.rj-judge .rj-zone-sign { width: var(--rj-fit-w, auto); max-width: 100%; margin: 0 0 0 var(--rj-fit-x, 0); }
+.rj-judge .rj-zone-sign { max-width: var(--rj-max-w); margin-inline: auto; padding-inline: var(--rj-screen-side); }
 .rj .rj-zone-sign:focus-visible { outline: none; } /* focus lands in the section so a keyboard user starts there; the section is not a control */
 .rj-zone-sign.is-locked { opacity: 0.6; }
 .rj-sign-up { display: flex; justify-content: flex-end; }
@@ -303,15 +308,6 @@ span.rj-dot { display: inline-flex; align-items: center; justify-content: center
 .rj-grp.rj-blk:has(> .rj-items > .rj-item:only-child) .rj-nm { display: none; }
 .rj-grp > h3 { margin-bottom: 4px; }
 .rj-grp > h3 .rj-btn { min-height: var(--rj-list-head); }
-/* tight: the list is taller than its tile, so rows and cards give up room before it scrolls */
-.is-tight .rj-item { min-height: 28px; }
-.is-tight .rj-card { padding: 6px 10px; margin-bottom: 6px; }
-.is-tight .rj-lines td { padding: 3px 4px; }
-/* scrolls inside: a scrollbar that stays, and a hint while there is more below */
-.rj-tile-body.is-scroll { scrollbar-width: auto; scrollbar-color: var(--ink-2) var(--surface-2); }
-.rj-tile-body.is-scroll::-webkit-scrollbar { width: 12px; }
-.rj-tile-body.is-scroll::-webkit-scrollbar-thumb { background: var(--ink-2); border-radius: 6px; border: 2px solid var(--surface-2); }
-.rj-tile-body.is-scroll[data-more]::after { content: "↓ Scroll for more"; display: block; position: sticky; bottom: 0; padding: 4px; text-align: center; font-size: 13px; font-weight: 600; color: var(--ink); background: var(--warn-soft); border-top: 1px solid var(--warn); }
 .rj-scorehead { display: flex; align-items: center; gap: 12px; }
 .rj-scorecard .rj-big { font-size: 48px; }
 .rj-scorecard .rj-k { font-size: 15px; line-height: 1.3; }

@@ -85,16 +85,6 @@ def test_the_designer_gets_every_bundled_template_and_its_preview_has_no_to_dos(
         assert shown["choices"] == [] and shown["checks"] == []
 
 
-def test_a_review_list_too_short_for_the_template_sample_blocks_the_save(admin_client):
-    row = row_of()
-    body = save_body(row)
-    tile(body["layout"], "f:rv_list", page="review").update(w=328, h=312)
-
-    refused = post_json(admin_client, row, body)
-
-    assert refused.status_code == 400 and "Too tall for the sample route" in refused.json()["error"]
-
-
 def test_saving_stores_the_layout_its_hash_and_the_facts_and_a_moved_tile_comes_back(admin_client):
     row = row_of()
     body = save_body(row, facts={"name": "Line, our way", "notes": "Edited", "year": 2027})

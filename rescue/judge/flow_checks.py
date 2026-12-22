@@ -1,5 +1,6 @@
 """The Checks of a screen's flows: Must fix (Save is refused), To do and Note, each with the region a
-click selects (``node:<flow key>:<node id>``, ``grp:<id>`` or ``blk:<id>``).
+click goes to (``node:<flow key>:<node id>``, ``flow:<flow key>``, ``grp:<id>`` or ``blk:<id>``, the last
+two with ``#<field>`` for the field to focus).
 
 The same rules the prototype's ``flowChecks`` has, worked out from the (resolved) screen document: the
 designer's Checks card, the stage's To do count and :func:`rescue.judge.designer_save.save` all read
@@ -174,7 +175,9 @@ def flow_checks(doc: dict, *, league: str, linked: bool = True, targets=None) ->
                 {
                     "level": LEVEL_MUST,
                     "text": f"{name} has nodes that feed each other in a circle. Remove a link.",
-                    "sel": f"node:{key}:{flow['nodes'][0]['id']}" if flow["nodes"] else None,
+                    "sel": f"node:{key}:{flow['nodes'][0]['id']}"
+                    if flow["nodes"]
+                    else f"flow:{key}",
                 }
             )
     found += _group_checks(d)
@@ -318,7 +321,7 @@ def _group_checks(d: _Doc) -> list[dict]:
                 {
                     "level": LEVEL_MUST,
                     "text": f"Group {label} does something or is read by a flow, but the Run flow never shows it.",
-                    "sel": f"grp:{g['id']}",
+                    "sel": "flow:run",  # the Run flow has no step that shows it
                 }
             )
         else:
@@ -326,7 +329,7 @@ def _group_checks(d: _Doc) -> list[dict]:
                 {
                     "level": LEVEL_NOTE,
                     "text": f"The Run flow does not show group {label}, so the judge never sees it.",
-                    "sel": f"grp:{g['id']}",
+                    "sel": "flow:run",  # the Run flow has no step that shows it
                 }
             )
     revealed = set()
@@ -343,7 +346,7 @@ def _group_checks(d: _Doc) -> list[dict]:
                 {
                     "level": LEVEL_NOTE,
                     "text": f"{b['label'] or b['id']} is hidden at the start and no flow shows it.",
-                    "sel": f"blk:{b['id']}",
+                    "sel": f"blk:{b['id']}#hidden",
                 }
             )
     return found
@@ -370,11 +373,12 @@ def rule_checks(doc: dict, rules: list[dict], targets, league: str) -> list[dict
     base = {"controls": targets.controls, "inputs": targets.inputs}
     found = []
     if len(rules) > score_rules.MAX_RULES:
+        first = _where(doc, rules[score_rules.MAX_RULES].get("id", ""))  # the action that goes over
         found.append(
             {
                 "level": LEVEL_MUST,
                 "text": f"The flows make {len(rules)} score rules; at most {score_rules.MAX_RULES}.",
-                "sel": None,
+                "sel": f"node:{first[0]}:{first[1]}" if first else "flow:run",
             }
         )
     for rule in rules[: score_rules.MAX_RULES]:
@@ -393,7 +397,7 @@ def rule_checks(doc: dict, rules: list[dict], targets, league: str) -> list[dict
                 {
                     "level": LEVEL_MUST,
                     "text": text,
-                    "sel": f"node:{where[0]}:{where[1]}" if where else None,
+                    "sel": f"node:{where[0]}:{where[1]}" if where else "flow:run",
                 }
             )
     return found

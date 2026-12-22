@@ -4,9 +4,9 @@
  * Submit (spec D13, D115). Registers RCJJudge.pages.review and the fixed tiles "f:rv_list" (what was
  * scored) and "f:rv_score"; renderer.js draws the grid and routes the taps.
  *
- * The page has two zones (D134): the scoring zone (the device screen scaled to the window with no scrolling,
- * then a sticky "Next: sign" button at real size) and the signing section under its fold, at real size.
- * Signing is not a tile. A list that holds more than its tile goes tight (smaller rows) and then scrolls inside itself.
+ * The page has two zones (D134): the scoring zone (as tall as the window when its tiles fit one screen, which is a
+ * goal, not a rule; a sticky "Next: sign" button at its bottom) and the signing section under its fold. Signing is
+ * not a tile. A list that holds more than its tile makes the tile grow (renderer.js flowGrid): nothing scrolls inside a tile.
  *
  * State it reads: state.score ({value, pending}), state.result (the preview: {breakdown}),
  * state.signatures ({judge, captain}, as the server gives them), state.ui (edit groups, the
@@ -267,35 +267,20 @@
     return `<div class="rj-zone rj-zone-score" role="region" tabindex="-1" aria-label="Scoring">${ctx.screen(`${ctx.head(ctx, "Review and sign", `${run.team_name} · ${ctx.runSub(run)}`, ctx.syncPill(ctx), back)}${ctx.lockedBanner(ctx)}${cap}${ctx.grid(ctx)}`)}${next}</div><section class="rj-zone rj-zone-sign${ctx.design ? " is-locked" : ""}" id="rj-sign" tabindex="-1" aria-label="Signing">${prev}${signCard(ctx)}</section>${open ? captainView(ctx) : ""}`;
   }
 
-  // A list that holds more than its tile goes tight (smaller rows), then scrolls inside itself with a
-  // visible hint (D134): the page above the fold never scrolls.
-  function settle(rootEl) {
-    // the zone fills what is left of the window under the header, so Next: sign sits at the bottom edge
+  // The scoring zone fills what is left of the window under the page's top, so Next: sign sits at the bottom edge
+  // when the tiles fit one screen (the CSS reads --rj-top); taller, the page scrolls and Next: sign sticks to the bottom.
+  function fillZone(rootEl) {
     const zone = rootEl.querySelector(".rj-zone-score");
     if (zone) zone.style.setProperty("--rj-top", `${Math.round(zone.getBoundingClientRect().top + root.scrollY)}px`);
-    rootEl.querySelectorAll(".rj-page-review .rj-t-rv_list > .rj-tile-body, .rj-page-review .rj-t-rv_score > .rj-tile-body").forEach((body) => {
-      const over = () => body.scrollHeight > body.clientHeight + 1;
-      body.classList.remove("is-tight", "is-scroll");
-      if (over()) body.classList.add("is-tight");
-      if (over()) body.classList.add("is-scroll");
-      // a list that scrolls is reachable by keyboard and named (Safari does not focus a scroller)
-      if (body.classList.contains("is-scroll")) { body.tabIndex = 0; body.setAttribute("role", "region"); body.setAttribute("aria-label", `${body.parentNode.dataset.name || "List"}, scrolls`); }
-      else { body.removeAttribute("tabindex"); body.removeAttribute("role"); body.removeAttribute("aria-label"); }
-      const more = () => body.toggleAttribute("data-more", body.classList.contains("is-scroll") && body.scrollTop + body.clientHeight < body.scrollHeight - 2);
-      body.removeEventListener("scroll", body.rjMore);
-      body.rjMore = more;
-      body.addEventListener("scroll", more, { passive: true });
-      more();
-    });
   }
 
-  J.resettle = settle; // the window changed size without changing device: measure again
+  J.fillZone = fillZone; // the window changed size without changing device: measure again
 
   // Signature pads are canvases: mounted after every draw, strokes live in RCJJudge.pads.
   const previous = J.afterRender;
   J.afterRender = (rootEl, ctx) => {
     if (previous) previous(rootEl, ctx);
-    if (ctx.page === "review" && !ctx.design) settle(rootEl);
+    if (ctx.page === "review" && !ctx.frame) fillZone(rootEl);
     if (!J.pads || !J.SignaturePad) return;
     rootEl.querySelectorAll("canvas[data-pad]").forEach((canvas) => {
       const role = canvas.dataset.pad;

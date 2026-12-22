@@ -12,6 +12,7 @@ from rescue.judge import bundle, flow_checks, flow_share, flows, review_fit, scr
 from rescue.judge.flow_share import bare_rules
 from rescue.rules.layout import check as layout_check
 from rescue.rules.layout.starter import starter
+from rescue.rules.service import clock_node
 
 NUMBER_FIELDS = ("count", "capped", "number")
 
@@ -136,12 +137,15 @@ def rule_targets(targets: screen.Targets) -> list[dict]:
 
 
 def time_inputs(targets: screen.Targets) -> list[dict]:
-    """The graph's Time inputs, in graph order: what the clock can be linked to."""
+    """The graph's Time inputs, in graph order: what the clock can be linked to. ``default``: the one
+    a clock with no link fills (:func:`rescue.rules.service.clock_node`)."""
+    first = clock_node({"nodes": [{**n, "id": i} for i, n in targets.nodes.items()]}) or {}
     return [
         {
             "id": ident,
             "label": _name(node),
             "limit": (node.get("settings") or {}).get("limit"),
+            "default": ident == first.get("id"),
         }
         for ident, node in targets.nodes.items()
         if node["type"] == "time"
@@ -159,8 +163,20 @@ def label_checks(layout: dict) -> list[dict]:
     for b in layout["blocks"]:
         if not b["label"].strip():
             what = "instruction has no text" if b["kind"] == "text" else "block has no label"
-            found.append({"level": "must", "text": f"An {what}.", "sel": f"blk:{b['id']}"})
+            found.append(
+                {
+                    "level": "must",
+                    "text": f"{'An' if b['kind'] == 'text' else 'A'} {what}.",
+                    "sel": f"blk:{b['id']}#label",
+                }
+            )
     return found
+
+
+def _place_ref(layout: dict, block_id: str) -> str:
+    """The tile ref that puts block ``block_id`` on a page: its group's, or its own."""
+    group = next((g for g in layout["groups"] if block_id in g["members"]), None)
+    return f"g:{group['id']}" if group else f"b:{block_id}"
 
 
 def _rule_problems(layout: dict, targets: screen.Targets, league: str) -> list[dict]:
@@ -171,17 +187,19 @@ def _rule_problems(layout: dict, targets: screen.Targets, league: str) -> list[d
     try:
         rules = flow_rules.compile(layout, targets)
     except flow_rules.FlowError as error:
-        sel = f"node:{error.flow}:{error.node}" if error.flow and error.node else None
+        sel = f"node:{error.flow}:{error.node}" if error.flow and error.node else "flow:run"
         return [{"level": "must", "text": str(error), "sel": sel}]
     return flow_checks.rule_checks(layout, rules, targets, league)
 
 
 def checks(layout: dict, targets: screen.Targets, league: str) -> list[dict]:
     """Must fix / To do / Note of a linked ``layout`` under ``targets`` (``league``: ``line`` or
-    ``maze``): ``{level, text, sel}``, ``sel`` the region a click selects (``blk:<id>``,
-    ``grp:<id>``, ``chip:<id>``, ``np:<input>``, ``node:<flow key>:<node id>``) or None. Save is
-    refused while a Must fix is open. A tile arrangement the site would refuse never gets here: :func:`screen.read` refuses
-    it first."""
+    ``maze``): ``{level, text, sel}``, ``sel`` where a click on the Check goes and shows the problem
+    (``blk:<id>``, ``grp:<id>``, ``chip:<id>`` and ``#<field>`` after one of them: the field to focus;
+    ``np:<input>``, ``node:<flow key>:<node id>``, ``flow:<flow key>``, ``pal:<tile ref>[@<device>/<page>]``
+    the block or group chip of the Screen tab's palette) or None (nothing in the designer
+    fixes it). Save is refused while a Must fix is open. A tile arrangement the site would refuse never
+    gets here: :func:`screen.read` refuses it first."""
     found = label_checks(layout) + flow_checks.flow_checks(layout, league=league, targets=targets)
     found += _rule_problems(layout, targets, league)
     holders = {}
@@ -196,20 +214,22 @@ def checks(layout: dict, targets: screen.Targets, league: str) -> list[dict]:
                 {
                     "level": "must",
                     "text": p.message,
-                    "sel": f"blk:{holders[cid]}" if cid in holders else None,
+                    "sel": f"blk:{holders[cid]}"
+                    if cid in holders
+                    else None,  # the rules' own: no block
                 }
             )
     todos = screen.todos(layout, targets)
-    for items, prefix in ((todos.inputs, "np"), (todos.blocks, "blk"), (todos.chips, "chip")):
-        found += [
-            {
-                "level": "todo",
-                "text": t["text"],
-                # an input a block already links to opens that block; else the form for a new one
-                "sel": f"blk:{t['block']}" if "block" in t else f"{prefix}:{t['id']}",
-            }
-            for t in items
-        ]
+    for t in todos.inputs:
+        # a block already linked to the input is placed on a page; else a new block gets made
+        sel = f"pal:{_place_ref(layout, t['block'])}" if "block" in t else f"np:{t['id']}"
+        found.append({"level": "todo", "text": t["text"], "sel": sel})
+    found += [
+        {"level": "todo", "text": t["text"], "sel": f"blk:{t['id']}#link"} for t in todos.blocks
+    ]
+    found += [
+        {"level": "todo", "text": t["text"], "sel": f"chip:{t['id']}#link"} for t in todos.chips
+    ]
     for p in layout_check._check_controls({"controls": targets.controls}, targets.nodes):
         if p.level == layout_check.NOTE:
             found.append({"level": "note", "text": p.message, "sel": None})
@@ -219,7 +239,7 @@ def checks(layout: dict, targets: screen.Targets, league: str) -> list[dict]:
                 {
                     "level": "note",
                     "text": f"The group {g['label'] or g['id']} has no blocks yet.",
-                    "sel": f"grp:{g['id']}",
+                    "sel": f"grp:{g['id']}#members",
                 }
             )
     for p in screen.partly_placed(layout):
@@ -230,7 +250,7 @@ def checks(layout: dict, targets: screen.Targets, league: str) -> list[dict]:
                     f"{p['label'] or p['id']} is on the {tiles.PAGE_NAMES[p['page']]} page, "
                     f"but not for {', '.join(p['missing'])}."
                 ),
-                "sel": f"{p['kind']}:{p['id']}",
+                "sel": f"pal:{'b' if p['kind'] == 'blk' else 'g'}:{p['id']}@{p['devices'][0]}/{p['page']}",
             }
         )
     return found
@@ -281,7 +301,7 @@ def _others_note(stage, screen_doc: dict, targets: screen.Targets, rules: list[d
                     f"Another stage on these rules adds {len(extra)} score action"
                     f"{'s' if many else ''}; they apply to this stage too."
                 ),
-                "sel": None,
+                "sel": "flow:run",
             }
         )
     return found
@@ -333,7 +353,6 @@ def state(stage, draft: dict | None = None, map_pk: int | None = None) -> dict:
         "rule_targets": rule_targets(targets),
         "checks": checks(built["screen"], targets, built["league"])
         + review_checks(stage, built["screen"], targets)
-        + review_fit.scale_checks(built["screen"])
         + _others_note(stage, built["screen"], targets, built["score_rules"])
         + (draft or {}).get("blocked", []),
         "facts_info": facts_info(built),
@@ -359,8 +378,7 @@ def library_state(rule_set, league: str, entry: bool, layout: dict) -> dict:
         "rule_targets": rule_targets(targets),
         "checks": label_checks(layout)
         + flow_checks.flow_checks(layout, league=league, linked=False)
-        + review_fit.checks(screen.link(layout, targets), targets, [])
-        + review_fit.scale_checks(layout),
+        + review_fit.checks(screen.link(layout, targets), targets, []),
         "facts_info": facts_info(built),
         "flow_sources": flows.sources_json(league),
         "shared_with": [],

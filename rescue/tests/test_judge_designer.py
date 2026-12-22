@@ -87,7 +87,7 @@ def test_an_input_a_block_reaches_but_no_page_holds_says_to_place_that_block(cli
     host_client(client, stage.league.tournament)
     design = client.get(stage_url(DESIGNER, stage)).context["design"]
     (todo,) = [c for c in design["checks"] if c["level"] == "todo"]
-    assert todo["sel"] == "blk:in_exit"
+    assert todo["sel"] == "pal:b:in_exit"
     assert "linked to “Exit bonus reached”, which is on no page → place it" in todo["text"]
 
 
@@ -429,16 +429,16 @@ def test_a_new_question_is_per_round_when_its_block_is_in_a_group_repeated_per_s
 # --- the arrangement of a page ----------------------------------------------------------------------
 
 
-def test_a_moved_tile_is_saved(client):
+def test_a_resized_clock_is_saved_and_the_stretches_tile_keeps_its_width(client):
     stage = _run_stage()
     body = save_body(opened(client, stage))
-    tile(body, "f:sc_clock", "phone").update(x=134, w=248)  # the free part of the phone's top row
+    tile(body, "f:sc_clock", "phone").update(w=248)  # the left part of the phone's top row
     assert post_json(client, stage, body).status_code == 200
     stored = RescueJudgeScreen.objects.get(stage=stage).layout["layouts"]["scoring"]["phone"]
     by_ref = {t["ref"]: t for t in stored}
-    assert (by_ref["f:sc_clock"]["x"], by_ref["f:sc_clock"]["w"]) == (134, 248)
-    # the Stretches tile is not the organizer's to place: it follows the clock, right below it and as wide
-    below = {"x": 134, "y": by_ref["f:sc_clock"]["y"] + by_ref["f:sc_clock"]["h"] + 8, "w": 248}
+    assert by_ref["f:sc_clock"]["w"] == 248
+    # the Stretches tile follows the clock, right below it, and keeps its own width
+    below = {"x": 0, "y": by_ref["f:sc_clock"]["y"] + by_ref["f:sc_clock"]["h"] + 8, "w": 382}
     assert {k: by_ref["f:sc_stretches"][k] for k in below} == below
 
 
@@ -459,8 +459,11 @@ def test_a_block_placed_on_some_devices_only_is_a_note_in_the_checks(client):
         t for t in body["layout"]["layouts"]["scoring"]["phone"] if t["ref"] != "g:sc_last"
     ]
     preview = post_json(client, stage, {**body, "action": "preview"}).json()
-    notes = [c for c in preview["checks"] if c["sel"] == "grp:sc_last"]
+    notes = [c for c in preview["checks"] if c["sel"].startswith("pal:g:sc_last")]
     assert [c["level"] for c in notes] == ["note"] and "Phone" in notes[0]["text"]
+    assert (
+        notes[0]["sel"] == "pal:g:sc_last@phone/scoring"
+    )  # the chip to place it with, on that page and device
     assert sum(c["level"] == "todo" for c in preview["checks"]) == design_count(stage)
 
 
@@ -479,13 +482,22 @@ def test_a_request_nested_too_deep_to_read_is_a_refusal_not_a_crash(client):
 def test_the_designer_offers_the_time_inputs_and_round_trips_the_clock_link(client):
     stage = _run_stage()
     design = opened(client, stage)
-    assert design["time_inputs"] == [{"id": "time1", "label": "Time", "limit": 300}]
+    assert design["time_inputs"] == [
+        {"id": "time1", "label": "Time", "limit": 300, "default": True}
+    ]
     body = save_body(design)
     body["layout"]["clock"] = {"link": {"input": "time1"}}
     assert post_json(client, stage, body).status_code == 200
     assert RescueJudgeScreen.objects.get(stage=stage).layout["clock"] == {
         "link": {"input": "time1"}
     }
+
+
+def test_linking_the_clock_to_the_input_it_already_follows_is_no_change(client):
+    stage = _run_stage()
+    body = save_body(opened(client, stage))
+    body["layout"]["clock"] = {"link": {"input": "time1"}}  # the one a clock with no link fills
+    assert post_json(client, stage, body).json()["scores_changed"] is False
 
 
 def test_a_changed_clock_link_asks_for_a_re_score_of_this_stage_only(client):

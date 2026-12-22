@@ -21,10 +21,8 @@
   function snap(n) { return Math.round(n / SNAP) * SNAP; }
 
   // The tile area {w, h} of a page on a device, in reference px (`grid` is `bundle.tiles.grid`).
-  // `safe` (not on the Review page): how far down new tiles are put, so a tablet shows the screen big enough.
   function area(grid, page, device) {
-    var review = page === "review";
-    return { w: grid.width[device], h: (review ? grid.review_height : grid.height)[device], safe: review ? 0 : grid.safe_height[device] };
+    return { w: grid.width[device], h: (page === "review" ? grid.review_height : grid.height)[device] };
   }
 
   // Does the rectangle `c` leave the tile area or sit on a tile other than `ignore`? `gap` keeps that much air around it.
@@ -46,12 +44,6 @@
     return null;
   }
 
-  // Within the safe height of the area first, then anywhere in it.
-  function firstFree(arr, w, h, box, fromY, gap) {
-    var safe = box.safe && box.safe < box.h ? scan(arr, w, h, { w: box.w, h: box.safe }, fromY, gap) : null;
-    return safe || scan(arr, w, h, box, fromY, gap);
-  }
-
   // The arrangement of a page for a device; null when it has none (the judge then stacks the landscape one).
   function arrangement(doc, page, device) {
     var p = doc.layouts && doc.layouts[page];
@@ -64,7 +56,7 @@
   // `min[1]` is that height, `least` the smallest size {min width, height at it}.
   function limits(doc, info, ref, w) {
     var kind = ref.slice(0, 1), id = ref.slice(2), found, lim, wide = 0;
-    if (kind === "f") return withLeast(info.fixed[id] || null);
+    if (kind === "f") return ref in MEASURED ? measuredFixed(doc, info, ref, w) : withLeast(info.fixed[id] || null);
     if (kind === "b") {
       found = doc.blocks.filter(function (b) { return b.id === id; })[0];
       return found ? withLeast(info.kinds[found.kind]) : null;
@@ -87,6 +79,25 @@
       least: [wide, high(wide)],
     };
     return lim;
+  }
+
+  // The Run clock, Stretches and Map tiles draw their real content, so their least height is what it measures at the
+  // tile's width (rounded up to 8 px) and no less than the server's: they shrink to the content and no further. The Map
+  // tile's height is the map's shape at its width, so its default (and least) is exactly that: no unused strip.
+  var MEASURED = { "f:sc_clock": false, "f:sc_stretches": false, "f:sc_map": true };
+  function measuredFixed(doc, info, ref, w) {
+    var lim = info.fixed[ref.slice(2)];
+    if (!lim) return null;
+    var high = function (at) {
+      var h = D.Layouts.measure ? Math.ceil(D.Layouts.measure(doc, ref, at) / SNAP) * SNAP : 0;
+      return Math.min(Math.max(lim.min[1], h), lim.max[1]);
+    };
+    w = Math.max(w || lim.def[0], lim.min[0]);
+    return {
+      min: [lim.min[0], high(w)], max: lim.max,
+      def: [lim.def[0], MEASURED[ref] ? high(lim.def[0]) : Math.max(lim.def[1], high(lim.def[0]))],
+      least: [lim.min[0], high(lim.min[0])],
+    };
   }
 
   function withLeast(lim) { return lim && Object.assign({ least: lim.min }, lim); }
@@ -121,7 +132,7 @@
       if (c.y + c.h > box.h) c.y = box.h - c.h;
       if (blocked(arr, c, box, ref)) {
         arr.splice(arr.indexOf(t), 1); // grow it where it stands, else in the first free spot, else it leaves
-        var free = firstFree(arr, c.w, c.h, box);
+        var free = scan(arr, c.w, c.h, box);
         if (free) arr.push({ ref: ref, x: free.x, y: free.y, w: c.w, h: c.h });
       } else { t.x = c.x; t.y = c.y; t.w = c.w; t.h = c.h; }
     });
@@ -132,15 +143,11 @@
     doc.groups.forEach(function (g) { fitRef(doc, "g:" + g.id, info); });
   }
 
-  // Where a new tile goes in `arr`: each of `sizes` (default, then least) in the first free spot above the
-  // safe height of the area (what a tablet still shows big enough); only when none is there, the same below it.
+  // Where a new tile goes in `arr`: each of `sizes` (default, then least) in the first free spot of the area.
   function place(arr, sizes, box, fromY, gap) {
-    var tops = box.safe && box.safe < box.h ? [{ w: box.w, h: box.safe }, box] : [box], i, j, s;
-    for (i = 0; i < tops.length; i++) {
-      for (j = 0; j < sizes.length; j++) {
-        s = scan(arr, sizes[j][0], sizes[j][1], tops[i], fromY, gap);
-        if (s) return { x: s.x, y: s.y, w: sizes[j][0], h: sizes[j][1] };
-      }
+    for (var j = 0, s; j < sizes.length; j++) {
+      s = scan(arr, sizes[j][0], sizes[j][1], box, fromY, gap);
+      if (s) return { x: s.x, y: s.y, w: sizes[j][0], h: sizes[j][1] };
     }
     return null;
   }
@@ -175,13 +182,13 @@
     return lost ? pack(true) : result;
   }
 
-  // The Stretches tile of a Line screen follows the run clock: right below it with an 8 px gap, as wide (the server does the same
-  // when it reads a screen, rescue/judge/layouts.py repair_stretches). `unit` is the clock with the tile below it,
-  // the rectangle the clock moves and resizes as one.
+  // The Stretches tile of a Line screen follows the run clock: right below it with an 8 px gap, at its left edge (the server
+  // does the same when it reads a screen, rescue/judge/layouts.py repair_stretches). Its size is its own: only the clock's
+  // height moves it. `unit` is the clock with the tile below it, the rectangle the clock moves and resizes in.
   var CLOCK = "f:sc_clock", STRIP = "f:sc_stretches";
   function unit(arr, ref, c) {
     var strip = ref === CLOCK ? find(arr, STRIP) : null;
-    return strip ? { x: c.x, y: c.y, w: c.w, h: c.h + 8 + strip.h } : c;
+    return strip ? { x: c.x, y: c.y, w: Math.max(c.w, strip.w), h: c.h + 8 + strip.h } : c;
   }
   // Does the clock at `c` (with its Stretches tile) sit on another tile or outside the tile area?
   function blockedMove(arr, ref, c, box) {
@@ -193,23 +200,36 @@
   function pinStretches(arr) {
     var clock = find(arr, CLOCK), strip = find(arr, STRIP);
     if (!clock || !strip) return;
-    strip.x = clock.x; strip.y = clock.y + clock.h + 8; strip.w = clock.w;
+    strip.x = clock.x; strip.y = clock.y + clock.h + 8;
   }
 
-  // `reflow` with the Stretches tile kept under the clock: the two are packed as one tile, then told apart again.
+  // `reflow` with the Stretches tile kept under the clock: the two are packed as one tile as wide as the wider, then told
+  // apart again, each keeping its own width (the packed width at most) and the Stretches tile its own height.
   function reflowWithStretches(src, box, limitsOf, full) {
-    var strip = find(src, STRIP), extra = strip ? strip.h + 8 : 0, result;
-    if (!strip) return reflow(src, box, limitsOf, full);
+    var strip = find(src, STRIP), clock = find(src, CLOCK), result, unit, cw, sw, sh;
+    if (!strip || !clock) return reflow(src, box, limitsOf, full);
+    // the Stretches tile's height at its width `w`: the one it has, or the least its content needs
+    function stripH(w) { var lim = limitsOf(STRIP, w); return Math.max(strip.h, lim ? lim.min[1] : 0); }
     result = reflow(src.filter(function (t) { return t.ref !== STRIP; }).map(function (t) {
-      return t.ref === CLOCK ? { ref: t.ref, x: t.x, y: t.y, w: t.w, h: t.h + extra } : t;
+      return t.ref === CLOCK ? { ref: t.ref, x: t.x, y: t.y, w: Math.max(t.w, strip.w), h: t.h + 8 + strip.h } : t;
     }), box, function (ref, w) {
-      var lim = limitsOf(ref, w);
-      return ref === CLOCK && lim ? { min: [lim.min[0], lim.min[1] + extra], max: [lim.max[0], lim.max[1] + extra], def: lim.def, least: [lim.least[0], lim.least[1] + extra] } : lim;
+      var lim = limitsOf(ref, w && Math.min(clock.w, w)), s;
+      if (ref !== CLOCK || !lim) return lim;
+      s = limitsOf(STRIP, w && Math.min(strip.w, w));
+      return {
+        min: [Math.max(lim.min[0], s.min[0]), lim.min[1] + 8 + stripH(w && Math.min(strip.w, w))],
+        max: [lim.max[0], lim.max[1] + 8 + s.max[1]], def: lim.def,
+        least: [Math.max(lim.least[0], s.least[0]), lim.least[1] + 8 + stripH(s.least[0])],
+      };
     }, full);
-    var clock = find(result.tiles, CLOCK);
-    if (clock) {
-      clock.h -= extra;
-      result.tiles.push({ ref: STRIP, x: clock.x, y: clock.y + clock.h + 8, w: clock.w, h: extra - 8 });
+    unit = find(result.tiles, CLOCK);
+    if (unit) {
+      cw = full ? unit.w : Math.min(clock.w, unit.w);
+      sw = full ? unit.w : Math.min(strip.w, unit.w);
+      sh = stripH(sw);
+      unit.w = cw;
+      unit.h -= 8 + sh;
+      result.tiles.push({ ref: STRIP, x: unit.x, y: unit.y + unit.h + 8, w: sw, h: sh });
     }
     return result;
   }
@@ -240,9 +260,9 @@
 
   D.Layouts = {
     measure: null,
-    reflowWithStretches: reflowWithStretches, unit: unit, blockedMove: blockedMove, pinStretches: pinStretches, STRIP: STRIP,
+    reflowWithStretches: reflowWithStretches, unit: unit, blockedMove: blockedMove, pinStretches: pinStretches, STRIP: STRIP, CLOCK: CLOCK,
     SNAP: SNAP, DEVICES: DEVICES, PAGES: PAGES, clamp: clamp, snap: snap, area: area, edges: edges, magnet: magnet,
-    overlap: overlap, find: find, blocked: blocked, firstFree: firstFree, arrangement: arrangement,
+    overlap: overlap, find: find, blocked: blocked, arrangement: arrangement,
     limits: limits, removeRef: removeRef, fitRef: fitRef, refitGroups: refitGroups, spot: spot, reflow: reflow,
   };
 })();

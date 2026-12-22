@@ -268,13 +268,11 @@ def test_a_check_that_is_not_correct_blocks_the_run_until_it_is_fixed(page, judg
     expect(advance).to_be_disabled()
 
 
-@pytest.mark.parametrize(
-    ("size", "name"),
-    [({"width": 1280, "height": 800}, "tablet"), ({"width": 390, "height": 844}, "phone")],
-)
-def test_the_pages_fit_the_screen_and_every_target_is_big_enough(page, judged, size, name):
+def test_the_pages_fit_a_phone_and_every_target_is_big_enough(page, judged):
+    """The tablets are in test_rescue_judge_responsive.py; a phone has its own arrangement."""
+    name = "phone"
     judged.started(FRESH)
-    page.set_viewport_size(size)
+    page.set_viewport_size({"width": 390, "height": 844})
     for page_name in ("start", "scoring", "review"):
         open_page(page, judged, page_name)
         laid_out(page)
@@ -286,8 +284,7 @@ def test_the_pages_fit_the_screen_and_every_target_is_big_enough(page, judged, s
             """() => [...document.querySelectorAll('#judge-app button, #judge-app a.rj-btn')]
               .filter((n) => n.offsetParent !== null)
               .map((n) => {
-                const z = Number((n.closest('.rj-scr') || document.body).style.getPropertyValue('--z')) || 1;  // the screen is scaled
-                const r = { width: n.getBoundingClientRect().width / z, height: n.getBoundingClientRect().height / z };
+                const r = n.getBoundingClientRect();
                 const icon = n.matches('.rj-sq, .rj-icon, .rj-dot, .rj-x');
                 const floor = n.matches('.rj-x') ? 36 : n.matches('.rj-secondary, .rj-link') ? 40 : 44;  // a row's remove button is as high as its 36 px row
                 return [(n.getAttribute('aria-label') || n.textContent).trim().slice(0, 30), r.width, r.height, floor, icon];
@@ -406,7 +403,7 @@ def test_a_device_with_no_arrangement_stacks_the_landscape_tiles(page, judged):
     open_page(page, judged, "scoring")
     holder = crafted(page, "delete l.scoring.phone; delete l.scoring.port;", width=500)
     tiles = holder.evaluate(
-        """h => [h.querySelector('.rj-grid').dataset.stacked, Number(h.querySelector('.rj-grid').style.width.slice(0, -2)),
+        """h => [h.querySelector('.rj-grid').dataset.stacked, Number(h.querySelector('.rj-grid').dataset.flow),
           ...[...h.querySelectorAll('.rj-grid > .rj-tile')].map((n) => [n.dataset.x, n.dataset.y, n.dataset.w, n.dataset.h].map(Number))]"""
     )
     stacked, width, *boxes = tiles
@@ -488,62 +485,6 @@ def test_library_mode_draws_no_not_linked_notes_or_marks(page, judged):
     plain, library = found
     assert plain[0] > 0 and plain[1] > 0
     assert library == [0, 0]
-
-
-FRAME_CHECK = """() => {
-  const rect = (n) => n.getBoundingClientRect();
-  const scr = rect(document.querySelector('#judge-app .rj-scr'));
-  const tiles = [...document.querySelectorAll('#judge-app .rj-grid > .rj-tile')].map((n) => [n.dataset.ref, rect(n)]);
-  const overlaps = [];
-  tiles.forEach(([a, p], i) => tiles.slice(i + 1).forEach(([b, q]) => {
-    if (p.left < q.right - 0.5 && q.left < p.right - 0.5 && p.top < q.bottom - 0.5 && q.top < p.bottom - 0.5) overlaps.push([a, b]);
-  }));
-  const next = document.querySelector('#judge-app .rj-next .rj-btn');
-  const small = [...document.querySelectorAll('#judge-app .rj-scr button, #judge-app .rj-scr a.rj-btn')]
-    .filter((n) => n.offsetHeight >= 44 && n.offsetParent !== null && rect(n).height < 36)
-    .map((n) => [(n.getAttribute('aria-label') || n.textContent).trim().slice(0, 30), Math.round(rect(n).height)]);
-  const doc = document.documentElement;
-  return {
-    inside: [scr.left, scr.right, scr.bottom, innerWidth, innerHeight].map(Math.round),
-    sideways: doc.scrollWidth - doc.clientWidth,
-    scrolls: doc.scrollHeight - innerHeight,
-    nextBottom: next ? rect(next).bottom : null,
-    overlaps, small,
-  };
-}"""
-
-
-@pytest.mark.parametrize(
-    "size",
-    [
-        {"width": 1024, "height": 768},
-        {"width": 1180, "height": 820},
-        {"width": 820, "height": 1180},
-    ],
-    ids=["1024x768", "1180x820", "820x1180"],
-)
-@pytest.mark.parametrize("name", ["scoring", "review"])
-def test_the_judge_screen_fits_a_tablet_and_no_tile_is_on_another(page, judged, size, name):
-    """The screen is the reference frame scaled to the window: inside it, nothing on a tablet scrolls (the Review
-    page's signing starts under its fold), no tile covers another and a 44 px control is at least 36 px on screen."""
-    judged.started(FRESH)
-    page.set_viewport_size(size)
-    open_page(page, judged, name)
-    if name == "review":
-        settled(page)
-    laid_out(page)
-    found = page.evaluate(FRAME_CHECK)
-    left, right, bottom, width, height = found["inside"]
-    assert left >= 0 and right <= width and bottom <= height, (
-        f"the screen leaves the window: {found}"
-    )
-    assert found["sideways"] <= 0, found
-    if name == "scoring":
-        assert found["scrolls"] <= 0, f"the page scrolls: {found}"
-    else:
-        assert found["nextBottom"] <= height, f"Next: sign is under the fold: {found}"
-    assert found["overlaps"] == [], found
-    assert found["small"] == [], found
 
 
 @pytest.mark.parametrize(("width", "side_by_side"), [(333, False), (900, True)])

@@ -665,8 +665,8 @@ def placed_blocks(layout: dict) -> set[str]:
 
 def partly_placed(layout: dict) -> list[dict]:
     """The blocks outside a group and the groups that sit on a page for some devices and not for all
-    three: ``{"kind": "blk" | "grp", "id", "label", "page", "missing": [device names]}``. A device
-    with no arrangement of its own shows the landscape one."""
+    three: ``{"kind": "blk" | "grp", "id", "label", "page", "missing": [device names], "devices":
+    [device keys]}``. A device with no arrangement of its own shows the landscape one."""
     grouped = {m for g in layout["groups"] for m in g["members"]}
     items = {f"b:{b['id']}": ("blk", b) for b in layout["blocks"] if b["id"] not in grouped}
     items |= {f"g:{g['id']}": ("grp", g) for g in layout["groups"]}
@@ -684,6 +684,7 @@ def partly_placed(layout: dict) -> list[dict]:
                         "label": item["label"],
                         "page": page,
                         "missing": [tiles.DEVICE_NAMES[d] for d in missing],
+                        "devices": missing,
                     }
                 )
     return out

@@ -173,8 +173,9 @@ def test_a_score_action_in_a_group_the_run_flow_never_shows_cannot_run():
     run["links"] = [link for link in run["links"] if link["to"] != "r2"]
     found = checks_of(doc, targets)
     assert ("must", "node:sc_stretch:n5") in levels(found)
-    assert ("must", "grp:sc_stretch") in levels(found)  # and its answer is read elsewhere or scored
-    assert not any(c["sel"] == "grp:sc_last" for c in found)
+    # and its answer is read elsewhere or scored: the fix is a step in the Run flow
+    assert ("must", "flow:run") in levels(found)
+    assert not any("Evacuation zone" in c["text"] for c in found)
 
 
 def test_a_group_nothing_shows_is_a_note_unless_something_in_it_works():
@@ -182,11 +183,11 @@ def test_a_group_nothing_shows_is_a_note_unless_something_in_it_works():
     doc["flows"]["run"]["links"] = [
         link for link in doc["flows"]["run"]["links"] if link["to"] != "r5"
     ]
-    assert [c for c in checks_of(doc, targets) if c["sel"] == "grp:sc_last"] == [
+    assert [c for c in checks_of(doc, targets) if c["sel"] == "flow:run"] == [
         {
             "level": "note",
             "text": "The Run flow does not show group Evacuation zone, so the judge never sees it.",
-            "sel": "grp:sc_last",
+            "sel": "flow:run",
         }
     ]
 
@@ -237,7 +238,30 @@ def test_a_hidden_block_no_flow_shows_is_a_note():
     doc["flows"]["sc_tile"]["nodes"] = [
         n for n in doc["flows"]["sc_tile"]["nodes"] if n["id"] != "t3"
     ]
-    assert [c["sel"] for c in checks_of(doc, league="maze", linked=False)] == ["blk:in_blue.visits"]
+    assert [c["sel"] for c in checks_of(doc, league="maze", linked=False)] == [
+        "blk:in_blue.visits#hidden"
+    ]
+
+
+# --- where a click on a Check goes -----------------------------------------------------------------
+
+
+def test_a_block_problem_names_the_field_to_fix_and_a_check_reads_as_a_sentence():
+    doc, targets = line()
+    doc["blocks"].append(
+        {"id": "zz_c", "kind": "checkbox", "label": " ", "enter": "checkbox", "link": None}
+    )
+    doc["blocks"].append(
+        {"id": "zz_t", "kind": "text", "label": "", "enter": "buttons", "link": None}
+    )
+    doc["groups"].append({"id": "zz_g", "label": "Empty", "members": []})
+    doc["flows"]["zz_g"] = flows.empty_flow()
+    doc["chips"].append({"id": "zz_chip", "label": "Odd", "link": None})
+    found = {c["sel"]: c["text"] for c in designer_state.checks(doc, targets, "line")}
+    assert found["blk:zz_c#label"] == "A block has no label."
+    assert found["blk:zz_t#label"] == "An instruction has no text."
+    assert "blk:zz_c#link" in found  # linked to nothing: the To do points at the link field
+    assert "grp:zz_g#members" in found and "chip:zz_chip#link" in found
 
 
 # --- the document the designer is given ---------------------------------------------------------

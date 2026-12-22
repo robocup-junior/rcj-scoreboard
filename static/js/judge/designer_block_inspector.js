@@ -74,7 +74,7 @@
       + kinds.map(function (k) { return option(k, U.KIND[k], k === b.kind); }).join("") + "</select>",
     "Only kinds the link still fits.");
     if (b.kind === "button") out += '<p class="jd-hint">A screen button scores nothing. A flow decides what its press does.</p>';
-    if (b.kind !== "text") out += '<label class="form-check"><input type="checkbox" data-f="b-hidden" data-id="' + id + '"' + (b.start_hidden ? " checked" : "") + "> Hidden until a flow shows it</label>";
+    if (b.kind !== "text") out += '<label class="form-check"><input type="checkbox" id="bk-hidden" data-f="b-hidden" data-id="' + id + '"' + (b.start_hidden ? " checked" : "") + "> Hidden until a flow shows it</label>";
     if (b.kind !== "text" && b.kind !== "button") {
       if (!ctx.api.library()) out += field("Linked to", "bk-link", linkSelect(ctx, b.kind, linkValue, 'id="bk-link" data-f="b-link" data-id="' + id + '"', {}), linkNote(ctx, b));
       if (entries.length > 1 && !cid) {
@@ -97,6 +97,12 @@
     out += '</div><div class="jd-actions"><button type="button" class="btn btn-sm btn-outline-danger" data-act="del-block" data-id="' + id + '">Delete block</button></div>'
       + '<p class="jd-hint">' + (b.origin || ctx.api.library() ? "" : "The template keeps it: this changes this stage's copy only. ") + "Deleting it also removes it from its group and from every page.</p>";
     return out;
+  }
+
+  // A map chip: one kind of tap on the Scoring page's map. The template names it; the stage says what it shows.
+  function chip(ctx, ch) {
+    return field("Linked to", "bk-chip-link", linkSelect(ctx, "chip", O.linkKey(ch.link), 'id="bk-chip-link" data-f="c-link" data-id="' + esc(ch.id) + '"', {}),
+      ch.link ? linkNote(ctx, ch) : '<span class="jd-err">Not linked: the chip shows nothing.</span>');
   }
 
   function groupInspector(ctx, g) {
@@ -158,6 +164,6 @@
 
   D.BlockInspector = {
     srcTag: srcTag, linkWords: linkWords,
-    block: block, group: groupInspector, newBlock: newBlock, newGroup: newGroup,
+    block: block, group: groupInspector, chip: chip, newBlock: newBlock, newGroup: newGroup,
   };
 })();

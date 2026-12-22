@@ -1,6 +1,7 @@
 /* The judge screen designer's Checks card, under the tabs. It reads what the server sent (`checks`; the To dos in it come
  * from the one function the Judge screen tile and the Rules page's strip use, so the lists are the same). Each row is a
- * button that selects the region. */
+ * button that jumps to the problem: it opens the tab, selects the region, scrolls it into view, flashes it and focuses the field
+ * the Check is about (D.Reveal, designer.js `jump`). */
 (function () {
   "use strict";
   var D = (window.RCJDesigner = window.RCJDesigner || {});
@@ -13,10 +14,11 @@
     return '<details class="panel jd-card" data-card="' + key + '"' + (open ? " open" : "") + '><summary class="panel-head"><span class="panel-title">' + title + "</span></summary>" + body + "</details>";
   }
 
-  function isSel(sel, text) { return !!sel && sel.t + ":" + sel.id === text; }
+  // `text` is a Check's target: "blk:b1#label" names the row of b1, "tile:f:rv_list@port" the tile (the device is not part of the selection).
+  function isSel(sel, text) { return !!sel && sel.t + ":" + sel.id === text.replace(/[#@].*$/, ""); }
 
   function checks(S) {
-    var list = S.data.checks.slice();
+    var list = S.data.checks.concat(D.Fit.checks(S)); // the server's, and the ones the page measures (designer_fit.js)
     if (S.problem) list.unshift({ level: "must", text: S.problem, sel: null });
     var counts = { must: 0, todo: 0, note: 0 };
     list.forEach(function (c) { counts[c.level] += 1; });

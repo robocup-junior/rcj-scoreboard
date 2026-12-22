@@ -13,52 +13,13 @@ from playwright.sync_api import expect
 from core.models import TournamentMembership
 from rescue.judge.models import RescueJudgeScreenTemplate
 from rescue.rules import library
-from rescue.tests.factories import RescueMapFactory
-from rescue.tests.line_map_helpers import DESIGNS, line_doc
 from rescue.tests.rules_helpers import stage_url
-from rescue.tests.views_helpers import _map_with_two_checkpoints, _member, _run_stage
+from rescue.tests.views_helpers import _member, _run_stage
+from tests.browser.judge_pages import open_designer
 
 # The tile a test grabs: a locked one that always exists on the Scoring page.
 CLOCK = "f:sc_clock"
 MAP = "f:sc_map"
-
-
-def open_designer(context, live_server, page, archived=False, second_map=False):
-    stage = _run_stage()
-    if archived:
-        stage.league.tournament.is_archived = True
-        stage.league.tournament.save()
-    first = _map_with_two_checkpoints()
-    if second_map:  # a speed bump on it, so the preview has a scoring element to draw
-        first = line_doc(
-            ["t0* t1 t2 t3 t4", ". . . . .", ". . . . ."],
-            {
-                (1, 0): {"checkpoint": True},
-                (3, 0): {"speedbump": True},
-                (4, 0): {"checkpoint": True},
-            },
-            extra_designs={f"t{n}": DESIGNS["h"] for n in range(5)},
-        )
-        first = {**first, "name": "CMS Final", "finished": True}
-    RescueMapFactory(stage=stage, definition=first)
-    if second_map:  # one checkpoint fewer: two stretches instead of three
-        short = line_doc(
-            ["t0* t1 t2 t3 t4", ". . . . ."],
-            {(2, 0): {"checkpoint": True}},
-            extra_designs={f"t{n}": DESIGNS["h"] for n in range(5)},
-        )
-        RescueMapFactory(
-            stage=stage, name="Short", definition={**short, "name": "Short", "finished": True}
-        )
-    client = Client()
-    client.force_login(_member(stage.league.tournament, TournamentMembership.Role.HOST))
-    cookie = client.cookies[settings.SESSION_COOKIE_NAME].value
-    context.add_cookies(
-        [{"name": settings.SESSION_COOKIE_NAME, "value": cookie, "url": live_server.url}]
-    )
-    page.goto(stage_url("rescue:stage_judge_screen", stage))
-    expect(page.locator("#jd-preview .rj-tile").first).to_be_visible()
-    return page
 
 
 @pytest.fixture
@@ -213,24 +174,6 @@ def test_a_dragged_chip_places_a_group_where_it_is_dropped_undo_takes_it_back_an
     page.keyboard.press("Enter")
     expect(tile(page, ref)).to_have_count(1)
     assert problems(page) == []
-
-
-def test_a_new_tile_takes_a_smaller_size_above_the_safe_height_before_its_default_below_it(
-    designer,
-):
-    """The tablet's smallest screen shows a tile area only so tall (`grid.safe_height`): a tile that fits above it at
-    its least size goes there rather than at its default size below."""
-    placed = designer.evaluate(
-        """() => {
-          const L = window.RCJDesigner.Layouts, full = [{ ref: "x", x: 0, y: 0, w: 1016, h: 540 }];
-          const lim = { def: [328, 184], min: [248, 120], least: [248, 120] };
-          return [L.spot(full, lim, { w: 1016, h: 760, safe: 704 }), L.spot(full, lim, { w: 1016, h: 760 })];
-        }"""
-    )
-    assert placed == [
-        {"x": 0, "y": 544, "w": 248, "h": 120},
-        {"x": 0, "y": 544, "w": 328, "h": 184},
-    ]
 
 
 def test_a_move_onto_another_tile_is_refused_and_nothing_changes(designer):
@@ -388,14 +331,17 @@ def test_the_inspector_sets_the_size_and_place_in_px(designer):
     assert problems(page) == []
 
 
-def test_the_stretches_tile_sits_below_the_clock_and_follows_it_and_cannot_be_moved_or_removed(
-    designer,
-):
+def test_the_stretches_tile_sits_below_the_clock_and_follows_it_with_a_size_of_its_own(designer):
     page = designer
     strip, clock = "f:sc_stretches", "f:sc_clock"
+
+    def below(a):
+        return a[strip][:2] == [a[clock][0], a[clock][1] + a[clock][3] + 8]
+
     land = arrangement(page)
-    assert land[strip][:3] == [land[clock][0], land[clock][1] + land[clock][3] + 8, land[clock][2]]
-    expect(tile(page, strip).locator("[data-rh], [data-rm]")).to_have_count(0)
+    assert below(land)
+    expect(tile(page, strip).locator("[data-rm]")).to_have_count(0)  # it is resized, never removed
+    expect(tile(page, strip).locator("[data-rh]")).to_have_count(1)
 
     tile(page, strip).focus()
     page.keyboard.press("ArrowLeft")  # nothing moves it
@@ -407,25 +353,80 @@ def test_the_stretches_tile_sits_below_the_clock_and_follows_it_and_cannot_be_mo
     tile(page, clock).focus()
     page.keyboard.press(
         "Shift+ArrowLeft"
-    )  # the clock is 8 px narrower: the tile is too, still right below it
+    )  # a narrower clock leaves the Stretches tile as wide as it is
     settled(page, clock, w=land[clock][2] - 8)
     after = arrangement(page)
-    assert after[strip][:3] == [
-        after[clock][0],
-        after[clock][1] + after[clock][3] + 8,
-        after[clock][2],
-    ]
+    assert below(after) and after[strip][2:] == land[strip][2:]
+
+    tile(page, strip).focus()
+    page.keyboard.press(
+        "Shift+ArrowLeft"
+    )  # and a narrower Stretches tile leaves the clock as it is
+    settled(page, strip, w=land[strip][2] - 8)
+    assert arrangement(page)[clock] == after[clock]
+    expect(
+        tile(page, strip)
+    ).to_be_focused()  # the designer gives the focus back to the tile it changed
+
+    tile(page, clock).focus()
+    expect(tile(page, clock)).to_be_focused()
+    page.keyboard.press(
+        "Shift+ArrowDown"
+    )  # a taller clock pushes the tile down by as much, never resizes it
+    settled(page, clock, h=land[clock][3] + 8)
+    grown = arrangement(page)
+    assert below(grown) and grown[strip][2:] == [land[strip][2] - 8, land[strip][3]]
     assert problems(page) == []
 
     page.get_by_role("button", name="Phone").click()
     page.get_by_role("button", name="Copy from tablet landscape").click()
     phone = arrangement(page)
-    assert phone[strip][:3] == [
-        phone[clock][0],
-        phone[clock][1] + phone[clock][3] + 8,
-        phone[clock][2],
-    ]
+    assert below(phone) and problems(page) == []
+
+
+@pytest.mark.parametrize("ref", [CLOCK, "f:sc_stretches"])
+def test_the_clock_and_stretches_tiles_shrink_to_their_content_and_no_further(designer, ref):
+    """The least height of the two tiles is what their real content measures at the tile's width."""
+    page = designer
+    drag(page, tile(page, ref).locator("[data-rh]"), -2000, -2000)
+    least = limits(page, ref, limits(page, ref)["min"][0])["min"]
+    settled(page, ref, w=least[0], h=least[1])
+    clipped = page.evaluate(
+        """(ref) => {
+          const t = document.querySelector(`#jd-preview .rj-tile[data-ref="${ref}"]`);
+          return t.scrollHeight - t.clientHeight;
+        }""",
+        ref,
+    )
+    assert clipped <= 0  # the content fits
     assert problems(page) == []
+
+
+@pytest.mark.parametrize("stage_type", ["line", "maze"])
+def test_a_bundled_screen_is_valid_and_its_map_tile_is_as_tall_as_the_sample_map(
+    db, context, live_server, page, stage_type
+):
+    """A stage with no map draws the template's sample: its tiles hold their measured least, the Map tile exactly."""
+    stage = _run_stage(stage_type=stage_type)
+    client = Client()
+    client.force_login(_member(stage.league.tournament, TournamentMembership.Role.HOST))
+    cookie = client.cookies[settings.SESSION_COOKIE_NAME].value
+    context.add_cookies(
+        [{"name": settings.SESSION_COOKIE_NAME, "value": cookie, "url": live_server.url}]
+    )
+    page.goto(stage_url("rescue:stage_judge_screen", stage))
+    expect(page.locator("#jd-preview .rj-tile").first).to_be_visible()
+    assert problems(page) == []
+    off = page.evaluate(
+        """() => {
+          const D = window.RCJDesigner, S = D.App.state(), info = S.data.bundle.tiles;
+          return Object.entries(S.doc.layouts.scoring).map(([dev, arr]) => {
+            const t = arr.find(x => x.ref === "f:sc_map");
+            return [dev, t.h, D.Layouts.limits(S.doc, info, t.ref, t.w).min[1]];
+          }).filter(([, have, least]) => have !== least);
+        }"""
+    )
+    assert off == []
 
 
 def test_copying_the_tablet_landscape_arrangement_gives_a_valid_phone_arrangement(designer):
@@ -572,8 +573,8 @@ def test_try_it_opens_the_page_full_screen_closes_with_escape_and_a_tap_works(de
 def test_the_try_it_frame_keeps_its_size_when_a_group_appears_and_the_tiles_keep_their_cells(
     designer,
 ):
-    """A device frame is one size per device (the designer's own), scaled once to the window: answering Checkpoint
-    reached shows the evacuation group inside the frame, in its own cells, and nothing around it moves."""
+    """Try it's frame is a window of one size (the device's designed width), scaled once to the screen: answering
+    Checkpoint reached shows the evacuation group inside it and nothing around it moves or resizes."""
     page = designer
     page.get_by_role("button", name="Scoring").click()
     page.evaluate(
@@ -596,7 +597,7 @@ def test_the_try_it_frame_keeps_its_size_when_a_group_appears_and_the_tiles_keep
         };
     }"""
     before = page.evaluate(measure)
-    assert before["size"] == preview  # the same frame as the designer's preview
+    assert before["size"][0] == preview[0]  # as wide as the designer's preview frame
     assert "g:sc_last" not in before["rows"]
 
     overlay.locator('[data-op="yes"]').first.click()  # Checkpoint reached: the zone group shows
@@ -753,20 +754,59 @@ def test_a_new_template_is_added_to_the_list_from_the_screen_on_show(designer):
     ).exists()
 
 
-def test_the_clock_tile_lists_the_time_inputs_and_the_choice_is_one_for_the_screen(designer):
+def time_input(id, limit=None, default=False):
+    return {"id": id, "label": id.title(), "limit": limit, "default": default}
+
+
+@pytest.mark.parametrize(
+    ("inputs", "current", "shown", "options"),
+    [
+        (
+            [time_input("t1", 300, True)],
+            "",
+            "t1",
+            ["T1 · 5:00"],
+        ),  # one node: that option, no "default"
+        (
+            [time_input("t1", None), time_input("t2", 120, True), time_input("t3", 60)],
+            "",
+            "t2",  # no link: the node the clock fills shows chosen
+            ["T1 · no limit", "T2 · 2:00", "T3 · 1:00"],
+        ),
+        ([time_input("t1", 300, True), time_input("t2", 120)], "t2", "t2", None),  # linked
+        (
+            [time_input("t1"), time_input("t2")],
+            "",
+            "",  # none has a limit: Not linked shows, not the first node
+            ["Not linked: no Time input has a limit", "T1 · no limit", "T2 · no limit"],
+        ),
+        ([], "", None, None),  # no Time input: no choice
+    ],
+)
+def test_the_clock_tile_shows_the_time_input_the_clock_fills(
+    designer, inputs, current, shown, options
+):
     page = designer
-    tile(page, CLOCK).click()
-    picker = page.locator("#jd-insp").get_by_label("Time input")
-    expect(picker).to_have_value("")  # the default: the rules' first Time input
-    expect(picker.locator("option")).to_have_count(2)  # the default and the world's one Time input
-    picker.select_option(index=1)
-    expect(page.locator("#jd-undo")).to_have_attribute("title", re.compile("Link the clock to"))
-    assert page.evaluate("() => RCJDesigner.App.api.doc().clock.link.input") == "time1"
-    tile(page, "f:sc_runctl").click()
-    tile(page, CLOCK).click()
-    expect(page.locator("#jd-insp").get_by_label("Time input")).to_have_value("time1")
-    page.locator("#jd-undo").click()
-    assert page.evaluate("() => RCJDesigner.App.api.doc().clock") is None
+    found = page.evaluate(
+        """([inputs, current]) => {
+          const box = document.createElement("div");
+          box.innerHTML = RCJDesigner.Inspector.html({
+            name: "Run clock", why: "", locked: true, kind: "f", item: null, template: "", tile: { x: 0, y: 0, w: 8, h: 8 },
+            lim: { min: [8, 8], max: [16, 16] }, area: { w: 16, h: 16 }, pageName: "Scoring", deviceName: "Tablet",
+            error: "", library: false, clock: { inputs, current },
+          });
+          const select = box.querySelector("#jd-clock");
+          return { value: select && select.value, options: select && [...select.options].map((o) => o.textContent), text: box.textContent };
+        }""",
+        [inputs, current],
+    )
+    assert found["value"] == shown
+    if options:
+        assert found["options"] == options
+    if not inputs:
+        assert "The rules have no Time input, so the clock has no limit." in found["text"]
+    else:
+        assert len(found["options"]) == len(inputs) + (shown == "")
 
 
 def test_a_saved_arrangement_is_the_one_a_reload_shows(designer):

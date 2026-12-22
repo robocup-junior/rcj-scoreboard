@@ -653,11 +653,7 @@ def _scoring(layout, device="land"):
 def test_a_line_screen_has_the_stretches_tile_right_below_the_clock_and_a_maze_screen_none(device):
     line = _scoring(line_screen(), device)
     clock, strip = line["f:sc_clock"], line["f:sc_stretches"]
-    assert (strip["x"], strip["w"], strip["y"]) == (
-        clock["x"],
-        clock["w"],
-        clock["y"] + clock["h"] + tiles.GAP,
-    )
+    assert (strip["x"], strip["y"]) == (clock["x"], clock["y"] + clock["h"] + tiles.GAP)
     assert not any(tiles.overlap(a, b) for a in line.values() for b in line.values() if a is not b)
     assert "f:sc_stretches" not in _scoring(
         screen.read(TEMPLATES["Rescue Maze 2026"], league="maze"), device
@@ -680,12 +676,16 @@ def test_reading_an_old_line_screen_puts_the_tile_under_the_clock_and_pushes_the
     )  # and reading it again changes nothing
 
 
-def test_the_tile_follows_the_clock():
+def test_the_tile_follows_the_clock_and_keeps_its_own_size():
+    """A clock that grows taller pushes the tile down by the same amount; it never resizes it (D144)."""
     moved = line_screen()
-    clock = _scoring(moved, "phone")["f:sc_clock"]
-    clock.update(x=134, w=248)
-    strip = _scoring(screen.read(moved, league="line"), "phone")["f:sc_stretches"]
-    assert (strip["x"], strip["w"]) == (134, 248)
+    before = _scoring(moved)["f:sc_stretches"]
+    size = (before["w"], before["h"])
+    clock = _scoring(moved)["f:sc_clock"]
+    clock.update(y=8, h=152, w=248)
+    strip = _scoring(screen.read(moved, league="line"))["f:sc_stretches"]
+    assert (strip["x"], strip["y"]) == (clock["x"], 8 + 152 + tiles.GAP)
+    assert (strip["w"], strip["h"]) == size
 
 
 def test_the_league_type_decides_the_tile_not_the_run_flow():

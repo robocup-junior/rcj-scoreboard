@@ -122,9 +122,7 @@ def test_a_button_block_scores_nothing_and_sets_a_flow_off(page, judged):
     open_page(page, judged, "scoring")
     before = settled(page)
     skip = page.get_by_role("button", name="Skip the stretch")
-    assert (
-        skip.evaluate("e => e.offsetHeight") >= 44
-    )  # the screen is scaled: the size it was drawn at
+    assert skip.evaluate("e => e.offsetHeight") >= 44
     skip.click()
     expect(page.get_by_role("button", name=re.compile("Stretch 2.*current"))).to_be_visible()
     expect(score(page)).to_have_text(before)

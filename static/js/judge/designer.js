@@ -11,7 +11,9 @@
  *   data()       what the server sent: bundle, choices, fits, entries, rule_targets, checks...
  *   commit(label, fn, key?)  fn changes doc/controls; one named Undo step (the same key within two
  *                seconds is one step), marks the draft unsaved, draws again, asks the server for a preview
- *   select(sel) / sel()      {t: "blk"|"grp"|"tile"|"chip"|"node"|"np", id}; selecting opens the tab it lives in
+ *   select(sel) / sel()      {t: "blk"|"grp"|"tile"|"chip"|"node"|"np"|"flow"|"pal", id}; selecting opens the tab it lives in
+ *   jump(text)  what a click on a Check does: `text` is the Check's `sel` ("blk:b1#label", "node:run:n3",
+ *               "pal:g:sc_last@phone/scoring"...): selects it, opens its tab and shows it (designer_reveal.js)
  *   newId(prefix), limits(ref, width?), say(text), setTab(name), rev(), readonly(), library()  (library: a site template, no links)
  * `dataChanged()` (optional) is called instead of render() when the server's answer arrives while
  * the organizer is typing in a field of the tab: it must not redraw that field. */
@@ -22,7 +24,7 @@
   var tab = "screen", tabs = {}, facts = null, saveLabel = "", plQuiet = false, leaving = false, libraryHome = "", templateTouched = false;
   var MAP_KEY = "rcj:judge-designer:map:" + location.pathname;
   var $ = function (id) { return document.getElementById(id); };
-  var TAB_OF = { tile: "screen", blk: "blocks", grp: "blocks", chip: "blocks", np: "blocks", node: "flow", flow: "flow" };
+  var TAB_OF = { tile: "screen", pal: "screen", blk: "blocks", grp: "blocks", chip: "blocks", np: "blocks", node: "flow", flow: "flow" };
   var MODULE = { screen: "Grid", blocks: "Blocks", flow: "FlowTab" };
 
   function post(body) {
@@ -64,6 +66,7 @@
       return true;
     },
     select: select,
+    jump: jump,
     map: function () { return S.map; },
     // The map the preview is drawn on (stage mode): kept per stage in this browser; resolves when the server has drawn it.
     setMap: function (id) {
@@ -349,6 +352,13 @@
     renderCards();
   }
 
+  // A click on a Check: go to what it names and show it. `blk:b1#label` is a block's row and its label field.
+  function jump(text) {
+    var at = text.indexOf("#"), t = D.BlocksUI.selOf(at < 0 ? text : text.slice(0, at));
+    select(t);
+    D.Reveal.show(t, at < 0 ? "" : text.slice(at + 1));
+  }
+
   function undoRedo(redo) {
     if (S.data.readonly) return;
     var label = redo ? M.redo() : M.undo();
@@ -403,14 +413,14 @@
     $("jd-cards").addEventListener("click", function (e) {
       var b = e.target.closest("[data-sel]");
       if (!b) return;
-      var i = b.dataset.sel.indexOf(":");
-      select({ t: b.dataset.sel.slice(0, i), id: b.dataset.sel.slice(i + 1) });
+      jump(b.dataset.sel);
     });
     // Only the organizer's own click on a card's title is remembered: a card drawn open by a redraw is not a choice.
     $("jd-cards").addEventListener("click", function (e) {
       var summary = e.target.closest("summary"), card = summary && summary.parentElement;
       if (card && card.dataset.card) D.Cards.remember(card.dataset.card, !card.open);
     });
+    D.Fit.onChange(renderCards);
     $("jd-undo").addEventListener("click", function () { undoRedo(false); });
     $("jd-redo").addEventListener("click", function () { undoRedo(true); });
     saveLabel = $("jd-save").textContent;

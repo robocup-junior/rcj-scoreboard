@@ -19,7 +19,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import tournament_tz
-from rescue.judge import designer_state, flow_rules, flow_share, flows, review_fit, screen
+from rescue.judge import designer_state, flow_rules, flow_share, flows, screen
 from rescue.judge.models import RescueJudgeScreen, RescueJudgeScreenTemplate
 from rescue.rules import library, rescore
 from rescue.rules.layout import check as layout_check
@@ -287,11 +287,7 @@ def save(stage, payload: dict) -> Saved:
 
 def _refuse_must_fix(stage, layout: dict, targets: screen.Targets, doing: str) -> None:
     must = [
-        c
-        for c in designer_state.checks(layout, targets, stage.stage_type)
-        + designer_state.review_checks(stage, layout, targets)
-        + review_fit.scale_checks(layout)
-        if c["level"] == "must"
+        c for c in designer_state.checks(layout, targets, stage.stage_type) if c["level"] == "must"
     ]
     if must:
         raise Refused(must[0]["text"] + f" Fix it before {doing}.")

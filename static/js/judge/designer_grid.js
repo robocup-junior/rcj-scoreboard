@@ -49,6 +49,9 @@
 
     function placedHere(ref) { var a = arr(); return !!a && !!L.find(a, ref); }
 
+    // The page a locked tile ("f:rv_list") is on, from its name's prefix; "" for a block's or group's tile.
+    function fixedPage(ref) { return ref[0] === "f" ? { st: "start", sc: "scoring", rv: "review" }[ref.slice(2, 4)] || "" : ""; }
+
     function selTile() {
       var s = api.sel(), a = arr();
       return s && s.t === "tile" && a ? L.find(a, s.id) : null;
@@ -133,6 +136,56 @@
           var id = "jd-try-map_" + m.id;
           return '<div class="form-check pl-row" data-pl-row><input class="form-check-input" type="radio" name="jd-try-map" id="' + id + '" value="' + m.id + '"'
             + (String(m.id) === String(api.map()) ? " checked" : "") + '><label class="form-check-label" for="' + id + '">' + esc(m.name) + "</label></div>";
+        }).join("") + "</div></div></div></div>";
+      return box;
+    }
+
+    // The window Try it shows the page in: the size of the device being designed, or a common tablet or phone (D144).
+    // The choice stays in this browser. A tablet is listed held sideways; Rotate turns any size.
+    var TRY_KEY = "rcj:judge-designer:try-size";
+    var TRY_SIZES = [
+      ["design", "The device being designed", null],
+      ["1080x810", 'iPad 10.2"', [1080, 810]],
+      ["1180x820", "iPad Air", [1180, 820]],
+      ["1194x834", 'iPad Pro 11"', [1194, 834]],
+      ["1280x800", "Galaxy Tab A", [1280, 800]],
+      ["1024x768", "1024 by 768", [1024, 768]],
+      ["390x844", "Phone", [390, 844]]
+    ];
+
+    function loadTryChoice() {
+      var saved = null;
+      try { saved = JSON.parse(localStorage.getItem(TRY_KEY)); } catch (e) { /* no stored choice */ }
+      var known = saved && TRY_SIZES.some(function (s) { return s[0] === saved.id; });
+      return { id: known ? saved.id : "design", turned: !!(saved && saved.turned) };
+    }
+
+    function saveTryChoice(choice) {
+      try { localStorage.setItem(TRY_KEY, JSON.stringify(choice)); } catch (e) { /* the choice just is not remembered */ }
+    }
+
+    // { w, h } of a choice; null is the designed size of the device (the renderer knows it), turned it is swapped.
+    function trySize(choice) {
+      var row = TRY_SIZES.filter(function (s) { return s[0] === choice.id; })[0], wh = row && row[2];
+      if (!wh) return choice.turned ? designedSize(true) : null;
+      return choice.turned ? { w: wh[1], h: wh[0] } : { w: wh[0], h: wh[1] };
+    }
+
+    function designedSize(turned) {
+      var v = window.RCJJudge.Renderer.designedSize(api.data().bundle, page, device);
+      return turned ? { w: v.h, h: v.w } : v;
+    }
+
+    function sizePick(choice) {
+      var box = document.createElement("div");
+      box.className = "jd-try-size";
+      box.innerHTML = '<div class="pl-pop" data-pl-popover data-pl-no-submit data-label="Size" data-empty="">'
+        + '<button type="button" class="btn btn-sm pl-pop-btn" aria-haspopup="dialog" aria-expanded="false" data-pl-pop-btn hidden></button>'
+        + '<div class="pl-pop-panel" data-pl-pop-panel><div class="picklist" data-picklist data-group="all" data-noun="sizes" role="radiogroup" aria-label="Size" style="--pl-rows:7"><div class="pl-scroll" data-pl-scroll>'
+        + TRY_SIZES.map(function (s) {
+          var id = "jd-try-size_" + s[0];
+          return '<div class="form-check pl-row" data-pl-row><input class="form-check-input" type="radio" name="jd-try-size" id="' + id + '" value="' + s[0] + '"'
+            + (s[0] === choice.id ? " checked" : "") + '><label class="form-check-label" for="' + id + '">' + esc(s[1] + (s[2] ? " · " + s[2][0] + " × " + s[2][1] : "")) + "</label></div>";
         }).join("") + "</div></div></div></div>";
       return box;
     }
@@ -236,7 +289,7 @@
         + esc(name) + (lock ? ", locked" : "") + ", " + t.x + " px from the left, " + t.y + " px from the top, " + t.w + " by " + t.h + ' px. Arrows move, Shift and arrows resize.">'
         + '<span class="jd-ttag">' + (lock ? "🔒 " : "") + esc(name) + (warn ? " · Not linked" : "") + "</span>"
         + (lock ? "" : '<button type="button" class="jd-rm" data-rm aria-label="Remove ' + esc(name) + ' from this screen">✕</button>')
-        + (t.ref === L.STRIP ? "" : '<i class="jd-rh" data-rh></i>') + "</div>";
+        + '<i class="jd-rh" data-rh></i></div>';
     }
 
     function markSelection() {
@@ -291,9 +344,11 @@
     function setRect(ref, c, label) {
       var a = arr(), t = a && L.find(a, ref), lim = api.limits(ref, c.w);
       if (!t || readonly()) { if (readonly()) refuse("This tournament is archived: nothing can be changed."); return false; }
-      if (c.w < lim.min[0] || c.w > lim.max[0] || c.h < lim.min[1] || c.h > lim.max[1]) { refuse(limitText(ref, lim)); return false; }
+      // a tile only moved may stay as small as it is stored (a content that grew since: the least is for resizing)
+      var sized = c.w !== t.w || c.h !== t.h;
+      if (sized && (c.w < lim.min[0] || c.w > lim.max[0] || c.h < lim.min[1] || c.h > lim.max[1])) { refuse(limitText(ref, lim)); return false; }
       if (c.x < 0 || c.y < 0 || c.x + c.w > box().w || c.y + c.h > box().h) { refuse("That is outside the tile area."); return false; }
-      if (ref === L.STRIP) { refuse("The Stretches tile stays right below the clock. Move or resize the clock instead."); return false; }
+      if (ref === L.STRIP && (c.x !== t.x || c.y !== t.y)) { refuse("The Stretches tile stays right below the clock. Move the clock instead."); return false; }
       if (L.blockedMove(a, ref, c, box())) { refuse("Another tile is in the way. Nothing changed."); return false; }
       error = "";
       pendingFocus = ref;
@@ -303,14 +358,14 @@
 
     function nudge(ref, dx, dy, resize) {
       var t = L.find(arr(), ref), c = { x: t.x, y: t.y, w: t.w, h: t.h };
-      // narrowing a group raises its height as needed
-      if (resize) { c.w += dx * SNAP; c.h = Math.max(c.h + dy * SNAP, ref[0] === "g" && dx ? api.limits(ref, c.w).min[1] : 0); } else { c.x += dx * SNAP; c.y += dy * SNAP; }
+      // narrowing a tile whose content is measured (a group, the clock, Stretches) raises its height as needed
+      if (resize) { c.w += dx * SNAP; c.h = Math.max(c.h + dy * SNAP, (ref[0] === "g" || ref === L.CLOCK || ref === L.STRIP) && dx ? api.limits(ref, c.w).min[1] : 0); } else { c.x += dx * SNAP; c.y += dy * SNAP; }
       if (setRect(ref, c, resize ? "Resize" : "Move")) api.say(tileName(ref) + ", " + c.x + " px from the left, " + c.y + " px from the top, " + c.w + " by " + c.h + " px.");
     }
 
     function removeTile(ref) {
       if (readonly()) return refuse("This tournament is archived: nothing can be changed.");
-      if (ref === L.STRIP) return refuse("The Stretches tile is locked: it stays right below the clock and cannot be moved, resized or removed.");
+      if (ref === L.STRIP) return refuse("The Stretches tile is locked: it stays right below the clock and cannot be moved or removed. It can be resized.");
       if (ref[0] === "f") return refuse("This tile is locked. It can be moved and resized, not removed.");
       var name = tileName(ref), plain = nameOf(ref);
       error = "";
@@ -362,9 +417,10 @@
       var ot = e.target.closest && e.target.closest(".jd-ot");
       if (!ot || e.target.closest("[data-rm]") || e.button > 0) return;
       var ref = ot.dataset.ref, t = L.find(arr(), ref), g = geometry();
-      if (!t || !g || readonly() || ref === L.STRIP) { api.select({ t: "tile", id: ref }); return; } // the Stretches tile follows the clock
+      var onHandle = !!e.target.closest("[data-rh]");
+      if (!t || !g || readonly() || (ref === L.STRIP && !onHandle)) { api.select({ t: "tile", id: ref }); return; } // the Stretches tile only resizes: it follows the clock
       api.select({ t: "tile", id: ref });
-      drag = { ref: ref, rh: !!e.target.closest("[data-rh]"), sx: e.clientX, sy: e.clientY, o: { x: t.x, y: t.y, w: t.w, h: t.h }, g: g, edges: L.edges(arr(), [ref, L.STRIP], box()), moved: false, el: ot, cand: null, bad: false, id: e.pointerId };
+      drag = { ref: ref, rh: onHandle, sx: e.clientX, sy: e.clientY, o: { x: t.x, y: t.y, w: t.w, h: t.h }, g: g, edges: L.edges(arr(), ref === L.CLOCK ? [ref, L.STRIP] : [ref], box()), moved: false, el: ot, cand: null, bad: false, id: e.pointerId };
       ot.setPointerCapture(e.pointerId);
       ot.focus({ preventScroll: true });
       e.preventDefault();
@@ -519,7 +575,7 @@
     function openTry(opener) {
       if (tryer) return;
       var bundle = bundleNow(), ov = document.createElement("div"), host = document.createElement("div"), close = document.createElement("button");
-      var held = [], inner;
+      var held = [], inner, choice = loadTryChoice();
       ov.className = "jd-try";
       ov.setAttribute("role", "dialog");
       ov.setAttribute("aria-modal", "true");
@@ -528,22 +584,44 @@
       close.className = "btn jd-try-close";
       close.textContent = "Close";
       host.className = "jd-try-host";
+      var bar = document.createElement("div"), turn = document.createElement("button"), sizes = sizePick(choice);
       ov.appendChild(host);
       ov.appendChild(close);
+      bar.className = "jd-try-bar";
+      ov.appendChild(bar);
       if (!api.library()) {
         var pick = mapPick();
-        ov.appendChild(pick);
+        bar.appendChild(pick);
         var list = pick.querySelector("[data-picklist]");
         if (list) {
           window.RCJPickList.init(pick);
           list.addEventListener("picklist:change", function () { api.setMap(list.picklist.values()[0]).then(function () { inner.setBundle(bundleNow()); }); });
         }
       }
+      bar.appendChild(sizes);
+      window.RCJPickList.init(sizes);
+      sizes.querySelector("[data-picklist]").addEventListener("picklist:change", function (e) {
+        choice.id = e.currentTarget.picklist.values()[0] || "design";
+        saveTryChoice(choice);
+        inner.setSize(trySize(choice));
+      });
+      turn.type = "button";
+      turn.className = "btn btn-sm jd-try-turn";
+      turn.textContent = "Rotate";
+      turn.setAttribute("aria-pressed", String(choice.turned));
+      turn.addEventListener("click", function () {
+        choice.turned = !choice.turned;
+        turn.setAttribute("aria-pressed", String(choice.turned));
+        saveTryChoice(choice);
+        inner.setSize(trySize(choice));
+      });
+      bar.appendChild(turn);
       Array.prototype.forEach.call(document.body.children, function (n) {
         if (n.tagName !== "SCRIPT" && !n.inert) { n.inert = true; held.push(n); }
       });
       document.body.appendChild(ov);
-      inner = window.RCJJudge.Renderer.create(host, { bundle: bundle, mode: "try", device: device, library: api.library(), fitHeight: function () { return device === "phone" ? null : window.innerHeight - 64; } }); // a phone is fitted by width and scrolls, as in the preview
+      // the frame is laid out at the size picked and scaled down to fit the width and the height of the overlay: nothing in it scrolls
+      inner = window.RCJJudge.Renderer.create(host, { bundle: bundle, mode: "try", device: device, size: trySize(choice), library: api.library(), fitHeight: function () { return window.innerHeight - 64; } });
       function shut() {
         document.removeEventListener("keydown", onTryKey, true);
         window.removeEventListener("resize", refit);
@@ -575,11 +653,22 @@
 
     function render() {
       if (drag || pdrag) { deferred = true; return; }
-      var picked = api.sel(), at = picked && picked.t === "tile" ? picked.id.indexOf("@") : -1;
-      // a Check names the device it is about ("f:rv_list@port"): show it, and select the tile itself
-      if (at > 0) { device = picked.id.slice(at + 1); page = "review"; lastPicked = null; api.select({ t: "tile", id: picked.id.slice(0, at) }); return; }
-      // a Check about the Review list selects it: show the page it is on once per selection (a tablet: the check is about tablets)
-      if (picked !== lastPicked && picked && picked.t === "tile" && picked.id.indexOf("f:rv_") === 0 && page !== "review") { page = "review"; if (device === "phone") device = "land"; }
+      var picked = api.sel(), named = picked && (picked.t === "tile" || picked.t === "pal"), at = named ? picked.id.indexOf("@") : -1, where, ref, own;
+      // a Check names the device and page it is about ("f:rv_list@port", "g:sc_last@phone/scoring"): show them, then select
+      // the tile itself; a palette chip ("pal:") is only shown by the Check (designer_reveal.js), nothing stays selected
+      if (at > 0) {
+        where = picked.id.slice(at + 1).split("/");
+        ref = picked.id.slice(0, at);
+        device = where[0];
+        page = where[1] || fixedPage(ref) || page;
+        lastPicked = null;
+        api.select(picked.t === "tile" ? { t: "tile", id: ref } : null);
+        return;
+      }
+      if (picked && picked.t === "pal") { api.select(null); return; }
+      // a Check about a locked tile selects it: show the page it is on once per selection (the Review page has tablets only)
+      own = picked && picked.t === "tile" && fixedPage(picked.id);
+      if (picked !== lastPicked && own && page !== own) { page = own; if (own === "review" && device === "phone") device = "land"; }
       lastPicked = picked;
       renderTools();
       renderPalette();

@@ -66,14 +66,12 @@
       return api.commit(label, function () { fn(); D.Layouts.refitGroups(api.doc(), api.data().bundle.tiles); }, key);
     }
 
-    function mustIn(key) {
-      return (api.data().checks || []).filter(function (k) { return k.level === "must" && (k.sel || "").indexOf("node:" + key + ":") === 0; }).length;
+    // The server checks whose `sel` names a node of this flow, or the flow itself.
+    function flowChecks(key) {
+      return (api.data().checks || []).filter(function (k) { return (k.sel || "").indexOf("node:" + key + ":") === 0 || k.sel === "flow:" + key; });
     }
 
-    // The server checks whose `sel` names a node of this flow.
-    function flowChecks(key) {
-      return (api.data().checks || []).filter(function (k) { return (k.sel || "").indexOf("node:" + key + ":") === 0; });
-    }
+    function mustIn(key) { return flowChecks(key).filter(function (k) { return k.level === "must"; }).length; }
 
     // --- drawing -----------------------------------------------------------------------------------
 
@@ -243,7 +241,7 @@
 
     function onClick(e) {
       var a = e.target.closest("[data-act]"), chk = e.target.closest("[data-chk]");
-      if (chk && el.contains(chk)) { api.select(U.selOf(chk.dataset.chk)); return; }
+      if (chk && el.contains(chk)) { api.jump(chk.dataset.chk); return; }
       if (!a || !el.contains(a)) return;
       switch (a.dataset.act) {
         case "flow": cur = a.dataset.key; api.select({ t: "flow", id: cur }); return;

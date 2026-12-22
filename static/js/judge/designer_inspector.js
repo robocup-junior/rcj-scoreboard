@@ -49,11 +49,14 @@
 
   function mmss(sec) { return Math.floor(sec / 60) + ":" + ("0" + (sec % 60)).slice(-2); }
 
-  // The Time input of the rules the run clock fills: one choice for the whole screen.
+  // The Time input of the rules the run clock fills: one choice for the whole screen. With no link of its own the clock fills the
+  // one the rules make it (`default`), so that one shows as chosen (none has a limit: "Not linked" shows, never the first node by itself); a screen whose rules have no Time input has no choice.
   function clockField(c) {
-    var opts = '<option value=""' + (c.current ? "" : " selected") + ">The rules’ first Time input (default)</option>" + c.inputs.map(function (i) {
-      return '<option value="' + esc(i.id) + '"' + (i.id === c.current ? " selected" : "") + ">" + esc(i.label) + " · " + (i.limit == null ? "no limit" : mmss(i.limit)) + "</option>";
+    var current = c.inputs.some(function (i) { return i.id === c.current; }) ? c.current : (c.inputs.filter(function (i) { return i.default; })[0] || {}).id || "";
+    var opts = (current ? "" : '<option value="" selected>Not linked: no Time input has a limit</option>') + c.inputs.map(function (i) {
+      return '<option value="' + esc(i.id) + '"' + (i.id === current ? " selected" : "") + ">" + esc(i.label) + " · " + (i.limit == null ? "no limit" : mmss(i.limit)) + "</option>";
     }).join("");
+    if (!c.inputs.length) return '<p class="jd-hint">The rules have no Time input, so the clock has no limit.</p>';
     return '<div class="jd-field"><label class="form-label" for="jd-clock">Time input</label><select class="form-select" id="jd-clock" data-f="clock">' + opts + "</select>"
       + '<div class="jd-hint">One choice for the whole screen: both run clocks follow it.</div></div>';
   }

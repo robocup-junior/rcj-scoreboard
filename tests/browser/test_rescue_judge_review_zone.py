@@ -1,6 +1,5 @@
-"""The Review page's scoring zone is one screen on a tablet (D134): Next: sign scrolls to the signing
-section under the fold, and a map that holds more than the list tile makes the list scroll inside its
-tile, never the page above the fold."""
+"""The Review page's scoring zone aims at one screen on a tablet (D134, D144): Next: sign scrolls to the signing
+section under the fold, and a map that holds more than the list tile makes the tile grow."""
 
 import re
 
@@ -84,32 +83,39 @@ def with_map(page, stretches, gaps):
     with_flows(page, change)
 
 
-def test_the_template_sample_fits_one_screen_and_a_bigger_map_scrolls_inside_the_list_tile(
+def list_tile(page):
+    """The list tile's height on screen, what it was designed at scaled to the screen, and what its body holds."""
+    return page.evaluate(
+        """() => {
+          const tile = document.querySelector('.rj-t-rv_list');
+          const body = tile.firstElementChild;
+          const k = document.querySelector('.rj-grid').clientWidth / Number(document.querySelector('.rj-grid').dataset.flow);
+          return { height: tile.getBoundingClientRect().height, designed: Number(tile.dataset.h) * k,
+                   inside: body.scrollHeight - body.clientHeight };
+        }"""
+    )
+
+
+def test_the_template_sample_fits_one_screen_and_a_bigger_map_makes_the_list_tile_grow(
     page, judged
 ):
     with_map(page, stretches=4, gaps=10)  # the sample the designer measures a template against
     open_review(page, judged)
-    body = page.locator(".rj-t-rv_list > .rj-tile-body")
-    assert body.evaluate("e => e.scrollHeight <= e.clientHeight + 1")
-    expect(body).not_to_have_class(re.compile(r"\bis-(tight|scroll)\b"))
-
-    page.unroute_all()
-    with_map(page, stretches=8, gaps=20)  # the designer's Note: no tile holds it
-    open_review(page, judged)
-    expect(body).to_have_class(re.compile(r"\bis-scroll\b"))
-    expect(body).to_have_attribute("data-more", "")  # the hint that there is more below
-    assert page.evaluate("scrollY") == 0
+    sample = list_tile(page)
+    assert (
+        sample["height"] <= sample["designed"] + 1
+    )  # the tile keeps the height it was designed at
     assert bottom(page, ".rj-next .rj-btn") <= TABLET["height"]
 
-    body.evaluate("e => { e.scrollTop = e.scrollHeight; }")
-    expect(body).not_to_have_attribute("data-more", "")
-    assert page.evaluate("scrollY") == 0
-
-    # a tap redraws the page; the list keeps its place
-    before = body.evaluate("e => e.scrollTop")
-    body.evaluate("e => e.querySelectorAll('.rj-grp h3 .rj-btn')[2].click()")
-    expect(page.get_by_role("button", name="✓ Done")).to_have_count(1)
-    assert body.evaluate("e => e.scrollTop") == before
+    page.unroute_all()
+    with_map(page, stretches=8, gaps=20)  # no tile was designed for this
+    open_review(page, judged)
+    bigger = list_tile(page)
+    assert bigger["height"] > bigger["designed"] + 20  # the tile grew to hold its list
+    assert bigger["inside"] <= 1  # nothing scrolls inside it
+    assert (
+        bottom(page, ".rj-next .rj-btn") <= TABLET["height"]
+    )  # Next: sign stays in reach while the page scrolls
 
 
 def test_on_a_locked_run_the_button_still_scrolls_to_the_signatures(page, judged):
