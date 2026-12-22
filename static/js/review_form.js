@@ -47,12 +47,13 @@
    * refuse the save that would record a version the reviewer never saw. `options.noLonger`
    * (optional, the page's data-no-longer) words the "not assigned any more" stop. */
   function buildSend(options) {
-    return function (key, value) {
+    return function (key, value, revision) {
       var kind = key.charAt(0) === "q" ? "score" : "comment";
       return Autosave.postJson(options.url, {
         kind: kind,
         key: key.slice(2),
         value: value,
+        revision: options.revisions ? revision : undefined,
         version: options.version ? options.version() : undefined,
       }, { fetch: options.fetch, csrf: options.csrf, keepalive: options.keepalive ? options.keepalive() : false })
         .then(function (res) {
@@ -191,10 +192,22 @@
       if (note && note.hasAttribute("data-score-error")) note.remove();
     }
 
+    var revisions = JSON.parse(document.getElementById("review-revisions").textContent);
+    function showConflict(message) {
+      closed = true;
+      say(message, true);
+      var alert = document.querySelector("[data-review-stale]");
+      alert.hidden = false;
+      alert.scrollIntoView({ block: "nearest" });
+      form.querySelector("fieldset").disabled = true;
+      document.querySelectorAll("[data-review-submit]").forEach(function (b) { b.disabled = true; });
+    }
+
     var saver = Autosave.createAutosave({
       send: buildSend({
         fetch: function (url, init) { return fetch(url, init); },
         url: form.dataset.saveUrl,
+        revisions: revisions,
         csrf: function () { return root.rcj.csrf(); },
         version: function () { return form.dataset.version || null; },
         keepalive: function () { return leaving; },
@@ -211,10 +224,11 @@
           say("Not saved: " + message, true);
           markRejected(key, message);
         },
-        refused: function (message) {
-          closed = true;
-          say(message, true);
+        saved: function (key, data) {
+          if (data.revision) revisions[key] = data.revision;
+          else delete revisions[key];
         },
+        refused: showConflict,
       },
     });
 
@@ -222,7 +236,7 @@
     function track(key, value) {
       if (!seen[key]) {
         seen[key] = true;
-        saver.init(key, value, "");
+        saver.init(key, value, revisions[key] || "");
       }
     }
 
@@ -409,9 +423,10 @@
       releaseHeld();
       var andNext = button.hasAttribute("data-and-next");
       var buttons = document.querySelectorAll("[data-review-submit]");
-      function off(disabled) { buttons.forEach(function (b) { b.disabled = disabled; }); }
+      function off(disabled) { buttons.forEach(function (b) { b.disabled = disabled || closed; }); }
       off(true);
       saver.flushAll().then(function () {
+        if (closed) return null;
         if (saver.pending()) {
           say("Some scores are not saved yet. Check your connection and try again.", true);
           return null;
@@ -423,7 +438,7 @@
           off(true);
           // The newest version this page shows: the server refuses when the team has since
           // handed in a newer one, so the reviewer never submits over changes they did not see.
-          return Autosave.postJson(form.dataset.submitUrl, { version: form.dataset.version || null }).then(function (res) {
+          return Autosave.postJson(form.dataset.submitUrl, { version: form.dataset.version || null, revisions: revisions }).then(function (res) {
             var data = res.data;
             if (res.status === 200) {
               navigating = true;
@@ -432,6 +447,7 @@
               return null;
             }
             off(false);
+            if (res.status === 409) return showConflict(data.error);
             if (res.status === 400 && data.missing) return askSubmit(data.missing);
             say(res.status === 401 ? "Not submitted: sign in again." : data.error || "Could not submit. Try again.", true);
             return null;

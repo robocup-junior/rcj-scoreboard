@@ -140,7 +140,7 @@
   // options.token: the token of what the user saw, a value or fn(store.data); options.store: a rcj.store.
   // The four answers are handled here (FRONTEND-ARCHITECTURE 1.3, 1.5, 5) unless options.handle === false:
   //   ok     -> the answer's state goes into the store;
-  //   stale  -> the state goes into the store, then an info dialog with the message and "Reload";
+  //   stale  -> the state goes into the store, then an info dialog with the message and a new-tab link;
   //   error / archived -> an info dialog with the message.
   // The caller's form is never reloaded or re-rendered by this, so a draft stays. answer.handled is true
   // when a dialog was shown.
@@ -154,7 +154,8 @@
     return rcj.dialog.info({
       title: answer.stale ? "Changed meanwhile" : answer.archived ? "Archived" : "That did not work",
       body: body,
-      action: answer.stale ? "Reload" : "OK",
+      latest: answer.stale,
+      action: answer.stale ? "Close" : "OK",
     }).then(function () { return answer; });
   }
   rcj.command = function (url, body, options) {
@@ -540,7 +541,14 @@
     $("title").hidden = !opts.title;
     var body = $("body");
     [].concat(opts.body || []).forEach(function (p) { body.appendChild(el("p", "rcj-dialog-p", p)); });
-    body.hidden = !(opts.body && [].concat(opts.body).length);
+    if (opts.latest) {
+      var latest = el("a", "alert-link", "Open latest version in a new tab");
+      latest.href = window.location.href;
+      latest.target = "_blank";
+      latest.rel = "noopener";
+      body.appendChild(latest);
+    }
+    body.hidden = !opts.latest && !(opts.body && [].concat(opts.body).length);
     var list = $("lines");
     (opts.lines || []).forEach(function (t) { list.appendChild(el("li", "", t)); });
     list.hidden = !(opts.lines && opts.lines.length);
@@ -722,7 +730,7 @@
     if (!opts.title) opts.title = opts.warnings && opts.warnings.length === 1 ? "1 warning" : (opts.warnings || []).length + " warnings";
     return dialog.ask(opts).then(function (r) { return { ok: r.ok, suppress: r.suppress, ticks: r.ticks }; });
   };
-  // For a 400/403 message, a stale answer ("Reload") or an error: one button, never a toast.
+  // For a 400/403 message, a stale answer or an error: one button, never a toast.
   dialog.info = function (opts) {
     return dialog.ask(Object.assign({ single: true, action: "OK", tone: "info" }, opts)).then(function () {});
   };

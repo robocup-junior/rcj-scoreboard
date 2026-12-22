@@ -4,7 +4,9 @@
 # form limits after spooling the upload. Default `client_max_body_size 12m`
 # (answer images), raised per route: robot photos 25m (20 MB originals),
 # host Cabinet folders 105m (100 MB), portal file answers (`answer-file/`) 520m
-# (500 MB, the largest size a shipped template sets). nginx `location` example and route patterns: docs/deploy.md.
+# (500 MB, the largest size a shipped template sets), a volunteer's proof of
+# travel (`volunteer/accommodation/`) 520m (10 files of 50 MB in one request).
+# nginx `location` example and route patterns: docs/deploy.md.
 
 services:
   db:
@@ -26,7 +28,8 @@ services:
     build: .
     restart: unless-stopped
     command: ["/app/scripts/start-web.sh"]
-    environment:
+    # The scheduler below runs with the same settings.
+    environment: &app-environment
       DEBUG: ""
       DJANGO_SECRET_KEY: "${DJANGO_SECRET_KEY}"
       PROMETHEUS_METRICS_TOKEN: "${PROMETHEUS_METRICS_TOKEN:-}"
@@ -49,6 +52,7 @@ services:
       MAIL_BATCH_SECONDS: "${MAIL_BATCH_SECONDS:-90}"
       PUBLIC_BASE_URL: "${PUBLIC_BASE_URL:-}"
       RCJ_PRODUCTION: "${RCJ_PRODUCTION:-}"
+      ENQUIRY_MAILBOXES: "${ENQUIRY_MAILBOXES:-}"
       NOTIFY_SEND_PER_MINUTE: "${NOTIFY_SEND_PER_MINUTE:-30}"
       NOTIFY_EMAILS_PER_HOUR: "${NOTIFY_EMAILS_PER_HOUR:-2000}"
       NOTIFY_CHANGES_PER_RECIPIENT_PER_HOUR: "${NOTIFY_CHANGES_PER_RECIPIENT_PER_HOUR:-6}"
@@ -91,6 +95,28 @@ services:
       timeout: 10s
       retries: 3
       start_period: 20s
+
+  # Sends the queued messages every minute and queues the timed ones every five minutes
+  # (scripts/run-scheduler.sh, a plain loop). Sending stays off until a site admin switches it
+  # on in Django admin, Site settings (docs/deploy.md).
+  scheduler:
+    build: .
+    restart: unless-stopped
+    command: ["/app/scripts/run-scheduler.sh"]
+    environment: *app-environment
+    volumes:
+      - media_data:/data/media
+    depends_on:
+      - db
+      - web
+    healthcheck:
+      # Fails when the sending loop missed NOTIFIER_STALE_SECONDS (3 minutes), the timed-work
+      # loop missed 15 minutes, the last pass failed, or PUBLIC_BASE_URL is missing.
+      test: ["CMD", "python", "manage.py", "send_due_notifications", "--check"]
+      interval: 60s
+      timeout: 30s
+      retries: 3
+      start_period: 120s
 
 volumes:
   postgres_data:

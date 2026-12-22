@@ -20,9 +20,13 @@ from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
 from core.models import (
     BadgeKind,
     CustomBadge,
+    Enquiry,
     JoinLink,
     League,
     Mailing,
+    MailTemplate,
+    OutboundEmail,
+    Qualification,
     Screen,
     ScreenConfig,
     ScreenGroup,
@@ -214,6 +218,7 @@ class Caller:
     assigned_referee: bool = False
     site_admin: bool = False
     any_region_admin: bool = False
+    junior_exec: bool = False  # in the tournament's junior execs group, and nothing else
 
     @property
     def linked(self) -> bool:
@@ -270,6 +275,7 @@ CALLERS = {
         Caller("reviewer_row", reviewer_rows=True),
         Caller("referee", referee_linked=True),
         Caller("assigned_referee", referee_linked=True, assigned_referee=True),
+        Caller("junior_exec", junior_exec=True),
         Caller("host", everything=True),
         Caller("region_admin", everything=True, any_region_admin=True),
         Caller("superuser", everything=True, site_admin=True, any_region_admin=True),
@@ -281,10 +287,11 @@ CALLERS = {
 # The world: one of everything a route can point at
 # ---------------------------------------------------------------------------
 
+#: A 1x1 red PNG that decodes: the badge sample draws the press kind's artwork.
 _PNG = (
     b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00"
-    b"\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\x9cc\xf8\xcf\xc0\x00\x00\x03\x01\x01\x00\xc9\xfe\x92"
-    b"\xef\x00\x00\x00\x00IEND\xaeB`\x82"
+    b"\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\x9cc\xf8\xcf\xc0\xf0\x1f\x00\x05\x00\x01\xff\x89\x99=\x1d"
+    b"\x00\x00\x00\x00IEND\xaeB`\x82"
 )
 
 
@@ -318,7 +325,10 @@ class World:
     volunteer: object
     volunteer_role: object
     volunteer_event: object
+    qualification: object
     volunteer_request: object
+    enquiry: object
+    volunteer_mail: object  # a mail of the volunteer mail record
     export_link: dict  # sport -> an active calendar link of that sport's league
     team_event: dict  # sport -> a team event for that sport's league
     inspection_checklist: object
@@ -344,6 +354,7 @@ class World:
     rule_set: object  # the line stage's Rescue rule set (the tournament's copy)
     site_rule_set: object  # the site library rule set that copy was made from
     site_tile: object  # a design of the site Line tile library
+    stage_tile: object  # a tile of the line stage's own tile set
     element_type: object  # the tournament's copy of a Line element type
     site_element: object  # the site library type that copy was made from
     site_scoring_graph: object  # a library scoring graph
@@ -375,7 +386,10 @@ def _screens(tournament, leagues) -> dict:
 
 
 def build_world(public: bool) -> World:
-    tournament = TournamentFactory(is_public=public)
+    # On site on, so its desk, points and catering pages are linked and crawled.
+    tournament = TournamentFactory(
+        is_public=public, checkin_enabled=True, vouchers_enabled=True, asks_dietary=True
+    )
     JoinLink.create_for(tournament)  # for the root-mounted /join/<code>/ route
     so = LeagueFactory(tournament=tournament, abbrev="SO", league_type=League.Type.SOCCER)
     rl = LeagueFactory(tournament=tournament, abbrev="RL", league_type=League.Type.RESCUE)
@@ -423,7 +437,7 @@ def build_world(public: bool) -> World:
         stored.submission.record_version()  # the submitted version holds the file reviewers get
 
     line_rules = RescueStageRules.objects.get(stage=line).rule_set
-    line_element = RescueElementType.objects.filter(tournament=tournament, league="line").first()
+    line_element = RescueElementType.objects.filter(stage=line, league="line").first()
     site_graph = ScoringGraph.objects.create(
         league_kind="soccer_infrared",
         year=2026,
@@ -473,7 +487,17 @@ def build_world(public: bool) -> World:
         volunteer=PersonFactory(tournament=tournament),
         volunteer_role=RoleFactory(tournament=tournament),
         volunteer_event=VolunteerEventFactory(tournament=tournament),
+        qualification=Qualification.objects.create(tournament=tournament, name="First aid"),
         volunteer_request=make_applicant(tournament=tournament),
+        # A general enquiry from the public form: everyone who manages volunteers reads it.
+        enquiry=Enquiry.objects.create(
+            tournament=tournament, source=Enquiry.Source.FORM, from_email="asker@example.org"
+        ),
+        volunteer_mail=OutboundEmailFactory(  # the record lists only the mail to volunteers
+            tournament=tournament,
+            team=None,
+            types=[OutboundEmail.Kind.VOLUNTEER, MailTemplate.Purpose.APPLICATION_RECEIVED],
+        ),
         export_link={
             SOCCER: get_or_create_link(tournament, "league", league=so)[0],
             RESCUE: get_or_create_link(tournament, "league", league=rl)[0],
@@ -491,7 +515,12 @@ def build_world(public: bool) -> World:
         event_category=add_category(tournament, "Jury walk"),
         field_type=add_field_type(tournament, "Jury arena"),
         contact_kind=add_kind(tournament, "Coach"),
-        badge_kind=BadgeKind.objects.create(tournament=tournament, key="press", name="Press"),
+        badge_kind=BadgeKind.objects.create(
+            tournament=tournament,
+            key="press",
+            name="Press",
+            artwork=ContentFile(_PNG, name="artwork.png"),
+        ),
         custom_badge=CustomBadge.objects.create(tournament=tournament, name="Robin", kind="press"),
         item=item,
         doc_type=doc_type,
@@ -509,6 +538,9 @@ def build_world(public: bool) -> World:
         site_element=line_element.source,
         site_tile=RescueTileDesign.objects.create(
             name="Tile", kind="drawing", shapes=EMPTY_DRAWING
+        ),
+        stage_tile=RescueTileDesign.objects.create(
+            stage=line, name="Stage tile", kind="drawing", shapes=EMPTY_DRAWING
         ),
         site_scoring_graph=site_graph,
         answer_image=SubmissionImage.objects.create(
@@ -531,6 +563,7 @@ _PK_KINDS = [
     ("/inspection/checklists/<int:pk>/", "inspection_checklist"),
     ("/calendar/links/<int:pk>/", "export_link"),
     ("/team-events/<int:pk>/", "team_event"),
+    ("/people/applications/mail/<int:pk>/", "volunteer_mail"),
     ("/people/applications/<int:pk>/", "volunteer_request"),
     ("/referees/join-links/<int:pk>/", "join_link"),
     ("/people/join-links/<int:pk>/", "join_link"),
@@ -540,6 +573,7 @@ _PK_KINDS = [
     ("/badges/kinds/<int:pk>/", "badge_kind"),
     ("/badges/other/<int:pk>/", "custom_badge"),
     ("/people/roles/<int:pk>/", "volunteer_role"),
+    ("/people/qualifications/<int:pk>/", "qualification"),
     ("/people/past-tournaments/<int:pk>/", "volunteer_event"),
     ("/people/<int:pk>/", "volunteer"),
     ("/stages/<int:pk>/", "stage"),
@@ -547,6 +581,7 @@ _PK_KINDS = [
     ("/fields/locations/<int:pk>/", "field"),
     ("/fields/<int:pk>/", "field"),
     ("/referees/<int:pk>/", "referee"),
+    ("/mail/enquiries/<int:pk>/", "enquiry"),
     ("/mail/sent/<int:pk>/", "email"),
     ("/mail/drafts/<int:pk>/", "draft"),
     ("/mail/templates/<int:pk>/", "template"),
@@ -580,7 +615,10 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "volunteer": world.volunteer,
             "volunteer_role": world.volunteer_role,
             "volunteer_event": world.volunteer_event,
+            "qualification": world.qualification,
             "volunteer_request": world.volunteer_request,
+            "enquiry": world.enquiry,
+            "volunteer_mail": world.volunteer_mail,
             "join_link": world.tournament.join_links.get(),
             "export_link": world.export_link[sport],
             "team_event": world.team_event[sport],
@@ -622,9 +660,11 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
         "number": world.match.number if "/matches/" in path else world.robot.number,
         "rule_set": world.rule_set.pk,
         "element": world.element_type.pk,
+        "tile": world.stage_tile.pk,
         "module_pk": world.module.pk,
         "photo_pk": world.photo.pk,
         "key": world.answer_image.access_key,
+        "file": world.badge_kind.artwork.name,
     }
     kwargs = {}
     for name in route.kwarg_names:
@@ -712,7 +752,7 @@ def route_class(route: Route) -> str:
     raise AssertionError(
         f"{route.label} ({view.__module__}.{view.__name__}) is not classified: give the view "
         "`required_caps` and pin it in CAPABILITIES, or list it in PUBLIC, EXCEPTIONS or TOKEN "
-        "in core/tests/access_matrix_declarations.py"
+        "in a part of core/tests/access_matrix_declarations/"
     )
 
 

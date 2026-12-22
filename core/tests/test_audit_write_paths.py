@@ -42,6 +42,9 @@ LOGGERS = {"log_bulk", "log_change", "log_create", "log_result_change"}
 
 #: "path::function" -> why the signal-free write there needs no change-log entry.
 NO_LOG_NEEDED = {
+    "core/mail/volunteer_texts.py::link_draft_reminders": (
+        "sets the internal recipient link of mail rows; no page shows it and mail is not audited"
+    ),
     "core/health.py::healthz": "SELECT 1 liveness probe; writes nothing",
     "soccer/refplan/solve.py::one_solve_at_a_time": (
         "pg_try_advisory_lock / pg_advisory_unlock: a lock, no row is written"
@@ -50,9 +53,28 @@ NO_LOG_NEEDED = {
         "transient clear of the teams so none is in two rows at once; every row is then "
         "saved, which writes the audit entry (DEBUG-only replay of a past tournament)"
     ),
+    "core/notifications/outbox.py::_hold": (
+        "marks queued outbox rows with why they wait (sending is switched off, PUBLIC_BASE_URL is "
+        "not set); the outbox row is itself the record and is not audit-registered"
+    ),
     "core/notifications/outbox.py::drain": (
-        "marks queued outbox rows with why they wait (PUBLIC_BASE_URL is not set); the outbox "
-        "row is itself the record and is not audit-registered"
+        "clears the 'sending is switched off' reason from queued outbox rows once sending is on "
+        "again; the outbox row is itself the record and is not audit-registered"
+    ),
+    "rescue/maps/tile_library/stage_tiles.py::_add": (
+        "copies library tiles into a stage; the caller (load, apply) writes the one summary "
+        "entry (summarize), by design: loading tiles is one entry, not one per tile (Shape 40)"
+    ),
+    "rescue/maps/tile_library/stage_tiles.py::copy_stage": (
+        "a copied tournament's stage gets its tiles; one summary entry (summarize) says so"
+    ),
+    "rescue/maps/tile_library/stage_tiles.py::apply": (
+        "Update from the site library: updated copies are part of the one summary entry "
+        "(summarize) the function writes"
+    ),
+    "rescue/maps/tile_library/stage_tiles.py::clear_missing_links": (
+        "a rule change: links to missing inputs become none; one summary entry (summarize), by "
+        "design (Shape 40)"
     ),
     "core/notifications/planner.py::_write": (
         "notification recipient/item states are derived planner cursors and delivery dedupe "

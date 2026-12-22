@@ -137,3 +137,21 @@ def test_a_removed_role_closes_the_score_page_and_drops_the_assignment(
     assert not InterviewAssignment.objects.filter(
         interview=interview, interviewer=interviewer
     ).exists()
+
+
+def test_interview_autosaves_are_independent_but_same_comment_is_guarded(
+    interviewer_client, interview, team
+):
+    before = interviewer_client.get(_url(interview, team)).context["review_revisions"]
+    assert before == {}
+    assert (
+        _save(interviewer_client, interview, team, "overall", "First", kind="comment").status_code
+        == 200
+    )
+    url = _url(interview, team, "score_save")
+    item = {"kind": "comment", "key": "overall", "value": "Older draft", "revision": ""}
+    assert interviewer_client.post(url, item, content_type="application/json").status_code == 409
+    item = {"kind": "score", "key": _q("Design"), "value": 4, "revision": ""}
+    assert interviewer_client.post(url, item, content_type="application/json").status_code == 200
+    score = InterviewScore.objects.get(team=team)
+    assert score.comments == {"overall": "First"} and score.scores == {_q("Design"): 4}

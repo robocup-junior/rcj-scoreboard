@@ -96,3 +96,6 @@ Columns, and the reader each one runs:
 Rescue runs are not in the table: Rescue keeps reading `Stage.status` for now (V6). Teams and
 the public never see the runs of a draft stage (`core.calendar.public.published_runs`). Hosts
 and the Rescue committee set a stage's status (Draft, Open, Complete) on its Rescue stage page.
+Teams get no reminders for the runs of a draft stage, but the staff Reminders panels count them,
+marked as draft: "every Match of Rescue Line (12, 8 in draft stages)"
+(`core.notifications.reminders_describe`).

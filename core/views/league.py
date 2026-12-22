@@ -28,7 +28,7 @@ from core.calendar.component import app_page_context
 from core.calendar.hours import TournamentHours, tournament_days
 from core.calendar.page import build_calendar_data, league_only
 from core.calendar.public import page_context
-from core.forms.league import LeagueForm
+from core.forms.league import CatalogLeaguePicker, LeagueForm
 from core.league_catalog import BY_KEY, CATALOG, CatalogLeague, catalog_entry_by_name
 from core.mixins import (
     CapabilityRequiredMixin,
@@ -532,7 +532,12 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
 
 
 class LeagueUpdateView(
-    NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin, _LeagueFormMixin, UpdateView
+    TournamentLockedPostMixin,
+    NextUrlMixin,
+    CapabilityRequiredMixin,
+    LeagueScopedMixin,
+    _LeagueFormMixin,
+    UpdateView,
 ):
     required_caps = Cap.LEAGUE_CONFIGURE
 
@@ -825,8 +830,14 @@ class LeagueSelectView(CapabilityRequiredMixin, TemplateView):
     def get_context_data(self, ticked=None, errors=(), **kwargs):
         preticked = self._template_ticks() if ticked is None else None
         rows, custom = _picker_rows(self.tournament, ticked if preticked is None else preticked)
+        picker = CatalogLeaguePicker(
+            choices=[(row.entry.abbrev, row) for row in rows], label="Leagues"
+        )
         return super().get_context_data(
             rows=rows,
+            league_picker=picker.render(
+                "leagues", [row.entry.abbrev for row in rows if row.checked]
+            ),
             custom_leagues=custom,
             errors=list(errors),
             wizard_mode=wizard.on_step(self.request, self.tournament, "leagues"),

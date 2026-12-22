@@ -10,6 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core import audience as aud
+from core.fields.locations import room
 from core.models import ReminderRule, TeamEvent
 from core.notifications import reminders
 from core.team_events.writes import publish_events, save_team_event
@@ -41,7 +42,7 @@ def briefing(tournament):
             "kind": "briefing",
             "starts_at": start,
             "ends_at": start + datetime.timedelta(minutes=30),
-            "new_room": "Hall",
+            "fields": [room(tournament, "Hall")],
             "audience": audience,
         },
         confirm=True,
@@ -60,7 +61,9 @@ def post(client, tournament, event, **extra):
         "scheduling": event.scheduling,
         **extra,
     }
-    return client.post(url("team_event_edit", tournament, pk=event.pk), as_edit_event(data))
+    # The edit screen takes the locations from its picker, not from the placed item.
+    form = {**as_edit_event(data), "tables": extra.get("tables", [])}
+    return client.post(url("team_event_edit", tournament, pk=event.pk), form)
 
 
 def test_the_edit_page_is_the_add_events_screen_with_one_item(host_client, tournament, briefing):
@@ -149,7 +152,6 @@ def test_publish_the_change_opens_the_calendar_popup_with_that_event_preselected
             "kind": "other",
             "starts_at": briefing.starts_at,
             "ends_at": briefing.ends_at,
-            "new_room": "Room",
             "audience": briefing.audience,
         },
         confirm=True,
@@ -174,7 +176,7 @@ def test_discard_puts_the_published_values_back_with_an_audit_entry(
         name="Renamed",
         starts_at=local(tournament, 9, 0),
         ends_at=local(tournament, 9, 30),
-        new_room="Elsewhere",
+        tables=[room(tournament, "Elsewhere").pk],
     )
     changed = TeamEvent.objects.get(pk=briefing.pk)
     assert changed.name == "Renamed" and changed.publish_state == "changed"
@@ -208,7 +210,7 @@ def test_the_discard_button_is_a_red_confirmation_naming_each_value(
         tournament,
         TeamEvent.objects.get(pk=briefing.pk),
         name="Renamed",
-        new_room="Elsewhere",
+        tables=[room(tournament, "Elsewhere").pk],
     )
     html = host_client.get(url("team_event_edit", tournament, pk=briefing.pk)).content.decode()
     assert "alert-danger" in html and "Replaces:" in html
@@ -311,6 +313,30 @@ def test_the_reminders_show_what_is_in_effect_and_an_untouched_list_makes_no_rul
     assert not ReminderRule.objects.filter(
         tournament=tournament, item_key=f"event:{briefing.pk}"
     ).exists()
+
+
+def test_a_calendar_reminder_change_refuses_an_older_event_edit(host_client, tournament, briefing):
+    page = host_client.get(url("team_event_edit", tournament, pk=briefing.pk))
+    stored = ReminderRule.objects.create(
+        tournament=tournament, item_key=f"event:{briefing.pk}", reminders=reminders.as_entries([23])
+    )
+    response = post(
+        host_client,
+        tournament,
+        briefing,
+        name="New name",
+        reminders_present="1",
+        token=page.context["form"]["token"].value(),
+        reminder_token=page.context["reminder_token"],
+        evrem__value=["2"],
+        evrem__unit=["hours"],
+    )
+    assert response.status_code == 409
+    assert response.context["reminder_rows"] == reminders.rows([120])
+    assert response.context["reminder_token"] == page.context["reminder_token"]
+    stored.refresh_from_db()
+    briefing.refresh_from_db()
+    assert reminders._before(stored.reminders) == [23] and briefing.name == "Referee briefing"
 
 
 def test_changed_reminder_rows_become_the_events_own_rule(host_client, tournament, briefing):

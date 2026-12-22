@@ -28,7 +28,7 @@
           <td>
             <span class="pill {% if row.status == 'ok' %}ok{% elif row.status == 'missing' %}mute{% else %}warn{% endif %}" data-row-status="{{ row.status }}">{% if row.status == 'ok' %}passed{% else %}{{ row.status }}{% endif %}</span>
           </td>
-          <td>{% if row.next_occasion %}{{ row.next_occasion.label }}{% else %}<span class="muted">—</span>{% endif %}</td>
+          <td>{% if row.next_occasion %}{{ row.next_occasion.label }}{% if row.need %}<br><span class="muted" data-need>{{ row.need }}</span>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
           <td>
             {% if row.inspect_url %}<a class="btn btn-sm btn-outline-primary" href="{{ row.inspect_url }}">Inspect</a>{% endif %}
           </td>
@@ -44,6 +44,7 @@
   {% else %}
     {% card_empty "No teams match." %}
   {% endif %}
+  {% if rows or occasion_choices %}<p class="muted small px-3 py-2 m-0">All times in <strong>{{ tournament.timezone }}</strong>.</p>{% endif %}
 {% endcard %}
 
 {% if can_scan %}

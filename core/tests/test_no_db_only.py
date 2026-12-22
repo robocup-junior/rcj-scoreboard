@@ -61,6 +61,11 @@ WRITERS: dict[str, str] = {
     "core.QualifyOverride": "soccer:place_override",
     "core.CalendarExportLink": "tournament:ical_link_create",
     "core.ApplicationMarker": "tournament:application_delete",
+    "core.Checkin": "tournament:onsite",  # the On site desk: Check in
+    "core.VoucherIssue": "tournament:onsite",  # the On site desk: Give voucher
+    "core.RegistrationCase": "tournament:registration",  # Cvent registration: Add, Mark registered
+    "core.AccommodationRequest": "tournament:volunteer_accommodation",  # Save, I need no bed
+    "core.ProofFile": "tournament:volunteer_accommodation",  # upload, Delete
     "core.ReminderRule": "tournament:calendar_reminders",
     "core.NotificationOptIn": "core:notify_manage",
     "core.NotificationRecipientState": "tournament:calendar_publish",  # planner baseline
@@ -75,6 +80,13 @@ WRITERS: dict[str, str] = {
     "core.TeamEventReferee": "tournament:team_event_create",  # the People rows of the form
     "core.TeamEventUser": "tournament:team_event_create",
     "core.PendingToast": "tournament:application_decide",  # tells the requester the outcome
+    "core.ApplicationDecision": "tournament:application_decide",  # the decide view records it
+    "core.ApplicationDraft": "tournament:volunteer_form",  # the form saves and clears it
+    "core.PersonComment": "tournament:application_comment",  # the comment form
+    "core.ApprovalGroup": "tournament:applications_groups",
+    "core.ApprovalGroupMember": "tournament:applications_groups",
+    "core.PrivacyNotice": "tournament:applications_notice",  # a tournament's own text
+    "core.EnquiryMessage": "tournament:mail_enquiry_detail",  # replies and staff notes
     "core.UserPreference": "tournament:referee_list",  # list filters are saved by core.web.saved_filters._save
     "soccer.AwardScore": "soccer:ranking_overall",
     "soccer.SoccerStageConfig": "tournament:stage_series",
@@ -91,7 +103,10 @@ WRITERS: dict[str, str] = {
     "interviews.InterviewAssignment": "interviews:assignments",
     "interviews.InterviewScore": "interviews:score_save",
     "core.PersonAvailability": "tournament:calendar_referees_paint",
+    "core.PersonQualification": "tournament:person_edit",  # the person form's fields
+    "core.RoleRequirement": "tournament:role_edit",  # the role form's Requirements
     "soccer.RefereeLeagueEligibility": "tournament:referee_edit",
+    "soccer.MatchNoteReview": "soccer:match_note_review",
     "soccer.MatchReferee": "soccer:match_referee_assign",
     "soccer.ResultSubmission": "soccer_api:match_result",
     "soccer.RefereePlanDraft": "soccer:referee_plan",
@@ -104,7 +119,7 @@ WRITERS: dict[str, str] = {
     "rescue.RunPerson": "rescue:stage_run",  # the run page's Judge picker
     "rescue.RescuePublishedRound": "rescue:ranking_runs",
     "rescue.RescueRuleSet": "rescue:rule_set_edit",
-    "rescue.RescueElementType": "rescue:stage_element_type_edit",
+    "rescue.RescueElementType": "rescue:stage_map_element_type_edit",
     "rescue.RescueTileDesign": "rescue_tiles:library_edit",
     "rescue.RescueStageRules": "rescue:stage_rules",
     "rescue.RescueOverallOverride": "rescue:ranking_overall",
@@ -113,11 +128,12 @@ WRITERS: dict[str, str] = {
 #: DBONLY.md (a), "Intended or bookkeeping (listed, not a problem)": no screen is wanted.
 #: ``core.ShortLink`` (also listed there) has a ``ModelForm``, so it needs no entry here.
 ADMIN_ONLY: dict[str, str] = {
-    "core.NotifierStatus": "single-row heartbeat of the notification sender; read on the notifications page",
+    "core.NotifierStatus": "single-row heartbeat of the notification sender; read on the notifications and Sending messages pages",
     "soccer.MatchCapabilityToken": "minted by the match page for the referee app; revoked from there",
     "core.JoinLink": "minted by JoinLink.create_for when a tournament is made; shown and rotated on the join settings page",
     "core.RoleAssignment": "given and taken through core.people.service (assign_role, assign_roles); shown on the volunteer pages",
     "core.RegionAdmin": "granted in Django admin by site admins (VA-09 a); a page is backlog NB-37",
+    "core.SiteSettings": "site admins switch archive deletion (owner, 2026-12-20, #753) and sending mail (#184) on in Django admin",
     "inspection.ChecklistVersion": "immutable snapshot written when an inspection is recorded; needs no screen of its own",
     "rescue.RescueRuleSetVersion": "immutable snapshot written when a run is scored; its rule set's editor is the screen",
 }

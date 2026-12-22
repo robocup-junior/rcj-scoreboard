@@ -12,10 +12,11 @@ from django.http import Http404, JsonResponse
 from django.shortcuts import redirect
 from django.views import View
 
-from core.archive import lock_tournament
+from core.archive import locks_tournament
 from core.calendar.availability import AVAILABLE, UNAVAILABLE
+from core.concurrency import snapshot_token, token_matches
 from core.forms.calendar import RESTORE, CalendarPaintForm
-from core.mixins import CapabilityRequiredMixin, archived_response
+from core.mixins import CapabilityRequiredMixin
 from core.referees import calendar as rc
 from core.roles import Cap, Sport
 
@@ -54,36 +55,23 @@ class RefereePaintView(CapabilityRequiredMixin, View):
     required_caps = Cap.REFEREES_MANAGE
     capability_sport = Sport.SOCCER
 
+    @locks_tournament
     def post(self, request, *args, **kwargs):
         from soccer.models import MatchReferee, Referee
 
-        if self.tournament.is_archived:
-            return archived_response(request, self.tournament)
         form = CalendarPaintForm(request.POST, tournament=self.tournament)
         if not form.is_valid():
             errors = [f"{n}: {e}" for n, errs in form.errors.items() for e in errs]
             return JsonResponse({"ok": False, "errors": errors}, status=400)
         data = form.cleaned_data
         tz = zoneinfo.ZoneInfo(self.tournament.timezone)
-        referees = list(
-            Referee.objects.filter(tournament=self.tournament, pk__in=data["fields"])
-            .select_related("person")
-            .prefetch_related("person__availability")
-            .order_by("person__last_name", "person__first_name")
-        )
+        referees = self._referees(data["fields"])
         if len(referees) != len(set(data["fields"])):
             raise Http404
-        stale = [rc.rname(r) for r in referees if rc.digest(r) != data["digests"].get(str(r.pk))]
-        if stale:
-            return JsonResponse(
-                {
-                    "ok": False,
-                    "errors": [
-                        f"The hours of {', '.join(stale)} changed since you loaded the page. Nothing was saved."
-                    ],
-                },
-                status=409,
-            )
+        # Read both the hours and any shifts to unassign under the same tournament lock.
+        refused = self._refuse_stale(referees, data["digests"])
+        if refused:
+            return refused
         mode = data["mode"]
         start = end = None
         if mode != RESTORE:
@@ -92,10 +80,18 @@ class RefereePaintView(CapabilityRequiredMixin, View):
         clashes = []
         if mode == UNAVAILABLE:
             clashes = self._assigned(referees, data["dates"], start, end, tz)
-            if clashes and not (request.POST.get("unassign") or request.POST.get("keep")):
+            assignments = snapshot_token(
+                self.tournament, sorted((c["pk"], c["referee"].pk, c["start"]) for c in clashes)
+            )
+            if (
+                clashes
+                and not request.POST.get("keep")
+                and not token_matches(assignments, request.POST.get("unassign"))
+            ):
                 return JsonResponse(
                     {
                         "ok": False,
+                        "assignment_token": assignments,
                         "assigned": [
                             {
                                 "referee": rc.rname(c["referee"]),
@@ -111,24 +107,20 @@ class RefereePaintView(CapabilityRequiredMixin, View):
                     },
                     status=409,
                 )
-        from django.db import transaction
-
-        with transaction.atomic():
-            lock_tournament(self.tournament.pk)
-            before = {r.pk: self._by_day(r, tz) for r in referees}
-            if mode == RESTORE:
-                for r in referees:
-                    for day, spans in data["snapshot"].get(str(r.pk), {}).items():
-                        rc.write_day(r, day, [(_minutes(a), _minutes(b)) for a, b in spans], tz)
-                message = "Put the earlier hours back."
-            else:
-                for r in referees:
-                    for day in data["dates"]:
-                        current = rc.day_windows(r.person.availability.all(), day, tz)
-                        rc.write_day(r, day, rc.paint_day(current, start, end, mode), tz)
-                message = self._message(referees, data, mode)
-            if request.POST.get("unassign") and clashes:
-                MatchReferee.objects.filter(pk__in=[c["pk"] for c in clashes]).delete()
+        before = {r.pk: self._by_day(r, tz) for r in referees}
+        if mode == RESTORE:
+            for r in referees:
+                for day, spans in data["snapshot"].get(str(r.pk), {}).items():
+                    rc.write_day(r, day, [(_minutes(a), _minutes(b)) for a, b in spans], tz)
+            message = "Put the earlier hours back."
+        else:
+            for r in referees:
+                for day in data["dates"]:
+                    current = rc.day_windows(r.person.availability.all(), day, tz)
+                    rc.write_day(r, day, rc.paint_day(current, start, end, mode), tz)
+            message = self._message(referees, data, mode)
+        if clashes and not request.POST.get("keep"):
+            MatchReferee.objects.filter(pk__in=[c["pk"] for c in clashes]).delete()
         fresh = {
             r.pk: r
             for r in Referee.objects.filter(pk__in=[r.pk for r in referees])
@@ -156,6 +148,34 @@ class RefereePaintView(CapabilityRequiredMixin, View):
         kept = len(clashes) if request.POST.get("keep") else 0
         return JsonResponse(
             {"ok": True, "message": message, "stranded": kept, "undo": undo, "digests": digests}
+        )
+
+    def _referees(self, pks):
+        from soccer.models import Referee
+
+        return list(
+            Referee.objects.filter(tournament=self.tournament, pk__in=pks)
+            .select_related("person")
+            .prefetch_related("person__availability")
+            .order_by("person__last_name", "person__first_name")
+        )
+
+    @staticmethod
+    def _refuse_stale(referees, digests):
+        """409 when a referee's hours are not the ones the page showed; None when they are."""
+        stale = [r for r in referees if not token_matches(rc.digest(r), digests.get(str(r.pk)))]
+        if not stale:
+            return None
+        names = ", ".join(rc.rname(r) for r in stale)
+        return JsonResponse(
+            {
+                "ok": False,
+                "stale": True,
+                "errors": [
+                    f"The hours of {names} changed since you loaded the page. Nothing was saved."
+                ],
+            },
+            status=409,
         )
 
     @staticmethod
@@ -190,7 +210,13 @@ class RefereePaintView(CapabilityRequiredMixin, View):
             e = s + int(effective_match_duration(m).total_seconds() // 60)
             if s < end and start < e:
                 out.append(
-                    {"pk": row.pk, "referee": row.referee, "code": m.code, "when": f"{local:%H:%M}"}
+                    {
+                        "pk": row.pk,
+                        "referee": row.referee,
+                        "code": m.code,
+                        "when": f"{local:%H:%M}",
+                        "start": local,
+                    }
                 )
         return out
 

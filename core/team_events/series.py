@@ -99,7 +99,7 @@ def create_series(
             if team.league.tournament_id != tournament.pk:
                 raise TeamEventError(["A team outside this tournament cannot be added."])
         if field is not None and field.tournament_id != tournament.pk:
-            raise TeamEventError(["Choose a field of this tournament."])
+            raise TeamEventError(["Choose a location of this tournament."])
         for ref in staff_referees:
             if ref.tournament_id != tournament.pk:
                 raise TeamEventError(["A referee outside this tournament cannot be added."])

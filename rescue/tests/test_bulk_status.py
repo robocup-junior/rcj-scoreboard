@@ -201,7 +201,9 @@ def test_set_status_skips_a_run_changed_since_the_list_was_shown(client):
     )
     run.refresh_from_db()
     assert run.status == S.PENDING
-    assert "changed after the list was shown" in _said(response)
+    assert response.status_code == 409
+    assert response.context["refused"]
+    assert response.context["draft"] == f"Status: {S.NO_SHOW.label}"
 
 
 @pytest.mark.parametrize("post", [{}, {"status": ""}, {"status": "nonsense"}])

@@ -3,7 +3,4 @@
   <span class="fbar-label">League</span>
   {% picklist "type" type_choices selected=selected_types popover="Leagues" noun="leagues selected" id="rule-sets-type" %}
 </div>
-<div>
-  <label for="f-rule-set-q">Name</label>
-  <input class="form-control form-control-sm{% if state.values.q %} set{% endif %}" id="f-rule-set-q" type="search" name="q" value="{{ state.values.q }}" placeholder="Search by name" autocomplete="off">
-</div>
+{% include "_library_name_filter.html" with filter_id="f-rule-set-q" %}

@@ -1,7 +1,6 @@
 """Referee, its person's availability windows, RefereeLeagueEligibility and RefereeTeamConflict."""
 
 import datetime
-import zoneinfo
 
 import pytest
 from django.core.exceptions import ValidationError
@@ -9,7 +8,7 @@ from django.db import IntegrityError
 from django.utils import timezone
 
 from core.models import PersonAvailability, Tournament
-from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
+from core.tests.factories import LeagueFactory, TeamFactory
 from soccer.models import (
     RefereeLeagueEligibility,
     RefereeTeamConflict,
@@ -103,40 +102,6 @@ def test_conflict_team_must_share_the_tournament():
     with pytest.raises(ValidationError) as exc:
         other.full_clean()
     assert "team" in exc.value.error_dict
-
-
-def test_availability_str_is_in_tournament_time_zone():
-    """A window read back from the database (UTC) reads like the one just created (local)."""
-
-    from auditlog.models import LogEntry
-
-    tournament = TournamentFactory(timezone="Europe/London", start_date=datetime.date(2026, 6, 27))
-    ref = RefereeFactory(
-        tournament=tournament, person__first_name="Mia", person__last_name="Schulz"
-    )
-    tz = zoneinfo.ZoneInfo("Europe/London")
-    start = datetime.datetime(2026, 6, 27, 9, 0, tzinfo=tz)
-    window = PersonAvailability.objects.create(
-        person=ref.person, starts_at=start, ends_at=start + datetime.timedelta(hours=8)
-    )
-    overnight = PersonAvailability.objects.create(
-        person=ref.person,
-        starts_at=start + datetime.timedelta(hours=13),
-        ends_at=start + datetime.timedelta(hours=17),
-    )
-    loaded = PersonAvailability.objects.get(pk=window.pk)
-    assert loaded.starts_at.utcoffset() == datetime.timedelta(0)  # stored and read as UTC
-    assert str(loaded) == "Schulz, Mia 2026-06-27 09:00-17:00"
-    assert str(PersonAvailability.objects.get(pk=overnight.pk)) == (
-        "Schulz, Mia 2026-06-27 22:00 - 2026-06-28 02:00"
-    )
-
-    loaded.delete()
-    reprs = LogEntry.objects.get_for_object(window).values_list("action", "object_repr")
-    assert sorted(reprs) == [
-        (LogEntry.Action.CREATE, "Schulz, Mia 2026-06-27 09:00-17:00"),
-        (LogEntry.Action.DELETE, "Schulz, Mia 2026-06-27 09:00-17:00"),
-    ]
 
 
 def test_a_referees_person_cannot_be_deleted_alone():

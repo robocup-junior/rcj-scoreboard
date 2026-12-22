@@ -23,10 +23,8 @@
   {% card title=s.heading id=s.anchor %}
     {% card_pills %}<span class="pill {% if s.status == 'ok' %}ok{% elif s.status == 'failed' %}danger{% elif s.status == 'missing' %}mute{% else %}warn{% endif %}" data-robot-status="{{ s.status }}">{{ s.status_text }}</span>{% endcard_pills %}
     {% if can_write and s.new_links %}
-      {% card_actions %}{% for link in s.new_links %}<a class="btn btn-sm btn-primary" href="{{ link.url }}">New inspection{% if s.new_links|length > 1 %}: {{ link.label }}{% endif %}</a>{% endfor %}{% endcard_actions %}
+      {% card_actions %}{% for link in s.new_links %}<a class="btn btn-sm {% if link.primary %}btn-primary{% else %}btn-outline-primary{% endif %}" href="{{ link.url }}">{{ link.text }}</a>{% endfor %}{% endcard_actions %}
     {% endif %}
-
-    {% if saved and saved == s.robot.number|stringformat:"s" %}<p class="just-saved muted">Saved.</p>{% endif %}
 
     {% if s.points %}
       <ul class="insp-points" aria-label="Status per inspection point">
@@ -60,11 +58,13 @@
     {% endif %}
 
     {% if can_write and s.occasions %}
-      <div class="insp-occasions">
-        <span class="muted">Before today's</span>
+      <div class="insp-occasions" role="group" aria-label="{{ s.occasion_title }}">
+        <strong>{{ s.occasion_title }}</strong>
         {% for occasion in s.occasions %}
-          <a class="btn btn-sm btn-outline-primary" href="{{ s.occasion_url }}&amp;occasion={{ occasion.key|urlencode }}">{{ occasion.label }}</a>
+          <span data-occasion="{{ occasion.key }}">{{ occasion.label }}</span>
+          <a class="btn btn-sm {% if forloop.first %}btn-primary{% else %}btn-outline-primary{% endif %}" aria-label="{{ s.occasion_action }}: {{ occasion.label }}" href="{{ s.occasion_url }}&amp;occasion={{ occasion.key|urlencode }}">{{ s.occasion_action }}</a>
         {% endfor %}
+        <span class="muted small">All times in {{ tournament.timezone }}.</span>
       </div>
     {% endif %}
 
@@ -107,6 +107,7 @@
   {% endcard %}
 {% endfor %}
 </div>
+<script src="{% static 'js/camera.js' %}" defer></script>
 {% for src in scripts %}<script src="{% static src %}" defer></script>{% endfor %}
 <script src="{% static 'js/inspection_form.js' %}" defer></script>
 {% endblock %}

@@ -24,6 +24,8 @@ from dataclasses import dataclass
 
 from django.utils.dateparse import parse_datetime
 
+from core.concurrency import snapshot_token
+
 BRIEFING, SHIFT, MATCH = "briefing", "shift", "match"
 
 LUNCH = "lunch"
@@ -85,6 +87,26 @@ def load_rules(tournament, *, include_seed=False) -> list:
                     )
                 )
     return rules
+
+
+def edit_token(tournament, rules) -> str:
+    """Snapshot the reminder rules the editor read, including the selectors and the floor."""
+    return snapshot_token(
+        tournament,
+        sorted(
+            (
+                r.pk,
+                r.category,
+                r.discipline,
+                r.league_id,
+                r.team_id,
+                r.item_key,
+                r.reminders,
+                r.minimum,
+            )
+            for r in rules
+        ),
+    )
 
 
 def specificity(rule) -> tuple[int, int, int, int, int]:

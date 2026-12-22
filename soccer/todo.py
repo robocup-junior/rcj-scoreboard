@@ -36,6 +36,8 @@ from soccer.models import (
 )
 from soccer.publish.todo import publish_changes_item
 from soccer.referees.conflict_alerts import open_conflicts
+from soccer.results.team_notes import pending_reviews
+from soccer.results.todo import note_review_items
 from soccer.schedule import warnings as registry
 from soccer.schedule.clash_notices import clash_notices
 from soccer.schedule.problems import outside_hours
@@ -66,6 +68,7 @@ class SoccerData:
     next_rounds: dict = field(default_factory=dict)
     #: ``{league_id: published}`` of the final ranking (D-V4-14).
     final_ranking_state: dict = field(default_factory=dict)
+    note_reviews: list = field(default_factory=list)
     #: Referee conflicts of interest standing after a change (D-V1-14).
     referee_conflicts: list = field(default_factory=list)
     #: ``(stage entry, [open matches])`` of each withdrawn team that still has open matches.
@@ -224,6 +227,13 @@ def load(ctx: TodoContext) -> SoccerData:
             league.pk: final_ranking_published(league) and league.pk not in changed_places
             for league in leagues
         },
+        note_reviews=(
+            pending_reviews(ctx.tournament)
+            if ctx.setup
+            and not ctx.tournament.is_archived
+            and (ctx.staff is None or Cap.RESULTS_CORRECT in ctx.staff.caps(sport="soccer"))
+            else []
+        ),
         clash_notices=clash_notices(ctx.tournament),
         closed_hours=outside_hours(ctx.tournament),
         # Optional items only: never a next step, so pages that only pick one skip it.
@@ -371,6 +381,7 @@ def _with_stages(out, league, ctx, data, stages) -> list[TodoItem]:
     out.extend(_rest_prediction_items(league, stages, ctx, data))
     out.extend(_publish_next_round_items(league, stages, ctx, data))
     out.extend(_overall_results_items(league, stages, ctx, data))
+    out.extend(note_review_items(league, ctx, data.note_reviews))
     out.extend(_referee_conflict_items(league, stages, ctx, data))
     out.extend(_withdrawn_items(league, stages, ctx, data))
     out.extend(_played_untimed_items(league, stages, ctx, data))

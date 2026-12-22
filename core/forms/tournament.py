@@ -2,6 +2,7 @@ from django import forms
 from django.conf import settings
 
 from core.calendar.default_hours import DEFAULT_DAY_END, DEFAULT_DAY_START
+from core.concurrency import ModelForm
 from core.forms import RegionPickerMixin, TimezoneField, suggested_region_timezones
 from core.models import OrganizerRequest, Tournament
 from core.people.service import permission_role, role_names
@@ -80,7 +81,7 @@ def _default_role_choices(names: dict[str, str]) -> list:
     ]
 
 
-class TournamentSettingsForm(forms.ModelForm):
+class TournamentSettingsForm(ModelForm):
     """The one set of tournament settings, shared by create and edit: the sections Basics (with
     the date-range calendar), Start from (create only) and Setup options, each with its default
     shown. ``sections`` is what ``tournament/_settings_fields.html`` lays out."""
@@ -304,7 +305,7 @@ def _timezone_aliases_for(field):
     return timezone_aliases(zone for _, group in field.choices for zone, _ in group)
 
 
-class OrganizerRequestForm(forms.ModelForm):
+class OrganizerRequestForm(ModelForm):
     """Any region may be requested; the requester is set by the view."""
 
     class Meta:

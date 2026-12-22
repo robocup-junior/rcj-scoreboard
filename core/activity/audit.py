@@ -6,9 +6,10 @@ stamps hand-written ones. A ``pre_save`` guard on ``LogEntry`` refuses anything 
 ``audit_context`` adds markers (and an actor) to every entry written inside it, either way.
 
 The one exception is ``SITE_MODELS``: a short, fixed list of records that sit above any
-tournament (accounts, region-admin grants, organizer requests). Their entries carry ``"scope": "site"`` instead
-of a tournament, never appear on a tournament's Activity page, and are read with
-``site_entries()``. Any other entry without a tournament is still refused.
+tournament (accounts, region-admin grants, organizer requests, the site settings). Their
+entries carry ``"scope": "site"`` instead of a tournament, never appear on a tournament's
+Activity page, and are read with ``site_entries()``. Any other entry without a tournament is
+still refused.
 
 Update entries also carry ``additional_data["unchanged"]``: the record's other audited
 fields as they stood, so the Activity page can show the whole row before and after.
@@ -61,7 +62,13 @@ _SCOPES: dict[type[Model], str] = {}
 #: The only models whose entries may be written without a tournament, by label. Adding one
 #: is a decision, not a convenience: its entries never show on any tournament's Activity.
 SITE_MODELS = frozenset(
-    {"core.User", "core.RegionAdmin", "core.OrganizerRequest", "core.ShortLink"}
+    {
+        "core.User",
+        "core.RegionAdmin",
+        "core.OrganizerRequest",
+        "core.ShortLink",
+        "core.SiteSettings",
+    }
 )
 #: ``additional_data["scope"]`` of a site entry.
 SITE_SCOPE = "site"
@@ -75,6 +82,10 @@ LINKS_EXACT = "links_exact"
 #: Keys the audit layer writes; markers and ``extra`` may not set them. ``source`` and
 #: ``event`` may be set, to one of ``core.activity.tags.SOURCES`` / ``EVENTS``.
 _RESERVED = ("tournament_id", "scope", LINKS_EXACT, "involves", "category", "tag_v")
+
+#: Set inside :func:`summarized`: the reason the bulk writes of the block log one summary entry in
+#: place of one entry per row. Read by ``tests/audit_guard.py`` only.
+_SUMMARIZED: ContextVar[str | None] = ContextVar("audit_summarized", default=None)
 
 # Markers from the enclosing ``audit_context`` blocks, merged into every entry's
 # ``additional_data`` under the stamped ``tournament_id``. Kept apart from auditlog's own
@@ -205,6 +216,14 @@ def redact_for_audit(value: str) -> str:
     return value if value in ("", "None") else REDACTED
 
 
+def redact_to_email(entry) -> dict:
+    """``entry.changes`` of a mail's log entry with the address (``to_email``) masked."""
+    changes = dict(entry.changes or {})
+    if "to_email" in changes:
+        changes["to_email"] = [redact_for_audit(value) for value in changes["to_email"]]
+    return changes
+
+
 #: Longer values (e.g. a big JSON blob) stay out of ``unchanged``; the page reads them as
 #: unknown on both sides, also when it rebuilds an older entry, rather than repeating the
 #: same text in every row.
@@ -275,13 +294,32 @@ def audit_scope(model: type[Model], *, tournament: str) -> None:
 
 
 def audit_register(
-    model: type[Model], *, tournament: str, unscoped_rows: bool = False, **auditlog_kwargs
+    model: type[Model],
+    *,
+    tournament: str,
+    unscoped_rows: bool = False,
+    mask_label_on_delete: bool = False,
+    **auditlog_kwargs,
 ) -> None:
+    """``mask_label_on_delete``: when a row is deleted, its entries (the delete's too) keep
+    ``REDACTED`` in place of its ``str()``, for a label that is personal data while the row is
+    shown to those who may read it. Whatever the site switch ``archive_deletes_data`` says: with
+    it off, archiving deletes no such row, and an explicit delete must not leave the label
+    behind."""
     audit_scope(model, tournament=tournament)
     if unscoped_rows:
         _UNSCOPED_ROWS.add(model)
     auditlog.register(model, **auditlog_kwargs)
     _log_exact_links(model)
+    if mask_label_on_delete:
+        # Connected after auditlog's own receiver, so the delete's entry exists already.
+        post_delete.connect(_mask_label, sender=model, dispatch_uid=f"audit_mask_label_{model}")
+
+
+def _mask_label(sender, instance, **kwargs) -> None:
+    LogEntry.objects.filter(
+        content_type=ContentType.objects.get_for_model(sender), object_id=instance.pk
+    ).update(object_repr=REDACTED)
 
 
 def audit_register_site(model: type[Model], **auditlog_kwargs) -> None:
@@ -317,7 +355,11 @@ def _log_exact_links(model: type[Model]) -> None:
 def _link_receiver(field):
     """``m2m_changed`` receiver for ``field``: before a remove or clear, read which of the
     rows are members; after it, log those (and an add's new rows, which Django already
-    narrows to the missing ones). Nothing is logged when nothing changed."""
+    narrows to the missing ones). Nothing is logged when nothing changed.
+
+    A masked field (``mask_fields``) logs one ``REDACTED`` in place of the rows: the entry says
+    the membership changed, never to what. auditlog only iterates and stringifies the rows."""
+    masked = field.name in auditlog.get_model_fields(field.model)["mask_fields"]
 
     def members(instance, reverse: bool) -> set:
         through = field.remote_field.through
@@ -348,7 +390,7 @@ def _link_receiver(field):
         if "involves" in data:  # a removed member is involved too, though no longer linked
             data["involves"] = link_involves(instance, field.name, pks, data["involves"])
         LogEntry.objects.log_m2m_changes(
-            _get_manager_from_settings(model).filter(pk__in=pks),
+            [REDACTED] if masked else _get_manager_from_settings(model).filter(pk__in=pks),
             instance,
             operation,
             field.name,
@@ -446,6 +488,21 @@ def audit_context(*, additional_data: dict | None = None, **context):
     finally:
         _MARKERS.reset(markers_reset)
         auditlog_value.reset(context_reset)
+
+
+@contextmanager
+def summarized(reason: str):
+    """The bulk writes in this block (``bulk_create``, ``bulk_update``, ``update``) skip the per-row
+    entries on purpose: the caller writes one summary entry for the whole change (``log_change``).
+    ``reason`` says why one entry is the right record; the test guard of signal-free writes
+    (``tests/audit_guard.py``) leaves the block alone."""
+    if not reason.strip():
+        raise TypeError("summarized() needs a reason")
+    token = _SUMMARIZED.set(reason)
+    try:
+        yield
+    finally:
+        _SUMMARIZED.reset(token)
 
 
 def import_context(kind: str, *, source: str = "import"):

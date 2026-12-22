@@ -13,7 +13,7 @@ class FailedSaveStatusMixin:
 
     def form_invalid(self, form):
         response = super().form_invalid(form)
-        response.status_code = 400
+        response.status_code = getattr(form, "invalid_status", 400)
         return response
 
 

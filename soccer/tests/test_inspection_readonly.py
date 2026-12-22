@@ -78,13 +78,15 @@ def test_todays_record_is_marked_today_and_an_earlier_day_cannot_start_a_new_ins
     today = tournament_today(tournament)
     day = today - dt.timedelta(days=1)
     robot = RobotFactory(team=team, number=1)
-    InspectionFactory(robot=robot, inspection_date=today)
+    todays = InspectionFactory(robot=robot, inspection_date=today)
     earlier = InspectionFactory(robot=robot, inspection_date=day)
     resp = anyone.get(robot_url(team))
     assert [h["today"] for h in resp.context["sections"][0]["history"]] == [True, False]
     assert 'id="insp-form"' not in html(resp)
+    assert "data-today" in html(anyone.get(record_url(team, todays)))  # clause: IN-061
     page = html(anyone.get(record_url(team, earlier)))
     assert 'id="insp-form"' not in page and ">New inspection</a>" not in page
+    assert "data-today" not in page
 
 
 # clause: IN-04.ro-4

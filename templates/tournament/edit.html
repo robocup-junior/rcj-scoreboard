@@ -11,10 +11,22 @@
 
 {% block tournament_content %}
 <form method="post" id="tournament-form" novalidate>
-  {% csrf_token %}
+  {% csrf_token %}{{ form.token }}
   {% include "_error_summary.html" %}
   {% include "tournament/_settings_fields.html" %}
 </form>
+
+<div class="settings-danger">
+{% card title="Tournament export" id="settings-export" heading=2 %}
+  <div class="settings-danger-row">
+    <div class="settings-danger-text">
+      <strong>Download standings and tournament records</strong>
+      <span>Keep this copy private. It includes internal results, referee names, team hand-ins, reviews and the activity history.</span>
+    </div>
+    <a class="btn" href="{% url 'tournament:export' slug=tournament.slug %}" download>Download ZIP</a>
+  </div>
+{% endcard %}
+</div>
 
 <div class="settings-danger">
 {% card title="Archive or delete" id="settings-danger" heading=2 %}

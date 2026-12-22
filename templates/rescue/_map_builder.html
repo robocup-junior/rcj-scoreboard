@@ -11,7 +11,7 @@
   </div>
 
   <form method="post" data-builder-form novalidate{% if public %} action="{% url 'rescue_public:cards' %}"{% endif %}>
-    {% csrf_token %}
+    {% csrf_token %}{{ form.token }}
     <div class="builder-shell">
       <div class="map-editor-topbar">
         <div class="map-editor-title-fields"{% if locked %} inert{% endif %}>
@@ -96,8 +96,9 @@
             {% if kind == "line" %}
               <div data-palette-designs-box hidden>
                 <div class="panel-title mt-3 mb-2">Tiles</div>
-                {% if tile_set_choices %}<div data-tile-set>{% picklist "tile_set" tile_set_choices selected=tile_set single=True label="Tile set" id="tile-set" %}</div>{% endif %}
+                <div class="mb-2" data-tile-labels>{% picklist "tile_labels" tile_label_choices selected=tile_labels label="Tile labels" id="tile-labels" select_all=True submit=False noun="labels" %}</div>
                 <div data-palette-designs></div>
+                {% if tile_set_url %}<p class="inspector-note"><a href="{{ tile_set_url }}">Edit the tile set</a></p>{% endif %}
                 {% if tiles_url %}<p class="inspector-note"><a href="{{ tiles_url }}">Open the tile library</a></p>{% endif %}
               </div>
             {% endif %}
@@ -163,7 +164,7 @@
   <div class="panel-head"><div class="panel-title">Import JSON</div></div>
   <form method="post" action="{% url 'rescue:stage_map_import' slug=tournament.slug abbrev=league.abbrev pk=stage.pk map_pk=map.pk %}" enctype="multipart/form-data" class="panel-body d-flex gap-2 align-items-end" novalidate>
     {% csrf_token %}
-    {{ import_form.file }}
+    {{ import_form.token }}{{ import_form.file }}
     <button type="submit" class="btn">Import &amp; overwrite</button>
   </form>
 </div>

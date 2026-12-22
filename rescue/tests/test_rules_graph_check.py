@@ -1,10 +1,12 @@
+import itertools
 import random
 from unittest import mock
 
 import pytest
 
 from core.rule_graph import model
-from core.rule_graph.check import check, errors
+from core.rule_graph.catalogue import ports_of
+from core.rule_graph.check import analyse, check, errors, port_kinds
 from core.rule_graph.units import INT_MAX, MAX_ROWS
 from rescue.tests.graph_builder import GraphBuilder, one_list
 
@@ -392,6 +394,19 @@ def test_a_column_at_final_is_refused_and_a_sum_fixes_it():
     assert errors(check(b2.graph)) == []
 
 
+def test_analyse_names_the_row_nodes_which_are_the_nodes_whose_output_is_a_value_per_row():
+    b = _rows()
+    b.add("plus", "add")
+    b.add("s", "sum")
+    b.add("five", "number", value="5")
+    b.link("l.q", "plus.terms")
+    b.link("plus.out", "s.in")
+    b.link("s.out", "final.score")
+    # a column stays a column through a calculation; a Sum makes it one value again
+    assert set(analyse(b.graph)[1]) == {"l", "plus"}
+    assert analyse("not a graph") == (check("not a graph"), [])
+
+
 def _scaled(*, rounding, value="1.5"):
     b = GraphBuilder("line", "T")
     b.add("five", "number", value="5")
@@ -594,3 +609,134 @@ def test_the_check_computes_each_nodes_ports_once_and_refuses_a_huge_list(fields
 
 def test_a_list_of_the_largest_size_has_no_too_many_fields_problem():
     assert not any(p.code == "too-many-fields" for p in check(_wide(MAX_ROWS, 3)))
+
+
+def _kinds(b):
+    return port_kinds(b.graph, analyse(b.graph)[1])
+
+
+def test_port_kinds_start_with_everything_a_port_can_take_or_give():
+    b = _rows()
+    b.add("plus", "add")
+    b.add("s", "sum")
+    k = _kinds(b)
+    assert k["plus"] == {"terms": ["number", "number_rows"], "out": ["number", "number_rows"]}
+    assert k["s"]["in"] == ["number_rows"]
+    assert k["s"]["out"] == ["number"]
+    assert k["l"]["q"] == ["number_rows"] and k["l"]["ok"] == ["yesno_rows"]
+    assert k["final"] == {"score": ["number"], "raw": ["number"], "time": ["number"]}
+
+
+def test_a_column_into_add_leaves_its_output_numbers_per_row():
+    b = _rows()
+    b.add("plus", "add")
+    b.link("l.q", "plus.terms")
+    assert _kinds(b)["plus"]["out"] == ["number_rows"]
+
+
+def test_add_into_final_leaves_the_inputs_of_add_one_number_and_so_on_upstream():
+    b = _rows()
+    b.add("plus", "add")
+    b.add("minus", "subtract")
+    b.link("minus.out", "plus.terms")
+    b.link("plus.out", "final.score")
+    k = _kinds(b)
+    assert k["plus"]["terms"] == ["number"]
+    assert k["minus"]["a"] == ["number"] and k["minus"]["out"] == [
+        "number"
+    ]  # narrowed through the chain
+    assert k["plus"]["out"] == ["number"]
+
+
+def test_a_full_input_fed_one_value_leaves_the_output_one_value():
+    b = _rows()
+    b.add("n", "number", value="2")
+    b.add("r", "round")
+    b.link("n.value", "r.in")
+    assert _kinds(b)["r"] == {"in": ["number"], "out": ["number"]}
+
+
+FREE_CHAINS = {  # nodes that follow their inputs, wired between a source and a reducer or the Final score
+    "add-compare-count": (
+        [("p", "add"), ("c", "compare"), ("y", "count_yes")],
+        ["p.out > c.a", "c.result > y.in"],
+    ),
+    "subtract-if-sum": (
+        [("s", "subtract"), ("i", "if"), ("t", "sum")],
+        ["s.out > i.then", "i.out > t.in"],
+    ),
+    "add-round-final": ([("p", "add"), ("r", "round")], ["p.out > r.in", "r.out > final.score"]),
+    "column-running-add-sum": (
+        [("rs", "running_sum"), ("p", "add"), ("t", "sum")],
+        ["l.q > rs.in", "rs.out > p.terms", "p.out > t.in"],
+    ),
+    "compare-and-not-count": (
+        [("c", "compare"), ("a", "and"), ("n", "not"), ("y", "count_yes")],
+        ["c.result > a.inputs", "a.result > n.in", "n.result > y.in"],
+    ),
+}
+
+
+def _wired(nodes, links, order):
+    b = _rows()
+    for node_id, kind in nodes:
+        b.add(node_id, kind)
+    for i in order:
+        a, z = links[i].split(" > ")
+        b.link(a, z)
+    return b
+
+
+def _per_row(b, k, node_id, direction):
+    """Can any port of this node on that side carry a column?"""
+    ports = ports_of(model.node(b.graph, node_id))
+    return any(x.endswith("_rows") for p in ports if p.dir == direction for x in k[node_id][p.id])
+
+
+@pytest.mark.parametrize("name", FREE_CHAINS)
+def test_the_ports_along_a_chain_of_free_nodes_agree_and_do_not_depend_on_the_wiring_order(name):
+    """Every link joins two ports that share a kind, a node can give a column exactly when one of its inputs can
+    take one, and no order of wiring the same links changes any port."""
+    nodes, links = FREE_CHAINS[name]
+    answers = []
+    for order in itertools.permutations(range(len(links))):
+        b = _wired(nodes, links, order)
+        k = _kinds(b)
+        answers.append(k)
+        for link in b.graph["links"]:
+            a, z = link["from"], link["to"]
+            assert set(k[a["node"]][a["port"]]) & set(k[z["node"]][z["port"]]), (link, k)
+        for node_id, kind in nodes:
+            if kind in ("sum", "count_yes"):  # they turn a column into one value
+                continue
+            assert _per_row(b, k, node_id, "in") == _per_row(b, k, node_id, "out"), (
+                node_id,
+                k[node_id],
+            )
+    assert all(answer == answers[0] for answer in answers)
+
+
+def test_add_into_compare_into_count_yes_keeps_every_port_open_to_a_column():
+    nodes, links = FREE_CHAINS["add-compare-count"]
+    k = _kinds(_wired(nodes, links, range(len(links))))
+    both = ["number", "number_rows"]
+    assert k["p"] == {"terms": both, "out": both}
+    assert k["c"] == {"a": both, "b": both, "result": ["yesno_rows"]}  # Count yes needs a column
+    assert k["y"] == {"in": ["yesno_rows"], "out": ["number"]}
+
+
+def test_a_running_sum_with_nothing_wired_in_can_give_either_and_a_column_in_makes_it_rows():
+    b = _rows()
+    b.add("rs", "running_sum")
+    assert _kinds(b)["rs"] == {"in": ["number_rows"], "out": ["number", "number_rows"]}
+    b.link("l.q", "rs.in")
+    assert _kinds(b)["rs"]["out"] == ["number_rows"] and "rs" in analyse(b.graph)[1]
+
+
+def test_sum_takes_rows_only_and_gives_one_value():
+    b = _rows()
+    b.add("s", "sum")
+    b.add("c", "count_yes")
+    k = _kinds(b)
+    assert k["s"]["in"] == ["number_rows"]
+    assert k["c"]["in"] == ["yesno_rows"] and k["c"]["out"] == ["number"]

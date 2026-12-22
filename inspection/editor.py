@@ -11,6 +11,7 @@ from django import forms
 from django.db import transaction
 from django.forms import formset_factory
 
+from core.concurrency import posted_token_matches, snapshot_token
 from core.ids import parse_pk
 from core.web.widgets import PickList
 from inspection import photo_slots as slots_lib
@@ -132,6 +133,12 @@ class ChecklistEditor:
             }
             for index, item in enumerate(self.items)
         ]
+        # Fingerprint the same rows the browser received, including inactive items.
+        current = snapshot_token(
+            checklist, [checklist.name, checklist.team_photo, checklist.photo_slots, initial]
+        )
+        self.token = current if data is None else data.get("token", "")
+        self.conflict = data is not None and not posted_token_matches(current, data)
         self.formset = ItemFormSet(data, initial=initial, prefix="items")
         self.name = (data.get("name", "") if data is not None else checklist.name).strip()
         # An unticked box posts nothing, so a POST without it means off.
@@ -182,7 +189,7 @@ class ChecklistEditor:
             if pk is not None and pk not in self.by_pk and not self._removed(form):
                 self.stale = True
                 valid = False
-        return valid and not self.name_error and not self.stale
+        return valid and not self.name_error and not self.stale and not self.conflict
 
     @transaction.atomic
     def save(self) -> None:

@@ -8,6 +8,8 @@ from django import forms
 from django.urls import reverse
 
 from core import audience_readers
+from core.concurrency import Stale, TokenFormMixin
+from core.fields import locations
 from core.forms.audience import AudienceField
 from core.forms.datetime import TournamentDateTimeField
 from core.models import Field, Person, Team, TournamentMembership, User
@@ -46,11 +48,11 @@ class _EventFormBase(forms.Form):
         table_field = self.fields["tables"] if "tables" in self.fields else self.fields["field"]
         table_field.queryset = Field.objects.filter(tournament=tournament)
         if "tables" in self.fields:
-            table_field.queryset = Field.for_items(tournament)
-            table_field.label_from_instance = lambda f: f"{f.name} ({f.get_group_display()})"
+            table_field.queryset = locations.for_item_picker(tournament)
+            table_field.label_from_instance = lambda f: f.name
         else:
             table_field.choices = [
-                ("", "No field"),
+                ("", "No location"),
                 *((f.pk, f.name) for f in sorted(tournament.fields.all(), key=natural_name_key)),
             ]
         if "audience" in self.fields:
@@ -285,15 +287,16 @@ class _EventFields(_PeopleRows, _EventFormBase):
         queryset=Field.objects.none(),
         required=False,
         label="Location",
-        widget=PickList(noun="locations selected"),
-        help_text="Fields and rooms the calendar item holds: each is busy for its time. Calendar "
-        "items rarely span fields.",
-    )
-    new_room = forms.CharField(
-        max_length=120,
-        required=False,
-        label="New room",
-        help_text="A room that is not in the list yet, e.g. Room B. It is added under Rooms.",
+        widget=PickList(
+            noun="locations selected",
+            noun_one="location selected",
+            group_by=locations.item_heading,
+            first_group=locations.SHARED_HEADING,
+            search_label="Find a location",
+            always_search=True,
+        ),
+        help_text="Locations the calendar item holds: each is busy for its time. Calendar items "
+        "rarely use more than one location.",
     )
     audience = AudienceField()
     grid_after = forms.ChoiceField(
@@ -319,7 +322,7 @@ class _EventFields(_PeopleRows, _EventFormBase):
     )
 
 
-class EditEventForm(_EventFields):
+class EditEventForm(TokenFormMixin, _EventFields):
     """The calendar item page in edit mode: the Add page with one item (P-C16'). Its Day and
     From-to are the page's own inputs (no form fields): they and a drag in the small calendar
     write ``items_json``, which carries the one item back. The reminders rows are the shared ones
@@ -327,7 +330,13 @@ class EditEventForm(_EventFields):
 
     items_json = forms.CharField(required=False, widget=forms.HiddenInput)
 
+    token_required = False
+
+    def version_conflict(self, current):
+        return str(Stale(current))
+
     def __init__(self, *args, tournament, leagues, can_global, event=None, **kwargs):
+        self.instance = event
         super().__init__(*args, **kwargs)
         _accept_legacy_kind(self)
         self.can_global = can_global
@@ -346,6 +355,9 @@ class EditEventForm(_EventFields):
         self._setup_people(event)
 
     def clean(self):
+        # Keep the draft rows even if the event version check refuses the whole edit.
+        if "reminders_present" in self.data:
+            self._read_reminders()
         cleaned = super().clean()
         kind = _set_categories(self, cleaned)
         _check_scope_for(self, cleaned)
@@ -386,19 +398,20 @@ class EditEventForm(_EventFields):
             self.add_error("custom_start", "Enter the time the grid restarts.")
         elif ends and cleaned["custom_start"] < ends:
             self.add_error("custom_start", "The grid cannot restart before the block ends.")
-        if "reminders_present" in self.data:
-            from core.notifications import reminders, reminders_describe
-
-            try:
-                befores = reminders.parse_rows(self.data, "evrem")
-                at = reminders_describe.parse_at(
-                    [{"at": v} for v in self.data.getlist("evrem_at")], self.tz
-                )
-            except (reminders.ReminderError, reminders_describe.PanelError) as exc:
-                self.add_error(None, str(exc))
-            else:
-                self.reminder_rows = (befores, at)
         return cleaned
+
+    def _read_reminders(self):
+        from core.notifications import reminders, reminders_describe
+
+        try:
+            befores = reminders.parse_rows(self.data, "evrem")
+            at = reminders_describe.parse_at(
+                [{"at": v} for v in self.data.getlist("evrem_at")], self.tz
+            )
+        except (reminders.ReminderError, reminders_describe.PanelError) as exc:
+            self.add_error(None, str(exc))
+        else:
+            self.reminder_rows = (befores, at)
 
     def service_data(self) -> dict:
         data = {k: v for k, v in self.cleaned_data.items() if k not in ("items_json", "tables")}
@@ -514,7 +527,6 @@ class AddEventsForm(_EventFields):
             "name": c["name"],
             "kind": c["kind"],
             "categories": c["categories"],
-            "new_room": c.get("new_room", ""),
             "staff": c.get("staff", ""),
             "audience": c["audience"],
         }

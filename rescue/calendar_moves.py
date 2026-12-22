@@ -36,7 +36,7 @@ from core.calendar.api_replies import BadRequest, ask_confirm, json_reply, read_
 from core.calendar.busy import holds
 from core.calendar.feed import Mover, register_mover
 from core.calendar.hours import TournamentHours, tournament_days
-from core.concurrency import Stale, check_token
+from core.concurrency import check_token
 from core.mixins import archived_response
 from core.models import Field
 from core.people import service as people
@@ -267,8 +267,7 @@ def commit_run_move(
     with transaction.atomic():
         lock_tournament(run.stage.league.tournament_id)
         fresh = RescueRun.objects.select_for_update().get(pk=run.pk)
-        if fresh.version != version:
-            raise Stale(fresh)
+        check_token(fresh, version)
         fresh.start_time = start
         fresh.field = location
         if rescue_map is not KEEP:

@@ -42,6 +42,11 @@ DATETIME_FORMAT = "D j M H:i T"
 SUMMARY_FIELDS = 3
 #: Values that say nothing about a created / deleted object (empty JSON included).
 _EMPTY_VALUES = frozenset({BLANK, "{}", "[]", "null"})
+#: The generator records the queue date, not the outcome of delivery.
+DIGEST_LABEL = "Daily approval digest queued"
+_TOURNAMENT_AUTO = frozenset(
+    field.name for field in Tournament._meta.concrete_fields if getattr(field, "auto_now", False)
+)
 
 
 def tournament_entries(tournament: Tournament) -> QuerySet[LogEntry]:
@@ -355,6 +360,17 @@ def who_label(entry: LogEntry) -> str:
     if via:
         return f"Referee app link for {via['match']} (issued by {email})"
     return email
+
+
+def is_digest_entry(entry: LogEntry) -> bool:
+    """Whether ``entry`` is a :data:`DIGEST_LABEL` entry: an update of its tournament that
+    changes ``pending_digest_sent_on`` and, apart from auto timestamps, nothing else."""
+    if entry.action != LogEntry.Action.UPDATE or entry.content_type.model_class() is not Tournament:
+        return False
+    changes = entry.changes_dict
+    return isinstance(changes, dict) and set(changes) - _TOURNAMENT_AUTO == {
+        "pending_digest_sent_on"
+    }
 
 
 def removed_with_label(entry: LogEntry) -> str:

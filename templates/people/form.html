@@ -4,9 +4,10 @@
   The one page of a person (core.views.person_page.PersonUpdateView) and the Add person page: one <form>, one card per
   section, Save and Cancel at the end. Header (name, status, who decided and when, the count of updated fields),
   Roles (their wishes read-only next to the assigned roles), Days they can help, Referee (referees.manage in Soccer, a
-  referee only), About them, the volunteer's note, Organizer notes, Sign-in account. The wishes and the referee's fields
-  the application updated have an update row (people/_update_row.html); nothing is saved until Save. Personal details
-  and days are the volunteer's own and carry no row.
+  referee only), About them, the volunteer's note, Organizer notes, Sign-in account, Privacy and consent (what the
+  volunteer answered, read-only: people/_consent_record.html). The wishes and the referee's fields the application
+  updated have an update row (people/_update_row.html); nothing is saved until Save. Personal details and days are
+  the volunteer's own and carry no row.
 {% endcomment %}
 
 {% block tournament_actions %}{% endblock %}
@@ -20,6 +21,7 @@
       <span class="person-pills">
         {% if object.status == "approved" %}<span class="pill ok">Approved</span>
         {% elif object.status == "applied" %}<span class="pill accent">Waiting for approval</span>
+        {% elif object.status == "held" %}<span class="pill accent">Held</span>
         {% else %}<span class="pill mute">Declined</span>{% endif %}
         {% if is_referee %}<span class="pill mute">{% if is_referee.active %}Referee{% else %}Referee, not active{% endif %}</span>{% endif %}
         {% if updated %}<span class="pill warn">Updated</span>{% endif %}
@@ -29,7 +31,7 @@
       {% if object.email %}{{ object.email }}{% endif %}
       {% if object.join_link %}&middot; via {{ object.join_link.label }}{% endif %}
       {% if object.applied_at %}&middot; applied {{ object.applied_at|date:"j M" }}{% endif %}
-      {% if object.decided_at and object.status != "applied" %}&middot; {% if object.status == "approved" %}approved{% else %}declined{% endif %}{% if object.decided_by %} by {{ object.decided_by.email }}{% endif %}, {{ object.decided_at|date:"j M" }}{% endif %}
+      {% if object.decided_at and object.status != "applied" and object.status != "held" %}&middot; {% if object.status == "approved" %}approved{% else %}declined{% endif %}{% if object.decided_by %} by {{ object.decided_by.email }}{% endif %}, {{ object.decided_at|date:"j M" }}{% endif %}
     </p>
     {% if object.retraction_requested_at %}
       <div class="alert alert-danger py-2" role="status" data-retraction-request>
@@ -43,7 +45,7 @@
         {{ marker.verb }} on {{ marker.created_at|date:"j M Y" }}.{% if marker.reason %} Reason: &ldquo;{{ marker.reason }}&rdquo;{% endif %}
       </div>
     {% endfor %}
-    {% if object.status == "applied" %}
+    {% if object.status == "applied" or object.status == "held" %}
       <div class="alert alert-info py-2" role="status">Waiting for approval: decide on <a href="{% url 'tournament:applications' slug=tournament.slug %}#person-{{ object.pk }}">Volunteer applications</a>.</div>
     {% endif %}
     {% if delete_application_url and not object.retraction_requested_at %}
@@ -62,9 +64,8 @@
 {% endif %}
 
 {% include "_error_summary.html" %}
-{% if form.stale_details %}
+{% if form.stale %}
   <div class="alert alert-warning" role="status">
-    <p class="mb-1"><a class="alert-link" href="{{ request.path }}" data-stale-reload>Show the current details</a> (a fresh page: reloading this one would send the same save again).</p>
     {% if form.stale_changes %}
       <p class="mb-1">Values on this page that differ from what is stored now (some may be what you left as it was):</p>
       <ul class="mb-0">{% for label, value in form.stale_changes %}<li>{{ label }}: {{ value|default:"(empty)" }}</li>{% endfor %}</ul>
@@ -76,7 +77,7 @@
 <form method="post" id="person-form" novalidate>
   {% csrf_token %}
   {% include "_next_field.html" %}
-  {% if object.pk %}<input type="hidden" name="shown_wishes" value="{{ shown.wishes }}"><input type="hidden" name="shown_answers" value="{{ shown.answers }}"><input type="hidden" name="shown_note" value="{{ shown.note }}"><input type="hidden" name="shown_details" value="{{ shown.details }}">{% endif %}
+  {% if object.pk %}<input type="hidden" name="shown_wishes" value="{{ shown.wishes }}"><input type="hidden" name="shown_answers" value="{{ shown.answers }}"><input type="hidden" name="shown_note" value="{{ shown.note }}">{{ form.token }}{{ referee_form.token }}{% endif %}
   <input type="hidden" name="shown_roles" value="">{% for token in form.shown_roles %}<input type="hidden" name="shown_roles" value="{{ token }}">{% endfor %}
 
   {% card title="Roles" id="roles" %}
@@ -133,8 +134,13 @@
       {% include "tournament/_form_field.html" with field=form.age %}
       {% include "tournament/_form_field.html" with field=form.country %}
       {% include "tournament/_form_field.html" with field=form.english_proficiency %}
-      {% include "tournament/_form_field.html" with field=form.tshirt_size %}
+      {% for field in form.qualification_fields %}{% include "tournament/_form_field.html" with field=field %}{% endfor %}
+      {% if "tshirt_size" in form.fields %}{% include "tournament/_form_field.html" with field=form.tshirt_size %}{% endif %}
       {% include "tournament/_form_field.html" with field=form.languages %}
+      {% if "dietary" in form.fields %}
+        {% include "tournament/_form_field.html" with field=form.dietary %}
+        {% include "tournament/_form_field.html" with field=form.dietary_note %}
+      {% endif %}
     </div>
   {% endcard %}
 
@@ -174,11 +180,20 @@
     {% endcard %}
   {% endif %}
 
+  {% if consent %}
+    {% card title="Privacy and consent" id="consent" %}
+      {% include "people/_consent_record.html" %}
+      <p class="form-text mb-0 mt-2">Only the volunteer changes these answers, on their page "Your data".</p>
+    {% endcard %}
+  {% endif %}
+
   <div class="d-flex flex-wrap gap-2 mb-4 person-actions">
     <button type="submit" class="btn btn-primary">{{ submit_label }}</button>
     <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>
   </div>
 </form>
+
+{% if object.pk and approval %}{% include "people/_application_panels.html" with person=stored_person %}{% endif %}
 
 {% if object.pk and note_unread %}
   <form method="post" id="note-read-form" action="{{ request.path }}">{% csrf_token %}<input type="hidden" name="shown_note" value="{{ shown.note }}"></form>
