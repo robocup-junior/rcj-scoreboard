@@ -261,8 +261,8 @@ class StageEntryBulkUpdateView(_FixturesPageMixin, _EntryPageMixin, TemplateView
     def refuse_frozen(self):
         messages.error(
             self.request,
-            "This stage's team list is locked. Unlock the team list first if you intend to change groups or "
-            "seeds; no changes were saved.",
+            "This stage's team list is locked, so no changes were saved. To change groups or seeds, "
+            "delete all matches of this stage first.",
         )
         return redirect(self.list_url())
 
@@ -547,8 +547,8 @@ class _ResetToSourceBase(_EntryPageMixin, View):
         has_fixtures = any(not is_planned_row(m) for m in Match.objects.filter(stage=self.stage))
         if _stage_has_frozen_entries(self.stage) or has_fixtures:
             return (
-                "This stage has fixtures, so its teams can no longer be reset. Unlock the team list "
-                "first if you intend to regenerate fixtures."
+                "This stage has fixtures, so its teams can no longer be reset. Delete all matches of "
+                "this stage first if you intend to generate the fixtures again."
             )
         return None
 
@@ -703,7 +703,7 @@ class StageUnfreezeView(_EntryPageMixin, View):
             self.template_name,
             {
                 **self.scope_context(),
-                "page_crumb": "Unlock the team list",
+                "page_crumb": "Delete all matches",
                 "frozen_count": stage.entries.filter(frozen_at__isnull=False).count(),
                 "match_count": Match.objects.filter(stage=stage).count(),
             },
@@ -723,18 +723,17 @@ class StageUnfreezeView(_EntryPageMixin, View):
                 entry.frozen_at = None
                 entry.save(update_fields=["frozen_at"])
 
-        count = len(entries)
-        if count == 0 and match_count == 0:
-            messages.info(request, "Nothing to unlock on this stage.")
-        elif match_count == 0:
-            messages.success(
-                request, f"Unfroze {count} entry/entries. Regenerate fixtures from Fixtures."
-            )
+        if not entries and match_count == 0:
+            messages.info(request, f"{stage.name} has no matches to delete.")
         else:
+            deleted = (
+                f"Deleted all {match_count} match{pluralize(match_count, 'es')} of {stage.name}."
+                if match_count
+                else f"{stage.name} had no matches."
+            )
             messages.success(
                 request,
-                f"Unfroze {count} entry/entries and removed {match_count} "
-                f"match{pluralize(match_count, 'es')}. Regenerate fixtures from Fixtures.",
+                f"{deleted} Its team list is unlocked: generate the fixtures again from Fixtures.",
             )
         return redirect(self.list_url())
 

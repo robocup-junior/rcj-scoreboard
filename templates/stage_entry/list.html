@@ -24,8 +24,8 @@
        href="{% url 'tournament:stage_plan_fixtures_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Plan the bracket ahead</a>
   {% endif %}
   {% if "league.configure" in caps and is_frozen %}
-    <a class="btn btn-outline-warning"
-       href="{% url 'tournament:stage_unfreeze' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Unlock the team list…</a>
+    <a class="btn btn-outline-danger"
+       href="{% url 'tournament:stage_unfreeze' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Delete all matches of this stage…</a>
   {% endif %}
   {% if not fx and stage.league_app == "soccer" and "schedule.edit" in caps and is_frozen and not unplaced_count and rerunnable_count %}
     <a class="btn"
@@ -61,7 +61,8 @@
     <strong>The team list is locked.</strong>
     Fixtures have been generated.
     Use <em>Withdraw</em> on individual entries; <em>Remove</em>
-    is unavailable until you unlock the team list.
+    is unavailable until you delete all matches of this stage. To change the teams of one match,
+    use its match page.
     {% if "league.configure" in caps %}<em>+ Add team</em> still brings a team in; the fixtures already
     generated stay as they are.{% endif %}
   </div>

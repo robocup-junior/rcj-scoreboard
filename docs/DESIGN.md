@@ -408,7 +408,7 @@ work.
 | `.btn`                                  | Default neutral action                |
 | `.btn.btn-primary`                      | The page's main affirmative action (only one per view) |
 | `.btn.btn-outline-secondary` / `.btn`   | Secondary actions                     |
-| `.btn.btn-outline-warning`              | Cautionary (Unlock the team list, Withdraw)       |
+| `.btn.btn-outline-warning`              | Cautionary (Withdraw)                 |
 | `.btn.btn-outline-danger`               | Destructive (Delete, Remove)          |
 | `.btn.btn-outline-success`              | Restorative (Re-activate)             |
 | `.btn.btn-sm`                           | Inside tables and btn-groups          |
@@ -584,11 +584,11 @@ No icon library is loaded. Use unicode characters for semantic icons:
 ## 9. Writing style
 
 - Sentence case for everything: headings, buttons, labels.
-- Imperative verbs on buttons (`Add team`, `Unlock the team list…`, `Populate from
+- Imperative verbs on buttons (`Add team`, `Delete all matches of this stage…`, `Populate from
   Seeding standings`) — these are the **exact strings** the real
   templates use; don't paraphrase.
 - Ellipsis (`…`) on actions that open a confirmation or secondary
-  dialog (`Unlock the team list…`).
+  dialog (`Delete all matches of this stage…`).
 - Write dates with month names (`Fri 7 Nov`, `23 Oct 2026`), not ISO
   dates (`2026-11-07`), and times on a 24-hour clock (`14:20`). ISO
   stays in form values and `datetime=` attributes.

@@ -1,0 +1,30 @@
+{% extends "tournament/_base_confirm.html" %}
+{% comment %}
+  Second step of a team change (soccer.views.match_edit.MatchTeamsView): lists what the
+  change breaks and posts the same picks back with confirm=1.
+{% endcomment %}
+
+{% block title %}Change the teams of {{ match.code }}? · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+
+{% block confirm_heading %}Change the teams of {{ match.code }}?{% endblock %}
+
+{% block confirm_lead %}
+  <p>{{ match.home_label }} vs {{ match.away_label }} becomes {% if home %}{{ home.name }}{% else %}{{ match.home_label }}{% endif %} vs {% if away %}{{ away.name }}{% else %}{{ match.away_label }}{% endif %}.</p>
+{% endblock %}
+
+{% block confirm_warning %}
+  <ul class="mb-0">{% for warning in warnings %}<li>{{ warning }}</li>{% endfor %}</ul>
+{% endblock %}
+
+{% block confirm_form_extra %}
+  <input type="hidden" name="home_team" value="{{ home.pk|default:'' }}">
+  <input type="hidden" name="away_team" value="{{ away.pk|default:'' }}">
+  <input type="hidden" name="version" value="{{ version }}">
+  <input type="hidden" name="confirm" value="1">
+{% endblock %}
+
+{% block confirm_submit %}
+  <button type="submit" class="btn btn-danger" data-confirm-level="red">Change anyway</button>
+{% endblock %}
+
+{% block confirm_cancel_url %}{% url 'soccer:match_edit' slug=tournament.slug number=match.number %}{% endblock %}
