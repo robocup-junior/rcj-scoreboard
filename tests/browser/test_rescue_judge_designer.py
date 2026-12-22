@@ -14,7 +14,7 @@ from core.models import TournamentMembership
 from rescue.judge.models import RescueJudgeScreenTemplate
 from rescue.rules import library
 from rescue.tests.factories import RescueMapFactory
-from rescue.tests.line_map_helpers import line_doc
+from rescue.tests.line_map_helpers import DESIGNS, line_doc
 from rescue.tests.rules_helpers import stage_url
 from rescue.tests.views_helpers import _map_with_two_checkpoints, _member, _run_stage
 
@@ -37,7 +37,7 @@ def open_designer(context, live_server, page, archived=False, second_map=False):
                 (3, 0): {"speedbump": True},
                 (4, 0): {"checkpoint": True},
             },
-            extra_designs={f"t{n}": {"paths": {"west": "east", "east": "west"}} for n in range(5)},
+            extra_designs={f"t{n}": DESIGNS["h"] for n in range(5)},
         )
         first = {**first, "name": "CMS Final", "finished": True}
     RescueMapFactory(stage=stage, definition=first)
@@ -45,7 +45,7 @@ def open_designer(context, live_server, page, archived=False, second_map=False):
         short = line_doc(
             ["t0* t1 t2 t3 t4", ". . . . ."],
             {(2, 0): {"checkpoint": True}},
-            extra_designs={f"t{n}": {"paths": {"west": "east", "east": "west"}} for n in range(5)},
+            extra_designs={f"t{n}": DESIGNS["h"] for n in range(5)},
         )
         RescueMapFactory(
             stage=stage, name="Short", definition={**short, "name": "Short", "finished": True}

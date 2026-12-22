@@ -21,6 +21,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.generic import TemplateView, View
 
+from core.concurrency import ModelForm
 from core.shorturl import SiteAdminRequiredMixin
 from core.web.library_copy import LibraryCopyView, library_copy_name
 from core.web.saved_filters import (
@@ -66,7 +67,7 @@ def name_problem(name: str, row=None) -> str | None:
     return None
 
 
-class FactsForm(forms.ModelForm):
+class FactsForm(ModelForm):
     """What a template is matched on and called: the facts the designer's header card edits."""
 
     class Meta:
