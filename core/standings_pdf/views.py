@@ -36,7 +36,7 @@ def _coordinates(saved):
 
 
 def _saved(tournament):
-    return StandingsTemplate.objects.filter(tournament=tournament).defer("background").first()
+    return StandingsTemplate.objects.filter(tournament=tournament).first()
 
 
 def _token(tournament, saved, *, placement=True):
