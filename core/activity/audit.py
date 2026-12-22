@@ -451,6 +451,9 @@ def _log_set_null(sender, instance, **kwargs):
             )
 
 
+_dead_duid = None
+
+
 def _is_live(context) -> bool:
     """Whether auditlog ``context``'s block is still open.
 
@@ -458,8 +461,14 @@ def _is_live(context) -> bool:
     readable afterwards. Its block disconnects its ``pre_save`` receiver on exit, which
     tells a live context from a leftover one.
     """
+    global _dead_duid
     duid = (context or {}).get("signal_duid")
-    return duid is not None and any(key[0] == duid for key, *_ in pre_save.receivers)
+    if duid is None or duid == _dead_duid:
+        return False
+    if any(key[0] == duid for key, *_ in reversed(pre_save.receivers)):
+        return True
+    _dead_duid = duid  # a block that has exited never reopens; the scan would repeat on every entry
+    return False
 
 
 @contextmanager

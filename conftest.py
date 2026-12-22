@@ -12,6 +12,7 @@ pytest_plugins = [
     "inspection.tests.fixtures",
     "interviews.tests.fixtures",
     "tests.impact_plugin",
+    "tests.world",
 ]
 
 
@@ -86,33 +87,9 @@ def _scoring_graph_library(request):
         request.getfixturevalue("transactional_db")
     else:
         return
-    from documents.graphs import bundled
-    from documents.models import ScoringGraph
+    from tests.world import seed_scoring_graph_library
 
-    # The shipped graphs, and one per sport for a league that has no catalog league (the factories').
-    sports = [
-        {
-            "name": f"{sport.title()} ranking",
-            "league_kind": sport,
-            "year": 2026,
-            "notes": "",
-            "definition": bundled.default_definition(sport),
-        }
-        for sport in ("soccer", "rescue")
-    ]
-    # (``documents.0002`` loads the bundled graphs into a database it creates; a flush removes them.)
-    have = set(ScoringGraph.objects.filter(tournament__isnull=True).values_list("name", flat=True))
-    ScoringGraph.objects.bulk_create(
-        ScoringGraph(
-            name=e["name"],
-            league_kind=e["league_kind"],
-            year=e["year"],
-            notes=e["notes"],
-            definition=e["definition"],
-        )
-        for e in [*bundled.LIBRARY, *sports]
-        if e["name"] not in have
-    )
+    seed_scoring_graph_library()
 
 
 @pytest.fixture
@@ -146,7 +123,9 @@ def archive_deletes_data(db):
 
 
 @pytest.fixture
-def tournament(db):
+def tournament(_shared_copy):
+    if _shared_copy is not None:
+        return _shared_copy["tournament"]
     from core.tests.factories import TournamentFactory
 
     return TournamentFactory(is_public=False)
@@ -179,36 +158,46 @@ def public_tournament(tournament):
 
 
 @pytest.fixture
-def league(tournament):
+def league(tournament, _shared_copy):
+    if _shared_copy is not None and "league" in _shared_copy:
+        return _shared_copy["league"]
     from core.tests.factories import LeagueFactory
 
     return LeagueFactory(tournament=tournament, abbrev="IR", name="Infrared")
 
 
 @pytest.fixture
-def stage(league):
+def stage(league, _shared_copy):
+    if _shared_copy is not None and "stage" in _shared_copy:
+        return _shared_copy["stage"]
     from core.tests.factories import StageFactory
 
     return StageFactory(league=league, name="Round 1", stage_type="round_robin")
 
 
 @pytest.fixture
-def host(tournament):
+def host(tournament, _shared_copy):
+    if _shared_copy is not None and "host" in _shared_copy:
+        return _shared_copy["host"]
     from tests.helpers import make_caller
 
     return make_caller("host", tournament)
 
 
 @pytest.fixture
-def scorer(tournament):
+def scorer(tournament, _shared_copy):
     """The results desk: sport-wide Rescue judge + Soccer committee."""
+    if _shared_copy is not None and "scorer" in _shared_copy:
+        return _shared_copy["scorer"]
     from tests.helpers import make_caller
 
     return make_caller("scorer", tournament)
 
 
 @pytest.fixture
-def region_admin(tournament):
+def region_admin(tournament, _shared_copy):
+    if _shared_copy is not None and "region_admin" in _shared_copy:
+        return _shared_copy["region_admin"]
     from tests.helpers import make_caller
 
     return make_caller("region_admin", tournament)
