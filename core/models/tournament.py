@@ -1,6 +1,7 @@
 """Tournaments, their hosts and staff grants, and requests for a new tournament."""
 
 from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator
 from django.db import models
 from django.db.models.signals import post_save
 from django.dispatch import receiver
@@ -14,6 +15,7 @@ from core.models.hours import (
     validate_timezone,
 )
 from core.models.users import User
+from core.people.approval_models import ApprovalMode
 from core.regions import region_choices
 
 
@@ -70,6 +72,8 @@ class Tournament(models.Model):
     award_scoring = models.JSONField(default=dict, blank=True)
     goes_live_on = models.DateField(null=True, blank=True)
     is_archived = models.BooleanField(default=False)
+    # The policy used at the last archive, not whether any personal data remains today.
+    archived_without_deletion = models.BooleanField(default=False, db_default=False, editable=False)
     archived_at = models.DateTimeField(null=True, blank=True)
     setup_checklist_hidden = models.BooleanField(
         default=False, help_text="An organizer dismissed the dashboard's setup checklist."
@@ -118,6 +122,129 @@ class Tournament(models.Model):
             "applications of their own sport."
         ),
     )
+    approval_mode = models.CharField(
+        "Approval mode",
+        max_length=13,
+        choices=ApprovalMode.choices,
+        default=ApprovalMode.REGULAR,
+        db_default=ApprovalMode.REGULAR,
+        help_text="Regular: one approval accepts. International: a hold until the other side confirms.",
+    )
+    approval_hold_hours = models.PositiveSmallIntegerField(
+        "Hold hours",
+        default=48,
+        db_default=48,
+        help_text="International mode: how long a Held application waits for confirmation.",
+    )
+    peer_approval_from = models.DateField(
+        "Volunteers may approve from",
+        null=True,
+        blank=True,
+        help_text="Empty: volunteers may decide at any time. Otherwise from this date on.",
+    )
+    volunteer_applications_close_on = models.DateField(
+        "Volunteer applications close on",
+        null=True,
+        blank=True,
+        help_text="Applications after this date are marked late.",
+    )
+    draft_reminder_days = models.PositiveSmallIntegerField(
+        "Draft reminder after days",
+        null=True,
+        blank=True,
+        help_text="Remind volunteers with an unsent draft after this many days. Empty: never.",
+    )
+    # The days volunteers give their availability for (``core.calendar.hours.availability_days``):
+    # the tournament's days and as many before (set-up) and after (tear-down). The beds offered
+    # follow them. db_default here and on the accommodation fields below: code that doesn't know
+    # these columns (the previous release) can still add tournaments (docs/deploy.md).
+    availability_days_before = models.PositiveSmallIntegerField(
+        "Availability days before the tournament",
+        default=0,
+        db_default=0,
+        validators=[MaxValueValidator(14)],
+        help_text="Volunteers can also say they help this many days before the first day.",
+    )
+    availability_days_after = models.PositiveSmallIntegerField(
+        "Availability days after the tournament",
+        default=0,
+        db_default=0,
+        validators=[MaxValueValidator(14)],
+        help_text="Volunteers can also say they help this many days after the last day.",
+    )
+    tshirts_enabled = models.BooleanField(
+        "Volunteers get a T-shirt",
+        default=True,
+        db_default=True,
+        help_text="Off: the volunteer form and the checklist do not ask for a T-shirt size.",
+    )
+    # On site (Shape 6): each is off until the organizers turn it on; People > On site shows
+    # what is on. db_default: the previous release leaves these columns out of its INSERT while
+    # a deploy or a rollback runs.
+    checkin_enabled = models.BooleanField(
+        "Check volunteers in on site",
+        default=False,
+        db_default=False,
+        help_text="On: volunteers are checked in at the tournament's check-in points (arrival, "
+        "each day, referee training).",
+    )
+    vouchers_enabled = models.BooleanField(
+        "Food vouchers",
+        default=False,
+        db_default=False,
+        help_text="On: the On site page records who collected their food voucher on each day.",
+    )
+    asks_dietary = models.BooleanField(
+        "Ask for dietary requirements",
+        default=False,
+        db_default=False,
+        help_text="On: the volunteer form asks for them. Only the organizers and those who "
+        "manage the volunteers see them; the caterer gets counts without names.",
+    )
+    # Accommodation (Shape 4): off until the organizers turn it on under People > Accommodation >
+    # Blocks; the beds themselves are the tournament's ``accommodation_blocks``.
+    accommodation_enabled = models.BooleanField(
+        "Volunteers can ask for a bed",
+        default=False,
+        db_default=False,
+        help_text="On: volunteers ask for a bed on the nights they need one, and the bed "
+        "confirmers confirm it.",
+    )
+    accommodation_total_beds = models.PositiveIntegerField(
+        "Total beds per night",
+        null=True,
+        blank=True,
+        help_text="The real beds: only the LOC can confirm more on a night, after a warning. "
+        "Empty: the beds of the top-level blocks added up.",
+    )
+    #: The nights whose total differs from ``accommodation_total_beds``: the ISO date a night
+    #: starts on → its beds.
+    accommodation_night_beds = models.JSONField(default=dict, db_default={}, blank=True)
+    # How soon the volunteer to-dos are due (core.people.response_times): per kind, days after
+    # what started the wait and a date; the sooner wins, neither set: no due time. db_default on
+    # the days: the previous release leaves these columns out of its INSERT while a deploy or a
+    # rollback runs, and a NULL there would mean no due time rather than the default.
+    todo_applications_days = models.PositiveSmallIntegerField(
+        null=True, blank=True, default=3, db_default=3
+    )
+    todo_applications_by = models.DateField(null=True, blank=True)
+    todo_notices_days = models.PositiveSmallIntegerField(
+        null=True, blank=True, default=2, db_default=2
+    )
+    todo_notices_by = models.DateField(null=True, blank=True)
+    todo_enquiries_days = models.PositiveSmallIntegerField(
+        null=True, blank=True, default=2, db_default=2
+    )
+    todo_enquiries_by = models.DateField(null=True, blank=True)
+    todo_retractions_days = models.PositiveSmallIntegerField(
+        null=True, blank=True, default=7, db_default=7
+    )
+    todo_retractions_by = models.DateField(null=True, blank=True)
+    todo_changes_days = models.PositiveSmallIntegerField(
+        null=True, blank=True, default=7, db_default=7
+    )
+    todo_changes_by = models.DateField(null=True, blank=True)
+    pending_digest_sent_on = models.DateField(null=True, blank=True)
     external_ref = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

@@ -8,7 +8,7 @@ The ``inspection`` app never imports a sport. Each sport registers one ``Occasio
 from __future__ import annotations
 
 import datetime
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:
@@ -23,6 +23,16 @@ class Occasion:
     key: str  # "match:12": stored on ``Inspection.occasion``
     label: str  # "match 14 at 10:30"
     starts_at: datetime.datetime | None
+
+    def dated(self, day, tz) -> Occasion:
+        """This occasion with its day in the label ("match #20 at 09:00 on Tue 22 Dec") when it
+        starts on another day than ``day`` in ``tz``: a label carries only a time."""
+        if self.starts_at is None:
+            return self
+        local = self.starts_at.astimezone(tz)
+        if local.date() == day:
+            return self
+        return replace(self, label=f"{self.label} on {local:%a} {local.day} {local:%b}")
 
 
 class SportDefaults(NamedTuple):
@@ -100,6 +110,11 @@ def hooks_of_key(key: str) -> OccasionKind | None:
 def occasion_label(sport: str, key: str) -> str:
     hooks = hooks_for(sport)
     return hooks.occasion_label(key) if hooks is not None else ""
+
+
+def occasion_heading(sport: str, key: str) -> str:
+    hooks = hooks_for(sport)
+    return hooks.occasion_heading(key) if hooks is not None else ""
 
 
 def occasion_error(robot, setup, key: str, *, correcting: bool = False) -> str | None:

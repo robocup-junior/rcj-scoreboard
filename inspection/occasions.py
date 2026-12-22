@@ -81,6 +81,11 @@ class OccasionKind:
         to ask once for all of them."""
         return {obj.pk: self.label(obj) for obj in objs}
 
+    def heading(self, obj) -> str:
+        """The words a record or form for ``obj`` is headed with, after "Before ". The label,
+        unless the sport names more (soccer adds the teams: "match #14 (Alpha vs Bravo)")."""
+        return self.label(obj)
+
     def code(self, obj) -> str:
         """The short code the activity log shows for ``obj``."""
         raise NotImplementedError
@@ -184,6 +189,15 @@ class OccasionKind:
 
     def is_open(self, obj) -> bool:
         return obj.status in self.open_statuses
+
+    def open_keys(self, keys) -> set[str]:
+        """Those of ``keys`` whose row can still be played (and so inspected for), in one
+        query."""
+        pks = {pk for pk in map(self.pk, keys) if pk is not None}
+        if not pks:
+            return set()
+        found = self.queryset().filter(pk__in=pks, status__in=self.open_statuses)
+        return {f"{self.prefix}{pk}" for pk in found.values_list("pk", flat=True)}
 
     # --- the gate --------------------------------------------------------------------------
 
@@ -389,14 +403,35 @@ class OccasionKind:
 
     def occasions_today(self, team, day: datetime.date) -> list[Occasion]:
         """The team's occasions on the tournament-local ``day``, in time order."""
-        rows = list(self._rows_on({team.pk}, day, team.league.tournament))
+        return self.occasions_on([team], day)
+
+    def occasions_on(self, teams, day: datetime.date) -> list[Occasion]:
+        """The occasions any of ``teams`` (all of one tournament) take part in on the
+        tournament-local ``day``, in time order."""
+        teams = list(teams)
+        if not teams:
+            return []
+        rows = list(self._rows_on({team.pk for team in teams}, day, teams[0].league.tournament))
         built = self._built(rows)
         return [built[obj.pk] for obj in rows]
+
+    def occasion_teams(self, key: str) -> tuple[Occasion, list[int]] | None:
+        """The occasion ``key`` and the ids of the teams it puts in front of the gate; None
+        when it is gone."""
+        obj = self.get(key)
+        if obj is None:
+            return None
+        return self._built([obj])[obj.pk], list(self.team_ids(obj))
 
     def occasion_label(self, key: str) -> str:
         """The words for one occasion key ("match 14"); ``""`` when it is gone."""
         obj = self.get(key)
         return self.label(obj) if obj is not None else ""
+
+    def occasion_heading(self, key: str) -> str:
+        """``heading`` for one occasion key; ``""`` when it is gone."""
+        obj = self.get(key)
+        return self.heading(obj) if obj is not None else ""
 
     def occasion_error(self, robot, setup, key: str, *, correcting: bool = False) -> str | None:
         """Why an inspection cannot be recorded for the occasion ``key`` (None when it can)."""

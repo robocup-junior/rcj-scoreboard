@@ -18,6 +18,10 @@
 
 - Dates and times must follow docs/DESIGN.md § Writing style: month names, the tournament's zone, and the zone named with every time.
 
+## Forms and pages that save
+
+- Every form or page that saves an edit uses the shared check in `core/concurrency.py`, including the ones you add. Project model forms inherit `core.concurrency.ModelForm`; other editors call `check_token` before they write (docs/ARCHITECTURE.md § Saving an edit form). A save made over a newer edit is refused with a 409 that says who changed it, keeps what the person typed, and links the newest version in a new tab. Only game events from the referee app keep their own check (`expected_feeder_version`).
+
 ## Code layout
 
 - docs/ARCHITECTURE.md says where code lives. Put a new module in its domain's package, not at the top level of an app.
@@ -47,7 +51,7 @@
 ## Tests in a feature PR
 
 - Test each rule once, at the lowest level that can see it: pure function, then view, then browser. Write a browser test only for what a view test cannot see (JS, focus, layout). Never assert the same rule at two levels.
-- Do not add: a test per role for a new route's 403/404 (add the route to `core/tests/access_matrix_declarations.py` instead), "page renders" tests, template-wording tests, or a browser test of a shared widget on one more page (picklist, dialog, calendar toolbar).
+- Do not add: a test per role for a new route's 403/404 (add the route to its area's part in `core/tests/access_matrix_declarations/`, or a new part module, instead), "page renders" tests, template-wording tests, or a browser test of a shared widget on one more page (picklist, dialog, calendar toolbar).
 - Parametrize near-copies, and vary one axis at a time (no full cross-product).
 - Reuse the shared test data instead of building your own: the fixtures in the root `conftest.py` (`tournament`, `league`, `stage`, `host_client`, `client_for`) and the access matrix `World` (`core/tests/access_matrix_helpers.py`).
 - Do not commit a big fixture per test. Tests of the CatiGoal import (`soccer/catigoal`, which reads CatiGoal's public JSON feed) use the trimmed feed from `soccer/tests/catigoal_fixtures.py`, about a dozen rows. Pass `keep=` with the match numbers a test needs. Use `full=True` only for a smoke import or a test that counts what a whole feed holds.

@@ -10,9 +10,12 @@ class RoleRequirementsMixin:
     """A role form's Requirements: one row per qualification (``requirements`` in the
     context). A bad row makes the role's form invalid too; the view saves the rows with
     :meth:`save_requirements` once its form is valid. On an archived tournament the page is
-    read-only: every input, the requirement rows too, is disabled and there is no Save."""
+    read-only: every input, the requirement rows too, is disabled and there is no Save. A caller
+    who edits only the description (``edits_requirements`` false) sees the rows disabled, and
+    they are not saved."""
 
     template_name = "people/role_form.html"
+    edits_requirements = True
 
     @cached_property
     def requirements(self) -> RequirementFormSet:
@@ -21,7 +24,7 @@ class RoleRequirementsMixin:
             qualifications=self.tournament.qualifications.all(),
             role=getattr(self, "object", None),
         )
-        if self.tournament.is_archived:
+        if self.tournament.is_archived or not self.edits_requirements:
             for row in formset:
                 row.fields["minimum"].disabled = True
         return formset
@@ -43,4 +46,5 @@ class RoleRequirementsMixin:
         return ctx
 
     def save_requirements(self, roles) -> None:
-        self.requirements.save(roles)
+        if self.edits_requirements:
+            self.requirements.save(roles)

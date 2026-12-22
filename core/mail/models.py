@@ -118,6 +118,7 @@ class OutboundEmail(models.Model):
 
     class Kind(models.TextChoices):
         COMPOSE = "compose", "Composed by an organizer"
+        ENQUIRY = "enquiry", "Answer to an enquiry"
         WELCOME = "welcome", "Welcome"
         REMINDER = "reminder", "Reminder"
         CHANGE = "change", "Change notice"
@@ -125,8 +126,11 @@ class OutboundEmail(models.Model):
         HANDIN_REMINDER = "handin_reminder", "Document reminder"
         REVIEW_DIGEST = "review_digest", "Review digest"
         ARCHIVE_PROMPT = "archive_prompt", "Archive reminder"
+        VOLUNTEER = "volunteer", "Volunteer application"
 
-    #: The reviewer digest and host archive prompt follow roles, outside schedule opt-ins.
+    #: Kinds the notifier queues and sends. Composed and volunteer mail are not here, so the
+    #: schedule notification switches do not gate them. The reviewer digest and the host archive
+    #: prompt follow roles, outside schedule opt-ins.
     NOTIFICATION_KINDS = (
         Kind.WELCOME,
         Kind.REMINDER,
@@ -153,6 +157,12 @@ class OutboundEmail(models.Model):
     team = models.ForeignKey(
         "core.Team", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
+    #: The volunteer a volunteer mail went to (``volunteer_texts.compose``), so archiving finds
+    #: it after the volunteer changed address (#692). Empty on other mail and on mail older
+    #: than the field that no single volunteer's address matched (migration 0016).
+    person = models.ForeignKey(
+        "core.Person", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
     #: Copies taken at send time (``stamp_from_teams``), kept when the team is deleted.
     #: ``sport`` is a ``League.Type`` value, empty when unknown or when a notification
     #: covers teams of several sports.
@@ -178,6 +188,8 @@ class OutboundEmail(models.Model):
     for_referee = models.BooleanField(default=False)
     #: What the message says: ``heading``, ``lines``, ``link_path``, ``manage_path`` and, for
     #: changes, the items with before and after. Rendered by ``core.notifications.render``.
+    #: On a reply to an enquiry: ``headers``, the message headers every send of the row carries
+    #: (its signed Message-ID, so an answer finds the enquiry whoever sends the row).
     payload = models.JSONField(default=dict, blank=True)
     #: Why a notification waits, was dropped or failed, in words for the log.
     reason = models.TextField(blank=True)
@@ -381,6 +393,17 @@ class MailTemplate(models.Model):
 
     class Purpose(models.TextChoices):
         HANDIN_REMINDER = "handin_reminder", "Document reminder"
+        APPLICATION_RECEIVED = "application_received", "Application received"
+        APPROVAL_WAITING = "approval_waiting", "Waiting for the other side"
+        ACCEPTED = "accepted", "Accepted"
+        ROLE_ASSIGNED = "role_assigned", "Role assigned"
+        REJECTED = "rejected", "Declined"
+        PENDING_APPROVALS = "pending_approvals", "Pending approvals"
+        NEW_COMMENT = "new_comment", "New comment"
+        DRAFT_REMINDER = "draft_reminder", "Draft reminder"
+        NOTICE_CHANGED = "notice_changed", "Privacy notice changed"
+        CVENT_REGISTERED = "cvent_registered", "Registered in Cvent"
+        ACCOMMODATION_CONFIRMED = "accommodation_confirmed", "Accommodation confirmed"
 
     #: A *saved text* (glossary): the tournament's text for one purpose, which every send of
     #: that purpose opens in the editor prefilled. Blank for an ordinary template.

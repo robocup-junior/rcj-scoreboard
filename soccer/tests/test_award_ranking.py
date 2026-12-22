@@ -84,6 +84,7 @@ def test_organizer_override_needs_a_reason_shows_and_resets(client, league):
     assert "overrides" not in league.tournament.award_scoring  # a reason is required
     client.post(url, {"team": team.pk, "total": "42", "reason": "Jury recount", "action": "set"})
     page = client.get(reverse("soccer:ranking_overall", kwargs={"slug": kw["slug"]}))
+    token = page.context["cards"][0]["rows"][0]["override_token"]
     page = page.content.decode()
     assert "overridden" in page and "Jury recount" in page and "42" in page
     assert ar.award_ranking(league).rows[0].computed_total is not None
@@ -91,7 +92,9 @@ def test_organizer_override_needs_a_reason_shows_and_resets(client, league):
         "Jury recount" in (entry.additional_data or {}).get("override", "")
         for entry in LogEntry.objects.all()
     )
-    client.post(url, {"team": team.pk, "action": "reset"})
+    client.post(url, {"team": team.pk, "action": "reset", "token": token})
+    stale = client.post(url, {"team": team.pk, "token": token, "total": "42", "reason": "Old copy"})
+    assert stale.status_code == 409 and stale.context["settings"]["Reason"] == "Old copy"
     league.tournament.refresh_from_db()
     assert league.tournament.award_scoring["overrides"] == {}
 

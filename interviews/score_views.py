@@ -26,7 +26,14 @@ from core.models import PendingToast, Team
 from core.roles import Cap
 from core.web.context_processors import my_interviews_url
 from documents.conflicts import conflict_reasons
-from documents.review import ReviewRejected, missing_required, save_review_item
+from documents.review import (
+    ReviewRejected,
+    draft_changed,
+    draft_is_current,
+    missing_required,
+    review_revisions,
+    save_draft_item,
+)
 from documents.review_mail import docs_managers
 from documents.review_todo import neighbours, next_unfinished
 from interviews.interviewer import interview_cards, interview_sports, rows_for, score_url
@@ -155,6 +162,7 @@ class ScoreFormView(_ScoreMixin, View):
                 "interview": self.interview,
                 "team": self.team,
                 "review": score,
+                "review_revisions": review_revisions(score),
                 "questions": questions,
                 "scored": sum(1 for row in questions if row["value"] != ""),
                 "total_questions": len(questions),
@@ -204,17 +212,7 @@ class ScoreSaveView(_ScoreWriteView):
             if not isinstance(body, dict):
                 raise ReviewRejected("Could not read the request.")
             block_ids = {row["block"].id for row in rows}
-            save_review_item(
-                score,
-                rows,
-                block_ids,
-                body.get("kind"),
-                str(body.get("key", "")),
-                body.get("value"),
-            )
-            score.save()
-            scored = sum(1 for row in rows if str(row["question"].id) in score.scores)
-            return JsonResponse({"saved": True, "scored": scored, "total": len(rows)})
+            return save_draft_item(request, body, score, rows, block_ids)
 
         return self.write(apply)
 
@@ -226,6 +224,12 @@ class ScoreSubmitView(_ScoreWriteView):
     @locks_tournament
     def post(self, request, *args, **kwargs):
         def apply(score, rows):
+            try:
+                body = json.loads(request.body or b"{}")
+            except ValueError:
+                body = None
+            if not isinstance(body, dict) or not draft_is_current(request, score, body):
+                return draft_changed()
             missing = missing_required(score, rows)
             if missing:
                 transaction.set_rollback(True)  # a score made by this call is not kept

@@ -5,6 +5,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="csrf-token" content="{{ csrf_token }}">
+    {% include "_favicon.html" %}
     <title>{% block title %}RCJ Scoreboard{% endblock %}</title>
 
     {# Bootstrap for utility classes only; vendored (see static/vendor/README.md). #}
@@ -118,7 +119,16 @@
               <button type="submit">Go</button>
             </form>
           {% endif %}
-          {% include "_sidebar.html" %}
+          <div class="side-scroll">
+            {% include "_sidebar.html" %}
+          </div>
+          <a class="side-item side-release{% if request.resolver_match.view_name == 'core:whats_new' %} active{% endif %}"
+             href="{% url 'core:whats_new' %}"{% if request.resolver_match.view_name == 'core:whats_new' %} aria-current="page"{% endif %}>
+            <span class="icon" aria-hidden="true">✦</span><span>What's new</span>
+            {% if deployed_commit_short %}
+              <span class="mono" title="Deployed commit {{ deployed_commit_full }}"><span class="visually-hidden">Version </span>{{ deployed_commit_short }}</span>
+            {% endif %}
+          </a>
         </aside>
         <div class="nav-scrim"></div>
       {% endif %}

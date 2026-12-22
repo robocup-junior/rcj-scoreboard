@@ -1,0 +1,119 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static %}
+{# One enquiry (core.enquiries.views.EnquiryDetailView). Every text a person wrote is shown as text (escaped, line breaks kept), never as HTML: an e-mail is not trusted. #}
+
+{% block title %}{{ enquiry.subject }} · Enquiries · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+
+{% block tournament_content %}
+<p class="mb-3"><a class="link-secondary" href="{% url 'tournament:mail_enquiries' slug=tournament.slug %}?status={{ enquiry.status }}">&larr; Enquiries</a></p>
+<h2 class="h4 mb-2">{{ enquiry.subject }}</h2>
+<p class="mb-3">
+  <span class="pill {% if enquiry.is_done %}ok{% else %}warn{% endif %}">{{ enquiry.get_status_display }}</span>
+  {% if enquiry.awaits_staff and not enquiry.is_done %}<span class="pill warn">waits for an answer</span>{% endif %}
+  {% if enquiry.unknown_sender %}<span class="pill mute">unknown sender</span>{% endif %}
+</p>
+
+<div class="panel mb-3">
+  <div class="panel-head"><div class="panel-title">Details</div></div>
+  <div class="panel-body">
+    <dl class="row mb-0">
+      <dt class="col-sm-3">From</dt>
+      <dd class="col-sm-9">
+        {% if enquiry.from_name %}{{ enquiry.from_name }}, {% endif %}{{ enquiry.from_email }}
+        {% if enquiry.person %}
+          <br><span class="small">{% if enquiry.asker_id %}Volunteer{% else %}The address is the one of the volunteer{% endif %}
+          <a href="{% url 'tournament:person_edit' slug=tournament.slug pk=enquiry.person.pk %}">{{ enquiry.person.first_name }} {{ enquiry.person.last_name }}</a>{% if not enquiry.asker_id %}. A sender's address can be forged: it does not prove who wrote.{% endif %}</span>
+        {% elif enquiry.asker_id %}
+          <br><span class="small">Asked while signed in. They have not applied as a volunteer.</span>
+        {% elif enquiry.unknown_sender %}
+          <br><span class="small">Nobody in {{ tournament.name }} has this address.</span>
+        {% endif %}
+      </dd>
+      <dt class="col-sm-3">Category</dt>
+      <dd class="col-sm-9">{{ enquiry.category_label }}</dd>
+      {% if about %}
+        <dt class="col-sm-3">Asked about</dt>
+        <dd class="col-sm-9">{{ about }} <span class="muted small">(a step of the volunteer checklist)</span></dd>
+      {% endif %}
+      <dt class="col-sm-3">Assigned to</dt>
+      <dd class="col-sm-9">{% if enquiry.assignee %}{{ enquiry.assignee.get_full_name|default:enquiry.assignee.email }}{% else %}Nobody{% if enquiry.unassigned_from %} <span class="muted small">(no longer assigned to {{ enquiry.unassigned_from.get_full_name|default:enquiry.unassigned_from.email }}: the reply was overdue)</span>{% endif %}{% endif %}</dd>
+      <dt class="col-sm-3">Opened</dt>
+      <dd class="col-sm-9">{{ enquiry.created_at|date:"j M Y, H:i T" }}, {{ enquiry.get_source_display|lower }}</dd>
+    </dl>
+  </div>
+</div>
+
+<h3 class="h5 mb-2">Messages</h3>
+{% for message in thread %}
+  <div class="panel mb-2" data-message="{{ message.kind }}">
+    <div class="panel-body">
+      <p class="small mb-1">
+        {% if message.kind == "in" %}
+          <strong>{{ message.from_email }}</strong>
+          <span class="pill mute">{% if message.by_email %}e-mail in{% elif enquiry.source == "question" %}from the checklist{% else %}from the contact form{% endif %}</span>
+        {% elif message.kind == "out" %}
+          <strong>{% if message.author %}{{ message.author.get_full_name|default:message.author.email }}{% else %}Staff{% endif %}</strong>
+          {% if message.outbound.status == "error" or message.outbound.status == "dropped" %}<span class="pill danger">reply, not sent</span>{% elif message.outbound and message.outbound.status == "sending" or message.outbound.status == "queued" %}<span class="pill mute">reply, being sent</span>{% else %}<span class="pill ok">reply by e-mail</span>{% endif %}
+        {% else %}
+          {# A note of the timed job (an overdue assignment released) has no author. #}
+          <strong>{% if message.author %}{{ message.author.get_full_name|default:message.author.email }}{% else %}Staff{% endif %}</strong>
+          <span class="pill warn">staff note, not sent</span>
+        {% endif %}
+        {% if message.attachments_dropped %}<span class="pill warn">{{ message.attachments_dropped }} attachment{{ message.attachments_dropped|pluralize }} not kept</span>{% endif %}
+        <span class="muted">{{ message.created_at|date:"j M Y, H:i T" }}</span>
+      </p>
+      <p class="mb-0">{{ message.body|linebreaksbr }}</p>
+    </div>
+  </div>
+{% endfor %}
+
+<div class="row g-3 mt-1">
+  <div class="col-lg-7">
+    <div class="panel mb-3">
+      <div class="panel-head"><div class="panel-title">Write</div></div>
+      <div class="panel-body">
+        <form method="post" novalidate class="mb-4">
+          {% csrf_token %}
+          {% include "_error_summary.html" with form=reply_form title="Not sent" intro="Fix the problem below and send again." %}
+          {% include "tournament/_form_field.html" with field=reply_form.body %}
+          <p class="form-text">
+            {% if reply_to %}An answer to this e-mail goes to {{ reply_to }} and lands here.
+            {% else %}No mailbox is read for {{ tournament.name }}: an answer to this e-mail does not come back here.{% endif %}
+          </p>
+          <div class="d-flex flex-wrap gap-2">
+            <button type="submit" name="action" value="reply" class="btn btn-primary">Send reply</button>
+            <button type="submit" name="action" value="reply_resolve" class="btn btn-outline-secondary">Send and mark as resolved</button>
+          </div>
+        </form>
+        <form method="post" novalidate>
+          {% csrf_token %}
+          {% include "_error_summary.html" with form=note_form %}
+          {% include "tournament/_form_field.html" with field=note_form.body %}
+          <p class="form-text">Only the people who see this enquiry read a note. The asker never does.</p>
+          <button type="submit" name="action" value="note" class="btn btn-outline-secondary">Add note</button>
+        </form>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="panel mb-3">
+      <div class="panel-head"><div class="panel-title">Status and who works on it</div></div>
+      <div class="panel-body">
+        <form method="post" novalidate>
+          {% csrf_token %}
+          {% include "_error_summary.html" with form=update_form %}
+          {{ update_form.token }}
+          {% include "tournament/_form_field.html" with field=update_form.status %}
+          {% include "tournament/_form_field.html" with field=update_form.category %}
+          {% include "tournament/_form_field.html" with field=update_form.sport %}
+          {% include "tournament/_form_field.html" with field=update_form.assignee %}
+          {{ update_form.assignee_scopes|json_script:"assignee-scopes" }}
+          <script src="{% static 'js/enquiry_assignment.js' %}" defer></script>
+          <p class="form-text">A league enquiry is seen by the people who manage volunteers in that league, and by the organizers. A volunteer's question is seen by everyone who manages volunteers.</p>
+          <button type="submit" name="action" value="update" class="btn btn-primary">Save</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

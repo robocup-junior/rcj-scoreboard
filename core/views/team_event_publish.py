@@ -8,7 +8,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views import View
 
 from core.archive import TournamentArchived, lock_tournament
-from core.concurrency import Stale, check_token
+from core.concurrency import Stale, check_token, check_tokens
 from core.models import TeamEvent
 from core.roles import Cap
 from core.team_events.display import scope_q
@@ -87,6 +87,7 @@ class TeamEventPublishView(_EventAccessMixin, View):
                 "events": events,
                 "matches": matches,
                 "error": error,
+                "stale": status == 409,
                 # Published anyway; the button says so (PB-01).
                 "location_warnings": [w for e in events if (w := location_warning(e))],
                 "cancel_url": self.url("tournament:calendar"),
@@ -122,10 +123,11 @@ class TeamEventPublishView(_EventAccessMixin, View):
                         status=409,
                         error="The selection changed or is no longer available. Nothing was published.",
                     )
-                for event in events:
-                    check_token(event, request.POST.get(f"event_token_{event.pk}"))
-                for match in matches:
-                    check_token(match, request.POST.get(f"match_token_{match.pk}"))
+                check_tokens(
+                    (item, request.POST.get(f"{kind}_token_{item.pk}"))
+                    for kind, rows in (("event", events), ("match", matches))
+                    for item in rows
+                )
                 match_result = (
                     publishing.set_visibility(
                         self.tournament, match_ids, publishing.PUBLISH, actor=request.user

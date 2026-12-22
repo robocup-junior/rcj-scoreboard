@@ -1,13 +1,11 @@
 """Reminder edits survive the real settings confirmation returned during wizard navigation."""
 
-import json
-
 import pytest
 from django.urls import reverse
 
 from core.models import NotificationSettings, ReminderRule
 from core.setup import wizard
-from core.tests.notification_settings_helpers import VALID
+from core.tests.notification_settings_helpers import VALID, post_reminders
 from core.tests.wizard_navigation_save_helpers import Forms, run_js
 
 pytestmark = pytest.mark.django_db
@@ -76,18 +74,13 @@ def test_real_saved_reminders_survive_confirmation_without_enabling_early(host_c
     settings = NotificationSettings.objects.create(tournament=tournament, enabled=False)
     wizard.enable(tournament)
     wizard.go(tournament, wizard.Position("remind"))
-    response = host_client.post(
-        reverse("tournament:setup_reminders", kwargs={"slug": tournament.slug}),
-        json.dumps(
-            {
-                "category": "match",
-                "level": "everyone",
-                "verb": "replace",
-                "rows": [{"before": 23}],
-                "preview": False,
-            }
-        ),
-        content_type="application/json",
+    response = post_reminders(
+        host_client,
+        tournament,
+        category="match",
+        level="everyone",
+        verb="replace",
+        rows=[{"before": 23}],
     )
     assert response.status_code == 200
     url = reverse("tournament:notification_settings", kwargs={"slug": tournament.slug})

@@ -1,0 +1,275 @@
+"""Changing a paired match's teams on its match page: what is refused, what waits for "Change
+anyway", what a change does to referees and feeders, and when the teams hear of it."""
+
+import datetime as dt
+
+import pytest
+from django.urls import reverse
+
+from core.models import OutboundEmail, TeamEvent
+from core.notifications.planner import plan_tournament
+from core.teams.schedule import team_schedule
+from core.tests.factories import StageEntryFactory, StageFactory, StageRoundFactory, TeamFactory
+from soccer.fixtures.resolve import resolve_downstream_placeholders
+from soccer.fixtures.single_elim import WINNER_PREFIX
+from soccer.models import Match, MatchReferee
+from soccer.publish import matches as publishing
+from soccer.publish.snapshot import published_view
+from soccer.services.match_teams import TeamChangeError, TeamChangeNeedsConfirmation, change_teams
+from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory, report_match
+from soccer.tests.publish_changes_helpers import _fresh_cache as _fresh_cache
+from soccer.tests.publish_changes_helpers import at, publish
+from soccer.tests.publish_changes_helpers import world as world
+
+pytestmark = pytest.mark.django_db
+
+START = dt.datetime(2030, 3, 14, 10, tzinfo=dt.UTC)
+TWENTY = dt.timedelta(minutes=20)
+
+
+def _entered(stage, count, **kw):
+    return [StageEntryFactory(stage=stage, **kw).team for _ in range(count)]
+
+
+def _change(match, home, away, **kw):
+    match.refresh_from_db()
+    return change_teams(match, home, away, version=match.version, **kw)
+
+
+def _teams(match):
+    match.refresh_from_db()
+    return match.home_team, match.away_team
+
+
+# --- refusals ----------------------------------------------------------------------------
+
+
+def _played(stage):
+    a, b, c = _entered(stage, 3)
+    match = report_match(MatchFactory(stage=stage, home_team=a, away_team=b), 1, 0)
+    return match, (a, c), "Reopen it first."
+
+
+def _bye(stage):
+    a, c = _entered(stage, 2)
+    return MatchFactory(stage=stage, home_team=a, away_team=None, is_bye=True), (a, c), "a bye"
+
+
+def _outside_the_group(stage):
+    a, b = _entered(stage, 2, group=1)
+    (c,) = _entered(stage, 1, group=2)
+    match = MatchFactory(stage=stage, group=1, home_team=a, away_team=b)
+    return match, (a, c), "not an active team of group 1"
+
+
+def _the_same_team_twice(stage):
+    a, b = _entered(stage, 2)
+    return MatchFactory(stage=stage, home_team=a, away_team=b), (a, a), "cannot play itself"
+
+
+def _planned_ahead(stage):
+    a, b = _entered(stage, 2)
+    match, _ = (MatchFactory(stage=stage, home_team=None, away_team=None) for _ in range(2))
+    return match, (a, b), "planned ahead: Generate sets its teams"
+
+
+@pytest.mark.parametrize(
+    "case", [_played, _bye, _outside_the_group, _the_same_team_twice, _planned_ahead]
+)
+def test_a_refused_change_writes_nothing(stage, case):
+    match, (home, away), reason = case(stage)
+    before = Match.objects.values().get(pk=match.pk)
+    with pytest.raises(TeamChangeError, match=reason):
+        _change(match, home, away, confirmed=True)
+    assert Match.objects.values().get(pk=match.pk) == before
+
+
+def test_a_change_from_a_stale_page_is_refused(stage):
+    a, b, c = _entered(stage, 3)
+    match = MatchFactory(stage=stage, home_team=a, away_team=b)
+    with pytest.raises(TeamChangeError, match="changed meanwhile"):
+        change_teams(match, a, c, version=match.version - 1)
+    assert _teams(match) == (a, b)
+
+
+# --- "Change anyway" ---------------------------------------------------------------------
+
+
+def _busy(stage):
+    a, b, c, d = _entered(stage, 4)
+    MatchFactory(stage=stage, home_team=c, away_team=d, scheduled_start=START, duration=TWENTY)
+    match = MatchFactory(
+        stage=stage, home_team=a, away_team=b, scheduled_start=START, duration=TWENTY
+    )
+    return match, (a, c), "is already busy at this time"
+
+
+def _interview(stage):
+    a, b, c = _entered(stage, 3)
+    interview = TeamEvent.objects.create(
+        tournament=stage.league.tournament,
+        name="Interview",
+        kind="interview",
+        starts_at=START + dt.timedelta(minutes=10),
+        ends_at=START + dt.timedelta(minutes=40),
+    )
+    interview.teams.set([c])
+    match = MatchFactory(
+        stage=stage, home_team=a, away_team=b, scheduled_start=START, duration=TWENTY
+    )
+    return match, (a, c), "is already busy at this time (Interview)"
+
+
+def _swiss_rematch(stage):
+    swiss = StageFactory(league=stage.league, stage_type="swiss")
+    a, b, c = _entered(swiss, 3)
+    one, two = StageRoundFactory(stage=swiss, index=1), StageRoundFactory(stage=swiss, index=2)
+    report_match(MatchFactory(stage=swiss, stage_round=one, home_team=a, away_team=b), 1, 0)
+    match = MatchFactory(stage=swiss, stage_round=two, home_team=a, away_team=c)
+    return match, (a, b), "Rematch:"
+
+
+def _feeder_side(stage):
+    knockout = StageFactory(league=stage.league, stage_type="single_elim")
+    a, b, c, d = _entered(knockout, 4)
+    semi = MatchFactory(stage=knockout, home_team=a, away_team=b)
+    final = MatchFactory(
+        stage=knockout,
+        home_team=None,
+        home_placeholder=f"{WINNER_PREFIX}{semi.code}",
+        away_team=c,
+    )
+    return final, (d, c), "stops following"
+
+
+@pytest.mark.parametrize("case", [_busy, _interview, _swiss_rematch, _feeder_side])
+def test_a_warning_changes_nothing_until_change_anyway(stage, case):
+    match, (home, away), warning = case(stage)
+    before = _teams(match)
+    with pytest.raises(TeamChangeNeedsConfirmation) as asked:
+        _change(match, home, away)
+    assert any(warning in line for line in asked.value.warnings)
+    assert _teams(match) == before
+    _change(match, home, away, confirmed=True)
+    assert _teams(match) == (home, away)
+
+
+def test_after_change_anyway_reporting_the_feeder_leaves_the_side_alone(stage):
+    final, (home, away), _ = _feeder_side(stage)
+    semi_code = final.home_placeholder.removeprefix(WINNER_PREFIX)
+    _change(final, home, away, confirmed=True)
+    semi = report_match(Match.objects.get(stage=final.stage, code=semi_code), 2, 1)
+    resolve_downstream_placeholders(semi)
+    assert _teams(final) == (home, away)
+    assert final.home_placeholder == ""
+
+
+def test_a_referee_with_a_conflict_against_the_new_team_is_unassigned(stage):
+    a, b = _entered(stage, 2)
+    newcomer = TeamFactory(league=stage.league, organizations=["Ada School"])
+    StageEntryFactory(stage=stage, team=newcomer)
+    match = MatchFactory(
+        stage=stage, home_team=a, away_team=b, scheduled_start=START, duration=TWENTY
+    )
+    referee = RefereeFactory(tournament=stage.league.tournament, organizations=["Ada School"])
+    MatchRefereeFactory(match=match, referee=referee)
+    removed = _change(match, a, newcomer)
+    assert [row.referee for row in removed] == [referee]
+    assert not MatchReferee.objects.filter(match=match).exists()
+
+
+# --- the match page ----------------------------------------------------------------------
+
+
+def _post(client, match, **data):
+    slug = match.stage.league.tournament.slug
+    url = reverse("soccer:match_teams", kwargs={"slug": slug, "number": match.number})
+    return client.post(url, data)
+
+
+def test_the_match_page_asks_before_a_warning_and_changes_after_change_anyway(host_client, stage):
+    match, (home, away), warning = _busy(stage)
+    data = {"home_team": home.pk, "away_team": away.pk, "version": match.version}
+    page = _post(host_client, match, **data).content.decode()
+    assert warning in page and "Change anyway" in page
+    assert _post(host_client, match, **data, confirm="1").status_code == 302
+    assert _teams(match) == (home, away)
+
+
+def test_a_post_without_teams_goes_back_to_the_match_page(host_client, stage):
+    a, b = _entered(stage, 2)
+    match = MatchFactory(stage=stage, home_team=a, away_team=b)
+    assert _post(host_client, match).status_code == 302
+    assert _teams(match) == (a, b)
+
+
+# --- publishing --------------------------------------------------------------------------
+
+
+def _listed(team):
+    return bool(team_schedule(team, public=True)["upcoming"])
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "line"),
+    [
+        (("rival", "third"), ("mine", "third"), "New: "),
+        (("mine", "rival"), ("third", "rival"), "No longer on your schedule: "),
+    ],
+    ids=["mine-arrives", "mine-leaves"],
+)
+def test_teams_see_and_hear_of_a_change_only_on_publish(world, before, after, line):
+    for team in (world.mine, world.rival, world.third):
+        StageEntryFactory(stage=world.stage, team=team)
+    old_home, old_away = (getattr(world, name) for name in before)
+    match = world.match(1, home_team=old_home, away_team=old_away)
+    publish(world, match)
+    plan_tournament(world.t, at(8))
+    had_it = _listed(world.mine)
+
+    _change(match, *(getattr(world, name) for name in after))
+    plan_tournament(world.t, at(9))
+    assert _listed(world.mine) is had_it
+    assert not OutboundEmail.objects.filter(kind="change").exists()
+
+    publishing.publish_changes(world.t)
+    assert _listed(world.mine) is not had_it
+    plan_tournament(world.t, at(9, 5))
+    plan_tournament(world.t, at(9, 30))
+    notice = OutboundEmail.objects.get(kind="change")
+    assert notice.payload["lines"][0].startswith(line)
+
+
+def test_a_result_before_publish_waits_for_publish_with_the_teams(world):
+    for team in (world.mine, world.rival, world.third):
+        StageEntryFactory(stage=world.stage, team=team)
+    match = world.match(1, home_team=world.rival, away_team=world.third)
+    publish(world, match)
+    _change(match, world.mine, world.third)
+
+    def public_side():
+        (view,) = published_view([Match.objects.get(pk=match.pk)])
+        return view.public_home_label, view.home_goals
+
+    report_match(Match.objects.get(pk=match.pk), 3, 1)
+    assert public_side() == (world.rival.name, None)
+    assert (_listed(world.rival), _listed(world.mine)) == (True, False)  # still to play
+    publish(world, match)
+    assert public_side() == (world.mine.name, 3)
+
+
+def test_a_published_placeholder_filled_by_its_feeder_keeps_the_result(world):
+    match = world.match(
+        1,
+        home_team=None,
+        away_team=None,
+        home_placeholder=f"{WINNER_PREFIX}SO#1:08",
+        away_placeholder=f"{WINNER_PREFIX}SO#1:09",
+    )
+    publish(world, match)
+    match.refresh_from_db()
+    match.home_team, match.away_team = world.mine, world.rival  # as the feeders' results do
+    match.save()
+    report_match(match, 3, 1)
+    (view,) = published_view([Match.objects.get(pk=match.pk)])
+    assert (view.status, view.home_goals) == (Match.Status.COMPLETED, 3)

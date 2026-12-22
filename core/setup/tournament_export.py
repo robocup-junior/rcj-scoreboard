@@ -71,9 +71,9 @@ BOOKKEEPING = "bookkeeping time or edit counter; audit.csv records when a record
 IMPORT_REF = "reference into an import source (CatiGoal, slot manager), not a competition record"
 PLANNING = "scheduling or planner input; the exported matches and runs hold the outcome"
 PRIVATE_NOTE = "private free-text note"
-ACCOUNT = "points at a login account; the copy leaves out account details, audit.csv has the ID"
+ACCOUNT = "points to an account; the copy omits account details, audit.csv has the ID"
 SETUP = "venue or admin setup (screens, badges, calendar, permissions), not a competition record"
-MAIL = "mail content, recipient addresses or delivery state"
+MAIL = "message content, recipient addresses or delivery state"
 TOKEN = "secret link code or access token"
 PERSONAL = "personal data of a volunteer or team member; the copy leaves out contact records"
 UPLOAD = "uploaded file; of the uploads, the copy keeps only the files teams handed in"
@@ -84,6 +84,7 @@ TEMPLATE = (
 INSPECTION_SETUP = "inspection setup; each exported inspection keeps its result"
 
 _LEFT_OUT = {
+    "core.Tournament.archived_without_deletion": "archive policy, not a competition record",
     "core.Tournament.description": "public page text, not a competition record",
     "core.Tournament.points_win": "legacy CatiGoal import default; each league's points are exported",
     "core.Tournament.points_draw": "legacy CatiGoal import default; each league's points are exported",
@@ -101,12 +102,37 @@ _LEFT_OUT = {
     "core.Tournament.show_join_link_to_members": "volunteer sign-up setting",
     "core.Tournament.accept_volunteer_requests": "volunteer sign-up setting",
     "core.Tournament.volunteers_may_decide_requests": "volunteer sign-up setting",
+    "core.Tournament.approval_mode": "volunteer sign-up setting",
+    "core.Tournament.approval_hold_hours": "volunteer sign-up setting",
+    "core.Tournament.peer_approval_from": "volunteer sign-up setting",
+    "core.Tournament.volunteer_applications_close_on": "volunteer sign-up setting",
+    "core.Tournament.draft_reminder_days": "volunteer sign-up setting",
+    "core.Tournament.tshirts_enabled": "volunteer sign-up setting",
+    "core.Tournament.asks_dietary": "volunteer sign-up setting",
+    "core.Tournament.availability_days_before": "volunteer sign-up setting",
+    "core.Tournament.availability_days_after": "volunteer sign-up setting",
+    "core.Tournament.accommodation_enabled": "volunteer accommodation setting",
+    "core.Tournament.accommodation_total_beds": "volunteer accommodation setting",
+    "core.Tournament.accommodation_night_beds": "volunteer accommodation setting",
+    "core.Tournament.checkin_enabled": "volunteer on-site setting",
+    "core.Tournament.vouchers_enabled": "volunteer on-site setting",
+    "core.Tournament.todo_applications_days": "volunteer to-do setting",
+    "core.Tournament.todo_applications_by": "volunteer to-do setting",
+    "core.Tournament.todo_changes_days": "volunteer to-do setting",
+    "core.Tournament.todo_changes_by": "volunteer to-do setting",
+    "core.Tournament.todo_enquiries_days": "volunteer to-do setting",
+    "core.Tournament.todo_enquiries_by": "volunteer to-do setting",
+    "core.Tournament.todo_notices_days": "volunteer to-do setting",
+    "core.Tournament.todo_notices_by": "volunteer to-do setting",
+    "core.Tournament.todo_retractions_days": "volunteer to-do setting",
+    "core.Tournament.todo_retractions_by": "volunteer to-do setting",
+    "core.Tournament.pending_digest_sent_on": MAIL,
     "core.Tournament.external_ref": IMPORT_REF,
     "core.Tournament.created_at": BOOKKEEPING,
     "core.Tournament.updated_at": BOOKKEEPING,
     "core.League.day_starts_at": PLANNING,
     "core.League.day_ends_at": PLANNING,
-    "core.League.table_type": "default for new fields; each field's table type is exported",
+    "core.League.table_type": "default for new fields; the export includes each field's type",
     "core.League.catalog_key": "catalog entry the league was created from; its name and type are exported",
     "core.League.document_deadline": "default for new documents, not a competition record",
     "core.League.document_deadline_zone": "default for new documents, not a competition record",
@@ -133,7 +159,7 @@ _LEFT_OUT = {
     "core.QualifyOverride.reason": PRIVATE_NOTE,
     "core.QualifyOverride.set_by": ACCOUNT,
     "core.QualifyOverride.set_at": BOOKKEEPING,
-    "core.TeamEvent.categories": "calendar colour and defaults, not a competition record",
+    "core.TeamEvent.categories": "calendar color and defaults, not a competition record",
     "core.TeamEvent.disciplines": "who a calendar item invites, not a competition record",
     "core.TeamEvent.audience": "who a calendar item invites, not a competition record",
     "core.TeamEvent.leagues": "who a calendar item invites, not a competition record",
@@ -151,6 +177,11 @@ _LEFT_OUT = {
     "core.TeamEvent.created_at": BOOKKEEPING,
     "core.TeamEvent.updated_at": BOOKKEEPING,
     "core.ApplicationMarker": PERSONAL,
+    "core.ApplicationDecision": PERSONAL,
+    "core.ApplicationDraft": PERSONAL,
+    "core.PersonComment": PERSONAL,
+    "core.ApprovalGroup": SETUP,
+    "core.ApprovalGroupMember": SETUP,
     "core.NotificationRecipientState": MAIL,
     "core.NotifiedItemState": MAIL,
     "core.OrganizerRequest": "a user's request to create the tournament, with their message",
@@ -162,6 +193,17 @@ _LEFT_OUT = {
     "core.BadgeKind": SETUP,
     "core.BadgeLayout": SETUP,
     "core.CustomBadge": "names printed on badges for people without a role: personal data",
+    "core.Enquiry": MAIL,
+    "core.EnquiryMailbox": MAIL,
+    "core.EnquiryMessage": MAIL,
+    "core.PrivacyNotice": "privacy notice text volunteers agree to, not a competition record",
+    "core.Checkin": PERSONAL,
+    "core.CheckinPoint": SETUP,
+    "core.VoucherIssue": PERSONAL,
+    "core.RegistrationCase": PERSONAL,
+    "core.AccommodationBlock": SETUP,
+    "core.AccommodationRequest": PERSONAL,
+    "core.ProofFile": PERSONAL,
     "core.CalendarExportLink": TOKEN,
     "core.ContactKind": "labels of team contact records, which the copy leaves out",
     "core.EventCategory": SETUP,

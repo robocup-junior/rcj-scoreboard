@@ -3,6 +3,7 @@ the manual assignment of interviewers."""
 
 from django import forms
 
+from core.concurrency import ModelForm
 from core.models import League, Team, User
 from core.web.widgets import PickList
 from inspection.nav import HUB_SPORTS
@@ -33,8 +34,10 @@ HELP = {
 }
 
 
-class _SettingsForm(forms.ModelForm):
+class _SettingsForm(ModelForm):
     """Name, description and the settings: the General tab of an editor."""
+
+    token_extra_fields = ("rubric",)
 
     def ordered_fields(self):
         return [self[name] for name in self.Meta.fields]
@@ -54,6 +57,11 @@ def name_taken(league, name, *, exclude_pk=None) -> bool:
 
 
 class InterviewForm(_SettingsForm):
+    def token_values(self, obj):
+        from documents.rubric import rubric_seed
+
+        return {**super().token_values(obj), "rubric": rubric_seed(obj.review_blocks.all())}
+
     class Meta:
         model = Interview
         fields = ("name", "description", *SETTING_FIELDS)

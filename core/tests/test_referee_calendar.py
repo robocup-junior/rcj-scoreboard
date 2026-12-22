@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
+from django.db import connection
 from django.urls import reverse
 
 from core.models import PersonAvailability
@@ -22,7 +23,7 @@ from core.tests.factories import (
 )
 from soccer.models import MatchReferee, Referee, RefereeLeagueEligibility
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
-from tests.helpers import make_caller
+from tests.helpers import make_caller, race_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -228,10 +229,51 @@ def test_painting_over_a_shift_asks_then_unassigns_or_keeps(host_client, tournam
     assert MatchReferee.objects.filter(referee=refs["anna"]).exists()
     # Back to available, then paint again and unassign.
     paint(host_client, tournament, [refs["anna"]], mode="available", start="08:00", end="13:00")
-    gone = paint(host_client, tournament, [refs["anna"]], unassign="1")
+    second = MatchFactory(stage=stage, scheduled_start=local(tournament, 10, 40))
+    MatchReferee.objects.create(match=second, referee=refs["anna"])
+    again = paint(
+        host_client, tournament, [refs["anna"]], unassign=asked.json()["assignment_token"]
+    )
+    assert again.status_code == 409 and len(again.json()["assigned"]) == 2
+    assert MatchReferee.objects.filter(referee=refs["anna"]).count() == 2
+    gone = paint(host_client, tournament, [refs["anna"]], unassign=again.json()["assignment_token"])
     assert (
         gone.status_code == 200 and not MatchReferee.objects.filter(referee=refs["anna"]).exists()
     )
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
+def test_a_second_paint_from_the_same_page_waits_and_is_refused(host_client, tournament, refs):
+    """The second paint reads the hours only once the first one has committed."""
+    anna = refs["anna"]
+    opened = json.dumps({str(anna.pk): rc.digest(Referee.objects.get(pk=anna.pk))})
+    second = race_writes(
+        lambda: paint(host_client, tournament, [anna], digests=opened),
+        lambda: paint(host_client, tournament, [anna], digests=opened, start="12:00", end="13:00"),
+    )
+    assert second.status_code == 409 and second.json()["stale"] is True
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
+def test_unassign_keeps_a_shift_moved_out_of_the_painted_hours(host_client, tournament, refs):
+    """Wait for a competing write to move a match while the paint is blocked."""
+    from core.archive import lock_tournament
+
+    match = MatchFactory(
+        stage=StageFactory(league=refs["league"]), scheduled_start=local(tournament, 10, 20)
+    )
+    shift = MatchReferee.objects.create(match=match, referee=refs["anna"])
+
+    def move():
+        lock_tournament(tournament.pk)
+        match.scheduled_start = local(tournament, 14)
+        match.save()
+
+    result = race_writes(move, lambda: paint(host_client, tournament, [refs["anna"]], unassign="1"))
+    assert result.status_code == 200
+    assert MatchReferee.objects.filter(pk=shift.pk).exists()
 
 
 def test_a_stale_page_and_a_foreign_referee_are_refused(host_client, tournament, refs):
@@ -247,7 +289,7 @@ def test_a_stale_page_and_a_foreign_referee_are_refused(host_client, tournament,
         },
         HTTP_ACCEPT="application/json",
     )
-    assert stale.status_code == 409
+    assert stale.status_code == 409 and stale.json()["stale"] is True
     other = RefereeFactory()
     assert paint(host_client, tournament, [other]).status_code == 404
 

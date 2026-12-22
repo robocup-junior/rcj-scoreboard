@@ -15,6 +15,7 @@ from django.utils import timezone
 from sesame.utils import get_query_string
 
 from core.models import JoinLink, PendingToast
+from core.models.hours import tournament_tz
 from core.people.applications import record_application
 from core.people.availability import day_picks, save_days
 from core.people.models import Person, RoleAssignment
@@ -26,9 +27,9 @@ from core.tests.factories import (
     UserFactory,
     make_applicant,
 )
+from core.tests.volunteer_form_helpers import TICK, volunteer_url, wishes
 from core.tests.volunteer_form_helpers import clear_cache as clear_cache
 from core.tests.volunteer_form_helpers import volunteer as volunteer
-from core.tests.volunteer_form_helpers import volunteer_url, wishes
 from core.views import volunteer_form as volunteer_views
 from core.views.auth import SESSION_CHALLENGE_KEY, SESSION_NEXT_KEY
 from core.views.volunteer_form import VolunteerFormView
@@ -54,7 +55,7 @@ def runner(public_tournament):
 
 
 def _payload(**overrides):
-    return {"first_name": "Grace", "last_name": "Hopper", **overrides}
+    return {"first_name": "Grace", "last_name": "Hopper", **TICK, **overrides}
 
 
 def _day(tournament, n):
@@ -115,6 +116,21 @@ class TestAccess:
 
 
 class TestForm:
+    def test_after_the_closing_day_a_banner_says_the_application_is_late(
+        self, client, volunteer, public_tournament
+    ):
+        today = timezone.localdate(timezone=tournament_tz(public_tournament))
+        public_tournament.volunteer_applications_close_on = today
+        public_tournament.save(update_fields=["volunteer_applications_close_on"])
+        assert (
+            "data-late-banner" not in client.get(volunteer_url(public_tournament)).content.decode()
+        )
+
+        public_tournament.volunteer_applications_close_on = today - datetime.timedelta(days=1)
+        public_tournament.save(update_fields=["volunteer_applications_close_on"])
+        html = client.get(volunteer_url(public_tournament)).content.decode()
+        assert "data-late-banner" in html and "may not consider it" in html
+
     def test_prefills_names_and_offers_the_roles_and_days(
         self, client, volunteer, public_tournament, runner
     ):
@@ -298,34 +314,46 @@ class TestStatus:
         assert response.context["approved_request"] == req
         assert b'name="first_name"' in response.content
 
-    def test_declined_person_reapplies(self, client, volunteer, public_tournament, runner):
-        person = make_applicant(
+    def test_declined_person_cannot_apply_again(self, client, volunteer, public_tournament, runner):
+        make_applicant(
             tournament=public_tournament,
             user=volunteer,
             status="declined",
             decided_by=UserFactory(),
         )
-        response = client.get(volunteer_url(public_tournament))
-        assert b"declined your request" in response.content
-        assert b"You can send a new one" in response.content
-        assert b'name="first_name"' in response.content
-        client.post(
+        response = client.post(
             volunteer_url(public_tournament),
             _payload(**wishes(runner), available_days=[_day(public_tournament, 1)]),
+            follow=True,
         )
-        # Asking again puts the same person back on the wait list, with what they sent now.
+        # The organizers' decision stands: no new application is made.
+        assert b"Contact the organizers" in response.content
         [person] = Person.objects.filter(user=volunteer)
-        assert (person.status, person.decided_by, person.decided_at) == ("applied", None, None)
-        assert person.preferred_roles == [{"rank": 1, "role_name": "Runner", "league": None}]
-        assert _stored_days(person) == [_day(public_tournament, 1)]
+        assert person.status == "declined"
 
-    def test_asking_again_prefills_the_last_wishes_and_details(
+    def test_an_old_application_cannot_replace_updated_availability(
+        self, client, volunteer, public_tournament, runner
+    ):
+        person = make_applicant(tournament=public_tournament, user=volunteer, status="approved")
+        url = volunteer_url(public_tournament)
+        token = client.get(url).context["form"]["token"].value()
+        save_days(person, {public_tournament.start_date: None})
+        response = client.post(
+            url, _payload(**wishes(runner), application_note="Draft", token=token)
+        )
+        assert response.status_code == 409
+        assert response.context["form"]["application_note"].value() == "Draft"
+        person.refresh_from_db()
+        assert person.application_note != "Draft"
+        assert _stored_days(person) == [_day(public_tournament, 0)]
+
+    def test_changing_an_application_prefills_the_last_wishes_and_details(
         self, client, volunteer, public_tournament, runner
     ):
         make_applicant(
             tournament=public_tournament,
             user=volunteer,
-            status="declined",
+            status="approved",
             application_note="Refereed 2025.",
             languages="English, Elvish",
             tshirt_size="l",
@@ -351,14 +379,17 @@ class TestStatus:
         assert re.search(rf'value="{_day(public_tournament, 1)}"[^>]*checked', html)
         assert "Refereed 2025.</textarea>" in html
 
-    def test_a_denial_shows_when_requests_are_closed(self, client, volunteer, public_tournament):
+    @pytest.mark.parametrize(("accepting", "status"), [(True, 200), (False, 404)])
+    def test_a_declined_person_sees_that_it_was_not_accepted_and_no_form(
+        self, client, volunteer, public_tournament, accepting, status
+    ):
         make_applicant(tournament=public_tournament, user=volunteer, status="declined")
-        public_tournament.accept_volunteer_requests = False
-        public_tournament.save()
+        public_tournament.accept_volunteer_requests = accepting
+        public_tournament.save(update_fields=["accept_volunteer_requests"])
         response = client.get(volunteer_url(public_tournament))
-        assert response.status_code == 404
-        assert b"declined your request" in response.content
-        assert b"You can send a new one" not in response.content
+        assert response.status_code == status
+        assert b"was not accepted" in response.content
+        assert b'name="first_name"' not in response.content
 
     def test_an_approved_volunteer_reaches_their_page_and_withdraw_when_requests_are_closed(
         self, client, volunteer, public_tournament

@@ -6,6 +6,7 @@ from playwright.sync_api import expect
 
 from rescue.maps import format as map_format
 from rescue.tests.factories import RescueMapFactory
+from rescue.tests.line_map_helpers import DESIGNS
 from rescue.tests.maze_map_editor_helpers import _maze_map_document, _maze_stage, maze_document
 from rescue.tests.views_helpers import _maps_url, _run_stage
 
@@ -19,7 +20,6 @@ def open_check(page, stage, definition, **fields):
 
 def two_floor_line_map():
     """A Line map document with one placed tile on each of two floors (and an empty square beside)."""
-    design = {"image": "tile-0.png", "paths": {"west": "east", "east": "west"}}
     return map_format.read(
         {
             "format": map_format.FORMAT,
@@ -27,7 +27,7 @@ def two_floor_line_map():
             "league": "line",
             "size": {"width": 2, "length": 1, "floors": 2},
             "start": {"x": 0, "y": 0, "z": 0},
-            "tile_set": {"id": "", "designs": {"straight": design}},
+            "tile_set": {"id": "", "designs": {"straight": DESIGNS["h"]}},
             "tiles": [
                 {"x": 0, "y": 0, "z": 0, "design": "straight"},
                 {"x": 1, "y": 0, "z": 1, "design": "straight", "rotation": 90},

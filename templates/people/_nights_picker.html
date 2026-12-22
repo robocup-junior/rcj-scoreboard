@@ -1,0 +1,8 @@
+{# The nights picker: the days as boxes in a row, each night a tick on the bar between the day it starts on and the next; js/nights_picker.js says the ticked nights as stays below them. Needs field (a nights field with checkboxes) and days (core.forms.accommodation.night_days); optional lead (the summary's first word, "Confirming"), asked (the night keys asked for) and final (the night keys final now, while a confirmed bed is changed). The page loads js/nights_picker.js. #}
+<div class="nights-picker" data-nights-picker{% if lead %} data-lead="{{ lead }}"{% endif %}{% if asked %} data-asked="{{ asked|join:' ' }}"{% endif %}{% if final %} data-final="{{ final|join:' ' }}"{% endif %}>
+  <div class="nights-days">
+    {% for day in days %}<div class="nights-day" data-short="{{ day.date|date:'D j' }}"><span class="wd">{{ day.date|date:"D" }}</span><span class="d">{{ day.date|date:"j" }}</span><span class="m">{{ day.date|date:"M" }}</span></div>{% if day.choice %}<label class="nights-bar" for="{{ day.choice.id_for_label }}" data-mark="{{ day.mark }}">{{ day.choice.tag }}<span class="visually-hidden">{{ day.choice.choice_label }}</span><span class="nights-mark">{{ day.mark }}</span></label>{% endif %}{% endfor %}
+  </div>
+  <p class="nights-said small mb-1" aria-live="polite"></p>
+  {% include "people/_field_errors.html" with field=field %}
+</div>

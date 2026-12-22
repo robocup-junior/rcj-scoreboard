@@ -12,8 +12,6 @@ Lives beside ``core.models`` (which imports it, so Django registers these under 
 this module never imports ``core.models`` back at import time.
 """
 
-import zoneinfo
-
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import (
@@ -29,6 +27,7 @@ from django.utils import timezone
 from django.utils.functional import cached_property
 from django_countries.fields import CountryField
 
+from core.people.approval_models import Side
 from core.roles import ROLES, Sport
 
 
@@ -90,6 +89,32 @@ class Role(models.Model):
         help_text="Shown with the role wherever people choose or are given it.",
     )
     created_at = models.DateTimeField(auto_now_add=True)
+    acceptance_template = models.ForeignKey(
+        "core.MailTemplate",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text="The text an accepted volunteer gets for this role; empty: the default text.",
+    )
+    accommodation_block = models.ForeignKey(
+        "core.AccommodationBlock",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="roles",
+        help_text="The beds its volunteers sleep in (Accommodation); empty: the default block.",
+    )
+    # db_default: code that doesn't know this column (the previous release) can still add roles
+    # (docs/deploy.md).
+    beds_loc_only = models.BooleanField(
+        "LOC confirms beds alone",
+        default=False,
+        db_default=False,
+        help_text="International approval mode only. Off: a bed of this role's volunteers needs "
+        "the LOC and the international side, in either order. On: the LOC's confirmation alone "
+        "is final.",
+    )
 
     class Meta:
         # nulls_first pinned explicitly so SQLite and PostgreSQL order alike: general
@@ -215,8 +240,9 @@ class Person(models.Model):
     """
 
     class Status(models.TextChoices):
-        APPLIED = "applied", "Applied"
-        APPROVED = "approved", "Approved"
+        APPLIED = "applied", "Waiting"
+        HELD = "held", "Held"
+        APPROVED = "approved", "Accepted"
         DECLINED = "declined", "Declined"
 
     class TShirt(models.TextChoices):
@@ -227,6 +253,16 @@ class Person(models.Model):
         XL = "xl", "XL"
         XXL = "xxl", "XXL"
         XXXL = "xxxl", "XXXL"
+
+    class Diet(models.TextChoices):
+        VEGETARIAN = "vegetarian", "Vegetarian"
+        VEGAN = "vegan", "Vegan"
+        NO_PORK = "no_pork", "No pork"
+        HALAL = "halal", "Halal"
+        KOSHER = "kosher", "Kosher"
+        GLUTEN_FREE = "gluten_free", "Gluten-free"
+        LACTOSE_FREE = "lactose_free", "Lactose-free"
+        NUT_ALLERGY = "nut_allergy", "Nut allergy"
 
     class Gender(models.TextChoices):
         MALE = "male", "Male"
@@ -348,6 +384,34 @@ class Person(models.Model):
     )
     tshirt_size = models.CharField(max_length=4, choices=TShirt.choices, blank=True, default="")
     languages = models.CharField(max_length=200, blank=True, default="")
+    # The database trigger core_archive_diet (migration 0010) clears dietary and dietary_note when
+    # a tournament is archived; renaming either column means updating the trigger.
+    # db_default on the NOT NULL columns 0010 adds: the previous release leaves them out of its
+    # INSERT while a deploy or a rollback runs.
+    dietary = models.JSONField(
+        default=list,
+        db_default=[],
+        blank=True,
+        help_text="Dietary requirements (Diet values), asked while the tournament asks for them.",
+    )
+    dietary_note = models.CharField(
+        "Other dietary requirements", max_length=200, blank=True, default="", db_default=""
+    )
+    # db_default: code that doesn't know these columns (the previous release) can still add
+    # people (docs/deploy.md).
+    registration_support = models.BooleanField(
+        default=False,
+        db_default=False,
+        help_text=(
+            "They asked for help with their RoboCup registration in Cvent (international "
+            "tournaments only, core.people.registration)."
+        ),
+    )
+    symposium_attending = models.BooleanField(
+        default=False,
+        db_default=False,
+        help_text="They said they will attend the RoboCup Symposium (international tournaments).",
+    )
     application_note = models.TextField(
         blank=True, default="", max_length=1000, validators=[MaxLengthValidator(1000)]
     )
@@ -358,6 +422,15 @@ class Person(models.Model):
         blank=True,
         related_name="people",
         help_text="The join link they applied through, if any.",
+    )
+    accommodation_block = models.ForeignKey(
+        "core.AccommodationBlock",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="people",
+        help_text="The block picked for their bed when they were accepted; empty: their roles' "
+        "block.",
     )
     applied_at = models.DateTimeField(null=True, blank=True)
     retraction_requested_at = models.DateTimeField(
@@ -370,6 +443,59 @@ class Person(models.Model):
     )
     retraction_reason = models.TextField(
         blank=True, default="", max_length=1000, validators=[MaxLengthValidator(1000)]
+    )
+    privacy_notice = models.ForeignKey(
+        "core.PrivacyNotice",
+        on_delete=models.RESTRICT,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text=(
+            "The privacy notice text they confirmed last (core.people.consent); empty: they "
+            "were not asked, or confirmed none."
+        ),
+    )
+    privacy_notice_at = models.DateTimeField(null=True, blank=True)
+    retain_data_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text=(
+            "Since when they agree that their data and volunteering record are retained for a "
+            "later sign-up; empty: they do not, and archiving the tournament blanks their "
+            "personal details (core.people.retention)."
+        ),
+    )
+    other_events_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text=(
+            "Since when they want to hear of other RoboCup and related volunteering; empty: they "
+            "do not."
+        ),
+    )
+    answered_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text=(
+            "When they last changed their answers here: confirmed the notice, or ticked or "
+            "withdrew a box. A new application elsewhere starts from the answers changed last."
+        ),
+    )
+    note_changed_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text=(
+            "When an approved person last changed their note to the organizers; the volunteer "
+            "to-do counts from it until the note is read."
+        ),
+    )
+    referee_answers_changed_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text=(
+            "When an approved person last changed their referee answers; the volunteer to-do "
+            "counts from it while the answers have an open row."
+        ),
     )
     wishes_changed_at = models.DateTimeField(
         null=True,
@@ -387,6 +513,32 @@ class Person(models.Model):
         related_name="+",
     )
     decided_at = models.DateTimeField(null=True, blank=True)
+    # db_default on the NOT NULL columns 0007 adds: the previous release leaves them out of its
+    # INSERT while a revert is deployed (docs/deploy.md).
+    applied_late = models.BooleanField(
+        default=False,
+        db_default=False,
+        help_text="Applied after the tournament's application close date.",
+    )
+    held_side = models.CharField(
+        max_length=13,
+        blank=True,
+        default="",
+        db_default="",
+        choices=Side.choices,
+        help_text="The side that approved this person, while they are Held.",
+    )
+    hold_until = models.DateTimeField(
+        null=True, blank=True, help_text="When a Held application is accepted if no one confirms."
+    )
+    vetoed_side = models.CharField(
+        max_length=13,
+        blank=True,
+        default="",
+        db_default="",
+        choices=Side.choices,
+        help_text="The side that vetoed this person; empty for a regular-mode veto.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -452,10 +604,14 @@ class Person(models.Model):
         """The tournament's leagues by case-folded name (``share_leagues`` fills it for a list)."""
         return {league.name.casefold(): league for league in self.tournament.leagues.all()}
 
-    def wish_leagues(self, role_name: str | None = None) -> list:
+    def wish_leagues(self, role_name: str | None = None, *, wishes=None) -> list:
         """The tournament's leagues their wishes name, best ranked first (only the wishes for
-        ``role_name`` if given). A league name that no longer exists is skipped."""
-        wishes = sorted(self.preferred_roles or [], key=lambda wish: wish["rank"])
+        ``role_name`` if given). A league name that no longer exists is skipped. ``wishes``
+        reads that list instead of their current wishes (the copy taken when they were accepted,
+        ``application_decided["wishes"]``)."""
+        if wishes is None:
+            wishes = self.preferred_roles
+        wishes = sorted(wishes or [], key=lambda wish: wish["rank"])
         names = [
             wish["league"].strip().casefold()
             for wish in wishes
@@ -472,21 +628,25 @@ class Person(models.Model):
         belong to a sport (``share_leagues`` fills it for a list)."""
         return _role_sports(self.tournament)
 
-    def wished_sports(self) -> set[str]:
+    def role_wish_sport(self, wish) -> str:
+        """The sport of a wish for a role of no league (a Referee wish: soccer); "" for none."""
+        if wish["role_name"] == REFEREE_WISH:
+            return Sport.SOCCER.value
+        return self.role_sports.get(wish["role_name"].casefold()) or ""
+
+    def wished_sports(self, *, wishes=None) -> set[str]:
         """The sports their application is for: those of the leagues their wishes name, of the
         roles of no league their wishes name (a Referee wish: soccer) and of their join link's
         disciplines. Empty when it names none: then any sport's committee decides it if it has
-        no wishes, the organizers alone if it wishes only for roles of no sport (Ruling AM)."""
-        sports = {league.league_type for league in self.wish_leagues()}
-        for wish in self.preferred_roles or []:
+        no wishes, the organizers alone if it wishes only for roles of no sport (Ruling AM).
+        ``wishes`` as in :meth:`wish_leagues`."""
+        if wishes is None:
+            wishes = self.preferred_roles
+        sports = {league.league_type for league in self.wish_leagues(wishes=wishes)}
+        for wish in wishes or []:
             if wish["league"]:
                 continue
-            name = wish["role_name"]
-            if name == REFEREE_WISH:
-                sport = Sport.SOCCER.value
-            else:
-                sport = self.role_sports.get(name.casefold())
-            if sport:
+            if sport := self.role_wish_sport(wish):
                 sports.add(sport)
         if self.join_link_id:
             sports.update(self.join_link.join_disciplines)
@@ -652,11 +812,9 @@ class PersonAvailability(models.Model):
         ]
 
     def __str__(self):
-        from core.people.availability import format_window
-
-        # Rows read from the database carry UTC; show the tournament's wall clock.
-        tz = zoneinfo.ZoneInfo(self.person.tournament.timezone)
-        return f"{self.person} {format_window(self.starts_at, self.ends_at, tz)}"
+        # The person alone: the activity log names a row by this, and when someone can help
+        # is masked there (#692).
+        return str(self.person)
 
     def clean(self):
         super().clean()
@@ -737,3 +895,11 @@ def _validate_person_experience_invariant(sender, instance, action, pk_set, reve
 def in_discipline(queryset, sport: str):
     """People who help with ``sport`` (their primary ``league_type`` or any listed one)."""
     return queryset.filter(models.Q(league_type=sport) | models.Q(disciplines__contains=sport))
+
+
+def in_leagues(queryset, leagues):
+    """A league's people: who holds one of its roles, and its referees."""
+    return queryset.filter(
+        models.Q(assignments__role__league__in=leagues)
+        | models.Q(referee__league_eligibilities__league__in=leagues)
+    )

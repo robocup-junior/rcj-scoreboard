@@ -10,6 +10,7 @@ from core.models import JoinLink
 from core.people.models import Person
 from core.people.service import permission_role
 from core.tests.factories import LeagueFactory, PersonFactory, RoleFactory, UserFactory
+from core.tests.volunteer_form_helpers import TICK
 from documents.models import ReviewOffer
 from documents.review_offers import TOO_FEW
 from documents.tests.factories import DocumentFactory, ReviewBlockFactory, login_host
@@ -64,7 +65,7 @@ def _url(tournament):
 def _post(client, world, *roles, **counts):
     """Send the volunteer form wishing ``roles`` with ``counts`` (``tdp=3``: the number for the
     world's ``tdp`` document)."""
-    data = {"first_name": "Grace", "last_name": "Hopper"}
+    data = {"first_name": "Grace", "last_name": "Hopper", **TICK}
     data.update({f"wish_roles_{role.pk}": str(n) for n, role in enumerate(roles, start=1)})
     data.update({f"review_{world[key].pk}": str(value) for key, value in counts.items()})
     return client.post(_url(world["tournament"]), data)
@@ -148,18 +149,15 @@ def test_a_number_above_50_is_refused(client, volunteer, world):
     assert response.context["form"].errors[f"review_{world['tdp'].pk}"]
 
 
-def test_a_new_application_replaces_the_numbers_sent_before(client, volunteer, world):
+def test_a_declined_volunteer_cannot_replace_the_numbers_sent_before(client, volunteer, world):
     _post(client, world, world["rescue_reviewer"], tdp=3, poster=3)
     person = Person.objects.get(user=volunteer)
     person.status = Person.Status.DECLINED
     person.save()
 
-    page = client.get(_url(world["tournament"]))
-    assert page.context["form"][f"review_{world['tdp'].pk}"].value() == 3  # starts from them
-
     _post(client, world, world["soccer_reviewer"], soccer_tdp=6)
     offers = dict(ReviewOffer.objects.filter(person=person).values_list("document__name", "count"))
-    assert offers == {"Soccer TDP": 6}
+    assert offers == {"TDP": 3, "Poster": 3}  # the refused application changes nothing
 
 
 def test_an_auto_approve_link_giving_the_reviewer_role_asks_the_numbers(client, volunteer, world):
@@ -173,13 +171,11 @@ def test_an_auto_approve_link_giving_the_reviewer_role_asks_the_numbers(client, 
     assert {doc.name for doc in form.review_documents} == {"TDP", "Poster", "Maze TDP"}
     assert form.review_always == [world["rescue_reviewer"].pk]
 
-    refused = client.post(url, {"first_name": "Grace", "last_name": "Hopper"})
+    names = {"first_name": "Grace", "last_name": "Hopper", **TICK}
+    refused = client.post(url, names)
     assert TOO_FEW in refused.content.decode()
 
-    client.post(
-        url,
-        {"first_name": "Grace", "last_name": "Hopper", f"review_{world['maze_tdp'].pk}": "5"},
-    )
+    client.post(url, {**names, f"review_{world['maze_tdp'].pk}": "5"})
     person = Person.objects.get(user=volunteer)
     assert person.status == Person.Status.APPROVED
     assert list(ReviewOffer.objects.filter(person=person).values_list("count", flat=True)) == [5]

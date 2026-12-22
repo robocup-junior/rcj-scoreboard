@@ -28,6 +28,7 @@
 
 <form method="post" action="{% if link %}{{ link_action }}{% else %}{% url 'tournament:join_link_create' slug=tournament.slug %}{% endif %}" data-join-link-form>
   {% csrf_token %}
+  {{ link_form.token }}
   <input type="hidden" name="action" value="{% if link %}save{% else %}create{% endif %}">
   {% if not link %}<input type="hidden" name="then" value="edit">{% endif %}
   <input type="hidden" name="next" value="{{ request.get_full_path }}">

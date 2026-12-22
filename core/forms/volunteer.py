@@ -13,11 +13,16 @@ from django import forms
 from django.contrib.auth import get_user_model
 
 from core.activity.audit import created_changes, log_bulk
+from core.concurrency import ModelForm
 from core.forms.availability import DAYS_FIELD, AvailabilityFieldsMixin
-from core.forms.qualification_fields import QualificationFieldsMixin
+from core.forms.dietary import DIETARY_FIELDS, dietary_fields, dietary_section_present
+from core.forms.qualification_fields import QualificationFieldsMixin, initial_values
 from core.forms.team import PinnedParentUniqueMixin
+from core.mail.models import MailTemplate
 from core.models import League, Person, Role, VolunteerEvent
+from core.people.accommodation import astray_pks, astray_warnings
 from core.people.applications import HOST_OR_COMMITTEE, offered_roles
+from core.people.approval_models import ApprovalMode
 from core.people.availability import availability_problems, save_days, uncovered_assignments
 from core.people.default_roles import default_keys_given_by, may_move_account
 from core.people.models import next_external_id
@@ -38,7 +43,6 @@ from core.people.service import (
     role_names,
     set_account,
 )
-from core.people.updates import shown_details
 from core.roles import ROLES
 from core.web.widgets import PickList
 from documents.review_offers import (
@@ -51,7 +55,7 @@ from soccer.referees.assignments import unassign_from
 from soccer.referees.experience import fill_level_if_blank
 
 
-class _TournamentPinnedForm(PinnedParentUniqueMixin, forms.ModelForm):
+class _TournamentPinnedForm(PinnedParentUniqueMixin, ModelForm):
     """The view pins the tournament, never the browser."""
 
     pinned_field = "tournament"
@@ -71,7 +75,70 @@ SPORT_HELP = (
 )
 
 
-class VolunteerRoleForm(_TournamentPinnedForm):
+ACCEPTANCE_HELP = (
+    "This role's own acceptance e-mail: a person who gets the role receives it instead of the "
+    "general text. Written as HTML, with the placeholders of Messages, Templates, such as "
+    "${first_name}, ${role_names} and ${my_page_url}. Leave subject and text empty to send the "
+    "general text."
+)
+
+
+class _AcceptanceTextMixin:
+    """Puts the role's own acceptance e-mail (``Role.acceptance_template``) on a role form: a
+    subject and a text, kept as a message template of the tournament. Both empty: the role
+    sends the general text, and a text only this role had is deleted."""
+
+    def _add_acceptance_text(self):
+        text = self.instance.acceptance_template if self.instance.pk else None
+        self.fields["acceptance_subject"] = forms.CharField(
+            label="Acceptance e-mail: subject",
+            required=False,
+            max_length=255,
+            initial=text.subject if text else "",
+        )
+        self.fields["acceptance_body"] = forms.CharField(
+            label="Acceptance e-mail: text",
+            required=False,
+            widget=forms.Textarea(attrs={"rows": 6}),
+            initial=text.html_body if text else "",
+            help_text=ACCEPTANCE_HELP,
+        )
+
+    def token_values(self, obj):
+        # The text is its own row: a change to it alone must refuse an older page too.
+        values = super().token_values(obj)
+        text = obj.acceptance_template
+        values["acceptance_email"] = [text.subject, text.html_body] if text else None
+        return values
+
+    def clean(self):
+        cleaned = super().clean()
+        subject = (cleaned.get("acceptance_subject") or "").strip()
+        body = (cleaned.get("acceptance_body") or "").strip()
+        if bool(subject) != bool(body):
+            self.add_error(
+                "acceptance_subject" if body else "acceptance_body",
+                "An acceptance e-mail needs a subject and a text.",
+            )
+        return cleaned
+
+    def save(self, commit=True):
+        role = self.instance
+        subject = (self.cleaned_data.get("acceptance_subject") or "").strip()
+        body = (self.cleaned_data.get("acceptance_body") or "").strip()
+        text = stale = role.acceptance_template
+        if subject and body:
+            text, stale = text or MailTemplate(tournament=role.tournament), None
+            text.name, text.subject, text.html_body = f"Role: {role.label}"[:120], subject, body
+            text.save()
+        role.acceptance_template = None if stale else text
+        saved = super().save(commit)
+        if stale is not None and not Role.objects.filter(acceptance_template=stale).exists():
+            stale.delete()
+        return saved
+
+
+class VolunteerRoleForm(_AcceptanceTextMixin, _TournamentPinnedForm):
     """Edit one role. New roles go through :class:`VolunteerRoleCreateForm`.
 
     A custom role that means one of the staff roles can be replaced by it
@@ -94,7 +161,7 @@ class VolunteerRoleForm(_TournamentPinnedForm):
 
     class Meta:
         model = Role
-        fields = ["league", "sport", "name", "position", "description"]
+        fields = ["league", "sport", "name", "position", "description", "beds_loc_only"]
         help_texts = {"sport": SPORT_HELP}
         widgets = {
             "sport": PickList(single=True, label="Sport"),
@@ -103,6 +170,9 @@ class VolunteerRoleForm(_TournamentPinnedForm):
 
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, tournament=tournament, **kwargs)
+        self._add_acceptance_text()
+        if tournament.approval_mode != ApprovalMode.INTERNATIONAL:
+            del self.fields["beds_loc_only"]  # the LOC confirms alone anyway
         if self.instance.is_referee or self.instance.permission:
             for name in ("league", "sport", "merge_into"):
                 del self.fields[name]
@@ -116,7 +186,7 @@ class VolunteerRoleForm(_TournamentPinnedForm):
         league_field = self.fields["league"]
         league_field.widget = PickList(single=True, label="League")
         league_field.queryset = tournament.leagues.all()
-        league_field.empty_label = "— general role (no league) —"
+        league_field.empty_label = "— General Volunteers (no league) —"
         league_field.label_from_instance = league_label
 
     def clean(self):
@@ -133,15 +203,24 @@ class VolunteerRoleForm(_TournamentPinnedForm):
         return cleaned
 
 
-class RoleRulesForm(_TournamentPinnedForm):
-    """What a committee member changes on a role of their sport: its description (its
-    requirements are the view's formset, ``core.forms.role_requirements``). Organizers use :class:`VolunteerRoleForm`, which also renames, moves and merges the role.
-    """
+class RoleDescriptionForm(_TournamentPinnedForm):
+    """What a junior exec changes on any role: its description (``core.people.role_edit``)."""
 
     class Meta:
         model = Role
         fields = ["description"]
         widgets = {"description": forms.Textarea(attrs={"rows": 3})}
+
+
+class RoleRulesForm(_AcceptanceTextMixin, RoleDescriptionForm):
+    """What a committee member changes on a role of their sport: its description and its own
+    acceptance e-mail (its requirements are the view's formset, ``core.forms.role_requirements``).
+    Organizers use :class:`VolunteerRoleForm`, which also renames, moves and merges the role.
+    """
+
+    def __init__(self, *args, tournament, **kwargs):
+        super().__init__(*args, tournament=tournament, **kwargs)
+        self._add_acceptance_text()
 
 
 def _custom_name(name: str, tournament, *, exclude=None) -> str:
@@ -310,6 +389,8 @@ class VolunteerForm(
         label="Their assigned matches outside these hours",
     )
 
+    bed_warnings = ()  # said after saving: a role change left a hand-picked bed block astray
+
     class Meta:
         model = Person
         fields = [
@@ -323,6 +404,8 @@ class VolunteerForm(
             "english_proficiency",
             "tshirt_size",
             "languages",
+            "dietary",
+            "dietary_note",
             "notes",
             "preferences",
         ]
@@ -335,7 +418,9 @@ class VolunteerForm(
             "tshirt_size": PickList(single=True, label="T-shirt size"),
         }
 
-    def __init__(self, *args, tournament, actor=None, sport="", referee_hours=True, **kwargs):
+    def __init__(
+        self, *args, tournament, actor=None, sport="", referee_hours=True, dietary=False, **kwargs
+    ):
         super().__init__(*args, tournament=tournament, **kwargs)
         self.actor = actor
         #: Whether ``actor`` may take hours from a referee's assigned matches (Soccer
@@ -370,11 +455,27 @@ class VolunteerForm(
             and self.instance.pk is not None
             and not may_move_account(actor, self.instance)
         )
+        if not tournament.tshirts_enabled:
+            del self.fields["tshirt_size"]  # the tournament gives no T-shirt: nothing to ask
+        elif self.is_bound and (size := self.add_prefix("tshirt_size")) not in self.data:
+            # A page opened while the tournament gave no T-shirt posts no size: read it as the
+            # stored size (the size list shows that one ticked), never as a blank one.
+            self.data = self.data.copy()
+            self.data[size] = self.instance.tshirt_size
         for name in ("gender", "country", "english_proficiency", "tshirt_size"):
+            if name not in self.fields:
+                continue
             # An empty single pick names its none row, never Django's "---------".
             choices = list(self.fields[name].choices)
             if choices and choices[0][0] == "":
                 self.fields[name].choices = [("", "Not given"), *choices[1:]]
+        # Dietary requirements: asked by the tournament, and seen only by those who manage the
+        # volunteers (``dietary``, the view's check); a form without them leaves them as they are.
+        if tournament.asks_dietary and dietary and dietary_section_present(self):
+            self.fields.update(dietary_fields(own=False))
+        else:
+            for name in DIETARY_FIELDS:
+                del self.fields[name]
         self.fields["experience"].queryset = tournament.volunteer_events.all()
         self.add_availability_fields(tournament, self.instance)
         self.add_qualification_fields(tournament, self.instance)
@@ -397,8 +498,6 @@ class VolunteerForm(
                 del self.fields["disciplines"]
         self._shown = set()
         self.shown_roles = []
-        self.stale_details = False  # set when a save is refused for stale details
-        self.stale_changes = []
         self._unlink = False
 
         volunteer = self.instance
@@ -497,7 +596,6 @@ class VolunteerForm(
         if not self.account_locked:
             self._clean_link_account(cleaned, email)
             self._clean_unlink(cleaned)
-        self._clean_stale_details()
         self.clean_availability(cleaned)
         self._clean_availability_change(cleaned)
         self._clean_referee_loss(cleaned)
@@ -515,26 +613,34 @@ class VolunteerForm(
                 "confirm_referee", f"{loss} Tick the box to save anyway, or keep the role."
             )
 
-    def _clean_stale_details(self) -> None:
-        """The page was built from the personal details, days and review numbers stored then:
-        when they changed meanwhile (a re-sent application, staff, the referee calendar or
-        an import), saving this page would write the old ones
-        back with no mark, so the save is refused. The page that comes back keeps this page's
-        token (a reload would send the same post again), so it offers the way out: the person's
-        page opened afresh, with ``stale_changes`` listing what this post would have changed."""
-        posted = self.data.get("shown_details")
-        if self.instance.pk is None or posted is None:
-            return
-        if posted != shown_details(self.instance):
-            self.stale_details, self.stale_changes = True, self._differing_values()
-            self.add_error(
-                None,
-                f"{self.instance.first_name}'s details, days or review numbers changed while "
-                "you had this page open. Nothing was saved: open the current details (the link "
-                "below) and enter your changes again.",
-            )
+    def token_values(self, obj):
+        # Grants protected by shown_roles are merged independently.
+        values = super().token_values(obj)
+        # Whether or not the tournament gives T-shirts now: a page opened while it gave none
+        # still matches once they are switched on (that post keeps the stored size). The parts
+        # are matched by position, so the size goes last either way.
+        values.pop("tshirt_size", None)
+        values["tshirt_size"] = obj.tshirt_size
+        if self.is_bound:
+            roles = assigned_tokens([obj])[obj.pk]
+            if self._scope is not None:
+                roles &= self._scope
+        else:
+            roles = set(self.fields["assigned_roles"].initial)
+        values["assigned_roles"] = sorted(roles - guarded_tokens(self.options))
+        if "disciplines" in self.fields:
+            values["disciplines"] = obj.discipline_list
+        if "link_account" in self.fields:
+            values["account"] = obj.user_id
+        return {
+            **values,
+            "days": sorted((row.starts_at, row.ends_at) for row in obj.availability.all()),
+            "reviews": sorted(offer_counts(obj).items()),
+            "qualifications": initial_values(obj),
+        }
 
-    def _differing_values(self) -> list[tuple[str, str]]:
+    @property
+    def stale_changes(self) -> list[tuple[str, str]]:
         """``(label, value)`` of the person's own fields this post sets to something other than
         what is stored now, so a refused save can be entered again."""
         skip = {
@@ -679,9 +785,11 @@ class VolunteerForm(
                 self.unassigned = unassign_from(referee, self.unassign_match_ids)
         save_offers(volunteer, self.review_values(self.review_documents))
         save_values(volunteer, self.qualification_values())
+        astray = astray_pks(volunteer.tournament, [volunteer])
         newly_granted = assign_roles(
             volunteer, data["assigned_roles"], by=granted_by, shown=self._shown, scope=self._scope
         )
+        self.bed_warnings = astray_warnings(volunteer.tournament, [volunteer], astray)
         if self._unlink and volunteer.user_id is not None:
             set_account(volunteer, None)
         return newly_granted

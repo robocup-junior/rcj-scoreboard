@@ -195,7 +195,10 @@ def evaluate(rule, tournament=None, now=None) -> Recipients:
         if not scope.get("referees"):
             out.referees = []
         if not scope.get("people"):
-            out.volunteers, out.users = [], []
+            out.users = []
+        # A rule saved before the "volunteers" key existed allowed volunteers with "people".
+        if not scope.get("volunteers", scope.get("people")):
+            out.volunteers = []
     # One person is one address: a referee who also volunteers is counted once, as a referee.
     seen: set[str] = set()
     for attr in ("referees", "volunteers", "users"):
@@ -291,10 +294,10 @@ def describe(rule, tournament) -> str:
                 else f"{', '.join(named)} referees"
             )
         elif kind == "volunteers":
+            # The volunteers of no league are the "General Volunteers".
+            whole = f"{label} volunteers" if discipline else "General Volunteers"
             other_parts.append(
-                f"{label} volunteers"
-                if section.get("all") or not named
-                else f"{', '.join(named)} volunteers"
+                whole if section.get("all") or not named else f"{', '.join(named)} volunteers"
             )
     text = ", ".join(dict.fromkeys(team_parts))
     if text and rule.get("handin") == HANDIN_MISSING:

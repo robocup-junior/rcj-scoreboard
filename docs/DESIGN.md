@@ -408,7 +408,7 @@ work.
 | `.btn`                                  | Default neutral action                |
 | `.btn.btn-primary`                      | The page's main affirmative action (only one per view) |
 | `.btn.btn-outline-secondary` / `.btn`   | Secondary actions                     |
-| `.btn.btn-outline-warning`              | Cautionary (Unlock the team list, Withdraw)       |
+| `.btn.btn-outline-warning`              | Cautionary (Withdraw)                 |
 | `.btn.btn-outline-danger`               | Destructive (Delete, Remove)          |
 | `.btn.btn-outline-success`              | Restorative (Re-activate)             |
 | `.btn.btn-sm`                           | Inside tables and btn-groups          |
@@ -452,7 +452,7 @@ Every filtered list and every table behaves the same way:
 - **In place, no page reload.** `static/js/tab_swap.js` catches every filter form submit and
   every `data-filter-swap` link (chips, Clear filters), swaps the page region in and replaces
   the URL. Focus, caret and an open pick list stay. Filter JS ends in `form.requestSubmit()`,
-  never `form.submit()`. A layout switch (the Table/Grid links on Everyone) marks its links
+  never `form.submit()`. A layout switch (the Table/Grid links on Everyone and On site) marks its links
   `data-view-swap`: they fetch the same page in the other layout and swap only the
   `[data-swap-part]` element around the list, pushing the URL.
 - **The team-access table** (`documents/teams.html`) is the exception: it filters client-side with `static/js/team_access_filter.js`, because its rows are live forms a swapped page would lose. The count reads "x of y teams".
@@ -584,11 +584,11 @@ No icon library is loaded. Use unicode characters for semantic icons:
 ## 9. Writing style
 
 - Sentence case for everything: headings, buttons, labels.
-- Imperative verbs on buttons (`Add team`, `Unlock the team list…`, `Populate from
+- Imperative verbs on buttons (`Add team`, `Delete all matches of this stage…`, `Populate from
   Seeding standings`) — these are the **exact strings** the real
   templates use; don't paraphrase.
 - Ellipsis (`…`) on actions that open a confirmation or secondary
-  dialog (`Unlock the team list…`).
+  dialog (`Delete all matches of this stage…`).
 - Write dates with month names (`Fri 7 Nov`, `23 Oct 2026`), not ISO
   dates (`2026-11-07`), and times on a 24-hour clock (`14:20`). ISO
   stays in form values and `datetime=` attributes.
