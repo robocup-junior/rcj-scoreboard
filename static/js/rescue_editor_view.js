@@ -220,13 +220,12 @@
       const doc = ed.doc;
       clear("designs");
       if (doc.league !== "line") return;
-      const base = (ed.env.tileBase || "");
       doc.tiles.forEach((t) => {
         if (t.z !== ed.floor) return;
         const d = doc.tile_set.designs[t.design];
         if (!d) return;
         const g = S("g", { class: "med-tile", "data-x": t.x, "data-y": t.y, transform: E.draw.placement(t.x * T, t.y * T, T, t.rotation, t.mirror) }, layer.designs);
-        g.appendChild(E.draw.design(d, base));
+        g.appendChild(E.draw.design(d));
         if (d.role !== "normal" && d.role) {
           S("rect", { x: 4, y: 4, width: 292, height: 292, fill: "none", stroke: d.role === "start" ? "#0e7490" : "#b91c1c", "stroke-width": 8, "stroke-dasharray": "24 14" }, g);
         }

@@ -136,6 +136,7 @@ READ_ONLY = frozenset(
         "rescue:stage_map_png",
         "rescue:stage_map_targets_pdf",
         "rescue:stage_maps_pdf",
+        "rescue:map_tiles_pdf",
         "tournament:team_schedule",
         "tournament:team_import_template",
         "tournament:team_import_example",
