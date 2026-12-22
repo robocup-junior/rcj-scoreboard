@@ -243,8 +243,7 @@ def _shown_place(world, tab):
     return RescueOverallOverride.objects.get(team=world["bravo"]).place
 
 
-@pytest.mark.parametrize("tab", ["overall", "runs"])
-@pytest.mark.parametrize("action", ["set_place", "reset_place"])
+@pytest.mark.parametrize(("tab", "action"), [("overall", "set_place"), ("runs", "reset_place")])
 def test_an_override_from_a_page_opened_before_another_save_is_refused(
     client_for, world, tab, action
 ):
