@@ -26,7 +26,7 @@
 
   {% if late %}
     <div class="alert alert-warning" role="alert" id="scheduler-late">
-      <strong>The scheduler has not run for more than {{ late_minutes }} minutes.</strong>
+      <strong>The scheduler has not run for more than {{ late_minutes }} minute{{ late_minutes|pluralize }}.</strong>
       Queued messages wait until it runs again, but a reminder that expires in the meantime is dropped. Check the <code>scheduler</code> service of the stack, or press Run now to run it once.
     </div>
   {% endif %}

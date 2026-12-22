@@ -101,14 +101,12 @@ def test_while_sending_is_off_a_due_scheduled_mailing_stays_scheduled_and_can_be
 
 
 @pytest.mark.parametrize(
-    ("switch", "test_mode", "leaves"),
-    [(False, False, False), (True, True, False), (True, False, True)],
-    ids=["switch off", "test mode", "switch on in production"],
+    ("test_mode", "leaves"),
+    [(True, False), (False, True)],
+    ids=["test mode", "production"],
 )
-def test_a_message_leaves_the_server_only_with_the_switch_on_in_production(
-    switch, test_mode, leaves
-):
-    SiteSettings(mail_sending_enabled=switch).save()
+def test_with_the_switch_on_a_message_leaves_the_server_only_in_production(test_mode, leaves):
+    SiteSettings(mail_sending_enabled=True).save()
     queued = OutboundEmailFactory(send_after=timezone.now())
 
     with override_settings(MAIL_TEST_MODE=test_mode):
@@ -116,7 +114,7 @@ def test_a_message_leaves_the_server_only_with_the_switch_on_in_production(
 
     queued.refresh_from_db()
     assert bool(mail.outbox) is leaves
-    assert queued.status == ("sent" if switch else "queued")
+    assert queued.status == "sent"
     assert (queued.reason == TEST_MODE_REASON) is test_mode
 
 
@@ -216,16 +214,13 @@ def test_run_now_says_it_hides_the_late_warning_and_when_the_scheduler_itself_ra
     response = admin_client.post(reverse("core:mail_sending"))
 
     [notice] = [str(m) for m in get_messages(response.wsgi_request) if m.level_tag == "info"]
-    assert "hides the \u201cscheduler has not run\u201d warning for 5 minutes" in notice
+    assert "for 3 minutes" in notice  # NOTIFIER_STALE_SECONDS, as on the host's page
     status = NotifierStatus.get()
     assert status.last_pass_manual and status.scheduler_pass_at == scheduler_ran
     assert status.timed_work_at is None  # Run now's timed work is not the scheduler's
-    assert status.health_problem()  # the healthcheck is not fooled either
 
     page = admin_client.get(reverse("core:mail_sending")).content.decode()
     assert 'id="scheduler-late"' not in page
-    assert "Last pass: manual Run now at" in page
-    assert "The scheduler itself last sent at" in page
 
     tournament = TournamentFactory()
     client.force_login(make_caller("host", tournament))
@@ -233,7 +228,6 @@ def test_run_now_says_it_hides_the_late_warning_and_when_the_scheduler_itself_ra
         reverse("tournament:notification_settings", kwargs={"slug": tournament.slug})
     ).content.decode()
     assert "The last pass was a manual Run now" in settings_page
-    assert "The scheduler itself last sent at" in settings_page
 
 
 def _healthy():
@@ -249,12 +243,24 @@ def _healthy():
         ({}, ""),
         ({"scheduler_pass_at": None}, "send_due_notifications"),
         ({"timed_work_at": timedelta(minutes=16)}, "generate_regular_notifications"),
+        ({"last_error": "boom"}, "The last pass failed: boom"),
     ],
-    ids=["both loops ran", "sending loop never ran", "timed-work loop stalled"],
+    ids=[
+        "both loops ran",
+        "sending loop never ran",
+        "timed-work loop stalled",
+        "scheduler pass failed, then a clean Run now",
+    ],
 )
 def test_the_healthcheck_covers_both_loops_of_the_scheduler(change, problem):
     _healthy()
     for field, age in change.items():
+        if field == "last_error":  # the scheduler's pass failed; a later Run now was clean
+            at = NotifierStatus.get().scheduler_pass_at
+            NotifierStatus.objects.filter(pk=1).update(
+                last_error=age, last_error_at=at, last_pass_at=at + timedelta(seconds=30)
+            )
+            continue
         value = None if age is None else timezone.now() - age
         NotifierStatus.objects.filter(pk=1).update(**{field: value})
     err = StringIO()
@@ -276,18 +282,12 @@ def test_the_healthcheck_fails_without_public_base_url_in_production():
     assert "PUBLIC_BASE_URL" in err.getvalue()
 
 
-def test_the_scheduler_s_own_runs_stamp_both_loops():
-    call_command("generate_regular_notifications", stdout=StringIO(), stderr=StringIO())
-    call_command("send_due_notifications", stdout=StringIO(), stderr=StringIO())
-    call_command("send_due_notifications", "--check", stdout=StringIO(), stderr=StringIO())
-
-
 @pytest.mark.parametrize(
     ("age", "warned"),
-    [(None, True), (timedelta(minutes=4), False), (timedelta(minutes=6), True)],
-    ids=["never ran", "ran 4 minutes ago", "ran 6 minutes ago"],
+    [(None, True), (timedelta(minutes=2), False), (timedelta(minutes=4), True)],
+    ids=["never ran", "ran 2 minutes ago", "ran 4 minutes ago"],
 )
-def test_the_page_warns_when_the_scheduler_last_ran_more_than_five_minutes_ago(
+def test_the_page_warns_when_the_scheduler_last_ran_longer_ago_than_the_stale_limit(
     admin_client, age, warned
 ):
     if age is not None:

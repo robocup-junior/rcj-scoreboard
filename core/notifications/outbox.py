@@ -54,6 +54,7 @@ from core.models import (
 from core.notifications.archive_prompt import prompt_due
 from core.notifications.audience import FollowerPrefs, audience
 from core.notifications.items import all_items
+from core.notifications.models import base_url_missing_in_production
 from core.notifications.render import BaseUrlMissing, absolute_url, apply_rendered, render_delivery
 
 logger = logging.getLogger(__name__)
@@ -116,7 +117,9 @@ def _requeue_stale(now) -> int:
     )
 
 
-def _claim(now, *, dry_run: bool, planned=()) -> tuple[list[OutboundEmail], str]:
+def _claim(
+    now, *, dry_run: bool, planned=(), limit: int | None = None
+) -> tuple[list[OutboundEmail], str]:
     # ``sent_at`` is only set once a mail went out, whatever happened to it afterwards
     # (opened, clicked), so the windows count those too.
     minute_left = (
@@ -135,6 +138,8 @@ def _claim(now, *, dry_run: bool, planned=()) -> tuple[list[OutboundEmail], str]
     blocked = ""
     if fuse_left <= 0:
         blocked = "hourly fuse"
+    if limit is not None:
+        minute_left = min(minute_left, limit)
     if minute_left <= 0:
         return [], blocked
     with transaction.atomic():
@@ -612,7 +617,7 @@ SENDING_OFF_REASON = "Sending is switched off in Site settings."
 
 def _hold(result: DrainResult, now, blocked: str, reason: str, *, dry_run: bool) -> DrainResult:
     """Stop the pass before it claims a row. The due rows stay queued and say why they wait:
-    the Outgoing mails page shows the reason."""
+    the Outgoing messages page shows the reason."""
     result.blocked = blocked
     if not dry_run:
         _outbox().filter(status=Status.QUEUED, send_after__lte=now).exclude(reason=reason).update(
@@ -621,8 +626,9 @@ def _hold(result: DrainResult, now, blocked: str, reason: str, *, dry_run: bool)
     return result
 
 
-def drain(now=None, *, dry_run: bool = False, planned=()) -> DrainResult:
-    """Send what is due. Safe to call from several processes at once."""
+def drain(now=None, *, dry_run: bool = False, planned=(), limit: int | None = None) -> DrainResult:
+    """Send what is due, at most ``limit`` rows if given. Safe to call from several processes
+    at once."""
     now = now or timezone.now()
     result = DrainResult()
     # Before the expansion: a due scheduled mailing stays scheduled (and can still be held as a
@@ -633,13 +639,13 @@ def drain(now=None, *, dry_run: bool = False, planned=()) -> DrainResult:
         # Sending is on again: a backlog bigger than one pass must not keep saying it is off.
         _outbox().filter(status=Status.QUEUED, reason=SENDING_OFF_REASON).update(reason="")
         expand_due_mailings(now, failed=result.unexpanded)
-    if not settings.PUBLIC_BASE_URL and not settings.MAIL_TEST_MODE:
+    if base_url_missing_in_production():
         return _hold(
             result, now, "no PUBLIC_BASE_URL", "PUBLIC_BASE_URL is not set.", dry_run=dry_run
         )
     if not dry_run:
         result.requeued_stale = _requeue_stale(now)
-    claimed, blocked = _claim(now, dry_run=dry_run, planned=planned)
+    claimed, blocked = _claim(now, dry_run=dry_run, planned=planned, limit=limit)
     result.blocked = blocked
     if dry_run:
         eligible = [d for d in claimed if not _drop_reason(deepcopy(d), now)]

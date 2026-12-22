@@ -156,6 +156,11 @@ class ReminderRule(models.Model):
 TIMED_WORK_STALE = datetime.timedelta(minutes=15)
 
 
+def base_url_missing_in_production() -> bool:
+    """Links in messages need ``PUBLIC_BASE_URL``; test mode sends nothing, so it may be unset."""
+    return not settings.PUBLIC_BASE_URL and not settings.MAIL_TEST_MODE
+
+
 class NotifierStatus(models.Model):
     """Singleton (pk=1): the heartbeat of the last ``send_due_notifications`` pass, and when the
     scheduler itself last ran each of its two commands. "Run now" on the Sending messages page
@@ -184,6 +189,11 @@ class NotifierStatus(models.Model):
         obj, _ = cls.objects.get_or_create(pk=1)
         return obj
 
+    @classmethod
+    def current(cls) -> NotifierStatus | None:
+        """The row if it exists; unlike ``get`` it never writes, so a GET page can use it."""
+        return cls.objects.filter(pk=1).first()
+
     def age_seconds(self, now=None) -> float | None:
         if self.last_pass_at is None:
             return None
@@ -202,19 +212,26 @@ class NotifierStatus(models.Model):
             return "No recent scheduler pass of send_due_notifications."
         if self.timed_work_at is None or now - self.timed_work_at > TIMED_WORK_STALE:
             return "No recent scheduler run of generate_regular_notifications."
-        if self.planning_failed():
+        if self.planning_failed(self.scheduler_pass_at):
             return f"The last pass failed: {self.last_error}"
-        if not settings.PUBLIC_BASE_URL and not settings.MAIL_TEST_MODE:
+        if base_url_missing_in_production():
             return "PUBLIC_BASE_URL is not set, so nothing is sent."
         return ""
 
-    def planning_failed(self) -> bool:
-        """The latest pass hit a planner error (not a normal "Stopped: ..." early stop)."""
+    def planning_failed(self, at=None) -> bool:
+        """The pass at ``at`` (default: the latest pass, ``last_pass_at``) hit a planner error
+        (not a normal "Stopped: ..." early stop)."""
         return (
             self.last_error_at is not None
-            and self.last_error_at == self.last_pass_at
+            and self.last_error_at == (at or self.last_pass_at)
             and not self.last_error.startswith("Stopped:")
         )
+
+    def current_problem(self) -> str:
+        """``last_error`` while it belongs to the latest pass, else "": a clean pass resolves it."""
+        if self.last_error_at is not None and self.last_error_at == self.last_pass_at:
+            return self.last_error
+        return ""
 
 
 def _new_manage_token() -> str:

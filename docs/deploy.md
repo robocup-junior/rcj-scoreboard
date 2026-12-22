@@ -685,7 +685,7 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   sign-in links, a message sent from the compose page, an enquiry reply and the volunteer
   mails sent by a button still go out at once (in test mode they are only marked sent).
 - **Sending messages page:** site admins find it in the sidebar (`/mail-sending/`). It shows
-  when the scheduler last ran, warns when that is more than five minutes ago, shows the switch
+  when the scheduler last ran, warns when that is more than `NOTIFIER_STALE_SECONDS` ago (3 minutes by default), shows the switch
   and the queue, and "Run now" runs both commands once (each on its own, so one failing does
   not stop the other). Run now runs inside the page request: a slow mail server can make it
   take a while, so use it to check the scheduler, not as the way to send.
@@ -794,10 +794,11 @@ In addition to Django request counts and latencies, use these PromQL queries.
   repeated runs are safe. A tournament whose run fails
   is logged with its id and skipped; the others still get theirs. If the scheduler stops,
   messages stay queued, held applications stay held past their hold, the Notifications
-  settings page shows "Not running" and the Sending messages page (site admins,
-  `/mail-sending/`) warns once the last run is more than five minutes old; its "Run now"
+  settings page shows "Not sending" and the Sending messages page (site admins,
+  `/mail-sending/`) warns once the last run is more than `NOTIFIER_STALE_SECONDS` old (3
+  minutes by default); its "Run now"
   runs both commands once. A Run now pass counts as a run, so it hides that warning (and
-  the "Not running" state) for five minutes even when the scheduler has stopped; both pages
+  the "Not sending" state) for that long even when the scheduler has stopped; both pages
   then say the last pass was a manual Run now and when the scheduler itself last ran, and
   the container healthcheck counts only the scheduler's own runs.
   **Sending switch:** the outbox sends nothing until a site admin switches on "Send

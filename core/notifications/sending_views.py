@@ -2,13 +2,12 @@
 
 The ``scheduler`` service runs ``send_due_notifications`` every minute and
 ``generate_regular_notifications`` every five minutes (``scripts/run-scheduler.sh``). The page
-shows when the last pass ran and warns once that is more than ``LATE_AFTER`` ago, shows whether
-sending is switched on (``core.sending_switch``) and offers "Run now", which runs both commands
-once, each on its own, so one failing still runs the other.
+shows when the last pass ran and warns once that is more than ``NOTIFIER_STALE_SECONDS`` ago,
+shows whether sending is switched on (``core.sending_switch``) and offers "Run now", which runs
+both commands once, each on its own, so one failing still runs the other.
 """
 
 import logging
-from datetime import timedelta
 from io import StringIO
 
 from django.conf import settings
@@ -25,27 +24,24 @@ from core.shorturl import SiteAdminRequiredMixin
 
 logger = logging.getLogger(__name__)
 
-#: The scheduler sends every minute; a last pass older than this means it is not running.
-LATE_AFTER = timedelta(minutes=5)
-
 #: What "Run now" runs, in this order: queue the timed mail, then send what is due.
 COMMANDS = ("generate_regular_notifications", "send_due_notifications")
 
 
-def scheduler_late(status: NotifierStatus | None) -> bool:
-    age = status.age_seconds() if status else None
-    return age is None or age > LATE_AFTER.total_seconds()
+def stale_minutes() -> int:
+    """``NOTIFIER_STALE_SECONDS`` in whole minutes, for the pages that say how long is late."""
+    return max(1, settings.NOTIFIER_STALE_SECONDS // 60)
 
 
 class MailSendingView(SiteAdminRequiredMixin, TemplateView):
     template_name = "notifications/mail_sending.html"
 
     def get_context_data(self, **kwargs):
-        status = NotifierStatus.objects.filter(pk=1).first()
+        status = NotifierStatus.current()
         return super().get_context_data(
             notifier=status,
-            late=scheduler_late(status),
-            late_minutes=int(LATE_AFTER.total_seconds() // 60),
+            late=status is None or status.is_stale(),
+            late_minutes=stale_minutes(),
             sending_on=sending_switch.sends_mail(),
             test_mode=settings.MAIL_TEST_MODE,
             queued=OutboundEmail.objects.filter(status=OutboundEmail.Status.QUEUED).count(),
@@ -67,14 +63,14 @@ class MailSendingView(SiteAdminRequiredMixin, TemplateView):
                 messages.warning(request, f"{name}: {done}. {problem}")
             else:
                 messages.success(request, f"{name}: {done}")
-        messages.info(request, manual_run_notice(NotifierStatus.objects.filter(pk=1).first()))
+        messages.info(request, manual_run_notice(NotifierStatus.current()))
         return redirect("core:mail_sending")
 
 
 def manual_run_notice(status: NotifierStatus | None) -> str:
     """What "Run now" hides: its pass counts as a recent run, so no page warns that the
     scheduler is late for the next few minutes, even if it has stopped."""
-    minutes = int(LATE_AFTER.total_seconds() // 60)
+    minutes = stale_minutes()
     at = status.scheduler_pass_at if status else None
     since = (
         f"the scheduler itself last ran at {date_format(localtime(at), 'j M Y, H:i T')}"
@@ -83,5 +79,5 @@ def manual_run_notice(status: NotifierStatus | None) -> str:
     )
     return (
         f"This manual run hides the \u201cscheduler has not run\u201d warning for {minutes} "
-        f"minutes; {since}."
+        f"minute{'s' if minutes != 1 else ''}; {since}."
     )

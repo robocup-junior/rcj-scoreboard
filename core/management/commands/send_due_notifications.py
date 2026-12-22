@@ -14,6 +14,7 @@ import sys
 from django.core.management.base import BaseCommand
 
 from core.models import NotifierStatus
+from core.notifications.models import TIMED_WORK_STALE
 from core.notifications.passes import run_pass
 
 
@@ -31,7 +32,8 @@ class Command(BaseCommand):
             action="store_true",
             help=(
                 "Exit 1 if the scheduler did not run this command within NOTIFIER_STALE_SECONDS "
-                "or generate_regular_notifications within 15 minutes, the last pass failed, or "
+                "or generate_regular_notifications within "
+                f"{int(TIMED_WORK_STALE.total_seconds() // 60)} minutes, the last pass failed, or "
                 "PUBLIC_BASE_URL is missing in production."
             ),
         )
@@ -40,7 +42,7 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         if options["check"]:
-            status = NotifierStatus.objects.filter(pk=1).first() or NotifierStatus()
+            status = NotifierStatus.current() or NotifierStatus()
             if problem := status.health_problem():
                 self.stderr.write(problem)
                 sys.exit(1)
@@ -70,8 +72,7 @@ class Command(BaseCommand):
         if drained.unexpanded:
             mailings = ", ".join(map(str, drained.unexpanded))
             self.stderr.write(f"Mailing(s) {mailings} could not be expanded; see the server log.")
-        # Without a planner error the pass reports the stop as "Stopped: ..."; say it once.
-        if drained.blocked and result.error != f"Stopped: {drained.blocked}":
+        if drained.blocked:
             self.stderr.write(f"Stopped early: {drained.blocked}")
-        if result.error:
-            self.stderr.write(result.error)
+        if result.planner_error:
+            self.stderr.write(result.planner_error)

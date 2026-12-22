@@ -135,6 +135,13 @@ def test_expired_row_is_dropped_as_too_late(tourney):
     assert delivery.status == "dropped" and "Too late" in delivery.reason
 
 
+def test_a_drain_with_a_limit_claims_at_most_that_many_rows(tourney):
+    for i in range(5):
+        queue(tourney, email=f"p{i}@example.test")
+    assert outbox.drain(limit=2).sent == 2
+    assert OutboundEmail.objects.filter(status="queued").count() == 3
+
+
 @override_settings(NOTIFY_SEND_PER_MINUTE=2)
 def test_per_minute_limit_leaves_the_rest_queued(tourney):
     for i in range(5):

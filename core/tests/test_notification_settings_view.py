@@ -34,6 +34,27 @@ def test_a_recent_pass_shows_as_running(host_client):
     assert b"Running" in host_client.get(host_client.url).content
 
 
+def test_a_problem_a_later_clean_pass_resolved_is_no_longer_shown(host_client):
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    now = timezone.now()
+    NotifierStatus.objects.create(
+        pk=1,
+        last_pass_at=now,
+        last_error="Stopped: sending is switched off",
+        last_error_at=now - timedelta(minutes=1),
+    )
+    assert b"switched off" not in host_client.get(host_client.url).content
+
+    NotifierStatus.objects.filter(pk=1).update(last_error_at=now)
+    assert (
+        b"Last problem: Stopped: sending is switched off"
+        in host_client.get(host_client.url).content
+    )
+
+
 @pytest.mark.sending_switch
 def test_a_host_sees_that_sending_is_switched_off_although_the_scheduler_runs(host_client):
     from django.utils import timezone
