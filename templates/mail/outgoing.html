@@ -53,7 +53,7 @@
       </tr></thead>
       <tbody>
       {% for r in future %}{% include "mail/_outgoing_row.html" %}{% endfor %}
-      <tr class="now-divider" id="now-divider"><td colspan="7"><strong>Now</strong> &middot; {{ now|date:"D d M H:i" }} ({{ tournament.timezone }})</td></tr>
+      <tr class="now-divider" id="now-divider"><td colspan="7"><strong>Now</strong> &middot; {{ now|date:"D j M H:i T" }}</td></tr>
       {% for r in past %}{% include "mail/_outgoing_row.html" %}{% endfor %}
       </tbody>
     </table>

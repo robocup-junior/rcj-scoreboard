@@ -90,7 +90,7 @@ def test_archived_handoff_links_assignments_results_and_audit(host_client, tourn
         "tournament.json",
     }
     archived = tournament.archived_at.astimezone(kickoff.tzinfo)
-    assert archived.strftime("%d %b %Y %H:%M:%S %Z") in files["README.md"]
+    assert archived.strftime("%-d %b %Y %H:%M:%S %Z") in files["README.md"]
     assert "=Falcons &lt;A&gt;" in files[table]
     (result,) = rows(files, "matches.csv")
     (assigned,) = rows(files, "referee-assignments.csv")

@@ -2,12 +2,13 @@
 
 import datetime
 import json
+from zoneinfo import ZoneInfo
 
 import pytest
 from django.urls import reverse
 
 from core.calendar import availability
-from core.calendar.hours import TournamentHours, effective_windows, league_window
+from core.calendar.hours import TournamentHours, effective_windows, league_window, move_text
 from core.tests.factories import FieldFactory, LeagueFactory
 from soccer.models import FieldAvailability, FieldHoursDay
 from soccer.schedule import autoplace as scheduling
@@ -259,3 +260,17 @@ def test_seeding_is_audited_and_undo_returns_the_day_to_the_default(
     assert _stored(table, day) == []
     assert not FieldHoursDay.objects.filter(field=table, date=day).exists()
     assert effective_windows(table, day) == [(T(8), T(12))]
+
+
+@pytest.mark.parametrize(
+    ("day", "hour", "text"),
+    [
+        (27, 10, "09:00 → 10:00 CET"),
+        (26, 9, "Sat 09:00 → Fri 09:00 CET"),
+        (28, 9, "Sat 09:00 CET → Sun 09:00 CEST"),  # the clocks change on 28 March
+    ],
+)
+def test_a_move_names_its_zone_and_both_across_a_summer_time_change(day, hour, text):
+    tz = ZoneInfo("Europe/Bratislava")
+    old = datetime.datetime(2027, 3, 27, 9, tzinfo=tz)
+    assert move_text(old, datetime.datetime(2027, 3, day, hour, tzinfo=tz)) == text

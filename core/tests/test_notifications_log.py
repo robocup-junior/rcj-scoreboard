@@ -134,7 +134,7 @@ def test_lookup_runs_the_planner_and_shows_tracked_items(client, world):
     html = client.get(world.lookup, {"email": "s@example.test"}).content.decode()
     assert "Rivals" in html and "reminder due at" in html
     # The item's start, stored as a UTC instant, reads in the tournament's zone.
-    assert f"{start.astimezone(ZoneInfo('Asia/Tokyo')):%a %d %b %H:%M} JST" in html
+    assert f"{start.astimezone(ZoneInfo('Asia/Tokyo')):%a %-d %b %H:%M} JST" in html
 
 
 def test_lookup_hides_roles_outside_the_committees_scope(client, world):

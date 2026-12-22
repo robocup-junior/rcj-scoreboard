@@ -52,7 +52,7 @@ def test_the_preview_lists_a_change_starting_within_the_warning_time_as_urgent(h
     j = r.json()
     assert r.status_code == 200 and j["warning_minutes"] == 30
     by_id = {i["id"]: i for i in j["items"]}
-    assert by_id[m.pk]["urgent"] and by_id[m.pk]["what"].startswith("was moved to")
+    assert by_id[m.pk]["urgent"] and by_id[m.pk]["what"].startswith("was moved to ")
     assert not by_id[far.pk]["urgent"]
 
 

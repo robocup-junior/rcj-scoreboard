@@ -1,8 +1,10 @@
 """Referee schedules: the per-referee and "my matches" pages, and home."""
 
 import datetime
+from zoneinfo import ZoneInfo
 
 import pytest
+from django.template.loader import render_to_string
 from django.urls import reverse
 
 from core.tests.factories import (
@@ -170,6 +172,17 @@ def test_home_shows_the_soonest_match_of_all_tournaments_and_the_count(client):
     assert f"Fri 1 Jan 09:00 GMT · {field.short_name}" in html
     assert "Mon 1 Feb" not in html
     assert "2 upcoming matches" in html
+
+
+def test_a_round_over_a_summer_time_change_names_both_zones():
+    tz = ZoneInfo("Europe/Bratislava")
+    start = datetime.datetime(2027, 3, 27, 9, tzinfo=tz)  # the clocks change on 28 March
+    times = {"start": start, "end": start + datetime.timedelta(days=1), "match_count": 2}
+    entry = {"league": {"abbrev": "SE"}, "rounds": [{"title": "Round 1", **times}]}
+    page = render_to_string(
+        "referee/_round_schedule.html", {"entry": entry, "tournament": {"timezone": tz.key}}
+    )
+    assert "Sat 27 Mar 09:00 CET &ndash; Sun 28 Mar 09:00 CEST" in page
 
 
 def test_my_matches_shows_the_leagues_round_schedule(client, public_tournament):

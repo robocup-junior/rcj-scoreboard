@@ -36,7 +36,7 @@ def test_mail_times_name_the_tournament_zone():
     bratislava = ZoneInfo("Europe/Bratislava")
     summer = dt.datetime(2026, 7, 4, 8, 0, tzinfo=dt.UTC)
     assert fmt_when("2026-03-14T13:20:00+00:00", bratislava) == "Sat 14 Mar 14:20 CET"
-    assert fmt_when(summer, bratislava) == "Sat 04 Jul 10:00 CEST"
+    assert fmt_when(summer, bratislava) == "Sat 4 Jul 10:00 CEST"
 
 
 # --- baseline and reminders -------------------------------------------------------------

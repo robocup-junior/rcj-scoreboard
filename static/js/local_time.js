@@ -20,7 +20,17 @@
       .find((p) => p.type === "timeZoneName");
     return part ? part.value : "";
   }
-  const api = { clock, stamp, zone };
+  /** An instant (ISO text or milliseconds) with its zone: "Sat 8 Nov 12:59 CET". */
+  function whenText(value) {
+    const date = new Date(value);
+    return stamp(date) + " " + zone(date);
+  }
+  /** The same without the day: "12:59 CET". */
+  function clockText(value) {
+    const date = new Date(value);
+    return clock(date) + " " + zone(date);
+  }
+  const api = { clock, stamp, zone, whenText, clockText };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.RCJLocalTime = api;
 })(globalThis);

@@ -53,6 +53,14 @@ def availability_days(tournament) -> list[datetime.date]:
     return [first + datetime.timedelta(days=i) for i in range(n)]
 
 
+def move_text(old: datetime.datetime, new: datetime.datetime) -> str:
+    """A move on the clock of the datetimes' zone: "09:00 → 09:30 CET", with the weekday when
+    the day changes and both zones when the move crosses a summer-time change."""
+    fmt = "%H:%M" if old.date() == new.date() else "%a %H:%M"
+    before = fmt if old.tzname() == new.tzname() else f"{fmt} %Z"
+    return f"{old:{before}} → {new:{fmt} %Z}"
+
+
 def day_label(day: datetime.date) -> str:
     """``Sat 14 Mar``: a tournament day as the volunteer pages name it."""
     return f"{day:%a} {day.day} {day:%b}"
