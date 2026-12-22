@@ -123,14 +123,16 @@ def point_status(point, history, day, occasion) -> str:
 def _is_due(point, status, day, judged_on, occasion, tz) -> bool:
     if status == "ok":
         return False
-    if point.moment == InspectionPoint.Moment.DAILY:
-        # A daily check counts on its own day only, so none made on ``day`` counts for an
-        # occasion chosen on another day.
-        return judged_on == day
-    if point.moment != InspectionPoint.Moment.BEFORE_EACH:
+    if point.moment == InspectionPoint.Moment.BEFORE_EACH:
+        start = occasion.starts_at if occasion else None
+        return start is not None and start.astimezone(tz).date() == day
+    if status == "conditional":  # its conditions can be met or cleared on ``day``
         return True
-    start = occasion.starts_at if occasion else None
-    return start is not None and start.astimezone(tz).date() == day
+    # A check made on ``day`` counts for a daily point on that day only, and for a once point
+    # from that day on: none counts for an occasion chosen on an earlier day.
+    if point.moment == InspectionPoint.Moment.DAILY:
+        return judged_on == day
+    return judged_on >= day
 
 
 def _occasions(teams, hooks, day, today, now) -> dict:
