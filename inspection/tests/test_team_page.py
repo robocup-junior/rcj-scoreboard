@@ -468,7 +468,7 @@ def test_a_before_each_league_records_new_inspections_for_the_next_match(
     key = f"match:{match.pk}"
     new = f"?robot=1&amp;new=1&amp;occasion=match%3A{match.pk}"
     page = soccer_inspector.get(page_url(team)).content.decode()
-    assert new in page  # the New inspection button names the occasion
+    assert new in page  # "Inspect for this match" names the occasion
     assert 'data-robot-status="missing"' in page
 
     # Without an occasion nothing is recorded: the form is the next match's, a POST is refused.
@@ -484,19 +484,21 @@ def test_a_before_each_league_records_new_inspections_for_the_next_match(
     assert Inspection.objects.get().occasion == key
     blocked_sides = {block.side for block in KIND.block(match) if block.blocked}
     assert blocked_sides == {"away"}  # the home team is cleared for that match, the away not
-    page = soccer_inspector.get(response["Location"]).content.decode()
+    page = soccer_inspector.get(page_url(team)).content.decode()
     assert 'data-robot-status="ok"' in page and "Passed" in page
     assert "Inspect before the next match" not in page
 
 
-def test_a_before_each_league_with_no_next_match_offers_no_new_inspection(
+def test_a_before_each_league_with_no_next_match_offers_only_an_extra_inspection(
     soccer_inspector, before_each
 ):
     team = before_each.home_team
     before_each.status = before_each.Status.CANCELLED
     before_each.save()
     page = soccer_inspector.get(page_url(team)).content.decode()
-    assert "New inspection" not in page
+    assert "Inspect for this match" not in page
+    assert f"occasion=match%3A{before_each.pk}" not in page
+    assert ">Extra inspection</a>" in page
     response = soccer_inspector.get(page_url(team, 1, new=1), follow=True)
     assert response.status_code == 200 and not Inspection.objects.exists()
     assert "no upcoming match" in response.content.decode().lower()

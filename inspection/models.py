@@ -521,6 +521,12 @@ class Inspection(models.Model):
         """A Conditional whose conditions are neither all met nor cleared by the committee."""
         return self.result == self.Result.CONDITIONAL and self.cleared_at is None
 
+    @property
+    def is_extra(self) -> bool:
+        """An Extra inspection: made at a "before each" point for no occasion. It counts for
+        no match or run, so it neither sets nor lifts a block."""
+        return not self.occasion and self.point.moment == InspectionPoint.Moment.BEFORE_EACH
+
 
 class InspectionCondition(models.Model):
     """One thing a Conditional robot must still fix, confirmed at the next occasion."""
