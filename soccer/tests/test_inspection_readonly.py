@@ -96,7 +96,10 @@ def test_a_new_inspection_opens_empty_and_replaces_the_record(inspector, team, p
     page = html(inspector.get(robot_url(team, new=1)))
     assert 'id="insp-form"' in page
     form = page.split('id="insp-form"')[1].split("</form>")[0]
-    assert "Tape the handle" not in form and "1490" not in form and 'value="12"' not in form
+    assert "Tape the handle" not in form and "1490" not in form
+    # The voltage field's own input: a bare 'value="12"' also matches a pk, as of the point.
+    voltage = re.search(r'<input[^>]*name="crit_voltage_v"[^>]*>', form)
+    assert voltage and 'value="12"' not in voltage[0]
     assert 'name="result"' in page and not re.search(
         r'value="[^"]+"[^>]* checked', form
     )  # the result pick list sits in the bar
