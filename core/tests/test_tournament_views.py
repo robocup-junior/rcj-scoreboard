@@ -9,7 +9,6 @@ from django.contrib.contenttypes.models import ContentType
 from django.db import IntegrityError
 from django.urls import reverse
 
-from core.concurrency import token_for
 from core.forms.tournament import TournamentCreateForm, TournamentUpdateForm
 from core.models import RegionAdmin, Tournament, TournamentMembership
 from core.regions import region_choices
@@ -28,7 +27,7 @@ from core.tests.tournament_views_helpers import _update_payload
 from soccer.models import ScheduleTemplate
 from soccer.tests.factories import MatchFactory, RefereeFactory
 from tests.audit_guard import unlogged_writes
-from tests.helpers import assert_access, get_home
+from tests.helpers import assert_access, get_home, join_settings_token
 
 pytestmark = pytest.mark.django_db
 
@@ -462,7 +461,7 @@ class TestTournamentUpdateView:
             assert label not in host_client.get(url).content
             assert label in host_client.get(accounts).content
             tournament.refresh_from_db()
-            payload = {**_update_payload(tournament), "token": token_for(tournament)}
+            payload = {**_update_payload(tournament), "token": join_settings_token(tournament)}
             del payload[field]  # an unticked checkbox is not submitted
             assert host_client.post(settings, payload).status_code == 302
             tournament.refresh_from_db()

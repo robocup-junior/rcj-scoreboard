@@ -42,6 +42,8 @@ from django.http import Http404
 from django.shortcuts import redirect, render
 from django.views.generic import View
 
+from core.archive_views import TournamentLockedPostMixin
+from core.concurrency import TokenFormMixin
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
 from core.roles import Cap
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE
@@ -107,13 +109,20 @@ def compute_technical_challenge_scores(stage):
     }
 
 
-class RescueTechnicalChallengeScoreForm(forms.Form):
+class RescueTechnicalChallengeScoreForm(TokenFormMixin, forms.Form):
     """Dynamically-keyed bulk form: one ``DecimalField`` per team,
     ``score_<team_id>``. Built per-request against the stage's current
     team roster instead of a ModelForm/formset, since there is exactly
     one row-shaped field (score) and no per-row add/remove."""
 
-    def __init__(self, *args, teams, **kwargs):
+    token_required = False
+    use_version = False
+
+    def token_values(self, obj):
+        return {"team_scores": self.initial}
+
+    def __init__(self, *args, stage, teams, **kwargs):
+        self.instance = stage
         super().__init__(*args, **kwargs)
         for team in teams:
             self.fields[f"score_{team.id}"] = forms.DecimalField(
@@ -126,7 +135,9 @@ class RescueTechnicalChallengeScoreForm(forms.Form):
             )
 
 
-class RescueTechnicalChallengeScoreView(CapabilityRequiredMixin, StageScopedMixin, View):
+class RescueTechnicalChallengeScoreView(
+    TournamentLockedPostMixin, CapabilityRequiredMixin, StageScopedMixin, View
+):
     """Score-entry table: every team in the stage's league,
     one editable raw-score field each, saved in a single POST."""
 
@@ -145,23 +156,29 @@ class RescueTechnicalChallengeScoreView(CapabilityRequiredMixin, StageScopedMixi
     def _teams(self, stage):
         return list(stage.league.teams.order_by("name"))
 
-    def get(self, request, *args, **kwargs):
-        stage = self._require_stage()
-        teams = self._teams(stage)
+    def _form(self, stage, teams, data=None):
+        # The tournament lock covers this query and all score writes on POST.
         existing = {
             row.team_id: row.score
             for row in RescueTechnicalChallengeScore.objects.filter(stage=stage)
         }
-        form = RescueTechnicalChallengeScoreForm(
+        return RescueTechnicalChallengeScoreForm(
+            data,
+            stage=stage,
             teams=teams,
             initial={f"score_{team.id}": existing.get(team.id, Decimal(0)) for team in teams},
         )
-        return render(request, self.template_name, self._context(stage, teams, form))
 
-    def post(self, request, *args, **kwargs):
+    def get(self, request, *args, **kwargs):
         stage = self._require_stage()
         teams = self._teams(stage)
-        form = RescueTechnicalChallengeScoreForm(request.POST, teams=teams)
+        form = self._form(stage, teams)
+        return render(request, self.template_name, self._context(stage, teams, form))
+
+    def locked_post(self, request, *args, **kwargs):
+        stage = self._require_stage()
+        teams = self._teams(stage)
+        form = self._form(stage, teams, request.POST)
         if form.is_valid():
             with transaction.atomic():
                 for team in teams:
@@ -177,7 +194,12 @@ class RescueTechnicalChallengeScoreView(CapabilityRequiredMixin, StageScopedMixi
                 abbrev=stage.league.abbrev,
                 pk=stage.pk,
             )
-        return render(request, self.template_name, self._context(stage, teams, form), status=400)
+        return render(
+            request,
+            self.template_name,
+            self._context(stage, teams, form),
+            status=form.invalid_status,
+        )
 
     def _context(self, stage, teams, form):
         rows = [(team, form[f"score_{team.id}"]) for team in teams]

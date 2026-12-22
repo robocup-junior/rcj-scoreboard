@@ -52,7 +52,7 @@ def locks_tournament(method):
     @wraps(method)
     def wrapper(self, request, *args, **kwargs):
         with transaction.atomic():
-            lock_tournament(self.tournament.pk)
+            self.tournament = lock_tournament(self.tournament.pk)
             return method(self, request, *args, **kwargs)
 
     return wrapper

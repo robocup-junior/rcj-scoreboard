@@ -13,9 +13,10 @@ from django import forms
 from django.contrib.auth import get_user_model
 
 from core.activity.audit import created_changes, log_bulk
+from core.concurrency import ModelForm
 from core.forms.availability import DAYS_FIELD, AvailabilityFieldsMixin
 from core.forms.dietary import DIETARY_FIELDS, dietary_fields, dietary_section_present
-from core.forms.qualification_fields import QualificationFieldsMixin
+from core.forms.qualification_fields import QualificationFieldsMixin, initial_values
 from core.forms.team import PinnedParentUniqueMixin
 from core.mail.models import MailTemplate
 from core.models import League, Person, Role, VolunteerEvent
@@ -42,7 +43,6 @@ from core.people.service import (
     role_names,
     set_account,
 )
-from core.people.updates import shown_details
 from core.roles import ROLES
 from core.web.widgets import PickList
 from documents.review_offers import (
@@ -55,7 +55,7 @@ from soccer.referees.assignments import unassign_from
 from soccer.referees.experience import fill_level_if_blank
 
 
-class _TournamentPinnedForm(PinnedParentUniqueMixin, forms.ModelForm):
+class _TournamentPinnedForm(PinnedParentUniqueMixin, ModelForm):
     """The view pins the tournament, never the browser."""
 
     pinned_field = "tournament"
@@ -103,6 +103,13 @@ class _AcceptanceTextMixin:
             initial=text.html_body if text else "",
             help_text=ACCEPTANCE_HELP,
         )
+
+    def token_values(self, obj):
+        # The text is its own row: a change to it alone must refuse an older page too.
+        values = super().token_values(obj)
+        text = obj.acceptance_template
+        values["acceptance_email"] = [text.subject, text.html_body] if text else None
+        return values
 
     def clean(self):
         cleaned = super().clean()
@@ -491,8 +498,6 @@ class VolunteerForm(
                 del self.fields["disciplines"]
         self._shown = set()
         self.shown_roles = []
-        self.stale_details = False  # set when a save is refused for stale details
-        self.stale_changes = []
         self._unlink = False
 
         volunteer = self.instance
@@ -591,7 +596,6 @@ class VolunteerForm(
         if not self.account_locked:
             self._clean_link_account(cleaned, email)
             self._clean_unlink(cleaned)
-        self._clean_stale_details()
         self.clean_availability(cleaned)
         self._clean_availability_change(cleaned)
         self._clean_referee_loss(cleaned)
@@ -609,26 +613,34 @@ class VolunteerForm(
                 "confirm_referee", f"{loss} Tick the box to save anyway, or keep the role."
             )
 
-    def _clean_stale_details(self) -> None:
-        """The page was built from the personal details, days and review numbers stored then:
-        when they changed meanwhile (a re-sent application, staff, the referee calendar or
-        an import), saving this page would write the old ones
-        back with no mark, so the save is refused. The page that comes back keeps this page's
-        token (a reload would send the same post again), so it offers the way out: the person's
-        page opened afresh, with ``stale_changes`` listing what this post would have changed."""
-        posted = self.data.get("shown_details")
-        if self.instance.pk is None or posted is None:
-            return
-        if posted != shown_details(self.instance):
-            self.stale_details, self.stale_changes = True, self._differing_values()
-            self.add_error(
-                None,
-                f"{self.instance.first_name}'s details, days or review numbers changed while "
-                "you had this page open. Nothing was saved: open the current details (the link "
-                "below) and enter your changes again.",
-            )
+    def token_values(self, obj):
+        # Grants protected by shown_roles are merged independently.
+        values = super().token_values(obj)
+        # Whether or not the tournament gives T-shirts now: a page opened while it gave none
+        # still matches once they are switched on (that post keeps the stored size). The parts
+        # are matched by position, so the size goes last either way.
+        values.pop("tshirt_size", None)
+        values["tshirt_size"] = obj.tshirt_size
+        if self.is_bound:
+            roles = assigned_tokens([obj])[obj.pk]
+            if self._scope is not None:
+                roles &= self._scope
+        else:
+            roles = set(self.fields["assigned_roles"].initial)
+        values["assigned_roles"] = sorted(roles - guarded_tokens(self.options))
+        if "disciplines" in self.fields:
+            values["disciplines"] = obj.discipline_list
+        if "link_account" in self.fields:
+            values["account"] = obj.user_id
+        return {
+            **values,
+            "days": sorted((row.starts_at, row.ends_at) for row in obj.availability.all()),
+            "reviews": sorted(offer_counts(obj).items()),
+            "qualifications": initial_values(obj),
+        }
 
-    def _differing_values(self) -> list[tuple[str, str]]:
+    @property
+    def stale_changes(self) -> list[tuple[str, str]]:
         """``(label, value)`` of the person's own fields this post sets to something other than
         what is stored now, so a refused save can be entered again."""
         skip = {

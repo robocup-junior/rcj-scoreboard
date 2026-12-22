@@ -102,6 +102,7 @@
         <form method="post" novalidate>
           {% csrf_token %}
           {% include "_error_summary.html" with form=update_form %}
+          {{ update_form.token }}
           {% include "tournament/_form_field.html" with field=update_form.status %}
           {% include "tournament/_form_field.html" with field=update_form.category %}
           {% include "tournament/_form_field.html" with field=update_form.sport %}

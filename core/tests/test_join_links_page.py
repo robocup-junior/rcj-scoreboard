@@ -6,7 +6,6 @@ import re
 import pytest
 from django.urls import reverse
 
-from core.concurrency import token_for
 from core.models import JoinLink, Tournament
 from core.people.models import Person, Role
 from core.people.service import referee_role
@@ -65,6 +64,22 @@ class TestListAndEdit:
         # Turn off is the Active box; Delete is on the list.
         assert ">Turn off</" not in html and ">Delete</" not in html
         assert 'name="active"' in html and "info-tip" in html
+
+    def test_changing_only_roles_blocks_an_old_link_save(self, host_client, tournament):
+        link = JoinLink.create_for(tournament, label="Helpers")
+        edit = _url("join_link_edit", tournament, pk=link.pk)
+        token = host_client.get(edit).context["link_form"]["token"].value()
+        link.roles.set(roles(tournament, "soccer.inspector"))
+        response = host_client.post(
+            _url("join_link_action", tournament, pk=link.pk),
+            {"action": "save", "label": "Draft", "roles_shown": "1", "token": token},
+        )
+        assert response.status_code == 409
+        assert response.context["form"]["label"].value() == "Draft"
+        assert response.context["latest_url"] == edit
+        link.refresh_from_db()
+        assert link.label == "Helpers"
+        assert link_keys(link) == ["soccer.inspector"]
 
     def test_create_opens_the_new_links_page(self, host_client, tournament):
         response = host_client.post(
@@ -256,12 +271,32 @@ class TestGeneralSection:
         assert _url("volunteer_form", public_tournament) in html
         assert "data-slot-manager" not in html
 
+    def test_only_the_edited_switch_participates_in_the_guard(self, host_client, tournament):
+        panel = host_client.get(_url("join_links", tournament)).context["join_panel"]
+        tournament.show_join_link_to_members = not tournament.show_join_link_to_members
+        tournament.save(update_fields=["show_join_link_to_members"])
+        url = _url("join_link_settings", tournament)
+        data = {
+            "fields": "accept_volunteer_requests",
+            "token": panel["application_switch"]["token"].value(),
+        }
+        assert host_client.post(url, data).status_code == 302
+        data = {
+            "fields": "show_join_link_to_members",
+            "token": panel["visibility_switch"]["token"].value(),
+        }
+        assert host_client.post(url, data).status_code == 409
+
     def test_the_general_switch_saves_only_itself(self, host_client, tournament):
         tournament.show_join_link_to_members = True
         tournament.save(update_fields=["show_join_link_to_members"])
+        panel = host_client.get(_url("join_links", tournament)).context["join_panel"]
         host_client.post(
             _url("join_link_settings", tournament),
-            {"fields": "accept_volunteer_requests", "token": token_for(tournament)},
+            {
+                "fields": "accept_volunteer_requests",
+                "token": panel["application_switch"]["token"].value(),
+            },
         )
         tournament.refresh_from_db()
         assert not tournament.accept_volunteer_requests

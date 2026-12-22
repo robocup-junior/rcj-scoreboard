@@ -1464,7 +1464,7 @@ class PastEventCreateView(_PastEventMixin, _SetupFormMixin, CreateView):
     submit_label = "Create"
 
 
-class PastEventUpdateView(_PastEventMixin, _SetupFormMixin, UpdateView):
+class PastEventUpdateView(TournamentLockedPostMixin, _PastEventMixin, _SetupFormMixin, UpdateView):
     form_class = VolunteerEventForm
     model = VolunteerEvent
 

@@ -39,6 +39,7 @@ from core.archive_views import TournamentLockedPostMixin
 from core.calendar.component import app_page_context
 from core.calendar.hours import TournamentHours
 from core.calendar.page import build_calendar_data, venue_only
+from core.concurrency import page_submitted
 from core.fields import types as field_types
 from core.fields.setup import DEFAULT_PREFIX, MAX_BULK, NamesError, add_fields, derive_short_name
 from core.forms.field import ANY_LEAGUE, LISTED_LEAGUES, FieldForm
@@ -253,6 +254,7 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
                 "id": f.pk,
                 "name": f.name,
                 "short": f.short_name,
+                "token": FieldForm.location_token(f),
                 "group": f.group,
                 "groupLabel": f.get_group_display(),
                 "type": f.table_type,
@@ -327,7 +329,7 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
 
     def _refused(self, request, panel: dict):
         response = self.render_to_response(self.get_context_data(panel=panel))
-        response.status_code = 400
+        response.status_code = 409 if panel.get("stale") else 400
         return response
 
     def _save(self, request, location):
@@ -351,6 +353,8 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
             "scope": LISTED_LEAGUES if leagues else ANY_LEAGUE,
             "leagues": leagues,
         }
+        if page_submitted(post):
+            data["token"] = post.get("token", "")
         form = FieldForm(
             data,
             instance=location,
@@ -372,7 +376,14 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
             text = " ".join(str(m) for errors in form.errors.values() for m in errors)
             values = {k: v for k, v in data.items() if k != "scope"}
             return self._refused(
-                request, {"mode": "edit", "id": location.pk, "values": values, "error": text}
+                request,
+                {
+                    "mode": "edit",
+                    "id": location.pk,
+                    "values": values,
+                    "error": text,
+                    "stale": form.stale,
+                },
             )
         messages.success(request, f"Saved {form.instance.name}.")
         return redirect(self.page_url(post))

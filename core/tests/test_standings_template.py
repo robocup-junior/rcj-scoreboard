@@ -29,6 +29,11 @@ def _artwork(title="Winter Cup"):
     return SimpleUploadedFile("winter.pdf", buf.getvalue(), content_type="application/pdf")
 
 
+def _opened(client, url):
+    """The token of the template editor as the page renders it."""
+    return client.get(url).context["token"]
+
+
 @pytest.fixture(autouse=True)
 def media(settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path
@@ -64,7 +69,7 @@ def test_failed_template_download_returns_to_the_export_page(host_client, league
     completed(stage, *entered_teams(stage, "Robotics " * 13, "Delta"), 3, 0)
     url = _url(league, stage)
     box = {"left": 0, "top": 0, "width": 39, "height": 20}
-    response = host_client.post(url, {"action": "save", "digest": template.digest, **box})
+    response = host_client.post(url, {"action": "save", "token": _opened(host_client, url), **box})
     assert response.json() == {"ok": True}
     response = host_client.get(url, {"download": "branded", "next": "/t/"})
     assert response.status_code == 302
@@ -107,20 +112,20 @@ def test_same_name_replacement_shows_in_activity(host_client, league, template):
     assert entry.changes_dict["digest"] == [template.digest, replaced.digest]
 
 
-def test_placement_from_an_editor_opened_before_a_replacement_is_refused(
-    host_client, league, template
-):
+@pytest.mark.parametrize("change", ["artwork", "placement"])
+def test_an_editor_opened_before_another_save_is_refused(host_client, league, template, change):
+    opened = _opened(host_client, _url(league))
     box = {"left": 5, "top": 15, "width": 90, "height": 80}
-    host_client.post(_url(league), {"action": "save", "artwork": _artwork("Summer Cup"), **box})
+    if change == "artwork":
+        theirs = {"artwork": _artwork("Summer Cup"), **box}
+    else:
+        theirs = {**box, "top": 10}
+    host_client.post(_url(league), {"action": "save", **theirs})
     replaced = StandingsTemplate.objects.get(pk=template.pk)
     moved = {**box, "left": 10, "width": 60}
-    response = host_client.post(
-        _url(league), {"action": "save", "digest": template.digest, **moved}
-    )
-    assert response.status_code == 400
-    assert "Reload" in response.json()["error"]
+
+    response = host_client.post(_url(league), {"action": "save", "token": opened, **moved})
+
+    assert response.status_code == 409
+    assert response.json()["stale"] is True
     assert StandingsTemplate.objects.get(pk=template.pk).box == replaced.box
-    response = host_client.post(
-        _url(league), {"action": "save", "digest": replaced.digest, **moved}
-    )
-    assert response.json() == {"ok": True}

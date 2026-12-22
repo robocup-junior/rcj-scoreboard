@@ -103,36 +103,11 @@ def _digest(person, part: str, value) -> str:
     return token.hexdigest()[:16]
 
 
-def _details(person) -> dict:
-    """What an application saves at once on an approved person and the page posts back: the
-    details it sends, their days and review numbers."""
-    from core.people.availability import day_picks
-    from documents.review_offers import offer_counts
-
-    return {
-        "fields": [
-            getattr(person, name)
-            for name in ("gender", "age", "tshirt_size", "languages", "dietary", "dietary_note")
-        ],
-        "days": {
-            day.isoformat(): pick and [t.isoformat() for t in pick]
-            for day, pick in day_picks(person).items()
-        },
-        "reviews": {str(pk): count for pk, count in sorted(offer_counts(person).items())},
-    }
-
-
-def shown_details(person) -> str:
-    """The token of the details the page shows (personal details, days and review numbers): a
-    save whose posted token no longer matches is refused (``VolunteerForm``)."""
-    return _digest(person, "details", _details(person))
-
-
 def shown_state(person) -> dict[str, str]:
     """What a reader is about to see of the application, as one short token per part (the
     person's page posts them back): the wishes, the referee answers and the note. A save or Mark
     as read moves a stored copy only for a part whose token still matches, so a re-send that
-    arrived while the page was open is never written over (the details: :func:`shown_details`)."""
+    arrived while the page was open is never written over."""
     return {
         "wishes": _digest(person, "wishes", person.preferred_roles or []),
         "answers": _digest(person, "answers", person.referee_answers or {}),

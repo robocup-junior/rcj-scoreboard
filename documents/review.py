@@ -20,6 +20,7 @@ from django.utils.functional import cached_property
 from django.views.generic import TemplateView, View
 
 from core.archive import locks_tournament
+from core.concurrency import FORM_STALE, field_tokens, token_matches
 from core.mixins import (
     CapabilityRequiredMixin,
     LeagueScopedMixin,
@@ -178,6 +179,49 @@ NEWER_VERSION_MESSAGE = (
     "The team handed in a newer version. Reload the page to see what changed, then continue."
 )
 OUTDATED_PAGE_MESSAGE = "This page is out of date. Reload it, then submit again."
+
+
+def review_revisions(review):
+    """The review and interview score forms autosave each field independently."""
+    return field_tokens(
+        review,
+        {
+            **{f"q:{key}": value for key, value in review.scores.items()},
+            **{f"c:{key}": value for key, value in review.comments.items()},
+        },
+    )
+
+
+def draft_changed():
+    transaction.set_rollback(True)  # discard a review created by this request
+    return JsonResponse({"error": FORM_STALE}, status=409)
+
+
+def save_draft_item(request, body, review, rows, allowed_block_ids):
+    """Compare just the edited field under the caller's row lock. On first save a
+    review is new and has no saved values, so every field starts with an empty token."""
+    kind, key = body.get("kind"), str(body.get("key", ""))
+    field = ("q:" if kind == "score" else "c:") + key
+    before = review_revisions(review).get(field, "")
+    save_review_item(review, rows, allowed_block_ids, kind, key, body.get("value"))
+    after = review_revisions(review).get(field, "")
+    # Accept a retry whose response was lost when the saved value already matches.
+    if (
+        ("revision" in body or "X-CSRFToken" in request.headers)
+        and before != after
+        and not token_matches(before, body.get("revision"))
+    ):
+        return draft_changed()
+    review.save()
+    scored = sum(1 for row in rows if str(row["question"].id) in review.scores)
+    return JsonResponse({"saved": True, "scored": scored, "total": len(rows), "revision": after})
+
+
+def draft_is_current(request, review, body):
+    """Submit only the scores and comments this page saw, including its own saves."""
+    if "revisions" not in body and "X-CSRFToken" not in request.headers:
+        return True  # direct callers without a rendered page
+    return body.get("revisions") == review_revisions(review)
 
 
 def save_review_item(review, rows, allowed_block_ids, kind, key, value) -> None:
@@ -349,6 +393,7 @@ class ReviewFormView(_ReviewTeamMixin, View):
                 "changed": newer,
                 "changed_count": len(changed),
                 "newest_late": newest.late,
+                "review_revisions": review_revisions(review),
                 "version_id": newest.pk,
                 "answer_blocks": answer_blocks,
                 "is_reviewer": not tournament_archived,
@@ -417,19 +462,9 @@ class ReviewSaveView(_ReviewWriteView):
                     transaction.set_rollback(True)  # a review created by this call is not kept
                     return JsonResponse({"error": NEWER_VERSION_MESSAGE}, status=409)
             rows = _review_questions(self.config, allowed_block_ids)
-            save_review_item(
-                review,
-                rows,
-                allowed_block_ids,
-                body.get("kind"),
-                str(body.get("key", "")),
-                body.get("value"),
-            )
             if review.reviewed_version_id is None:
                 review.reviewed_version = newest
-            review.save()
-            scored = sum(1 for row in rows if str(row["question"].id) in review.scores)
-            return JsonResponse({"saved": True, "scored": scored, "total": len(rows)})
+            return save_draft_item(request, body, review, rows, allowed_block_ids)
 
         return self._write(request, apply)
 
@@ -444,12 +479,15 @@ class ReviewSubmitView(_ReviewWriteView):
     @locks_tournament
     def post(self, request, *args, **kwargs):
         def apply(review, allowed_block_ids):
-            shown = self._shown_version(self._body(request))
+            body = self._body(request)
+            shown = self._shown_version(body)
             if shown is None or shown != str(review.submission.submitted_version().pk):
                 transaction.set_rollback(True)  # a review created by this call is not kept
                 message = NEWER_VERSION_MESSAGE if shown else OUTDATED_PAGE_MESSAGE
                 return JsonResponse({"error": message}, status=409)
             rows = _review_questions(self.config, allowed_block_ids)
+            if not draft_is_current(request, review, body):
+                return draft_changed()
             missing = submit_review(review, rows)
             if missing:
                 transaction.set_rollback(True)  # a review created by this call is not kept

@@ -1,13 +1,11 @@
 """Removing a level's reminders must also remove its own configured floor."""
 
-import json
-
 import pytest
-from django.urls import reverse
 
 from core.models import ReminderRule
 from core.notifications import reminders, reminders_describe
 from core.tests.factories import LeagueFactory, TeamFactory
+from core.tests.notification_settings_helpers import post_reminders
 
 pytestmark = pytest.mark.django_db
 
@@ -30,21 +28,17 @@ def test_remove_all_clears_own_floor_and_keeps_other_levels(host_client, tournam
     ReminderRule.objects.create(
         tournament=tournament, category="match", team=other, reminders=reminders.as_entries([25])
     )
-    response = host_client.post(
-        reverse("tournament:setup_reminders", kwargs={"slug": tournament.slug}),
-        json.dumps(
-            {
-                "category": "match",
-                "level": {
-                    "tournament": "everyone",
-                    "league": f"l:teams:{league.pk}",
-                    "team": f"t:{team.pk}",
-                }[level],
-                "verb": "remove",
-                "rows": [],
-            }
-        ),
-        content_type="application/json",
+    response = post_reminders(
+        host_client,
+        tournament,
+        category="match",
+        level={
+            "tournament": "everyone",
+            "league": f"l:teams:{league.pk}",
+            "team": f"t:{team.pk}",
+        }[level],
+        verb="remove",
+        rows=[],
     )
     assert response.status_code == 200
     rules = reminders.load_rules(tournament)

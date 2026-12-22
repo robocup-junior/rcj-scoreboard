@@ -23,7 +23,7 @@
   <h2>{% if stale %}This run has changed{% elif ask.strong %}This needs a stronger confirmation{% elif ask %}This needs your confirmation{% else %}The run could not be saved{% endif %}</h2>
   <p>Nothing has been saved. {% if stale %}Reload to see the run as it is now; your edits are kept below until you do.{% elif ask %}Change the time, field or judge, or save anyway.{% else %}Change the time, field or judge, then save again.{% endif %}</p>
   <ul>{% for line in errors %}<li>{{ line }}</li>{% endfor %}{% for line in ask.lines %}<li>{{ line }}</li>{% endfor %}</ul>
-  {% if stale %}<a class="btn" href="{{ request.get_full_path }}">Reload</a>{% endif %}
+  {% if stale %}{% include "_latest_link.html" %}{% endif %}
 </div>
 {% endif %}
 <form method="post" id="run-form" class="item-page run-page" novalidate>

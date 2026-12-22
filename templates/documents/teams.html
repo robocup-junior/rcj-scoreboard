@@ -22,7 +22,7 @@
 {# submit independently without nesting <form> inside <tr>. #}
 {% for row in rows %}
   <form id="doc-row-{{ row.team.pk }}" method="post" action="">
-    {% csrf_token %}
+    {% csrf_token %}{{ row.form.token }}
     <input type="hidden" name="team_pk" value="{{ row.team.pk }}">
   </form>
 {% endfor %}

@@ -1,9 +1,10 @@
 from django import forms
 
+from core.concurrency import ModelForm
 from core.models import NotificationSettings
 
 
-class NotificationSettingsForm(forms.ModelForm):
+class NotificationSettingsForm(ModelForm):
     class Meta:
         model = NotificationSettings
         fields = [

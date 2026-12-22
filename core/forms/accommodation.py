@@ -6,6 +6,7 @@ import datetime
 from django import forms
 from django.forms import BaseModelFormSet, modelformset_factory
 
+from core.concurrency import ModelForm
 from core.forms.datetime import localize_datetime_fields
 from core.models import AccommodationBlock, AccommodationRequest, Role, Tournament
 from core.people.accommodation import (
@@ -73,8 +74,10 @@ class NightBedsMixin:
         }
 
 
-class AccommodationSettingsForm(NightBedsMixin, forms.ModelForm):
+class AccommodationSettingsForm(NightBedsMixin, ModelForm):
     """The switch and the total beds per night, with the nights that differ."""
+
+    token_extra_fields = ("accommodation_night_beds",)
 
     class Meta:
         model = Tournament
@@ -99,7 +102,7 @@ class AccommodationSettingsForm(NightBedsMixin, forms.ModelForm):
         return tournament
 
 
-class BlockForm(NightBedsMixin, forms.ModelForm):
+class BlockForm(NightBedsMixin, ModelForm):
     """One block: its name, its beds per night (and the nights that differ), the block it is
     inside, whether it is the default, and the roles whose volunteers sleep in it."""
 
@@ -138,6 +141,14 @@ class BlockForm(NightBedsMixin, forms.ModelForm):
             {"class": "form-check-input", "aria-label": "Default"}
         )
         self.add_night_beds(nights, self.instance.night_beds, self.instance.beds)
+
+    token_extra_fields = ("night_beds",)
+
+    def token_values(self, obj):
+        # The roles are saved on the Role rows, so the block's own fields do not show them.
+        values = super().token_values(obj)
+        values["roles"] = sorted(obj.roles.values_list("pk", flat=True))
+        return values
 
     def clean(self):
         data = super().clean()

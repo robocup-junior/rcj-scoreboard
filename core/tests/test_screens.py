@@ -71,7 +71,11 @@ def test_host_creates_edits_and_deletes_displays_tv_groups_and_tvs(
     assert f"leagues={league.abbrev}" in edit.context["preview_src"]
     # The preview script reads each ticked league's code off its box.
     assert f'data-abbrev="{league.abbrev}"' in edit.content.decode()
-    host_client.post(url("screen_config_edit", config.pk), {**config_data, "name": "Hall A"})
+    [token] = re.findall(r'name="token" value="([^"]+)"', edit.content.decode())
+    host_client.post(
+        url("screen_config_edit", config.pk),
+        {**config_data, "name": "Hall A", "token": token, "csrfmiddlewaretoken": "page"},
+    )
     config.refresh_from_db()
     assert config.name == "Hall A"
 

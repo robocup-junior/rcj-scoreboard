@@ -21,7 +21,7 @@ from django_ratelimit.core import is_ratelimited
 
 from core.archive import TournamentArchived, lock_tournament
 from core.forms.dietary import DIETARY_FIELDS
-from core.forms.join import REGISTRATION_FIELDS, VolunteerForm
+from core.forms.join import REGISTRATION_FIELDS, JoinLinkForm, VolunteerForm
 from core.forms.qualification_fields import initial_values
 from core.mail.volunteer_texts import Purpose, address, send_now, volunteer_mail
 from core.mixins import CapabilityRequiredMixin, archived_response
@@ -237,6 +237,7 @@ class JoinView(FormView):
         initial = {
             "first_name": user.first_name,
             "last_name": user.last_name,
+            "token": VolunteerForm.application_token(self.tournament, person),
             **(initial_values(person) if person else {}),
         }
         if person is None:
@@ -280,6 +281,8 @@ class JoinView(FormView):
                     # checked): it stays with its deciders, and not even an auto-approve link
                     # accepts it past a hold. The page says it is on the wait list.
                     return redirect("core:join_code", code=link.code)
+                if not form.check_application(tournament, user):
+                    return self.render_to_response(self.get_context_data(form=form), status=409)
                 if link.approves_at_once:
                     referee = self._join_at_once(form, can, wanted)
                     notify_hosts(
@@ -491,6 +494,23 @@ class JoinLinkActionView(CapabilityRequiredMixin, NoJoinLinksMixin, View):
             return self._back(request)
         link = get_object_or_404(tournament.join_links, pk=self.kwargs["pk"])
         if action == "save":
+            form = JoinLinkForm(
+                request.POST,
+                instance=link,
+                role_groups=link_role_groups(tournament, request.user, link),
+            )
+            if form.stale:
+                return render(
+                    request,
+                    "crud/conflict.html",
+                    {
+                        "form": form,
+                        "latest_url": reverse(
+                            "tournament:join_link_edit", args=[tournament.slug, link.pk]
+                        ),
+                    },
+                    status=409,
+                )
             fields = self._fields(request)
             if fields is not None:
                 roles = fields.pop("roles", None)

@@ -315,6 +315,30 @@ def test_the_reminders_show_what_is_in_effect_and_an_untouched_list_makes_no_rul
     ).exists()
 
 
+def test_a_calendar_reminder_change_refuses_an_older_event_edit(host_client, tournament, briefing):
+    page = host_client.get(url("team_event_edit", tournament, pk=briefing.pk))
+    stored = ReminderRule.objects.create(
+        tournament=tournament, item_key=f"event:{briefing.pk}", reminders=reminders.as_entries([23])
+    )
+    response = post(
+        host_client,
+        tournament,
+        briefing,
+        name="New name",
+        reminders_present="1",
+        token=page.context["form"]["token"].value(),
+        reminder_token=page.context["reminder_token"],
+        evrem__value=["2"],
+        evrem__unit=["hours"],
+    )
+    assert response.status_code == 409
+    assert response.context["reminder_rows"] == reminders.rows([120])
+    assert response.context["reminder_token"] == page.context["reminder_token"]
+    stored.refresh_from_db()
+    briefing.refresh_from_db()
+    assert reminders._before(stored.reminders) == [23] and briefing.name == "Referee briefing"
+
+
 def test_changed_reminder_rows_become_the_events_own_rule(host_client, tournament, briefing):
     reminders.seed(tournament)
     response = post(

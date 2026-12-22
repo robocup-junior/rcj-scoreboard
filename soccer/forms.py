@@ -1,5 +1,6 @@
 from django import forms
 
+from core.concurrency import TokenFormMixin
 from core.models import Team
 from core.web.widgets import PickList
 from soccer.models import Match
@@ -39,12 +40,16 @@ class MatchTeamsForm(forms.Form):
         self.fields["away_team"].queryset = teams
 
 
-class MatchResultForm(forms.ModelForm):
+class MatchResultForm(TokenFormMixin, forms.ModelForm):
     """Validation only: the view writes ``cleaned_data`` via a version-checked ``update()``.
 
-    ``_post_clean`` is skipped so the instance stays unmutated; model invariants run
-    against the full CAS payload (``shadow_validate_match_payload``) instead.
+    The shared edit token is the match version (``version``): a stale page is refused in
+    ``clean`` and again by the conditional update, which holds no row lock. ``_post_clean`` is
+    skipped so the instance stays unmutated; model invariants run against the full CAS payload
+    (``shadow_validate_match_payload``) instead.
     """
+
+    token_field = "version"
 
     forfeit_side = forms.ChoiceField(
         choices=[
@@ -54,7 +59,6 @@ class MatchResultForm(forms.ModelForm):
         required=False,
         widget=forms.RadioSelect,
     )
-    version = forms.IntegerField(widget=forms.HiddenInput, min_value=0)
     # Only for a result awarded by hand; empty means "from the score" (#433).
     home_points = forms.IntegerField(
         required=False, min_value=0, widget=_NumericStepperWidget(), label="Home points"
@@ -84,7 +88,6 @@ class MatchResultForm(forms.ModelForm):
         self.fields["status"].choices = [(s.value, s.label) for s in Match.Status if s in allowed]
         self.fields["home_goals"].required = False
         self.fields["away_goals"].required = False
-        self.fields["version"].initial = instance.version
         self._seed_awarded_points(instance)
 
     def _seed_awarded_points(self, instance):

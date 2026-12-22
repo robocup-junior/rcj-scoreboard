@@ -151,7 +151,10 @@ class EnquiryDetailView(CapabilityRequiredMixin, TemplateView):
             if action == "update":
                 form = EnquiryUpdateForm(request.POST, instance=enquiry)
                 if not form.is_valid():
-                    return self._page(self._enquiry(), update_form=form)
+                    response = self._page(self._enquiry(), update_form=form)
+                    if form.stale:
+                        response.status_code = 409
+                    return response
                 form.save()
                 messages.success(request, "Saved.")
             elif action == "note":
@@ -224,7 +227,10 @@ class EnquiryMailboxView(CapabilityRequiredMixin, TemplateView):
             previous = mailbox.address
             form = EnquiryMailboxForm(request.POST, instance=mailbox)
             if not form.is_valid():
-                return self._page(form)
+                response = self._page(form)
+                if form.stale:
+                    response.status_code = 409
+                return response
             if mailbox.address != previous:
                 mailbox.last_checked_at = None
                 mailbox.last_fetched = mailbox.set_aside = 0

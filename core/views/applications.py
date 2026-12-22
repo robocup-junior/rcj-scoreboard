@@ -25,6 +25,7 @@ from django.views.generic import TemplateView, View
 from core.archive import TournamentArchived, lock_tournament
 from core.calendar.hours import availability_days, day_label
 from core.forms.application_rules import ApplicationRulesForm
+from core.forms.join import JoinSettingsForm
 from core.forms.response_times import ResponseTimesForm
 from core.mail.volunteer_texts import (
     NoticeNotSent,
@@ -380,6 +381,9 @@ class ApplicationSettingsView(CapabilityRequiredMixin, TemplateView):
     def get_context_data(self, **kwargs):
         organizer = self.holds(Cap.TOURNAMENT_SETTINGS)
         return super().get_context_data(
+            decision_switch=JoinSettingsForm(
+                instance=self.tournament, fields=["volunteers_may_decide_requests"]
+            ),
             tabs=application_tabs(self, "settings"),
             volunteer_events=self.tournament.volunteer_events.all(),
             is_organizer=organizer,
