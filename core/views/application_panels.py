@@ -7,13 +7,13 @@ from functools import cache, partial
 
 from django.utils import timezone
 
-from core.mail.volunteer_texts import OPEN_NOTICES, NoticeState, open_rejection_notices
 from core.people.applications import add_role_picks, decider_kind
 from core.people.approval import A, hold_steps
 from core.people.approval_models import Side
 from core.people.approvers import group_sides, may_move, viewer_rights
 from core.people.comments import comment_choices, load_comments, visible_comments
 from core.people.models import Person
+from core.people.rejection_notice import OPEN_NOTICES, NoticeState, open_rejection_notices
 
 # Keyed by the stored value: a TextChoices member does not hash as its value.
 SIDE_NAMES = {Side.LOCAL.value: "LOC", Side.INTERNATIONAL.value: "International committees"}
