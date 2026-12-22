@@ -120,14 +120,19 @@ def point_status(point, history, day, occasion) -> str:
     return "missing" if judged.status == "pregame" else judged.status
 
 
-def _is_due(point, status, day, judged_on, occasion, tz) -> bool:
+def _is_due(point, status, day, judged_on, occasion, tz, inspects) -> bool:
+    """Whether a robot with ``status`` at ``point`` has work an inspector can do on ``day``."""
     if status == "ok":
         return False
-    if point.moment == InspectionPoint.Moment.BEFORE_EACH:
-        start = occasion.starts_at if occasion else None
-        return start is not None and start.astimezone(tz).date() == day
     if status == "conditional":  # its conditions can be met or cleared on ``day``
         return True
+    if point.moment == InspectionPoint.Moment.BEFORE_EACH:
+        start = occasion.starts_at if occasion else None
+        if start is None:
+            return False
+        on = start.astimezone(tz).date()
+        # An occasion left over from an earlier day and still open takes its record on ``day``.
+        return on == day or (inspects and on < day)
     # A check made on ``day`` counts for a daily point on that day only, and for a once point
     # from that day on: none counts for an occasion chosen on an earlier day.
     if point.moment == InspectionPoint.Moment.DAILY:
@@ -245,7 +250,12 @@ def rows(
                     for number, status in enumerate(statuses[point.pk], start=1)
                 ]
                 row = Row(team, league, point, count == 1, cells, shown)
-                row.due = _is_due(point, row.status, day, judged_on, occasion, tz)
+                # Any robot with work to do, not the worst status: an open Conditional stays
+                # due beside a robot whose missing check cannot count for this occasion.
+                row.due = any(
+                    _is_due(point, cell.status, day, judged_on, occasion, tz, inspects)
+                    for cell in cells
+                )
                 # Open conditions or a failure are the robot's own status, as at the gate.
                 if inspects and any(cell.status == "missing" for cell in cells):
                     row.need = need

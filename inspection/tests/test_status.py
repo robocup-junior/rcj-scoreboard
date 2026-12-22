@@ -211,7 +211,7 @@ def test_a_chosen_match_on_another_day_is_judged_on_its_own_day(tournament, stag
 # clause: IN-101
 def test_due_today_for_a_chosen_earlier_match_lists_what_can_still_change(tournament, stage):
     league = stage.league
-    LeagueInspectionFactory(league=league, mode="every_game", robots_per_team=1)
+    LeagueInspectionFactory(league=league, mode="every_game", robots_per_team=2)
     InspectionPointFactory(league=league, name="Arrival", moment="once")
     morning = InspectionPointFactory(league=league, name="Morning", moment="daily")
     left_over = MatchFactory(stage=stage, scheduled_start=NOW - datetime.timedelta(days=1))
@@ -225,9 +225,19 @@ def test_due_today_for_a_chosen_earlier_match_lists_what_can_still_change(tourna
     rows = status.rows(tournament, [league], now=NOW, occasion_key=f"match:{left_over.pk}")
 
     due = {(row.team, row.point.name) for row in status.select(rows, due=True)}
-    # The open Conditional can still be met or cleared today. A once or daily check made today
-    # does not count for yesterday's match, so the away team's missing ones are not due.
-    assert due == {(left_over.home_team, "Arrival"), (left_over.home_team, "Morning")}
+    home, away = left_over.home_team, left_over.away_team
+    # Robot 1's open Conditional can still be met or cleared today at every point, though
+    # robot 2 has no record. A once or daily check made today does not count for yesterday's
+    # match, so the away team's missing ones are not due; the match's own record still counts.
+    assert due == {
+        (home, "Arrival"),
+        (home, "Morning"),
+        (home, "Before each match"),
+        (away, "Before each match"),
+    }
+    assert next(r for r in rows if r.team == home and r.point.name == "Morning").status == (
+        "missing"
+    )
 
 
 def test_an_open_conditional_is_due_and_a_cleared_one_is_not(tournament, stage):
