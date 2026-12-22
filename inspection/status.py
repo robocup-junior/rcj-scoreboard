@@ -54,6 +54,7 @@ class RobotCell:
     status: str
     marker: str
     url: str
+    due: bool = False  # has work an inspector can do on the row's day (``_is_due``)
 
 
 @dataclass
@@ -75,11 +76,14 @@ class Row:
 
     @property
     def inspect_url(self) -> str | None:
-        """Where the first robot not passed goes (else the first robot): its page, or the form
-        for its next occasion (``_cell_url``)."""
+        """Where the first robot with work due goes, else the first not passed, else the first
+        robot: its page, or the form for its next occasion (``_cell_url``)."""
         return next(
-            (c.url for c in self.robots if c.status != "ok"),
-            self.robots[0].url if self.robots else None,
+            (c.url for c in self.robots if c.due),
+            next(
+                (c.url for c in self.robots if c.status != "ok"),
+                self.robots[0].url if self.robots else None,
+            ),
         )
 
     @property
@@ -246,16 +250,14 @@ def rows(
                         status,
                         MARKERS[status],
                         _cell_url(tournament, team, number, occasion, inspects and status != "ok"),
+                        _is_due(point, status, day, judged_on, occasion, tz, inspects),
                     )
                     for number, status in enumerate(statuses[point.pk], start=1)
                 ]
                 row = Row(team, league, point, count == 1, cells, shown)
                 # Any robot with work to do, not the worst status: an open Conditional stays
                 # due beside a robot whose missing check cannot count for this occasion.
-                row.due = any(
-                    _is_due(point, cell.status, day, judged_on, occasion, tz, inspects)
-                    for cell in cells
-                )
+                row.due = any(cell.due for cell in cells)
                 # Open conditions or a failure are the robot's own status, as at the gate.
                 if inspects and any(cell.status == "missing" for cell in cells):
                     row.need = need
