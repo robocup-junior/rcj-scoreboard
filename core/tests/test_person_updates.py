@@ -17,7 +17,6 @@ from django.utils import timezone
 from core.calendar.hours import tournament_days
 from core.models import JoinLink
 from core.people.applications import wishes_changed
-from core.people.availability import day_picks
 from core.people.models import Person
 from core.people.referee_answers import keep_decided
 from core.people.service import assign_role, give_role, referee_role, take_role
@@ -47,7 +46,7 @@ from soccer.tests.factories import (
     RefereeFactory,
     StageFactory,
 )
-from tests.helpers import make_caller
+from tests.helpers import decide_data, make_caller
 
 pytestmark = pytest.mark.django_db
 
@@ -173,31 +172,6 @@ def test_a_resend_while_the_page_was_open_stays_pending_after_the_save(
     assert volunteer.application_decided["wishes"] == [RESCUE_JUDGE]  # nobody has read them
     assert note_unread(volunteer)
     assert [w["role_name"] for w in volunteer.preferred_roles][-1] == "Runner"  # not written over
-
-
-def test_a_page_opened_before_a_resend_never_writes_the_old_details_and_days_back(
-    host_client, tour, volunteer
-):
-    page = opened_page(
-        host_client, tour, volunteer
-    )  # the decider's page, built before the volunteer re-sends
-    day = tournament_days(tour)[1]
-    _apply(
-        volunteer,
-        details={"gender": "male", "tshirt_size": "l", "languages": "English, German"},
-        availability={day: None},
-    )
-
-    response = host_client.post(person_url(tour, volunteer), page)
-
-    assert response.status_code == 400
-    assert "changed while you had this page open" in response.content.decode()
-    volunteer.refresh_from_db()
-    assert (volunteer.gender, volunteer.tshirt_size) == ("male", "l")
-    assert volunteer.languages == "English, German"
-    assert day in day_picks(volunteer)
-    # The reloaded page saves.
-    assert post_person_page(host_client, tour, volunteer).status_code == 302
 
 
 def test_marking_a_note_read_that_changed_since_the_page_was_shown_does_nothing(
@@ -476,12 +450,13 @@ def test_the_page_is_one_form_in_order_with_its_buttons_at_the_end(client_for, t
     html = client_for("host").get(person_url(tour, referee.person)).content.decode()
 
     titles = re.findall(r'<div class="panel-title" id="([a-z-]+)-title">', html)
-    assert titles == ["roles", "availability", "referee", "about", "note", "notes", "account"]
+    cards = ["roles", "availability", "referee", "about", "note", "notes", "account", "consent"]
+    assert titles == cards
     assert html.count('id="person-form"') == 1
     assert html.index("person-header") < html.index('id="roles-title"')
     # Save and Cancel close the form; nothing is sticky; the page deletes nothing (Everyone does).
     form_end = html.index("</form>", html.index('id="person-form"'))
-    assert html.index('id="account-title"') < html.index(">Save</button>") < form_end
+    assert html.index('id="consent-title"') < html.index(">Save</button>") < form_end
     assert html.index(">Save</button>") < html.index(">Cancel</a>") < form_end
     assert "Delete" not in html[html.index('id="person-form"') :]
     assert "page-actions" not in html and "Delete referee record" not in html
@@ -695,7 +670,7 @@ def test_the_approved_tab_decides_nothing_but_the_waiting_tab_still_does(
     html = approved.content.decode()
     row = html[html.index(f'id="person-{volunteer.pk}"') :]
     row = row[: row.index("</tr>")]
-    assert "Approve</button>" not in row and ">Save</button>" not in row and "Decline" not in row
+    assert "Approve</button>" not in row and ">Save</button>" not in row and "Veto" not in row
     assert 'class="pill warn"' in row and f"/people/{volunteer.pk}/edit/" in row
 
     pending = client_for("host").get(reverse("tournament:applications", kwargs={"slug": tour.slug}))
@@ -703,7 +678,7 @@ def test_the_approved_tab_decides_nothing_but_the_waiting_tab_still_does(
     row = html[html.index(f'id="person-{waiting.pk}"') :]
     assert (
         "Approve</button>" in row[: row.index("</tr>")]
-        and "Decline</button>" in row[: row.index("</tr>")]
+        and "Veto</button>" in row[: row.index("</tr>")]
     )
 
 
@@ -713,7 +688,7 @@ def test_deciding_an_approved_person_changes_nothing(client_for, tour, volunteer
 
     response = client_for("host").post(
         reverse("tournament:application_decide", kwargs={"slug": tour.slug, "pk": volunteer.pk}),
-        {"decision": "approve"},
+        decide_data(volunteer, "approve"),
     )
 
     assert response.status_code == 302
@@ -741,7 +716,7 @@ def test_a_personal_change_leaves_the_person_unmarked_everywhere(client_for, tou
     assert "Updated</span>" not in client_for("host").get(url).content.decode()
     approved = reverse("tournament:applications_approved", kwargs={"slug": tour.slug})
     html = client_for("host").get(approved).content.decode()
-    assert "Updated</span>" not in html and "(1 updated)" not in html
+    assert "Updated</span>" not in html and "1 updated)" not in html
 
 
 def test_everyone_marks_a_referee_whose_answers_have_an_open_row_for_those_who_read_them(
@@ -833,14 +808,14 @@ def test_volunteer_applications_link_the_name_sort_updated_first_and_count_them(
     html = page.content.decode()
 
     assert page.context["people"][0].pk == volunteer.pk
-    assert "(1 updated)" in html
+    assert "1 updated)" in html
     assert re.search(rf'<a href="[^"]*/people/{volunteer.pk}/edit/[^"]*#updates">', html)
     assert quiet.pk in [p.pk for p in page.context["people"]]
     assert "applications-update-card" not in html and "Updated in their application" not in html
     assert f'id="person-{volunteer.pk}"' in html
     # The other tabs say it too.
     waiting = client_for("host").get(reverse("tournament:applications", kwargs={"slug": tour.slug}))
-    assert "Approved (1 updated)" in waiting.content.decode()
+    assert "Accepted (2, 1 updated)" in waiting.content.decode()
 
 
 def test_an_application_row_keeps_the_full_answers_only_for_someone_without_a_record(

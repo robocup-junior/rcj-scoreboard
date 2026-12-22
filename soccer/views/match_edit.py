@@ -28,7 +28,7 @@ from core.roles import Cap, Sport
 from inspection.gate_views import confirm_conditions_post
 from inspection.notices import notices_for_league
 from inspection.rules import block_message
-from soccer.forms import MatchResultForm
+from soccer.forms import MatchResultForm, MatchTeamsForm
 from soccer.inspection_gate import KIND
 from soccer.models import Match, MatchCapabilityToken, MatchReferee, Referee
 from soccer.permissions import can_edit_match
@@ -48,8 +48,16 @@ from soccer.referees.assignments import (
     set_pinned,
 )
 from soccer.results.scoring import result_warnings, unconfirmed
+from soccer.results.team_notes import referee_notes
 from soccer.schedule import warnings as registry
 from soccer.services.match_reopen import reopen_match
+from soccer.services.match_teams import (
+    TeamChangeError,
+    TeamChangeNeedsConfirmation,
+    change_teams,
+    match_refusal,
+    team_choices,
+)
 from soccer.services.match_writes import (
     cleared_payload,
     commit_match_result_cas,
@@ -192,6 +200,7 @@ class MatchEditView(MatchEditAccessMixin, View):
             ).exists()
         )
         context.update(KIND.panel(match, context["caps"], next_url=self.edit_url(match)))
+        context["referee_notes"] = referee_notes(match)
         context["inspection_notices"] = (
             notices_for_league(match.stage.league) if match.status == Match.Status.SCHEDULED else []
         )
@@ -223,6 +232,8 @@ class MatchEditView(MatchEditAccessMixin, View):
                 "needs_referee": needs_referee(match, len(assignees), required),
                 "required": required,
             }
+        if Cap.SCHEDULE_EDIT in context["caps"] and match_refusal(match) is None:
+            context["team_options"] = [(team.pk, team.name) for team in team_choices(match)]
         return context
 
     def get(self, request, *args, **kwargs):
@@ -236,38 +247,37 @@ class MatchEditView(MatchEditAccessMixin, View):
 
     def post(self, request, *args, **kwargs):
         match = self.get_match()
-        submitted = parse_version(request.POST)
-        stale = submitted is not None and submitted != match.version
+        resolution = request.POST.get("resolution", "manual")
+        if resolution not in RESOLUTIONS:
+            logger.warning("Unknown resolution %r on MatchEditView POST; using manual.", resolution)
+            resolution = "manual"
+        # On "Keep mine" the re-posted status may be illegal now; shadow validation decides.
+        form = MatchResultForm(
+            request.POST, instance=match, strict_choices=resolution != "keep_mine"
+        )
 
         # Checked before the resolution flag: a forged keep_mine must not bump the
         # version of a terminal row via cancelled->cancelled.
         if match.status in TERMINAL_STATUSES:
-            if stale:
+            if form.stale:
                 return self._render_conflict(request, match, _raw_user_submission(request.POST))
             return self.dashboard(
                 f"{match.code} is {match.get_status_display()!s}. A committee member or host "
                 f"must reopen it before a new result can be entered."
             )
 
-        resolution = request.POST.get("resolution", "manual")
-        if resolution not in RESOLUTIONS:
-            logger.warning("Unknown resolution %r on MatchEditView POST; using manual.", resolution)
-            resolution = "manual"
         if resolution == "use_theirs":
             messages.success(request, f"Kept the existing result for {match.code}.")
             return self.dashboard()
         if resolution == "keep_mine":
-            # The re-posted status may be illegal now; shadow validation decides instead.
-            form = MatchResultForm(request.POST, instance=match, strict_choices=False)
             if not form.is_valid():
                 return self._render_conflict(request, match, _raw_user_submission(request.POST))
             # "Keep mine" keeps my submission's clock (the lost press), not this click's.
             return self._commit(
                 request, match, form, request.POST.get("my_device_submitted_at", "")
             )
-        if stale:
+        if form.stale:
             return self._render_conflict(request, match, _raw_user_submission(request.POST))
-        form = MatchResultForm(request.POST, instance=match)
         if not form.is_valid():
             return self._render_form(request, match, form)
         return self._commit(request, match, form)
@@ -282,10 +292,12 @@ class MatchEditView(MatchEditAccessMixin, View):
         )
 
     def _render_conflict(self, request, match, user_submission):
-        """409 page: current row vs the user's entry, with the form pre-filled from the latter."""
+        """409 page: current row vs the user's entry, with "Keep mine" and "Use theirs"."""
         current = Match.objects.select_related("reported_by").get(pk=match.pk)
         form = MatchResultForm(instance=current)
-        form.initial.update({**user_submission, "version": current.version})
+        # "Keep mine" re-posts the user's entry from hidden fields; the token stays the current
+        # version, never the one the entry was made against, so the save lines up.
+        form.initial.update({k: v for k, v in user_submission.items() if k != form.token_field})
         other_editor, other_timestamp = self._last_editor_info(current, request.user)
         # The clock of the press that lost the race goes along with "Keep mine" only.
         device_time = parse_device_time(request.POST.get("device_submitted_at"))
@@ -538,6 +550,49 @@ class MatchRefereePinView(_RefereeAssignmentView):
         if set_pinned(match, self.kwargs["mr_pk"], pinned, actor=request.user):
             messages.success(request, "Assignment pinned." if pinned else "Assignment unpinned.")
         return None
+
+
+class MatchTeamsView(MatchMixin, CapabilityRequiredMixin, View):
+    """POST: change the teams of a match still to play (the Teams card). Warnings render the
+    red "Change anyway" step, which posts the same picks back with ``confirm=1``."""
+
+    match_select_related = ("stage__league__tournament", "home_team", "away_team")
+    required_caps = Cap.SCHEDULE_EDIT
+
+    def capability_league(self):
+        return self.get_match().stage.league
+
+    def post(self, request, *args, **kwargs):
+        match = self.get_match()
+        form = MatchTeamsForm(request.POST, match=match)
+        if not form.is_valid():
+            messages.error(request, "Pick the teams from the lists on the match page.")
+            return redirect(self.edit_url(match))
+        home, away = form.cleaned_data["home_team"], form.cleaned_data["away_team"]
+        version = form.cleaned_data["version"]
+        try:
+            removed = change_teams(
+                match, home, away, version=version, confirmed=request.POST.get("confirm") == "1"
+            )
+        except TeamChangeNeedsConfirmation as exc:
+            context = self.get_context_data(
+                match=match, warnings=exc.warnings, home=home, away=away, version=version
+            )
+            return render(request, "soccer/match_teams_confirm.html", context)
+        except TeamChangeError as exc:
+            messages.error(request, str(exc))
+            return redirect(self.edit_url(match))
+        if removed is None:
+            messages.info(request, f"{match.code} already has these teams.")
+            return redirect(self.edit_url(match))
+        wait = " Publish it to tell the teams." if match.is_published else ""
+        messages.success(request, f"Teams of {match.code} changed.{wait}")
+        if removed:
+            names = ", ".join(str(row.referee) for row in removed)
+            messages.warning(
+                request, f"Unassigned {names}: a conflict of interest with the new team."
+            )
+        return redirect(self.edit_url(match))
 
 
 # The reopen service opens a ``durable`` transaction, which ATOMIC_REQUESTS would break.

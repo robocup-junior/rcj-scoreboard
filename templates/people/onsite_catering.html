@@ -1,0 +1,34 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load ui %}
+{# What the caterer needs (core.views.onsite.OnsiteCateringView): counts and notes of the accepted volunteers, never their names. Needs tabs, and counts, notes, stated and total while the tournament asks for dietary requirements. #}
+
+{% block tournament_content %}
+<h2 class="h4 mb-3">On site</h2>
+{% page_tabs tabs label="On site" %}
+{% if not tournament.asks_dietary %}
+<p class="small">This tournament does not ask for dietary requirements.</p>
+{% else %}
+<p class="small mb-2">{{ stated }} of {{ total }} accepted volunteers stated dietary requirements. For the caterer: no names.</p>
+{% card title="Dietary requirements" %}
+  {% if counts %}
+  <div class="table-wrap">
+    <table class="table table-sm align-middle stack mb-0">
+      <thead><tr><th scope="col">Requirement</th><th scope="col" class="text-end">People</th></tr></thead>
+      <tbody>
+        {% for label, count in counts %}
+        <tr><td class="stack-title">{{ label }}</td><td class="text-end" data-label="People">{{ count }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="small text-muted mb-0">Nobody picked one.</p>
+  {% endif %}
+{% endcard %}
+{% if notes %}
+{% card title="Other requirements" count=notes|length %}
+  <ul class="mb-0">{% for note in notes %}<li>{{ note }}</li>{% endfor %}</ul>
+{% endcard %}
+{% endif %}
+{% endif %}
+{% endblock %}

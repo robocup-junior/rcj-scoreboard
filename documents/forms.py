@@ -4,6 +4,7 @@ import json
 
 from django import forms
 
+from core.concurrency import ModelForm
 from core.forms import PICTURE_EXTENSIONS
 from core.forms.datetime import localize_datetime_fields
 from core.models import League, Team, tournament_tz
@@ -116,13 +117,14 @@ def name_taken(league, name, *, exclude_pk=None):
     return qs.exclude(pk=exclude_pk).exists() if exclude_pk else qs.exists()
 
 
-class _SettingsForm(forms.ModelForm):
+class _SettingsForm(ModelForm):
     """The settings a document and a template share: the same fields, labels, help texts, order
     and checks. ``blocks_json`` is the question tree: the visual builder
     (``static/js/document_builder.js``) fills it, or the host edits the raw JSON; either path is
     checked by ``validate_blocks_shape``. A subclass says how the unscored flag is stored
     (``_store_unscored``, ``_is_unscored``), its field ``ORDER`` and the deadline zone choices."""
 
+    token_extra_fields = ("blocks", "scoring", "rubric")
     ORDER = ()
 
     class Meta:
@@ -279,6 +281,11 @@ class DocumentForm(_SettingsForm):
             label = AOE_CHOICE[1] if zone == AOE_VALUE else zone
             self.fields["default_deadline"].help_text = f"Time zone: {label}."
 
+    def token_values(self, obj):
+        from documents.rubric import rubric_seed
+
+        return {**super().token_values(obj), "rubric": rubric_seed(obj.review_blocks.all())}
+
     def _store_unscored(self, unscored):
         scoring = dict(self.instance.scoring or {})
         scoring["unscored"] = unscored
@@ -304,7 +311,7 @@ class DocumentForm(_SettingsForm):
         return saved
 
 
-class TeamDocumentForm(forms.ModelForm):
+class TeamDocumentForm(ModelForm):
     """Single-row host edit of one team's document-submission access
     (the Teams tab of ``documents.hub``)."""
 

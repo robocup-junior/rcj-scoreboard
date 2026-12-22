@@ -72,6 +72,8 @@ class PickList(forms.CheckboxSelectMultiple):
     ``noun``         what the footer counts ("selected" by default; "teams selected").
     ``noun_one``     the same for one ("team selected"); blank: ``noun``.
     ``rows``         visible rows before the list scrolls (default 12).
+    ``always_search`` the search box however few rows (else from 5); the script also sets up an
+                     empty list then, for rows a page adds (``picklist.add``).
     ``popover``      a filter name ("Leagues"): the closed field is a filter-bar button
                      "Leagues: all" / "Leagues: SE, SL" / "Leagues: 3 selected". Without it the
                      field looks like a form control and shows the pick alone. Either way the
@@ -118,6 +120,7 @@ class PickList(forms.CheckboxSelectMultiple):
         label="",
         select_all=False,
         start_empty=False,
+        always_search=False,
     ):
         super().__init__(attrs, choices)
         self.start_empty = start_empty
@@ -138,6 +141,7 @@ class PickList(forms.CheckboxSelectMultiple):
         self.empty = empty or ("all" if popover else "None")
         self.submit = submit
         self.single = single
+        self.always_search = always_search
         self.label = label
         self.select_all = select_all and not single
 
@@ -275,6 +279,7 @@ class PickList(forms.CheckboxSelectMultiple):
         widget["single"] = self.single
         widget["label"] = self.label
         widget["select_all"] = self.select_all
+        widget["always_search"] = self.always_search
         # render_with_error_aria puts these on the widget; the field button carries them.
         widget["describedby"] = (attrs or {}).get("aria-describedby", "")
         return context
@@ -323,6 +328,7 @@ class RankedPicker(forms.SelectMultiple):
         super().__init__(attrs, choices)
         self.available_label = available_label
         self.picked_label = picked_label
+        self.hints = {}
 
     def value_from_datadict(self, data, files, name):
         prefix = f"{name}_"
@@ -346,7 +352,13 @@ class RankedPicker(forms.SelectMultiple):
                 continue
             key = str(getattr(option_value, "value", option_value))
             items.append(
-                {"value": key, "label": label, "id": f"{base_id}_{key}", "order": len(items)}
+                {
+                    "value": key,
+                    "label": label,
+                    "hint": self.hints.get(key, ""),
+                    "id": f"{base_id}_{key}",
+                    "order": len(items),
+                }
             )
         by_value = {item["value"]: item for item in items}
         selected = [by_value[v] for v in picked if v in by_value]

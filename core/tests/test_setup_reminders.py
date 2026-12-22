@@ -1,7 +1,6 @@
 """The Reminders step: one event category, then one place in the tree, saved one at a time (P-S13b')."""
 
 import datetime as dt
-import json
 
 import pytest
 from django.urls import reverse
@@ -12,6 +11,7 @@ from core.notifications import reminders
 from core.setup import setup_templates, wizard
 from core.setup.apply_template import apply_template
 from core.tests.factories import LeagueFactory, TeamFactory
+from core.tests.notification_settings_helpers import post_reminders
 from tests.helpers import picked
 
 pytestmark = pytest.mark.django_db
@@ -26,10 +26,6 @@ def started(tournament):
 
 def _api(t):
     return reverse("tournament:setup_reminders", kwargs={"slug": t.slug})
-
-
-def _post(client, t, **body):
-    return client.post(_api(t), json.dumps(body), content_type="application/json")
 
 
 def _get(client, t, **params):
@@ -101,7 +97,7 @@ def test_saving_a_league_writes_one_league_rule_and_says_what_it_did(host_client
     league = LeagueFactory(
         tournament=started, abbrev="SE", name="Soccer Entry", league_type="soccer"
     )
-    response = _post(
+    response = post_reminders(
         host_client,
         started,
         category="match",
@@ -122,9 +118,45 @@ def test_saving_a_league_writes_one_league_rule_and_says_what_it_did(host_client
     ] == [15, 10, 5]
 
 
+def test_an_old_tab_without_a_reminder_token_cannot_replace_the_current_rows(host_client, started):
+    rule = ReminderRule.objects.create(
+        tournament=started, category="match", reminders=reminders.as_entries([23])
+    )
+    payload = {"category": "match", "level": "everyone", "verb": "replace", "rows": [{"before": 7}]}
+    response = host_client.post(_api(started), payload, content_type="application/json")
+    assert response.status_code == 409 and response.json()["stale"]
+    rule.refresh_from_db()
+    assert [entry["before"] for entry in rule.reminders] == [23]
+
+
+def test_a_level_saved_by_someone_else_meanwhile_refuses_the_older_rows(host_client, started):
+    level = {"category": "match", "level": "everyone"}
+    mine = _get(host_client, started, **level)["token"]
+    theirs = post_reminders(host_client, started, **level, verb="replace", rows=[{"before": 30}])
+    assert theirs.json()["ok"]
+
+    response = post_reminders(
+        host_client, started, **level, verb="replace", rows=[{"before": 7}], token=mine
+    )
+
+    assert response.status_code == 409
+    assert response.json()["stale"] is True
+    rule = _rule(started, category="match", league=None, team=None, discipline="")
+    assert [e["before"] for e in rule.reminders] == [30]
+    again = post_reminders(
+        host_client,
+        started,
+        **level,
+        verb="replace",
+        rows=[{"before": 7}],
+        token=theirs.json()["token"],
+    )
+    assert again.json()["ok"]
+
+
 def test_a_discipline_and_the_tournament_save_on_their_own(host_client, started):
     LeagueFactory(tournament=started, league_type="soccer")
-    _post(
+    post_reminders(
         host_client,
         started,
         category="match",
@@ -135,7 +167,7 @@ def test_a_discipline_and_the_tournament_save_on_their_own(host_client, started)
     assert [
         e["before"] for e in _rule(started, category="match", discipline="soccer").reminders
     ] == [30]
-    _post(
+    post_reminders(
         host_client,
         started,
         category="lunch",
@@ -154,7 +186,7 @@ def test_the_team_level_writes_a_team_rule_that_wins_and_matches_the_team_page(
 ):
     league = LeagueFactory(tournament=started, league_type="soccer")
     team = TeamFactory(league=league, name="RoboRats")
-    body = _post(
+    body = post_reminders(
         host_client,
         started,
         category="match",
@@ -180,7 +212,7 @@ def test_the_team_level_writes_a_team_rule_that_wins_and_matches_the_team_page(
 def test_add_and_remove_verbs_and_the_preview_writes_nothing(host_client, started):
     league = LeagueFactory(tournament=started, league_type="soccer")
     level = f"l:teams:{league.pk}"
-    preview = _post(
+    preview = post_reminders(
         host_client,
         started,
         category="match",
@@ -190,31 +222,35 @@ def test_add_and_remove_verbs_and_the_preview_writes_nothing(host_client, starte
         preview=True,
     )
     assert preview.json()["bullets"] and not _rule(started, category="match", league=league)
-    _post(host_client, started, category="match", level=level, verb="add", rows=[{"before": 2}])
+    post_reminders(
+        host_client, started, category="match", level=level, verb="add", rows=[{"before": 2}]
+    )
     assert [e["before"] for e in _rule(started, category="match", league=league).reminders] == [
         15,
         10,
         5,
         2,
     ]
-    _post(host_client, started, category="match", level=level, verb="remove", rows=[])
+    post_reminders(host_client, started, category="match", level=level, verb="remove", rows=[])
     assert _rule(started, category="match", league=league).reminders == []
 
 
 def test_bad_input_is_refused_with_nothing_written(host_client, started):
     before = ReminderRule.objects.count()
+    token = _get(host_client, started, category="match", level="everyone")["token"]
     for body in (
         {"category": "nope", "level": "everyone", "rows": [{"before": 5}]},
         {"category": "match", "level": "t:99999", "rows": [{"before": 5}]},
         {"category": "match", "level": "everyone", "rows": [{"before": 0}]},
         {"category": "match", "level": "everyone", "verb": "replace", "rows": []},
     ):
-        assert _post(host_client, started, **body).status_code == 400, body
+        response = post_reminders(host_client, started, **body, token=token)
+        assert response.status_code == 400, body
     assert ReminderRule.objects.count() == before
 
 
 def test_back_to_the_suggested_reminders_calls_restore_suggested(host_client, started):
-    _post(
+    post_reminders(
         host_client,
         started,
         category="match",

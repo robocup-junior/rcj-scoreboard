@@ -6,8 +6,10 @@ from django import forms
 from django.urls import reverse
 
 from core import audience as aud
+from core.concurrency import ModelForm
 from core.forms.audience import AudienceField
 from core.mail.models import MailTemplate
+from core.mail.texts import DEFAULTS
 from core.models import Team
 from core.richtext import sanitize_host_html
 from core.web.widgets import PickList, team_league_group
@@ -23,6 +25,7 @@ class MailDirectory(aud.Directory):
         self.allowed = set(scope.get("leagues") or [])
         self.see_referees = bool(scope.get("referees"))
         self.see_people = bool(scope.get("people"))
+        self.see_volunteers = bool(scope.get("volunteers"))
 
     @cached_property
     def by_discipline(self):
@@ -49,11 +52,11 @@ class MailDirectory(aud.Directory):
 
     @cached_property
     def volunteers(self):
-        return super().volunteers if self.see_people else {}
+        return super().volunteers if self.see_volunteers else {}
 
     @cached_property
     def volunteer_leagues(self):
-        if not self.see_people:
+        if not self.see_volunteers:
             return {}
         return {v: ls for v, ls in super().volunteer_leagues.items() if v in self.volunteers}
 
@@ -81,9 +84,12 @@ class MailComposeForm(forms.Form):
     audience = AudienceField(required=False, label="Who gets it")
     mentors_only = forms.BooleanField(required=False, label="Send to mentors only")
     #: Set when the text came from a saved text (the document reminder): the sent rows then
-    #: carry that mail type, and the Documents hub derives "sent" from them.
+    #: carry that mail type, and the Documents hub derives "sent" from them. Only the purposes
+    #: composed by hand: the volunteer texts are sent by the application flow.
     purpose = forms.ChoiceField(
-        required=False, choices=MailTemplate.Purpose.choices, widget=forms.HiddenInput
+        required=False,
+        choices=[(purpose, purpose.label) for purpose in DEFAULTS],
+        widget=forms.HiddenInput,
     )
     subject = forms.CharField(max_length=255)
     html_body = forms.CharField(
@@ -142,7 +148,7 @@ class MailComposeForm(forms.Form):
             self.initial["teams"] = list(self.fields["teams"].queryset.values_list("pk", flat=True))
 
 
-class MailTemplateForm(forms.ModelForm):
+class MailTemplateForm(ModelForm):
     """Create/edit a tournament-scoped (non-system) MailTemplate.
     ``tournament``/``is_system`` are set by the view, not exposed here —
     system templates are never editable through this form (see

@@ -2,6 +2,7 @@
 
 import datetime
 import json
+import zoneinfo
 
 import pytest
 from django.urls import reverse
@@ -52,6 +53,8 @@ def get(client, tournament, items):
 
 
 def post(client, tournament, **body):
+    if "reminder_token" not in body and not body.get("preview"):
+        body["reminder_token"] = get(client, tournament, body["items"])["reminder_token"]
     return client.post(url(tournament), json.dumps(body), content_type="application/json")
 
 
@@ -71,14 +74,15 @@ def test_the_levels_a_selection_touches_with_what_is_in_effect(host_client, tour
 
 
 def test_replace_at_the_items_level_writes_item_rules(host_client, tournament, world):
-    response = post(
-        host_client,
-        tournament,
-        items=keys(world),
-        level={"type": "items"},
-        verb="replace",
-        rows=[20, 2],
-    )
+    old = get(host_client, tournament, keys(world))["reminder_token"]
+    body = {
+        "items": keys(world),
+        "level": {"type": "items"},
+        "verb": "replace",
+        "reminder_token": old,
+    }
+    response = post(host_client, tournament, **body, rows=[20, 2])
+    assert post(host_client, tournament, **body, rows=[8]).status_code == 409
     assert response.status_code == 200 and response.json()["written"] == 3
     rule = ReminderRule.objects.get(tournament=tournament, item_key=f"event:{world['lunch'].pk}")
     assert [e["before"] for e in rule.reminders] == [20, 2]
@@ -220,6 +224,9 @@ def test_a_committee_cannot_set_the_tournament_level(client_for, tournament, wor
 
 def test_an_at_row_saves_on_every_level_and_the_bullets_name_it(host_client, tournament, world):
     sel = keys(world)[:2]
+    at = datetime.datetime.combine(
+        tournament.start_date, datetime.time(7, 30), zoneinfo.ZoneInfo(tournament.timezone)
+    )
     for level in ({"type": "items"}, {"type": "league", "league": world["league"].pk}):
         preview = post(
             host_client,
@@ -230,7 +237,7 @@ def test_an_at_row_saves_on_every_level_and_the_bullets_name_it(host_client, tou
             rows=[15, {"at": f"{tournament.start_date.isoformat()}T07:30"}],
             preview=True,
         ).json()
-        assert any("a reminder at " in b and "07:30" in b for b in preview["bullets"])
+        assert any(f"a reminder at {at:%a %H:%M %Z}" in b for b in preview["bullets"])
         saved = post(
             host_client,
             tournament,

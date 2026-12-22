@@ -43,7 +43,7 @@ def payload(tournament, **extra):
             "kind": "interview",
             "starts_at": local(tournament, 10),
             "ends_at": local(tournament, 10, 15),
-            "new_room": "Room B",
+            "tables": [room(tournament, "Room B").pk],
             "field": "",
             "staff": "",
             "status": "scheduled",
@@ -195,7 +195,7 @@ def test_a_table_event_holds_its_table(host_client, tournament, team):
     table = FieldFactory(tournament=tournament)
     host_client.post(
         url("team_event_create", tournament),
-        as_add_events(payload(tournament, teams=[team.pk], tables=[table.pk], new_room="")),
+        as_add_events(payload(tournament, teams=[team.pk], tables=[table.pk])),
     )
     saved = TeamEvent.objects.get()
     assert list(saved.fields.all()) == [table] and saved.place_label == table.name
@@ -570,3 +570,20 @@ def test_a_cancelled_item_stays_in_the_calendar_data_faded_and_not_draggable(
     (item,) = [e for e in data["events"] if e["id"] == event.pk]
     assert item["cancelled"] is True and item["edit"] is False and item["held"] == []
     assert item["url"]  # double-click still opens the edit page
+
+
+def test_stale_item_edit_keeps_the_original_token_and_draft(host_client, tournament, league):
+    item = event(tournament, leagues=[league])
+    edit = url("team_event_edit", tournament, pk=item.pk)
+    token = host_client.get(edit).context["form"]["token"].value()
+    item.staff = "New instructions"
+    item.save()
+
+    draft = as_edit_event(payload(tournament, name="Panel", leagues=[league.pk]))
+    refused = host_client.post(edit, {**draft, "token": token})
+
+    assert refused.status_code == 409
+    assert refused.context["form"]["token"].value() == token
+    assert refused.context["form"]["name"].value() == "Panel"
+    item.refresh_from_db()
+    assert item.staff == "New instructions" and item.name == "Interview"

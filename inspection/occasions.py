@@ -190,6 +190,15 @@ class OccasionKind:
     def is_open(self, obj) -> bool:
         return obj.status in self.open_statuses
 
+    def open_keys(self, keys) -> set[str]:
+        """Those of ``keys`` whose row can still be played (and so inspected for), in one
+        query."""
+        pks = {pk for pk in map(self.pk, keys) if pk is not None}
+        if not pks:
+            return set()
+        found = self.queryset().filter(pk__in=pks, status__in=self.open_statuses)
+        return {f"{self.prefix}{pk}" for pk in found.values_list("pk", flat=True)}
+
     # --- the gate --------------------------------------------------------------------------
 
     def clearances(self, objs, *, today=None, profile=None, points=None) -> dict:

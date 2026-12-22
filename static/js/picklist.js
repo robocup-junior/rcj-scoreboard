@@ -9,8 +9,8 @@
 // Single mode (radio rows): the browser keeps one pick; the arrow keys move it. The radio with
 // value "" is the "none" row: it does not count, and Clear picks it (no Clear without one).
 //
-// It adds: a search box (only from 5 rows, the "none" row not counted), "n of m" in each
-// heading, the footer "n selected - Clear", and it never moves a row. Group tick, per container
+// It adds: a search box (from 5 rows, the "none" row not counted, or always with data-search),
+// "n of m" in each heading, the footer "n selected - Clear", and it never moves a row. Group tick, per container
 // (data-group):
 //   all    ticks every row of the group that the search leaves shown (heading tick = filter "all SE teams")
 //   value  the heading checkbox is itself a value (it carries a name); rows below a ticked
@@ -39,11 +39,15 @@
 // rows a page added to the list.
 //
 // Events (bubbling from the container):
+//   picklist:search  after the search input has filtered the rows
 //   picklist:change  detail {root, name, values, count}   once after any tick, group tick, Clear, set()
 //   The native "change" still fires for a tick the user makes on a row, but a group tick and
 //   Clear set their rows silently and fire picklist:change once: listen to that on grouped lists.
 //   (Clear on a single list picks its none row with a native "change", like any pick.)
-// API: container.picklist = {values(), set(array), clear(), refresh()}; window.RCJPickList.init(root)
+// API: container.picklist = {values(), set(array), clear(), refresh(), query(), add(value, label,
+// heading)}: query() is the search text; add() puts a new row (under the group called heading,
+// made when missing; none: at the top), ticks it, clears the search and fires picklist:change.
+// window.RCJPickList.init(root)
 // sets up lists added later (init is idempotent), RCJPickList.initAll() scans the document.
 (function () {
   "use strict";
@@ -66,7 +70,9 @@
     var nounOne = root.getAttribute("data-noun-one") || noun;
     var rows = Array.prototype.slice.call(root.querySelectorAll("[data-pl-row]")).filter(boxOf);
     var groups = Array.prototype.slice.call(root.querySelectorAll("[data-pl-group]"));
-    if (!rows.length) return null;
+    // A list that always searches (data-search) is set up empty too: rows may be added to it.
+    var alwaysSearch = root.hasAttribute("data-search");
+    if (!rows.length && !alwaysSearch) return null;
     var noneBox = root.querySelector('[data-pl-row] input[type="radio"][value=""]');
     var single = !!root.querySelector('[data-pl-row] input[type="radio"]');
 
@@ -76,7 +82,7 @@
     var anchor = table ? table.closest(".table-wrap") || table : root;
     var search = null;
     var all = null; // the "Select all" tick: a multi list with data-select-all
-    var wantSearch = rows.filter(function (r) { return boxOf(r).value !== ""; }).length >= SEARCH_FROM;
+    var wantSearch = alwaysSearch || rows.filter(function (r) { return boxOf(r).value !== ""; }).length >= SEARCH_FROM;
     if (wantSearch || (root.hasAttribute("data-select-all") && !single)) {
       var tools = document.createElement("div");
       tools.className = "pl-tools";
@@ -145,15 +151,16 @@
       // Rows a page added since (a new template in Mail) are searched and counted too.
       rows = Array.prototype.slice.call(root.querySelectorAll("[data-pl-row]")).filter(boxOf);
       groups = Array.prototype.slice.call(root.querySelectorAll("[data-pl-group]"));
-      var query = search ? search.value.trim().toLowerCase() : "";
+      // Runs of spaces count as one, on both sides ("Room  B" is found by "Room B").
+      var query = search ? search.value.trim().replace(/\s+/g, " ").toLowerCase() : "";
       rows.forEach(function (r) {
-        var text = (r.textContent || "").toLowerCase();
+        var text = (r.textContent || "").replace(/\s+/g, " ").toLowerCase();
         r.hidden = query !== "" && text.indexOf(query) === -1;
       });
       // A group whose rows are all hidden is hidden, headings included. Deepest first.
       groups.slice().reverse().forEach(function (g) {
         var mine = rowsOf(g);
-        var headText = ((g.querySelector(":scope > [data-pl-head] .pl-title") || {}).textContent || "").toLowerCase();
+        var headText = ((g.querySelector(":scope > [data-pl-head] .pl-title") || {}).textContent || "").replace(/\s+/g, " ").toLowerCase();
         var headHit = query !== "" && headText.indexOf(query) !== -1;
         if (headHit) mine.forEach(function (r) { r.hidden = false; });
         g.hidden = query !== "" && !mine.some(isShown);
@@ -199,7 +206,7 @@
       var total = rows.filter(function (r) { return isPick(boxOf(r)); }).length;
       var hiddenTicked = rows.filter(function (r) { return r.hidden && isPick(boxOf(r)); }).length;
       count.textContent = total + " " + (total === 1 ? nounOne : noun) + (hiddenTicked ? " · " + hiddenTicked + " hidden by the search" : "");
-      if (clear) clear.disabled = values().length === 0 && total === 0;
+      if (clear) clear.disabled = !root.querySelector('input:checked:not(:disabled):not([value=""])');
       if (all) {
         // Like a group tick in mode "all": the rows the search leaves shown.
         var shownRows = rows.filter(isShown);
@@ -242,12 +249,15 @@
       });
     }
     if (search) {
-      search.addEventListener("input", refresh);
+      search.addEventListener("input", function () {
+        refresh();
+        root.dispatchEvent(new CustomEvent("picklist:search", { bubbles: true }));
+      });
       search.addEventListener("keydown", function (e) {
         if (e.key === "Enter") e.preventDefault();
         if (e.key !== "ArrowDown") return;
         // Into the list: the shown pick, else the first shown row.
-        var shown = rows.filter(isShown);
+        var shown = rows.filter(function (r) { return isShown(r) && !boxOf(r).disabled; });
         var to = shown.filter(function (r) { return isPick(boxOf(r)); })[0] || shown[0];
         if (to) { e.preventDefault(); boxOf(to).focus(); }
       });
@@ -256,14 +266,18 @@
     function noneIfEmpty() {
       if (noneBox && !values().length) noneBox.checked = true;
     }
+    // A locked tick (e.g. a league already in use) must survive Clear.
+    function clearSelection() {
+      root.querySelectorAll(BOX).forEach(function (b) {
+        if (b.disabled || (b.hasAttribute("data-pl-tick") && !b.name)) return;
+        b.checked = false;
+      });
+      noneIfEmpty();
+    }
     if (clear) {
       clear.addEventListener("click", function () {
         var had = values().length > 0;
-        root.querySelectorAll(BOX).forEach(function (b) {
-          if (b.hasAttribute("data-pl-tick") && !b.name) return;
-          b.checked = false;
-        });
-        noneIfEmpty();
+        clearSelection();
         if (single && noneBox && had) {
           // Clearing a single list is picking its none row: a native "change" like any pick, for
           // scripts that listen to that (the handler above refreshes and announces).
@@ -275,12 +289,84 @@
       });
     }
 
+    function groupCalled(heading) {
+      var scroll = root.querySelector("[data-pl-scroll]") || root;
+      if (!heading) return scroll;
+      var found = groups.filter(function (g) {
+        var title = g.querySelector(":scope > [data-pl-head] .pl-title");
+        return title && title.textContent.trim() === heading;
+      })[0];
+      if (found) return found;
+      // A new top-level group, as the widget draws one (multi, mode "all"), listed first.
+      var group = document.createElement("div");
+      group.className = "pl-group";
+      group.setAttribute("data-pl-group", "");
+      group.setAttribute("data-depth", "0");
+      group.style.setProperty("--pl-depth", "0");
+      var head = document.createElement("div");
+      head.className = "pl-head";
+      head.setAttribute("data-pl-head", "");
+      var id = (root.id || "pl") + "_g" + groups.length + "_new";
+      var title = document.createElement(single ? "span" : "label");
+      title.className = "pl-title";
+      title.textContent = heading;
+      if (!single) {
+        var tick = document.createElement("input");
+        tick.type = "checkbox";
+        tick.className = "form-check-input";
+        tick.id = id;
+        tick.setAttribute("data-pl-tick", "");
+        tick.setAttribute("aria-label", "Every row of " + heading);
+        head.appendChild(tick);
+        title.htmlFor = id;
+      }
+      head.appendChild(title);
+      var n = document.createElement("span");
+      n.className = "pl-n";
+      n.setAttribute("data-pl-n", "");
+      head.appendChild(n);
+      group.appendChild(head);
+      scroll.insertBefore(group, scroll.firstChild);
+      return group;
+    }
+
+    function add(value, label, heading) {
+      value = String(value);
+      var box = Array.prototype.slice.call(root.querySelectorAll(NAMED)).filter(function (b) { return b.value === value; })[0];
+      if (!box) {
+        var holder = groupCalled(heading);
+        var row = document.createElement("div");
+        row.className = "form-check pl-row";
+        row.setAttribute("data-pl-row", "");
+        box = document.createElement("input");
+        box.type = single ? "radio" : "checkbox";
+        box.className = "form-check-input";
+        box.name = root.getAttribute("data-name") || "";
+        box.value = value;
+        box.id = (root.id || "pl") + "_" + value;
+        var text = document.createElement("label");
+        text.className = "form-check-label";
+        text.htmlFor = box.id;
+        text.textContent = label;
+        row.appendChild(box);
+        row.appendChild(text);
+        var head = holder.querySelector(":scope > [data-pl-head]");
+        holder.insertBefore(row, head ? head.nextSibling : holder.firstChild);
+      }
+      box.checked = true;
+      if (search) search.value = "";
+      refresh();
+      announce();
+      return box;
+    }
+
     var api = {
       values: values,
       refresh: refresh,
+      add: add,
+      query: function () { return search ? search.value.trim() : ""; },
       clear: function () {
-        root.querySelectorAll(BOX).forEach(function (b) { b.checked = false; });
-        noneIfEmpty();
+        clearSelection();
         refresh();
         announce();
       },

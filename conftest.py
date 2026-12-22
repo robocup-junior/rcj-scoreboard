@@ -6,10 +6,12 @@ import re
 import pytest
 
 # Fails tests whose bulk writes to audited models go unlogged; see the module docstring.
+# impact_plugin adds --impact / --impact-record (run only the affected tests, tests/impact.py).
 pytest_plugins = [
     "tests.audit_guard",
     "inspection.tests.fixtures",
     "interviews.tests.fixtures",
+    "tests.impact_plugin",
 ]
 
 
@@ -59,6 +61,14 @@ def _forget_served_address():
     from core import site_address
 
     site_address.forget()
+
+
+@pytest.fixture(autouse=True)
+def _mail_sending_on(request, monkeypatch):
+    """The outbox sends: a site admin switched sending on in the site settings, as on a live
+    site. Tests of the switch itself are marked ``sending_switch`` and read the real setting."""
+    if request.node.get_closest_marker("sending_switch") is None:
+        monkeypatch.setattr("core.sending_switch.sends_mail", lambda: True)
 
 
 @pytest.fixture(autouse=True)
@@ -125,6 +135,14 @@ def admin_user(db):
 def admin_client(client, admin_user):
     client.force_login(admin_user)
     return client
+
+
+@pytest.fixture
+def archive_deletes_data(db):
+    """Archiving deletes personal data: a site admin switched it on in the site settings."""
+    from core.models import SiteSettings
+
+    SiteSettings(archive_deletes_data=True).save()
 
 
 @pytest.fixture

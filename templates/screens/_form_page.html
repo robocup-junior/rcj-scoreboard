@@ -1,0 +1,29 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static %}
+{% comment %}
+  The page of the Displays forms (display, TV, TV group), laid out as the tournament Settings page
+  is: cards of at most 760 px (tournament_settings.css, `.settings-cards`), the Save bar sticky at
+  the bottom (_page_actions.html; no Save once the tournament is archived). The children fill
+  `form_cards` (the cards of the form) and may add `form_aside` (a card beside the form, as the
+  display form's preview), `form_layout` and `form_scripts`. Context from
+  core.web.crud.FormPageMixin: form, form_title, submit_label, cancel_url, page_crumb.
+{% endcomment %}
+
+{% block page_title %}{{ form_title }} · {% endblock %}
+{% block tournament_heading %}{{ form_title }}{% endblock %}
+{% block topbar_crumbs_extra %}{% if page_crumb %}<span class="sep">/</span><span class="cur">{{ page_crumb }}</span>{% endif %}{% endblock %}
+
+{% block tournament_content %}
+<link rel="stylesheet" href="{% static 'css/tournament_settings.css' %}">
+<div class="screen-form{% block form_layout %}{% endblock %}">
+  <form method="post" id="screen-form" novalidate>
+    {% csrf_token %}{{ form.token }}
+    {% include "_error_summary.html" %}
+    <div class="settings-cards">{% block form_cards %}{% endblock %}</div>
+  </form>
+  {% block form_aside %}{% endblock %}
+</div>
+{% block form_scripts %}{% endblock %}
+{% endblock %}
+
+{% block page_actions %}{% if tournament.is_archived %}{% include "_page_actions.html" with back_url=cancel_url %}{% else %}{% include "_page_actions.html" with back_url=cancel_url primary_label=submit_label form_id="screen-form" %}{% endif %}{% endblock %}

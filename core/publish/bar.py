@@ -238,14 +238,14 @@ def build(tournament, editable_league_ids, *, events_ok=False, host=False, now=N
     if stamps:
         bar.newest = max(stamps)
         local = bar.newest.astimezone(tz)
-        bar.newest_text = f"newest came in {ago(now - bar.newest)} ({local:%a %H:%M})"
+        bar.newest_text = f"newest came in {ago(now - bar.newest)} ({local:%a %H:%M %Z})"
     bar.urgent = most_urgent([w for w in waiting if w.on_calendar], now)
     query = {"review": 1}
     if bar.urgent is not None:
         query["focus"] = bar.urgent.key
         start = bar.urgent.start
         if start is not None:
-            bar.urgent_when = f"{start.astimezone(tz):%a %H:%M}"
+            bar.urgent_when = f"{start.astimezone(tz):%a %H:%M %Z}"
             if now <= start <= now + dt.timedelta(minutes=short_notice_minutes(tournament)):
                 bar.urgent_minutes = int((start - now).total_seconds() // 60)
     calendar = reverse("tournament:calendar", kwargs={"slug": tournament.slug})

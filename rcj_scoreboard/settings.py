@@ -1,6 +1,7 @@
 """Django settings, env-driven via django-environ (see `.env.example`)."""
 
 import datetime
+import json
 from pathlib import Path
 
 import environ
@@ -154,6 +155,7 @@ LOGOUT_REDIRECT_URL = "accounts:login"
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="noreply@rcj-scoreboard.local")
 
 TIME_ZONE = "UTC"
+FORMAT_MODULE_PATH = "rcj_scoreboard.formats"
 
 # Fixture loads save with raw=True; don't audit them (the scope hook would walk FKs
 # that may not be loaded yet).
@@ -236,10 +238,16 @@ EMAIL_TIMEOUT = env.int("EMAIL_TIMEOUT", default=10)
 # reported for a resend. Keep MAIL_BATCH_SECONDS + EMAIL_TIMEOUT below the
 # gunicorn worker timeout (120 s in scripts/start-web.sh).
 MAIL_BATCH_SECONDS = env.int("MAIL_BATCH_SECONDS", default=90)
+# The mailboxes `manage.py fetch_enquiry_mail` reads for enquiries (#690), as JSON keyed by
+# address: {"help@example.org": {"tournament_ids": [42], "host": "imap.example.org",
+# "user": "help@example.org", "password": "...", "port": 993, "folder": "INBOX"}}.
+# Only the listed tournament IDs may use the mailbox. See docs/deploy.md.
+ENQUIRY_MAILBOXES = json.loads(env("ENQUIRY_MAILBOXES", default="") or "{}")
 
 # Notifications (#184): reminders and change notices for teams and referees. They go out from
 # a database outbox that `manage.py send_due_notifications` drains, one idempotent pass per
-# call. Who calls it (a loop container, host cron, a task queue) is deployment's choice.
+# call. The stack's `scheduler` service calls it every minute (scripts/run-scheduler.sh); it
+# sends only while a site admin has switched sending on (SiteSettings.mail_sending_enabled).
 # Links in these mails cannot come from a request, so notifications stay off without this.
 PUBLIC_BASE_URL = env("PUBLIC_BASE_URL", default="").rstrip("/")
 # Test mode (the default): nothing is delivered. Outgoing mail is marked sent with the reason

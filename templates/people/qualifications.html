@@ -1,0 +1,55 @@
+{% extends "people/_roles_base.html" %}
+{% comment %} The tournament's qualifications (core.views.qualifications.QualificationsView). {% endcomment %}
+
+{% block page_title %}Qualifications · Roles · {% endblock %}
+
+{% block roles_tab %}
+<p class="text-muted">
+  What a role can ask of the people given it: set a role's minimums on the role's form (Modify or Edit) on the
+  <a href="{% url 'tournament:roles' slug=tournament.slug %}">Roles</a> tab. Giving a role to someone
+  who falls short only shows a warning: people often gain a qualification later, and whoever
+  gives the role decides. Each person's values are on their page. Age and English are built in:
+  they are the person's own age and English fields.
+</p>
+<div class="table-wrap">
+  <table class="table table-sm align-middle">
+    <thead>
+      <tr>
+        <th scope="col">Name</th>
+        <th scope="col">Kind</th>
+        <th scope="col">Levels</th>
+        <th scope="col">Position</th>
+        <th scope="col">People with a value</th>
+        <th scope="col">Roles asking for it</th>
+        <th scope="col" class="text-end">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for qualification in qualifications %}
+      <tr>
+        <td>{{ qualification.name }}{% if qualification.builtin %} <span class="pill ok">built-in</span>{% endif %}</td>
+        <td>{{ qualification.get_kind_display }}</td>
+        <td>{{ qualification.levels|join:", "|default:"—" }}</td>
+        <td>{{ qualification.position }}</td>
+        <td>{% if qualification.builtin %}<span class="text-muted">—</span>{% else %}{{ qualification.people }}{% endif %}</td>
+        <td>{{ qualification.roles }}</td>
+        <td class="text-end stack-actions" data-label="">
+          {% if not qualification.builtin %}
+          <span class="row-actions">
+            <a class="btn btn-sm btn-outline-secondary"
+               href="{% url 'tournament:qualification_edit' slug=tournament.slug pk=qualification.pk %}">Edit</a>
+            <a class="btn btn-sm btn-outline-danger"
+               href="{% url 'tournament:qualification_delete' slug=tournament.slug pk=qualification.pk %}">Delete</a>
+          </span>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<div class="mt-2">
+  <a class="btn btn-primary btn-sm"
+     href="{% url 'tournament:qualification_create' slug=tournament.slug %}">New qualification</a>
+</div>
+{% endblock %}

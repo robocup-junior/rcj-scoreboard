@@ -76,6 +76,7 @@
           <span data-occasion="{{ occasion.key }}">{{ occasion.label }}</span>
           <a class="btn btn-sm {% if forloop.first %}btn-primary{% else %}btn-outline-primary{% endif %}" aria-label="{{ s.occasion_action }}: {{ occasion.label }}" href="{{ s.occasion_url }}&amp;occasion={{ occasion.key|urlencode }}">{{ s.occasion_action }}</a>
         {% endfor %}
+        <span class="muted small">All times in {{ tournament.timezone }}.</span>
       </div>
     {% endif %}
 
@@ -118,6 +119,7 @@
   {% endcard %}
 {% endfor %}
 </div>
+<script src="{% static 'js/camera.js' %}" defer></script>
 {% for src in scripts %}<script src="{% static src %}" defer></script>{% endfor %}
 <script src="{% static 'js/inspection_form.js' %}" defer></script>
 {% endblock %}

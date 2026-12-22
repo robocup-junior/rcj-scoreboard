@@ -1,5 +1,8 @@
+from html.parser import HTMLParser
+
 import pytest
 from django.contrib import admin
+from django.forms.models import model_to_dict
 from django.test import RequestFactory
 from django.urls import reverse
 from django.utils import timezone
@@ -12,8 +15,11 @@ from core.tests.factories import (
     TournamentMembershipFactory,
     UserFactory,
 )
+from rescue.tests.factories import RescueRunFactory
+from soccer.admin import _posted_stage_tournament
 from soccer.models import (
     Match,
+    MatchReferee,
     RefereeTeamConflict,
 )
 from soccer.tests import factories
@@ -25,6 +31,49 @@ pytestmark = pytest.mark.django_db
 
 def _schedule_template():
     return TournamentFactory().schedule_template  # created by a post_save signal
+
+
+class _PostedForm(HTMLParser):
+    """What a browser posts for the form ``form_id`` of ``html`` when nothing is touched."""
+
+    def __init__(self, html, form_id):
+        super().__init__()
+        self.form_id, self.inside, self.select, self.textarea = form_id, False, None, None
+        self.data = {}
+        self.feed(html)
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "form":
+            self.inside = attrs.get("id") == self.form_id
+        elif not self.inside:
+            return
+        elif tag == "input" and attrs.get("name"):
+            kind = attrs.get("type")
+            if kind in ("checkbox", "radio"):
+                if "checked" in attrs:
+                    self.data[attrs["name"]] = attrs.get("value") or "on"
+            elif kind != "submit":
+                self.data[attrs["name"]] = attrs.get("value") or ""
+        elif tag == "select":
+            self.select = attrs["name"]
+        elif tag == "option" and self.select and "selected" in attrs:
+            self.data[self.select] = attrs.get("value") or ""
+        elif tag == "textarea":
+            self.textarea = attrs["name"]
+            self.data[self.textarea] = ""
+
+    def handle_data(self, data):
+        if self.textarea:
+            self.data[self.textarea] += data.removeprefix("\n")
+
+    def handle_endtag(self, tag):
+        if tag == "form":
+            self.inside = False
+        elif tag == "select":
+            self.select = None
+        elif tag == "textarea":
+            self.textarea = None
 
 
 @pytest.mark.parametrize(
@@ -167,6 +216,45 @@ def test_save_model_rechecks_host_only_field(field, who, change, kept):
     assert getattr(obj, field) == ("private note" if kept else "")
 
 
+def test_a_match_admin_save_needs_the_tick(admin_client):
+    match = factories.MatchFactory(visibility="internal")
+    url = reverse("admin:soccer_match_change", args=[match.pk])
+    data = _PostedForm(admin_client.get(url).content.decode(), "match_form").data
+    data["visibility"] = "published"
+
+    refused = admin_client.post(url, data)
+    assert refused.status_code == 200
+    assert "data-unchecked-banner" in refused.content.decode()
+    assert refused.context["adminform"].form.errors["understood"]
+    match.refresh_from_db()
+    assert match.visibility == "internal"
+
+    assert admin_client.post(url, {**data, "understood": "on"}).status_code == 302
+    match.refresh_from_db()
+    assert match.visibility == "published"
+
+
+@pytest.mark.parametrize(
+    ("model", "factory"),
+    [(Match, factories.MatchFactory), (MatchReferee, factories.MatchRefereeFactory)],
+)
+def test_an_admin_delete_needs_the_tick_and_there_is_no_bulk_delete(admin_client, model, factory):
+    obj = factory()
+    url = reverse(f"admin:soccer_{model._meta.model_name}_delete", args=[obj.pk])
+    refused = admin_client.post(url, {"post": "yes"})
+    page = refused.content.decode()
+    assert refused.status_code == 200
+    assert "data-unchecked-banner" in page and "Tick the box to delete." in page
+    assert model.objects.filter(pk=obj.pk).exists()
+
+    assert admin_client.post(url, {"post": "yes", "understood": "on"}).status_code == 302
+    assert not model.objects.filter(pk=obj.pk).exists()
+
+    request = RequestFactory().get("/")
+    request.user = UserFactory(is_superuser=True, is_staff=True)
+    assert "delete_selected" not in admin.site._registry[model].get_actions(request)
+
+
 def test_conflict_changelist_does_not_expose_reason(admin_client):
     factories.RefereeTeamConflictFactory(reason="long sensitive note")
     response = admin_client.get(reverse("admin:soccer_refereeteamconflict_changelist"))
@@ -203,3 +291,41 @@ def test_conflict_admin_add_uses_single_picklists_and_saves(admin_client):
     assert response.status_code == 302
     conflict = RefereeTeamConflict.objects.get()
     assert (conflict.referee, conflict.team) == (ref, team)
+
+
+# The admin locks the tournament of the posted stage (the race itself is in
+# test_match_admin_rename_pg). It reads the id as the form's stage field does: "²" passes
+# str.isdigit() but is no integer, and spaces around the id are accepted.
+@pytest.mark.parametrize(
+    ("spelling", "locks"), [("²", False), (" {} ", True), ("{}", True), ("", False)]
+)
+def test_match_admin_reads_the_posted_stage_id_as_the_form_does(rf, stage, spelling, locks):
+    request = rf.post("/", {"stage": spelling.format(stage.pk)})
+    expected = stage.league.tournament_id if locks else None
+    assert _posted_stage_tournament(request) == expected
+
+
+def test_match_admin_add_reports_a_taken_code_on_the_sequence(admin_client):
+    tournament = TournamentFactory()
+    rescue = LeagueFactory(tournament=tournament, abbrev="IR", league_type="rescue")
+    RescueRunFactory(
+        stage=StageFactory(league=rescue, league_app="rescue", stage_type="line", order=1)
+    )
+    rescue.abbrev = "RX"  # renamed in the admin: its run keeps the code it was printed with
+    rescue.save()
+    stage = StageFactory(league=LeagueFactory(tournament=tournament, abbrev="IR"), order=1)
+    url = reverse("admin:soccer_match_add")
+    page = admin_client.get(url).context
+    fields = list(page["adminform"].form.fields)
+    prefix = page["inline_admin_formsets"][0].formset.prefix
+    built = factories.MatchFactory.build(stage=stage, sequence=1)
+    data = {k: v for k, v in model_to_dict(built, fields=fields).items() if v is not None}
+    data.update({f"{prefix}-TOTAL_FORMS": "0", f"{prefix}-INITIAL_FORMS": "0", "_save": "Save"})
+
+    response = admin_client.post(url, data)
+
+    assert response.status_code == 200
+    assert response.context["adminform"].form.errors["sequence"] == [
+        "Match code 'IR#1:01' is held by a Rescue run of this tournament."
+    ]
+    assert not Match.objects.filter(stage=stage).exists()

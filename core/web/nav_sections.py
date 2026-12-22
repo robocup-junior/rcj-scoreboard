@@ -35,6 +35,7 @@ _CABINET = Section("cabinet", "Cabinet", "cabinet:browse")
 _MAIL = Section("mail", "Messages", "tournament:mail_outgoing")
 _ACTIVITY = Section("activity", "Activity", "tournament:activity")
 _FIELDS = Section("fields", "Fields & rooms", "tournament:locations")
+_DISPLAYS = Section("displays", "Displays", "tournament:screens")
 _INSPECTION = Section("inspection", "Inspection", "inspection:hub")
 _INTERVIEWS = Section("interviews", "Interviews", "interviews:hub")
 _MODULES = Section("modules", "Modules", "soccer:modules")
@@ -49,6 +50,7 @@ _EXACT: dict[str, Section] = {
     "tournament:edit": _SETTINGS,
     "tournament:delete": _SETTINGS,
     "tournament:archive": _SETTINGS,
+    "tournament:archive_delete_kept": _SETTINGS,
     "tournament:schedule_settings": _SETTINGS,
     "tournament:my_matches": _MY_MATCHES,
     "documents:my_reviews": _MY_REVIEWS,
@@ -87,8 +89,12 @@ _PREFIXES: tuple[tuple[str, Section], ...] = (
     ("tournament:people", _PEOPLE),
     ("tournament:person_", _PEOPLE),
     ("tournament:role", _PEOPLE),
+    ("tournament:qualification", _PEOPLE),
     ("tournament:application", _PEOPLE),
     ("tournament:past_event_", _PEOPLE),
+    ("tournament:onsite", _PEOPLE),
+    ("tournament:registration", _PEOPLE),
+    ("tournament:accommodation", _PEOPLE),
     ("tournament:mail_", _MAIL),
     ("tournament:notification_", _MAIL),
     ("tournament:calendar", _CALENDAR),
@@ -97,6 +103,7 @@ _PREFIXES: tuple[tuple[str, Section], ...] = (
     ("rescue:", _RESCUE),
     ("onstage:", _ONSTAGE),
     ("tournament:field_", _FIELDS),
+    ("tournament:screen", _DISPLAYS),  # the Displays page and its forms
     ("soccer:award_", _SOCCER),
     ("soccer:ranking_", _SOCCER),
     ("soccer:stage_", _LEAGUES),

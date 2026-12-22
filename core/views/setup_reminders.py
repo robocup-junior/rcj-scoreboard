@@ -5,8 +5,9 @@ category (Match first), then the level in the ``mode="where"`` tree (the tournam
 a league or a team), edits the rows and saves that level on its own. The words of the effect are
 the calendar panel's (``core.notifications.reminders_describe.describe_change``).
 
-GET ``?category=match&level=l:teams:3`` returns the live line and the rows in effect; POST
-``{category, level, verb, rows, preview?}`` previews or writes one level.
+GET ``?category=match&level=l:teams:3`` returns the live line, the rows in effect and the
+``token`` of what it shows; POST ``{category, level, verb, rows, token, preview?}`` previews or
+writes one level. A write whose token no longer matches is refused (409, ``stale``).
 """
 
 from __future__ import annotations
@@ -18,10 +19,21 @@ from django.db import transaction
 from core.archive import lock_tournament
 from core.archive_views import archived_response
 from core.calendar.api_replies import BadRequest, json_reply
+from core.concurrency import snapshot_token, token_matches
 from core.notifications import reminders
 from core.notifications import reminders_describe as rd
 from core.roles import Cap
 from core.views.calendar_api import _Api
+
+STALE = "These reminders changed since you opened them. Nothing was saved."
+
+
+def _shown(tournament, level, category) -> dict:
+    """The panel and the token of what it shows: the rows in effect at the level and where they
+    come from (not the item count, which other pages change)."""
+    panel = rd.step_panel(tournament, level, category)
+    seen = {key: panel[key] for key in ("level", "category", "rows", "at", "now")}
+    return {**panel, "token": snapshot_token(tournament, seen)}
 
 
 class SetupRemindersView(_Api):
@@ -30,7 +42,7 @@ class SetupRemindersView(_Api):
     def _read(self, category, value):
         try:
             level = rd.level_of_value(self.tournament, value)
-            return level, rd.step_panel(self.tournament, level, category)
+            return level, _shown(self.tournament, level, category)
         except rd.PanelError as exc:
             raise BadRequest(str(exc)) from exc
 
@@ -59,12 +71,15 @@ class SetupRemindersView(_Api):
         try:
             with transaction.atomic():
                 lock_tournament(self.tournament.pk)
+                current = _shown(self.tournament, level, panel["category"])
+                if not token_matches(current["token"], body.get("token")):
+                    return json_reply({"stale": True, "error": STALE, "errors": [STALE]}, 409)
                 # Saving a level also saves the suggested rest, so nothing stays "unsaved".
                 reminders.seed(self.tournament)
                 rd.apply(self.tournament, level, sel, verb, minutes, user=request.user, at=at)
+                after = _shown(self.tournament, level, panel["category"])
         except rd.PanelError as exc:
             raise BadRequest(str(exc)) from exc
-        after = rd.step_panel(self.tournament, level, panel["category"])
         return json_reply(
             {
                 "ok": True,

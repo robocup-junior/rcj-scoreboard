@@ -1,5 +1,6 @@
 from django import forms
 
+from core.concurrency import ModelForm, field_tokens
 from core.fields import types as field_types
 from core.forms.team import PinnedParentUniqueMixin
 from core.models import Field, League, tournament_tz
@@ -31,7 +32,7 @@ def _discipline_group(league) -> PickGroup:
     return PickGroup(League.Type(league.league_type).label)
 
 
-class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
+class FieldForm(PinnedParentUniqueMixin, ModelForm):
     """Name, short name, table type and the leagues that play on the field.
 
     ``scope`` picks "any league" (stored as an empty ``leagues`` set, see
@@ -82,6 +83,19 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
                 "organizer can still put a match on it by hand, after a warning."
             ),
         }
+
+    @classmethod
+    def token_values(cls, obj):
+        return {
+            **{name: getattr(obj, name) for name in cls.Meta.fields},
+            "leagues": sorted(league.pk for league in obj.leagues.all()),
+        }
+
+    @classmethod
+    def location_token(cls, obj):
+        # The shared location card switches rows in JS, without constructing a
+        # whole FieldForm (and loading its choices) for each row in the calendar.
+        return "|".join(field_tokens(obj, cls.token_values(obj)).values())
 
     def __init__(self, *args, tournament=None, league=None, writable_leagues=None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -314,11 +328,11 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
 def _run_label(run, tz) -> str:
     team = run.team.name if run.team_id else "no team"
     if run.start_time is None:
-        return f"run {run.pk} ({team}, no time yet)"
-    return f"run {run.pk} ({team}, {run.start_time.astimezone(tz):%a %d %b %H:%M})"
+        return f"run {run.reference} ({team}, no time yet)"
+    return f"run {run.reference} ({team}, {run.start_time.astimezone(tz):%a %d %b %H:%M %Z})"
 
 
 def _match_label(match, tz) -> str:
     if match.scheduled_start is None:
         return f"{match.code} (no kickoff yet)"
-    return f"{match.code} ({match.scheduled_start.astimezone(tz):%a %d %b %H:%M})"
+    return f"{match.code} ({match.scheduled_start.astimezone(tz):%a %d %b %H:%M %Z})"

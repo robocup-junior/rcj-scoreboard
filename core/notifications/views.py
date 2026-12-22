@@ -20,9 +20,11 @@ from django.views.generic import TemplateView, UpdateView
 from django_ratelimit.core import is_ratelimited
 from django_ratelimit.decorators import ratelimit
 
+from core import sending_switch
 from core.activity.audit import audit_context
 from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
+from core.concurrency import FORM_STALE, posted_token_matches
 from core.ids import parse_pk
 from core.mail.views import _MailScopeMixin
 from core.mixins import (
@@ -40,6 +42,7 @@ from core.models import (
     ReminderRule,
     Team,
     TeamFollow,
+    tournament_tz,
 )
 from core.notifications import optin as optins
 from core.notifications import reminders
@@ -152,10 +155,11 @@ class NotificationSettingsView(
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        status = NotifierStatus.objects.filter(pk=1).first()
+        status = NotifierStatus.current()
         ctx["notifier"] = status
         ctx["notifier_stale"] = status is None or status.is_stale()
         ctx["notifier_age"] = status.age_seconds() if status else None
+        ctx["sending_on"] = sending_switch.sends_mail()
         ctx.update(reminder_context(self.tournament))
         return ctx
 
@@ -330,6 +334,16 @@ class _NotificationScopeMixin(_MailScopeMixin):
         return self.detail_emails().filter(kind__in=OutboundEmail.NOTIFICATION_KINDS)
 
 
+def _with_local_start(fp, tz):
+    """A tracked item's fingerprint with its start, stored as an ISO instant, written in the
+    tournament's zone (``Sat 14 Mar 14:20 CET``)."""
+    from core.notifications.planner import fmt_when
+
+    if not fp:
+        return fp
+    return {**fp, "start": fmt_when(fp["start"], tz) if fp.get("start") else ""}
+
+
 class NotificationLookupView(_NotificationScopeMixin, TemplateView):
     """ "Why wasn't I notified?" for one address, answered by the planner's own dry run."""
 
@@ -353,8 +367,9 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
         ctx = super().get_context_data(**kwargs)
         email = (self.request.GET.get("email") or "").strip().lower()
         ctx["email"] = email
-        ctx["notifier"] = NotifierStatus.objects.filter(pk=1).first()
+        ctx["notifier"] = NotifierStatus.current()
         ctx["notifier_stale"] = ctx["notifier"] is None or ctx["notifier"].is_stale()
+        ctx["sending_on"] = sending_switch.sends_mail()
         conf = NotificationSettings.objects.filter(tournament=self.tournament).first()
         ctx["conf"] = conf
         if not email:
@@ -411,7 +426,8 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
         if can_view_consent and optin is None and not follows:
             reasons.append("They have not opted in: nobody recorded their consent.")
         elif optin is not None and not optin.active and not follows:
-            reasons.append(f"They opted out on {optin.opted_out_at:%Y-%m-%d %H:%M}.")
+            opted_out = timezone.localtime(optin.opted_out_at, tournament_tz(self.tournament))
+            reasons.append(f"They opted out on {opted_out.day} {opted_out:%b %Y %H:%M %Z}.")
         rows, held = [], ""
         if not reasons:
             plans = plan_tournament(self.tournament, timezone.now(), only_email=email, dry_run=True)
@@ -420,6 +436,7 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
                 if self.staff.everything
                 else set(self.mail_teams().values_list("pk", flat=True))
             )
+            tz = tournament_tz(self.tournament)
             for plan in plans:
                 held = plan.held
                 for state in plan.save:
@@ -428,8 +445,8 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
                     rows.append(
                         {
                             "title": state.title,
-                            "told": state.notified_fp,
-                            "now": state.current_fp,
+                            "told": _with_local_start(state.notified_fp, tz),
+                            "now": _with_local_start(state.current_fp, tz),
                             "pending": state.pending_since,
                             "note": plan.notes.get(state.item_key, ""),
                         }
@@ -733,9 +750,18 @@ class NotificationRemindersView(TournamentLockedPostMixin, CapabilityRequiredMix
     required_caps = Cap.TOURNAMENT_SETTINGS
     http_method_names = ["post"]
 
-    def post(self, request, *args, **kwargs):
+    def locked_post(self, request, *args, **kwargs):
         tournament = self.tournament
         back = redirect(_safe_next(request, self.url("tournament:notification_settings")))
+        saved = _tournament_rules(tournament)
+        events = _event_rules(tournament)
+        if not posted_token_matches(_reset_token(tournament, saved, events), request.POST):
+            return render(
+                request,
+                "crud/conflict.html",
+                {"error": FORM_STALE, "latest_url": back.url},
+                status=409,
+            )
         if request.POST.get("action") == "defaults":
             plan = reminder_defaults()
             message = "The default reminders are back."
@@ -766,12 +792,11 @@ class NotificationRemindersView(TournamentLockedPostMixin, CapabilityRequiredMix
                             "set_by": request.user,
                         },
                     )
-            stored = _event_rules(tournament)
             # Defaults drop every fixed time; a save replaces only the events it listed.
-            changed = stored.keys() if plan["once"] is None else plan["once"].keys()
+            changed = events.keys() if plan["once"] is None else plan["once"].keys()
             for pk in changed:
                 times = (plan["once"] or {}).get(pk, [])
-                _set_event_times(tournament, pk, times, stored.get(pk), request.user)
+                _set_event_times(tournament, pk, times, events.get(pk), request.user)
         messages.success(request, message)
         return back
 
@@ -855,13 +880,12 @@ def _plan_text(offsets: dict, floor: dict, fixed: int) -> str:
     return "; ".join(parts)
 
 
-def reminder_reset_text(tournament) -> dict:
+def reminder_reset_text(saved, events) -> dict:
     """What "Back to the suggested reminders" drops and what it puts in their place."""
-    saved = _tournament_rules(tournament)
     defaults = reminder_defaults()
     offsets = {kind: _befores(rule.reminders) for kind, rule in saved.items()}
     floor = {kind: _befores(rule.minimum) for kind, rule in saved.items()}
-    fixed = sum(len(_fixed(rule.reminders)) for rule in _event_rules(tournament).values())
+    fixed = sum(len(_fixed(rule.reminders)) for rule in events.values())
     return {
         "replaces": (
             "nothing is saved yet, so only what you have typed on this page and not saved"
@@ -875,6 +899,10 @@ def reminder_reset_text(tournament) -> dict:
     }
 
 
+def _reset_token(tournament, saved, events):
+    return reminders.edit_token(tournament, [*saved.values(), *events.values()])
+
+
 def reminder_context(tournament, conf=None) -> dict:
     """What the Reminders panel shows (P-S13b'): the event categories (Match first), the
     ``mode="where"`` tree of the levels, and whether anything is saved yet. Before anything is
@@ -882,7 +910,8 @@ def reminder_context(tournament, conf=None) -> dict:
     from core.forms.audience import AudienceField
     from core.notifications import reminders_describe
 
-    unset = not _tournament_rules(tournament)
+    saved = _tournament_rules(tournament)
+    events = _event_rules(tournament)
     field = AudienceField(mode="where", required=False)
     field.bind(tournament)
     labels = reminders_describe.category_labels(tournament)
@@ -890,7 +919,8 @@ def reminder_context(tournament, conf=None) -> dict:
     return {
         "reminder_categories": [(k, labels[k]) for k in ordered if k in labels],
         "reminder_tree": field.widget.render("level", [], {"id": "rem-level"}),
-        "reminders_unset": unset,
-        "reminder_reset": reminder_reset_text(tournament),
+        "reminders_unset": not saved,
+        "reminder_reset": reminder_reset_text(saved, events),
+        "reminder_reset_token": _reset_token(tournament, saved, events),
         "reminder_units": [unit for unit, _ in reminders.UNITS],
     }

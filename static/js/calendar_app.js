@@ -213,6 +213,10 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { t.hidden = true; }, undo ? 15000 : type === 'bad' ? 6000 : 2500);
   }
+  function showLatest() {
+    const t = $('[data-toast]');
+    t.append(' ', h('a', { href: location.href, target: '_blank', rel: 'noopener', class: 'alert-link' }, 'Open latest version in a new tab'));
+  }
   /* Every question goes through the one dialog (rcj.dialog, static/js/rcj.js). This keeps the
      calendar's call shape: ask(lines, {title, button, cancel, strong, neutral, silence, published,
      tick, select}) -> {ok, silence, published, value, tick}. */
@@ -277,7 +281,7 @@
         return false;
       }
       toast(j.message || (j.errors && j.errors.join(' ')) || j.error || 'That did not work.', 'bad');
-      if (j.stale) await reload();
+      if (j.stale) { showLatest(); await reload(); }
       return false;
     }
     return false;
@@ -526,8 +530,9 @@
   const peopleTitle = (list) => (list || []).filter((p) => p.names.length || p.missing)
     .map((p) => ' · ' + p.label + ': ' + p.names.concat(Array(p.missing).fill('? (nobody yet)')).join(', ')).join('');
   function cardBody(it, start, title, px, w = 99) {
-    // A run reads "R2 · Line Followers" (its code is the round, never its number) on one line.
-    const run = it.kind === 'run', tm = hhmm(start), teams = run ? title + ' · ' + teamsText(it) : teamsText(it), ppl = peopleLine(it.people);
+    // A run reads "Line Followers · #37 · RL#1:05 · R2" on one line: the team first, so a narrow
+    // card clips the reference, not the team.
+    const run = it.kind === 'run', tm = hhmm(start), teams = run ? teamsText(it) + ' · ' + title : teamsText(it), ppl = peopleLine(it.people);
     if (run) title = '';
     const line = (cls, ...kids) => h('div', { class: cls }, ...kids);
     const first = w < 50 ? [line('c1 solo', h('b', {}, tm))] : null;
@@ -979,9 +984,10 @@
       const a = await ask(['Removes every reminder of ' + REM.data.selected + ' selected items (or of the chosen level); they fall back to nothing, not to the default.'], { title: 'Remove all reminders?', strong: true, button: 'Remove all reminders' });
       if (!a.ok) return;
     }
-    const r = await post(D.urls.reminders, { items: remKeys(), level: remLevel(), verb, rows });
+    const r = await post(D.urls.reminders, { items: remKeys(), level: remLevel(), verb, rows, reminder_token: REM.data.reminder_token });
     if (r.status === 200 && r.json.ok) { toast('Saved the reminders', 'ok'); await remLoad(); return; }
     err.textContent = r.json.error || 'Could not save.'; err.hidden = false;
+    if (r.json.stale) err.append(' ', h('a', { href: location.href, target: '_blank', rel: 'noopener' }, 'Open latest version in a new tab'));
   }
   function remToggle(open) {
     REM.open = open;
@@ -1352,11 +1358,12 @@
     } catch (err) { toast('That did not work. Nothing was changed.', 'bad'); return null; }
     if (r.status === 409 && j.assigned) { // painting not available over a shift: unassign, or keep it (flagged)
       const a = await ask(j.assigned.map((x) => x.referee + ' is assigned to ' + x.code + ' at ' + x.start), { title: 'These referees have shifts then', button: 'Unassign them', cancel: 'Keep the shift (⚠)', strong: false });
-      fd.set(a.ok ? 'unassign' : 'keep', '1');
+      fd.set(a.ok ? 'unassign' : 'keep', j.assignment_token);
       return sendHours(fd);
     }
     if (!r.ok || !j.ok) {
       toast((j.errors && j.errors.join(' ')) || j.error || 'That did not work. Nothing was changed.', 'bad');
+      if (j.stale) showLatest();
       if (r.status === 409 || r.status === 423) await reload();
       return null;
     }
@@ -1546,7 +1553,7 @@
         continue;
       }
       toast(j.message || (j.errors && j.errors.join(' ')) || j.error || 'That did not work.', 'bad');
-      if (j.stale) await reload();
+      if (j.stale) { showLatest(); await reload(); }
       return false;
     }
     return false;
@@ -1583,7 +1590,7 @@
     const j = r.json;
     if (r.status !== 200) {
       toast(j.message || (j.errors && j.errors.join(' ')) || j.error || 'That did not work.', 'bad');
-      if (j.stale) await reload();
+      if (j.stale) { showLatest(); await reload(); }
       return;
     }
     // The shift as the server previewed it: "expand" adds the pulled matches.

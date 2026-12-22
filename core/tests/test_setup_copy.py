@@ -8,8 +8,11 @@ from django.urls import reverse
 
 from core.models import (
     Field,
+    PersonQualification,
+    Qualification,
     Role,
     RoleAssignment,
+    RoleRequirement,
     Stage,
     Team,
     Tournament,
@@ -338,6 +341,26 @@ def test_the_saved_mail_texts_are_copied_but_other_templates_are_not(source):
     assert MailTemplate.objects.filter(tournament=source).count() == 2
 
 
+def test_the_own_privacy_notice_is_copied_as_the_new_tournaments_own_text(source):
+    from core.people.consent import current_notice, own_text, save_notice
+
+    save_notice(source, "First words.", by=None)
+    save_notice(source, "Latest words.", by=None)
+    target = _target()
+    report = copy_setup(source, target)
+    notice = current_notice(target)
+    assert (notice.tournament, notice.body) == (target, "Latest words.")
+    assert "1 privacy notice" in report.summary()
+    assert own_text(source) == "Latest words."
+
+
+def test_a_source_on_the_sites_notice_leaves_the_copy_on_it(source):
+    from core.people.consent import own_text
+
+    copy_setup(source, target := _target())
+    assert own_text(target) == ""
+
+
 def test_every_copied_row_reaches_the_audit_log(source):
     target = _target()
     last = LogEntry.objects.latest("pk").pk
@@ -438,6 +461,42 @@ def test_the_create_form_copies_the_role_list_without_its_holders(client, source
     assert created.roles.filter(is_referee=True).count() == 1
     assert created.roles.exclude(permission="").count() == len(ROLES)
     assert not RoleAssignment.objects.filter(role__tournament=created).exists()
+
+
+def test_the_create_form_copies_the_qualifications_and_requirements_but_no_values(client, source):
+    from core.tests.factories import RegionAdminFactory
+
+    licence = Qualification.objects.create(
+        tournament=source, name="Licence", kind="levels", levels=["Bronze", "Gold"]
+    )
+    judge = Role.objects.create(
+        tournament=source, name="Field judge", description="Judges the runs."
+    )
+    referee = source.roles.get(is_referee=True, league=None)
+    referee.description = "Runs the matches."
+    referee.save(update_fields=["description"])
+    for role, qualification, minimum in [
+        (judge, licence, "Gold"),
+        (referee, source.qualifications.get(name="Age"), "16"),
+    ]:
+        RoleRequirement.objects.create(role=role, qualification=qualification, minimum=minimum)
+    PersonQualification.objects.create(
+        person=PersonFactory(tournament=source), qualification=licence, value="Gold"
+    )
+    client.force_login(RegionAdminFactory(region=source.region).user)
+    client.post(reverse("core:tournament_create"), _payload(source.region, copy_from="last-year"))
+    created = Tournament.objects.get(slug="this-year")
+    copied = created.qualifications.get(name="Licence")
+    assert (copied.kind, copied.levels) == ("levels", ["Bronze", "Gold"])
+    assert created.qualifications.filter(person_field="").count() == 1
+    asked = RoleRequirement.objects.filter(role__tournament=created)
+    assert sorted(asked.values_list("role__name", "qualification__name", "minimum")) == [
+        ("Field judge", "Licence", "Gold"),
+        (referee.name, "Age", "16"),
+    ]
+    assert created.roles.get(name="Field judge").description == "Judges the runs."
+    assert created.roles.get(is_referee=True, league=None).description == "Runs the matches."
+    assert not PersonQualification.objects.filter(qualification__tournament=created).exists()
 
 
 def test_a_renamed_builtin_role_is_not_copied_twice(client, source):

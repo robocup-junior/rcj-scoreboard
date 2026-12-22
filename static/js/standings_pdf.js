@@ -84,6 +84,14 @@
   sheet.addEventListener('pointerup', draw);
   sheet.addEventListener('lostpointercapture', () => { start = null; });
 
+  // A stale page keeps its draft on screen, locked: the newest version opens in a new tab.
+  let stale = false;
+  function refuseStale(message) {
+    stale = true;
+    show(message, true);
+    window.rcj.dialog.info({ title: 'Changed meanwhile', body: message, latest: true, action: 'Close' });
+  }
+
   // Keep the upload and selection in place if the server refuses a box or a batch.
   async function send(action) {
     const data = new FormData(form);
@@ -100,7 +108,8 @@
       const response = await fetch(window.location.href, { method: 'POST', body: data });
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
-        show(body.error || 'Could not use that template. Reload and try again.', true);
+        if (body.stale) refuseStale(body.error);
+        else show(body.error || 'Could not use that template. Reload and try again.', true);
         return;
       }
       if (action === 'save') {
@@ -127,8 +136,8 @@
     } catch {
       show('Could not reach the server. Try again.', true);
     } finally {
-      upload.disabled = false;
-      fields.disabled = sheet.hidden;
+      upload.disabled = stale;
+      fields.disabled = stale || sheet.hidden;
     }
   }
   upload.addEventListener('change', () => {

@@ -1,0 +1,23 @@
+{% load picklist_tags %}
+{% comment %}The Teams card of the match page (soccer.views.match_edit.MatchTeamsView).{% endcomment %}
+<section class="card mb-3" id="match-teams">
+  <div class="card-header">Teams</div>
+  <div class="card-body">
+    <p class="alert alert-danger py-2 mb-3">
+      Changing teams after pairing affects standings, later rounds and referee conflicts. The change waits for Publish.
+    </p>
+    <form method="post" class="d-flex flex-wrap gap-2 align-items-end" action="{% url 'soccer:match_teams' slug=tournament.slug number=match.number %}">
+      {% csrf_token %}
+      <input type="hidden" name="version" value="{{ match.version }}">
+      <div>
+        <span class="form-label small mb-0" aria-hidden="true">Home team</span>
+        {% picklist "home_team" team_options selected=match.home_team_id single=True label="Home team" id="teams-home" %}
+      </div>
+      <div>
+        <span class="form-label small mb-0" aria-hidden="true">Away team</span>
+        {% picklist "away_team" team_options selected=match.away_team_id single=True label="Away team" id="teams-away" %}
+      </div>
+      <button type="submit" class="btn btn-sm btn-danger">Change teams</button>
+    </form>
+  </div>
+</section>

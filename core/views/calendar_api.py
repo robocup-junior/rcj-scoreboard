@@ -37,11 +37,11 @@ from core.calendar.api_replies import (
 )
 from core.calendar.moves import event_marks, move_event
 from core.calendar.page import build_calendar_data, event_days
-from core.concurrency import Stale, check_token
+from core.concurrency import FORM_STALE, Stale, check_token, check_tokens, token_matches
 from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import Team
-from core.notifications import reminders_describe
+from core.notifications import reminders, reminders_describe
 from core.publish import notice as publish_notice
 from core.roles import Cap
 from core.team_events import plan as event_plan
@@ -101,15 +101,11 @@ class _Api(CapabilityRequiredMixin, View):
         tokens = body.get("tokens") or {}
         if not isinstance(tokens, dict):
             raise BadRequest("Send each selected item's token.")
-        stale = []
-        for kind, rows in (("match", matches), ("event", events), *kinds.items()):
-            for row in rows:
-                try:
-                    check_token(row, tokens.get(f"{kind}:{row.pk}"))
-                except Stale as exc:
-                    stale.extend(exc.objs)
-        if stale:
-            raise Stale(*stale)  # every refused item is named, nothing is written
+        check_tokens(
+            (row, tokens.get(f"{kind}:{row.pk}"))
+            for kind, rows in (("match", matches), ("event", events), *kinds.items())
+            for row in rows
+        )
 
     def dispatch(self, request, *args, **kwargs):
         try:
@@ -578,6 +574,11 @@ class CalendarRemindersView(_Api):
         try:
             with transaction.atomic():
                 lock_tournament(self.tournament.pk)
+                current = reminders.edit_token(
+                    self.tournament, reminders.load_rules(self.tournament)
+                )
+                if not token_matches(current, body.get("reminder_token")):
+                    return json_reply({"error": FORM_STALE, "stale": True}, 409)
                 written = reminders_describe.apply(
                     self.tournament, level, sel, verb, minutes, user=request.user, at=at
                 )

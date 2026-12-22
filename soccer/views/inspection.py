@@ -218,12 +218,13 @@ class _ModuleFormView(CapabilityRequiredMixin, View):
             self.request,
             self.template_name,
             self.get_context_data(form=form),
-            status=200 if data is None else 400,
+            status=200 if data is None else form.invalid_status,
         )
 
     def get(self, request, *args, **kwargs):
         return self.render_form()
 
+    @transaction.atomic
     def post(self, request, *args, **kwargs):
         return self.render_form(request.POST)
 

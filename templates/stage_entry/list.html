@@ -24,8 +24,8 @@
        href="{% url 'tournament:stage_plan_fixtures_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Plan the bracket ahead</a>
   {% endif %}
   {% if "league.configure" in caps and is_frozen %}
-    <a class="btn btn-outline-warning"
-       href="{% url 'tournament:stage_unfreeze' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Unlock the team list…</a>
+    <a class="btn btn-outline-danger"
+       href="{% url 'tournament:stage_unfreeze' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Delete all matches of this stage…</a>
   {% endif %}
   {% if not fx and stage.league_app == "soccer" and "schedule.edit" in caps and is_frozen and not unplaced_count and rerunnable_count %}
     <a class="btn"
@@ -61,7 +61,8 @@
     <strong>The team list is locked.</strong>
     Fixtures have been generated.
     Use <em>Withdraw</em> on individual entries; <em>Remove</em>
-    is unavailable until you unlock the team list.
+    is unavailable until you delete all matches of this stage. To change the teams of one match,
+    use its match page.
     {% if "league.configure" in caps %}<em>+ Add team</em> still brings a team in; the fixtures already
     generated stay as they are.{% endif %}
   </div>
@@ -92,7 +93,8 @@
 {% if fx %}
   {% include "soccer/_unpublished_banner.html" %}
   {% include "stage_entry/_fixtures_page.html" %}
-  <details class="panel teams-collapsed" id="fx-groups" style="margin-top:14px">
+  {# A refused save opens it: its "Not saved" box and the kept values are inside. #}
+  <details class="panel teams-collapsed" id="fx-groups" style="margin-top:14px"{% if bulk_errors %} open{% endif %}>
     <summary class="panel-head" style="cursor:pointer">
       <span class="panel-title">Groups and seeds · {{ entries|length }} team{{ entries|length|pluralize }}{% if is_frozen %} (team list locked){% endif %}</span>
     </summary>
@@ -100,7 +102,7 @@
   </details>
 {% elif is_frozen and fixture_count %}
   {% include "stage_entry/_fixtures_panel.html" %}
-  <details class="panel teams-collapsed" style="margin-top:14px">
+  <details class="panel teams-collapsed" style="margin-top:14px"{% if bulk_errors %} open{% endif %}>
     <summary class="panel-head" style="cursor:pointer">
       <span class="panel-title">Teams · {{ entries|length }} {% if "league.configure" in caps or "schedule.edit" in caps %}(team list locked){% endif %}</span>
     </summary>

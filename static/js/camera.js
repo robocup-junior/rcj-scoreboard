@@ -2,7 +2,7 @@
 // HTML5 camera access (navigator.mediaDevices.getUserMedia), over HTTPS.
 //   RCJCamera.supported()      -> true when a camera can be opened here
 //   RCJCamera.reason()         -> why not (one line), "" when supported
-//   RCJCamera.photo({onPhoto(file)})                 still capture
+//   RCJCamera.photo({onPhoto(file), onFail()})       still capture; onFail when no camera opens
 //   RCJCamera.scan({accept(text)->value|"", onCode(value), hint})  QR scan (needs window.jsQR)
 // facingMode is a preference ({ideal: "environment"}), never a requirement, so a laptop's
 // front camera works. With several cameras there is a camera switch.
@@ -89,6 +89,11 @@
     var self = this;
     if (this.stream) { stopTracks(this.stream); this.stream = null; }
     var video = deviceId ? { deviceId: { exact: deviceId } } : { facingMode: { ideal: "environment" } };
+    if (this.opts.mode === "photo") {
+      // A browser opens a camera at 640x480 unless asked for more: a photo asks for the most.
+      video.width = { ideal: 4096 };
+      video.height = { ideal: 3072 };
+    }
     navigator.mediaDevices.getUserMedia({ video: video, audio: false }).then(function (stream) {
       if (self.closed) return stopTracks(stream);
       self.stream = stream;
@@ -166,6 +171,7 @@
     var msg = el("p", "mac-scan-error", "Camera unavailable. Check the permission for this page" +
       (this.opts.fallback ? ", or " + this.opts.fallback : "") + ".");
     this.body.replaceChildren(msg, button("Close", this.close.bind(this)));
+    if (this.opts.onFail) this.opts.onFail();
   };
 
   Session.prototype.keydown = function (e) { if (e.key === "Escape") this.close(); };
@@ -192,7 +198,9 @@
   window.RCJCamera = {
     supported: supported,
     reason: reason,
-    photo: function (opts) { return start({ mode: "photo", onPhoto: opts.onPhoto, hint: opts.hint, fallback: opts.fallback }); },
+    photo: function (opts) {
+      return start({ mode: "photo", onPhoto: opts.onPhoto, onFail: opts.onFail, hint: opts.hint, fallback: opts.fallback });
+    },
     scan: function (opts) {
       if (typeof window.jsQR !== "function") return false;
       return start({ mode: "scan", accept: opts.accept, onCode: opts.onCode, hint: opts.hint, fallback: opts.fallback });

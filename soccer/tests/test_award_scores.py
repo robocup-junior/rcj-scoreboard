@@ -101,9 +101,11 @@ def test_a_stale_cell_is_not_overwritten(client, league, teams):
     AwardScore.objects.create(team=teams[0], criterion="interview", points=4)  # saved meanwhile
     _as(client, league, "soccer.committee")
     # the page was loaded when the cell was blank
-    response = client.post(_url(league), _form(league, teams, **{"0_interview": "1"}), follow=True)
+    response = client.post(_url(league), _form(league, teams, **{"0_interview": "1"}))
     assert AwardScore.objects.get(team=teams[0], criterion="interview").points == 4
-    assert "not overwritten" in response.content.decode()
+    assert response.status_code == 409
+    assert b"data-stale-reload" in response.content
+    assert "1" in response.context["settings"].values()
 
 
 def test_bad_values_save_nothing(client, league, teams):
@@ -134,9 +136,9 @@ def test_a_conflicted_team_is_read_only_for_the_committee_but_not_the_host(clien
     assert "Conflict of interest" in client.get(_url(league)).content.decode()
     host = _host(client, league)
     teams[0].contacts.create(email=host.email, kind="mentor")
-    assert (
-        _save(client, league, teams, **{"0_interview": "3", "1_interview": "2"}).status_code == 302
-    )
+    data = _form(league, teams, **{"0_interview": "3", "1_interview": "2"})
+    data[f"orig_{teams[1].pk}_interview"] = "2"
+    assert client.post(_url(league), data).status_code == 302
     assert AwardScore.objects.filter(team=teams[0], criterion="interview").exists()
 
 

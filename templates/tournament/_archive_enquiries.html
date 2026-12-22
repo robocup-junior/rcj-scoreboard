@@ -1,0 +1,32 @@
+{# The enquiries that archiving or "Delete kept data" deletes (#692). #}
+<div class="archive-enquiries" id="archive-enquiry-list" tabindex="0" role="region"
+     aria-label="{{ label }}">
+  <table class="table table-sm align-middle mb-0">
+    <thead>
+      <tr>
+        <th scope="col">Last message</th>
+        <th scope="col">From</th>
+        <th scope="col">Subject</th>
+        <th scope="col">Status</th>
+        <th scope="col" class="text-end">Messages</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for enquiry in archive_enquiries %}
+        <tr data-enquiry="{{ enquiry.pk }}">
+          <td>{{ enquiry.last_message_at|date:"j M Y, H:i T" }}</td>
+          <td>
+            {{ enquiry.from_name|default:enquiry.from_email }}
+            {% if enquiry.from_name %}<span class="muted small">{{ enquiry.from_email }}</span>{% endif %}
+          </td>
+          <td><a href="{% url 'tournament:mail_enquiry_detail' slug=tournament.slug pk=enquiry.pk %}">{{ enquiry.subject }}</a></td>
+          <td>
+            {{ enquiry.get_status_display }}
+            {% if enquiry.awaits_staff and not enquiry.is_done %}<span class="pill warn">waits for an answer</span>{% endif %}
+          </td>
+          <td class="text-end">{{ enquiry.message_count }}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

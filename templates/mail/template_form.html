@@ -14,9 +14,9 @@
 {% block tournament_content %}
 <div class="panel">
   <form method="post" class="panel-body" novalidate>
-    {% csrf_token %}
+    {% csrf_token %}{{ form.token }}
     {% include "_error_summary.html" %}
-    {% for field in form %}
+    {% for field in form.visible_fields %}
       {% include "tournament/_form_field.html" with field=field %}
     {% endfor %}
     <div class="d-flex gap-2">

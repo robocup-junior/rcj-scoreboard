@@ -43,6 +43,7 @@ from soccer.models.schedule import (
     LeagueScheduleOverrides,
     ScheduleTemplate,
 )
+from soccer.models.team_notes import MatchNoteReview
 
 __all__ = [
     "FINAL_THIRD_SIZE",
@@ -66,6 +67,7 @@ __all__ = [
     "LeagueScheduleOverrides",
     "Match",
     "MatchCapabilityToken",
+    "MatchNoteReview",
     "MatchReferee",
     "Module",
     "Referee",
@@ -93,6 +95,7 @@ _AUDIT_OPTIONS = {
     Match: {"exclude_fields": ["version", "tournament"]},
     # The match-number counter moves with every new match; the matches' own entries say it all.
     ScheduleTemplate: {"exclude_fields": ["last_match_number"]},
+    MatchNoteReview: {"mask_fields": ["reviewed_comment", "note"], "mask_callable": _REDACT},
     Referee: {"mask_fields": ["notes"], "mask_callable": _REDACT},
     RefereeTeamConflict: {"mask_fields": ["reason"], "mask_callable": _REDACT},
 }
@@ -105,6 +108,7 @@ for model, path in (
     (Referee, "tournament"),
     (RefereeLeagueEligibility, "referee__tournament"),
     (RefereeTeamConflict, "referee__tournament"),
+    (MatchNoteReview, "match__stage__league__tournament"),
     (MatchReferee, "match__stage__league__tournament"),
     (SoccerStageConfig, "stage__league__tournament"),
     (RefereePlanSettings, "tournament"),

@@ -22,9 +22,13 @@ def format_window(start: datetime.datetime, end: datetime.datetime, tz) -> str:
     return f"{start:%Y-%m-%d %H:%M} - {end:%Y-%m-%d %H:%M}"
 
 
-def _tournament_date_bounds(tournament) -> tuple[datetime.datetime, datetime.datetime]:
-    """The first midnight and the midnight after the last day, on the tournament clock."""
+def _availability_bounds(tournament) -> tuple[datetime.datetime, datetime.datetime]:
+    """The first midnight and the midnight after the last day volunteers can help
+    (``availability_days``), on the tournament clock."""
+    from core.calendar.hours import availability_days
+
     t = tournament
+    days = availability_days(t)
     try:
         tz = zoneinfo.ZoneInfo(t.timezone)
     except zoneinfo.ZoneInfoNotFoundError as exc:
@@ -32,22 +36,22 @@ def _tournament_date_bounds(tournament) -> tuple[datetime.datetime, datetime.dat
             f"Tournament timezone {t.timezone!r} is not a valid "
             "IANA zone; cannot evaluate availability window."
         ) from exc
-    start = datetime.datetime.combine(t.start_date, datetime.time(), tzinfo=tz)
+    start = datetime.datetime.combine(days[0], datetime.time(), tzinfo=tz)
     end = datetime.datetime.combine(
-        t.end_date + datetime.timedelta(days=1), datetime.time(), tzinfo=tz
+        days[-1] + datetime.timedelta(days=1), datetime.time(), tzinfo=tz
     )
     return start, end
 
 
 def check_window_in_tournament(tournament, starts_at, ends_at) -> None:
-    """Raise ``ValidationError`` unless the window overlaps the tournament's dates."""
-    t = tournament
-    window_start, window_end = _tournament_date_bounds(t)
+    """Raise ``ValidationError`` unless the window overlaps the days volunteers can help."""
+    window_start, window_end = _availability_bounds(tournament)
     if ends_at <= window_start or starts_at >= window_end:
+        last = (window_end - datetime.timedelta(days=1)).date()
         raise ValidationError(
             {
-                "starts_at": "Availability window is fully outside the tournament's "
-                f"date range [{t.start_date} .. {t.end_date}] ({t.timezone})."
+                "starts_at": "Availability window is fully outside the tournament's days "
+                f"[{window_start.date()} .. {last}] ({tournament.timezone})."
             }
         )
 
@@ -205,9 +209,9 @@ def _day_edits(person, picks, days):
     if adjoining:
         wanted -= adjoining
         remnants = set(merge(remnants | adjoining))
-    # An edit at either end of the tournament can leave a piece entirely outside its dates.
+    # An edit at either end of the days can leave a piece entirely outside them.
     if remnants:
-        tournament_start, tournament_end = _tournament_date_bounds(tournament)
+        tournament_start, tournament_end = _availability_bounds(tournament)
         remnants = {
             (start, end)
             for start, end in remnants
@@ -218,11 +222,11 @@ def _day_edits(person, picks, days):
 
 def save_days(person, picks, *, days=None) -> None:
     """Replace availability on the selected days, keeping the hours on other days."""
-    from core.calendar.hours import tournament_days
+    from core.calendar.hours import availability_days
     from core.people.models import PersonAvailability
 
     if days is None:
-        days = tournament_days(person.tournament)
+        days = availability_days(person.tournament)
     if not days:
         return
     _, remove, add = _day_edits(person, picks, days)

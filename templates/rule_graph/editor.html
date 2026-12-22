@@ -11,7 +11,12 @@
 {% if old_format %}
 <div class="alert alert-warning" role="status">This rule set is in an old format that this site no longer scores with. Stages that use it have no scoring rules yet. The editor starts from an empty graph: build the rules here and save, or choose another rule set.</div>
 {% endif %}
-{% if page_errors or summary_lines %}
+{% if stale %}
+  <div class="alert alert-danger" role="alert" tabindex="-1" data-error-summary>
+    <h2 class="h6 alert-heading mb-1">Someone else changed this graph</h2>
+    {% include "_stale_form.html" %}
+  </div>
+{% elif page_errors or summary_lines %}
 <div class="alert alert-danger" role="alert" tabindex="-1" data-error-summary id="rg-not-saved">
   <h2 class="h6 alert-heading mb-1">{{ summary_title }}</h2>
   <p class="mb-1">{% if problem_card %}Fix the problems below and try again.{% else %}Fix these and try again.{% endif %}</p>
@@ -43,6 +48,7 @@
     <div class="rg-toolbar" data-rg-toolbar>
       <div class="rg-toolbar-left">
         <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-duplicate title="Copy the selected nodes (Ctrl+D)" disabled>Duplicate</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-connect-selected title="Wire the selected node to others without a mouse" disabled>Connect</button>
         <span class="d-inline-flex gap-1" role="group" aria-label="View">
           <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-zoom-out aria-label="Zoom out" title="Zoom out (-)">&minus;</button>
           <button type="button" class="btn btn-sm btn-outline-secondary rg-zoom-pct" data-rg-zoom-pct title="Reset to 100% (0)">100%</button>
@@ -57,9 +63,7 @@
           <summary aria-label="About the editor" title="About the editor">i</summary>
           <div class="info-tip-body rg-info">
             <strong>Mouse and keyboard</strong>
-            <p class="mb-2">Click a node or a link to select it, double-click (or press Enter) to change it, and Delete removes the selection. The wheel zooms and a drag on empty space moves the view; Shift-drag selects several nodes, Shift+Space adds the focused item to the selection or takes it out, Ctrl+D duplicates them and Ctrl+Z undoes a move or a duplicate. Add a node from the buttons above (click it, or drag it onto the canvas), then wire it to the others. Drag the canvas's bottom-right corner to make it taller.</p>
-            <strong>Links</strong>
-            <ul class="rg-legend list-unstyled" aria-label="Link types" data-rg-legend></ul>
+            <p class="mb-2">Click a node or a link to select it, double-click (or press Enter) to change it, and Delete removes the selection. The wheel zooms and a drag on empty space moves the view; Shift-drag selects several nodes, Shift+Space adds the focused item to the selection or takes it out, Ctrl+D duplicates them and Ctrl+Z undoes a move or a duplicate. Add a node from the buttons above (click it, or drag it onto the canvas), then wire it to the others: drag from a port, or press C on a node (or the Connect button) to pick what to wire it to. A selected link has a × just past its middle; Delete removes it too. Drag the canvas's bottom-right corner to make it taller.</p>
           </div>
         </details>
         {% if problem_card %}
@@ -107,6 +111,7 @@
 {# resize.js before view.js: the canvas has its stored size before the view is restored or watched; a resize after that moves the view. #}
 <script src="{% static 'js/rule_graph_resize.js' %}"></script>
 <script src="{% static 'js/rule_graph_view.js' %}"></script>
+<script src="{% static 'js/rule_graph_ports.js' %}"></script>
 <script src="{% static 'js/rule_graph_canvas.js' %}"></script>
 <script src="{% static 'js/rule_graph_select.js' %}"></script>
 <script src="{% static 'js/rule_graph_palette.js' %}"></script>

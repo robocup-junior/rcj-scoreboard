@@ -58,6 +58,10 @@ ALLOWED: dict[tuple[str, tuple[str, ...]], str] = {
     (r"Rewrite links", ("core/views/outgoing_mails.py",)): (
         "the confirmation of the backlogged action; RUL-26 removed its button, the view stays"
     ),
+    (r"RoboCup and related events", ("core/people/consent.py",)): (
+        'the owner\'s words for the "Notify me" box (#692, owner OK): RoboCup and other '
+        "volunteering events beyond one tournament, not calendar items"
+    ),
 }
 
 USER_ATTRS = {
@@ -531,6 +535,7 @@ PAGES = [
     "tournament:setup_review",
     "tournament:ical_links",
     "tournament:roles",
+    "tournament:role_permissions",
     "tournament:league_create",
     "tournament:league_detail",
     "tournament:league_select",

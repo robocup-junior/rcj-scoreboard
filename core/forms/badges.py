@@ -1,12 +1,16 @@
 from django import forms
+from django.core.files.base import ContentFile
 from django.core.validators import MaxValueValidator, MinValueValidator
 
+from core.artwork_files import original_ext
 from core.badges import kinds as badge_kinds
 from core.badges.pdf import Sheet, artwork_png
+from core.concurrency import ModelForm
 from core.models import BadgeKind, BadgeLayout, CustomBadge
+from core.web.widgets import PickList
 
 
-class BadgeLayoutForm(forms.ModelForm):
+class BadgeLayoutForm(ModelForm):
     """The badge and paper size: saved on Badge setup, posted with each print (not saved)."""
 
     class Meta:
@@ -35,7 +39,8 @@ class BadgeLayoutForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         # The model's mm limits, on the form fields: checked before clean() divides by the size,
         # and shown on the inputs.
-        for name, field in self.fields.items():
+        for name in self.Meta.fields:
+            field = self.fields[name]
             for validator in BadgeLayout._meta.get_field(name).validators:
                 if isinstance(validator, MinValueValidator | MaxValueValidator):
                     field.validators.append(validator)
@@ -62,14 +67,15 @@ class BadgeLayoutForm(forms.ModelForm):
         return cleaned
 
 
-class BadgeKindForm(forms.ModelForm):
-    """A kind's name, band colour and artwork. The artwork is flattened to a PNG on upload."""
+class BadgeKindForm(ModelForm):
+    """A kind's name, band colour and artwork. The artwork is flattened to a PNG on upload; the
+    upload itself is kept beside it. Replacing or removing artwork keeps the old files."""
 
     artwork_file = forms.FileField(
         label="Artwork",
         required=False,
         help_text="PNG, JPEG or a one-page PDF, stretched to cover the badge. "
-        "Leave the colour blank to print the artwork alone.",
+        "Leave the color blank to print the artwork alone.",
         widget=forms.ClearableFileInput(attrs={"accept": ".png,.jpg,.jpeg,.pdf"}),
     )
     remove_artwork = forms.BooleanField(label="Remove the artwork", required=False)
@@ -89,6 +95,11 @@ class BadgeKindForm(forms.ModelForm):
         if not self.instance.artwork:
             del self.fields["remove_artwork"]
 
+    def token_values(self, obj):
+        # The artwork is saved by the same form. Every upload gets a new file name, so the name
+        # stands for the picture.
+        return {**super().token_values(obj), "artwork": obj.artwork.name}
+
     def clean_name(self):
         name = " ".join(self.cleaned_data["name"].split())
         # kinds_of, not the stored rows: an unseeded tournament gets the seed when this saves.
@@ -103,11 +114,13 @@ class BadgeKindForm(forms.ModelForm):
         return self.cleaned_data["colour"].strip().lower()
 
     def clean_artwork_file(self):
+        """``(png, upload bytes)``, or None when nothing was uploaded."""
         upload = self.cleaned_data.get("artwork_file")
         if not upload:
             return None
+        data = upload.read()
         try:
-            return artwork_png(upload.read())
+            return artwork_png(data), data
         except ValueError as exc:
             raise forms.ValidationError(str(exc)) from exc
 
@@ -117,12 +130,17 @@ class BadgeKindForm(forms.ModelForm):
             kind.tournament = self.tournament
             kind.key = badge_kinds.new_key(self.tournament, kind.name)
             kind.order = badge_kinds.next_order(self.tournament)
-        png = self.cleaned_data.get("artwork_file")
-        if png:
-            kind.artwork = png
+        artwork = self.cleaned_data.get("artwork_file")
+        if artwork:
+            png, data = artwork
+            kind.artwork.save("artwork.png", ContentFile(png), save=False)
+            kind.artwork_original.save(
+                f"original{original_ext(data)}", ContentFile(data), save=False
+            )
             kind.artwork_name = self.cleaned_data["artwork_file_name"]
         elif self.cleaned_data.get("remove_artwork"):
-            kind.artwork, kind.artwork_name = b"", ""
+            kind.artwork = kind.artwork_original = ""
+            kind.artwork_name = ""
         return super().save(commit)
 
     def clean(self):
@@ -132,10 +150,10 @@ class BadgeKindForm(forms.ModelForm):
         return cleaned
 
 
-class CustomBadgeForm(forms.ModelForm):
+class CustomBadgeForm(ModelForm):
     """An other badge: for someone with no role in the tournament."""
 
-    kind = forms.ChoiceField(label="Kind")
+    kind = forms.ChoiceField(label="Kind", widget=PickList(single=True, label="Kind"))
 
     class Meta:
         model = CustomBadge
@@ -143,7 +161,7 @@ class CustomBadgeForm(forms.ModelForm):
         help_texts = {
             "name": "Leave blank to print a line to write a name on.",
             "line1": "Under the name, e.g. the organisation.",
-            "line2": "Above the band, e.g. a job title.",
+            "line2": "Above the band, e.g. a role or title.",
         }
 
     def __init__(self, *args, tournament, **kwargs):

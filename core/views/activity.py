@@ -16,6 +16,7 @@ from django.views.generic import ListView, View
 from core.activity.page import (
     ACTIONS,
     CATEGORY_LABELS,
+    DIGEST_LABEL,
     MULTI_FIELDS,
     SOURCE_LABELS,
     SUMMARY_FIELDS,
@@ -23,6 +24,7 @@ from core.activity.page import (
     activity_queryset,
     change_rows,
     filter_choices,
+    is_digest_entry,
     removed_with_label,
     snapshot_rows,
     unindexed_entries_exist,
@@ -109,8 +111,12 @@ class ActivityListView(_ActivityMixin, ListView):
         states = record_states(ctx["page_obj"], fk_names, tz=tz)
         rows = []
         for entry in ctx["page_obj"]:
-            # Updates show a diff, created rows a few of their values, deleted rows nothing.
-            changes = change_rows(entry, fk_names, tz=tz) if entry.action == UPDATE else []
+            # Updates show a diff, created rows a few of their values, deleted rows nothing; a
+            # digest entry its label.
+            digest = is_digest_entry(entry)
+            changes = (
+                change_rows(entry, fk_names, tz=tz) if entry.action == UPDATE and not digest else []
+            )
             values = snapshot_rows(entry, fk_names, tz=tz) if entry.action == CREATE else []
             rows.append(
                 {
@@ -124,6 +130,7 @@ class ActivityListView(_ActivityMixin, ListView):
                     "more": max(len(values) - SUMMARY_FIELDS, 0),
                     "before": states.get(entry.pk, (None, None))[0],
                     "after": states.get(entry.pk, (None, None))[1],
+                    "digests": [entry] if digest else [],
                 }
             )
         choices = filter_choices(self.tournament)
@@ -163,7 +170,8 @@ class ActivityListView(_ActivityMixin, ListView):
                     pick[name].extend(deleted)
         ctx.update(
             pick=pick,
-            rows=rows,
+            rows=_fold_digests(rows),
+            digest_label=DIGEST_LABEL,
             filter=flt,
             choices=choices,
             query=urlencode(flt.query_params()),
@@ -172,6 +180,10 @@ class ActivityListView(_ActivityMixin, ListView):
             count_label=self._count_label(ctx["paginator"].count, flt),
             unindexed=unindexed_entries_exist(self.tournament),
             gameplay_only=flt.categories == ("gameplay",),
+            # Artwork file names link to their download for those who may download them.
+            artwork_tournament=(
+                self.tournament if Cap.TOURNAMENT_SETTINGS in self.staff.caps() else None
+            ),
         )
         return ctx
 
@@ -252,6 +264,18 @@ class ActivityCsvView(_ActivityMixin, View):
         return response
 
 
+def _fold_digests(rows: list[dict]) -> list[dict]:
+    """``rows`` with each run of daily approval digest entries folded into its newest row, whose
+    ``digests`` then lists the whole run, newest first: one digest a day would bury the rest."""
+    folded = []
+    for row in rows:
+        if row["digests"] and folded and folded[-1]["digests"]:
+            folded[-1]["digests"].append(row["entry"])
+        else:
+            folded.append(row)
+    return folded
+
+
 def _involved_names(entries) -> dict[str, dict[int, str]]:
     """League abbreviations and team names for the ids the chunk's entries involve (two
     queries, however many entries)."""
@@ -266,7 +290,9 @@ def _involved_names(entries) -> dict[str, dict[int, str]]:
 
 
 def _csv_row(entry, states, fk_names, tz, names) -> list[str]:
-    if entry.action == UPDATE:
+    if is_digest_entry(entry):
+        changes = DIGEST_LABEL
+    elif entry.action == UPDATE:
         changes = "; ".join(
             f"{f}: {old} → {new}" for f, old, new in change_rows(entry, fk_names, tz=tz)
         )

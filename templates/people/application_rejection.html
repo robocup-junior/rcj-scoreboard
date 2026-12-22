@@ -1,0 +1,51 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load ui picklist_tags %}
+{# The rejection e-mail of one vetoed application: read it, change it for this one e-mail, then send or skip. Needs person, notice, to, subject, body, note, asked, handlers ((pk, name) of the others who may act on it), back. The form posts the notice it shows: the view refuses it once another notice waits. #}
+
+{% block page_title %}Rejection e-mail · {% endblock %}
+{% block tournament_content %}
+{% include "_back_link.html" %}
+<h2 class="h4 mb-3">Send the rejection e-mail</h2>
+{% card title=person.full_name %}
+  <p class="card-intro">{{ person.full_name }} was vetoed{% if notice.created_at %} on {{ notice.created_at|date:"j M, H:i T" }}{% endif %} and has heard nothing yet.{% if notice.notice_state == "skipped" %} This e-mail was skipped before.{% endif %}</p>
+  <form method="post" action="{% url 'tournament:application_rejection' slug=tournament.slug pk=person.pk %}" id="rejection-form">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ back }}">
+    <input type="hidden" name="notice" value="{{ notice.pk }}">
+    <div class="mb-2">
+      <label class="form-label" for="rejection-to">To</label>
+      <input class="form-control" id="rejection-to" value="{{ to }}" readonly>
+    </div>
+    <div class="mb-2">
+      <label class="form-label" for="rejection-subject">Subject</label>
+      <input class="form-control" id="rejection-subject" name="subject" value="{{ subject }}" maxlength="255" required>
+    </div>
+    <div class="mb-2">
+      <label class="form-label" for="rejection-body">Text</label>
+      <textarea class="form-control font-monospace" id="rejection-body" name="body" rows="10" required aria-describedby="rejection-body-help">{{ body }}</textarea>
+      <div class="form-text" id="rejection-body-help">The default text from Messages, Templates: Declined. A change here is only for this e-mail.</div>
+    </div>
+    <fieldset class="mb-2" id="rejection-skip">
+      <legend class="form-label fs-6 mb-1">If you skip it</legend>
+      <div class="mb-2">
+        <label class="form-label" for="rejection-skip-note">Why it waits</label>
+        <textarea class="form-control" id="rejection-skip-note" name="skip_note" rows="2" maxlength="500" aria-describedby="rejection-skip-help">{{ note }}</textarea>
+      </div>
+      {% if handlers %}
+        <div class="mb-1">
+          <div class="form-label">Ask someone to look (optional)</div>
+          {% picklist "skip_asked" handlers selected=asked single=True empty="Nobody" label="Ask someone to look" submit=False id="rejection-skip-asked" %}
+        </div>
+      {% endif %}
+      <div class="form-text" id="rejection-skip-help">The note shows on the to-do of everyone who handles this notice.{% if handlers %} If someone else should decide whether it goes out, also ask them to look: the to-do names them.{% endif %}</div>
+    </fieldset>
+    {# The card header holds these buttons, outside the form: ``form=`` ties them to it. #}
+    {% card_actions %}
+      <button class="btn btn-primary" type="submit" form="rejection-form" name="action" value="send">Send</button>
+      <button class="btn btn-outline-secondary" type="submit" form="rejection-form" name="action" value="skip" formnovalidate>Skip for now</button>
+      <a class="btn" href="{{ back }}">Cancel</a>
+    {% endcard_actions %}
+    <p class="form-text mb-0">Skip for now keeps the e-mail as a to-do on top of the Declined tab.</p>
+  </form>
+{% endcard %}
+{% endblock %}

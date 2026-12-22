@@ -7,6 +7,7 @@ The host is the one Django validated against ``ALLOWED_HOSTS``.
 """
 
 import time
+from contextvars import ContextVar
 
 from django.conf import settings
 from django.core.cache import cache
@@ -16,6 +17,7 @@ CACHE_KEY = "site-address:served"
 REFRESH_SECONDS = 300
 
 _written: tuple[str, float] = ("", 0.0)
+_answering: ContextVar[str] = ContextVar("site_address_answering", default="")
 
 
 def request_base(request) -> str:
@@ -26,6 +28,12 @@ def request_base(request) -> str:
 def served() -> str:
     """The address test-mode pages were last served on, or ``""`` before the first page."""
     return cache.get(CACHE_KEY) or ""
+
+
+def answering() -> str:
+    """The address of the request being answered, or ``""`` outside one or when
+    ``PUBLIC_BASE_URL`` is set: for a link in a mail that a request sends."""
+    return _answering.get()
 
 
 def base_url(request=None) -> str:
@@ -56,13 +64,20 @@ def forget() -> None:
 
 
 class SiteAddressMiddleware:
-    """Remembers the served address in test mode without ``PUBLIC_BASE_URL``. Sits after
+    """Without ``PUBLIC_BASE_URL``, keeps the address of the request being answered
+    (:func:`answering`) and, in test mode, remembers it as the served one. Sits after
     ``CommonMiddleware``, which has already rejected a Host outside ``ALLOWED_HOSTS``."""
 
     def __init__(self, get_response):
         self.get_response = get_response
 
     def __call__(self, request):
-        if settings.MAIL_TEST_MODE and not settings.PUBLIC_BASE_URL:
+        if settings.PUBLIC_BASE_URL:
+            return self.get_response(request)
+        if settings.MAIL_TEST_MODE:
             remember(request)
-        return self.get_response(request)
+        token = _answering.set(request_base(request))
+        try:
+            return self.get_response(request)
+        finally:
+            _answering.reset(token)

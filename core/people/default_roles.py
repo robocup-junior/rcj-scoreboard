@@ -15,13 +15,14 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 
 from core.activity.audit import audit_context
+from core.mail.volunteer_texts import address, notify_grant
 from core.people.builtin_roles import ensure_builtin_roles
 from core.people.models import Role
+from core.people.qualification_service import ensure_builtin_qualifications
 from core.people.service import (
     assignable_roles,
     give_role,
     grantable_keys,
-    notify_grant,
     permission_role,
     role_names,
 )
@@ -61,7 +62,8 @@ def default_roles_for(tournament, *, self_added: bool) -> list[Role]:
 def start_role_list(tournament) -> None:
     """A new tournament's built-in roles, with every one that may be a default ticked (as the
     form starts): not the committee roles nor the referee role. Runs for every new tournament
-    row (``post_save`` in ``core.models``)."""
+    row (``post_save`` in ``core.models``), which also gets the built-in qualifications."""
+    ensure_builtin_qualifications(tournament)
     roles = ensure_builtin_roles(tournament)
     tournament.default_roles.set([role for role in roles.values() if may_be_default(role)])
 
@@ -227,10 +229,9 @@ def grant_default_roles(
     limits what may be given. ``skip_committee`` leaves committee roles out when no explicit role
     choice was posted. ``given`` are roles the caller newly gave in the same save (the referee
     role): the one mail names them too; ``mail_given_alone=False`` sends no mail for them
-    alone (the caller's own mail already says so). Without ``granted_by`` the mail says the
-    roles came automatically; ``actor`` only limits which roles may be granted. ``outbox``: a
-    list that collects the mail's :func:`notify_grant` arguments instead of sending it, for a
-    caller that mails only after its transaction commits (:func:`send_outbox`).
+    alone (the caller's own mail already says so). ``actor`` only limits which roles may be
+    granted. ``outbox``: a list that collects the mails :func:`send_outbox` sends instead of
+    sending them now, for a caller that mails only after its transaction commits.
     """
     tournament = person.tournament
     if (person.user_id is not None and not person.user.is_active) or tournament.is_archived:
@@ -247,26 +248,24 @@ def grant_default_roles(
         with audit_context(additional_data={"reason": reason}) if reason else nullcontext():
             newly = [role for role in roles if give_role(person, role, by=granted_by)[1]]
     mailed = [*given, *newly] if newly or mail_given_alone else []
-    recipient = person.user if person.user_id is not None else person
-    if mailed and request is not None and recipient.email:
+    # To their account, else their own address (``address``); the mail names the volunteer.
+    if mailed and request is not None and address(person):
         mail = (
-            recipient,
+            person,
             tournament,
-            # A role's own name: organizers may have renamed a built-in one.
-            [role.label for role in mailed],
-            granted_by is None,
+            mailed,
         )
         if outbox is None:
-            send_outbox(request, [mail])
+            send_outbox([mail])
         else:
             outbox.append(mail)
     return newly
 
 
-def send_outbox(request, outbox) -> None:
+def send_outbox(outbox) -> None:
     """Send the mails :func:`grant_default_roles` collected in ``outbox``."""
-    for recipient, tournament, labels, automatic in outbox:
-        notify_grant(request, recipient, tournament, labels, automatic=automatic)
+    for recipient, tournament, roles in outbox:
+        notify_grant(recipient, tournament, roles)
 
 
 def is_committee(role: Role) -> bool:

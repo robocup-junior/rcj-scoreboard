@@ -139,7 +139,7 @@ class _FixturesPageMixin:
     def build_bulk_formset(self, data=None):
         return StageEntryBulkFormSet(data, queryset=self.bulk_queryset())
 
-    def get_context_data(self, bulk_formset=None, bulk_errors=(), **kwargs):
+    def get_context_data(self, bulk_formset=None, bulk_errors=(), bulk_stale=False, **kwargs):
         ctx = super().get_context_data(**kwargs)
         entries = list(self.stage.entries.select_related("team").order_by("group", "seed", "id"))
         ctx["entries"] = entries
@@ -169,6 +169,9 @@ class _FixturesPageMixin:
                 entry.bulk_form = by_pk.get(entry.pk)
             ctx["bulk_formset"] = formset
             ctx["bulk_errors"] = list(bulk_errors)
+            ctx["bulk_stale"] = bulk_stale
+            if bulk_stale:
+                ctx["latest_url"] = self.list_url()
         return ctx
 
 
@@ -202,6 +205,7 @@ class StageEntryBulkUpdateView(_FixturesPageMixin, _EntryPageMixin, TemplateView
                         "The team list changed meanwhile, so nothing was saved. "
                         "The page now shows the current rows with your values kept."
                     ],
+                    bulk_stale=True,
                 ),
                 status=409,
             )
@@ -219,10 +223,7 @@ class StageEntryBulkUpdateView(_FixturesPageMixin, _EntryPageMixin, TemplateView
                 if row is None:
                     conflicts.append((form.instance.pk, form.instance.team.name))
                     continue
-                if any(
-                    blank_if_none(getattr(row, f)) != form.cleaned_data[f"orig_{f}"].strip()
-                    for f in fields
-                ):
+                if form.stale_fields(row, fields):
                     conflicts.append((row.pk, row.team.name))
                     continue
                 edits.append((row, form, fields))
@@ -240,6 +241,7 @@ class StageEntryBulkUpdateView(_FixturesPageMixin, _EntryPageMixin, TemplateView
                         "nothing was saved. Your values are kept and the changed rows are "
                         "highlighted; save again to overwrite them."
                     ],
+                    bulk_stale=True,
                 ),
                 status=409,
             )
@@ -259,8 +261,8 @@ class StageEntryBulkUpdateView(_FixturesPageMixin, _EntryPageMixin, TemplateView
     def refuse_frozen(self):
         messages.error(
             self.request,
-            "This stage's team list is locked. Unlock the team list first if you intend to change groups or "
-            "seeds; no changes were saved.",
+            "This stage's team list is locked, so no changes were saved. To change groups or seeds, "
+            "delete all matches of this stage first.",
         )
         return redirect(self.list_url())
 
@@ -268,11 +270,13 @@ class StageEntryBulkUpdateView(_FixturesPageMixin, _EntryPageMixin, TemplateView
         """A bound formset over the *current* rows that keeps the host's submitted values.
 
         Rows that left the stage are dropped (the management form stays consistent with
-        the inputs rendered). A conflicting row's "original" is reset to what is stored
-        now, so saving again is an explicit overwrite instead of another conflict.
+        the inputs rendered). A conflicting row's token is reset to what is stored now, so
+        saving again is an explicit overwrite instead of another conflict.
         """
         sent = {f.instance.pk: f for f in submitted if f.instance.pk is not None}
-        rows = [f.instance for f in self.build_bulk_formset()]
+        fresh = list(self.build_bulk_formset())
+        rows = [f.instance for f in fresh]
+        tokens = {f.instance.pk: f["token"].value() for f in fresh}
         data = {
             "form-TOTAL_FORMS": str(len(rows)),
             "form-INITIAL_FORMS": str(len(rows)),
@@ -282,19 +286,17 @@ class StageEntryBulkUpdateView(_FixturesPageMixin, _EntryPageMixin, TemplateView
         for i, row in enumerate(rows):
             form = sent.get(row.pk)
             group, seed = row.group, row.seed
-            o_group, o_seed = group, seed
+            token = tokens[row.pk]
             if form is not None:
                 group, seed = form.cleaned_data["group"], form.cleaned_data["seed"]
                 if row.pk not in conflict_pks:
-                    o_group = form.cleaned_data["orig_group"].strip()
-                    o_seed = form.cleaned_data["orig_seed"].strip()
+                    token = form.cleaned_data["token"]
             data.update(
                 {
                     f"form-{i}-id": str(row.pk),
                     f"form-{i}-group": blank_if_none(group),
                     f"form-{i}-seed": blank_if_none(seed),
-                    f"form-{i}-orig_group": blank_if_none(o_group),
-                    f"form-{i}-orig_seed": blank_if_none(o_seed),
+                    f"form-{i}-token": token,
                 }
             )
         rebuilt = self.build_bulk_formset(data)
@@ -545,8 +547,8 @@ class _ResetToSourceBase(_EntryPageMixin, View):
         has_fixtures = any(not is_planned_row(m) for m in Match.objects.filter(stage=self.stage))
         if _stage_has_frozen_entries(self.stage) or has_fixtures:
             return (
-                "This stage has fixtures, so its teams can no longer be reset. Unlock the team list "
-                "first if you intend to regenerate fixtures."
+                "This stage has fixtures, so its teams can no longer be reset. Delete all matches of "
+                "this stage first if you intend to generate the fixtures again."
             )
         return None
 
@@ -701,7 +703,7 @@ class StageUnfreezeView(_EntryPageMixin, View):
             self.template_name,
             {
                 **self.scope_context(),
-                "page_crumb": "Unlock the team list",
+                "page_crumb": "Delete all matches",
                 "frozen_count": stage.entries.filter(frozen_at__isnull=False).count(),
                 "match_count": Match.objects.filter(stage=stage).count(),
             },
@@ -721,18 +723,17 @@ class StageUnfreezeView(_EntryPageMixin, View):
                 entry.frozen_at = None
                 entry.save(update_fields=["frozen_at"])
 
-        count = len(entries)
-        if count == 0 and match_count == 0:
-            messages.info(request, "Nothing to unlock on this stage.")
-        elif match_count == 0:
-            messages.success(
-                request, f"Unfroze {count} entry/entries. Regenerate fixtures from Fixtures."
-            )
+        if not entries and match_count == 0:
+            messages.info(request, f"{stage.name} has no matches to delete.")
         else:
+            deleted = (
+                f"Deleted all {match_count} match{pluralize(match_count, 'es')} of {stage.name}."
+                if match_count
+                else f"{stage.name} had no matches."
+            )
             messages.success(
                 request,
-                f"Unfroze {count} entry/entries and removed {match_count} "
-                f"match{pluralize(match_count, 'es')}. Regenerate fixtures from Fixtures.",
+                f"{deleted} Its team list is unlocked: generate the fixtures again from Fixtures.",
             )
         return redirect(self.list_url())
 

@@ -67,7 +67,7 @@
               <td>{% for item in file.linked_by_items.all %}<a href="{% url 'documents:settings' slug=tournament.slug abbrev=item.league.abbrev pk=item.pk %}?next={{ request.get_full_path|urlencode }}">{{ item.name }} ({{ item.league.abbrev }})</a>{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">&mdash;</span>{% endfor %}</td>
               <td>{{ file.size|filesizeformat }}</td>
               <td>{{ file.uploaded_by|default:"—" }}</td>
-              <td>{{ file.created_at|date:"Y-m-d H:i" }}</td>
+              <td>{{ file.created_at|date:"j M Y H:i T" }}</td>
               <td class="stack-actions text-end">
                 <form method="post" data-confirm="Delete {{ file.original_name }}? This cannot be undone." data-confirm-label="Delete the file">
                   {% csrf_token %}

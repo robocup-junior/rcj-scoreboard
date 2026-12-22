@@ -3,7 +3,7 @@
 // menu: Tab walks the buttons. A click (or Enter) adds the node (RuleGraph.addNode, which selects it and moves the
 // focus to it); a button can also be dragged onto the canvas, and the node is centred on the drop point. The blurb
 // of a kind is its tooltip and its accessible description. The Final score button waits while the graph has one.
-// The legend of the link colours goes into [data-rg-legend] (the toolbar's info-tip). Hooks: [data-rg-palette]
+// The legend of the link colours ends the palette. Hooks: [data-rg-palette]
 // holds the groups, each button is button.rg-chip[data-type]. Next to each button is its info button (the
 // .info-tip of docs/DESIGN.md): what the node is and does, its inputs and output, and a worked example
 // where the node works on a table (the texts are the server's, core/rule_graph/node_help.py). RG.helpTip(type)
@@ -143,18 +143,22 @@
   RG.on("change", syncFinals);
 
   // ---- the legend of the link colours --------------------------------------------------------------
-  var legend = document.querySelector("[data-rg-legend]");
-  if (legend) {
-    Object.keys(linkTypes).forEach(function (type) {
-      var item = document.createElement("li");
-      var swatch = el("span", "rg-swatch", "");
-      swatch.style.background = linkTypes[type].color;
-      swatch.setAttribute("aria-hidden", "true");
-      item.appendChild(swatch);
-      item.appendChild(document.createTextNode(linkTypes[type].label));
-      legend.appendChild(item);
-    });
-  }
+  // At the bottom of the palette: the kinds of link this graph's catalogue can make (the server lists them).
+  var legendBox = el("div", "rg-pgroup rg-legend-box", "");
+  legendBox.appendChild(el("h3", "rg-palette-title", "Links"));
+  var legend = el("ul", "rg-legend list-unstyled", "");
+  legend.setAttribute("aria-label", "Link colors");
+  Object.keys(linkTypes).forEach(function (type) {
+    var item = document.createElement("li");
+    var swatch = el("span", "rg-swatch" + (/_rows$/.test(type) ? " is-rows" : ""), "");
+    swatch.style.setProperty("--c", linkTypes[type].color);
+    swatch.setAttribute("aria-hidden", "true");
+    item.appendChild(swatch);
+    item.appendChild(document.createTextNode(linkTypes[type].label));
+    legend.appendChild(item);
+  });
+  legendBox.appendChild(legend);
+  host.appendChild(legendBox);
 
   // ---- drop a button on the canvas ------------------------------------------------------------------
   canvas.addEventListener("dragover", function (ev) {
