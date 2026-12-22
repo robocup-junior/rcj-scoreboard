@@ -14,7 +14,7 @@ from rescue.judge.values import build_values
 from rescue.maps import format as map_format
 from rescue.rules import library
 from rescue.rules.models import RescueRuleSet
-from rescue.tests.line_map_helpers import ZONE_MARKS, ZONE_ROWS, ZONE_WALLS, line_doc
+from rescue.tests.line_map_helpers import ZONE_MARKS, ZONE_ROWS, ZONE_WALLS, design, line_doc
 
 ENTRIES = {
     e["name"]: e for e in json.loads(library.BUNDLED.read_text(encoding="utf-8"))["rule_sets"]
@@ -100,8 +100,8 @@ def test_a_perfect_run_scores_a_stretch_again_when_the_route_drives_it_back_the_
     directions, the T twice (once each way through it) and the dead end once."""
     hazard = [{"input": "in_intersection", "count": 1}]
     designs = {
-        "x": {"paths": {"west": "north", "north": "south"}, "links": hazard},
-        "dead_n": {"paths": {"north": "north"}, "links": hazard},
+        "x": design({"west": "north", "north": "south"}, links=hazard),
+        "dead_n": design({"north": "north"}, links=hazard),
     }
     rows = [". es ws", "h* x dead_n", ". goal ."]
     rules = rule_set("Rescue Line 2026")

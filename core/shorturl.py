@@ -26,18 +26,18 @@ The source stores no usage stats for a short link at all.
 """
 
 import segno
-from django import forms
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.contrib.messages.views import SuccessMessageMixin
 from django.core.validators import validate_slug
-from django.db import models
+from django.db import models, transaction
 from django.db.models import F
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse, reverse_lazy
 from django.views.generic import CreateView, ListView, UpdateView, View
 
+from core.concurrency import ModelForm
 from core.mixins import SiteAdminDenied
 from core.web.crud import FailedSaveStatusMixin
 
@@ -85,7 +85,7 @@ class ShortLink(models.Model):
         return f"{self.name} (/s/{self.code}/)"
 
 
-class ShortLinkForm(forms.ModelForm):
+class ShortLinkForm(ModelForm):
     """Create/edit form. Uniqueness of ``code`` is validated the normal
     ModelForm way (``instance.validate_unique()`` inside ``full_clean()``
     during ``is_valid()``) -- a duplicate surfaces as a field error on
@@ -184,6 +184,10 @@ class ShortLinkCreateView(_ShortLinkFormMixin, CreateView):
 class ShortLinkEditView(_ShortLinkFormMixin, UpdateView):
     model = ShortLink
     success_message = "Short link saved."
+
+    @transaction.atomic
+    def post(self, request, *args, **kwargs):
+        return super().post(request, *args, **kwargs)
 
 
 class ShortLinkDeleteView(SiteAdminRequiredMixin, View):

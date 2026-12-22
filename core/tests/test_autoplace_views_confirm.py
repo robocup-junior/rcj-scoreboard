@@ -103,7 +103,7 @@ class TestConfirmPage:
 
 
 def _unfreeze(stage):
-    with unlogged_writes("test data: unlock the team list the entries"):
+    with unlogged_writes("test data: unfreeze the entries"):
         stage.entries.update(frozen_at=None)
 
 

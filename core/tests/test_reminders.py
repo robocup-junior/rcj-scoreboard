@@ -227,8 +227,14 @@ def test_a_bad_row_saves_nothing(host_client, tournament):
 @pytest.mark.django_db
 def test_back_to_the_defaults(host_client, tournament):
     NotificationSettings.objects.create(tournament=tournament)
+    settings = _url("notification_settings", tournament)
+    reset = _url("notification_reminders", tournament)
+    old = host_client.get(settings).context["reminder_reset_token"]
     _set_top(tournament, "match", [40])
-    host_client.post(_url("notification_reminders", tournament), {"action": "defaults"})
+    assert host_client.post(reset, {"action": "defaults", "token": old}).status_code == 409
+    assert _befores(_top(tournament, "match").reminders) == [40]
+    current = host_client.get(settings).context["reminder_reset_token"]
+    host_client.post(reset, {"action": "defaults", "token": current})
     assert _befores(_top(tournament, "match").reminders) == [15, 10, 5]
     assert _befores(_top(tournament, "match").minimum) == [5]
 
@@ -284,11 +290,19 @@ def _team_rule(team):
 
 @pytest.mark.django_db
 def test_a_team_page_saves_the_teams_own_list(host_client, tournament, team):
+    edit = _url("team_edit", tournament, abbrev=team.league.abbrev, pk=team.pk)
+    token = host_client.get(edit).context["reminder_token"]
     response = host_client.post(
         _team_url(tournament, team),
-        {"own__value": ["30", "2"], "own__unit": ["minutes", "minutes"]},
+        {"own__value": ["30", "2"], "own__unit": ["minutes", "minutes"], "token": token},
     )
     assert response.status_code == 302
+    assert (
+        host_client.post(
+            _team_url(tournament, team), {"action": "default", "token": token}
+        ).status_code
+        == 409
+    )
     assert _befores(_team_rule(team).reminders) == [30, 2]
     host_client.post(_team_url(tournament, team), {"action": "default"})
     assert _team_rule(team) is None

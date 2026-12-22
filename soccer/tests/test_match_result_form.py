@@ -42,7 +42,7 @@ def test_unbound_form_fields(match):
         "forfeited",
         "cancelled",
     }
-    assert form.fields["version"].initial == match.version
+    assert form["version"].value() == str(match.version)
     assert isinstance(form.fields["version"].widget, forms.HiddenInput)
     for field in ("home_goals", "away_goals"):
         assert isinstance(form.fields[field].widget, _NumericStepperWidget)

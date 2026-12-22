@@ -1,0 +1,80 @@
+// The nights picker (people/_nights_picker.html). Says the ticked nights below the days as stays,
+// each from its first evening to its last morning, as core.people.accommodation.night_words
+// does; marks an unticked night between two ticked ones "no bed"; and, while a confirmed bed is
+// changed (data-final), marks each night "new" or "dropped". Without JS the ticks still work.
+(function () {
+  "use strict";
+
+  function count(n) {
+    return n + " night" + (n === 1 ? "" : "s");
+  }
+
+  function and(words) {
+    if (words.length < 2) return words.join("");
+    return words.slice(0, -1).join(", ") + " and " + words[words.length - 1];
+  }
+
+  function keys(picker, name) {
+    var value = picker.getAttribute(name);
+    return value === null ? null : value.split(" ").filter(Boolean);
+  }
+
+  function setUp(picker) {
+    var days = picker.querySelectorAll(".nights-day");
+    var bars = Array.prototype.slice.call(picker.querySelectorAll(".nights-bar"));
+    var said = picker.querySelector(".nights-said");
+    var lead = picker.getAttribute("data-lead");
+    var asked = keys(picker, "data-asked") || [];
+    var final = keys(picker, "data-final");
+    // Bar i is the night between days[i] and days[i + 1].
+    var nights = bars.map(function (bar) {
+      return bar.querySelector("input").value;
+    });
+
+    function words(picked) {
+      var stays = [];
+      nights.forEach(function (night, i) {
+        if (picked.indexOf(night) < 0) return;
+        var last = stays[stays.length - 1];
+        if (last && last[1] === i) last[1] = i + 1;
+        else stays.push([i, i + 1]);
+      });
+      return and(stays.map(function (stay) {
+        return days[stay[0]].getAttribute("data-short") + " – " + days[stay[1]].getAttribute("data-short");
+      }));
+    }
+
+    function render() {
+      var ticked = nights.filter(function (night, i) {
+        return bars[i].querySelector("input").checked;
+      });
+      var first = nights.indexOf(ticked[0]);
+      var last = nights.indexOf(ticked[ticked.length - 1]);
+      bars.forEach(function (bar, i) {
+        var on = bar.querySelector("input").checked;
+        var kind = "";
+        if (final && on !== (final.indexOf(nights[i]) >= 0)) kind = on ? "new" : "dropped";
+        else if (!on && i > first && i < last) kind = "gap";
+        bar.classList.toggle("new", kind === "new");
+        bar.classList.toggle("dropped", kind === "dropped");
+        bar.classList.toggle("gap", kind === "gap");
+        bar.querySelector(".nights-mark").textContent =
+          kind === "gap" ? "no bed" : kind || bar.getAttribute("data-mark");
+      });
+      var text = ticked.length
+        ? (lead ? lead + " " : "") + count(ticked.length) + ": " + words(ticked) + "."
+        : "No night ticked.";
+      if (final) {
+        text += " Confirmed now: " + (final.length ? count(final.length) + ": " + words(final) : "none") + ".";
+      } else if (asked.length) {
+        text += " Asked for " + asked.length + ": " + words(asked) + ".";
+      }
+      said.textContent = text;
+    }
+
+    picker.addEventListener("change", render);
+    render();
+  }
+
+  document.querySelectorAll("[data-nights-picker]").forEach(setUp);
+})();

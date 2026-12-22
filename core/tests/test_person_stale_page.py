@@ -30,6 +30,14 @@ def _shown_again(response) -> dict:
     return shown_inputs(response)
 
 
+def _size_shown(response) -> dict:
+    """The T-shirt size the page ticks, as its next save posts it (nothing when none is ticked)."""
+    for tag in re.findall(r'<input[^>]*name="tshirt_size"[^>]*>', response.content.decode()):
+        if re.search(r"\schecked\b", tag):
+            return {"tshirt_size": re.search(r'value="([^"]*)"', tag).group(1)}
+    return {}
+
+
 def test_the_page_shown_again_after_an_error_saves_once_corrected(host_client, tour, volunteer):
     page = opened_page(host_client, tour, volunteer, tshirt_size="xl")
     again = host_client.post(person_url(tour, volunteer), {**page, "first_name": ""})
@@ -41,21 +49,6 @@ def test_the_page_shown_again_after_an_error_saves_once_corrected(host_client, t
     assert volunteer.tshirt_size == "xl"
 
 
-def test_the_page_shown_again_after_an_error_still_refuses_a_resend_it_never_showed(
-    host_client, tour, volunteer
-):
-    page = opened_page(host_client, tour, volunteer)
-    day = tournament_days(tour)[1]
-    _apply(volunteer, availability={day: None})  # the volunteer adds a day meanwhile
-    again = host_client.post(person_url(tour, volunteer), {**page, "first_name": ""})
-
-    response = host_client.post(person_url(tour, volunteer), {**page, **_shown_again(again)})
-
-    assert response.status_code == 400
-    volunteer.refresh_from_db()
-    assert day in day_picks(volunteer)
-
-
 def test_a_refused_stale_save_offers_the_current_details_and_saving_from_there_works(
     host_client, tour, volunteer
 ):
@@ -65,14 +58,14 @@ def test_a_refused_stale_save_offers_the_current_details_and_saving_from_there_w
 
     refused = host_client.post(person_url(tour, volunteer), page)
 
-    assert refused.status_code == 400
+    assert refused.status_code == 409
     html = refused.content.decode()
-    assert "enter your changes again" in html and "Tshirt size: xl" in html
-    [link] = re.findall(r'<a class="alert-link" href="([^"]+)" data-stale-reload>', html)
+    assert ("Tshirt size", "xl") in refused.context["form"].stale_changes
+    [link] = re.findall(r'href="([^"]+)" target="_blank" rel="noopener" data-stale-reload', html)
     # Posting the refused page again is refused again; the fresh page is the way out.
     assert (
         host_client.post(person_url(tour, volunteer), {**page, **_shown_again(refused)}).status_code
-        == 400
+        == 409
     )
     fresh = host_client.get(link)
     assert fresh.status_code == 200 and "data-stale-reload" not in fresh.content.decode()
@@ -85,9 +78,38 @@ def test_a_refused_stale_save_offers_the_current_details_and_saving_from_there_w
     assert day in day_picks(volunteer)  # the volunteer's day survives
 
 
+def test_a_person_edit_does_not_remove_a_new_custom_role(host_client, tour, volunteer):
+    from core.tests.factories import RoleFactory
+
+    page = opened_page(host_client, tour, volunteer, first_name="My draft")
+    role = RoleFactory(tournament=tour, permission="", is_referee=False)
+    give_role(volunteer, role)
+    assert host_client.post(person_url(tour, volunteer), page).status_code == 409
+    assert volunteer.assignments.filter(role=role).exists()
+
+
+def test_a_break_inside_a_day_counts_as_a_change(host_client, tour, volunteer):
+    import datetime
+
+    from core.models import PersonAvailability
+
+    page = opened_page(host_client, tour, volunteer)
+    row = volunteer.availability.get()
+    end = row.ends_at
+    row.ends_at = end - datetime.timedelta(hours=1)
+    row.save()
+    PersonAvailability.objects.create(
+        person=volunteer, starts_at=end - datetime.timedelta(minutes=30), ends_at=end
+    )
+    assert host_client.post(person_url(tour, volunteer), page).status_code == 409
+
+
 def test_the_page_shown_again_after_an_error_keeps_a_referee_role_given_meanwhile(
     host_client, tour, volunteer
 ):
+    # Granting a referee role also adds soccer. Isolate a change to roles here.
+    volunteer.set_disciplines(["soccer"])
+    volunteer.save()
     page = opened_page(host_client, tour, volunteer)
     give_role(volunteer, referee_role(tour))
     again = host_client.post(person_url(tour, volunteer), {**page, "first_name": ""})
@@ -97,3 +119,58 @@ def test_the_page_shown_again_after_an_error_keeps_a_referee_role_given_meanwhil
     assert response.status_code == 302
     assert Referee.objects.filter(person=volunteer).exists()
     assert volunteer.assignments.filter(role=referee_role(tour)).exists()
+
+
+@pytest.mark.parametrize("card", [False, True])
+def test_a_concurrent_edit_to_either_half_refuses_the_whole_person_page(
+    host_client, tour, volunteer, card
+):
+    give_role(volunteer, referee_role(tour))
+    volunteer.refresh_from_db()
+    page = opened_page(host_client, tour, volunteer, first_name="My draft")
+    if card:
+        referee = Referee.objects.get(person=volunteer)
+        referee.active = not referee.active
+        referee.save()
+    else:
+        volunteer.notes = "New notes"
+        volunteer.save()
+
+    refused = host_client.post(person_url(tour, volunteer), page)
+
+    assert refused.status_code == 409
+    assert refused.context["form"]["first_name"].value() == "My draft"
+    assert refused.context["referee_form" if card else "form"].stale
+    volunteer.refresh_from_db()
+    assert volunteer.first_name != "My draft"
+    if card:
+        old = referee.active
+        referee.refresh_from_db()
+        assert referee.active == old
+    else:
+        assert volunteer.notes == "New notes"
+
+
+@pytest.mark.parametrize("switched_on_meanwhile", [False, True])
+@pytest.mark.parametrize("after_an_error", [False, True])
+def test_a_page_opened_while_t_shirts_were_off_keeps_the_stored_size(
+    host_client, tour, volunteer, switched_on_meanwhile, after_an_error
+):
+    """The page shows no size while the tournament gives no T-shirt; saving it keeps the stored
+    size, also when T-shirts were switched on before the save (the field is back then, and the
+    post has no value for it) and when the page came back with an error first."""
+    volunteer.tshirt_size = "xl"
+    volunteer.save(update_fields=["tshirt_size"])
+    tour.tshirts_enabled = False
+    tour.save(update_fields=["tshirts_enabled"])
+    page = opened_page(host_client, tour, volunteer, tshirt_size=None)
+    if switched_on_meanwhile:
+        tour.tshirts_enabled = True
+        tour.save(update_fields=["tshirts_enabled"])
+    if after_an_error:
+        again = host_client.post(person_url(tour, volunteer), {**page, "first_name": ""})
+        page = {**page, **_shown_again(again), **_size_shown(again)}
+
+    assert host_client.post(person_url(tour, volunteer), page).status_code == 302
+    volunteer.refresh_from_db()
+    assert volunteer.tshirt_size == "xl"

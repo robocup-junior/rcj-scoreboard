@@ -11,25 +11,73 @@ line joins. The map embeds the library's seed types of the Line league (and ``ex
 from rescue.elements.seeds import seed_types
 from rescue.maps import format as map_format
 
+CENTRE = (150, 150)
+_MID = {"north": (150, 0), "east": (300, 150), "south": (150, 300), "west": (0, 150)}
+_AWAY = {"north": (0, -1), "east": (1, 0), "south": (0, 1), "west": (-1, 0)}
+# the angle of a marker on the branch a robot comes in by
+_HEADING = {"west": 0, "north": 90, "east": 180, "south": 270}
+_SIDES = ("north", "east", "south", "west")
+_READING = ("west", "north", "east", "south")
+_OPPOSITE = {"north": "south", "south": "north", "east": "west", "west": "east"}
+
+
+def drawn(paths, also=()):
+    """The shapes of a tile whose line joins the sides in ``paths`` (``{entry side: exit side}``, the
+    document's words): from each side's middle to the centre; where three or four sides meet, green
+    markers on the entry branch send the robot on (a turn: one marker, round: one on each hand). A
+    dead end is a T: ``also`` names its other two sides, else they are the two at right angles."""
+    sides = sorted({s for pair in paths.items() for s in pair} | set(also), key=_READING.index)
+    black = {"kind": "line", "colour": "#000000", "width": 15}
+    if len(sides) == 1:  # a dead end: a T whose stem is that side
+        sides = sorted(
+            {sides[0], *_SIDES[(_SIDES.index(sides[0]) + 1) % 2 :: 2]}, key=_READING.index
+        )
+    if len(sides) == 2:
+        a, b = sides
+        corner = _OPPOSITE[a] != b
+        return (
+            [{**black, "kind": "polyline", "points": [_MID[a], CENTRE, _MID[b]]}]
+            if corner
+            else [{**black, "points": [_MID[a], _MID[b]]}]
+        )
+    shapes = [{**black, "points": [_MID[s], CENTRE]} for s in sides]
+    for entry, out in paths.items():
+        facing = (-_AWAY[entry][0], -_AWAY[entry][1])  # the way the robot drives in
+        left, right = (facing[1], -facing[0]), (-facing[1], facing[0])  # screen y runs down
+        ax, ay = _AWAY[entry]
+        wanted = [left, right] if out == entry else [v for v in (left, right) if v == _AWAY[out]]
+        for vx, vy in wanted:  # a marker on the branch, 25 mm to the side the robot turns to
+            at = [150 + ax * 60 + vx * 25, 150 + ay * 60 + vy * 25]
+            shapes.append(
+                {"kind": "marker", "colour": "#00a551", "points": [at], "angle": _HEADING[entry]}
+            )
+    return shapes
+
+
+def design(paths, also=(), **more):
+    """A tile design that joins the sides of ``paths`` (``{entry side: exit side}``), drawn by :func:`drawn`."""
+    return {"shapes": drawn(paths, also), **more}
+
+
 DESIGNS = {
-    "h": {"paths": {"west": "east", "east": "west"}},
-    "v": {"paths": {"north": "south", "south": "north"}},
-    "ws": {"paths": {"west": "south", "south": "west"}},
-    "wn": {"paths": {"west": "north", "north": "west"}},
-    "es": {"paths": {"east": "south", "south": "east"}},
-    "en": {"paths": {"east": "north", "north": "east"}},
+    "h": design({"west": "east", "east": "west"}),
+    "v": design({"north": "south", "south": "north"}),
+    "ws": design({"west": "south", "south": "west"}),
+    "wn": design({"west": "north", "north": "west"}),
+    "es": design({"east": "south", "south": "east"}),
+    "en": design({"east": "north", "north": "east"}),
     # a dead end: the line turns the robot round
-    "dead_w": {"paths": {"west": "west"}},
-    "dead_s": {"paths": {"south": "south"}},
-    "cross": {
-        "paths": {"west": "east", "east": "west", "north": "south", "south": "north"},
-        "links": [{"input": "in_intersection", "count": 1}],
-    },
+    "dead_w": design({"west": "west"}),
+    "dead_s": design({"south": "south"}),
+    "cross": design(
+        {"west": "east", "east": "west", "north": "south", "south": "north"},
+        links=[{"input": "in_intersection", "count": 1}],
+    ),
     # two ways in, both leave east (a start tile that is also the exit tile of the zone)
-    "ws_e": {"paths": {"west": "east", "south": "east"}},
+    "ws_e": design({"west": "east", "south": "east"}),
     # the end tile takes the line in from any side (a test tile: a real one has one connection)
-    "goal": {"paths": {"west": "east", "north": "south"}, "role": "end"},
-    "stub": {"paths": {"west": "east", "east": "west"}},
+    "goal": design({"west": "east", "north": "south"}, role="end"),
+    "stub": design({"west": "east", "east": "west"}),
 }
 
 
@@ -104,29 +152,23 @@ def library_designs(stage=None):
     from rescue.models import RescueTileDesign
 
     rows = {
-        "straight": ("Straight", "tile-0.png", [], {"left": "right", "right": "left"}),
-        "corner": ("Corner", "tile-3.png", [], {"left": "bottom", "bottom": "left"}),
-        "gap": (
-            "Gap tile",
-            "tile-11.png",
-            [{"input": "in_gap", "count": 1}],
-            {"left": "right", "right": "left"},
-        ),
-        "dead_end": ("Dead end", "tile-5.png", [], {"left": "left"}),
-        "dead_end_2": ("Dead end 2", "tile-6.png", [], {"bottom": "bottom"}),
+        "straight": ("Straight", [], {"west": "east", "east": "west"}),
+        "corner": ("Corner", [], {"west": "south", "south": "west"}),
+        "gap": ("Gap tile", [{"input": "in_gap", "count": 1}], {"west": "east", "east": "west"}),
+        "dead_end": ("Dead end", [], {"west": "west"}),
+        "dead_end_2": ("Dead end 2", [], {"south": "south"}),
     }
     label = stage_tiles.stage_label(stage) if stage is not None else ""
     return {
         key: RescueTileDesign.objects.create(
             stage=stage,
             name=name,
-            kind=RescueTileDesign.Kind.PICTURE,
-            image=image,
+            kind=RescueTileDesign.Kind.DRAWING,
+            shapes=drawn(paths),
             links=links,
-            paths=paths,
             labels=[label] if label else [],
         )
-        for key, (name, image, links, paths) in rows.items()
+        for key, (name, links, paths) in rows.items()
     }
 
 

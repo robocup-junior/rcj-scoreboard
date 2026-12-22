@@ -77,7 +77,9 @@ def _admin_delete(client, kind, parent, via):
     model = PARENTS[kind]
     name = f"admin:{model._meta.app_label}_{model._meta.model_name}"
     if via == "page":
-        return client.post(reverse(f"{name}_delete", args=[parent.pk]), {"post": "yes"})
+        # The match admin asks for the unchecked-edit tick; the other admins ignore it.
+        data = {"post": "yes", "understood": "on"}
+        return client.post(reverse(f"{name}_delete", args=[parent.pk]), data)
     return client.post(
         reverse(f"{name}_changelist"),
         {"action": "delete_selected", "_selected_action": [parent.pk], "post": "yes"},
@@ -91,9 +93,16 @@ def _deleted(model, pk):
 
 
 # clause: IN-04.q35-1
-@pytest.mark.parametrize("via", ["page", "action"])
+# The match admin has no bulk delete (soccer.admin.UncheckedEditMixin).
 @pytest.mark.parametrize(
-    ("kind", "world"), [(k, k) for k in ("robot", "team", "match")], indirect=["world"]
+    ("kind", "world", "via"),
+    [
+        (kind, kind, via)
+        for kind in ("robot", "team", "match")
+        for via in ("page", "action")
+        if (kind, via) != ("match", "action")
+    ],
+    indirect=["world"],
 )
 def test_admin_deletes_a_robot_team_or_match_with_its_inspections(superuser, world, kind, via):
     parent = world[kind]

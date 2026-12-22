@@ -1,13 +1,16 @@
-"""One PostgreSQL backup per call. See docs/runbook-restore.md for the cron schedule."""
+"""One PostgreSQL backup per call, with a snapshot of the uploads beside it. See
+docs/runbook-restore.md for the cron schedule."""
 
 import os
 import re
+import shutil
 import subprocess
 from datetime import datetime, timedelta
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from auditlog.context import disable_auditlog
+from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
 from django.utils import timezone
@@ -18,6 +21,8 @@ from core.models import Tournament, tournament_tz
 _DUMP = re.compile(r"rcj-(daily|hourly|live|manual)-(\d{8}T\d{6}\.\d{6}Z)\.dump")
 #: How long each kind of snapshot is kept; the daily ones follow their own day and month rule.
 _KEEP = {"live": timedelta(hours=1), "hourly": timedelta(hours=48), "manual": timedelta(days=7)}
+#: A dump's media snapshot, or one a stopped run left half made.
+_MEDIA = re.compile(r"(rcj-(?:daily|hourly|live|manual)-(\d{8}T\d{6}\.\d{6}Z))\.media(\.partial)?")
 
 
 def tournament_requested(now):
@@ -75,6 +80,56 @@ def dump(path):
             partial.unlink(missing_ok=True)
 
 
+def _unchanged(old: Path, stat) -> bool:
+    try:
+        before = old.stat()
+    except FileNotFoundError:
+        return False
+    return (before.st_size, before.st_mtime_ns) == (stat.st_size, stat.st_mtime_ns)
+
+
+def snapshot_media(media_root: Path, target: Path) -> None:
+    """Copy ``media_root`` to the new directory ``target``. A file with the same path, size and
+    modification time in the newest snapshot beside ``target`` is hard-linked to it instead,
+    so each snapshot stores only the files that changed since the one before."""
+    if not media_root.is_dir():
+        raise CommandError(f"Cannot back up uploads: missing media directory {media_root}")
+    stamps = {
+        m[2]: path
+        for path in target.parent.iterdir()
+        if (m := _MEDIA.fullmatch(path.name)) and not m[3]
+    }
+    previous = stamps[max(stamps)] if stamps else None
+    partial = target.with_name(f"{target.name}.partial")
+    try:
+        for folder, _, files in os.walk(media_root, onerror=_raise):
+            relative = Path(folder).relative_to(media_root)
+            (partial / relative).mkdir(mode=0o700, parents=True)
+            for name in files:
+                source, copy = Path(folder, name), partial / relative / name
+                old = previous / relative / name if previous else None
+                if old and _unchanged(old, source.stat()):
+                    os.link(old, copy)
+                else:
+                    shutil.copy2(source, copy)
+        partial.rename(target)
+    finally:
+        shutil.rmtree(partial, ignore_errors=True)
+
+
+def _raise(exc):
+    """``os.walk`` skips a folder it cannot list; a snapshot missing that folder must fail."""
+    raise exc
+
+
+def stale_media(directory: Path):
+    """Media snapshots, whole or half made, whose dump is gone: they expire with it."""
+    for path in directory.iterdir():
+        match = _MEDIA.fullmatch(path.name)
+        if match and not (directory / f"{match[1]}.dump").exists():
+            yield path
+
+
 def upload(path, bucket):
     try:
         import boto3
@@ -90,6 +145,12 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--directory", type=Path, default=Path("/backups"))
+        parser.add_argument(
+            "--media-root",
+            type=Path,
+            default=None,
+            help="The uploads to snapshot beside each dump. Default: MEDIA_ROOT.",
+        )
         window = parser.add_mutually_exclusive_group()
         window.add_argument(
             "--hourly", action="store_true", help="Tournament window only. Keep for 48 hours."
@@ -146,12 +207,28 @@ class Command(BaseCommand):
                 f"Could not create {path}: {exc}" + (f"\n{detail}" if detail else "")
             ) from exc
         run.file_name, run.size = path.name, path.stat().st_size
-        # Cron mails any output, so stay silent on success unless asked.
-        verbose = options["verbosity"] >= 2
-        if verbose:
-            self.stdout.write(f"Saved {path}")
+        # After the dump: a file uploaded in between is an extra file in the snapshot. A file
+        # deleted in between (a withdrawn travel proof) is missing from it, though the dump
+        # still names it.
+        media = path.with_suffix(".media")
+        failed = None
+        try:
+            snapshot_media(Path(options["media_root"] or settings.MEDIA_ROOT), media)
+        except CommandError as exc:
+            failed = exc
+        except OSError as exc:
+            failed = CommandError(f"Could not create {media}: {exc}")
+        # A failed snapshot still rotates and uploads the dump, then reports: a snapshot
+        # failing every five minutes must neither fill the backup volume nor stop the
+        # off-host dumps.
         for old in expired(directory.glob("rcj-*.dump"), now):
             old.unlink()
+        for old in stale_media(directory):
+            shutil.rmtree(old)
+        # Cron mails any output, so stay silent on success unless asked.
+        verbose = options["verbosity"] >= 2
+        if verbose and not failed:
+            self.stdout.write(f"Saved {path} and {media.name}")
         if bucket := os.getenv("BACKUP_S3_BUCKET"):
             try:
                 upload(path, bucket)
@@ -161,6 +238,8 @@ class Command(BaseCommand):
             run.uploaded = True
             if verbose:
                 self.stdout.write(f"Uploaded {path.name} to {bucket}")
+        if failed:
+            raise failed
 
 
 def _describe(exc: BaseException) -> str:

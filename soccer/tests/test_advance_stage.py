@@ -358,8 +358,8 @@ def test_preview_query_count_bounded(host_client, advanceable, django_assert_max
     url = _url(target, "soccer:advance_preview")
     host_client.get(url)
     with django_assert_max_num_queries(
-        47
-    ):  # + the running-tournaments banner and the sidebar's application link
+        48
+    ):  # + the running-tournaments banner, the sidebar's application link and enquiry count
         assert host_client.get(url).status_code == 200
 
 

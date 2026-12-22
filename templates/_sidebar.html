@@ -12,6 +12,9 @@
   <a class="side-item{% if view_name == 'core:backup_status' %} active{% endif %}" href="{% url 'core:backup_status' %}">
     <span class="icon">&#128190;</span><span>Backups</span>
   </a>
+  <a class="side-item{% if view_name == 'core:mail_sending' %} active{% endif %}" href="{% url 'core:mail_sending' %}">
+    <span class="icon">&#9993;</span><span>Sending messages</span>
+  </a>
 {% endif %}
 
 {% if tournament %}
@@ -25,9 +28,11 @@
   <div data-nav-node="quick">
     <button class="side-section side-toggle" type="button" aria-expanded="true" aria-controls="nav-quick">Quick access</button>
     <div id="nav-quick">
+      {% if sees_tournament is not False %}
       <a class="side-item{% if nav_section_key == 'dashboard' %} active{% endif %}" href="{% url 'tournament:dashboard' slug=tournament.slug %}">
         <span class="icon">◈</span><span>Dashboard</span>
       </a>
+      {% endif %}
       {% if nav_quick_results %}
         <a class="side-item{% if view_name == 'soccer:results_entry' %} active{% endif %}" href="{% url 'soccer:results_entry' slug=tournament.slug %}">
           <span class="icon">✎</span><span>Enter results</span>
@@ -57,6 +62,9 @@
         <a class="side-item{% if nav_section_key == 'volunteer_form' %} active{% endif %}" href="{{ nav_my_application_url }}">
           <span class="icon">☺</span><span>Your application</span>
         </a>
+        <a class="side-item{% if view_name == 'tournament:volunteer_checklist' or view_name == 'tournament:volunteer_ask' %} active{% endif %}" href="{% url 'tournament:volunteer_checklist' slug=tournament.slug %}">
+          <span class="icon">☑</span><span>Your checklist</span>
+        </a>
       {% endif %}
       {% if nav_low_role and "inspection.record" in nav_soccer_caps %}
         <a class="side-item{% if nav_section_key == 'modules' %} active{% endif %}" href="{% url 'soccer:modules' slug=tournament.slug %}">
@@ -82,6 +90,7 @@
             <a class="side-item nested{% if view_name == 'tournament:mail_outgoing' %} active{% endif %}" href="{% url 'tournament:mail_outgoing' slug=tournament.slug %}"><span>Outgoing messages</span></a>
             <a class="side-item nested{% if view_name == 'tournament:mail_drafts' %} active{% endif %}" href="{% url 'tournament:mail_drafts' slug=tournament.slug %}"><span>Drafts{% if nav_draft_count %} ({{ nav_draft_count }}){% endif %}</span></a>
             {% if "mail.templates.manage" in nav_caps %}<a class="side-item nested{% if 'mail_template' in view_name %} active{% endif %}" href="{% url 'tournament:mail_template_list' slug=tournament.slug %}"><span>Templates</span></a>{% endif %}
+            {% if "volunteers.manage" in nav_caps %}<a class="side-item nested{% if 'mail_enquir' in view_name %} active{% endif %}" href="{% url 'tournament:mail_enquiries' slug=tournament.slug %}"><span>Enquiries{% if nav_enquiry_count %} ({{ nav_enquiry_count }}){% endif %}</span></a>{% endif %}
             {% if "tournament.settings" in nav_caps %}<a class="side-item nested{% if view_name == 'tournament:notification_settings' %} active{% endif %}" href="{% url 'tournament:notification_settings' slug=tournament.slug %}"><span>Notification settings</span></a>{% endif %}
           </div>
         </div>
@@ -272,6 +281,9 @@
   </a>
   <a class="side-item{% if view_name == 'rescue_elements:library' or view_name == 'rescue_elements:library_edit' or view_name == 'rescue_elements:library_new' %} active{% endif %}" href="{% url 'rescue_elements:library' %}">
     <span class="icon">◆</span><span>Element types</span>
+  </a>
+  <a class="side-item{% if view_name == 'core:checkin_points' %} active{% endif %}" href="{% url 'core:checkin_points' %}">
+    <span class="icon">☑</span><span>Check-in points</span>
   </a>
 {% endif %}
 {% endwith %}

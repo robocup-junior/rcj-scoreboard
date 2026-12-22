@@ -3,6 +3,7 @@ change confirmation, New team from an empty league, and the CSV import button.""
 
 import re
 
+import pytest
 from playwright.sync_api import expect
 
 from core.models import Team, TeamContact
@@ -22,6 +23,27 @@ def test_every_team_has_a_view_as_team_action_and_no_portal_link(host_page, smok
     expect(page.get_by_text("Regenerate link")).to_have_count(0)
     expect(view_as).to_have_attribute("href", re.compile(rf"/team/{team.pk}/"))
     assert_no_console_errors(page)
+
+
+@pytest.mark.console_errors_ok("The server refuses the stale team edit with HTTP 409.")
+def test_saving_from_the_bottom_keeps_the_conflict_in_view(host_page, smoke):
+    """Wait for the server response and the page's scroll restoration after pageshow."""
+    team = TeamFactory(league=smoke.league)
+    page = host_page
+    page.set_viewport_size({"width": 1200, "height": 520})
+    page.emulate_media(reduced_motion="reduce")
+    page.goto(f"/t/{smoke.tournament.slug}/leagues/{smoke.league.abbrev}/teams/{team.pk}/edit/")
+    page.locator('input[name="name"]').fill("My draft")
+    team.name = "Their edit"
+    team.save()
+    page.locator('input[name="name"]').blur()
+    page.keyboard.press("Control+End")
+    page.wait_for_function("window.scrollY > 300")
+    page.get_by_role("button", name="Save", exact=True).first.click()
+    summary = page.locator("[data-error-summary]")
+    expect(summary).to_be_focused()
+    page.wait_for_load_state("networkidle")
+    expect(summary.locator("[data-stale-reload]")).to_be_in_viewport()
 
 
 def test_changing_the_person_asks_in_red_then_clears_the_old_details(host_page, smoke):

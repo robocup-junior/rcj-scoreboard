@@ -6,7 +6,7 @@ from functools import cached_property
 from django.contrib import messages
 from django.db import IntegrityError, transaction
 from django.db.models import Q, prefetch_related_objects
-from django.shortcuts import get_object_or_404, redirect
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.generic import ListView, TemplateView, View
@@ -14,7 +14,8 @@ from django.views.generic.edit import CreateView, UpdateView
 
 from core.archive import lock_tournament
 from core.archive_views import TournamentLockedPostMixin
-from core.forms.team import TeamContactFormSet, TeamForm, TeamWithdrawForm
+from core.concurrency import FORM_STALE, posted_token_matches
+from core.forms.team import TeamContactFormSet, TeamEditForm, TeamForm, TeamWithdrawForm
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
 from core.models import League, ReminderRule, Team, TeamFollow, tournament_tz
 from core.notifications import reminders
@@ -383,6 +384,13 @@ def _source_line(effective, team) -> str:
     return f"These come from {where} reminders{for_what}."
 
 
+def _team_reminder_token(team, rules):
+    target = _team_match_target(team)
+    return reminders.edit_token(
+        team.league.tournament, (r for r in rules if reminders.matches(r, target))
+    )
+
+
 def team_reminder_context(team) -> dict:
     """What the team's match-reminder form shows: its own rule, else the reminders in force
     for its matches, and the minimum from the levels above (S16, S26). The form
@@ -394,6 +402,7 @@ def team_reminder_context(team) -> dict:
     effective = reminders.effective_with_source(rules, target)
     context = {
         "reminder_own": own is not None,
+        "reminder_token": _team_reminder_token(team, rules),
         "reminder_rows": reminders.rows(effective.befores),
         "reminder_source": _source_line(effective, team),
         "reminder_floor": [reminders.describe(m) for m in floor],
@@ -422,13 +431,36 @@ class TeamRemindersView(TournamentLockedPostMixin, _TeamMixin, View):
 
     http_method_names = ["post"]
 
-    def post(self, request, *args, **kwargs):
+    def locked_post(self, request, *args, **kwargs):
         team = get_object_or_404(self.get_queryset(), pk=self.kwargs["pk"])
         edit = reverse(
             "tournament:team_edit",
             kwargs={"slug": self.tournament.slug, "abbrev": self.league.abbrev, "pk": team.pk},
         )
         rules = reminders.load_rules(self.tournament)
+        if not posted_token_matches(_team_reminder_token(team, rules), request.POST):
+            rows = ", ".join(
+                f"{value} {unit}"
+                for value, unit in zip(
+                    request.POST.getlist("own__value"),
+                    request.POST.getlist("own__unit"),
+                    strict=False,
+                )
+            )
+            return render(
+                request,
+                "crud/conflict.html",
+                {
+                    "error": FORM_STALE,
+                    "latest_url": edit,
+                    "settings": {
+                        "Match reminders": "Use default"
+                        if request.POST.get("action") == "default"
+                        else rows
+                    },
+                },
+                status=409,
+            )
         own_rule = _team_rule(rules, team)
         if request.POST.get("action") == "default":
             if own_rule is not None:
@@ -465,6 +497,8 @@ class TeamCreateView(TournamentLockedPostMixin, _TeamFormMixin, CreateView):
 
 
 class TeamUpdateView(TournamentLockedPostMixin, _TeamFormMixin, UpdateView):
+    form_class = TeamEditForm
+
     def form_valid(self, form):
         """Saving a new organization or region may make assigned referees conflict.
 

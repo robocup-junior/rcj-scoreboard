@@ -4,12 +4,17 @@
   ``summary_errors`` strings from hand-built views. Renders nothing when there are none.
   static/js/error_summary.js focuses it on load so the failure is seen. ``title`` and ``intro``
   rename it ("Not sent"); a form with fields its page lays out by hand lists them through
-  ``form.error_fields`` (every bound field with an error, in page order).
+  ``form.error_fields`` (every bound field with an error, in page order). ``stale`` marks a
+  hand-built view's refusal of a page someone saved meanwhile, as ``form.stale`` does.
 {% endcomment %}
 {% if form.errors or summary_errors %}
   <div class="alert alert-danger" role="alert" tabindex="-1" data-error-summary>
     <h2 class="h6 alert-heading mb-1">{{ title|default:"Not saved" }}</h2>
-    <p class="mb-1">{{ intro|default:"Fix the problems below and save again." }}</p>
+    {% if form.stale or stale %}
+      {% include "_stale_form.html" %}
+    {% else %}
+      <p class="mb-1">{{ intro|default:"Fix the problems below and save again." }}</p>
+    {% endif %}
     <ul class="mb-0">
       {% for err in form.non_field_errors %}<li>{{ err }}</li>{% endfor %}
       {% if form.error_fields %}{% for field in form.error_fields %}{% for err in field.errors %}

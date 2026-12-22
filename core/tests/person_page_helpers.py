@@ -111,7 +111,8 @@ def shown_inputs(response) -> dict:
     """The ``shown_*`` inputs of a rendered person page, as its save posts them."""
     shown: dict = {}
     for name, value in re.findall(
-        r'<input type="hidden" name="(shown_\w+)" value="([^"]*)">', response.content.decode()
+        r'<input type="hidden" name="(shown_\w+|(?:referee-)?token)" value="([^"]*)"',
+        response.content.decode(),
     ):
         if name == "shown_roles":
             shown.setdefault(name, []).append(value)

@@ -12,13 +12,13 @@ edited on the Scoring graph tab. One ranking: ``soccer.results.award_ranking``.
 from contextlib import nullcontext
 from decimal import Decimal, InvalidOperation
 
-from django.contrib import messages
 from django.db import transaction
 from django.http import Http404
 from django.views.generic import TemplateView
 
 from core.activity.audit import audit_context
 from core.archive import lock_tournament
+from core.concurrency import token_matches
 from core.models import League
 from core.roles import Sport
 from documents.conflicts import conflict_reasons
@@ -27,7 +27,7 @@ from documents.graphs.tab import ScoringGraphEditMixin, ScoringGraphListMixin
 from documents.ranking_page import DocumentsTabMixin, RankingPageMixin
 from interviews.ranking_page import InterviewsTabMixin
 from soccer.models import AwardScore
-from soccer.results.award_ranking import award_ranking, maxima_of
+from soccer.results.award_ranking import award_ranking, maxima_of, override_token
 
 TABS = (
     ("overall", "Overall", "soccer:ranking_overall"),
@@ -94,6 +94,7 @@ class OverallView(_SoccerRanking):
             rows = [
                 {
                     "row": row,
+                    "override_token": override_token(row.team, league.tournament, "overrides"),
                     "conflict": conflicts.get(row.team.pk),
                     "blocked": row.team.pk in conflicts and not self.staff.everything,
                     "cells": [
@@ -165,7 +166,9 @@ class OverallView(_SoccerRanking):
         if errors:
             return "Nothing was saved: " + " ".join(errors.values()), ""
 
-        saved, stale = 0, []
+        saved = 0
+        self.stale_scores = {}
+        self.saved_tokens = {}
         with transaction.atomic():
             # Tournament row first (and the archive re-checked on it), then the score rows.
             lock_tournament(self.tournament.pk)
@@ -178,20 +181,20 @@ class OverallView(_SoccerRanking):
             for team, criterion, orig, value in changes:
                 row = existing.get((team.pk, criterion))
                 now = None if row is None else row.points
-                if (None if now is None else Decimal(now)) != orig:
-                    stale.append(f"{team.name} ({AwardScore.Criterion(criterion).label})")
+                if not token_matches(_plain(now), _plain(orig)):
+                    label = f"{team.name} ({AwardScore.Criterion(criterion).label})"
+                    self.stale_scores[label] = _plain(value) if value is not None else "Clear score"
                     continue
                 reasons = conflicts.get(team.pk)
                 note = {"conflict": "; ".join(reasons)} if reasons else None
                 with audit_context(additional_data=note) if note else nullcontext():
                     saved += self._write(row, team, criterion, value)
-        if stale:
-            messages.warning(
-                request,
-                "Changed by someone else meanwhile, so not overwritten: "
-                + ", ".join(stale)
-                + ". Check the values shown now and enter yours again if needed.",
-            )
+                self.saved_tokens[f"orig_{team.pk}_{criterion}"] = _plain(value)
+        if self.stale_scores:
+            error = "Someone else changed these scores: " + ", ".join(self.stale_scores) + "."
+            if saved:
+                error += " Your other changes were saved."
+            return error, ""
         return None, f"Saved {saved} score{'s' if saved != 1 else ''}."
 
     @staticmethod
@@ -215,9 +218,14 @@ class MatchesView(_SoccerRanking):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["cards"] = [
-            {"league": league, "ranking": award_ranking(league)} for league in self.filtered(ctx)
-        ]
+        ctx["cards"] = []
+        for league in self.filtered(ctx):
+            ranking = award_ranking(league)
+            for row in ranking.rows:
+                row.gameplay_token = override_token(
+                    row.team, league.tournament, "gameplay_overrides"
+                )
+            ctx["cards"].append({"league": league, "ranking": ranking})
         return ctx
 
 

@@ -1,15 +1,24 @@
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.templatetags.static import static as static_url
 from django.urls import URLResolver, get_resolver
 
 from core import mixins
 from core.shorturl import SiteAdminRequiredMixin
+from core.views.accommodation import BedConfirmersGate
 from core.views.applications import _ApplicationDeciderMixin
+from core.views.registration import CventCasesGate
 from core.views.role_gates import RolesPageGate
 from core.views.volunteer_peers import _PeerRolesGate
 from documents.portal import TeamPortalMixin
 from documents.review import _ReviewerOrHostRequiredMixin, _ReviewerRequiredMixin
 from interviews.score_views import _ScoreMixin
 from soccer.views.match_edit import MatchEditAccessMixin
+
+
+def test_root_favicon_redirects_to_the_static_icon(client):
+    response = client.get("/favicon.ico")
+    assert response.status_code == 302
+    assert response.url == static_url("favicon.ico")
 
 
 def test_root_mounts_and_namespaces_registered():
@@ -31,6 +40,8 @@ GATES = (
     _ApplicationDeciderMixin,
     _PeerRolesGate,
     RolesPageGate,
+    CventCasesGate,
+    BedConfirmersGate,
     mixins.CapabilityRequiredMixin,
     mixins.LoginRequiredVisibleMixin,
     mixins.PublicOrMemberMixin,
@@ -108,6 +119,7 @@ EXPECTED_GATES = {
         "rescue:stage_map_element_type_new",
         "rescue:stage_map_element_type_edit",
         "rescue:map_tiles",
+        "rescue:map_tiles_pdf",
         "rescue:map_tile_new",
         "rescue:map_tile_edit",
         "rescue:map_tile_preview",
@@ -225,6 +237,9 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(SCHEDULE_EDIT; capability_league=MatchScheduleView)": {
         "soccer:match_schedule",
     },
+    "CapabilityRequiredMixin(SCHEDULE_EDIT; capability_league=MatchTeamsView)": {
+        "soccer:match_teams",
+    },
     "CapabilityRequiredMixin(SCHEDULE_EDIT)": {
         "tournament:calendar_marks",
         "tournament:calendar_publish_preview",
@@ -322,6 +337,12 @@ EXPECTED_GATES = {
         "tournament:people",
     },
     "CapabilityRequiredMixin(VOLUNTEERS_MANAGE)": {
+        "tournament:mail_enquiries",
+        "tournament:mail_enquiry_detail",
+        "tournament:applications_remind_drafts",
+        "tournament:applications_drafts",
+        "tournament:applications_mail",
+        "tournament:applications_mail_detail",
         "tournament:person_create",
         "tournament:people_inline_assign",
         "tournament:people_badges_pdf",
@@ -330,18 +351,21 @@ EXPECTED_GATES = {
         "tournament:applications",
         "tournament:applications_approved",
         "tournament:applications_declined",
+        "tournament:applications_held",
     },
     "CapabilityRequiredMixin(MAIL_SEND)": {
         "tournament:notification_log",
         "tournament:notification_lookup",
-        "tournament:mail_compose",
-        "tournament:mail_recipients",
         "tournament:mail_detail",
         "tournament:mail_sent_log",
         "tournament:mail_outgoing",
         "tournament:mail_drafts",
         "tournament:mail_draft_delete",
         "tournament:mail_outgoing_action",
+    },
+    "CapabilityRequiredMixin(MAIL_SEND; has_required_role=_LocMailMixin)": {
+        "tournament:mail_compose",
+        "tournament:mail_recipients",
     },
     "CapabilityRequiredMixin(MAIL_TEMPLATES_MANAGE)": {
         "tournament:mail_template_create",
@@ -355,6 +379,10 @@ EXPECTED_GATES = {
         "tournament:applications_settings",
         "tournament:person_delete",
         "tournament:application_delete",
+        "tournament:onsite",
+        "tournament:onsite_catering",
+        "tournament:onsite_points",
+        "tournament:accommodation_blocks",
         "tournament:person_edit",
         "tournament:past_event_create",
         "tournament:past_event_delete",
@@ -366,6 +394,14 @@ EXPECTED_GATES = {
     "RolesPageGate": {
         "tournament:roles",
         "tournament:role_permissions",
+    },
+    "CventCasesGate": {
+        "tournament:registration",
+        "tournament:registration_export",
+    },
+    "BedConfirmersGate": {
+        "tournament:accommodation",
+        "tournament:accommodation_confirm",
     },
     "CapabilityRequiredMixin(TOURNAMENT_VOLUNTEERS_MANAGE; has_required_role=RoleEditGate)": {
         "tournament:qualification_create",
@@ -416,12 +452,19 @@ EXPECTED_GATES = {
         "tournament:screen_config_delete",
     },
     "CapabilityRequiredMixin(TOURNAMENT_SETTINGS)": {
+        "tournament:mail_enquiry_mailbox",
+        "tournament:applications_rules",
+        "tournament:applications_response_times",
+        "tournament:applications_groups",
+        "tournament:applications_notice",
+        "tournament:applications_notice_mail",
         "tournament:join_links",
         "tournament:join_link_new",
         "tournament:join_link_edit",
         "tournament:contact_kinds",
         "tournament:badge_setup",
         "tournament:badge_sample",
+        "tournament:artwork_file",
         "tournament:badge_kind_create",
         "tournament:badge_kind_edit",
         "tournament:badge_kind_delete",
@@ -430,6 +473,7 @@ EXPECTED_GATES = {
         "tournament:custom_badge_delete",
         "tournament:contact_kind_delete",
         "tournament:archive",
+        "tournament:archive_delete_kept",
         "tournament:export",
         "tournament:delete",
         "tournament:edit",
@@ -480,6 +524,10 @@ EXPECTED_GATES = {
     "_ApplicationDeciderMixin": {
         "tournament:application_decide",
     },
+    "_ApplicationDeciderMixin(has_required_role=_ApplicationApproverMixin)": {
+        "tournament:application_comment",
+        "tournament:application_rejection",
+    },
     "_PeerRolesGate": {
         "tournament:people_peer_roles",
     },
@@ -488,6 +536,7 @@ EXPECTED_GATES = {
         "core:organizer_request_list",
         "core:organizer_request_review",
         "core:sport_order",
+        "core:whats_new",
     },
     "LoginRequiredVisibleMixin": {
         "tournament:sidebar_pin",
@@ -495,6 +544,11 @@ EXPECTED_GATES = {
         "tournament:my_matches_old",
         "tournament:volunteer_form",
         "tournament:volunteer_retract",
+        "tournament:volunteer_checklist",
+        "tournament:volunteer_data",
+        "tournament:volunteer_ask",
+        "tournament:volunteer_accommodation",
+        "tournament:accommodation_file",
     },
     "CapabilityRequiredMixin(VOLUNTEERS_MANAGE; has_required_role=_PersonPageMixin)": {
         "tournament:person_edit",
@@ -519,6 +573,7 @@ EXPECTED_GATES = {
         "soccer:match_referee_pin",
     },
     "PublicOrMemberMixin": {
+        "tournament:contact",
         "tournament:team_schedule",
         "tournament:team_follow",
         "rescue:landing",
@@ -568,6 +623,8 @@ EXPECTED_GATES = {
         "portal:home",
     },
     "SiteAdminRequiredMixin": {
+        "core:checkin_points",
+        "core:mail_sending",
         "inspection:library",
         "inspection:library_edit",
         "rescue_rules:library",
@@ -625,6 +682,7 @@ EXPECTED_GATES = {
         "documents:answer_image",  # the image key in the URL is the credential
         "documents:my_reviews",  # signed in with a reviewer row (404 for anyone else)
         "interviews:my_interviews",  # signed in holding interviews.score (404 for anyone else)
+        "favicon",
         "healthz",
         "metrics",  # active Django staff or a dedicated Prometheus token
         "referee_app_link",

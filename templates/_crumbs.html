@@ -2,7 +2,8 @@
 {# or pass it as ``current`` for a single unlinked last crumb. #}
 <a href="/">Home</a>
 <span class="sep">/</span>
-<a href="{% url 'tournament:dashboard' slug=tournament.slug %}">{{ tournament.name }}</a>
+{# sees_tournament is False only on a record holder's own pages (OwnRecordVisibleMixin) when the dashboard is closed to them. #}
+{% if sees_tournament is False %}<span>{{ tournament.name }}</span>{% else %}<a href="{% url 'tournament:dashboard' slug=tournament.slug %}">{{ tournament.name }}</a>{% endif %}
 {% for crumb in nav_crumbs %}
   <span class="sep">/</span>
   {% if crumb.url %}<a href="{{ crumb.url }}">{{ crumb.label }}</a>{% else %}<span class="cur">{{ crumb.label }}</span>{% endif %}

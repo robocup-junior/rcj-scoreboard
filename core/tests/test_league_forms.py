@@ -90,6 +90,19 @@ def test_new_league_form_shows_the_tournament_values_filled_in():
     assert form.initial["grid_anchor"] == datetime.time(9)
 
 
+def test_an_older_page_cannot_turn_a_changed_default_into_an_override():
+    tournament = _tournament_with_hours()
+    league = LeagueFactory(tournament=tournament)
+    token = LeagueForm(instance=league, tournament=tournament)["token"].value()
+    template = tournament.schedule_template
+    template.default_match_duration = datetime.timedelta(minutes=45)
+    template.save()
+    form = LeagueForm(
+        instance=league, tournament=tournament, data=_soccer(token=token, match_duration_minutes=40)
+    )
+    assert form.stale
+
+
 def test_saving_the_filled_in_values_stores_nothing():
     tournament = _tournament_with_hours()
     data = _soccer(

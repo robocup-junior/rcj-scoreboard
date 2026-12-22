@@ -126,6 +126,11 @@ urlpatterns = [
         name="map_tiles",
     ),
     path(
+        "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/tiles/pdf/",
+        tile_views.StageTilesPdfView.as_view(),
+        name="map_tiles_pdf",
+    ),
+    path(
         "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/tiles/new/",
         tile_views.StageTileEditView.as_view(),
         name="map_tile_new",

@@ -255,7 +255,7 @@ _PLANNERS = {
 
 _EXISTING_MATCHES_DETAIL = {
     STAGE_TYPE_SWISS: "{n} match(es) exist; round-2+ generation uses a separate action. "
-    "Unlock the team list to regenerate from round 1.",
+    "Delete all matches of this stage to generate again from round 1.",
 }
 
 
@@ -279,13 +279,14 @@ def build_plan(stage, edits=None, edit_error="") -> FixturePlan:
     # A knockout planned ahead is filled in by Generate, so its rows are not "existing".
     existing = sum(not is_planned_row(m) for m in Match.objects.filter(stage=stage))
     detail = _EXISTING_MATCHES_DETAIL.get(
-        stage.stage_type, "{n} match(es) already exist; unlock the team list to regenerate."
+        stage.stage_type,
+        "{n} match(es) already exist; delete all matches of this stage to generate again.",
     )
     checks.check(
         existing == 0,
         "No existing matches",
         fail_detail=detail.format(n=existing),
-        **fix_link(stage, "tournament:stage_unfreeze", "Unlock the team list"),
+        **fix_link(stage, "tournament:stage_unfreeze", "Delete all matches of this stage"),
     )
     preview = build_preview(stage, edits, checks) if checks.passes else None
     return FixturePlan(

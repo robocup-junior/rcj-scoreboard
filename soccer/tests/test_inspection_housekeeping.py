@@ -7,6 +7,7 @@ import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
 
+from core import archive
 from core.tests.factories import TeamFactory
 from inspection.models import Inspection, InspectionResult, Robot
 from inspection.service import tournament_today
@@ -70,7 +71,7 @@ class TestRename:
 
 
 def test_rename_and_surplus_posts_run_under_the_tournament_lock(host_client, team):
-    with mock.patch("core.archive_views.lock_tournament") as lock:
+    with mock.patch("core.archive_views.lock_tournament", wraps=archive.lock_tournament) as lock:
         host_client.post(rename_url(team), {"robot": 1, "name": "Striker"})
         host_client.post(league_url("soccer:inspection_surplus_robots", team.league), {})
     assert lock.call_count == 2

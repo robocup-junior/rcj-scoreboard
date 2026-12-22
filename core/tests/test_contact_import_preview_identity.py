@@ -10,6 +10,7 @@ from core.tests.team_import_views_helpers import (
     _seed_consented_pat,
     _stash_key,
 )
+from tests.helpers import team_edit_token
 
 pytestmark = pytest.mark.django_db
 
@@ -26,6 +27,7 @@ def edit_person(client, league, contact, name):
         ),
         {
             "name": contact.team.name,
+            "token": team_edit_token(contact.team),
             "contacts-TOTAL_FORMS": "1",
             "contacts-INITIAL_FORMS": "1",
             "contacts-0-id": contact.pk,

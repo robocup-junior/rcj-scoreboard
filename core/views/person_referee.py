@@ -63,6 +63,11 @@ class PersonRefereeCardMixin:
             return None
         kwargs = {"tournament": self.tournament, "recorded_by": self.request.user}
         if self.request.method == "POST":
+            if "token" in self.request.POST and not any(
+                key.startswith("referee-") for key in self.request.POST
+            ):
+                # A referee role granted after the page opened had no card to edit.
+                return None
             kwargs |= {"data": self.request.POST, "files": self.request.FILES}
         return RefereeCardForm(instance=self.referee, **kwargs)
 
@@ -87,7 +92,12 @@ class PersonRefereeCardMixin:
                     .lower()
                 )
             valid = card.is_valid() and valid
-        return self.form_valid(form) if valid else self.form_invalid(form)
+        if valid:
+            return self.form_valid(form)
+        response = self.form_invalid(form)
+        if card is not None and card.stale:
+            response.status_code = 409
+        return response
 
     def save_referee(self, person) -> None:
         """Save the card after the person (the caller's transaction, the tournament locked),

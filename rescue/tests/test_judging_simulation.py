@@ -158,3 +158,17 @@ def test_judge_simulation_get_resumes_prior_manual_entry(client):
     resp = client.get(_judge_url(tournament, stage.league, stage, run))
     assert resp.status_code == 200
     assert b"88" in resp.content
+
+
+def test_stale_judge_retains_the_draft_after_another_judge_scores(client, tournament):
+    stage = _simulation_stage(tournament)
+    run = _simulation_run(stage, status=RescueRun.Status.PENDING)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    url = _judge_url(tournament, stage.league, stage, run)
+    data = {"score": 340, "minutes": 7, "seconds": 23, "version": run.version}
+    assert client.post(url, data).status_code == 302
+    response = client.post(url, data | {"score": 300})
+    assert response.status_code == 409
+    assert response.context["draft"]["Score"] == "300"
+    run.refresh_from_db()
+    assert run.score == 340

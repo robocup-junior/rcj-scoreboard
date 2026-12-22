@@ -20,7 +20,7 @@ from core.tests.factories import (
 )
 from core.tests.person_page_helpers import post_person_page
 from soccer.tests.factories import MatchFactory, RefereeFactory
-from tests.helpers import make_caller
+from tests.helpers import make_caller, team_edit_token
 
 pytestmark = pytest.mark.django_db
 
@@ -137,6 +137,7 @@ def team_post(host_client, team, notify=None, consent=None, existing=None):
     )
     data = {
         "name": team.name,
+        "token": team_edit_token(team),
         "contacts-TOTAL_FORMS": "1",
         "contacts-INITIAL_FORMS": "0",
         "contacts-0-kind": "member",
@@ -185,6 +186,35 @@ def test_host_recorded_consent_queues_exactly_one_welcome_when_on(host_client, w
     optin = NotificationOptIn.objects.get()
     assert optins.queue_welcome(optin) is None  # idempotent
     assert OutboundEmail.objects.count() == 1
+
+
+def test_old_team_form_cannot_restore_an_opted_out_address(host_client, world):
+    tournament, _, team = world
+    team_post(host_client, team, notify=True, consent=True)
+    opened = team_edit_token(team)
+    optins.opt_out(NotificationOptIn.objects.get())
+    contact = team.contacts.get()
+    url = reverse(
+        "tournament:team_edit",
+        kwargs={"slug": tournament.slug, "abbrev": team.league.abbrev, "pk": team.pk},
+    )
+    response = host_client.post(
+        url,
+        {
+            "token": opened,
+            "name": team.name,
+            "contacts-TOTAL_FORMS": 1,
+            "contacts-INITIAL_FORMS": 1,
+            "contacts-0-id": contact.pk,
+            "contacts-0-kind": contact.kind,
+            "contacts-0-email": contact.email,
+            "contacts-0-name": contact.name,
+            "contacts-0-notify": "on",
+            "contacts-0-notify_consent": "on",
+        },
+    )
+    assert response.status_code == 409
+    assert optins.has_opted_out(tournament, contact.email)
 
 
 def test_no_tick_means_no_optin(host_client, world):
@@ -373,9 +403,9 @@ def test_archiving_drops_queued_deliveries_and_keeps_the_optins(world, optin):
     queued = OutboundEmail.objects.create(
         tournament=tournament, to_email="a@example.test", kind="reminder", subject="s"
     )
-    from core.notifications.archive import purge_for_archive
+    from core.notifications.archive import drop_queued_mail
 
-    purge_for_archive(tournament)
+    drop_queued_mail(tournament)
     queued.refresh_from_db()
     assert queued.status == "dropped" and "archived" in queued.reason
     assert NotificationOptIn.objects.filter(pk=optin.pk).exists()
@@ -480,6 +510,7 @@ def test_changing_a_contacts_email_needs_the_consent_tick_for_the_new_address(ho
     data = {
         "name": team.name,
         "country": "SK",
+        "token": team_edit_token(team),
         "contacts-TOTAL_FORMS": "1",
         "contacts-INITIAL_FORMS": "1",
         "contacts-0-id": contact.pk,
