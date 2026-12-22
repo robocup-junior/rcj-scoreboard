@@ -166,18 +166,22 @@ def rows(
     ``q`` (part of a team's name) and ``team_ids`` narrow the teams before anything else is
     read, so the cost follows the rows shown: a constant number of queries per league, however
     many teams it has. ``occasion_key`` (a match or run) keeps its teams and judges them for it
-    in place of their next one. Filters on a row's status are ``select``'s."""
+    in place of their next one, on its own local date (today when unscheduled) as the gate does.
+    Filters on a row's status are ``select``'s."""
     now = now or timezone.now()
     tz = tournament_tz(tournament)
     today = now.astimezone(tz).date()
     day = day or today
     chosen = None
+    judged_on = day
     if occasion_key:
         hooks = hooks_of_key(occasion_key)
         chosen = hooks.occasion_teams(occasion_key) if hooks is not None else None
         if chosen is None:
             return []
         team_ids = set(chosen[1]) if team_ids is None else set(chosen[1]) & set(team_ids)
+        start = chosen[0].starts_at
+        judged_on = start.astimezone(tz).date() if start else today
     out = []
     for league in inspected_leagues(leagues):
         setup = LeagueInspection.objects.get(league=league)
@@ -195,7 +199,7 @@ def rows(
         robots = {(r.team_id, r.number): r for r in Robot.objects.filter(team__in=teams)}
         history = {}
         inspections = list(
-            Inspection.objects.filter(robot__team__in=teams, inspection_date__lte=day)
+            Inspection.objects.filter(robot__team__in=teams, inspection_date__lte=judged_on)
             .select_related("point")
             .order_by("robot_id", "-inspection_date", "-pk")
         )
@@ -219,7 +223,7 @@ def rows(
                 robot = robots.get((team.pk, number))
                 inspections = history.get(robot.pk, []) if robot else []
                 for point in points:
-                    statuses[point.pk].append(point_status(point, inspections, day, occasion))
+                    statuses[point.pk].append(point_status(point, inspections, judged_on, occasion))
             for point in points:
                 inspects = _inspects_for(point, occasion, open_keys)
                 cells = [

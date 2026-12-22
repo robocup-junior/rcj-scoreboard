@@ -188,6 +188,24 @@ def test_a_chosen_match_keeps_its_teams_judged_for_it(tournament, stage):
     assert statuses("match:0") == {}
 
 
+# clause: IN-101
+def test_a_chosen_match_on_another_day_is_judged_on_its_own_day(tournament, stage):
+    league = stage.league
+    LeagueInspectionFactory(league=league, mode="every_game", robots_per_team=1)
+    morning = InspectionPointFactory(league=league, name="Morning", moment="daily")
+    tomorrow = MatchFactory(stage=stage, scheduled_start=NOW + datetime.timedelta(days=1))
+    InspectionFactory(
+        robot=RobotFactory(team=tomorrow.home_team, number=1),
+        point=morning,
+        inspection_date=today(tournament),
+    )
+
+    rows = status.rows(tournament, [league], now=NOW, occasion_key=f"match:{tomorrow.pk}")
+
+    row = next(r for r in rows if r.team == tomorrow.home_team and r.point == morning)
+    assert row.status == "missing"  # today's daily check does not count for tomorrow's match
+
+
 def test_an_open_conditional_is_due_and_a_cleared_one_is_not(tournament, stage):
     league = stage.league
     LeagueInspectionFactory(league=league, mode="once", robots_per_team=1)
