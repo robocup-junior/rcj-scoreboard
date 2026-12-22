@@ -3,7 +3,7 @@
 What the page is handed (the site library's types read only, every tile usable, no rules), what the
 four stateless POSTs answer for a document and that none of them creates a row, and that a map made
 there imports into a tournament with its own types and tile designs under the same ids. Who may open
-the routes is the access matrix's (``core/tests/access_matrix_declarations.py``)."""
+the routes is the access matrix's (``core/tests/access_matrix_declarations/``)."""
 
 import io
 import json

@@ -26,9 +26,9 @@ from core.tests.factories import (
     TeamFactory,
 )
 from core.tests.person_page_helpers import post_person_page
+from core.tests.volunteer_form_helpers import TICK, volunteer_url, wishes
 from core.tests.volunteer_form_helpers import clear_cache as clear_cache
 from core.tests.volunteer_form_helpers import volunteer as volunteer
-from core.tests.volunteer_form_helpers import volunteer_url, wishes
 from soccer.referees.conflicts import conflict_map
 from soccer.referees.experience import fill_level_if_blank, suggested_level
 from soccer.tests.factories import RefereeFactory
@@ -51,7 +51,13 @@ def setup(public_tournament):
 def _post(client, tournament, *roles, **extra):
     return client.post(
         volunteer_url(tournament),
-        {"first_name": "Grace", "last_name": "Hopper", **wishes(*roles), **extra},
+        {
+            "first_name": "Grace",
+            "last_name": "Hopper",
+            **TICK,
+            **wishes(*roles),
+            **extra,
+        },
     )
 
 
@@ -86,7 +92,7 @@ def test_the_referee_role_is_listed_under_soccer_not_under_general_roles(public_
         "OnStage",
         "Soccer",
     ]
-    assert by_label["General roles"] == [desk.name]
+    assert by_label["General Volunteers"] == [desk.name]
     assert next(group for group in groups if group.label == "Soccer").sport == "soccer"
 
 
@@ -247,15 +253,15 @@ def test_the_wished_role_filter_of_the_applications_is_grouped_by_sport(
         reverse("tournament:applications", kwargs={"slug": public_tournament.slug})
     )
     groups = dict(page.context["role_choices"])
-    assert next(iter(groups)) == "General roles"
+    assert next(iter(groups)) == "General Volunteers"
     assert [label for label in groups if label in ("Rescue", "OnStage", "Soccer")] == [
         "Rescue",
         "OnStage",
         "Soccer",
     ]
     names = {label: [name for name, _ in pairs] for label, pairs in groups.items()}
-    assert {"Desk", "Volunteer"} <= set(names["General roles"])
-    assert "Referee" in names["Soccer"] and "Referee" not in names["General roles"]
+    assert {"Desk", "Volunteer"} <= set(names["General Volunteers"])
+    assert "Referee" in names["Soccer"] and "Referee" not in names["General Volunteers"]
     assert all("Soccer: Referee" not in group for group in names.values())
 
 
@@ -740,6 +746,7 @@ def test_the_form_is_one_card_per_section_in_order(client, volunteer, public_tou
         "referee-card",
         "availability",
         "anything-else",
+        "your-data",
     ]
     assert "Apply to volunteer" in html and "Send request" in html
 

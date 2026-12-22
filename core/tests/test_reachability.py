@@ -241,6 +241,25 @@ _STAGE_PAGES_UNLINKED = (
 # route name -> (the test ids it is exempt for, the decision). Unlike ``UNLINKED`` this hides the
 # route for the named callers only, so a staff gap on the same route still fails.
 UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
+    "tournament:contact": (
+        (
+            "anon-public",
+            "inactive_host-public",
+            "inactive_superuser-public",
+            "onstage.judge-private",
+            "onstage.reviewer-private",
+            "rescue.inspector-private",
+            "rescue.interviewer-private",
+            "rescue.judge-private",
+            "rescue.reviewer-private",
+            "reviewer_row-private",
+            "reviewer_row-public",
+            "soccer.inspector-private",
+            "soccer.interviewer-private",
+            "soccer.reviewer-private",
+        ),
+        "volunteer-only form (owner 2026-12-15, #691): linked only from the volunteer pages",
+    ),
     "soccer:next_matches": _DISPLAYS_CARD,
     "soccer:league_next_matches": _DISPLAYS_CARD,
     "tournament:team_list": _TEAMS_FIELDS_REMOVED,
@@ -312,6 +331,18 @@ UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
     },
 }
 
+
+# The callers of the reachability world that hold a role and have no volunteer application.
+_WITHOUT_APPLICATION = (
+    "host-private",
+    "host-public",
+    "region_admin-private",
+    "region_admin-public",
+    "reviewer_row-private",
+    "reviewer_row-public",
+    "superuser-private",
+    "superuser-public",
+)
 
 # route name -> (the test ids "<caller>-<public|private>" it is missing for, ledger row, the
 # wave-3 task that links it ("" when none is named yet), why it is unreached today).
@@ -543,6 +574,21 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
         "W3-E7",
         "referees may open the Teams page; the Teams entry is staff only now (VA-01) (the public gets a 404, user decision 2026-11-19)",
     ),
+    **{
+        name: (
+            _WITHOUT_APPLICATION,
+            f"GAP-{name.split(':')[1]}",
+            "",
+            "applicant-only page (owner decision 2026-12-15, #691): linked from 'Your checklist'"
+            " in the sidebar, which shows only to someone with an application; these callers"
+            " hold a role and never applied",
+        )
+        for name in (
+            "tournament:volunteer_checklist",
+            "tournament:volunteer_ask",
+            "tournament:volunteer_accommodation",
+        )
+    },
 }
 
 
@@ -566,7 +612,8 @@ def reach_world(public: bool):
     * an empty single-elimination stage: "Plan the bracket ahead" (``stage_plan_fixtures_confirm``);
     * a message sent today: the "View" button of the outgoing list (``mail_detail``);
     * a soccer document edited after it was made from its template (``documents:reset``);
-    * a rubric on each handed-in document, so My reviews lists the teams (``documents:review_team``).
+    * a rubric on each handed-in document, so My reviews lists the teams (``documents:review_team``);
+    * accommodation on: the volunteer links show "Accommodation" (``volunteer_accommodation``).
     """
     from django.utils import timezone
 
@@ -581,6 +628,8 @@ def reach_world(public: bool):
     if label := stage_label(world.stage_tile.stage):
         world.stage_tile.labels = [label]
         world.stage_tile.save(update_fields=["labels"])
+    world.tournament.accommodation_enabled = True
+    world.tournament.save(update_fields=["accommodation_enabled"])
     league = world.league[SOCCER]
     # A document edited after it was made from its template: the hub's "Update from template".
     changed = world.item[SOCCER]
@@ -682,7 +731,8 @@ def _crawl(client, world, sports_by_abbrev):
                 continue
             # The sport tools of the sidebar open a page through ``?sport=``: that is a
             # different screen (the Cabinet's "All <sport> teams" card), so it is followed.
-            keep_query = "sport=" in parts.query or "earlier=1" in parts.query
+            # So is Everyone's On site layout (``?view=onsite``), which links its own pages.
+            keep_query = any(q in parts.query for q in ("sport=", "earlier=1", "view=onsite"))
             fetch = f"{target}?{parts.query}" if keep_query else target
             # "Home" is in everyone's sidebar; the tournament pages it lists (an assigned
             # referee's own matches) are two clicks from the dashboard.

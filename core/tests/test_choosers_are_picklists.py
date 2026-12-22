@@ -96,6 +96,9 @@ ALLOWED_TEXT: dict[str, str] = {
     "route:tournament:activity.match": f"{_D} D-7: a match code typed in",
     "tpl:templates/mail/outgoing.html:q": f"{_D} D-9: searches mail text (subject, any address)",
     "route:tournament:mail_outgoing.q": f"{_D} D-9: searches mail text",
+    # User OK 2026-12-15 (#691): the Enquiries search is free text, like Outgoing messages (D-9).
+    "tpl:templates/enquiries/list.html:q": f"{_D} D-9: searches enquiry text (sender, subject), like Outgoing messages",
+    "route:tournament:mail_enquiries.q": f"{_D} D-9: searches enquiry text",
     "tpl:templates/soccer/inspection/_module_filter_controls.html:q": (
         "MAC, label, team and robot search in the Modules filter bar (user OK 2026-11-15), "
         "like the other text searches"

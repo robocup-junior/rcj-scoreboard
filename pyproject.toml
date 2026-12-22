@@ -66,13 +66,14 @@ DJANGO_SETTINGS_MODULE = "rcj_scoreboard.settings"
 # Sweeps (see the marker) are deselected here; `-m sweep` runs only them, `-m ""` everything.
 addopts = "--reuse-db --ignore=tests/browser -m 'not sweep'"
 python_files = ["test_*.py"]
-testpaths = ["tests", "core/tests", "soccer/tests", "rescue/tests", "documents/tests", "inspection/tests", "interviews/tests"]
+testpaths = ["tests", "core/tests", "core/enquiries/tests", "soccer/tests", "rescue/tests", "documents/tests", "inspection/tests", "interviews/tests"]
 markers = [
     "browser: Playwright smoke test against a live server (tests/browser)",
     "ledger(*ids): ledger rows a browser test verifies (scripts/ledger-coverage.py joins them to the checklists)",
     "console_errors_ok(reason): a browser test whose page may log console errors",
     "slow: long end-to-end checks, skipped unless RUN_SLOW_TESTS=1 (e.g. the CatiGoal replay, #385)",
     "sweep: exhaustive route sweeps, link crawls, glossary scan and migration tests; set by conftest.py, run nightly by sweeps.yml",
+    "sending_switch: the test reads the real Site settings switch for sending mail (conftest.py switches it on otherwise)",
 ]
 filterwarnings = [
     "error",

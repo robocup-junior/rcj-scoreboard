@@ -341,6 +341,26 @@ def test_the_saved_mail_texts_are_copied_but_other_templates_are_not(source):
     assert MailTemplate.objects.filter(tournament=source).count() == 2
 
 
+def test_the_own_privacy_notice_is_copied_as_the_new_tournaments_own_text(source):
+    from core.people.consent import current_notice, own_text, save_notice
+
+    save_notice(source, "First words.", by=None)
+    save_notice(source, "Latest words.", by=None)
+    target = _target()
+    report = copy_setup(source, target)
+    notice = current_notice(target)
+    assert (notice.tournament, notice.body) == (target, "Latest words.")
+    assert "1 privacy notice" in report.summary()
+    assert own_text(source) == "Latest words."
+
+
+def test_a_source_on_the_sites_notice_leaves_the_copy_on_it(source):
+    from core.people.consent import own_text
+
+    copy_setup(source, target := _target())
+    assert own_text(target) == ""
+
+
 def test_every_copied_row_reaches_the_audit_log(source):
     target = _target()
     last = LogEntry.objects.latest("pk").pk

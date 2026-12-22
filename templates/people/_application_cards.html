@@ -2,8 +2,9 @@
 {% comment %} The volunteer application as one card per section (core.forms.join.VolunteerForm), on the
   tournament's volunteer page and on a join link's page: About you, Roles you would like, Refereeing
   and Documents you can review (each only while its role is picked: static/js/referee_card.js,
-  review_counts.js), When you can help, Anything else, then the action row. Needs ``form``;
-  ``submit_label`` and ``cancel_url`` name the buttons. {% endcomment %}
+  review_counts.js), When you can help, Anything else, Your data (the privacy notice and the two
+  opt-in boxes), then the action row. Needs ``form``; ``submit_label`` and ``cancel_url`` name the
+  buttons. {% endcomment %}
 {% include "_error_summary.html" with title="Not sent" intro="Fix the problems below and send again." %}
 {# Before the card scripts, which defer in order and call it: any page that can show either card. #}
 <script src="{% static 'js/card_notice.js' %}" defer></script>
@@ -15,8 +16,12 @@
   {% include "tournament/_form_field.html" with field=form.age %}
   {% include "tournament/_form_field.html" with field=form.english_proficiency %}
   {% for field in form.qualification_fields %}{% include "tournament/_form_field.html" with field=field %}{% endfor %}
-  {% include "tournament/_form_field.html" with field=form.tshirt_size %}
+  {% if "tshirt_size" in form.fields %}{% include "tournament/_form_field.html" with field=form.tshirt_size %}{% endif %}
   {% include "tournament/_form_field.html" with field=form.languages %}
+  {% if "dietary" in form.fields %}
+    {% include "tournament/_form_field.html" with field=form.dietary %}
+    {% include "tournament/_form_field.html" with field=form.dietary_note %}
+  {% endif %}
 {% endcard %}
 
 {% if "wish_roles" in form.fields %}
@@ -35,8 +40,20 @@
   {% include "people/_availability_times.html" %}
 {% endcard %}
 
+{% if "registration_support" in form.fields %}
+{% card title="RoboCup registration" id="registration" %}
+  {% include "people/_check.html" with field=form.registration_support %}
+  <p class="form-text mt-0 mb-2">{{ form.registration_support.help_text }}</p>
+  {% include "people/_check.html" with field=form.symposium_attending %}
+{% endcard %}
+{% endif %}
+
 {% card title="Anything else" id="anything-else" %}
   {% include "tournament/_form_field.html" with field=form.application_note %}
+{% endcard %}
+
+{% card title="Your data" id="your-data" %}
+  {% include "people/_consent_fields.html" %}
 {% endcard %}
 
 <div class="d-flex gap-2 mb-4 form-actions">

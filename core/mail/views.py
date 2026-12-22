@@ -37,6 +37,7 @@ import logging
 import re
 import secrets
 import smtplib
+from contextlib import suppress
 
 from django.conf import settings
 from django.contrib import messages
@@ -48,6 +49,7 @@ from django.urls import reverse
 from django.utils.html import escape
 from django.views.generic import View
 
+from core.enquiries.mailboxes import mailbox_of
 from core.mail.html_text import html_to_text
 from core.mail.models import TEST_MODE_REASON
 from core.mixins import CapabilityRequiredMixin
@@ -89,6 +91,17 @@ def render_template(text: str, variables: dict, *, html: bool = False) -> str:
 _SEND_ERRORS = (ValueError, smtplib.SMTPException, OSError)
 
 
+def _record_sent(row: OutboundEmail) -> None:
+    if row.kind == OutboundEmail.Kind.ENQUIRY:
+        from core.enquiries.service import record_sent_reply
+
+        record_sent_reply(row)
+    else:
+        # Archiving may have deleted the volunteer's mail during the SMTP call; status is SENT.
+        with suppress(OutboundEmail.NotUpdated):
+            row.record_event("sent", status=OutboundEmail.Status.SENT)
+
+
 def send_outbound_email(
     outbound_email: OutboundEmail, connection=None, *, headers: dict | None = None
 ) -> None:
@@ -102,18 +115,36 @@ def send_outbound_email(
 
     Caller creates the row (status QUEUED) and appends the "queued"
     event before calling this; this function appends exactly one more
-    event ("sent" or "error") and advances status to match.
+    event ("sent" or "error") and advances status to match. An enquiry reply whose
+    mailbox is no longer authorized is dropped before delivery.
 
     ``connection`` lets a bulk send reuse one open backend connection; on a
     send error it is reset so the next message starts on a fresh one. ``headers`` adds
-    extra message headers (notification mail sets ``List-Unsubscribe``).
+    extra message headers (notification mail sets ``List-Unsubscribe``), on top of the ones
+    the row keeps in ``payload["headers"]`` (a reply to an enquiry keeps its Message-ID
+    there, so the outbox sends it with the same one).
     """
+    kept = (outbound_email.payload or {}).get("headers") or {}
+    if outbound_email.kind == OutboundEmail.Kind.ENQUIRY and kept.get("Reply-To"):
+        mailbox = mailbox_of(outbound_email.tournament)
+        if mailbox is None or mailbox.address != kept["Reply-To"]:
+            outbound_email.reason = "The enquiry mailbox is no longer available."
+            outbound_email.status = OutboundEmail.Status.DROPPED
+            with suppress(OutboundEmail.NotUpdated):  # archiving deleted it since the claim
+                outbound_email.save(update_fields=["reason", "status"])
+            return
     if settings.MAIL_TEST_MODE:
         # Test mode: nothing is delivered. The row ends as sent, with the reason in words.
         outbound_email.reason = TEST_MODE_REASON
-        outbound_email.save(update_fields=["reason"])
-        outbound_email.record_event("sent", status=OutboundEmail.Status.SENT)
+        try:
+            outbound_email.save(update_fields=["reason"])
+        except OutboundEmail.NotUpdated:
+            outbound_email.status = OutboundEmail.Status.DROPPED  # archiving deleted the row
+            return
+        _record_sent(outbound_email)
         return
+    if kept:
+        headers = {**kept, **(headers or {})}
     # Every outgoing HTML mail carries a text part: derive one when the row has none.
     plain_body = outbound_email.plain_body or html_to_text(outbound_email.html_body)
     message = EmailMultiAlternatives(
@@ -131,12 +162,14 @@ def send_outbound_email(
         # belt-and-braces note). SMTPException/OSError: backend down, DNS
         # failure, connection refused, etc.
         logger.warning("send_outbound_email failed for %s: %s", outbound_email.to_email, exc)
-        outbound_email.record_event("error", status=OutboundEmail.Status.ERROR)
+        # Archiving can delete a volunteer's mail during the SMTP call.
+        with suppress(OutboundEmail.NotUpdated):
+            outbound_email.record_event("error", status=OutboundEmail.Status.ERROR)
         if connection is not None:
             connection.close()
             _open_connection(connection)
     else:
-        outbound_email.record_event("sent", status=OutboundEmail.Status.SENT)
+        _record_sent(outbound_email)
 
 
 def _open_connection(connection) -> None:
@@ -328,7 +361,8 @@ class MailClickTrackingView(View):
             if outbound.status not in (OutboundEmail.Status.CLICKED, OutboundEmail.Status.ERROR)
             else None
         )
-        outbound.record_event("clicked", status=new_status)
+        with suppress(OutboundEmail.NotUpdated):  # archiving deleted the row since the read
+            outbound.record_event("clicked", status=new_status)
         return redirect(target)
 
 
@@ -341,5 +375,6 @@ class MailOpenTrackingView(View):
                 if outbound.status == OutboundEmail.Status.SENT
                 else None
             )
-            outbound.record_event("opened", status=new_status)
+            with suppress(OutboundEmail.NotUpdated):  # archiving deleted the row since the read
+                outbound.record_event("opened", status=new_status)
         return HttpResponse(_TRACKING_PIXEL_GIF, content_type="image/gif")

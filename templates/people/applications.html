@@ -4,7 +4,10 @@
 
 {% block tournament_content %}
 {% include "_back_link.html" %}
-<h2 class="h4 mb-3">Volunteer applications</h2>
+<div class="d-flex flex-wrap align-items-baseline column-gap-3 mb-3">
+  <h2 class="h4 mb-0">Volunteer applications</h2>
+  <a class="small" href="{% url 'tournament:dashboard' slug=tournament.slug %}?todo=volunteers&amp;once=1#todo-dashboard" id="volunteer-todo-link">Your volunteer to-dos: {{ todo_count }} open</a>
+</div>
 {% page_tabs tabs label="Volunteer applications" %}
 {% if international %}
   <div class="alert alert-info py-2">International mode. An approval starts a hold of {{ tournament.approval_hold_hours }} hours. In that time the other side can confirm or veto.</div>
@@ -23,28 +26,12 @@
 {% include "_saved_filter_bar.html" with controls="people/_application_filters.html" live=1 %}
 
 {% if people %}
-<div class="table-wrap">
-  <table class="table table-sm align-middle stack">
-    <thead>
-      <tr>
-        <th scope="col">Name</th>
-        <th scope="col">Wishes <span class="muted">(best first)</span></th>
-        <th scope="col">Days available</th>
-        <th scope="col">Languages</th>
-        <th scope="col">Warnings</th>
-        <th scope="col">Comments</th>
-        {% if tab == "held" %}
-          <th scope="col">Approved by</th>
-          <th scope="col">Hold ends</th>
-        {% endif %}
-        <th scope="col" class="text-end">Decision</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for person in people %}{% include "people/_application_row.html" %}{% endfor %}
-    </tbody>
-  </table>
-</div>
+{% for group in groups %}
+  {% card title=group.label count=group.people|length id=group.sport|default:"event"|add:"-applications" collapsible=True collapsed=group.folded flush=True %}
+    {% include "people/_application_table.html" with people=group.people %}
+  {% endcard %}
+{% endfor %}
+<p class="form-text">An application is in the group of its first wish's sport: the sport of the wished league, or of the wished role when the wish names no league (Referee: Soccer). Applications whose first wish has no sport, or that have no wish, are under General Volunteers.</p>
 {% if tab == "waiting" or tab == "held" %}
   <p class="form-text">Approve and Veto are about the person. The step that accepts someone also picks their roles: only the roles you leave ticked are given. An approval that starts a hold picks them too, at least one: they are given if the hold runs out. A warning never blocks a decision.</p>
 {% endif %}

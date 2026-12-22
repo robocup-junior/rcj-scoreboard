@@ -47,7 +47,7 @@
 ## Tests in a feature PR
 
 - Test each rule once, at the lowest level that can see it: pure function, then view, then browser. Write a browser test only for what a view test cannot see (JS, focus, layout). Never assert the same rule at two levels.
-- Do not add: a test per role for a new route's 403/404 (add the route to `core/tests/access_matrix_declarations.py` instead), "page renders" tests, template-wording tests, or a browser test of a shared widget on one more page (picklist, dialog, calendar toolbar).
+- Do not add: a test per role for a new route's 403/404 (add the route to its area's part in `core/tests/access_matrix_declarations/`, or a new part module, instead), "page renders" tests, template-wording tests, or a browser test of a shared widget on one more page (picklist, dialog, calendar toolbar).
 - Parametrize near-copies, and vary one axis at a time (no full cross-product).
 - Reuse the shared test data instead of building your own: the fixtures in the root `conftest.py` (`tournament`, `league`, `stage`, `host_client`, `client_for`) and the access matrix `World` (`core/tests/access_matrix_helpers.py`).
 - Do not commit a big fixture per test. Tests of the CatiGoal import (`soccer/catigoal`, which reads CatiGoal's public JSON feed) use the trimmed feed from `soccer/tests/catigoal_fixtures.py`, about a dozen rows. Pass `keep=` with the match numbers a test needs. Use `full=True` only for a smoke import or a test that counts what a whole feed holds.

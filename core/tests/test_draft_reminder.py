@@ -16,7 +16,7 @@ from core.people.approval_models import ApplicationDraft
 from core.people.drafts import draft_for, remind_drafts, remind_due_drafts, save_draft
 from core.people.models import Person
 from core.tests.factories import RoleFactory, UserFactory, make_applicant
-from core.tests.volunteer_form_helpers import wishes
+from core.tests.volunteer_form_helpers import TICK, wishes
 from tests.audit_guard import unlogged_writes
 from tests.helpers import make_caller
 
@@ -66,7 +66,15 @@ class TestSavingADraft:
         assert draft_for(public_tournament, user) is not None
         assert not mail.outbox  # a draft tells nobody
 
-        client.post(url, {"first_name": "Grace", "last_name": "Hopper", **wishes(runner)})
+        client.post(
+            url,
+            {
+                "first_name": "Grace",
+                "last_name": "Hopper",
+                **TICK,
+                **wishes(runner),
+            },
+        )
         person = Person.objects.get(tournament=public_tournament, user=user)
         assert person.status == Person.Status.APPLIED
         assert draft_for(public_tournament, user) is None

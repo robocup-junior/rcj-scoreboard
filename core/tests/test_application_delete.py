@@ -224,6 +224,19 @@ def _ran_a_calendar_item(tour, volunteer):
     TeamEventReferee.objects.create(teamevent=event, referee=volunteer.referee)
 
 
+def _checked_in(tour, volunteer):
+    from core.people.onsite_models import Checkin, CheckinPoint
+
+    point = CheckinPoint.objects.create(tournament=tour, name="Arrival")
+    Checkin.objects.create(point=point, person=volunteer, day=tour.start_date)
+
+
+def _collected_a_voucher(tour, volunteer):
+    from core.people.onsite_models import VoucherIssue
+
+    VoucherIssue.objects.create(person=volunteer, day=tour.start_date)
+
+
 @pytest.mark.parametrize(
     "work",
     [
@@ -235,6 +248,8 @@ def _ran_a_calendar_item(tour, volunteer):
         _scored_interview,
         _inspected,
         _entered_a_result,
+        _checked_in,
+        _collected_a_voucher,
     ],
 )
 def test_recorded_work_refuses_the_deletion_with_the_reason(tour, volunteer, host, work):

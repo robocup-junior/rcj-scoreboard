@@ -104,6 +104,23 @@
 .venue-dots { display: inline-flex; align-items: center; gap: .6em; }
 .venue-dots .dot { display: inline-block; width: .55em; height: .55em; margin-right: .3em; border-radius: 50%; border: .1em solid var(--ink-2); }
 .venue-dots .dot.on { background: var(--brand-orange); border-color: var(--brand-orange); }
+/* Time left on the page: fills left to right over the page's seconds (inline duration and
+   delay, see calendar/screen.html). */
+.venue-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: .6vh;
+  min-height: 4px;
+  background: var(--brand-orange);
+  transform-origin: left;
+  animation: venue-bar linear forwards;
+}
+@keyframes venue-bar {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
 .screen--portrait header { font-size: 2.4vh; }
 .screen--portrait footer { font-size: max(14px, 1.3vh); }
 .screen--portrait .venue-scan .join-qr-svg { width: 10vh; height: 10vh; }
