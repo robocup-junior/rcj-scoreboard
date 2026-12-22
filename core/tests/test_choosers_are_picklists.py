@@ -127,10 +127,8 @@ ALLOWED_TEXT: dict[str, str] = {
     "route:documents:submissions.q": "documents port: a team-name search over a table of teams (spec 2026-11-12 Ranking filter bar: League pick list, Team search), like team_access_filter.js",
     "route:documents:submissions.r_q": "documents port: a team-name search over a table of teams (spec 2026-11-12 Ranking filter bar: League pick list, Team search), like team_access_filter.js",
     "route:documents:teams.q": "documents port: a team-name search over a table of teams (spec 2026-11-12 Ranking filter bar: League pick list, Team search), like team_access_filter.js",
-    # User OK 2026-11-13: the template filters' name search is a free-text search, not a pick.
-    "tpl:templates/documents/_type_filter_controls.html:q": "template-name search in the Templates filter bar (user OK 2026-11-13), like the other filter bars' search boxes",
+    "tpl:templates/_library_name_filter.html:q": "shared free-text name search in library filter bars (Templates, user OK 2026-11-13; Checklists, user OK 2026-11-14)",
     "route:documents:tournament_types.q": "template-name search in the Templates filter bar (user OK 2026-11-13), like the other filter bars' search boxes",
-    "tpl:templates/inspection/_checklist_filter_controls.html:q": "checklist-name search in the Checklists filter bar (user OK 2026-11-14), like the Templates filter bar",
     "route:inspection:checklists.q": "checklist-name search in the Checklists filter bar (user OK 2026-11-14), like the Templates filter bar",
     "tpl:templates/documents/_answers_controls.html:q": "question-text search in the Answers filter bar (user OK 2026-11-13), like the other filter bars' search boxes",
     "route:documents:answers.q": "question-text search in the Answers filter bar (user OK 2026-11-13), like the other filter bars' search boxes",
@@ -210,13 +208,6 @@ KNOWN_GAPS: dict[str, tuple[str, str, str, str, tuple[str, ...]]] = {
         _P + "tournament/_volunteer_panel.html:approved-search",
         "route:tournament:dashboard.approved-search",
         "js:approved_volunteers.js",
-    ),
-    "C-15": _gap(
-        "CALF-6, WZ-09",
-        "CK-CHOOSERS-21",
-        "W3-D1-fu",
-        "Choose leagues: hand-made checkbox per league",
-        _P + "league/select.html:leagues",
     ),
 }
 

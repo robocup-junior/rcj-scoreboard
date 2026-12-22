@@ -9,7 +9,7 @@ from rescue.maps import format as map_format
 from rescue.maps.tile_library import palette, stage_tiles
 from rescue.models import RescueMap, RescueTileDesign
 from rescue.tests.factories import RescueMapFactory
-from rescue.tests.line_map_helpers import library_designs, line_doc
+from rescue.tests.line_map_helpers import drawn, library_designs, line_doc
 from rescue.tests.views_helpers import _run_stage
 from tests.browser.map_builder import click, doc, drag, open_editor, tool, walls
 
@@ -54,7 +54,11 @@ def test_the_label_filter_starts_on_the_stages_label_and_the_ticked_labels_pick_
     stage = RescueMap.objects.get().stage
     start = stage_tiles.stage_label(stage)
     RescueTileDesign.objects.create(
-        stage=stage, name="Seesaw", kind="picture", image="tile-0.png", labels=["Extras"]
+        stage=stage,
+        name="Seesaw",
+        kind="drawing",
+        shapes=drawn({"west": "east"}),
+        labels=["Extras"],
     )
     page.reload()
     page.wait_for_selector(".med-svg")

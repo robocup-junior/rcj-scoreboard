@@ -1,7 +1,9 @@
-"""Volunteer application settings: approval mode, dates, draft reminders and T-shirts.
+"""Volunteer application settings: approval mode, dates, draft reminders, T-shirts and the On site
+switches (check-in, food vouchers, dietary requirements).
 
 Choosing international mode turns peer approval off. An organizer may turn it back on later.
-A hold lasts at least an hour and a reminder waits at least a day. The tournament token
+A hold lasts at least an hour and a reminder waits at least a day. Turning check-in on gives a
+tournament without check-in points a copy of the site's default points. The tournament token
 prevents an older settings page from overwriting another organizer's changes.
 """
 
@@ -10,6 +12,7 @@ from django import forms
 from core.concurrency import TokenFormMixin
 from core.models import Tournament
 from core.people.approval_models import ApprovalMode
+from core.people.onsite import copy_site_points
 from core.web.widgets import PickList
 
 
@@ -17,6 +20,13 @@ class ApplicationRulesForm(TokenFormMixin, forms.ModelForm):
     approval_hold_hours = Tournament._meta.get_field("approval_hold_hours").formfield(min_value=1)
     # Empty still turns the reminder off.
     draft_reminder_days = Tournament._meta.get_field("draft_reminder_days").formfield(min_value=1)
+    # Empty means none: volunteers help on the tournament's days only.
+    availability_days_before = Tournament._meta.get_field("availability_days_before").formfield(
+        required=False
+    )
+    availability_days_after = Tournament._meta.get_field("availability_days_after").formfield(
+        required=False
+    )
 
     class Meta:
         model = Tournament
@@ -26,7 +36,12 @@ class ApplicationRulesForm(TokenFormMixin, forms.ModelForm):
             "peer_approval_from",
             "volunteer_applications_close_on",
             "draft_reminder_days",
+            "availability_days_before",
+            "availability_days_after",
             "tshirts_enabled",
+            "checkin_enabled",
+            "vouchers_enabled",
+            "asks_dietary",
         )
         widgets = {
             "approval_mode": PickList(single=True, label="Approval mode"),
@@ -43,6 +58,12 @@ class ApplicationRulesForm(TokenFormMixin, forms.ModelForm):
             if not isinstance(field.widget, PickList):
                 field.widget.attrs["class"] = "form-control"
 
+    def clean_availability_days_before(self):
+        return self.cleaned_data["availability_days_before"] or 0
+
+    def clean_availability_days_after(self):
+        return self.cleaned_data["availability_days_after"] or 0
+
     @property
     def peer_approval_turned_off(self) -> bool:
         """Whether this save switches to the international mode with peer approval on."""
@@ -55,4 +76,7 @@ class ApplicationRulesForm(TokenFormMixin, forms.ModelForm):
     def save(self, commit=True):
         if self.peer_approval_turned_off:
             self.instance.volunteers_may_decide_requests = False  # saved with the rest
-        return super().save(commit=commit)
+        tournament = super().save(commit=commit)
+        if commit and "checkin_enabled" in self.changed_data and tournament.checkin_enabled:
+            copy_site_points(tournament)
+        return tournament

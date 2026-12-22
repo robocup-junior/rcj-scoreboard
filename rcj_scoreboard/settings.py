@@ -246,7 +246,8 @@ ENQUIRY_MAILBOXES = json.loads(env("ENQUIRY_MAILBOXES", default="") or "{}")
 
 # Notifications (#184): reminders and change notices for teams and referees. They go out from
 # a database outbox that `manage.py send_due_notifications` drains, one idempotent pass per
-# call. Who calls it (a loop container, host cron, a task queue) is deployment's choice.
+# call. The stack's `scheduler` service calls it every minute (scripts/run-scheduler.sh); it
+# sends only while a site admin has switched sending on (SiteSettings.mail_sending_enabled).
 # Links in these mails cannot come from a request, so notifications stay off without this.
 PUBLIC_BASE_URL = env("PUBLIC_BASE_URL", default="").rstrip("/")
 # Test mode (the default): nothing is delivered. Outgoing mail is marked sent with the reason

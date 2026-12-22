@@ -1,0 +1,78 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static ui %}
+{# A volunteer's request for a bed (core.views.accommodation.VolunteerAccommodationView): the nights, a note and times, and the proof of travel. Needs person, approved, bed, pill, confirmed (the confirmed nights when not those asked), days (for people/_nights_picker.html), files, proof and form (core.forms.accommodation.VolunteerAccommodationForm; None when they may not ask). #}
+
+{% block title %}Accommodation · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+
+{% block tournament_content %}
+<div class="page">
+<h2 class="h4 mb-2">Accommodation</h2>
+{% if not tournament.accommodation_enabled %}
+<p>{{ tournament.name }} does not offer beds to volunteers.</p>
+{% elif not approved %}
+<p>Once you are accepted as a volunteer of {{ tournament.name }}, you can ask for a bed here.</p>
+{% else %}
+<form method="post" enctype="multipart/form-data">
+  {% csrf_token %}
+  {% for error in form.non_field_errors %}<div class="alert alert-danger small" role="alert">{{ error }}</div>{% endfor %}
+
+  {% card title="Your bed" id="accommodation-bed" %}
+    {% if pill %}{% card_pills %}<span class="pill {{ pill.0 }}">{{ pill.1 }}</span>{% endcard_pills %}{% endif %}
+    {% if bed.decision_note %}<p class="small mb-2">Note from the organizers: {{ bed.decision_note }}</p>{% endif %}
+    {% if confirmed %}<p class="small mb-2">Confirmed: {{ confirmed }}. You asked for {{ asked }}.</p>{% endif %}
+    {% if bed.state == "rework" %}<p class="small mb-2">The organizers sent your request back. Change it and save to ask again.</p>{% endif %}
+    {% with field=form.need_bed %}
+    <div class="form-check mb-2">{{ field }}<label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label></div>
+    {% endwith %}
+    <fieldset class="mb-2">
+      <legend class="form-label fs-6">{{ form.nights.label }}</legend>
+      <div class="form-text mt-0 mb-1">Each tick between two days is the night from the evening of the first to the morning of the second. Filled in from the days you said you can help: the night after each of them. Change them if you arrive earlier or leave later. Changing the nights of a confirmed bed asks for it again.</div>
+      {% include "people/_nights_picker.html" with field=form.nights days=days only %}
+    </fieldset>
+    <div class="row g-2 mb-2">
+      {% for field in form %}{% if field.name == "arrival_at" or field.name == "departure_at" %}
+      <div class="col-sm-6">
+        <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+        {{ field }}
+        {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+        {% include "people/_field_errors.html" %}
+      </div>
+      {% endif %}{% endfor %}
+    </div>
+    <div class="mb-0">
+      <label class="form-label" for="{{ form.note.id_for_label }}">{{ form.note.label }}</label>
+      {{ form.note }}
+      {% include "people/_field_errors.html" with field=form.note %}
+    </div>
+  {% endcard %}
+
+  {% card title="Proof of travel" id="accommodation-proof" %}
+    <p class="card-intro">Show that you travel to the tournament: a train or flight ticket, or a booking. Upload a file, give a link, or both. Only the organizers who confirm beds see it. It is deleted when you no longer need a bed, and when the tournament is archived.</p>
+    {% if bed and not proof %}<div class="alert alert-warning small" role="status">Your proof of travel is missing. You can still save. The organizers see this note when they confirm your bed.</div>{% endif %}
+    {% if files %}
+    <ul class="list-unstyled small mb-2">
+      {% for file in files %}
+      <li><a href="{% url 'tournament:accommodation_file' slug=tournament.slug file_pk=file.pk %}?inline=1" target="_blank" rel="noopener">{{ file.original_name }}</a> <span class="text-muted">({{ file.size|filesizeformat }})</span>
+        <span class="form-check form-check-inline ms-2"><input class="form-check-input" type="checkbox" name="remove" value="{{ file.pk }}" id="remove-{{ file.pk }}"><label class="form-check-label" for="remove-{{ file.pk }}">Delete</label></span></li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+    {% include "people/_field_errors.html" with field=form.remove %}
+    {% for field in form %}{% if field.name == "files" or field.name == "proof_link" or field.name == "proof_note" %}
+    <div class="mb-2">
+      <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+      {{ field }}
+      {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+      {% include "people/_field_errors.html" %}
+    </div>
+    {% endif %}{% endfor %}
+  {% endcard %}
+
+  <button class="btn btn-sm btn-primary" type="submit">Save</button>
+  <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:volunteer_checklist' slug=tournament.slug %}">Cancel</a>
+  <p class="small text-muted mt-2">Untick "I need a bed" and save to withdraw your request: its proof of travel is deleted with it.</p>
+</form>
+<script src="{% static 'js/nights_picker.js' %}" defer></script>
+{% endif %}
+</div>
+{% endblock %}

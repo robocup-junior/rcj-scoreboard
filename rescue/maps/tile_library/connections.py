@@ -1,14 +1,13 @@
 """Edge points: where a tile design's line meets the tile's edges, and what joins inside the tile.
 
 A **design** is the dict (or the :class:`~rescue.models.RescueTileDesign` row) of Round 8 (D67, D68):
-``kind`` ``"drawing"`` with ``shapes`` (see :mod:`rescue.maps.tile_library.drawing`) or ``"picture"``
-with the committee's ``paths``, plus ``role`` (normal, start, end; D89).
+a drawing with ``shapes`` (see :mod:`rescue.maps.tile_library.drawing`), plus ``role`` (normal,
+start, end; D89).
 
 An **edge point** is ``{"side": "north" | "east" | "south" | "west", "at": mm}``: ``at`` runs along
-the side from the left (north, south) or the top (east, west), 0 to 300. A drawing's are the points
-where a track (a pen, polyline, line or arc that is not white) has a point on the tile's border; a
-picture's are the middles (150 mm) of the sides its ``paths`` use. All the lists are sorted: side in
-the order north, east, south, west, then ``at``.
+the side from the left (north, south) or the top (east, west), 0 to 300: the points where a track (a
+pen, polyline, line or arc that is not white) has a point on the tile's border. All the lists are
+sorted: side in the order north, east, south, west, then ``at``.
 
 What is joined inside the tile (rules 3.6):
 
@@ -61,7 +60,6 @@ MATCH_MM = 1.0  # neighbours meet when their points are this close
 GAP_MAX_MM = 250  # the two ends of a gap are at most this far apart (the rules say 20 cm; the committee's own tiles show 22)
 GAP_FACING = math.cos(math.radians(35))  # a gap's ends face each other within this angle
 MARKER_REACH_MM = 40  # a marker belongs to the line this near it
-MIDDLE = SIZE / 2
 
 
 def _get(design, name, default=None):
@@ -341,33 +339,12 @@ def _analyse(shapes: list[dict]):
     return groups, routes, ends
 
 
-def _picture_groups(paths: dict) -> tuple[list[list[dict]], list[dict]]:
-    sides = sorted(
-        {FROM_LEGACY[s] for pair in paths.items() for s in pair if s in FROM_LEGACY},
-        key=SIDES.index,
-    )
-    routes = [
-        {"enter": point(FROM_LEGACY[a], MIDDLE), "exit": point(FROM_LEGACY[b], MIDDLE)}
-        for a, b in paths.items()
-        if a in FROM_LEGACY and b in FROM_LEGACY
-    ]
-    group = [point(s, MIDDLE) for s in sides]
-    return ([group] if len(group) >= 2 else []), routes
-
-
 def _shapes(design) -> list[dict]:
     return drawing.canonical_shapes(_get(design, "shapes", []))
 
 
-def _is_picture(design) -> bool:
-    return _get(design, "kind") == "picture"
-
-
 def _read(design):
     """``(groups, routes, ends)`` of a design."""
-    if _is_picture(design):
-        groups, routes = _picture_groups(_get(design, "paths", {}))
-        return groups, routes, []
     return _analyse(_shapes(design))
 
 
@@ -375,23 +352,12 @@ def _read(design):
 
 
 def document_design(design: dict) -> dict:
-    """``design`` (a map document's, whose ``paths`` use the document's sides) as the reads below
-    take it (picture paths in the editor's words)."""
-    return {
-        "kind": design.get("kind") or ("drawing" if design.get("shapes") else "picture"),
-        "role": design.get("role", "normal"),
-        "shapes": design.get("shapes") or [],
-        "paths": {LEGACY[a]: LEGACY[b] for a, b in (design.get("paths") or {}).items()},
-    }
+    """``design`` (a map document's) as the reads below take it."""
+    return {"role": design.get("role", "normal"), "shapes": design.get("shapes") or []}
 
 
 def design_edges(design) -> list[dict]:
     """The edge points of a design (see the module docstring), sorted."""
-    if _is_picture(design):
-        paths = _get(design, "paths", {})
-        return _sorted(
-            point(FROM_LEGACY[s], MIDDLE) for p in paths.items() for s in p if s in FROM_LEGACY
-        )
     return _sorted(p for t in _tracks(_shapes(design)) for p in t.points)
 
 
@@ -412,9 +378,7 @@ def design_routes(design) -> list[dict]:
 
 def design_paths(design) -> dict:
     """The older ``{entry side: exit side}`` (sides ``left``, ``top``, ``right``, ``bottom``) read
-    off :func:`design_routes`: a picture's are its stored ``paths``."""
-    if _is_picture(design):
-        return dict(_get(design, "paths", {}))
+    off :func:`design_routes`."""
     paths = {}
     for r in design_routes(design):
         paths.setdefault(LEGACY[r["enter"]["side"]], LEGACY[r["exit"]["side"]])
@@ -502,12 +466,9 @@ def neighbours_match(
 
 
 def check_design(design) -> list[str]:
-    """The problems of a design, as plain sentences (none: fine). A picture is the committee's and
-    is not checked. A start or end tile has exactly one connection (its line begins
+    """The problems of a design, as plain sentences (none: fine). A start or end tile has exactly one connection (its line begins
     or ends inside the tile and meets one edge); every
     other tile's line ends reach an edge or sit in a gap."""
-    if _is_picture(design):
-        return []
     shapes = _shapes(design)
     role = _get(design, "role", "normal")
     if role not in ROLES:

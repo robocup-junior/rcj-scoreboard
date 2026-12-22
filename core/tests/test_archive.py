@@ -211,7 +211,15 @@ class TestArchiveAuditLog:
             assert entry.actor == actor
             assert entry.content_type == ContentType.objects.get_for_model(Tournament)
             assert entry.object_pk == str(tournament.pk)
-            assert set(entry.changes_dict) == {"is_archived", "archived_at"}
+        # Archiving also records the policy it ran under (deletion is off here); unarchiving
+        # leaves that record alone.
+        assert set(archived.changes_dict) == {
+            "is_archived",
+            "archived_at",
+            "archived_without_deletion",
+        }
+        assert archived.changes_dict["archived_without_deletion"] == ["False", "True"]
+        assert set(unarchived.changes_dict) == {"is_archived", "archived_at"}
         assert archived.changes_dict["is_archived"] == ["False", "True"]
         assert unarchived.changes_dict["is_archived"] == ["True", "False"]
         old, new = archived.changes_dict["archived_at"]
@@ -258,6 +266,7 @@ class TestArchiveAuditLog:
         want = expected_outcome(route, CALLERS[kind], "POST", public=False, sport=None, world=world)
         stamp = Tournament.objects.get(pk=tournament.pk).archived_at
         before = LogEntry.objects.count()
+        toggles = LogEntry.objects.get_for_model(Tournament).count()
 
         response = client.post(self._url(tournament), {"archive": "0" if archived else "1"})
 
@@ -266,7 +275,8 @@ class TestArchiveAuditLog:
         if want is Outcome.ALLOW:
             assert Cap.TOURNAMENT_SETTINGS in CALLERS[kind].caps(None)
             assert tournament.is_archived is not archived
-            assert LogEntry.objects.count() == before + 1
+            # Archiving also logs the volunteers it blanks (core/people/retention.py).
+            assert LogEntry.objects.get_for_model(Tournament).count() == toggles + 1
         else:
             assert (tournament.is_archived, tournament.archived_at) == (archived, stamp)
             assert LogEntry.objects.count() == before
@@ -439,6 +449,10 @@ class TestCatigoal:
 # Every project management command, with what it does to an archived tournament.
 COMMANDS = {
     "backup_nightly": "allowed: pg_dump reads all tournaments without changing any rows",
+    "check_media": (
+        "allowed: only reads stored file names and checks storage, no rows change "
+        "(core/tests/test_artwork_files.py)"
+    ),
     "import_catigoal": "refused: commit_plan raises ImportConflict (TestCatigoal)",
     "seed_demo": "refused: CommandError (soccer/tests/test_seed_demo_command.py)",
     "seed_inspection_demo": (
@@ -479,6 +493,11 @@ COMMANDS = {
     "fetch_enquiry_mail": (
         "allowed: reads archive state itself: it reads no mailbox for an archived tournament "
         "(core/enquiries/tests/test_imap.py)"
+    ),
+    "prepare_accommodation_rollback": (
+        "allowed: a rollback step run with writes paused; it removes the travel proofs of "
+        "archived tournaments too (lock_tournament(refuse_archived=False)), as the previous "
+        "release cannot manage them (core/tests/test_accommodation_rollback.py)"
     ),
 }
 

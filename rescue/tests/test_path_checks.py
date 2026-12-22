@@ -12,7 +12,7 @@ from rescue.maps.path_checks import line_path_problems, maze_path_problems
 from rescue.rules import library
 from rescue.rules.layout.check import MUST, NOTE, TODO
 from rescue.rules.models import RescueRuleSet
-from rescue.tests.line_map_helpers import ZONE_MARKS, ZONE_ROWS, ZONE_WALLS, line_doc
+from rescue.tests.line_map_helpers import ZONE_MARKS, ZONE_ROWS, ZONE_WALLS, design, line_doc
 
 ENTRANCE = {(1, 0): {"zone_entrance": "south"}}
 SMALL_WALLS = [(1, 1, "west"), (1, 2, "west"), (2, 1, "north")]
@@ -193,7 +193,7 @@ def test_a_problem_names_the_tiles_to_highlight():
 def test_a_dead_end_with_a_way_on_is_not_a_problem():
     # the junction sends the robot up the stub to the dead end and, coming back, on to the goal
     rows = [". dead_s .", "h* jt goal"]
-    doc = line_doc(rows, extra_designs={"jt": {"paths": {"west": "north", "north": "east"}}})
+    doc = line_doc(rows, extra_designs={"jt": design({"west": "north", "north": "east"})})
     assert "dead-end-no-way-out" not in codes(line_path_problems(doc))
     assert doc["route"]["end"] == "goal"
 
@@ -201,13 +201,18 @@ def test_a_dead_end_with_a_way_on_is_not_a_problem():
 def test_a_loop_driven_back_round_after_a_dead_end_is_a_way_out():
     # out round the loop to the dead end, back round the other way, on south from the T
     rows = [". es ws", "h* x dead_n", ". goal ."]
-    x = {"paths": {"west": "north", "north": "south"}}
-    doc = line_doc(rows, extra_designs={"x": x, "dead_n": {"paths": {"north": "north"}}})
+    x = design({"west": "north", "north": "south"})
+    doc = line_doc(
+        rows, extra_designs={"x": x, "dead_n": design({"north": "north"}, also=("east", "south"))}
+    )
     assert doc["route"]["end"] == "goal"
     assert line_path_problems(doc) == []
     # when the T sends the robot back west instead, the way back round only retraces the start
-    back = {"paths": {"west": "north", "north": "west"}}
-    doc = line_doc(rows[:2], extra_designs={"x": back, "dead_n": {"paths": {"north": "north"}}})
+    back = design({"west": "north", "north": "west"})
+    doc = line_doc(
+        rows[:2],
+        extra_designs={"x": back, "dead_n": design({"north": "north"}, also=("east", "south"))},
+    )
     assert set(codes(line_path_problems(doc))) == {
         "route-left",
         "route-no-end",

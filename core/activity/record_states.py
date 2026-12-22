@@ -93,11 +93,13 @@ def record_states(
 
 def _link_names(model) -> list[str]:
     """The audited many-to-many fields, in model order; their entries hold a delta, not a
-    value, so the page replays their membership."""
+    value, so the page replays their membership. A masked one is left out: its entries hold no
+    members to replay, and the current ones are not the log's to show."""
     if not auditlog.contains(model):
         return []
     # auditlog's public ``get_model_fields`` leaves the m2m list out.
-    wanted = auditlog._registry[model]["m2m_fields"]
+    wanted = set(auditlog._registry[model]["m2m_fields"])
+    wanted -= set(auditlog.get_model_fields(model)["mask_fields"])
     return [f.name for f in model._meta.many_to_many if f.name in wanted]
 
 

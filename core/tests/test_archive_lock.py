@@ -21,9 +21,12 @@ outbox changes. Then the same write on the unarchived tournament is not locked.
 from __future__ import annotations
 
 import pytest
+from django.test import Client
 
 from core.mixins import PublicOrMemberMixin, RoleRequiredMixin
 from core.models import Tournament
+from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, ApprovalMode, Side
+from core.people.models import Person
 from core.tests.access_matrix_declarations import Outcome
 from core.tests.access_matrix_helpers import (
     CALLERS,
@@ -46,7 +49,7 @@ from core.tests.archive_lock_helpers import (  # noqa: F401  (_fresh_rate_limits
     set_archived,
     unsafe_methods,
 )
-from core.tests.factories import TeamFactory
+from core.tests.factories import PersonFactory, TeamFactory, UserFactory
 from documents.portal import TeamPortalMixin
 from tests.audit_guard import unlogged_writes
 
@@ -59,8 +62,11 @@ pytestmark = pytest.mark.django_db
 
 READ_ONLY = frozenset(
     {
+        "tournament:registration_export",
         "tournament:qualifications",
+        "tournament:onsite_catering",  # the caterer's counts
         "tournament:badge_sample",
+        "tournament:artwork_file",
         "tournament:show_display",
         "soccer:match_entry_row",
         "soccer:referee_plan_preview",
@@ -101,6 +107,7 @@ READ_ONLY = frozenset(
         "tournament:mail_drafts",
         "tournament:mail_enquiries",
         "tournament:volunteer_checklist",
+        "tournament:accommodation_file",
         "tournament:mail_detail",
         "tournament:notification_log",
         "tournament:notification_lookup",
@@ -129,6 +136,7 @@ READ_ONLY = frozenset(
         "rescue:stage_map_png",
         "rescue:stage_map_targets_pdf",
         "rescue:stage_maps_pdf",
+        "rescue:map_tiles_pdf",
         "tournament:team_schedule",
         "tournament:team_import_template",
         "tournament:team_import_example",
@@ -153,6 +161,8 @@ READ_ONLY = frozenset(
         "tournament:ical_links",
         "tournament:team_event_list",
         "soccer:landing",
+        "soccer:ranking_graph",
+        "rescue:ranking_graph",
         "soccer:people",
         "rescue:people",
         "onstage:people",
@@ -182,6 +192,11 @@ READ_ONLY = frozenset(
 
 LOCKED = frozenset(
     {
+        "tournament:registration",
+        "tournament:accommodation",
+        "tournament:accommodation_blocks",
+        "tournament:accommodation_confirm",
+        "tournament:volunteer_accommodation",
         "tournament:screen_ready_public",
         "tournament:screen_create",
         "tournament:screen_edit",
@@ -193,7 +208,11 @@ LOCKED = frozenset(
         "tournament:screen_config_edit",
         "tournament:screen_config_delete",
         "tournament:volunteer_retract",
+        "tournament:onsite",  # check-ins and vouchers on the desk
+        "tournament:onsite_points",
         "tournament:volunteer_ask",
+        "tournament:applications_notice",
+        "tournament:applications_notice_mail",
         "tournament:contact",
         "tournament:mail_enquiry_detail",
         "tournament:mail_enquiry_mailbox",
@@ -263,6 +282,7 @@ LOCKED = frozenset(
         "tournament:application_comment",
         "tournament:application_rejection",
         "tournament:applications_rules",
+        "tournament:applications_response_times",
         "tournament:applications_groups",
         "tournament:applications_remind_drafts",
         "tournament:league_create",
@@ -373,8 +393,6 @@ LOCKED = frozenset(
         "rescue:ranking_documents",
         "soccer:ranking_interviews",
         "rescue:ranking_interviews",
-        "rescue:ranking_graph",
-        "soccer:ranking_graph",
         "rescue:ranking_graph_edit",
         "soccer:ranking_graph_edit",
         "interviews:assignments",
@@ -461,7 +479,9 @@ LOCKED = frozenset(
 # ``allow_when_archived = True``: a POST that must keep working on an archived tournament.
 ALLOWED = {
     "tournament:archive": "the archive switch itself: an organizer must be able to unarchive",
+    "tournament:archive_delete_kept": "deletes what an archive kept while deleting personal data was switched off; refuses on a live tournament and writes nothing while the switch is off",
     "tournament:volunteer_form": 'answers "closed" itself on an archived tournament; a late request is refused under the lock',
+    "tournament:volunteer_data": "a volunteer can still withdraw a consent answer; a new answer is not taken (test_consent_pages)",
     "soccer:match_code_redirect": "redirects an old match code to its number; writes nothing",
     "soccer:match_code_redirect_path": "redirects an old match code to its number; writes nothing",
     "soccer:dashboard_jump_to_match": "looks a match code up and redirects; writes nothing",
@@ -501,6 +521,8 @@ ROOT = {
     "accounts:login_sent": R_NONE,
     "accounts:verify": R_NONE,
     "accounts:logout": R_NONE,
+    # "Run now" runs the scheduler's commands, which pass over live tournaments only.
+    "core:mail_sending": R_NONE,
     "core:shortlink_list": R_NONE,
     "core:shortlink_create": R_NONE,  # site-wide short links, not tournament rows
     "core:shortlink_edit": R_NONE,
@@ -510,6 +532,7 @@ ROOT = {
     "documents:types_export": R_NONE,
     "documents:type_edit": R_NONE,
     "inspection:library": R_NONE,  # the site checklist library, not tournament rows
+    "core:checkin_points": R_NONE,  # the site's default check-in points, not tournament rows
     "inspection:library_edit": R_NONE,
     "rescue_rules:library": R_NONE,  # the site Rescue rule set library, not tournament rows
     "rescue_rules:library_edit": R_NONE,
@@ -685,6 +708,28 @@ def archived_expected(route, caller, method: str, *, public: bool, sport, world)
 _WRITERS = ("host", "superuser", "assigned_referee", "reviewer_row", *CALLERS)
 
 
+def _international_approver(world) -> Client:
+    """The Cvent registration page's writer: an international approver of an international
+    tournament (``core.people.registration.works_cases``), which no world caller is. An approved
+    volunteer, so the private tournament is theirs to see."""
+    tournament = world.tournament
+    with unlogged_writes("test data: the Cvent page opens only in an international tournament"):
+        Tournament.objects.filter(pk=tournament.pk).update(approval_mode=ApprovalMode.INTERNATIONAL)
+        group = ApprovalGroup.objects.create(
+            tournament=tournament, name="International", side=Side.INTERNATIONAL
+        )
+        user = UserFactory()
+        PersonFactory(tournament=tournament, user=user, status=Person.Status.APPROVED)
+        ApprovalGroupMember.objects.create(group=group, user=user)
+    client = Client(raise_request_exception=False)
+    client.force_login(user)
+    return client
+
+
+# Routes no world caller may write to, with the writer the sanity checks use instead.
+OWN_WRITERS = {"tournament:registration": _international_approver}
+
+
 def writer_for(route, method: str, sport, world) -> str:
     for kind in _WRITERS:
         gate = _gate_outcome(
@@ -759,7 +804,10 @@ def test_route_on_an_archived_tournament(route, sport, method, settings, tmp_pat
         return
 
     set_public(world.tournament, False)
-    writer = clients[writer_for(route, method, sport, world)]
+    if route.name in OWN_WRITERS:
+        writer = OWN_WRITERS[route.name](world)
+    else:
+        writer = clients[writer_for(route, method, sport, world)]
     snapshot = Snapshot(tmp_path)
     response = request(writer, method, url, HTTP_ACCEPT="application/json")
     assert response.status_code == 423

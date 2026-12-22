@@ -45,6 +45,14 @@ def tournament_days(tournament) -> list[datetime.date]:
     return [tournament.start_date + datetime.timedelta(days=i) for i in range(n)]
 
 
+def availability_days(tournament) -> list[datetime.date]:
+    """The days volunteers give their availability for: the tournament's days and the
+    organizers' days before (set-up) and after (tear-down) it."""
+    first = tournament.start_date - datetime.timedelta(days=tournament.availability_days_before)
+    n = (tournament.end_date - first).days + 1 + tournament.availability_days_after
+    return [first + datetime.timedelta(days=i) for i in range(n)]
+
+
 def day_label(day: datetime.date) -> str:
     """``Sat 14 Mar``: a tournament day as the volunteer pages name it."""
     return f"{day:%a} {day.day} {day:%b}"

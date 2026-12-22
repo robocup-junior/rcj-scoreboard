@@ -2,6 +2,7 @@
 digest of applications waiting for a decision."""
 
 import datetime
+from io import StringIO
 
 import pytest
 from django.core.management import call_command
@@ -158,7 +159,12 @@ class TestHoldExpiry:
             return real(tournament, now)
 
         monkeypatch.setattr(command, "expire_holds", expire)
-        _run()  # ends normally: no CommandError
+        err = StringIO()
+        call_command("generate_regular_notifications", stderr=err)  # ends normally
+        # Run now on the Sending messages page shows this as a problem.
+        assert err.getvalue().strip() == (
+            f"Failed for tournament(s) {international.pk}; see the server log."
+        )
         broken.refresh_from_db()
         expired.refresh_from_db()
         assert (broken.status, expired.status) == (S.HELD, S.APPROVED)

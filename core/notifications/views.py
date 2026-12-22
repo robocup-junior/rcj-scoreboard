@@ -20,6 +20,7 @@ from django.views.generic import TemplateView, UpdateView
 from django_ratelimit.core import is_ratelimited
 from django_ratelimit.decorators import ratelimit
 
+from core import sending_switch
 from core.activity.audit import audit_context
 from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
@@ -153,10 +154,11 @@ class NotificationSettingsView(
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        status = NotifierStatus.objects.filter(pk=1).first()
+        status = NotifierStatus.current()
         ctx["notifier"] = status
         ctx["notifier_stale"] = status is None or status.is_stale()
         ctx["notifier_age"] = status.age_seconds() if status else None
+        ctx["sending_on"] = sending_switch.sends_mail()
         ctx.update(reminder_context(self.tournament))
         return ctx
 
@@ -364,8 +366,9 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
         ctx = super().get_context_data(**kwargs)
         email = (self.request.GET.get("email") or "").strip().lower()
         ctx["email"] = email
-        ctx["notifier"] = NotifierStatus.objects.filter(pk=1).first()
+        ctx["notifier"] = NotifierStatus.current()
         ctx["notifier_stale"] = ctx["notifier"] is None or ctx["notifier"].is_stale()
+        ctx["sending_on"] = sending_switch.sends_mail()
         conf = NotificationSettings.objects.filter(tournament=self.tournament).first()
         ctx["conf"] = conf
         if not email:
