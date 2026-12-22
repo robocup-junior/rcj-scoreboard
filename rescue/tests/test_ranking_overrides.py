@@ -19,6 +19,7 @@ from rescue.place_overrides import apply
 from rescue.ranking import compute_ranking
 from rescue.ranking_overall import OverallRow, compute_overall
 from rescue.tests.factories import RescueRunFactory
+from rescue.views.tournament_export import tables
 
 pytestmark = pytest.mark.django_db
 
@@ -149,6 +150,17 @@ def test_the_public_and_the_all_standings_pdf_keep_the_computed_overall_place(
     world["league"].refresh_from_db()
     overall = standings_tables(world["league"], None, frozenset(Cap))[0]
     assert [row[:2] for row in overall.rows] == [["1", "Alpha"], ["2", "Bravo"]]
+
+
+def test_the_tournament_zip_standings_show_the_places_set_by_hand(client_for, world):
+    committee = client_for("rescue.committee")
+    _set(committee, world, "overall")
+    _set(committee, world, "runs", stage=world["stage"].pk)
+    for _stage, ((_title, _head, rows),) in tables(world["league"]):
+        assert [(r[0], r[1], r[-1]) for r in rows] == [
+            (1, "Bravo", "Organizer override"),
+            (1, "Alpha", ""),
+        ]
 
 
 def test_the_staff_pdf_exports_show_the_places_set_by_hand(client_for, world):
