@@ -38,14 +38,12 @@
   // --- the api the tabs get -----------------------------------------------------------------------
 
   // A group's tile needs a height that depends on its width: the renderer measures its blocks as the tile draws them.
-  // It caches by the screen object, and the draft is edited in place, so it gets a copy of the draft as it reads now. The copy
-  // is kept until the draft (its revision `S.rev`, or another document object after an undo or a server repair) or the bundle
-  // (rules, map) is another one: no stringifying of the draft on each call.
-  var seen = { rev: -1, doc: null, bundle: null, screen: null };
+  // It caches by the screen object, and the draft is edited in place (a commit refits the tiles before it bumps `S.rev`),
+  // so it gets a copy of the draft as it reads now (kept while the draft does not change).
+  var seen = { json: "", screen: null };
   function measureBundle(doc) {
-    if (seen.rev !== S.rev || seen.doc !== doc || seen.bundle !== S.data.bundle) {
-      seen = { rev: S.rev, doc: doc, bundle: S.data.bundle, screen: JSON.parse(JSON.stringify(doc)) };
-    }
+    var json = JSON.stringify(doc);
+    if (seen.json !== json) seen = { json: json, screen: JSON.parse(json) };
     return Object.assign({}, S.data.bundle, { screen: seen.screen });
   }
   D.Layouts.measure = function (doc, id, w, device) {
