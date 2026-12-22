@@ -157,12 +157,23 @@ def test_a_run_rotating_beside_another_one_still_succeeds(tmp_path, postgres_dum
     assert sorted(p.suffix for p in tmp_path.iterdir()) == [".dump", ".media"]
 
 
+def test_pg_dump_warnings_still_reach_cron_mail(tmp_path, monkeypatch, capsys):
+    def warn(args, *, check, env, stdout, stderr):
+        stdout.write(b"dump")
+        return subprocess.CompletedProcess(args, 0, stderr=b"pg_dump: warning: x\n")
+
+    monkeypatch.setattr(backup_nightly.subprocess, "run", warn)
+    backup_nightly.dump(tmp_path / "rcj-daily-20270301T020000.000000Z.dump")
+    assert capsys.readouterr().err == "pg_dump: warning: x\n"
+
+
 def test_offsite_failure_preserves_private_local_dump(tmp_path, postgres_dump, monkeypatch):
     def write(args, *, check, env, stdout, stderr):
         assert check and args[-1] == "test_db"
         assert env["PGPASSWORD"] == "test_password" and "test_password" not in args
         assert env["PGSSLMODE"] == "require"
         stdout.write(b"dump")
+        return subprocess.CompletedProcess(args, 0, stderr=b"")
 
     monkeypatch.setattr(backup_nightly.subprocess, "run", write)
     monkeypatch.setenv("BACKUP_S3_BUCKET", "backups")

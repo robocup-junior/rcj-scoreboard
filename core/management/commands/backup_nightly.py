@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -66,13 +67,14 @@ def dump(path):
     with NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
         partial = Path(tmp.name)
         try:
-            subprocess.run(
+            finished = subprocess.run(
                 ["pg_dump", "--no-password", "--format=custom", *args[1:]],
                 check=True,
                 env={**os.environ, **(env or {})},
                 stdout=tmp,
                 stderr=subprocess.PIPE,  # kept for the run's error, which the backup page shows
             )
+            sys.stderr.write(finished.stderr.decode(errors="replace"))  # warnings reach cron mail
             if not tmp.tell():
                 raise CommandError("pg_dump produced an empty file.")
             partial.replace(path)
