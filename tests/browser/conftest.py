@@ -158,7 +158,11 @@ def context(browser, live_server, server_inflight, request):
         device_scale_factor=2,
     )
     ctx.set_default_timeout(10_000)
-    ctx.tracing.start(screenshots=True, snapshots=True)
+    # A trace with screenshots and snapshots slows every test by about a third: opt in with
+    # BROWSER_TRACE=1 to chase a failure.
+    traced = os.environ.get("BROWSER_TRACE") == "1"
+    if traced:
+        ctx.tracing.start(screenshots=True, snapshots=True)
     ctx.requests_open = set()
     ctx.on("request", lambda r: ctx.requests_open.add(r))
     ctx.on("requestfinished", lambda r: ctx.requests_open.discard(r))
@@ -168,10 +172,12 @@ def context(browser, live_server, server_inflight, request):
     name = re.sub(r"[^\w.-]+", "_", request.node.name)
     if failed:
         ARTIFACTS.mkdir(parents=True, exist_ok=True)
-        ctx.tracing.stop(path=ARTIFACTS / f"{name}.trace.zip")
+        if traced:
+            ctx.tracing.stop(path=ARTIFACTS / f"{name}.trace.zip")
         for i, page in enumerate(ctx.pages):
             page.screenshot(path=ARTIFACTS / f"{name}.{i}.png", full_page=True)
-    else:
+            (ARTIFACTS / f"{name}.{i}.html").write_text(page.content())
+    elif traced:
         ctx.tracing.stop()
     ctx.close()
     server_inflight.wait_idle()

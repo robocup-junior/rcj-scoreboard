@@ -10,6 +10,9 @@ set -euo pipefail
 # Environment:
 #   BROWSER_WORKERS         pytest-xdist workers, each with its own database, live server and
 #                           browser (default 4). Pass `-n 0` for one process, e.g. with -s or --pdb.
+#   BROWSER_TRACE=1         Record a Playwright trace per test (about a third slower); a failure then
+#                           leaves <test>.trace.zip next to its screenshots. Without it a failure
+#                           leaves a screenshot and the HTML of every page.
 #   DATABASE_URL            Postgres to use. Unset: this script starts a throwaway postgres:16.
 #   BROWSER_TESTS_NETWORK   Container network for the test container (CI: the runner's own
 #                           network, so DATABASE_URL's container IP is reachable). Default: a
@@ -81,7 +84,7 @@ fi
 "$RT" create --name "$RUN_CONTAINER" "${NET_ARGS[@]}" --shm-size=1g --workdir /work \
   -e DATABASE_URL="$DATABASE_URL" \
   -e BROWSER_ARTIFACTS_DIR=/work/test-results/browser \
-  -e BROWSER_WORKERS="${BROWSER_WORKERS:-4}" \
+  -e BROWSER_WORKERS="${BROWSER_WORKERS:-4}" -e BROWSER_TRACE \
   -e UV_PYTHON_PREFERENCE=only-managed \
   -e UV_CACHE_DIR=/uvcache -e UV_LINK_MODE=copy \
   -v rcj-browser-uv-cache:/uvcache \
