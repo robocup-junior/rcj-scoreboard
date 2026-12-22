@@ -8,6 +8,8 @@ set -euo pipefail
 #   scripts/browser-tests.sh -k enter_results
 #
 # Environment:
+#   BROWSER_WORKERS         pytest-xdist workers, each with its own database, live server and
+#                           browser (default 4). Pass `-n 0` for one process, e.g. with -s or --pdb.
 #   DATABASE_URL            Postgres to use. Unset: this script starts a throwaway postgres:16.
 #   BROWSER_TESTS_NETWORK   Container network for the test container (CI: the runner's own
 #                           network, so DATABASE_URL's container IP is reachable). Default: a
@@ -79,6 +81,7 @@ fi
 "$RT" create --name "$RUN_CONTAINER" "${NET_ARGS[@]}" --shm-size=1g --workdir /work \
   -e DATABASE_URL="$DATABASE_URL" \
   -e BROWSER_ARTIFACTS_DIR=/work/test-results/browser \
+  -e BROWSER_WORKERS="${BROWSER_WORKERS:-4}" \
   -e UV_PYTHON_PREFERENCE=only-managed \
   -e UV_CACHE_DIR=/uvcache -e UV_LINK_MODE=copy \
   -v rcj-browser-uv-cache:/uvcache \
@@ -87,7 +90,7 @@ fi
     pip install --quiet --break-system-packages "uv=='"$UV_VERSION"'"
     uv sync --frozen --group browser
     uv run --frozen --group browser pytest tests/browser -v -p no:cacheprovider \
-      -o addopts="" --create-db --no-migrations "$@"
+      -n "$BROWSER_WORKERS" --dist loadgroup -o addopts="" --create-db --no-migrations "$@"
   ' bash "$@" >/dev/null
 
 # Tracked plus untracked-but-not-ignored files: the working tree as it is, minus .venv etc.
