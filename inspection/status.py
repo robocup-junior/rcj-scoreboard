@@ -120,9 +120,13 @@ def point_status(point, history, day, occasion) -> str:
     return "missing" if judged.status == "pregame" else judged.status
 
 
-def _is_due(point, status, day, occasion, tz) -> bool:
+def _is_due(point, status, day, judged_on, occasion, tz) -> bool:
     if status == "ok":
         return False
+    if point.moment == InspectionPoint.Moment.DAILY:
+        # A daily check counts on its own day only, so none made on ``day`` counts for an
+        # occasion chosen on another day.
+        return judged_on == day
     if point.moment != InspectionPoint.Moment.BEFORE_EACH:
         return True
     start = occasion.starts_at if occasion else None
@@ -239,7 +243,7 @@ def rows(
                     for number, status in enumerate(statuses[point.pk], start=1)
                 ]
                 row = Row(team, league, point, count == 1, cells, shown)
-                row.due = _is_due(point, row.status, day, occasion, tz)
+                row.due = _is_due(point, row.status, day, judged_on, occasion, tz)
                 # Open conditions or a failure are the robot's own status, as at the gate.
                 if inspects and any(cell.status == "missing" for cell in cells):
                     row.need = need

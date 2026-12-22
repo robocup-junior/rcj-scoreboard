@@ -204,6 +204,8 @@ def test_a_chosen_match_on_another_day_is_judged_on_its_own_day(tournament, stag
 
     row = next(r for r in rows if r.team == tomorrow.home_team and r.point == morning)
     assert row.status == "missing"  # today's daily check does not count for tomorrow's match
+    # and nothing an inspector records today makes it count, so Due today does not list it
+    assert status.select(rows, due=True) == []
 
 
 def test_an_open_conditional_is_due_and_a_cleared_one_is_not(tournament, stage):
