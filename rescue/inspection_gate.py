@@ -49,10 +49,11 @@ def run_error(robot, setup, run, *, correcting=False) -> str | None:
     """Why a full inspection cannot be recorded for ``run`` (None when it can)."""
     if setup.mode != setup.Mode.EVERY_GAME:
         return "This league does not inspect before every run."
-    if not correcting and run.status not in RescueRun.OPEN_STATUSES:
-        return "That is not an upcoming run."
+    # Checked before the status: the key may be another tournament's run.
     if run.team_id != robot.team_id:
         return "That is not a run of this team."
+    if not correcting and run.status not in RescueRun.OPEN_STATUSES:
+        return "That is not an upcoming run."
     if robot.number > robots_per_team(setup):
         return "This robot does not play that run."
     return None

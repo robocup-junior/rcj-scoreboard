@@ -82,6 +82,18 @@ def test_rescue_next_occasion_is_next_run():
     assert occasion.label.startswith("run ") and " at " in occasion.label
 
 
+def test_another_tournaments_run_gets_only_the_team_error():
+    """The key may name any run; the error does not tell whether another team's run is open."""
+    _tournament, _stage, team, _run = _setup()
+    robot = RobotFactory(team=team, number=1)
+    _other, _other_stage, _other_team, other_run = _setup()
+    other_run.status = RescueRun.Status.SCORED
+    other_run.save()
+    setup = team.league.inspection_setup
+    error = KIND.occasion_error(robot, setup, KIND.key(other_run))
+    assert error == "That is not a run of this team."
+
+
 def test_deleting_a_run_deletes_its_inspections():
     _tournament, _stage, team, run = _setup()
     robot = RobotFactory(team=team, number=1)
