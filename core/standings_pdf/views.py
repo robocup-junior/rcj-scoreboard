@@ -3,13 +3,15 @@
 from hashlib import sha256
 
 from django.contrib import messages
+from django.core.files.base import ContentFile
 from django.db import transaction
-from django.http import HttpResponse, JsonResponse
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.text import slugify
 from django.views import View
 
 from core.archive import lock_tournament
+from core.artwork_files import read
 from core.concurrency import posted_token_matches, snapshot_token
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, StageScopedMixin
 from core.models import Field, StandingsTemplate
@@ -51,19 +53,25 @@ def _stale_reply(outcome="Nothing was saved."):
 
 def _artwork_response(saved):
     """The saved template's flattened artwork, for the editor's preview."""
-    return HttpResponse(bytes(saved.background), content_type="image/png")
+    try:
+        return FileResponse(saved.background.open("rb"), content_type="image/png")
+    except FileNotFoundError:
+        raise Http404("The artwork file is missing.") from None
 
 
 def _template_data(request, saved):
+    """``(file name, rendered page, its digest, the uploaded PDF)``: from the upload, else from
+    the saved template (no PDF: it is stored already)."""
     upload = request.FILES.get("artwork")
     if upload:
         if upload.size > 10 * 1024 * 1024:
             raise ValueError("Choose a PDF up to 10 MB.")
-        image = template_png(upload.read())
-        return upload.name, image, sha256(image).hexdigest()
+        pdf = upload.read()
+        image = template_png(pdf)
+        return upload.name, image, sha256(image).hexdigest(), pdf
     if not saved:
         raise ValueError("Choose a single-page PDF first.")
-    return saved.filename, bytes(saved.background), saved.digest
+    return saved.filename, read(saved.background), saved.digest, None
 
 
 def _read_box(request, image):
@@ -85,10 +93,7 @@ class StandingsPDFView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin,
     def get(self, request, **kwargs):
         ctx = self.get_context_data()
         mode = request.GET.get("download")
-        templates = StandingsTemplate.objects.filter(tournament=self.tournament)
-        if mode not in ("artwork", "branded"):
-            templates = templates.defer("background")
-        saved = templates.first()
+        saved = StandingsTemplate.objects.filter(tournament=self.tournament).first()
         if mode == "artwork" and saved:
             return _artwork_response(saved)
         tables = standings_tables(
@@ -98,10 +103,10 @@ class StandingsPDFView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin,
             if mode == "branded" and not saved:
                 messages.error(request, "The tournament has no saved template.")
                 return redirect(append_next(request.path, ctx["next_url"]))
-            options = {}
-            if mode == "branded":
-                options = {"background": bytes(saved.background), "box": _fractions(saved.box)}
             try:
+                options = {}
+                if mode == "branded":
+                    options = {"background": read(saved.background), "box": _fractions(saved.box)}
                 document = render_pdf(self.tournament.name, tables, **options)
             except ValueError as exc:
                 messages.error(request, str(exc))
@@ -139,7 +144,7 @@ class StandingsPDFView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin,
         if action == "save" and not self._current(request):
             return _stale_reply()
         try:
-            name, image, digest = _template_data(request, templates.first())
+            name, image, digest, pdf = _template_data(request, templates.first())
             if action == "preview":
                 return HttpResponse(image, content_type="image/png")
             box = _read_box(request, image)
@@ -150,10 +155,12 @@ class StandingsPDFView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin,
             # Checked again under the lock: another host may have saved since the read above.
             if not self._current(request):
                 return _stale_reply()
-            StandingsTemplate.objects.update_or_create(
-                tournament=self.tournament,
-                defaults={"filename": name, "background": image, "digest": digest, "box": box},
-            )
+            saved = templates.first() or StandingsTemplate(tournament=self.tournament)
+            if pdf is not None:  # new files beside the old ones, which Activity still links
+                saved.background.save("artwork.png", ContentFile(image), save=False)
+                saved.original.save("original.pdf", ContentFile(pdf), save=False)
+            saved.filename, saved.digest, saved.box = name, digest, box
+            saved.save()
         messages.success(request, "Saved the standings template for all leagues and stages.")
         return JsonResponse({"ok": True})
 
@@ -193,7 +200,7 @@ class VenueSignsView(NextUrlMixin, CapabilityRequiredMixin, View):
         templates = StandingsTemplate.objects.filter(tournament=self.tournament)
         if request.GET.get("download") == "artwork":
             return _artwork_response(get_object_or_404(templates))
-        saved = templates.defer("background").first()
+        saved = templates.first()
         groups = _sign_groups(self.tournament)
         ctx = self.get_context_data(
             saved=saved,
@@ -221,7 +228,7 @@ class VenueSignsView(NextUrlMixin, CapabilityRequiredMixin, View):
                     current, request.POST
                 ):
                     return _stale_reply("Nothing was printed.")
-                _, image, _ = _template_data(request, saved)
+                _, image, _, _ = _template_data(request, saved)
                 if action == "preview":
                     return HttpResponse(image, content_type="image/png")
                 options = {"background": image, "box": _fractions(_read_box(request, image))}

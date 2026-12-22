@@ -2,8 +2,10 @@
   One photo block of the team page and the form: the newest photo of a robot (``robot``) or, without
   one, of the team, the older ones behind it, and the camera button. Expects ``photos``
   (``team_views.photo_context``), ``label``, ``can_write``; ``slot`` (a checklist photo slot) files
-  the upload under it and ``required`` / ``missing`` (the form: nothing of today yet) flag it.
-  inspection_form.js uploads in place and the plain Upload button is the fallback without it.
+  the upload under it and ``required`` / ``missing`` (the form: nothing of today yet) flag it. A
+  robot photo shows its number (``team_views.slot_blocks``). inspection_form.js uploads in place
+  and opens "Take photo" in the page's camera view (camera.js) where the browser has one; the
+  capture input and the plain Upload button are the fallbacks.
 {% endcomment %}
 <div class="insp-photos" data-photo-block data-label="{{ label }}"{% if slot %} data-slot="{{ slot.key }}"{% endif %}>
   <div class="insp-photo-head">
@@ -13,7 +15,7 @@
   <div class="insp-photo-newest" data-photo-newest>
     {% if photos.newest %}
       {% url 'inspection:photo_image' slug=tournament.slug team_pk=team.pk photo_pk=photos.newest.pk as full %}
-      <a href="{{ full }}" target="_blank" rel="noopener"><img src="{{ full }}?variant=thumb" alt="{{ label }}" class="photo-thumb"></a>
+      <a href="{{ full }}" target="_blank" rel="noopener" class="photo-link"><img src="{{ full }}?variant=thumb" alt="{{ label }}" class="photo-thumb">{% if photos.newest.number %}<span class="photo-num" data-photo-number>{{ photos.newest.number }}</span>{% endif %}</a>
       <span class="muted small">{{ photos.newest.created_at|date:"j M H:i T" }}</span>
       {% if can_write %}
         <form method="post" action="{% url 'inspection:photo_delete' slug=tournament.slug team_pk=team.pk photo_pk=photos.newest.pk %}">
@@ -31,7 +33,7 @@
       {% for photo in photos.older %}
         {% url 'inspection:photo_image' slug=tournament.slug team_pk=team.pk photo_pk=photo.pk as full %}
         <li class="photo-item">
-          <a href="{{ full }}" target="_blank" rel="noopener"><img src="{{ full }}?variant=thumb" alt="{{ label }}, {{ photo.created_at|date:'j M H:i T' }}" class="photo-thumb"></a>
+          <a href="{{ full }}" target="_blank" rel="noopener" class="photo-link"><img src="{{ full }}?variant=thumb" alt="{{ label }}, {{ photo.created_at|date:'j M H:i T' }}" class="photo-thumb">{% if photo.number %}<span class="photo-num" data-photo-number>{{ photo.number }}</span>{% endif %}</a>
           <span class="muted small">{{ photo.created_at|date:"j M H:i T" }}</span>
           {% if can_write %}
             <form method="post" action="{% url 'inspection:photo_delete' slug=tournament.slug team_pk=team.pk photo_pk=photo.pk %}">
@@ -51,7 +53,7 @@
       {% if robot %}<input type="hidden" name="robot" value="{{ robot.number }}">{% endif %}
       {% if slot %}<input type="hidden" name="slot" value="{{ slot.key }}">{% endif %}
       {% if robot and occasion %}<input type="hidden" name="occasion" value="{{ occasion }}">{% elif robot and point %}<input type="hidden" name="point" value="{{ point.pk }}">{% endif %}
-      <label class="btn btn-outline-primary insp-camera">Take photo
+      <label class="btn btn-outline-primary insp-camera" data-photo-camera>Take photo
         <input type="file" name="image" accept="image/*" capture="environment" data-photo-input hidden>
       </label>
       <label class="btn btn-outline-secondary">Choose a file

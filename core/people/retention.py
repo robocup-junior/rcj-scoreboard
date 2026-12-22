@@ -1,5 +1,6 @@
 """Archiving a tournament blanks the personal details of its volunteers who did not tick "Retain
-my data" (#692). Those who ticked it keep everything.
+my data" (#692), when the site switch ``archive_deletes_data`` is on (``core.retention_switch``).
+Those who ticked it keep everything.
 
 What goes: the contact address and the id of the system a CSV came from, gender, age, country,
 English level, languages, T-shirt size, dietary requirements, the symposium answer, the notes,
@@ -18,8 +19,9 @@ The proof of travel of every request for a bed is deleted, whatever "Retain my d
 The application drafts nobody sent are deleted, whatever their boxes say: a draft is no
 application, so its "Retain my data" was never given.
 
-Called by ``core.teams.contact_retention.archive_tournament`` and the Django admin, under the
-tournament row lock in the archiving transaction. The writes are normal saves inside an
+Called through ``core.teams.contact_retention.purge_kept_data``: when archiving (the Archive page
+or the Django admin) or later from "Delete kept data", under the tournament row lock. With the
+switch off nothing calls the writes here. The writes are normal saves inside an
 ``archive_purge`` audit context, so the activity log says who blanked which field; it never
 holds the values, before or after (every one is masked there). Unarchiving does not bring
 anything back.

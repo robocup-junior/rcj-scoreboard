@@ -491,7 +491,9 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
         try:
             with transaction.atomic():
                 tournament = lock_tournament(self.tournament.pk)
-                person = Person.objects.select_for_update().filter(pk=self.target.pk).first()
+                person = (
+                    Person.objects.select_for_update(no_key=True).filter(pk=self.target.pk).first()
+                )
                 if person is None:
                     raise Refused(
                         f"The application from {self.target.full_name} was already decided."

@@ -115,6 +115,7 @@ def _assert_blanked(person):
     assert person.referee.match_assignments.exists()
 
 
+@pytest.mark.usefixtures("archive_deletes_data")
 def test_archiving_blanks_who_did_not_tick_retain_and_keeps_who_did(
     host_client, host, tournament, stage
 ):
@@ -144,6 +145,7 @@ def test_archiving_blanks_who_did_not_tick_retain_and_keeps_who_did(
     assert host_client.get(url).context["blank_count"] == 0
 
 
+@pytest.mark.usefixtures("archive_deletes_data")
 def test_pre_registration_archive_forgets_the_symposium_answer_only_without_consent(
     tournament, host_client, monkeypatch
 ):
@@ -166,9 +168,10 @@ def test_pre_registration_archive_forgets_the_symposium_answer_only_without_cons
 
 
 @pytest.fixture(params=["current", "pre-onsite"])
-def archive_worker(request, monkeypatch):
-    # The previous worker looks for and clears only the fields it knows. It still saves
-    # is_archived last, in both the host view and the Django admin.
+def archive_worker(request, monkeypatch, archive_deletes_data):
+    # Archiving deletes data (archive_deletes_data). The previous worker looks for and clears
+    # only the fields it knows. It still saves is_archived last, in both the host view and the
+    # Django admin.
     if request.param == "pre-onsite":
         monkeypatch.delitem(retention.BLANK, "dietary")
         monkeypatch.delitem(retention.BLANK, "dietary_note")
@@ -248,6 +251,7 @@ def test_a_warning_quoting_a_value_is_left_to_blank_on_its_own(tournament):
     assert list(retention.people_to_blank(tournament)) == [person]
 
 
+@pytest.mark.usefixtures("archive_deletes_data")
 def test_the_log_says_what_changed_but_never_the_values(host_client, tournament, stage):
     # The log keeps none of what archiving blanks (#692), from the application to the archive.
     plain = _volunteer_with_everything(tournament, stage)

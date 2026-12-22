@@ -208,7 +208,7 @@ def mark_registered(person, by, then: Callable[[bool], None]) -> bool:
     commits (:func:`_send_on_commit`); ``then`` is told whether it did. A failed send leaves its
     error on the mail row and the case registered: :func:`resend_registered` sends it again."""
     with transaction.atomic():
-        Person.objects.select_for_update().get(pk=person.pk)
+        Person.objects.select_for_update(no_key=True).get(pk=person.pk)
         case = RegistrationCase.objects.filter(person=person).first()
         case = case or RegistrationCase(person=person)
         if case.state == State.REGISTERED:
@@ -224,7 +224,7 @@ def resend_registered(person, then: Callable[[bool], None]) -> bool:
     (:func:`mail_failed`), under the lock :func:`mark_registered` takes. False when they are not
     registered, or their e-mail went out or is on its way: of two clicks only one sends."""
     with transaction.atomic():
-        Person.objects.select_for_update().get(pk=person.pk)
+        Person.objects.select_for_update(no_key=True).get(pk=person.pk)
         registered = RegistrationCase.objects.filter(person=person, state=State.REGISTERED)
         if not registered.exists() or not mail_failed(person):
             return False

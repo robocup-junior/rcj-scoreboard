@@ -66,6 +66,7 @@ READ_ONLY = frozenset(
         "tournament:qualifications",
         "tournament:onsite_catering",  # the caterer's counts
         "tournament:badge_sample",
+        "tournament:artwork_file",
         "tournament:show_display",
         "soccer:match_entry_row",
         "soccer:referee_plan_preview",
@@ -477,6 +478,7 @@ LOCKED = frozenset(
 # ``allow_when_archived = True``: a POST that must keep working on an archived tournament.
 ALLOWED = {
     "tournament:archive": "the archive switch itself: an organizer must be able to unarchive",
+    "tournament:archive_delete_kept": "deletes what an archive kept while deleting personal data was switched off; refuses on a live tournament and writes nothing while the switch is off",
     "tournament:volunteer_form": 'answers "closed" itself on an archived tournament; a late request is refused under the lock',
     "tournament:volunteer_data": "a volunteer can still withdraw a consent answer; a new answer is not taken (test_consent_pages)",
     "soccer:match_code_redirect": "redirects an old match code to its number; writes nothing",
@@ -518,6 +520,8 @@ ROOT = {
     "accounts:login_sent": R_NONE,
     "accounts:verify": R_NONE,
     "accounts:logout": R_NONE,
+    # "Run now" runs the scheduler's commands, which pass over live tournaments only.
+    "core:mail_sending": R_NONE,
     "core:shortlink_list": R_NONE,
     "core:shortlink_create": R_NONE,  # site-wide short links, not tournament rows
     "core:shortlink_edit": R_NONE,

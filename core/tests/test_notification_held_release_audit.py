@@ -111,6 +111,7 @@ def test_ordinary_planner_release_stays_unaudited(world, monkeypatch):
     assert not LogEntry.objects.get_for_object(delivery).exists()
 
 
+@pytest.mark.usefixtures("archive_deletes_data")
 def test_a_visitors_explicit_held_release_keeps_the_archive_audit_redaction(world, monkeypatch):
     cache.clear()
     conf = NotificationSettings.objects.get(tournament=world.tournament)

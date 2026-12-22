@@ -1,8 +1,8 @@
-import hashlib
-
 from django import forms
+from django.core.files.base import ContentFile
 from django.core.validators import MaxValueValidator, MinValueValidator
 
+from core.artwork_files import original_ext
 from core.badges import kinds as badge_kinds
 from core.badges.pdf import Sheet, artwork_png
 from core.concurrency import ModelForm
@@ -67,7 +67,8 @@ class BadgeLayoutForm(ModelForm):
 
 
 class BadgeKindForm(ModelForm):
-    """A kind's name, band colour and artwork. The artwork is flattened to a PNG on upload."""
+    """A kind's name, band colour and artwork. The artwork is flattened to a PNG on upload; the
+    upload itself is kept beside it. Replacing or removing artwork keeps the old files."""
 
     artwork_file = forms.FileField(
         label="Artwork",
@@ -94,9 +95,9 @@ class BadgeKindForm(ModelForm):
             del self.fields["remove_artwork"]
 
     def token_values(self, obj):
-        # The artwork is saved by the same form; a digest keeps the snapshot small.
-        artwork = hashlib.sha256(bytes(obj.artwork or b"")).hexdigest()
-        return {**super().token_values(obj), "artwork": artwork}
+        # The artwork is saved by the same form. Every upload gets a new file name, so the name
+        # stands for the picture.
+        return {**super().token_values(obj), "artwork": obj.artwork.name}
 
     def clean_name(self):
         name = " ".join(self.cleaned_data["name"].split())
@@ -112,11 +113,13 @@ class BadgeKindForm(ModelForm):
         return self.cleaned_data["colour"].strip().lower()
 
     def clean_artwork_file(self):
+        """``(png, upload bytes)``, or None when nothing was uploaded."""
         upload = self.cleaned_data.get("artwork_file")
         if not upload:
             return None
+        data = upload.read()
         try:
-            return artwork_png(upload.read())
+            return artwork_png(data), data
         except ValueError as exc:
             raise forms.ValidationError(str(exc)) from exc
 
@@ -126,12 +129,17 @@ class BadgeKindForm(ModelForm):
             kind.tournament = self.tournament
             kind.key = badge_kinds.new_key(self.tournament, kind.name)
             kind.order = badge_kinds.next_order(self.tournament)
-        png = self.cleaned_data.get("artwork_file")
-        if png:
-            kind.artwork = png
+        artwork = self.cleaned_data.get("artwork_file")
+        if artwork:
+            png, data = artwork
+            kind.artwork.save("artwork.png", ContentFile(png), save=False)
+            kind.artwork_original.save(
+                f"original{original_ext(data)}", ContentFile(data), save=False
+            )
             kind.artwork_name = self.cleaned_data["artwork_file_name"]
         elif self.cleaned_data.get("remove_artwork"):
-            kind.artwork, kind.artwork_name = b"", ""
+            kind.artwork = kind.artwork_original = ""
+            kind.artwork_name = ""
         return super().save(commit)
 
     def clean(self):

@@ -34,6 +34,11 @@ def _opened(client, url):
     return client.get(url).context["token"]
 
 
+@pytest.fixture(autouse=True)
+def media(settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+
+
 @pytest.fixture
 def template(host_client, league):
     response = host_client.post(
@@ -55,7 +60,6 @@ def test_stage_download_in_another_league_uses_the_same_sheet(host_client, tourn
         assert "Brünn" in page.get_textpage().get_text_bounded()
     with pdfium.PdfDocument(host_client.get(url, {"download": "plain"}).content) as doc:
         assert doc[0].get_width() == pytest.approx(595, abs=1)
-    assert "background" not in LogEntry.objects.get_for_object(template).get().changes_dict
     host_client.post(url, {"action": "remove"})
     assert not StandingsTemplate.objects.filter(tournament=tournament).exists()
 

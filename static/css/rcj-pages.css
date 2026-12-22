@@ -292,6 +292,9 @@
 .photo-thumb { display: block; max-width: 100%; height: auto; max-height: 220px; border-radius: 6px; border: 1px solid var(--line); }
 .photo-empty { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 110px; border: 1px dashed var(--line); border-radius: 6px; font-size: 13px; }
 .photo-list-flush { padding: 8px 0 14px; }
+/* A robot photo's number (inspection/_team_photos.html) sits on its thumbnail. */
+.photo-link { position: relative; display: inline-block; }
+.photo-num { position: absolute; top: 6px; left: 6px; min-width: 1.7em; padding: 0 6px; border-radius: 999px; background: rgb(0 0 0 / 72%); color: #fff; font-size: 12px; font-weight: 600; line-height: 1.7; text-align: center; }
 /* The team inspection page and form (templates/inspection/team*.html): one column, big targets. */
 .insp-photos { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
 .insp-photo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; }
@@ -343,7 +346,9 @@
   0%, 40% { box-shadow: 0 0 0 3px rgba(26, 140, 70, 0.75); background-color: rgba(26, 140, 70, 0.12); }
   100% { box-shadow: 0 0 0 3px rgba(26, 140, 70, 0); background-color: transparent; }
 }
-@media (prefers-reduced-motion: reduce) { .just-saved { animation: none; box-shadow: 0 0 0 3px rgba(26, 140, 70, 0.75); } }
+/* Reduced motion: the outline holds without fading and goes when the 3 s are up. */
+@keyframes just-saved-hold { from, to { box-shadow: 0 0 0 3px rgba(26, 140, 70, 0.75); } }
+@media (prefers-reduced-motion: reduce) { .just-saved { animation: just-saved-hold 3s step-end 1; } }
 
 /* Row actions */
 .row-actions { display: inline-flex; gap: 6px; align-items: center; justify-content: flex-end; }
@@ -546,6 +551,8 @@
 .record-fields > .record-changed { background: var(--accent-soft); }
 .record-fields > .record-changed dt { color: var(--ink); font-weight: 600; }
 .record-unknown { color: var(--mute); font-style: italic; }
+/* A long value with no break (an artwork file name) wraps, so an open record still fits beside it. */
+.activity-change .diff-old, .activity-change .diff-new { overflow-wrap: anywhere; }
 @media screen and (max-width: 760px) {
   /* On a card: two collapsed sections at the bottom, full width. */
   /* :not(.hide-sm): a side the entry has no record for stays hidden on a card. */
