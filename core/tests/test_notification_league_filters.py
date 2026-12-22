@@ -24,8 +24,7 @@ from tests.helpers import make_caller
 pytestmark = pytest.mark.django_db
 
 
-@pytest.mark.parametrize("league_filter", ["none", "matching", "unrelated"])
-def test_held_change_keeps_its_league_filter_and_action_links(client, league_filter):
+def test_held_change_keeps_its_league_filter_and_action_links(client):
     now = timezone.now()
     tournament = TournamentFactory(
         timezone="UTC", start_date=now.date(), end_date=(now + dt.timedelta(days=1)).date()
@@ -50,31 +49,31 @@ def test_held_change_keeps_its_league_filter_and_action_links(client, league_fil
     plan_tournament(tournament, now - dt.timedelta(minutes=5))
     client.force_login(make_caller("host", tournament))
     url = reverse("tournament:mail_outgoing", kwargs={"slug": tournament.slug})
-    params = {"type": "change"}
-    if league_filter != "none":
-        params["league"] = league.pk if league_filter == "matching" else other.pk
-    response = client.get(url, params)
-    assert response.status_code == 200
-    held = [row for row in response.context["future"] if row.source == "held"]
-    if league_filter == "unrelated":
-        assert held == []
-        return
-    assert len(held) == 1
-    row = held[0]
-    assert row.to == [email] and row.team_ids == {home.pk} and row.actions
-    if league_filter == "matching":
-        assert row.league_ids == {league.pk}
     action_url = reverse("tournament:mail_outgoing_action", kwargs={"slug": tournament.slug})
-    for action in ("send_now", "dont_send"):
-        link = f"{action_url}?row={quote(row.key, safe='')}&amp;do={action}"
-        assert link.encode() in response.content
-        confirmation = client.get(action_url, {"row": row.key, "do": action})
-        assert confirmation.status_code == 200
-        assert email.encode() in confirmation.content
+    for league_filter in ("none", "matching", "unrelated"):
+        params = {"type": "change"}
+        if league_filter != "none":
+            params["league"] = league.pk if league_filter == "matching" else other.pk
+        response = client.get(url, params)
+        assert response.status_code == 200, league_filter
+        held = [row for row in response.context["future"] if row.source == "held"]
+        if league_filter == "unrelated":
+            assert held == []
+            continue
+        assert len(held) == 1, league_filter
+        row = held[0]
+        assert row.to == [email] and row.team_ids == {home.pk} and row.actions, league_filter
+        if league_filter == "matching":
+            assert row.league_ids == {league.pk}
+        for action in ("send_now", "dont_send"):
+            link = f"{action_url}?row={quote(row.key, safe='')}&amp;do={action}"
+            assert link.encode() in response.content, (league_filter, action)
+            confirmation = client.get(action_url, {"row": row.key, "do": action})
+            assert confirmation.status_code == 200
+            assert email.encode() in confirmation.content
 
 
-@pytest.mark.parametrize("selected", ["none", "assigned_soccer", "other_soccer", "rescue"])
-def test_held_referee_only_notice_uses_sport_based_league_filter(client, selected):
+def test_held_referee_only_notice_uses_sport_based_league_filter(client):
     now = timezone.now()
     tournament = TournamentFactory(
         timezone="UTC", start_date=now.date(), end_date=(now + dt.timedelta(days=1)).date()
@@ -103,30 +102,27 @@ def test_held_referee_only_notice_uses_sport_based_league_filter(client, selecte
     assignment.save(update_fields=["role"])
     plan_tournament(tournament, now - dt.timedelta(minutes=5))
     client.force_login(make_caller("host", tournament))
-    params = {"type": "change"}
-    if selected != "none":
-        params["league"] = {
-            "assigned_soccer": soccer.pk,
-            "other_soccer": other_soccer.pk,
-            "rescue": rescue.pk,
-        }[selected]
     url = reverse("tournament:mail_outgoing", kwargs={"slug": tournament.slug})
-    response = client.get(url, params)
-    assert response.status_code == 200
-    held = [row for row in response.context["future"] if row.source == "held"]
-    if selected == "rescue":
-        assert held == []
-        return
-    assert len(held) == 1
-    row = held[0]
-    assert row.to == [email] and row.team_ids == set() and row.for_referee and row.actions
-    assert b"Send now" in response.content and b"Don't send" in response.content
-    if selected != "none":
-        assert row.league_ids == {soccer.pk, other_soccer.pk}
+    leagues = {"assigned_soccer": soccer, "other_soccer": other_soccer, "rescue": rescue}
+    for selected in ("none", *leagues):
+        params = {"type": "change"}
+        if selected != "none":
+            params["league"] = leagues[selected].pk
+        response = client.get(url, params)
+        assert response.status_code == 200, selected
+        held = [row for row in response.context["future"] if row.source == "held"]
+        if selected == "rescue":
+            assert held == []
+            continue
+        assert len(held) == 1, selected
+        row = held[0]
+        assert row.to == [email] and row.team_ids == set() and row.for_referee and row.actions
+        assert b"Send now" in response.content and b"Don't send" in response.content
+        if selected != "none":
+            assert row.league_ids == {soccer.pk, other_soccer.pk}
 
 
-@pytest.mark.parametrize("selected", ["none", "matching", "unrelated"])
-def test_scheduled_fixed_team_mailing_matches_league_and_keeps_actions(client, selected):
+def test_scheduled_fixed_team_mailing_matches_league_and_keeps_actions(client):
     tournament = TournamentFactory(timezone="UTC")
     league = LeagueFactory(tournament=tournament)
     other = LeagueFactory(tournament=tournament)
@@ -143,25 +139,26 @@ def test_scheduled_fixed_team_mailing_matches_league_and_keeps_actions(client, s
         created_by=host,
     )
     before = Mailing.objects.filter(pk=mailing.pk).values().get()
-    params = {"type": "compose"}
-    if selected != "none":
-        params["league"] = league.pk if selected == "matching" else other.pk
     url = reverse("tournament:mail_outgoing", kwargs={"slug": tournament.slug})
-    response = client.get(url, params)
-    assert response.status_code == 200
-    rows = [row for row in response.context["future"] if row.source == "mailing"]
-    if selected == "unrelated":
-        assert rows == []
-    else:
-        assert len(rows) == 1
+    action_url = reverse("tournament:mail_outgoing_action", kwargs={"slug": tournament.slug})
+    for selected in ("none", "matching", "unrelated"):
+        params = {"type": "compose"}
+        if selected != "none":
+            params["league"] = league.pk if selected == "matching" else other.pk
+        response = client.get(url, params)
+        assert response.status_code == 200, selected
+        rows = [row for row in response.context["future"] if row.source == "mailing"]
+        if selected == "unrelated":
+            assert rows == []
+            continue
+        assert len(rows) == 1, selected
         row = rows[0]
         assert row.key == f"mailing-{mailing.pk}" and row.team_ids == {team.pk} and row.actions
         if selected == "matching":
             assert row.league_ids == {league.pk}
-        action_url = reverse("tournament:mail_outgoing_action", kwargs={"slug": tournament.slug})
         for action in ("send_now", "dont_send"):
             link = f"{action_url}?row={quote(row.key, safe='')}&amp;do={action}"
-            assert link.encode() in response.content
+            assert link.encode() in response.content, (selected, action)
             confirmation = client.get(action_url, {"row": row.key, "do": action})
             assert confirmation.status_code == 200
             assert mailing.subject.encode() in confirmation.content
