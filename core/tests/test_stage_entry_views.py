@@ -551,17 +551,19 @@ def test_unfreeze_get_confirms_without_mutating(host_client, stage):
     for _ in range(4):
         StageEntryFactory(stage=stage)
     generate_round_robin(stage)
-    response = host_client.get(_url("stage_unfreeze", stage))
-    assert b"destructive" in response.content
-    assert b"Yes, unlock the team list" in response.content
-    assert b"6 match" in response.content
+    team_list = host_client.get(_url("entry_list", stage)).content.decode()
+    assert f'href="{_url("stage_unfreeze", stage)}">Delete all matches of this stage…' in team_list
+    page = host_client.get(_url("stage_unfreeze", stage)).content.decode()
+    # Red, says it is every round, and counts what goes (PA-01).
+    assert "alert-danger" in page and "every match in every round" in page
+    assert f"Delete all 6 matches of {stage.name}</button>" in page
     assert stage.entries.filter(frozen_at__isnull=False).count() == 4
 
 
 def test_unfreeze_clears_frozen_at_with_one_audit_row_per_entry(host_client, host, stage):
     entries = [StageEntryFactory(stage=stage, frozen_at=FROZEN) for _ in range(2)]
     response = host_client.post(_url("stage_unfreeze", stage), follow=True)
-    assert any("Unfroze 2 entry/entries." in m for m in _messages(response))
+    assert any("Its team list is unlocked" in m for m in _messages(response))
     for entry in entries:
         entry.refresh_from_db()
         assert entry.frozen_at is None
@@ -582,7 +584,7 @@ def test_unfreeze_deletes_matches_and_rounds(host_client, league):
     assert not Match.objects.filter(stage=stage).exists()
     assert not StageRound.objects.filter(stage=stage).exists()
     assert not stage.entries.filter(frozen_at__isnull=False).exists()
-    assert any("4" in m and "2 match" in m for m in _messages(response))
+    assert any(f"Deleted all 2 matches of {stage.name}." in m for m in _messages(response))
 
 
 def test_unfreeze_with_nothing_frozen_is_a_noop(host_client, stage):
@@ -590,7 +592,7 @@ def test_unfreeze_with_nothing_frozen_is_a_noop(host_client, stage):
         if with_entry:
             StageEntryFactory(stage=stage)
         response = host_client.post(_url("stage_unfreeze", stage), follow=True)
-        assert any("Nothing to unlock on this stage." in m for m in _messages(response))
+        assert any(f"{stage.name} has no matches to delete." in m for m in _messages(response))
 
 
 # --- list buttons ----------------------------------------------------------

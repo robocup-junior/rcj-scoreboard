@@ -1,5 +1,6 @@
 from django import forms
 
+from core.models import Team
 from core.web.widgets import PickList
 from soccer.models import Match
 
@@ -13,6 +14,29 @@ class _NumericStepperWidget(forms.NumberInput):
         attrs.setdefault("min", "0")
         attrs["class"] = f"{attrs.get('class', '')} match-stepper-input".strip()
         return attrs
+
+
+class MatchTeamsForm(forms.Form):
+    """The Teams card's picks (blank: a side still waiting); ``soccer.services.match_teams``
+    decides whether the match may take them."""
+
+    home_team = forms.ModelChoiceField(
+        queryset=Team.objects.none(),
+        required=False,
+        widget=PickList(single=True, label="Home team"),
+    )
+    away_team = forms.ModelChoiceField(
+        queryset=Team.objects.none(),
+        required=False,
+        widget=PickList(single=True, label="Away team"),
+    )
+    version = forms.IntegerField(min_value=0)
+
+    def __init__(self, *args, match, **kwargs):
+        super().__init__(*args, **kwargs)
+        teams = Team.objects.filter(league_id=match.stage.league_id)
+        self.fields["home_team"].queryset = teams
+        self.fields["away_team"].queryset = teams
 
 
 class MatchResultForm(forms.ModelForm):
