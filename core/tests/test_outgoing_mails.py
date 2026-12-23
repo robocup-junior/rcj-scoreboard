@@ -246,6 +246,7 @@ def test_a_reminder_that_also_tells_about_a_change_has_both_types(world):
 
 
 def test_a_committee_and_a_viewer_see_and_do_less_than_the_host(client, world):
+    """One world and three logins: each check needs the page of its own role."""
     # the old log addresses redirect, mapping the old ``kind`` filter to ``type``
     slug = world.tournament.slug
     for name in ("mail_sent_log", "notification_log"):
