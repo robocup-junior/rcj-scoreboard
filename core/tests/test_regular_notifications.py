@@ -173,9 +173,29 @@ class TestHoldExpiry:
         assert [mail.to_email for mail in _mails(other, Purpose.ROLE_ASSIGNED)] == [expired.email]
         [record] = [r for r in caplog.records if r.name == command.__name__]
         assert (
-            record.getMessage() == f"Timed volunteer work failed for tournament {international.pk}"
+            record.getMessage()
+            == f"Timed work failed for tournament {international.pk}: hold expiries"
         )
         assert record.exc_info
+
+    def test_a_step_that_fails_keeps_the_expiries_and_the_next_step_runs(
+        self, international, monkeypatch
+    ):
+        expired = _held(international, hours_left=-1, roles=[RoleFactory(tournament=international)])
+
+        def fail(tournament, now):
+            raise RuntimeError("broken data")
+
+        ran = []
+        after = ("draft reminders", lambda tournament, now: ran.append(tournament.pk))
+        monkeypatch.setattr(command, "STEPS", (command.STEPS[0], ("approval digest", fail), after))
+        err = StringIO()
+        call_command("generate_regular_notifications", stderr=err)
+        expired.refresh_from_db()
+        assert expired.status == S.APPROVED
+        assert [m.to_email for m in _mails(international, Purpose.ROLE_ASSIGNED)] == [expired.email]
+        assert str(international.pk) in err.getvalue()
+        assert international.pk in ran
 
 
 @pytest.mark.django_db

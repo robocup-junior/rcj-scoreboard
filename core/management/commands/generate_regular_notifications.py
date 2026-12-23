@@ -9,10 +9,10 @@
 - unassign each enquiry whose reply is overdue (``core.enquiries.overdue``).
 
 It sends nothing: ``send_due_notifications`` sends what it queues, so schedule both, each as its
-own job: a failure here never holds back the sending. A tournament whose pass fails is logged
-with its id and left for the next run; the other tournaments still get theirs, and the command
-still ends with success. Safe to run again, and from several places at once: each tournament is
-handled under its row lock, and each mail is queued once.
+own job: a failure here never holds back the sending. Each step of a tournament is saved on
+its own: one that fails is logged and left for the next run, the other steps and tournaments
+still go through, and the command still ends with success. Safe to run again, and from several
+places at once: each step runs under the tournament's row lock, and each mail is queued once.
 
     python manage.py generate_regular_notifications
 """
@@ -37,22 +37,48 @@ from core.people.drafts import remind_due_drafts
 logger = logging.getLogger(__name__)
 
 
-def run_timed_work(tournament, now) -> None:
-    """One pass over ``tournament`` (locked by the caller) as of ``now``. Holds expire first, so
-    the digest no longer counts them. The digest day is stamped only when a digest was queued,
-    so the activity log records only days one went out, and an application that arrives later
-    on a quiet day still gets one."""
+def _expire_holds(tournament, now) -> None:
     for outcome in expire_holds(tournament, now):
         for n, mail in enumerate(acceptance_mails(outcome.person, outcome.newly)):
             mail.dedupe_key = f"hold-expired:{outcome.decision.pk}:{n}"
             queue(mail)
-    settle_changes(tournament, now)
+
+
+def _queue_digest(tournament, now) -> None:
+    """The digest day is stamped only when a digest was queued, so the activity log records only
+    days one went out, and an application that arrives later on a quiet day still gets one."""
     today = timezone.localdate(now, timezone=tournament_tz(tournament))
     if tournament.pending_digest_sent_on != today and queue_pending_digest(tournament, now):
         tournament.pending_digest_sent_on = today
         tournament.save(update_fields=["pending_digest_sent_on"])
-    remind_due_drafts(tournament, now)
-    release_overdue_assignments(tournament, now)
+
+
+#: In this order: holds expire first, so the digest no longer counts them.
+STEPS = (
+    ("hold expiries", _expire_holds),
+    ("bed changes", settle_changes),
+    ("approval digest", _queue_digest),
+    ("draft reminders", remind_due_drafts),
+    ("overdue enquiries", release_overdue_assignments),
+)
+
+
+def run_timed_work(tournament_id, now) -> bool:
+    """One pass over the tournament as of ``now``. Each step has its own transaction and
+    tournament lock, so a step that fails is rolled back alone and logged, and the others still
+    run. Returns whether every step worked; an archived tournament raises
+    ``TournamentArchived``."""
+    worked = True
+    for name, step in STEPS:
+        try:
+            with transaction.atomic():
+                step(lock_tournament(tournament_id), now)
+        except TournamentArchived:
+            raise
+        except Exception:
+            logger.exception("Timed work failed for tournament %s: %s", tournament_id, name)
+            worked = False
+    return worked
 
 
 class Command(BaseCommand):
@@ -71,14 +97,10 @@ class Command(BaseCommand):
         failed = []
         for tournament_id in live.values_list("pk", flat=True):
             try:
-                with transaction.atomic():
-                    run_timed_work(lock_tournament(tournament_id), now)
+                worked = run_timed_work(tournament_id, now)
             except TournamentArchived:
                 continue  # archived since the list was read: read-only
-            except Exception:
-                # Rolled back; one tournament's broken data must not stop the others' holds
-                # and mail.
-                logger.exception("Timed volunteer work failed for tournament %s", tournament_id)
+            if not worked:
                 failed.append(str(tournament_id))
         if not options["manual"]:  # the scheduler's healthcheck reads this
             NotifierStatus.objects.update_or_create(

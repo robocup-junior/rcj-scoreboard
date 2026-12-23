@@ -792,8 +792,9 @@ In addition to Django request counts and latencies, use these PromQL queries.
   `python manage.py generate_regular_notifications`, which sends nothing itself; a second
   loop of the same service runs it every five minutes, side by side with the first, so that
   a failing or slow run of one never stops or delays the other. Each mail is queued once, so
-  repeated runs are safe. A tournament whose run fails
-  is logged with its id and skipped; the others still get theirs. If the scheduler stops,
+  repeated runs are safe. Each step of a tournament (hold expiries, bed changes, the digest,
+  draft reminders, overdue enquiries) is saved on its own: one that fails is logged with the
+  tournament's id and tried again on the next run, and the others still go through. If the scheduler stops,
   messages stay queued, held applications stay held past their hold, the Notifications
   settings page shows "Not sending" and the Sending messages page (site admins,
   `/mail-sending/`) warns once the last run is more than `NOTIFIER_STALE_SECONDS` old (3

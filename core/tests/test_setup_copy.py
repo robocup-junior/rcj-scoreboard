@@ -5,6 +5,7 @@ import datetime
 import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
+from django.utils import timezone
 
 from core.fields import types as field_types
 from core.forms.league import LeagueForm
@@ -219,6 +220,11 @@ def test_the_setup_is_copied_and_remapped(source):
         {str(swiss_src.pk): {"groups": 3}, str(finals_src.pk): {"intake": "group_top", "k": 2}},
     )
 
+    published = source.leagues.first()
+    published.final_ranking_published_at = timezone.now()
+    published.final_ranking_published_places = {"stage": 1, "places": {"1": 1}}
+    published.save()
+
     target = _target()
     last = LogEntry.objects.latest("pk").pk
     report = copy_setup(source, target)
@@ -320,6 +326,8 @@ def test_the_setup_is_copied_and_remapped(source):
     assert not target.roles.filter(assignments__isnull=False).exists()
     assert not target.memberships.exists()
     assert not target.leagues.filter(stages__matches__isnull=False).exists()
+    published = ("final_ranking_published_at", "final_ranking_published_places")
+    assert list(target.leagues.values_list(*published)) == [(None, None)] * 2
     assert not InterviewAssignment.objects.filter(interview__league__tournament=target).exists()
     assert not InterviewScore.objects.filter(interview__league__tournament=target).exists()
     # The source is untouched.
