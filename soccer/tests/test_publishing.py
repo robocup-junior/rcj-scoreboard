@@ -34,6 +34,7 @@ from soccer.models import STAGE_TYPE_SWISS, Match
 from soccer.publish import matches as publishing
 from soccer.tests.factories import MatchFactory, make_soccer_stage, report_match
 from soccer.views.display import upcoming_matches
+from tests.facets import run_facets
 
 pytestmark = pytest.mark.django_db
 
@@ -92,7 +93,7 @@ def schedule_url(w, team):
 # --- the model and the bulk actions -----------------------------------------------------
 
 
-def test_visibility_is_internal_by_default_and_bulk_actions_skip_what_cannot_publish(world, host):
+def facet_visibility_is_internal_by_default_and_bulk_actions_skip_what_cannot_publish(world, host):
     row = Match.objects.create(stage=world.stage, sequence=1)
     assert (row.visibility, row.hide_placeholders, row.published_at) == ("internal", False, None)
     assert not row.is_published
@@ -152,7 +153,7 @@ def _todo_item(world):
     return next(i for i in league_todo(world.league, ctx=ctx) if i.step == "publish")
 
 
-def test_the_host_table_publishes_the_selection_and_shows_local_time_and_placeholders(
+def facet_the_host_table_publishes_the_selection_and_shows_local_time_and_placeholders(
     host_client, world
 ):
     world.t.timezone = "Europe/Berlin"
@@ -244,7 +245,7 @@ def _contact_client(team, email="mum@example.org"):
     return client
 
 
-def test_teams_and_the_public_do_not_see_internal_matches_but_staff_do(world, client, host_client):
+def facet_teams_and_the_public_do_not_see_internal_matches_but_staff_do(world, client, host_client):
     hidden_rival = TeamFactory(league=world.league, name="Hidden Rival")
     published = world.match(1, home_team=world.mine, away_team=world.rival, visibility="published")
     internal = world.match(2, home_team=world.mine, away_team=hidden_rival)
@@ -302,7 +303,7 @@ def _round(world, *, published):
     return swiss, round_, rows
 
 
-def test_a_match_added_to_a_fully_published_round_asks_and_the_answer_is_kept(world, host_client):
+def facet_a_match_added_to_a_fully_published_round_asks_and_the_answer_is_kept(world, host_client):
     swiss, round_, _rows = _round(world, published=True)
     added = MatchFactory(
         stage=swiss, stage_round=round_, sequence=3, scheduled_start=START, visibility="internal"
@@ -344,7 +345,7 @@ def test_a_match_added_to_a_fully_published_round_asks_and_the_answer_is_kept(wo
     assert publishing.flag_added_matches(swiss2, [other]) == []
 
 
-def test_the_fixture_writer_flags_a_new_row_of_a_published_planned_round(world):
+def facet_the_fixture_writer_flags_a_new_row_of_a_published_planned_round(world):
     """A pairing that finds no planned row left is a new match in a published round."""
     stage, _ = make_soccer_stage(STAGE_TYPE_SWISS, entries=4, swiss_rounds=2)
     generate_swiss_round(stage)
@@ -449,3 +450,15 @@ def test_a_new_tournament_has_notifications_and_follow_on(client, region_admin, 
     assert response.status_code == 302
     conf = NotificationSettings.objects.get(tournament__slug="fresh")
     assert conf.enabled and conf.public_follow_enabled and conf.enabled_at is not None
+
+
+def test_publishing_and_visibility(public_tournament, world, host, host_client, client):
+    """Publishing and visibility: one world per facet, each rolled back (run_facets)."""
+    run_facets(
+        locals(),
+        facet_visibility_is_internal_by_default_and_bulk_actions_skip_what_cannot_publish,
+        facet_the_host_table_publishes_the_selection_and_shows_local_time_and_placeholders,
+        facet_teams_and_the_public_do_not_see_internal_matches_but_staff_do,
+        facet_a_match_added_to_a_fully_published_round_asks_and_the_answer_is_kept,
+        facet_the_fixture_writer_flags_a_new_row_of_a_published_planned_round,
+    )

@@ -18,6 +18,7 @@ from soccer.results.scoring import (
 )
 from soccer.results.standings import compute
 from soccer.tests.factories import MatchFactory, report_match
+from tests.facets import run_facets
 
 pytestmark = pytest.mark.django_db
 
@@ -38,13 +39,13 @@ def test_counted_goals(home, away, cap, counted):
     assert counted_goals(home, away, cap) == counted
 
 
-def test_at_cap_is_the_exact_margin_only():
+def facet_at_cap_is_the_exact_margin_only():
     assert at_cap(13, 3, 10) and at_cap(3, 13, 10)
     assert not at_cap(14, 3, 10) and not at_cap(12, 3, 10)
     assert not at_cap(13, 3, None)
 
 
-def test_the_league_cap_defaults_to_the_rules_names_both_scores_and_warns_when_points_do_not_fit():
+def facet_the_league_cap_defaults_to_the_rules_names_both_scores_and_warns_when_points_do_not_fit():
     stage = StageFactory()
     assert stage.league.goal_diff_cap == 10
     assert stage.league.scoring().goal_diff_cap == 10
@@ -91,7 +92,7 @@ def _table(stage, results, **league_fields):
     return {r.team.name: r for r in compute(stage)}
 
 
-def test_standings_count_the_capped_score_recount_a_changed_cap_and_keep_byes_and_tiebreaks():
+def facet_standings_count_the_capped_score_recount_a_changed_cap_and_keep_byes_and_tiebreaks():
     stage = StageFactory()
     rows = _table(stage, [("A", "B", 15, 3)])
     assert (rows["A"].goals_for, rows["A"].goals_against, rows["A"].goal_diff) == (13, 3, 10)
@@ -136,7 +137,7 @@ def _post(client, match, **body):
     return client.post(_json_url(match), data=json.dumps(body), content_type="application/json")
 
 
-def test_the_grid_asks_before_a_score_at_the_cap_and_before_points_that_do_not_fit(
+def facet_the_grid_asks_before_a_score_at_the_cap_and_before_points_that_do_not_fit(
     scorer_client, stage
 ):
     at_cap_match = MatchFactory(stage=stage)
@@ -196,7 +197,7 @@ def _edit_post(client, match, **overrides):
     return client.post(_edit_url(match), data)
 
 
-def test_the_edit_form_asks_for_ticks_shows_what_a_result_counts_as_and_keeps_awarded_points(
+def facet_the_edit_form_asks_for_ticks_shows_what_a_result_counts_as_and_keeps_awarded_points(
     scorer_client, stage
 ):
     capped = MatchFactory(stage=stage)
@@ -239,3 +240,15 @@ def test_the_edit_form_asks_for_ticks_shows_what_a_result_counts_as_and_keeps_aw
     assert saved.status_code == 302
     awarded.refresh_from_db()
     assert (awarded.home_points, awarded.away_points) == (1, 1)
+
+
+def test_the_goal_cap(scorer_client, stage):
+    """The goal cap and its two confirmations: one world per facet, each rolled back (run_facets)."""
+    run_facets(
+        locals(),
+        facet_at_cap_is_the_exact_margin_only,
+        facet_the_league_cap_defaults_to_the_rules_names_both_scores_and_warns_when_points_do_not_fit,
+        facet_standings_count_the_capped_score_recount_a_changed_cap_and_keep_byes_and_tiebreaks,
+        facet_the_grid_asks_before_a_score_at_the_cap_and_before_points_that_do_not_fit,
+        facet_the_edit_form_asks_for_ticks_shows_what_a_result_counts_as_and_keeps_awarded_points,
+    )

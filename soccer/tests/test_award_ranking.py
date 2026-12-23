@@ -9,6 +9,7 @@ from documents.graphs import overall
 from soccer.models import AwardScore
 from soccer.results import award_ranking as ar
 from soccer.results.gameplay import gameplay_places
+from tests.facets import run_facets
 
 pytestmark = pytest.mark.django_db
 
@@ -29,7 +30,7 @@ def test_a_tie_goes_to_the_better_gameplay_place(league, places):
     assert [r.rank for r in ranking.rows] == [1, 2]
 
 
-def test_gameplay_places_come_from_the_last_complete_stage_derived_from_results(league):
+def facet_gameplay_places_come_from_the_last_complete_stage_derived_from_results(league):
     """Completion is derived from the matches, never from ``Stage.status``."""
     from core.tests.factories import StageEntryFactory, StageFactory
     from soccer.tests.factories import MatchFactory, report_match
@@ -55,7 +56,7 @@ def test_gameplay_places_come_from_the_last_complete_stage_derived_from_results(
     assert gameplay_places(league) == {teams[0].pk: 1, teams[1].pk: 2}
 
 
-def test_query_count_is_fixed_per_league(league):
+def facet_query_count_is_fixed_per_league(league):
     from django.db import connection
     from django.test.utils import CaptureQueriesContext
 
@@ -64,13 +65,14 @@ def test_query_count_is_fixed_per_league(league):
             ar.award_ranking(league)
         return len(ctx)
 
+    ar.award_ranking(league)  # warm the content-type cache
     TeamFactory.create_batch(2, league=league)
     few = count()
     TeamFactory.create_batch(20, league=league)
     assert count() == few
 
 
-def test_organizer_override_needs_a_reason_shows_and_resets(client, league):
+def facet_organizer_override_needs_a_reason_shows_and_resets(client, league):
     from auditlog.models import LogEntry
 
     host = UserFactory()
@@ -99,7 +101,7 @@ def test_organizer_override_needs_a_reason_shows_and_resets(client, league):
     assert league.tournament.award_scoring["overrides"] == {}
 
 
-def test_a_final_without_the_tick_after_semis_gives_places_one_to_four(league):
+def facet_a_final_without_the_tick_after_semis_gives_places_one_to_four(league):
     """1, 2 from the final; 3, 4 from the semi-finals ranking (the losers in seed order)."""
     from core.tests.factories import StageFactory
     from soccer.fixtures import generate_single_elim
@@ -184,7 +186,7 @@ def test_the_leagues_edit_graph_sets_table_1_and_the_hand_score_maxima(league, p
     assert ranking.maxima == {"interview": 8, "sportsmanship": 3, "community": 5}
 
 
-def test_an_undefined_score_gives_no_total_and_no_rank_but_a_hand_set_total_still_counts(
+def facet_an_undefined_score_gives_no_total_and_no_rank_but_a_hand_set_total_still_counts(
     league, host_client
 ):
     from documents.tests.scoring_helpers import give_empty_graph
@@ -216,7 +218,7 @@ def test_an_undefined_score_gives_no_total_and_no_rank_but_a_hand_set_total_stil
     ]
 
 
-def test_a_stored_graph_that_cannot_be_read_gives_an_undefined_ranking_not_an_error(league):
+def facet_a_stored_graph_that_cannot_be_read_gives_an_undefined_ranking_not_an_error(league):
     from documents.models import RankingSettings
 
     team = TeamFactory(league=league, name="Only")
@@ -256,3 +258,16 @@ def test_a_gameplay_override_with_a_graph_that_cannot_be_worked_out_gives_the_un
 
     assert ranking.defined is False and "too large" in ranking.error
     assert [(r.total, r.computed_gameplay) for r in ranking.rows] == [(None, None)]
+
+
+def test_the_award_ranking(league, client, host, host_client):
+    """The award ranking: one league per facet, each rolled back (run_facets)."""
+    run_facets(
+        locals(),
+        facet_gameplay_places_come_from_the_last_complete_stage_derived_from_results,
+        facet_query_count_is_fixed_per_league,
+        facet_organizer_override_needs_a_reason_shows_and_resets,
+        facet_a_final_without_the_tick_after_semis_gives_places_one_to_four,
+        facet_an_undefined_score_gives_no_total_and_no_rank_but_a_hand_set_total_still_counts,
+        facet_a_stored_graph_that_cannot_be_read_gives_an_undefined_ranking_not_an_error,
+    )

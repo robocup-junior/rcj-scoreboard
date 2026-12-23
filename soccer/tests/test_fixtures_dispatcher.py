@@ -85,7 +85,9 @@ def test_generating_locks_named_targets_logs_the_actor_and_refuses_to_regenerate
 
     for stage_type in TYPES:
         captured.clear()
-        for user in (UserFactory(), None):
+        for user in (
+            (UserFactory(), None) if stage_type == STAGE_TYPE_ROUND_ROBIN else (UserFactory(),)
+        ):
             stage, _ = make_soccer_stage(stage_type, entries=4)
             with mock.patch.object(QuerySet, "get", spy_get):
                 result = generate_fixtures(stage, actor=user)

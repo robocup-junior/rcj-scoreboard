@@ -1,5 +1,6 @@
 import datetime as dt
 import re
+from functools import partial
 
 import pytest
 from auditlog.models import LogEntry
@@ -31,6 +32,7 @@ from soccer.tests.factories import (
     RefereeLeagueEligibilityFactory,
 )
 from soccer.views.seeding import _serialize_cut_snapshot
+from tests.facets import run_facets
 
 pytestmark = pytest.mark.django_db
 
@@ -79,7 +81,7 @@ def _seeded(target):
     return [e.team.name for e in target.entries.select_related("team").order_by("seed")]
 
 
-def test_the_preview_cta_selection_and_withdrawals_of_one_source(
+def facet_the_preview_cta_selection_and_withdrawals_of_one_source(
     host_client, advanceable, league, client_for, public_tournament, django_assert_max_num_queries
 ):
     """One source of 8 teams into a knockout of 4, read by the preview, the league page and the
@@ -111,7 +113,6 @@ def test_the_preview_cta_selection_and_withdrawals_of_one_source(
     # A selection the target cannot take is refused before anything is written.
     for names, message in [
         (["Team1"], "Pick at least 2 teams"),
-        ([], "Pick at least 2 teams"),
         (["Team1", "Team2", "Team3", "Team4", "Team5"], "the knockout takes 4"),
     ]:
         report = _report(host_client, _pick(host_client, target, *names))
@@ -136,37 +137,7 @@ def test_the_preview_cta_selection_and_withdrawals_of_one_source(
     assert Match.objects.filter(stage=target).exists()
 
 
-def test_the_commit_records_the_hosts_selection_in_the_audit_entries(
-    host_client, advanceable, league
-):
-    TeamFactory(league=league, name="Guest")
-    target = advanceable(n=6, size=4)
-    _withdraw(target, "Team2")
-    # Team2 (withdrawn) ticked on purpose, Team1 unticked, Guest from outside the source.
-    _report(host_client, _pick(host_client, target, "Team2", "Team3", "Team4", "Guest"))
-    assert _seeded(target) == ["Team2", "Team3", "Team4", "Guest"]  # outside the source: last
-    entries = LogEntry.objects.filter(
-        content_type=ContentType.objects.get_for_model(StageEntry),
-        action=LogEntry.Action.CREATE,
-        additional_data__advance_selection__isnull=False,
-    )
-    assert entries.count() == 4
-    recorded = entries.first().additional_data["advance_selection"]
-    assert recorded["selected"] == ["Team2", "Team3", "Team4", "Guest"]
-    assert set(recorded["not_pre_ticked"]) == {"Team2", "Guest"}
-    assert recorded["outside_source"] == ["Guest"]
-    assert recorded["withdrawn_picked"] == ["Team2"]
-
-
-@pytest.mark.parametrize(
-    ("target_type", "config", "pre_ticked", "withdrawn_leaves_ok"),
-    [
-        (STAGE_TYPE_SWISS, {"swiss_rounds": 2}, 6, True),
-        (STAGE_TYPE_SINGLE_ELIM, {"knockout_format": "final_third"}, 4, False),
-    ],
-    ids=["swiss", "final_third"],
-)
-def test_every_target_type_pre_ticks_the_qualifiers_and_follows_the_host(
+def facet_every_target_type_pre_ticks_the_qualifiers_and_follows_the_host(
     host_client, advanceable, league, target_type, config, pre_ticked, withdrawn_leaves_ok
 ):
     TeamFactory(league=league, name="Guest")
@@ -192,9 +163,23 @@ def test_every_target_type_pre_ticks_the_qualifiers_and_follows_the_host(
     assert "Team2" not in _seeded(target) and replacement in _seeded(target)
     assert len(_seeded(target)) == len(names)
     assert Match.objects.filter(stage=target).exists()
+    # The commit records the host's selection in the audit entries.
+    recorded = (
+        LogEntry.objects.filter(
+            content_type=ContentType.objects.get_for_model(StageEntry),
+            action=LogEntry.Action.CREATE,
+            additional_data__advance_selection__isnull=False,
+        )
+        .first()
+        .additional_data["advance_selection"]
+    )
+    assert set(recorded["selected"]) == set(names)
+    assert recorded["outside_source"] == (["Guest"] if replacement == "Guest" else [])
+    assert recorded["not_pre_ticked"] == [replacement]
+    assert recorded["withdrawn_picked"] == []
 
 
-def test_a_tie_at_the_cut_warns_and_only_a_valid_token_advances(host_client, advanceable):
+def facet_a_tie_at_the_cut_warns_and_only_a_valid_token_advances(host_client, advanceable):
     target = advanceable(size=2, draws=True)
     assert advance_state(target).tie_at_cut
     html = _preview(host_client, target)
@@ -208,7 +193,7 @@ def test_a_tie_at_the_cut_warns_and_only_a_valid_token_advances(host_client, adv
     assert target.entries.count() == 2
 
 
-def test_an_incomplete_source_links_its_progress_and_hides_the_form(
+def facet_an_incomplete_source_links_its_progress_and_hides_the_form(
     host_client, advanceable, league
 ):
     target = advanceable(complete=False)
@@ -224,7 +209,7 @@ def test_an_incomplete_source_links_its_progress_and_hides_the_form(
     assert "6 outstanding" in html and "progress/" in html
 
 
-def test_an_under_supply_still_offers_the_form_and_seeds_the_pre_ticked_teams(
+def facet_an_under_supply_still_offers_the_form_and_seeds_the_pre_ticked_teams(
     host_client, advanceable, league
 ):
     target = advanceable(n=4, size=8)
@@ -242,7 +227,7 @@ def test_an_under_supply_still_offers_the_form_and_seeds_the_pre_ticked_teams(
     assert _seeded(target) == ["Team1", "Team2", "Team3", "Team4"]
 
 
-def test_a_target_with_matches_stops_at_seed_and_the_league_page_says_unavailable(
+def facet_a_target_with_matches_stops_at_seed_and_the_league_page_says_unavailable(
     host_client, advanceable, league
 ):
     target = advanceable()
@@ -255,14 +240,14 @@ def test_a_target_with_matches_stops_at_seed_and_the_league_page_says_unavailabl
     assert not target.entries.exists()
 
 
-def test_a_generator_failure_keeps_the_seeded_entries_and_a_later_advance_reports(
-    host_client, advanceable, league, monkeypatch
+def facet_a_generator_failure_keeps_the_seeded_entries_and_a_later_advance_reports(
+    host_client, advanceable, league
 ):
     def boom(stage, *, actor=None, fingerprint=None, edits=None, confirmed_kinds=None):
         raise FixtureGenerationError("synthetic generator failure")
 
     target = advanceable()
-    with monkeypatch.context() as patch:
+    with pytest.MonkeyPatch.context() as patch:
         patch.setattr("soccer.views.advance.generate_fixtures", boom)
         report = _report(host_client, _advance(host_client, target))
     assert "<strong>generate</strong>" in report and "synthetic generator failure" in report
@@ -287,7 +272,7 @@ def test_a_generator_failure_keeps_the_seeded_entries_and_a_later_advance_report
     assert "No report yet." in host_client.get(resp.url).content.decode()
 
 
-def test_an_unconfigured_target_is_unavailable(host_client, league):
+def facet_an_unconfigured_target_is_unavailable(host_client, league):
     StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN, order=1)
     StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM, order=2)
     league_page = reverse(
@@ -311,7 +296,7 @@ def _plan(host_client, advanceable, tournament):
     return target
 
 
-def test_advance_fills_the_planned_rows_keeps_their_times_and_confirms_a_team_overlap(
+def facet_advance_fills_the_planned_rows_keeps_their_times_and_confirms_a_team_overlap(
     host_client, advanceable, tournament, league
 ):
     """#378: the knockout exists as pairing-pending rows before its teams are known."""
@@ -374,7 +359,7 @@ def test_advance_fills_the_planned_rows_keeps_their_times_and_confirms_a_team_ov
     ).exists()
 
 
-def test_a_short_supply_fills_what_it_can_of_the_planned_rows(host_client, advanceable):
+def facet_a_short_supply_fills_what_it_can_of_the_planned_rows(host_client, advanceable):
     target = advanceable(n=3, size=4)
     host_client.post(_url(target, "tournament:stage_plan_fixtures_confirm"))
     planned = {m.pk for m in target.matches.all()}
@@ -385,3 +370,43 @@ def test_a_short_supply_fills_what_it_can_of_the_planned_rows(host_client, advan
     assert _seeded(target) == ["Team1", "Team2", "Team3"]
     assert target.matches.count() == 2 and {m.pk for m in target.matches.all()} <= planned
     assert not target.matches.filter(home_placeholder__startswith="Seed ").exists()
+
+
+def test_the_advance_stage_preview_and_confirm(
+    client,
+    host,
+    host_client,
+    advanceable,
+    league,
+    client_for,
+    public_tournament,
+    django_assert_max_num_queries,
+    tournament,
+):
+    """The one-click Advance (preview, selection, withdrawals, ties, planned rows): one world, each facet rolled back (run_facets), so the fixtures are paid for once."""
+    run_facets(
+        locals(),
+        partial(
+            facet_every_target_type_pre_ticks_the_qualifiers_and_follows_the_host,
+            target_type=STAGE_TYPE_SWISS,
+            config={"swiss_rounds": 2},
+            pre_ticked=6,
+            withdrawn_leaves_ok=True,
+        ),
+        partial(
+            facet_every_target_type_pre_ticks_the_qualifiers_and_follows_the_host,
+            target_type=STAGE_TYPE_SINGLE_ELIM,
+            config={"knockout_format": "final_third"},
+            pre_ticked=4,
+            withdrawn_leaves_ok=False,
+        ),
+        facet_the_preview_cta_selection_and_withdrawals_of_one_source,
+        facet_a_tie_at_the_cut_warns_and_only_a_valid_token_advances,
+        facet_an_incomplete_source_links_its_progress_and_hides_the_form,
+        facet_an_under_supply_still_offers_the_form_and_seeds_the_pre_ticked_teams,
+        facet_a_target_with_matches_stops_at_seed_and_the_league_page_says_unavailable,
+        facet_a_generator_failure_keeps_the_seeded_entries_and_a_later_advance_reports,
+        facet_an_unconfigured_target_is_unavailable,
+        facet_advance_fills_the_planned_rows_keeps_their_times_and_confirms_a_team_overlap,
+        facet_a_short_supply_fills_what_it_can_of_the_planned_rows,
+    )

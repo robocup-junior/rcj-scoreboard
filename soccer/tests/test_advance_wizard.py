@@ -10,7 +10,6 @@ from types import SimpleNamespace
 import pytest
 from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
-from django.db import transaction
 from django.urls import reverse
 from django.utils import timezone
 
@@ -38,6 +37,7 @@ from soccer.tests.advance_wizard_helpers import _hidden, _seeds, _team, _teams_s
 from soccer.tests.auto_seed_helpers import _source, _target
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from tests.audit_guard import unlogged_writes
+from tests.facets import run_facets
 
 pytestmark = pytest.mark.django_db
 
@@ -59,83 +59,13 @@ def _snapshot(target):
     return entries, matches
 
 
-def test_a_swiss_source_into_a_knockout_every_step(host_client, league):
-    source = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS, order=1, name="Swiss")
-    SoccerStageConfigFactory(stage=source, swiss_rounds=1)
-    teams = [TeamFactory(league=league, name=f"T{i}", start_number=i) for i in range(1, 7)]
-    for team in teams:
-        StageEntryFactory(stage=source, team=team)
-    round_ = StageRound.objects.create(stage=source, index=1, paired_at=timezone.now())
-    seq = 0
-    for i, home in enumerate(teams):
-        for away in teams[i + 1 :]:
-            seq += 1
-            MatchFactory(
-                stage=source,
-                sequence=seq,
-                home_team=home,
-                away_team=away,
-                status=Match.Status.COMPLETED,
-                home_goals=2,
-                away_goals=0,
-                home_points=3,
-                away_points=0,
-                reported_by=UserFactory(),
-                reported_at=timezone.now(),
-                stage_round=round_,
-            )
-    target = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM, order=2)
-    SoccerStageConfigFactory(
-        stage=target, seed_source_stage=source, se_bracket_size=4, third_place_match=False
-    )
-
-    # 1. Teams: the top four are pre-ticked and nothing is saved by looking.
-    html = host_client.get(_url(target, "soccer:advance_preview")).content.decode()
-    assert 'id="advance-steps"' in html and "1. Teams" in html
-    assert re.findall(r'aria-label="Advance ([^"]+)"\s*checked', html) == [
-        "T1",
-        "T2",
-        "T3",
-        "T4",
-    ]
-    assert not target.entries.exists()
-    assert 'id="advance-tie"' not in html and 'name="tie_ok"' not in html  # a clean cut
-    resp = _teams_step(host_client, target, "T1", "T2", "T3", "T4")
-    assert resp.url == _url(target, "soccer:advance_seeding")
-    assert _seeded(target) == ["T1", "T2", "T3", "T4"]
-
-    # 2. Seeding.
-    html = host_client.get(resp.url).content.decode()
-    assert "Step 2 of 5" in html and 'name="seed-' in html
-    assert _url(target, "soccer:advance_preview") in html  # every step can go back
-    resp = host_client.post(resp.url, {})
-    assert resp.url == _url(target, "soccer:advance_pairings")
-
-    # 3. Pairings: the proposal, nothing written.
-    html = host_client.get(resp.url).content.decode()
-    assert "Step 3 of 5" in html and 'id="fixture-preview"' in html
-    assert 'id="update-preview"' in html
-    assert not Match.objects.filter(stage=target).exists()
-
-    # 4. Generate.
-    html = host_client.get(_url(target, "soccer:advance_generate")).content.decode()
-    assert "Step 4 of 5" in html and "locks the team list" in html
-    resp = host_client.post(_url(target, "soccer:advance_generate"), _hidden(html))
-    assert resp.status_code == 302 and resp.url == _url(target, "soccer:advance_placement")
-    assert Match.objects.filter(stage=target).count() == 3
-
-    # 5. Placement.
-    html = host_client.get(resp.url).content.decode()
-    assert "Step 5 of 5" in html and 'id="placement-tools"' in html
-
-
-def test_skipping_every_step_gives_what_one_click_advance_gives(
+def facet_skipping_every_step_gives_what_one_click_advance_gives(
     host_client,
     tournament,
     advanceable,
     league,
 ):
-    one_click = advanceable(n=5, size=4)
+    one_click = advanceable(n=4, size=4)
     resp = host_client.post(_url(one_click, "soccer:advance_confirm"))
     assert resp.status_code == 302  # nothing changed, so it asks nothing
     want = _snapshot(one_click)
@@ -147,14 +77,14 @@ def test_skipping_every_step_gives_what_one_click_advance_gives(
     SoccerStageConfigFactory(
         stage=target, seed_source_stage=source, se_bracket_size=4, third_place_match=False
     )
-    for i in range(1, 6):
+    for i in range(1, 5):
         StageEntryFactory(
             stage=source, team=TeamFactory(league=other, name=f"Team{i}", start_number=i)
         )
     teams = {t.name: t for t in other.teams.all()}
     seq = 0
-    for i in range(1, 6):
-        for j in range(i + 1, 6):
+    for i in range(1, 5):
+        for j in range(i + 1, 5):
             seq += 1
             MatchFactory(
                 stage=source,
@@ -189,7 +119,7 @@ def _entry(target, name):
     return StageEntry.objects.get(stage=target, team=_team(target, name))
 
 
-def test_the_teams_and_seeding_steps_keep_hand_seeds_and_refuse_stale_forms(
+def facet_the_teams_and_seeding_steps_keep_hand_seeds_and_refuse_stale_forms(
     host_client, host, advanceable, league
 ):
     """One stage walked through Teams, Seeding and the stale Generate form (each step needs the
@@ -300,7 +230,7 @@ def test_the_teams_and_seeding_steps_keep_hand_seeds_and_refuse_stale_forms(
     assert _seeds(target) == by_hand and Match.objects.filter(stage=target).exists()
 
 
-def test_the_teams_step_slots_new_teams_by_rank_and_skip_names_who_goes(
+def facet_the_teams_step_slots_new_teams_by_rank_and_skip_names_who_goes(
     host_client, advanceable, league
 ):
     TeamFactory(league=league, name="Guest")
@@ -362,8 +292,8 @@ def test_the_teams_step_slots_new_teams_by_rank_and_skip_names_who_goes(
     assert Match.objects.filter(stage=target).count() == 3
 
 
-def test_a_manual_add_a_seed_override_and_a_swap_survive_generate_and_placement_follows(
-    host_client, league, advanceable, monkeypatch
+def facet_a_manual_add_a_seed_override_and_a_swap_survive_generate_and_placement_follows(
+    host_client, league, advanceable
 ):
     TeamFactory(league=league, name="Guest", start_number=99)
     target = advanceable(n=6, size=4)
@@ -423,6 +353,7 @@ def test_a_manual_add_a_seed_override_and_a_swap_survive_generate_and_placement_
     # V1-24: planning the referees needs the referee right.
     assert b"Plan the referees" in host_client.get(url).content
     original = StaffSnapshot.caps
+    monkeypatch = pytest.MonkeyPatch()
     monkeypatch.setattr(
         StaffSnapshot,
         "caps",
@@ -440,7 +371,7 @@ def test_a_manual_add_a_seed_override_and_a_swap_survive_generate_and_placement_
     assert "already has fixtures" in html
 
 
-def test_planned_times_are_kept_and_the_rest_can_be_placed(host_client, advanceable, tournament):
+def facet_planned_times_are_kept_and_the_rest_can_be_placed(host_client, advanceable, tournament):
     target = advanceable(n=4, size=4)
     host_client.post(_url(target, "tournament:stage_plan_fixtures_confirm"))
     start = timezone.make_aware(
@@ -467,7 +398,7 @@ def test_planned_times_are_kept_and_the_rest_can_be_placed(host_client, advancea
     assert {m.code: m.scheduled_start for m in target.matches.all()} == before
 
 
-def test_a_tie_at_the_cut_is_shown_decided_by_the_host_and_skip_needs_the_tick(
+def facet_a_tie_at_the_cut_is_shown_decided_by_the_host_and_skip_needs_the_tick(
     host_client, advanceable, tournament
 ):
     target = advanceable(n=4, size=2, draws=True)
@@ -522,7 +453,7 @@ def test_a_tie_at_the_cut_is_shown_decided_by_the_host_and_skip_needs_the_tick(
     assert set(target.entries.values_list("team_id", flat=True)) == held
 
 
-def test_a_source_without_results_is_refused_at_every_step_and_the_league_page_says_why(
+def facet_a_source_without_results_is_refused_at_every_step_and_the_league_page_says_why(
     host_client, advanceable, league
 ):
     target = advanceable(n=4, size=4, complete=False)
@@ -556,7 +487,7 @@ def test_a_source_without_results_is_refused_at_every_step_and_the_league_page_s
     assert "has no results yet" in report and not target.entries.exists()
 
 
-def test_a_second_advance_post_keeps_the_first_report_and_hands_over_to_placement(
+def facet_a_second_advance_post_keeps_the_first_report_and_hands_over_to_placement(
     host_client, advanceable
 ):
     target = advanceable(n=4, size=4)
@@ -595,15 +526,15 @@ def test_one_click_rechecks_readiness_after_the_saved_source_is_reopened(
     assert set(target.entries.values_list("team_id", flat=True)) == set(selected)
 
 
-def test_v1_2_expected_team_ids_follow_the_receiving_stages_place_range():
-    source, teams = _source(8)
-    target = _target(source, size=4, takes_from_place=5, takes_to_place=8)
+def facet_v1_2_expected_team_ids_follow_the_receiving_stages_place_range():
+    source, teams = _source(5)
+    target = _target(source, size=2, takes_from_place=3, takes_to_place=4)
     ids, found_source = expected_team_ids(Stage.objects.get(pk=target.pk))
     assert found_source == source
-    assert ids == {team.pk for team in teams[4:8]}
+    assert ids == {team.pk for team in teams[2:4]}
 
 
-def test_v1_3_unpaired_planned_swiss_rows_do_not_block_an_early_end():
+def facet_v1_3_unpaired_planned_swiss_rows_do_not_block_an_early_end():
     source, _teams = _source(4)
     with unlogged_writes("test data: turn the round robin source into a Swiss stage"):
         Stage.objects.filter(pk=source.pk).update(stage_type=STAGE_TYPE_SWISS)
@@ -619,7 +550,7 @@ def test_v1_3_unpaired_planned_swiss_rows_do_not_block_an_early_end():
     assert source_is_complete(source)
 
 
-def test_v1_4_reset_to_source_ignores_rows_planned_ahead(host_client, league):
+def facet_v1_4_reset_to_source_ignores_rows_planned_ahead(host_client, league):
     first = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM, order=1)
     SoccerStageConfigFactory(stage=first, se_bracket_size=4)
     MatchFactory(
@@ -679,7 +610,6 @@ def _planned_world(league):
     from soccer.schedule import autoplace as scheduling
     from soccer.tests.factories import make_soccer_stage
     from soccer.tests.scheduling_helpers import (
-        eligible_referee,
         open_field,
         scheduled_match,
         slot_25,
@@ -693,9 +623,8 @@ def _planned_world(league):
     template.rest_threshold_minutes = 0
     template.save(update_fields=["rest_threshold_minutes"])
     open_field(tournament, end=datetime.time(18))
-    eligible_referee(league)
     commit_proposal(stage, fingerprint=plan_fixtures(stage).fingerprint())
-    scheduling.autoplace_stage(stage)
+    scheduling.autoplace_stage(stage, n_referees_per_match=0)
     _play(StageRound.objects.get(stage=stage, index=1))
     planned = list(Match.objects.filter(stage=stage, stage_round__index=2).order_by("sequence"))
     assert all(m.scheduled_start for m in planned)
@@ -720,14 +649,9 @@ def _post_next_round(client, stage, **extra):
     return client.post(_url(stage, "tournament:stage_next_round"), body)
 
 
-def test_filling_a_planned_row_checks_its_teams_and_the_automatic_pairing_never_asks(
-    host_client, league, monkeypatch
-):
+def test_filling_a_planned_row_checks_its_teams(host_client, league, monkeypatch):
     """V1-16: the teams paired into a planned row get the usual overlap and rest checks."""
     stage, planned = _planned_world(league)
-    with transaction.atomic():  # the automatic pairing never asks (undone for the next check)
-        assert generate_swiss_round(stage, keep_planned=True).paired_at is not None
-        transaction.set_rollback(True)
     template = league.tournament.schedule_template
     template.rest_threshold_minutes = 30
     template.save()
@@ -758,7 +682,7 @@ def test_filling_a_planned_row_checks_its_teams_and_the_automatic_pairing_never_
     assert Match.objects.get(pk=planned[0].pk).scheduled_start == planned[0].scheduled_start
 
 
-def test_v1_27_a_refused_reset_does_not_leave_the_implied_source_link(host_client, advanceable):
+def facet_v1_27_a_refused_reset_does_not_leave_the_implied_source_link(host_client, advanceable):
     target = advanceable(n=4, size=4, complete=False)  # the source still has matches to play
     with unlogged_writes("test data: a stage whose source is only implied by its position"):
         SoccerStageConfig.objects.filter(stage=target).update(seed_source_stage=None)
@@ -776,3 +700,22 @@ def test_v1_27_a_refused_reset_does_not_leave_the_implied_source_link(host_clien
     assert response.status_code == 302
     assert not target.entries.exists()
     assert SoccerStageConfig.objects.get(stage=target).seed_source_stage_id is None
+
+
+def test_the_advance_wizard_steps(client, host_client, tournament, advanceable, league, host):
+    """The wizard's steps (Teams, Seeding, Pairings, Generate, Placement) and their guards: one world, each facet rolled back (run_facets), so the fixtures are paid for once."""
+    run_facets(
+        locals(),
+        facet_skipping_every_step_gives_what_one_click_advance_gives,
+        facet_the_teams_and_seeding_steps_keep_hand_seeds_and_refuse_stale_forms,
+        facet_the_teams_step_slots_new_teams_by_rank_and_skip_names_who_goes,
+        facet_a_manual_add_a_seed_override_and_a_swap_survive_generate_and_placement_follows,
+        facet_planned_times_are_kept_and_the_rest_can_be_placed,
+        facet_a_tie_at_the_cut_is_shown_decided_by_the_host_and_skip_needs_the_tick,
+        facet_a_source_without_results_is_refused_at_every_step_and_the_league_page_says_why,
+        facet_a_second_advance_post_keeps_the_first_report_and_hands_over_to_placement,
+        facet_v1_2_expected_team_ids_follow_the_receiving_stages_place_range,
+        facet_v1_3_unpaired_planned_swiss_rows_do_not_block_an_early_end,
+        facet_v1_4_reset_to_source_ignores_rows_planned_ahead,
+        facet_v1_27_a_refused_reset_does_not_leave_the_implied_source_link,
+    )

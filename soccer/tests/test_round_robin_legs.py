@@ -18,6 +18,7 @@ from soccer.models import STAGE_TYPE_ROUND_ROBIN, Match, SoccerStageConfig
 from soccer.stages import series
 from soccer.tests.factories import make_soccer_stage
 from soccer.views.fixtures import build_plan
+from tests.facets import run_facets
 
 RR = STAGE_TYPE_ROUND_ROBIN
 
@@ -44,8 +45,7 @@ def test_three_legs_play_every_pair_three_times_and_swap_home_each_leg(n):
     assert third == [(rnd + 2 * leg_rounds, h, a) for rnd, h, a in first]
 
 
-@pytest.mark.django_db
-def test_a_triple_round_robin_generates_and_summarises_its_matches():
+def facet_a_triple_round_robin_generates_and_summarises_its_matches():
     stage, _ = make_soccer_stage(entries=4, rr_legs=3)
     plan = build_plan(stage)
     assert (plan.predicted_match_count, plan.predicted_round_count) == (18, 9)
@@ -73,8 +73,7 @@ def test_the_model_accepts_any_number_of_legs_within_the_bound(legs, valid):
         assert set(exc.value.message_dict) == {"rr_legs"}
 
 
-@pytest.mark.django_db
-def test_the_database_stores_three_legs_and_refuses_zero():
+def facet_the_database_stores_three_legs_and_refuses_zero():
     config = SoccerStageConfig.objects.create(stage=StageFactory(stage_type=RR), rr_legs=3)
     config.refresh_from_db()
     assert config.rr_legs == 3
@@ -90,7 +89,7 @@ def test_the_stage_form_takes_a_number_of_legs(legs, valid):
     assert ("rr_legs" in form.errors) is not valid
 
 
-def test_the_wizard_reads_a_typed_number_of_legs():
+def facet_the_wizard_reads_a_typed_number_of_legs():
     post = {"s.SR.0.name": "League", "s.SR.0.kind": series.ROUND_ROBIN, "s.SR.0.legs": "3"}
     (row,) = series.parse_rows(post, "SR")
     assert row.legs == 3
@@ -104,8 +103,7 @@ def test_the_wizard_refuses_legs_outside_the_bound(legs):
         series.check([row])
 
 
-@pytest.mark.django_db
-def test_the_wizard_saves_a_triple_round_robin_and_shows_it_again(host_client, tournament):
+def facet_the_wizard_saves_a_triple_round_robin_and_shows_it_again(host_client, tournament):
     apply_template(tournament, setup_templates.load("rcj-standard"))
     wizard.enable(tournament, steps={"basics": wizard.DONE})
     league = LeagueFactory(tournament=tournament, abbrev="SV")
@@ -120,3 +118,14 @@ def test_the_wizard_saves_a_triple_round_robin_and_shows_it_again(host_client, t
     assert series.rows_for(league)[0].legs == 3
     html = host_client.get(url).content.decode()
     assert 'name="s.SV.0.legs" type="number" min="1" max="10" value="3"' in html
+
+
+def test_the_round_robin_legs(client, host, host_client, tournament):
+    """Round-robin legs: one world per facet, each rolled back (run_facets)."""
+    run_facets(
+        locals(),
+        facet_a_triple_round_robin_generates_and_summarises_its_matches,
+        facet_the_database_stores_three_legs_and_refuses_zero,
+        facet_the_wizard_reads_a_typed_number_of_legs,
+        facet_the_wizard_saves_a_triple_round_robin_and_shows_it_again,
+    )

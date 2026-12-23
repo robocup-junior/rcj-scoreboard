@@ -16,6 +16,7 @@ from soccer.models import Match
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
 from soccer.tests.standings_views_helpers import completed, entered_teams, leaf_url
 from soccer.views.standings import pdf_tables
+from tests.facets import run_facets
 
 pytestmark = pytest.mark.django_db
 
@@ -40,7 +41,7 @@ def body(client, stage):
     return response.content.decode()
 
 
-def test_unknown_slug_signs_in_foreign_stage_404s_and_a_rescue_stage_is_refused(
+def facet_unknown_slug_signs_in_foreign_stage_404s_and_a_rescue_stage_is_refused(
     client, client_for, public_tournament, stage
 ):
     missing = reverse(
@@ -64,7 +65,7 @@ def test_unknown_slug_signs_in_foreign_stage_404s_and_a_rescue_stage_is_refused(
     assert client_for("host").get(stage_url(rescue)).status_code == 404
 
 
-def test_the_full_page_says_nothing_is_published_then_shows_every_stage_table_and_each_stage_its_own(
+def facet_the_full_page_says_nothing_is_published_then_shows_every_stage_table_and_each_stage_its_own(
     client, linked, public_tournament, league, stage
 ):
     assert b"Nothing published yet" in client.get(leaf_url(league)).content
@@ -81,7 +82,7 @@ def test_the_full_page_says_nothing_is_published_then_shows_every_stage_table_an
     assert f'href="{stage_url(live)}"' not in html
 
 
-def test_ranked_rows_show_the_cap_note_the_tie_break_and_the_cut_line(
+def facet_ranked_rows_show_the_cap_note_the_tie_break_and_the_cut_line(
     linked, public_tournament, league, stage
 ):
     alpha, bravo, charlie = entered_teams(stage, "Alpha", "Bravo", "Charlie")
@@ -119,7 +120,7 @@ def test_ranked_rows_show_the_cap_note_the_tie_break_and_the_cut_line(
     assert html.count('data-cut="true"') == 1
 
 
-def test_groups_the_final_ranking_label_and_the_abbreviations_on_one_stage(
+def facet_groups_the_final_ranking_label_and_the_abbreviations_on_one_stage(
     linked, public_tournament, stage
 ):
     SoccerStageConfigFactory(stage=stage)
@@ -153,7 +154,7 @@ def stage_action_url(name, stage, namespace="tournament"):
     )
 
 
-def test_the_empty_standings_explain_themselves_for_each_state_of_the_stage(
+def facet_the_empty_standings_explain_themselves_for_each_state_of_the_stage(
     linked, client_for, schedule_viewer_for, public_tournament, stage
 ):
     # No fixtures yet: a visitor gets neutral text, the host is pointed at teams and fixtures.
@@ -212,7 +213,7 @@ def _played_final(public_tournament, *, finish=True):
     return stage
 
 
-def test_knockout_without_results_keeps_the_empty_state(linked, public_tournament):
+def facet_knockout_without_results_keeps_the_empty_state(linked, public_tournament):
     html = body(linked, _played_final(public_tournament, finish=False))
     assert "No results recorded yet" in html
     assert "Final ranking" not in html and "Ranking so far" not in html
@@ -229,7 +230,7 @@ def _public_pages(client, league):
     return full, panel
 
 
-def test_a_knockout_ranking_is_internal_until_published_and_final_only_when_last(
+def facet_a_knockout_ranking_is_internal_until_published_and_final_only_when_last(
     client, linked, client_for, public_tournament
 ):
     stage = _played_final(public_tournament)
@@ -277,3 +278,19 @@ def test_a_knockout_ranking_is_internal_until_published_and_final_only_when_last
     for html in _public_pages(client, league):
         assert "Won the final" in html and "Final ranking" in html
         assert "once it is published" not in html
+
+
+def test_the_stage_standings(
+    client, client_for, public_tournament, stage, linked, league, schedule_viewer_for
+):
+    """The stage standings pages: one stage per facet, each rolled back (run_facets)."""
+    run_facets(
+        locals(),
+        facet_unknown_slug_signs_in_foreign_stage_404s_and_a_rescue_stage_is_refused,
+        facet_the_full_page_says_nothing_is_published_then_shows_every_stage_table_and_each_stage_its_own,
+        facet_ranked_rows_show_the_cap_note_the_tie_break_and_the_cut_line,
+        facet_groups_the_final_ranking_label_and_the_abbreviations_on_one_stage,
+        facet_the_empty_standings_explain_themselves_for_each_state_of_the_stage,
+        facet_knockout_without_results_keeps_the_empty_state,
+        facet_a_knockout_ranking_is_internal_until_published_and_final_only_when_last,
+    )

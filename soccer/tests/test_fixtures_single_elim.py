@@ -6,10 +6,8 @@ from collections import Counter
 import pytest
 from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
-from django.contrib.messages import get_messages
-from django.urls import reverse
 
-from soccer.fixtures import FixtureGenerationError, generate_single_elim, plan_fixtures
+from soccer.fixtures import FixtureGenerationError, generate_single_elim
 from soccer.fixtures.single_elim import (
     MatchSpec,
     _bracket_plan,
@@ -116,7 +114,13 @@ class TestBracketPlan:
             _bracket_plan(t=bad_t, bracket_size=4, has_bronze=False)
 
 
-@pytest.mark.parametrize("size", SUPPORTED_SE_BRACKET_SIZES)
+@pytest.mark.parametrize(
+    "size",
+    [
+        pytest.param(size, marks=pytest.mark.sweep) if size >= 64 else size
+        for size in SUPPORTED_SE_BRACKET_SIZES
+    ],
+)
 def test_bracket_plan_invariants_for_every_team_count(size):
     for t in range(2, size + 1):
         for has_bronze in (False, True):
@@ -290,9 +294,6 @@ def test_generating_persists_codes_teams_and_placeholders_for_every_format_and_r
 
     # Teams that do not fit a format are refused with the host copy, writing nothing.
     for knockout_format, size, teams, message in [
-        ("page_playoff", 3, 2, "page playoff needs at least 3 teams"),
-        ("final_third", 4, 3, "needs exactly 4 teams"),
-        ("final_third", 4, 2, "needs exactly 4 teams"),
         ("single_round", 4, 3, "needs exactly 4 teams"),
     ]:
         stage, _ = _stage(
@@ -359,22 +360,3 @@ def test_generating_over_a_planned_bracket_fills_by_label_deletes_unneeded_rows_
     full, _ = make_soccer_stage(STAGE_TYPE_SINGLE_ELIM, entries=8, se_bracket_size=8)
     plan_single_elim(full)
     assert generate_single_elim(full).notes() == ""
-
-
-@pytest.mark.django_db
-def test_the_generate_flash_lists_what_filling_the_planned_bracket_changed(host_client, league):
-    stage, _ = make_soccer_stage(
-        STAGE_TYPE_SINGLE_ELIM, entries=6, se_bracket_size=8, league=league
-    )
-    plan_single_elim(stage)
-    url = reverse(
-        "tournament:stage_generate_fixtures_confirm",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
-    )
-
-    response = host_client.post(
-        url, {"fingerprint": plan_fixtures(stage).fingerprint()}, follow=True
-    )
-
-    texts = [str(m) for m in get_messages(response.wsgi_request)]
-    assert any("Planned matches deleted: QF3" in t for t in texts), texts

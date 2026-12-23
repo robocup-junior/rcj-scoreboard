@@ -19,6 +19,7 @@ from soccer.models import STAGE_TYPE_SWISS, Match
 from soccer.tests.factories import MatchFactory, make_soccer_stage
 from soccer.tests.swiss_fixtures_helpers import _play
 from tests.audit_guard import unlogged_writes
+from tests.facets import run_facets
 
 
 def _swiss(n, rounds=3, **kwargs):
@@ -49,8 +50,7 @@ def _state(stage):
     )
 
 
-@pytest.mark.django_db
-def test_the_guards_refuse_what_cannot_be_paired():
+def facet_the_guards_refuse_what_cannot_be_paired():
     stage, _ = _swiss(1)
     with pytest.raises(FixtureGenerationError, match="at least 2"):
         generate_swiss_round(stage)
@@ -88,10 +88,7 @@ def test_the_guards_refuse_what_cannot_be_paired():
     assert previous_round_status(stage, 2) == swiss.PreviousRoundStatus("empty", 1, 0)
 
 
-@pytest.mark.django_db
-def test_a_four_team_swiss_pairs_by_seed_keeps_failures_rolled_back_and_runs_out_of_pairings(
-    monkeypatch,
-):
+def facet_a_four_team_swiss_pairs_by_seed_keeps_failures_rolled_back_and_runs_out_of_pairings():
     # swiss_rounds=4 exceeds max_rounds_for(4); the factory bypasses clean().
     stage, entries = _swiss(4, rounds=4)
     # Seeds 1..4 sit on entries 0..3; reverse them so the seed order differs from creation order.
@@ -117,12 +114,12 @@ def test_a_four_team_swiss_pairs_by_seed_keeps_failures_rolled_back_and_runs_out
     # A standings list that loses an active team, and an exhausted search budget, roll back.
     before = _state(stage)
     real_compute = soccer.results.standings.compute
-    with monkeypatch.context() as patch:
+    with pytest.MonkeyPatch.context() as patch:
         patch.setattr(soccer.results.standings, "compute", lambda s: real_compute(s)[:-1])
         with pytest.raises(FixtureGenerationError, match="disagrees with standings"):
             generate_swiss_round(stage)
     assert _state(stage) == before
-    with monkeypatch.context() as patch:
+    with pytest.MonkeyPatch.context() as patch:
         patch.setattr(swiss, "_DFS_PAIR_CALL_LIMIT", 0)
         with pytest.raises(FixtureGenerationError, match="iteration budget"):
             generate_swiss_round(stage)
@@ -144,8 +141,7 @@ def test_a_four_team_swiss_pairs_by_seed_keeps_failures_rolled_back_and_runs_out
     assert not Match.objects.exists()
 
 
-@pytest.mark.django_db
-def test_round_one_of_five_gives_one_bye_and_a_full_swiss_never_repeats_a_pair_or_a_bye():
+def facet_round_one_of_five_gives_one_bye_and_a_full_swiss_never_repeats_a_pair_or_a_bye():
     stage, entries = _swiss(5, rounds=5)
     round_ = generate_swiss_round(stage)
     matches = list(round_.matches.order_by("sequence"))
@@ -177,8 +173,7 @@ def test_round_one_of_five_gives_one_bye_and_a_full_swiss_never_repeats_a_pair_o
     assert set(byes.values()) == {1} and len(byes) == 5
 
 
-@pytest.mark.django_db
-def test_a_withdrawn_team_is_not_paired_and_parity_flips():
+def facet_a_withdrawn_team_is_not_paired_and_parity_flips():
     stage, entries = _swiss(5)
     _play_rounds(stage, 1)
     with unlogged_writes("test data: a withdrawn team"):
@@ -190,11 +185,23 @@ def test_a_withdrawn_team_is_not_paired_and_parity_flips():
     assert len(teams) == 4
 
 
-@pytest.mark.django_db
-def test_every_team_already_had_a_bye():
+def facet_every_team_already_had_a_bye():
     stage, _ = _swiss(3, rounds=4)
     _play_rounds(stage, 3)
     before = _state(stage)
     with pytest.raises(FixtureGenerationError, match="already received a bye"):
         generate_swiss_round(stage)
     assert _state(stage) == before
+
+
+@pytest.mark.django_db
+def test_the_swiss_generator():
+    """The Swiss generator: one stage per facet, each rolled back (run_facets), so the per-test cost is paid once."""
+    run_facets(
+        locals(),
+        facet_the_guards_refuse_what_cannot_be_paired,
+        facet_a_four_team_swiss_pairs_by_seed_keeps_failures_rolled_back_and_runs_out_of_pairings,
+        facet_round_one_of_five_gives_one_bye_and_a_full_swiss_never_repeats_a_pair_or_a_bye,
+        facet_a_withdrawn_team_is_not_paired_and_parity_flips,
+        facet_every_team_already_had_a_bye,
+    )

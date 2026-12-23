@@ -16,6 +16,7 @@ from soccer.services.swiss_auto_pair import auto_pair_next_round
 from soccer.tests.factories import make_soccer_stage, report_match
 from soccer.tests.swiss_fixtures_helpers import _play
 from soccer.views import swiss as swiss_views
+from tests.facets import run_facets
 
 pytestmark = pytest.mark.django_db
 
@@ -39,7 +40,7 @@ def _finish_round(round_):
     return regular[-1]
 
 
-def test_the_setting_is_off_by_default_and_then_nothing_is_paired_when_the_round_completes(host):
+def facet_the_setting_is_off_by_default_and_then_nothing_is_paired_when_the_round_completes(host):
     stage, _ = make_soccer_stage(STAGE_TYPE_SWISS, entries=4, swiss_rounds=3)
     assert stage.soccer_config.auto_pair_next_round is False
     round_one = generate_swiss_round(stage)
@@ -50,7 +51,7 @@ def test_the_setting_is_off_by_default_and_then_nothing_is_paired_when_the_round
     assert _paired(stage) == 1
 
 
-def test_on_the_next_round_is_paired_once_all_results_are_in_and_stays_internal(host, monkeypatch):
+def facet_on_the_next_round_is_paired_once_all_results_are_in_and_stays_internal(host):
     stage = _stage(auto=True)
     round_one = generate_swiss_round(stage)
     publish_quietly(round_one.matches.all())
@@ -94,12 +95,13 @@ def test_on_the_next_round_is_paired_once_all_results_are_in_and_stays_internal(
     def boom(_stage):
         raise FixtureGenerationError("cannot be paired")
 
-    monkeypatch.setattr(swiss_views, "build_next_round_plan", boom)
-    assert auto_pair_next_round(last, actor=host) is None
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(swiss_views, "build_next_round_plan", boom)
+        assert auto_pair_next_round(last, actor=host) is None
     assert _paired(stage) == 2
 
 
-def test_never_pairs_past_the_last_round_and_an_archived_tournament_pairs_nothing(host):
+def facet_never_pairs_past_the_last_round_and_an_archived_tournament_pairs_nothing(host):
     stage = _stage(auto=True, rounds=1)
     round_one = generate_swiss_round(stage)
     _play(round_one)
@@ -118,7 +120,7 @@ def test_never_pairs_past_the_last_round_and_an_archived_tournament_pairs_nothin
     assert _paired(stage) == 1
 
 
-def test_saving_the_last_result_through_the_endpoint_pairs_the_next_round(
+def facet_saving_the_last_result_through_the_endpoint_pairs_the_next_round(
     scorer_client, league, scorer
 ):
     stage = _stage(auto=True, league=league)
@@ -135,3 +137,14 @@ def test_saving_the_last_result_through_the_endpoint_pairs_the_next_round(
 
     assert response.status_code == 200, response.content
     assert _paired(stage) == 2
+
+
+def test_the_swiss_auto_pair(host, scorer_client, league, scorer):
+    """Automatic pairing of the next Swiss round: one stage per facet, each rolled back (run_facets)."""
+    run_facets(
+        locals(),
+        facet_the_setting_is_off_by_default_and_then_nothing_is_paired_when_the_round_completes,
+        facet_on_the_next_round_is_paired_once_all_results_are_in_and_stays_internal,
+        facet_never_pairs_past_the_last_round_and_an_archived_tournament_pairs_nothing,
+        facet_saving_the_last_result_through_the_endpoint_pairs_the_next_round,
+    )

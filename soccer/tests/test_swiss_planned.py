@@ -28,6 +28,7 @@ from soccer.tests.factories import (
 from soccer.tests.scheduling_helpers import at, eligible_referee, open_field, slot_25
 from soccer.tests.swiss_fixtures_helpers import _play
 from tests.audit_guard import unlogged_writes
+from tests.facets import run_facets
 
 pytestmark = pytest.mark.django_db
 
@@ -40,7 +41,7 @@ def _rows(stage, index):
     return list(Match.objects.filter(stage=stage, stage_round__index=index).order_by("sequence"))
 
 
-def test_a_planned_swiss_stage_is_placed_before_round_one_is_played_and_pairing_keeps_times():
+def facet_a_planned_swiss_stage_is_placed_before_round_one_is_played_and_pairing_keeps_times():
     stage, _ = _swiss(4)
     tournament = stage.league.tournament
     slot_25(tournament)
@@ -84,7 +85,7 @@ def test_a_planned_swiss_stage_is_placed_before_round_one_is_played_and_pairing_
     assert MatchReferee.objects.filter(match__in=after).count() == 2
 
 
-def test_the_top_pairing_takes_the_first_slot_or_the_feature_table():
+def facet_the_top_pairing_takes_the_first_slot_or_the_feature_table():
     stage, _ = _swiss(4)
     tournament = stage.league.tournament
     slot_25(tournament)
@@ -112,7 +113,7 @@ def test_the_top_pairing_takes_the_first_slot_or_the_feature_table():
     assert in_order[0].field_id in (first.pk, featured.pk)
 
 
-def test_a_dropout_deletes_the_surplus_planned_row_and_an_odd_count_makes_a_bye_row():
+def facet_a_dropout_deletes_the_surplus_planned_row_and_an_odd_count_makes_a_bye_row():
     stage, _ = _swiss(6)
     generate_swiss_round(stage)
     _play(StageRound.objects.get(stage=stage, index=1))
@@ -137,7 +138,7 @@ def test_a_dropout_deletes_the_surplus_planned_row_and_an_odd_count_makes_a_bye_
     assert rows[-1].is_bye and rows[-1].sequence > rows[0].sequence
 
 
-def test_missing_planned_rows_are_created_without_a_time_a_lowered_cap_stops_pairing_and_unpaired_rounds_are_discarded():
+def facet_missing_planned_rows_are_created_without_a_time_a_lowered_cap_stops_pairing_and_unpaired_rounds_are_discarded():
     stage, _ = _swiss(4)
     generate_swiss_round(stage)
     _play(StageRound.objects.get(stage=stage, index=1))
@@ -177,7 +178,7 @@ def _conflicted_referee_on_round_two(stage):
     return referee, row
 
 
-def test_the_stage_form_deletes_planned_rounds_above_a_lowered_cap_and_pairing_flashes_a_removed_referee(
+def facet_the_stage_form_deletes_planned_rounds_above_a_lowered_cap_and_pairing_flashes_a_removed_referee(
     host_client, league
 ):
     stage, _ = make_soccer_stage(STAGE_TYPE_SWISS, entries=4, league=league, swiss_rounds=3)
@@ -220,3 +221,15 @@ def test_the_stage_form_deletes_planned_rounds_above_a_lowered_cap_and_pairing_f
     texts = [str(m) for m in get_messages(response.wsgi_request)]
     assert any("1 referee was unassigned (conflict of interest" in t for t in texts), texts
     assert not MatchReferee.objects.filter(match=row).exists()
+
+
+def test_the_planned_swiss_rounds(client, host, host_client, league):
+    """Swiss rounds planned ahead: one stage per facet, each rolled back (run_facets)."""
+    run_facets(
+        locals(),
+        facet_a_planned_swiss_stage_is_placed_before_round_one_is_played_and_pairing_keeps_times,
+        facet_the_top_pairing_takes_the_first_slot_or_the_feature_table,
+        facet_a_dropout_deletes_the_surplus_planned_row_and_an_odd_count_makes_a_bye_row,
+        facet_missing_planned_rows_are_created_without_a_time_a_lowered_cap_stops_pairing_and_unpaired_rounds_are_discarded,
+        facet_the_stage_form_deletes_planned_rounds_above_a_lowered_cap_and_pairing_flashes_a_removed_referee,
+    )

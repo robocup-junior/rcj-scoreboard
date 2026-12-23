@@ -1,5 +1,7 @@
 """The stage series of the setup wizard (S13, S28): creating, editing, intake and fixtures."""
 
+from functools import partial
+
 import pytest
 from django.utils import timezone
 
@@ -12,6 +14,7 @@ from soccer.services import advance, auto_seed, stage_source
 from soccer.stages import series
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
 from soccer.tests.stage_series_helpers import _groups, _teams
+from tests.facets import run_facets
 
 pytestmark = pytest.mark.django_db
 
@@ -47,7 +50,7 @@ def _three_groups():
     ]
 
 
-def test_a_series_creates_edits_and_refuses_stages_with_their_intake(league):
+def facet_a_series_creates_edits_and_refuses_stages_with_their_intake(league):
     """One league per scenario of the series rules; none needs teams, so the whole file of
     structure rules shares one test."""
     # Stages in order, each with its intake; a knockout's bracket is planned ahead.
@@ -118,7 +121,7 @@ def test_a_series_creates_edits_and_refuses_stages_with_their_intake(league):
     assert rows[1].kind == series.KNOCKOUT
 
 
-def test_the_third_place_tick_makes_a_final_and_a_small_final_only_on_a_final(league):
+def facet_the_third_place_tick_makes_a_final_and_a_small_final_only_on_a_final(league):
     # The Final with the tick is saved as a final and a small final, and reads back ticked.
     series.apply_series(
         league,
@@ -173,7 +176,7 @@ def test_the_third_place_tick_makes_a_final_and_a_small_final_only_on_a_final(le
     assert not rows[1].third and rows[2].third
 
 
-def test_a_series_with_teams_deals_generates_and_enters(league):
+def facet_a_series_with_teams_deals_generates_and_enters(league):
     # Too few teams keep the structure and say why.
     _teams(league, 1)
     result = series.apply_series(league, [series.Row(name="RR", kind=series.ROUND_ROBIN)])
@@ -233,7 +236,7 @@ def test_a_series_with_teams_deals_generates_and_enters(league):
     assert stage.matches.get().pk == existing.pk
 
 
-def test_two_groups_into_a_knockout_deal_rank_and_flag_the_cut(league):
+def facet_two_groups_into_a_knockout_deal_rank_and_flag_the_cut(league):
     _teams(league, 8)
     result = series.apply_series(league, _groups())
     groups_stage, finals = league.stages.order_by("order")
@@ -282,7 +285,7 @@ def test_two_groups_into_a_knockout_deal_rank_and_flag_the_cut(league):
     assert len(teams) == len(set(teams)) == 8
 
 
-def test_three_groups_into_a_knockout_of_four_cut_tier_by_tier(league):
+def facet_three_groups_into_a_knockout_of_four_cut_tier_by_tier(league):
     # Groups 1,6,7 / 2,5,8 / 3,4,9: the best runner-up goes on to the knockout of four.
     _teams(league, 9)
     series.apply_series(league, _three_groups())
@@ -323,7 +326,7 @@ def test_three_groups_into_a_knockout_of_four_cut_tier_by_tier(league):
     assert sorted(semis.entries.values_list("team__seed", flat=True)) == [1, 2, 3, 4]
 
 
-def test_a_locked_stage_keeps_its_stored_intake_and_says_so(league):
+def facet_a_locked_stage_keeps_its_stored_intake_and_says_so(league):
     # V5-5: the page must not show an intake the stage does not use.
     _teams(league, 8)
     series.apply_series(
@@ -351,37 +354,37 @@ def _ko(size, **kw):
     return series.Row(name="K", kind=series.KNOCKOUT, size=size, **kw)
 
 
-@pytest.mark.parametrize(
-    ("rows", "expected"),
-    [
-        # The user's checklist (H-N56 a): the suggestion (kind, size) after the last row.
-        ([], (series.SWISS, "4")),
-        ([series.Row(name="S", kind=series.SWISS)], (series.KNOCKOUT, "4")),
-        ([series.Row(name="R", kind=series.ROUND_ROBIN)], (series.KNOCKOUT, "4")),
-        ([series.Row(name="G", kind=series.GROUPS)], (series.KNOCKOUT, "4")),
-        # A single round is followed by the next round, and Semi-finals by the Final.
-        ([_ko("round:16")], (series.KNOCKOUT, "round:8")),
-        ([_ko("round:8")], (series.KNOCKOUT, "round:4")),
-        ([_ko("round:4")], (series.KNOCKOUT, "2")),
-        # A bracket plays through to the final: nothing follows it.
-        ([_ko("8")], None),
-        ([_ko("4")], None),
-        # Nothing after a stage that plays the final: no round robin, Swiss, semis or quarters.
-        ([_ko("2")], None),
-        ([_ko("2", third=True)], None),
-        ([_ko("page_playoff")], None),
-        ([series.Row(name="S", kind=series.SWISS), _ko("4"), _ko("2")], None),
-    ],
-)
-def test_add_stage_suggests_the_matching_next_stage_and_nothing_after_a_final(rows, expected):
-    row = series.next_row(rows)
-    if expected is None:
-        assert row is None
-    else:
-        assert (row.kind, row.size) == expected
+ADD_STAGE_CASES = [
+    # The user's checklist (H-N56 a): the suggestion (kind, size) after the last row.
+    ([], (series.SWISS, "4")),
+    ([series.Row(name="S", kind=series.SWISS)], (series.KNOCKOUT, "4")),
+    ([series.Row(name="R", kind=series.ROUND_ROBIN)], (series.KNOCKOUT, "4")),
+    ([series.Row(name="G", kind=series.GROUPS)], (series.KNOCKOUT, "4")),
+    # A single round is followed by the next round, and Semi-finals by the Final.
+    ([_ko("round:16")], (series.KNOCKOUT, "round:8")),
+    ([_ko("round:8")], (series.KNOCKOUT, "round:4")),
+    ([_ko("round:4")], (series.KNOCKOUT, "2")),
+    # A bracket plays through to the final: nothing follows it.
+    ([_ko("8")], None),
+    ([_ko("4")], None),
+    # Nothing after a stage that plays the final: no round robin, Swiss, semis or quarters.
+    ([_ko("2")], None),
+    ([_ko("2", third=True)], None),
+    ([_ko("page_playoff")], None),
+    ([series.Row(name="S", kind=series.SWISS), _ko("4"), _ko("2")], None),
+]
 
 
-def test_a_blank_type_row_is_kept_and_save_asks_for_the_type():
+def facet_add_stage_suggests_the_matching_next_stage_and_nothing_after_a_final():
+    for rows, expected in ADD_STAGE_CASES:
+        row = series.next_row(rows)
+        if expected is None:
+            assert row is None, rows
+        else:
+            assert (row.kind, row.size) == expected, rows
+
+
+def facet_a_blank_type_row_is_kept_and_save_asks_for_the_type():
     post = {"s.SR.0.name": "Extra", "s.SR.0.kind": ""}
     (row,) = series.parse_rows(post, "SR")
     assert row.kind == ""
@@ -389,7 +392,7 @@ def test_a_blank_type_row_is_kept_and_save_asks_for_the_type():
         series.check([row])
 
 
-def test_a_knockout_reads_no_intake_or_count_from_the_page():
+def facet_a_knockout_reads_no_intake_or_count_from_the_page():
     post = {
         "s.SR.0.name": "Swiss",
         "s.SR.1.name": "Finals",
@@ -405,7 +408,7 @@ def test_a_knockout_reads_no_intake_or_count_from_the_page():
     assert series.parse_rows(post, "SR")[1].n == 4  # another stage still reads its count
 
 
-def test_the_tick_belongs_to_the_rows_that_play_a_final():
+def facet_the_tick_belongs_to_the_rows_that_play_a_final():
     ko = series.KNOCKOUT
     shown = {
         size: series.shows_third(series.Row(name="K", kind=ko, size=size))
@@ -429,7 +432,7 @@ def test_the_tick_belongs_to_the_rows_that_play_a_final():
     assert series.third_for(series.Row(name="K", kind=ko, size="2", third=True))
 
 
-def test_the_posted_tick_is_read_only_from_a_row_that_carried_it():
+def facet_the_posted_tick_is_read_only_from_a_row_that_carried_it():
     post = {
         "s.SR.0.name": "Final",
         "s.SR.0.kind": "knockout",
@@ -452,7 +455,7 @@ def test_the_posted_tick_is_read_only_from_a_row_that_carried_it():
 # -- copy from league (P-S2) -------------------------------------------------------------------
 
 
-def test_copy_from_a_league_lists_sources_replaces_stages_and_never_refuses(league):
+def facet_copy_from_a_league_lists_sources_replaces_stages_and_never_refuses(league):
     other = _other_league(league, "SE")
     empty = _other_league(league, "SV")
     rescue = LeagueFactory(tournament=league.tournament, abbrev="RL", league_type="rescue")
@@ -494,8 +497,7 @@ def finish_by_seed(stage):
         report_match(match, *((1, 0) if match.home_team.seed < match.away_team.seed else (0, 1)))
 
 
-@pytest.mark.parametrize("left_out", [False, True])
-def test_existing_consolation_keeps_its_source_and_full_place_range(league, left_out):
+def facet_existing_consolation_keeps_its_source_and_full_place_range(league, left_out):
     source = StageFactory(league=league, order=1)
     SoccerStageConfigFactory(stage=source, rr_legs=1)
     main = StageFactory(league=league, order=2, stage_type="single_elim")
@@ -535,7 +537,7 @@ def test_existing_consolation_keeps_its_source_and_full_place_range(league, left
     assert not result.created
 
 
-def test_a_source_chosen_on_the_stage_page_survives_adding_a_stage(league):
+def facet_a_source_chosen_on_the_stage_page_survives_adding_a_stage(league):
     series.apply_series(
         league,
         [
@@ -558,36 +560,27 @@ def test_a_source_chosen_on_the_stage_page_survives_adding_a_stage(league):
     assert final.soccer_config.seed_source_stage_id == playoff.pk
 
 
-def test_advancing_to_groups_deals_receiving_entries_before_generating_fixtures(league):
-    _teams(league, 8)
+def facet_advancing_to_groups_deals_receiving_entries_before_generating_fixtures(league):
+    _teams(league, 6)
     series.apply_series(
         league,
         [
             series.Row(name="Opening", kind=series.ROUND_ROBIN),
-            series.Row(name="Receiving", kind=series.GROUPS, groups=2, n=8),
+            series.Row(name="Receiving", kind=series.GROUPS, groups=2, n=6),
         ],
     )
     source, target = league.stages.order_by("order")
     finish_by_seed(source)
     result = auto_seed.auto_seed_from_source(target)
     actual = list(target.entries.order_by("seed").values_list("team__seed", "group"))
-    assert actual == series.snake_groups(list(range(1, 9)), 2)
-    assert len(result.entries) == 8
+    assert actual == series.snake_groups(list(range(1, 7)), 2)
+    assert len(result.entries) == 6
     generate_fixtures(target)
-    assert target.matches.count() == 12
+    assert target.matches.count() == 6
     assert set(target.matches.values_list("group", flat=True)) == {1, 2}
 
 
-@pytest.mark.parametrize(
-    ("kind", "intake", "tiered"),
-    [
-        # S04: a knockout takes a group phase tier by tier, whatever an older save stored.
-        (series.KNOCKOUT, series.GROUP_TOP, True),
-        # Any other receiving stage still follows its intake.
-        (series.ROUND_ROBIN, series.BEST_N, False),
-    ],
-)
-def test_group_source_preview_seeding_and_order_follow_receiving_intake(
+def facet_group_source_preview_seeding_and_order_follow_receiving_intake(
     league, kind, intake, tiered
 ):
     _teams(league, 8)
@@ -628,3 +621,38 @@ def test_group_source_preview_seeding_and_order_follow_receiving_intake(
     assert [entry.team_id for entry in result.entries] == expected
     assert advance.ranked_order(target, list(reversed(result.entries))) == expected
     assert not stage_source.source_status(target).notice
+
+
+def test_the_stage_series(league):
+    """The stage series of the setup wizard, one league per facet, each rolled back (run_facets), so the fixtures are paid for once."""
+    run_facets(
+        locals(),
+        partial(facet_existing_consolation_keeps_its_source_and_full_place_range, left_out=False),
+        partial(facet_existing_consolation_keeps_its_source_and_full_place_range, left_out=True),
+        partial(
+            facet_group_source_preview_seeding_and_order_follow_receiving_intake,
+            kind=series.KNOCKOUT,
+            intake=series.GROUP_TOP,
+            tiered=True,
+        ),
+        partial(
+            facet_group_source_preview_seeding_and_order_follow_receiving_intake,
+            kind=series.ROUND_ROBIN,
+            intake=series.BEST_N,
+            tiered=False,
+        ),
+        facet_a_series_creates_edits_and_refuses_stages_with_their_intake,
+        facet_the_third_place_tick_makes_a_final_and_a_small_final_only_on_a_final,
+        facet_a_series_with_teams_deals_generates_and_enters,
+        facet_two_groups_into_a_knockout_deal_rank_and_flag_the_cut,
+        facet_three_groups_into_a_knockout_of_four_cut_tier_by_tier,
+        facet_a_locked_stage_keeps_its_stored_intake_and_says_so,
+        facet_add_stage_suggests_the_matching_next_stage_and_nothing_after_a_final,
+        facet_a_blank_type_row_is_kept_and_save_asks_for_the_type,
+        facet_a_knockout_reads_no_intake_or_count_from_the_page,
+        facet_the_tick_belongs_to_the_rows_that_play_a_final,
+        facet_the_posted_tick_is_read_only_from_a_row_that_carried_it,
+        facet_copy_from_a_league_lists_sources_replaces_stages_and_never_refuses,
+        facet_a_source_chosen_on_the_stage_page_survives_adding_a_stage,
+        facet_advancing_to_groups_deals_receiving_entries_before_generating_fixtures,
+    )

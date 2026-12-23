@@ -27,6 +27,7 @@ from soccer.tests.factories import (
     report_match,
 )
 from tests.audit_guard import unlogged_writes
+from tests.facets import run_facets
 from tests.helpers import make_caller
 
 S = Match.Status
@@ -40,8 +41,7 @@ _CLEARED = {
 }
 
 
-@pytest.mark.django_db
-def test_winner_loser():
+def facet_winner_loser():
     """Shapes are written with ``update()`` since several are invalid for ``save()``."""
     match = MatchFactory()
     home, away = match.home_team, match.away_team
@@ -86,8 +86,7 @@ def _fresh(*matches):
     return matches
 
 
-@pytest.mark.django_db
-def test_a_bracket_routes_winners_and_losers_follows_a_feeder_back_and_refuses_what_it_cannot():
+def facet_a_bracket_routes_winners_and_losers_follows_a_feeder_back_and_refuses_what_it_cannot():
     m = _bracket()
     sf1, sf2 = m["SF1"], m["SF2"]
     report_match(sf1, 3, 1)
@@ -152,8 +151,7 @@ def test_a_bracket_routes_winners_and_losers_follows_a_feeder_back_and_refuses_w
     assert resolve_downstream_placeholders(*_fresh(match)) == 0
 
 
-@pytest.mark.django_db
-def test_quarter_finals_fill_semis_but_not_the_final_and_never_cross_tournaments():
+def facet_quarter_finals_fill_semis_but_not_the_final_and_never_cross_tournaments():
     m = _bracket(8)
     for label, goals in (("QF1", (2, 0)), ("QF2", (1, 2)), ("QF3", (3, 0)), ("QF4", (0, 1))):
         report_match(m[label], *goals)
@@ -206,8 +204,7 @@ def test_it_refuses_outside_a_transaction_and_concurrent_semis_both_land_in_the_
     )
 
 
-@pytest.mark.django_db
-def test_a_slot_that_fills_with_a_team_a_referee_conflicts_with_unassigns_that_referee(client):
+def facet_a_slot_that_fills_with_a_team_a_referee_conflicts_with_unassigns_that_referee(client):
     """A slot that fills with a team one of the match's referees conflicts with (#382)."""
     m = _bracket()
     final = m["F"]
@@ -285,8 +282,7 @@ def _page_playoff(size=4):
     return {m.code.rpartition(":")[2]: m for m in generate_single_elim(stage)}
 
 
-@pytest.mark.django_db
-def test_a_page_playoff_routes_its_winner_to_the_final_and_its_loser_to_third_place():
+def facet_a_page_playoff_routes_its_winner_to_the_final_and_its_loser_to_third_place():
     m = _page_playoff()
     report_match(m["PO"], 1, 2)
     assert resolve_downstream_placeholders(m["PO"]) == 2
@@ -301,3 +297,16 @@ def test_a_page_playoff_routes_its_winner_to_the_final_and_its_loser_to_third_pl
     report_match(m["PO"], 3, 0)
     assert resolve_downstream_placeholders(m["PO"]) == 1
     assert _fresh(m["F"])[0].away_team_id == m["PO"].home_team_id
+
+
+@pytest.mark.django_db
+def test_resolving_feeders(client):
+    """Feeder results into dependent slots: one bracket per facet, each rolled back (run_facets)."""
+    run_facets(
+        locals(),
+        facet_winner_loser,
+        facet_a_bracket_routes_winners_and_losers_follows_a_feeder_back_and_refuses_what_it_cannot,
+        facet_quarter_finals_fill_semis_but_not_the_final_and_never_cross_tournaments,
+        facet_a_slot_that_fills_with_a_team_a_referee_conflicts_with_unassigns_that_referee,
+        facet_a_page_playoff_routes_its_winner_to_the_final_and_its_loser_to_third_place,
+    )

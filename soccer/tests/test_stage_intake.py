@@ -29,6 +29,7 @@ from soccer.services.auto_seed import auto_seed_from_source, selection_plan
 from soccer.stages.intake import capacity, cut_for, places_label, second_cut_for
 from soccer.stages.run_state import get_stage_run_state
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
+from tests.facets import run_facets
 
 pytestmark = pytest.mark.django_db
 
@@ -87,7 +88,7 @@ def _withdraw(source, team):
     entry.save()
 
 
-def test_receivers_cut_the_source_at_their_own_places_and_follow_the_hosts_picks(
+def facet_receivers_cut_the_source_at_their_own_places_and_follow_the_hosts_picks(
     host_client, league, swiss8
 ):
     source, teams = swiss8
@@ -163,7 +164,7 @@ def _edit(host_client, league, stage, source, **extra):
     )
 
 
-def test_a_stage_edit_derives_its_places_and_the_reset_lists_the_pick_list(
+def facet_a_stage_edit_derives_its_places_and_the_reset_lists_the_pick_list(
     host_client, league, swiss8
 ):
     source, teams = swiss8
@@ -215,7 +216,7 @@ def test_a_stage_edit_derives_its_places_and_the_reset_lists_the_pick_list(
     assert _names(consolation) == ["T1", "T6", "T7", "T8"]
 
 
-def test_capacity_is_one_rule_for_knockouts_and_other_stages():
+def facet_capacity_is_one_rule_for_knockouts_and_other_stages():
     rows = list(range(8))
     assert capacity(STAGE_TYPE_SINGLE_ELIM, 4, None, rows) == 4
     assert capacity(STAGE_TYPE_SINGLE_ELIM, 8, NS(takes_from_place=1, takes_to_place=4), rows) == 4
@@ -225,7 +226,7 @@ def test_capacity_is_one_rule_for_knockouts_and_other_stages():
     assert capacity("round_robin", None, None, rows) == 8
 
 
-def test_a_left_out_stage_draws_the_second_cut_line_after_its_last_place_and_its_row(
+def facet_a_left_out_stage_draws_the_second_cut_line_after_its_last_place_and_its_row(
     league, swiss8
 ):
     source, _teams = swiss8
@@ -243,4 +244,15 @@ def test_a_left_out_stage_draws_the_second_cut_line_after_its_last_place_and_its
     assert html.count('data-cut="true"') == 1 and html.count('data-cut2="true"') == 1
     assert 'data-cut2="true"' not in render_to_string(
         "soccer/standings/_table.html", {"rows": run.standings_overall, "cut": run.cut}
+    )
+
+
+def test_the_stage_intake(client, host, host_client, league, swiss8):
+    """Receiving stages take their places from a source: one source, each facet rolled back (run_facets), so the Swiss source is built once."""
+    run_facets(
+        locals(),
+        facet_receivers_cut_the_source_at_their_own_places_and_follow_the_hosts_picks,
+        facet_a_stage_edit_derives_its_places_and_the_reset_lists_the_pick_list,
+        facet_capacity_is_one_rule_for_knockouts_and_other_stages,
+        facet_a_left_out_stage_draws_the_second_cut_line_after_its_last_place_and_its_row,
     )

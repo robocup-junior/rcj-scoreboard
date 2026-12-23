@@ -43,6 +43,7 @@ from soccer.tests.publish_changes_helpers import world as world
 from soccer.views.display import upcoming_matches
 from tests.audit_guard import unlogged_writes
 from tests.calendar_tokens import with_tokens
+from tests.facets import run_facets
 
 pytestmark = pytest.mark.django_db
 
@@ -73,7 +74,7 @@ def _referee(world, email="ref@example.test", **kw):
 # --- states and the snapshot -------------------------------------------------------------
 
 
-def test_publishing_keeps_a_snapshot_and_the_three_states(world):
+def facet_publishing_keeps_a_snapshot_and_the_three_states(world):
     m = world.match(1, home_team=world.mine, away_team=world.rival)
     same = world.match(2, home_team=world.mine, away_team=world.third)
     assert m.publish_state == INTERNAL and m.published_snapshot is None
@@ -149,7 +150,7 @@ def _todo_item(world):
     )
 
 
-def test_a_save_without_publish_shows_published_values_to_readers_until_published(
+def facet_a_save_without_publish_shows_published_values_to_readers_until_published(
     world, host_client
 ):
     m = world.match(1, home_team=world.mine, away_team=world.rival)
@@ -245,7 +246,7 @@ def test_a_save_without_publish_shows_published_values_to_readers_until_publishe
 # --- bulk publish ------------------------------------------------------------------------
 
 
-def test_publish_changes_notifies_only_changed_matches_and_only_once(world):
+def facet_publish_changes_notifies_only_changed_matches_and_only_once(world):
     a = world.match(1, home_team=world.mine, away_team=world.rival)
     b = world.match(2, home_team=world.mine, away_team=world.third)
     c = world.match(3, home_team=world.rival, away_team=world.third)
@@ -279,7 +280,7 @@ def test_publish_changes_notifies_only_changed_matches_and_only_once(world):
     assert change_notices().count() == 1
 
 
-def test_publish_changes_by_stage_round_and_tournament(world):
+def facet_publish_changes_by_stage_round_and_tournament(world):
     other_stage = StageFactory(league=world.league, name="Other", status="open")
     a = world.match(1, home_team=world.mine, away_team=world.rival)
     b = world.match(2, home_team=world.mine, away_team=world.third)
@@ -305,8 +306,8 @@ def test_publish_changes_by_stage_round_and_tournament(world):
     assert publishing.changed_count(world.t) == 0
 
 
-def test_the_publish_table_ticks_publishes_and_names_its_verbs_the_same_everywhere(
-    host_client, world, monkeypatch
+def facet_the_publish_table_ticks_publishes_and_names_its_verbs_the_same_everywhere(
+    host_client, world
 ):
     a = world.match(1, home_team=world.mine, away_team=world.rival)
     b = world.match(2, home_team=world.mine, away_team=world.third)
@@ -373,11 +374,12 @@ def test_the_publish_table_ticks_publishes_and_names_its_verbs_the_same_everywhe
     def archived(*args, **kwargs):
         raise TournamentArchived(world.t)
 
-    monkeypatch.setattr(publishing, "set_visibility", archived)
-    assert post("publish").status_code == 423
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(publishing, "set_visibility", archived)
+        assert post("publish").status_code == 423
 
 
-def test_hiding_placeholders_is_a_change_to_publish_for_teams_and_referees(world, host_client):
+def facet_hiding_placeholders_is_a_change_to_publish_for_teams_and_referees(world, host_client):
     mine = world.match(
         1, home_team=world.mine, away_team=None, away_placeholder="Winner of SO#0:SF1"
     )
@@ -425,7 +427,7 @@ def test_hiding_placeholders_is_a_change_to_publish_for_teams_and_referees(world
     assert mine.hide_placeholders is True and elsewhere.hide_placeholders is False
 
 
-def test_a_referee_assignment_change_is_an_unpublished_change_notified_on_publish(world):
+def facet_a_referee_assignment_change_is_an_unpublished_change_notified_on_publish(world):
     first, second = _referee(world), _referee(world, "second@example.test")
     m = world.match(1, home_team=world.mine, away_team=world.rival)
     MatchRefereeFactory(match=m, referee=first)
@@ -461,7 +463,7 @@ def test_a_referee_assignment_change_is_an_unpublished_change_notified_on_publis
 # --- swap --------------------------------------------------------------------------------
 
 
-def test_swap_match_slots_is_one_audited_operation_and_refuses_what_it_cannot_do(world):
+def facet_swap_match_slots_is_one_audited_operation_and_refuses_what_it_cannot_do(world):
     a = world.match(1, home_team=world.mine, away_team=world.rival, field=world.t3)
     b = world.match(2, home_team=world.mine, away_team=world.third, field=world.t5)
     unplaced = world.match(3, home_team=world.third, away_team=world.rival, scheduled_start=None)
@@ -508,7 +510,7 @@ def test_swap_match_slots_is_one_audited_operation_and_refuses_what_it_cannot_do
 # --- durations are fixed at creation (P-2) -------------------------------------------------
 
 
-def test_a_match_keeps_the_duration_of_its_creation_and_a_published_one_does_not_move(world):
+def facet_a_match_keeps_the_duration_of_its_creation_and_a_published_one_does_not_move(world):
     first = world.match(1, home_team=world.mine, away_team=world.rival)
     assert first.duration == dt.timedelta(minutes=40)
     publish(world, first)
@@ -543,7 +545,7 @@ def test_a_match_keeps_the_duration_of_its_creation_and_a_published_one_does_not
 # --- reminders and the welcome page ------------------------------------------------------
 
 
-def test_the_cancel_reminder_is_a_dialog_with_a_link_and_queued_for_the_automatic_pairing(
+def facet_the_cancel_reminder_is_a_dialog_with_a_link_and_queued_for_the_automatic_pairing(
     world, host_client, rf
 ):
     m = world.match(1, home_team=world.mine, away_team=world.rival)
@@ -573,7 +575,7 @@ def test_the_cancel_reminder_is_a_dialog_with_a_link_and_queued_for_the_automati
     assert publishing.remind_to_publish_cancels(request, world.stage, can_publish=True) == 0
 
 
-def test_the_welcome_page_copy_the_summary_counts_and_the_calendar_publish_button(
+def facet_the_welcome_page_copy_the_summary_counts_and_the_calendar_publish_button(
     world, host_client
 ):
     m = world.match(1, home_team=world.mine, away_team=world.rival)
@@ -598,3 +600,23 @@ def test_the_welcome_page_copy_the_summary_counts_and_the_calendar_publish_butto
     # The calendar still finds the publish button.
     calendar = reverse("tournament:calendar", kwargs={"slug": world.t.slug})
     assert "data-calendar-publish" in host_client.get(calendar).content.decode()
+
+
+def test_publishing_with_unpublished_changes(
+    public_tournament, world, client, host, host_client, rf
+):
+    """Publishing with unpublished changes: one world per facet, each rolled back (run_facets)."""
+    run_facets(
+        locals(),
+        facet_publishing_keeps_a_snapshot_and_the_three_states,
+        facet_a_save_without_publish_shows_published_values_to_readers_until_published,
+        facet_publish_changes_notifies_only_changed_matches_and_only_once,
+        facet_publish_changes_by_stage_round_and_tournament,
+        facet_the_publish_table_ticks_publishes_and_names_its_verbs_the_same_everywhere,
+        facet_hiding_placeholders_is_a_change_to_publish_for_teams_and_referees,
+        facet_a_referee_assignment_change_is_an_unpublished_change_notified_on_publish,
+        facet_swap_match_slots_is_one_audited_operation_and_refuses_what_it_cannot_do,
+        facet_a_match_keeps_the_duration_of_its_creation_and_a_published_one_does_not_move,
+        facet_the_cancel_reminder_is_a_dialog_with_a_link_and_queued_for_the_automatic_pairing,
+        facet_the_welcome_page_copy_the_summary_counts_and_the_calendar_publish_button,
+    )

@@ -21,6 +21,7 @@ from soccer.tests.factories import FieldAvailabilityFactory, make_soccer_stage
 from soccer.tests.schedule_changes_helpers import change
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, slot_25
 from soccer.tests.swiss_fixtures_helpers import _play
+from tests.facets import run_facets
 
 pytestmark = pytest.mark.django_db
 
@@ -60,7 +61,7 @@ def _planned(host_client, advanceable, tournament, *starts):
 # clause: B-023.2
 # clause: B-023.3
 # clause: B-023.5
-def test_a_planned_row_in_the_past_gets_the_past_notice_which_confirming_advances_and_logs(
+def facet_a_planned_row_in_the_past_gets_the_past_notice_which_confirming_advances_and_logs(
     host_client, advanceable, tournament
 ):
     now = timezone.now()
@@ -99,15 +100,16 @@ def test_a_planned_row_in_the_past_gets_the_past_notice_which_confirming_advance
 
 
 # clause: B-023.4
-def test_moving_a_match_to_a_past_start_on_the_schedule_is_unchanged(stage, monkeypatch):
+def facet_moving_a_match_to_a_past_start_on_the_schedule_is_unchanged(stage):
     tournament = stage.league.tournament
     slot_25(tournament)
     field = open_field(tournament, start=dt.time(8), end=dt.time(20))
     now = at(tournament, 12)
-    monkeypatch.setattr(timezone, "now", lambda: now)
     match = pending_match(stage)
 
-    change_schedule([change(match, field, at(tournament, 9))])  # no warning, no confirmation
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(timezone, "now", lambda: now)
+        change_schedule([change(match, field, at(tournament, 9))])  # no warning, no confirmation
 
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 9)
@@ -124,7 +126,7 @@ def _in_the_past(row):
     return row
 
 
-def test_generate_fixtures_shows_the_past_start_notice_and_generates_once_confirmed(
+def facet_generate_fixtures_shows_the_past_start_notice_and_generates_once_confirmed(
     host_client, league
 ):
     stage, _ = make_soccer_stage(
@@ -150,7 +152,7 @@ def test_generate_fixtures_shows_the_past_start_notice_and_generates_once_confir
     assert semi.home_team_id is not None
 
 
-def test_generate_next_swiss_round_shows_the_past_start_notice(host_client, league):
+def facet_generate_next_swiss_round_shows_the_past_start_notice(host_client, league):
     stage, _ = make_soccer_stage(STAGE_TYPE_SWISS, entries=4, league=league, swiss_rounds=3)
     generate_swiss_round(stage)
     _play(StageRound.objects.get(stage=stage, index=1))
@@ -170,3 +172,14 @@ def test_generate_next_swiss_round_shows_the_past_start_notice(host_client, leag
     assert not Match.objects.filter(
         stage=stage, stage_round__index=2, home_team__isnull=False
     ).exists()
+
+
+def test_the_past_start_notice(client, host, host_client, advanceable, tournament, stage, league):
+    """The past-start notice on Advance, Generate and the next Swiss round: one world per facet, each rolled back (run_facets)."""
+    run_facets(
+        locals(),
+        facet_a_planned_row_in_the_past_gets_the_past_notice_which_confirming_advances_and_logs,
+        facet_moving_a_match_to_a_past_start_on_the_schedule_is_unchanged,
+        facet_generate_fixtures_shows_the_past_start_notice_and_generates_once_confirmed,
+        facet_generate_next_swiss_round_shows_the_past_start_notice,
+    )

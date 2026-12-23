@@ -17,6 +17,7 @@ from core.tests.factories import LeagueFactory
 from soccer.models import Match
 from soccer.tests import publish_changes_helpers as _base
 from soccer.tests.factories import MatchRefereeFactory, RefereeFactory
+from tests.facets import run_facets
 
 world = _base.world  # the fixture of the publish tests
 publish, resave = _base.publish, _base.resave
@@ -35,7 +36,7 @@ def _moved_published(w):
     return m
 
 
-def test_the_bar_shows_for_people_who_may_publish_links_the_calendar_and_clears_on_publish(
+def facet_the_bar_shows_for_people_who_may_publish_links_the_calendar_and_clears_on_publish(
     host_client, client_for, world, host
 ):
     m = world.match(1, home_team=world.mine, away_team=world.rival)
@@ -75,7 +76,7 @@ def test_the_bar_shows_for_people_who_may_publish_links_the_calendar_and_clears_
     assert "data-publish-bar" not in _page(host_client, world, "dashboard")
 
 
-def test_the_bar_names_the_most_urgent_and_the_newest_change_and_skips_called_off_matches(world):
+def facet_the_bar_names_the_most_urgent_and_the_newest_change_and_skips_called_off_matches(world):
     late = _moved_published(world)  # 01, now at 16:00
     soon = world.match(2, home_team=world.mine, away_team=world.third)  # 02 at 15:00
     publish(world, soon)
@@ -129,7 +130,7 @@ def test_the_bar_names_the_most_urgent_and_the_newest_change_and_skips_called_of
     assert with_seat.newest_text.startswith("newest came in 3 min ago")
 
 
-def test_events_count_with_the_real_publish_state_for_a_committee_and_a_host(world, host):
+def facet_events_count_with_the_real_publish_state_for_a_committee_and_a_host(world, host):
     """P-C19 is forward at step 8: drafts and published events changed since are counted; a draft
     that was called off, or names people only, is never the most urgent."""
 
@@ -179,3 +180,13 @@ def test_events_count_with_the_real_publish_state_for_a_committee_and_a_host(wor
     event("Interview", audience={**empty(), "people": [host.pk]})
     named = publish_bar.build(world.t, [world.league.pk], events_ok=True, host=True)
     assert named.draft_events == 5 and named.urgent.key == f"event:{moved.pk}"
+
+
+def test_the_publish_bar(public_tournament, client, host_client, client_for, world, host):
+    """The publish bar: one world per facet, each rolled back (run_facets)."""
+    run_facets(
+        locals(),
+        facet_the_bar_shows_for_people_who_may_publish_links_the_calendar_and_clears_on_publish,
+        facet_the_bar_names_the_most_urgent_and_the_newest_change_and_skips_called_off_matches,
+        facet_events_count_with_the_real_publish_state_for_a_committee_and_a_host,
+    )

@@ -14,6 +14,7 @@ from soccer.schedule.rounds import _span
 from soccer.schedule.timing import effective_match_duration
 from soccer.tests.factories import MatchFactory
 from tests.audit_guard import unlogged_writes
+from tests.facets import run_facets
 
 pytestmark = pytest.mark.django_db
 
@@ -41,7 +42,7 @@ def publish(match):
     publishing.set_visibility(match.stage.league.tournament, [match.pk], publishing.PUBLISH)
 
 
-def test_default_changes_wait_for_publication_and_an_explicit_duration_is_unaffected():
+def facet_default_changes_wait_for_publication_and_an_explicit_duration_is_unaffected():
     for level in ("league", "tournament"):
         match = make_match()
         set_default(match, level, 40)
@@ -71,7 +72,7 @@ def test_default_changes_wait_for_publication_and_an_explicit_duration_is_unaffe
         assert fixture_summaries([explicit.stage])[explicit.stage_id].changed_count == 0
 
 
-def test_round_end_includes_the_default_duration_and_a_legacy_snapshot_keeps_legacy_behavior():
+def facet_round_end_includes_the_default_duration_and_a_legacy_snapshot_keeps_legacy_behavior():
     match = make_match()
     set_default(match, "tournament", 40)
     match = Match.objects.select_related("stage__league__tournament").get(pk=match.pk)
@@ -88,3 +89,12 @@ def test_round_end_includes_the_default_duration_and_a_legacy_snapshot_keeps_leg
     match.refresh_from_db()
     assert match.publish_state == PUBLISHED
     assert match_changes(match.stage.league.tournament, [match.stage.league_id])[0] == {}
+
+
+def test_the_published_default_duration():
+    """A published schedule keeps its duration: one match per facet, each rolled back (run_facets)."""
+    run_facets(
+        locals(),
+        facet_default_changes_wait_for_publication_and_an_explicit_duration_is_unaffected,
+        facet_round_end_includes_the_default_duration_and_a_legacy_snapshot_keeps_legacy_behavior,
+    )
