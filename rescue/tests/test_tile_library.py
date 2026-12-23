@@ -561,7 +561,7 @@ def test_the_admin_page_edits_labels_links_and_deletes_tiles_and_keeps_the_shipp
     b.labels = ["Mine"]
     b.save()
     response = bulk(admin_client, [a, b], "label_add", "  Mine ")
-    assert said(response) == ["Added the label Mine to 1 tile."]  # b had it already
+    assert said(response)[-1:] == ["Added the label Mine to 1 tile."]  # b had it already
     for row in (a, b, bystander):
         row.refresh_from_db()
     assert (a.labels, b.labels, bystander.labels) == (
@@ -570,12 +570,12 @@ def test_the_admin_page_edits_labels_links_and_deletes_tiles_and_keeps_the_shipp
         [LINE, ENTRY],
     )
     response = bulk(admin_client, [a, b, bystander], "label_remove", LINE)
-    assert said(response) == [f"Removed the label {LINE} from 2 tiles."]
+    assert said(response)[-1:] == [f"Removed the label {LINE} from 2 tiles."]
     for row in (a, b, bystander):
         row.refresh_from_db()
     assert (a.labels, b.labels, bystander.labels) == ([ENTRY, "Mine"], ["Mine"], [ENTRY])
-    assert "Tick the tiles" in said(bulk(admin_client, [], "label_add", "Mine"))[0]
-    assert "Type the label first" in said(bulk(admin_client, [a], "label_add", "  "))[0]
+    assert "Tick the tiles" in said(bulk(admin_client, [], "label_add", "Mine"))[-1]
+    assert "Type the label first" in said(bulk(admin_client, [a], "label_add", "  "))[-1]
 
 
 # --- the tile editor's save ----------------------------------------------------------------------

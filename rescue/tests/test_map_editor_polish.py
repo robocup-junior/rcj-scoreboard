@@ -117,6 +117,12 @@ def test_save_as_copies_into_a_target_stage_of_an_editable_tournament_and_refuse
     map_.refresh_from_db()  # the source map is untouched
     assert map_.stage_id == line.pk
 
+    # the editor offers the host the stages to save into
+    resp = client.get(_map_editor_url(source, line.league, line, map_))
+    assert resp.status_code == 200
+    assert b"Save As" in resp.content
+    assert line2 in resp.context["save_as_stages"]
+
     # a locked target stage, and a target of another Rescue type, refuse
     locked_map = RescueMapFactory(stage=line2)
     RescueRunFactory(stage=line2, map=locked_map, status=RescueRun.Status.RUNNING)
@@ -126,12 +132,6 @@ def test_save_as_copies_into_a_target_stage_of_an_editable_tournament_and_refuse
     resp = client.post(url, {"name": "Wrong type", "target_stage": maze.pk})
     assert resp.status_code in (302, 303)
     assert not RescueMap.objects.filter(stage=maze).exists()
-
-    # the editor offers the host the stages to save into
-    resp = client.get(_map_editor_url(source, line.league, line, map_))
-    assert resp.status_code == 200
-    assert b"Save As" in resp.content
-    assert line2 in resp.context["save_as_stages"]
 
 
 # ---------------------------------------------------------------------------

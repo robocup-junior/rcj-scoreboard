@@ -53,9 +53,9 @@ def test_changing_a_setting_makes_a_new_version():
 
 
 def test_a_rule_set_in_an_old_format_never_500s(client):
-    stages = [_run_stage(), _run_stage(stage_type="maze"), _simulation_stage()]
     for stored in (OLD_FORMAT, {**small_rules(), "version": 3}):
-        for stage in stages:
+        # stages of their own for each format: once a stage holds one, it cannot be set again
+        for stage in (_run_stage(), _run_stage(stage_type="maze"), _simulation_stage()):
             tournament = stage.league.tournament
             host_client(client, tournament)
             use_definition(stage, stored)
