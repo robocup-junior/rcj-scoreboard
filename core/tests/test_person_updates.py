@@ -382,9 +382,10 @@ def facet_a_reader_in_scope_sees_the_note_and_marks_it_read(client_for, tour, vo
 
 def facet_nobody_out_of_scope_marks_a_note_read(client_for, tour, volunteer):
     _apply(volunteer, details={"application_note": "Second note"})
-    for who in ("soccer.committee", "referee"):
+    # Another sport's committee does not find the person; a referee manages no people.
+    for who, status in (("soccer.committee", 404), ("referee", 403)):
         response = client_for(who).post(person_url(tour, volunteer), _read(volunteer))
-        assert response.status_code == 403, who
+        assert response.status_code == status, who
     volunteer.refresh_from_db()
     assert note_unread(volunteer)
 

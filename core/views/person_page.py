@@ -6,6 +6,7 @@ from functools import cached_property
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.views.generic.edit import UpdateView
 
@@ -46,9 +47,12 @@ class _PersonPageMixin(CapabilityRequiredMixin):
         return self.person
 
     def has_required_role(self, user, tournament) -> bool:
-        return super().has_required_role(user, tournament) and person_in_scope(
-            self.staff, self.person
-        )
+        if not super().has_required_role(user, tournament):
+            return False
+        if not person_in_scope(self.staff, self.person):
+            # Like a missing person: the answer does not say another sport has them.
+            raise Http404
+        return True
 
     @cached_property
     def is_organizer(self) -> bool:

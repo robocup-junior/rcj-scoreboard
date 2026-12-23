@@ -54,8 +54,9 @@ def facet_a_committee_opens_the_people_of_its_own_sport_only(client_for, tour):
     chair = client_for("rescue.committee")
 
     assert chair.get(person_url(tour, rescue_person)).status_code == 200
-    assert chair.get(person_url(tour, soccer_person)).status_code == 403
-    assert post_person_page(chair, tour, soccer_person, first_name="Changed").status_code == 403
+    # Like a person who does not exist: the answer does not say the other sport has them.
+    assert chair.get(person_url(tour, soccer_person)).status_code == 404
+    assert post_person_page(chair, tour, soccer_person, first_name="Changed").status_code == 404
     soccer_person.refresh_from_db()
     assert soccer_person.first_name != "Changed"
 
@@ -71,7 +72,7 @@ def facet_a_person_of_no_sport_is_any_committees_and_a_wish_for_a_role_of_no_spo
         league_type="",
         preferred_roles=[{"role_name": "Desk", "league": None, "rank": 1}],
     )
-    assert client_for("onstage.committee").get(person_url(tour, desk)).status_code == 403
+    assert client_for("onstage.committee").get(person_url(tour, desk)).status_code == 404
 
 
 # -- the Referee card ---------------------------------------------------------------------
