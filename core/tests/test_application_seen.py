@@ -98,7 +98,13 @@ RESENT = {
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("part", RESENT)
+@pytest.mark.parametrize(
+    "part",
+    [
+        pytest.param(part, marks=() if part in ("name", "days") else pytest.mark.sweep)
+        for part in RESENT
+    ],
+)
 def test_a_confirm_dialog_from_before_a_held_re_send_does_nothing(part, tournament, host_client):
     tournament.approval_mode = ApprovalMode.INTERNATIONAL
     tournament.save(update_fields=["approval_mode"])
@@ -134,24 +140,25 @@ def _said(response):
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize(
-    "decision, status", [("approve", Person.Status.APPROVED), ("decline", Person.Status.DECLINED)]
-)
-def test_a_person_page_shown_again_after_a_failed_save_still_decides(
-    decision, status, tournament, host_client
-):
+def test_a_person_page_shown_again_after_a_failed_save_still_decides(tournament, host_client):
     """The page shown again carries the posted fields in its form; its decide forms show the
     application as stored, which nothing changed."""
-    person = make_applicant(tournament=tournament, last_name="Byron", languages="English")
-    page = opened_page(host_client, tournament, person, last_name="Lovelace", languages="German")
-    again = host_client.post(person_url(tournament, person), {**page, "first_name": ""})
-    assert again.context["form"].errors
-    url = _decide_url(person)
+    for decision, status in (
+        ("approve", Person.Status.APPROVED),
+        ("decline", Person.Status.DECLINED),
+    ):
+        person = make_applicant(tournament=tournament, last_name="Byron", languages="English")
+        page = opened_page(
+            host_client, tournament, person, last_name="Lovelace", languages="German"
+        )
+        again = host_client.post(person_url(tournament, person), {**page, "first_name": ""})
+        assert again.context["form"].errors
+        url = _decide_url(person)
 
-    response = host_client.post(url, submitted(again.content.decode(), url, decision))
-    assert CHANGED not in _said(response)
-    person.refresh_from_db()
-    assert (person.status, person.last_name) == (status, "Byron")
+        response = host_client.post(url, submitted(again.content.decode(), url, decision))
+        assert CHANGED not in _said(response), decision
+        person.refresh_from_db()
+        assert (person.status, person.last_name) == (status, "Byron"), decision
 
 
 #: The roles of the join link the applicant came through before an organizer gives it a Rescue
@@ -161,7 +168,13 @@ LINK_ROLES = {"roles swapped": [("Inspector", "soccer")], "first role on a link 
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("before", LINK_ROLES)
+@pytest.mark.parametrize(
+    "before",
+    [
+        pytest.param(before, marks=() if before == "roles swapped" else pytest.mark.sweep)
+        for before in LINK_ROLES
+    ],
+)
 def test_an_accept_dialog_from_before_its_join_link_was_edited_does_nothing(
     before, tournament, host_client
 ):
@@ -182,17 +195,17 @@ def test_an_accept_dialog_from_before_its_join_link_was_edited_does_nothing(
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("decision", ["approve", "decline"])
 def test_a_decision_from_before_the_applicant_asked_to_retract_does_nothing(
-    decision, tournament, host_client
+    tournament, host_client
 ):
-    person = make_applicant(tournament=tournament)
-    page = host_client.get(person_url(tournament, person)).content.decode()
-    request_retraction(person, "I cannot come after all")
-    url = _decide_url(person)
+    for decision in ("approve", "decline"):
+        person = make_applicant(tournament=tournament)
+        page = host_client.get(person_url(tournament, person)).content.decode()
+        request_retraction(person, "I cannot come after all")
+        url = _decide_url(person)
 
-    response = host_client.post(url, submitted(page, url, decision))
-    assert CHANGED in _said(response)
-    person.refresh_from_db()
-    assert person.status == Person.Status.APPLIED
-    assert person.retraction_reason == "I cannot come after all"
+        response = host_client.post(url, submitted(page, url, decision))
+        assert CHANGED in _said(response), decision
+        person.refresh_from_db()
+        assert person.status == Person.Status.APPLIED
+        assert person.retraction_reason == "I cannot come after all"

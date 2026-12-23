@@ -99,7 +99,7 @@ def for_obj(obj):
     )
 
 
-def test_each_filter_alone(world, host_client):
+def _each_filter_alone(world, host_client):
     t = world
     match = t["match"]
 
@@ -133,7 +133,7 @@ def test_each_filter_alone(world, host_client):
     )
 
 
-def test_filters_combine_with_and(world, host_client):
+def _filters_combine_with_and(world, host_client):
     match = world["match"]
     both, _ = entry_pks(
         world, host_client, league=world["a"].pk, team=match.home_team_id, event="result_entered"
@@ -143,7 +143,7 @@ def test_filters_combine_with_and(world, host_client):
     assert not none
 
 
-def test_category_filters_and_imports_are_ored_in(world, host_client):
+def _category_filters_and_imports_are_ored_in(world, host_client):
     t = world
     gameplay, _ = entry_pks(t, host_client, cat="gameplay")
     assert for_obj(t["match"]) & gameplay
@@ -155,7 +155,7 @@ def test_category_filters_and_imports_are_ored_in(world, host_client):
     assert gameplay < both
 
 
-def test_a_team_referee_or_match_shows_every_line_whatever_the_category(world, host_client):
+def _a_team_referee_or_match_shows_every_line_whatever_the_category(world, host_client):
     """The decision of 2026-10-29: the game's setup-category lines stay in view."""
     t = world
     for params in ({"match": t["match"].code}, {"team": t["match"].home_team_id}):
@@ -175,14 +175,14 @@ def test_a_team_referee_or_match_shows_every_line_whatever_the_category(world, h
     assert t["swap"].pk not in pks
 
 
-def test_result_line_is_found_by_referee_and_submitter_tags(world):
+def _result_line_is_found_by_referee_and_submitter_tags(world):
     result = LogEntry.objects.get(additional_data__event="result_entered")
     involves = result.additional_data["involves"]
     assert world["referee"].pk in involves["referee_ids"]
     assert involves["user_ids"]
 
 
-def test_foreign_and_unknown_values_are_dropped(world, host_client):
+def _foreign_and_unknown_values_are_dropped(world, host_client):
     other = factories.TeamFactory()  # another tournament
     flt = ActivityFilter.from_query(
         {"team": str(other.pk), "league": "999999", "source": "bogus", "event": "nope", "cat": "x"},
@@ -201,7 +201,7 @@ def test_involves_q_only_takes_known_keys():
         involves_q("team_ids", "1; DROP TABLE x")
 
 
-def test_chips_one_per_category_and_remove_links(world, host_client):
+def _chips_one_per_category_and_remove_links(world, host_client):
     _, response = entry_pks(
         world, host_client, cat="gameplay,setup", league=world["a"].pk, source="web"
     )
@@ -215,12 +215,12 @@ def test_chips_one_per_category_and_remove_links(world, host_client):
     )
 
 
-def test_checkboxes_send_several_categories(world, host_client):
+def _checkboxes_send_several_categories(world, host_client):
     response = host_client.get(url(world["tournament"]) + "?cat=gameplay&cat=access")
     assert response.context["filter"].categories == ("gameplay", "access")
 
 
-def test_paging_links_and_csv_keep_every_filter(world, host_client):
+def _paging_links_and_csv_keep_every_filter(world, host_client):
     t = world
     team = t["match"].home_team
     for i in range(55):
@@ -254,7 +254,7 @@ def test_paging_links_and_csv_keep_every_filter(world, host_client):
     assert csv_objects == page_objects
 
 
-def test_the_choice_is_remembered_per_user(world, host_client, host):
+def _the_choice_is_remembered_per_user(world, host_client, host):
     t = world["tournament"]
     host_client.get(url(t), {"league": world["a"].pk, "cat": "gameplay"})
     assert UserPreference.objects.get(user=host, tournament=t, key="activity").value == {
@@ -275,7 +275,7 @@ def test_the_choice_is_remembered_per_user(world, host_client, host):
     assert not host_client.get(url(t)).context["state"].restored
 
 
-def test_the_csv_never_restores_or_saves(world, host_client, host):
+def _the_csv_never_restores_or_saves(world, host_client, host):
     t = world["tournament"]
     host_client.get(url(t), {"team": world["match"].home_team_id})
     saved = UserPreference.objects.get(user=host, tournament=t, key="activity").value
@@ -284,10 +284,13 @@ def test_the_csv_never_restores_or_saves(world, host_client, host):
     assert UserPreference.objects.get(user=host, tournament=t, key="activity").value == saved
 
 
-def test_a_remembered_value_that_went_invalid_is_dropped(world, host_client, host):
+def _a_remembered_value_that_went_invalid_is_dropped(world, host_client, host):
     t = world["tournament"]
-    UserPreference.objects.create(
-        user=host, tournament=t, key="activity", value={"league": "999999", "source": "web"}
+    UserPreference.objects.update_or_create(
+        user=host,
+        tournament=t,
+        key="activity",
+        defaults={"value": {"league": "999999", "source": "web"}},
     )
     response = host_client.get(url(t))
     assert response.context["filter"].leagues == ()
@@ -309,7 +312,7 @@ def test_the_not_indexed_note_follows_the_backfill(world, host_client):
     assert "not yet indexed" not in host_client.get(url(t)).content.decode()
 
 
-def test_filter_queries_stay_flat_as_entries_grow(world, host_client):
+def _filter_queries_stay_flat_as_entries_grow(world, host_client):
     t, team = world["tournament"], world["match"].home_team
     params = {
         "team": team.pk,
@@ -335,13 +338,13 @@ def test_filter_queries_stay_flat_as_entries_grow(world, host_client):
     assert count() == few
 
 
-def test_the_match_filter_ignores_case(world, host_client):
+def _the_match_filter_ignores_case(world, host_client):
     code = world["match"].code
     upper = entry_pks(world, host_client, match=code)[0]
     assert upper and upper == entry_pks(world, host_client, match=code.lower())[0]
 
 
-def test_several_leagues_and_teams_can_be_picked(world, host_client, host):
+def _several_leagues_and_teams_can_be_picked(world, host_client, host):
     t = world["tournament"]
     response = host_client.get(url(t), {"league": [world["a"].pk, world["b"].pk, 999999]})
     flt = response.context["filter"]
@@ -349,3 +352,24 @@ def test_several_leagues_and_teams_can_be_picked(world, host_client, host):
     assert "league=" in response.context["query"]
     body = response.content.decode()
     assert "data-pl-popover" in body and 'name="league"' in body
+
+
+def test_the_filters_narrow_the_lines_and_combine(world, host_client, host):
+    _each_filter_alone(world, host_client)
+    _filters_combine_with_and(world, host_client)
+    _category_filters_and_imports_are_ored_in(world, host_client)
+    _a_team_referee_or_match_shows_every_line_whatever_the_category(world, host_client)
+    _result_line_is_found_by_referee_and_submitter_tags(world)
+    _foreign_and_unknown_values_are_dropped(world, host_client)
+    _chips_one_per_category_and_remove_links(world, host_client)
+    _checkboxes_send_several_categories(world, host_client)
+    _the_match_filter_ignores_case(world, host_client)
+    _several_leagues_and_teams_can_be_picked(world, host_client, host)
+
+
+def test_paging_and_the_remembered_choice_keep_every_filter(world, host_client, host):
+    _paging_links_and_csv_keep_every_filter(world, host_client)
+    _the_choice_is_remembered_per_user(world, host_client, host)
+    _the_csv_never_restores_or_saves(world, host_client, host)
+    _a_remembered_value_that_went_invalid_is_dropped(world, host_client, host)
+    _filter_queries_stay_flat_as_entries_grow(world, host_client)

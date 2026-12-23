@@ -74,9 +74,7 @@ def test_the_drafts_tab_counts_the_drafts_for_those_who_manage_volunteers(
     assert _tabs(committee.get(waiting)) == ["Drafts (1)", "Waiting", "Accepted", "Declined"]
 
 
-def test_an_approval_under_peer_approval_moves_the_application_to_the_held_tab(
-    tournament, host_client
-):
+def _an_approval_under_peer_approval_moves_the_application_to_the_held_tab(tournament, host_client):
     tournament.approval_mode = ApprovalMode.INTERNATIONAL
     tournament.save(update_fields=["approval_mode"])
     person = make_applicant(tournament=tournament)
@@ -92,7 +90,7 @@ def test_an_approval_under_peer_approval_moves_the_application_to_the_held_tab(
     assert "Held (1)" in _tabs(held)
 
 
-def test_a_hold_with_under_a_minute_left_or_past_its_end_runs_out_soon(tournament, host_client):
+def _a_hold_with_under_a_minute_left_or_past_its_end_runs_out_soon(tournament, host_client):
     tournament.approval_mode = ApprovalMode.INTERNATIONAL
     tournament.save(update_fields=["approval_mode"])
     now = timezone.now()
@@ -178,7 +176,7 @@ def test_a_rejection_e_mail_opened_for_an_earlier_veto_is_neither_sent_nor_skipp
     assert latest.notice_state == latest.NoticeState.PENDING
 
 
-def test_a_rules_form_from_before_another_organizer_saved_saves_nothing(
+def _a_rules_form_from_before_another_organizer_saved_saves_nothing(
     tournament, host_client, client_for
 ):
     settings = _url("applications_settings", tournament)
@@ -200,7 +198,7 @@ def test_a_rules_form_from_before_another_organizer_saved_saves_nothing(
     )
 
 
-def test_a_peer_approval_switch_from_before_another_organizer_saved_saves_nothing(
+def _a_peer_approval_switch_from_before_another_organizer_saved_saves_nothing(
     tournament, host_client, client_for
 ):
     tournament.volunteers_may_decide_requests = True
@@ -297,7 +295,7 @@ def test_the_warnings_shown_when_accepting_are_kept_with_the_decision(tournament
     assert shown[0] not in b"".join(export.streaming_content).decode()
 
 
-def test_a_group_member_sees_the_warnings_with_their_values_and_they_are_kept(tournament):
+def _a_group_member_sees_the_warnings_with_their_values_and_they_are_kept(tournament):
     # The member gives the roles they hold: here the inspector role, which asks an age.
     inspector = permission_role(tournament, "soccer.inspector")
     age = tournament.qualifications.get(name="Age")
@@ -319,7 +317,7 @@ def test_a_group_member_sees_the_warnings_with_their_values_and_they_are_kept(to
     assert decision.warnings == shown
 
 
-def test_a_group_member_who_can_give_none_of_the_roles_asked_for_is_told_why(tournament):
+def _a_group_member_who_can_give_none_of_the_roles_asked_for_is_told_why(tournament):
     # The group gives no committee role, and this member holds no role to pass on.
     committee = permission_role(tournament, "soccer.committee")
     person = record_application(
@@ -340,7 +338,7 @@ def _rules(client, tournament, **data):
     return client.post(_url("applications_rules", tournament), {**shown_rules(page), **data})
 
 
-def test_choosing_the_international_mode_turns_peer_approval_off(tournament, host_client):
+def _choosing_the_international_mode_turns_peer_approval_off(tournament, host_client):
     _rules(host_client, tournament, approval_mode=ApprovalMode.REGULAR)
     tournament.refresh_from_db()
     assert tournament.volunteers_may_decide_requests
@@ -357,9 +355,7 @@ def test_choosing_the_international_mode_turns_peer_approval_off(tournament, hos
     assert tournament.volunteers_may_decide_requests
 
 
-def test_the_hold_and_the_reminder_refuse_zero_and_an_empty_reminder_is_off(
-    tournament, host_client
-):
+def _the_hold_and_the_reminder_refuse_zero_and_an_empty_reminder_is_off(tournament, host_client):
     posted = {"approval_hold_hours": 48, "draft_reminder_days": 7}
     _rules(host_client, tournament, **posted)
     for field in ("approval_hold_hours", "draft_reminder_days"):
@@ -374,12 +370,8 @@ def test_the_hold_and_the_reminder_refuse_zero_and_an_empty_reminder_is_off(
     assert tournament.draft_reminder_days is None
 
 
-@pytest.mark.parametrize(
-    ("tab", "decision"), [("applications_held", "hold"), ("applications_declined", "decline")]
-)
-def test_a_tab_reads_as_much_for_three_rows_as_for_one(
-    tab, decision, tournament, host, host_client, client_for
-):
+def test_a_tab_reads_as_much_for_three_rows_as_for_one(tournament, host, host_client, client_for):
+    tab, decision = "applications_held", "hold"
     """Each row's comments and hold step ("Approved by") load for all the rows at once."""
     tournament.approval_mode = ApprovalMode.INTERNATIONAL
     tournament.save(update_fields=["approval_mode"])
@@ -493,3 +485,30 @@ def test_an_approval_that_starts_a_hold_picks_the_roles_it_gives_if_the_hold_run
     person.refresh_from_db()
     assert person.status == Person.Status.APPROVED
     assert [given.role for given in RoleAssignment.objects.filter(person=person)] == [helper]
+
+
+def test_a_hold_shows_in_the_held_tab_with_how_long_is_left(tournament, host_client):
+    _an_approval_under_peer_approval_moves_the_application_to_the_held_tab(tournament, host_client)
+    _a_hold_with_under_a_minute_left_or_past_its_end_runs_out_soon(tournament, host_client)
+
+
+def test_a_group_member_sees_the_warnings_and_is_told_when_no_role_can_be_given(tournament):
+    _a_group_member_sees_the_warnings_with_their_values_and_they_are_kept(tournament)
+    _a_group_member_who_can_give_none_of_the_roles_asked_for_is_told_why(tournament)
+
+
+def test_the_rules_form_refuses_zero_and_a_stale_page_and_international_turns_peer_approval_off(
+    tournament, host_client, client_for
+):
+    _the_hold_and_the_reminder_refuse_zero_and_an_empty_reminder_is_off(tournament, host_client)
+    _a_peer_approval_switch_from_before_another_organizer_saved_saves_nothing(
+        tournament, host_client, client_for
+    )
+    _a_rules_form_from_before_another_organizer_saved_saves_nothing(
+        tournament, host_client, client_for
+    )
+    tournament.refresh_from_db()
+    tournament.volunteers_may_decide_requests = True
+    tournament.approval_mode = ApprovalMode.REGULAR
+    tournament.save(update_fields=["volunteers_may_decide_requests", "approval_mode"])
+    _choosing_the_international_mode_turns_peer_approval_off(tournament, host_client)

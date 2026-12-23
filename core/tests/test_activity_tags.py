@@ -294,30 +294,26 @@ def test_site_entries_get_no_tags(tournament):
 # --- Markers ----------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("key", ["involves", "category", "tag_v"])
-def test_markers_cannot_set_derived_tags(key):
+def test_markers_cannot_set_derived_tags_or_name_an_unknown_source_or_event():
     match = soccer_factories.MatchFactory()
-    with pytest.raises(AuditScopeError), audit_context(additional_data={key: {}}):
-        pass
-    with pytest.raises(AuditScopeError):
-        log_change(match, action=UPDATE, changes={}, extra={key: {}})
-
-
-@pytest.mark.parametrize("marker", [{"source": "carrier_pigeon"}, {"event": "imported"}])
-def test_unknown_sources_and_events_are_refused(marker):
-    match = soccer_factories.MatchFactory()
-    with pytest.raises(ValueError), audit_context(additional_data=marker):
-        pass
-    with pytest.raises(ValueError):
-        log_change(match, action=UPDATE, changes={}, extra=marker)
-    with pytest.raises(ValueError):  # around the audit layer, too
-        LogEntry.objects.create(
-            content_type_id=_latest(match).content_type_id,
-            object_pk=str(match.pk),
-            object_repr="x",
-            action=UPDATE,
-            additional_data={"tournament_id": match.stage.league.tournament_id, **marker},
-        )
+    for key in ("involves", "category", "tag_v"):
+        with pytest.raises(AuditScopeError), audit_context(additional_data={key: {}}):
+            pass
+        with pytest.raises(AuditScopeError):
+            log_change(match, action=UPDATE, changes={}, extra={key: {}})
+    for marker in ({"source": "carrier_pigeon"}, {"event": "imported"}):
+        with pytest.raises(ValueError), audit_context(additional_data=marker):
+            pass
+        with pytest.raises(ValueError):
+            log_change(match, action=UPDATE, changes={}, extra=marker)
+        with pytest.raises(ValueError):  # around the audit layer, too
+            LogEntry.objects.create(
+                content_type_id=_latest(match).content_type_id,
+                object_pk=str(match.pk),
+                object_repr="x",
+                action=UPDATE,
+                additional_data={"tournament_id": match.stage.league.tournament_id, **marker},
+            )
 
 
 def test_team_csv_import_is_tagged_as_an_import(host_client, league):
