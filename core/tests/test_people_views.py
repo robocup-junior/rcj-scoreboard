@@ -358,7 +358,7 @@ def test_the_import_refuses_an_email_move_by_whoever_cannot_give_the_roles(tourn
     from django.core.exceptions import ValidationError
     from django.test import RequestFactory
 
-    from core.views.people import PeopleImportConfirmView
+    from core.views.people_import import PeopleImportConfirmView
 
     boss = _organizer_role_holder(tournament, "boss@example.org", "rescue.committee")
     chair = UserFactory()
@@ -427,7 +427,7 @@ def test_the_import_never_creates_a_role_named_like_a_built_in(tournament, vocab
     league or not."""
     from django.core.exceptions import ValidationError
 
-    from core.views.people import PeopleImportConfirmView
+    from core.views.people_import import PeopleImportConfirmView
 
     keeper = permission_role(tournament, "soccer.inspector")
     keeper.name = "Score desk"
@@ -1017,16 +1017,16 @@ def test_import_rolls_back_everything_when_a_row_dies(host_client, tournament, m
         {"first_name": "Alan", "last_name": "Turing", "email": "alan@example.org"},
     )
 
-    from core.views import people as people_views
+    from core.views import people_import
 
-    original = people_views.PeopleImportConfirmView.apply_row
+    original = people_import.PeopleImportConfirmView.apply_row
 
     def explode(self, row):
         if row["data"]["email"] == "alan@example.org":
             raise Person.DoesNotExist
         return original(self, row)
 
-    monkeypatch.setattr(people_views.PeopleImportConfirmView, "apply_row", explode)
+    monkeypatch.setattr(people_import.PeopleImportConfirmView, "apply_row", explode)
     _confirm(host_client, tournament)
 
     assert Person.objects.count() == 0
