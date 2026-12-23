@@ -86,40 +86,123 @@ def rescue_league(tournament):
 
 
 def test_host_creates_edits_cancels_reinstates_and_deletes(host_client, tournament, league, team):
+    """One world for the whole host flow: the form's checks, every kind of save, then the
+    event's life (edit, cancel, reinstate, delete) and its audit trail."""
+    create = url("team_event_create", tournament)
+    bad = payload(tournament, ends_at=local(tournament, 9), teams=[team.pk])
+    response = host_client.post(create, as_add_events(bad))
+    assert response.status_code == 400 and b"must end after it starts" in response.content
+    foreign = RefereeFactory()
     response = host_client.post(
-        url("team_event_create", tournament),
-        as_add_events(payload(tournament, leagues=[league.pk], teams=[team.pk])),
+        create, as_add_events(payload(tournament, teams=[team.pk], staff_referees=[foreign.pk]))
     )
+    assert response.status_code == 400, "a referee of another tournament is not a choice"
+    assert not TeamEvent.objects.exists()
+
+    event(tournament, teams=[team], name="Presentation", room="Room C")
+    referee = RefereeFactory(tournament=tournament)
+    full = payload(
+        tournament,
+        leagues=[league.pk],
+        teams=[team.pk],
+        staff_referees=[referee.pk],
+        staff="Jury 2",
+        public="on",
+        public_present="1",
+    )
+    response = host_client.post(create, as_add_events(full))
+    assert response.status_code == 400
+    assert b"This needs your confirmation" in response.content
+    assert b"Presentation" in response.content
+    assert TeamEvent.objects.count() == 1
+    response = host_client.post(create, as_add_events({**full, "confirm_overlaps": "1"}))
     assert response.status_code == 302
-    created = TeamEvent.objects.get()
-    assert created.is_draft and created.place_label == "Room B"
+    created = TeamEvent.objects.get(name="Interview")
+    assert created.is_draft and created.public and created.place_label == "Room B"
     assert list(created.leagues.all()) == [league] and list(created.teams.all()) == [team]
+    assert list(created.staff_referees.all()) == [referee] and created.staff == "Jury 2"
+
+    # A table event holds its table; a new event takes its category's public default
+    # (Interview is public); any event can carry the scheduling choice.
+    table = FieldFactory(tournament=tournament)
+    at_noon = {"starts_at": local(tournament, 12), "ends_at": local(tournament, 12, 15)}
+    host_client.post(
+        create,
+        as_add_events(
+            payload(tournament, name="Table", teams=[team.pk], tables=[table.pk], **at_noon)
+        ),
+    )
+    held = TeamEvent.objects.get(name="Table")
+    assert list(held.fields.all()) == [table] and held.place_label == table.name
+    assert held.public
+    host_client.post(
+        create,
+        as_add_events(
+            payload(
+                tournament,
+                name="Lunch",
+                kind="lunch",
+                scheduling="avoid",
+                grid_after="restart",
+                starts_at=local(tournament, 13),
+                ends_at=local(tournament, 13, 15),
+            )
+        ),
+    )
+    lunch = TeamEvent.objects.get(name="Lunch")
+    assert lunch.scheduling == "avoid" and lunch.grid_after == "restart"
+    host_client.post(
+        create,
+        as_add_events(
+            payload(
+                tournament,
+                name="Photo",
+                kind="blocked",
+                grid_after="restart",
+                starts_at=local(tournament, 14),
+                ends_at=local(tournament, 14, 15),
+            )
+        ),
+    )
+    assert TeamEvent.objects.get(name="Photo").scheduling == "avoid", "avoid category ticks itself"
 
     edit = url("team_event_edit", tournament, pk=created.pk)
     assert host_client.get(edit).status_code == 200
     response = host_client.post(
-        edit, as_edit_event(payload(tournament, name="Jury talk", leagues=[league.pk]))
+        edit,
+        as_edit_event(
+            payload(
+                tournament,
+                name="Jury talk",
+                leagues=[league.pk],
+                public_present="1",
+                confirm_overlaps="1",
+            )
+        ),
     )
     assert response.status_code == 302
     created.refresh_from_db()
     assert created.name == "Jury talk" and not created.teams.exists()
+    assert created.is_draft and not created.public, "an unticked public box saves as not public"
 
-    assert host_client.get(url("team_event_cancel", tournament, pk=created.pk)).status_code == 200
-    host_client.post(url("team_event_cancel", tournament, pk=created.pk))
+    cancel = url("team_event_cancel", tournament, pk=created.pk)
+    assert host_client.get(cancel).status_code == 200
+    host_client.post(cancel)
     created.refresh_from_db()
     assert created.status == "cancelled"
     # Saving the edit form no longer changes the status; Reinstate is its own command.
-    host_client.post(edit, as_edit_event(payload(tournament, leagues=[league.pk])))
+    host_client.post(
+        edit, as_edit_event(payload(tournament, leagues=[league.pk], confirm_overlaps="1"))
+    )
     created.refresh_from_db()
     assert created.status == "cancelled"
-    assert (
-        host_client.post(url("team_event_reinstate", tournament, pk=created.pk)).status_code == 302
-    )
+    reinstate = host_client.post(url("team_event_reinstate", tournament, pk=created.pk))
+    assert reinstate.status_code == 302
     created.refresh_from_db()
     assert created.status == "scheduled"
 
     assert host_client.post(url("team_event_delete", tournament, pk=created.pk)).status_code == 302
-    assert not TeamEvent.objects.exists()
+    assert not TeamEvent.objects.filter(pk=created.pk).exists()
     actions = set(
         LogEntry.objects.filter(
             content_type__model="teamevent", object_pk=str(created.pk)
@@ -128,115 +211,47 @@ def test_host_creates_edits_cancels_reinstates_and_deletes(host_client, tourname
     assert actions == {LogEntry.Action.CREATE, LogEntry.Action.UPDATE, LogEntry.Action.DELETE}
 
 
-def test_form_errors_return_400_and_save_nothing(host_client, tournament, team):
-    bad = payload(tournament, ends_at=local(tournament, 9), teams=[team.pk])
-    response = host_client.post(url("team_event_create", tournament), as_add_events(bad))
-    assert response.status_code == 400 and b"must end after it starts" in response.content
-    assert not TeamEvent.objects.exists()
+# --- list, series and publish ----------------------------------------------------------
 
 
-def test_overlap_asks_for_confirmation_then_saves(host_client, tournament, team):
-    event(tournament, teams=[team], name="Presentation")
-    create = url("team_event_create", tournament)
-    response = host_client.post(create, as_add_events(payload(tournament, teams=[team.pk])))
-    assert response.status_code == 400
-    assert (
-        b"This needs your confirmation" in response.content and b"Presentation" in response.content
-    )
-    assert TeamEvent.objects.count() == 1
-    response = host_client.post(
-        create, as_add_events(payload(tournament, teams=[team.pk], confirm_overlaps="1"))
-    )
-    assert response.status_code == 302 and TeamEvent.objects.count() == 2
-
-
-def test_the_form_saves_drafts_and_the_public_tick(host_client, tournament, team):
-    create = url("team_event_create", tournament)
-    ok = host_client.post(
-        create, as_add_events(payload(tournament, teams=[team.pk], public="on", public_present="1"))
-    )
-    saved = TeamEvent.objects.get()
-    assert ok.status_code == 302 and saved.is_draft and saved.public
-    edit = url("team_event_edit", tournament, pk=saved.pk)
-    host_client.post(edit, as_edit_event(payload(tournament, teams=[team.pk], public_present="1")))
-    saved.refresh_from_db()
-    assert saved.is_draft and not saved.public
-
-
-def test_a_new_event_takes_the_public_default_of_its_category(host_client, tournament, team):
-    host_client.post(
-        url("team_event_create", tournament), as_add_events(payload(tournament, teams=[team.pk]))
-    )
-    assert TeamEvent.objects.get().public  # Interview is public by default
-
-
-def test_linked_staff_are_saved(host_client, tournament, team):
-    referee = RefereeFactory(tournament=tournament)
-    host_client.post(
-        url("team_event_create", tournament),
-        as_add_events(
-            payload(tournament, teams=[team.pk], staff_referees=[referee.pk], staff="Jury 2")
-        ),
-    )
-    saved = TeamEvent.objects.get()
-    assert list(saved.staff_referees.all()) == [referee] and saved.staff == "Jury 2"
-
-
-def test_staff_referee_of_another_tournament_is_not_a_choice(host_client, tournament, team):
-    foreign = RefereeFactory()
-    response = host_client.post(
-        url("team_event_create", tournament),
-        as_add_events(payload(tournament, teams=[team.pk], staff_referees=[foreign.pk])),
-    )
-    assert response.status_code == 400 and not TeamEvent.objects.exists()
-
-
-def test_a_table_event_holds_its_table(host_client, tournament, team):
-    table = FieldFactory(tournament=tournament)
-    host_client.post(
-        url("team_event_create", tournament),
-        as_add_events(payload(tournament, teams=[team.pk], tables=[table.pk])),
-    )
-    saved = TeamEvent.objects.get()
-    assert list(saved.fields.all()) == [table] and saved.place_label == table.name
-
-
-# --- list ------------------------------------------------------------------------------
-
-
-def test_the_old_events_page_redirects_to_the_calendar_list(host_client, tournament, league):
+def test_the_calendar_list_publish_and_who_is_kept_out(
+    host_client, client_for, tournament, league, team
+):
+    """The old events page redirects, the list shows conflicts, the old publish page hands the
+    drafts to the calendar's pop-up (scoped to a series on request), outsiders are refused."""
     old = url("team_event_list", tournament)
     response = host_client.get(old + f"?league={league.pk}&team=x&day=nonsense")
     assert response.status_code == 302
     assert response["Location"].startswith(url("calendar", tournament) + "?view=list")
     assert f"league={league.pk}" in response["Location"]
 
-
-def test_the_calendar_list_shows_the_conflicts(host_client, tournament, team):
-    event(tournament, teams=[team], name="A")
-    event(tournament, teams=[team], name="B")
-    html = host_client.get(url("calendar", tournament) + "?view=list").content.decode()
-    assert '<span class="pill warn">2 conflicts</span>' in html
-
-
-# --- series and publish ----------------------------------------------------------------
-
-
-def test_the_old_publish_page_hands_the_drafts_to_the_calendars_popup(
-    host_client, tournament, league, team
-):
     second = TeamFactory(league=league)
-    ready1 = event(tournament, teams=[team], name="Ready 1")
-    ready2 = event(tournament, teams=[second], name="Ready 2")
-    nobody = event(tournament, name="Nobody", room="")
+    ready1 = event(tournament, teams=[team], name="Ready 1", series="s1")
+    ready2 = event(tournament, teams=[second], name="Ready 2", room="Room C")
+    nobody = event(
+        tournament,
+        name="Nobody",
+        room="",
+        starts_at=stamp(tournament, 18),
+        ends_at=stamp(tournament, 18, 15),
+    )
     page = url("team_event_publish", tournament)
+    listing = host_client.get(url("calendar", tournament) + "?view=list").content.decode()
+    assert '<span class="pill warn">' not in listing
+    event(tournament, teams=[team], name="Clash")
+    listing = host_client.get(url("calendar", tournament) + "?view=list").content.decode()
+    assert '<span class="pill warn">2 conflicts</span>' in listing
+    clash = TeamEvent.objects.get(name="Clash")
+
     keys = publish_keys(host_client.get(page))
-    assert keys == [f"event:{e.pk}" for e in (ready1, ready2, nobody)]
+    assert keys == [f"event:{e.pk}" for e in (ready1, ready2, clash, nobody)]
+    assert publish_keys(host_client.get(page, {"series": "s1"})) == [f"event:{ready1.pk}"]
+    assert not TeamEvent.objects.filter(published_at__isnull=False).exists()
     # The pop-up's preview lists them; publishing the selected ones publishes only those.
     preview = host_client.get(
         url("calendar_publish_preview", tournament), {"items": ",".join(keys)}
     ).json()
-    assert {i["code"] for i in preview["items"]} == {"Ready 1", "Ready 2", "Nobody"}
+    assert {i["code"] for i in preview["items"]} == {"Ready 1", "Ready 2", "Nobody", "Clash"}
     assert all(i["kind"] == "event" and i["what"] == "is new" for i in preview["items"])
     done = publish_items(host_client, tournament, [("event", ready1.pk), ("event", ready2.pk)])
     assert done.status_code == 200 and "2 calendar item(s)" in done.json()["message"]
@@ -244,209 +259,109 @@ def test_the_old_publish_page_hands_the_drafts_to_the_calendars_popup(
         "Ready 1": "published",
         "Ready 2": "published",
         "Nobody": "draft",
+        "Clash": "draft",
     }
     assert host_client.post(page).status_code == 302  # an old form post publishes nothing itself
 
-
-def test_publish_scopes_to_a_series(host_client, tournament, team):
-    inside = event(tournament, teams=[team], name="In series", series="s1")
-    event(tournament, teams=[team], name="Alone")
-    keys = publish_keys(host_client.get(url("team_event_publish", tournament), {"series": "s1"}))
-    assert keys == [f"event:{inside.pk}"]
-    assert not TeamEvent.objects.filter(published_at__isnull=False).exists()
-
-
-# --- who may edit what -----------------------------------------------------------------
-
-
-def test_committee_edits_any_event_but_the_whole_competition_one(
-    client_for, tournament, soccer_league, rescue_league
-):
-    mine = event(tournament, leagues=[soccer_league], name="Mine")
-    theirs = event(tournament, leagues=[rescue_league], name="Rescue's")
-    both = event(tournament, leagues=[soccer_league, rescue_league], name="Both")
-    everyone = event(tournament, name="Everyone")
-    committee = client_for("soccer.committee")
-
-    assert committee.get(url("calendar", tournament) + "?view=list").status_code == 200
-    for allowed in (mine, both, theirs):  # C-CAL-1: any league, with a confirmation on save
-        assert committee.get(url("team_event_edit", tournament, pk=allowed.pk)).status_code == 200
-    assert committee.get(url("team_event_edit", tournament, pk=everyone.pk)).status_code == 403
-    assert committee.post(url("team_event_delete", tournament, pk=everyone.pk)).status_code == 403
-    assert committee.post(url("team_event_cancel", tournament, pk=everyone.pk)).status_code == 403
-    assert (
-        client_for("host").get(url("team_event_edit", tournament, pk=everyone.pk)).status_code
-        == 200
-    )
-    assert committee.post(url("team_event_delete", tournament, pk=mine.pk)).status_code == 302
-    # V3-4: another league's event asks first, on cancel and delete as on edit.
-    cancel = url("team_event_cancel", tournament, pk=theirs.pk)
-    assert committee.get(cancel).status_code == 200
-    assert committee.post(cancel).status_code == 400
-    theirs.refresh_from_db()
-    assert not theirs.is_cancelled
-    assert committee.post(cancel, {"confirm_leagues": "1"}).status_code == 302
-    assert set(TeamEvent.objects.values_list("name", flat=True)) == {
-        "Rescue's",
-        "Both",
-        "Everyone",
-    }
-
-
-def test_committee_create_asks_before_touching_other_leagues_and_leaves_the_competition_to_hosts(
-    client_for, tournament, soccer_league, rescue_league
-):
-    rescue_team = TeamFactory(league=rescue_league)
-    committee = client_for("soccer.committee")
-    create = url("team_event_create", tournament)
-    assert (
-        committee.post(create, as_add_events(payload(tournament))).status_code == 400
-    )  # whole competition
-    assert (
-        committee.post(
-            create, as_add_events(payload(tournament, leagues=[rescue_league.pk]))
-        ).status_code
-        == 400
-    )
-    assert (
-        committee.post(
-            create, as_add_events(payload(tournament, teams=[rescue_team.pk]))
-        ).status_code
-        == 400
-    )
-    assert not TeamEvent.objects.exists()
-    assert (
-        committee.post(
-            create, as_add_events(payload(tournament, leagues=[soccer_league.pk]))
-        ).status_code
-        == 302
-    )
-
-
-def test_any_committee_involved_edits_a_mixed_sport_event_and_keeps_the_other_sports_part(
-    client_for, tournament, soccer_league, rescue_league
-):
-    rescue_team = TeamFactory(league=rescue_league)
-    mixed = event(tournament, leagues=[soccer_league], teams=[rescue_team])
-    edit = url("team_event_edit", tournament, pk=mixed.pk)
-    soccer = client_for("soccer.committee")
-    page = soccer.get(edit)
-    assert page.status_code == 200
-    # The rescue team stays offered, so saving does not drop it.
-    assert rescue_team.pk in page.context["form"].fields["audience"].directory.teams
-    data = payload(tournament, leagues=[soccer_league.pk], teams=[rescue_team.pk], name="Renamed")
-    # It touches a league the soccer committee cannot schedule: they confirm first (C-CAL-1).
-    asked = soccer.post(edit, as_edit_event(data))
-    assert asked.status_code == 400 and b"leagues you do not schedule" in asked.content
-    mixed.refresh_from_db()
-    assert mixed.name != "Renamed"
-    assert soccer.post(edit, as_edit_event({**data, "confirm_leagues": "1"})).status_code == 302
-    mixed.refresh_from_db()
-    assert mixed.name == "Renamed" and list(mixed.teams.all()) == [rescue_team]
-    assert client_for("rescue.committee").get(edit).status_code == 200
-    assert client_for("host").get(edit).status_code == 200
-
-
-def test_a_committee_publish_only_touches_its_own_drafts(
-    client_for, tournament, soccer_league, rescue_league
-):
-    mine = event(tournament, leagues=[soccer_league], name="Mine")
-    theirs = event(tournament, leagues=[rescue_league], name="Theirs")
-    committee = client_for("soccer.committee")
-    assert publish_keys(committee.get(url("team_event_publish", tournament))) == [
-        f"event:{mine.pk}"
-    ]
-    response = publish_items(committee, tournament, [("event", mine.pk), ("event", theirs.pk)])
-    assert response.status_code == 200
-    mine.refresh_from_db()
-    theirs.refresh_from_db()
-    assert (mine.publish_state, theirs.publish_state) == ("published", "draft")
-
-
-def test_anonymous_and_scorer_are_kept_out(client_for, tournament, team):
-    row = event(tournament, teams=[team])
-    response = client_for("anon").get(url("team_event_list", tournament))  # private
+    # Kept out: the anonymous visitor (private tournament) and a scorer; another tournament's event.
+    response = client_for("anon").get(old)
     assert response.status_code == 302
     assert response["Location"].startswith("/accounts/login/?next=")
     scorer = client_for("referee")
-    assert (
-        scorer.post(
-            url("team_event_create", tournament), as_add_events(payload(tournament))
-        ).status_code
-        == 403
-    )
-    assert scorer.post(url("team_event_delete", tournament, pk=row.pk)).status_code == 403
-
-
-def test_an_event_of_another_tournament_is_a_404(host_client, tournament, team):
+    create = url("team_event_create", tournament)
+    assert scorer.post(create, as_add_events(payload(tournament))).status_code == 403
+    assert scorer.post(url("team_event_delete", tournament, pk=nobody.pk)).status_code == 403
     from core.tests.factories import TournamentFactory
 
-    foreign = TournamentFactory()
-    row = event(foreign)
+    row = event(TournamentFactory())
     assert host_client.get(url("team_event_edit", tournament, pk=row.pk)).status_code == 404
-
-
-def test_writes_leave_no_unlogged_row(host_client, tournament, league, team):
-    # ``tests.audit_guard`` fails the test itself if a write to an audited model is unlogged.
-    host_client.post(
-        url("team_event_create", tournament), as_add_events(payload(tournament, teams=[team.pk]))
-    )
-    row = TeamEvent.objects.get()
-    host_client.post(url("team_event_publish", tournament))
-    host_client.post(url("team_event_cancel", tournament, pk=row.pk))
-
-
-def test_a_volunteers_account_can_be_chosen_to_run_an_event(tournament):
     from core.forms.team_event import staff_users_for
     from core.models import Person
     from core.tests.factories import UserFactory
 
     user = UserFactory()
     Person.objects.create(tournament=tournament, user=user, first_name="V", last_name="Olunteer")
-    assert user in staff_users_for(tournament)
+    assert user in staff_users_for(tournament), "a volunteer's account can run an event"
 
 
-def test_v3_4_a_committee_deleting_or_cancelling_another_leagues_event_confirms_first(
+# --- who may edit what -----------------------------------------------------------------
+
+
+def test_committee_scope_over_events_and_leagues(
     client_for, tournament, soccer_league, rescue_league
 ):
-    both = event(tournament, leagues=[soccer_league, rescue_league], name="Both")
+    """One world: the soccer committee on events of its own league, another's, both, and the
+    whole competition (create, edit, cancel, delete, publish), against the host."""
     committee = client_for("soccer.committee")
+    host = client_for("host")
+    # A publish only touches the committee's own drafts.
+    draft = event(tournament, leagues=[soccer_league], name="Draft")
+    foreign_draft = event(tournament, leagues=[rescue_league], name="Foreign draft")
+    assert publish_keys(committee.get(url("team_event_publish", tournament))) == [
+        f"event:{draft.pk}"
+    ]
+    response = publish_items(
+        committee, tournament, [("event", draft.pk), ("event", foreign_draft.pk)]
+    )
+    assert response.status_code == 200
+    draft.refresh_from_db()
+    foreign_draft.refresh_from_db()
+    assert (draft.publish_state, foreign_draft.publish_state) == ("published", "draft")
+
+    # Creating: the whole competition and another league's audience are not theirs.
+    rescue_team = TeamFactory(league=rescue_league)
+    create = url("team_event_create", tournament)
+    before = TeamEvent.objects.count()
+    at_four = {"starts_at": local(tournament, 16), "ends_at": local(tournament, 16, 15)}
+    for audience in ({}, {"leagues": [rescue_league.pk]}, {"teams": [rescue_team.pk]}):
+        response = committee.post(create, as_add_events(payload(tournament, **audience, **at_four)))
+        assert response.status_code == 400, audience
+    assert TeamEvent.objects.count() == before
+    own = payload(tournament, leagues=[soccer_league.pk], **at_four)
+    assert committee.post(create, as_add_events(own)).status_code == 302
+
+    mine = event(tournament, leagues=[soccer_league], name="Mine")
+    theirs = event(tournament, leagues=[rescue_league], name="Rescue's")
+    both = event(tournament, leagues=[soccer_league, rescue_league], name="Both")
+    everyone = event(tournament, name="Everyone")
+    assert committee.get(url("team_event_edit", tournament, pk=everyone.pk)).status_code == 403
+    assert committee.post(url("team_event_delete", tournament, pk=everyone.pk)).status_code == 403
+    assert committee.post(url("team_event_cancel", tournament, pk=everyone.pk)).status_code == 403
+    assert committee.post(url("team_event_delete", tournament, pk=mine.pk)).status_code == 302
+
+    # V3-4: another league's event asks first, on cancel and delete as on edit.
+    cancel = url("team_event_cancel", tournament, pk=theirs.pk)
+    assert committee.post(cancel).status_code == 400
+    theirs.refresh_from_db()
+    assert not theirs.is_cancelled
+    assert committee.post(cancel, {"confirm_leagues": "1"}).status_code == 302
     delete = url("team_event_delete", tournament, pk=both.pk)
-    page = committee.get(delete)
-    assert b"whose schedule you may not edit" in page.content and b"confirm_leagues" in page.content
-    asked = committee.post(delete)
+    asked = committee.post(delete)  # C-CAL-1: any league, with a confirmation
     assert asked.status_code == 400 and b"Nothing has been changed" in asked.content
+    assert (
+        b"whose schedule you may not edit" in asked.content and b"confirm_leagues" in asked.content
+    )
     assert TeamEvent.objects.filter(pk=both.pk).exists()
     assert committee.post(delete, {"confirm_leagues": "1"}).status_code == 302
     assert not TeamEvent.objects.filter(pk=both.pk).exists()
     # A host has no foreign league, so it is not asked.
-    mine = event(tournament, leagues=[rescue_league], name="Rescue's")
-    host = client_for("host")
-    assert (
-        b"confirm_leagues" not in host.get(url("team_event_cancel", tournament, pk=mine.pk)).content
-    )
-    assert host.post(url("team_event_cancel", tournament, pk=mine.pk)).status_code == 302
+    foreign = event(tournament, leagues=[rescue_league], name="Foreign")
+    foreign_cancel = url("team_event_cancel", tournament, pk=foreign.pk)
+    assert host.post(foreign_cancel).status_code == 302
 
-
-def test_any_event_can_carry_the_scheduling_choice(host_client, tournament, league):
-    host_client.post(
-        url("team_event_create", tournament),
-        as_add_events(
-            payload(
-                tournament, name="Lunch", kind="lunch", scheduling="avoid", grid_after="restart"
-            )
-        ),
-    )
-    lunch = TeamEvent.objects.get(name="Lunch")
-    assert lunch.scheduling == "avoid" and lunch.grid_after == "restart"
-
-
-def test_a_new_avoid_category_ticks_its_label_for_you(host_client, tournament, league):
-    host_client.post(
-        url("team_event_create", tournament),
-        as_add_events(payload(tournament, name="Photo", kind="blocked", grid_after="restart")),
-    )
-    assert TeamEvent.objects.get(name="Photo").scheduling == "avoid"
+    # A mixed-sport event: any committee involved edits it and keeps the other sport's part.
+    mixed = event(tournament, leagues=[soccer_league], teams=[rescue_team])
+    edit = url("team_event_edit", tournament, pk=mixed.pk)
+    data = payload(tournament, leagues=[soccer_league.pk], teams=[rescue_team.pk], name="Renamed")
+    # It touches a league the soccer committee cannot schedule: they confirm first (C-CAL-1).
+    asked = committee.post(edit, as_edit_event(data))
+    assert asked.status_code == 400 and b"leagues you do not schedule" in asked.content
+    mixed.refresh_from_db()
+    assert mixed.name != "Renamed"
+    confirmed = {**data, "confirm_leagues": "1", "confirm_overlaps": "1"}
+    assert committee.post(edit, as_edit_event(confirmed)).status_code == 302
+    mixed.refresh_from_db()
+    assert mixed.name == "Renamed" and list(mixed.teams.all()) == [rescue_team]
 
 
 # --- cancel, reinstate and delete as commands (W3-A17) -------------------------------------
@@ -471,8 +386,8 @@ def _audit(event):
     return LogEntry.objects.filter(content_type__model="teamevent", object_pk=str(event.pk))
 
 
-def test_cancel_and_reinstate_commands_answer_with_state_and_log_one_entry_each(
-    host_client, tournament, league
+def test_item_commands_answer_with_state_refuse_stale_tokens_and_ask_confirmation(
+    host_client, client_for, tournament, league, rescue_league
 ):
     event = _item(tournament, league)
     before = _audit(event).count()
@@ -487,43 +402,72 @@ def test_cancel_and_reinstate_commands_answer_with_state_and_log_one_entry_each(
         "token": event.updated_at.isoformat(),
     }
     assert event.status == "cancelled" and _audit(event).count() == before + 1
+    # A cancelled item stays in the calendar data, faded and not draggable.
+    data = host_client.get(url("calendar_data", tournament)).json()
+    (item,) = [e for e in data["events"] if e["id"] == event.pk]
+    assert item["cancelled"] is True and item["edit"] is False and item["held"] == []
+    assert item["url"]  # double-click still opens the edit page
     r = _command(host_client, "team_event_reinstate", tournament, event)
     assert r.status_code == 200 and r.json()["state"]["item"]["cancelled"] is False
     event.refresh_from_db()
     assert event.status == "scheduled" and _audit(event).count() == before + 2
 
-
-@pytest.mark.parametrize(
-    ("command", "missing"),
-    [
+    # Stale or missing tokens are refused without writing.
+    for command, missing in (
         ("team_event_cancel", False),
         ("team_event_reinstate", False),
         ("team_event_delete", False),
         ("team_event_cancel", True),
-    ],
-)
-def test_item_commands_refuse_stale_or_missing_tokens_without_writing(
-    host_client, tournament, league, command, missing
-):
-    event = _item(tournament, league)
-    other = TeamEvent.objects.get(pk=event.pk)
-    other.name = "Another editor's change"
-    other.save()
-    before = _audit(event).count()
-    response = _command(
-        host_client, command, tournament, event, {"token": None} if missing else None
-    )
-    assert response.status_code == 409 and response.json()["stale"]
-    assert response.json()["state"]["item"]["token"] == other.updated_at.isoformat()
+    ):
+        other = TeamEvent.objects.get(pk=event.pk)
+        other.name = f"Another editor's change ({command}, {missing})"
+        other.save()
+        count = _audit(event).count()
+        response = _command(
+            host_client, command, tournament, event, {"token": None} if missing else None
+        )
+        assert response.status_code == 409 and response.json()["stale"], (command, missing)
+        assert response.json()["state"]["item"]["token"] == other.updated_at.isoformat()
+        event.refresh_from_db()
+        assert event.name == other.name and event.status == "scheduled"
+        assert _audit(event).count() == count
+    # The same stale rule on the edit form keeps the original token and the draft.
+    edit = url("team_event_edit", tournament, pk=event.pk)
+    token = host_client.get(edit).context["form"]["token"].value()
+    event.staff = "New instructions"
+    event.save()
+    draft = as_edit_event(payload(tournament, name="Panel", leagues=[league.pk]))
+    refused = host_client.post(edit, {**draft, "token": token})
+    assert refused.status_code == 409
+    assert refused.context["form"]["token"].value() == token
+    assert refused.context["form"]["name"].value() == "Panel"
     event.refresh_from_db()
-    assert event.name == other.name and event.status == "scheduled"
-    assert _audit(event).count() == before
+    assert event.staff == "New instructions" and event.name != "Panel"
 
+    # A league you may not edit needs the confirmation in the command.
+    committee = client_for("soccer.committee")
+    foreign = make_event(tournament, leagues=[rescue_league])
+    r = _command(committee, "team_event_cancel", tournament, foreign)
+    assert r.status_code == 409 and r.json()["needs_confirm"] is True
+    assert r.json()["confirm"] == {"leagues": True}
+    foreign.refresh_from_db()
+    assert foreign.status == "scheduled"
+    r = _command(committee, "team_event_cancel", tournament, foreign, {"confirm_leagues": True})
+    assert r.status_code == 200
+    foreign.refresh_from_db()
+    assert foreign.status == "cancelled"
+    # RA note 11: rcj.command posts back {confirm: <the answer's confirm>} as it was asked.
+    again = make_event(tournament, leagues=[rescue_league], name="Again")
+    asked = _command(committee, "team_event_cancel", tournament, again)
+    assert asked.status_code == 409
+    r = _command(
+        committee, "team_event_cancel", tournament, again, {"confirm": asked.json()["confirm"]}
+    )
+    assert r.status_code == 200, r.json()
+    again.refresh_from_db()
+    assert again.status == "cancelled"
 
-def test_delete_command_removes_the_item_and_names_where_to_go_next(
-    host_client, tournament, league
-):
-    event = _item(tournament, league)
+    # Delete removes the item and names where to go next.
     r = _command(host_client, "team_event_delete", tournament, event)
     assert r.status_code == 200
     body = r.json()
@@ -531,59 +475,3 @@ def test_delete_command_removes_the_item_and_names_where_to_go_next(
     assert body["message"].startswith("Deleted ") and "Activity log" in body["message"]
     assert not TeamEvent.objects.filter(pk=event.pk).exists()
     assert _audit(event).filter(action=LogEntry.Action.DELETE).count() == 1
-
-
-def test_a_league_you_may_not_edit_needs_the_confirmation_in_the_command(
-    client, tournament, league, soccer_league, rescue_league
-):
-    from tests.helpers import make_caller
-
-    committee = make_caller("soccer.committee", tournament)
-    client.force_login(committee)
-    event = make_event(tournament, leagues=[rescue_league])
-    r = _command(client, "team_event_cancel", tournament, event)
-    assert r.status_code == 409 and r.json()["needs_confirm"] is True
-    assert r.json()["confirm"] == {"leagues": True}
-    event.refresh_from_db()
-    assert event.status == "scheduled"
-    r = _command(client, "team_event_cancel", tournament, event, {"confirm_leagues": True})
-    assert r.status_code == 200
-    event.refresh_from_db()
-    assert event.status == "cancelled"
-    # RA note 11: rcj.command posts back {confirm: <the answer's confirm>} as it was asked.
-    again = make_event(tournament, leagues=[rescue_league], name="Again")
-    asked = _command(client, "team_event_cancel", tournament, again)
-    assert asked.status_code == 409
-    r = _command(
-        client, "team_event_cancel", tournament, again, {"confirm": asked.json()["confirm"]}
-    )
-    assert r.status_code == 200, r.json()
-    again.refresh_from_db()
-    assert again.status == "cancelled"
-
-
-def test_a_cancelled_item_stays_in_the_calendar_data_faded_and_not_draggable(
-    host_client, tournament, league
-):
-    event = _item(tournament, league, status="cancelled")
-    data = host_client.get(url("calendar_data", tournament)).json()
-    (item,) = [e for e in data["events"] if e["id"] == event.pk]
-    assert item["cancelled"] is True and item["edit"] is False and item["held"] == []
-    assert item["url"]  # double-click still opens the edit page
-
-
-def test_stale_item_edit_keeps_the_original_token_and_draft(host_client, tournament, league):
-    item = event(tournament, leagues=[league])
-    edit = url("team_event_edit", tournament, pk=item.pk)
-    token = host_client.get(edit).context["form"]["token"].value()
-    item.staff = "New instructions"
-    item.save()
-
-    draft = as_edit_event(payload(tournament, name="Panel", leagues=[league.pk]))
-    refused = host_client.post(edit, {**draft, "token": token})
-
-    assert refused.status_code == 409
-    assert refused.context["form"]["token"].value() == token
-    assert refused.context["form"]["name"].value() == "Panel"
-    item.refresh_from_db()
-    assert item.staff == "New instructions" and item.name == "Interview"

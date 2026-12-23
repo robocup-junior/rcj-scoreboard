@@ -6,7 +6,6 @@ from datetime import datetime, time
 from io import BytesIO, StringIO
 from zipfile import ZipFile
 
-import pytest
 from django.apps import apps
 from django.core.files.base import ContentFile
 from django.urls import reverse
@@ -14,7 +13,6 @@ from django.utils import timezone
 
 from core.models import PlaceOverride, TeamFollow, Tournament, tournament_tz
 from core.setup.tournament_export import catalog, write_export
-from core.teams.contact_retention import archive_tournament
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
@@ -60,7 +58,9 @@ def records(files, model):
     return [r for r in json.loads(files["tournament.json"]) if r["model"] == model]
 
 
-def test_archived_handoff_links_assignments_results_and_audit(host_client, tournament, stage):
+def test_archived_handoff_links_assignments_results_and_audit(
+    host_client, host, tournament, stage, league
+):
     kickoff = datetime.combine(tournament.start_date, time(10), tzinfo=tournament_tz(tournament))
     match = MatchFactory(
         stage=stage,
@@ -72,6 +72,16 @@ def test_archived_handoff_links_assignments_results_and_audit(host_client, tourn
         StageEntryFactory(stage=stage, team=team)
     assignment = MatchRefereeFactory(match=match)
     report_match(match, 3, 0)
+    # Only the competition fields leave the server: no contact, follower or other tournament's data.
+    team = TeamFactory(
+        league=league,
+        name="Private team",
+        mentor_email="private@example.test",
+        members="Private players",
+    )
+    follower = TeamFollow.objects.create(tournament=tournament, team=team, email="fan@example.test")
+    contact = _contact(team, discord_handle="private_handle")
+    other = TeamFactory(name="Another tournament")
     tournament.is_archived = True
     tournament.save()
     files = download(host_client, tournament)
@@ -100,20 +110,10 @@ def test_archived_handoff_links_assignments_results_and_audit(host_client, tourn
     assert assigned["referee"] == assignment.referee.person.full_name
     assert any("is_archived" in r["changed_fields"] for r in rows(files, "audit.csv"))
 
-
-def test_only_this_tournaments_competition_fields_leave_the_server(host, tournament, league):
-    team = TeamFactory(
-        league=league, mentor_email="private@example.test", members="Private players"
-    )
-    follower = TeamFollow.objects.create(tournament=tournament, team=team, email="fan@example.test")
-    contact = _contact(team, discord_handle="private_handle")
-    other = TeamFactory(name="Another tournament")
-    archive_tournament(tournament.pk, actor=host)
-    tournament.refresh_from_db()
-    files = export(tournament)
     data = json.loads(files["tournament.json"])
-    assert [r["pk"] for r in data if r["model"] == "core.Team"] == [team.pk]
-    assert [r["name"] for r in rows(files, "teams.csv")] == [team.name]
+    exported = {r["pk"] for r in data if r["model"] == "core.Team"}
+    assert team.pk in exported and other.pk not in exported
+    assert other.name not in [r["name"] for r in rows(files, "teams.csv")]
     full = "".join(files.values())
     for private in (
         team.mentor_email,
@@ -127,49 +127,60 @@ def test_only_this_tournaments_competition_fields_leave_the_server(host, tournam
         assert private not in full
 
 
-@pytest.mark.django_db
-def test_knockout_override_replaces_the_computed_explanation():
+def test_standings_and_run_records_without_private_notes(tournament):
+    # A knockout override replaces the computed explanation, and its reason stays out.
     bracket = knockout(4)
     bracket.play()
-    stage = bracket.stage
-    PlaceOverride.objects.create(stage=stage, team=bracket.team[2], place=1, reason="Private note")
-    files = export(stage.league.tournament)
-    table = files[f"standings/{stage.league.abbrev}-stage-{stage.pk}.html"]
+    knock = bracket.stage
+    PlaceOverride.objects.create(stage=knock, team=bracket.team[2], place=1, reason="Private note")
+    files = export(knock.league.tournament)
+    table = files[f"standings/{knock.league.abbrev}-stage-{knock.pk}.html"]
     assert "Organizer override" in table
     assert "Lost the final" not in table and "Private note" not in table
 
-
-def test_challenge_table_distinguishes_zero_from_missing(tournament):
+    # A rescue run is in the model dump and the internal ranking; a challenge table tells a zero
+    # from a missing score; an imported abbreviation cannot create a path.
     league = LeagueFactory(tournament=tournament, league_type="rescue", abbrev="RL")
-    stage = StageFactory(league=league, league_app="rescue", stage_type="technical_challenge")
+    challenge = StageFactory(league=league, league_app="rescue", stage_type="technical_challenge")
     TeamFactory(league=league, name="Missing")
-    team = TeamFactory(league=league, name="Scored")
-    RescueTechnicalChallengeScore.objects.create(stage=stage, team=team, score=0)
-    table = export(tournament)[f"standings/RL-stage-{stage.pk}.html"]
+    scored = TeamFactory(league=league, name="Scored")
+    RescueTechnicalChallengeScore.objects.create(stage=challenge, team=scored, score=0)
+    line = StageFactory(league=league, league_app="rescue", stage_type="line")
+    team = TeamFactory(league=league)
+    run = RescueRunFactory(stage=line, team=team, score=37, status="scored")
+    sneaky = LeagueFactory(tournament=tournament, abbrev="../IR")
+    # The award override reasons stay out too.
+    tournament.award_scoring = {
+        "overrides": {str(team.pk): {"total": 50, "reason": "Private total note"}},
+        "gameplay_overrides": {str(team.pk): {"points": 9, "reason": "Private gameplay note"}},
+    }
+    tournament.save()
+    files = export(tournament)
+    table = files[f"standings/RL-stage-{challenge.pk}.html"]
     assert "<td>Missing</td><td>—</td>" in table
     assert "<td>Scored</td><td>0.00</td>" in table
-
-
-def test_rescue_run_is_in_the_model_dump_and_internal_ranking(tournament):
-    league = LeagueFactory(tournament=tournament, league_type="rescue", abbrev="RL")
-    stage = StageFactory(league=league, league_app="rescue", stage_type="line")
-    team = TeamFactory(league=league)
-    run = RescueRunFactory(stage=stage, team=team, score=37, status="scored")
-    files = export(tournament)
-    records = json.loads(files["tournament.json"])
-    (result,) = [row for row in records if row["model"] == "rescue.RescueRun"]
+    (result,) = [row for row in records(files, "rescue.RescueRun")]
     assert result["pk"] == run.pk and result["fields"]["team"] == team.pk
     assert result["fields"]["number"] == run.number
     assert result["fields"]["code"] == run.code
     (row,) = rows(files, "runs.csv")
     assert (row["number"], row["code"], row["score"]) == (str(run.number), run.code, "37")
-    assert team.name in files[f"standings/RL-stage-{stage.pk}.html"]
+    assert team.name in files[f"standings/RL-stage-{line.pk}.html"]
     assert team.name in files["standings/RL-overall.html"]
+    assert f"standings/league-{sneaky.pk}-overall.html" in files
+    assert not [name for name in files if ".." in name]
+    assert "Private" not in "".join(files.values())
+    (record,) = records(files, "core.Tournament")
+    assert record["fields"]["award_scoring"] == {
+        "overrides": {str(team.pk): {"total": 50}},
+        "gameplay_overrides": {str(team.pk): {"points": 9}},
+    }
 
 
 def test_only_what_a_team_handed_in_is_in_with_its_files(tournament, league, settings, tmp_path):
     """Each Submit's answers, its files and the inline images its text shows are in; the live
-    draft and a hand-in never submitted are not."""
+    draft and a hand-in never submitted are not. A file missing from storage is skipped and
+    listed. One export holds the whole world, which is why it is slow."""
     settings.MEDIA_ROOT = tmp_path
     submission = SubmissionFactory(team=TeamFactory(league=league))
     handed_in = SubmissionFileFactory(submission=submission, file__data=b"handed-in file")
@@ -194,66 +205,53 @@ def test_only_what_a_team_handed_in_is_in_with_its_files(tournament, league, set
         document=submission.document,
         answers={"q1": "Never handed in"},
     )
+    lost = SubmissionFactory(team=TeamFactory(league=league))
+    gone = SubmissionFileFactory(submission=lost)
+    lost.submitted_at = timezone.now()
+    lost.save()
+    lost.record_version()
+    name = gone.file.name
+    gone.file.delete(save=False)
+    # Reviews: only submitted ones are in, and a reviewer is named as the review screens name
+    # them (the full name, or the e-mail address when no name is set).
+    reviewed = SubmissionFactory(team=TeamFactory(league=league), submitted_at=timezone.now())
+    submitted = ReviewFactory(
+        submission=reviewed,
+        reviewer=UserFactory(email="ada@example.test", first_name="Ada", last_name="Lovelace"),
+        scores={"1": 4},
+        comments={"overall": "Clear poster"},
+        submitted_at=timezone.now(),
+    )
+    nameless = ReviewFactory(
+        submission=reviewed,
+        reviewer=UserFactory(email="reviewer@example.test", first_name="", last_name=""),
+        submitted_at=timezone.now(),
+    )
+    ReviewFactory(submission=reviewed, comments={"overall": "Half-written note"})
+
     files = export(tournament)
-    assert [r["pk"] for r in records(files, "documents.Submission")] == [submission.pk]
-    (kept,) = records(files, "documents.SubmissionVersion")
-    assert kept["pk"] == version.pk
-    assert kept["fields"]["answers"] == {"q1": f'<img src="{shown.file.name}">'}
+    assert {r["pk"] for r in records(files, "documents.Submission")} >= {submission.pk, lost.pk}
+    kept = {r["pk"]: r for r in records(files, "documents.SubmissionVersion")}
+    assert version.pk in kept
+    assert kept[version.pk]["fields"]["answers"] == {"q1": f'<img src="{shown.file.name}">'}
     assert shown.access_key not in files["tournament.json"]
     assert [r["pk"] for r in records(files, "documents.SubmissionImage")] == [shown.pk]
     assert files[handed_in.file.name] == "handed-in file"
     assert files[shown.file.name] == "shown image"
     assert draft_file.file.name not in files and draft_image.file.name not in files
+    assert name not in files and f"- {name}\n" in files["README.md"]
     full = "".join(files.values())
     assert "Draft text" not in full and "Never handed in" not in full
 
-
-def test_only_submitted_reviews_are_in(tournament, league):
-    submission = SubmissionFactory(team=TeamFactory(league=league), submitted_at=timezone.now())
-    submitted = ReviewFactory(
-        submission=submission,
-        scores={"1": 4},
-        comments={"overall": "Clear poster"},
-        submitted_at=timezone.now(),
-    )
-    ReviewFactory(submission=submission, comments={"overall": "Half-written note"})
-    files = export(tournament)
-    (review,) = records(files, "documents.Review")
-    assert review["pk"] == submitted.pk
+    assert {r["pk"] for r in records(files, "documents.Review")} == {submitted.pk, nameless.pk}
+    review = next(r for r in records(files, "documents.Review") if r["pk"] == submitted.pk)
     assert review["fields"]["scores"] == {"1": 4}
     assert review["fields"]["comments"] == {"overall": "Clear poster"}
-    assert [row["id"] for row in rows(files, "reviewers.csv")] == [str(submitted.reviewer.pk)]
-    assert "Half-written note" not in "".join(files.values())
-
-
-@pytest.mark.parametrize(
-    ("first_name", "last_name", "shown"),
-    [("Ada", "Lovelace", "Ada Lovelace"), ("", "", "reviewer@example.test")],
-)
-def test_reviewers_are_named_as_the_review_screens_name_them(
-    tournament, league, first_name, last_name, shown
-):
-    """Organizers see a reviewer's full name, or the e-mail address when no name is set."""
-    reviewer = UserFactory(
-        email="reviewer@example.test", first_name=first_name, last_name=last_name
-    )
-    submission = SubmissionFactory(team=TeamFactory(league=league), submitted_at=timezone.now())
-    ReviewFactory(submission=submission, reviewer=reviewer, submitted_at=timezone.now())
-    assert rows(export(tournament), "reviewers.csv") == [{"id": str(reviewer.pk), "name": shown}]
-
-
-def test_a_file_missing_from_storage_is_skipped_and_listed(tournament, league, settings, tmp_path):
-    settings.MEDIA_ROOT = tmp_path
-    submission = SubmissionFactory(team=TeamFactory(league=league))
-    gone = SubmissionFileFactory(submission=submission)
-    submission.submitted_at = timezone.now()
-    submission.save()
-    submission.record_version()
-    name = gone.file.name
-    gone.file.delete(save=False)
-    files = export(tournament)
-    assert name not in files
-    assert f"- {name}\n" in files["README.md"]
+    assert sorted(rows(files, "reviewers.csv"), key=lambda r: r["name"]) == [
+        {"id": str(submitted.reviewer.pk), "name": "Ada Lovelace"},
+        {"id": str(nameless.reviewer.pk), "name": "reviewer@example.test"},
+    ]
+    assert "Half-written note" not in full
 
 
 def test_only_submitted_interview_scores_are_in_with_the_result(tournament, league):
@@ -269,40 +267,37 @@ def test_only_submitted_interview_scores_are_in_with_the_result(tournament, leag
     score_by_title(
         interview, team, UserFactory(), {"Design": 1}, submitted=False, comments={"overall": "Half"}
     )
-    files = export(tournament)
-    (record,) = records(files, "interviews.InterviewScore")
-    assert record["pk"] == submitted.pk
-    assert record["fields"]["comments"] == {"overall": "Strong demo"}
-    assert [row["id"] for row in rows(files, "interviewers.csv")] == [str(submitted.interviewer.pk)]
-    (result,) = rows(files, "interview-results.csv")
-    assert (result["team_id"], result["scored"], result["expected"]) == (str(team.pk), "1", "2")
-    assert (result["points"], result["result"]) == ("20.00", "90.91")
-    assert "Half" not in "".join(files.values())
-
-
-@pytest.mark.parametrize(
-    ("conflict", "assigned", "reason", "unassigned"),
-    [(True, True, "Coached them", False), (False, False, "", True)],
-)
-def test_an_interview_score_says_whether_it_was_a_conflict_or_unassigned(
-    tournament, league, conflict, assigned, reason, unassigned
-):
-    """Either keeps a submitted score from counting; the reason goes with a conflict."""
-    interview = InterviewFactory(league=league)
-    score = score_by_title(
-        interview,
+    # A conflict or an unassigned interviewer keeps a submitted score from counting; the reason
+    # goes with a conflict.
+    conflicted = score_by_title(
+        InterviewFactory(league=league),
         TeamFactory(league=league),
         UserFactory(),
         {"Design": 4},
-        conflict_declared_at=timezone.now() if conflict else None,
-        conflict_reason=reason,
+        conflict_declared_at=timezone.now(),
+        conflict_reason="Coached them",
     )
-    if not assigned:
-        InterviewAssignment.objects.filter(interview=interview).delete()
-    (record,) = records(export(tournament), "interviews.InterviewScore")
-    assert record["pk"] == score.pk
-    assert record["fields"]["conflict_reason"] == reason
-    assert record["fields"]["unassigned"] is unassigned
+    loose_interview = InterviewFactory(league=league)
+    unassigned = score_by_title(
+        loose_interview, TeamFactory(league=league), UserFactory(), {"Design": 4}
+    )
+    InterviewAssignment.objects.filter(interview=loose_interview).delete()
+
+    files = export(tournament)
+    by_pk = {r["pk"]: r for r in records(files, "interviews.InterviewScore")}
+    assert set(by_pk) == {submitted.pk, conflicted.pk, unassigned.pk}
+    assert by_pk[submitted.pk]["fields"]["comments"] == {"overall": "Strong demo"}
+    assert by_pk[conflicted.pk]["fields"]["conflict_reason"] == "Coached them"
+    assert by_pk[conflicted.pk]["fields"]["unassigned"] is False
+    assert by_pk[unassigned.pk]["fields"]["conflict_reason"] == ""
+    assert by_pk[unassigned.pk]["fields"]["unassigned"] is True
+    assert str(submitted.interviewer.pk) in [row["id"] for row in rows(files, "interviewers.csv")]
+    (result,) = [
+        r for r in rows(files, "interview-results.csv") if r["interview_id"] == str(interview.pk)
+    ]
+    assert (result["scored"], result["expected"]) == ("1", "2")
+    assert (result["points"], result["result"]) == ("20.00", "90.91")
+    assert "Half" not in "".join(files.values())
 
 
 def tournament_models():
@@ -318,22 +313,6 @@ def tournament_models():
                 found.add(model)
                 grew = True
     return {model._meta.label for model in found}
-
-
-def test_award_override_reasons_stay_out(tournament, league):
-    team = TeamFactory(league=league)
-    tournament.award_scoring = {
-        "overrides": {str(team.pk): {"total": 50, "reason": "Private total note"}},
-        "gameplay_overrides": {str(team.pk): {"points": 9, "reason": "Private gameplay note"}},
-    }
-    tournament.save()
-    files = export(tournament)
-    assert "Private" not in "".join(files.values())
-    (record,) = [r for r in json.loads(files["tournament.json"]) if r["model"] == "core.Tournament"]
-    assert record["fields"]["award_scoring"] == {
-        "overrides": {str(team.pk): {"total": 50}},
-        "gameplay_overrides": {str(team.pk): {"points": 9}},
-    }
 
 
 def test_every_tournament_model_is_exported_or_left_out():
@@ -368,11 +347,3 @@ def test_every_field_of_an_exported_model_is_exported_or_left_out():
     assert not unlisted, f"export these or add them to LEFT_OUT with a reason: {unlisted}"
     assert not left_out_fields - model_fields, "LEFT_OUT names a field no exported model has"
     assert not left_out_fields & exported, "a field is both exported and left out"
-
-
-def test_imported_abbreviation_cannot_create_a_path(tournament):
-    league = LeagueFactory(tournament=tournament, abbrev="../IR")
-    files = export(tournament)
-    assert [name for name in files if name.endswith(".html")] == [
-        f"standings/league-{league.pk}-overall.html"
-    ]

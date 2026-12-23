@@ -16,114 +16,39 @@ from tests.helpers import publish_keys
 pytestmark = pytest.mark.django_db
 
 
-def test_states_draft_published_changed(tournament, team):
-    row = make(tournament, team, kind="briefing")
+def test_an_events_publish_life_from_draft_to_changed_and_back(
+    host_client, tournament, team, league
+):
+    row = make(tournament, team, kind="interview", name="Old name", public=True)
+    # A draft is seen by nobody outside the organizers.
     assert row.publish_state == publish_state.DRAFT and row.published_snapshot is None
+    assert events_for_team(team, public=False) == [] and public_events(tournament) == []
     publish_events(tournament, [row])
     row.refresh_from_db()
     assert row.publish_state == publish_state.PUBLISHED
     assert row.published_snapshot["tables"] == sorted(row.field_ids)
+    assert row.published_at <= timezone.now()
+
+    # A moved published event is told only at publish.
+    before = {i.fp["start"] for i in team_event_items(tournament)}
     row.starts_at = at(tournament, 11)
     row.ends_at = at(tournament, 11, 30)
     row.save()
     assert row.publish_state == publish_state.CHANGED
     assert publish_state.differences(row) == ["start", "end"]
-    publish_events(tournament, [row])
-    row.refresh_from_db()
-    assert row.publish_state == publish_state.PUBLISHED
-
-
-def test_a_moved_published_briefing_is_told_only_at_publish(tournament, team):
-    row = make(tournament, team, kind="interview")
-    publish_events(tournament, [row])
-    row.refresh_from_db()
-    before = {i.fp["start"] for i in team_event_items(tournament)}
-    row.starts_at, row.ends_at = at(tournament, 12), at(tournament, 12, 30)
-    row.save()
     assert {i.fp["start"] for i in team_event_items(tournament)} == before
-    publish_events(tournament, [row])
-    assert {i.fp["start"] for i in team_event_items(tournament)} != before
-
-
-def test_teams_see_the_published_values_until_the_next_publish(tournament, team):
-    row = make(tournament, team, kind="interview", name="Old name")
-    publish_events(tournament, [row])
-    row.refresh_from_db()
+    # Teams see the published values until the next publish.
     row.name = "New name"
     row.save()
     assert [e.name for e in events_for_team(team, public=False)] == ["Old name"]
     publish_events(tournament, [row])
+    row.refresh_from_db()
+    assert row.publish_state == publish_state.PUBLISHED
     assert [e.name for e in events_for_team(team, public=False)] == ["New name"]
+    assert {i.fp["start"] for i in team_event_items(tournament)} != before
 
-
-def test_a_draft_is_seen_by_nobody_outside_the_organizers(tournament, team):
-    make(tournament, team, kind="interview", public=True)
-    assert events_for_team(team, public=False) == [] and public_events(tournament) == []
-
-
-def test_public_lunch_is_public_and_a_briefing_is_not(tournament, team):
-    lunch = make(tournament, team, kind="interview", name="Jury talk")  # category default: public
-    briefing = make(tournament, team, kind="briefing", name="Referees")
-    assert lunch.public and not briefing.public
-    publish_events(tournament, [lunch, briefing])
-    assert [e.name for e in public_events(tournament)] == ["Jury talk"]
-    assert {e.name for e in events_for_team(team, public=False, include_venue=True)} == {
-        "Jury talk",
-        "Referees",
-    }
-    assert [e.name for e in events_for_team(team, public=True)] == ["Jury talk"]
-
-
-def test_unpublish_takes_it_back_to_draft(tournament, team):
-    row = make(tournament, team, kind="interview")
-    publish_events(tournament, [row])
-    publish_events(tournament, [row], "unpublish")
-    row.refresh_from_db()
-    assert row.is_draft and row.published_snapshot is None
-
-
-def test_adding_a_team_tells_that_team_only_at_publish(tournament, team, league):
-    row = make(tournament, team, kind="interview")
-    publish_events(tournament, [row])
-    row.refresh_from_db()
-    other = TeamFactory(league=LeagueFactory(tournament=tournament), name="Beta")
-    row.teams.add(other)
-    assert {i.scope for i in team_event_items(tournament)} == {("team", team.pk)}
-    publish_events(tournament, [row])
-    assert {i.scope for i in team_event_items(tournament)} == {
-        ("team", team.pk),
-        ("team", other.pk),
-    }
-
-
-def test_the_calendar_marks_the_state_and_the_publish_page_lists_changes(
-    host_client, tournament, team
-):
-    row = make(tournament, team, kind="interview")
-    publish_events(tournament, [row])
-    row.refresh_from_db()
-    row.name = "Renamed"
-    row.save()
-    data = host_client.get(
-        reverse("tournament:calendar_data", kwargs={"slug": tournament.slug})
-    ).json()
-    assert next(e for e in data["events"] if e["id"] == row.pk)["pub"] == "changed"
-    response = host_client.get(
-        reverse("tournament:team_event_publish", kwargs={"slug": tournament.slug})
-    )
-    assert publish_keys(response) == [f"event:{row.pk}"]
-    preview = host_client.get(
-        reverse("tournament:calendar_publish_preview", kwargs={"slug": tournament.slug}),
-        {"items": f"event:{row.pk}"},
-    ).json()
-    assert preview["items"][0]["what"].startswith("changed: renamed")
-
-
-def test_save_through_the_service_keeps_published_state(tournament, team):
-    row = make(tournament, team, kind="interview")
-    publish_events(tournament, [row])
-    row.refresh_from_db()
-    assert row.published_at <= timezone.now()
+    # Saving through the service keeps the published state; the calendar marks it and the publish
+    # page lists the change.
     data = {
         "name": "Moved",
         "starts_at": at(tournament, 13),
@@ -134,3 +59,47 @@ def test_save_through_the_service_keeps_published_state(tournament, team):
     save_team_event(tournament, data, event=row, confirm=True)
     row.refresh_from_db()
     assert row.publish_state == publish_state.CHANGED
+    calendar = host_client.get(
+        reverse("tournament:calendar_data", kwargs={"slug": tournament.slug})
+    ).json()
+    assert next(e for e in calendar["events"] if e["id"] == row.pk)["pub"] == "changed"
+    page = host_client.get(
+        reverse("tournament:team_event_publish", kwargs={"slug": tournament.slug})
+    )
+    assert publish_keys(page) == [f"event:{row.pk}"]
+    preview = host_client.get(
+        reverse("tournament:calendar_publish_preview", kwargs={"slug": tournament.slug}),
+        {"items": f"event:{row.pk}"},
+    ).json()
+    what = preview["items"][0]["what"]
+    assert what.startswith("changed:") and "renamed" in what
+    publish_events(tournament, [row])
+    row.refresh_from_db()
+
+    # Adding a team tells that team only at publish.
+    other = TeamFactory(league=LeagueFactory(tournament=tournament), name="Beta")
+    row.teams.add(other)
+    assert {i.scope for i in team_event_items(tournament)} == {("team", team.pk)}
+    publish_events(tournament, [row])
+    assert {i.scope for i in team_event_items(tournament)} == {
+        ("team", team.pk),
+        ("team", other.pk),
+    }
+
+    # Unpublish takes it back to draft.
+    publish_events(tournament, [row], "unpublish")
+    row.refresh_from_db()
+    assert row.is_draft and row.published_snapshot is None
+
+
+def test_the_category_default_makes_an_interview_public_and_a_briefing_not(tournament, team):
+    interview = make(tournament, team, kind="interview", name="Jury talk")
+    briefing = make(tournament, team, kind="briefing", name="Referees")
+    assert interview.public and not briefing.public
+    publish_events(tournament, [interview, briefing])
+    assert [e.name for e in public_events(tournament)] == ["Jury talk"]
+    assert {e.name for e in events_for_team(team, public=False, include_venue=True)} == {
+        "Jury talk",
+        "Referees",
+    }
+    assert [e.name for e in events_for_team(team, public=True)] == ["Jury talk"]

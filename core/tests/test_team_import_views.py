@@ -13,7 +13,6 @@ from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
 from core.tests.team_import_views_helpers import (
     _confirm,
     _contacts_body,
-    _csv,
     _messaging_row,
     _reupload,
     _seed_consented_pat,
@@ -39,56 +38,76 @@ def _contacts(team):
     return set(team.contacts.values_list("kind", "name", "email"))
 
 
-def test_example_page_shows_text_and_copy_button(client_for, league):
-    html = client_for("host").get(_url("team_import_example", league)).content
-    assert b"data-copy-target" in html
-    assert b"name,organizations,contact_kind" in html
+NARROW = tuple(
+    c
+    for c in COLUMNS
+    if c not in {"contact_discord", "contact_phone", "contact_consent", "contact_keep"}
+)
 
 
-@pytest.mark.parametrize(
-    "kwargs, expected",
-    [
+def test_upload_page_file_errors_and_previews_stash_nothing_until_valid(host_client, league):
+    page = host_client.get(_url("team_import", league)).content.decode()
+    assert _url("team_import_template", league) in page
+    assert "What goes in each column" in page
+    for column in ("contact_discord", "contact_phone", "contact_consent", "contact_keep"):
+        assert column in page
+    example = host_client.get(_url("team_import_example", league)).content
+    assert b"data-copy-target" in example and b"name,organizations,contact_kind" in example
+
+    for kwargs, expected in (
         ({"body": b"country\nSK\n"}, b"Missing columns"),
         ({"body": b"x" * (1024 * 1024 + 1)}, b"File too large"),
-    ],
-)
-def test_upload_file_errors_rerender_form_without_stash(host_client, league, kwargs, expected):
-    response = _upload(host_client, league, **kwargs)
-    assert response.status_code == 400
-    assert expected in response.content
-    assert _stash_key(league) not in host_client.session
-
-
-def test_upload_row_errors_preview_without_confirm_or_stash(host_client, league):
+    ):
+        response = _upload(host_client, league, **kwargs)
+        assert response.status_code == 400 and expected in response.content, expected
+        assert _stash_key(league) not in host_client.session, expected
     response = _upload(host_client, league, "Alice,SK,,,,,", "Bob,,x,,,,")
-    assert b"Alice" in response.content
-    assert b"Bob" in response.content
+    assert b"Alice" in response.content and b"Bob" in response.content
     assert b"Confirm import" not in response.content
     assert _stash_key(league) not in host_client.session
+    # A contact line with an unknown kind blocks the whole import.
+    body = _contacts_body(
+        {"name": "Team", "contact_kind": "mentor", "contact_email": "pat@x.test"},
+        {"contact_kind": "coach", "contact_name": "Sam", "contact_email": "sam@x.test"},
+    )
+    response = _upload(host_client, league, body=body)
+    assert b"choose mentor or member." in response.content
+    assert b"Confirm import" not in response.content
+    assert _stash_key(league) not in host_client.session
+    # Messaging cells (Discord, phone, consent) are checked row by row (#384).
+    for cells, message in (
+        ({"contact_phone": "+491512345678"}, "needs contact_consent = yes"),
+        ({"contact_discord": "pat", "contact_consent": "no"}, "needs contact_consent = yes"),
+        ({"contact_keep": "yes"}, "contact_keep = yes needs contact_consent"),
+        ({"contact_consent": "maybe"}, "use yes or no"),
+        ({"contact_phone": "12", "contact_consent": "yes"}, "country code"),
+        ({"contact_discord": "a b", "contact_consent": "yes"}, "Discord username"),
+    ):
+        response = _upload(host_client, league, body=_contacts_body(_messaging_row(**cells)))
+        assert message in response.content.decode(), message
+        assert _stash_key(league) not in host_client.session, message
 
-
-def test_upload_valid_rows_stash_per_league(host_client, league):
-    TeamFactory(league=league, name="Existing")
-    response = _upload(host_client, league, "Existing,SK,,,,,", "Brand New,US,,,,,")
-    assert b"Confirm import" in response.content
-    assert b"1 new" in response.content
-    assert b"1 update" in response.content
+    # Valid rows stash per league, and the preview says what an existing team loses.
+    TeamFactory(league=league, name="Existing", seed=3)
+    response = _upload(host_client, league, "Existing,SK,2,,,,", "Brand New,US,,,,,")
+    html = response.content.decode()
+    assert "Confirm import" in html and "1 new" in html and "1 update" in html
+    assert "<strong>Replaces:</strong>" in html
+    assert "1 existing team: Existing (seed 3 to 2; region empty to slovakia)" in html
+    assert "plus 1 new team added" in html
+    assert "blank cells" not in html  # new teams: the 'by' line names the additions
     other = LeagueFactory(tournament=league.tournament, abbrev="BB")
     _upload(host_client, other, "Bob,US,,,,,")
-
     stash = host_client.session[_stash_key(league)]
     assert stash["summary"] == {"create": 1, "update": 1, "error": 0}
     assert len(stash["rows"]) == 2
     assert host_client.session[_stash_key(other)]["rows"][0]["data"]["name"] == "Bob"
 
 
-def test_confirm_without_stash_redirects_to_upload(host_client, league):
+def test_confirm_creates_updates_and_rolls_back(host_client, league):
     response = host_client.post(_url("team_import_confirm", league))
-    assert response.status_code == 302
-    assert response.url == _url("team_import", league)
+    assert response.status_code == 302 and response.url == _url("team_import", league)
 
-
-def test_confirm_creates_rows_with_audit_log(host_client, league):
     response = _import(
         host_client, league, "Alice,SK,,,,,", "Bob,US,1,7,Mentor,bob@example.test,Jr"
     )
@@ -96,16 +115,14 @@ def test_confirm_creates_rows_with_audit_log(host_client, league):
     bob = Team.objects.get(league=league, name="Bob")
     assert (bob.seed, bob.start_number, bob.mentor_email) == (1, 7, "bob@example.test")
     alice = Team.objects.get(league=league, name="Alice")
-    actions = {e.action for e in LogEntry.objects.get_for_object(alice)}
-    assert LogEntry.Action.CREATE in actions
+    assert LogEntry.Action.CREATE in {e.action for e in LogEntry.objects.get_for_object(alice)}
     assert _stash_key(league) not in host_client.session
 
-
-def test_confirm_sparse_update_keeps_blank_cells(host_client, league):
+    # A sparse update keeps blank cells.
     existing = TeamFactory(
-        league=league, name="Alice", regions=["japan"], mentor_name="Keep Me", start_number=42
+        league=league, name="Carol", regions=["japan"], mentor_name="Keep Me", start_number=42
     )
-    _import(host_client, league, "Alice,,,,New Mentor,,")
+    _import(host_client, league, "Carol,,,,New Mentor,,")
     existing.refresh_from_db()
     assert (existing.regions, existing.mentor_name, existing.start_number) == (
         ["japan"],
@@ -118,32 +135,65 @@ def test_confirm_sparse_update_keeps_blank_cells(host_client, league):
             changes.update(entry.changes_dict)
     assert "mentor_name" in changes and "regions" not in changes
 
-
-def test_confirm_rolls_back_on_integrity_error(host_client, league):
-    _upload(host_client, league, "Alice,SK,,,,,", "Bob,US,,7,,,")
-    TeamFactory(league=league, name="Intruder", start_number=7)  # races Bob's start number
+    # Rolls back on an integrity error (a start number taken after the preview) ...
+    _upload(host_client, league, "Dan,SK,,,,,", "Eve,US,,9,,,")
+    TeamFactory(league=league, name="Intruder", start_number=9)  # races Eve's start number
     response = host_client.post(_url("team_import_confirm", league), follow=True)
     assert response.redirect_chain == [(_url("team_import", league), 302)]
-    assert not Team.objects.filter(name__in=["Alice", "Bob"]).exists()
+    assert not Team.objects.filter(name__in=["Dan", "Eve"]).exists()
     assert _stash_key(league) not in host_client.session
     messages = _flash(response)
-    assert any("row 3" in m and "Bob" in m for m in messages), messages
+    assert any("row 3" in m and "Eve" in m for m in messages), messages
     assert any("another constraint collision" in m for m in messages), messages
     assert not any("UNIQUE constraint failed" in m for m in messages), messages
 
-
-def test_confirm_rolls_back_when_update_target_was_deleted(host_client, league):
-    existing = TeamFactory(league=league, name="Alice")
-    _upload(host_client, league, "Alice,SK,,,,,")
-    existing.delete()
+    # ... and when an update target was deleted after the preview.
+    gone = TeamFactory(league=league, name="Frank")
+    _upload(host_client, league, "Frank,SK,,,,,", "Grace,US,,,,,")
+    gone.delete()
     response = host_client.post(_url("team_import_confirm", league), follow=True)
     assert response.redirect_chain == [(_url("team_import", league), 302)]
     assert any("deleted after preview" in m for m in _flash(response))
-    assert not Team.objects.filter(league=league).exists()
+    assert not Team.objects.filter(name__in=["Frank", "Grace"]).exists()
     assert _stash_key(league) not in host_client.session
 
 
-def test_preview_groups_contact_lines_under_their_team(host_client, league):
+def test_contact_lines_replace_keep_and_import_the_example(host_client, host, league):
+    # Contact lines replace the team's contacts, and each change is audited.
+    team = TeamFactory(league=league, name="Team")
+    team.contacts.create(kind="mentor", name="Old", email="old@example.org")
+    body = _contacts_body(
+        {
+            "name": "Team",
+            "contact_kind": "mentor",
+            "contact_name": "Pat",
+            "contact_email": "pat@example.org",
+        },
+        {"contact_kind": "member", "contact_name": "Alex", "contact_email": "alex@example.org"},
+    )
+    response = _upload(host_client, league, body=body)
+    assert "contacts: 1 replaced by 2" in response.content.decode()
+    host_client.post(_url("team_import_confirm", league))
+    pat_and_alex = {
+        ("mentor", "Pat", "pat@example.org"),
+        ("member", "Alex", "alex@example.org"),
+    }
+    assert _contacts(team) == pat_and_alex
+    entries = LogEntry.objects.filter(
+        content_type=ContentType.objects.get_for_model(TeamContact), actor=host
+    )
+    assert sorted((e.action, e.object_repr) for e in entries) == [
+        (LogEntry.Action.CREATE, "Alex"),
+        (LogEntry.Action.CREATE, "Pat"),
+        (LogEntry.Action.DELETE, "Old"),
+    ]
+    # A team without contact lines keeps its contacts.
+    _upload(host_client, league, body=_contacts_body({"name": "Team", "seed": "3"}))
+    host_client.post(_url("team_import_confirm", league))
+    team.refresh_from_db()
+    assert team.seed == 3 and _contacts(team) == pat_and_alex
+
+    # The preview groups contact lines under their team.
     body = _contacts_body(
         {"name": "Alice", "contact_kind": "mentor", "contact_email": "pat@x.test"},
         {"contact_kind": "member", "contact_name": "Alex", "contact_email": "alex@x.test"},
@@ -159,36 +209,29 @@ def test_preview_groups_contact_lines_under_their_team(host_client, league):
         "error": 0,
     }
 
-
-def test_contact_lines_replace_the_teams_contacts_and_audit_each(host_client, host, league):
-    team = TeamFactory(league=league, name="Team")
-    team.contacts.create(kind="mentor", name="Old", email="old@example.org")
-    body = _contacts_body(
-        {
-            "name": "Team",
-            "contact_kind": "mentor",
-            "contact_name": "Pat",
-            "contact_email": "pat@example.org",
-        },
-        {"contact_kind": "member", "contact_name": "Alex", "contact_email": "alex@example.org"},
-    )
+    # A contacts cell with Windows line endings still imports.
+    contacts = "mentor|Pat|PAT@example.org\r\n  member  |   |  alex@example.org  \r\n"
+    body = _contacts_body({"name": "Winteam", "contacts": contacts}, columns=(*COLUMNS, "contacts"))
+    assert b"\r\n  member" in body  # inside the quoted cell, next to CRLF row ends
     _upload(host_client, league, body=body)
     host_client.post(_url("team_import_confirm", league))
-    assert _contacts(team) == {
+    assert _contacts(Team.objects.get(league=league, name="Winteam")) == {
         ("mentor", "Pat", "pat@example.org"),
-        ("member", "Alex", "alex@example.org"),
+        ("member", "", "alex@example.org"),
     }
-    entries = LogEntry.objects.filter(
-        content_type=ContentType.objects.get_for_model(TeamContact), actor=host
-    )
-    assert sorted((e.action, e.object_repr) for e in entries) == [
-        (LogEntry.Action.CREATE, "Alex"),
-        (LogEntry.Action.CREATE, "Pat"),
-        (LogEntry.Action.DELETE, "Old"),
-    ]
 
+    # One address may be a contact of several teams.
+    TeamFactory(league=league, name="Elsewhere").contacts.create(email="shared@example.org")
+    contact = {"contact_kind": "mentor", "contact_email": "shared@example.org"}
+    body = _contacts_body({"name": "One", **contact}, {"name": "Two", **contact})
+    _upload(host_client, league, body=body)
+    assert host_client.session[_stash_key(league)]["summary"]["error"] == 0
+    host_client.post(_url("team_import_confirm", league))
+    teams = TeamContact.objects.filter(email="shared@example.org")
+    assert sorted(teams.values_list("team__name", flat=True)) == ["Elsewhere", "One", "Two"]
 
-def test_example_download_has_the_import_header_and_a_bom(host_client, league):
+    # The example download is a BOM'd CSV with the import header, and importing it unchanged
+    # creates its teams and contacts.
     response = host_client.get(_url("team_import_template", league))
     assert response.status_code == 200
     assert response["Content-Type"] == "text/csv; charset=utf-8"
@@ -196,13 +239,8 @@ def test_example_download_has_the_import_header_and_a_bom(host_client, league):
     assert response.content.startswith(b"\xef\xbb\xbf")
     rows = list(csv.reader(io.StringIO(response.content.decode("utf-8-sig"))))
     assert tuple(rows[0]) == COLUMNS
-    assert len(rows) == 6
-    assert all(len(row) == len(COLUMNS) for row in rows)
-
-
-def test_example_uploaded_unchanged_imports_teams_and_contacts(host_client, league):
-    body = host_client.get(_url("team_import_template", league)).content
-    response = _upload(host_client, league, body=body)
+    assert len(rows) == 6 and all(len(row) == len(COLUMNS) for row in rows)
+    response = _upload(host_client, league, body=response.content)
     assert response.status_code == 200
     assert response.content.count(b'<span class="badge bg-secondary">Contact</span>') == 2
     summary = host_client.session[_stash_key(league)]["summary"]
@@ -210,9 +248,13 @@ def test_example_uploaded_unchanged_imports_teams_and_contacts(host_client, leag
     assert "Discord juergen.m" in response.content.decode()
     response = host_client.post(_url("team_import_confirm", league), follow=True)
     assert "Import complete: 3 created" in _flash(response)[0]
-
-    teams = {team.name: team for team in Team.objects.filter(league=league)}
-    assert set(teams) == {"Robo Wölfe", "Žilina Bots", "Sakura Robotics"}
+    teams = {
+        t.name: t
+        for t in Team.objects.filter(
+            league=league, name__in=["Robo Wölfe", "Žilina Bots", "Sakura Robotics"]
+        )
+    }
+    assert len(teams) == 3
     wolves = teams["Robo Wölfe"]
     assert (wolves.regions, wolves.seed, wolves.start_number) == (["germany", "austria"], 1, 1)
     assert _contacts(wolves) == {
@@ -226,226 +268,77 @@ def test_example_uploaded_unchanged_imports_teams_and_contacts(host_client, leag
     }
 
 
-def test_team_without_contact_lines_keeps_its_contacts(host_client, league):
-    team = TeamFactory(league=league, name="Team")
-    team.contacts.create(kind="mentor", name="Pat", email="pat@example.org")
-    team.contacts.create(kind="member", name="", email="alex@example.org")
-    _upload(host_client, league, body=_contacts_body({"name": "Team", "seed": "3"}))
-    host_client.post(_url("team_import_confirm", league))
-    team.refresh_from_db()
-    assert team.seed == 3
-    assert _contacts(team) == {
-        ("mentor", "Pat", "pat@example.org"),
-        ("member", "", "alex@example.org"),
-    }
-
-
-def test_upload_page_links_to_the_example_and_documents_the_columns(host_client, league):
-    html = host_client.get(_url("team_import", league)).content.decode()
-    assert _url("team_import_template", league) in html
-    assert "What goes in each column" in html
-    for column in ("contact_discord", "contact_phone", "contact_consent", "contact_keep"):
-        assert column in html
-
-
-def test_unknown_contact_kind_blocks_the_import(host_client, league):
-    body = _contacts_body(
-        {"name": "Team", "contact_kind": "mentor", "contact_email": "pat@x.test"},
-        {"contact_kind": "coach", "contact_name": "Sam", "contact_email": "sam@x.test"},
+def test_messaging_cells_consent_and_reimports(host_client, host, league):
+    """One contact through its import history: consent is recorded, kept when the new cells are
+    absent, and cleared (or renewed) when the same address comes back under another name."""
+    # Values are normalised (@Pat.M, 0049 ...), and the preview shows them to staff.
+    raw = _messaging_row(
+        name="Raw",
+        contact_email="raw@example.org",
+        contact_discord="@Pat.M",
+        contact_phone="0049 151 234 5678",
+        contact_consent="yes",
+        contact_keep="yes",
     )
-    response = _upload(host_client, league, body=body)
-    assert b"choose mentor or member." in response.content
-    assert b"Confirm import" not in response.content
-    assert _stash_key(league) not in host_client.session
-
-
-def test_contacts_cell_with_windows_line_endings_still_imports(host_client, league):
-    contacts = "mentor|Pat|PAT@example.org\r\n  member  |   |  alex@example.org  \r\n"
-    body = _contacts_body({"name": "Team", "contacts": contacts}, columns=(*COLUMNS, "contacts"))
-    assert b"\r\n  member" in body  # inside the quoted cell, next to CRLF row ends
-    _upload(host_client, league, body=body)
+    _upload(host_client, league, body=_contacts_body(raw))
     host_client.post(_url("team_import_confirm", league))
-    assert _contacts(Team.objects.get(league=league, name="Team")) == {
-        ("mentor", "Pat", "pat@example.org"),
-        ("member", "", "alex@example.org"),
-    }
-
-
-def test_one_address_may_be_a_contact_of_several_teams(host_client, league):
-    TeamFactory(league=league, name="Elsewhere").contacts.create(email="pat@example.org")
-    contact = {"contact_kind": "mentor", "contact_email": "pat@example.org"}
-    body = _contacts_body({"name": "One", **contact}, {"name": "Two", **contact})
-    _upload(host_client, league, body=body)
-    assert host_client.session[_stash_key(league)]["summary"]["error"] == 0
-    host_client.post(_url("team_import_confirm", league))
-    teams = TeamContact.objects.filter(email="pat@example.org").values_list("team__name", flat=True)
-    assert sorted(teams) == ["Elsewhere", "One", "Two"]
-
-
-def test_messaging_columns_are_accepted_and_consent_recorded(host_client, host, league):
-    body = _contacts_body(
-        _messaging_row(
-            contact_discord="@Pat.M",
-            contact_phone="0049 151 234 5678",
-            contact_consent="yes",
-            contact_keep="yes",
-        )
-    )
-    _upload(host_client, league, body=body)
-    host_client.post(_url("team_import_confirm", league))
-    contact = TeamContact.objects.get(email="pat@example.org")
+    contact = TeamContact.objects.get(email="raw@example.org")
     assert (contact.discord_handle, contact.phone) == ("pat.m", "+491512345678")
     assert contact.keep_after_archive is True
-    assert contact.consent_source == "csv_import"
-    assert contact.consent_by == host
+    assert contact.consent_source == "csv_import" and contact.consent_by == host
     assert contact.consent_at is not None
-
-
-@pytest.mark.parametrize(
-    ("cells", "message"),
-    [
-        ({"contact_phone": "+491512345678"}, "needs contact_consent = yes"),
-        ({"contact_discord": "pat", "contact_consent": "no"}, "needs contact_consent = yes"),
-        ({"contact_keep": "yes"}, "contact_keep = yes needs contact_consent"),
-        ({"contact_consent": "maybe"}, "use yes or no"),
-        ({"contact_phone": "12", "contact_consent": "yes"}, "country code"),
-        ({"contact_discord": "a b", "contact_consent": "yes"}, "Discord username"),
-    ],
-)
-def test_messaging_row_errors_show_in_the_preview(host_client, league, cells, message):
-    response = _upload(host_client, league, body=_contacts_body(_messaging_row(**cells)))
-    assert message in response.content.decode()
-    assert _stash_key(league) not in host_client.session
-
-
-def test_preview_shows_handle_and_phone_for_staff(host_client, league):
     row = _messaging_row(
-        contact_discord="pat.m", contact_phone="+491512345678", contact_consent="yes"
+        contact_name="Pat Old",
+        contact_discord="pat.m",
+        contact_phone="+491512345678",
+        contact_consent="yes",
     )
     html = _upload(host_client, league, body=_contacts_body(row)).content.decode()
-    assert "Discord pat.m" in html and "+491512345678" in html
-    assert "deleted on archive" in html
-
-
-def test_reimport_without_the_new_cells_keeps_existing_values(host_client, host, league):
-    _upload(
-        host_client,
-        league,
-        body=_contacts_body(
-            _messaging_row(
-                contact_discord="pat.m",
-                contact_phone="+491512345678",
-                contact_consent="yes",
-                contact_keep="yes",
-            )
-        ),
-    )
+    assert "Discord pat.m" in html and "+491512345678" in html and "deleted on archive" in html
+    row["contact_keep"] = "yes"
+    _upload(host_client, league, body=_contacts_body(row))
     host_client.post(_url("team_import_confirm", league))
-    first = TeamContact.objects.get()
+    contact = TeamContact.objects.get(email="pat@example.org")
+    first = contact
+
+    def reimport(narrow=True, **cells):
+        columns = NARROW if narrow else COLUMNS
+        _upload(host_client, league, body=_contacts_body(_messaging_row(**cells), columns=columns))
+        host_client.post(_url("team_import_confirm", league))
+        return TeamContact.objects.get(email="pat@example.org")
+
+    # A file without the new cells keeps what is stored.
     other = UserFactory()
     first.consent_by = other
     first.save()
-
-    narrow = tuple(
-        c
-        for c in COLUMNS
-        if c not in {"contact_discord", "contact_phone", "contact_consent", "contact_keep"}
-    )
-    _upload(
-        host_client,
-        league,
-        body=_contacts_body(_messaging_row(), columns=narrow),
-    )
-    host_client.post(_url("team_import_confirm", league))
-    contact = TeamContact.objects.get()
+    contact = reimport(contact_name="Pat Old")
     assert (contact.discord_handle, contact.phone) == ("pat.m", "+491512345678")
     assert contact.keep_after_archive is True
-    assert contact.consent_by == other
-    assert contact.consent_at == first.consent_at
-
-
-def test_reimport_under_another_name_is_another_person_and_clears_consent(host_client, league):
-    _upload(
-        host_client,
-        league,
-        body=_contacts_body(
-            _messaging_row(
-                contact_name="Pat Old",
-                contact_discord="pat.m",
-                contact_phone="+491512345678",
-                contact_consent="yes",
-                contact_keep="yes",
-            )
-        ),
+    assert contact.consent_by == other and contact.consent_at == first.consent_at
+    # Another name with consent in the file is a fresh consent.
+    contact = reimport(
+        narrow=False, contact_name="Pat New", contact_discord="new.pat", contact_consent="yes"
     )
-    host_client.post(_url("team_import_confirm", league))
-    narrow = tuple(
-        c
-        for c in COLUMNS
-        if c not in {"contact_discord", "contact_phone", "contact_consent", "contact_keep"}
-    )
-    _upload(
-        host_client,
-        league,
-        body=_contacts_body(_messaging_row(contact_name="Pat New"), columns=narrow),
-    )
-    host_client.post(_url("team_import_confirm", league))
-    contact = TeamContact.objects.get()
-    assert contact.name == "Pat New"
+    assert (contact.name, contact.discord_handle) == ("Pat New", "new.pat")
+    assert contact.consent_at > first.consent_at and contact.consent_source == "csv_import"
+    # Another name without it is another person: consent and values are cleared.
+    contact = reimport(contact_name="Pat Newest")
+    assert contact.name == "Pat Newest"
     assert contact.consent_at is None and contact.consent_by is None
     assert contact.consent_source == ""
     assert (contact.discord_handle, contact.phone, contact.keep_after_archive) == ("", "", False)
-
-
-def test_reimport_under_another_name_with_consent_in_the_file_is_fresh_consent(
-    host_client, host, league
-):
-    _upload(
-        host_client,
-        league,
-        body=_contacts_body(
-            _messaging_row(contact_name="Pat Old", contact_discord="pat.m", contact_consent="yes")
-        ),
+    # consent = no clears the stored values.
+    reimport(
+        narrow=False,
+        contact_name="Pat Newest",
+        contact_discord="secretpat",
+        contact_phone="+491512345678",
+        contact_consent="yes",
     )
-    host_client.post(_url("team_import_confirm", league))
-    first = TeamContact.objects.get()
-    _upload(
-        host_client,
-        league,
-        body=_contacts_body(
-            _messaging_row(contact_name="Pat New", contact_discord="new.pat", contact_consent="yes")
-        ),
-    )
-    host_client.post(_url("team_import_confirm", league))
-    contact = TeamContact.objects.get()
-    assert (contact.name, contact.discord_handle) == ("Pat New", "new.pat")
-    assert contact.consent_at > first.consent_at and contact.consent_source == "csv_import"
-
-
-def test_reimport_consent_no_clears_the_stored_values(host_client, league):
-    _upload(
-        host_client,
-        league,
-        body=_contacts_body(_messaging_row(contact_discord="pat.m", contact_consent="yes")),
-    )
-    host_client.post(_url("team_import_confirm", league))
-    _upload(host_client, league, body=_contacts_body(_messaging_row(contact_consent="no")))
-    host_client.post(_url("team_import_confirm", league))
-    contact = TeamContact.objects.get()
+    assert TeamContact.objects.get(email="pat@example.org").discord_handle == "secretpat"
+    contact = reimport(narrow=False, contact_name="Pat Newest", contact_consent="no")
     assert (contact.discord_handle, contact.consent_at) == ("", None)
-
-
-def test_import_audit_log_never_holds_the_values(host_client, league):
-    _upload(
-        host_client,
-        league,
-        body=_contacts_body(
-            _messaging_row(
-                contact_discord="secretpat", contact_phone="+491512345678", contact_consent="yes"
-            )
-        ),
-    )
-    host_client.post(_url("team_import_confirm", league))
+    # The audit log never holds the values.
     dump = " ".join(
         f"{e.changes} {e.additional_data}"
         for e in LogEntry.objects.filter(
@@ -455,71 +348,33 @@ def test_import_audit_log_never_holds_the_values(host_client, league):
     assert dump and "secretpat" not in dump and "1512345678" not in dump
 
 
-def test_preview_counts_contacts_that_lose_consent_and_offers_choices(host_client, league):
-    _seed_consented_pat(host_client, league)
-    response = _reupload(host_client, league, contact_name="pat old ")
-    body = response.content.decode()
+def test_consent_loss_is_previewed_and_each_choice_is_applied(host_client, league):
+    first = _seed_consented_pat(host_client, league)
+    body = _reupload(host_client, league, contact_name="pat old ").content.decode()
     assert "1 contact loses consent" in body
     assert 'name="decision-' in body
     assert "Skip" in body and "Change" in body and "Replace" in body
     response = _reupload(host_client, league, contact_name="Pat Old")
     assert "lose consent" not in response.content.decode()  # an exact match loses nothing
 
-
-def test_choice_change_keeps_consent_and_takes_the_new_name(host_client, league):
-    first = _seed_consented_pat(host_client, league)
     _reupload(host_client, league, contact_name="pat old ")
     _confirm(host_client, league, "change")
-    contact = TeamContact.objects.get()
-    assert contact.name == "pat old"
-    assert contact.consent_at == first.consent_at and contact.discord_handle == "pat.m"
+    changed = TeamContact.objects.get()
+    assert changed.name == "pat old"
+    assert changed.consent_at == first.consent_at and changed.discord_handle == "pat.m"
 
-
-def test_choice_skip_leaves_the_stored_contact_untouched(host_client, league):
-    first = _seed_consented_pat(host_client, league)
     _reupload(host_client, league, contact_name="Pat New")
     _confirm(host_client, league, "skip")
     contact = TeamContact.objects.get()
-    assert (contact.pk, contact.name) == (first.pk, "Pat Old")
+    assert (contact.pk, contact.name) == (changed.pk, "pat old")
     assert contact.consent_at == first.consent_at
 
-
-def test_choice_add_keeps_the_old_record_and_adds_the_line_as_new(host_client, league):
-    first = _seed_consented_pat(host_client, league)
-    _reupload(host_client, league, contact_name="Pat Old", contact_email="pat.new@example.org")
+    _reupload(host_client, league, contact_name="pat old", contact_email="pat.new@example.org")
     _confirm(host_client, league, "add")
     old, new = TeamContact.objects.order_by("pk")
-    assert old.pk == first.pk and old.consent_at == first.consent_at
+    assert old.pk == changed.pk and old.consent_at == first.consent_at
     assert new.email == "pat.new@example.org" and new.consent_at is None
 
-
-def test_an_unknown_choice_falls_back_to_replace(host_client, league):
-    _seed_consented_pat(host_client, league)
     _reupload(host_client, league, contact_name="Pat New")
-    _confirm(host_client, league, "bogus")
+    _confirm(host_client, league, "bogus")  # an unknown choice falls back to replace
     assert TeamContact.objects.get().consent_at is None
-
-
-def test_preview_confirm_names_what_existing_teams_lose(host_client, league):
-    TeamFactory(league=league, name="Existing", seed=3)
-    response = _upload(host_client, league, "Existing,SK,2,,,,", "Brand New,US,,,,,")
-    html = response.content.decode()
-    assert "<strong>Replaces:</strong>" in html
-    assert "1 existing team: Existing (seed 3 to 2; region empty to slovakia)" in html
-    assert "plus 1 new team added" in html
-    assert "blank cells" not in html  # new teams: the 'by' line names the additions
-
-
-def test_preview_confirm_says_contacts_are_replaced(host_client, league):
-    team = TeamFactory(league=league, name="Existing")
-    team.contacts.create(kind="mentor", name="Old", email="old@example.test")
-    body = _contacts_body(
-        {
-            "name": "Existing",
-            "contact_kind": "mentor",
-            "contact_name": "New",
-            "contact_email": "new@example.test",
-        }
-    )
-    response = host_client.post(_url("team_import", league), {"csv_file": _csv(body=body)})
-    assert "contacts: 1 replaced by 1" in response.content.decode()

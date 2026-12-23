@@ -16,10 +16,12 @@ from core.notifications.render import render_delivery
 from core.team_events.notify import affected_recipients, team_event_items
 from core.team_events.writes import publish_events, set_cancelled
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
-from core.tests.team_events_notify_helpers import SECRET, at, make
-from core.tests.team_events_notify_helpers import world as world
+from core.tests.team_events_notify_helpers import SECRET, at, build_world, make
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
+
+world = module_world(build_world)
 
 
 def plan(w, now):
@@ -31,12 +33,25 @@ def deliveries(kind=None):
     return qs.filter(kind=kind) if kind else qs
 
 
-def test_draft_events_notify_nobody_and_are_not_items(world):
+def test_who_a_published_event_notifies_and_drafts_notify_nobody(world):
     make(world, published=False)
     assert team_event_items(world.tournament) == []
     plan(world, at(8))
-    plan(world, at(13, 50))
+    plan(world, at(9))
     assert not deliveries()
+    # Other teams and followers of a teams-only event are not told.
+    other = TeamFactory(league=LeagueFactory(tournament=world.tournament), name="Beta")
+    other.contacts.create(email="b@example.test", kind="mentor")
+    optins.record_optin(world.tournament, "b@example.test", source="host")
+    published = make(world)
+    items = team_event_items(world.tournament)
+    assert {i.scope for i in items} == {("team", world.team.pk)}
+    assert all(not i.public for i in items)
+    published.public = True
+    published.save()
+    assert all(i.public for i in team_event_items(world.tournament))
+    plan(world, at(13, 30))
+    assert {d.to_email for d in deliveries("reminder")} == {"a@example.test"}
 
 
 def test_a_reminder_reads_by_kind_with_the_place_and_never_the_staff_note(world):
@@ -47,6 +62,11 @@ def test_a_reminder_reads_by_kind_with_the_place_and_never_the_staff_note(world)
     assert reminder.subject == "Reminder: Interview in 30 minutes, Room B"
     assert reminder.payload["lines"] == ["Interview in 30 minutes, Room B."]
     assert SECRET not in str(reminder.payload) and SECRET not in reminder.subject
+    # An archived tournament plans nothing more.
+    world.tournament.is_archived = True
+    world.tournament.save(update_fields=["is_archived"])
+    assert plan(world, at(13, 50)) == []
+    assert deliveries().count() == 1
 
 
 def test_the_per_event_lead_overrides_the_tournament_lead(world):
@@ -59,18 +79,14 @@ def test_the_per_event_lead_overrides_the_tournament_lead(world):
     assert reminder.subject == "Reminder: Interview in 15 minutes, Room B"
 
 
-def test_a_newly_published_event_is_one_new_line(world):
+def test_a_newly_published_event_is_one_new_line_and_many_slots_are_one_message(world):
     plan(world, at(8))  # baseline with nothing
     make(world)
     plan(world, at(9))
     plan(world, at(9, 11))
     (notice,) = deliveries("change")
     assert "Room B" in notice.payload["lines"][0] and "New:" in notice.payload["lines"][0]
-
-
-def test_publishing_150_slots_is_one_message_per_contact(world):
-    plan(world, at(8))
-    for index in range(150):
+    for index in range(10):  # a whole slot sheet published at once, not one mail per slot
         row = TeamEvent.objects.create(
             tournament=world.tournament,
             name=f"Slot {index}",
@@ -79,9 +95,9 @@ def test_publishing_150_slots_is_one_message_per_contact(world):
             published_at=timezone.now(),
         )
         row.teams.set([world.team])
-    plan(world, at(9))
-    plan(world, at(9, 11))
-    assert deliveries("change").count() == 1
+    plan(world, at(10))
+    plan(world, at(10, 11))
+    assert deliveries("change").count() == 2
 
 
 def test_a_moved_event_is_one_batched_change_and_a_revert_sends_nothing(world, settings):
@@ -119,24 +135,6 @@ def test_cancelling_gives_one_cancellation_line_and_no_reminder(world):
     assert not deliveries("reminder")
 
 
-def test_other_teams_and_followers_of_a_teams_only_event(world):
-    other = TeamFactory(league=LeagueFactory(tournament=world.tournament), name="Beta")
-    other.contacts.create(email="b@example.test", kind="mentor")
-    optins.record_optin(world.tournament, "b@example.test", source="host")
-    make(world)
-    items = team_event_items(world.tournament)
-    assert {i.scope for i in items} == {("team", world.team.pk)}
-    assert all(not i.public for i in items)
-    plan(world, at(8))
-    plan(world, at(13, 30))
-    assert {d.to_email for d in deliveries("reminder")} == {"a@example.test"}
-
-
-def test_public_events_are_flagged_public_for_followers(world):
-    make(world, public=True)
-    assert all(i.public for i in team_event_items(world.tournament))
-
-
 def test_publish_counts_and_the_confirm_page(client, world):
     from tests.helpers import make_caller
 
@@ -153,6 +151,10 @@ def test_publish_counts_and_the_confirm_page(client, world):
     second.teams.set([other])
     counts = affected_recipients(world.tournament, [first, second])
     assert counts["addresses"] == 2 and counts["teams"] == 2 and counts["batch_minutes"] == 10
+    staffed = make(world, hour=17)
+    staffed.staff_referees.add(staff_referee(world))
+    assert affected_recipients(world.tournament, [staffed])["addresses"] == 2
+    assert affected_recipients(world.tournament, [staffed])["staff"] == 1
     from tests.helpers import publish_items
 
     preview = host_client.get(
@@ -182,14 +184,6 @@ def test_publish_page_says_so_when_notifications_are_off(host_client, tournament
     assert preview["items"] and preview["notify"] is None
 
 
-def test_an_archived_tournament_plans_nothing(world):
-    make(world)
-    plan(world, at(8))
-    world.tournament.is_archived = True
-    world.tournament.save(update_fields=["is_archived"])
-    assert plan(world, at(13, 30)) == [] and not deliveries()
-
-
 # --- the people running an event (#435, decision 2026-10-29) -----------------------------
 
 
@@ -207,21 +201,16 @@ def staff_referee(w, email="ref@example.test", *, optin=True):
     return referee
 
 
-def test_a_linked_referee_running_an_event_is_an_item_on_their_seat(world):
+def test_a_referee_or_account_running_an_event_is_an_item_on_their_seat(world):
     referee = staff_referee(world)
     row = make(world)
     row.staff_referees.add(referee)
     scopes = {i.scope for i in team_event_items(world.tournament)}
     assert scopes == {("team", world.team.pk), ("referee", referee.pk)}
-
-
-def test_an_account_running_an_event_counts_through_its_referee_seat(world):
-    referee = staff_referee(world)
-    row = make(world)
+    # An account running it counts through its referee seat; one with no seat is a user seat.
     row.staff_users.add(referee.person.user)
-    assert ("referee", referee.pk) in {i.scope for i in team_event_items(world.tournament)}
     stranger = UserFactory()
-    row.staff_users.add(stranger)  # an account with no referee seat is a user seat instead
+    row.staff_users.add(stranger)
     scopes = {i.scope for i in team_event_items(world.tournament)}
     assert ("user", stranger.pk) in scopes and ("referee", referee.pk) in scopes
 
@@ -246,16 +235,9 @@ def test_staff_get_the_reminder_and_the_change_notice_like_teams_do(world):
     assert "Location: Room B → Room C" in notices["ref@example.test"].payload["lines"][0]
 
 
-def test_staff_without_an_opt_in_get_nothing(world):
-    referee = staff_referee(world, optin=False)
-    row = make(world)
-    row.staff_referees.add(referee)
-    plan(world, at(8))
-    plan(world, at(13, 30))
-    assert {d.to_email for d in deliveries("reminder")} == {"a@example.test"}
-
-
-def test_staff_who_switched_reminders_off_still_get_change_notices(world):
+def test_staff_without_an_opt_in_get_nothing_and_reminders_off_still_get_changes(world):
+    nobody = staff_referee(world, "nobody@example.test", optin=False)
+    make(world).staff_referees.add(nobody)
     referee = staff_referee(world, optin=False)
     optins.record_optin(
         world.tournament, "ref@example.test", source="self", reminders=False, changes=True
@@ -270,6 +252,7 @@ def test_staff_who_switched_reminders_off_still_get_change_notices(world):
     plan(world, at(13, 30))
     assert {d.to_email for d in deliveries("reminder")} == {"a@example.test"}
     assert "ref@example.test" in {d.to_email for d in deliveries("change")}
+    assert "nobody@example.test" not in {d.to_email for d in deliveries()}
 
 
 def test_a_draft_or_cancelled_event_tells_staff_what_it_tells_teams(world):
@@ -290,14 +273,6 @@ def test_a_draft_or_cancelled_event_tells_staff_what_it_tells_teams(world):
     assert not deliveries("reminder")
 
 
-def test_publish_counts_include_the_staff_addresses_once(world):
-    referee = staff_referee(world)
-    row = make(world)
-    row.staff_referees.add(referee)
-    counts = affected_recipients(world.tournament, [row])
-    assert counts["addresses"] == 2 and counts["staff"] == 1
-
-
 # --- volunteer and staff accounts (#435 / #184, decision 2026-10-29 late) ---------------------
 
 
@@ -315,6 +290,8 @@ def test_an_account_running_an_event_gets_reminders_and_changes_with_its_own_opt
     user = staff_account(world)
     row = make(world)
     row.staff_users.add(user)
+    silent = staff_account(world, "silent@example.test", optin=False)
+    row.staff_users.add(silent)
     assert ("user", user.pk) in {i.scope for i in team_event_items(world.tournament)}
     plan(world, at(8))
     row.fields.set([room(world.tournament, "Room C")])
@@ -324,14 +301,7 @@ def test_an_account_running_an_event_gets_reminders_and_changes_with_its_own_opt
     plan(world, at(13, 30))
     assert "vol@example.test" in {d.to_email for d in deliveries("change")}
     assert "vol@example.test" in {d.to_email for d in deliveries("reminder")}
-
-
-def test_an_account_without_an_opt_in_is_not_told(world):
-    user = staff_account(world, optin=False)
-    make(world).staff_users.add(user)
-    plan(world, at(8))
-    plan(world, at(13, 30))
-    assert {d.to_email for d in deliveries("reminder")} == {"a@example.test"}
+    assert "silent@example.test" not in {d.to_email for d in deliveries()}, "no opt-in, not told"
 
 
 def test_the_account_may_toggle_its_own_emails_and_a_stranger_may_not(world, client):

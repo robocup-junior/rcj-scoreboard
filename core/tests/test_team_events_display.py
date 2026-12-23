@@ -12,9 +12,10 @@ from core.fields.locations import room
 from core.models import TeamEvent
 from core.team_events.writes import publish_events
 from core.teams.schedule import team_schedule
-from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
+from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from soccer.tests.factories import RefereeFactory
 from tests.helpers import make_caller
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
@@ -45,16 +46,24 @@ def make(tournament, *, teams=(), leagues=(), hour=10, **fields):
     return row
 
 
-@pytest.fixture
-def team(league):
-    return TeamFactory(league=league, name="Alpha")
+def build_world():
+    tournament = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=tournament, abbrev="IR", name="Infrared")
+    team = TeamFactory(league=league, name="Alpha")
+    return {"tournament": tournament, "league": league, "team": team}
+
+
+world = module_world(build_world)
 
 
 def titles(schedule):
     return [r.title for r in schedule["upcoming"] + schedule["unscheduled"] + schedule["past"]]
 
 
-def test_team_schedule_shows_teams_and_public_events_in_time_order(tournament, league, team):
+def test_team_schedules_and_the_referees_and_accounts_who_run_events(client, world):
+    tournament, league, team = world["tournament"], world["league"], world["team"]
+    # The team schedule shows the team's and its league's events in time order; a draft and
+    # another team's event are not there; the public sees only public ones.
     make(tournament, teams=[team], name="Late", hour=14, public=False)
     make(tournament, leagues=[league], name="Early", hour=9)
     make(tournament, teams=[team], name="Hidden", published_at=None)
@@ -70,24 +79,18 @@ def test_team_schedule_shows_teams_and_public_events_in_time_order(tournament, l
     public = titles(team_schedule(team, public=True))
     assert "Early" in public and "Late" not in public and "Hidden" not in public
 
-
-def test_cancelled_event_is_marked_for_teams_and_absent_publicly(tournament, team):
+    # A cancelled event is marked for teams and absent publicly.
     make(tournament, teams=[team], name="Gone", status="cancelled")
     (row,) = [r for r in team_schedule(team)["past"] if r.title == "Gone"]
     assert row.status == "Cancelled" and row.finished
     assert "Gone" not in titles(team_schedule(team, public=True))
 
-
-def test_staff_text_and_linked_staff_never_reach_a_team_or_public_page(
-    client, tournament, league, team
-):
-    tournament.is_public = True
-    tournament.save(update_fields=["is_public"])
-    referee = RefereeFactory(
+    # Staff text and linked staff never reach a team or public page.
+    referee_hidden = RefereeFactory(
         tournament=tournament, person__first_name="Hidden", person__last_name="Referee"
     )
-    row = make(tournament, teams=[team], name="Presentation")
-    row.staff_referees.add(referee)
+    presentation = make(tournament, teams=[team], name="Presentation")
+    presentation.staff_referees.add(referee_hidden)
     pages = [
         reverse(
             "tournament:team_schedule",
@@ -100,12 +103,59 @@ def test_staff_text_and_linked_staff_never_reach_a_team_or_public_page(
         assert "Presentation" in html
         assert SECRET not in html and "Hidden Referee" not in html
 
+    # A linked referee sees the event on their own schedule, a draft too.
+    user = UserFactory()
+    referee = RefereeFactory(tournament=tournament, person__user=user)
+    jury = make(tournament, teams=[team], name="Jury slot", published_at=None)
+    jury.staff_referees.add(referee)
+    unrelated = RefereeFactory(tournament=tournament)
+    client.force_login(user)
+    mine = reverse("tournament:my_matches", kwargs={"slug": tournament.slug})
+    html = client.get(mine).content.decode()
+    assert "Jury slot" in html and "Not published" in html
+    # Others (here the tournament host) opening the referee's page do not see a draft, and never
+    # the staff note.
+    client.force_login(make_caller("host", tournament))
+    listing = reverse(
+        "tournament:referee_matches", kwargs={"slug": tournament.slug, "pk": referee.pk}
+    )
+    assert "Jury slot" not in without_publish_bar(client.get(listing).content.decode())
+    publish_events(tournament, [jury])
+    html = client.get(listing).content.decode()
+    assert "Jury slot" in html and SECRET not in html
+    other_page = reverse(
+        "tournament:referee_matches", kwargs={"slug": tournament.slug, "pk": unrelated.pk}
+    )
+    assert "Jury slot" not in without_publish_bar(client.get(other_page).content.decode())
+
+    # A linked account sees the events it runs.
+    desk = make(tournament, teams=[team], name="Award desk", public=False)
+    desk.staff_users.add(user)
+    client.force_login(user)
+    assert "Award desk" in client.get(mine).content.decode()
+
+    # The referee schedule orders events by published time for other viewers, and by the working
+    # time for the referee.
+    early = make(tournament, teams=[team], name="Opening briefing", hour=9)
+    late = make(tournament, teams=[team], name="Closing briefing", hour=11)
+    for event in (early, late):
+        event.staff_referees.add(referee)
+    publish_events(tournament, [early, late])
+    early.starts_at += datetime.timedelta(hours=3)
+    early.ends_at += datetime.timedelta(hours=3)
+    early.save(update_fields=["starts_at", "ends_at"])
+    client.force_login(make_caller("host", tournament))
+    published = client.get(listing).content.decode()
+    assert published.index("Opening briefing") < published.index("Closing briefing")
+    client.force_login(user)
+    working = client.get(mine).content.decode()
+    assert working.index("Closing briefing") < working.index("Opening briefing")
+
 
 def test_the_public_calendar_lists_only_public_scheduled_events_with_a_flat_query_count(
-    client, tournament, league, team, django_assert_max_num_queries
+    client, world, django_assert_max_num_queries
 ):
-    tournament.is_public = True
-    tournament.save(update_fields=["is_public"])
+    tournament, league, team = world["tournament"], world["league"], world["team"]
     make(tournament, leagues=[league], name="Ceremony", kind="award")
     make(tournament, teams=[team], name="Teams only", public=False)
     make(tournament, teams=[team], name="Cancelled", status="cancelled")
@@ -120,76 +170,8 @@ def test_the_public_calendar_lists_only_public_scheduled_events_with_a_flat_quer
         client.get(page)
 
 
-def test_linked_referee_sees_the_event_on_their_own_schedule(client, tournament, team):
-    user = UserFactory()
-    referee = RefereeFactory(tournament=tournament, person__user=user)
-    row = make(tournament, teams=[team], name="Jury slot", published_at=None)
-    row.staff_referees.add(referee)
-    other = RefereeFactory(tournament=tournament)
-    client.force_login(user)
-    mine = reverse("tournament:my_matches", kwargs={"slug": tournament.slug})
-    html = client.get(mine).content.decode()
-    assert "Jury slot" in html and "Not published" in html
-    # Others (here the tournament host) opening the referee's page do not see a draft, and never the staff note.
-    client.force_login(make_caller("host", tournament))
-    listing = reverse(
-        "tournament:referee_matches", kwargs={"slug": tournament.slug, "pk": referee.pk}
-    )
-    assert "Jury slot" not in without_publish_bar(client.get(listing).content.decode())
-    publish_events(tournament, [row])
-    html = client.get(listing).content.decode()
-    assert "Jury slot" in html and SECRET not in html
-    unrelated = reverse(
-        "tournament:referee_matches", kwargs={"slug": tournament.slug, "pk": other.pk}
-    )
-    assert "Jury slot" not in without_publish_bar(client.get(unrelated).content.decode())
-
-
-def test_linked_account_sees_events_it_runs(client, tournament, team):
-    user = UserFactory()
-    referee = RefereeFactory(tournament=tournament, person__user=user)
-    row = make(tournament, teams=[team], name="Award desk", public=False)
-    row.staff_users.add(user)
-    client.force_login(user)
-    html = client.get(
-        reverse("tournament:my_matches", kwargs={"slug": tournament.slug})
-    ).content.decode()
-    assert "Award desk" in html and referee
-
-
-def test_referee_schedule_orders_events_by_published_time_for_other_viewers(
-    client, tournament, team
-):
-    user = UserFactory()
-    referee = RefereeFactory(tournament=tournament, person__user=user)
-    early = make(tournament, teams=[team], name="Opening briefing", hour=9)
-    late = make(tournament, teams=[team], name="Closing briefing", hour=11)
-    for event in (early, late):
-        event.staff_referees.add(referee)
-    publish_events(tournament, [early, late])
-
-    early.starts_at += datetime.timedelta(hours=3)
-    early.ends_at += datetime.timedelta(hours=3)
-    early.save(update_fields=["starts_at", "ends_at"])
-
-    client.force_login(make_caller("host", tournament))
-    listing = reverse(
-        "tournament:referee_matches", kwargs={"slug": tournament.slug, "pk": referee.pk}
-    )
-    published = client.get(listing).content.decode()
-    assert published.index("Opening briefing") < published.index("Closing briefing")
-
-    client.force_login(user)
-    mine = reverse("tournament:my_matches", kwargs={"slug": tournament.slug})
-    working = client.get(mine).content.decode()
-    assert working.index("Closing briefing") < working.index("Opening briefing")
-
-
-def test_a_mixed_league_and_sport_event_shows_on_every_audience_team_once(
-    client, tournament, league, team
-):
-    tournament.is_public = True
-    tournament.save(update_fields=["is_public"])
+def test_a_mixed_league_and_sport_event_shows_on_every_audience_team_once(client, world):
+    tournament, league, team = world["tournament"], world["league"], world["team"]
     rescue_league = LeagueFactory(tournament=tournament, league_type="rescue", abbrev="RES")
     rescue_team = TeamFactory(league=rescue_league, name="Rescuers")
     third = LeagueFactory(tournament=tournament, abbrev="EV")
@@ -218,17 +200,19 @@ def test_a_mixed_league_and_sport_event_shows_on_every_audience_team_once(
     calendar = client.get(reverse("tournament:public_calendar", kwargs={"slug": tournament.slug}))
     assert [e["name"] for e in calendar.json()["events"]] == ["Joint recap"]
 
-
-def test_team_schedule_follows_the_scope_whole_competition_discipline_league_team(
-    tournament, league, team
-):
-    rescue = LeagueFactory(tournament=tournament, league_type="rescue", abbrev="RES")
+    # The scope: whole competition, discipline, league, team; venue kinds stay off the schedule.
     make(tournament, name="Opening", hour=8)  # nothing selected: the whole competition
     make(tournament, name="Soccer talk", hour=9, disciplines="soccer")
     make(tournament, name="Rescue talk", hour=9, disciplines="rescue")
     make(tournament, name="League talk", hour=11, leagues=[league])
-    make(tournament, name="Other league", hour=11, leagues=[rescue])
-    make(tournament, name="Group", hour=12, teams=[team, TeamFactory(league=rescue)])
-    make(tournament, name="Lunch", hour=13, kind="lunch")  # venue kinds stay off the schedule
+    make(tournament, name="Other league", hour=11, leagues=[rescue_league])
+    make(tournament, name="Group", hour=12, teams=[team, TeamFactory(league=rescue_league)])
+    make(tournament, name="Lunch", hour=13, kind="lunch")
     shown = sorted(r.title for r in team_schedule(team)["upcoming"] + team_schedule(team)["past"])
-    assert shown == ["Group", "League talk", "Opening", "Soccer talk"]
+    assert shown == [
+        "Group",
+        "Joint recap",
+        "League talk",
+        "Opening",
+        "Soccer talk",
+    ]

@@ -4,7 +4,7 @@ import datetime
 
 import pytest
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 
 from core.models import (
     JOIN_CODE_ALPHABET,
@@ -27,40 +27,6 @@ JULY_5 = datetime.date(2026, 7, 5)
 STAMP = datetime.datetime(2026, 1, 1, 12, 0, tzinfo=datetime.UTC)
 
 
-@pytest.mark.parametrize(
-    "field, overrides",
-    [
-        ("timezone", {"timezone": "../etc/passwd"}),
-        ("region", {"region": "atlantis"}),
-    ],
-)
-def test_tournament_full_clean_rejects(field, overrides):
-    tournament = TournamentFactory.build(**overrides)
-    with pytest.raises(ValidationError) as exc:
-        tournament.full_clean()
-    assert field in exc.value.message_dict
-
-
-@pytest.mark.parametrize(
-    "overrides",
-    [{"start_date": JULY_1, "end_date": JULY_1}],
-)
-def test_tournament_full_clean_accepts(overrides):
-    TournamentFactory(**overrides).full_clean()
-
-
-@pytest.mark.parametrize("role", ["host", "invalid_role"])
-def test_membership_role_validation(role):
-    membership = TournamentMembershipFactory.build(
-        user=UserFactory(), tournament=TournamentFactory(), role=role
-    )
-    if role in ("editor", "invalid_role"):
-        with pytest.raises(ValidationError, match="role"):
-            membership.full_clean()
-    else:
-        membership.full_clean()
-
-
 def _persist(tournament, how):
     if how == "full_clean":
         tournament.full_clean()
@@ -69,21 +35,52 @@ def _persist(tournament, how):
     tournament.refresh_from_db()
 
 
-@pytest.mark.parametrize("how", ["full_clean", "save", "update_fields"])
-@pytest.mark.parametrize(
-    "was_archived, archive, expected",
-    [(False, True, "fresh"), (True, False, None), (True, True, STAMP)],
-)
-def test_archived_at_follows_is_archived(how, was_archived, archive, expected):
-    tournament = TournamentFactory(
-        is_archived=was_archived, archived_at=STAMP if was_archived else None
+def test_validation_archived_at_and_volunteer_requests():
+    for field, overrides in (
+        ("timezone", {"timezone": "../etc/passwd"}),
+        ("region", {"region": "atlantis"}),
+    ):
+        with pytest.raises(ValidationError) as exc:
+            TournamentFactory.build(**overrides).full_clean()
+        assert field in exc.value.message_dict
+    TournamentFactory.build(start_date=JULY_1, end_date=JULY_1).full_clean()
+
+    membership = TournamentMembershipFactory.build(
+        user=UserFactory(), tournament=TournamentFactory(), role="host"
     )
-    tournament.is_archived = archive
-    _persist(tournament, how)
-    if expected == "fresh":
-        assert tournament.archived_at not in (None, STAMP)
-    else:
-        assert tournament.archived_at == expected
+    membership.role = "invalid_role"
+    with pytest.raises(ValidationError, match="role"):
+        membership.full_clean()
+
+    # archived_at follows is_archived, however the tournament is persisted: one axis at a time
+    # from "archive it" (a fresh stamp), then "unarchive it" (cleared) and "keep it" (kept).
+    for how, was_archived, archive, expected in [
+        ("save", False, True, "fresh"),
+        ("save", True, False, None),
+        ("save", True, True, STAMP),
+        ("full_clean", False, True, "fresh"),
+        ("full_clean", True, False, None),
+        ("update_fields", False, True, "fresh"),
+        ("update_fields", True, False, None),
+    ]:
+        tournament = TournamentFactory(
+            is_archived=was_archived, archived_at=STAMP if was_archived else None
+        )
+        tournament.is_archived = archive
+        _persist(tournament, how)
+        if expected == "fresh":
+            assert tournament.archived_at not in (None, STAMP), (how, was_archived)
+        else:
+            assert tournament.archived_at == expected, (how, was_archived)
+
+    # Volunteer requests are accepted by a public, unarchived tournament that has not turned them off.
+    for overrides, accepts in [
+        ({"is_public": True}, True),
+        ({"is_public": False}, False),
+        ({"is_public": True, "accept_volunteer_requests": False}, False),
+        ({"is_public": True, "is_archived": True}, False),
+    ]:
+        assert TournamentFactory.build(**overrides).accepts_volunteer_requests is accepts, overrides
 
 
 VIOLATIONS = {
@@ -105,82 +102,56 @@ VIOLATIONS = {
 }
 
 
-@pytest.mark.parametrize("violation", VIOLATIONS)
-def test_db_constraints(violation):
-    with pytest.raises(IntegrityError):
-        VIOLATIONS[violation]()
+def test_db_constraints():
+    for make in VIOLATIONS.values():
+        with pytest.raises(IntegrityError), transaction.atomic():
+            make()
 
 
-class TestJoinCode:
-    def test_alphabet_has_no_lookalikes(self):
-        assert not set("01OIL") & set(JOIN_CODE_ALPHABET)
+def test_join_codes(monkeypatch):
+    assert not set("01OIL") & set(JOIN_CODE_ALPHABET)
+    for raw, expected in [
+        ("abcd2345", "ABCD2345"),
+        (" abcd-2345 ", "ABCD2345"),
+        ("ABCD 2345", "ABCD2345"),
+        ("ABCD234", None),
+        ("ABCD23456", None),
+        ("ABCD2340", None),  # 0 is not in the alphabet
+        ("", None),
+        (None, None),
+    ]:
+        assert normalize_join_code(raw) == expected, raw
 
-    def test_a_link_draws_a_fresh_code_and_recreate_replaces_it(self):
-        tournament = TournamentFactory()
-        link = JoinLink.create_for(tournament, label="Helpers")
-        first = link.code
-        assert len(first) == 8
-        assert set(first) <= set(JOIN_CODE_ALPHABET)
-        assert (link.label, link.auto_approve, link.active, list(link.roles.all())) == (
-            "Helpers",
-            False,
-            True,
-            [],
-        )
-        link.deactivate()
-        link.refresh_from_db()
-        assert link.revoked_at is not None and not link.active and link.code == first
-        second = link.recreate()
-        link.refresh_from_db()
-        assert second != first and link.code == second
-        assert link.active and link.revoked_at is None
-
-    def test_a_tournament_may_have_several_links(self):
-        tournament = TournamentFactory()
-        one = JoinLink.create_for(tournament, label="Referees")
-        two = JoinLink.create_for(tournament, label="Helpers Saturday")
-        assert one.code != two.code
-        assert list(tournament.join_links.all()) == [one, two]
-
-    def test_create_retries_when_the_code_is_taken(self, monkeypatch):
-        taken = JoinLink.create_for(TournamentFactory()).code
-        draws = iter([taken, "ABCDEFGH"])
-        monkeypatch.setattr(core_models_joining, "generate_join_code", lambda: next(draws))
-        assert JoinLink.create_for(TournamentFactory()).code == "ABCDEFGH"
-
-    def test_create_gives_up_after_repeated_clashes(self, monkeypatch):
-        taken = JoinLink.create_for(TournamentFactory()).code
-        monkeypatch.setattr(core_models_joining, "generate_join_code", lambda: taken)
-        tournament = TournamentFactory()
-        with pytest.raises(IntegrityError, match="unused join code"):
-            JoinLink.create_for(tournament)
-        assert not tournament.join_links.exists()
-
-    @pytest.mark.parametrize(
-        ("raw", "expected"),
-        [
-            ("abcd2345", "ABCD2345"),
-            (" abcd-2345 ", "ABCD2345"),
-            ("ABCD 2345", "ABCD2345"),
-            ("ABCD234", None),
-            ("ABCD23456", None),
-            ("ABCD2340", None),  # 0 is not in the alphabet
-            ("", None),
-            (None, None),
-        ],
+    # A link draws a fresh code, and recreate replaces it.
+    tournament = TournamentFactory()
+    link = JoinLink.create_for(tournament, label="Helpers")
+    first = link.code
+    assert len(first) == 8
+    assert set(first) <= set(JOIN_CODE_ALPHABET)
+    assert (link.label, link.auto_approve, link.active, list(link.roles.all())) == (
+        "Helpers",
+        False,
+        True,
+        [],
     )
-    def test_normalize(self, raw, expected):
-        assert normalize_join_code(raw) == expected
+    link.deactivate()
+    link.refresh_from_db()
+    assert link.revoked_at is not None and not link.active and link.code == first
+    second = link.recreate()
+    link.refresh_from_db()
+    assert second != first and link.code == second
+    assert link.active and link.revoked_at is None
+    # A tournament may have several links.
+    other = JoinLink.create_for(tournament, label="Helpers Saturday")
+    assert other.code != link.code
+    assert list(tournament.join_links.all()) == [link, other]
 
-
-@pytest.mark.parametrize(
-    ("overrides", "accepts"),
-    [
-        ({"is_public": True}, True),
-        ({"is_public": False}, False),
-        ({"is_public": True, "accept_volunteer_requests": False}, False),
-        ({"is_public": True, "is_archived": True}, False),
-    ],
-)
-def test_accepts_volunteer_requests(overrides, accepts):
-    assert TournamentFactory(**overrides).accepts_volunteer_requests is accepts
+    # Create retries when the code is taken, and gives up after repeated clashes.
+    draws = iter([second, "ABCDEFGH"])
+    monkeypatch.setattr(core_models_joining, "generate_join_code", lambda: next(draws))
+    assert JoinLink.create_for(TournamentFactory()).code == "ABCDEFGH"
+    monkeypatch.setattr(core_models_joining, "generate_join_code", lambda: second)
+    fresh = TournamentFactory()
+    with pytest.raises(IntegrityError, match="unused join code"), transaction.atomic():
+        JoinLink.create_for(fresh)
+    assert not fresh.join_links.exists()

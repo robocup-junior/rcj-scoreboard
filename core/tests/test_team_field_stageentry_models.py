@@ -20,36 +20,35 @@ from core.tests.factories import (
 pytestmark = pytest.mark.django_db
 
 
-def _set_frozen_at(offset_from_entered):
-    entry = StageEntryFactory()
+def _set_frozen_at(stage, offset_from_entered):
+    entry = StageEntryFactory(stage=stage, team=TeamFactory(league=stage.league))
     StageEntry.objects.filter(pk=entry.pk).update(frozen_at=entry.entered_at + offset_from_entered)
 
 
-VIOLATIONS = {
-    "team_name_per_league": lambda: TeamFactory.create_batch(2, league=LeagueFactory(), name="A"),
-    "team_start_number_per_league": lambda: TeamFactory.create_batch(
-        2, league=LeagueFactory(), start_number=42
-    ),
-    "field_name_per_tournament": lambda: FieldFactory.create_batch(
-        2, tournament=TournamentFactory(), name="Field 01"
-    ),
-    "stageentry_stage_team": lambda: StageEntryFactory.create_batch(
-        2, stage=StageFactory(), team=TeamFactory()
-    ),
-    "stageentry_status": lambda: StageEntry.objects.filter(pk=StageEntryFactory().pk).update(
-        status="garbage"
-    ),
-    "stageentry_frozen_before_entered": lambda: _set_frozen_at(timedelta(seconds=-1)),
-}
+def _violations(tournament, league, stage):
+    return {
+        "team_name_per_league": lambda: TeamFactory.create_batch(2, league=league, name="A"),
+        "team_start_number_per_league": lambda: TeamFactory.create_batch(
+            2, league=league, start_number=42
+        ),
+        "field_name_per_tournament": lambda: FieldFactory.create_batch(
+            2, tournament=tournament, name="Field 01"
+        ),
+        "stageentry_stage_team": lambda: StageEntryFactory.create_batch(
+            2, stage=stage, team=TeamFactory(league=league)
+        ),
+        "stageentry_status": lambda: StageEntry.objects.filter(
+            pk=StageEntryFactory(stage=stage, team=TeamFactory(league=league)).pk
+        ).update(status="garbage"),
+        "stageentry_frozen_before_entered": lambda: _set_frozen_at(stage, timedelta(seconds=-1)),
+    }
 
 
-@pytest.mark.parametrize("violation", VIOLATIONS)
-def test_db_constraints(violation):
-    with pytest.raises(IntegrityError):
-        VIOLATIONS[violation]()
+def test_db_constraints_and_uniqueness_scoped_to_the_parent(tournament, league, stage):
+    for make in _violations(tournament, league, stage).values():
+        with pytest.raises(IntegrityError), transaction.atomic():
+            make()
 
-
-def test_uniqueness_is_scoped_to_parent():
     league = LeagueFactory()
     TeamFactory(league=league, name="a")
     TeamFactory(league=league, name="b")  # NULL start numbers never collide
@@ -59,52 +58,43 @@ def test_uniqueness_is_scoped_to_parent():
         FieldFactory(tournament=tournament, name="Field 01")
 
 
-@pytest.mark.parametrize("saved", [True, False])
-def test_stageentry_clean_rejects_team_from_another_league(saved):
-    build = "create" if saved else "build"
-    stage = getattr(StageFactory, build)(league=LeagueFactory())
-    team = getattr(TeamFactory, build)(league=LeagueFactory())
-    with pytest.raises(ValidationError) as exc:
-        StageEntry(stage=stage, team=team).clean()
-    assert "team" in exc.value.message_dict
+def test_stageentry_clean_delete_semantics_and_field_league_links():
+    for build in ("create", "build"):
+        stage = getattr(StageFactory, build)(league=LeagueFactory())
+        team = getattr(TeamFactory, build)(league=LeagueFactory())
+        with pytest.raises(ValidationError) as exc:
+            StageEntry(stage=stage, team=team).clean()
+        assert "team" in exc.value.message_dict, build
 
-
-def test_delete_semantics():
     entry = StageEntryFactory()
     with pytest.raises(ProtectedError):
         entry.team.delete()
     entry.stage.delete()
     assert not StageEntry.objects.filter(pk=entry.pk).exists()
     assert Team.objects.filter(pk=entry.team.pk).exists()
-
     entry.team.league.delete()
     assert not Team.objects.filter(pk=entry.team.pk).exists()
-
     field = FieldFactory()
     field.tournament.delete()
     assert not Field.objects.filter(pk=field.pk).exists()
 
-
-@pytest.mark.parametrize("reverse", [False, True])
-@pytest.mark.parametrize("op", ["add", "set"])
-def test_cross_tournament_field_league_link_rejected(op, reverse):
+    # A field and a league of different tournaments cannot be linked, either way round.
     tournament = TournamentFactory()
     field = FieldFactory(tournament=tournament)
     league = LeagueFactory(tournament=tournament)
-    if reverse:
-        manager, same, foreign = league.fields, field, FieldFactory()
-    else:
-        manager, same, foreign = field.leagues, league, LeagueFactory()
-    with pytest.raises(ValueError), transaction.atomic():
-        if op == "add":
-            manager.add(foreign)
-        else:
-            manager.set([same, foreign])
-    assert manager.count() == 0
-
-
-def test_field_full_clean_rejects_links_written_past_the_signal():
-    field = FieldFactory()
+    for op in ("add", "set"):
+        for reverse in (False, True):
+            if reverse:
+                manager, same, foreign = league.fields, field, FieldFactory()
+            else:
+                manager, same, foreign = field.leagues, league, LeagueFactory()
+            with pytest.raises(ValueError), transaction.atomic():
+                if op == "add":
+                    manager.add(foreign)
+                else:
+                    manager.set([same, foreign])
+            assert manager.count() == 0, (op, reverse)
+    # A link written past the signal is caught by full_clean.
     Field.leagues.through.objects.create(field=field, league=LeagueFactory())
     with pytest.raises(ValidationError, match="Wrong tournament"):
         field.full_clean()

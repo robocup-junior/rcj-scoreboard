@@ -38,6 +38,11 @@ def soccer(tournament):
     return LeagueFactory(tournament=tournament, abbrev="SO", name="Soccer", league_type="soccer")
 
 
+def _league(tournament, abbrev):
+    """Another soccer league of the tournament: one league per scenario keeps them apart."""
+    return LeagueFactory(tournament=tournament, abbrev=abbrev, league_type="soccer")
+
+
 def _plan_item(league, staff=HOST):
     league.tournament.refresh_from_db()
     ctx = TodoContext.load(league.tournament, staff=staff, leagues=[league])
@@ -61,82 +66,114 @@ def _series_url(league):
     return reverse("tournament:stage_series", kwargs={"slug": league.tournament.slug})
 
 
-def test_no_plan_links_to_the_setup_stages_step(soccer):
+def test_the_plan_is_done_once_the_last_stage_is_ticked_or_a_grand_final(soccer):
+    tournament = soccer.tournament
+    # No plan: the item links to the setup Stages step.
     item = _plan_item(soccer)
     assert not item.done
     assert item.url == _series_url(soccer) + f"#series-{soccer.abbrev}"
 
+    # A lone Swiss or round robin waits for the tick.
+    for n, stage_type in enumerate((STAGE_TYPE_SWISS, STAGE_TYPE_ROUND_ROBIN)):
+        league = _league(tournament, f"L{n}")
+        stage = _stage(league, stage_type, 1)
+        item = _plan_item(league)
+        assert not item.done, stage_type
+        assert "This is the last round" in item.hint, stage_type
+        _tick(stage, True)
+        assert _plan_item(league).done, stage_type
 
-@pytest.mark.parametrize("stage_type", [STAGE_TYPE_SWISS, STAGE_TYPE_ROUND_ROBIN])
-def test_a_lone_swiss_or_round_robin_waits_for_the_tick(soccer, stage_type):
-    stage = _stage(soccer, stage_type, 1)
-    item = _plan_item(soccer)
-    assert not item.done
-    assert "This is the last round" in item.hint
-    _tick(stage, True)
-    assert _plan_item(soccer).done
-
-
-def test_a_lone_group_phase_is_not_the_last_round_by_default(soccer):
-    groups = _stage(soccer, STAGE_TYPE_ROUND_ROBIN, 1)
+    # A lone group phase is not the last round by default, with teams or remembered before them.
+    league = _league(tournament, "GR")
+    groups = _stage(league, STAGE_TYPE_ROUND_ROBIN, 1)
     for group in (1, 1, 2, 2):
         StageEntryFactory(stage=groups, group=group)
-    item = _plan_item(soccer)
+    item = _plan_item(league)
     assert not item.done
     assert "This is the last round" in item.hint
+    league = _league(tournament, "GS")
+    groups = _stage(league, STAGE_TYPE_ROUND_ROBIN, 1)
+    wizard.save_series_meta(tournament, {str(groups.pk): {"groups": 3}})
+    assert not _plan_item(league).done
 
+    # A grand final is the last round by default.
+    for n, (knockout_format, size) in enumerate(
+        [
+            (KNOCKOUT_BRACKET, 2),  # the Final
+            (KNOCKOUT_BRACKET, 8),  # a bracket that plays through
+            (KNOCKOUT_FINAL_THIRD, 4),
+            (KNOCKOUT_PAGE_PLAYOFF, 4),
+        ]
+    ):
+        league = _league(tournament, f"F{n}")
+        _stage(league, STAGE_TYPE_SWISS, 1)
+        _stage(
+            league, STAGE_TYPE_SINGLE_ELIM, 2, se_bracket_size=size, knockout_format=knockout_format
+        )
+        assert _plan_item(league).done, (knockout_format, size)
 
-def test_a_group_phase_remembered_before_teams_exist_is_not_the_last_round(soccer):
-    groups = _stage(soccer, STAGE_TYPE_ROUND_ROBIN, 1)
-    wizard.save_series_meta(soccer.tournament, {str(groups.pk): {"groups": 3}})
-    assert not _plan_item(soccer).done
+    # Any other plan waits for the tick.
+    for n, last in enumerate([STAGE_TYPE_SWISS, STAGE_TYPE_ROUND_ROBIN, "semis"]):
+        league = _league(tournament, f"W{n}")
+        _stage(league, STAGE_TYPE_SWISS, 1)
+        if last == "semis":
+            stage = _stage(league, STAGE_TYPE_SINGLE_ELIM, 2, **SEMIS)
+        else:
+            stage = _stage(league, last, 2)
+        assert not _plan_item(league).done, last
+        _tick(stage, True)
+        assert _plan_item(league).done, last
 
+    # An unticked box keeps the plan open; a tick on a stage that is no longer last does not count.
+    league = _league(tournament, "UN")
+    _tick(_stage(league, STAGE_TYPE_SWISS, 1), False)
+    assert not _plan_item(league).done
+    league = _league(tournament, "NL")
+    _tick(_stage(league, STAGE_TYPE_SWISS, 1), True)
+    _stage(league, STAGE_TYPE_SINGLE_ELIM, 2, **SEMIS)
+    assert not _plan_item(league).done
 
-@pytest.mark.parametrize(
-    ("knockout_format", "size"),
-    [
-        (KNOCKOUT_BRACKET, 2),  # the Final
-        (KNOCKOUT_BRACKET, 8),  # a bracket that plays through
-        (KNOCKOUT_FINAL_THIRD, 4),
-        (KNOCKOUT_PAGE_PLAYOFF, 4),
-    ],
-)
-def test_a_grand_final_is_the_last_round_by_default(soccer, knockout_format, size):
-    _stage(soccer, STAGE_TYPE_SWISS, 1)
-    _stage(soccer, STAGE_TYPE_SINGLE_ELIM, 2, se_bracket_size=size, knockout_format=knockout_format)
-    assert _plan_item(soccer).done
-
-
-@pytest.mark.parametrize("last", [STAGE_TYPE_SWISS, STAGE_TYPE_ROUND_ROBIN, "semis"])
-def test_other_plans_wait_for_the_tick(soccer, last):
-    _stage(soccer, STAGE_TYPE_SWISS, 1)
-    if last == "semis":
-        stage = _stage(soccer, STAGE_TYPE_SINGLE_ELIM, 2, **SEMIS)
-    else:
-        stage = _stage(soccer, last, 2)
-    assert not _plan_item(soccer).done
-    _tick(stage, True)
-    assert _plan_item(soccer).done
-
-
-def test_an_unticked_box_keeps_the_plan_open(soccer):
-    _tick(_stage(soccer, STAGE_TYPE_SWISS, 1), False)
-    assert not _plan_item(soccer).done
-
-
-def test_a_tick_on_a_stage_that_is_no_longer_last_does_not_count(soccer):
-    _tick(_stage(soccer, STAGE_TYPE_SWISS, 1), True)
-    _stage(soccer, STAGE_TYPE_SINGLE_ELIM, 2, **SEMIS)
-    assert not _plan_item(soccer).done
-
-
-def test_whoever_configures_the_league_can_act_on_it(soccer):
+    # Whoever configures the league can act on it.
     committee = StaffSnapshot(grants=frozenset({"soccer.committee"}))
     item = _plan_item(soccer, staff=committee)
     assert item.actionable_by(committee)
     assert next_step([item], committee) == item
     rescue = StaffSnapshot(grants=frozenset({"rescue.committee"}))
     assert not _plan_item(soccer, staff=rescue).actionable_by(rescue)
+
+
+def test_adding_a_stage_moves_the_tick_and_a_stage_with_fixtures_still_takes_it(soccer):
+    series.apply_series(soccer, [series.Row(name="Swiss", kind=series.SWISS, rounds=3, last=True)])
+    swiss = soccer.stages.get()
+    assert _plan_item(soccer).done
+    rows = series.rows_for(soccer)
+    series.apply_series(
+        soccer, [*rows, series.Row(name="Semis", kind=series.KNOCKOUT, size="round:4")]
+    )
+    meta = wizard.series_meta(soccer.tournament)
+    assert series.LAST not in meta[str(swiss.pk)]
+    assert not _plan_item(soccer).done
+
+    league = _league(soccer.tournament, "FX")
+    for seed in range(1, 5):
+        TeamFactory(league=league, seed=seed)
+    series.apply_series(
+        league,
+        [
+            series.Row(name="Swiss", kind=series.SWISS, rounds=2),
+            series.Row(name="Semis", kind=series.KNOCKOUT, size="round:4"),
+        ],
+    )
+    rows = series.rows_for(league)
+    assert rows[0].locked
+    result = series.apply_series(league, [rows[0], dataclasses.replace(rows[1], last=True)])
+    assert _plan_item(league).done
+    assert not result.notes  # the tick is not an intake change
+    # Untick on the stage with fixtures: the plan reopens.
+    rows = series.rows_for(league)
+    rows[1].last = False
+    series.apply_series(league, rows)
+    assert not _plan_item(league).done
 
 
 # -- the tick on the Stages page --------------------------------------------------------------
@@ -179,75 +216,59 @@ def _post(client, league, rows, follow=False, **extra):
     return client.post(_series_url(league), data, follow=follow)
 
 
-def test_saving_the_page_stores_the_tick_and_completes_the_plan(host_client, soccer):
-    semis = {"size": "round:4", "last_seen": "1"}
-    _post(host_client, soccer, [("Swiss", "swiss", {}), ("Semis", "knockout", semis)])
-    assert not _plan_item(soccer).done
-    stages = list(soccer.stages.order_by("order"))
-    ids = [{"id": str(s.pk)} for s in stages]
-    _post(
-        host_client,
-        soccer,
-        [("Swiss", "swiss", ids[0]), ("Semis", "knockout", {**ids[1], **semis, "last": "1"})],
-    )
-    assert _plan_item(soccer).done
-    assert wizard.series_meta(soccer.tournament)[str(stages[1].pk)][series.LAST] is True
-
-
-def test_saving_a_lone_swiss_unticked_keeps_the_plan_open_and_warns(host_client, soccer):
-    response = _post(host_client, soccer, [("Swiss", "swiss", {"last_seen": "1"})], follow=True)
-    assert not _plan_item(soccer).done
-    assert "SO: no stage is ticked" in response.content.decode()
-
-
-def test_saving_a_ticked_plan_does_not_warn(host_client, soccer):
-    ticked = {"last_seen": "1", "last": "1"}
-    response = _post(host_client, soccer, [("Swiss", "swiss", ticked)], follow=True)
-    assert _plan_item(soccer).done
-    assert "no stage is ticked" not in response.content.decode()
-
-
-def test_adding_a_stage_moves_the_tick_to_it(soccer):
-    series.apply_series(soccer, [series.Row(name="Swiss", kind=series.SWISS, rounds=3, last=True)])
-    swiss = soccer.stages.get()
-    assert _plan_item(soccer).done
-    rows = series.rows_for(soccer)
-    series.apply_series(
-        soccer, [*rows, series.Row(name="Semis", kind=series.KNOCKOUT, size="round:4")]
-    )
-    meta = wizard.series_meta(soccer.tournament)
-    assert series.LAST not in meta[str(swiss.pk)]
-    assert not _plan_item(soccer).done
-
-
-def test_a_stage_with_fixtures_still_takes_the_tick(soccer):
-    for seed in range(1, 5):
-        TeamFactory(league=soccer, seed=seed)
+def test_the_stages_page_shows_and_saves_the_tick(host_client, soccer):
+    tournament = soccer.tournament
+    # The tick shows on the last stage only (saved unticked: Semi-finals is not a grand final).
     series.apply_series(
         soccer,
         [
-            series.Row(name="Swiss", kind=series.SWISS, rounds=2),
+            series.Row(name="Swiss", kind=series.SWISS, rounds=3),
             series.Row(name="Semis", kind=series.KNOCKOUT, size="round:4"),
         ],
     )
-    rows = series.rows_for(soccer)
-    assert rows[0].locked
-    result = series.apply_series(soccer, [rows[0], dataclasses.replace(rows[1], last=True)])
-    assert _plan_item(soccer).done
-    assert not result.notes  # the tick is not an intake change
-    # Untick on the stage with fixtures: the plan reopens.
-    rows = series.rows_for(soccer)
-    rows[1].last = False
-    series.apply_series(soccer, rows)
-    assert not _plan_item(soccer).done
+    # The empty leagues' first row is a Swiss, not saved yet: unticked, following the default.
+    empty = _league(tournament, "EM")
+    groups = _league(tournament, "GP")
+    series.apply_series(groups, [series.Row(name="Groups", kind=series.GROUPS, groups=2)])
+    html = host_client.get(_series_url(soccer)).content.decode()
+    assert "s.SO.0.last" not in html
+    assert 'name="s.SO.1.last_seen" value="1"' in html
+    assert _last_box(html, "SO", 1) + ">" in html
+    assert _last_box(html, "EM", 0) + " data-auto>" in html
+    assert _last_box(html, "GP", 0) + ">" in html
 
-
-def test_the_link_opens_the_stages_step_for_a_host(host_client, soccer):
-    _stage(soccer, STAGE_TYPE_SWISS, 1)
-    url = _plan_item(soccer).url
+    # The link opens the Stages step for a host.
+    url = _plan_item(empty).url
     response = host_client.get(url.split("#")[0])
     assert response.status_code == 200
-    assert 'id="series-SO"' in response.content.decode()
+    assert 'id="series-EM"' in response.content.decode()
+
+    # Saving stores the tick and completes the plan.
+    saving = _league(tournament, "SV")
+    semis = {"size": "round:4", "last_seen": "1"}
+    _post(host_client, saving, [("Swiss", "swiss", {}), ("Semis", "knockout", semis)])
+    assert not _plan_item(saving).done
+    stages = list(saving.stages.order_by("order"))
+    ids = [{"id": str(s.pk)} for s in stages]
+    _post(
+        host_client,
+        saving,
+        [("Swiss", "swiss", ids[0]), ("Semis", "knockout", {**ids[1], **semis, "last": "1"})],
+    )
+    assert _plan_item(saving).done
+    assert wizard.series_meta(tournament)[str(stages[1].pk)][series.LAST] is True
+
+    # A lone Swiss saved unticked keeps the plan open and warns; a ticked plan does not warn.
+    lone = _league(tournament, "LN")
+    response = _post(host_client, lone, [("Swiss", "swiss", {"last_seen": "1"})], follow=True)
+    assert not _plan_item(lone).done
+    assert "LN: no stage is ticked" in response.content.decode()
+    ticked = _league(tournament, "TK")
+    response = _post(
+        host_client, ticked, [("Swiss", "swiss", {"last_seen": "1", "last": "1"})], follow=True
+    )
+    assert _plan_item(ticked).done
+    assert "TK: no stage is ticked" not in response.content.decode()
 
 
 def test_empty_team_lists_do_not_mention_copy_all_teams(host_client, soccer):
