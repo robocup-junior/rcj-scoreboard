@@ -82,9 +82,10 @@ def facet_the_page_loads_without_the_solver_and_its_queries_do_not_grow(
     response, count = _get(host_client, tournament)
     # The shell counts the Drafts (P-N12b) and the events waiting to be published (P-C19).
     assert (
-        count <= 32
+        count <= 33
     )  # + the running-tournaments banner, the Stage pick list, the sidebar's application link
-    # and enquiry count, and the clash notices' one read of the scheduled matches
+    # and enquiry count, the clash notices' one read of the scheduled matches, and the one read
+    # of the caller's tournament links that the visibility check, the menu and the banner share
     # The page lists drafts without loading their (large) proposals.
     assert len(response.context["drafts"]) == RefereePlanDraft.KEEP
     assert all("result" in d.get_deferred_fields() for d in response.context["drafts"])
