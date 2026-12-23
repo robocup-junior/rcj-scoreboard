@@ -5,6 +5,7 @@ from django.contrib.messages import get_messages
 from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, StageFactory
+from core.web.nav import jump_target
 from soccer.tests.factories import MatchFactory
 from soccer.tests.match_results_entry_helpers import _edit_url, _entry_row_url, _grid_url
 from soccer.tests.match_results_entry_helpers import match as match
@@ -165,6 +166,14 @@ def test_jump_opens_the_judge_screen_for_the_run_type(host_client, tournament, k
     run = RescueRunFactory(stage=stage, **({"map": None} if kind == "simulation" else {}))
     response = _jump(host_client, tournament, code=f"#{run.number}")
     assert response["Location"] == _judge_url(stage, run)
+
+
+@pytest.mark.parametrize(
+    ("matches", "runs", "target"),
+    [(True, False, "match"), (False, True, "run"), (True, True, "match or run")],
+)
+def test_the_jump_box_names_what_it_finds(matches, runs, target):
+    assert jump_target(matches=matches, runs=runs) == target
 
 
 @pytest.mark.parametrize("field", ["number", "code"])
