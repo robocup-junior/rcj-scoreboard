@@ -1,6 +1,7 @@
 """Role requirements (#683): a role's minimum of a qualification warns when a person falls short.
-A requirement never blocks; the warnings show beside an approval or an inline assign, and a
-committee member sets the requirements of their sport's roles (``core.people.role_edit``)."""
+A requirement never blocks; the warnings show beside an approval, an inline assign or a saved
+person, and a committee member sets the requirements of their sport's roles
+(``core.people.role_edit``)."""
 
 import importlib
 import re
@@ -377,6 +378,29 @@ def test_an_inline_assign_warns_only_for_a_role_newly_given(tournament, host):
 
     again = assigned_tokens([person])
     assert gained_warnings(tournament, [person], again) == []
+
+
+@pytest.mark.parametrize("page", ["person_create", "person_edit"])
+def test_saving_a_person_warns_about_the_roles_it_newly_gives(host_client, tournament, page):
+    """The age just typed counts, not the stored one; a second save gives nothing new."""
+    role = _judge(tournament, Age="16")
+    kwargs = {}
+    if page == "person_edit":
+        stored = PersonFactory(tournament=tournament, status=Person.Status.APPROVED, age=20)
+        kwargs = {"pk": stored.pk}
+    data = {"first_name": "Ada", "last_name": "Lovelace", "age": "14", "assigned_roles": [role.pk]}
+
+    response = host_client.post(_url(page, tournament, **kwargs), data)
+    assert response.status_code == 302, response.context["form"].errors
+    person = tournament.people.get(first_name="Ada")
+    assert person.assignments.filter(role=role).exists()
+    [warning] = [str(m) for m in get_messages(response.wsgi_request) if m.level == messages.WARNING]
+    assert warning.startswith("IR Judge asks for Age 16 or more")
+
+    host_client.get(response.url)  # shows the message, so it is gone
+    again = host_client.post(_url("person_edit", tournament, pk=person.pk), data)
+    assert again.status_code == 302
+    assert not [m for m in get_messages(again.wsgi_request) if m.level == messages.WARNING]
 
 
 def test_the_public_form_keeps_the_english_level_a_volunteer_chose(tournament):

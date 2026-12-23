@@ -95,9 +95,7 @@ class PersonUpdateView(
         if form.unassigned:
             codes = ", ".join(match.code for match in form.unassigned)
             messages.info(self.request, f"Unassigned {self.object.full_name} from {codes}.")
-        for warning in (form.discipline_warning(), *form.bed_warnings):
-            if warning:
-                messages.warning(self.request, warning)
+        self.show_warnings(form)
         return redirect(self.get_success_url())
 
     def shown(self) -> dict[str, str]:

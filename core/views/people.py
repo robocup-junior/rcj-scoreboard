@@ -697,10 +697,13 @@ class _PersonFormMixin(FormPageMixin, NextUrlMixin):
             form.add_error("assigned_roles", exc)
             return self.form_invalid(form)
         _notify([(self.object, granted)])
-        for warning in (form.discipline_warning(), *form.bed_warnings):
+        self.show_warnings(form)
+        return redirect(self.get_success_url())
+
+    def show_warnings(self, form) -> None:
+        for warning in (form.discipline_warning(), *form.role_notes):
             if warning:
                 messages.warning(self.request, warning)
-        return redirect(self.get_success_url())
 
     def back_url(self) -> str:
         return self.url("tournament:people")
