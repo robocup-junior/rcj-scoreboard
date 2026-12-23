@@ -141,6 +141,18 @@ def test_save_as_copies_into_a_target_stage_of_an_editable_tournament_and_refuse
     assert resp.status_code in (302, 303)
     assert not RescueMap.objects.filter(stage=maze).exists()
 
+    # an archived tournament the host also runs is read-only: the editor does not offer its
+    # stages, and a copy posted there is refused like any other change to it
+    archived = TournamentFactory(is_archived=True)
+    archived_stage = _run_stage(archived)
+    TournamentMembershipFactory(user=user, tournament=archived, role=TournamentMembership.Role.HOST)
+    resp = client.get(_map_editor_url(source, line.league, line, map_))
+    assert target_stage in resp.context["save_as_stages"]
+    assert archived_stage not in resp.context["save_as_stages"]
+    resp = client.post(url, {"name": "Into the archive", "target_stage": archived_stage.pk})
+    assert resp.status_code == 423
+    assert not RescueMap.objects.filter(stage=archived_stage).exists()
+
 
 # ---------------------------------------------------------------------------
 # PDF scoresheet export

@@ -89,7 +89,8 @@ def _eligible_save_as_stages(user, rescue_type):
     """Stages that may receive a "Save As" copy.
 
     The caller must have edit rights on the owning tournament
-    (``scopes.tournaments_editable_by``), the stage must be a Rescue
+    (``scopes.tournaments_editable_by``), which must not be archived
+    (an archived tournament is read-only), the stage must be a Rescue
     run-stage of the *same* rescue_type as the source map (a Line map may
     only land on a Line stage), and the stage must not have started
     running yet -- ``_map_has_locked_runs`` applied stage-wide instead of
@@ -103,6 +104,7 @@ def _eligible_save_as_stages(user, rescue_type):
     return (
         Stage.objects.filter(
             league__tournament__in=tournaments_editable_by(user),
+            league__tournament__is_archived=False,
             league_app=RESCUE_APP_LABEL,
             stage_type=rescue_type,
         )
@@ -460,27 +462,31 @@ class RescueMapSaveAsView(CapabilityRequiredMixin, StageScopedMixin, View):
         except Stage.DoesNotExist, ValueError, TypeError:
             messages.error(request, "Choose a target tournament/league/stage.")
             return back_to_editor
-        if (
-            not _eligible_save_as_stages(request.user, stage.stage_type)
-            .filter(pk=target_stage.pk)
-            .exists()
-        ):
-            messages.error(
-                request,
-                "That stage can't receive a copy right now "
-                "(wrong map type, or it already has runs).",
+        with transaction.atomic():
+            # Dispatch checked the archive of the source tournament only; an
+            # archived target answers 423 like any other write to it (#213).
+            lock_tournament(target_stage.league.tournament_id)
+            if (
+                not _eligible_save_as_stages(request.user, stage.stage_type)
+                .filter(pk=target_stage.pk)
+                .exists()
+            ):
+                messages.error(
+                    request,
+                    "That stage can't receive a copy right now "
+                    "(wrong map type, or it already has runs).",
+                )
+                return back_to_editor
+            new_map = RescueMap.objects.create(
+                stage=target_stage,
+                name=_unique_map_name(target_stage, new_name),
+                width=map_.width,
+                length=map_.length,
+                height=map_.height,
+                live_victims=map_.live_victims,
+                dead_victims=map_.dead_victims,
+                definition=copy.deepcopy(map_.definition),
             )
-            return back_to_editor
-        new_map = RescueMap.objects.create(
-            stage=target_stage,
-            name=_unique_map_name(target_stage, new_name),
-            width=map_.width,
-            length=map_.length,
-            height=map_.height,
-            live_victims=map_.live_victims,
-            dead_victims=map_.dead_victims,
-            definition=copy.deepcopy(map_.definition),
-        )
         messages.success(request, f'Saved a copy as "{new_map.name}" in {target_stage}.')
         return redirect(
             "rescue:stage_map_editor",
