@@ -40,10 +40,10 @@
   // A group's tile needs a height that depends on its width: the renderer measures its blocks as the tile draws them.
   // It caches by the screen object, and the draft is edited in place (a commit refits the tiles before it bumps `S.rev`),
   // so it gets a copy of the draft as it reads now (kept while the draft does not change).
-  var seen = { json: "", screen: null };
+  var seen = { json: "", bundle: null, screen: null };
   function measureBundle(doc) {
     var json = JSON.stringify(doc);
-    if (seen.json !== json) seen = { json: json, screen: JSON.parse(json) };
+    if (seen.json !== json || seen.bundle !== S.data.bundle) seen = { json: json, bundle: S.data.bundle, screen: JSON.parse(json) }; // another map or rule set measures differently
     return Object.assign({}, S.data.bundle, { screen: seen.screen });
   }
   D.Layouts.measure = function (doc, id, w, device) {

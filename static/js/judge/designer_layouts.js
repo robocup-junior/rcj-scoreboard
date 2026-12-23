@@ -69,7 +69,7 @@
     });
     wide = Math.max(wide, 248); // at least 3 columns wide, as the server does
     var most = function (o) { return Math.max.apply(null, Object.keys(o).map(function (k) { return o[k]; })); };
-    var high = function (at) { return Math.max(56, D.Layouts.measure ? Math.ceil(D.Layouts.measure(doc, id, at) / SNAP) * SNAP : 0); };
+    var high = function (at) { return Math.max(56, D.Layouts.measure ? Math.ceil(D.Layouts.measure(doc, id, at, device) / SNAP) * SNAP : 0); };
     var defW = Math.max(wide, 328);
     w = Math.max(w || defW, wide);
     lim = {

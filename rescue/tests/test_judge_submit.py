@@ -4,8 +4,10 @@ path stores."""
 import copy
 
 import pytest
+from auditlog.models import LogEntry
 from django.utils import timezone
 
+from core.activity.audit import REDACTED
 from core.rule_graph.evaluate import evaluate
 from rescue.constants import RESCUE_STAGE_TYPE_MAZE
 from rescue.judge import signing
@@ -100,6 +102,16 @@ def test_the_captain_agrees_disagrees_with_a_comment_or_cannot_sign(client):
     # the first answer is withdrawn, not overwritten: signatures are never deleted
     old = RunSignature.every.get(run=world.run, role="captain", withdrawn_at__isnull=False)
     assert (old.agrees, old.comment) == (False, "We lost a point on the ramp.")
+
+
+def test_the_audit_entry_of_a_signature_hides_the_free_text_and_keeps_the_name(client):
+    world = JudgedRun(client, status=RescueRun.Status.RUNNING)
+    world.put(LOG)
+    world.post("sign", {**CAPTAIN, "agrees": False, "comment": "Private remark."})
+    row = RunSignature.objects.get(run=world.run, role="captain")
+    entry = LogEntry.objects.get_for_object(row).get(action=LogEntry.Action.CREATE)
+    assert entry.changes["comment"] == ["None", REDACTED]
+    assert entry.changes["name"][1] == CAPTAIN["name"]
 
 
 def test_nobody_signs_a_run_that_has_not_started_or_is_locked(client):
