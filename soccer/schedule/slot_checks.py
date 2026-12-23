@@ -39,13 +39,13 @@ def open_hours_hint(hours, pitch, windows, start) -> str:
     same_day = sorted((ws, we) for ws, we in windows if ws.astimezone(tz).date() == day)
     if not same_day:
         reasons = hours.cut_reasons(day, None, None)
-        hint = f" {pitch.name} has no hours on {day:%a %d %b}."
+        hint = f" {pitch.name} has no hours on {day:%a %-d %b}."
         return f"{hint} {reasons}" if reasons else hint
     spans = ", ".join(f"{ws.astimezone(tz):%H:%M}-{we.astimezone(tz):%H:%M}" for ws, we in same_day)
     reasons = hours.cut_reasons(
         day, same_day[0][0].astimezone(tz).time(), same_day[-1][1].astimezone(tz).time()
     )
-    hint = f" {pitch.name} is open {day:%a %d %b} {spans} ({hours.tournament.timezone})."
+    hint = f" {pitch.name} is open {day:%a %-d %b} {spans} ({hours.tournament.timezone})."
     return f"{hint} {reasons}" if reasons else hint
 
 
@@ -125,8 +125,8 @@ def placement_problems(placement, state, *, allow_unconfigured_field=False):
                 OUTSIDE_TOURNAMENT_DATES,
                 registry.sentence(
                     OUTSIDE_TOURNAMENT_DATES,
-                    first=f"{tournament.start_date:%a %d %b}",
-                    last=f"{tournament.end_date:%a %d %b}",
+                    first=f"{tournament.start_date:%a %-d %b}",
+                    last=f"{tournament.end_date:%a %-d %b}",
                     zone=tournament.timezone,
                 ),
             )

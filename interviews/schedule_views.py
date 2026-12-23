@@ -77,7 +77,7 @@ class ScheduleForm(forms.Form):
         )
         self.fields["interviews"].label_from_instance = lambda i: f"{i.name} · {i.league.abbrev}"
         self.fields["rooms"].queryset = rooms
-        self.fields["days"].choices = [(d.isoformat(), f"{d:%a %d %b}") for d in days]
+        self.fields["days"].choices = [(d.isoformat(), f"{d:%a %-d %b}") for d in days]
 
     def clean(self):
         data = super().clean()

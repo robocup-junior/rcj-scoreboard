@@ -618,7 +618,7 @@ def _lunch_missed(report, state) -> list[str]:
             if lunch.level == 2
             else "no free slot at all around lunch"
         )
-        missed.append(f"{name} on {day:%a %d %b}: {how}")
+        missed.append(f"{name} on {day:%a %-d %b}: {how}")
     return missed
 
 

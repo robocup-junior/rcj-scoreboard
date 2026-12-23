@@ -41,7 +41,7 @@ def test_mail_times_keys_and_a_login_only_referee():
     bratislava = ZoneInfo("Europe/Bratislava")
     summer = dt.datetime(2026, 7, 4, 8, 0, tzinfo=dt.UTC)
     assert fmt_when("2026-03-14T13:20:00+00:00", bratislava) == "Sat 14 Mar 14:20 CET"
-    assert fmt_when(summer, bratislava) == "Sat 04 Jul 10:00 CEST"
+    assert fmt_when(summer, bratislava) == "Sat 4 Jul 10:00 CEST"
 
     assert fit_key("rem:1:a@b.test:x:y") == "rem:1:a@b.test:x:y"
     long = "rem:1:" + "a" * 254 + ":k"

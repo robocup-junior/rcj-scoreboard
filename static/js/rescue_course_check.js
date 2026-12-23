@@ -28,15 +28,10 @@ window.rcjCourseCheck = function (root, state, renderFloor) {
     return "F" + z + " · Row " + (y + 1) + ", column " + (x + 1);
   }
 
-  function whenText(iso) {
-    const when = new Date(iso);
-    return window.RCJLocalTime.stamp(when) + " " + window.RCJLocalTime.zone(when);
-  }
-
   function tickText(key) {
     const tick = ticks[key];
     return tileLabel(key) + (tick
-      ? ", ticked by " + tick.by.name + ", " + whenText(tick.at)
+      ? ", ticked by " + tick.by.name + ", " + window.RCJLocalTime.whenText(tick.at)
       : ", not ticked");
   }
 
