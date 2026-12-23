@@ -301,7 +301,8 @@ def test_a_runs_inspections_are_logged_with_it_and_go_with_it(client, warn_world
 
 
 def test_another_tournaments_run_gets_only_the_team_error(warn_world):
-    """The key may name any run; the error does not tell whether another team's run is open."""
+    """The key may name any run; the error does not tell whether another team's run is open,
+    nor whether the run is there at all."""
     _tournament, _stage, team, _run = warn_world
     robot = RobotFactory(team=team, number=1)
     _other, _other_stage, _other_team, other_run = _setup()
@@ -310,6 +311,7 @@ def test_another_tournaments_run_gets_only_the_team_error(warn_world):
     setup = team.league.inspection_setup
     error = KIND.occasion_error(robot, setup, KIND.key(other_run))
     assert error == "That is not a run of this team."
+    assert KIND.occasion_error(robot, setup, "run:999999") == error
 
 
 def _line_run(on_missing):

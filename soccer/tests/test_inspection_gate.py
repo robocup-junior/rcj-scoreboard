@@ -114,9 +114,11 @@ class TestOccasionError:
         assert HOOKS.occasion_error(self.robot(team), setup, KIND.key(match)) is None
 
     def facet_unknown_match(self, team, setup):
+        """A match that is not there reads as one of another team: the words do not tell
+        which match ids are taken."""
         error = HOOKS.occasion_error(self.robot(team), setup, "match:999999")
-        assert error == "That match does not exist."
-        assert HOOKS.occasion_error(self.robot(team), setup, "junk") == "That match does not exist."
+        assert error == "That is not a match of this team."
+        assert HOOKS.occasion_error(self.robot(team), setup, "junk") == error
 
     def facet_another_tournaments_match_is_not_described(self, team, setup):
         """The key may name any match; the error says nothing of one that is not the team's."""
@@ -132,6 +134,10 @@ class TestOccasionError:
         setup = type(setup).objects.get(pk=setup.pk)
         error = HOOKS.occasion_error(self.robot(team), setup, KIND.key(match))
         assert error == "This league does not inspect before every match."
+        # Here too a missing match and another tournament's get the same words.
+        missing = HOOKS.occasion_error(self.robot(team), setup, "match:999999")
+        foreign = HOOKS.occasion_error(self.robot(team), setup, KIND.key(MatchFactory()))
+        assert missing == foreign == "That is not a match of this team."
 
     def facet_a_played_match_only_when_correcting(self, stage, team, setup):
         match = MatchFactory(stage=stage, home_team=team, scheduled_start=at(-1))
