@@ -64,6 +64,15 @@ def test_the_wall_tool_and_the_eraser(host_page, smoke):
     tool(page, "wall")
     drag(page, (1, 1), (3, 1.8), shift=True)  # a slanted drag becomes a straight run
     assert walls(page) == [(1, 1, 0, "north"), (2, 1, 0, "north")]
+    # stage: fix-all turns victims to a wall that exists and clears their marks
+    arm(page, "phi")
+    click(page, 1.5, 1.9)  # the south edge of tile (1, 1): no wall there
+    arm(page, "psi")
+    click(page, 2.5, 1.9)
+    expect(page.locator(".med-bad")).to_have_count(2)  # both are marked on the map
+    page.locator("[data-fix-all]").click()
+    expect(page.locator(".med-bad")).to_have_count(0)
+    assert {e["wall"] for e in elements(page) if "wall" in e} == {"north"}
 
 
 # --- shape, fills -------------------------------------------------------------------------------
@@ -337,6 +346,18 @@ def test_the_form_saves_and_an_unsaved_map_warns_before_leaving_and_the_draft_co
     host_page, smoke
 ):
     page, map_ = maze(host_page, smoke)
+    # stage: undo of a league type change puts the radio back and the save posts it
+    standard = page.locator("[data-map-league-type][value=standard]")
+    assert standard.is_checked()
+    page.locator("[data-map-league-type][value=entry]").evaluate("r => r.click()")
+    assert doc(page)["league_type"] == "entry"
+    page.locator("[data-builder-undo]").click()
+    assert standard.is_checked()
+    page.locator("[data-builder-form]").evaluate(
+        "f => f.dispatchEvent(new Event('submit', {cancelable: true}))"
+    )
+    posted = json.loads(page.locator("input[name=definition_json]").input_value())
+    assert posted["league_type"] == "standard"
     # stage: saving posts the document and the page comes back with it
     tool(page, "wall")
     drag(page, (1, 1), (2, 1))

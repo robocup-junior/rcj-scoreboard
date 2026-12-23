@@ -1,6 +1,8 @@
 """The Rescue Runs page: the bulk bar shows only for ticked runs, "Set status" asks before it wipes
 a result, and the forms say what is missing before they post."""
 
+import re
+
 from playwright.sync_api import expect
 
 from core.tests.factories import TeamFactory, UserFactory
@@ -108,6 +110,9 @@ def test_the_forms_say_what_is_missing_before_they_post(host_page, smoke):
     RescueMapFactory(stage=stage, name="Map 1")
     RescueFieldFactory(tournament=t, name="Line 1")
     TeamFactory(league=stage.league, name="Alpha")
+    judges = [UserFactory() for _ in range(6)]  # 5 or more: the judge list has a search box
+    for judge in judges:
+        give_permission(judge, t, "rescue.judge")
     page = host_page
     page.goto(_runs_url(t, stage.league, stage))
     # stage: the generator
@@ -130,3 +135,24 @@ def test_the_forms_say_what_is_missing_before_they_post(host_page, smoke):
     ):
         expect(page.get_by_text(message)).to_be_visible()
     expect(page.locator("[data-plan-form]")).to_have_count(0)  # nothing was posted
+    # stage: a search typed in the preview's judge list is not a judge, and the pick is posted
+    page.goto(_runs_url(t, stage.league, stage))
+    page.get_by_role("button", name="Preview", exact=True).click()
+    cell = page.locator("td[data-slot-field]").first
+    expect(cell).to_be_visible()
+    cell.locator("[data-pl-pop-btn]").click()
+    search = cell.locator("input[type=search]")
+    search.fill("zzz")
+    search.press("Tab")
+    items = page.locator("[data-plan-form] [name=items]")
+    assert "zzz" not in items.input_value()
+    if not search.is_visible():  # Tab left the field and closed the panel
+        cell.locator("[data-pl-pop-btn]").click()
+    search.fill("")  # all judges listed again
+    radio = cell.locator(f'input[type=radio][value="{judges[0].pk}"]')
+    if not radio.is_visible():
+        cell.locator("[data-pl-pop-btn]").click()
+    radio.check()
+    expect(items).to_have_value(re.compile(rf'"judge": ?"{judges[0].pk}"'))
+    # The re-check request has answered, so none is running when the DB is cleared.
+    expect(page.locator("[data-plan-status]")).to_contain_text("Checked")

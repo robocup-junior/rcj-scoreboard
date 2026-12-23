@@ -94,7 +94,17 @@ def test_the_problem_list_follows_the_draft_and_stored_links_with_missing_ports_
     for end in ("from", "to"):
         links.append({**links[0], "id": f"old_{end}", end: {**links[0][end], "port": "gone"}})
     rule_set.save()
+    # The canvas height is kept across the reload (the browser's resize handle sets the inline height; set
+    # it the same way) until "Default size" resets it.
+    page.evaluate("document.getElementById('rg-canvas').style.height = '420px'")
+    page.wait_for_function(
+        "(JSON.parse(localStorage.getItem('rcj:rule-graph:size:2')) || {}).h === 420"
+    )
     page.reload()
+    expect(page.locator("#rg-canvas")).to_have_css("height", "420px")
+    page.get_by_role("button", name="Default size").click()
+    assert page.evaluate("localStorage.getItem('rcj:rule-graph:size:2')") is None
+    assert page.evaluate("document.getElementById('rg-canvas').style.height") == ""
     remove = problems.get_by_role("button", name="Remove link")
     for remaining in (2, 1):
         expect(remove).to_have_count(remaining)
@@ -200,6 +210,16 @@ def test_selecting_deleting_undoing_and_opening_nodes_and_links(host_page, smoke
     page.wait_for_function("RuleGraph.state.graph.nodes.length === 2")
     assert {n["id"] for n in rg.graph(page)["nodes"]} == {"final", "b"}
     expect(page.locator("#rg-hint")).to_contain_text("The final score node cannot be removed")
+
+    # Stage cancelled press: a pointer press that was cancelled does not block keyboard selection.
+    rg.two_nodes(page)
+    page.evaluate(
+        """() => document.getElementById("rg-node-a")
+            .dispatchEvent(new PointerEvent("pointerdown", {bubbles: true}))"""
+    )
+    page.evaluate("""() => document.dispatchEvent(new PointerEvent("pointercancel"))""")
+    page.locator("#rg-node-b").focus()
+    expect(page.locator("#rg-node-b")).to_have_attribute("aria-current", "true")
 
 
 def _bands(page, node_id, port_id):
@@ -469,6 +489,20 @@ def test_keyboard_connect_and_where_the_focus_goes(host_page, smoke):
         return {"a", "b"}, "Round"
 
     rg.bare_canvas(page, [("a", "number", 20, 40), ("b", "round", 330, 40), ("c", "add", 330, 140)])
+    # From a node, Shift+Tab to Connect wires that node, not the first one.
+    page.locator("#rg-node-c").focus()  # Tab lands on a node and selects it
+    for _ in range(40):
+        page.keyboard.press("Shift+Tab")
+        if page.evaluate("document.activeElement.hasAttribute('data-rg-connect-selected')"):
+            break
+    expect(button).to_be_focused()
+    expect(button).to_have_attribute("aria-label", "Connect \u201cAdd\u201d")
+    expect(page.locator("#rg-node-c")).to_have_attribute("aria-current", "true")
+    expect(page.locator("#rg-node-a")).not_to_have_attribute("aria-current", "true")
+    page.keyboard.press("Enter")
+    expect(dialog.locator("#rg-popup-title")).to_have_text("Connect \u201cAdd\u201d")
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
     ids, name = two_selected()
     tab_out_of_the_canvas()
     assert {i["id"] for i in page.evaluate("RuleGraph.state.selected")} == ids

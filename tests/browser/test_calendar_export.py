@@ -110,12 +110,13 @@ def test_public_print_splits_shared_event_across_its_published_locations(page, s
     expect(page.locator("#cal-app")).to_be_hidden()
 
 
-def test_staff_export_in_the_team_view_counts_each_item_once_and_marks_what_is_unpublished(
+def test_staff_export_in_the_team_and_people_views_counts_each_item_once_and_marks_what_is_unpublished(
     host_page, smoke
 ):
     """One data set, three exports. Show by Team copies a match to each team's column, yet the
     file holds it once with its field; two pickers agree on one column even for a card that spans
-    other teams; the staff file labels unpublished changes a public calendar cannot show."""
+    other teams; the staff file labels unpublished changes a public calendar cannot show; Count
+    blocks in the Available column (Show by People)."""
     t = smoke.tournament
     start = _at(t)
     field = smoke.matches[0].field
@@ -158,3 +159,10 @@ def test_staff_export_in_the_team_view_counts_each_item_once_and_marks_what_is_u
     assert (row["Teams"], row["League"]) == ("Beta", other.abbrev)
     _exclude(page, "leagues", other.name)
     expect(page.locator("[data-export-csv]")).to_be_disabled()
+
+    # Stage: Show by People, Count: each block is the referees available then, not a place.
+    page.goto(f"/t/{t.slug}/calendar/?by=people&mode=count&day=tour")
+    page.locator("[data-export-open]").click()
+    rows = _download(page)
+    assert rows and {row["Location"] for row in rows} == {"Available"}
+    assert {row["Item"] for row in rows} == {"0 available"}

@@ -75,6 +75,13 @@ def test_anyone_draws_walls_places_a_library_type_and_makes_a_type_of_their_own(
 
 def test_the_map_is_kept_in_the_browser_and_exported_imported_and_started_anew(page, live_server):
     open_public(page, live_server)
+    # stage: a file that is no map is refused with the first problem and the map stays
+    untouched = doc(page)
+    page.locator("[data-public-file]").set_input_files(
+        files=[{"name": "x.json", "mimeType": "application/json", "buffer": b'{"hello": 1}'}]
+    )
+    expect(page.locator("[data-builder-status]")).to_contain_text("not a map file of this site")
+    assert walls(page) == [] and doc(page) == untouched
     draw_a_wall(page)
     arm(page, "black")
     click(page, 1.5, 1.5)
