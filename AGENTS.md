@@ -58,3 +58,4 @@
 - A test that takes longer than 0.5 s in the nightly CI run says why in its docstring.
 - Tests you add after review comments go in the feature's own test file. Do not create `*_regressions.py` or `*_review_fixes.py` files, and do not import fixtures from another test module; move them to `conftest.py` or `tests/helpers.py`.
 - A PR that adds more than 30 tests lists in its body the existing tests it made redundant, and deletes them.
+- Before a PR is finished, fold its new tests into the existing ones, mark them `sweep`, or remove them, by the rules in docs/TESTING.md § New tests follow the same rules, so the default run does not grow back.

@@ -4,6 +4,22 @@ The goal: the default pytest run (`-m 'not sweep'`) takes about 4 minutes on an 
 8-core PC. This is a rough estimate, and nothing measures it. Stefan watches it and opens a new
 reduction pull request when the run grows.
 
+## New tests follow the same rules
+
+Before a pull request is finished, its new tests go through the same steps as a reduction, so
+the default run does not grow back:
+
+1. Fold each new test into the existing test of the same behaviour: a new facet in its scenario
+   test (`tests/facets.py`), a new case in its parametrize, or a new check in a test that
+   already builds the same world (`tests/world.py`).
+2. Keep a new test file only for a behaviour no existing test builds a world for.
+3. Mark a new test `sweep` when its lines are already covered by the default run and it only
+   adds a case: an exhaustive variant, a forged input, a migration.
+4. Delete what the repo `AGENTS.md` § Tests in a feature PR forbids, and checks the pull request
+   makes redundant.
+5. A new browser test only for what a view test cannot see, as a stage in the flow test of its
+   page when one exists.
+
 ## The rule for a reduction
 
 A reduction loses **at most 1 point** of default-run line coverage (`core soccer rescue
