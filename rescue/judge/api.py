@@ -13,7 +13,7 @@ from django.utils import timezone
 from django.views.generic import View
 
 from core.archive import locks_tournament
-from rescue.judge import bundle, flow, signing
+from rescue.judge import bundle, flow, layouts, screen, signing
 from rescue.judge.access import JudgeRunAccess
 from rescue.judge.run_part import route, schedule_url
 from rescue.rules.service import NoRuleSet, RulesCannotScore, compute_from_inputs
@@ -120,7 +120,10 @@ class JudgeAdvanceView(JudgeJsonView):
     def post(self, request, *args, **kwargs):
         run = self.locked_run()
         flow.require_map(run)
-        flow.advance(run, bundle.flow_inputs(self.judge_stage))
+        row = screen.for_stage(self.judge_stage)
+        flow.advance(
+            run, bundle.flow_inputs(self.judge_stage), layouts.removed_checks(row.layout["layouts"])
+        )
         return self.ok(next=self.url(run, "scoring"))
 
 

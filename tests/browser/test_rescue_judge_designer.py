@@ -948,6 +948,8 @@ def test_groups_shown_on_opposite_answers_can_be_stacked_and_the_judge_sees_one(
     tabs.get_by_role("button", name="Stretch").press("Enter")
     expect(tile(page, "g:sc_stretch")).to_be_visible()
     expect(tile(page, "g:sc_last")).to_be_hidden()
+    page.keyboard.press("Escape")  # nothing selected: still one tile of the stack
+    expect(page.locator('#jd-preview .jd-ot.jd-behind[data-ref^="g:"]')).to_have_count(1)
 
     page.get_by_role("button", name="Try it").click()
     overlay = page.get_by_role("dialog")

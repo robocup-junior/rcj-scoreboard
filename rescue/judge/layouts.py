@@ -118,6 +118,10 @@ def default_layouts(doc: dict, pages: dict[str, list[str]] | None = None) -> dic
     return cells_to_px(default_cells(doc, pages))
 
 
+#: The tile that held the whole team check before it was split.
+OLD_CHECKS = "f:st_checks"
+
+
 def _well_formed(layouts) -> bool:
     """Whether ``layouts`` is pages of devices of lists of tiles with whole-number sizes (the check says why not)."""
     return isinstance(layouts, dict) and all(
@@ -159,6 +163,8 @@ def cells_to_px(layouts, blocks: list[dict] | None = None, groups: list[dict] | 
                     if blocks is not None
                     else None
                 )
+                if t["ref"] == OLD_CHECKS:  # its least width, before the split into four
+                    t["w"] = min(max(t["w"], tiles.wpx(4)), tiles.WIDTH[device] - t["x"])
                 if lim and t["w"] < lim["min"][0]:
                     t["w"] = min(lim["min"][0], tiles.WIDTH[device] - t["x"])
             out[page][device] = _settle(moved, page, device)
@@ -225,10 +231,6 @@ def repair_review(layouts: dict) -> dict:
     return {**layouts, "review": fixed}
 
 
-#: The tile that held the whole team check before it was split.
-OLD_CHECKS = "f:st_checks"
-
-
 def _split(r: dict) -> list[dict]:
     """The four team check tiles inside the rectangle ``r`` of the old one: name and inspection over the two
     photos where it is wide enough for two, else one under the other."""
@@ -248,6 +250,14 @@ def _split(r: dict) -> list[dict]:
         ids = ("st_name", "st_inspection", "st_team_photo", "st_robot_photo")
         rects = [(ident, x, y + i * (each + gap), w, each) for i, ident in enumerate(ids)]
     return [{"ref": f"f:{i}", "x": a, "y": b, "w": c, "h": d} for i, a, b, c, d in rects]
+
+
+def removed_checks(layouts: dict) -> set[str]:
+    """The start checks (``team``, ``robot``) whose photo tile the screen no longer has: nobody is asked."""
+    refs = {t["ref"] for arr in layouts.get("start", {}).values() for t in arr}
+    if OLD_CHECKS in refs:
+        return set()
+    return {key for key in ("team", "robot") if f"f:st_{key}_photo" not in refs}
 
 
 def split_checks(layouts: dict) -> dict:

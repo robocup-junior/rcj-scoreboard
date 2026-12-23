@@ -6,7 +6,7 @@ from django.urls import reverse
 
 from inspection.tests.factories import LeagueInspectionFactory, PhotoFactory, RobotFactory
 from rescue.constants import RESCUE_STAGE_TYPE_SIMULATION
-from rescue.judge import flow
+from rescue.judge import flow, screen
 from rescue.models import RescueRun
 from rescue.rules.service import time_limit
 from rescue.tests.judge_views_helpers import LOG, JudgedRun, judge_url, saved, send
@@ -294,3 +294,13 @@ def test_a_scored_run_never_advanced_counts_what_advance_counts_in_draft_and_pre
     run.save()
     tablet = flow.flow_log(run, {"v": 2, "inputs": {}}, ["in_showed"])
     assert tablet["inputs"] == {"in_showed": True}
+
+
+def test_a_photo_check_left_not_correct_no_longer_stops_advance_once_its_tile_is_gone(client):
+    world = JudgedRun(client)
+    world.put({**LOG, "start": {"checks": {"name": "ok", "team": "ok", "robot": "bad"}}})
+    row = screen.for_stage(world.stage)
+    for arr in row.layout["layouts"]["start"].values():
+        arr[:] = [t for t in arr if t["ref"] != "f:st_robot_photo"]
+    row.save()
+    assert world.advance().status_code == 200

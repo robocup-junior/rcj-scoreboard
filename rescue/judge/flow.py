@@ -158,7 +158,7 @@ def require_time(run, log: dict) -> None:
         raise JudgeError("no_time", "Record the run time first: press End of run.")
 
 
-def advance(run, flow_inputs: list[str]) -> None:
+def advance(run, flow_inputs: list[str], removed_checks: set[str] = frozenset()) -> None:
     """The team is here: the run is Running, counts as showed up (every ``flow_inputs`` is yes) and
     the start page is done. Refused while a start check is not correct or the inspection gate
     blocks (no override, for anyone)."""
@@ -166,7 +166,11 @@ def advance(run, flow_inputs: list[str]) -> None:
         raise JudgeError("locked", "This run is over and can no longer be started.")
     log = current(run)
     checks = log["start"].get("checks")
-    wrong = [label for key, label in START_CHECKS.items() if (checks or {}).get(key, "ok") != "ok"]
+    wrong = [
+        label
+        for key, label in START_CHECKS.items()
+        if key not in removed_checks and (checks or {}).get(key, "ok") != "ok"
+    ]
     if wrong:
         raise JudgeError(
             "check",

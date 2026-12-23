@@ -54,6 +54,11 @@
     return window.RCJJudge.Renderer.measureMinWidth(measureBundle(doc), id, device);
   };
 
+  // Two groups the Run flow never shows together may lie on each other (every tab refits tiles, so it is set here).
+  D.Layouts.alternatives = function (a, b) {
+    return a[0] === "g" && b[0] === "g" && window.RCJJudge.Flow.exclusive({ screen: S.doc }, a.slice(2), b.slice(2));
+  };
+
   var api = {
     doc: function () { return S.doc; },
     controls: function () { return S.controls; },

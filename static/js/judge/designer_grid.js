@@ -99,10 +99,6 @@
     // --- groups the flows never show together -----------------------------------------------------
     // Their tiles may lie on each other. The edit view draws one of a stack and a tab for each.
 
-    L.alternatives = function (a, b) {
-      return a[0] === "g" && b[0] === "g" && window.RCJJudge.Flow.exclusive(flowNow(), a.slice(2), b.slice(2));
-    };
-
     // The refs stacked with `ref` on the arrangement on show (itself first).
     function stackOf(ref) {
       var a = arr() || [], out = [ref];
@@ -118,7 +114,7 @@
       var s = api.sel();
       if (s && s.t === "tile" && stack.indexOf(s.id) >= 0) { fronts = fronts.filter(function (r) { return r !== s.id; }).concat(s.id); return s.id; }
       for (var i = fronts.length - 1; i >= 0; i--) if (stack.indexOf(fronts[i]) >= 0) return fronts[i];
-      return stack[0];
+      return (arr() || []).filter(function (t) { return stack.indexOf(t.ref) >= 0; })[0].ref; // the same for every tile of the stack
     }
 
     // Hides all but the front tile of every stack, in the drawn page and its handles.
@@ -522,23 +518,26 @@
       if (slot && slot.share) return share(ref.slice(2), slot.slot);
       if (L.find(a, ref)) return refuse(nameOf(ref) + " is on this arrangement already. Remove its tile to place it again.");
       c = slot ? stackRect(ref, slot.slot) : at ? dropRect(ref, a, lim, at) : L.spot(a, lim, box());
-      if (!c || c.bad) return refuse(at ? "That spot is taken. Drop it on free space." : "There is no free room on this page. Remove or shrink a tile first.");
+      if (!c || c.bad || (slot && L.blocked(a, c, box(), ref))) return refuse(at ? "That spot is taken. Drop it on free space." : "There is no free room on this page. Remove or shrink a tile first.");
       error = "";
+      var full = [];
       api.commit("Place " + nameOf(ref), function () {
         arr().push({ ref: ref, x: c.x, y: c.y, w: c.w, h: c.h });
         if (ref[0] !== "f") return;
-        // a photo comes back on the other devices too, where there is room
+        // a photo comes back on the other devices too, where there is room (`full`: where there is none)
         L.DEVICES.forEach(function (d) {
           var other = L.arrangement(api.doc(), page, d), l, spot;
           if (!other || L.find(other, ref)) return;
           l = limitsOf(ref);
           spot = L.spot(other, l, L.area(info().grid, page, d));
           if (spot) other.push({ ref: ref, x: spot.x, y: spot.y, w: spot.w, h: spot.h });
+          else full.push(DEVICES[d]);
         });
       });
       pendingFocus = ref;
       api.select({ t: "tile", id: ref });
-      api.say(tileName(ref) + " placed on " + PAGES[page] + ", " + DEVICES[device] + ".");
+      api.say(tileName(ref) + " placed on " + PAGES[page] + ", " + DEVICES[device] + "."
+        + (full.length ? " No free room on " + full.join(", ") + ": judges there are not asked about it." : ""));
     }
 
     // Where a dropped palette chip goes: its default size at the point (snapped to 8 px), else its smallest.
@@ -615,7 +614,10 @@
       d.el.classList.remove("drag", "bad");
       if (d.onto && e.type === "pointerup") {
         if (d.onto.share) share(d.ref.slice(2), d.onto.slot);
-        else setRect(d.ref, stackRect(d.ref, d.onto.slot), "Stack");
+        else if (!setRect(d.ref, stackRect(d.ref, d.onto.slot), "Stack")) {
+          d.el.style.cssText = place(o);
+          live(d.ref, o);
+        }
       } else if (d.moved && d.cand && !d.bad && (d.cand.x !== o.x || d.cand.y !== o.y || d.cand.w !== o.w || d.cand.h !== o.h) && e.type === "pointerup") {
         setRect(d.ref, d.cand, d.rh ? "Resize" : "Move");
       } else {

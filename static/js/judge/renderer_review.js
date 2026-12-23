@@ -103,19 +103,20 @@
   // group (its members, per stretch where they are asked per stretch) or per block.
   // The stretches Review lists the block for. One a flow keeps hidden is left out, unless something was entered
   // while it showed: that still scores, so it is listed, read only.
-  function entries(ctx, el, only) {
+  // `gone`: a group no switch draws now, so only what was entered in it is listed.
+  function entries(ctx, el, only, gone) {
     const { b, s } = ctx;
     const rounds = !ctx.design && perRound(b, el) ? only || M.rounds(b) : [null];
     return rounds.map((r) => {
-      const hidden = !ctx.design && J.Flow.blockState(b, s, el.id, J.Flow.cursor(b, s, r ? { round: r } : {})).hidden;
+      const hidden = !ctx.design && (gone || J.Flow.blockState(b, s, el.id, J.Flow.cursor(b, s, r ? { round: r } : {})).hidden);
       const path = hidden ? M.elementPath(b, el, r) : null;
       return hidden && !(path && M.get(s, path) != null) ? null : { r, hidden };
     }).filter(Boolean);
   }
 
-  function blockItems(ctx, els, open, only) {
+  function blockItems(ctx, els, open, only, gone) {
     const { b, s } = ctx;
-    return `<div class="rj-items">${els.map((el) => entries(ctx, el, only).map(({ r, hidden }) => {
+    return `<div class="rj-items">${els.map((el) => entries(ctx, el, only, gone).map(({ r, hidden }) => {
       const c2 = r ? { ...ctx, s: { ...s, round: r.id } } : ctx;
       const name = `${el.label}${r ? ` · stretch ${M.roundNumber(b, r)}` : ""}`;
       const mark = badge(!ctx.design && corrected(ctx, M.elementPath(b, el, r)));
@@ -142,6 +143,15 @@
         const shown = els.length && !ctx.design ? J.Flow.roundsShown(b, ctx.s, g) : null;
         const only = shown && shown.length < M.rounds(b).length ? shown : null;
         if (els.some((el) => entries(ctx, el, only).length)) out.push(group(ctx, `grp:${id}`, g.label, (open) => blockItems(ctx, els, open, only), !locked(ctx)));
+        // the groups a switch draws in this one's place: their entries score too
+        const drawn = Object.values((ctx.s.flow || {}).switched || {});
+        const unplaced = J.Flow.placedGroups(b);
+        J.Flow.sharers(b, id).filter((other) => !unplaced.has(other)).forEach((other) => {
+          const alt = M.group(b, other);
+          const inside = alt.members.map((m) => M.block(b, m)).filter((e) => e && e.kind !== "text" && e.kind !== "button");
+          const gone = !drawn.includes(other);
+          if (inside.some((el) => entries(ctx, el, only, gone).length)) out.push(group(ctx, `grp:${other}`, alt.label, (open) => blockItems(ctx, inside, open, only, gone), !locked(ctx)));
+        });
       } else if (kind === "b") {
         const el = M.block(b, id);
         if (el && el.kind !== "text" && el.kind !== "button" && entries(ctx, el, false).length) out.push(group(ctx, `blk:${id}`, el.label, (open) => blockItems(ctx, [el], open, false), !locked(ctx)));
