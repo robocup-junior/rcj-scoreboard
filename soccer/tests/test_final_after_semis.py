@@ -40,13 +40,10 @@ def _final_stage(source, *, third):
     return stage
 
 
-def test_the_choices_have_no_final_and_third_place_entry():
+def test_the_choices_have_no_final_and_third_place_entry_and_the_tick_makes_a_small_final():
     values = [value for value, _ in knockout_choices()]
     assert KNOCKOUT_FINAL_THIRD not in values
     assert values[:5] == ["2", "round:4", "round:8", "round:16", "page_playoff"]
-
-
-def test_the_final_with_the_tick_is_a_final_and_a_small_final_of_four_teams():
     assert parse_knockout_choice("2", third_place_match=True) == (KNOCKOUT_FINAL_THIRD, 4)
     assert parse_knockout_choice("2", third_place_match=False) == (KNOCKOUT_BRACKET, 2)
     # A stored final and third place reads back as the Final with the tick on.

@@ -57,84 +57,60 @@ def _row(plan, label):
     return row
 
 
-def _no_show_in_round_1(league, n=6):
-    """Round 1 paired, every match reported but the no-show's, and the no-show withdrawn."""
-    stage = _swiss(league, n)
+def test_a_withdrawn_teams_open_match_is_the_organizers_decision_and_never_holds_up_the_next_round(
+    host_client, league
+):
+    stage = _swiss(league, 6)
     generate_swiss_round(stage)
     open_match, *others = _regular(stage, 1)
-    for match in others:
+    report_match(others[0], 2, 1)
+    # An active team's open match still blocks the next round.
+    status = previous_round_status(stage, 2)
+    assert (status.state, status.outstanding) == ("incomplete", 2)
+    assert _row(build_next_round_plan(stage), "Previous round complete").status == "fail"
+    with pytest.raises(FixtureGenerationError, match="unplayed"):
+        generate_swiss_round(stage)
+    for match in others[1:]:
         report_match(match, 2, 1)
-    no_show = stage.entries.get(team=open_match.home_team)
-    _withdraw(no_show)
-    return stage, open_match, no_show
 
-
-# --- ST-036: the organizers decide; the next round is not held up ------------------------------
-
-
-def test_withdrawing_changes_none_of_the_teams_matches(host_client, league):
-    stage = _swiss(league)
-    generate_swiss_round(stage)
-    match = _regular(stage, 1)[0]
-    entry = stage.entries.get(team=match.home_team)
-    before = (match.status, match.home_team_id, match.away_team_id, match.scheduled_start)
-
-    host_client.post(_url(stage, "tournament:entry_withdraw", eid=entry.pk))
-
-    entry.refresh_from_db()
-    match.refresh_from_db()
-    assert entry.status == StageEntry.Status.WITHDRAWN
-    assert (match.status, match.home_team_id, match.away_team_id, match.scheduled_start) == before
-
-
-def test_the_withdraw_page_lists_open_matches_with_links_to_reschedule(host_client, league):
-    stage = _swiss(league)
-    generate_swiss_round(stage)
-    match = _regular(stage, 1)[0]
-    entry = stage.entries.get(team=match.home_team)
-
+    # The withdraw page lists the open matches with links to reschedule.
+    entry = stage.entries.get(team=open_match.home_team)
     page = host_client.get(_url(stage, "tournament:entry_withdraw", eid=entry.pk)).content.decode()
-
     slug = stage.league.tournament.slug
     assert "has 1 open match:" in page
-    assert reverse("soccer:match_edit", kwargs={"slug": slug, "number": match.number}) in page
+    assert reverse("soccer:match_edit", kwargs={"slug": slug, "number": open_match.number}) in page
     assert reverse("tournament:calendar", kwargs={"slug": slug}) in page
 
+    # Withdrawing changes none of the team's matches.
+    before = (
+        open_match.status,
+        open_match.home_team_id,
+        open_match.away_team_id,
+        open_match.scheduled_start,
+    )
+    host_client.post(_url(stage, "tournament:entry_withdraw", eid=entry.pk))
+    entry.refresh_from_db()
+    open_match.refresh_from_db()
+    assert entry.status == StageEntry.Status.WITHDRAWN
+    assert (
+        open_match.status,
+        open_match.home_team_id,
+        open_match.away_team_id,
+        open_match.scheduled_start,
+    ) == before
 
-def test_a_withdrawn_teams_open_match_does_not_block_the_next_round(league):
-    stage, open_match, no_show = _no_show_in_round_1(league)
-
+    # Its open match does not block the next round.
     status = previous_round_status(stage, 2)
     assert (status.state, status.outstanding, status.withdrawn_open) == ("ok", 0, 1)
     row = _row(build_next_round_plan(stage), "Previous round complete")
     assert row.status == "ok"
     assert "1 match of withdrawn teams in round 1 is still open" in row.detail
-
     generate_swiss_round(stage)
-
-    assert no_show.team_id not in _teams_in(stage, 2)
+    assert entry.team_id not in _teams_in(stage, 2)
     open_match.refresh_from_db()
     assert open_match.status == Match.Status.SCHEDULED  # still the organizers' decision
 
-
-def test_an_active_teams_open_match_still_blocks_the_next_round(league):
-    stage = _swiss(league)
-    generate_swiss_round(stage)
-    _open, played = _regular(stage, 1)
-    report_match(played, 2, 1)
-
-    status = previous_round_status(stage, 2)
-
-    assert (status.state, status.outstanding) == ("incomplete", 1)
-    assert _row(build_next_round_plan(stage), "Previous round complete").status == "fail"
-    with pytest.raises(FixtureGenerationError, match="unplayed"):
-        generate_swiss_round(stage)
-
-
-def test_the_urgent_to_do_stays_after_the_next_round_until_the_match_is_decided(league):
-    stage, open_match, no_show = _no_show_in_round_1(league)
-    generate_swiss_round(stage)
-
+    # The urgent to-do stays after the next round until the match is decided.
     def withdrawn_items():
         ctx = TodoContext.load(
             league.tournament, staff=StaffSnapshot(everything=True), leagues=[league]
@@ -142,7 +118,6 @@ def test_the_urgent_to_do_stays_after_the_next_round_until_the_match_is_decided(
         return [i for i in league_todo(league, ctx=ctx) if i.step == "withdrawn_matches"]
 
     [item] = withdrawn_items()
-    assert item.title.startswith(f"{no_show.team.name} withdrew: 1 open match")
-
+    assert item.title.startswith(f"{entry.team.name} withdrew: 1 open match")
     report_match(open_match, 0, 3)  # decided: forfeited
     assert not withdrawn_items()
