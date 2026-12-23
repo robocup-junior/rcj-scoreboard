@@ -26,13 +26,11 @@ def grid(tournament):
     return league, pending, scored, foreign, item
 
 
-def test_results_task_url_names_the_league_abbreviation_and_unscored_filter(grid):
-    league, _, _, _, item = grid
-    assert parse_qs(urlsplit(item.url).query) == {"league": [league.abbrev], "unscored": ["1"]}
-
-
-def test_following_results_task_excludes_scored_and_other_league_matches(host_client, grid):
+def test_results_task_url_names_the_league_and_unscored_filter_and_the_page_follows_it(
+    host_client, grid
+):
     league, pending, scored, foreign, item = grid
+    assert parse_qs(urlsplit(item.url).query) == {"league": [league.abbrev], "unscored": ["1"]}
     response = host_client.get(item.url)
     assert response.status_code == 200
     assert [row.pk for row in response.context["rows"]] == [pending.pk]

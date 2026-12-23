@@ -16,7 +16,7 @@ from soccer.schedule.changes import (
     change_schedule,
 )
 from soccer.schedule.timing import effective_match_duration
-from soccer.tests.calendar_moves_helpers import api, post, resolve
+from soccer.tests.calendar_moves_helpers import api, post, resolve, run_variants
 from soccer.tests.factories import MatchRefereeFactory
 from soccer.tests.schedule_changes_helpers import MIN, _seven_oclock_now, change
 from soccer.tests.scheduling_helpers import (
@@ -31,8 +31,7 @@ from soccer.tests.scheduling_helpers import (
 pytestmark = pytest.mark.django_db
 
 
-@pytest.mark.parametrize("with_assignments", [False, True])
-def test_resolve_short_notice_names_its_proposal_in_the_notice_and_confirms_only_shown_kinds(
+def _resolve_short_notice_names_its_proposal_in_the_notice_and_confirms_only_shown_kinds(
     host_client, stage, with_assignments
 ):
     tournament = stage.league.tournament
@@ -99,7 +98,6 @@ def test_resolve_short_notice_names_its_proposal_in_the_notice_and_confirms_only
     assert "confirmed_short_notice" in entry.changes
 
 
-@pytest.fixture
 def planned_final_for_resolution(league):
     tournament = league.tournament
     slot_25(tournament)
@@ -130,9 +128,7 @@ def planned_final_for_resolution(league):
     return final, feeders
 
 
-def test_resolve_pending_final_keeps_rest_after_its_feeders(
-    host_client, planned_final_for_resolution
-):
+def _resolve_pending_final_keeps_rest_after_its_feeders(host_client, planned_final_for_resolution):
     final, feeders = planned_final_for_resolution
     before = [(match.scheduled_start, match.field_id, match.version) for match in feeders]
 
@@ -148,9 +144,7 @@ def test_resolve_pending_final_keeps_rest_after_its_feeders(
         assert (match.scheduled_start, match.field_id, match.version) == saved
 
 
-def test_resolve_pending_final_refuses_an_unscheduled_feeder(
-    host_client, planned_final_for_resolution
-):
+def _resolve_pending_final_refuses_an_unscheduled_feeder(host_client, planned_final_for_resolution):
     final, feeders = planned_final_for_resolution
     feeder = feeders[0]
     feeder.scheduled_start = None
@@ -169,7 +163,7 @@ def test_resolve_pending_final_refuses_an_unscheduled_feeder(
     assert feeder.scheduled_start is None and feeder.field_id is None
 
 
-def test_moving_a_pending_final_before_its_feeders_asks_first(
+def _moving_a_pending_final_before_its_feeders_asks_first(
     host_client, planned_final_for_resolution
 ):
     final, feeders = planned_final_for_resolution
@@ -210,7 +204,7 @@ def test_moving_a_pending_final_before_its_feeders_asks_first(
     assert "confirmed_before_feeders" in entry.changes
 
 
-def test_batch_feeder_warning_uses_all_proposed_times(planned_final_for_resolution):
+def _batch_feeder_warning_uses_all_proposed_times(planned_final_for_resolution):
     final, feeders = planned_final_for_resolution
     tournament = final.stage.league.tournament
     field = next(
@@ -231,7 +225,7 @@ def test_batch_feeder_warning_uses_all_proposed_times(planned_final_for_resoluti
         assert feeder.scheduled_start == at(tournament, 9)
 
 
-def test_batch_feeder_warning_detects_proposed_later_feeders(planned_final_for_resolution):
+def _batch_feeder_warning_detects_proposed_later_feeders(planned_final_for_resolution):
     final, feeders = planned_final_for_resolution
     tournament = final.stage.league.tournament
     field = next(
@@ -255,8 +249,7 @@ def test_batch_feeder_warning_detects_proposed_later_feeders(planned_final_for_r
         assert feeder.scheduled_start == at(tournament, 10, 30) and feeder.version == 0
 
 
-@pytest.mark.parametrize("acceptance", ["kinds", "problems"])
-def test_moving_feeder_after_fixed_final_warns_and_logs_the_override(
+def _moving_feeder_after_fixed_final_warns_and_logs_the_override(
     planned_final_for_resolution, acceptance
 ):
     final, feeders = planned_final_for_resolution
@@ -297,7 +290,7 @@ def test_moving_feeder_after_fixed_final_warns_and_logs_the_override(
     change_schedule([change(feeder, feeder.field, feeder.scheduled_start)])
 
 
-def test_feeder_duration_override_uses_the_proposed_end(planned_final_for_resolution):
+def _feeder_duration_override_uses_the_proposed_end(planned_final_for_resolution):
     final, feeders = planned_final_for_resolution
     tournament = final.stage.league.tournament
     final.scheduled_start = at(tournament, 11, 30)
@@ -321,8 +314,7 @@ def test_feeder_duration_override_uses_the_proposed_end(planned_final_for_resolu
     assert feeder.duration == 25 * MIN and feeder.version == 0
 
 
-@pytest.mark.parametrize("earlier_slot_occupied", [False, True])
-def test_resolve_feeder_respects_the_already_timed_final(
+def _resolve_feeder_respects_the_already_timed_final(
     host_client, tournament, league, earlier_slot_occupied
 ):
     slot_25(tournament)
@@ -353,3 +345,39 @@ def test_resolve_feeder_respects_the_already_timed_final(
         assert feeder.scheduled_start == at(tournament, 9)
     final.refresh_from_db()
     assert (final.scheduled_start, final.field_id, final.version) == saved
+
+
+def test_schedule_changes_resolve(host_client, stage, tournament, league, host):
+    """One world, each case a variant rolled back afterwards: building the world per test costs more than
+    most cases spend checking."""
+    run_variants(
+        [
+            (
+                _resolve_short_notice_names_its_proposal_in_the_notice_and_confirms_only_shown_kinds,
+                {"with_assignments": False},
+            ),
+            (
+                _resolve_short_notice_names_its_proposal_in_the_notice_and_confirms_only_shown_kinds,
+                {"with_assignments": True},
+            ),
+            _resolve_pending_final_keeps_rest_after_its_feeders,
+            _resolve_pending_final_refuses_an_unscheduled_feeder,
+            _moving_a_pending_final_before_its_feeders_asks_first,
+            _batch_feeder_warning_uses_all_proposed_times,
+            _batch_feeder_warning_detects_proposed_later_feeders,
+            (_moving_feeder_after_fixed_final_warns_and_logs_the_override, {"acceptance": "kinds"}),
+            (
+                _moving_feeder_after_fixed_final_warns_and_logs_the_override,
+                {"acceptance": "problems"},
+            ),
+            _feeder_duration_override_uses_the_proposed_end,
+            (_resolve_feeder_respects_the_already_timed_final, {"earlier_slot_occupied": False}),
+            (_resolve_feeder_respects_the_already_timed_final, {"earlier_slot_occupied": True}),
+        ],
+        host_client=host_client,
+        host=host,
+        stage=stage,
+        tournament=tournament,
+        league=league,
+        lazy={"planned_final_for_resolution": planned_final_for_resolution},
+    )

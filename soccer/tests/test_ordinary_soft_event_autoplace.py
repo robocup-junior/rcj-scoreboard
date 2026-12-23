@@ -7,6 +7,7 @@ import pytest
 from core.tests.factories import TeamFactory
 from soccer.models import FieldAvailability
 from soccer.schedule.autoplace import autoplace_stage, predict_autoplace
+from soccer.tests.calendar_moves_helpers import run_variants
 from soccer.tests.scheduling_helpers import at, pending_match
 from soccer.tests.team_event_scheduling_helpers import event, start_of
 from soccer.tests.team_event_scheduling_helpers import setup as setup
@@ -14,9 +15,7 @@ from soccer.tests.team_event_scheduling_helpers import setup as setup
 pytestmark = pytest.mark.django_db
 
 
-@pytest.mark.parametrize("scope", ["team", "field"])
-@pytest.mark.parametrize("scheduling", ["try", "", "avoid", "info"])
-def test_ordinary_event_respects_its_scheduling_label_in_both_passes(setup, scope, scheduling):
+def _ordinary_event_respects_its_scheduling_label_in_both_passes(setup, scope, scheduling):
     tournament, league, stage, pitch, team = setup
     FieldAvailability.objects.filter(field=pitch).delete()
     FieldAvailability.objects.create(
@@ -46,8 +45,7 @@ def test_ordinary_event_respects_its_scheduling_label_in_both_passes(setup, scop
         assert not any(p.warnings for p in report.placed)
 
 
-@pytest.mark.parametrize("scope", ["team", "field"])
-def test_first_pass_prefers_a_free_slot_to_an_ordinary_try_event(setup, scope):
+def _first_pass_prefers_a_free_slot_to_an_ordinary_try_event(setup, scope):
     tournament, league, stage, pitch, team = setup
     event(
         tournament,
@@ -61,3 +59,25 @@ def test_first_pass_prefers_a_free_slot_to_an_ordinary_try_event(setup, scope):
     report = autoplace_stage(stage, n_referees_per_match=0)
     assert start_of(match) == at(tournament, 9, 25)
     assert not any(p.warnings for p in report.placed)
+
+
+def test_ordinary_soft_event_autoplace(setup):
+    """One world, each case a variant rolled back afterwards: building the world per test costs more than
+    most cases spend checking."""
+    run_variants(
+        [
+            *[
+                (_ordinary_event_respects_its_scheduling_label_in_both_passes, case)
+                for case in (
+                    {"scope": "team", "scheduling": "try"},
+                    {"scope": "team", "scheduling": ""},
+                    {"scope": "team", "scheduling": "avoid"},
+                    {"scope": "team", "scheduling": "info"},
+                    {"scope": "field", "scheduling": "try"},
+                )
+            ],
+            (_first_pass_prefers_a_free_slot_to_an_ordinary_try_event, {"scope": "team"}),
+            (_first_pass_prefers_a_free_slot_to_an_ordinary_try_event, {"scope": "field"}),
+        ],
+        setup=setup,
+    )

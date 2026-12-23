@@ -9,16 +9,13 @@ from soccer.calendar import moves as calendar_moves
 from soccer.models import LeagueScheduleOverrides
 from soccer.schedule.changes import swap_match_slots
 from soccer.schedule.timing import effective_match_duration
-from soccer.tests.calendar_moves_helpers import api, post, swap_payload
+from soccer.tests.calendar_moves_helpers import api, post, swap_payload, undone
 from soccer.tests.scheduling_helpers import at, open_field, scheduled_match
 
 pytestmark = pytest.mark.django_db
 
 
-@pytest.mark.parametrize("interface", ["service", "calendar"])
-def test_swapping_inherited_slots_exchanges_effective_durations(
-    host_client, tournament, league, interface
-):
+def test_swapping_inherited_slots_exchanges_effective_durations(host_client, tournament, league):
     template = tournament.schedule_template
     template.rest_threshold_minutes = 0
     template.grid_anchor = datetime.time(9)
@@ -37,30 +34,40 @@ def test_swapping_inherited_slots_exchanges_effective_durations(
     other_stage = StageFactory(league=other)
     b = scheduled_match(other_stage, field=f2, start=at(tournament, 10, 20), duration=None)
     scheduled_match(other_stage, sequence=2, field=f2, start=at(tournament, 10, 40), duration=None)
-    if interface == "service":
-        swap_match_slots(a, b)
-    else:
-        changes = calendar_moves.swap_changes(a, b)
-        verdict = calendar_moves.evaluate(changes)
-        assert not verdict.refused, verdict.refused
-        payload = swap_payload(a, b)
-        asked = post(host_client, api("calendar_swap", tournament), payload)
-        assert asked.status_code == 409, asked.content
-        confirmed = post(
-            host_client,
-            api("calendar_swap", tournament),
-            {
-                **payload,
-                "confirm": {
-                    "swap": True,
-                    "kinds": asked.json()["kinds"],
-                    "accepted": asked.json()["accepted"],
+
+    def swap(interface):
+        if interface == "service":
+            swap_match_slots(a, b)
+        else:
+            changes = calendar_moves.swap_changes(a, b)
+            verdict = calendar_moves.evaluate(changes)
+            assert not verdict.refused, verdict.refused
+            payload = swap_payload(a, b)
+            asked = post(host_client, api("calendar_swap", tournament), payload)
+            assert asked.status_code == 409, asked.content
+            confirmed = post(
+                host_client,
+                api("calendar_swap", tournament),
+                {
+                    **payload,
+                    "confirm": {
+                        "swap": True,
+                        "kinds": asked.json()["kinds"],
+                        "accepted": asked.json()["accepted"],
+                    },
                 },
-            },
+            )
+            assert confirmed.status_code == 200, confirmed.content
+        a.refresh_from_db()
+        b.refresh_from_db()
+        assert effective_match_duration(a) == datetime.timedelta(minutes=20)
+        assert effective_match_duration(b) == datetime.timedelta(minutes=40)
+        assert a.scheduled_start == at(tournament, 10, 20) and b.scheduled_start == at(
+            tournament, 9
         )
-        assert confirmed.status_code == 200, confirmed.content
-    a.refresh_from_db()
-    b.refresh_from_db()
-    assert effective_match_duration(a) == datetime.timedelta(minutes=20)
-    assert effective_match_duration(b) == datetime.timedelta(minutes=40)
-    assert a.scheduled_start == at(tournament, 10, 20) and b.scheduled_start == at(tournament, 9)
+
+    for interface in ("service", "calendar"):
+        with undone():
+            swap(interface)
+        a.refresh_from_db()
+        b.refresh_from_db()

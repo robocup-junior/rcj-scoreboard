@@ -1,9 +1,13 @@
 """Calendar world, request helpers and fixtures shared by the ``test_calendar_moves*`` modules."""
 
+import contextlib
 import datetime
+import inspect
 import json
 
 import pytest
+from django.core.cache import cache
+from django.db import transaction
 from django.urls import reverse
 from django.utils import timezone
 
@@ -90,18 +94,92 @@ def swap_payload(a, b, **extra):
     return {"a": a.pk, "b": b.pk, "versions": {"a": a.version, "b": b.version}, **extra}
 
 
-@pytest.fixture
-def interview(w, tournament):
+def make_interview(w):
     event = TeamEvent.objects.create(
-        tournament=tournament,
+        tournament=w.t,
         name="Interview",
         kind="interview",
-        starts_at=at(tournament, 14),
-        ends_at=at(tournament, 14, 30),
+        starts_at=at(w.t, 14),
+        ends_at=at(w.t, 14, 30),
         published_at=timezone.now(),
     )
     event.teams.set([w.teams["D"]])
     return event
+
+
+@pytest.fixture
+def interview(w):
+    return make_interview(w)
+
+
+@contextlib.contextmanager
+def undone():
+    """Run one variant of a scenario, then roll its writes back so the next starts clean."""
+    with transaction.atomic():
+        yield
+        transaction.set_rollback(True)
+
+
+def _arguments(function, given, built, fixtures, lazy):
+    """The arguments for one variant: its own case values, then the fixtures it names."""
+
+    def resolve(name):
+        if name not in built:
+            if name in lazy:
+                needs = inspect.signature(lazy[name]).parameters
+                built[name] = lazy[name](**{p: resolve(p) for p in needs})
+            elif name == "interview":
+                built[name] = make_interview(fixtures["w"])
+            else:
+                built[name] = fixtures[name]
+        return built[name]
+
+    args = dict(given)
+    for name in inspect.signature(function).parameters:
+        if name not in args:
+            args[name] = resolve(name)
+    return args
+
+
+def run_variants(variants, refresh=("tournament",), lazy=None, **fixtures):
+    """Run each variant in turn on one shared world, rolling its writes back after it.
+
+    A variant is a function, or ``(function, {param: value})`` for one case of a parametrized
+    test. It names the fixtures it needs as parameters (``interview`` is made fresh for it).
+    Building the world per test costs more than most variants spend on what they check. After
+    each rollback the ``refresh`` fixtures and the calendar world's matches are reloaded, since
+    the objects in memory still hold what the variant wrote. ``lazy`` maps a name to a function
+    that builds that fixture's rows for the variants asking for it (inside their rollback), when
+    only some variants want them.
+    """
+    w = fixtures.get("w")
+    for variant in variants:
+        function, given = variant if isinstance(variant, tuple) else (variant, {})
+        with undone(), pytest.MonkeyPatch.context() as patch:
+            # one monkeypatch per variant: its patches end with it
+            built = {"monkeypatch": patch}
+            try:
+                function(**_arguments(function, given, built, fixtures, lazy or {}))
+            except Exception as error:
+                error.add_note(f"in variant {function.__name__} {given or ''}")
+                raise
+        if "host_client" in fixtures and "host" in fixtures:  # the variant's login went with it
+            fixtures["host_client"].force_login(fixtures["host"])
+        cache.clear()  # per-test state some views keep there
+        for value in fixtures.values():
+            if hasattr(value, "cookies"):  # messages the variant left unread
+                value.cookies.pop("messages", None)
+        for name in refresh:
+            if name in fixtures:
+                fixtures[name].refresh_from_db()
+        for value in fixtures.values():  # a fixture holding a list of rows (a chain of matches)
+            if isinstance(value, (list, tuple)):
+                for row in value:
+                    if hasattr(row, "refresh_from_db"):
+                        row.refresh_from_db()
+        if w is not None:
+            for match in (w.m, w.o, w.x):
+                match.refresh_from_db()
 
 
 def unplace_payload(match, **extra):

@@ -11,6 +11,7 @@ from core.models import Field, Tournament
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory
 from soccer.models import Match
 from soccer.schedule import autoplace as scheduling
+from soccer.tests.calendar_moves_helpers import run_variants
 from soccer.tests.factories import FieldAvailabilityFactory
 from soccer.tests.scheduling_helpers import at, eligible_referee, pending_match, scheduled_match
 from tests.audit_guard import unlogged_writes
@@ -43,7 +44,6 @@ def _error(response) -> str:
     return response.context["panel_data"]["panel"]["error"]
 
 
-@pytest.fixture
 def vis(tournament):
     return LeagueFactory(tournament=tournament, abbrev="VIS", name="Vision")
 
@@ -62,7 +62,7 @@ def _shared_table(league, *leagues, name="Table 1"):
     return field
 
 
-def test_a_field_shared_from_the_panel_serves_both_leagues(host_client, tournament, league, vis):
+def _a_field_shared_from_the_panel_serves_both_leagues(host_client, tournament, league, vis):
     sir = LeagueFactory(tournament=tournament, abbrev="SIR")  # not ticked: must not use the field
     table = FieldFactory(tournament=tournament, name="Table 1")
     table.leagues.set([league])
@@ -85,14 +85,14 @@ def test_a_field_shared_from_the_panel_serves_both_leagues(host_client, tourname
     assert matches[0].scheduled_start != matches[1].scheduled_start
 
 
-def test_no_league_picked_stores_an_empty_set(host_client, tournament, league, vis):
+def _no_league_picked_stores_an_empty_set(host_client, tournament, league, vis):
     table = _shared_table(league)
     assert _save(host_client, table).status_code == 302
     assert not table.leagues.exists()
     assert set(Field.usable_by(league)) == {table} == set(Field.usable_by(vis))
 
 
-def test_removing_a_league_with_unplayed_matches_is_refused(host_client, tournament, league, vis):
+def _removing_a_league_with_unplayed_matches_is_refused(host_client, tournament, league, vis):
     table = _shared_table(league, vis)
     stage = StageFactory(league=vis)
     first = scheduled_match(stage, field=table, start=at(tournament, 9))
@@ -110,7 +110,7 @@ def test_removing_a_league_with_unplayed_matches_is_refused(host_client, tournam
     assert set(table.leagues.all()) == {league, vis}
 
 
-def test_the_refusal_lists_ten_matches_then_counts_the_rest(host_client, tournament, league, vis):
+def _the_refusal_lists_ten_matches_then_counts_the_rest(host_client, tournament, league, vis):
     table = _shared_table(league, vis)
     stage = StageFactory(league=vis)
     for hour in range(11):
@@ -126,14 +126,14 @@ def test_the_refusal_lists_ten_matches_then_counts_the_rest(host_client, tournam
     assert "and 1 more" in error
 
 
-def test_the_refusal_names_a_match_without_a_kickoff(host_client, tournament, league, vis):
+def _the_refusal_names_a_match_without_a_kickoff(host_client, tournament, league, vis):
     table = _shared_table(league, vis)
     match = pending_match(StageFactory(league=vis), field=table)
 
     assert f"{match.code} (no kickoff yet)" in _error(_save(host_client, table, league))
 
 
-def test_a_bye_does_not_block_removing_a_league(host_client, tournament, league, vis):
+def _a_bye_does_not_block_removing_a_league(host_client, tournament, league, vis):
     table = _shared_table(league, vis)
     scheduled_match(StageFactory(league=vis), field=table, is_bye=True, away_team=None)
 
@@ -141,8 +141,7 @@ def test_a_bye_does_not_block_removing_a_league(host_client, tournament, league,
     assert set(table.leagues.all()) == {league}
 
 
-@pytest.mark.parametrize("stored", ["Not/A/Real_Zone", ""])
-def test_the_refusal_survives_a_corrupt_stored_timezone(tournament, league, vis, stored):
+def _the_refusal_survives_a_corrupt_stored_timezone(tournament, league, vis, stored):
     """The match labels use the UTC fallback of ``tournament_tz``, not a 500."""
     table = _shared_table(league, vis)
     blocking = scheduled_match(StageFactory(league=vis), field=table, start=at(tournament, 9))
@@ -166,7 +165,7 @@ def test_the_refusal_survives_a_corrupt_stored_timezone(tournament, league, vis,
     assert set(table.leagues.all()) == {league, vis}
 
 
-def test_narrowing_an_any_league_field_checks_every_league_it_drops(
+def _narrowing_an_any_league_field_checks_every_league_it_drops(
     host_client, tournament, league, vis
 ):
     table = FieldFactory(tournament=tournament, name="Table 1")
@@ -177,7 +176,7 @@ def test_narrowing_an_any_league_field_checks_every_league_it_drops(
     assert not table.leagues.exists()
 
 
-def test_removing_a_league_whose_matches_are_played_or_elsewhere_is_allowed(
+def _removing_a_league_whose_matches_are_played_or_elsewhere_is_allowed(
     host_client, tournament, league, vis
 ):
     table = _shared_table(league, vis)
@@ -190,9 +189,7 @@ def test_removing_a_league_whose_matches_are_played_or_elsewhere_is_allowed(
     assert list(table.leagues.all()) == [league]
 
 
-def test_league_changes_are_audit_logged_and_shown_in_activity(
-    host_client, tournament, league, vis
-):
+def _league_changes_are_audit_logged_and_shown_in_activity(host_client, tournament, league, vis):
     table = _shared_table(league)
     LogEntry.objects.all().delete()
 
@@ -214,7 +211,7 @@ def test_league_changes_are_audit_logged_and_shown_in_activity(
     assert f"removed {league}" in html.content.decode()
 
 
-def test_only_field_managers_may_share_a_field(client_for, tournament, league, vis):
+def _only_field_managers_may_share_a_field(client_for, tournament, league, vis):
     table = _shared_table(league)
     url = _page(tournament)
     # Readers of the schedule reach the page, but their save is refused with a message.
@@ -232,7 +229,7 @@ def test_only_field_managers_may_share_a_field(client_for, tournament, league, v
     assert set(table.leagues.all()) == {league, vis}
 
 
-def test_an_archive_that_lands_after_dispatch_still_refuses_the_edit(
+def _an_archive_that_lands_after_dispatch_still_refuses_the_edit(
     host_client, tournament, league, vis, monkeypatch
 ):
     """The edit re-reads ``is_archived`` on the tournament row it locks (#213)."""
@@ -250,7 +247,7 @@ def test_an_archive_that_lands_after_dispatch_still_refuses_the_edit(
     assert set(table.leagues.all()) == {league, vis}
 
 
-def test_a_soccer_field_takes_soccer_leagues_only(host_client, tournament, league, vis):
+def _a_soccer_field_takes_soccer_leagues_only(host_client, tournament, league, vis):
     rescue = LeagueFactory(tournament=tournament, abbrev="RSC", league_type="rescue")
     table = _shared_table(league)
     response = _save(host_client, table, league, rescue)
@@ -260,7 +257,7 @@ def test_a_soccer_field_takes_soccer_leagues_only(host_client, tournament, leagu
     assert _save(host_client, table, league, vis).status_code == 302
 
 
-def test_removing_a_league_with_unplayed_runs_is_refused(host_client, tournament):
+def _removing_a_league_with_unplayed_runs_is_refused(host_client, tournament):
     """A rescue field keeps the league of its pending runs, as a soccer table keeps the league
     of its unplayed matches: the run mover would refuse those runs on it afterwards."""
     from rescue.models import RescueRun
@@ -285,3 +282,34 @@ def test_removing_a_league_with_unplayed_runs_is_refused(host_client, tournament
     with unlogged_writes("test data: the run moved away"):
         RescueRun.objects.filter(pk=run.pk).update(field=elsewhere)
     assert _save(host_client, line, maze).status_code == 302
+
+
+def test_field_sharing(host_client, tournament, league, client_for, monkeypatch, host):
+    """One world, each case a variant rolled back afterwards: building the world per test costs more than
+    most cases spend checking."""
+    run_variants(
+        [
+            _a_field_shared_from_the_panel_serves_both_leagues,
+            _no_league_picked_stores_an_empty_set,
+            _removing_a_league_with_unplayed_matches_is_refused,
+            _the_refusal_lists_ten_matches_then_counts_the_rest,
+            _the_refusal_names_a_match_without_a_kickoff,
+            _a_bye_does_not_block_removing_a_league,
+            (_the_refusal_survives_a_corrupt_stored_timezone, {"stored": "Not/A/Real_Zone"}),
+            (_the_refusal_survives_a_corrupt_stored_timezone, {"stored": ""}),
+            _narrowing_an_any_league_field_checks_every_league_it_drops,
+            _removing_a_league_whose_matches_are_played_or_elsewhere_is_allowed,
+            _league_changes_are_audit_logged_and_shown_in_activity,
+            _only_field_managers_may_share_a_field,
+            _an_archive_that_lands_after_dispatch_still_refuses_the_edit,
+            _a_soccer_field_takes_soccer_leagues_only,
+            _removing_a_league_with_unplayed_runs_is_refused,
+        ],
+        host_client=host_client,
+        host=host,
+        tournament=tournament,
+        league=league,
+        client_for=client_for,
+        monkeypatch=monkeypatch,
+        lazy={"vis": vis},
+    )

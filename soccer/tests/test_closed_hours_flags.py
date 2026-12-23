@@ -16,6 +16,7 @@ from core.setup.todo import TodoContext, league_todo
 from core.tests.factories import FieldFactory
 from soccer.schedule.changes import ScheduleChangeError, change_schedule
 from soccer.schedule.warnings import OUTSIDE_WINDOW
+from soccer.tests.calendar_moves_helpers import run_variants
 from soccer.tests.schedule_changes_helpers import change
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, scheduled_match
 from tests.audit_guard import unlogged_writes
@@ -25,7 +26,6 @@ pytestmark = pytest.mark.django_db
 REASON = "It opens late because the Opening ceremony runs until 10:30."
 
 
-@pytest.fixture
 def cut(stage):
     """A table, a match at 09:00 on the first day, then the opening ceremony 10:00-10:30,
     which cuts that day's hours to start at 10:30."""
@@ -54,7 +54,7 @@ def _todo(match):
     return [i for i in league_todo(league, ctx=ctx) if i.step == "outside_hours"]
 
 
-def test_a_match_left_before_the_ceremony_cut_is_flagged_on_the_calendar(host_client, cut):
+def _a_match_left_before_the_ceremony_cut_is_flagged_on_the_calendar(host_client, cut):
     tournament, _table, match = cut
     item = _calendar_match(host_client, match)
     assert "does not fit inside one of the field's Hours" in item["problem"]
@@ -64,7 +64,7 @@ def test_a_match_left_before_the_ceremony_cut_is_flagged_on_the_calendar(host_cl
     assert "the Opening ceremony runs until 10:30" in host_client.get(url).content.decode()
 
 
-def test_a_match_inside_the_hours_carries_no_flag(host_client, cut):
+def _a_match_inside_the_hours_carries_no_flag(host_client, cut):
     tournament, table, outside = cut
     inside = scheduled_match(outside.stage, start=at(tournament, 11), field=table)
     assert "problem" not in _calendar_match(host_client, inside)
@@ -72,7 +72,7 @@ def test_a_match_inside_the_hours_carries_no_flag(host_client, cut):
     assert [i.title for i in _todo(inside)] == [f"{outside.code} is outside its field's hours"]
 
 
-def test_a_match_in_closed_hours_is_a_to_do_until_it_is_moved(cut):
+def _a_match_in_closed_hours_is_a_to_do_until_it_is_moved(cut):
     tournament, table, match = cut
     [item] = _todo(match)
     assert item.required and not item.done
@@ -81,7 +81,7 @@ def test_a_match_in_closed_hours_is_a_to_do_until_it_is_moved(cut):
     assert _todo(match) == []
 
 
-def test_a_match_after_the_last_day_is_one_outside_dates_to_do_not_also_closed_hours(cut):
+def _a_match_after_the_last_day_is_one_outside_dates_to_do_not_also_closed_hours(cut):
     tournament, _table, match = cut
     after = at(tournament, 9) + datetime.timedelta(
         days=(tournament.end_date - tournament.start_date).days + 1
@@ -94,7 +94,7 @@ def test_a_match_after_the_last_day_is_one_outside_dates_to_do_not_also_closed_h
     assert "outside_dates" in steps and "outside_hours" not in steps
 
 
-def test_a_manual_move_into_closed_hours_warns_names_the_ceremony_and_needs_acceptance(cut):
+def _a_manual_move_into_closed_hours_warns_names_the_ceremony_and_needs_acceptance(cut):
     tournament, table, _match = cut
     match = pending_match(_match.stage)
     with pytest.raises(ScheduleChangeError) as caught:
@@ -112,7 +112,7 @@ def test_a_manual_move_into_closed_hours_warns_names_the_ceremony_and_needs_acce
     assert OUTSIDE_WINDOW in entry.changes_dict["confirmed_red"][1]
 
 
-def test_the_award_ceremony_cut_names_the_ceremony_when_the_hours_end_early(stage):
+def _the_award_ceremony_cut_names_the_ceremony_when_the_hours_end_early(stage):
     tournament = stage.league.tournament
     tournament.day_starts_at = datetime.time(8, 30)
     tournament.day_ends_at = datetime.time(17, 0)
@@ -131,7 +131,7 @@ def test_the_award_ceremony_cut_names_the_ceremony_when_the_hours_end_early(stag
     )
 
 
-def test_hours_painted_by_hand_give_no_reason(stage):
+def _hours_painted_by_hand_give_no_reason(stage):
     tournament = stage.league.tournament
     table = open_field(tournament, start=datetime.time(10, 30))
     match = pending_match(stage)
@@ -140,7 +140,7 @@ def test_hours_painted_by_hand_give_no_reason(stage):
     assert "10:30-12:00" in str(caught.value) and "because" not in str(caught.value)
 
 
-def test_a_ceremony_moved_after_the_cut_gives_no_stale_reason(host_client, cut):
+def _a_ceremony_moved_after_the_cut_gives_no_stale_reason(host_client, cut):
     tournament, _table, match = cut
     ceremony = tournament.team_events.get(name__icontains="opening")
     ceremony.starts_at += datetime.timedelta(hours=5)
@@ -151,7 +151,7 @@ def test_a_ceremony_moved_after_the_cut_gives_no_stale_reason(host_client, cut):
     assert "because" not in problem
 
 
-def test_a_cut_that_closes_the_whole_day_names_the_ceremony(stage):
+def _a_cut_that_closes_the_whole_day_names_the_ceremony(stage):
     from soccer.models import FieldAvailability
 
     tournament = stage.league.tournament
@@ -172,6 +172,30 @@ def test_a_cut_that_closes_the_whole_day_names_the_ceremony(stage):
     )
 
 
-def test_people_who_only_view_the_schedule_get_no_flag(schedule_viewer_for, cut):
+def _people_who_only_view_the_schedule_get_no_flag(schedule_viewer_for, cut):
     tournament, _table, match = cut
     assert "problem" not in _calendar_match(schedule_viewer_for(tournament), match)
+
+
+def test_closed_hours_flags(host_client, stage, schedule_viewer_for, host):
+    """One world, each case a variant rolled back afterwards: building the world per test costs more than
+    most cases spend checking."""
+    run_variants(
+        [
+            _a_match_left_before_the_ceremony_cut_is_flagged_on_the_calendar,
+            _a_match_inside_the_hours_carries_no_flag,
+            _a_match_in_closed_hours_is_a_to_do_until_it_is_moved,
+            _a_match_after_the_last_day_is_one_outside_dates_to_do_not_also_closed_hours,
+            _a_manual_move_into_closed_hours_warns_names_the_ceremony_and_needs_acceptance,
+            _the_award_ceremony_cut_names_the_ceremony_when_the_hours_end_early,
+            _hours_painted_by_hand_give_no_reason,
+            _a_ceremony_moved_after_the_cut_gives_no_stale_reason,
+            _a_cut_that_closes_the_whole_day_names_the_ceremony,
+            _people_who_only_view_the_schedule_get_no_flag,
+        ],
+        host_client=host_client,
+        host=host,
+        stage=stage,
+        schedule_viewer_for=schedule_viewer_for,
+        lazy={"cut": cut},
+    )

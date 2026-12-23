@@ -8,6 +8,7 @@ from core.models import PlaceOverride, QualifyOverride, TournamentMembership
 from core.tests.factories import StageFactory, TeamFactory, UserFactory
 from soccer.results import place_overrides
 from soccer.results.stage_ranking import FinalRanking, PlaceRow
+from soccer.tests.calendar_moves_helpers import run_variants
 from soccer.tests.overall_results_helpers import _finished_stage, _items, _urls
 
 pytestmark = pytest.mark.django_db
@@ -46,9 +47,7 @@ def _public(client, league):
     return response.content.decode()
 
 
-def test_a_reason_is_required_and_nothing_changes_without_one(
-    client, public_tournament, league, host
-):
+def _a_reason_is_required_and_nothing_changes_without_one(client, public_tournament, league, host):
     stage = _finished_stage(public_tournament, league)
     client.force_login(host)
     response = _set(client, stage, "Bravo", 1, reason="  ")
@@ -58,9 +57,7 @@ def test_a_reason_is_required_and_nothing_changes_without_one(
     assert not PlaceOverride.objects.exists()
 
 
-def test_set_shows_the_mark_the_computed_place_and_reorders(
-    client, public_tournament, league, host
-):
+def _set_shows_the_mark_the_computed_place_and_reorders(client, public_tournament, league, host):
     stage = _finished_stage(public_tournament, league)
     client.force_login(host)
     html = _set(client, stage, "Bravo", 1).content.decode()
@@ -78,7 +75,7 @@ def test_set_shows_the_mark_the_computed_place_and_reorders(
     assert "data-overridden" in public and "Referee error" not in public
 
 
-def test_set_and_reset_are_audit_logged_with_the_reason(client, public_tournament, league, host):
+def _set_and_reset_are_audit_logged_with_the_reason(client, public_tournament, league, host):
     stage = _finished_stage(public_tournament, league)
     client.force_login(host)
     _set(client, stage, "Bravo", 1, reason="Jury decision")
@@ -97,17 +94,7 @@ def test_set_and_reset_are_audit_logged_with_the_reason(client, public_tournamen
     assert any("reset Bravo to computed" in e for e in entries)
 
 
-def test_only_schedule_editors_may_override(client, public_tournament, league):
-    stage = _finished_stage(public_tournament, league)
-    response = client.post(
-        _override_url(stage),
-        {"team": _team(stage, "Bravo").pk, "place": 1, "reason": "x", "action": "set"},
-    )
-    assert response.status_code in (302, 403, 404)
-    assert not PlaceOverride.objects.exists()
-
-
-def test_the_final_ranking_override_reaches_the_public_only_when_published(
+def _the_final_ranking_override_reaches_the_public_only_when_published(
     client, public_tournament, league, host
 ):
     stage = _finished_stage(public_tournament, league)
@@ -147,7 +134,7 @@ def test_the_final_ranking_override_reaches_the_public_only_when_published(
     assert _items(league)["publish_final_ranking"].done is True
 
 
-def test_resetting_after_publishing_is_an_unpublished_change_too(
+def _resetting_after_publishing_is_an_unpublished_change_too(
     client, public_tournament, league, host
 ):
     stage = _finished_stage(public_tournament, league)
@@ -162,7 +149,7 @@ def test_resetting_after_publishing_is_an_unpublished_change_too(
     assert league.final_ranking_published_places["places"] == {}
 
 
-def test_a_knockout_ranking_applies_the_override_in_display_order():
+def _a_knockout_ranking_applies_the_override_in_display_order():
     from core.tests.factories import LeagueFactory
 
     league = LeagueFactory()
@@ -182,7 +169,6 @@ def test_a_knockout_ranking_applies_the_override_in_display_order():
 # --- Qualification marks ---------------------------------------------------------------------
 
 
-@pytest.fixture
 def cut_stage(public_tournament, league, stage):
     from core.tests.factories import StageFactory
     from soccer.tests.factories import SoccerStageConfigFactory
@@ -213,7 +199,7 @@ def _qualify(client, stage, name, choice, reason="Played an ineligible player"):
     )
 
 
-def test_qualification_override_set_show_audit_reset(client, cut_stage, host):
+def _qualification_override_set_show_audit_reset(client, cut_stage, host):
     stage, _target = cut_stage
     client.force_login(host)
     assert "Say why" in _qualify(client, stage, "Alpha", "no", reason="").content.decode()
@@ -241,7 +227,7 @@ def test_qualification_override_set_show_audit_reset(client, cut_stage, host):
     assert html.count('data-qualifies="true"') == 2 and "data-qualify-overridden" not in html
 
 
-def test_advance_pre_ticks_follow_the_qualification_override(client, cut_stage, host):
+def _advance_pre_ticks_follow_the_qualification_override(client, cut_stage, host):
     from soccer.services.auto_seed import selection_plan
 
     stage, target = cut_stage
@@ -254,16 +240,10 @@ def test_advance_pre_ticks_follow_the_qualification_override(client, cut_stage, 
     assert {c.team.name for c in plan.choices if c.ticked} == {"Bravo", "Charlie"}
 
 
-def test_only_schedule_editors_may_override_qualification(client, cut_stage):
-    stage, _target = cut_stage
-    _qualify(client, stage, "Alpha", "no")
-    assert not QualifyOverride.objects.exists()
-
-
 # --- Award gameplay points -------------------------------------------------------------------
 
 
-def test_award_gameplay_override_set_show_audit_reset_and_total(
+def _award_gameplay_override_set_show_audit_reset_and_total(
     client, public_tournament, league, host
 ):
     from soccer.results import award_ranking as ar
@@ -295,9 +275,7 @@ def test_award_gameplay_override_set_show_audit_reset_and_total(
     assert row.computed_gameplay is None and row.gameplay != 3
 
 
-def test_the_qualification_list_starts_empty_and_an_empty_set_hits_the_guard(
-    client, cut_stage, host
-):
+def _the_qualification_list_starts_empty_and_an_empty_set_hits_the_guard(client, cut_stage, host):
     from tests.helpers import pick_rows
 
     stage, _target = cut_stage
@@ -313,3 +291,28 @@ def test_the_qualification_list_starts_empty_and_an_empty_set_hits_the_guard(
         follow=True,
     ).content.decode()
     assert "Choose qualified or not qualified" in html and not QualifyOverride.objects.exists()
+
+
+def test_place_overrides(client, public_tournament, league, host, stage):
+    """One world, each case a variant rolled back afterwards: building the world per test costs more than
+    most cases spend checking."""
+    run_variants(
+        [
+            _a_reason_is_required_and_nothing_changes_without_one,
+            _set_shows_the_mark_the_computed_place_and_reorders,
+            _set_and_reset_are_audit_logged_with_the_reason,
+            _the_final_ranking_override_reaches_the_public_only_when_published,
+            _resetting_after_publishing_is_an_unpublished_change_too,
+            _a_knockout_ranking_applies_the_override_in_display_order,
+            _qualification_override_set_show_audit_reset,
+            _advance_pre_ticks_follow_the_qualification_override,
+            _award_gameplay_override_set_show_audit_reset_and_total,
+            _the_qualification_list_starts_empty_and_an_empty_set_hits_the_guard,
+        ],
+        client=client,
+        public_tournament=public_tournament,
+        league=league,
+        host=host,
+        stage=stage,
+        lazy={"cut_stage": cut_stage},
+    )

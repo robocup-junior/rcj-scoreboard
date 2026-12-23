@@ -2,12 +2,14 @@
 
 import pytest
 from django.db import connection
+from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils.timezone import now
 
 from core.models import TeamContact
 from core.tests.factories import TeamFactory, UserFactory
+from soccer.tests.calendar_moves_helpers import run_variants
 from soccer.tests.factories import MatchFactory
 from tests.helpers import give_permission
 
@@ -17,7 +19,6 @@ PHONE = "+436601234567"
 HANDLE = "wolfpack.mentor"
 
 
-@pytest.fixture
 def match(tournament, league, stage):
     home = TeamFactory(league=league, name="Robo Wölfe")
     away = TeamFactory(league=league, name="Žilina Bots")
@@ -55,8 +56,7 @@ def _pages(tournament, stage, match):
     }
 
 
-@pytest.mark.parametrize("role", ["soccer.committee"])
-def test_committee_sees_reach_team(client, tournament, stage, match, role):
+def _committee_sees_reach_team(client, tournament, stage, match, role):
     _client(client, tournament, role)
     for name, url in _pages(tournament, stage, match).items():
         body = client.get(url).content.decode()
@@ -66,13 +66,12 @@ def test_committee_sees_reach_team(client, tournament, stage, match, role):
         assert "WhatsApp Robo Wölfe mentor" in body.replace("  ", " "), name
 
 
-def test_host_sees_reach_team(host_client, tournament, stage, match):
+def _host_sees_reach_team(host_client, tournament, stage, match):
     for url in _pages(tournament, stage, match).values():
         assert PHONE in host_client.get(url).content.decode()
 
 
-@pytest.mark.parametrize("role", ["soccer.inspector", None])
-def test_other_signed_in_users_do_not(client, tournament, stage, match, role):
+def _other_signed_in_users_do_not(client, tournament, stage, match, role):
     _client(client, tournament, role)
     for url in _pages(tournament, stage, match).values():
         response = client.get(url)
@@ -80,12 +79,13 @@ def test_other_signed_in_users_do_not(client, tournament, stage, match, role):
         assert HANDLE not in response.content.decode()
 
 
-def test_anonymous_sees_nothing(client, tournament, stage, match):
+def _anonymous_sees_nothing(tournament, stage, match):
+    client = Client()  # the fixture client is signed in as the host
     for url in _pages(tournament, stage, match).values():
         assert PHONE not in client.get(url, follow=True).content.decode()
 
 
-def test_assigned_referee_does_not_see_it(client, tournament, stage, match):
+def _assigned_referee_does_not_see_it(client, tournament, stage, match):
     from soccer.tests.factories import MatchRefereeFactory, RefereeFactory
 
     match.scheduled_start = now()
@@ -98,7 +98,7 @@ def test_assigned_referee_does_not_see_it(client, tournament, stage, match):
     assert PHONE not in response.content.decode()
 
 
-def test_team_schedule_never_shows_it(host_client, tournament, league, match):
+def _team_schedule_never_shows_it(host_client, tournament, league, match):
     url = reverse(
         "tournament:team_schedule",
         kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "team_pk": match.home_team_id},
@@ -107,8 +107,7 @@ def test_team_schedule_never_shows_it(host_client, tournament, league, match):
     assert PHONE not in body and "Reach team" not in body
 
 
-@pytest.mark.parametrize("page", ["progress", "desk"])
-def test_query_count_does_not_grow_with_matches(host_client, tournament, stage, match, page):
+def _query_count_does_not_grow_with_matches(host_client, tournament, stage, match, page):
     url = _pages(tournament, stage, match)[page]
     host_client.get(url)
     with CaptureQueriesContext(connection) as few:
@@ -124,3 +123,28 @@ def test_query_count_does_not_grow_with_matches(host_client, tournament, stage, 
         body = host_client.get(url).content.decode()
     assert "+436600000003" in body  # the new rows were on the page
     assert len(many) == len(few)
+
+
+def test_team_reach(client, tournament, stage, host_client, league, host):
+    """One world, each case a variant rolled back afterwards: building the world per test costs more than
+    most cases spend checking."""
+    run_variants(
+        [
+            (_committee_sees_reach_team, {"role": "soccer.committee"}),
+            _host_sees_reach_team,
+            (_other_signed_in_users_do_not, {"role": "soccer.inspector"}),
+            (_other_signed_in_users_do_not, {"role": None}),
+            _anonymous_sees_nothing,
+            _assigned_referee_does_not_see_it,
+            _team_schedule_never_shows_it,
+            (_query_count_does_not_grow_with_matches, {"page": "progress"}),
+            (_query_count_does_not_grow_with_matches, {"page": "desk"}),
+        ],
+        client=client,
+        tournament=tournament,
+        stage=stage,
+        host_client=host_client,
+        host=host,
+        league=league,
+        lazy={"match": match},
+    )

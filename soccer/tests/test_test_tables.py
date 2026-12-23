@@ -14,7 +14,7 @@ from soccer.schedule.changes import (
     ScheduleChangeError,
     change_schedule,
 )
-from soccer.tests.calendar_moves_helpers import api, post
+from soccer.tests.calendar_moves_helpers import api, post, run_variants
 from soccer.tests.scheduling_helpers import at, eligible_referee, open_field, pending_match, slot_25
 
 pytestmark = pytest.mark.django_db
@@ -34,7 +34,7 @@ def _change(match, field, hour=9, minute=0):
     )
 
 
-def test_autoplace_skips_a_test_table_even_when_it_is_first_and_free(tournament, stage):
+def _autoplace_skips_a_test_table_even_when_it_is_first_and_free(tournament, stage):
     test_table = open_field(tournament, name="Table 1", short_name="T1", is_test=True)
     real = open_field(tournament, name="Table 2", short_name="T2")
     match = pending_match(stage)
@@ -45,7 +45,7 @@ def test_autoplace_skips_a_test_table_even_when_it_is_first_and_free(tournament,
     assert not Match.objects.filter(field=test_table).exists()
 
 
-def test_autoplace_with_only_a_test_table_places_nothing(tournament, stage):
+def _autoplace_with_only_a_test_table_places_nothing(tournament, stage):
     open_field(tournament, name="Table 1", short_name="T1", is_test=True)
     match = pending_match(stage)
     report = autoplace_stage(stage, n_referees_per_match=0)
@@ -54,7 +54,7 @@ def test_autoplace_with_only_a_test_table_places_nothing(tournament, stage):
     assert report.unplaced
 
 
-def test_prediction_never_uses_a_test_table(tournament, stage):
+def _prediction_never_uses_a_test_table(tournament, stage):
     open_field(tournament, name="Table 1", short_name="T1", is_test=True)
     real = open_field(tournament, name="Table 2", short_name="T2")
     pending_match(stage)
@@ -62,7 +62,7 @@ def test_prediction_never_uses_a_test_table(tournament, stage):
     assert [p.field for p in report.placed] == [real]
 
 
-def test_a_test_table_does_not_set_the_league_grid_anchor(tournament, stage):
+def _a_test_table_does_not_set_the_league_grid_anchor(tournament, stage):
     from datetime import time
 
     open_field(
@@ -75,7 +75,7 @@ def test_a_test_table_does_not_set_the_league_grid_anchor(tournament, stage):
     assert match.scheduled_start == at(tournament, 9)
 
 
-def test_manual_placement_on_a_test_table_warns_then_confirms_and_logs(tournament, stage):
+def _manual_placement_on_a_test_table_warns_then_confirms_and_logs(tournament, stage):
     test_table = open_field(tournament, name="Table 1", short_name="T1", is_test=True)
     match = pending_match(stage)
     with pytest.raises(ScheduleChangeError) as caught:
@@ -93,7 +93,7 @@ def test_manual_placement_on_a_test_table_warns_then_confirms_and_logs(tournamen
     assert "confirmed_test_table" in entry.changes
 
 
-def test_a_real_table_needs_no_test_table_confirmation(tournament, stage):
+def _a_real_table_needs_no_test_table_confirmation(tournament, stage):
     real = open_field(tournament, name="Table 2", short_name="T2")
     match = pending_match(stage)
     change_schedule([_change(match, real)])
@@ -101,7 +101,7 @@ def test_a_real_table_needs_no_test_table_confirmation(tournament, stage):
     assert match.field == real
 
 
-def test_moving_a_match_already_on_a_test_table_in_time_does_not_ask_again(tournament, stage):
+def _moving_a_match_already_on_a_test_table_in_time_does_not_ask_again(tournament, stage):
     test_table = open_field(tournament, name="Table 1", short_name="T1", is_test=True)
     match = pending_match(stage)
     change_schedule([_change(match, test_table)], confirmed_kinds={TEST_TABLE})
@@ -111,7 +111,7 @@ def test_moving_a_match_already_on_a_test_table_in_time_does_not_ask_again(tourn
     assert match.scheduled_start == at(tournament, 9, 50)
 
 
-def test_a_calendar_move_onto_a_test_table_asks_then_confirms(client, tournament, stage, host):
+def _a_calendar_move_onto_a_test_table_asks_then_confirms(client, tournament, stage, host):
     test_table = open_field(tournament, name="Table 1", short_name="T1", is_test=True)
     match = pending_match(stage)
     client.force_login(host)
@@ -133,7 +133,7 @@ def test_a_calendar_move_onto_a_test_table_asks_then_confirms(client, tournament
     assert match.field == test_table
 
 
-def test_the_fields_page_marks_the_test_field(client, tournament, league, host):
+def _the_fields_page_marks_the_test_field(client, tournament, league, host):
     test = FieldFactory(tournament=tournament, name="Table 1", short_name="T1", is_test=True)
     FieldFactory(tournament=tournament, name="Table 2", short_name="T2")
     client.force_login(host)
@@ -144,7 +144,7 @@ def test_the_fields_page_marks_the_test_field(client, tournament, league, host):
     assert locations[test.pk]["test"] is True
 
 
-def test_the_panel_can_set_the_flag(client, tournament, league, host):
+def _the_panel_can_set_the_flag(client, tournament, league, host):
     field = FieldFactory(tournament=tournament, name="Table 9", short_name="T9")
     client.force_login(host)
     response = client.post(
@@ -159,3 +159,27 @@ def test_the_panel_can_set_the_flag(client, tournament, league, host):
     )
     assert response.status_code == 302
     assert tournament.fields.get(name="Table 9").is_test is True
+
+
+def test_test_tables(tournament, stage, client, host, league):
+    """One world, each case a variant rolled back afterwards: building the world per test costs more than
+    most cases spend checking."""
+    run_variants(
+        [
+            _autoplace_skips_a_test_table_even_when_it_is_first_and_free,
+            _autoplace_with_only_a_test_table_places_nothing,
+            _prediction_never_uses_a_test_table,
+            _a_test_table_does_not_set_the_league_grid_anchor,
+            _manual_placement_on_a_test_table_warns_then_confirms_and_logs,
+            _a_real_table_needs_no_test_table_confirmation,
+            _moving_a_match_already_on_a_test_table_in_time_does_not_ask_again,
+            _a_calendar_move_onto_a_test_table_asks_then_confirms,
+            _the_fields_page_marks_the_test_field,
+            _the_panel_can_set_the_flag,
+        ],
+        tournament=tournament,
+        stage=stage,
+        client=client,
+        host=host,
+        league=league,
+    )

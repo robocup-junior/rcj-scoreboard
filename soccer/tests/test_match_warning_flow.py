@@ -7,6 +7,7 @@ import pytest
 from auditlog.models import LogEntry
 
 from soccer.models import Match
+from soccer.tests.calendar_moves_helpers import run_variants
 from soccer.tests.factories import MatchFactory
 from soccer.tests.match_edit_view_helpers import _post, _write_elsewhere
 
@@ -29,12 +30,11 @@ class Inputs(HTMLParser):
             self.confirm[attrs["value"]] = "checked" in attrs
 
 
-@pytest.fixture
 def match(stage):
     return MatchFactory(stage=stage)
 
 
-def test_successive_warning_confirmation_retains_checked_codes(scorer_client, match):
+def _successive_warning_confirmation_retains_checked_codes(scorer_client, match):
     score = {"home_goals": "13", "away_goals": "3", "home_points": "1", "away_points": "1"}
     first = _post(scorer_client, match, **score)
     assert first.status_code == 200
@@ -59,10 +59,7 @@ def test_successive_warning_confirmation_retains_checked_codes(scorer_client, ma
     assert set(entry.additional_data["confirmed_warnings"]) == {"points_mismatch", "at_cap"}
 
 
-@pytest.mark.parametrize("selected_time", ["2026-11-03T12:05:09+00:00", ""])
-def test_keep_mine_clock_survives_the_score_warning_form(
-    scorer_client, scorer, match, selected_time
-):
+def _keep_mine_clock_survives_the_score_warning_form(scorer_client, scorer, match, selected_time):
     _write_elsewhere(match, scorer)
     score = {"home_goals": "13", "away_goals": "3"}
     stale = _post(scorer_client, match, **score, device_submitted_at=selected_time)
@@ -102,3 +99,22 @@ def test_keep_mine_clock_survives_the_score_warning_form(
         assert datetime.fromisoformat(
             entry.changes_dict["device_submitted_at"][1]
         ) == expected.replace(tzinfo=None)
+
+
+def test_match_warning_flow(scorer_client, scorer, stage):
+    """One world, each case a variant rolled back afterwards: building the world per test costs more than
+    most cases spend checking."""
+    run_variants(
+        [
+            _successive_warning_confirmation_retains_checked_codes,
+            (
+                _keep_mine_clock_survives_the_score_warning_form,
+                {"selected_time": "2026-11-03T12:05:09+00:00"},
+            ),
+            (_keep_mine_clock_survives_the_score_warning_form, {"selected_time": ""}),
+        ],
+        scorer_client=scorer_client,
+        scorer=scorer,
+        stage=stage,
+        lazy={"match": match},
+    )

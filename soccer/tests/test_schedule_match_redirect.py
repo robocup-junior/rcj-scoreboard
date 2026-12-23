@@ -9,7 +9,7 @@ from django.urls import reverse
 from core.roles import ROLES, Cap, Role, Sport
 from core.tests.factories import UserFactory
 from soccer.models import Match
-from soccer.tests.calendar_moves_helpers import resolve, set_importance
+from soccer.tests.calendar_moves_helpers import resolve, run_variants, set_importance
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, scheduled_match, slot_25
 from tests.helpers import give_permission
 
@@ -28,7 +28,6 @@ def _old(match):
     )
 
 
-@pytest.fixture
 def scheduler_client(client, tournament, monkeypatch):
     """A client whose role changes the schedule but may not assign referees."""
     role = Role(
@@ -48,9 +47,7 @@ def scheduler_client(client, tournament, monkeypatch):
 # --- the old URLs --------------------------------------------------------------------------------
 
 
-def test_old_schedule_match_urls_redirect_to_the_calendar_with_the_match_selected(
-    host_client, stage
-):
+def _old_schedule_match_urls_redirect_to_the_calendar_with_the_match_selected(host_client, stage):
     match = pending_match(stage)
     selected = f"{_calendar(match)}?select=match:{match.pk}"
     for response in (
@@ -62,7 +59,7 @@ def test_old_schedule_match_urls_redirect_to_the_calendar_with_the_match_selecte
     assert match.version == 0  # the old form's post writes nothing now
 
 
-def test_the_match_page_schedules_on_the_calendar(host_client, stage):
+def _the_match_page_schedules_on_the_calendar(host_client, stage):
     match = scheduled_match(stage, field=open_field(stage.league.tournament))
     page = host_client.get(
         reverse(
@@ -73,7 +70,7 @@ def test_the_match_page_schedules_on_the_calendar(host_client, stage):
     assert f'href="{_calendar(match)}?select=match:{match.pk}">Schedule on the calendar<' in page
 
 
-def test_the_calendar_page_carries_the_match_panel(host_client, stage):
+def _the_calendar_page_carries_the_match_panel(host_client, stage):
     page = host_client.get(_calendar(pending_match(stage))).content.decode()
     assert "data-match-panel" in page and 'name="importance"' in page
     assert ">Schedule automatically<" in page
@@ -85,7 +82,7 @@ def test_the_calendar_page_carries_the_match_panel(host_client, stage):
 # --- the Important value -------------------------------------------------------------------------
 
 
-def test_the_important_value_is_set_kept_and_cleared_on_the_calendar(host_client, stage):
+def _the_important_value_is_set_kept_and_cleared_on_the_calendar(host_client, stage):
     match = pending_match(stage)
     response = set_importance(host_client, match, "important")
     assert response.status_code == 200 and "Important" in response.json()["message"]
@@ -107,7 +104,7 @@ def test_the_important_value_is_set_kept_and_cleared_on_the_calendar(host_client
     assert set_importance(host_client, match, "urgent").status_code == 400
 
 
-def test_the_important_value_needs_the_edit_capability_and_the_current_version(
+def _the_important_value_needs_the_edit_capability_and_the_current_version(
     host_client, schedule_viewer_for, stage
 ):
     match = pending_match(stage)
@@ -135,7 +132,7 @@ def test_the_important_value_needs_the_edit_capability_and_the_current_version(
 # --- Schedule automatically ----------------------------------------------------------------------
 
 
-def test_schedule_automatically_places_only_this_match(host_client, stage):
+def _schedule_automatically_places_only_this_match(host_client, stage):
     tournament = stage.league.tournament
     slot_25(tournament)
     template = tournament.schedule_template
@@ -153,7 +150,7 @@ def test_schedule_automatically_places_only_this_match(host_client, stage):
     assert blocker.scheduled_start == at(tournament, 9) and blocker.version == 0
 
 
-def test_a_refused_schedule_automatically_changes_nothing(host_client, stage):
+def _a_refused_schedule_automatically_changes_nothing(host_client, stage):
     tournament = stage.league.tournament
     match = scheduled_match(stage, field=open_field(tournament))
     template = tournament.schedule_template
@@ -167,10 +164,37 @@ def test_a_refused_schedule_automatically_changes_nothing(host_client, stage):
     assert (match.scheduled_start, match.field_id, match.version) == before
 
 
-def test_schedule_automatically_needs_the_right_to_assign_referees(scheduler_client, stage):
+def _schedule_automatically_needs_the_right_to_assign_referees(scheduler_client, stage):
     open_field(stage.league.tournament)
     match = pending_match(stage)
     response = resolve(scheduler_client, match)
     assert response.status_code == 403 and "referees" in response.json()["error"]
     match.refresh_from_db()
     assert match.scheduled_start is None
+
+
+def test_schedule_match_redirect(
+    host_client, stage, schedule_viewer_for, host, client, tournament, monkeypatch
+):
+    """One world, each case a variant rolled back afterwards: building the world per test costs more than
+    most cases spend checking."""
+    run_variants(
+        [
+            _old_schedule_match_urls_redirect_to_the_calendar_with_the_match_selected,
+            _the_match_page_schedules_on_the_calendar,
+            _the_calendar_page_carries_the_match_panel,
+            _the_important_value_is_set_kept_and_cleared_on_the_calendar,
+            _the_important_value_needs_the_edit_capability_and_the_current_version,
+            _schedule_automatically_places_only_this_match,
+            _a_refused_schedule_automatically_changes_nothing,
+            _schedule_automatically_needs_the_right_to_assign_referees,
+        ],
+        host_client=host_client,
+        stage=stage,
+        schedule_viewer_for=schedule_viewer_for,
+        host=host,
+        client=client,
+        tournament=tournament,
+        monkeypatch=monkeypatch,
+        lazy={"scheduler_client": scheduler_client},
+    )

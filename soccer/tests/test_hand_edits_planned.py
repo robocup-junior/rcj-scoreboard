@@ -15,6 +15,7 @@ from soccer.fixtures.edits import FixtureEdits
 from soccer.fixtures.single_elim import plan_single_elim
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match, MatchReferee
 from soccer.schedule import autoplace as scheduling
+from soccer.tests.calendar_moves_helpers import run_variants
 from soccer.tests.factories import make_soccer_stage
 from soccer.tests.scheduling_helpers import eligible_referee, open_field, slot_25
 from soccer.tests.swiss_fixtures_helpers import _play
@@ -49,7 +50,7 @@ def _by_seed(entries):
     return {e.seed: e.team for e in entries}
 
 
-def test_a_swap_in_a_planned_bracket_fills_the_same_rows_with_the_swapped_teams():
+def _a_swap_in_a_planned_bracket_fills_the_same_rows_with_the_swapped_teams():
     stage, entries = _bracket()
     teams = _by_seed(entries)
     before = _planned_bracket(stage)
@@ -84,7 +85,7 @@ def test_a_swap_in_a_planned_bracket_fills_the_same_rows_with_the_swapped_teams(
     assert {e.team_id: e.seed for e in stage.entries.all()}[teams[4].pk] == 3
 
 
-def test_a_swap_keeps_a_planned_rows_referees():
+def _a_swap_keeps_a_planned_rows_referees():
     stage, entries = _bracket()
     teams = _by_seed(entries)
     before = _planned_bracket(stage)
@@ -99,7 +100,7 @@ def test_a_swap_keeps_a_planned_rows_referees():
         assert MatchReferee.objects.filter(match=m).count() == referees[m.code]
 
 
-def test_benching_a_team_replans_the_planned_bracket_and_drops_the_extra_rows():
+def _benching_a_team_replans_the_planned_bracket_and_drops_the_extra_rows():
     stage, entries = _bracket(entries=6)
     teams = _by_seed(entries)
     before = _planned_bracket(stage)
@@ -116,7 +117,7 @@ def test_benching_a_team_replans_the_planned_bracket_and_drops_the_extra_rows():
     assert after <= set(before)
 
 
-def test_a_swap_in_the_next_swiss_round_fills_the_planned_rows():
+def _a_swap_in_the_next_swiss_round_fills_the_planned_rows():
     stage, _ = make_soccer_stage(STAGE_TYPE_SWISS, entries=4, swiss_rounds=3)
     _setup(stage)
     commit_proposal(stage, fingerprint=plan_fixtures(stage).fingerprint())
@@ -152,7 +153,7 @@ def test_a_swap_in_the_next_swiss_round_fills_the_planned_rows():
     }
 
 
-def test_the_confirm_page_with_a_swap_posts_into_the_planned_rows(host_client, league):
+def _the_confirm_page_with_a_swap_posts_into_the_planned_rows(host_client, league):
     stage, entries = make_soccer_stage(
         STAGE_TYPE_SINGLE_ELIM, entries=4, league=league, se_bracket_size=4, third_place_match=True
     )
@@ -174,7 +175,7 @@ def test_the_confirm_page_with_a_swap_posts_into_the_planned_rows(host_client, l
     assert semi.home_team == teams[2]
 
 
-def test_a_swap_posted_without_the_preview_fingerprint_is_refused(host_client, league):
+def _a_swap_posted_without_the_preview_fingerprint_is_refused(host_client, league):
     stage, entries = make_soccer_stage(
         STAGE_TYPE_SINGLE_ELIM, entries=4, league=league, se_bracket_size=4, third_place_match=True
     )
@@ -190,3 +191,21 @@ def test_a_swap_posted_without_the_preview_fingerprint_is_refused(host_client, l
         c: _kept(m) for c, m in before.items()
     }
     assert not Match.objects.filter(stage=stage, home_team__isnull=False).exists()
+
+
+def test_hand_edits_planned(host_client, league, host):
+    """One world, each case a variant rolled back afterwards: building the world per test costs more than
+    most cases spend checking."""
+    run_variants(
+        [
+            _a_swap_in_a_planned_bracket_fills_the_same_rows_with_the_swapped_teams,
+            _a_swap_keeps_a_planned_rows_referees,
+            _benching_a_team_replans_the_planned_bracket_and_drops_the_extra_rows,
+            _a_swap_in_the_next_swiss_round_fills_the_planned_rows,
+            _the_confirm_page_with_a_swap_posts_into_the_planned_rows,
+            _a_swap_posted_without_the_preview_fingerprint_is_refused,
+        ],
+        host_client=host_client,
+        host=host,
+        league=league,
+    )

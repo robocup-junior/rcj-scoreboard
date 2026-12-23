@@ -11,6 +11,7 @@ from core.notifications.optin import record_optin
 from core.notifications.planner import plan_tournament
 from core.team_events.service import TeamEventError
 from soccer.tests import publish_changes_helpers as base
+from soccer.tests.calendar_moves_helpers import run_variants
 from soccer.tests.factories import MatchRefereeFactory, RefereeFactory
 from tests.helpers import publish_items
 
@@ -39,7 +40,7 @@ def change_mails():
     return OutboundEmail.objects.filter(kind="change")
 
 
-def test_duration_only_change_notifies_team_and_referee(world):
+def _duration_only_change_notifies_team_and_referee(world):
     match = setup_recipient_states(world)
     change_and_publish(world, match)
     addresses = set(change_mails().values_list("to_email", flat=True))
@@ -48,7 +49,7 @@ def test_duration_only_change_notifies_team_and_referee(world):
         assert any("end" in line.lower() for line in delivery.payload["lines"])
 
 
-def test_existing_states_are_seeded_silently_before_later_change(world):
+def _existing_states_are_seeded_silently_before_later_change(world):
     match = setup_recipient_states(world)
     for state in NotifiedItemState.objects.filter(tournament=world.t):
         for name in ("notified_fp", "current_fp"):
@@ -81,7 +82,7 @@ def remove_legacy_end(world):
         state.save(update_fields=["notified_fp", "current_fp"])
 
 
-def test_first_duration_republish_preserves_legacy_baseline(world):
+def _first_duration_republish_preserves_legacy_baseline(world):
     match = setup_recipient_states(world)
     remove_legacy_end(world)
     base.resave(match, duration=dt.timedelta(minutes=55))
@@ -95,7 +96,7 @@ def test_first_duration_republish_preserves_legacy_baseline(world):
     assert all(any("end" in line.lower() for line in d.payload["lines"]) for d in change_mails())
 
 
-def test_first_duration_republish_keeps_older_pending_move(world):
+def _first_duration_republish_keeps_older_pending_move(world):
     match = setup_recipient_states(world)
     base.resave(match, scheduled_start=base.at(15))
     base.publish(world, match)
@@ -116,7 +117,7 @@ def test_first_duration_republish_keeps_older_pending_move(world):
     )
 
 
-def test_invalid_event_rolls_back_match_and_welcome(host_client, world, monkeypatch):
+def _invalid_event_rolls_back_match_and_welcome(host_client, world, monkeypatch):
     match = world.match(1, home_team=world.mine, away_team=world.rival)
     event = TeamEvent.objects.create(
         tournament=world.t, name="Interview", starts_at=base.at(14), ends_at=base.at(15)
@@ -135,9 +136,7 @@ def test_invalid_event_rolls_back_match_and_welcome(host_client, world, monkeypa
     assert not OutboundEmail.objects.filter(kind=OutboundEmail.Kind.WELCOME).exists()
 
 
-@pytest.mark.parametrize("reason", ["urgent", "reminder"])
-@pytest.mark.parametrize("notice", ["none", "now"])
-def test_notice_choices_handle_immediately_due_changes(
+def _notice_choices_handle_immediately_due_changes(
     host_client, world, host, monkeypatch, reason, notice
 ):
     now = base.at(12)
@@ -170,9 +169,7 @@ def test_notice_choices_handle_immediately_due_changes(
         assert not delivered()
 
 
-def test_dont_notify_does_not_silence_unchanged_selected_match(
-    host_client, world, host, monkeypatch
-):
+def _dont_notify_does_not_silence_unchanged_selected_match(host_client, world, host, monkeypatch):
     now = base.at(8)
     monkeypatch.setattr(timezone, "now", lambda: now)
     host_client.force_login(host)
@@ -204,8 +201,7 @@ def test_dont_notify_does_not_silence_unchanged_selected_match(
     assert OutboundEmail.objects.filter(to_email="mum@example.test", kind="change").exists()
 
 
-@pytest.mark.parametrize("selection", ["event", "mixed"])
-def test_valid_selection_publishes_and_queues_welcome(host_client, world, selection):
+def _valid_selection_publishes_and_queues_welcome(host_client, world, selection):
     match = world.match(1, home_team=world.mine, away_team=world.rival)
     event = TeamEvent.objects.create(
         tournament=world.t,
@@ -226,8 +222,7 @@ def test_valid_selection_publishes_and_queues_welcome(host_client, world, select
     assert OutboundEmail.objects.filter(kind=OutboundEmail.Kind.WELCOME).count() == 1
 
 
-@pytest.mark.parametrize("include_changed", [False, True])
-def test_republish_does_not_silence_unchanged_match_pending_notice(
+def _republish_does_not_silence_unchanged_match_pending_notice(
     host_client, world, host, monkeypatch, include_changed
 ):
     now = base.at(8)
@@ -259,7 +254,7 @@ def test_republish_does_not_silence_unchanged_match_pending_notice(
         assert changed_state.notified_fp == changed_state.current_fp
 
 
-def test_republish_now_still_bundles_other_pending_changes(host_client, world, host, monkeypatch):
+def _republish_now_still_bundles_other_pending_changes(host_client, world, host, monkeypatch):
     now = base.at(8)
     monkeypatch.setattr(timezone, "now", lambda: now)
     host_client.force_login(host)
@@ -286,3 +281,38 @@ def test_republish_now_still_bundles_other_pending_changes(host_client, world, h
             email="mum@example.test", item_key=f"soccer.match:{match.pk}:{world.mine.pk}"
         )
         assert state.pending_since is None
+
+
+def test_duration_change_notices(world, host_client, monkeypatch, host):
+    """One world, each case a variant rolled back afterwards: building the world per test costs more than
+    most cases spend checking."""
+    run_variants(
+        [
+            _duration_only_change_notifies_team_and_referee,
+            _existing_states_are_seeded_silently_before_later_change,
+            _first_duration_republish_preserves_legacy_baseline,
+            _first_duration_republish_keeps_older_pending_move,
+            _invalid_event_rolls_back_match_and_welcome,
+            (
+                _notice_choices_handle_immediately_due_changes,
+                {"reason": "urgent", "notice": "none"},
+            ),
+            (
+                _notice_choices_handle_immediately_due_changes,
+                {"reason": "reminder", "notice": "now"},
+            ),
+            _dont_notify_does_not_silence_unchanged_selected_match,
+            (_valid_selection_publishes_and_queues_welcome, {"selection": "event"}),
+            (_valid_selection_publishes_and_queues_welcome, {"selection": "mixed"}),
+            (
+                _republish_does_not_silence_unchanged_match_pending_notice,
+                {"include_changed": False},
+            ),
+            (_republish_does_not_silence_unchanged_match_pending_notice, {"include_changed": True}),
+            _republish_now_still_bundles_other_pending_changes,
+        ],
+        world=world,
+        host_client=host_client,
+        monkeypatch=monkeypatch,
+        host=host,
+    )

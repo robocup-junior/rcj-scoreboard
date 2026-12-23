@@ -10,7 +10,7 @@ from django.contrib.messages import get_messages
 from soccer.models import Match
 from soccer.schedule import ripple
 from soccer.schedule.problems import FIELD_OVERLAP, detect
-from soccer.tests.calendar_moves_helpers import api, post, shift_body
+from soccer.tests.calendar_moves_helpers import api, post, run_variants, shift_body
 from soccer.tests.factories import MatchRefereeFactory
 from soccer.tests.ripple_helpers import _select, _url
 from soccer.tests.ripple_helpers import chain as chain
@@ -26,7 +26,7 @@ from tests.audit_guard import unlogged_writes
 pytestmark = pytest.mark.django_db
 
 
-def test_a_shift_that_runs_into_the_next_match_lists_the_collision(stage, chain):
+def _a_shift_that_runs_into_the_next_match_lists_the_collision(stage, chain):
     result = ripple.preview(stage, _select(chain[:1]), 25)
 
     assert [c.kind for c in result.collisions] == [FIELD_OVERLAP]
@@ -34,14 +34,14 @@ def test_a_shift_that_runs_into_the_next_match_lists_the_collision(stage, chain)
     assert result.token and not result.errors
 
 
-def test_shift_these_too_keeps_adding_until_nothing_new_is_pulled_in(stage, chain):
+def _shift_these_too_keeps_adding_until_nothing_new_is_pulled_in(stage, chain):
     selection, result = ripple.expand(stage, _select(chain[:1]), 25)
 
     assert set(selection) == {m.pk for m in chain}
     assert result.collisions == []
 
 
-def test_apply_moves_everything_and_logs_one_entry_per_moved_match(host_client, stage, chain):
+def _apply_moves_everything_and_logs_one_entry_per_moved_match(host_client, stage, chain):
     _selection, result = ripple.expand(stage, _select(chain[:1]), 25)
 
     response = host_client.post(_url(stage), {"action": "apply", "token": result.token})
@@ -62,7 +62,7 @@ def test_apply_moves_everything_and_logs_one_entry_per_moved_match(host_client, 
     assert detect(stage.league.tournament) == []
 
 
-def test_leave_flagged_applies_and_shows_in_the_schedule_scan(host_client, stage, chain):
+def _leave_flagged_applies_and_shows_in_the_schedule_scan(host_client, stage, chain):
     result = ripple.preview(stage, _select(chain[:1]), 25)
 
     host_client.post(
@@ -81,7 +81,7 @@ def test_leave_flagged_applies_and_shows_in_the_schedule_scan(host_client, stage
     assert entry
 
 
-def test_a_collision_that_was_not_previewed_is_still_refused(host_client, stage, chain):
+def _a_collision_that_was_not_previewed_is_still_refused(host_client, stage, chain):
     tournament = stage.league.tournament
     result = ripple.preview(stage, _select(chain[:1]), 25)
     # After the preview another match takes one of the team's slots: a new kind of collision.
@@ -97,9 +97,7 @@ def test_a_collision_that_was_not_previewed_is_still_refused(host_client, stage,
     assert chain[0].scheduled_start == at(tournament, 9)
 
 
-def test_a_flagged_match_that_changed_since_the_preview_refuses_the_shift(
-    host_client, stage, chain
-):
+def _a_flagged_match_that_changed_since_the_preview_refuses_the_shift(host_client, stage, chain):
     result = ripple.preview(stage, _select(chain[:1]), 25)
     with unlogged_writes("test data: a version bump behind the preview's back"):
         Match.objects.filter(pk=chain[1].pk).update(version=chain[1].version + 1)
@@ -115,7 +113,7 @@ def test_a_flagged_match_that_changed_since_the_preview_refuses_the_shift(
     assert "changed" in " ".join(str(m) for m in get_messages(response.wsgi_request))
 
 
-def test_a_moved_match_that_changed_since_the_preview_refuses_the_shift(host_client, stage, chain):
+def _a_moved_match_that_changed_since_the_preview_refuses_the_shift(host_client, stage, chain):
     result = ripple.preview(stage, _select(chain), 25)
     with unlogged_writes("test data: a version bump behind the preview's back"):
         Match.objects.filter(pk=chain[0].pk).update(version=chain[0].version + 1)
@@ -126,7 +124,7 @@ def test_a_moved_match_that_changed_since_the_preview_refuses_the_shift(host_cli
     assert chain[0].scheduled_start == at(stage.league.tournament, 9)
 
 
-def test_the_preview_page_lists_moves_and_collisions_and_changes_nothing(host_client, stage, chain):
+def _the_preview_page_lists_moves_and_collisions_and_changes_nothing(host_client, stage, chain):
     body = {
         "action": "preview",
         "minutes": "25",
@@ -145,7 +143,7 @@ def test_the_preview_page_lists_moves_and_collisions_and_changes_nothing(host_cl
     assert added.content.count(b"data-move=") == 2
 
 
-def test_an_off_grid_shift_is_previewed_and_confirmed_when_applied(host_client, stage, chain):
+def _an_off_grid_shift_is_previewed_and_confirmed_when_applied(host_client, stage, chain):
     body = {
         "action": "preview",
         "minutes": "5",
@@ -170,7 +168,7 @@ def test_an_off_grid_shift_is_previewed_and_confirmed_when_applied(host_client, 
     assert "confirmed_off_grid" in entry.changes
 
 
-def test_a_team_that_would_overlap_is_a_collision(tournament, stage, chain):
+def _a_team_that_would_overlap_is_a_collision(tournament, stage, chain):
     # The same team in a second field at the shifted time.
     other = open_field(tournament, start=datetime.time(9), end=datetime.time(13))
     clash = scheduled_match(
@@ -181,6 +179,20 @@ def test_a_team_that_would_overlap_is_a_collision(tournament, stage, chain):
 
 
 # --- Q-RIPPLE (a): events in the ripple preview ---------------------------------------------
+
+
+def _chain(tournament, stage):
+    """Three back-to-back matches on one field, 09:00, 09:25, 09:50 (no rest rule)."""
+    slot_25(tournament)
+    template = tournament.schedule_template
+    template.grid_anchor = datetime.time(9)
+    template.rest_threshold_minutes = 0
+    template.save(update_fields=["grid_anchor", "rest_threshold_minutes"])
+    field = open_field(tournament, start=datetime.time(9), end=datetime.time(13))
+    return [
+        scheduled_match(stage, sequence=i + 1, start=at(tournament, 9, 25 * i), field=field)
+        for i in range(3)
+    ]
 
 
 def _event(tournament, **kwargs):
@@ -194,7 +206,7 @@ def _event_rows(result):
     return [c for c in result.collisions if c.kind == "team_event_overlap"]
 
 
-def test_a_ripple_into_lunch_warns_amber_and_confirming_applies_it(host_client, stage, chain):
+def _a_ripple_into_lunch_warns_amber_and_confirming_applies_it(host_client, stage, chain):
     tournament = stage.league.tournament
     _event(
         tournament,
@@ -234,7 +246,7 @@ def test_a_ripple_into_lunch_warns_amber_and_confirming_applies_it(host_client, 
     assert chain[0].scheduled_start == at(tournament, 9, 25)
 
 
-def test_an_info_only_event_gives_no_warning(stage, chain):
+def _an_info_only_event_gives_no_warning(stage, chain):
     tournament = stage.league.tournament
     event = _event(
         tournament,
@@ -248,7 +260,7 @@ def test_an_info_only_event_gives_no_warning(stage, chain):
     assert _event_rows(ripple.preview(stage, _select(chain[:1]), 25)) == []
 
 
-def test_a_team_event_only_warns_for_that_team(stage, chain):
+def _a_team_event_only_warns_for_that_team(stage, chain):
     from core.models import TeamEvent
 
     tournament = stage.league.tournament
@@ -265,7 +277,7 @@ def test_a_team_event_only_warns_for_that_team(stage, chain):
     assert _event_rows(ripple.preview(stage, _select(chain[:1]), 25)) == []
 
 
-def test_a_shift_to_under_the_threshold_from_now_is_previewed_and_can_be_applied(
+def _a_shift_to_under_the_threshold_from_now_is_previewed_and_can_be_applied(
     host_client, tournament, stage, monkeypatch
 ):
     """V1-1: short notice is a collision in the preview, so the token accepts it."""
@@ -308,7 +320,7 @@ def test_a_shift_to_under_the_threshold_from_now_is_previewed_and_can_be_applied
     assert match.scheduled_start == at(tournament, 9)
 
 
-def test_v1_12_leaving_a_problem_flagged_needs_the_confirm_button(host_client, stage, chain):
+def _v1_12_leaving_a_problem_flagged_needs_the_confirm_button(host_client, stage, chain):
     result = ripple.preview(stage, _select(chain[:1]), 25)
 
     host_client.post(_url(stage), {"action": "apply", "token": result.token})
@@ -331,13 +343,13 @@ def _play(match):
         )
 
 
-def test_a_played_match_in_the_way_is_not_pulled_along(stage, chain):
+def _a_played_match_in_the_way_is_not_pulled_along(stage, chain):
     _play(chain[1])
     result = ripple.preview(stage, _select(chain[:1]), 25)
     assert chain[1] not in result.pullable  # a shift never moves a played match by itself
 
 
-def test_applying_a_shift_of_a_played_match_needs_the_red_button(host_client, stage, chain):
+def _applying_a_shift_of_a_played_match_needs_the_red_button(host_client, stage, chain):
     _play(chain[2])
     chain[2].refresh_from_db()
     result = ripple.preview(stage, _select(chain[2:]), 25)
@@ -382,7 +394,6 @@ def _starts(*matches):
     return [Match.objects.get(pk=m.pk).scheduled_start for m in matches]
 
 
-@pytest.fixture
 def crowd(tournament, stage, chain):
     """chain[0] shifted to 09:25 meets chain[1] on its table, ``clash`` (same team) on another
     table and ``refd`` (same referee) on a third."""
@@ -399,7 +410,7 @@ def crowd(tournament, stage, chain):
     return type("Crowd", (), {"clash": clash, "refd": refd})
 
 
-def test_the_calendar_preview_lists_table_team_and_referee_clashes_per_match_and_kind(
+def _the_calendar_preview_lists_table_team_and_referee_clashes_per_match_and_kind(
     host_client, stage, chain, crowd
 ):
     before = _starts(chain[0], chain[1], crowd.clash, crowd.refd)
@@ -424,7 +435,7 @@ def test_the_calendar_preview_lists_table_team_and_referee_clashes_per_match_and
     assert _starts(chain[0], chain[1], crowd.clash, crowd.refd) == before
 
 
-def test_the_calendar_shift_moves_the_chosen_matches_and_leaves_the_rest_flagged(
+def _the_calendar_shift_moves_the_chosen_matches_and_leaves_the_rest_flagged(
     host_client, stage, chain, crowd
 ):
     tournament = stage.league.tournament
@@ -451,8 +462,7 @@ def test_the_calendar_shift_moves_the_chosen_matches_and_leaves_the_rest_flagged
     assert entry  # the flagged clashes are logged on the moved match
 
 
-@pytest.mark.parametrize("age_minutes, applies", [(9, True), (11, False)])
-def test_apply_anyway_applies_the_held_plan_only_while_it_is_under_ten_minutes_old(
+def _apply_anyway_applies_the_held_plan_only_while_it_is_under_ten_minutes_old(
     host_client, stage, chain, monkeypatch, age_minutes, applies
 ):
     from django.core import signing
@@ -482,7 +492,7 @@ def test_apply_anyway_applies_the_held_plan_only_while_it_is_under_ten_minutes_o
     assert _starts(chain[0]) == [at(tournament, 9, 25)]
 
 
-def test_a_changed_shift_asks_again_with_the_new_plan(host_client, stage, chain):
+def _a_changed_shift_asks_again_with_the_new_plan(host_client, stage, chain):
     tournament = stage.league.tournament
     asked = _shift(host_client, stage, [chain[0]], 25)
 
@@ -497,3 +507,46 @@ def test_a_changed_shift_asks_again_with_the_new_plan(host_client, stage, chain)
     assert done.status_code == 200, done.content
     step = datetime.timedelta(minutes=25)
     assert _starts(*chain) == [at(tournament, 9) + step * (i + 1) for i in range(3)]
+
+
+def test_ripple(stage, host_client, tournament, monkeypatch, host):
+    """One world, each case a variant rolled back afterwards: building the world per test costs more than
+    most cases spend checking."""
+    run_variants(
+        [
+            _a_shift_that_runs_into_the_next_match_lists_the_collision,
+            _shift_these_too_keeps_adding_until_nothing_new_is_pulled_in,
+            _apply_moves_everything_and_logs_one_entry_per_moved_match,
+            _leave_flagged_applies_and_shows_in_the_schedule_scan,
+            _a_collision_that_was_not_previewed_is_still_refused,
+            _a_flagged_match_that_changed_since_the_preview_refuses_the_shift,
+            _a_moved_match_that_changed_since_the_preview_refuses_the_shift,
+            _the_preview_page_lists_moves_and_collisions_and_changes_nothing,
+            _an_off_grid_shift_is_previewed_and_confirmed_when_applied,
+            _a_team_that_would_overlap_is_a_collision,
+            _a_ripple_into_lunch_warns_amber_and_confirming_applies_it,
+            _an_info_only_event_gives_no_warning,
+            _a_team_event_only_warns_for_that_team,
+            _a_shift_to_under_the_threshold_from_now_is_previewed_and_can_be_applied,
+            _v1_12_leaving_a_problem_flagged_needs_the_confirm_button,
+            _a_played_match_in_the_way_is_not_pulled_along,
+            _applying_a_shift_of_a_played_match_needs_the_red_button,
+            _the_calendar_preview_lists_table_team_and_referee_clashes_per_match_and_kind,
+            _the_calendar_shift_moves_the_chosen_matches_and_leaves_the_rest_flagged,
+            (
+                _apply_anyway_applies_the_held_plan_only_while_it_is_under_ten_minutes_old,
+                {"age_minutes": 9, "applies": True},
+            ),
+            (
+                _apply_anyway_applies_the_held_plan_only_while_it_is_under_ten_minutes_old,
+                {"age_minutes": 11, "applies": False},
+            ),
+            _a_changed_shift_asks_again_with_the_new_plan,
+        ],
+        stage=stage,
+        host_client=host_client,
+        host=host,
+        tournament=tournament,
+        monkeypatch=monkeypatch,
+        lazy={"crowd": crowd, "chain": _chain},
+    )

@@ -8,6 +8,7 @@ from core.scopes import StaffSnapshot
 from core.setup.todo import TodoContext, league_todo, visible_items
 from core.tests.factories import LeagueFactory, TeamFactory
 from inspection.tests.factories import LeagueInspectionFactory, RobotFactory
+from soccer.tests.calendar_moves_helpers import run_variants
 
 pytestmark = pytest.mark.django_db
 
@@ -30,7 +31,6 @@ def soccer(public_tournament):
     return league
 
 
-@pytest.fixture
 def team(soccer):
     team = TeamFactory(league=soccer)
     for number in range(1, RPT + 1):
@@ -53,7 +53,7 @@ def _post(client, name, tournament, key):
     )
 
 
-def test_present_only_with_surplus_robots(soccer, team):
+def _present_only_with_surplus_robots(soccer, team):
     assert _surplus(soccer) == []
     RobotFactory(team=team, number=RPT + 1)
     (item,) = _surplus(soccer)
@@ -62,13 +62,13 @@ def test_present_only_with_surplus_robots(soccer, team):
     assert item.state == "open"
 
 
-def test_a_league_without_inspection_setup_has_no_item(public_tournament):
+def _a_league_without_inspection_setup_has_no_item(public_tournament):
     league = LeagueFactory(tournament=public_tournament, abbrev="NS", league_type="soccer")
     RobotFactory(team=TeamFactory(league=league), number=5)
     assert _surplus(league) == []
 
 
-def test_title_hint_and_url_for_several_robots(soccer, team):
+def _title_hint_and_url_for_several_robots(soccer, team):
     RobotFactory(team=team, number=3)
     RobotFactory(team=TeamFactory(league=soccer), number=4)
     (item,) = _surplus(soccer)
@@ -81,14 +81,14 @@ def test_title_hint_and_url_for_several_robots(soccer, team):
     )
 
 
-def test_title_for_one_robot(soccer, team):
+def _title_for_one_robot(soccer, team):
     RobotFactory(team=team, number=3)
     (item,) = _surplus(soccer)
     assert item.title == TITLE_ONE
     assert item.hint == HINT
 
 
-def test_dismissing_hides_it_and_is_logged(host_client, soccer, team):
+def _dismissing_hides_it_and_is_logged(host_client, soccer, team):
     from auditlog.models import LogEntry
 
     RobotFactory(team=team, number=3)
@@ -101,7 +101,7 @@ def test_dismissing_hides_it_and_is_logged(host_client, soccer, team):
     assert after.state == "dismissed"
 
 
-def test_it_comes_back_when_the_number_changes(host_client, soccer, team):
+def _it_comes_back_when_the_number_changes(host_client, soccer, team):
     RobotFactory(team=team, number=3)
     (item,) = _surplus(soccer)
     _post(host_client, "todo_dismiss", soccer.tournament, item.key)
@@ -120,7 +120,7 @@ def test_it_comes_back_when_the_number_changes(host_client, soccer, team):
     assert _surplus(soccer) == []
 
 
-def test_it_goes_when_the_surplus_is_removed_or_the_number_raised(soccer, team):
+def _it_goes_when_the_surplus_is_removed_or_the_number_raised(soccer, team):
     surplus = RobotFactory(team=team, number=3)
     assert len(_surplus(soccer)) == 1
     surplus.delete()
@@ -132,8 +132,7 @@ def test_it_goes_when_the_surplus_is_removed_or_the_number_raised(soccer, team):
     assert _surplus(soccer) == []
 
 
-@pytest.mark.parametrize("role", ["host", "soccer.committee"])
-def test_a_host_and_a_soccer_committee_see_and_dismiss_it(client_for, soccer, team, role):
+def _a_host_and_a_soccer_committee_see_and_dismiss_it(client_for, soccer, team, role):
     RobotFactory(team=team, number=3)
     client = client_for(role)
     staff = HOST if role == "host" else StaffSnapshot(grants=frozenset({"soccer.committee"}))
@@ -144,8 +143,7 @@ def test_a_host_and_a_soccer_committee_see_and_dismiss_it(client_for, soccer, te
     assert TodoDismissal.objects.get().key == item.key
 
 
-@pytest.mark.parametrize("role", ["soccer.inspector", "rescue.committee"])
-def test_others_cannot_act_on_it(client_for, soccer, team, role):
+def _others_cannot_act_on_it(client_for, soccer, team, role):
     RobotFactory(team=team, number=3)
     (item,) = _surplus(soccer)
     staff = StaffSnapshot(grants=frozenset({role}))
@@ -156,7 +154,7 @@ def test_others_cannot_act_on_it(client_for, soccer, team, role):
     assert not TodoDismissal.objects.exists()
 
 
-def test_other_robots_with_the_same_count_bring_it_back(host_client, soccer, team):
+def _other_robots_with_the_same_count_bring_it_back(host_client, soccer, team):
     first = RobotFactory(team=team, number=3)
     (item,) = _surplus(soccer)
     _post(host_client, "todo_dismiss", soccer.tournament, item.key)
@@ -168,7 +166,7 @@ def test_other_robots_with_the_same_count_bring_it_back(host_client, soccer, tea
     assert back.key != item.key and back.state == "open"
 
 
-def test_the_dashboard_shows_the_item_with_its_link(host_client, soccer, team):
+def _the_dashboard_shows_the_item_with_its_link(host_client, soccer, team):
     RobotFactory(team=team, number=3)
     RobotFactory(team=team, number=4)
     page = host_client.get(reverse("tournament:dashboard", kwargs={"slug": soccer.tournament.slug}))
@@ -181,7 +179,7 @@ def test_the_dashboard_shows_the_item_with_its_link(host_client, soccer, team):
     assert f'href="{url}"' in html
 
 
-def test_the_query_count_does_not_grow_with_the_inspected_leagues(public_tournament):
+def _the_query_count_does_not_grow_with_the_inspected_leagues(public_tournament):
     from django.db import connection
     from django.test.utils import CaptureQueriesContext
 
@@ -206,3 +204,32 @@ def test_the_query_count_does_not_grow_with_the_inspected_leagues(public_tournam
         keys = [i.key for items in grouped.values() for i in items]
         assert sum(":surplus_robots:" in key for key in keys) == tournament.leagues.count()
     assert counts[0] == counts[1], counts
+
+
+def test_todo_surplus_robots(soccer, public_tournament, host_client, client_for, host):
+    """One world, each case a variant rolled back afterwards: building the world per test costs more than
+    most cases spend checking."""
+    run_variants(
+        [
+            _present_only_with_surplus_robots,
+            _a_league_without_inspection_setup_has_no_item,
+            _title_hint_and_url_for_several_robots,
+            _title_for_one_robot,
+            _dismissing_hides_it_and_is_logged,
+            _it_comes_back_when_the_number_changes,
+            _it_goes_when_the_surplus_is_removed_or_the_number_raised,
+            (_a_host_and_a_soccer_committee_see_and_dismiss_it, {"role": "host"}),
+            (_a_host_and_a_soccer_committee_see_and_dismiss_it, {"role": "soccer.committee"}),
+            (_others_cannot_act_on_it, {"role": "soccer.inspector"}),
+            (_others_cannot_act_on_it, {"role": "rescue.committee"}),
+            _other_robots_with_the_same_count_bring_it_back,
+            _the_dashboard_shows_the_item_with_its_link,
+            _the_query_count_does_not_grow_with_the_inspected_leagues,
+        ],
+        soccer=soccer,
+        public_tournament=public_tournament,
+        host_client=host_client,
+        host=host,
+        client_for=client_for,
+        lazy={"team": team},
+    )
