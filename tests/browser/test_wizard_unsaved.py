@@ -29,7 +29,14 @@ def reminders_page(host_page, smoke):
 
 
 def edit_reminders(page):
-    page.locator('[data-reminder-row] input[type="number"]').first.fill("23")
+    # An edit starts a debounced preview POST (reminder_step.js). Let it finish first: a late
+    # successful preview clears the error box (``show("")``), which hid "Cannot save" under load.
+    with page.expect_response(
+        lambda r: r.request.method == "POST" and r.url.endswith("/setup/reminders/")
+    ):
+        page.locator('[data-reminder-row] input[type="number"]').first.fill("23")
+    # The response is in; let the page's own handler of it run (two frames) before going on.
+    page.evaluate("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))")
     page.locator("form[data-wizard-continue] button").click()
     expect(page.locator("[data-wizard-dialog]")).to_be_visible()
 
