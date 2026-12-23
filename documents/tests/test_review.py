@@ -103,42 +103,29 @@ def _valid_payload():
 # ---------------------------------------------------------------------------
 
 
-def test_review_block_client_key_must_be_unique_within_a_document():
+def test_review_rubric_models_enforce_their_uniqueness_constraints():
     document = DocumentFactory()
     ReviewBlockFactory(document=document, client_key="b1")
     with pytest.raises(IntegrityError), transaction.atomic():
         ReviewBlockFactory(document=document, client_key="b1")
 
-
-def test_review_question_block_client_key_must_be_unique():
     block = ReviewBlockFactory()
     ReviewQuestionFactory(review_block=block, client_key="q1")
     with pytest.raises(IntegrityError), transaction.atomic():
         ReviewQuestionFactory(review_block=block, client_key="q1")
 
-
-@pytest.mark.parametrize("scoped", [True, False], ids=["team-scoped", "all teams"])
-def test_review_assignment_duplicate_rejected(scoped):
-    block = ReviewBlockFactory()
-    reviewer = ReviewerFactory(league=block.document.league)
-    team = TeamFactory(league=block.document.league) if scoped else None
-    ReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=team)
-    with pytest.raises(IntegrityError), transaction.atomic():
-        ReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=team)
-
-
-def test_review_assignment_same_reviewer_block_different_teams_allowed():
-    """A plain 3-field UniqueConstraint would collide on NULL `team`
-    (all-teams) grants but MUST NOT collide when `team` differs -- the
-    two partial-unique constraints (condition=team__isnull=False/True)
-    exist precisely so this stays allowed."""
-    block = ReviewBlockFactory()
     reviewer = ReviewerFactory(league=block.document.league)
     team_a = TeamFactory(league=block.document.league)
     team_b = TeamFactory(league=block.document.league)
-    ReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=team_a)
+    for team in (team_a, None):  # team-scoped, then all teams
+        ReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=team)
+        with pytest.raises(IntegrityError), transaction.atomic():
+            ReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=team)
+    # A plain 3-field UniqueConstraint would collide on NULL `team` (all-teams) grants but MUST
+    # NOT collide when `team` differs: the two partial-unique constraints exist so this stays
+    # allowed.
     ReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=team_b)  # must not raise
-    assert ReviewAssignment.objects.filter(review_block=block, reviewer=reviewer).count() == 2
+    assert ReviewAssignment.objects.filter(review_block=block, reviewer=reviewer).count() == 3
 
 
 # ---------------------------------------------------------------------------
@@ -146,52 +133,32 @@ def test_review_assignment_same_reviewer_block_different_teams_allowed():
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "least,most,valid",
-    [(5, 5, False), (10, 1, False), (1, 6, True)],
-    ids=["equal", "reversed", "range"],
-)
-def test_review_question_clean_requires_scale_least_below_scale_most(least, most, valid):
-    question = ReviewQuestion(
-        review_block=ReviewBlockFactory(),
-        client_key="q1",
-        title="Q",
-        scale_least=least,
-        scale_most=most,
-    )
-    if valid:
-        question.full_clean()
-        return
-    with pytest.raises(ValidationError) as exc:
-        question.full_clean()
-    assert "scale_most" in exc.value.error_dict
-
-
-def test_review_assignment_clean_rejects_team_from_different_league():
+def test_review_question_and_assignment_clean_validate_their_scale_and_league():
     block = ReviewBlockFactory()
-    reviewer = ReviewerFactory(league=block.document.league)
-    other_team = TeamFactory()  # own LeagueFactory -> different league
-    assignment = ReviewAssignment(review_block=block, reviewer=reviewer, team=other_team)
+    for least, most, valid in [(5, 5, False), (10, 1, False), (1, 6, True)]:
+        question = ReviewQuestion(
+            review_block=block, client_key="q1", title="Q", scale_least=least, scale_most=most
+        )
+        if valid:
+            question.full_clean()
+            continue
+        with pytest.raises(ValidationError) as exc:
+            question.full_clean()
+        assert "scale_most" in exc.value.error_dict, (least, most)
+
+    league = block.document.league
+    reviewer = ReviewerFactory(league=league)
+    team = TeamFactory(league=league)
+    ReviewAssignment(
+        review_block=block, reviewer=reviewer, team=team
+    ).full_clean()  # must not raise
+    # TeamFactory and ReviewerFactory make their own league: a different one.
     with pytest.raises(ValidationError) as exc:
-        assignment.full_clean()
+        ReviewAssignment(review_block=block, reviewer=reviewer, team=TeamFactory()).full_clean()
     assert "team" in exc.value.error_dict
-
-
-def test_review_assignment_clean_rejects_reviewer_granted_for_different_league():
-    block = ReviewBlockFactory()
-    other_reviewer = ReviewerFactory()  # own LeagueFactory -> different league
-    assignment = ReviewAssignment(review_block=block, reviewer=other_reviewer)
     with pytest.raises(ValidationError) as exc:
-        assignment.full_clean()
+        ReviewAssignment(review_block=block, reviewer=ReviewerFactory()).full_clean()
     assert "reviewer" in exc.value.error_dict
-
-
-def test_review_assignment_clean_accepts_matching_league_team_and_reviewer():
-    block = ReviewBlockFactory()
-    reviewer = ReviewerFactory(league=block.document.league)
-    team = TeamFactory(league=block.document.league)
-    assignment = ReviewAssignment(review_block=block, reviewer=reviewer, team=team)
-    assignment.full_clean()  # must not raise
 
 
 # ---------------------------------------------------------------------------
@@ -456,65 +423,29 @@ def _league_scores(league):
     return scores_for_document(first_document(league))
 
 
-def test_document_score_is_absolute_points_with_no_comparison_between_teams():
+def test_a_document_score_is_absolute_points_of_the_counted_reviews_less_the_penalty():
     league, _block, question = _score_setup()
-    team_a = TeamFactory(league=league)
-    team_b = TeamFactory(league=league)
+    team_a, team_b, penalised, revoked, draft, without = (
+        TeamFactory(league=league) for _ in range(6)
+    )
     _submit_review(_document_for(team_a), question, 10, league=league)
     _submit_review(_document_for(team_b), question, 5, league=league)
-
-    scores = _league_scores(league)
-    result_a, result_b = scores[team_a.id], scores[team_b.id]
-    assert result_a["score"] == Decimal("10.00")
-    assert result_b["score"] == Decimal("5.00")
-    assert result_a["max_points"] == result_b["max_points"] == Decimal(10)
-
-
-def test_document_score_ignores_review_from_reviewer_since_revoked():
-    league, _block, question = _score_setup()
-    team = TeamFactory(league=league)
-    document = _document_for(team)
-    reviewer_user = _submit_review(document, question, 10, league=league)
+    _submit_review(_document_for(penalised, penalty_percent=20), question, 10, league=league)
+    reviewer_user = _submit_review(_document_for(revoked), question, 10, league=league)
     Reviewer.objects.filter(user=reviewer_user, league=league).delete()
-
-    result = _league_scores(league)[team.id]
-    assert result["score"] == Decimal(0)
-
-
-def test_document_score_ignores_draft_review_without_submitted_at():
-    league, _block, question = _score_setup()
-    team = TeamFactory(league=league)
-    document = _document_for(team)
-    _submit_review(document, question, 10, league=league, submitted=False)
-
-    result = _league_scores(league)[team.id]
-    assert result["score"] == Decimal(0)
-
-
-def test_document_score_team_without_any_document_gets_zero_result_not_a_crash():
-    league, _block, question = _score_setup()
-    team_with_doc = TeamFactory(league=league)
-    team_without_doc = TeamFactory(league=league)
-    _submit_review(_document_for(team_with_doc), question, 10, league=league)
-
-    result = _league_scores(league)[team_without_doc.id]
-    assert result["score"] == Decimal(0)
-
-    # the team that does have a document is unaffected by its neighbor.
-    assert _league_scores(league)[team_with_doc.id]["score"] == Decimal("10.00")
-
-
-def test_document_score_applies_penalty_percent_multiplier():
-    league, _block, question = _score_setup()
-    team = TeamFactory(league=league)
-    other = TeamFactory(league=league)
-    _submit_review(_document_for(team, penalty_percent=20), question, 10, league=league)
-    _submit_review(_document_for(other), question, 10, league=league)
+    _submit_review(_document_for(draft), question, 10, league=league, submitted=False)
 
     scores = _league_scores(league)
-    # 10 * (100 - 20) / 100 == 8, the other team keeps its 10 points
-    assert scores[team.id]["score"] == Decimal("8.00")
-    assert scores[other.id]["score"] == Decimal("10.00")
+
+    # Absolute points: no comparison between teams.
+    assert scores[team_a.id]["score"] == Decimal("10.00")
+    assert scores[team_b.id]["score"] == Decimal("5.00")
+    assert scores[team_a.id]["max_points"] == scores[team_b.id]["max_points"] == Decimal(10)
+    # 10 * (100 - 20) / 100 == 8
+    assert scores[penalised.id]["score"] == Decimal("8.00")
+    assert scores[revoked.id]["score"] == Decimal(0), "a revoked reviewer's review"
+    assert scores[draft.id]["score"] == Decimal(0), "a draft review"
+    assert scores[without.id]["score"] == Decimal(0), "a team without any document, no crash"
 
 
 def test_document_scores_for_league_returns_zero_row_per_team_with_no_blocks():

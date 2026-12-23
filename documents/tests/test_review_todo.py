@@ -21,6 +21,7 @@ from documents.tests.factories import (
     SubmissionFactory,
     team_contact,
 )
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
@@ -52,12 +53,14 @@ class Setup:
         return rows_for(self.user, self.document)
 
 
+s = module_world(Setup)
+
+
 def _states(rows):
     return {row.team.name: row.state for row in rows}
 
 
-def test_states_not_started_in_progress_submitted_changed():
-    s = Setup()
+def test_states_not_started_in_progress_submitted_changed(s):
     s.team("Alpha")
     _, beta = s.team("Beta")
     _, gamma = s.team("Gamma")
@@ -87,22 +90,19 @@ def test_states_not_started_in_progress_submitted_changed():
     assert todo_count(s.user, s.tournament) == (4, 1)
 
 
-def test_late_is_the_newest_versions():
-    s = Setup()
+def test_late_is_the_newest_versions(s):
     s.team("Alpha", late=True)
     s.team("Beta")
     assert {row.team.name: row.late for row in s.rows()} == {"Alpha": True, "Beta": False}
 
 
-def test_draft_only_team_is_not_listed():
-    s = Setup()
+def test_draft_only_team_is_not_listed(s):
     s.team("Alpha")
     s.team("Drafty", submitted=False)
     assert list(_states(s.rows())) == ["Alpha"]
 
 
-def test_conflicted_team_not_listed_unless_host_confirmed():
-    s = Setup()
+def test_conflicted_team_not_listed_unless_host_confirmed(s):
     alpha, _ = s.team("Alpha")
     beta, _ = s.team("Beta")
     contact = team_contact(alpha)
@@ -117,16 +117,14 @@ def test_conflicted_team_not_listed_unless_host_confirmed():
     assert [r.team.name for r in rows_for(contact, s.document)] == ["Alpha", "Beta"]
 
 
-def test_declared_conflict_is_not_listed():
-    s = Setup()
+def test_declared_conflict_is_not_listed(s):
     _, alpha = s.team("Alpha")
     s.team("Beta")
     s.review(alpha, conflict_declared_at=timezone.now())
     assert list(_states(s.rows())) == ["Beta"]
 
 
-def test_uncovered_team_not_listed():
-    s = Setup()
+def test_uncovered_team_not_listed(s):
     alpha, _ = s.team("Alpha")
     beta, _ = s.team("Beta")
     other = ReviewerFactory(league=s.league)
@@ -138,8 +136,7 @@ def test_uncovered_team_not_listed():
     assert list(_states(rows_for(other.user, s.document))) == ["Beta"]
 
 
-def test_total_counts_only_the_assigned_sections():
-    s = Setup()
+def test_total_counts_only_the_assigned_sections(s):
     s.team("Alpha")
     second = ReviewBlockFactory(document=s.document)
     ReviewQuestionFactory(review_block=second)
@@ -148,8 +145,7 @@ def test_total_counts_only_the_assigned_sections():
     assert [r.total for r in s.rows()] == [1]
 
 
-def test_rows_order_by_league_document_team():
-    s = Setup("Poster")
+def test_rows_order_by_league_document_team(s):
     other_league = make_rescue_league(s.tournament, abbrev="RM", order=s.league.order + 10)
     other_row = ReviewerFactory(user=s.user, league=other_league)
     s.team("Zed")
@@ -180,8 +176,7 @@ def test_rows_order_by_league_document_team():
     ]
 
 
-def test_card_done_counts_submitted_rows():
-    s = Setup()
+def test_card_done_counts_submitted_rows(s):
     _, alpha = s.team("Alpha")
     s.team("Beta")
     s.review(alpha, submitted_at=timezone.now())
@@ -189,8 +184,7 @@ def test_card_done_counts_submitted_rows():
     assert (card.done, card.total) == (1, 2)
 
 
-def test_next_unfinished_skips_submitted_and_wraps():
-    s = Setup()
+def test_next_unfinished_skips_submitted_and_wraps(s):
     for name in ("A", "B", "C", "D"):
         s.team(name)
     for name in ("B", "D"):
@@ -207,8 +201,7 @@ def test_next_unfinished_skips_submitted_and_wraps():
     assert next_unfinished(rows) is None
 
 
-def test_neighbours_ends_are_none():
-    s = Setup()
+def test_neighbours_ends_are_none(s):
     for name in ("A", "B", "C"):
         s.team(name)
     rows = s.rows()

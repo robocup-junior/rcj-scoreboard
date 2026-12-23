@@ -18,6 +18,7 @@ from documents.tests.factories import (
     ReviewQuestionFactory,
     SubmissionFactory,
 )
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
@@ -27,8 +28,7 @@ DOC_BLOCKS = [
 ]
 
 
-@pytest.fixture
-def world():
+def build_world():
     tournament = TournamentFactory()
     league = make_rescue_league(tournament)
     config = DocumentFactory(league=league, name="TDP", requirement="required", blocks=DOC_BLOCKS)
@@ -52,6 +52,9 @@ def world():
     }
 
 
+world = module_world(build_world)
+
+
 def _get(client, world):
     client.force_login(world["reviewer"].user)
     url = reverse(
@@ -68,7 +71,7 @@ def _get(client, world):
     return response.content.decode()
 
 
-def test_page_has_two_panes_divider_and_outline_entry_per_block(client, world):
+def test_the_review_page_has_two_panes_and_goes_read_only_when_submitted_or_archived(client, world):
     html = _get(client, world)
     assert "data-review-panes" in html
     assert 'data-pane="document"' in html and 'data-pane="scores"' in html
@@ -78,10 +81,9 @@ def test_page_has_two_panes_divider_and_outline_entry_per_block(client, world):
     for block_id in ("intro", "robot"):
         assert f'id="block-{block_id}"' in html
         assert f'data-block-id="{block_id}"' in html
+    assert re.search(r"data-review-progress[^>]*>\s*0 of 18 scored", html)
 
-
-def test_progress_line_reads_12_of_18_scored(client, world):
-    Review.objects.create(
+    review = Review.objects.create(
         submission=world["submission"],
         reviewer=world["reviewer"].user,
         scores={str(q.id): 3 for q in world["questions"][:12]},
@@ -89,13 +91,31 @@ def test_progress_line_reads_12_of_18_scored(client, world):
     html = _get(client, world)
     progress = re.search(r"data-review-bar.*?data-review-progress[^>]*>([^<]*)<", html, re.S)
     assert progress.group(1).strip() == "12 of 18 scored"
+    assert "data-review-form" in html and "data-review-submit" in html
 
+    tournament = world["tournament"]
+    tournament.is_archived = True
+    tournament.archived_at = timezone.now()
+    tournament.save()
+    html = _get(client, world)
+    assert "data-review-form" not in html and "data-review-submit" not in html
+    assert re.search(r"data-review-progress[^>]*>\s*12 of 18 scored", html)
+    assert "data-review-bar" in html
+    tournament.is_archived = False
+    tournament.save()
 
-def test_unassigned_reviewer_gets_no_page_at_all(client, world):
+    review.submitted_at = timezone.now()
+    review.save()
+    html = _get(client, world)
+    assert "data-review-form" not in html and "data-review-submit" not in html
+    assert "data-autosave-status" not in html
+    assert "<fieldset" in html and " disabled" in html
+    assert re.search(r"data-review-progress[^>]*>\s*12 of 18 scored", html)
+    assert 'data-pane="document"' in html and "data-divider" in html
+
     other = ReviewerFactory(league=world["league"])
     ReviewAssignmentFactory(review_block=world["block"], reviewer=other)
     world["reviewer"].block_assignments.all().delete()
-    client.force_login(world["reviewer"].user)
     url = reverse(
         "documents:review_team",
         kwargs={
@@ -106,34 +126,8 @@ def test_unassigned_reviewer_gets_no_page_at_all(client, world):
         },
     )
     response = client.get(url)
-    assert response.status_code == 403
+    assert response.status_code == 403, "an unassigned reviewer gets no page at all"
     assert "data-pane" not in response.content.decode()
-
-
-def test_submitted_review_page_is_read_only_with_progress_and_no_submit(client, world):
-    Review.objects.create(
-        submission=world["submission"],
-        reviewer=world["reviewer"].user,
-        scores={str(q.id): 3 for q in world["questions"][:12]},
-        submitted_at=timezone.now(),
-    )
-    html = _get(client, world)
-    assert "data-review-form" not in html and "data-review-submit" not in html
-    assert "data-autosave-status" not in html
-    assert "<fieldset" in html and " disabled" in html
-    assert re.search(r"data-review-progress[^>]*>\s*12 of 18 scored", html)
-    assert 'data-pane="document"' in html and "data-divider" in html
-
-
-def test_archived_tournament_page_is_read_only(client, world):
-    tournament = world["tournament"]
-    tournament.is_archived = True
-    tournament.archived_at = timezone.now()
-    tournament.save()
-    html = _get(client, world)
-    assert "data-review-form" not in html and "data-review-submit" not in html
-    assert re.search(r"data-review-progress[^>]*>\s*0 of 18 scored", html)
-    assert "data-review-bar" in html
 
 
 def test_review_pages_of_a_document_that_is_not_set_up_create_no_config(client, host, league):
