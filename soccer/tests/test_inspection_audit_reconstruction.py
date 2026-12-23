@@ -544,10 +544,6 @@ def _removed_with(upto, parent_model, parent_pk, inspection, before, tournament,
     return deletes
 
 
-def _loaded_robot(world, number=2):
-    return save(world.inspector, world.team, FIRST, number=number)
-
-
 # clause: IN-04.audit-5
 def facet_removing_a_match_keeps_its_pregame_inspection_in_the_log(tournament, league, stage):
     LeagueInspectionFactory(

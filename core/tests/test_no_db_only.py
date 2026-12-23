@@ -264,8 +264,7 @@ def test_the_registries_are_not_stale():
         problems.append(f"{label} is in PENDING but already has a path: delete the PENDING entry")
     for label in sorted(set(WRITERS) & set(ADMIN_ONLY)):
         problems.append(f"{label} is in both WRITERS and ADMIN_ONLY")
-    for table, name in ((ADMIN_ONLY, "ADMIN_ONLY"),):
-        problems += [f"{name} {k} has no reason" for k, v in table.items() if not v.strip()]
+    problems += [f"ADMIN_ONLY {k} has no reason" for k, v in ADMIN_ONLY.items() if not v.strip()]
     assert not problems, "\n" + "\n".join(problems)
 
 

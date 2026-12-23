@@ -72,6 +72,8 @@ def test_a_host_uploads_browses_and_filters_the_cabinet_and_a_committee_is_kept_
     TeamFactory(league=soccer, name="Beta")
     TeamFactory(league=rescue, name="RescueOne")
     TeamFactory(league=soccer, name="SoccerOne")
+    sport_page = client.get(url, {"sport": "soccer"}).content.decode()
+    assert "SoccerOne" in sport_page and "RescueOne" not in sport_page
     html = client.get(url, {"q": "alp"}).content.decode()
     assert "Alpha" in html and "Beta" not in html and 'id="filter-q"' in html
     html = client.get(url, {"clear": 1}).content.decode()

@@ -353,9 +353,8 @@ def test_scenarios_part_1(request):
 @pytest.mark.django_db
 def test_scenarios_part_2(request):
     """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 2 of 3.)"""
-    for p0 in cases("kinds, total, byes, blocking", [(["bye"], 0, 1, 0)]):
-        with facet(request) as get:  # match_counts
-            facet_match_counts(stage=get("stage"), **p0)
+    with facet(request) as get:  # match_counts
+        facet_match_counts(stage=get("stage"), kinds=["bye"], total=0, byes=1, blocking=0)
     with facet(request) as get:  # under_supply_never_blocks_and_carries_a_hint
         facet_under_supply_never_blocks_and_carries_a_hint()
     for p0 in cases(
@@ -390,9 +389,8 @@ def test_scenarios_part_3(request):
             facet_current_stage_for_league(**p0)
     with facet(request):  # round_robin_multi_group_standings
         facet_round_robin_multi_group_standings()
-    for p0 in cases("group", [1]):
-        with facet(request):  # swiss_standings_never_grouped
-            facet_swiss_standings_never_grouped(**p0)
+    with facet(request):  # swiss_standings_never_grouped
+        facet_swiss_standings_never_grouped(group=1)
     with facet(request):  # a_full_supply_has_no_hint
         facet_a_full_supply_has_no_hint()
     with facet(request):  # eligible_source_is_accepted_by_auto_seed

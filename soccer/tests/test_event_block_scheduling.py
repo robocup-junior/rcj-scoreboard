@@ -4,7 +4,6 @@ import datetime
 
 import pytest
 from auditlog.models import LogEntry
-from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, StageFactory, make_event_block
 from soccer.models import Match
@@ -257,17 +256,6 @@ def _blocks_that_do_not_apply_do_not_ask(stage, scope):
     change_schedule([_move(match, field, 9, 30)])
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 9, 30)
-
-
-def _shift_url(stage):
-    return reverse(
-        "soccer:stage_schedule",
-        kwargs={
-            "slug": stage.league.tournament.slug,
-            "abbrev": stage.league.abbrev,
-            "pk": stage.pk,
-        },
-    )
 
 
 # --- a confirmation covers only the warning kinds the host was shown (U019) ------------------

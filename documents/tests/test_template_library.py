@@ -370,17 +370,17 @@ def test_the_library_table_copies_once_and_a_committee_keeps_its_sport_on_update
     listing = (
         reverse("documents:tournament_types", kwargs={"slug": tournament.slug}) + "?sport=soccer"
     )
-    for entry in ("editor",):
-        page = client.get(listing)
-        edit = next(r["url"] for r in page.context["types"] if r["type"] == copy)
-        update = client.get(edit).context["update_url"]
-        confirm = client.get(update)
-        assert confirm.status_code == 200 and confirm.context["sport"] == "soccer"
-        landed = client.post(update, follow=True)
-        assert landed.status_code == 200
-        assert landed.context["sport"] == "soccer"
-        assert landed.context["doc_type"] == copy
-        assert landed.context["cancel_url"] == listing, entry
+    entry = "editor"
+    page = client.get(listing)
+    edit = next(r["url"] for r in page.context["types"] if r["type"] == copy)
+    update = client.get(edit).context["update_url"]
+    confirm = client.get(update)
+    assert confirm.status_code == 200 and confirm.context["sport"] == "soccer"
+    landed = client.post(update, follow=True)
+    assert landed.status_code == 200
+    assert landed.context["sport"] == "soccer"
+    assert landed.context["doc_type"] == copy
+    assert landed.context["cancel_url"] == listing, entry
 
 
 @pytest.mark.sweep

@@ -190,6 +190,21 @@ def _is_fixture(node):
     return any(ast.unparse(d).startswith("pytest.fixture") for d in node.decorator_list)
 
 
+def _has_marks(node, assigned, seen=()):
+    """Whether parametrize values carry `marks=`, also through this file's named lists."""
+    # shortcut: a list imported from another file is not followed; check those by hand.
+    return any(
+        (isinstance(n, ast.keyword) and n.arg == "marks")
+        or (
+            isinstance(n, ast.Name)
+            and n.id in assigned
+            and n.id not in seen
+            and _has_marks(assigned[n.id], assigned, (*seen, n.id))
+        )
+        for n in ast.walk(node)
+    )
+
+
 def merge(file):
     """Turn a file's plain tests (per module and class) into facets of one test (tests/facets.py).
 
@@ -206,6 +221,13 @@ def merge(file):
         for n in functions
         if _is_fixture(n) and any("params" in ast.unparse(d) for d in n.decorator_list)
     }
+    assigned = {
+        t.id: n.value
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Assign)
+        for t in n.targets
+        if isinstance(t, ast.Name)
+    }
     edits, merged, need_cases = [], 0, False
     containers = [(None, tree.body)]
     containers += [(n, n.body) for n in tree.body if isinstance(n, ast.ClassDef)]
@@ -220,7 +242,9 @@ def merge(file):
             for deco in node.decorator_list:
                 text = ast.unparse(deco)
                 if text.startswith("pytest.mark.parametrize(") and len(deco.args) >= 2:
-                    if any(k.arg == "indirect" for k in deco.keywords):
+                    # `cases` keeps only the values, so a marked case stays its own test.
+                    indirect = any(k.arg == "indirect" for k in deco.keywords)
+                    if indirect or _has_marks(deco.args[1], assigned):
                         break
                     params.append(deco)
                 elif text != "pytest.mark.django_db":

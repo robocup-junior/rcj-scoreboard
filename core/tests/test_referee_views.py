@@ -28,15 +28,6 @@ def _url(name, tour, **kwargs):
     return reverse(f"tournament:{name}", kwargs={"slug": tour.slug, **kwargs})
 
 
-def _window_data(tour, **overrides):
-    return {
-        "date": tour.start_date.isoformat(),
-        "starts_at": "09:00",
-        "ends_at": "12:00",
-        **overrides,
-    }
-
-
 def _local(tour, day, hour, minute=0):
     return datetime.datetime.combine(
         day, datetime.time(hour, minute), tzinfo=zoneinfo.ZoneInfo(tour.timezone)

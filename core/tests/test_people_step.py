@@ -8,7 +8,6 @@ from django.urls import reverse
 
 from core.models import JoinLink
 from core.people.default_roles import assignable_keys, chosen_roles, role_ticks, roles_for_keys
-from core.people.models import Role
 from core.people.service import give_role, link_people, permission_role, referee_role
 from core.roles import ROLES
 from core.tests.factories import TournamentFactory, UserFactory, make_applicant
@@ -53,12 +52,6 @@ def _approve(client, req, roles=None):
         ids = [permission_role(req.tournament, k).pk if k in ROLES else k for k in roles]
         data |= {"roles_shown": "1", "roles": ids}
     return _decide(client, req, **data)
-
-
-def _picked_keys(picks) -> dict:
-    """``{permission key: pick}`` of an application's role picks (keyed by role id)."""
-    roles = Role.objects.in_bulk([int(pick.key) for pick in picks])
-    return {roles[int(pick.key)].permission: pick for pick in picks}
 
 
 # -- the tick list ---------------------------------------------------------------

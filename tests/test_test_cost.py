@@ -41,3 +41,25 @@ def test_mark_decorates_the_picked_functions_once(tmp_path):
     assert marked.count("    @pytest.mark.sweep\n    def test_one") == 1
     assert marked.count("sweep") == 1
     assert marked.startswith("import pytest\nfrom a import b\n")
+
+
+def test_merge_leaves_a_test_with_a_marked_case_alone(tmp_path):
+    file = tmp_path / "test_x.py"
+    file.write_text(
+        "import pytest\n\n"
+        'CASES = [1, pytest.param(2, marks=pytest.mark.xfail(reason="bug"))]\n\n\n'
+        '@pytest.mark.parametrize("n", [1, pytest.param(2, marks=pytest.mark.sweep)])\n'
+        "def test_inline(n):\n    pass\n\n\n"
+        '@pytest.mark.parametrize("n", [pytest.param(1, marks=[pytest.mark.skip])])\n'
+        "def test_skipped(n):\n    pass\n\n\n"
+        '@pytest.mark.parametrize("n", CASES)\n'
+        "def test_named(n):\n    pass\n\n\n"
+        "def test_a():\n    pass\n\n\n"
+        "def test_b():\n    pass\n"
+    )
+    test_cost.merge(file)
+    merged = file.read_text()
+    for kept in ("test_inline", "test_skipped", "test_named"):
+        assert f"def {kept}(n):" in merged
+    assert merged.count("pytest.param(") == 3
+    assert "def facet_a():" in merged and "def facet_b():" in merged

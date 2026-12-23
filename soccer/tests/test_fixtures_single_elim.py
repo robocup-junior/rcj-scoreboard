@@ -304,15 +304,13 @@ def test_generating_persists_codes_teams_and_placeholders_for_every_format_and_r
     assert [(seed[m.home_team_id], seed[m.away_team_id]) for m in matches] == [(1, 4), (2, 3)]
 
     # Teams that do not fit a format are refused with the host copy, writing nothing.
-    for knockout_format, size, teams, message in [
-        ("single_round", 4, 3, "needs exactly 4 teams"),
-    ]:
-        stage, _ = _stage(
-            knockout_format, size=size, teams=teams, third=knockout_format != "single_round"
-        )
-        with pytest.raises(FixtureGenerationError, match=message):
-            generate_single_elim(stage)
-        assert not stage.matches.exists()
+    knockout_format, size, teams, message = ("single_round", 4, 3, "needs exactly 4 teams")
+    stage, _ = _stage(
+        knockout_format, size=size, teams=teams, third=knockout_format != "single_round"
+    )
+    with pytest.raises(FixtureGenerationError, match=message):
+        generate_single_elim(stage)
+    assert not stage.matches.exists()
 
 
 @pytest.mark.django_db

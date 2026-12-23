@@ -73,33 +73,6 @@ def _submit(client, team):
     return portal_submit(client, _url(team, "video", name="submit"))
 
 
-def _config(team, kind):
-    return document_of(team.league, kind)
-
-
-def _url(team, kind, name="document"):
-    return reverse(
-        f"portal:{name}",
-        kwargs={"slug": team.league.tournament.slug, "team_pk": team.pk}
-        | ({"pk": _config(team, kind).pk} if kind else {}),
-    )
-
-
-def _set(team, kind, **fields):
-    config = _config(team, kind)
-    for name, value in fields.items():
-        setattr(config, name, value)
-    config.save()
-
-
-def _answer(client, team, value):
-    return portal_answer(client, _url(team, "video", name="answer"), "link", value)
-
-
-def _submit(client, team):
-    return portal_submit(client, _url(team, "video", name="submit"))
-
-
 def test_a_contact_hands_in_on_time_late_or_not_at_all_by_the_documents_deadline_rule(client, team):
     """One team and one document through every deadline rule: slow because each step is a few
     requests, and they share the team's document."""

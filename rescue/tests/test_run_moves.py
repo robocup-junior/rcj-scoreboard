@@ -375,37 +375,29 @@ def test_a_runs_length_is_its_rounds_slot_or_the_rules_time_limit_for_the_calend
     assert shown(w.host, w.t, w.run)["dur"] == 20  # the card is as long as the round slot
     # (the round slot's own length is test_run_length's; here only the rules time limit is walked
     # through the move check, which reads ``RescueRun.length`` either way)
-    for length_from in ("rules time limit, no round",):
-        if length_from == "round slot":
-            w.run.round.slot_minutes = 15
-            w.run.round.save()
-        else:
-            w.run.round = None
-            set_time_limit(w.run.stage, 15 * 60)
-        w.run.save()
-        w.run.refresh_from_db()
-        w.run.refresh_from_db()
-        w.run.start_time, w.run.field = at(w.t, 9), w.f1
-        w.run.save()
-        interview = _item(w, "Interview", at(w.t, 10, 12), at(w.t, 10, 30))
-        interview.teams.add(w.ann)
-        # Moving the run to 10:00 on its field: Ann is still running at 10:12.
-        r = move(host_client, w.run, w.f1, "10:00")
-        assert r.status_code == 409, length_from
-        assert any("Ann is in the calendar item Interview" in x for x in r.json()["warnings"])
-        r = move(host_client, w.run, w.f1, "10:00", confirm={"kinds": r.json()["kinds"]})
-        assert r.status_code == 200
-        # Editing the interview: moving it away and back to 10:12 warns about the run too.
-        url = api("calendar_event_move", w.t)
-        day = w.t.start_date.isoformat()
-        for start, status in (("13:00", 200), ("10:12", 409)):
-            moved = with_tokens(
-                {"event": interview.pk, "start": f"{day}T{start}"}, host_client, url
-            )
-            r = host_client.post(url, json.dumps(moved), content_type="application/json")
-            assert r.status_code == status, (length_from, r.content)
-        assert r.json()["overlaps"]
-        interview.delete()
+    w.run.round = None
+    set_time_limit(w.run.stage, 15 * 60)
+    w.run.save()
+    w.run.refresh_from_db()
+    w.run.start_time, w.run.field = at(w.t, 9), w.f1
+    w.run.save()
+    interview = _item(w, "Interview", at(w.t, 10, 12), at(w.t, 10, 30))
+    interview.teams.add(w.ann)
+    # Moving the run to 10:00 on its field: Ann is still running at 10:12.
+    r = move(host_client, w.run, w.f1, "10:00")
+    assert r.status_code == 409
+    assert any("Ann is in the calendar item Interview" in x for x in r.json()["warnings"])
+    r = move(host_client, w.run, w.f1, "10:00", confirm={"kinds": r.json()["kinds"]})
+    assert r.status_code == 200
+    # Editing the interview: moving it away and back to 10:12 warns about the run too.
+    url = api("calendar_event_move", w.t)
+    day = w.t.start_date.isoformat()
+    for start, status in (("13:00", 200), ("10:12", 409)):
+        moved = with_tokens({"event": interview.pk, "start": f"{day}T{start}"}, host_client, url)
+        r = host_client.post(url, json.dumps(moved), content_type="application/json")
+        assert r.status_code == status, r.content
+    assert r.json()["overlaps"]
+    interview.delete()
 
 
 @pytest.mark.sweep

@@ -28,7 +28,7 @@ from soccer.tests.factories import (
     RefereeLeagueEligibilityFactory,
     SoccerStageConfigFactory,
 )
-from tests.facets import cases, facet, patched
+from tests.facets import facet, patched
 from tests.helpers import race
 
 pytestmark = pytest.mark.django_db
@@ -699,13 +699,10 @@ def test_scenarios_part_2(request, world):
         facet_a_match_changed_since_the_plan_is_refused_and_the_rest_applies(
             world=world, host=get("host")
         )
-    for p0 in cases("reverse_order", [False]):
-        with facet(
-            request, world
-        ) as get:  # refused_replacement_keeps_its_referee_busy_for_other_moves
-            facet_refused_replacement_keeps_its_referee_busy_for_other_moves(
-                world=world, host=get("host"), **p0
-            )
+    with facet(request, world) as get:  # refused_replacement_keeps_its_referee_busy_for_other_moves
+        facet_refused_replacement_keeps_its_referee_busy_for_other_moves(
+            world=world, host=get("host"), reverse_order=False
+        )
     with facet(request, world) as get:  # conflicted_referees_are_never_proposed
         facet_conflicted_referees_are_never_proposed(world=world)
     with facet(request, world) as get:  # an_understaffed_match_is_planned_short_with_a_warning

@@ -52,26 +52,6 @@ def _serve_url(tournament, cabinet_file):
 # ---------------------------------------------------------------------------
 
 
-def _upload(name="handout.txt", content=b"hello world", content_type="text/plain"):
-    return SimpleUploadedFile(name, content, content_type=content_type)
-
-
-def _browse_url(tournament):
-    return reverse("cabinet:browse", kwargs={"slug": tournament.slug})
-
-
-def _folder_league_url(tournament, league):
-    return reverse("cabinet:league", kwargs={"slug": tournament.slug, "abbrev": league.abbrev})
-
-
-def _folder_team_url(tournament, team):
-    return reverse("cabinet:team", kwargs={"slug": tournament.slug, "team_pk": team.pk})
-
-
-def _serve_url(tournament, cabinet_file):
-    return reverse("cabinet:file", kwargs={"slug": tournament.slug, "file_pk": cabinet_file.pk})
-
-
 def test_a_cabinet_file_belongs_to_one_folder_of_its_own_tournament():
     tournament = TournamentFactory()
     league = make_rescue_league(tournament)

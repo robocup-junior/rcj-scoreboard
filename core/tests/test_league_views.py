@@ -264,17 +264,15 @@ def test_the_add_league_form_offers_standard_leagues_once(host_client, tournamen
 def test_edit_a_league(host_client, league):
     tournament = league.tournament
     edit_url = _league_url("league_edit", league)
-    for origin in ("league_detail",):  # the dashboard's link carries ``next`` the same way
-        back = _league_url(origin, league)
-        page = host_client.get(back).content.decode()
-        link = html.unescape(
-            re.search(rf'href="({re.escape(edit_url)}\?next=[^"]*)"', page).group(1)
-        )
-        edit = host_client.get(link).content.decode()
-        assert f'href="{back}">Cancel</a>' in edit, origin
-        assert "&larr; Back" not in edit, origin  # Cancel already goes back: no second Back link
-        response = host_client.post(link, _soccer(name="Renamed", abbrev="IR"))
-        assert response["Location"] == back, origin
+    origin = "league_detail"
+    back = _league_url(origin, league)
+    page = host_client.get(back).content.decode()
+    link = html.unescape(re.search(rf'href="({re.escape(edit_url)}\?next=[^"]*)"', page).group(1))
+    edit = host_client.get(link).content.decode()
+    assert f'href="{back}">Cancel</a>' in edit, origin
+    assert "&larr; Back" not in edit, origin  # Cancel already goes back: no second Back link
+    response = host_client.post(link, _soccer(name="Renamed", abbrev="IR"))
+    assert response["Location"] == back, origin
 
     LeagueFactory(tournament=tournament, abbrev="VIS")
     response = host_client.post(edit_url, _soccer(name="Renamed", abbrev="VIS"))

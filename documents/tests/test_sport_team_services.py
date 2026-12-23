@@ -69,55 +69,55 @@ def test_a_committee_manages_its_own_sports_cabinet_and_is_refused_the_others(
     """One committee's whole visit: slow because every step is a request on the same cabinet."""
     settings.MEDIA_ROOT = tmp_path
     tournament = world["tournament"]
-    for sport in ("soccer",):  # the rescue committee is the mirror image: see below
-        side = _side(world, sport)
-        client.force_login(side.committee)
-        browse = reverse("cabinet:browse", kwargs=_kw(world))
-        page = client.get(browse)
-        assert page.status_code == 200
-        html = page.content.decode()
-        assert side.team.name in html
-        assert side.other_team.name not in html
-        assert {lg.abbrev for lg in page.context_data["leagues"]} == {side.league.abbrev}
-        assert reverse("cabinet:league", kwargs=_kw(world, abbrev=side.league.abbrev)) in html
-        other_league = reverse("cabinet:league", kwargs=_kw(world, abbrev=side.other_league.abbrev))
-        assert other_league not in html
-        own = reverse("cabinet:sport", kwargs=_kw(world, sport=side.sport))
-        other = reverse("cabinet:sport", kwargs=_kw(world, sport=side.other_sport))
-        assert client.get(own).status_code == 200
-        assert client.get(other).status_code == 403
-        upload = SimpleUploadedFile("a.txt", b"hello", content_type="text/plain")
-        assert client.post(other, {"file": upload}).status_code == 403
-        nonsense = reverse("cabinet:sport", kwargs=_kw(world, sport="nonsense"))
-        assert client.get(nonsense).status_code == 404
+    sport = "soccer"
+    side = _side(world, sport)
+    client.force_login(side.committee)
+    browse = reverse("cabinet:browse", kwargs=_kw(world))
+    page = client.get(browse)
+    assert page.status_code == 200
+    html = page.content.decode()
+    assert side.team.name in html
+    assert side.other_team.name not in html
+    assert {lg.abbrev for lg in page.context_data["leagues"]} == {side.league.abbrev}
+    assert reverse("cabinet:league", kwargs=_kw(world, abbrev=side.league.abbrev)) in html
+    other_league = reverse("cabinet:league", kwargs=_kw(world, abbrev=side.other_league.abbrev))
+    assert other_league not in html
+    own = reverse("cabinet:sport", kwargs=_kw(world, sport=side.sport))
+    other = reverse("cabinet:sport", kwargs=_kw(world, sport=side.other_sport))
+    assert client.get(own).status_code == 200
+    assert client.get(other).status_code == 403
+    upload = SimpleUploadedFile("a.txt", b"hello", content_type="text/plain")
+    assert client.post(other, {"file": upload}).status_code == 403
+    nonsense = reverse("cabinet:sport", kwargs=_kw(world, sport="nonsense"))
+    assert client.get(nonsense).status_code == 404
 
-        url = reverse("cabinet:league", kwargs=_kw(world, abbrev=side.league.abbrev))
-        assert client.get(url).status_code == 200
-        upload = SimpleUploadedFile("a.txt", b"hello", content_type="text/plain")
-        assert client.post(url, {"file": upload}).status_code == 302
-        cabinet_file = CabinetFile.objects.get(league=side.league)
-        serve = reverse("cabinet:file", kwargs=_kw(world, file_pk=cabinet_file.pk))
-        served = client.get(serve)
-        assert served.status_code == 200
-        assert b"".join(served.streaming_content) == b"hello"
-        assert client.post(url, {"delete": cabinet_file.pk}).status_code == 302
-        assert not CabinetFile.objects.filter(tournament=tournament).exists()
+    url = reverse("cabinet:league", kwargs=_kw(world, abbrev=side.league.abbrev))
+    assert client.get(url).status_code == 200
+    upload = SimpleUploadedFile("a.txt", b"hello", content_type="text/plain")
+    assert client.post(url, {"file": upload}).status_code == 302
+    cabinet_file = CabinetFile.objects.get(league=side.league)
+    serve = reverse("cabinet:file", kwargs=_kw(world, file_pk=cabinet_file.pk))
+    served = client.get(serve)
+    assert served.status_code == 200
+    assert b"".join(served.streaming_content) == b"hello"
+    assert client.post(url, {"delete": cabinet_file.pk}).status_code == 302
+    assert not CabinetFile.objects.filter(tournament=tournament).exists()
 
-        team_file = CabinetFileFactory(tournament=tournament, team=side.other_team)
-        league_file = CabinetFileFactory(tournament=tournament, league=side.other_league)
-        team_url = reverse("cabinet:team", kwargs=_kw(world, team_pk=side.other_team.pk))
-        league_url = reverse("cabinet:league", kwargs=_kw(world, abbrev=side.other_league.abbrev))
-        assert client.get(team_url).status_code == 403
-        assert client.get(league_url).status_code == 403
-        upload = SimpleUploadedFile("a.txt", b"hello", content_type="text/plain")
-        assert client.post(team_url, {"file": upload}).status_code == 403
-        assert client.post(team_url, {"delete": team_file.pk}).status_code == 403
-        for other_file in (team_file, league_file):
-            serve = reverse("cabinet:file", kwargs=_kw(world, file_pk=other_file.pk))
-            assert client.get(serve).status_code == 403
-        assert CabinetFile.objects.filter(pk=team_file.pk).exists()
-        team_file.delete()
-        league_file.delete()
+    team_file = CabinetFileFactory(tournament=tournament, team=side.other_team)
+    league_file = CabinetFileFactory(tournament=tournament, league=side.other_league)
+    team_url = reverse("cabinet:team", kwargs=_kw(world, team_pk=side.other_team.pk))
+    league_url = reverse("cabinet:league", kwargs=_kw(world, abbrev=side.other_league.abbrev))
+    assert client.get(team_url).status_code == 403
+    assert client.get(league_url).status_code == 403
+    upload = SimpleUploadedFile("a.txt", b"hello", content_type="text/plain")
+    assert client.post(team_url, {"file": upload}).status_code == 403
+    assert client.post(team_url, {"delete": team_file.pk}).status_code == 403
+    for other_file in (team_file, league_file):
+        serve = reverse("cabinet:file", kwargs=_kw(world, file_pk=other_file.pk))
+        assert client.get(serve).status_code == 403
+    assert CabinetFile.objects.filter(pk=team_file.pk).exists()
+    team_file.delete()
+    league_file.delete()
 
     client.force_login(_side(world, "rescue").committee)
     soccer_folder = reverse("cabinet:sport", kwargs=_kw(world, sport="soccer"))

@@ -50,9 +50,6 @@ def pytest_collection_modifyitems(items):
     for item in items:
         name = item.path.name
         cls = item.cls.__name__ if item.cls else ""
-        # Cheap per-push smoke of the matrix: every new route must be classified.
-        if item.originalname == "test_every_route_is_classified":
-            continue
         if (
             name.startswith(_SWEEP_PREFIXES)
             or _MIGRATION_FILE.search(name)
@@ -62,12 +59,15 @@ def pytest_collection_modifyitems(items):
 
 
 @pytest.fixture(autouse=True)
-def _forget_served_address():
-    """Test-mode requests remember the served address in the cache, which outlives a test."""
+def _empty_cache():
+    """The cache outlives a test, and tests sharing a module world share primary keys."""
     yield
+    from django.core.cache import cache
+
     from core import site_address
 
-    site_address.forget()
+    cache.clear()
+    site_address.forget()  # also held in the process
 
 
 @pytest.fixture(autouse=True)

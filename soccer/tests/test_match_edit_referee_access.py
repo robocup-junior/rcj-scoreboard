@@ -119,9 +119,8 @@ def test_scenarios(match):
             facet_any_assigned_role_can_edit(match, **p0)
     with facet(match):  # anonymous_cannot_edit
         facet_anonymous_cannot_edit(match)
-    for p0 in cases("revoke", [_deactivate]):
-        with facet(match):  # revoked_assigned_referee_cannot_edit
-            facet_revoked_assigned_referee_cannot_edit(match, **p0)
+    with facet(match):  # revoked_assigned_referee_cannot_edit
+        facet_revoked_assigned_referee_cannot_edit(match, revoke=_deactivate)
     for p0 in cases("revoke", [None, _delete_assignment, _deactivate, _withdraw]):
         with facet(match):  # referee_minted_token_auth_tracks_assignment
             facet_referee_minted_token_auth_tracks_assignment(match, **p0)

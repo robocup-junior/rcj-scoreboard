@@ -306,20 +306,18 @@ def facet_match_admin_add_reports_a_taken_code_on_the_sequence(admin_client):
 
 def facet_scenarios_2(admin_client):
     """Facets of one world: each block runs in a rolled-back savepoint, so setup is built once."""
-    for p0 in cases("model", ["soccerstageconfig"]):
-        with facet(admin_client):  # change_form_post_cannot_swap_one_to_one_target
-            facet_change_form_post_cannot_swap_one_to_one_target(admin_client, **p0)
-    for p0 in cases("field_name", ["stage"]):
-        with facet(admin_client):  # stage_autocomplete_filters_by_term_and_league_app
-            facet_stage_autocomplete_filters_by_term_and_league_app(admin_client, **p0)
+    with facet(admin_client):  # change_form_post_cannot_swap_one_to_one_target
+        facet_change_form_post_cannot_swap_one_to_one_target(
+            admin_client, model="soccerstageconfig"
+        )
+    with facet(admin_client):  # stage_autocomplete_filters_by_term_and_league_app
+        facet_stage_autocomplete_filters_by_term_and_league_app(admin_client, field_name="stage")
     with facet(admin_client):  # a_match_admin_save_needs_the_tick
         facet_a_match_admin_save_needs_the_tick(admin_client)
-    for p0 in cases(
-        ("model", "factory"),
-        [(Match, factories.MatchFactory)],
-    ):
-        with facet(admin_client):  # an_admin_delete_needs_the_tick_and_there_is_no_bulk_delete
-            facet_an_admin_delete_needs_the_tick_and_there_is_no_bulk_delete(admin_client, **p0)
+    with facet(admin_client):  # an_admin_delete_needs_the_tick_and_there_is_no_bulk_delete
+        facet_an_admin_delete_needs_the_tick_and_there_is_no_bulk_delete(
+            admin_client, model=Match, factory=factories.MatchFactory
+        )
     with facet(admin_client):  # conflict_changelist_does_not_expose_reason
         facet_conflict_changelist_does_not_expose_reason(admin_client)
     with facet(admin_client):  # admin_refuses_conflict_with_upcoming_assigned_match

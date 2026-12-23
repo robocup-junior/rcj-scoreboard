@@ -118,11 +118,6 @@ world = module_world(
 )  # the default stage, built once; a test that needs another builds it
 
 
-def _items(response):
-    assert response.status_code == 200, response.content.decode()[:2000]
-    return json.loads(response.context["items_json"])
-
-
 def _change_time_block(response):
     html = response.content.decode()
     return html[html.index("data-map-change") :].split(">", 1)[0]

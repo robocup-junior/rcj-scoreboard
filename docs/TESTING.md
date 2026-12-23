@@ -39,7 +39,7 @@ workers and `--no-migrations` come with #807.
    migrates the worker databases, which the timings leave out.
 2. Time two more runs: 78 s and 81 s.
 3. Time the browser tests twice, on 4 workers, with `--create-db --no-migrations` as
-   `scripts/browser-tests.sh` runs them: 76 s and 78 s.
+   `scripts/browser-tests.sh` runs them with #807: 76 s and 78 s.
 
 Take the time from pytest's summary line, on an otherwise idle machine.
 
@@ -53,6 +53,15 @@ VM's 12 vCPUs each get a physical core of their own, so they score the whole chi
 
 A factor belongs to the machine, not to the suite. Calibrate again only when a shared machine
 changes.
+
+## Accepted trade-offs
+
+By decision, these guard tests run nightly in the `sweep` tier, not in the default run: login
+bypass, unlogged writes, unaudited models, route classification and audit migrations. A change
+that breaks one can merge before a test sees it.
+
+The audit guard (`tests/audit_guard.py`) also does not see bulk writes made while a module world
+is built.
 
 ## The rule for a reduction
 
@@ -100,9 +109,10 @@ It took the default run from about 28 minutes to under 3 on `rcjserver`.
    per second first. Stop when a move costs coverage for only a few seconds.
 9. Remove tooling the shorter run no longer needs (the impact test selection).
 
-### Browser tests: what #807 did, in order
+### Browser tests: what #807 does, in order
 
-It took them from about 12 minutes to about 2 on `rcjserver`.
+None of this is in the code until #807 merges. There it takes them from about 12 minutes to about 2
+on `rcjserver`.
 
 1. Lower the fixed cost of each test: build the database from the models (`--no-migrations`),
    delete the written rows instead of flushing, wait for the page's own requests instead of

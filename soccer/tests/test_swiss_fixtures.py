@@ -38,11 +38,6 @@ def _play_rounds(stage, count):
     return rounds
 
 
-def _assert_nothing_written(stage, rounds, matches):
-    assert StageRound.objects.filter(stage=stage).count() == rounds
-    assert Match.objects.filter(stage=stage).count() == matches
-
-
 def _state(stage):
     return (
         StageRound.objects.filter(stage=stage).count(),

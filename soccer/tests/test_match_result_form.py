@@ -4,7 +4,7 @@ from django import forms
 from soccer.forms import MatchResultForm, _NumericStepperWidget
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory
-from tests.facets import cases, facet
+from tests.facets import facet
 
 pytestmark = pytest.mark.django_db
 
@@ -80,20 +80,17 @@ def test_scenarios(request):
         facet_stepper_widget_attrs()
     with facet(request) as get:  # unbound_form_fields
         facet_unbound_form_fields(match=get("match"))
-    for p0 in cases(
-        ("post", "error_fields"),
-        [({"status": "forfeited", "home_goals": 0, "away_goals": 0}, {"forfeit_side"})],
-    ):
-        with facet(request) as get:  # invalid_submissions
-            facet_invalid_submissions(match=get("match"), **p0)
-    for p0 in cases(
-        ("post", "expected"),
-        [
-            # No reported_by on the instance: the _post_clean override skips model invariants.
-            ({"status": "scheduled", "comment": "  hi  "}, {"comment": "hi"}),
-        ],
-    ):
-        with facet(request) as get:  # valid_submissions
-            facet_valid_submissions(match=get("match"), **p0)
+    with facet(request) as get:  # invalid_submissions
+        facet_invalid_submissions(
+            match=get("match"),
+            post={"status": "forfeited", "home_goals": 0, "away_goals": 0},
+            error_fields={"forfeit_side"},
+        )
+    with facet(request) as get:  # valid_submissions
+        facet_valid_submissions(
+            match=get("match"),
+            post={"status": "scheduled", "comment": "  hi  "},
+            expected={"comment": "hi"},
+        )
     with facet(request) as get:  # validation_does_not_mutate_instance_and_save_is_forbidden
         facet_validation_does_not_mutate_instance_and_save_is_forbidden(match=get("match"))

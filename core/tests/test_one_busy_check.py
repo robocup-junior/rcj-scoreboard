@@ -144,11 +144,11 @@ def test_holds_end_a_match_where_effective_match_duration_does_and_skip_cancelle
         )
 
     # a cancelled or withdrawn match holds nothing
-    for status, hour in [(Match.Status.CANCELLED, 10)]:
-        match = scheduled_match(stage, start=at(w.t, hour, 15), field=w.table)
-        with unlogged_writes("test setup: the state a result entry or a withdrawal leaves"):
-            Match.objects.filter(pk=match.pk).update(status=status)
-        assert not holds(w.t, at(w.t, hour, 15), at(w.t, hour, 40), location_ids=[w.table.pk])
+    status, hour = (Match.Status.CANCELLED, 10)
+    match = scheduled_match(stage, start=at(w.t, hour, 15), field=w.table)
+    with unlogged_writes("test setup: the state a result entry or a withdrawal leaves"):
+        Match.objects.filter(pk=match.pk).update(status=status)
+    assert not holds(w.t, at(w.t, hour, 15), at(w.t, hour, 40), location_ids=[w.table.pk])
     live = scheduled_match(stage, start=at(w.t, 12, 15), field=w.table)
     held = holds(w.t, at(w.t, 12, 15), at(w.t, 12, 40), location_ids=[w.table.pk])
     assert [hold.pk for hold in held] == [live.pk]

@@ -36,13 +36,6 @@ def _delete(client, tournament, doc_type):
     return client.post(_url(tournament), {"action": "delete", "type": doc_type.pk}, follow=True)
 
 
-def _rescue_committee(client, tournament):
-    LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
-    user = UserFactory()
-    give_permission(user, tournament, "rescue.committee")
-    client.force_login(user)
-
-
 def test_the_tournament_templates_are_filtered_and_deleted_from_their_rows(
     client, tournament, league, host
 ):

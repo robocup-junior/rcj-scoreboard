@@ -155,13 +155,13 @@ def _rows(values):
 
 def run_facets(fixtures, *facets):
     client = fixtures.get("client")
-    signed_in = client and dict(client.cookies)
+    signed_in = client and copy.deepcopy(dict(client.cookies))
     for one in facets:
         parameters = inspect.signature(one).parameters
         wanted = [name for name, p in parameters.items() if p.default is p.empty]
         if client is not None:
             client.cookies.clear()
-            client.cookies.update(signed_in)
+            client.cookies.update(copy.deepcopy(signed_in))  # a login changes it in place
             if "host_client" in wanted:
                 client.force_login(fixtures["host"])
             elif isinstance(fixtures.get("volunteer"), AbstractBaseUser) and "volunteer" in wanted:

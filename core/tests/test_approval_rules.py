@@ -460,15 +460,15 @@ def test_a_hold_that_ran_out_keeps_its_roles_and_still_takes_a_veto(
 ):
     committee = _client(make_caller("soccer.committee", tournament))
     helper = RoleFactory(tournament=tournament)
-    for decision in ("confirm",):  # a late decision preserves the held roles (the veto is below)
-        person = make_applicant(tournament=tournament)
-        _ran_out(host_client, tournament, person, helper)
-        person.refresh_from_db()
-        response = _decide(committee, tournament, person, decision, roles_shown="1")
-        assert "hold has run out" in _said(response), decision
-        person.refresh_from_db()
-        assert (person.status, person.held_side) == (S.HELD, LOCAL), decision
-        assert [d.roles for d in person.application_decisions.all()] == [[helper.pk]], decision
+    decision = "confirm"
+    person = make_applicant(tournament=tournament)
+    _ran_out(host_client, tournament, person, helper)
+    person.refresh_from_db()
+    response = _decide(committee, tournament, person, decision, roles_shown="1")
+    assert "hold has run out" in _said(response), decision
+    person.refresh_from_db()
+    assert (person.status, person.held_side) == (S.HELD, LOCAL), decision
+    assert [d.roles for d in person.application_decisions.all()] == [[helper.pk]], decision
 
     # ``expire_holds`` never accepts these, so a veto is the only way to reject them.
     for stuck in ("no approve step", "deactivated"):

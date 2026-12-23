@@ -49,12 +49,11 @@ def league(world):
 @pytest.mark.sweep
 def test_what_counts_as_a_difference_from_the_type_and_how_an_update_names_the_document(league):
     config, _ = seed_item(league, "poster")
-    for key, value in (("max_files", 3),):
-        config.blocks[0]["questions"][0][key] = value
-        config.save()
-        assert type_differences(config) == ["blocks"], key
-        update_from_template(config)
-        assert type_differences(config) == [], key
+    config.blocks[0]["questions"][0]["max_files"] = 3
+    config.save()
+    assert type_differences(config) == ["blocks"]
+    update_from_template(config)
+    assert type_differences(config) == []
     config.refresh_from_db()
     config.blocks[0]["weight"] = 1
     config.save()
@@ -150,16 +149,14 @@ def test_the_host_updates_a_document_from_its_template_whole_or_by_part(client, 
     """The update flows on one league and its TDP: slow because each step is a round trip on the
     same document."""
     hub = reverse("documents:hub", kwargs={"slug": league.tournament.slug})
-    docs = {}
-    for key in ("tdp",):
-        config, _ = seed_item(league, key)
-        docs[key] = config
-        form = DocumentForm(instance=config, tournament=league.tournament)
-        # What the browser posts: every field as the page shows it (an unticked box sends nothing).
-        page = {f.name: f.value() for f in form if f.value() is not None and f.value() is not False}
-        assert client.post(_settings_url(config), page).status_code == 302
-        config.refresh_from_db()
-        assert type_differences(config) == [], "saving without changes keeps it matching"
+    config, _ = seed_item(league, "tdp")
+    tdp = config
+    form = DocumentForm(instance=config, tournament=league.tournament)
+    # What the browser posts: every field as the page shows it (an unticked box sends nothing).
+    page = {f.name: f.value() for f in form if f.value() is not None and f.value() is not False}
+    assert client.post(_settings_url(config), page).status_code == 302
+    config.refresh_from_db()
+    assert type_differences(config) == [], "saving without changes keeps it matching"
 
     poster, _ = seed_item(league, "poster")
     poster.late_penalty_percent = 10
@@ -175,7 +172,7 @@ def test_the_host_updates_a_document_from_its_template_whole_or_by_part(client, 
     assert poster.late_penalty_percent == 0
 
     deadline = timezone.now() + timedelta(days=3)
-    config = docs["tdp"]
+    config = tdp
     config.default_deadline, config.deadline_zone = deadline, ""
     config.save()
     team = TeamFactory(league=league)

@@ -166,22 +166,20 @@ def test_the_hub_rows_inline_cells_and_deadline_bar_on_a_seeded_league(
     )
 
     # The same moment in another zone still asks: the zone changes the time teams see.
-    for change, day, zone in (
-        ({"date": "2026-11-07"}, 8, "aoe"),  # 23:59 AoE is the 8th in UTC
-    ):
-        Document.objects.filter(league=league).update(default_deadline=None, deadline_zone="")
-        client.post(hub_url, _bar(tournament, ids[:2]))
-        page = client.post(hub_url, _bar(tournament, ids, **change))
-        html = page.content.decode()
-        assert page.status_code == 200 and "Replaces 2 deadlines" in html
-        assert "Keep existing deadlines (2)" in html
-        assert Document.objects.get(pk=ids[0]).default_deadline.day == 25  # nothing changed yet
-        client.post(hub_url, _bar(tournament, ids, **change, confirmed="1", keep_existing="1"))
-        assert Document.objects.get(pk=ids[0]).deadline_zone == "aoe"
-        assert Document.objects.get(pk=ids[2]).default_deadline is not None  # the row without one
-        client.post(hub_url, _bar(tournament, ids, **change, confirmed="1"))
-        rows = Document.objects.filter(league=league)
-        assert {(c.default_deadline.day, c.deadline_zone) for c in rows} == {(day, zone)}
+    change, day, zone = ({"date": "2026-11-07"}, 8, "aoe")
+    Document.objects.filter(league=league).update(default_deadline=None, deadline_zone="")
+    client.post(hub_url, _bar(tournament, ids[:2]))
+    page = client.post(hub_url, _bar(tournament, ids, **change))
+    html = page.content.decode()
+    assert page.status_code == 200 and "Replaces 2 deadlines" in html
+    assert "Keep existing deadlines (2)" in html
+    assert Document.objects.get(pk=ids[0]).default_deadline.day == 25  # nothing changed yet
+    client.post(hub_url, _bar(tournament, ids, **change, confirmed="1", keep_existing="1"))
+    assert Document.objects.get(pk=ids[0]).deadline_zone == "aoe"
+    assert Document.objects.get(pk=ids[2]).default_deadline is not None  # the row without one
+    client.post(hub_url, _bar(tournament, ids, **change, confirmed="1"))
+    rows = Document.objects.filter(league=league)
+    assert {(c.default_deadline.day, c.deadline_zone) for c in rows} == {(day, zone)}
 
     give_permission(UserFactory(), tournament, "soccer.reviewer")
     TeamFactory(league=league)
