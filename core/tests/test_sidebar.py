@@ -81,7 +81,7 @@ def test_the_nav_context_names_the_caller_scopes_the_tournament_and_gates_result
     referee = RefereeFactory(tournament=t, person__user=user)
     assert nav_for(user, dashboard(t)).get("role_label") == "Referee"
     give_permission(user, t, "soccer.inspector")
-    # The staff role by its name here (core.people.service.role_names).
+    # The staff role by its name here (core.people.role_tokens.role_names).
     assert nav_for(user, dashboard(t))["role_label"] == "Referee, Soccer: Robot inspector"
     # The referee role says referee itself: never twice.
     give_role(referee.person, referee_role(t))

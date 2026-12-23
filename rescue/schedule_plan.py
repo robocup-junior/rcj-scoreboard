@@ -23,7 +23,7 @@ from django.db import transaction
 from core.activity.audit import created_changes, import_context, log_bulk
 from core.calendar.component import plan_item
 from core.models import Field, Team, User, tournament_tz
-from core.people import service as people
+from core.people import seats as people
 from rescue.calendar_moves import AVOID_PERIOD, LOCATION, RunVerdict, evaluate_run_move
 from rescue.models import MAP_STAGE_TYPES, RescueMap, RescueRound, RescueRun, RunPerson
 from rescue.rules.service import time_limit, time_limits

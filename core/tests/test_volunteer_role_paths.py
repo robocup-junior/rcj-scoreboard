@@ -1,4 +1,4 @@
-"""The volunteer pages give and take roles through ``core.people.service.assign_roles``: replacing a
+"""The volunteer pages give and take roles through ``core.people.role_tokens.assign_roles``: replacing a
 custom role by a built-in one, the refusal for roles the caller may not give, the ``shown``
 rule, and the CSV import's checks. Callers are real users (hosts, sport committees)."""
 
@@ -14,7 +14,8 @@ from django.urls import reverse
 from core.forms.volunteer import VolunteerForm
 from core.models import League, Person, Role, RoleAssignment, TournamentMembership
 from core.people.csv_import import COLUMN_ORDER, parse_volunteers_csv
-from core.people.service import assign_roles, grantable_keys
+from core.people.role_tokens import assign_roles
+from core.people.service import grantable_keys
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,

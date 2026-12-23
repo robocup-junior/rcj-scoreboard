@@ -1,7 +1,7 @@
 """People in an audience: an item's seated people added to, or taken out of, its audience."""
 
 from core.audience import empty
-from core.people.service import split_key
+from core.people.seats import split_key
 
 
 def _referee_sections(audience):

@@ -65,25 +65,27 @@ from core.people.referee_loss import (
     refuse_referee_loss,
 )
 from core.people.role_rules import requirements_prefetch
-from core.people.service import (
-    REFEREE_ROLE,
-    REFEREE_SUMMARY,
+from core.people.role_tokens import (
     assign_roles,
     assigned_tokens,
-    builtin_role_names,
     editable_options,
     grant_staff_defaults,
-    grantable_keys,
     group_options,
     guarded_tokens,
     holding,
     merge_into_builtin,
-    permission_role,
-    refused_message,
     role_names,
     role_options,
     sport_options,
     without_roles,
+)
+from core.people.service import (
+    REFEREE_ROLE,
+    REFEREE_SUMMARY,
+    builtin_role_names,
+    grantable_keys,
+    permission_role,
+    refused_message,
 )
 from core.people.updates import note_unread, referee_updated_ids
 from core.roles import REVIEWER_ROLES, ROLES, Cap, Sport

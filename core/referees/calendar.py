@@ -261,7 +261,7 @@ def assignments(tournament, referees):
 
 def _group(role: str) -> tuple[int, str, str]:
     """(order, key, header) of the column group of a person whose first role is ``role``."""
-    from core.people import service as people
+    from core.people import seats as people
 
     if role == people.REFEREE:
         return (0, "referee", "Referees")
@@ -293,7 +293,7 @@ def build_data(
     seat also in the "Missing people" column. ``per_url`` is the People page with the current
     filters: a count block links to it with ``&referee=`` for each referee it counts."""
     from core.calendar.page import Copies, band_events, build_calendar_data, column, event_cards
-    from core.people import service as people
+    from core.people import seats as people
 
     data = base if base is not None else build_calendar_data(tournament, staff)
     tz = _tz(tournament)

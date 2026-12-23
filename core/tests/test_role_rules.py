@@ -28,7 +28,8 @@ from core.people.join_links import discipline_label, discipline_roles
 from core.people.models import EnglishLevel, Person
 from core.people.qualifications import YES
 from core.people.role_rules import warnings_for
-from core.people.service import assign_role, assigned_tokens
+from core.people.role_tokens import assigned_tokens
+from core.people.service import assign_role
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
