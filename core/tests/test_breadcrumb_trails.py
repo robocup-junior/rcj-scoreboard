@@ -77,6 +77,7 @@ def test_rescue_trails_have_the_same_shape_and_its_league_page_links_no_soccer_p
     assert f'href="{reverse("tournament:locations", kwargs={"slug": tournament.slug})}"' not in page
 
 
+@pytest.mark.sweep  # every line it runs is covered by the trail tests above
 def test_a_form_page_shows_its_crumb_once_in_the_topbar(host_client, tournament, league, stage):
     slug = {"slug": tournament.slug}
     urls = [

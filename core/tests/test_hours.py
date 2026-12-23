@@ -41,6 +41,7 @@ def sl(tournament):
     return day_window(LeagueFactory(tournament=tournament, abbrev="SL"), T(13), T(18))
 
 
+@pytest.mark.sweep  # every line it runs is covered by the other tests of the file's area
 def test_the_hours_of_a_table(tournament, day):
     other_day = day + datetime.timedelta(days=1)
     nothing = LeagueFactory(tournament=tournament)
@@ -108,6 +109,7 @@ def _stage(league):
     return StageFactory(league=league, name="R1", stage_type="round_robin")
 
 
+@pytest.mark.sweep  # every line it runs is covered by the other tests of the file's area
 def test_the_scheduler_places_a_league_only_inside_its_own_hours(tournament, se, sl):
     slot_25(tournament)
     table = FieldFactory(tournament=tournament)

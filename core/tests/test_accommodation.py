@@ -153,6 +153,7 @@ def _member(tour, role):
 # --- who confirms -----------------------------------------------------------------------------
 
 
+@pytest.mark.sweep  # every line it runs is covered by the other accommodation tests
 def test_an_approver_group_confirms_for_its_side_while_beds_are_offered(tour):
     users = {side: _in_group(tour, side) for side in (Side.INTERNATIONAL, Side.LOCAL)}
     for mode, group_side, enabled, side in (
@@ -167,6 +168,7 @@ def test_an_approver_group_confirms_for_its_side_while_beds_are_offered(tour):
         assert confirm_side(user, tour, staff_snapshot(user, tour)) == side, (mode, enabled)
 
 
+@pytest.mark.sweep  # every line it runs is covered by the other accommodation tests
 def test_whoever_manages_all_volunteers_is_the_loc_even_without_beds(tournament, host):
     assert confirm_side(host, tournament, staff_snapshot(host, tournament)) == Side.LOCAL
 
@@ -275,6 +277,7 @@ def test_a_bed_needs_both_sides_in_either_order_and_the_last_yes_sends_the_email
     ]
 
 
+@pytest.mark.sweep  # every line it runs is covered by the other accommodation tests
 def test_the_locs_yes_is_final_with_one_side_or_for_a_role_the_loc_confirms_alone(tour, everyone):
     everyone.beds = 20
     everyone.save()
@@ -511,6 +514,7 @@ def _decided(person, state):
     return Person.objects.get(pk=person.pk)
 
 
+@pytest.mark.sweep  # every line it runs is covered by the other accommodation tests
 def test_a_decided_request_is_asked_again_when_its_nights_or_times_change(tour):
     for state, change, reopened in (
         (State.CONFIRMED, {"nights": "all"}, True),
@@ -583,6 +587,7 @@ def test_a_request_holds_at_most_ten_files_and_one_removal_frees_one_slot(tour, 
     assert form.errors["files"] == ["ticket.pdf: File is too large (max 50 MB)."]
 
 
+@pytest.mark.sweep  # every line it runs is covered by the other accommodation tests
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
 @pytest.mark.usefixtures("media")
@@ -876,6 +881,7 @@ def test_the_copied_setup_has_the_blocks_and_their_roles_but_no_request(tour):
         assert builtin.beds_loc_only, builtin
 
 
+@pytest.mark.sweep  # every line it runs is covered by the other accommodation tests
 def test_the_previous_release_still_adds_rows_without_the_columns_0013_adds(tour):
     """The previous release doesn't know the columns ``0013_accommodation`` adds and leaves them
     out of its INSERT: the database fills them, the ones that can't be empty with their default

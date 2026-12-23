@@ -229,6 +229,7 @@ def test_a_deleted_match_or_parent_is_read_from_its_own_entries(stage):
     _a_deleted_parent_is_read_from_its_own_entries(stage)
 
 
+@pytest.mark.sweep  # every line it runs is covered by the other tests of the file's area
 def test_the_backfill_reports_scopes_and_leaves_the_rest_alone(stage, tournament, league):
     _unresolved_entries_are_reported_not_hidden(stage)
     _site_entries_and_untagged_models_are_left_alone(tournament)

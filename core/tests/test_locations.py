@@ -29,6 +29,7 @@ def _panel(client, tournament, data):
     return client.post(reverse("tournament:locations", kwargs={"slug": tournament.slug}), data)
 
 
+@pytest.mark.sweep  # every line it runs is covered by the other tests of the file's area
 def test_locations_by_sport_on_the_calendar(host_client, client_for, tournament, league):
     stage = _rescue_stage(tournament)
     # A rescue field without a number is a column under "Rescue fields".

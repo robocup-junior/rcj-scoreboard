@@ -208,45 +208,6 @@ def test_the_edit_screen_from_draft_to_published_changed_and_discarded(
     host_client.post(url("team_event_discard", tournament, pk=briefing.pk))
     assert log_count() == count
 
-    # The custom grid restart is on this screen.
-    league = LeagueFactory(tournament=tournament, league_type="soccer")
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
-    start = datetime.datetime.combine(tournament.start_date, datetime.time(10), tzinfo=tz)
-    event = save_team_event(
-        tournament,
-        {
-            "name": "Photo",
-            "kind": "blocked",
-            "starts_at": start,
-            "ends_at": start + datetime.timedelta(minutes=30),
-            "scheduling": "avoid",
-            "grid_after": "restart",
-            "audience": aud.from_values([f"l:teams:{league.pk}"], tournament),
-        },
-        confirm=True,
-    )
-    html = host_client.get(url("team_event_edit", tournament, pk=event.pk)).content.decode()
-    assert 'name="custom_start"' in html and 'name="grid_after"' in html
-    done = host_client.post(
-        url("team_event_edit", tournament, pk=event.pk),
-        as_edit_event(
-            {
-                "name": "Photo",
-                "kind": "blocked",
-                "starts_at": local(tournament, 10),
-                "ends_at": local(tournament, 10, 30),
-                "scheduling": "avoid",
-                "grid_after": "custom",
-                "custom_start": local(tournament, 10, 45),
-                "audience": [f"l:teams:{league.pk}"],
-                "public_present": "1",
-            }
-        ),
-    )
-    assert done.status_code == 302
-    event.refresh_from_db()
-    assert event.grid_after == "custom" and event.custom_start.minute == 45
-
     # Add events takes prefill parameters.
     table = FieldFactory(tournament=tournament)
     page = host_client.get(

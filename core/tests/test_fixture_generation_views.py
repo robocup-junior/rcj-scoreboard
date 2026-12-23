@@ -197,7 +197,7 @@ class TestPost:
         "stage_type,config,expected",
         [
             (STAGE_TYPE_ROUND_ROBIN, {"rr_legs": 1}, 6),
-            (STAGE_TYPE_SWISS, {"swiss_rounds": 3}, 2),
+            pytest.param(STAGE_TYPE_SWISS, {"swiss_rounds": 3}, 2, marks=pytest.mark.sweep),
             (STAGE_TYPE_SINGLE_ELIM, {"se_bracket_size": 4, "third_place_match": True}, 4),
         ],
     )

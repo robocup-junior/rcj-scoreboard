@@ -173,6 +173,7 @@ def test_a_rejected_applicant_of_a_private_tournament_can_withdraw_a_box(
         assert person.retain_data_at is None, archived
 
 
+@pytest.mark.sweep  # every line it runs is covered by the other tests of the file's area
 def test_the_staff_see_what_a_volunteer_answered(host_client, tournament):
     person = make_applicant(tournament=tournament)
     url = _url("person_edit", tournament, pk=person.pk)

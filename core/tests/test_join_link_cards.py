@@ -46,23 +46,7 @@ def _volunteer(client, tournament, *, sport_role, status="approved"):
     return client
 
 
-def test_only_hosts_see_a_line_on_referees_and_it_is_no_second_editor(
-    client_for, public_tournament, code
-):
-    """Join links are edited on the People Join links page only; Referees has a line to it."""
-    url = reverse("tournament:referee_list", kwargs={"slug": public_tournament.slug})
-    join_links_url = reverse("tournament:join_links", kwargs={"slug": public_tournament.slug})
-    line = f'<a href="{join_links_url}">People \u203a Join links</a>'
-    html = client_for("host").get(url).content.decode()
-    assert line in " ".join(html.split())
-    assert QR_MARKER not in html and code not in html
-    assert 'value="create"' not in html and 'name="label"' not in html
-    assert "data-copy-target" not in html
-    scorer = client_for("scorer").get(url).content.decode()
-    assert line not in " ".join(scorer.split())
-
-
-def test_the_invite_people_card_shows_each_live_link_to_those_who_can_hand_it_out(
+def test_the_invite_people_card_shows_each_live_link_to_those_who_can_hand_it_out_and_referees_has_a_line(
     client_for, public_tournament, code
 ):
     """The "Invite people" card: each live join link as a QR code with the link and Copy, shown to
@@ -98,6 +82,16 @@ def test_the_invite_people_card_shows_each_live_link_to_those_who_can_hand_it_ou
     # The results desk holds Soccer and Rescue: the mixed link too.
     assert seen("scorer") == set(links)
     assert seen("viewer") == set()
+    # Join links are edited on the People Join links page only; Referees has a line to it.
+    url = reverse("tournament:referee_list", kwargs={"slug": public_tournament.slug})
+    join_links_url = reverse("tournament:join_links", kwargs={"slug": public_tournament.slug})
+    line = f'<a href="{join_links_url}">People \u203a Join links</a>'
+    html = client_for("host").get(url).content.decode()
+    assert line in " ".join(html.split())
+    assert QR_MARKER not in html and code not in html
+    assert 'value="create"' not in html and 'name="label"' not in html
+    assert "data-copy-target" not in html
+    assert line not in " ".join(client_for("scorer").get(url).content.decode().split())
     # One block per live link, with QR, link and Copy, and nothing else.
     html = _dashboard(client_for("host"), public_tournament)
     card = html.split('id="invite"', 1)[1].split("</details>", 1)[0]

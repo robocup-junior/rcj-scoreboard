@@ -203,6 +203,7 @@ def test_the_reminders_panel_reads_previews_and_writes_each_level(
     assert rule.reminders == []
 
 
+@pytest.mark.sweep  # every line it runs is covered by the other tests of the file's area
 def test_event_items_reach_league_and_discipline_rules(tournament, world):
     world["lunch"].kind = "interview"  # venue kinds (lunch) are never announced
     world["lunch"].save()

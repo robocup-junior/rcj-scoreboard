@@ -116,6 +116,7 @@ def test_the_international_side_cannot_stop_a_change_only_confirm_it_now(tour):
     assert settle_changes(tour, timezone.now() + datetime.timedelta(days=30)) == 0
 
 
+@pytest.mark.sweep  # every line it runs is covered by the other accommodation tests
 def test_the_loc_takes_a_change_back_by_saving_the_confirmed_nights_again(tour):
     bed = _confirmed(tour, [THU, FRI])
     by = UserFactory()
@@ -322,6 +323,7 @@ def test_the_audit_log_keeps_neither_a_waiting_change_s_note_nor_a_ticket_s_name
     assert not [text for text in logged if "LH123" in text or "Room 12" in text]
 
 
+@pytest.mark.sweep  # every line it runs is covered by the other accommodation tests
 def test_nobody_else_without_mail_rights_opens_send_a_message(tour):
     users = {}
     tour.volunteers_may_decide_requests = True

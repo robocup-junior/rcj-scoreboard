@@ -14,6 +14,7 @@ from core.tests.team_events_publish_helpers import make
 pytestmark = pytest.mark.django_db
 
 
+@pytest.mark.sweep  # every line it runs is covered by the other tests of the file's area
 def test_a_team_venue_feed_waits_for_publication_but_staff_reads_working_values(tournament, league):
     """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
     team = TeamFactory(league=league)

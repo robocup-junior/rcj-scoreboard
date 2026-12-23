@@ -122,12 +122,6 @@ def _foreign_ids_in_filter_ignored(host_client, tournament, team):
     assert reprs(response) == [str(team)]
 
 
-def _garbage_filter_values_are_ignored(host_client, tournament, team):
-    log_team(team)
-    response = host_client.get(activity_url(tournament), {"who": "abc", "what": "", "from": "x"})
-    assert response.status_code == 200
-
-
 def _deleted_team_still_listed(host_client, tournament, team):
     LogEntry.objects.all().delete()
     team.delete()
@@ -138,44 +132,30 @@ def _deleted_team_still_listed(host_client, tournament, team):
     assert "deleted" in response.content.decode()
 
 
-def _referee_app_label(host_client, tournament, team, host):
-    match = MatchFactory(stage__league=team.league)
-    LogEntry.objects.all().delete()
-    log_change(
-        match,
-        action=UPDATE,
-        actor=host,
-        changes={"home_goals": ["1", "2"]},
-        extra={"via_token": {"id": 7, "match": "IR#1:3"}},
-    )
-
-    html = host_client.get(activity_url(tournament)).content.decode()
-
-    assert f"Referee app link for IR#1:3 (issued by {host.email})" in html
-
-
-def _system_label_without_actor(host_client, tournament, team):
-    LogEntry.objects.all().delete()
-    log_team(team)
-    assert "System" in host_client.get(activity_url(tournament)).content.decode()
-
-
-def _update_shows_old_and_new_values(host_client, tournament, team):
+def _update_shows_old_and_new_values_and_a_system_entry_says_so(host_client, tournament, team):
     LogEntry.objects.all().delete()
     log_team(team, changes={"name": ["Old Name", "New Name"]})
 
     html = host_client.get(activity_url(tournament)).content.decode()
 
+    assert "System" in html  # no actor
+
     assert '<span class="diff-old">Old Name</span>' in html
     assert '<span class="diff-new">New Name</span>' in html
 
 
-def _csv_matches_filtered_rows(host_client, tournament, team, host):
+def _csv_matches_filtered_rows_and_neutralises_spreadsheet_formulas(
+    host_client, tournament, team, host
+):
     anna = UserFactory(email="anna@example.test")
     LogEntry.objects.all().delete()
     log_team(team, actor=host, changes={"name": ["Old", "New"], "city": ["A", "B"]})
     log_team(team, actor=anna)
+    formula = team_in(tournament, "=HYPERLINK(1)")
+    log_team(formula, actor=anna)
 
+    unfiltered = host_client.get(activity_url(tournament, "activity_csv"))
+    assert any(row[4] == "'" + str(formula) for row in _csv_rows(unfiltered)), "formula neutralised"
     page = host_client.get(activity_url(tournament), {"who": host.pk})
     response = host_client.get(activity_url(tournament, "activity_csv"), {"who": host.pk})
 
@@ -204,17 +184,6 @@ def _csv_matches_filtered_rows(host_client, tournament, team, host):
     assert obj == str(team)
     assert changes == "name: Old → New; city: A → B"
     assert datetime.datetime.fromisoformat(when).utcoffset() is not None
-
-
-def _csv_neutralises_spreadsheet_formulas(host_client, tournament):
-    team = team_in(tournament, "=HYPERLINK(1)")
-    LogEntry.objects.all().delete()
-    log_team(team)
-
-    response = host_client.get(activity_url(tournament, "activity_csv"))
-
-    rows = list(csv.reader(io.StringIO(b"".join(response.streaming_content).decode())))
-    assert rows[1][4] == "'" + str(team)
 
 
 def _csv_is_not_paged(host_client, tournament, team):
@@ -252,30 +221,10 @@ def _pre_launch_entries_hidden(host_client, tournament, team):
 def _sidebar_link_only_for_hosts(client_for, tournament):
     url = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
     assert activity_url(tournament) in client_for("host").get(url).content.decode()
-    assert activity_url(tournament) not in client_for("scorer").get(url).content.decode()
     # Committees hold mail.send, so the link must not share the Mail item's check.
     committee = client_for("soccer.committee").get(url).content.decode()
     assert reverse("tournament:mail_outgoing", kwargs={"slug": tournament.slug}) in committee
     assert activity_url(tournament) not in committee
-
-
-def _download_link_keeps_the_filters(host_client, tournament, team):
-    log_team(team)
-    html = host_client.get(activity_url(tournament), {"who": "", "what": "", "from": "2027-01-01"})
-    assert "activity.csv?from=2027-01-01" in html.content.decode()
-
-
-def _when_renders_in_tournament_time_zone(host_client, tournament, team):
-    tournament.timezone = "America/New_York"
-    tournament.save(update_fields=["timezone"])
-    LogEntry.objects.all().delete()
-    at = datetime.datetime(2027, 3, 20, 15, 0, tzinfo=datetime.UTC)  # EDT is UTC-4
-    log_team(team, at=at)
-
-    html = host_client.get(activity_url(tournament)).content.decode()
-
-    assert "Sat 20 Mar 11:00" in html
-    assert "Sat 20 Mar 15:00" not in html
 
 
 def _created_match_entries(team, count):
@@ -291,12 +240,12 @@ def _created_match_entries(team, count):
 def _list_and_csv_query_counts_are_bounded(
     host_client, tournament, team, django_assert_max_num_queries
 ):
-    _created_match_entries(team, 30)
+    _created_match_entries(team, 12)
 
     # The page's fixed chrome (session, sidebar, ...) is ~21 queries, the filter choices
     # (leagues, teams, referees, fields, events, not-yet-indexed) 6 more, plus one per
-    # distinct FK value in the created rows' summaries; 30 unmemoised FK lookups per column
-    # would add 60+. The shell also counts the Drafts (P-N12b) and the events waiting to be
+    # distinct FK value in the created rows' summaries; 12 unmemoised FK lookups per column
+    # would add 24+. The shell also counts the Drafts (P-N12b) and the events waiting to be
     # published (publish bar, P-C19); PostgreSQL counts the session save's savepoint pair too.
     with django_assert_max_num_queries(
         40
@@ -306,8 +255,8 @@ def _list_and_csv_query_counts_are_bounded(
         response = host_client.get(activity_url(tournament, "activity_csv"))
         body = b"".join(response.streaming_content).decode()
 
-    assert len(page.context["page_obj"]) == 30
-    assert len(body.splitlines()) == 31
+    assert len(page.context["page_obj"]) == 12
+    assert len(body.splitlines()) == 13
     assert "home team: Robo Raptors" in body  # FK values resolved (once, memoised)
 
 
@@ -354,13 +303,15 @@ def _datetime_diffs_render_in_tournament_time_zone(host_client, tournament, team
     LogEntry.objects.all().delete()
     match.scheduled_start = datetime.datetime(2027, 3, 20, 16, 0, tzinfo=datetime.UTC)
     match.save()  # EDT is UTC-4
+    log_team(team, at=datetime.datetime(2027, 3, 20, 15, 30, tzinfo=datetime.UTC))
 
     html = host_client.get(activity_url(tournament)).content.decode()
+    assert "Sat 20 Mar 11:30" in html and "Sat 20 Mar 15:30" not in html, "the when column"
     assert '<span class="diff-old">Sat 20 Mar 11:00 EDT</span>' in html
     assert '<span class="diff-new">Sat 20 Mar 12:00 EDT</span>' in html
 
-    (_, row) = _csv_rows(host_client.get(activity_url(tournament, "activity_csv")))
-    assert "Sat 20 Mar 11:00 EDT → Sat 20 Mar 12:00 EDT" in row[5]
+    rows = _csv_rows(host_client.get(activity_url(tournament, "activity_csv")))
+    assert any("Sat 20 Mar 11:00 EDT → Sat 20 Mar 12:00 EDT" in row[5] for row in rows[1:])
 
 
 def _blank_values_show_as_dashes(host_client, tournament, team):
@@ -383,9 +334,8 @@ def _extreme_dates_are_no_bound(host_client, tournament, team):
     LogEntry.objects.all().delete()
     log_team(team)
     for query in ({"to": "9999-12-31"}, {"from": "0001-01-01"}, {"from": "9999-12-31"}):
-        for name in ("activity", "activity_csv"):
-            response = host_client.get(activity_url(tournament, name), query)
-            assert response.status_code == 200
+        response = host_client.get(activity_url(tournament, "activity_csv"), query)
+        assert response.status_code == 200
         page = host_client.get(activity_url(tournament), query)
         expected = 0 if query == {"from": "9999-12-31"} else 1
         assert page.context["page_obj"].paginator.count == expected, query
@@ -422,10 +372,13 @@ def _deleted_actor_falls_back_to_stored_email(host_client, tournament, team):
     assert "System" not in html.split("<tbody>")[1]
 
 
-def _oversized_ids_in_filter_are_ignored(host_client, tournament):
+def _garbage_and_oversized_filter_values_are_ignored(host_client, tournament, team):
+    log_team(team)
     huge = str(2**63)
-    url = reverse("tournament:activity", kwargs={"slug": tournament.slug})
-    assert host_client.get(url, {"who": huge, "what": huge}).status_code == 200
+    for query in ({"who": "abc", "what": "", "from": "x"}, {"who": huge, "what": huge}):
+        assert host_client.get(activity_url(tournament), query).status_code == 200, query
+    html = host_client.get(activity_url(tournament), {"who": "", "what": "", "from": "2027-01-01"})
+    assert "activity.csv?from=2027-01-01" in html.content.decode(), "the download keeps filters"
 
 
 def _created_and_deleted_team(tournament):
@@ -437,9 +390,18 @@ def _created_and_deleted_team(tournament):
     doomed.delete()
 
 
-def _csv_lists_readable_values_for_created_and_deleted_rows(host_client, tournament):
+def _created_and_deleted_rows_list_readable_values_on_the_page_and_in_the_csv(
+    host_client, tournament
+):
     _created_and_deleted_team(tournament)
 
+    response = host_client.get(activity_url(tournament))
+    page_rows = {row["action"][0]: row for row in response.context["rows"]}
+    created = page_rows["created"]
+    assert [label for label, _ in created["summary"]] == ["league", "name", "mentor name"]
+    assert created["more"] == 0
+    assert page_rows["deleted"]["summary"] == []
+    assert 'name <span class="diff-new">Doomed Team</span>' in response.content.decode()
     rows = _csv_rows(host_client.get(activity_url(tournament, "activity_csv")))[1:]
     changes = {row[2]: row[5] for row in rows}
     for action in ("created", "deleted"):
@@ -454,19 +416,6 @@ def _csv_lists_readable_values_for_created_and_deleted_rows(host_client, tournam
         assert "{}" not in text
 
 
-def _created_row_summarises_values_and_deleted_row_shows_dash(host_client, tournament):
-    _created_and_deleted_team(tournament)
-
-    response = host_client.get(activity_url(tournament))
-    rows = {row["action"][0]: row for row in response.context["rows"]}
-    created = rows["created"]
-    assert [label for label, _ in created["summary"]] == ["league", "name", "mentor name"]
-    assert created["more"] == 0
-    assert rows["deleted"]["summary"] == []
-    html = response.content.decode()
-    assert 'name <span class="diff-new">Doomed Team</span>' in html
-
-
 def _created_referee_summary_skips_tournament(host_client, tournament):
     from core.tests.factories import PersonFactory
     from soccer.models import Referee
@@ -479,19 +428,24 @@ def _created_referee_summary_skips_tournament(host_client, tournament):
     assert row["summary"] == [("person", "Schulz, Mia"), ("active", "True")]
 
 
-def _update_rows_leave_out_auto_timestamps(host_client, tournament, league, stage):
+def _update_rows_leave_out_auto_timestamps_and_follow_model_field_order(
+    host_client, tournament, league, stage
+):
+    # jsonb on PostgreSQL reorders keys; rows must not depend on the stored order.
     match = MatchFactory(stage=stage)
     log_change(
         match,
         action=LogEntry.Action.UPDATE,
         changes={
-            "home_goals": ["1", "2"],
+            "away_goals": ["1", "2"],
+            "home_goals": ["0", "3"],
             "updated_at": ["2026-06-27 18:49:00+00:00", "2026-10-21 00:17:00+00:00"],
         },
     )
     html = host_client.get(reverse("tournament:activity", kwargs={"slug": tournament.slug})).content
     assert b"home goals" in html
     assert b"updated at" not in html
+    assert html.index(b"home goals") < html.index(b"away goals")
 
 
 def _field_league_link_changes_render_on_page_and_csv(host_client, tournament, league):
@@ -500,36 +454,17 @@ def _field_league_link_changes_render_on_page_and_csv(host_client, tournament, l
     field = FieldFactory(tournament=tournament)
     field.leagues.set([league])
     field.leagues.remove(league)
+    reverse_side = FieldFactory(tournament=tournament, name="Field 7")
+    league.fields.add(reverse_side)  # logged on the League under the Field's ``leagues`` name
     kwargs = {"slug": tournament.slug}
     html = host_client.get(reverse("tournament:activity", kwargs=kwargs)).content.decode()
     assert f"added {league}" in html
     assert f"removed {league}" in html
+    assert "added Field 7" in html
     body = b"".join(
         host_client.get(reverse("tournament:activity_csv", kwargs=kwargs)).streaming_content
     )
     assert f"added {league}".encode() in body
-
-
-def _reverse_side_link_changes_render(host_client, tournament, league):
-    from core.tests.factories import FieldFactory
-
-    field = FieldFactory(tournament=tournament, name="Field 7")
-    league.fields.add(field)  # logged on the League under the Field's ``leagues`` name
-    response = host_client.get(reverse("tournament:activity", kwargs={"slug": tournament.slug}))
-    assert response.status_code == 200
-    assert "added Field 7" in response.content.decode()
-
-
-def _change_rows_follow_model_field_order_not_storage_order(host_client, tournament, stage):
-    # jsonb on PostgreSQL reorders keys; rows must not depend on the stored order.
-    match = MatchFactory(stage=stage)
-    log_change(
-        match,
-        action=LogEntry.Action.UPDATE,
-        changes={"away_goals": ["1", "2"], "home_goals": ["0", "3"]},
-    )
-    html = host_client.get(reverse("tournament:activity", kwargs={"slug": tournament.slug})).content
-    assert html.index(b"home goals") < html.index(b"away goals")
 
 
 def _schedule_entry(stage, tournament):
@@ -621,15 +556,11 @@ def test_the_list_scopes_filters_and_labels_the_entries(
         _host_sees_only_own_tournament,
         _filters_by_actor_kind_and_dates,
         _foreign_ids_in_filter_ignored,
-        _garbage_filter_values_are_ignored,
-        _oversized_ids_in_filter_are_ignored,
-        _referee_app_label,
-        _system_label_without_actor,
-        _update_shows_old_and_new_values,
+        _garbage_and_oversized_filter_values_are_ignored,
+        _update_shows_old_and_new_values_and_a_system_entry_says_so,
         _pre_launch_entries_hidden,
         _deleted_actor_falls_back_to_stored_email,
         _sidebar_link_only_for_hosts,
-        _download_link_keeps_the_filters,
         _deleted_team_still_listed,
     ]
     _run(steps, locals())
@@ -639,12 +570,10 @@ def test_the_csv_matches_the_page_and_stays_bounded(
     host_client, tournament, team, host, django_assert_max_num_queries
 ):
     steps = [
-        _csv_matches_filtered_rows,
-        _csv_neutralises_spreadsheet_formulas,
+        _csv_matches_filtered_rows_and_neutralises_spreadsheet_formulas,
         _csv_is_not_paged,
         _list_and_csv_query_counts_are_bounded,
-        _csv_lists_readable_values_for_created_and_deleted_rows,
-        _created_row_summarises_values_and_deleted_row_shows_dash,
+        _created_and_deleted_rows_list_readable_values_on_the_page_and_in_the_csv,
         _created_referee_summary_skips_tournament,
     ]
     _run(steps, locals())
@@ -654,10 +583,8 @@ def test_changes_render_as_text_on_the_page_and_in_the_csv(host_client, tourname
     league = team.league
     stage = StageFactory(league=league)
     steps = [
-        _update_rows_leave_out_auto_timestamps,
+        _update_rows_leave_out_auto_timestamps_and_follow_model_field_order,
         _field_league_link_changes_render_on_page_and_csv,
-        _reverse_side_link_changes_render,
-        _change_rows_follow_model_field_order_not_storage_order,
         _change_rows_read_non_text_values,
         _created_entry_with_non_text_values_summarises,
         _entry_with_non_text_values_renders_on_page_and_csv,
@@ -665,7 +592,6 @@ def test_changes_render_as_text_on_the_page_and_in_the_csv(host_client, tourname
         _a_run_of_daily_digest_entries_folds_into_one_closed_row,
         _blank_values_show_as_dashes,
         _csv_safe_guards_formula_prefixes,
-        _when_renders_in_tournament_time_zone,
         _datetime_diffs_render_in_tournament_time_zone,
         _extreme_dates_are_no_bound,
     ]

@@ -253,9 +253,17 @@ def test_catigoal_import_logs_new_matches_republishes_and_referee_changes():
     assert {e.actor for e in created} == {actor}
 
     match = Match.objects.get(sequence=1, stage__league__tournament__slug="rcji25")
+    assistant = MatchReferee.objects.get(match=match, referee__person__last_name="057")
+    assert assistant.role == MatchReferee.Role.ASSISTANT
     before = snapshot()
-    # Republished without a fixture change: only ``external_ref`` moves, via ``update()``.
-    _import(actor, "RCJI25", feed("RCJI25", edit_matches=_republish(1)))
+    # Republished with a new referee: the match's ``update()`` moves only ``external_ref``, and the
+    # referees are a MatchReferee create and the old one's role change.
+    officials = [
+        {"first_name": "Referee", "last_name": "057"},
+        {"first_name": "Nora", "last_name": "Newby"},
+    ]
+
+    _import(actor, "RCJI25", feed("RCJI25", edit_matches=_republish(1, referees=officials)))
 
     (entry,) = new_entries(before, Match, LogEntry.Action.UPDATE).filter(object_pk=str(match.pk))
     assert set(entry.changes_dict) == {"external_ref"}
@@ -264,22 +272,6 @@ def test_catigoal_import_logs_new_matches_republishes_and_referee_changes():
     assert json.loads(new)["catigoal"]["last_published"] == "2099-01-01T10:00:00"
     assert entry.actor == actor
     assert entry.additional_data["tournament_id"] == tournament_id
-
-    # Republished with a new referee: a MatchReferee create, and the old one's role change.
-    assistant = MatchReferee.objects.get(match=match, referee__person__last_name="057")
-    assert assistant.role == MatchReferee.Role.ASSISTANT
-    before = snapshot()
-    officials = [
-        {"first_name": "Referee", "last_name": "057"},
-        {"first_name": "Nora", "last_name": "Newby"},
-    ]
-
-    _import(
-        actor,
-        "RCJI25",
-        feed("RCJI25", edit_matches=_republish(1, stamp="2099-01-01T11:00:00", referees=officials)),
-    )
-
     (created,) = _match_referee_entries(before, LogEntry.Action.CREATE)
     nora = MatchReferee.objects.get(match=match, referee__person__first_name="Nora")
     assert created.object_pk == str(nora.pk)

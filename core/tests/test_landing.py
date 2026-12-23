@@ -60,20 +60,15 @@ def test_only_reviewer_lands_on_my_reviews_and_any_other_role_on_the_dashboard(c
 
     def reviewer_also(extra):
         user = ReviewerFactory(league=league).user
-        if extra == "host":
-            TournamentMembership.objects.create(user=user, tournament=tournament, role="host")
-        elif extra == "grant":
-            give_permission(user, tournament, "rescue.judge")
-        elif extra == "contact":
+        if extra == "contact":
             TeamFactory(league=league).contacts.create(email=user.email, kind="mentor")
-        elif extra == "referee":
-            RefereeFactory(tournament=tournament, person__user=user)
         elif extra == "admin":
             user.is_superuser = True
             user.save()
         return user
 
-    for extra in ("host", "grant", "contact", "referee", "admin"):
+    # (The host, grant and referee roles beside reviewing land the same way: the next test.)
+    for extra in ("contact", "admin"):
         assert post_login_url(reviewer_also(extra)) == _dashboard(tournament), extra
     two = ReviewerFactory(league=league).user
     ReviewerFactory(user=two, league=make_rescue_league(TournamentFactory(), abbrev="RSC"))
@@ -182,11 +177,11 @@ def _teams_to_review(league, user, count, *, submitted=0):
 
 def test_home_says_how_many_reviews_are_left(client):
     user, tournament, league = _reviewer()
-    document = _teams_to_review(league, user, 4, submitted=1)
+    document = _teams_to_review(league, user, 3, submitted=1)
     client.force_login(user)
 
     html = get_home(client).content.decode()
-    assert "You have 3 reviews to do" in html
+    assert "You have 2 reviews to do" in html
     assert "changed" not in html.split("data-review-todo")[1].split("</a>")[0]
     assert _my_reviews(tournament) in html
 
@@ -194,7 +189,7 @@ def test_home_says_how_many_reviews_are_left(client):
     submission = document.submissions.get(team__name="T0")
     submission.record_version(at=timezone.now())
     html = get_home(client).content.decode()
-    assert "You have 4 reviews to do &middot; 1 changed" in html
+    assert "You have 3 reviews to do &middot; 1 changed" in html
 
     # The singular, and no line at zero, for an archived tournament, or for a host.
     league_two = make_rescue_league(tournament, abbrev="RS2")

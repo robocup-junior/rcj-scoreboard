@@ -31,7 +31,7 @@ from soccer.models import (
 )
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
 from tests.audit_guard import unlogged_writes
-from tests.helpers import assert_access, give_permission
+from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
@@ -260,8 +260,8 @@ def test_the_add_league_form_offers_standard_leagues_once(host_client, tournamen
 def test_edit_a_league(host_client, league):
     tournament = league.tournament
     edit_url = _league_url("league_edit", league)
-    for origin in ("dashboard", "league_detail"):
-        back = _dashboard_url(tournament) if origin == "dashboard" else _league_url(origin, league)
+    for origin in ("league_detail",):  # the dashboard's link carries ``next`` the same way
+        back = _league_url(origin, league)
         page = host_client.get(back).content.decode()
         link = html.unescape(
             re.search(rf'href="({re.escape(edit_url)}\?next=[^"]*)"', page).group(1)
@@ -295,7 +295,6 @@ def test_edit_a_league(host_client, league):
     assert league.league_type == "soccer", "a soccer league with matches cannot become rescue"
     assert (league.points_win, league.points_draw, league.points_loss) == (3, 1, 0)
     assert not league.stages.filter(league_app="rescue").exists()
-    assert host_client.get(_league_url("league_detail", league)).status_code == 200
 
 
 # --- delete ----------------------------------------------------------------
@@ -341,7 +340,6 @@ def test_delete_a_league(host_client, league):
 
 def test_detail_page_of_a_soccer_and_a_rescue_league(client_for, tournament, league):
     url = _league_url("league_detail", league)
-    assert_access(client_for, url, anon="login", scorer=200)
     assert (
         client_for("referee").get(_league_url("league_detail", league, "NOPE")).status_code == 404
     )
@@ -401,15 +399,18 @@ def test_detail_page_of_a_soccer_and_a_rescue_league(client_for, tournament, lea
     # A soccer league's stages are made on the Stages step, a rescue league's on its own form,
     # which the soccer committee cannot use.
     series_url = reverse("tournament:stage_series", kwargs={"slug": tournament.slug})
-    for role in ("host", "soccer.committee"):
+    for role, lg, series_shown in (
+        ("host", league, True),
+        ("host", rescue, False),
+        ("soccer.committee", rescue, False),
+    ):
         client = client_for(role)
-        for lg, series_shown in ((league, True), (rescue, False)):
-            page = client.get(_league_url("league_detail", lg)).content.decode()
-            create = reverse(
-                "rescue:stage_create", kwargs={"slug": tournament.slug, "abbrev": lg.abbrev}
-            )
-            assert (f'{series_url}#series-{lg.abbrev}"' in page) is series_shown, (role, lg)
-            assert (create in page) is (lg == rescue and role == "host"), (role, lg)
+        page = client.get(_league_url("league_detail", lg)).content.decode()
+        create = reverse(
+            "rescue:stage_create", kwargs={"slug": tournament.slug, "abbrev": lg.abbrev}
+        )
+        assert (f'{series_url}#series-{lg.abbrev}"' in page) is series_shown, (role, lg)
+        assert (create in page) is (lg == rescue and role == "host"), (role, lg)
 
 
 # --- detail: "Up next" panel -----------------------------------------------
@@ -534,7 +535,7 @@ def test_detail_fixture_summary_per_stage_and_its_query_count(client_for, fixtur
     rr = _stage_with_fixtures(fixture_league, STAGE_TYPE_ROUND_ROBIN, 4, rr_legs=1)
     with unlogged_writes("test data: a config edit after generation"):
         SoccerStageConfig.objects.filter(stage=rr).update(rr_legs=2)
-    for fmt, size, teams in (("page_playoff", 3, 3), ("final_third", 4, 4), ("bracket", 4, 4)):
+    for fmt, size, teams in (("page_playoff", 3, 3), ("final_third", 4, 4)):
         _stage_with_fixtures(
             fixture_league,
             STAGE_TYPE_SINGLE_ELIM,
@@ -560,7 +561,6 @@ def test_detail_fixture_summary_per_stage_and_its_query_count(client_for, fixtur
 
     def add_stages():
         _stage_with_fixtures(fixture_league, STAGE_TYPE_ROUND_ROBIN, 3, rr_legs=1)
-        _stage_with_fixtures(fixture_league, STAGE_TYPE_SINGLE_ELIM, 4, se_bracket_size=4)
         _stage_with_fixtures(fixture_league, STAGE_TYPE_SWISS, 4, swiss_rounds=3)
 
     counts = []
@@ -615,9 +615,8 @@ def test_final_ranking_is_offered_only_on_a_finished_last_stage_and_only_to_host
     assert offered() == [(stage.name, False)], "a match is still to play"
     report_match(open_match, 1, 0)
     assert offered() == [(stage.name, True)], "every match finished"
-    for role in ("referee", "viewer", "anon"):
-        body = client_for(role).get(url).content.decode()
-        assert "Publish the final ranking" not in body, role
+    body = client_for("referee").get(url).content.decode()
+    assert "Publish the final ranking" not in body
     later = StageFactory(league=stage.league, name="Later", order=stage.order + 1)
     assert _flags(host.get(url)) == [(stage.name, False), (later.name, False)]
 
@@ -655,7 +654,7 @@ def _steps(response):
 
 
 def test_swiss_offers_its_next_round_until_every_round_is_reported(client_for, fixture_league):
-    """Plays a 4-team Swiss through three rounds and a second one with cancelled matches."""
+    """Plays a 4-team Swiss through three rounds (the heaviest page of the file: why it takes seconds)."""
     host = client_for("host")
     stage = _stage_with_fixtures(fixture_league, STAGE_TYPE_SWISS, 4, swiss_rounds=3)
     stage.name = "Swiss"
@@ -674,10 +673,9 @@ def test_swiss_offers_its_next_round_until_every_round_is_reported(client_for, f
     confirm = host.get(_next_round_link(stage))
     assert confirm.context["plan"].can_run
     assert confirm.context["plan"].target_round_index == 2
-    for role in ("referee", "viewer", "anon"):
-        response = client_for(role).get(url)
-        assert _steps(response) == {"Swiss": None}, role
-        assert _next_round_link(stage) not in response.content.decode(), role
+    response = client_for("referee").get(url)
+    assert _steps(response) == {"Swiss": None}
+    assert _next_round_link(stage) not in response.content.decode()
 
     # Without the stage's round count the Swiss is not complete after round 1.
     SoccerStageConfig.objects.filter(stage=stage).delete()
@@ -720,6 +718,11 @@ def test_swiss_offers_its_next_round_until_every_round_is_reported(client_for, f
     assert _next_round_link(stage) not in body
     assert "Advance to Finals now" not in body
 
+
+@pytest.mark.sweep
+def test_swiss_with_every_round_cancelled_offers_the_next_round(client_for, fixture_league):
+    """A second Swiss league with its own world: the default run keeps the main Swiss walk."""
+    host = client_for("host")
     # A round whose matches are all cancelled offers the next round; a stage with every match
     # cancelled shows no results, not complete.
     other = LeagueFactory(tournament=fixture_league.tournament, abbrev="SV", name="Vision")

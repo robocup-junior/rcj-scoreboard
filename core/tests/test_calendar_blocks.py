@@ -96,6 +96,7 @@ def test_the_create_form_is_prefilled_and_saving_goes_back_to_the_calendar(host_
     assert edit not in links(got)
 
 
+@pytest.mark.sweep  # every line it runs is covered by the other tests of the file's area
 def test_the_calendar_links_blocks_the_caller_may_edit(
     client_for, schedule_viewer_for, tournament, league
 ):

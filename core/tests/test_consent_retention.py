@@ -92,7 +92,7 @@ def _draft(tournament):
     )
 
 
-def _assert_blanked(person):
+def _assert_details_blanked(person):
     person.refresh_from_db()
     assert person.email == ""
     assert {name: getattr(person, name) for name in DETAILS} == {
@@ -105,6 +105,10 @@ def _assert_blanked(person):
         "dietary": [],
         "symposium_attending": False,
     }
+
+
+def _assert_blanked(person):
+    _assert_details_blanked(person)
     assert not person.experience.exists()
     assert not person.availability.exists()
     assert not person.qualification_values.exists()
@@ -178,7 +182,7 @@ def _assert_log_has_no_values(plain):
 
 
 @pytest.mark.usefixtures("archive_deletes_data")
-def test_pre_registration_archive_forgets_the_symposium_answer_only_without_consent(
+def test_pre_registration_archive_forgets_the_symposium_answer_only_without_consent_and_the_blanking_query_follows_the_fields(
     tournament, host_client, monkeypatch
 ):
     monkeypatch.delitem(retention.BLANK, "symposium_attending")
@@ -198,6 +202,20 @@ def test_pre_registration_archive_forgets_the_symposium_answer_only_without_cons
     assert not plain.symposium_attending
     assert plain.registration_support and kept.symposium_attending and other.symposium_attending
 
+    # The blanking query follows the blanked fields and the warnings.
+    person = _blanked_person(tournament, wishes_changed_at=timezone.now())
+    assert not retention.people_to_blank(tournament).exists()
+    # A field added to the blanked ones is looked for too.
+    monkeypatch.setitem(retention.BLANK, "wishes_changed_at", None)
+    assert list(retention.people_to_blank(tournament)) == [person]
+    monkeypatch.delitem(retention.BLANK, "wishes_changed_at")
+    person.wishes_changed_at = None
+    person.save()
+    assert not retention.people_to_blank(tournament).exists()
+    # A warning quoting a value is left to blank on its own.
+    _decide(person)
+    assert list(retention.people_to_blank(tournament)) == [person]
+
 
 @pytest.fixture
 def archive_worker(monkeypatch, archive_deletes_data):
@@ -208,8 +226,9 @@ def archive_worker(monkeypatch, archive_deletes_data):
 
 
 @pytest.mark.usefixtures("archive_worker")
-def test_archiving_in_the_django_admin_blanks_too_and_says_so(admin_client, tournament, stage):
-    plain = _volunteer_with_everything(tournament, stage)
+def test_archiving_in_the_django_admin_blanks_too_and_says_so(admin_client, tournament):
+    """The blanking itself is the page's (its test above); here only the admin's own path."""
+    plain = PersonFactory(tournament=tournament, email="ada@example.test", **DETAILS)
     _draft(tournament)
     diet = Person.objects.create(
         tournament=tournament, first_name="Bea", last_name="B", dietary_note="No nuts"
@@ -228,7 +247,7 @@ def test_archiving_in_the_django_admin_blanks_too_and_says_so(admin_client, tour
     url = reverse("admin:core_tournament_change", args=[tournament.pk])
     response = admin_client.post(url, data, follow=True)
     assert response.redirect_chain, response.content.decode()[:2000]
-    _assert_blanked(plain)
+    _assert_details_blanked(plain)
     assert not ApplicationDraft.objects.exists()
     assert any(m.level_tag == "warning" for m in response.context["messages"])
     diet.refresh_from_db()
@@ -238,7 +257,7 @@ def test_archiving_in_the_django_admin_blanks_too_and_says_so(admin_client, tour
     admin_client.post(url, data, follow=True)
     tournament.refresh_from_db()
     assert not tournament.is_archived
-    _assert_blanked(plain)  # unarchiving brings none of it back
+    _assert_details_blanked(plain)  # unarchiving brings none of it back
 
 
 def _blanked_person(tournament, **fields):
@@ -247,21 +266,6 @@ def _blanked_person(tournament, **fields):
         setattr(person, name, blank() if callable(blank) else blank)
     person.save()
     return person
-
-
-def test_the_blanking_query_follows_the_blanked_fields_and_the_warnings(monkeypatch, tournament):
-    person = _blanked_person(tournament, wishes_changed_at=timezone.now())
-    assert not retention.people_to_blank(tournament).exists()
-    # A field added to the blanked ones is looked for too.
-    monkeypatch.setitem(retention.BLANK, "wishes_changed_at", None)
-    assert list(retention.people_to_blank(tournament)) == [person]
-    monkeypatch.delitem(retention.BLANK, "wishes_changed_at")
-    person.wishes_changed_at = None
-    person.save()
-    assert not retention.people_to_blank(tournament).exists()
-    # A warning quoting a value is left to blank on its own.
-    _decide(person)
-    assert list(retention.people_to_blank(tournament)) == [person]
 
 
 class TestEarlierAnswers:
@@ -283,8 +287,7 @@ class TestEarlierAnswers:
         def form():
             return client.get(volunteer_url(public_tournament)).context["form"]
 
-        make_applicant(tournament=TournamentFactory(), user=volunteer)
-        assert not form()["retain_data"].value()  # never answered: unticked
+        make_applicant(tournament=TournamentFactory(), user=volunteer)  # never answered: unticked
         self._answered(volunteer, 30, retain_data=True)
         self._answered(volunteer, 2, other_events=True)
         assert not form()["retain_data"].value()

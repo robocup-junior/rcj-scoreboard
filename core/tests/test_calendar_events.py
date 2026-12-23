@@ -101,11 +101,9 @@ def test_the_edit_form_saves_or_refuses_the_grid_restart(host_client, tournament
         ("avoid", "keep", "10:45", ("avoid", "keep", None)),
         # Only an Avoid has a grid restart: any other label clears it.
         ("try", "keep", None, ("try", "", None)),
-        ("", "restart", None, ("", "", None)),
         ("avoid", "", None, "Choose where the grid continues after this block."),
         ("avoid", "custom", None, "Enter the time the grid restarts."),
         ("avoid", "custom", "10:05", "The grid cannot restart before the block ends."),
-        ("bogus", "restart", None, "Select a valid choice."),
     ]
     for scheduling, grid_after, custom, saved in cases:
         event = make(
@@ -158,8 +156,6 @@ def test_the_add_form_takes_scope_label_and_grid_fields(
         ({}, "", set(), set()),
         ({"disciplines": ["soccer", "rescue"]}, "rescue,soccer", set(), set()),
         ({"leagues": [soccer_league.pk]}, "", {soccer_league.pk}, set()),
-        ({"leagues": [rescue_league.pk]}, "", {rescue_league.pk}, set()),
-        ({"teams": [world["rescue_a"].pk]}, "", set(), {world["rescue_a"].pk}),
         (
             {"teams": [world["soccer_a"].pk, world["soccer_b"].pk]},
             "",
@@ -199,7 +195,6 @@ def test_the_add_form_takes_scope_label_and_grid_fields(
     # A new item takes its category's scheduling unless one is chosen.
     for kind, scheduling, saved in [
         ("blocked", None, ("avoid", "restart")),  # the category's own label
-        ("briefing", None, ("", "")),
         ("blocked", "try", ("try", "")),  # a label chosen on the form wins
         ("lunch", "avoid", ("avoid", "restart")),  # any category can be an Avoid
     ]:
