@@ -1,7 +1,9 @@
 import pytest
+from django.test import RequestFactory
 
 from core import scopes
-from core.tests.factories import TournamentFactory
+from core.models import TournamentMembership
+from core.tests.factories import TournamentFactory, TournamentMembershipFactory, UserFactory
 from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
@@ -52,3 +54,19 @@ def test_unknown_principal_type_raises():
     ):
         with pytest.raises(NotImplementedError, match="Unsupported principal"):
             call(object())
+
+
+def test_a_read_request_keeps_the_callers_ids_and_a_write_reads_them_again(private):
+    user = UserFactory()
+    later = TournamentFactory(is_public=False)
+    TournamentMembershipFactory(user=user, tournament=private, role=TournamentMembership.Role.HOST)
+    get, post = RequestFactory().get("/"), RequestFactory().post("/")
+
+    def seen(request=None):
+        return set(scopes.tournaments_visible_to(user, request))
+
+    assert seen(get) == seen(post) == seen() == {private}
+    TournamentMembershipFactory(user=user, tournament=later, role=TournamentMembership.Role.HOST)
+    assert seen(post) == seen() == {private, later}
+    assert seen(get) == {private}, "a read keeps what it saw until the response ends"
+    assert seen(RequestFactory().get("/")) == {private, later}
