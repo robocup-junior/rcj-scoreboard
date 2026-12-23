@@ -161,4 +161,4 @@ def test_the_score_view_lists_the_teams_saves_all_scores_in_one_post_and_is_the_
     client.force_login(UserFactory())
     resp = client.post(url, data={f"score_{team_c.id}": "50"})
     assert resp.status_code == 403
-    assert not score.filter(stage=stage, team=team_c).exists()
+    assert score.get(stage=stage, team=team_c).score == Decimal(0)  # as the committee left it
