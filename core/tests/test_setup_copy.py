@@ -223,6 +223,8 @@ def test_the_setup_is_copied_and_remapped(source):
     published = source.leagues.first()
     published.final_ranking_published_at = timezone.now()
     published.final_ranking_published_places = {"stage": 1, "places": {"1": 1}}
+    published.document_deadline = timezone.now()
+    published.document_deadline_zone = "aoe"
     published.save()
 
     target = _target()
@@ -328,6 +330,8 @@ def test_the_setup_is_copied_and_remapped(source):
     assert not target.leagues.filter(stages__matches__isnull=False).exists()
     published = ("final_ranking_published_at", "final_ranking_published_places")
     assert list(target.leagues.values_list(*published)) == [(None, None)] * 2
+    deadline = ("document_deadline", "document_deadline_zone")
+    assert list(target.leagues.values_list(*deadline)) == [(None, "")] * 2
     assert not InterviewAssignment.objects.filter(interview__league__tournament=target).exists()
     assert not InterviewScore.objects.filter(interview__league__tournament=target).exists()
     # The source is untouched.
