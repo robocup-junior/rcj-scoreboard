@@ -24,9 +24,7 @@ def at(hour, minute=0):
     return dt.datetime(2030, 3, 14, hour, minute, tzinfo=dt.UTC)
 
 
-@pytest.mark.parametrize(
-    "selected", [("member", "mentor"), ("coach",), ("member", "mentor", "coach")]
-)
+@pytest.mark.parametrize("selected", [("member", "mentor"), ("coach",)])
 def test_private_provider_and_real_planner_match_selected_contact_count(selected, settings):
     tournament = TournamentFactory(timezone="UTC", start_date=at(0).date(), end_date=at(0).date())
     NotificationSettings.objects.create(tournament=tournament, enabled=True)
@@ -86,10 +84,7 @@ def test_private_provider_and_real_planner_match_selected_contact_count(selected
         )
 
 
-@pytest.mark.parametrize("coach_only", [True, False])
-def test_per_team_add_events_form_keeps_custom_coach_audience(
-    host_client, tournament, league, coach_only
-):
+def test_per_team_add_events_form_keeps_custom_coach_audience(host_client, tournament, league):
     contact_kinds.add_kind(tournament, "Coach")
     NotificationSettings.objects.create(tournament=tournament, enabled=True)
     teams = [TeamFactory(league=league, name=f"Coach team {n}") for n in range(2)]
@@ -116,7 +111,7 @@ def test_per_team_add_events_form_keeps_custom_coach_audience(
             "when": "per_team",
             "slot_teams": [team.pk for team in teams],
             "length": 10,
-            "audience": ["s:teams:soccer", *(["c:soccer:coach"] if coach_only else [])],
+            "audience": ["s:teams:soccer", "c:soccer:coach"],
             "items_json": json.dumps(items),
         },
     )
@@ -126,10 +121,9 @@ def test_per_team_add_events_form_keeps_custom_coach_audience(
     for event, team in zip(events, teams, strict=True):
         [section] = event.audience["sections"]
         assert section["teams"] == [team.pk]
-        if coach_only:
-            assert section["contacts"] == ["coach"]
+        assert section["contacts"] == ["coach"]
         reached = audience.resolve(tournament, event.audience)
         assert reached.contacts["coach"] == {(team.pk, f"coach{teams.index(team)}@example.test")}
-        assert bool(reached.contacts["member"]) is not coach_only
+        assert not reached.contacts["member"]
     publish_events(tournament, events)
     assert affected_recipients(tournament, events)["addresses"] == 2

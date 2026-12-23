@@ -15,9 +15,8 @@ from soccer.views.autoplace import _field_window_summary
 pytestmark = pytest.mark.django_db
 
 
-@pytest.mark.parametrize("surface", ["calendar", "capacity", "summary"])
 def test_test_tables_stay_visible_but_do_not_supply_automatic_grid_or_capacity(
-    tournament, league, stage, surface
+    tournament, league, stage
 ):
     tournament.end_date = tournament.start_date
     tournament.save()
@@ -27,26 +26,23 @@ def test_test_tables_stay_visible_but_do_not_supply_automatic_grid_or_capacity(
     template.save()
     real = open_field(tournament, start=dt.time(9), end=dt.time(12))
     test = open_field(tournament, start=dt.time(8, 10), end=dt.time(18), is_test=True)
-    if surface == "calendar":
-        data = build_calendar_data(tournament, StaffSnapshot(everything=True))
-        assert {t["id"] for t in data["tables"]} == {real.pk, test.pk}
-        found = next(lg for lg in data["leagues"] if lg["id"] == league.pk)
-        assert found["anchors"][tournament.start_date.isoformat()] == 9 * 60
-    elif surface == "capacity":
-        result = format_suggestion_inputs(league)
-        assert result["n_fields"] == 1 and result["available_minutes"] == 180
-    else:
-        assert _field_window_summary(stage) == (1, 3.0)
+    data = build_calendar_data(tournament, StaffSnapshot(everything=True))
+    assert {t["id"] for t in data["tables"]} == {real.pk, test.pk}
+    found = next(lg for lg in data["leagues"] if lg["id"] == league.pk)
+    assert found["anchors"][tournament.start_date.isoformat()] == 9 * 60
+    result = format_suggestion_inputs(league)
+    assert result["n_fields"] == 1 and result["available_minutes"] == 180
+    assert _field_window_summary(stage) == (1, 3.0)
 
 
-@pytest.mark.parametrize("closed", [True, False])
-def test_calendar_retains_closed_day_keys_without_inventing_unset_hours(tournament, league, closed):
+def test_calendar_retains_closed_day_keys_without_inventing_unset_hours(tournament, league):
     tournament.end_date = tournament.start_date
     tournament.save()
-    table = FieldFactory(tournament=tournament)
-    if closed:
-        FieldHoursDay.objects.create(field=table, date=tournament.start_date)
+    closed = FieldFactory(tournament=tournament)
+    unset = FieldFactory(tournament=tournament)
+    FieldHoursDay.objects.create(field=closed, date=tournament.start_date)
     data = build_calendar_data(tournament, StaffSnapshot(everything=True))
-    (shown,) = data["tables"]
+    shown = {t["id"]: t for t in data["tables"]}
     # The existing renderer draws closed shading for a present day with no open spans.
-    assert shown["windows"] == ({tournament.start_date.isoformat(): []} if closed else {})
+    assert shown[closed.pk]["windows"] == {tournament.start_date.isoformat(): []}
+    assert shown[unset.pk]["windows"] == {}

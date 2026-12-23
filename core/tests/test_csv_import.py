@@ -4,6 +4,7 @@ import pytest
 
 from core.teams.csv_import import parse_teams_csv
 from core.tests.factories import LeagueFactory, TeamFactory
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
@@ -15,12 +16,19 @@ def _csv(*rows: str) -> io.BytesIO:
     return io.BytesIO((HEADER + "\n" + "".join(f"{row}\n" for row in rows)).encode())
 
 
-@pytest.fixture
-def league():
+def build_league():
     league = LeagueFactory()
     TeamFactory(league=league, name="Robonauts")
     TeamFactory(league=LeagueFactory(), name="Elsewhere")
     return league
+
+
+world = module_world(build_league)
+
+
+@pytest.fixture
+def league(world):
+    return world
 
 
 def _parse(league, *rows):
