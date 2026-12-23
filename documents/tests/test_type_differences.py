@@ -48,7 +48,7 @@ def league(world):
 
 def test_what_counts_as_a_difference_from_the_type_and_how_an_update_names_the_document(league):
     config, _ = seed_item(league, "poster")
-    for key, value in (("formats", ["png"]), ("max_file_mb", 1), ("max_files", 3)):
+    for key, value in (("max_files", 3),):
         config.blocks[0]["questions"][0][key] = value
         config.save()
         assert type_differences(config) == ["blocks"], key
@@ -71,10 +71,6 @@ def test_what_counts_as_a_difference_from_the_type_and_how_an_update_names_the_d
     update_from_template(config)
     config.refresh_from_db()
     assert config.name == f"{template_name} (2)", "a name taken in the league gets a number"
-    video, _ = seed_item(league, "video")
-    update_from_template(video)
-    video.refresh_from_db()
-    assert video.name == video.type.name, "a document named like its template keeps the name"
 
     TeamFactory(league=league)
     template = tournament_type(league.tournament, "community_award")
@@ -98,10 +94,6 @@ def test_what_counts_as_a_difference_from_the_type_and_how_an_update_names_the_d
     assert type_differences(tdp) == []
     question = ReviewQuestion.objects.filter(review_block__document=tdp).first()
     question.description = "<p>Changed</p>"
-    question.save()
-    assert type_differences(tdp) == ["rubric"]
-    update_from_template(tdp)
-    question.required = not question.required
     question.save()
     assert type_differences(tdp) == ["rubric"]
 

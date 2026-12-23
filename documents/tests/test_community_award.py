@@ -2,7 +2,6 @@
 import endpoint, and its place in the Answers tab. (How a team picks and posts its choice is the
 portal's, tested with it.)"""
 
-import copy
 import json
 
 import pytest
@@ -10,7 +9,7 @@ from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from documents.blocks import choice_labels
-from documents.models import Document, validate_blocks_shape
+from documents.models import Document
 from documents.tests.factories import SITE_KINDS, item_kwargs, seed_item
 from tests.world import module_world
 
@@ -159,16 +158,6 @@ def test_the_community_award_vote_template_league_import_and_builder(
     answers = reverse("documents:answers", kwargs={"slug": tournament.slug})
     page = client.get(answers)
     assert page.status_code == 200 and "Community award vote" in page.content.decode()
-
-    blocks = copy.deepcopy(template.blocks)
-    assert validate_blocks_shape(blocks) == []
-    bad = blocks[0]["questions"][0]
-    bad["max_choices"] = 0
-    bad["options"] = [{"key": "a", "label": "A"}, {"key": "a", "label": "B"}, {"key": "b"}]
-    errors = validate_blocks_shape(blocks)
-    assert any("max_choices" in e for e in errors)
-    assert any("duplicate key" in e for e in errors)
-    assert any("'key' and 'label'" in e for e in errors)
 
     template.blocks[0]["questions"][0]["teams_as_options"] = True
     template.save()

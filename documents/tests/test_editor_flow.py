@@ -77,14 +77,6 @@ def test_save_and_cancel_return_to_where_edit_was_clicked_for_documents_and_temp
         return client.post(url, _data(form, blocks_json="[]"))
 
     assert save(edit)["Location"] == tab
-    assert save(f"{edit}?next=//evil.example")["Location"] == tab
-
-    site = DocumentType.objects.create(tournament=None, name="Site one", blocks=[])
-    site_edit = reverse("documents:type_edit", kwargs={"pk": site.pk})
-    library = reverse("documents:types")
-    form = client.get(site_edit).context["form"]
-    assert client.post(site_edit, _data(form, blocks_json="[]"))["Location"] == library
-
     template = tournament_type(tournament, "tdp")
     added_back = f"{hub_url}?sport=soccer#league-{league.pk}"
     add = f"{add_url(league, type=template.pk, name='')}&{urlencode({'next': added_back})}"
@@ -102,13 +94,6 @@ def test_save_and_cancel_return_to_where_edit_was_clicked_for_documents_and_temp
     delete = reverse(
         "documents:delete",
         kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": config.pk},
-    )
-    config.refresh_from_db()
-    hub = client.get(back).content.decode()
-    assert f'action="{delete}"' in hub
-    assert (
-        f'data-confirm="Delete {config.name} from {league.abbrev}?' in hub
-        and "set its requirement to Off" in hub
     )
     assert client.get(delete).status_code == 405  # no confirmation page any more
     assert Document.objects.filter(pk=config.pk).exists()

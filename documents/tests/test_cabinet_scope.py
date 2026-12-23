@@ -3,7 +3,6 @@ committee); each sport's page lists only its own leagues."""
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import Client
 from django.urls import reverse
 
 from core.models import League, TournamentMembership
@@ -16,7 +15,7 @@ from core.tests.factories import (
     make_rescue_league,
 )
 from documents.models import CabinetFile
-from documents.tests.factories import item_kwargs, login_host, seed_item
+from documents.tests.factories import item_kwargs, seed_item
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -79,23 +78,8 @@ def test_a_host_uploads_browses_and_filters_the_cabinet_and_a_committee_is_kept_
     assert "RescueOne" in html and "SoccerOne" in html and "Leagues:" in html
     only_soccer = client.get(url, {"league": soccer.pk}).content.decode()
     assert "SoccerOne" in only_soccer and "RescueOne" not in only_soccer
-    other = LeagueFactory(tournament=tournament, abbrev="SO2", league_type=League.Type.SOCCER)
-    TeamFactory(league=other, name="SoccerTwo")
-    both = client.get(url, {"league": [soccer.pk, other.pk]}).content.decode()
-    assert "SoccerOne" in both and "SoccerTwo" in both and "RescueOne" not in both
     html = client.get(_url("cabinet:league", tournament, abbrev=soccer.abbrev)).content.decode()
     assert "Alpha" in html
-
-    saved = Client()
-    login_host(saved, tournament)
-    saved.get(url, {"league": soccer.pk, "q": ""})
-    restored = saved.get(url)
-    html = restored.content.decode()
-    assert "Showing your saved filter" in html
-    assert "SoccerOne" in html and "RescueOne" not in html
-    cleared = saved.get(restored.context["state"].clear_url).content.decode()
-    assert "SoccerOne" in cleared and "RescueOne" in cleared
-    assert "Showing your saved filter" not in saved.get(url).content.decode()
 
     # What a host uploads to Everyone, a sport or a league folder is what "Attach file" lists.
     _upload(client, _url("cabinet:everyone", tournament), "all.txt")

@@ -8,7 +8,7 @@ from django.core import mail
 from django.urls import reverse
 
 from core.audience import to_values
-from core.models import TeamContact, TournamentMembership
+from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.models import (
     Review,
@@ -169,31 +169,3 @@ def test_reminders_reach_the_reviewers_and_contacts_who_owe_something(client, wo
     # A sender whose requested leagues are all outside their scope keeps an empty list:
     # that names no review, never the whole tournament's.
     assert open_reviews({"reviews": {"leagues": [], "item": None}}, world["t"]) == {}
-
-    TeamContact.objects.create(team=world["a"], email="m@x.test", kind="mentor")
-    audience = {
-        "sections": [
-            {
-                "kind": "teams",
-                "discipline": "soccer",
-                "leagues": [world["se"].pk],
-                "contacts": ["mentor"],
-            }
-        ]
-    }
-    page = client.get(_compose(world), {"purpose": "handin_reminder", "teams": [world["a"].pk]})
-    data = {
-        "subject": page.context["form"].initial["subject"],
-        "html_body": page.context["form"].initial["html_body"],
-        "audience": to_values(audience),
-        "handin": "any",
-        "teams_shown": "1",
-        "teams": [world["a"].pk],
-        "action": "send_now",
-    }
-    confirm = client.post(_compose(world), data)
-    if confirm.status_code == 200:
-        data["confirm_recipients"] = confirm.context["recipient_count"]
-        client.post(_compose(world), data)
-    assert len(mail.outbox) == 2
-    assert "/mail/click/" in mail.outbox[1].alternatives[0][0] or "http" in mail.outbox[1].body

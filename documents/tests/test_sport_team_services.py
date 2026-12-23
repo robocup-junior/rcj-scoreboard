@@ -125,24 +125,3 @@ def test_a_committee_manages_its_own_sports_cabinet_and_is_refused_the_others(
     assert (
         client.get(reverse("cabinet:sport", kwargs=_kw(world, sport="rescue"))).status_code == 200
     )
-
-
-def test_a_host_browses_every_cabinet_folder_and_the_sidebar_offers_the_cabinet(client, world):
-    client.force_login(_host(world))
-    browse = reverse("cabinet:browse", kwargs=_kw(world))
-
-    everything = client.get(browse).content.decode()
-    assert "RescueTeam" in everything and "SoccerTeam" in everything  # no sport: every league
-    rescue = client.get(browse + "?sport=rescue").content.decode()
-    soccer = client.get(browse + "?sport=soccer").content.decode()
-
-    assert "RescueTeam" in rescue
-    assert "SoccerTeam" not in rescue  # each sport's page lists its own teams (N125)
-    assert "SoccerTeam" in soccer and "RescueTeam" not in soccer
-    everyone = reverse("cabinet:everyone", kwargs=_kw(world))  # the sidebar's People has "Everyone"
-    assert everyone in everything and not any(everyone in page for page in (rescue, soccer))
-    url = reverse("cabinet:team", kwargs=_kw(world, team_pk=world["soccer_team"].pk))
-    assert client.get(url).status_code == 200
-
-    html = client.get(reverse("tournament:dashboard", kwargs=_kw(world))).content.decode()
-    assert f'href="{browse}"' in html

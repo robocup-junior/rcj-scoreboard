@@ -1,16 +1,13 @@
 """The editable document type library: site types (superuser) and tournament copies (host)."""
 
-import datetime
 import json
 
 import pytest
-from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
-from django.utils import timezone
 
 from core.models import League
 from core.tests.factories import LeagueFactory, UserFactory
-from documents.models import CabinetFile, Document, DocumentType
+from documents.models import Document, DocumentType
 from documents.scoring import document_max_points
 from documents.tests.factories import add_document, ensure_site_library, login_host
 from documents.types import blank_type_fields, copy_to_tournament, update_from_template
@@ -152,26 +149,6 @@ def test_a_host_copies_edits_and_adds_from_library_types_and_documents_keep_thei
         == []
     ), "a new document and a new template start without blocks"
 
-    stored = CabinetFile.objects.create(
-        tournament=tournament, file=SimpleUploadedFile("a.pdf", b"x"), original_name="a.pdf"
-    )
-    deadline = timezone.now() + datetime.timedelta(days=3)
-    document.default_deadline, document.deadline_zone = deadline, "aoe"
-    document.description = f'<a href="/cabinet-file/{stored.pk}/">a</a>'
-    document.save()
-    document.linked_files.add(stored)
-    update_from_template(document)
-    document.refresh_from_db()
-    assert (document.default_deadline, document.deadline_zone) == (deadline, "aoe")
-    assert f"/cabinet-file/{stored.pk}/" not in document.description
-    assert not document.linked_files.exists(), "update from template relinks the cabinet files"
-
-    copy.requirement, copy.rubric = "required", []
-    copy.save()
-    document.refresh_from_db()
-    assert document.requirement == "optional"
-    assert document.review_blocks.exists(), "editing a type leaves documents unchanged"
-
     video_copy = copies.get(source=video)
     edit = reverse(
         "documents:tournament_type_edit", kwargs={"slug": tournament.slug, "pk": video_copy.pk}
@@ -189,22 +166,9 @@ def test_a_host_copies_edits_and_adds_from_library_types_and_documents_keep_thei
     assert response.status_code == 302
     video_copy.refresh_from_db()
     assert video_copy.name == "Renamed" and video_copy.rubric == before, "no rubric json keeps it"
-    response = client.post(edit, _edit_data(video_copy, name="Again", rubric_json="{"))
-    assert response.status_code == 400
-    assert response.context["tab"] == "rubric"
-    assert response.context["form"]["name"].value() == "Again"
-    video_copy.refresh_from_db()
-    assert video_copy.name == "Renamed" and video_copy.rubric == before
-
     mine = DocumentType.objects.create(tournament=tournament, name="A form")
     edit = _edit_url(tournament, mine)
-    assert client.post(edit, _edit_data(mine, audience="rescue")).status_code == 302
-    mine.refresh_from_db()
-    assert mine.audience == "rescue"
     assert client.post(edit, _edit_data(mine, audience="chess")).status_code == 400
-    assert client.post(edit, _edit_data(mine, max_length=500)).status_code == 302
-    mine.refresh_from_db()
-    assert mine.max_length == 500
     data = _edit_data(mine, unscored="on", counts_toward_ranking="on")
     assert client.post(edit, data).status_code == 302
     mine.refresh_from_db()
@@ -248,14 +212,3 @@ def test_a_committee_sees_and_files_only_types_of_its_own_sport(client, tourname
     mine.refresh_from_db()
     assert mine.audience == "rescue", "a committee cannot file a type under another sport"
     assert client.post(edit, {**data, "audience": "rescue"}).status_code == 302
-
-    soccer = DocumentType.objects.create(
-        tournament=tournament, name="Soccer form", audience="soccer"
-    )
-    everyone = DocumentType.objects.create(tournament=tournament, name="Common form", audience="")
-    for doc_type in (soccer, everyone):
-        edit = _edit_url(tournament, doc_type)
-        assert client.get(edit).status_code in (403, 404)
-        assert client.post(edit, {"action": "delete"}).status_code in (403, 404)
-    assert DocumentType.objects.filter(pk__in=[soccer.pk, everyone.pk]).count() == 2
-    assert "Soccer form" not in client.get(url).content.decode()

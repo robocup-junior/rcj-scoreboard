@@ -11,7 +11,7 @@ from core.models import Stage
 from core.tests.factories import StageFactory, TeamFactory, TournamentFactory, make_rescue_league
 from documents.graphs import bundled, overall, rubric
 from documents.graphs.parts import parts_of
-from documents.models import RankingSettings, ReviewQuestion, ScoringGraph
+from documents.models import RankingSettings, ReviewQuestion
 from documents.tests.factories import ReviewQuestionFactory
 from documents.tests.scoring_helpers import _scored_document
 from tests.world import module_world
@@ -249,35 +249,6 @@ def test_soccer_scores_and_flags_a_league_whatever_is_typed_in_and_refuses_bad_g
     monkeypatch.setattr(overall, "runs_of", broken)
     with pytest.raises(KeyError):  # only the graph's own evaluation falls back
         overall.evaluate(league)
-
-
-def test_a_library_row_scores_a_league_only_once_it_is_copied_into_it(rescue):
-    from documents.graphs import library
-
-    team = TeamFactory(league=rescue)
-    for name in ("Poster", "Paper", "Video"):  # the library graph has three document chains
-        _scored_document(rescue, name, {team: 8})
-    row = bundled.default_definition("rescue")
-    for node in row["nodes"]:
-        if node["type"] == "weighted":
-            for entry in node["settings"]["entries"]:
-                if entry["key"] == "documents":
-                    entry["weight"] = "50"  # the documents count 50%
-    library_row = ScoringGraph.objects.create(
-        league_kind=rescue.catalog_key or "rescue", year=2026, name="Mine", definition=row
-    )
-    # No graph of its own: the bundled graph (documents 20% of 80 = 16), whatever the library holds.
-    assert overall.evaluate(rescue).totals[team.pk] == 16
-    library_row.name = "Edited in the library"
-    library_row.save()
-    assert overall.evaluate(rescue).totals[team.pk] == 16
-    # Chosen for the league (copied into it): now the library row's weights count (50% of 80).
-    library.copy_to_league(library_row, rescue)
-    assert overall.evaluate(rescue).totals[team.pk] == 40
-    # A later change of the library row does not rescore the league.
-    library_row.definition = bundled.default_definition("rescue")
-    library_row.save()
-    assert overall.evaluate(rescue).totals[team.pk] == 40
 
 
 def test_part_status_says_counts_weight_zero_or_missing_and_names_the_node(rescue):

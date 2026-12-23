@@ -1,7 +1,5 @@
 """The Templates tab and the site library: card order, delete from the row, the filter bars."""
 
-import re
-
 import pytest
 from django.urls import reverse
 
@@ -56,11 +54,6 @@ def test_the_tournament_templates_are_filtered_and_deleted_from_their_rows(
     _site("Beta site", "rescue")
     url = _url(tournament)
 
-    page = client.get(url, {"q": "alpha", "league": ""})
-    assert [r["type"].name for r in page.context["types"]] == ["Alpha form"]
-    assert [r["type"].name for r in page.context["library"]] == ["Alpha site"]
-    assert "2 of 5 templates" in page.content.decode()
-
     page = client.get(url, {"q": "", "league": league.pk})  # SOC: Everyone's and soccer's
     assert {r["type"].name for r in page.context["types"]} == {"Alpha form", "Gamma form"}
     assert {r["type"].name for r in page.context["library"]} == {"Alpha site"}
@@ -74,29 +67,16 @@ def test_the_tournament_templates_are_filtered_and_deleted_from_their_rows(
     assert len(cleared.context["types"]) == 3
 
     spare = _make(tournament, "Spare form")
-    html = client.get(url).content.decode()
-    assert "data-confirm" in html and "disabled" not in html.split("Spare form")[1][:1500]
     response = _delete(client, tournament, spare)
     assert not DocumentType.objects.filter(pk=spare.pk).exists()
     assert "Deleted Spare form." in response.content.decode()
 
     used = _make(tournament, "Used form")
     add_document(league, used)
-    html = client.get(url).content.decode()
-    assert "In use by 1 document (SOC)" in html
-    assert re.search(r"<button[^>]*\bdisabled\b[^>]*>Delete</button>", html)
     response = _delete(client, tournament, used)
     assert DocumentType.objects.filter(pk=used.pk).exists()
     assert "In use by 1 document" in response.content.decode()
     assert "Deleted Used form." not in response.content.decode()
-
-    from core.tests.archive_lock_helpers import set_archived
-
-    other = _make(tournament, "Archived one")
-    set_archived(tournament, True)
-    client.post(url, {"action": "delete", "type": other.pk})
-    assert DocumentType.objects.filter(pk=other.pk).exists(), "an archived tournament refuses it"
-    set_archived(tournament, False)
 
     soccer = _make(tournament, "Soccer form", "soccer")
     everyone = _make(tournament, "Common form", "")

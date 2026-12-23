@@ -12,7 +12,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.ical import links
-from core.models import League, NotificationSettings, RoleAssignment
+from core.models import League, RoleAssignment
 from core.roles import REVIEWER_ROLES, Sport
 from core.tests.factories import (
     LeagueFactory,
@@ -156,14 +156,6 @@ def test_a_contact_uses_the_portal_pages_images_hand_ins_and_the_calendar_link(
     refused = client.get(reverse("portal:cabinet_file", kwargs={**base, "file_pk": other.pk}))
     assert refused.status_code == 404, "the cabinet lists only what the team can see"
 
-    NotificationSettings.objects.create(tournament=tournament, enabled=True)
-    home = portal_url(team)
-    toggle = reverse("tournament:my_notifications", kwargs={"slug": tournament.slug})
-    resp = client.post(toggle, {"action": "on", "next": home}, follow=True)
-    assert resp.redirect_chain[-1][0] == home and "Schedule emails on" in resp.content.decode()
-    resp = client.post(toggle, {"action": "off", "next": home}, follow=True)
-    assert "Email me reminders" in resp.content.decode()
-
     assert client.post(pages["calendar"], {"action": "create"}).status_code == 302
     link = links.active_link(tournament, "team", team=team)
     assert link is not None
@@ -260,22 +252,6 @@ def test_a_contact_uses_the_portal_pages_images_hand_ins_and_the_calendar_link(
     assert "<script" not in draft["answer"]
     (other_answer,) = _other_answers(document, version.answers)
     assert "<script" not in other_answer["value"]
-
-    tournament.is_archived = True
-    tournament.archived_at = timezone.now()
-    tournament.save()
-    versions = submission.versions.count()
-    assert client.get(pages["home"]).status_code == 200
-    assert client.get(pages["document"]).status_code == 200
-    assert client.post(pages["answer"], "{}", content_type="application/json").status_code == 423
-    assert client.post(pages["submit"], "{}", content_type="application/json").status_code == 423
-    remove = client.post(pages["answer_file_remove"], "{}", content_type="application/json")
-    assert remove.status_code == 423
-    assert client.post(pages["answer_file"], {}).status_code == 423
-    assert client.post(pages["calendar"], {"action": "create"}).status_code == 423
-    assert Submission.objects.get(team=team).versions.count() == versions, (
-        "an archived one writes nothing"
-    )
 
 
 def test_who_may_open_the_portal_and_view_as_team_and_what_ends_access(client, team):

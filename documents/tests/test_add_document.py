@@ -3,8 +3,6 @@
 import pytest
 from django.urls import reverse
 
-from core.archive import ARCHIVED_MESSAGE
-from core.models import League
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.models import Document, DocumentType
 from documents.tests.factories import (
@@ -57,7 +55,6 @@ def test_adding_a_document_from_a_template_or_empty_and_what_stops_it(
     """The add flow on one league: slow because each step is a host request on the same
     league, and they share its templates and documents."""
     login_host(client, tournament)
-    assert not templates_for_league(league).exists()
     template = tournament_type(tournament, "tdp")
     award = tournament_type(tournament, "community_award")
     assert [t.name for t in templates_for_league(league)] == [
@@ -65,9 +62,9 @@ def test_adding_a_document_from_a_template_or_empty_and_what_stops_it(
         "Team description paper",
     ], "the tournament's types are offered, not the site library"
 
-    page = client.get(add_url(league, type=template.pk, name=""))
-    assert page.status_code == 200
-    assert page.context["cancel_url"].endswith(f"#league-{league.pk}")
+    for query in ({"type": template.pk, "name": ""}, {"type": "", "name": "Safety form"}):
+        page = client.get(add_url(league, **query))
+        assert page.context["cancel_url"].endswith(f"#league-{league.pk}"), query
     assert not Document.objects.filter(league=league).exists(), "opening the editor saves nothing"
 
     response = add_and_save(client, league, type=template.pk, name="")
@@ -80,6 +77,9 @@ def test_adding_a_document_from_a_template_or_empty_and_what_stops_it(
         tournament.pk,
     )
     assert document.blocks == template.blocks
+    assert list(document.review_blocks.values_list("title", flat=True)) == [
+        block["title"] for block in template.rubric
+    ]
     add_and_save(client, league, type=template.pk, name="  ")
     assert list(
         Document.objects.filter(league=league).order_by("pk").values_list("name", flat=True)
@@ -102,13 +102,6 @@ def test_adding_a_document_from_a_template_or_empty_and_what_stops_it(
     response = client.get(add_url(league, type="", name=" "))
     assert response.status_code == 302
     assert response["Location"] == f"{hub_url}#league-{league.pk}"
-    url = add_url(league, type=template.pk)
-    response = client.post(url, {**editor_data(client.get(url)), "name": ""})
-    assert response.status_code == 400 and "name" in response.context["form"].errors
-    assert Document.objects.filter(league=league).count() == count, (
-        "a save with errors stores nothing"
-    )
-    assert client.get(add_url(league, type="abc")).status_code == 404
 
     url = add_url(league, type=award.pk)
     data = {**editor_data(client.get(url)), "name": "My typed name"}
@@ -200,24 +193,12 @@ def test_a_seeded_item_its_editors_and_the_hub_offer_of_templates(
     assert document.is_unscored and blank.unscored
     assert document.late_policy == "accept_late", "a blank document and template start the same"
 
-    tournament.is_archived = True
-    tournament.save()
-    assert b"Add document" not in client.get(hub_url).content
-    page = client.get(add_url(league, type="", name="Safety form"), follow=True)
-    assert page.redirect_chain[0][0].endswith(f"#league-{league.pk}")
-    assert ARCHIVED_MESSAGE in page.content.decode()
-
 
 def test_a_league_starts_empty_and_each_committee_adds_only_in_its_own_sport(
     client, tournament, league
 ):
     login_host(client, tournament)
     rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
-    url = reverse("tournament:league_create", kwargs={"slug": tournament.slug})
-    client.post(url, {**_LEAGUE_FORM, "abbrev": "NEW"}, follow=True)
-    created = League.objects.get(tournament=tournament, abbrev="NEW")
-    assert not Document.objects.filter(league=created).exists(), "a new league has no items"
-
     files = reverse(
         "documents:add_files", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}
     )

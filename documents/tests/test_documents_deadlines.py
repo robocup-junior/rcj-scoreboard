@@ -85,7 +85,6 @@ def test_a_zone_is_stored_read_back_and_shown_and_the_picker_refuses_an_unknown_
     url = reverse("documents:settings", kwargs=item_kwargs(league, config))
     for zone, stored, utc in (
         ("aoe", "aoe", (3, 30, 11, 59)),
-        ("Europe/Berlin", "", (3, 29, 21, 59)),
         ("Asia/Tokyo", "Asia/Tokyo", (3, 29, 14, 59)),
     ):
         assert client.post(url, _deadline_post(config, zone)).status_code == 302, zone

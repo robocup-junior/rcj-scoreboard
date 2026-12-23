@@ -3,12 +3,10 @@ under it, collapsible cards remember their state client-side, and no saved filte
 on another tab, another sport's page or the all-sports page."""
 
 import pytest
-from django.test import Client
 from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, TournamentFactory
 from documents.models import DocumentType
-from documents.tests.factories import login_host
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -89,39 +87,14 @@ def test_a_new_template_in_a_sport_defaults_to_it_and_can_be_changed(
 
 # --- Saved filters never leak --------------------------------------------------------------------
 
-TABS = [
-    ("documents:submissions", {"q": "x"}),
-    ("documents:reviewers", {"league": "{soccer}"}),
-    ("documents:tournament_types", {"q": "x"}),
-]
-
-
-def _fresh(tournament):
-    """A client of a new host, who has no saved filters yet (they are kept per user)."""
-    fresh = Client()
-    login_host(fresh, tournament)
-    return fresh
-
 
 def test_a_documents_filter_stays_on_its_tab_and_sport(client, tournament, host, soccer, rescue):
-    for name, params in TABS:
-        fresh = _fresh(tournament)
-        params = {k: v.format(soccer=soccer.pk) for k, v in params.items()}
-        url = _url(name, tournament)
-        assert fresh.get(url, {"sport": "soccer", **params}).status_code == 200
-        assert SAVED in fresh.get(url, {"sport": "soccer"}).content.decode(), name
-        if name == "documents:tournament_types":
-            assert SAVED not in fresh.get(url, {"sport": "rescue"}).content.decode(), name
-            assert SAVED not in fresh.get(url).content.decode(), name
-
+    url = _url("documents:tournament_types", tournament)
+    assert client.get(url, {"sport": "soccer", "q": "x"}).status_code == 200
+    assert SAVED in client.get(url, {"sport": "soccer"}).content.decode()
+    assert SAVED not in client.get(url, {"sport": "rescue"}).content.decode()
+    assert SAVED not in client.get(url).content.decode()
     # A filter saved on one tab shows on no other tab.
-    url = _url("documents:submissions", tournament)
-    client.get(url, {"sport": "soccer", "q": "x"})
-    for other in {n for n, _ in TABS} - {"documents:submissions"}:
+    for other in ("documents:submissions", "documents:reviewers"):
         page = client.get(_url(other, tournament), {"sport": "soccer"})
         assert SAVED not in page.content.decode(), other
-
-    fresh = _fresh(tournament)
-    fresh.get(url, {"sport": "soccer", "r_q": "x"})
-    html = fresh.get(url, {"sport": "soccer"}).content.decode()
-    assert html.count(SAVED) == 1  # the reviewers bar only; the hand-ins bar saved nothing

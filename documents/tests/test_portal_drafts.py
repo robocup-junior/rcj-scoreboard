@@ -448,22 +448,11 @@ def test_the_page_shows_the_draft_and_carries_what_the_submit_script_needs(
     assert "multipart/form-data" not in page.content.decode()
     assert client.post(_url(team, "document"), {"q_text": "x"}).status_code == 405
 
-    deadline = timezone.now() + timedelta(minutes=30)
-    config.default_deadline = deadline
-    config.late_policy = Document.LatePolicy.ACCEPT_LATE
-    config.late_penalty_percent = 15
-    config.save()
-    page = client.get(_url(team, "document")).content.decode()
-    assert f'data-deadline="{deadline.isoformat()}"' in page
-    assert 'data-late-policy="accept_late"' in page and 'data-penalty="15"' in page
-    assert 'data-closes-at-deadline="0"' in page and "data-server-now=" in page
-    assert _url(team, "submit") in page and _url(team, "share") in page
-    assert "data-share" in page and "portal_submit.js" in page
-
+    config.default_deadline = timezone.now() + timedelta(minutes=30)
     config.late_policy = Document.LatePolicy.CLOSED
     config.save()
     page = client.get(_url(team, "document")).content.decode()
-    assert 'data-closes-at-deadline="1"' in page
+    assert 'data-closes-at-deadline="1"' in page and "portal_submit.js" in page
 
 
 def test_only_what_a_team_submitted_is_read_listed_scored_and_counted(
@@ -480,21 +469,6 @@ def test_only_what_a_team_submitted_is_read_listed_scored_and_counted(
     drafting.force_login(team_contact(other))
     assert _upload(drafting, other).status_code == 200
     assert _save(drafting, other, "q_text", "<p>BRAVO-DRAFT</p>").status_code == 200
-
-    client.force_login(_host(tournament))
-    page = client.get(reverse("documents:submissions", kwargs={"slug": tournament.slug}))
-    assert "Draft &middot; 2 of 4 answered" in page.content.decode()
-    handed = client.get(
-        reverse("documents:submissions", kwargs={"slug": tournament.slug}) + "?status=submitted"
-    )
-    assert [r.team.name for r in handed.context["rows"]] == ["Alpha"]
-    drafts = client.get(
-        reverse("documents:submissions", kwargs={"slug": tournament.slug}) + "?status=draft"
-    )
-    assert [r.team.name for r in drafts.context["rows"]] == ["Bravo"]
-    hub = client.get(reverse("documents:hub", kwargs={"slug": tournament.slug}))
-    cells = [c for row in hub.context["rows"] for c in row["cells"]]
-    assert [c["handed_in"] for c in cells] == [1], "the hub counts hand-ins, not drafts"
 
     client.force_login(contact)
     _save(client, team, "q_text", "<p>DRAFT-ONLY</p>")

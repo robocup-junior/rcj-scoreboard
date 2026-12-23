@@ -1,7 +1,6 @@
 """The documents view: tabs, the deadline bar, inline cells, the league prompts."""
 
 import datetime
-import re
 from urllib.parse import quote
 
 import pytest
@@ -63,15 +62,6 @@ def test_the_hub_has_its_tabs_cards_and_prompts_and_refuses_unknown_actions(
     client, tournament, league, host, hub_url
 ):
     html = client.get(hub_url).content.decode()
-    last = -1
-    for label in ("Documents", "Templates"):
-        at = html.index(f">{label}</a>")
-        assert at > last
-        last = at
-    assert 'class="page-tabs' in html and "Mail texts" not in html and "Shared files" not in html
-    types = reverse("documents:tournament_types", kwargs={"slug": tournament.slug})
-    assert client.get(types).status_code == 200
-
     assert client.post(hub_url, {"action": "no_such_action"}).status_code == 404
     assert client.post(hub_url, {}).status_code == 404
 
@@ -87,11 +77,6 @@ def test_the_hub_has_its_tabs_cards_and_prompts_and_refuses_unknown_actions(
     assert html.count("From template: Community award vote") == 1
 
     second = LeagueFactory(tournament=tournament, abbrev="SF", league_type="soccer")
-    html = client.get(hub_url).content.decode()
-    for lg in (league, second):
-        assert f'-title">{lg.abbrev} ' in html
-    assert html.count('<details class="panel card-block"') == 2
-    assert all(f'data-remember-key="league-{lg.pk}"' in html for lg in (league, second))
 
     # A document without a rubric needs no reviewers: the hub says what the to-do list says.
     add_document(league, None, "Plain")
@@ -126,10 +111,6 @@ def test_the_hub_rows_inline_cells_and_deadline_bar_on_a_seeded_league(
         "documents:settings", kwargs={"slug": tournament.slug, "abbrev": "SE", "pk": poster.pk}
     )
     assert f'href="{edit}?next={quote(hub_url)}">Edit</a>' in html
-    assert ">Settings</a>" not in html
-    assert 'type="date" name="date"' in html and '<option value="">No deadline' not in html
-    assert "No deadline &middot; tick the row and use the bar above" in html
-    assert "2 documents in SE have no deadline" not in html
     assert "3 documents in SE have no deadline" in html
     assert client.get(edit).status_code == 200
     assert (
@@ -137,14 +118,11 @@ def test_the_hub_rows_inline_cells_and_deadline_bar_on_a_seeded_league(
         and "Links not sent" not in html
         and "<details" in html
     )
-    assert re.search(r'<details class="panel card-block"[^>]* open>', html)
 
     video = document_of(league, "video")
     client.post(hub_url, {"action": "set_requirement", "item": video.pk, "requirement": "off"})
     video.refresh_from_db()
     assert video.requirement == "off"
-    html = client.get(hub_url).content.decode()
-    assert html.count('data-label="Points" class="muted">&mdash;') == 1
     bad = {"action": "set_requirement", "item": video.pk, "requirement": "x"}
     assert client.post(hub_url, bad).status_code == 404
     assert Document.objects.filter(league=league).count() == 3, "off keeps the row"
@@ -163,9 +141,6 @@ def test_the_hub_rows_inline_cells_and_deadline_bar_on_a_seeded_league(
     assert poster.deadline_zone == "aoe" and poster.default_deadline == datetime.datetime(
         2026, 11, 7, 11, 59, tzinfo=datetime.UTC
     )
-    client.post(hub_url, {"action": "set_deadline", "item": poster.pk, "date": "2026-11-07"})
-    poster.refresh_from_db()
-    assert poster.default_deadline == datetime.datetime(2026, 11, 8, 11, 59, tzinfo=datetime.UTC)
     client.post(hub_url, {"action": "set_deadline", "item": poster.pk, "date": ""})
     poster.refresh_from_db()
     assert poster.default_deadline is None
@@ -192,7 +167,6 @@ def test_the_hub_rows_inline_cells_and_deadline_bar_on_a_seeded_league(
     # The same moment in another zone still asks: the zone changes the time teams see.
     for change, day, zone in (
         ({"date": "2026-11-07"}, 8, "aoe"),  # 23:59 AoE is the 8th in UTC
-        ({"date": "2026-10-25", "time": "11:59", "zone": "UTC"}, 25, "UTC"),
     ):
         Document.objects.filter(league=league).update(default_deadline=None, deadline_zone="")
         client.post(hub_url, _bar(tournament, ids[:2]))

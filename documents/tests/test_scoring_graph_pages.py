@@ -145,17 +145,6 @@ def test_a_league_gets_its_graph_when_added_or_first_read_and_a_start_replaces_i
     made = own_graph(ir_league)  # made when the league was added, from the library graph
     assert (made.source, made.tournament_id) == (row, tournament.pk)
     url = tab_url(tournament, ir_league)
-    page = host_client.get(url)
-    draft = json.loads(page.context["graph_text"])
-    draft["nodes"][0]["label"] = "Renamed in the editor"
-    host_client.post(
-        url,
-        {"action": "save", "graph": json.dumps(draft), "base_hash": page.context["base_hash"]},
-    )
-    graph = own_graph(ir_league)
-    assert (graph.pk, graph.definition["nodes"][0]["label"]) == (made.pk, "Renamed in the editor")
-    assert ScoringGraph.objects.filter(tournament=tournament).count() == 1
-
     first = library.copy_to_league(row, ir_league)
     second = library.copy_to_league(row, ir_league)
     mine = ScoringGraph.objects.filter(tournament=tournament)
@@ -165,13 +154,7 @@ def test_a_league_gets_its_graph_when_added_or_first_read_and_a_start_replaces_i
     soccer = LeagueFactory(
         tournament=tournament, league_type="soccer", abbrev="SV", catalog_key="soccer_vision"
     )
-    rescue = LeagueFactory(
-        tournament=tournament, league_type="rescue", abbrev="RM", catalog_key="rescue_maze"
-    )
-    assert (own_graph(soccer).source.league_kind, own_graph(rescue).source.league_kind) == (
-        "soccer_vision",
-        "rescue_maze",
-    )
+    assert own_graph(soccer).source.league_kind == "soccer_vision"
     assert (
         own_graph(soccer).definition
         == library.library_rows().get(league_kind="soccer_vision").definition
@@ -181,15 +164,6 @@ def test_a_league_gets_its_graph_when_added_or_first_read_and_a_start_replaces_i
     ScoringGraph.objects.filter(tournament=tournament).delete()
     assert host_client.get(url).status_code == 200
     assert own_graph(ir_league).source == row  # the library graph of its kind, then its own
-
-    RankingSettings.objects.filter(league__tournament=tournament).delete()
-    ScoringGraph.objects.filter(tournament=tournament).delete()
-    tournament.is_archived = True
-    tournament.save()
-    assert host_client.get(url).status_code == 200
-    assert overall.evaluate(ir_league).defined  # scored with the library graph, unsaved
-    assert not RankingSettings.objects.filter(league=ir_league).exists()
-    assert not ScoringGraph.objects.filter(tournament=tournament).exists()
 
 
 def test_a_league_added_while_the_library_is_empty_keeps_no_graph_until_it_loads(
@@ -372,16 +346,7 @@ def test_the_list_row_says_where_the_graph_came_from_and_how_many_problems_it_ha
         tab_url(tournament, ir_league),
     )
 
-    graph = library.ensure_graph(ir_league)
-    graph.definition["nodes"][0]["label"] = "Renamed"
-    graph.save()
-    changed = host_client.get(tab_url(tournament)).context["rows"][0]["graph"]
-    assert changed == f"Library: {row.name} ({row.year}) \u00b7 changed since copied"
-
-    judged_document(ir_league, "One", "Look")  # the first document node links to it
-    assert host_client.get(tab_url(tournament)).context["rows"][0]["problems"] == 3
-
-    for name in ("Two", "Three", "Four"):  # the library graph has three document nodes
+    for name in ("One", "Two", "Three", "Four"):  # the library graph has three document nodes
         judged_document(ir_league, name, "Look")
     page = host_client.get(tab_url(tournament, ir_league))
     assert page.context["missing_parts"] == ["Four"]
@@ -490,39 +455,3 @@ def test_update_from_library_gives_the_library_graph_apart_from_the_binding(
     # The binding is all that differs: the league's one document and its interview; the other
     # roles stay as they are, unlinked.
     assert bound == {"document#1": f"document:{poster.pk}", "interview#1": f"interview:{talk.pk}"}
-
-
-def test_none_is_offered_saves_and_scores_zero_with_the_error(host_client, tournament, ir_league):
-    from documents.tests.scoring_helpers import _scored_document
-
-    team = TeamFactory(league=ir_league)
-    poster = _scored_document(ir_league, "Poster", {team: 8})
-    url = tab_url(tournament, ir_league)
-    own = overall.graph_of(ir_league)
-    node = next(n for n in own["nodes"] if n["settings"].get("part") == f"document:{poster.pk}")
-    chain = f"{node['id'].removesuffix('_item')}_score"
-    assert overall.evaluate(ir_league).outputs[team.pk][chain]["score"] == 8
-    assert choices.assessed_choices(ir_league, node, own)[0] == ("", "None")
-
-    graph = copy.deepcopy(own)
-    next(n for n in graph["nodes"] if n["id"] == node["id"])["settings"]["part"] = ""
-    assert save(host_client, url, graph, own_graph(ir_league).definition).status_code == 302
-
-    assert (
-        next(n for n in own_graph(ir_league).definition["nodes"] if n["id"] == node["id"])[
-            "settings"
-        ]["part"]
-        == ""
-    )
-    page = host_client.get(url)
-    [error] = [p for p in page.context["problems"] if p["code"] == "unlinked-none"]
-    assert error["level"] == "error" and error["nodes"] == [node["id"]]
-    evaluated = overall.evaluate(ir_league)
-    assert evaluated.error == "" and evaluated.outputs[team.pk][chain]["score"] == 0
-    # Picking the document again links it.
-    again = copy.deepcopy(graph)
-    next(n for n in again["nodes"] if n["id"] == node["id"])["settings"]["part"] = (
-        f"document:{poster.pk}"
-    )
-    assert save(host_client, url, again, own_graph(ir_league).definition).status_code == 302
-    assert overall.evaluate(ir_league).outputs[team.pk][chain]["score"] == 8

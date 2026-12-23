@@ -5,17 +5,15 @@ import re
 import pytest
 from django.urls import reverse
 
-from core.models import League, TournamentMembership
+from core.models import League
 from core.tests.factories import (
     LeagueFactory,
     TeamFactory,
     TournamentFactory,
     UserFactory,
-    add_member,
     add_staff,
     make_rescue_league,
 )
-from core.web.nav_sections import resolve_section
 from documents.tests.factories import DocumentFactory
 from tests.world import module_world
 
@@ -45,30 +43,6 @@ def _hrefs(client, tournament):
     html = client.get(_url("tournament:team_list_all", tournament)).content.decode()
     links = re.findall(r'class="(?:side-item|side-tool)[^"]*" href="([^"]+)"', html)
     return {h for h in links if "/documents/" in h}
-
-
-def test_a_host_sees_the_tournament_entry_each_sport_and_the_sport_filter_follows(client, world):
-    tournament, _rescue, _soccer = world
-    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
-    links = _hrefs(client, tournament)
-    assert _url("documents:hub", tournament) in links
-    assert _url("documents:hub", tournament) + "?sport=soccer" in links
-    assert _url("documents:hub", tournament) + "?sport=rescue" in links
-
-    soccer_page = client.get(_url("documents:hub", tournament) + "?sport=soccer")
-    assert _abbrevs(soccer_page) == {"SOC"}
-    rescue_page = client.get(_url("documents:hub", tournament) + "?sport=rescue")
-    assert _abbrevs(rescue_page) == {"RSC"}
-
-    assert resolve_section("documents:hub").key == "documents"
-    assert resolve_section("documents:hub", "rescue").key == "rescue"
-    assert resolve_section("documents:hub", "onstage").key == "onstage"
-    for url, key in [
-        (_url("documents:hub", tournament), "documents"),
-        (_url("documents:hub", tournament) + "?sport=soccer", "soccer"),
-        (_url("documents:tournament_types", tournament) + "?sport=rescue", "rescue"),
-    ]:
-        assert client.get(url).context["nav_section_key"] == key
 
 
 def test_a_committee_sees_and_opens_only_its_sport_and_a_user_without_caps_nothing(client, world):

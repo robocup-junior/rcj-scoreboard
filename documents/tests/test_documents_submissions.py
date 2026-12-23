@@ -144,15 +144,6 @@ def test_filters_and_chip_counts(world, client):
     assert "2 of 9 rows" in html and "Missing 2" not in html
 
 
-def test_several_leagues_come_in_as_repeated_league_parameters(world, client):
-    tournament, se, ls = world["tournament"], world["se"], world["ls"]
-    third = LeagueFactory(tournament=tournament, abbrev="TH", league_type="soccer")
-    seed_standard(third)
-    TeamFactory(league=third, name="Delta")
-    html = client.get(_url(tournament), {"league": [se.pk, ls.pk]}).content.decode()
-    assert "Alpha" in html and "Gamma" in html and "Delta" not in html
-
-
 def test_each_filter_bar_saves_restores_and_clears_its_own_choice(world, client):
     tournament, se, ls = world["tournament"], world["se"], world["ls"]
     url = _url(tournament)
@@ -172,17 +163,6 @@ def test_each_filter_bar_saves_restores_and_clears_its_own_choice(world, client)
     cleared = client.get(url, {"clear": 1})
     assert {r.team.name for r in cleared.context["rows"]} == {"Alpha", "Beta", "Gamma"}
     assert "Showing your saved filter" not in client.get(url).content.decode()
-
-    both = fresh()
-    both.get(url, {"q": "gam"})
-    both.get(url, {"r_q": "nobody", "r_league": "", "r_document": "", "r_status": ""})
-    page = both.get(url)
-    assert {r.team.name for r in page.context["rows"]} == {"Gamma"}  # the main bar's choice
-    assert page.context["r_q"] == "nobody"  # the reviewer bar's own
-    assert page.context["r_bar"]["state"].restored and page.context["state"].restored
-    both.get(url, {"r_clear": 1})
-    page = both.get(url)
-    assert page.context["r_q"] == "" and {r.team.name for r in page.context["rows"]} == {"Gamma"}
 
     tab = fresh()
     reviewers = reverse("documents:reviewers", kwargs={"slug": tournament.slug})

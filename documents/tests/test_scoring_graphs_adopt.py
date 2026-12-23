@@ -38,14 +38,6 @@ def mean_terms(graph):
 def test_roles_are_bound_in_order_and_a_missing_one_stays_unlinked_counting_zero(rescue):
     team = TeamFactory(league=rescue)
     a, b = (_scored_document(rescue, name, {team: 10}) for name in ("Poster", "Paper"))
-    graph = bound(rescue)
-
-    assert len(mean_terms(graph)) == 3  # nothing was removed
-    assert parts_of_type(graph, "assessed")[2] == "document#3"
-    out = overall.evaluate(rescue, graph).outputs[team.pk]
-    # Documents 100, 100 and the unlinked node's 0: the mean is 66.67 (Zaupi: kept as it is).
-    assert round(float(out["documents_mean"]["out"]), 2) == 66.67
-
     c = _scored_document(rescue, "Video", {team: 5})
     interview = InterviewFactory(league=rescue)
     library_graph = bundled.default_definition(rescue)

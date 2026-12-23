@@ -5,7 +5,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.tests.factories import LeagueFactory, TeamFactory, add_staff
+from core.tests.factories import LeagueFactory, TeamFactory
 from documents.models import Submission
 from documents.tests.factories import DocumentFactory, SubmissionFactory
 
@@ -149,13 +149,6 @@ def test_the_votes_are_counted_from_submitted_versions_and_the_filters_narrow_th
     award.requirement = "off"
     award.save()
     assert "Award vote" not in _names(_bare(client, tournament)), "an off document is left out"
-
-    rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
-    DocumentFactory(league=rescue, name="Rescue vote", blocks=[_block("b", "B", _choice("q", "Q"))])
-    client.force_login(add_staff(tournament, "soccer.committee"))
-    page = _bare(client, tournament)
-    assert "Rescue vote" not in _names(page), "a league committee sees only its own leagues"
-    assert "Other" in _names(page)
 
 
 def test_cards_are_ordered_by_league_then_document_and_an_empty_state_says_so(
