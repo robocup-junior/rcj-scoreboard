@@ -22,8 +22,9 @@ from soccer.tests.factories import (
     RefereeFactory,
     RefereeTeamConflictFactory,
 )
+from tests.facets import cases, facet
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 # A referee's notes are its person's now; the person masks them in the log.
 FREE_TEXT = [(RefereeTeamConflictFactory, "reason"), (PersonFactory, "notes")]
@@ -38,7 +39,7 @@ def _entries(obj, pk=None):
     )
 
 
-def test_referee_models_are_audited():
+def facet_referee_models_are_audited():
     registered = auditlog.get_models()
     for model in (
         Referee,
@@ -50,7 +51,7 @@ def test_referee_models_are_audited():
         assert model in registered
 
 
-def test_match_referee_create_update_and_delete_are_audited():
+def facet_match_referee_create_update_and_delete_are_audited():
     assignment = MatchRefereeFactory()
     tournament_id = assignment.match.stage.league.tournament_id
     assignment.role = MatchReferee.Role.ASSISTANT
@@ -71,8 +72,7 @@ def test_match_referee_create_update_and_delete_are_audited():
     assert {entry.additional_data["tournament_id"] for entry in entries} == {tournament_id}
 
 
-@pytest.mark.parametrize(("factory", "field"), FREE_TEXT)
-def test_host_only_free_text_is_redacted_in_the_log(factory, field):
+def facet_host_only_free_text_is_redacted_in_the_log(factory, field):
     obj = factory(**{field: SECRET})
     setattr(obj, field, "Coached this team last season")
     obj.save()
@@ -97,8 +97,7 @@ def test_host_only_free_text_is_redacted_in_the_log(factory, field):
         assert "goalkeeper" not in entry.object_repr
 
 
-@pytest.mark.parametrize(("factory", "field"), FREE_TEXT)
-def test_redaction_keeps_blank_values_visible(factory, field):
+def facet_redaction_keeps_blank_values_visible(factory, field):
     obj = factory(**{field: ""})
     setattr(obj, field, SECRET)
     obj.save()
@@ -119,7 +118,7 @@ def _activity(client, tournament):
     return page.content.decode(), rows
 
 
-def test_activity_page_and_csv_show_redacted_text(host_client, tournament):
+def facet_activity_page_and_csv_show_redacted_text(host_client, tournament):
     LogEntry.objects.all().delete()
     referee = RefereeFactory(tournament=tournament, person__notes=SECRET)
     referee.person.notes = "Coached this team last season"
@@ -138,7 +137,7 @@ def test_activity_page_and_csv_show_redacted_text(host_client, tournament):
     assert sum("[redacted]" in change for change in changes) == 4
 
 
-def test_referee_import_entries_redact_conflict_reasons(host_client, tournament, league):
+def facet_referee_import_entries_redact_conflict_reasons(host_client, tournament, league):
     team = TeamFactory(league=league, name="Robonauts")
     referee = RefereeFactory(
         tournament=tournament,
@@ -169,3 +168,26 @@ def test_referee_import_entries_redact_conflict_reasons(host_client, tournament,
     html, rows = _activity(host_client, tournament)
     assert "goalkeeper" not in html
     assert "goalkeeper" not in str(rows)
+
+
+@pytest.mark.django_db
+def test_scenarios(request):
+    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
+    with facet(request) as get:  # referee_models_are_audited
+        facet_referee_models_are_audited()
+    with facet(request) as get:  # match_referee_create_update_and_delete_are_audited
+        facet_match_referee_create_update_and_delete_are_audited()
+    for p0 in cases(("factory", "field"), FREE_TEXT):
+        with facet(request) as get:  # host_only_free_text_is_redacted_in_the_log
+            facet_host_only_free_text_is_redacted_in_the_log(**p0)
+    for p0 in cases(("factory", "field"), FREE_TEXT):
+        with facet(request) as get:  # redaction_keeps_blank_values_visible
+            facet_redaction_keeps_blank_values_visible(**p0)
+    with facet(request) as get:  # activity_page_and_csv_show_redacted_text
+        facet_activity_page_and_csv_show_redacted_text(
+            host_client=get("host_client"), tournament=get("tournament")
+        )
+    with facet(request) as get:  # referee_import_entries_redact_conflict_reasons
+        facet_referee_import_entries_redact_conflict_reasons(
+            host_client=get("host_client"), tournament=get("tournament"), league=get("league")
+        )

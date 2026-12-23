@@ -15,10 +15,13 @@ is not a write the log misses. ``cls``/``self``/``type(self)`` name the enclosin
 import ast
 from pathlib import Path
 
+import pytest
 from auditlog.registry import auditlog
 from django.apps import apps
 
 from core.activity.audit import audited_fields
+
+pytestmark = pytest.mark.sweep
 
 ROOT = Path(__file__).resolve().parents[2]
 SCANNED = ("core", "soccer", "rescue", "rcj_scoreboard")
@@ -207,10 +210,11 @@ def logged(rows):
     ]
 
 
-def test_signal_free_writes_are_logged_or_explained():
+def test_signal_free_writes_are_logged_or_explained_and_the_explained_ones_still_exist():
+    sites = _signal_free_writes()
     unexplained = [
         f"{site}:{line} .{method}()"
-        for site, line, method, logs in _signal_free_writes()
+        for site, line, method, logs in sites
         if not logs and site not in NO_LOG_NEEDED
     ]
     assert not unexplained, (
@@ -218,8 +222,5 @@ def test_signal_free_writes_are_logged_or_explained():
         "Log them (core.activity.audit.log_bulk / log_change) or list them in NO_LOG_NEEDED with the "
         "reason:\n  " + "\n  ".join(unexplained)
     )
-
-
-def test_no_log_needed_entries_still_exist():
-    sites = {site for site, *_ in _signal_free_writes()}
-    assert set(NO_LOG_NEEDED) <= sites, set(NO_LOG_NEEDED) - sites
+    found = {site for site, *_ in sites}
+    assert set(NO_LOG_NEEDED) <= found, set(NO_LOG_NEEDED) - found

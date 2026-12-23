@@ -10,14 +10,13 @@ from soccer.models import FieldHoursDay
 from soccer.schedule import problems as schedule_problems
 from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
 from soccer.schedule.warnings import OUTSIDE_WINDOW
+from soccer.tests.calendar_moves_helpers import run_variants
 from soccer.tests.scheduling_helpers import at, open_field, scheduled_match
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
-@pytest.mark.parametrize("reverse", [False, True])
-@pytest.mark.parametrize("surface", ["preview", "service"])
-def test_mixed_league_swap_checks_each_leagues_hours(tournament, reverse, surface):
+def _mixed_league_swap_checks_each_leagues_hours(tournament, reverse, surface):
     a_league = LeagueFactory(
         tournament=tournament, abbrev="LA", day_starts_at=dt.time(9), day_ends_at=dt.time(12)
     )
@@ -50,8 +49,7 @@ def test_mixed_league_swap_checks_each_leagues_hours(tournament, reverse, surfac
         assert a.scheduled_start == at(tournament, 14) and b.scheduled_start == at(tournament, 9)
 
 
-@pytest.mark.parametrize("state", ["closed", "empty_intersection", "unset"])
-def test_manual_move_and_detection_distinguish_closed_from_unset(tournament, league, stage, state):
+def _manual_move_and_detection_distinguish_closed_from_unset(tournament, league, stage, state):
     tournament.end_date = tournament.start_date
     tournament.save()
     if state == "empty_intersection":
@@ -81,3 +79,29 @@ def test_manual_move_and_detection_distinguish_closed_from_unset(tournament, lea
         change_schedule(changes, accepted_problems={(match.pk, OUTSIDE_WINDOW)})
         match.refresh_from_db()
         assert match.scheduled_start == at(tournament, 10)
+
+
+def test_manual_effective_hours(tournament, league, stage):
+    """One world, each case a variant rolled back afterwards: building the world per test costs more than
+    most cases spend checking."""
+    run_variants(
+        [
+            (_manual_move_and_detection_distinguish_closed_from_unset, {"state": "closed"}),
+            (
+                _manual_move_and_detection_distinguish_closed_from_unset,
+                {"state": "empty_intersection"},
+            ),
+            (_manual_move_and_detection_distinguish_closed_from_unset, {"state": "unset"}),
+            *[
+                (_mixed_league_swap_checks_each_leagues_hours, case)
+                for case in (
+                    {"reverse": False, "surface": "preview"},
+                    {"reverse": False, "surface": "service"},
+                    {"reverse": True, "surface": "service"},
+                )
+            ],
+        ],
+        tournament=tournament,
+        league=league,
+        stage=stage,
+    )

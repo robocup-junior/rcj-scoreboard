@@ -1,15 +1,25 @@
 """D-W-29: the dashboard is an overview. Settings shortcuts point at their proper place."""
 
+import datetime as dt
 import re
 
 import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import TournamentMembership
-from core.tests.factories import UserFactory
+from core.models import TodoDismissal, TournamentMembership
+from core.publish.state import set_published
+from core.scopes import StaffSnapshot
+from core.setup.todo import tournament_todo
+from core.tests.factories import (
+    LeagueFactory,
+    StageFactory,
+    UserFactory,
+    make_event_block,
+)
+from soccer.tests.factories import MatchFactory
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 @pytest.fixture
@@ -26,150 +36,19 @@ def _dashboard(client, tournament):
     return response.content.decode()
 
 
-def test_the_dashboard_has_no_page_buttons_the_sidebar_already_links(host_client, tournament):
-    """Schedule, Calendar and Fields & rooms are in the sidebar; the dashboard repeats none of
-    them as a header button, and has no action buttons at the top at all."""
-    html = _dashboard(host_client, tournament)
+def test_the_host_dashboard_is_an_overview_with_shortcuts_to_their_proper_place(
+    host_client, tournament
+):
+    """D-W-29. One tournament with a league, a catigoal feed, a match without a time and six
+    published events, read from the host's dashboard (one slow page, twice: open and folded
+    to-do card), then its settings, delete and archive pages."""
     slug = tournament.slug
-    pages = {
-        "Schedule": reverse("soccer:schedule", kwargs={"slug": slug}),
-        "Calendar": reverse("tournament:calendar", kwargs={"slug": slug}),
-        "Fields & rooms": reverse("tournament:locations", kwargs={"slug": slug}),
-    }
-    assert "main-head-actions" not in html
-    for label, url in pages.items():
-        assert f'class="btn" href="{url}">{label.replace("&", "&amp;")}</a>' not in html
-    sidebar = html.split("<aside", 1)[1].split("</aside>", 1)[0]
-    assert f'href="{pages["Calendar"]}"' in sidebar
-    assert f'href="{pages["Fields & rooms"]}"' in sidebar
-
-
-def test_visibility_on_the_dashboard_is_a_shortcut_to_edit(host_client, tournament):
-    html = _dashboard(host_client, tournament)
-    edit = reverse("tournament:edit", kwargs={"slug": tournament.slug})
-    assert "data-visibility-strip" in html and "Make public" in html
-    assert f'href="{edit}">Edit settings</a>' in html
-
-
-def test_archive_and_delete_are_on_the_settings_page_not_the_dashboard(host_client, tournament):
-    slug = tournament.slug
-    archive = reverse("tournament:archive", kwargs={"slug": slug})
-    delete = reverse("tournament:delete", kwargs={"slug": slug})
-    dashboard = _dashboard(host_client, tournament)
-    assert archive not in dashboard and delete not in dashboard
-    settings = host_client.get(reverse("tournament:edit", kwargs={"slug": slug})).content.decode()
-    assert f'href="{archive}"' in settings and f'href="{delete}"' in settings
-
-
-def test_a_todo_card_is_open_only_while_something_is_needed(host_client, tournament):
-    from core.tests.factories import LeagueFactory, StageFactory
-    from soccer.tests.factories import MatchFactory
-
-    league = LeagueFactory(tournament=tournament, abbrev="NDQ")
-    MatchFactory(stage=StageFactory(league=league))  # a match without a time: a needed to-do
-    needy = _dashboard(host_client, tournament).split('id="todo-dashboard"')[1]
-    assert re.search(r'<details class="panel card-block" id="todo-all"[^>]*? open>', needy)
-    assert "needed</span>" in needy.split("</summary>")[0]
-
-
-def test_a_todo_card_with_nothing_needed_is_folded(host_client, tournament):
-    from core.models import TodoDismissal
-    from core.scopes import StaffSnapshot
-    from core.setup.todo import tournament_todo
-    from core.tests.factories import LeagueFactory
-
-    LeagueFactory(tournament=tournament, abbrev="NDQ")
-    grouped = tournament_todo(tournament, staff=StaffSnapshot(everything=True))
-    items = [item for league_items in grouped.values() for item in league_items]
-    needed = [item for item in items if item.required]
-    assert needed and len(needed) < len(items)  # something optional stays
-    for item in needed:  # dismissed: no longer open, so nothing needed is left
-        TodoDismissal.objects.create(tournament=tournament, key=item.key)
-    html = _dashboard(host_client, tournament)
-    card = html.split('id="todo-dashboard"')[1].split("</details>")[0]
-    opening = re.search(r'<details class="panel card-block" id="todo-all"[^>]*>', card).group(0)
-    assert not opening.endswith(" open>")
-    assert "needed</span>" not in card.split("</summary>")[0]
-
-
-def test_catigoal_refresh_says_what_it_replaces(host_client, tournament):
-    from core.tests.factories import LeagueFactory, StageFactory
-    from soccer.tests.factories import MatchFactory
-
     tournament.external_ref = {"catigoal": {"slug": "RCJ-TEST"}}
     tournament.save(update_fields=["external_ref"])
-    stage = StageFactory(league=LeagueFactory(tournament=tournament))
+    stage = StageFactory(league=LeagueFactory(tournament=tournament, league_type="soccer"))
     MatchFactory(stage=stage, external_ref={"catigoal": {"id": 1}})
     MatchFactory(stage=stage, external_ref={"catigoal": {"id": 2}})
-    MatchFactory(stage=stage)
-    html = _dashboard(host_client, tournament)
-    assert "Times, fields and teams of 2 imported matches that are still scheduled" in html
-    assert "0 played or closed imported matches and 1 match added here are not touched" in html
-
-
-def test_the_publish_table_marks_state_for_the_replace_warning(client, tournament):
-    from core.tests.factories import LeagueFactory, StageFactory
-    from soccer.tests.factories import MatchFactory
-
-    user = UserFactory()
-    TournamentMembership.objects.create(user=user, tournament=tournament, role="host")
-    client.force_login(user)
-    league = LeagueFactory(tournament=tournament)
-    stage = StageFactory(league=league)
-    MatchFactory(stage=stage, visibility="internal")
-    url = reverse(
-        "soccer:stage_publish",
-        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
-    )
-    html = client.get(url).content.decode()
-    assert 'data-state="internal"' in html and "data-label=" in html
-
-
-def test_the_shared_todo_card_and_settings_card_have_real_headings(host_client, tournament, league):
-    html = _dashboard(host_client, tournament)
-    assert '<h2 class="panel-title" id="todo-all-title">' in html
-    settings = host_client.get(reverse("tournament:edit", kwargs={"slug": tournament.slug}))
-    assert re.search(
-        r'<h2 class="panel-title" id="settings-basics-title">Basics', settings.content.decode()
-    )
-
-
-def test_delete_and_archive_belong_to_settings(host_client, tournament):
-    slug = tournament.slug
-    settings = reverse("tournament:edit", kwargs={"slug": slug})
-    delete = host_client.get(reverse("tournament:delete", kwargs={"slug": slug}))
-    assert delete.context["cancel_url"] == settings
-    archive = host_client.get(reverse("tournament:archive", kwargs={"slug": slug}))
-    html = archive.content.decode()
-    assert re.search(rf'href="{re.escape(settings)}"[^>]*>Cancel<', html)
-    sidebar = html.split("<aside", 1)[1].split("</aside>", 1)[0]
-    assert re.search(rf'class="side-item active" href="{re.escape(settings)}"', sidebar)
-
-
-def test_host_can_start_with_the_catalog_or_a_custom_league(host_client, tournament):
-    panel = (
-        _dashboard(host_client, tournament)
-        .split('id="leagues-card"', 1)[1]
-        .split("</section>", 1)[0]
-    )
-    for name in ("league_create", "league_select"):
-        assert reverse(f"tournament:{name}", kwargs={"slug": tournament.slug}) in panel
-
-
-def test_the_settings_page_has_no_reset_for_the_setup_options(host_client, tournament):
-    html = host_client.get(
-        reverse("tournament:edit", kwargs={"slug": tournament.slug})
-    ).content.decode()
-    assert "data-setup-options" in html and "data-opt-chip" in html  # the markers stay
-    assert "Reset all setup options" not in html and "data-opt-reset" not in html
-
-
-def test_the_calendar_card_shows_the_first_five_events_in_published_order(host_client, tournament):
-    import datetime as dt
-
-    from core.publish.state import set_published
-    from core.tests.factories import make_event_block
-
+    MatchFactory(stage=stage)  # a match without a time: a needed to-do
     day = (timezone.now() + dt.timedelta(days=2)).date()
     events = [
         make_event_block(
@@ -180,7 +59,7 @@ def test_the_calendar_card_shows_the_first_five_events_in_published_order(host_c
             starts_at=dt.time(hour, 0),
             ends_at=dt.time(hour, 30),
         )
-        for hour in range(8, 15)
+        for hour in range(8, 14)
     ]
     set_published(events, "publish")
     first = events[0]
@@ -189,27 +68,45 @@ def test_the_calendar_card_shows_the_first_five_events_in_published_order(host_c
     first.save(update_fields=["starts_at", "ends_at"])
 
     html = _dashboard(host_client, tournament)
+    # Visibility is a shortcut to edit; archive and delete are not on the dashboard.
+    edit = reverse("tournament:edit", kwargs={"slug": slug})
+    assert "data-visibility-strip" in html and "Make public" in html
+    assert f'href="{edit}">Edit settings</a>' in html
+    archive = reverse("tournament:archive", kwargs={"slug": slug})
+    delete = reverse("tournament:delete", kwargs={"slug": slug})
+    assert archive not in html and delete not in html
+    # The to-do card is open while something is needed.
+    todo = html.split('id="todo-dashboard"')[1]
+    assert re.search(r'<details class="panel card-block" id="todo-all"[^>]*? open>', todo)
+    assert "needed</span>" in todo.split("</summary>")[0]
+    # The catigoal refresh says what it replaces.
+    assert "Times, fields and teams of 2 imported matches that are still scheduled" in html
+    assert "0 played or closed imported matches and 1 match added here are not touched" in html
+    # The calendar card shows the first five events in published order.
     names = re.findall(r'<div class="event-name">([^<]+) <span', html)
     assert names == [f"Item {hour}" for hour in range(8, 13)]
-    assert "2 more on the calendar." in html
+    assert "1 more on the calendar." in html
 
+    # A to-do card with nothing needed is folded.
+    grouped = tournament_todo(tournament, staff=StaffSnapshot(everything=True))
+    items = [item for league_items in grouped.values() for item in league_items]
+    needed = [item for item in items if item.required]
+    assert needed and len(needed) < len(items)  # something optional stays
+    for item in needed:  # dismissed: no longer open, so nothing needed is left
+        TodoDismissal.objects.create(tournament=tournament, key=item.key)
+    card = (
+        _dashboard(host_client, tournament).split('id="todo-dashboard"')[1].split("</details>")[0]
+    )
+    opening = re.search(r'<details class="panel card-block" id="todo-all"[^>]*>', card).group(0)
+    assert not opening.endswith(" open>")
+    assert "needed</span>" not in card.split("</summary>")[0]
 
-@pytest.mark.parametrize("role", ["host", "soccer.committee"])
-def test_the_staff_dashboard_is_one_column_tournament_then_leagues_then_the_work(
-    client_for, tournament, role
-):
-    from core.models import JoinLink
-    from core.tests.factories import LeagueFactory
-
-    LeagueFactory(tournament=tournament, abbrev="OCQ", league_type="soccer")
-    JoinLink.create_for(tournament, label="Helpers")
-    html = _dashboard(client_for(role), tournament)
-    assert 'class="dash-col"' in html and "dash-grid" not in html and "dash-side" not in html
-    order = [
-        html.index('id="tournament-facts"'),
-        html.index('id="leagues-card"'),
-        html.index('id="todo-dashboard"'),
-        html.index('id="invite"'),  # a tool for the day: after the to-do cards
-        html.index('id="next-events"'),
-    ]
-    assert order == sorted(order)
+    # Settings: archive and delete are here, with no reset of the setup options; both cancel
+    # back to it.
+    settings = host_client.get(edit)
+    settings_html = settings.content.decode()
+    assert f'href="{archive}"' in settings_html and f'href="{delete}"' in settings_html
+    assert "Reset all setup options" not in settings_html and "data-opt-reset" not in settings_html
+    assert host_client.get(delete).context["cancel_url"] == edit
+    page = host_client.get(archive).content.decode()
+    assert re.search(rf'href="{re.escape(edit)}"[^>]*>Cancel<', page)

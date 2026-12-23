@@ -75,22 +75,26 @@ def browser_maze():
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("kind", ["maze", "line"])
-def test_a_fresh_site_offers_the_bundled_types_and_no_rules(kind):
-    page = public_builder_context(kind)
-    env = page["builder_environment"]
-    assert {t["id"] for t in env["types"]} == set(seed_types(kind))
-    assert {t["id"] for t in page["map_document"]["types"]} >= set(seed_types(kind))
-    assert (env["ruleSet"], env["ruleInputs"], env["inputs"], env["public"]) == (
-        False,
-        None,
-        {},
-        True,
-    )
-    assert env["draftKey"] == f"public-{kind}"
-    cards = page["cards"]
-    assert (cards["public"], cards["taps"], cards["maximum"]) == (True, None, None)
-    assert RULES_TODO not in {p.code for p in cards["problems"]}
+def test_a_fresh_site_offers_the_bundled_types_and_tiles_and_no_rules():
+    assert not RescueTileDesign.objects.exists()
+    for kind in ("maze", "line"):
+        page = public_builder_context(kind)
+        env = page["builder_environment"]
+        assert {t["id"] for t in env["types"]} == set(seed_types(kind))
+        assert {t["id"] for t in page["map_document"]["types"]} >= set(seed_types(kind))
+        assert (env["ruleSet"], env["ruleInputs"], env["inputs"], env["public"]) == (
+            False,
+            None,
+            {},
+            True,
+        )
+        assert env["draftKey"] == f"public-{kind}"
+        cards = page["cards"]
+        assert (cards["public"], cards["taps"], cards["maximum"]) == (True, None, None)
+        assert RULES_TODO not in {p.code for p in cards["problems"]}
+    palette = env["palette"]  # the line page: the bundled tiles when the site library is empty
+    assert "bundled-rcj-line-001" in palette and len(palette) >= 80
+    assert not RescueTileDesign.objects.exists()  # read from the bundled file, nothing written
 
 
 @pytest.mark.django_db
@@ -161,6 +165,7 @@ def _freeze_ratelimit_window(monkeypatch):
     monkeypatch.setattr(django_ratelimit.core, "time", types.SimpleNamespace(time=lambda: frozen))
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 @pytest.mark.usefixtures("_freeze_ratelimit_window")
 @pytest.mark.parametrize("name", ["cards", "check"])
@@ -187,6 +192,7 @@ def test_the_posts_need_the_pages_csrf_token():
     assert post(client, "cards", browser_maze(), csrfmiddlewaretoken=token).status_code == 200
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_check_hands_back_the_map_as_the_builder_opens_it(client):
     sent = line_doc(["h* h"])
@@ -204,6 +210,7 @@ def test_a_picture_is_of_a_floor_the_map_has_and_of_a_size_that_can_be_drawn(cli
     assert post(client, "png", big).status_code == 413
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_the_checks_without_rules_still_find_what_needs_no_rules(client):
     body = post(client, "cards", maze_document(size=(3, 1, 1), start=None)).content.decode()
@@ -211,6 +218,7 @@ def test_the_checks_without_rules_still_find_what_needs_no_rules(client):
     assert f'data-code="{RULES_TODO}"' not in body
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_a_maze_made_in_the_public_builder_imports_into_a_stage_with_its_own_type(
     client, tournament
@@ -228,6 +236,7 @@ def test_a_maze_made_in_the_public_builder_imports_into_a_stage_with_its_own_typ
     assert [e["type"] for e in stored["elements"]] == ["my-cone"]
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_a_line_made_in_the_public_builder_imports_with_its_tile_designs_under_their_ids(
     client, tournament
@@ -243,11 +252,3 @@ def test_a_line_made_in_the_public_builder_imports_with_its_tile_designs_under_t
     stored = map_format.read(RescueMap.objects.get(pk=target.pk).definition)
     assert set(stored["tile_set"]["designs"]) == set(doc["tile_set"]["designs"])
     assert [t["design"] for t in stored["tiles"]] == ["h", "h"]
-
-
-@pytest.mark.django_db
-def test_the_public_line_palette_offers_the_bundled_tiles_when_the_site_library_is_empty():
-    assert not RescueTileDesign.objects.exists()
-    palette = public_builder_context("line")["builder_environment"]["palette"]
-    assert "bundled-rcj-line-001" in palette and len(palette) >= 80
-    assert not RescueTileDesign.objects.exists()  # read from the bundled file, nothing written

@@ -29,7 +29,7 @@ from soccer.models import MatchReferee
 from soccer.tests.factories import MatchFactory
 from soccer.tests.scheduling_helpers import at, eligible_referee
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 DETAILS = {
     "external_id": "ext-7",
@@ -92,7 +92,7 @@ def _draft(tournament):
     )
 
 
-def _assert_blanked(person):
+def _assert_details_blanked(person):
     person.refresh_from_db()
     assert person.email == ""
     assert {name: getattr(person, name) for name in DETAILS} == {
@@ -105,6 +105,10 @@ def _assert_blanked(person):
         "dietary": [],
         "symposium_attending": False,
     }
+
+
+def _assert_blanked(person):
+    _assert_details_blanked(person)
     assert not person.experience.exists()
     assert not person.availability.exists()
     assert not person.qualification_values.exists()
@@ -120,14 +124,21 @@ def test_archiving_blanks_who_did_not_tick_retain_and_keeps_who_did(
     host_client, host, tournament, stage
 ):
     plain = _volunteer_with_everything(tournament, stage)
+    plain.email, plain.tshirt_size = "ada@lovelace.test", "xl"
+    plain.preferred_roles = [{"rank": 1, "role_name": "Maze judge 7", "league": None}]
+    plain.save()
     kept_details = {**DETAILS, "external_id": "ext-8"}
     kept = PersonFactory(tournament=tournament, retain_data_at=timezone.now(), **kept_details)
     kept_warnings = _decide(kept).warnings
+    choice = Person.objects.create(
+        tournament=tournament, first_name="Cy", last_name="C", dietary=["vegan"]
+    )
+    other = PersonFactory(dietary=["kosher"])
     _draft(tournament)
     elsewhere = _draft(TournamentFactory())
     url = _archive_url(tournament)
     page = host_client.get(url)
-    assert (page.context["blank_count"], page.context["draft_count"]) == (1, 1)
+    assert (page.context["blank_count"], page.context["draft_count"]) == (2, 1)
 
     host_client.post(url, {"archive": "1"})
     assert list(ApplicationDraft.objects.all()) == [elsewhere]
@@ -137,16 +148,42 @@ def test_archiving_blanks_who_did_not_tick_retain_and_keeps_who_did(
     kept.refresh_from_db()
     assert {name: getattr(kept, name) for name in DETAILS} == kept_details
     assert kept.application_decisions.get().warnings == kept_warnings
+    choice.refresh_from_db()
+    other.refresh_from_db()
+    assert choice.dietary == []  # a diet alone is a detail to clear
+    assert other.dietary == ["kosher"]
 
     host_client.post(url, {"archive": "0"})
     plain.refresh_from_db()
     assert plain.application_note == ""
     # Nothing is left to blank: archiving again says nothing about volunteers.
     assert host_client.get(url).context["blank_count"] == 0
+    _assert_log_has_no_values(plain)
 
 
+def _assert_log_has_no_values(plain):
+    """The log keeps none of what archiving blanks (#692), from the application to the archive."""
+    person = LogEntry.objects.filter(content_type__model="person", object_pk=plain.pk)
+    windows = LogEntry.objects.filter(content_type__model="personavailability")
+    assert windows.exists()
+    logged = json.dumps(
+        [(e.object_repr, e.changes_dict, e.additional_data) for e in [*person, *windows]]
+    )
+    purge = person.get(additional_data__operation="archive_purge", changes__has_key="dietary")
+    assert purge.changes_dict["dietary_note"] == ["[redacted]", ""]
+    for secret in ("ada@example.test", "ada@lovelace.test", "Maze judge 7", "vegan", "No nuts"):
+        assert secret not in logged
+    sizes = {size for e in person for size in e.changes_dict.get("tshirt_size", [])}
+    assert "[redacted]" in sizes and sizes <= {"[redacted]", "None", ""}
+    for entry in windows:
+        assert entry.object_repr == str(plain)
+        times = {*entry.changes_dict["starts_at"], *entry.changes_dict["ends_at"]}
+        assert times == {"None", "[redacted]"}
+
+
+@pytest.mark.sweep
 @pytest.mark.usefixtures("archive_deletes_data")
-def test_pre_registration_archive_forgets_the_symposium_answer_only_without_consent(
+def test_pre_registration_archive_forgets_the_symposium_answer_only_without_consent_and_the_blanking_query_follows_the_fields(
     tournament, host_client, monkeypatch
 ):
     monkeypatch.delitem(retention.BLANK, "symposium_attending")
@@ -166,45 +203,38 @@ def test_pre_registration_archive_forgets_the_symposium_answer_only_without_cons
     assert not plain.symposium_attending
     assert plain.registration_support and kept.symposium_attending and other.symposium_attending
 
+    # The blanking query follows the blanked fields and the warnings.
+    person = _blanked_person(tournament, wishes_changed_at=timezone.now())
+    assert not retention.people_to_blank(tournament).exists()
+    # A field added to the blanked ones is looked for too.
+    monkeypatch.setitem(retention.BLANK, "wishes_changed_at", None)
+    assert list(retention.people_to_blank(tournament)) == [person]
+    monkeypatch.delitem(retention.BLANK, "wishes_changed_at")
+    person.wishes_changed_at = None
+    person.save()
+    assert not retention.people_to_blank(tournament).exists()
+    # A warning quoting a value is left to blank on its own.
+    _decide(person)
+    assert list(retention.people_to_blank(tournament)) == [person]
 
-@pytest.fixture(params=["current", "pre-onsite"])
-def archive_worker(request, monkeypatch, archive_deletes_data):
+
+@pytest.fixture
+def archive_worker(monkeypatch, archive_deletes_data):
     # Archiving deletes data (archive_deletes_data). The previous worker looks for and clears
-    # only the fields it knows. It still saves is_archived last, in both the host view and the
-    # Django admin.
-    if request.param == "pre-onsite":
-        monkeypatch.delitem(retention.BLANK, "dietary")
-        monkeypatch.delitem(retention.BLANK, "dietary_note")
+    # only the fields it knows. It still saves is_archived last, in the Django admin too.
+    monkeypatch.delitem(retention.BLANK, "dietary")
+    monkeypatch.delitem(retention.BLANK, "dietary_note")
 
 
+@pytest.mark.sweep
 @pytest.mark.usefixtures("archive_worker")
-def test_archive_clears_diet_even_when_it_is_the_only_detail(host_client, tournament):
-    choice = Person.objects.create(
-        tournament=tournament, first_name="Ada", last_name="A", dietary=["vegan"]
-    )
-    note = Person.objects.create(
+def test_archiving_in_the_django_admin_blanks_too_and_says_so(admin_client, tournament):
+    """The blanking itself is the page's (its test above); here only the admin's own path."""
+    plain = PersonFactory(tournament=tournament, email="ada@example.test", **DETAILS)
+    _draft(tournament)
+    diet = Person.objects.create(
         tournament=tournament, first_name="Bea", last_name="B", dietary_note="No nuts"
     )
-    kept = PersonFactory(
-        tournament=tournament, retain_data_at=timezone.now(), dietary=["halal"], dietary_note="Tea"
-    )
-    other = PersonFactory(dietary=["kosher"])
-
-    host_client.post(_archive_url(tournament), {"archive": "1"})
-
-    choice.refresh_from_db()
-    note.refresh_from_db()
-    kept.refresh_from_db()
-    other.refresh_from_db()
-    assert (choice.dietary, note.dietary_note) == ([], "")
-    assert (kept.dietary, kept.dietary_note) == (["halal"], "Tea")
-    assert other.dietary == ["kosher"]
-
-
-@pytest.mark.usefixtures("archive_worker")
-def test_archiving_in_the_django_admin_blanks_too_and_says_so(admin_client, tournament, stage):
-    plain = _volunteer_with_everything(tournament, stage)
-    _draft(tournament)
     data = {
         "name": tournament.name,
         "slug": tournament.slug,
@@ -219,69 +249,25 @@ def test_archiving_in_the_django_admin_blanks_too_and_says_so(admin_client, tour
     url = reverse("admin:core_tournament_change", args=[tournament.pk])
     response = admin_client.post(url, data, follow=True)
     assert response.redirect_chain, response.content.decode()[:2000]
-    _assert_blanked(plain)
+    _assert_details_blanked(plain)
     assert not ApplicationDraft.objects.exists()
     assert any(m.level_tag == "warning" for m in response.context["messages"])
+    diet.refresh_from_db()
+    assert diet.dietary_note == ""  # a diet note alone is a detail to clear
 
     del data["is_archived"]
     admin_client.post(url, data, follow=True)
     tournament.refresh_from_db()
     assert not tournament.is_archived
-    _assert_blanked(plain)  # unarchiving brings none of it back
+    _assert_details_blanked(plain)  # unarchiving brings none of it back
 
 
-def test_a_field_added_to_the_blanked_ones_is_looked_for_too(monkeypatch, tournament):
-    person = PersonFactory(tournament=tournament, wishes_changed_at=timezone.now())
+def _blanked_person(tournament, **fields):
+    person = PersonFactory(tournament=tournament, **fields)
     for name, blank in retention.BLANK.items():
         setattr(person, name, blank() if callable(blank) else blank)
     person.save()
-    assert not retention.people_to_blank(tournament).exists()
-
-    monkeypatch.setitem(retention.BLANK, "wishes_changed_at", None)
-    assert list(retention.people_to_blank(tournament)) == [person]
-
-
-def test_a_warning_quoting_a_value_is_left_to_blank_on_its_own(tournament):
-    person = PersonFactory(tournament=tournament)
-    for name, blank in retention.BLANK.items():
-        setattr(person, name, blank() if callable(blank) else blank)
-    person.save()
-    assert not retention.people_to_blank(tournament).exists()
-    _decide(person)
-    assert list(retention.people_to_blank(tournament)) == [person]
-
-
-@pytest.mark.usefixtures("archive_deletes_data")
-def test_the_log_says_what_changed_but_never_the_values(host_client, tournament, stage):
-    # The log keeps none of what archiving blanks (#692), from the application to the archive.
-    plain = _volunteer_with_everything(tournament, stage)
-    plain.email, plain.tshirt_size = "ada@lovelace.test", "xl"
-    plain.preferred_roles = [{"rank": 1, "role_name": "Maze judge 7", "league": None}]
-    plain.save()
-    host_client.post(_archive_url(tournament), {"archive": "1"})
-
-    person = LogEntry.objects.filter(content_type__model="person", object_pk=plain.pk)
-    windows = LogEntry.objects.filter(content_type__model="personavailability")
-    assert windows.exists()
-    logged = json.dumps(
-        [(e.object_repr, e.changes_dict, e.additional_data) for e in [*person, *windows]]
-    )
-    purge = person.get(additional_data__operation="archive_purge", changes__has_key="dietary")
-    assert purge.changes_dict["dietary_note"] == ["[redacted]", ""]
-    for secret in (
-        "ada@example.test",
-        "ada@lovelace.test",
-        "Maze judge 7",
-        "vegan",
-        "No nuts",
-    ):
-        assert secret not in logged
-    sizes = {size for e in person for size in e.changes_dict.get("tshirt_size", [])}
-    assert "[redacted]" in sizes and sizes <= {"[redacted]", "None", ""}
-    for entry in windows:
-        assert entry.object_repr == str(plain)
-        times = {*entry.changes_dict["starts_at"], *entry.changes_dict["ends_at"]}
-        assert times == {"None", "[redacted]"}
+    return person
 
 
 class TestEarlierAnswers:
@@ -297,15 +283,24 @@ class TestEarlierAnswers:
             **{f"{name}_at": at for name in ticked},
         )
 
+    @pytest.mark.sweep
     def test_the_volunteer_form_starts_from_the_latest_answers(
         self, client, volunteer, public_tournament
     ):
+        def form():
+            return client.get(volunteer_url(public_tournament)).context["form"]
+
+        make_applicant(tournament=TournamentFactory(), user=volunteer)  # never answered: unticked
         self._answered(volunteer, 30, retain_data=True)
         self._answered(volunteer, 2, other_events=True)
-        form = client.get(volunteer_url(public_tournament)).context["form"]
-        assert not form["retain_data"].value()
-        assert form["other_events"].value()
+        assert not form()["retain_data"].value()
+        assert form()["other_events"].value()
+        latest = self._answered(volunteer, 1, retain_data=True)
+        assert form()["retain_data"].value()
+        record_answers(latest, retain=False)  # a withdrawal is the latest answer
+        assert not form()["retain_data"].value()
 
+    @pytest.mark.sweep
     def test_the_join_form_starts_from_them_and_the_answer_stays_with_its_tournament(
         self, client, volunteer, tournament
     ):
@@ -318,16 +313,3 @@ class TestEarlierAnswers:
         client.post(url, names)
         assert Person.objects.get(tournament=tournament).retain_data_at is None
         assert Person.objects.exclude(tournament=tournament).get().retain_data_at is not None
-
-    def test_a_withdrawal_is_the_latest_answer(self, client, volunteer, public_tournament):
-        first = self._answered(volunteer, 30, retain_data=True)
-        self._answered(volunteer, 2, retain_data=True)
-        record_answers(first, retain=False)
-        form = client.get(volunteer_url(public_tournament)).context["form"]
-        assert not form["retain_data"].value()
-
-    def test_someone_who_never_answered_starts_unticked(self, client, volunteer, public_tournament):
-        make_applicant(tournament=TournamentFactory(), user=volunteer)
-        form = client.get(volunteer_url(public_tournament)).context["form"]
-        assert not form["retain_data"].value()
-        assert not form["other_events"].value()

@@ -7,6 +7,8 @@ from django.conf import settings
 
 from tests.helpers import run_node
 
+pytestmark = pytest.mark.sweep
+
 PRELUDE = """
 globalThis.document = {
   querySelector: (s) => s.includes('csrf') ? { getAttribute: () => 'tok123' } : null,

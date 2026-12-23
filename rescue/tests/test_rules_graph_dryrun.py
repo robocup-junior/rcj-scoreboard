@@ -1,5 +1,7 @@
 import logging
 
+import pytest
+
 from core.rule_graph import dryrun
 from core.rule_graph.dryrun import problems
 from core.rule_graph.nodes import NODE_FUNCS, RuleError
@@ -30,10 +32,12 @@ def _divide_graph(divisor):
     return b.graph
 
 
+@pytest.mark.sweep
 def test_a_graph_that_scores_has_no_dry_run_problem():
     assert dryrun.problems(_scoring_graph()) == []
 
 
+@pytest.mark.sweep
 def test_the_dry_run_names_the_node_that_divides_by_zero():
     # The unfilled sample run has count 0, so dividing by it fails in the strict dry run.
     (problem,) = dryrun.problems(_divide_graph("n.count"))
@@ -41,6 +45,7 @@ def test_the_dry_run_names_the_node_that_divides_by_zero():
     assert "Share" in problem.message
 
 
+@pytest.mark.sweep
 def test_a_divisor_that_is_never_zero_passes():
     b = GraphBuilder("line", "t")
     b.add("three", "number", value="3")
@@ -54,6 +59,7 @@ def test_a_divisor_that_is_never_zero_passes():
     assert dryrun.problems(b.graph) == []
 
 
+@pytest.mark.sweep
 def test_sample_runs_cover_every_choice_of_a_list_field():
     b = GraphBuilder("line", "t")
     options = [{"key": k, "label": k} for k in ("live", "dead")]
@@ -80,6 +86,7 @@ def test_sample_runs_cover_every_choice_of_a_list_field():
     assert full["m"] == [{"done": True}, {"done": True}]
 
 
+@pytest.mark.sweep
 def test_sample_runs_stop_at_twelve_rows_per_list():
     b = GraphBuilder("line", "t")
     letters = [{"key": str(i), "label": str(i)} for i in range(5)]
@@ -88,6 +95,7 @@ def test_sample_runs_stop_at_twelve_rows_per_list():
     assert all(len(r.get("v", [])) <= 12 for r in dryrun.sample_runs(b.graph))
 
 
+@pytest.mark.sweep
 def test_a_count_is_filled_at_its_max_or_three():
     b = GraphBuilder("line", "t")
     b.add("a", "count", max=7)
@@ -97,6 +105,7 @@ def test_a_count_is_filled_at_its_max_or_three():
     assert (full["a"], full["b"], full["c"]) == (7, 3, 2)
 
 
+@pytest.mark.sweep
 def test_the_dry_run_passes_the_unfilled_run():
     b = GraphBuilder("simulation", "t")
     b.add("t", "time")
@@ -134,6 +143,7 @@ def test_an_engine_fault_in_the_dry_run_is_logged_with_its_traceback(monkeypatch
     assert caplog.records and all(r.exc_info for r in caplog.records)
 
 
+@pytest.mark.sweep
 def test_a_rule_error_in_the_dry_run_is_not_logged_as_a_fault(monkeypatch, caplog):
     graph = small_rules()
     _node_fault(monkeypatch, RuleError("gives nothing"))

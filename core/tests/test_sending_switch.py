@@ -38,8 +38,14 @@ def _base_url():
         yield
 
 
-def test_while_sending_is_off_messages_wait_in_the_outbox_until_it_is_switched_on():
-    queued = OutboundEmailFactory(send_after=timezone.now())
+def test_sending_waits_while_off_then_leaves_only_in_production_and_reports_problems(monkeypatch):
+    """The switch off keeps the outbox and a due scheduled mailing waiting; on, a message leaves the
+    server only outside test mode, at the per-minute rate; a mailing that fails to expand is a problem."""
+    queued, second = (
+        OutboundEmailFactory(to_email=f"q{n}@example.test", send_after=timezone.now())
+        for n in range(2)
+    )
+    held = scheduled(TournamentFactory(), send_at=timezone.now() - timedelta(minutes=1))
     err = StringIO()
 
     call_command("send_due_notifications", stdout=StringIO(), stderr=err)
@@ -51,29 +57,31 @@ def test_while_sending_is_off_messages_wait_in_the_outbox_until_it_is_switched_o
     status = NotifierStatus.get()
     assert status.last_pass_at is not None  # the scheduler still reports that it runs
     assert not status.planning_failed(status.last_pass_at)
+    held.refresh_from_db()
+    assert held.status == Mailing.Status.SCHEDULED  # a due scheduled mailing waits ...
+    assert held.hold() is True  # ... and can be held back
 
+    # switched on, a backlog no longer says it is switched off
     SiteSettings(mail_sending_enabled=True).save()
-    call_command("send_due_notifications", stdout=StringIO(), stderr=StringIO())
-
-    queued.refresh_from_db()
-    assert queued.status == "sent" and len(mail.outbox) == 1
-
-
-@override_settings(NOTIFY_SEND_PER_MINUTE=1)
-def test_once_sending_is_on_a_backlog_no_longer_says_it_is_switched_off():
-    first, second = (OutboundEmailFactory(send_after=timezone.now()) for _ in range(2))
-    call_command("send_due_notifications", stdout=StringIO(), stderr=StringIO())
-
-    SiteSettings(mail_sending_enabled=True).save()
-    call_command("send_due_notifications", stdout=StringIO(), stderr=StringIO())
-
-    rows = OutboundEmail.objects.filter(pk__in=[first.pk, second.pk])
+    with override_settings(NOTIFY_SEND_PER_MINUTE=1):
+        call_command("send_due_notifications", stdout=StringIO(), stderr=StringIO())
+    rows = OutboundEmail.objects.filter(pk__in=[queued.pk, second.pk])
     assert sorted(rows.values_list("status", flat=True)) == ["queued", "sent"]
     assert not rows.filter(reason=outbox.SENDING_OFF_REASON).exists()
+    assert len(mail.outbox) == 1
 
+    # a message leaves the server only in production
+    for test_mode, leaves in [(True, False), (False, True)]:
+        row = OutboundEmailFactory(to_email="mode@example.test", send_after=timezone.now())
+        with override_settings(MAIL_TEST_MODE=test_mode):
+            outbox.drain()
+        row.refresh_from_db()
+        assert any("mode@example.test" in m.to for m in mail.outbox) is leaves, test_mode
+        assert row.status == "sent"
+        assert (row.reason == TEST_MODE_REASON) is test_mode
+        mail.outbox.clear()
 
-def test_a_mailing_that_fails_to_expand_is_reported_as_a_problem(monkeypatch):
-    SiteSettings(mail_sending_enabled=True).save()
+    # a mailing that fails to expand is reported as a problem (Run now shows stderr as a warning)
     mailing = scheduled(TournamentFactory(), send_at=timezone.now() - timedelta(minutes=1))
 
     def broken(mailing, now):
@@ -82,42 +90,47 @@ def test_a_mailing_that_fails_to_expand_is_reported_as_a_problem(monkeypatch):
     monkeypatch.setattr(outbox, "_expand", broken)
     err = StringIO()
     call_command("send_due_notifications", stdout=StringIO(), stderr=err)
-
-    # Run now on the Sending messages page shows stderr as a warning.
     assert f"Mailing(s) {mailing.pk} could not be expanded" in err.getvalue()
     mailing.refresh_from_db()
     assert mailing.status == Mailing.Status.SCHEDULED  # the next pass tries again
 
 
-def test_while_sending_is_off_a_due_scheduled_mailing_stays_scheduled_and_can_be_held():
-    mailing = scheduled(TournamentFactory(), send_at=timezone.now() - timedelta(minutes=1))
+def test_run_now_says_when_the_scheduler_itself_ran_and_sends_what_is_due(
+    admin_client, admin_user, client
+):
+    """One shared world for several facets of one scenario; a world costs more than a check."""
+    scheduler_ran = timezone.now() - timedelta(hours=2)
+    NotifierStatus.objects.create(pk=1, last_pass_at=scheduler_ran, scheduler_pass_at=scheduler_ran)
 
-    call_command("send_due_notifications", stdout=StringIO(), stderr=StringIO())
+    response = admin_client.post(reverse("core:mail_sending"))
 
-    mailing.refresh_from_db()
-    assert mailing.status == Mailing.Status.SCHEDULED
-    assert not OutboundEmail.objects.exists()
-    assert mailing.hold() is True
+    [notice] = [str(m) for m in get_messages(response.wsgi_request) if m.level_tag == "info"]
+    assert "for 3 minutes" in notice  # NOTIFIER_STALE_SECONDS, as on the host's page
+    status = NotifierStatus.get()
+    assert status.last_pass_manual and status.scheduler_pass_at == scheduler_ran
+    assert status.timed_work_at is None  # Run now's timed work is not the scheduler's
 
+    page = admin_client.get(reverse("core:mail_sending")).content.decode()
+    assert 'id="scheduler-late"' not in page
 
-@pytest.mark.parametrize(
-    ("test_mode", "leaves"),
-    [(True, False), (False, True)],
-    ids=["test mode", "production"],
-)
-def test_with_the_switch_on_a_message_leaves_the_server_only_in_production(test_mode, leaves):
+    tournament = TournamentFactory()
+    client.force_login(make_caller("host", tournament))
+    settings_page = client.get(
+        reverse("tournament:notification_settings", kwargs={"slug": tournament.slug})
+    ).content.decode()
+    assert "The last pass was a manual Run now" in settings_page
+
+    # with sending on, Run now sends what is due and records the run
+    client.force_login(admin_user)  # (``client`` is ``admin_client``: the host login replaced it)
     SiteSettings(mail_sending_enabled=True).save()
     queued = OutboundEmailFactory(send_after=timezone.now())
-
-    with override_settings(MAIL_TEST_MODE=test_mode):
-        outbox.drain()
-
+    admin_client.post(reverse("core:mail_sending"))
     queued.refresh_from_db()
-    assert bool(mail.outbox) is leaves
     assert queued.status == "sent"
-    assert (queued.reason == TEST_MODE_REASON) is test_mode
+    assert NotifierStatus.get().last_pass_at > scheduler_ran
 
 
+@pytest.mark.sweep
 def test_a_site_admin_switches_sending_in_django_admin_and_each_change_is_logged(
     admin_client, admin_user
 ):
@@ -138,6 +151,7 @@ def test_a_site_admin_switches_sending_in_django_admin_and_each_change_is_logged
     assert latest.changes_dict["mail_sending_enabled"] == ["True", "False"]
 
 
+@pytest.mark.sweep
 def test_the_previous_release_still_saves_site_settings_without_the_switch_column():
     """While a deploy or a rollback runs, the previous release writes the row without the column
     0017 adds; sending must then stay off."""
@@ -192,42 +206,6 @@ def test_run_now_reports_a_pass_that_failed_without_raising_as_a_problem(admin_c
         ("success", "generate_regular_notifications: sent=0"),
         ("warning", "send_due_notifications: sent=0. planner: broken"),
     ]
-
-
-def test_run_now_sends_what_is_due_and_records_the_run(admin_client):
-    SiteSettings(mail_sending_enabled=True).save()
-    queued = OutboundEmailFactory(send_after=timezone.now())
-
-    admin_client.post(reverse("core:mail_sending"))
-
-    queued.refresh_from_db()
-    assert queued.status == "sent"
-    assert NotifierStatus.get().last_pass_at is not None
-
-
-def test_run_now_says_it_hides_the_late_warning_and_when_the_scheduler_itself_ran(
-    admin_client, client
-):
-    scheduler_ran = timezone.now() - timedelta(hours=2)
-    NotifierStatus.objects.create(pk=1, last_pass_at=scheduler_ran, scheduler_pass_at=scheduler_ran)
-
-    response = admin_client.post(reverse("core:mail_sending"))
-
-    [notice] = [str(m) for m in get_messages(response.wsgi_request) if m.level_tag == "info"]
-    assert "for 3 minutes" in notice  # NOTIFIER_STALE_SECONDS, as on the host's page
-    status = NotifierStatus.get()
-    assert status.last_pass_manual and status.scheduler_pass_at == scheduler_ran
-    assert status.timed_work_at is None  # Run now's timed work is not the scheduler's
-
-    page = admin_client.get(reverse("core:mail_sending")).content.decode()
-    assert 'id="scheduler-late"' not in page
-
-    tournament = TournamentFactory()
-    client.force_login(make_caller("host", tournament))
-    settings_page = client.get(
-        reverse("tournament:notification_settings", kwargs={"slug": tournament.slug})
-    ).content.decode()
-    assert "The last pass was a manual Run now" in settings_page
 
 
 def _healthy():

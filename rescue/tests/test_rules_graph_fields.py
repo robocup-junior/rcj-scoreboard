@@ -12,6 +12,7 @@ def _read(node, values):
     return read_settings(node, values)
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     ("typed", "stored"),
     [("1.40", "1.4"), ("5", "5"), ("0.05", "0.05"), ("-2,50", "-2.5"), (7, "7")],
@@ -22,6 +23,7 @@ def test_a_number_is_stored_as_normalised_decimal_text(typed, stored):
     assert errors == {} and item["settings"]["value"] == stored
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     ("typed", "sentence"),
     [
@@ -39,6 +41,7 @@ def test_a_bad_number_is_refused_at_its_own_field(typed, sentence):
     assert item["settings"]["value"] == "3"
 
 
+@pytest.mark.sweep
 def test_the_compare_op_is_one_of_the_five_choices():
     node = new_node("compare", "c")
     op = next(f for f in fields_for(node) if f.key == "op")
@@ -119,6 +122,7 @@ def test_list_field_rows_are_validated_at_the_fields_field(rows, sentence):
     assert list(errors) == ["fields"] and sentence in errors["fields"]
 
 
+@pytest.mark.sweep
 def test_unknown_settings_keys_and_unknown_keys_of_a_list_field_survive_an_edit():
     node = new_node("capped", "c")
     node["settings"]["future"] = {"a": 1}
@@ -194,12 +198,14 @@ def _int_field():
     return type("F", (), {"nullable": False, "kind": "int"})()
 
 
+@pytest.mark.sweep
 def test_a_whole_number_padded_with_thousands_of_zeros_is_read_by_its_digits():
     assert graph_fields._read_int("0" * 5000 + "5", _int_field()) == 5
     assert graph_fields._read_int("-" + "0" * 5000 + "5", _int_field()) == -5
     assert graph_fields._read_int("0" * 5000, _int_field()) == 0
 
 
+@pytest.mark.sweep
 def test_a_long_number_behind_thousands_of_zeros_is_refused_with_the_size_sentence():
     with pytest.raises(ValueError, match=str(INT_MAX)):
         graph_fields._read_int("0" * 5000 + "9" * 400, _int_field())

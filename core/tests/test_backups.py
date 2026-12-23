@@ -47,6 +47,7 @@ def test_health_follows_the_schedule(last_good, in_window, problems):
     assert health.level == ("danger" if problems else "ok")
 
 
+@pytest.mark.sweep
 def test_a_fresh_install_is_amber_not_red():
     assert backup_health({}, any_run=False, in_window=True, now=NOW).level == "warn"
     assert backup_health({}, any_run=True, in_window=False, now=NOW).level == "danger"

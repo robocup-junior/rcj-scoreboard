@@ -38,6 +38,7 @@ def test_staff_scrape_exposes_prometheus_metrics(client, user):
         assert f"\n{name} ".encode() in response.content
 
 
+@pytest.mark.sweep
 def test_metrics_token_scrapes_without_a_session(client, settings):
     settings.PROMETHEUS_METRICS_TOKEN = "test-scraper"
     response = client.get("/metrics/", HTTP_AUTHORIZATION="Bearer test-scraper")

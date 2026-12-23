@@ -10,7 +10,7 @@ from inspection.tests.factories import (
     criteria_for,
 )
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def u(name, tournament, **kw):
@@ -27,6 +27,7 @@ def made(tournament):
 
 # clause: IN-09.1
 # clause: INS-9.1
+# clause: IN-09.2
 def test_a_new_soccer_league_gets_its_own_copy_of_the_system_checklist(tournament, made):
     ir, vision, _ = made
     for league, key in ((ir, "infrared"), (vision, "vision")):
@@ -36,11 +37,7 @@ def test_a_new_soccer_league_gets_its_own_copy_of_the_system_checklist(tournamen
             c.key for c in criteria_for(key)
         ]
     assert ChecklistTemplate.objects.filter(tournament=tournament).count() == 2
-
-
-# clause: IN-09.2
-def test_the_league_selects_its_tournament_copy_on_a_before_each_match_point(tournament, made):
-    ir = made[0]
+    # The league selects its tournament copy on a before-each-match point.
     point = InspectionPoint.objects.get(league=ir, active=True)
     assert point.checklist.name == f"{ir.name} checklist"
     assert point.checklist.tournament == tournament

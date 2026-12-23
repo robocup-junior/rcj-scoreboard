@@ -10,7 +10,7 @@ from core.models import StageEntry
 from core.tests.factories import StageEntryFactory, StageFactory
 from soccer.fixtures.common import freeze_active_entries
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def test_a_clock_that_stepped_back_still_freezes_the_entries(monkeypatch):

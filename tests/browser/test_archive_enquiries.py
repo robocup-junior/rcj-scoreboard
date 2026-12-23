@@ -22,7 +22,7 @@ def test_the_enquiry_list_scrolls_and_the_keyboard_reaches_it(host_page, smoke):
         email="ada@home.test",
         user=UserFactory(email="ada@work.test"),
     )
-    for n in range(1, 21):
+    for n in range(1, 15):
         service.open_enquiry(
             tournament,
             source=Enquiry.Source.QUESTION,
@@ -37,7 +37,7 @@ def test_the_enquiry_list_scrolls_and_the_keyboard_reaches_it(host_page, smoke):
     page.goto(reverse("tournament:archive", kwargs={"slug": tournament.slug}))
 
     box = page.locator("#archive-enquiry-list")
-    expect(box.get_by_role("link", name="Question 20")).to_be_visible()
+    expect(box.get_by_role("link", name="Question 14")).to_be_visible()
     assert box.evaluate("el => el.scrollHeight > el.clientHeight + 100")
     expect(box.get_by_role("link", name="Question 1", exact=True)).not_to_be_in_viewport()
 

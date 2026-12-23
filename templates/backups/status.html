@@ -36,7 +36,7 @@
         The scheduled backups are on time{% if in_window %}, including the tournament snapshots{% endif %}.
       {% elif health.level == "warn" %}
         <span class="pill warn">No backups yet</span>
-        No backup has run yet. Install the cron jobs in <code>scripts/backup.cron</code> on the server.
+        No backup has run yet. Install the schedule in <code>scripts/backup.cron</code> on the server.
       {% else %}
         <span class="pill danger">Behind</span>
         <ul class="mb-0">

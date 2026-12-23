@@ -46,6 +46,7 @@ def _insert_copy(model, pk, replace):
     }
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_the_previous_release_still_adds_tournaments_without_the_columns_0012_adds(tournament):
     got, defaults = _insert_copy(
@@ -61,6 +62,7 @@ def test_the_previous_release_still_adds_tournaments_without_the_columns_0012_ad
     }
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_the_previous_release_still_adds_decisions_without_the_columns_0012_adds(tournament):
     decision = ApplicationDecision.objects.create(
@@ -71,6 +73,7 @@ def test_the_previous_release_still_adds_decisions_without_the_columns_0012_adds
     assert got["skip_note"] == ""
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_the_database_clears_the_staff_links_0012_adds_when_the_previous_release_deletes_a_user(
     tournament,

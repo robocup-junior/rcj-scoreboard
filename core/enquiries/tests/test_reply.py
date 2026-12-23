@@ -32,6 +32,7 @@ def enquiry(tournament):
     )
 
 
+@pytest.mark.sweep
 @pytest.mark.skipif(connection.vendor != "postgresql", reason="PostgreSQL rollout")
 def test_previous_release_deletes_without_knowing_the_enquiry_tables(tournament, enquiry):
     """Load the previous release's models so Django only collects the relations it knew."""
@@ -77,63 +78,78 @@ def _reply(client, enquiry, action="reply", body="Behind the hall."):
     return client.post(url, {"action": action, "reply-body": body}, follow=True)
 
 
-@pytest.mark.parametrize(
-    ("action", "status"),
-    [("reply", Status.IN_PROGRESS), ("reply_resolve", Status.RESOLVED)],
-)
-def test_a_reply_is_sent_to_the_asker_and_the_enquiry_stops_waiting(
-    host_client, host, enquiry, action, status
+def _asking(tournament, subject="Parking"):
+    return service.open_enquiry(
+        tournament,
+        source=Enquiry.Source.FORM,
+        from_email="ada@example.org",
+        subject=subject,
+        body="Where do I park?",
+    )
+
+
+@pytest.mark.sweep
+def test_a_reply_goes_to_the_asker_names_the_mailbox_and_stays_text(
+    host_client, host, enquiry, settings, monkeypatch
 ):
-    _reply(host_client, enquiry, action)
+    """One test for the e-mail a staff reply sends: to the asker; moves the enquiry on (reply:
+    in progress, reply and resolve: resolved); without a mailbox it says not to answer and with
+    one it names it; refused by the mail server it is kept as not sent and the enquiry still
+    waits; the text is escaped."""
+    for number, (action, status) in enumerate(
+        [("reply", Status.IN_PROGRESS), ("reply_resolve", Status.RESOLVED)]
+    ):
+        asked = enquiry if number == 0 else _asking(enquiry.tournament, f"Parking {number}")
+        mail.outbox.clear()
+        _reply(host_client, asked, action)
 
-    (sent,) = mail.outbox
-    assert sent.to == ["ada@example.org"]
-    assert sent.subject == "Re: Parking"
-    assert "Behind the hall." in sent.body
-    enquiry.refresh_from_db()
-    assert (enquiry.status, enquiry.awaits_staff) == (status, False)
-    reply = enquiry.messages.last()
-    assert (reply.kind, reply.author, reply.body) == ("out", host, "Behind the hall.")
+        (sent,) = mail.outbox
+        assert sent.to == ["ada@example.org"], action
+        assert sent.subject == f"Re: {asked.subject}", action
+        assert "Behind the hall." in sent.body, action
+        asked.refresh_from_db()
+        assert (asked.status, asked.awaits_staff) == (status, False), action
+        reply = asked.messages.last()
+        assert (reply.kind, reply.author, reply.body) == ("out", host, "Behind the hall.")
+        # Without a mailbox: do not answer it, go to the contact form.
+        assert "Reply-To" not in sent.extra_headers
+        assert "Please do not answer this e-mail." in sent.body
+        assert f"/t/{asked.tournament.slug}/contact/" in sent.body
 
-
-def test_a_reply_names_the_mailbox_as_the_address_to_answer(host_client, enquiry, settings):
     settings.ENQUIRY_MAILBOXES = {
         "help@example.org": {"host": "imap.example.org", "tournament_ids": [enquiry.tournament_id]}
     }
     EnquiryMailbox.objects.create(tournament=enquiry.tournament, address="help@example.org")
-
-    _reply(host_client, enquiry)
-
+    mail.outbox.clear()
+    _reply(host_client, _asking(enquiry.tournament, "Hotel"))
     (sent,) = mail.outbox
     assert sent.extra_headers["Reply-To"] == "help@example.org"
     assert "You can answer this e-mail." in sent.body
 
-
-def test_without_a_mailbox_the_reply_says_not_to_answer_it(host_client, enquiry):
-    _reply(host_client, enquiry)
-
+    mail.outbox.clear()
+    page = _reply(
+        host_client,
+        _asking(enquiry.tournament, "Html"),
+        body="<b>Bold</b> & <script>alert(1)</script>",
+    )
     (sent,) = mail.outbox
-    assert "Reply-To" not in sent.extra_headers
-    assert "Please do not answer this e-mail." in sent.body
-    assert f"/t/{enquiry.tournament.slug}/contact/" in sent.body
+    assert "<script>" not in sent.alternatives[0][0]
+    assert "<script>alert(1)</script>" not in page.content.decode()
 
-
-def test_a_reply_the_mail_server_refuses_is_kept_as_not_sent_and_the_enquiry_still_waits(
-    host_client, enquiry, monkeypatch
-):
     def refuse(*args, **kwargs):
         raise smtplib.SMTPException("delivery unavailable")
 
-    monkeypatch.setattr("django.core.mail.backends.locmem.EmailBackend.send_messages", refuse)
-
-    page = _reply(host_client, enquiry).content.decode()
-
+    refused = _asking(enquiry.tournament, "Refused")
+    with monkeypatch.context() as patch:
+        patch.setattr("django.core.mail.backends.locmem.EmailBackend.send_messages", refuse)
+        page = _reply(host_client, refused).content.decode()
     assert "The reply was not sent" in page
     assert "reply, not sent" in page
-    enquiry.refresh_from_db()
-    assert (enquiry.status, enquiry.awaits_staff) == (Status.OPEN, True)
+    refused.refresh_from_db()
+    assert (refused.status, refused.awaits_staff) == (Status.OPEN, True)
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db(transaction=True)
 def test_the_reply_is_sent_after_the_tournament_lock_is_released(host_client, enquiry, monkeypatch):
     """A slow e-mail server must not hold the tournament lock: the send runs outside any
@@ -159,77 +175,67 @@ def test_the_reply_is_sent_after_the_tournament_lock_is_released(host_client, en
     assert enquiry.messages.get(kind="out").outbound.status == OutboundEmail.Status.SENT
 
 
-@pytest.mark.parametrize(
-    ("action", "follow_up", "status"),
-    [
-        ("reply", False, Status.IN_PROGRESS),
-        ("reply_resolve", False, Status.RESOLVED),
-        ("reply_resolve", True, Status.OPEN),
-    ],
-)
-def test_a_reply_left_unsent_by_a_crash_is_sent_by_the_outbox_later(
-    host_client, enquiry, settings, monkeypatch, action, follow_up, status
+def test_the_outbox_sends_a_reply_left_unsent_by_a_crash_unless_it_is_stale(
+    host_client, host, tournament, settings, monkeypatch
 ):
+    """A request interrupted after committing the reply is recovered by the outbox once its claim
+    expires: reply, reply and resolve, and resolve followed by a new question from the asker
+    (the enquiry then waits again); an old resolve does not override a newer reply; a reply to
+    a mailbox that changed hands is dropped."""
     settings.PUBLIC_BASE_URL = "https://scores.example.org"
+    later = lambda: timezone.now() + outbox.CLAIM_TTL + datetime.timedelta(minutes=1)  # noqa: E731
 
-    # Interrupt the request after committing the reply, before contacting the mail server.
     def crash(*args, **kwargs):
         raise RuntimeError("interrupted")
 
-    with monkeypatch.context() as patch:
-        patch.setattr(service, "deliver_reply", crash)
-        with pytest.raises(RuntimeError, match="interrupted"):
-            _reply(host_client, enquiry, action)
-    reply = enquiry.messages.get(kind="out")
-    if follow_up:
-        service.add_inbound(enquiry, from_email="ada@example.org", body="Which entrance?")
+    for number, (action, follow_up, status) in enumerate(
+        [
+            ("reply", False, Status.IN_PROGRESS),
+            ("reply_resolve", False, Status.RESOLVED),
+            ("reply_resolve", True, Status.OPEN),
+        ]
+    ):
+        enquiry = _asking(tournament, f"Crash {number}")
+        mail.outbox.clear()
+        with monkeypatch.context() as patch:
+            patch.setattr(service, "deliver_reply", crash)
+            with pytest.raises(RuntimeError, match="interrupted"):
+                _reply(host_client, enquiry, action)
+        reply = enquiry.messages.get(kind="out")
+        if follow_up:
+            service.add_inbound(enquiry, from_email="ada@example.org", body="Which entrance?")
 
-    outbox.drain()
-    assert mail.outbox == []  # still claimed by the request that queued it
+        outbox.drain()
+        assert mail.outbox == [], "still claimed by the request that queued it"
 
-    outbox.drain(now=timezone.now() + outbox.CLAIM_TTL + datetime.timedelta(minutes=1))
-    (sent,) = mail.outbox
-    assert sent.extra_headers["Message-ID"] == reply.message_id
-    reply.outbound.refresh_from_db()
-    assert reply.outbound.status == OutboundEmail.Status.SENT
-    enquiry.refresh_from_db()
-    assert (enquiry.status, enquiry.awaits_staff) == (status, follow_up)
+        outbox.drain(now=later())
+        (sent,) = mail.outbox
+        assert sent.extra_headers["Message-ID"] == reply.message_id, action
+        reply.outbound.refresh_from_db()
+        assert reply.outbound.status == OutboundEmail.Status.SENT
+        enquiry.refresh_from_db()
+        assert (enquiry.status, enquiry.awaits_staff) == (status, follow_up), (action, follow_up)
 
-
-def test_recovering_an_old_resolve_does_not_override_a_newer_reply(host, enquiry, settings):
-    settings.PUBLIC_BASE_URL = "https://scores.example.org"
+    enquiry = _asking(tournament, "Two replies")
     service.queue_reply(enquiry, host, "We found parking.", resolve=True)
     service.deliver_reply(service.queue_reply(enquiry, host, "We still need the licence plate."))
-
-    outbox.drain(now=timezone.now() + outbox.CLAIM_TTL + datetime.timedelta(minutes=1))
-
+    mail.outbox.clear()
+    outbox.drain(now=later())
     enquiry.refresh_from_db()
-    assert len(mail.outbox) == 2
+    assert len(mail.outbox) == 1
     assert (enquiry.status, enquiry.awaits_staff) == (Status.IN_PROGRESS, False)
 
-
-def test_outbox_does_not_send_a_reply_to_a_mailbox_that_changed_hands(host, enquiry, settings):
-    settings.PUBLIC_BASE_URL = "https://scores.example.org"
+    enquiry = _asking(tournament, "Changed hands")
     address = "help@example.org"
     settings.ENQUIRY_MAILBOXES = {
         address: {"host": "imap.example.org", "tournament_ids": [enquiry.tournament_id]}
     }
-    EnquiryMailbox.objects.create(tournament=enquiry.tournament, address=address)
+    EnquiryMailbox.objects.create(tournament=tournament, address=address)
     reply = service.queue_reply(enquiry, host, "Behind the hall.")
     settings.ENQUIRY_MAILBOXES = {}
-
-    outbox.drain(now=timezone.now() + outbox.CLAIM_TTL + datetime.timedelta(minutes=1))
-
+    mail.outbox.clear()
+    outbox.drain(now=later())
     assert not mail.outbox
     enquiry.refresh_from_db()
     reply.outbound.refresh_from_db()
     assert enquiry.awaits_staff and reply.outbound.status == OutboundEmail.Status.DROPPED
-
-
-def test_a_reply_is_shown_as_text_never_as_html(host_client, enquiry):
-    page = _reply(host_client, enquiry, body="<b>Bold</b> & <script>alert(1)</script>")
-
-    (sent,) = mail.outbox
-    html = sent.alternatives[0][0]
-    assert "<script>" not in html
-    assert "<script>alert(1)</script>" not in page.content.decode()

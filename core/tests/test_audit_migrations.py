@@ -14,6 +14,10 @@ fix: write the summary entry. The list holds only what was judged a real re-enco
 import ast
 from pathlib import Path
 
+import pytest
+
+pytestmark = pytest.mark.sweep
+
 ROOT = Path(__file__).resolve().parents[2]
 
 #: Data migrations that write no summary entry, each with its reason.

@@ -1,5 +1,9 @@
+import pytest
+
 from core.models import League
 from core.sports import SPORTS, ordered_sports
+
+pytestmark = pytest.mark.sweep
 
 ORDER = ["rescue", "onstage", "soccer"]
 

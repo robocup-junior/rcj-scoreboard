@@ -7,7 +7,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.tests.factories import TeamFactory, make_rescue_league
+from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_league
 from documents.file_serving import _parse_range, file_kind
 from documents.tests.factories import (
     DocumentFactory,
@@ -18,8 +18,10 @@ from documents.tests.factories import (
     SubmissionFactory,
     SubmissionFileFactory,
     hand_in,
+    login_host,
     set_mentor,
 )
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
@@ -32,14 +34,24 @@ BLOCKS = [
         "title": "Files",
         "questions": [
             {"question_id": qid, "type": "file", "formats": ["pdf"], "title": qid}
-            for qid in ("q_pdf", "q_movie", "q_picture", "q_zip", "q_file")
+            for qid in (
+                "q_pdf",
+                "q_movie",
+                "q_picture",
+                "q_zip",
+                "q_file",
+                "q_two",
+                "q_html",
+                "q_svg",
+                "q_gz",
+            )
         ],
     }
 ]
 
 
-@pytest.fixture
-def world(tournament):
+def build_world():
+    tournament = TournamentFactory()
     league = make_rescue_league(tournament)
     config = DocumentFactory(league=league, name="TDP", requirement="required", blocks=BLOCKS)
     block = ReviewBlockFactory(document=config)
@@ -56,6 +68,9 @@ def world(tournament):
         "submission": submission,
         "reviewer": reviewer,
     }
+
+
+world = module_world(build_world)
 
 
 def _store(world, question_id, name, data):
@@ -85,14 +100,27 @@ def _body(response):
     return b"".join(response.streaming_content)
 
 
-def test_pdf_inline_disposition_and_type(client, world):
+def test_files_are_served_inline_only_when_safe_and_every_file_gets_a_link(client, world):
+    """Slow: one team with a file of every kind, handed in once, then each serving rule."""
+    reviewer_user = world["reviewer"].user
+    client.force_login(reviewer_user)
     _store(world, "q_pdf", "poster.pdf", PDF)
+    url = _file_url(world, "q_pdf") + "?inline=1"
+    assert client.get(url).status_code == 404, "never submitted: only a draft"
+    _store(world, "q_pdf", "second.pdf", PDF)
+    _store(world, "q_movie", "demo.mp4", VIDEO)
+    _store(world, "q_picture", "photo.png", PNG)
+    _store(world, "q_zip", "code.zip", b"PK")
+    _store(world, "q_file", "notes.html", b"<script>alert(1)</script>")
+    _store(world, "q_html", "evil.html", b"<script>alert(1)</script>")
+    _store(world, "q_svg", "clip.svg", b"<script>alert(1)</script>")
+    _store(world, "q_gz", "poster.pdf.gz", b"<script>alert(1)</script>")
+    _store(world, "q_two", "a.pdf", PDF + b"a")
+    _store(world, "q_two", "b.pdf", PDF + b"b")
     hand_in(world["submission"])
-    client.force_login(world["reviewer"].user)
 
-    inline = client.get(_file_url(world, "q_pdf") + "?inline=1")
+    inline = client.get(url)
     plain = client.get(_file_url(world, "q_pdf"))
-
     assert inline.status_code == 200 and _body(inline) == PDF
     assert inline["Content-Type"] == "application/pdf"
     assert inline["Content-Disposition"] == 'inline; filename="poster.pdf"'
@@ -103,22 +131,15 @@ def test_pdf_inline_disposition_and_type(client, world):
     assert plain["Content-Disposition"].startswith("attachment")
     assert plain["X-Content-Type-Options"] == "nosniff"
 
-
-def test_movie_inline_supports_range(client, world):
-    _store(world, "q_movie", "demo.mp4", VIDEO)
-    hand_in(world["submission"])
-    client.force_login(world["reviewer"].user)
-    url = _file_url(world, "q_movie") + "?inline=1"
-
-    whole = client.get(url)
-    part = client.get(url, HTTP_RANGE="bytes=0-3")
-    tail = client.get(url, HTTP_RANGE="bytes=-4")
-    open_ended = client.get(url, HTTP_RANGE="bytes=12-")
-    beyond = client.get(url, HTTP_RANGE="bytes=99-")
-    inverted = client.get(url, HTTP_RANGE="bytes=5-2")
-    multi = client.get(url, HTTP_RANGE="bytes=0-1,4-5")
-    head = client.head(url, HTTP_RANGE="bytes=0-3")
-
+    movie_url = _file_url(world, "q_movie") + "?inline=1"
+    whole = client.get(movie_url)
+    part = client.get(movie_url, HTTP_RANGE="bytes=0-3")
+    tail = client.get(movie_url, HTTP_RANGE="bytes=-4")
+    open_ended = client.get(movie_url, HTTP_RANGE="bytes=12-")
+    beyond = client.get(movie_url, HTTP_RANGE="bytes=99-")
+    inverted = client.get(movie_url, HTTP_RANGE="bytes=5-2")
+    multi = client.get(movie_url, HTTP_RANGE="bytes=0-1,4-5")
+    head = client.head(movie_url, HTTP_RANGE="bytes=0-3")
     assert _body(whole) == VIDEO
     assert whole["Content-Type"] == "video/mp4" and whole["Accept-Ranges"] == "bytes"
     assert whole["Content-Disposition"].startswith("inline")
@@ -129,122 +150,32 @@ def test_movie_inline_supports_range(client, world):
     assert inverted.status_code == 200 and _body(inverted) == VIDEO
     assert multi.status_code == 200 and _body(multi) == VIDEO
     assert head.status_code == 206 and head["Content-Length"] == "4"
-    head.close()
+    for closer in head._resource_closers:  # not ``close()``: it closes the test's connection
+        closer()
     assert beyond.status_code == 416 and beyond["Content-Range"] == f"bytes */{len(VIDEO)}"
 
+    picture = client.get(_file_url(world, "q_picture") + "?inline=1")
+    assert _body(picture) == PNG and picture["Content-Type"] == "image/png"
+    assert picture["Content-Disposition"].startswith("inline")
+    assert picture["X-Content-Type-Options"] == "nosniff"
 
-@pytest.mark.parametrize(
-    ("header", "span"),
-    [
-        ("bytes=2-5", (2, 5)),
-        ("bytes=-4", (12, 15)),
-        ("bytes=99-", False),
-        # A number too long to be a size is a malformed header: the whole file is sent, no 500.
-        ("bytes=" + "9" * 400 + "-", None),
-        ("bytes=0-" + "9" * 400, None),
-    ],
-)
-def test_a_range_header_never_raises(header, span):
-    assert _parse_range(header, len(VIDEO)) == span
+    for question_id in ("q_zip", "q_file", "q_html", "q_svg", "q_gz"):
+        response = client.get(_file_url(world, question_id) + "?inline=1")
+        assert response.status_code == 200 and _body(response), question_id
+        assert response["Content-Disposition"].startswith("attachment"), question_id
+        assert response["X-Content-Type-Options"] == "nosniff"
 
-
-@pytest.mark.parametrize(
-    ("question_id", "name"),
-    [
-        ("q_zip", "code.zip"),
-        ("q_file", "notes.html"),
-        ("q_pdf", "evil.html"),
-        ("q_movie", "clip.svg"),
-        ("q_pdf", "poster.pdf.gz"),
-    ],
-)
-def test_zip_html_svg_stay_attachment_even_with_inline(client, world, question_id, name):
-    _store(world, question_id, name, b"<script>alert(1)</script>")
-    hand_in(world["submission"])
-    client.force_login(world["reviewer"].user)
-
-    response = client.get(_file_url(world, question_id) + "?inline=1")
-
-    assert response.status_code == 200 and _body(response)
-    assert response["Content-Disposition"].startswith("attachment")
-    assert response["X-Content-Type-Options"] == "nosniff"
-
-
-@pytest.mark.parametrize(
-    ("name", "kind"),
-    [
-        ("a.PNG", "image"),
-        ("a.jpeg", "image"),
-        ("a.mp4", "video"),
-        ("a.pdf", "pdf"),
-        ("a.svg", ""),
-        ("a.zip", ""),
-        ("a.pdf.gz", ""),
-    ],
-)
-def test_file_kind_names_what_a_page_can_show(name, kind):
-    assert file_kind(name) == kind
-
-
-def test_a_png_is_shown_inline_with_its_type(client, world):
-    _store(world, "q_picture", "photo.png", PNG)
-    hand_in(world["submission"])
-    client.force_login(world["reviewer"].user)
-
-    response = client.get(_file_url(world, "q_picture") + "?inline=1")
-
-    assert _body(response) == PNG and response["Content-Type"] == "image/png"
-    assert response["Content-Disposition"].startswith("inline")
-    assert response["X-Content-Type-Options"] == "nosniff"
-
-
-def test_i_picks_one_of_several_files_and_a_bad_index_is_404(client, world):
-    _store(world, "q_file", "a.pdf", PDF + b"a")
-    _store(world, "q_file", "b.pdf", PDF + b"b")
-    hand_in(world["submission"])
-    client.force_login(world["reviewer"].user)
-    url = _file_url(world, "q_file")
-
-    assert _body(client.get(url)) == PDF + b"a"
-    assert _body(client.get(url + "?i=1")) == PDF + b"b"
+    two = _file_url(world, "q_two")
+    assert _body(client.get(two)) == PDF + b"a"
+    assert _body(client.get(two + "?i=1")) == PDF + b"b"
     for bad in ("2", "-1", "x"):
-        assert client.get(f"{url}?i={bad}").status_code == 404
-
-
-def test_every_file_of_a_question_gets_its_own_download_link(client, world):
-    _store(world, "q_pdf", "poster.pdf", PDF)
-    _store(world, "q_pdf", "second.pdf", PDF)
-    hand_in(world["submission"])
-    client.force_login(world["reviewer"].user)
+        assert client.get(f"{two}?i={bad}").status_code == 404
 
     html = client.get(reverse("documents:review_team", kwargs=_kwargs(world))).content.decode()
-
     base = _file_url(world, "q_pdf")
     assert f'href="{base}?i=0"' in html and f'href="{base}?i=1"' in html
     assert f"{base}?i=1&inline=1" in html
-
-
-def test_inline_still_refuses_draft_only_team_and_conflicted_reviewer(client, world):
-    _store(world, "q_pdf", "poster.pdf", PDF)
-    client.force_login(world["reviewer"].user)
-    url = _file_url(world, "q_pdf") + "?inline=1"
-    assert client.get(url).status_code == 404  # never submitted: only a draft
-
-    hand_in(world["submission"])
-    set_mentor(world["team"], world["reviewer"].user.email)
-    assert client.get(url).status_code == 403
-
-
-def test_page_embeds_pdf_in_object_and_video_in_player(client, world):
-    _store(world, "q_pdf", "poster.pdf", PDF)
-    _store(world, "q_movie", "demo.mp4", VIDEO)
-    _store(world, "q_zip", "code.zip", b"PK")
-    hand_in(world["submission"])
-    client.force_login(world["reviewer"].user)
-
-    html = client.get(reverse("documents:review_team", kwargs=_kwargs(world))).content.decode()
-
-    pdf = f"{_file_url(world, 'q_pdf')}?i=0&inline=1"
+    pdf = f"{base}?i=0&inline=1"
     movie = f"{_file_url(world, 'q_movie')}?i=0&inline=1"
     assert re.search(rf'<object[^>]*data="{re.escape(pdf)}"[^>]*type="application/pdf"', html)
     assert re.search(
@@ -253,8 +184,15 @@ def test_page_embeds_pdf_in_object_and_video_in_player(client, world):
     assert "Your browser cannot show this file here." in html
     assert "inline=1" not in html.split("code.zip")[0].rsplit("<a ", 1)[-1]
 
+    set_mentor(world["team"], reviewer_user.email)
+    assert client.get(url).status_code == 403, "a conflicted reviewer"
 
-def test_reviewer_sees_only_the_newest_version(client, world):
+
+@pytest.mark.sweep
+def test_reviewer_sees_only_the_newest_version_and_a_file_only_under_its_own_document(
+    client, world
+):
+    other = DocumentFactory(league=world["league"], name="Poster", requirement="required")
     _store(world, "q_pdf", "old.pdf", PDF + b"-old")
     hand_in(world["submission"])
     first = world["submission"].versions.get()
@@ -273,13 +211,7 @@ def test_reviewer_sees_only_the_newest_version(client, world):
     assert "old.pdf" not in html and "new.pdf" in html
     assert "?version=" not in html and "&version=" not in html and "Versions (" not in html
 
-
-def test_a_review_file_is_only_served_under_its_own_document_url(client, world, host):
-    other = DocumentFactory(league=world["league"], name="Poster", requirement="required")
-    _store(world, "q_pdf", "poster.pdf", PDF)
-    hand_in(world["submission"])
-    client.force_login(host)
-    url = _file_url(world, "q_pdf")
+    login_host(client, world["tournament"])
     served = client.get(url)
     assert served.status_code == 200
     # Close only the streamed file handle: ``served.close()`` fires request_finished, which closes
@@ -288,3 +220,34 @@ def test_a_review_file_is_only_served_under_its_own_document_url(client, world, 
         closer()
     wrong = url.replace(f"/{world['config'].pk}/", f"/{other.pk}/")
     assert wrong != url and client.get(wrong).status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("header", "span"),
+    [
+        ("bytes=2-5", (2, 5)),
+        ("bytes=-4", (12, 15)),
+        ("bytes=99-", False),
+        # A number too long to be a size is a malformed header: the whole file is sent, no 500.
+        ("bytes=" + "9" * 400 + "-", None),
+        ("bytes=0-" + "9" * 400, None),
+    ],
+)
+def test_a_range_header_never_raises(header, span):
+    assert _parse_range(header, len(VIDEO)) == span
+
+
+@pytest.mark.parametrize(
+    ("name", "kind"),
+    [
+        ("a.PNG", "image"),
+        ("a.jpeg", "image"),
+        ("a.mp4", "video"),
+        ("a.pdf", "pdf"),
+        ("a.svg", ""),
+        ("a.zip", ""),
+        ("a.pdf.gz", ""),
+    ],
+)
+def test_file_kind_names_what_a_page_can_show(name, kind):
+    assert file_kind(name) == kind

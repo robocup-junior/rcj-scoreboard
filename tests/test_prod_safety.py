@@ -83,20 +83,23 @@ def test_default_cache_refuses_to_boot_with_debug_false():
     assert "not shared across worker processes" in result.stderr
 
 
-def test_shared_cache_boots_with_debug_false():
-    assert _boot_settings(CACHE_URL="dbcache://rcj_cache_table").returncode == 0
-
-
-def test_per_process_cache_can_be_allowed_explicitly():
-    assert _boot_settings(ALLOW_PER_PROCESS_CACHE="1").returncode == 0
+def test_a_shared_cache_behind_a_proxy_with_trusted_hops_boots():
+    """One boot (over a second): the accepted shape of the cache and proxy tripwires."""
+    result = _boot_settings(
+        CACHE_URL="dbcache://rcj_cache_table", USE_X_FORWARDED_PROTO="1", TRUSTED_PROXY_HOPS="1"
+    )
+    assert result.returncode == 0, result.stderr
 
 
 @pytest.mark.parametrize(
     "override",
     [
         {"DJANGO_SECRET_KEY": "change-me"},
-        {"DATABASE_URL": "postgres://rcj:change-me@db:5432/rcj_scoreboard"},
-        {"EMAIL_HOST_PASSWORD": "Change-Me"},
+        pytest.param(
+            {"DATABASE_URL": "postgres://rcj:change-me@db:5432/rcj_scoreboard"},
+            marks=pytest.mark.sweep,
+        ),
+        pytest.param({"EMAIL_HOST_PASSWORD": "Change-Me"}, marks=pytest.mark.sweep),
     ],
     ids=["secret-key", "database-password", "email-password"],
 )
@@ -104,6 +107,11 @@ def test_placeholder_secret_refuses_to_boot(override):
     result = _boot_settings(CACHE_URL="dbcache://rcj_cache_table", **override)
     assert result.returncode != 0
     assert "'change-me' placeholder" in result.stderr
+
+
+@pytest.mark.sweep
+def test_a_per_process_cache_boots_when_allowed_explicitly():
+    assert _boot_settings(ALLOW_PER_PROCESS_CACHE="1").returncode == 0
 
 
 def test_proxy_without_trusted_hops_refuses_to_boot():
@@ -114,13 +122,6 @@ def test_proxy_without_trusted_hops_refuses_to_boot():
     )
     assert result.returncode != 0
     assert "TRUSTED_PROXY_HOPS is 0" in result.stderr
-
-
-def test_proxy_with_trusted_hops_boots():
-    result = _boot_settings(
-        CACHE_URL="dbcache://rcj_cache_table", USE_X_FORWARDED_PROTO="1", TRUSTED_PROXY_HOPS="1"
-    )
-    assert result.returncode == 0, result.stderr
 
 
 def test_request_size_limits_are_set_explicitly():
@@ -149,39 +150,41 @@ def test_other_cache_backends_are_unchanged():
     assert keep_counters_for_their_window(locmem) == locmem
 
 
-def _counter_cache(config):
-    """A real DatabaseCache in a fresh table of the test database."""
-    table = "test_counter_cache"
-    call_command("createcachetable", table, verbosity=0)
-    params = {k: v for k, v in config.items() if k in ("TIMEOUT", "OPTIONS")}
-    return DatabaseCache(table, params), table
-
-
-def _expires(table):
+def _expires(table, key):
     with connection.cursor() as cursor:
-        cursor.execute(f"SELECT expires FROM {table}")
+        cursor.execute(f"SELECT expires FROM {table} WHERE cache_key LIKE %s", [f"%{key}"])
         (value,) = cursor.fetchone()
     return value if timezone.is_aware(value) else timezone.make_aware(value, datetime.UTC)
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize(("config", "keeps_the_hour"), [(DBCACHE, False), (None, True)])
-def test_an_increment_keeps_the_counter_for_the_hour(config, keeps_the_hour):
-    """django-ratelimit adds a counter for its window, then ``incr``s it, and
-    DatabaseCache.incr re-sets it with the default TIMEOUT. The plain default (300 s)
-    shows the loss; the settings' options keep the hour."""
-    cache, table = _counter_cache(config or keep_counters_for_their_window(DBCACHE))
-    cache.add("site", 1, 3600 + 5)
-    cache.incr("site")
-    left = (_expires(table) - timezone.now()).total_seconds()
-    assert (left > 3500) is keeps_the_hour
+def test_the_counter_cache_keeps_its_counters_for_the_hour_and_does_not_cull_a_live_one():
+    """One real DatabaseCache table of the test database (creating it is the slow part).
+    django-ratelimit adds a counter for its window, then ``incr``s it, and DatabaseCache.incr
+    re-sets it with the default TIMEOUT: the plain default (300 s) shows the loss, the
+    settings' options keep the hour. With the default MAX_ENTRIES (300) a burst of distinct
+    clients culls live counters."""
+    table = "test_counter_cache"
+    call_command("createcachetable", table, verbosity=0)
 
+    def options(config):
+        return DatabaseCache(
+            table, {k: v for k, v in config.items() if k in ("TIMEOUT", "OPTIONS")}
+        )
 
-@pytest.mark.django_db
-def test_a_burst_of_counters_does_not_cull_a_live_one():
-    """With the default MAX_ENTRIES (300) a burst of distinct clients culls live counters."""
-    cache, _ = _counter_cache(keep_counters_for_their_window(DBCACHE))
+    for config, keeps_the_hour in (
+        (DBCACHE, False),
+        (keep_counters_for_their_window(DBCACHE), True),
+    ):
+        key = f"site-{keeps_the_hour}"
+        cache = options(config)
+        cache.add(key, 1, 3600 + 5)
+        cache.incr(key)
+        left = (_expires(table, key) - timezone.now()).total_seconds()
+        assert (left > 3500) is keeps_the_hour, f"keeps_the_hour={keeps_the_hour}"
+
+    cache = options(keep_counters_for_their_window(DBCACHE))
     cache.add("a-site", 7, 3600)  # sorts first, so a cull would take it
     for i in range(400):
         cache.add(f"client-{i}", 1, 3600)
-    assert cache.get("a-site") == 7
+    assert cache.get("a-site") == 7, "a burst of clients culled a live counter"

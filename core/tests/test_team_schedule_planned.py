@@ -25,24 +25,21 @@ def _team_of(stage):
     return stage.entries.select_related("team").first().team
 
 
-def test_unscheduled_planned_rounds_are_listed_as_not_yet_scheduled():
+def test_planned_rounds_show_as_not_yet_scheduled_then_as_a_window_without_an_opponent():
     stage, _ = make_soccer_stage(STAGE_TYPE_SWISS, entries=4, swiss_rounds=3)
     generate_swiss_round(stage)
     team = _team_of(stage)
     # Planned rounds show once their matches are published; an internal round shows nothing.
     assert team_schedule(team)["unscheduled"] == []
     publish_stage(stage)
-
     schedule = team_schedule(team)
-
     rounds = [
         r.round for r in schedule["unscheduled"] if "Round" in r.round and "not yet" in r.round
     ]
     assert rounds == ["Round 2 (not yet scheduled)", "Round 3 (not yet scheduled)"]
     assert all("opponent and field to be decided" in r.title for r in schedule["unscheduled"][-2:])
 
-
-def test_scheduled_planned_round_shows_its_window_without_opponent():
+    # Once scheduled, a planned round shows its window, never the opponent or the field.
     stage, _ = make_soccer_stage(STAGE_TYPE_SWISS, entries=4, swiss_rounds=2)
     tournament = stage.league.tournament
     slot_25(tournament)
@@ -50,7 +47,6 @@ def test_scheduled_planned_round_shows_its_window_without_opponent():
     generate_swiss_round(stage)
     scheduling.autoplace_stage(stage, n_referees_per_match=0)
     team = _team_of(stage)
-
     publish_stage(stage)
     for public in (False, True):
         schedule = team_schedule(team, public=public)

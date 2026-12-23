@@ -2,9 +2,12 @@
 
 import json
 
+import pytest
 from django.conf import settings
 
 from tests.helpers import run_node
+
+pytestmark = pytest.mark.sweep
 
 TEAMS = (
     [

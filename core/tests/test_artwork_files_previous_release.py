@@ -11,6 +11,8 @@ from django.db.migrations.operations import AddField
 from core.models import BadgeKind, StandingsTemplate
 from core.tests.factories import TournamentFactory
 
+pytestmark = pytest.mark.sweep  # a migration test
+
 ADDED = [
     op
     for op in import_module("core.migrations.0014_artwork_files").Migration.operations

@@ -10,6 +10,7 @@ from django.urls import reverse
 from soccer.api.views import MatchDetailAPIView, MatchResultAPIView
 from soccer.tests.factories import MatchFactory
 from soccer.tests.referee_api_helpers import mint_scorer_token
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
@@ -27,10 +28,11 @@ def _fresh_rate_limits():
     cache.clear()
 
 
-@pytest.fixture
-def raw_token():
-    _token, raw, _ = mint_scorer_token(MatchFactory())
-    return raw
+def _mint():
+    return mint_scorer_token(MatchFactory())[1]
+
+
+raw_token = module_world(_mint)
 
 
 def _assert_body(resp, status, content):
@@ -54,6 +56,7 @@ def test_unknown_token_is_unauthorized(client, method, url_name, view):
     _assert_body(resp, 401, UNAUTHORIZED)
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(("method", "url_name", "view"), ENDPOINTS)
 def test_rate_limit_wins_over_a_valid_token(rf, raw_token, method, url_name, view):
     request = getattr(rf, method)(reverse(url_name), HTTP_AUTHORIZATION=f"Bearer {raw_token}")

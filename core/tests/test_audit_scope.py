@@ -34,6 +34,7 @@ def test_every_registered_model_is_scoped():
     assert not set(scoped_models()) & site_models()
 
 
+@pytest.mark.sweep
 def test_site_scope_is_only_the_allowlist():
     assert (
         {m._meta.label for m in site_models()}
@@ -117,6 +118,7 @@ UNAUDITED_KEYS = (
 )
 
 
+@pytest.mark.sweep
 def test_unaudited_is_the_frozen_list():
     added = sorted(set(UNAUDITED) - set(UNAUDITED_KEYS))
     removed = sorted(set(UNAUDITED_KEYS) - set(UNAUDITED))
@@ -125,6 +127,7 @@ def test_unaudited_is_the_frozen_list():
     assert len(UNAUDITED_KEYS) == len(set(UNAUDITED_KEYS))
 
 
+@pytest.mark.sweep
 def test_every_model_is_audited_or_exempt():
     unlisted = [
         model._meta.label
@@ -142,6 +145,7 @@ def test_every_model_is_audited_or_exempt():
     assert all(reason.strip() for reason in UNAUDITED.values())
 
 
+@pytest.mark.sweep
 def test_every_audited_link_is_logged_or_exempt():
     links = {
         f"{model._meta.label}.{field.name}"
@@ -189,11 +193,21 @@ STAMPED = [
 ]
 
 
-@pytest.mark.parametrize(
-    ("factory", "tournament_of", "rename"),
-    STAMPED,
-    ids=[f._meta.model.__name__ for f, _, _ in STAMPED],
-)
+# The default run checks one model per shape (a tournament, a renamed row, one without a rename, a
+# through row, a Rescue row); the sweep runs every audited model.
+_DEFAULT_STAMPED = {"Tournament", "Team", "MatchReferee", "RescueMap"}
+_STAMPED_PARAMS = [
+    pytest.param(
+        *row,
+        id=row[0]._meta.model.__name__,
+        marks=() if row[0]._meta.model.__name__ in _DEFAULT_STAMPED else pytest.mark.sweep,
+    )
+    for row in STAMPED
+]
+
+
+@pytest.mark.sweep
+@pytest.mark.parametrize(("factory", "tournament_of", "rename"), _STAMPED_PARAMS)
 def test_create_update_delete_are_stamped(factory, tournament_of, rename):
     obj = factory()
     tournament_pk = tournament_of(obj).pk
@@ -216,6 +230,7 @@ def test_create_update_delete_are_stamped(factory, tournament_of, rename):
     assert deletion.additional_data["tournament_id"] == tournament_pk
 
 
+@pytest.mark.sweep
 def test_cascade_delete_entries_are_scoped():
     league = factories.LeagueFactory()
     # A placeholder match: team FKs are PROTECT, so a played one would block the cascade.
@@ -233,48 +248,91 @@ def test_cascade_delete_entries_are_scoped():
     assert {e.additional_data["tournament_id"] for e in deletes} == {league.tournament_id}
 
 
-def test_unscoped_entry_is_refused():
-    # Neither tournament-scoped nor a site model.
+def test_an_entry_in_the_wrong_scope_is_refused_and_a_right_one_is_not(tournament):
+    """The scope must be the logged object's own: its tournament, or the site for site models."""
     from core.models import NotifierStatus
 
-    link = NotifierStatus.objects.create()
-    before = LogEntry.objects.count()
-    with pytest.raises(AuditScopeError), transaction.atomic():
-        LogEntry.objects.log_create(link, action=LogEntry.Action.CREATE, changes={})
-    assert LogEntry.objects.count() == before
-
-
-def test_tournament_entry_without_its_tournament_is_refused():
-    """A tournament model can't slip out of its tournament by claiming the site scope."""
     team = factories.TeamFactory()
-    for data in ({"scope": "site"}, {"tournament_id": team.league.tournament_id, "scope": "site"}):
+    other = factories.TournamentFactory()
+    user = factories.UserFactory()
+    assert other.pk != team.league.tournament_id
+    link = NotifierStatus.objects.create()
+    elsewhere = factories.LeagueFactory()
+    own = {"tournament_id": team.league.tournament_id}
+    before = LogEntry.objects.count()
+
+    def refused(obj, data):
         with pytest.raises(AuditScopeError), transaction.atomic():
             LogEntry.objects.log_create(
-                team, action=LogEntry.Action.UPDATE, changes={}, additional_data=data
+                obj, action=LogEntry.Action.UPDATE, changes={}, additional_data=data
             )
 
-
-def test_site_entry_naming_a_tournament_is_refused(tournament):
-    user = factories.UserFactory()
+    # Neither tournament-scoped nor a site model.
     with pytest.raises(AuditScopeError), transaction.atomic():
-        LogEntry.objects.log_create(
-            user,
+        LogEntry.objects.log_create(link, action=LogEntry.Action.CREATE, changes={})
+    # A tournament model can't slip out of its tournament by claiming the site scope.
+    for data in ({"scope": "site"}, {**own, "scope": "site"}):
+        refused(team, data)
+    # A site model names no tournament, and always names its scope.
+    refused(user, {"scope": "site", "tournament_id": tournament.pk})
+    refused(user, {})
+    # The id must be the logged object's own tournament, not just any integer ...
+    refused(team, {"tournament_id": other.pk})
+    # ... also when the entry is built by hand, without the object at hand.
+    kwargs = {
+        "content_type": ContentType.objects.get_for_model(team),
+        "object_pk": str(team.pk),
+        "object_repr": str(team),
+        "action": LogEntry.Action.UPDATE,
+        "changes": {},
+    }
+    with pytest.raises(AuditScopeError), transaction.atomic():
+        LogEntry.objects.create(**kwargs, additional_data={"tournament_id": other.pk})
+    # A tournament is its own scope.
+    with pytest.raises(AuditScopeError), transaction.atomic():
+        LogEntry.objects.create(
+            content_type=ContentType.objects.get_for_model(other),
+            object_pk=str(other.pk),
+            object_repr=str(other),
             action=LogEntry.Action.UPDATE,
             changes={},
-            additional_data={"scope": "site", "tournament_id": tournament.pk},
+            additional_data={"tournament_id": tournament.pk},
         )
-    with pytest.raises(AuditScopeError), transaction.atomic():
-        LogEntry.objects.log_create(
-            user, action=LogEntry.Action.UPDATE, changes={}, additional_data={}
-        )
+    # The markers cannot be forged through log_change or an audit context either.
+    for extra in ({"scope": "site"}, {"tournament_id": 1}):
+        with pytest.raises(AuditScopeError):
+            log_change(user, action=LogEntry.Action.UPDATE, changes={}, extra=extra)
+        with pytest.raises(AuditScopeError):
+            log_change(team, action=LogEntry.Action.UPDATE, changes={}, extra=extra)
+        with pytest.raises(AuditScopeError), audit_context(additional_data=extra):
+            pass
+    # Moving an object to another tournament is refused.
+    team.league = elsewhere
+    with pytest.raises(AuditScopeError):
+        team.save()
+    assert LogEntry.objects.count() == before
+
+    LogEntry.objects.create(**kwargs, additional_data=own)  # its own tournament is fine
+    team2 = factories.TeamFactory(league=factories.LeagueFactory(tournament=other))
+    entry = log_change(team2, action=LogEntry.Action.UPDATE, changes={}, extra={"operation": "x"})
+    assert entry_markers(entry) == {"operation": "x", "tournament_id": other.pk}
+    team = factories.TeamFactory()
+    both = log_bulk([team, team2], action=LogEntry.Action.UPDATE, changes_for=lambda t: {})
+    assert [e.additional_data["tournament_id"] for e in both] == [
+        team.league.tournament_id,
+        other.pk,
+    ], "log_bulk stamps each object's own tournament"
+    team.league = factories.LeagueFactory(tournament=team.league.tournament)
+    team.save()  # moving within its tournament is allowed
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     ("factory", "rename"),
     [
         (factories.UserFactory, "first_name"),
-        (factories.RegionAdminFactory, None),
-        (factories.OrganizerRequestFactory, "message"),
+        pytest.param(factories.RegionAdminFactory, None, marks=pytest.mark.sweep),
+        pytest.param(factories.OrganizerRequestFactory, "message", marks=pytest.mark.sweep),
     ],
     ids=["User", "RegionAdmin", "OrganizerRequest"],
 )
@@ -297,19 +355,20 @@ def test_site_models_are_logged_without_a_tournament(factory, rename):
     assert set(site_entries().filter(content_type__model=model._meta.model_name)) == set(entries)
 
 
-def test_site_entries_stay_off_every_tournament_activity(host_client, tournament):
-    from django.urls import reverse
-
+@pytest.mark.sweep
+def test_site_entries_stay_off_every_tournament_activity(tournament):
     with audit_context(additional_data={"operation": "x"}):
         RegionAdmin.objects.create(user=factories.UserFactory(), region=tournament.region)
     entry = site_entries().get(content_type__model="regionadmin")
     assert entry.additional_data["operation"] == "x"  # markers still apply
-    # The Activity page and its CSV read one tournament's entries only.
-    response = host_client.get(reverse("tournament:activity", kwargs={"slug": tournament.slug}))
-    assert entry not in [row["entry"] for row in response.context["rows"]]
+    # The Activity page and its CSV read one tournament's entries only (``activity_queryset``).
+    from core.activity.page import ActivityFilter, activity_queryset
+
+    assert entry not in activity_queryset(tournament, ActivityFilter())
     assert not site_entries().filter(additional_data__has_key="tournament_id").exists()
 
 
+@pytest.mark.sweep
 def test_user_password_and_logins_stay_out_of_the_log():
     user = factories.UserFactory()
     last = LogEntry.objects.latest("pk").pk
@@ -324,15 +383,7 @@ def test_user_password_and_logins_stay_out_of_the_log():
     assert user.password not in str(created.changes)
 
 
-def test_site_markers_cannot_be_forged():
-    user = factories.UserFactory()
-    for extra in ({"scope": "site"}, {"tournament_id": 1}):
-        with pytest.raises(AuditScopeError):
-            log_change(user, action=LogEntry.Action.UPDATE, changes={}, extra=extra)
-        with pytest.raises(AuditScopeError), audit_context(additional_data=extra):
-            pass
-
-
+@pytest.mark.sweep
 def test_deleting_a_user_logs_the_hosts_it_removes(tournament):
     membership = factories.TournamentMembershipFactory(tournament=tournament)
     user_pk = membership.user_id
@@ -343,33 +394,7 @@ def test_deleting_a_user_logs_the_hosts_it_removes(tournament):
     assert site_entries().filter(object_pk=str(user_pk), action=LogEntry.Action.DELETE).exists()
 
 
-def test_moving_object_to_other_tournament_raises():
-    team = factories.TeamFactory()
-    team.league = factories.LeagueFactory()
-    with pytest.raises(AuditScopeError):
-        team.save()
-
-
-def test_moving_object_within_tournament_is_allowed():
-    team = factories.TeamFactory()
-    team.league = factories.LeagueFactory(tournament=team.league.tournament)
-    team.save()
-
-
-def test_log_change_merges_extra_data():
-    match = soccer_factories.MatchFactory()
-    entry = log_change(match, action=LogEntry.Action.UPDATE, changes={}, extra={"operation": "x"})
-    assert entry_markers(entry) == {
-        "operation": "x",
-        "tournament_id": match.stage.league.tournament_id,
-    }
-
-    with pytest.raises(AuditScopeError):
-        log_change(match, action=LogEntry.Action.UPDATE, changes={}, extra={"tournament_id": 1})
-    with pytest.raises(AuditScopeError):
-        log_change(match, action=LogEntry.Action.UPDATE, changes={}, extra={"scope": "site"})
-
-
+@pytest.mark.sweep
 def test_update_entries_store_the_rest_of_the_record(tournament):
     referee = soccer_factories.RefereeFactory(
         tournament=tournament, experience_level=3, past_events=None
@@ -388,15 +413,13 @@ def test_update_entries_store_the_rest_of_the_record(tournament):
     assert "active" not in unchanged  # the entry's own change, not repeated
     assert unchanged["past_events"] == "None"  # None is stored, so a missing field means unknown
 
-
-def test_deferred_fields_stay_out_of_the_stored_record(tournament):
+    # Deferred fields stay out of the stored record.
     referee = soccer_factories.RefereeFactory(
         tournament=tournament, organizations=["School"], experience_level=3, past_events=4
     )
     deferred = Referee.objects.defer("organizations", "experience_level").get(pk=referee.pk)
     deferred.active = False
     deferred.save(update_fields=["active"])
-
     unchanged = (
         LogEntry.objects.get_for_object(referee)
         .get(action=LogEntry.Action.UPDATE)
@@ -405,10 +428,8 @@ def test_deferred_fields_stay_out_of_the_stored_record(tournament):
     assert "organizations" not in unchanged and "experience_level" not in unchanged
     assert unchanged["past_events"] == "4"
 
-
-def test_hand_written_update_stores_the_rest_of_the_record_without_its_changes():
+    # A hand-written update, written after an update(): ``match`` still holds the old values.
     match = soccer_factories.MatchFactory(comment="kept")
-    # Written after an update(): ``match`` still holds the old values of the changed fields.
     entry = log_change(
         match,
         action=LogEntry.Action.UPDATE,
@@ -456,6 +477,7 @@ def _values_under(data, key):
             yield from _values_under(v, key)
 
 
+@pytest.mark.sweep
 def test_volunteer_personal_data_stays_masked(tournament):
     # Fixed names and email: the factory sequences count up over the whole test run, so
     # ``Vol27`` or ``volunteer31@`` would hold a "secret" digit pair by chance.
@@ -535,57 +557,7 @@ def test_volunteer_role_bulk_write_and_assignments_are_logged(tournament):
     )
 
 
-def test_entry_naming_another_tournament_is_refused(tournament):
-    """The id must be the logged object's own tournament, not just any integer."""
-    team = factories.TeamFactory()
-    other = factories.TournamentFactory()
-    assert other.pk != team.league.tournament_id
-    own = {"tournament_id": team.league.tournament_id}
-    before = LogEntry.objects.count()
-
-    # Through log_create (what the signals and log_change use) ...
-    with pytest.raises(AuditScopeError), transaction.atomic():
-        LogEntry.objects.log_create(
-            team,
-            action=LogEntry.Action.UPDATE,
-            changes={},
-            additional_data={"tournament_id": other.pk},
-        )
-    # ... and when the entry is built by hand, without the object at hand.
-    kwargs = {
-        "content_type": ContentType.objects.get_for_model(team),
-        "object_pk": str(team.pk),
-        "object_repr": str(team),
-        "action": LogEntry.Action.UPDATE,
-        "changes": {},
-    }
-    with pytest.raises(AuditScopeError), transaction.atomic():
-        LogEntry.objects.create(**kwargs, additional_data={"tournament_id": other.pk})
-    # A tournament is its own scope.
-    with pytest.raises(AuditScopeError), transaction.atomic():
-        LogEntry.objects.create(
-            content_type=ContentType.objects.get_for_model(other),
-            object_pk=str(other.pk),
-            object_repr=str(other),
-            action=LogEntry.Action.UPDATE,
-            changes={},
-            additional_data={"tournament_id": tournament.pk},
-        )
-    assert LogEntry.objects.count() == before
-
-    LogEntry.objects.create(**kwargs, additional_data=own)  # its own tournament is fine
-    log_change(team, action=LogEntry.Action.UPDATE, changes={})
-    assert LogEntry.objects.count() == before + 2
-
-
-def test_log_change_and_log_bulk_stamp_each_objects_own_tournament():
-    teams = [factories.TeamFactory(), factories.TeamFactory()]
-    entries = log_bulk(teams, action=LogEntry.Action.UPDATE, changes_for=lambda team: {})
-    assert [e.additional_data["tournament_id"] for e in entries] == [
-        team.league.tournament_id for team in teams
-    ]
-
-
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_message_templates_and_short_links_write_entries_the_click_counter_does_not():
     """ML-09 b: both are audited. A template belongs to its tournament, a short link is a site

@@ -3,6 +3,9 @@
 The main thread plays ``TournamentArchiveView``: it locks the tournament row and archives
 it. The writer runs in a second thread; its dispatch check still reads the live row. Once
 ``pg_locks`` shows the writer waiting, the archive commits, and the writer must refuse.
+
+The default run races one writer per kind of refusal; the sweeps (``@pytest.mark.sweep``) race the
+other writers, which take the same lock the same way.
 """
 
 import json
@@ -38,6 +41,7 @@ from tests.helpers import race
 pytestmark = [
     pytest.mark.django_db(transaction=True),
     pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks."),
+    pytest.mark.sweep,
 ]
 
 
@@ -84,6 +88,7 @@ def test_admin_field_leagues_edit_waits_for_the_tournament_lock(admin_client, to
     assert list(field.leagues.all()) == [other]
 
 
+@pytest.mark.sweep
 def test_field_edit_refuses_an_archive_that_commits_while_it_waits(host_client, league):
     field = FieldFactory(tournament=league.tournament, name="Main Pitch")
     url = reverse("tournament:locations", kwargs={"slug": league.tournament.slug})
@@ -102,7 +107,10 @@ def _raised(call):
     return None
 
 
-@pytest.mark.parametrize("stage_type", [STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SWISS])
+@pytest.mark.parametrize(
+    "stage_type",
+    [pytest.param(STAGE_TYPE_ROUND_ROBIN, marks=pytest.mark.sweep), STAGE_TYPE_SWISS],
+)
 def test_fixture_generation_refuses_an_archive_that_commits_while_it_waits(stage_type):
     stage, _ = make_soccer_stage(stage_type, entries=4)
     exc = race(stage.league.tournament, lambda: _raised(lambda: generate_fixtures(stage)))
@@ -110,11 +118,13 @@ def test_fixture_generation_refuses_an_archive_that_commits_while_it_waits(stage
     assert not Match.objects.filter(stage=stage).exists()
 
 
+@pytest.mark.sweep
 def test_auto_seed_refuses_an_archive_that_commits_while_it_waits(stage):
     exc = race(stage.league.tournament, lambda: _raised(lambda: auto_seed_from_source(stage)))
     assert isinstance(exc, AutoSeedError) and "archived" in str(exc)
 
 
+@pytest.mark.sweep
 def test_adding_fields_refuses_an_archive_that_commits_while_it_waits(host_client, tournament):
     url = reverse("tournament:locations_add", kwargs={"slug": tournament.slug})
     data = {"group": "room", "prefix": "Late", "count": "1"}
@@ -126,6 +136,7 @@ def test_adding_fields_refuses_an_archive_that_commits_while_it_waits(host_clien
 # -- Remaining write paths (the sweep after #401) ----------------------------------------
 
 
+@pytest.mark.sweep
 def test_stage_entry_withdraw_refuses_an_archive_that_commits_while_it_waits(host_client, stage):
     entry = StageEntryFactory(stage=stage, team=TeamFactory(league=stage.league))
     kwargs = {
@@ -146,6 +157,7 @@ def _soccer_url(name, match):
     return reverse(f"soccer:{name}", kwargs=kwargs)
 
 
+@pytest.mark.sweep
 def test_results_grid_refuses_an_archive_that_commits_while_it_waits(host_client, stage):
     match = MatchFactory(stage=stage)
     body = json.dumps({"home_goals": 2, "away_goals": 1, "version": match.version})
@@ -160,6 +172,7 @@ def test_results_grid_refuses_an_archive_that_commits_while_it_waits(host_client
     assert (match.status, match.home_goals) == (Match.Status.SCHEDULED, None)
 
 
+@pytest.mark.sweep
 def test_match_reopen_refuses_an_archive_that_commits_while_it_waits(host_client, stage):
     match = report_match(MatchFactory(stage=stage), 3, 1)
     url = _soccer_url("match_reopen", match)
@@ -186,6 +199,7 @@ def test_result_propagation_skips_an_archive_that_commits_while_it_waits():
     assert final.home_team_id is None
 
 
+@pytest.mark.sweep
 def test_rescue_run_edit_refuses_an_archive_that_commits_while_it_waits(host_client, tournament):
     league = LeagueFactory(tournament=tournament, league_type=League.Type.RESCUE, abbrev="RSC")
     stage = StageFactory(
