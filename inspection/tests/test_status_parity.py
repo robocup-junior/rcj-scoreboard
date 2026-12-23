@@ -68,12 +68,15 @@ OCCASION_CASES = {
 }
 
 
-def _world(stage, mode):
+def _league(stage, mode):
     league = stage.league
     LeagueInspectionFactory(league=league, mode=mode, robots_per_team=1)
+    return league
+
+
+def _new_team(league):
     team = TeamFactory(league=league)
-    robot = RobotFactory(team=team, number=1)
-    return league, team, robot
+    return team, RobotFactory(team=team, number=1)
 
 
 def _record(robot, spec, day, matches):
@@ -86,8 +89,8 @@ def _record(robot, spec, day, matches):
     )
 
 
-def _hub(tournament, league, team):
-    row = next(r for r in status.rows(tournament, [league], now=NOW) if r.team == team)
+def _hub(tournament, league, team, **kwargs):
+    row = next(r for r in status.rows(tournament, [league], now=NOW, **kwargs) if r.team == team)
     return row.status
 
 
@@ -96,56 +99,69 @@ def _gate(clearance):
     return "missing" if state == "pregame" else state
 
 
+# Slow on purpose: the cases are many and cheap, so each test builds one league and gives every
+# case its own team, instead of one world and login per case.
+
+
 @pytest.mark.parametrize("mode", ["once", "daily"])
-@pytest.mark.parametrize("name", DAY_CASES)
-def test_once_and_daily_agree(tournament, stage, mode, name):
-    league, team, robot = _world(stage, mode)
+def test_once_and_daily_agree(tournament, stage, mode):
+    league = _league(stage, mode)
     day = NOW.astimezone(tournament_tz(tournament)).date()
-    for spec in DAY_CASES[name]:
-        _record(robot, spec, day, {})
-    gate = day_clearances([team], league.inspection_setup, day)[team.pk]
-    assert _hub(tournament, league, team) == _gate(gate)
+    for name, specs in DAY_CASES.items():
+        team, robot = _new_team(league)
+        for spec in specs:
+            _record(robot, spec, day, {})
+        gate = day_clearances([team], league.inspection_setup, day)[team.pk]
+        assert _hub(tournament, league, team) == _gate(gate), name
 
 
 @pytest.mark.parametrize("first_played", [False, True], ids=["asked: first", "asked: second"])
-@pytest.mark.parametrize("name", OCCASION_CASES)
-def test_before_each_agrees_with_the_gate(tournament, stage, first_played, name):
-    league, team, robot = _world(stage, "every_game")
+def test_before_each_agrees_with_the_gate(tournament, stage, first_played):
+    league = _league(stage, "every_game")
     day = NOW.astimezone(tournament_tz(tournament)).date()
-    a = MatchFactory(stage=stage, home_team=team, scheduled_start=NOW + datetime.timedelta(hours=1))
-    b = MatchFactory(stage=stage, home_team=team, scheduled_start=NOW + datetime.timedelta(hours=3))
-    if first_played:
-        a.status = Match.Status.CANCELLED
-        a.save()
-    asked, other = (b, a) if first_played else (a, b)
-    # "A" is always the asked occasion, "B" the other one
-    matches = {"A": asked, "B": other}
-    for spec in OCCASION_CASES[name]:
-        _record(robot, spec, day, matches)
-    gate = KIND.clearances([asked], today=day)[(asked.pk, "home")]
-    assert _hub(tournament, league, team) == _gate(gate)
+    for name, specs in OCCASION_CASES.items():
+        team, robot = _new_team(league)
+        a = MatchFactory(
+            stage=stage, home_team=team, scheduled_start=NOW + datetime.timedelta(hours=1)
+        )
+        b = MatchFactory(
+            stage=stage, home_team=team, scheduled_start=NOW + datetime.timedelta(hours=3)
+        )
+        if first_played:
+            a.status = Match.Status.CANCELLED
+            a.save()
+        asked, other = (b, a) if first_played else (a, b)
+        # "A" is always the asked occasion, "B" the other one
+        matches = {"A": asked, "B": other}
+        for spec in specs:
+            _record(robot, spec, day, matches)
+        gate = KIND.clearances([asked], today=day)[(asked.pk, "home")]
+        assert _hub(tournament, league, team) == _gate(gate), name
 
 
-@pytest.mark.parametrize("name", ["pass for it", "cond for it", "older cond, then pass for it"])
-def test_a_chosen_match_left_from_yesterday_and_inspected_today_agrees(tournament, stage, name):
+def test_a_chosen_match_left_from_yesterday_and_inspected_today_agrees(tournament, stage):
     """The hub judges a chosen match on its own day, and counts its own record made later, as
-    the gate does (a match left over from yesterday, inspected today)."""
-    league, team, robot = _world(stage, "every_game")
+    the gate does (a match left over from yesterday, inspected today); that record also replaces
+    an open conditional at every point."""
+    league = _league(stage, "every_game")
     day = NOW.astimezone(tournament_tz(tournament)).date()
-    match = MatchFactory(stage=stage, home_team=team, scheduled_start=NOW - DAY)
-    for spec in OCCASION_CASES[name]:
-        _record(robot, spec, day, {"A": match})
-    gate = KIND.clearances([match], today=day)[(match.pk, "home")]
-    rows = status.rows(tournament, [league], now=NOW, occasion_key=f"match:{match.pk}")
-    assert next(r for r in rows if r.team == team).status == _gate(gate)
+    for name in ["pass for it", "cond for it", "older cond, then pass for it"]:
+        team, robot = _new_team(league)
+        match = MatchFactory(stage=stage, home_team=team, scheduled_start=NOW - DAY)
+        for spec in OCCASION_CASES[name]:
+            _record(robot, spec, day, {"A": match})
+        gate = KIND.clearances([match], today=day)[(match.pk, "home")]
+        key = f"match:{match.pk}"
+        assert _hub(tournament, league, team, occasion_key=key) == _gate(gate), name
 
 
 def test_a_chosen_match_record_made_later_replaces_an_open_conditional_at_every_point(
     tournament, stage
 ):
-    league, team, robot = _world(stage, "every_game")
-    morning = InspectionPointFactory(league=league, name="Morning", moment="daily")
+    league = _league(stage, "every_game")
     day = NOW.astimezone(tournament_tz(tournament)).date()
+    morning = InspectionPointFactory(league=league, name="Morning", moment="daily")
+    team, robot = _new_team(league)
     match = MatchFactory(stage=stage, home_team=team, scheduled_start=NOW - DAY)
     InspectionFactory(robot=robot, point=morning, inspection_date=day - DAY, result=COND)
     _record(robot, (PASS, "today", "A"), day, {"A": match})
