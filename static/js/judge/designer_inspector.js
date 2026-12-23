@@ -27,6 +27,7 @@
     else pills = pill(KIND[ctx.item.kind] || ctx.item.kind) + (ctx.library ? "" : source(ctx.item, ctx.template));
     if (ctx.kind === "b" && D.BlocksUI.unlinked(ctx.item, ctx.library)) pills += pill("To do · Not linked", "warn");
     out = '<h3 class="jd-h">' + esc(ctx.name) + '</h3><div class="jd-pills">' + pills + "</div>";
+    if (ctx.shares) out += '<p class="jd-hint">Shares the place of ' + esc(ctx.shares) + ": the judge sees it when the flow switches to it. Size and place are that tile's.</p>";
     if (ctx.locked) {
       out += "<p>" + esc(ctx.why) + '</p><p class="jd-hint">Locked: it cannot be removed. It can be moved and resized within the limits below.</p>';
     }

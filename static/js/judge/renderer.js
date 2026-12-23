@@ -216,7 +216,7 @@
     const ctx = {
       b: bundle, s: o.state || sampleState(bundle), design, frame: o.mode !== "judge", mode: o.mode,
       library: !!o.library && o.mode !== "judge", ro: o.mode === "judge" && !!(bundle.run && bundle.run.locked), device: o.device, page: o.page,
-      act: o.act, map: bundle.map || (o.mode !== "judge" ? J.maps.FAKE : null), run: bundle.run || DEMO,
+      act: o.act, shown: o.shown || {}, map: bundle.map || (o.mode !== "judge" ? J.maps.FAKE : null), run: bundle.run || DEMO,
       nowMs: o.nowMs || (() => Date.now()), undoLabel: o.undoLabel || null, redoLabel: o.redoLabel || null,
       corrected: M.correctedPaths((o.state || {}).events), grid: gridHtml, screen: (html) => screenHtml(ctx, html),
       esc, mmss: U.mmss, btn: U.btn, linkBtn: U.linkBtn, pill: U.pill, head: U.head, runSub: U.runSub, lockedBanner: U.lockedBanner, syncPill: U.syncPill,
@@ -260,7 +260,7 @@
         mode, device: deviceNow(), page, state,
         library: !!opts.library, nowMs: opts.nowMs, undoLabel: mode === "try" ? tryer.undoLabel() : opts.undoLabel ? opts.undoLabel() : null,
         redoLabel: mode === "try" ? tryer.redoLabel() : opts.redoLabel ? opts.redoLabel() : null,
-        act: dispatch,
+        act: dispatch, shown: opts.shown ? opts.shown() : null,
       });
     }
 

@@ -218,7 +218,7 @@
   function groupTile(ctx, id, tile) {
     const { b, s } = ctx;
     const F = J.Flow;
-    const shownId = ctx.design ? id : F.drawnGroup(b, s, id, tile || null);
+    const shownId = ctx.design ? ctx.shown[id] || id : F.drawnGroup(b, s, id, tile || null);
     const g = M.group(b, shownId);
     if (!g) return "";
     const repeat = F.repeatOf(b, g);

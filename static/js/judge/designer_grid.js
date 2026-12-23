@@ -21,6 +21,7 @@
   function mount(el, api) {
     var page = "scoring", device = window.innerWidth < 700 ? "phone" : "land", zoom = "fit", tryer = null;
     var view = null, lastBundle = null, lastDoc = null, lastRev = -1, shown = {};
+    var alts = {}, pendingAlt = null; // {slot group id: the group sharing its tile that is on show}
     var lastPicked = null, drag = null, pdrag = null, deferred = false, pendingFocus = null, error = "", swallow = false;
     var preview, pal, insp, tools, stageWatch = null;
 
@@ -50,6 +51,56 @@
     function grouped(id) { return api.doc().groups.some(function (g) { return g.members.indexOf(id) >= 0; }); }
 
     function placedHere(ref) { var a = arr(); return !!a && !!L.find(a, ref); }
+
+    // --- groups a flow switches into another group's place -----------------------------------------
+    // They have no tile of their own: the slot group's tile draws them (flow_eval.js slotOf). The edit
+    // view shows such a tile with one tab per group that can take the place.
+
+    function flowNow() { return { screen: api.doc() }; }
+    function may(slot) { return window.RCJJudge.Flow.sharers(flowNow(), slot); }
+    // The groups drawn in `slot`'s tile besides it (those with no tile anywhere).
+    function sharing(slot) {
+      var placed = window.RCJJudge.Flow.placedGroups(flowNow());
+      return may(slot).filter(function (id) { return !placed.has(id); });
+    }
+    // The group whose tile draws the tile-less group `gid`, or null.
+    function hostOf(gid) {
+      var placed = window.RCJJudge.Flow.placedGroups(flowNow());
+      if (placed.has(gid)) return null;
+      return Array.from(placed).filter(function (slot) { return may(slot).indexOf(gid) >= 0; })[0] || null;
+    }
+    function shownAlt(slot) { return alts[slot] && sharing(slot).indexOf(alts[slot]) >= 0 ? alts[slot] : slot; }
+    function shownMap() {
+      var out = {};
+      Object.keys(alts).forEach(function (slot) { out[slot] = shownAlt(slot); });
+      return out;
+    }
+    // The group tile under `at` whose place the group tile `ref` may share, as a group id.
+    function shareAt(ref, at) {
+      var a = arr();
+      if (ref[0] !== "g" || !at || !a) return null;
+      var t = a.filter(function (t) { return t.ref !== ref && t.ref[0] === "g" && at.x >= t.x && at.x < t.x + t.w && at.y >= t.y && at.y < t.y + t.h; })[0];
+      return t && may(t.ref.slice(2)).indexOf(ref.slice(2)) >= 0 ? t.ref.slice(2) : null;
+    }
+
+    function showAlt(slot, gid) {
+      alts[slot] = gid;
+      lastRev = -1; // the same screen, drawn again with the other group
+      error = "";
+      api.select({ t: "tile", id: "g:" + slot });
+      render();
+    }
+
+    // The group `gid` gives up its own tiles (every page and device) and is drawn in `slot`'s.
+    function share(gid, slot) {
+      if (readonly()) return refuse("This tournament is archived: nothing can be changed.");
+      var name = nameOf("g:" + gid), host = nameOf("g:" + slot);
+      alts[slot] = gid;
+      error = "";
+      api.commit("Put " + name + " in the place of " + host, function () { L.removeRef(api.doc(), "g:" + gid); });
+      api.select({ t: "tile", id: "g:" + slot });
+      api.say(name + " now shares the place of " + host + ": the judge sees it there when the flow switches to it.");
+    }
 
     // The page a locked tile ("f:rv_list") is on, from its name's prefix; "" for a block's or group's tile.
     function fixedPage(ref) { return ref[0] === "f" ? { st: "start", sc: "scoring", rv: "review" }[ref.slice(2, 4)] || "" : ""; }
@@ -96,10 +147,10 @@
     }
 
     function chip(ref) {
-      var g = ref[0] === "g", x = item(ref), here = placedHere(ref), warn = !g && D.BlocksUI.unlinked(x, api.library());
+      var g = ref[0] === "g", x = item(ref), host = g ? hostOf(ref.slice(2)) : null, here = placedHere(ref) || !!host, warn = !g && D.BlocksUI.unlinked(x, api.library());
       var from = x.origin === "stage" ? "Added in this stage" : "From template";
       return '<button type="button" class="btn btn-sm ' + (g ? "btn-outline-primary" : "btn-outline-secondary") + ' jd-pchip' + (g ? " grp" : "") + (here ? " is-placed" : "") + '" data-pal="' + esc(ref) + '" aria-label="' + esc(nameOf(ref)) + (g ? ", group" : "")
-        + (here ? ", on this arrangement already" : ", place it") + '" title="' + (here ? "On this arrangement already" : "Drag onto the grid, or press Enter to place it") + " · " + from + '">'
+        + (host ? ", shares the place of " + esc(nameOf("g:" + host)) : here ? ", on this arrangement already" : ", place it") + '" title="' + (host ? "Shares the place of " + esc(nameOf("g:" + host)) : here ? "On this arrangement already" : "Drag onto the grid, or press Enter to place it") + " · " + from + '">'
         + '<span class="pill mute">' + (g ? "group" : BADGE[x.kind]) + "</span>" + esc(nameOf(ref))
         + (warn ? ' <span class="pill warn">Not linked</span>' : "") + (api.library() ? "" : '<span class="jd-src">' + (x.origin === "stage" ? "Added in this stage" : "From template") + "</span>") + "</button>";
     }
@@ -116,8 +167,9 @@
       var t = selTile(), s = api.sel(), body;
       if (!t) { insp.innerHTML = D.Inspector.none(); return; }
       var ref = s.id, kind = ref[0], fixedInfo = kind === "f" ? info().fixed[ref.slice(2)] : null;
+      var on = kind === "g" ? "g:" + shownAlt(ref.slice(2)) : ref; // the group of a shared tile that is on show
       body = D.Inspector.html({
-        name: nameOf(ref), why: fixedInfo ? fixedInfo.why : "", locked: kind === "f", kind: kind, item: kind === "f" ? null : item(ref),
+        name: nameOf(on), shares: on === ref ? "" : nameOf(ref), why: fixedInfo ? fixedInfo.why : "", locked: kind === "f", kind: kind, item: kind === "f" ? null : item(on),
         template: el.closest("[data-jd]").dataset.template, tile: t, lim: limitsOf(ref, t.w), area: box(),
         pageName: PAGES[page], deviceName: DEVICES[device], error: error,
         library: api.library(),
@@ -229,7 +281,7 @@
       sizePreview();
       if (!view) {
         // fit() keeps 28 px of air above and below the frame; the card has 8 px (its padding), so it may ask for 20 more
-        view = window.RCJJudge.Renderer.create(preview, { bundle: bundleNow(), mode: "design", device: device, library: api.library(), fitHeight: function () { return device === "phone" ? null : visibleHeight() + 20; }, onRender: decorate });
+        view = window.RCJJudge.Renderer.create(preview, { bundle: bundleNow(), mode: "design", device: device, library: api.library(), shown: shownMap, fitHeight: function () { return device === "phone" ? null : visibleHeight() + 20; }, onRender: decorate });
         // a refit (the window or the box changed) changes the frame's style: the card follows
         stageWatch = new MutationObserver(hugCard);
         stageWatch.observe(preview, { attributes: true, attributeFilter: ["style"], subtree: true });
@@ -276,6 +328,11 @@
       ov.innerHTML = '<div class="jd-guides"></div><div class="jd-ots">' + a.map(otHtml).join("") + "</div>";
       grid.appendChild(ov);
       markSelection();
+      if (pendingAlt) {
+        var tab = ov.querySelector('[data-alt="' + CSS.escape(pendingAlt) + '"]');
+        if (tab) tab.focus({ preventScroll: true });
+        pendingAlt = pendingFocus = null;
+      }
       if (pendingFocus) {
         var n = ov.querySelector('.jd-ot[data-ref="' + CSS.escape(pendingFocus) + '"]');
         if (n) n.focus({ preventScroll: true });
@@ -291,7 +348,16 @@
         + esc(name) + (lock ? ", locked" : "") + ", " + t.x + " px from the left, " + t.y + " px from the top, " + t.w + " by " + t.h + ' px. Arrows move, Shift and arrows resize.">'
         + '<span class="jd-ttag">' + (lock ? "🔒 " : "") + esc(name) + (warn ? " · Not linked" : "") + "</span>"
         + (lock ? "" : '<button type="button" class="jd-rm" data-rm aria-label="Remove ' + esc(name) + ' from this screen">✕</button>')
-        + '<i class="jd-rh" data-rh></i></div>';
+        + altsHtml(t.ref) + '<i class="jd-rh" data-rh></i></div>';
+    }
+
+    function altsHtml(ref) {
+      var slot = ref.slice(2), others = ref[0] === "g" ? sharing(slot) : [], on;
+      if (!others.length) return "";
+      on = shownAlt(slot);
+      return '<div class="jd-alts" role="group" aria-label="Groups that share this place">' + [slot].concat(others).map(function (id) {
+        return '<button type="button" data-alt="' + esc(id) + '" aria-pressed="' + (id === on) + '">' + esc(nameOf("g:" + id)) + "</button>";
+      }).join("") + "</div>";
     }
 
     function markSelection() {
@@ -382,6 +448,14 @@
       var a = arr(), lim = limitsOf(ref), c;
       if (readonly()) return refuse("This tournament is archived: nothing can be changed.");
       if (!a) return refuse("This device has no arrangement yet. Copy from tablet landscape first.");
+      var slot = shareAt(ref, at), host = ref[0] === "g" ? hostOf(ref.slice(2)) : null;
+      if (host) {
+        if (!L.find(a, "g:" + host)) return refuse(nameOf(ref) + " shares the place of " + nameOf("g:" + host) + ": place that group on this arrangement.");
+        if (at && slot !== host) return refuse(nameOf(ref) + " takes the place of " + nameOf("g:" + host) + " when the flow switches to it: it needs no tile of its own.");
+        showAlt(host, ref.slice(2));
+        return api.say(nameOf(ref) + " shares the place of " + nameOf("g:" + host) + ".");
+      }
+      if (slot) return share(ref.slice(2), slot);
       if (L.find(a, ref)) return refuse(nameOf(ref) + " is on this arrangement already. Remove its tile to place it again.");
       c = at ? dropRect(a, lim, at) : L.spot(a, lim, box());
       if (!c || c.bad) return refuse(at ? "That spot is taken. Drop it on free space." : "There is no free room on this page. Remove or shrink a tile first.");
@@ -415,7 +489,7 @@
 
     function onPointerDown(e) {
       var ot = e.target.closest && e.target.closest(".jd-ot");
-      if (!ot || e.target.closest("[data-rm]") || e.button > 0) return;
+      if (!ot || e.target.closest("[data-rm], [data-alt]") || e.button > 0) return;
       var ref = ot.dataset.ref, t = L.find(arr(), ref), g = geometry();
       var onHandle = !!e.target.closest("[data-rh]");
       if (!t || !g || readonly()) { api.select({ t: "tile", id: ref }); return; }
@@ -449,7 +523,8 @@
       }
       guides({ x: mx.guide != null ? [mx.guide] : [], y: my.guide != null ? [my.guide] : [] });
       drag.cand = c;
-      drag.bad = L.blocked(arr(), c, b, drag.ref);
+      drag.onto = drag.rh ? null : shareAt(drag.ref, pointAt(drag.g, e.clientX, e.clientY));
+      drag.bad = !drag.onto && L.blocked(arr(), c, b, drag.ref);
       drag.el.style.cssText = place(c);
       live(drag.ref, c);
       drag.el.classList.add("drag");
@@ -463,7 +538,9 @@
       lines(false);
       guides(null);
       d.el.classList.remove("drag", "bad");
-      if (d.moved && d.cand && !d.bad && (d.cand.x !== o.x || d.cand.y !== o.y || d.cand.w !== o.w || d.cand.h !== o.h) && e.type === "pointerup") {
+      if (d.onto && e.type === "pointerup") {
+        share(d.ref.slice(2), d.onto);
+      } else if (d.moved && d.cand && !d.bad && (d.cand.x !== o.x || d.cand.y !== o.y || d.cand.w !== o.w || d.cand.h !== o.h) && e.type === "pointerup") {
         setRect(d.ref, d.cand, d.rh ? "Resize" : "Move");
       } else {
         d.el.style.cssText = place(o);
@@ -509,7 +586,9 @@
       var g = geometry(), at = g && pointAt(g, e.clientX, e.clientY), a = arr();
       pdrag.at = at;
       pdrag.rect = at && a ? dropRect(a, limitsOf(pdrag.ref), at) : null;
-      if (at && a && L.find(a, pdrag.ref)) pdrag.rect = Object.assign({}, pdrag.rect, { bad: true });
+      var onto = shareAt(pdrag.ref, at), host = pdrag.ref[0] === "g" ? hostOf(pdrag.ref.slice(2)) : null;
+      if (onto) pdrag.rect = L.find(a, "g:" + onto);
+      else if (at && a && (host || L.find(a, pdrag.ref))) pdrag.rect = Object.assign({}, pdrag.rect, { bad: true });
       ghostTile(pdrag.rect);
     }
 
@@ -534,7 +613,7 @@
 
     function onKeyDown(e) {
       var ot = e.target.closest && e.target.closest(".jd-ot");
-      if (!ot || e.target.closest("[data-rm]")) return;
+      if (!ot || e.target.closest("[data-rm], [data-alt]")) return;
       var ref = ot.dataset.ref, k = e.key;
       var dx = k === "ArrowRight" ? 1 : k === "ArrowLeft" ? -1 : 0, dy = k === "ArrowDown" ? 1 : k === "ArrowUp" ? -1 : 0;
       if (dx || dy) { e.preventDefault(); lines(true); nudge(ref, dx, dy, e.shiftKey); setTimeout(function () { lines(false); }, 1100); }
@@ -543,7 +622,11 @@
 
     function onClick(e) {
       var rm = e.target.closest("[data-rm]");
-      if (rm) removeTile(rm.closest(".jd-ot").dataset.ref);
+      if (rm) return removeTile(rm.closest(".jd-ot").dataset.ref);
+      var alt = e.target.closest("[data-alt]");
+      if (!alt) return;
+      pendingAlt = alt.dataset.alt;
+      showAlt(alt.closest(".jd-ot").dataset.ref.slice(2), alt.dataset.alt);
     }
 
     function onFocusIn(e) {
@@ -666,6 +749,9 @@
         return;
       }
       if (picked && picked.t === "pal") { api.select(null); return; }
+      // a Check (or a tile just given up) names a group drawn in another's tile: select that tile, on its tab
+      var host = picked && picked.t === "tile" && picked.id[0] === "g" && !placedHere(picked.id) ? hostOf(picked.id.slice(2)) : null;
+      if (host && placedHere("g:" + host)) return showAlt(host, picked.id.slice(2));
       // a Check about a locked tile selects it: show the page it is on once per selection (the Review page has tablets only)
       own = picked && picked.t === "tile" && fixedPage(picked.id);
       if (picked !== lastPicked && own && page !== own) { page = own; if (own === "review" && device === "phone") device = "land"; }
@@ -711,7 +797,7 @@
       remove: function () { var s = api.sel(); if (s) removeTile(s.id); },
       open: function () {
         var s = api.sel();
-        if (s) api.select({ t: s.id[0] === "g" ? "grp" : "blk", id: s.id.slice(2) });
+        if (s) api.select({ t: s.id[0] === "g" ? "grp" : "blk", id: s.id[0] === "g" ? shownAlt(s.id.slice(2)) : s.id.slice(2) });
       },
     });
     window.addEventListener("resize", function () { if (view) { sizePreview(); view.refit(); } });

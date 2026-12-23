@@ -843,3 +843,51 @@ def test_a_selected_review_tile_does_not_pull_the_designer_back_to_the_review_pa
 
     designer.get_by_role("button", name="Start", exact=True).click()
     expect(designer.locator('#jd-preview .rj-tile[data-ref="f:st_clock"]')).to_be_visible()
+
+
+def test_a_group_a_flow_switches_in_is_dropped_onto_its_place_and_try_it_shows_one_of_them(
+    designer,
+):
+    page = designer
+    page.evaluate(
+        """() => RCJDesigner.App.api.commit("add a group", () => {
+          const doc = RCJDesigner.App.api.doc();
+          doc.blocks.push({ id: "pt", kind: "text", label: "Penalty stretch", enter: "text", link: null, origin: "stage" });
+          doc.groups.push({ id: "alt", label: "Penalty", members: ["pt"], origin: "stage" });
+          doc.flows.alt = { nodes: [], links: [] };
+        })"""
+    )
+    page.locator('#jd-pal [data-pal="g:alt"]').focus()
+    page.keyboard.press("Enter")  # its own tile, before any flow switches to it
+    expect(tile(page, "g:alt")).to_have_count(1)
+    page.evaluate(
+        """() => RCJDesigner.App.api.commit("switch on No", () => {
+          const flow = RCJDesigner.App.api.doc().flows.sc_stretch;
+          flow.nodes.push({ id: "sw", type: "act", x: 0, y: 0, do: "switch", tgt: "g:alt", scope: "run" });
+          flow.links.push({ from: "n3", to: "sw" });
+        })"""
+    )
+    before = arrangement(page)
+    grab(page, tile(page, "g:alt"))
+    host = box_of(tile(page, "g:sc_stretch"))
+    page.mouse.move(host["x"] + host["width"] / 2, host["y"] + host["height"] / 2, steps=8)
+    page.mouse.up()
+
+    expect(tile(page, "g:alt")).to_have_count(0)
+    del before["g:alt"]
+    assert arrangement(page) == before  # nothing else moved
+    tabs = tile(page, "g:sc_stretch").get_by_role("group", name="Groups that share this place")
+    expect(tabs.get_by_role("button", name="Penalty")).to_have_attribute("aria-pressed", "true")
+    slot = page.locator('#jd-preview .rj-tile[data-ref="g:sc_stretch"]')
+    expect(slot).to_contain_text("Penalty stretch")
+    tabs.get_by_role("button", name="Stretch").press("Enter")
+    expect(slot).to_contain_text("Checkpoint reached")
+    expect(slot).not_to_contain_text("Penalty stretch")
+
+    page.get_by_role("button", name="Try it").click()
+    overlay = page.get_by_role("dialog")
+    expect(overlay.get_by_text("Checkpoint reached")).to_be_visible()
+    expect(overlay.get_by_text("Penalty stretch")).to_have_count(0)
+    overlay.get_by_role("button", name="No, not reached").click()
+    expect(overlay.get_by_text("Penalty stretch")).to_be_visible()
+    expect(overlay.get_by_role("button", name="No, not reached")).to_have_count(0)

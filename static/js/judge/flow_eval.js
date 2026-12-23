@@ -213,6 +213,20 @@
     return sw[switchKey(slot, tile)] || sw[slot] || slot;
   }
 
+  // The groups that may take `slot`'s place on screen: reached from it by switch actions and not shown by the Run
+  // flow themselves. Without a tile of their own they are drawn in the slot's tile (slotOf).
+  function sharers(b, slot) {
+    if (!placedGroups(b).has(slot)) return [];
+    const seen = new Set([slot]), queue = [slot];
+    for (let i = 0; i < queue.length; i++) {
+      (flowOf(b, queue[i]).nodes || []).forEach((n) => {
+        const to = n.type === "act" && n.do === "switch" && (n.tgt || "").startsWith("g:") ? n.tgt.slice(2) : null;
+        if (to && !seen.has(to) && M().group(b, to) && !showActs(b, to).length) { seen.add(to); queue.push(to); }
+      });
+    }
+    return queue.slice(1);
+  }
+
   // { hidden, disabled } of a block: hidden from the start if the document says so, then what the active show/hide/enable/disable acts say.
   function blockState(b, s, id, c) {
     const el = M().block(b, id);
@@ -283,7 +297,8 @@
     let strip = null, closed = null, toast = null;
     const edits = [];
     allActs(b).filter(({ act }) => EVENT.includes(act.do)).forEach(({ key, f, act }) => {
-      if (!upBlocks(f, act.id).has(id) || !active(b, after, f, act, { ...c, round })) return;
+      // A switch reads the answer on the stretch it was tapped on, also when an advance of the same tap left it.
+      if (!upBlocks(f, act.id).has(id) || !active(b, after, f, act, act.do === "switch" ? c : { ...c, round })) return;
       if (act.do === "advance" || act.do === "back") {
         const at = rounds.findIndex((r) => r.id === (round && round.id));
         const to = rounds[at + (act.do === "advance" ? 1 : -1)];
@@ -503,7 +518,7 @@
 
   J.Flow = {
     flowOf, flowsOf, ins, ev, active, cursor, facts, answer, rowOf,
-    repeatOf, runShows, slotOf, drawnGroup, switchKey, blockState, tileGroups, roundsShown,
-    reaction, withReaction, unswitch, restore, expr, ruleEffects, scoreEffect, effectOn, closedBy, placedGroups, tileFields,
+    repeatOf, runShows, slotOf, placedGroups, sharers, drawnGroup, switchKey, blockState, tileGroups, roundsShown,
+    reaction, withReaction, unswitch, restore, expr, ruleEffects, scoreEffect, effectOn, closedBy, tileFields,
   };
 })(window);
