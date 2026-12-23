@@ -114,6 +114,7 @@ def test_a_host_sees_a_follow_despite_a_personal_optout_and_a_committee_sees_not
         assert "Wants:" not in html, role
 
 
+@pytest.mark.sweep
 def test_host_follow_lookup_explains_ineligible_follows_without_planning(client, world):
     follow, _match = _prepare(client, world, confirmed=False)
 

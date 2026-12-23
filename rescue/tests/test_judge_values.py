@@ -581,6 +581,7 @@ def _maze_oracle(seeds):
     assert len(scores) > len(seeds) // 6  # the runs differ: the comparison is not vacuous
 
 
+@pytest.mark.sweep
 def test_maze_values_score_as_the_old_adapter_does():
     """24 random mazes and runs, each scored by both paths through the real graph."""
     _maze_oracle(SEEDS)

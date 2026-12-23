@@ -640,6 +640,7 @@ def facet_a_can_only_referee_fills_in_when_nobody_wants_the_league(world):
     assert [a["referee"] for a in draft.result["matches"][str(match.pk)]["add"]] == [only_can.pk]
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_scenarios_part_1(request, world):
     """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 1 of 2.)"""

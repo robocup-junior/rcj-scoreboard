@@ -121,6 +121,7 @@ class TestRescueRun:
         MatchFactory(stage=stage, code=code)  # typed by hand, or left by an admin rename
         assert RescueRunFactory(stage=run_stage).code.endswith(":02")
 
+    @pytest.mark.sweep
     def test_a_match_cannot_take_the_code_of_a_run_printed_under_an_old_league_code(
         self, tournament
     ):

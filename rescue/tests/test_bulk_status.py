@@ -43,6 +43,7 @@ def _said(response):
     return " | ".join(str(m) for m in get_messages(response.wsgi_request))
 
 
+@pytest.mark.sweep
 def test_the_status_transition_rules(world):
     stage = world[0]
 

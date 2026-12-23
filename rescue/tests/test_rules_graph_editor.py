@@ -185,6 +185,7 @@ def test_apply_refuses_a_bad_number_at_its_field_and_stores_the_normalised_one(c
         assert done["item"]["settings"]["value"] == "5"
 
 
+@pytest.mark.sweep
 def test_apply_reads_a_compare_op_and_lookup_rows_and_refuses_an_empty_lookup(client, world):
     _stage, _rule_set, url, _ = editor(client, world)
     b = _small()
@@ -347,6 +348,7 @@ def _oversized():
     }
 
 
+@pytest.mark.sweep
 def test_an_oversized_post_is_refused_before_any_parse_work(client, world):
     _stage, _rule_set, url, _graph = editor(client, world)
     real = model.read

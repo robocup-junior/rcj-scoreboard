@@ -159,6 +159,7 @@ def _doc_block(html, block_id):
     return html[start : end if end != -1 else len(html)]
 
 
+@pytest.mark.sweep
 def test_changed_block_ids_only_blocks_with_different_answers(world):
     first = SubmissionVersion(
         answers={**FIRST, "q_note": "ignored"},

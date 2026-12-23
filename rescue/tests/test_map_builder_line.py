@@ -202,6 +202,7 @@ def test_a_design_the_map_carries_that_the_library_lacks_is_still_offered(
     assert carried["routes"]  # the ways through the tile, which the browser walks
 
 
+@pytest.mark.sweep
 def test_a_rule_set_without_a_gap_input_makes_the_gap_link_none_and_the_tile_asks_to_be_relinked(
     host_client, tournament, stage
 ):
@@ -310,6 +311,7 @@ def test_the_preview_adds_the_maximum_score_of_a_course_that_reaches_the_exit(
     assert re.search(r"Maximum score with .*: <strong>[1-9]\d*</strong>", html)
 
 
+@pytest.mark.sweep
 def test_a_map_with_judged_runs_is_locked_and_can_be_duplicated(host_client, tournament, stage):
     from rescue.models import RescueRun
     from rescue.tests.factories import RescueRunFactory

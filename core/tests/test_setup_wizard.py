@@ -106,6 +106,7 @@ def test_the_bar_the_banner_and_the_badge_follow_the_wizard_state(client_for, ho
     assert "Setup wizard incomplete" not in html
 
 
+@pytest.mark.sweep
 def test_a_tournament_without_a_wizard_has_no_bar_banner_or_badge_until_it_is_opened(
     host_client, tournament
 ):

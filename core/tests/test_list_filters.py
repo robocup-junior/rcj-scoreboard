@@ -75,6 +75,7 @@ def referees(tournament, league):
     return {"ann": ann, "bob": bob, "cid": cid, "other": other}
 
 
+@pytest.mark.sweep
 def test_referee_filters_narrow_the_list(client_for, tournament, league, referees):
     client = client_for("host")
     url = referees_url(tournament)

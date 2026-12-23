@@ -181,6 +181,7 @@ def local(w, moment):
     return moment.astimezone(tournament_tz(w["tournament"])).strftime("%H:%M")
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_the_plan_goes_around_matches_groups_teams_and_says_what_does_not_fit(world):
     """Previews of one world (it takes a second to build), one rule after the other; what a step

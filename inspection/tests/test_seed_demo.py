@@ -37,6 +37,7 @@ def test_refuses_without_debug():
         call_command("seed_inspection_demo", slug=tournament.slug)
 
 
+@pytest.mark.sweep
 def test_refuses_an_archived_tournament():
     tournament, *_ = seeded_tournament()
     tournament.is_archived = True

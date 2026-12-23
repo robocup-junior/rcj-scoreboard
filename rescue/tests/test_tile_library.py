@@ -169,6 +169,7 @@ def test_shapes_are_drawn_in_their_colours_in_order_on_white():
 # --- the bundled tiles ------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_the_bundled_tiles_load_once_as_the_demo_set_labelled_with_the_line_rule_sets(admin_client):
     """The set on the 8003 demo when it was bundled: 82 tiles (one start, one end), each labelled
     with both Line rule sets' names, tile-11 a version-2 gap tile counting one gap. This loads the

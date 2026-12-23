@@ -168,6 +168,7 @@ def test_publish_counts_and_the_confirm_page(client, world):
     assert not TeamEvent.objects.filter(published_at__isnull=True).exists()
 
 
+@pytest.mark.sweep
 def test_publish_page_says_so_when_notifications_are_off(host_client, tournament, league):
     team = TeamFactory(league=league)
     row = TeamEvent.objects.create(

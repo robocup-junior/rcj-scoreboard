@@ -24,7 +24,7 @@ from soccer.tests.scheduling_helpers import (
 from soccer.tests.team_event_scheduling_helpers import event, start_of
 from soccer.tests.team_event_scheduling_helpers import setup as setup
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 # --- auto-place ------------------------------------------------------------------------

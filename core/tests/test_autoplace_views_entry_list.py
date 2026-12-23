@@ -67,6 +67,7 @@ class TestFromTheFixturesPage:
     def _page(self, stage):
         return _url(stage, "tournament:entry_list")
 
+    @pytest.mark.sweep
     def test_the_button_and_confirm_and_post_go_back_to_the_page_with_a_message(
         self, host_client, ready_stage
     ):

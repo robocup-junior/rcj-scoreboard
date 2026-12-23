@@ -88,6 +88,7 @@ def one_page_pdf(pages=1):
 # -- which badges -------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_team_badges_follow_the_filter_and_the_readers_contact_access(
     client_for, tournament, league
 ):

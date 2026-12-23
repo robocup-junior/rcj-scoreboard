@@ -49,6 +49,7 @@ def league(world):
     return world[1]
 
 
+@pytest.mark.sweep
 def test_adding_a_document_from_a_template_or_empty_and_what_stops_it(
     client, tournament, league, hub_url
 ):

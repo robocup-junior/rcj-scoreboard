@@ -205,6 +205,7 @@ def test_host_creates_edits_cancels_reinstates_and_deletes(host_client, tourname
 # --- list, series and publish ----------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_the_calendar_list_publish_and_who_is_kept_out(
     host_client, client_for, tournament, league, team
 ):

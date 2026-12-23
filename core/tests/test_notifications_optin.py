@@ -280,6 +280,7 @@ def referee_post(host_client, referee, *, email="ref@example.test", **card):
     )
 
 
+@pytest.mark.sweep
 def test_host_recorded_referee_consent_stores_who_when_how_and_welcomes_once(
     host_client, world, client
 ):

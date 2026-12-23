@@ -157,6 +157,7 @@ def _team_import(client, league, *rows):
     return client.post(_team_url("team_import_confirm", league), follow=True)
 
 
+@pytest.mark.sweep
 def test_team_import_reads_several_organizations_and_regions_and_refuses_bad_ones(
     host_client, league, team
 ):

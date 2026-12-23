@@ -294,6 +294,7 @@ def test_the_preview_refuses_a_document_off_the_map_with_the_format_sentence(
     assert "x must be a whole number from 0 to 2" in resp.content.decode()
 
 
+@pytest.mark.sweep
 def test_the_maximum_and_the_route_problems_join_the_cards_when_they_exist(
     host_client, tournament, monkeypatch
 ):
@@ -423,6 +424,7 @@ def test_the_endpoint_gives_the_one_empty_page_without_a_cognitive_target_or_for
     assert len(re.findall(rb"/Type /Page\b", resp.content)) == 1 and b" Tj" not in resp.content
 
 
+@pytest.mark.sweep
 def test_the_maze_png_draws_tile_fills_and_walls_from_the_document():
     from rescue import map_render
 

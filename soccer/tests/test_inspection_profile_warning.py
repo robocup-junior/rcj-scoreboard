@@ -17,7 +17,7 @@ from soccer.inspection_gate import KIND
 from soccer.tests.calendar_moves_helpers import run_variants
 from soccer.tests.factories import MatchFactory
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def _matches(stage, count, **extra):

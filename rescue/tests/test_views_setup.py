@@ -149,6 +149,7 @@ def test_rescue_stage_create_host_posts_rescue_stage_and_redirects_to_it(client,
     assert stage.order == 3
 
 
+@pytest.mark.sweep
 def test_rescue_stage_create_404s_for_soccer_league_without_creating(client, world):
     tournament = world
     league = LeagueFactory(tournament=tournament, league_type=League.Type.SOCCER)

@@ -8,7 +8,7 @@ from core.mail.models import Mailing, OutboundEmail
 from core.notifications import outbox
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def test_long_valid_mailing_address_keeps_per_team_idempotence():

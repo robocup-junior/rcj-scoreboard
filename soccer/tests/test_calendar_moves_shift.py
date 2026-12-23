@@ -26,7 +26,7 @@ from soccer.tests.calendar_moves_helpers import w as w
 from soccer.tests.scheduling_helpers import at, open_field
 from tests.calendar_tokens import with_tokens
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 # --- W-3: a played match can be dragged, shifted and swapped, with the red confirmation ---------

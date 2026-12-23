@@ -120,6 +120,7 @@ def _refused_inputs(committee, world, tab, **extra):
     assert not RescueOverallOverride.objects.exists() and not PlaceOverride.objects.exists()
 
 
+@pytest.mark.sweep
 def test_the_overall_place_is_set_shown_with_the_mark_audited_and_reset(world):
     committee = _as("rescue.committee", world)
     _refused_inputs(committee, world, "overall")

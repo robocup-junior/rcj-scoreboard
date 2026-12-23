@@ -13,7 +13,7 @@ from core.team_events.writes import publish_events
 from core.tests.factories import TeamFactory
 from tests.helpers import make_caller
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 @pytest.fixture

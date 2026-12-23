@@ -6,7 +6,7 @@ from django.urls import reverse
 from core.tests.factories import MailTemplateFactory, ShortLinkFactory
 from tests.helpers import assert_not_saved
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def test_a_failed_save_shows_the_not_saved_summary_and_returns_400(

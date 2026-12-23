@@ -86,6 +86,7 @@ def test_the_inputs(league):
 # --- panel ---------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_the_panel_follows_who_looks_how_many_teams_and_what_the_league_is(
     client_for, host_client, public_tournament, league
 ):

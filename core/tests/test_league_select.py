@@ -225,6 +225,7 @@ def test_a_page_that_went_stale_before_the_save_keeps_what_changed_meanwhile(
     assert "Kept SEIR: in use since the page loaded." in _messages(response)
 
 
+@pytest.mark.sweep
 def test_unticking_removes_an_unused_league_and_asks_before_removing_setup(host_client, tournament):
     _catalog_league(tournament, "SIR")
     _catalog_league(tournament, "SV")

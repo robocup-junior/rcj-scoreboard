@@ -272,6 +272,7 @@ def test_an_archive_while_the_reply_goes_out_is_no_error(monkeypatch):
         assert not OutboundEmail.objects.exists()
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db(transaction=True)
 def test_an_archive_while_volunteer_mail_goes_out_is_no_error(settings, monkeypatch):
     deliver = EmailBackend.send_messages

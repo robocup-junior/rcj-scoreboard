@@ -300,6 +300,7 @@ def test_scenarios_part_1(request):
         )
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_scenarios_part_2(request):
     """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 2 of 2.)"""

@@ -11,7 +11,7 @@ from core.tests.factories import TeamFactory, TournamentFactory
 from inspection.models import Photo
 from inspection.tests.factories import PhotoFactory, RobotFactory
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 @pytest.fixture(autouse=True)

@@ -52,6 +52,7 @@ def test_score_requires_technical_challenge_stage():
         score.full_clean()
 
 
+@pytest.mark.sweep
 def test_score_rejects_team_outside_stage_league():
     stage = _tc_stage()
     other_team = TeamFactory()  # different league entirely
