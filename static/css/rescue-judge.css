@@ -1,12 +1,12 @@
 /*
  * The Rescue judge screens (Start, Scoring, Review) and the designer's live preview of them, drawn by
  * static/js/judge/renderer.js. Judge sizing: 16 px text, targets of at least 44 px (40 px for a
- * secondary control marked rj-secondary), map tiles of at least 44 px. Colours come from the app's tokens (rcj-theme.css) except the filled orange #c24814
+ * secondary control marked rj-secondary), map tiles of at least 44 px on a phone. Colours come from the app's tokens (rcj-theme.css) except the filled orange #c24814
  * (5.0:1 with white). A page is tiles placed freely on a device screen (renderer.js); what depends on
  * the device (land, port, phone) keys on the grid's data-device, so the designer's device frames and a real
  * tablet or phone use the same rules. The judge's page draws that screen as wide as the window (at most 1.25 times its
- * reference width) with the tiles as proportions of it; what is inside a tile is normal CSS at its normal size, and a
- * tile that needs more room than it has grows (renderer.js flowGrid), so nothing is scaled, clipped or covered.
+ * reference width) with the tiles as proportions of it. A tablet's page is one window, and a tile whose content needs
+ * more room shows it smaller (renderer.js fitTile); a phone's tile grows instead (flowGrid) and the page scrolls.
  */
 
 .rj { font-size: 16px; line-height: 1.45; color: var(--ink); --rj-fill: #c24814; --rj-ring: var(--ink); }
@@ -271,9 +271,11 @@
 .rj-grid[data-fit] .rj-map { max-width: calc((100cqh - 18px) * var(--ar, 1.6)); }
 .rj-grid[data-fit] .rj-mapscroll { overflow: visible; }
 .rj-grid[data-fit] .rj-tilepop { max-height: min(480px, 100cqh); }
+/* a map's buttons are its cells: a minimum would lay them over each other on a small map */
+.rj-grid[data-fit] .rj-maptile { min-width: 0; min-height: 0; }
 /* a tile shown smaller keeps its controls at touch size while it can (fitTile) */
-.rj .rj-grid[data-fit] .rj-tile-body[data-held] :is(.rj-btn, .rj-icon, .rj-sq, .rj-dot, .rj-x, .rj-maptile) { min-height: var(--rj-target); }
-.rj .rj-grid[data-fit] .rj-tile-body[data-held] :is(.rj-icon, .rj-sq, .rj-dot, .rj-x, .rj-maptile) { min-width: var(--rj-target); }
+.rj .rj-grid[data-fit] .rj-tile-body[data-held] :is(.rj-btn, .rj-icon, .rj-sq, .rj-dot, .rj-x) { min-height: var(--rj-target); }
+.rj .rj-grid[data-fit] .rj-tile-body[data-held] :is(.rj-icon, .rj-sq, .rj-dot, .rj-x) { min-width: var(--rj-target); }
 /* design: the bodies are inert (the designer's overlay takes the pointer) */
 .rj-design .rj-tile-body { pointer-events: none; overflow: hidden; user-select: none; }
 .rj-design .rj-tile-card > .rj-tile-body { justify-content: flex-start; }
@@ -290,6 +292,7 @@
 .app:has(.judge-app) .sidebar { display: none; }
 .app:has(.judge-app) .main { grid-column: 1; }
 .app:has(.judge-app) .site-footer { display: none; }
+.app:has(.judge-app) .main > .alert { display: none; } /* a staff account's "changes not published" bar takes room judging needs */
 .app:has(.judge-app) .page { padding: 8px 0; max-width: none; } /* the screen is fitted to what is left of the window */
 
 /* flows: the stretch dots only show where the judge is; a closed stretch is told in a strip; a switched tile has its way back */

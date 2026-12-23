@@ -387,6 +387,8 @@ def crafted(page, setup="", width=1280, name="scoring"):
         (600, 900, "port"),
         (599, 900, "phone"),
         (390, 844, "phone"),
+        (844, 390, "phone"),  # a phone held sideways is too low for a tablet's one window
+        (1024, 540, "land"),  # a small tablet in a browser
     ],
 )
 def test_the_device_is_picked_from_the_window(page, judged, width, height, device):

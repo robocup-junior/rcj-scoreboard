@@ -72,9 +72,12 @@ FRAME_CHECK = """(root) => {
   const clock = tiles.find((n) => n.dataset.ref === 'f:sc_clock');
   const play = clock && clock.querySelector('.rj-icon');
   const playCut = play && rect(play).right > rect(clock).right + 0.5 ? [rect(play).right, rect(clock).right] : null;
+  // a map's buttons never lie over each other
+  const cells = [...grid.querySelectorAll('.rj-maptile')].map(rect);
+  const stacked = cells.filter((p, i) => cells.slice(i + 1).some((q) => p.left < q.right - 0.5 && q.left < p.right - 0.5 && p.top < q.bottom - 0.5 && q.top < p.bottom - 0.5)).length;
   const shrunk = tiles.filter((n) => n.firstElementChild.style.transform).map(label);
   const doc = document.documentElement;
-  return { tiles: tiles.length, columns: columns.length, overlaps, clipped, scrollers, misaligned, reordered, small, playCut, shrunk,
+  return { tiles: tiles.length, columns: columns.length, overlaps, clipped, scrollers, misaligned, reordered, small, playCut, shrunk, stacked,
     sideways: doc.scrollWidth - doc.clientWidth, down: doc.scrollHeight - doc.clientHeight, bottom: rect(grid).bottom - innerHeight };
 }"""
 
@@ -86,6 +89,7 @@ def check_frame(found):
     assert found["misaligned"] == [] and found["reordered"] == [], found
     assert not found["playCut"], found
     assert found["sideways"] <= 0, found
+    assert found["stacked"] == 0, found
 
 
 @pytest.mark.parametrize("size", SIZES, ids=lambda s: f"{s['width']}x{s['height']}")

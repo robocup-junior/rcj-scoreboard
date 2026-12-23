@@ -37,7 +37,7 @@
  * the judge's page is, and the whole frame is scaled to fit the host.
  *
  * judge: the device screen as wide as the window (at most 1.25 x its reference width, centred). The device comes from the
- * window (width < 600 phone, else land when it is as wide as it is high, else port); taps go to onAction.
+ * window (width < 600 or height < 500 phone, else land when it is as wide as it is high, else port); taps go to onAction.
  * A tablet's page is one window: every tile keeps its share of the tile area in both directions, nothing grows or moves,
  * and a tile whose content needs more room shows it smaller. A phone's tiles are stacked: a tile grows to hold its
  * content, pushes the ones below down, and the page scrolls. design: inside a device frame at the designed size,
@@ -67,8 +67,9 @@
   const cssVars = (b) => Object.entries(b.tiles.css).map(([k, v]) => `${k}:${v}`).join(";");
   // What the page keeps besides the head, the screen's padding and its tiles: the banner slot of Scoring, the Next button of Review.
   const PAGE_EXTRA = { scoring: 52, review: 60 };
-  // The judge's device comes from the window, not from the host: a tablet held either way, or a phone.
-  const deviceFor = (width, height) => (width < 600 ? "phone" : width >= height ? "land" : "port");
+  // The judge's device comes from the window, not from the host: a tablet held either way, or a phone held either way
+  // (a phone turned sideways is wide, but too low for a tablet's one window).
+  const deviceFor = (width, height) => (width < 600 || height < 500 ? "phone" : width >= height ? "land" : "port");
   const windowDevice = () => deviceFor(root.innerWidth, root.innerHeight);
   const MAX_SCALE = 1.25; // the judge's screen is never wider than this times its reference width
   const pct = (v) => Math.round(v * 1e6) / 1e4; // a fraction as a percentage, 4 decimals
@@ -157,8 +158,8 @@
   // A tablet's tile keeps its rectangle. Content that needs more room than that is laid out in a bigger box and scaled
   // back down into the tile, at the largest scale at which it all fits (it reflows at each, so found by halving). First
   // the controls keep their touch size (--rj-target, the stylesheet's) while the rest shrinks; only a tile that cannot
-  // hold them so at HOLD or more scales everything alike.
-  const HOLD = 0.6;
+  // hold them so at HOLD or more scales everything alike, down to LEAST (content that does not fit even so sticks out).
+  const HOLD = 0.6, LEAST = 0.2;
   function fitTile(tile) {
     const body = tile.firstElementChild;
     const size = (s, held) => {
@@ -170,13 +171,13 @@
     if (fits()) return;
     size(HOLD, true);
     const held = fits();
-    let low = held ? HOLD : 0, high = 1;
+    let low = held ? HOLD : LEAST, high = 1;
     for (let i = 0; i < 7; i++) {
       const mid = (low + high) / 2;
       size(mid, held);
       if (fits()) low = mid; else high = mid;
     }
-    size(low || high, held);
+    size(low, held);
   }
 
   // Lays out a flowing grid at its width: x and w are already proportions of it; y, h and the content's room scale by
