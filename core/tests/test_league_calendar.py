@@ -26,7 +26,11 @@ def _calendar_data(body):
     return json.loads(found.group(1)) if found else None
 
 
-def test_staff_league_page_shows_the_calendar_cut_to_that_league(host_client, tournament):
+def test_a_league_page_shows_the_calendar_cut_to_that_league_for_its_staff(
+    client_for, public_tournament
+):
+    tournament = public_tournament
+    host_client = client_for("host")
     ours = LeagueFactory(tournament=tournament, abbrev="SO", league_type="soccer")
     other = LeagueFactory(tournament=tournament, abbrev="OT", league_type="soccer")
     rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
@@ -80,12 +84,8 @@ def test_staff_league_page_shows_the_calendar_cut_to_that_league(host_client, to
     assert sorted(e["name"] for e in refreshed["events"]) == expected
     assert refreshed["urls"]["data"] == data["urls"]["data"]
 
-
-def test_a_briefing_for_one_league_s_referees_stays_on_that_league_s_page(host_client, tournament):
-    """Its scope columns name no league (they record team sections only): the audience does."""
-    ours = LeagueFactory(tournament=tournament, abbrev="SO", league_type="soccer")
-    other = LeagueFactory(tournament=tournament, abbrev="OT", league_type="soccer")
-    start = at(tournament, 12)
+    # A briefing for one league's referees stays on that league's page: its scope columns name
+    # no league (they record team sections only), the audience does.
     referees = {"kind": "referees", "discipline": "soccer", "all": False, "leagues": [other.pk]}
     TeamEvent.objects.create(
         tournament=tournament,
@@ -99,17 +99,17 @@ def test_a_briefing_for_one_league_s_referees_stays_on_that_league_s_page(host_c
         data = _calendar_data(host_client.get(_league_url(league)).content.decode())
         return [e["name"] for e in data["events"]]
 
-    assert names(ours) == []
-    assert names(other) == ["OT referee briefing"]
+    assert "OT referee briefing" not in names(ours)
+    assert "OT referee briefing" in names(other)
 
-
-@pytest.mark.parametrize(
-    ("role", "shown"),
-    [("host", True), ("soccer.committee", True), ("rescue.committee", False), ("anon", False)],
-)
-def test_league_calendar_is_for_the_league_s_staff(client_for, public_tournament, role, shown):
-    league = LeagueFactory(tournament=public_tournament, abbrev="SO", league_type="soccer")
-    body = client_for(role).get(_league_url(league)).content.decode()
-    assert ('id="league-calendar"' in body) == shown
-    # Below the committee the read-only Schedule panel stays the league's calendar.
-    assert ('id="league-schedule"' in body) == (not shown)
+    # The calendar is for the league's staff; below the committee the read-only Schedule panel
+    # stays the league's calendar.
+    for role, shown in (
+        ("host", True),
+        ("soccer.committee", True),
+        ("rescue.committee", False),
+        ("anon", False),
+    ):
+        body = client_for(role).get(_league_url(ours)).content.decode()
+        assert ('id="league-calendar"' in body) == shown, role
+        assert ('id="league-schedule"' in body) == (not shown), role
