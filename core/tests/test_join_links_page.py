@@ -218,6 +218,7 @@ def test_the_general_switches_save_only_themselves(host_client, public_tournamen
     page = host_client.get(_url("join_links", tournament))
     html = page.content.decode()
     assert 'name="accept_volunteer_requests"' in html
+    assert "Show the referee join link to members" not in html
     assert _url("volunteer_form", tournament) in html
     assert "data-slot-manager" not in html
     panel = page.context["join_panel"]
