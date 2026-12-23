@@ -1,5 +1,7 @@
 """CatiGoal interview entries become draft team events (#435 E4)."""
 
+import datetime
+
 import pytest
 
 from core.fields.locations import room
@@ -12,6 +14,7 @@ from soccer.catigoal.planner import build_plan
 from soccer.catigoal.snapshot import load_snapshot
 from soccer.models import Match
 from soccer.tests.catigoal_fixtures import feed
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
@@ -75,10 +78,18 @@ def test_an_entry_without_a_start_is_reported_not_imported():
     assert any(w.kind == "event_no_time" for w in plan.warnings)
 
 
-def test_import_creates_team_less_or_linked_drafts_in_a_room_and_no_notice():
-    result = run()
+def _import_once():
+    return run().created["events"]
+
+
+imported = module_world(_import_once)
+
+
+def test_import_creates_team_less_or_linked_drafts_in_a_room_and_a_reimport_changes_nothing(
+    imported,
+):
     events = TeamEvent.objects.all()
-    assert result.created["events"] == len(interview_numbers()) == events.count()
+    assert imported == len(interview_numbers()) == events.count()
     assert all(e.is_draft for e in events)
     sample = events.get(external_ref__catigoal__number=216)
     assert sample.place_label == "Interview" and sample.name == "Interview 1: > TEAM002 <"
@@ -89,7 +100,7 @@ def test_import_creates_team_less_or_linked_drafts_in_a_room_and_no_notice():
     assert not League.objects.filter(name__icontains="interview").exists()
     made = Field.objects.filter(name__istartswith="interview")
     assert {f.group for f in made} == {Field.Group.ROOM}
-    assert sample.ends_at - sample.starts_at == __import__("datetime").timedelta(minutes=40)
+    assert sample.ends_at - sample.starts_at == datetime.timedelta(minutes=40)
     assert Match.objects.exclude(external_ref={}).count() > 0
     assert Team.objects.exists()
     # Each interview names the real team in its competitive league, not a copy in the pseudo-league.
@@ -102,10 +113,7 @@ def test_import_creates_team_less_or_linked_drafts_in_a_room_and_no_notice():
         assert team.name.lower() in event.name.lower()
         assert team.league.tournament_id == event.tournament_id
 
-
-def test_reimport_changes_nothing_and_duplicates_nothing():
-    run()
-    count = TeamEvent.objects.count()
+    count = events.count()
     rooms = set(Field.objects.filter(group=Field.Group.ROOM).values_list("pk", flat=True))
     result = run()
     assert TeamEvent.objects.count() == count
@@ -115,8 +123,7 @@ def test_reimport_changes_nothing_and_duplicates_nothing():
     assert {e.action for e in plan.events} == {Action.SKIP}
 
 
-def test_a_republished_entry_updates_an_unchanged_event_and_keeps_attached_teams():
-    run()
+def test_a_republished_entry_updates_an_unchanged_event_and_keeps_attached_teams(imported):
     event = TeamEvent.objects.get(external_ref__catigoal__number=216)
     team = Team.objects.exclude(name="TEAM002").first()
     event.teams.add(team)
@@ -128,8 +135,7 @@ def test_a_republished_entry_updates_an_unchanged_event_and_keeps_attached_teams
     assert {t.name for t in event.teams.all()} == {team.name, "TEAM002"}
 
 
-def test_a_hand_edited_event_is_never_overwritten_and_is_listed():
-    run()
+def test_a_hand_edited_event_is_never_overwritten_and_is_listed(imported):
     rooms = set(Field.objects.filter(group=Field.Group.ROOM).values_list("pk", flat=True))
     event = TeamEvent.objects.get(external_ref__catigoal__number=216)
     event.fields.set([room(event.tournament, "Room Z")])

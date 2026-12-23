@@ -42,51 +42,28 @@ def _req(rf, raw, **extra):
 
 
 @override_settings(TRUSTED_PROXY_HOPS=0)
-def test_buckets_by_token_selector(rf):
+def test_buckets_by_verified_token_and_fall_back_to_ip_otherwise(rf, django_assert_num_queries):
     token, raw = _mint()
-    assert capability_token_key("", _req(rf, raw)) == f"tok:{token.selector}"
-
-
-@override_settings(TRUSTED_PROXY_HOPS=0)
-def test_two_tokens_from_one_nat_address_get_separate_buckets(rf):
-    """The failure this whole change exists to prevent: a field behind
-    one NAT/proxy address must not exhaust a shared allowance."""
-    _, raw_a = _mint()
     _, raw_b = _mint()
-    assert capability_token_key("", _req(rf, raw_a)) != capability_token_key("", _req(rf, raw_b))
-
-
-@override_settings(TRUSTED_PROXY_HOPS=0)
-def test_key_never_includes_the_secret(rf):
-    """The bucket key reaches the cache backend and can surface in logs,
-    so only the non-secret selector half may appear in it."""
-    _, raw = _mint()
-    secret = raw.partition(".")[2]
-    assert secret not in capability_token_key("", _req(rf, raw))
-
-
-@override_settings(TRUSTED_PROXY_HOPS=0)
-def test_unknown_selector_falls_back_to_ip(rf):
-    """Rotating made-up selectors must not mint fresh buckets — every
-    unverified caller from one address shares that address's bucket."""
+    key = capability_token_key("", _req(rf, raw))
+    assert key == f"tok:{token.selector}"
+    # The failure this whole change exists to prevent: a field behind one NAT/proxy address must
+    # not exhaust a shared allowance.
+    assert key != capability_token_key("", _req(rf, raw_b))
+    # The bucket key reaches the cache backend and can surface in logs: no secret in it.
+    assert raw.partition(".")[2] not in key
+    # Rotating made-up selectors must not mint fresh buckets, and selectors are public (they
+    # travel in links), so a wrong secret must not drain the real bucket either.
     first = capability_token_key("", _req(rf, "madeup1.secret"))
-    second = capability_token_key("", _req(rf, "madeup2.secret"))
-    assert first == second == "ip:10.0.0.9"
-
-
-@override_settings(TRUSTED_PROXY_HOPS=0)
-def test_wrong_secret_cannot_spend_a_real_tokens_bucket(rf):
-    """Selectors are public (they travel in links), so a guessed
-    selector with a wrong secret must not drain the real bucket."""
-    token, _raw = _mint()
-    key = capability_token_key("", _req(rf, f"{token.selector}.wrongsecret"))
-    assert key == "ip:10.0.0.9"
-
-
-@override_settings(TRUSTED_PROXY_HOPS=0)
-def test_falls_back_to_ip_without_a_token(rf):
+    assert first == capability_token_key("", _req(rf, "madeup2.secret")) == "ip:10.0.0.9"
+    assert capability_token_key("", _req(rf, f"{token.selector}.wrongsecret")) == "ip:10.0.0.9"
     request = rf.get("/api/v1/soccer/match/", REMOTE_ADDR="10.0.0.9")
     assert capability_token_key("", request) == "ip:10.0.0.9"
+    # Once the address limit has tripped there is no token lookup.
+    limited = _req(rf, raw)
+    limited.limited = True
+    with django_assert_num_queries(0):
+        assert capability_token_key("", limited) == "ip:10.0.0.9"
 
 
 @override_settings(TRUSTED_PROXY_HOPS=1)
@@ -99,15 +76,6 @@ def test_fallback_respects_trusted_proxy_hops(rf):
         HTTP_X_FORWARDED_FOR="203.0.113.7",
     )
     assert capability_token_key("", request) == "ip:203.0.113.7"
-
-
-@override_settings(TRUSTED_PROXY_HOPS=0)
-def test_no_token_lookup_once_the_address_limit_has_tripped(rf, django_assert_num_queries):
-    _, raw = _mint()
-    request = _req(rf, raw)
-    request.limited = True
-    with django_assert_num_queries(0):
-        assert capability_token_key("", request) == "ip:10.0.0.9"
 
 
 @override_settings(TRUSTED_PROXY_HOPS=0)

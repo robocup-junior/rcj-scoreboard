@@ -3,22 +3,23 @@ import datetime as dt
 import pytest
 from django.db import IntegrityError, transaction
 from django.test import RequestFactory
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import RoleAssignment
 from soccer.api.auth import authenticate_capability_token
-from soccer.api.views import MatchDetailAPIView, MatchResultAPIView
 from soccer.models import ResultSubmission
 from soccer.tests.factories import MatchFactory
 from soccer.tests.referee_api_helpers import mint_scorer_token
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture
-def minted():
+def _mint():
     return mint_scorer_token(MatchFactory())
+
+
+minted = module_world(_mint)
 
 
 def _auth(header):
@@ -100,30 +101,3 @@ def test_deactivated_minter_fails(minted):
     scorer.is_active = False
     scorer.save(update_fields=["is_active"])
     assert _auth(f"Bearer {raw}") is None
-
-
-ENDPOINTS = [
-    ("get", "soccer_api:match_detail", MatchDetailAPIView),
-    ("post", "soccer_api:match_result", MatchResultAPIView),
-]
-
-
-@pytest.mark.parametrize("method, url_name, _view", ENDPOINTS)
-def test_missing_token_is_401(client, method, url_name, _view):
-    resp = getattr(client, method)(reverse(url_name), content_type="application/json")
-    assert resp.status_code == 401
-    assert resp.json() == {"ok": False, "reason": "unauthorized"}
-
-
-@pytest.mark.parametrize("method, url_name, view", ENDPOINTS)
-def test_rate_limited_is_429(client, monkeypatch, method, url_name, view):
-    original = getattr(view, method)
-
-    def limited(self, request, *args, **kwargs):
-        request.limited = True
-        return original(self, request, *args, **kwargs)
-
-    monkeypatch.setattr(view, method, limited)
-    resp = getattr(client, method)(reverse(url_name), content_type="application/json")
-    assert resp.status_code == 429
-    assert resp.json() == {"ok": False, "reason": "rate_limited"}

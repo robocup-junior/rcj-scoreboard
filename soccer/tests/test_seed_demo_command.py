@@ -69,6 +69,7 @@ class TestOnTheSeededDemo:
         )
         assert LogEntry.objects.filter(object_repr__contains="Berlin Bolts").exists()
 
+    @pytest.mark.sweep  # a second full demo seed (~18 s)
     def test_reset_rebuilds_only_the_demo_tournament(self, demo, settings):
         other = Tournament.objects.create(
             name="Other", slug="other", region="global", start_date="2027-01-01",
@@ -96,13 +97,15 @@ class TestOnTheSeededDemo:
             _run(settings, *args)
         assert _counts() == before
 
-
-def test_refuses_when_debug_is_off(settings):
-    with pytest.raises(CommandError, match="DEBUG"):
-        _run(settings, debug=False)
-    assert not Tournament.objects.exists()
-    _run(settings, "--force", debug=False)
-    assert Tournament.objects.filter(slug=SLUG).exists()
+    def test_debug_off_refuses_unless_forced(self, demo, settings):
+        with pytest.raises(CommandError, match="DEBUG"):
+            _run(settings, debug=False)
+        # --force passes the DEBUG check (here it stops at the archived demo, before seeding).
+        tournament = Tournament.objects.get(slug=SLUG)
+        tournament.is_archived = True
+        tournament.save()
+        with pytest.raises(CommandError, match="archived"):
+            _run(settings, "--force", debug=False)
 
 
 def test_never_touches_a_tournament_it_did_not_create(settings):

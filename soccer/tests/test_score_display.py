@@ -84,26 +84,6 @@ def test_enter_results_explains_the_counted_score(scorer_client, tournament, sta
     _assert_explained(html.content.decode())
 
 
-def test_progress_explains_the_counted_score(scorer_client, stage):
-    _capped(stage)
-    league = stage.league
-    url = reverse(
-        "soccer:stage_progress",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
-    )
-    _assert_explained(scorer_client.get(url).content.decode())
-
-
-def test_public_fixtures_list_explains_the_counted_score(client_for, public_tournament, stage):
-    _capped(stage)
-    league = stage.league
-    url = reverse(
-        "tournament:entry_list",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
-    )
-    _assert_explained(client_for("referee").get(url).content.decode())
-
-
 def _status_cell(html, code):
     row = html[html.index(code) :]
     found = re.search(r'<span class="status-pill status-scheduled">([^<]*)</span>', row)

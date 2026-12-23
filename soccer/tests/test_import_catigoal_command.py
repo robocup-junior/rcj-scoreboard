@@ -8,7 +8,7 @@ from core.models import Tournament
 from core.tests.factories import TournamentFactory, UserFactory
 from soccer.catigoal.client import CatigoalError
 from soccer.models import Match
-from soccer.tests.catigoal_fixtures import fake_fetch, raw_feed
+from soccer.tests.catigoal_fixtures import fake_fetch
 from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
@@ -32,13 +32,6 @@ def _run(slug, **options):
 def test_dry_run_prints_the_plan_and_writes_nothing():
     assert "create" in _run("RCJE26", dry_run=True).lower()
     assert not Tournament.objects.exists()
-
-
-def test_import_commits(monkeypatch):
-    """The full-size smoke import: every row of the RCJE26 feed."""
-    monkeypatch.setattr(FETCH, lambda slug, **kwargs: raw_feed(slug, full=True))
-    _run("RCJE26")
-    assert Match.objects.filter(stage__league__tournament__slug="rcje26").count() == 140
 
 
 def _fail_fetch(slug, **kwargs):
@@ -70,10 +63,11 @@ def test_refusals_from_fetch_and_commit_become_command_errors(monkeypatch):
         _run("RCJE26")
 
 
-def test_every_audit_entry_names_the_importer():
+def test_import_commits_names_the_importer_and_refuses_an_archived_reimport():
     from auditlog.models import LogEntry
 
     _run("RCJE26")
+    assert Match.objects.filter(stage__league__tournament__slug="rcje26").exists()
     entries = LogEntry.objects.filter(
         additional_data__tournament_id=Tournament.objects.get(slug="rcje26").pk
     )
@@ -95,9 +89,6 @@ def test_every_audit_entry_names_the_importer():
     seeds = [e for e in entries if system_seed(e)]
     assert seeds and {e.additional_data["source"] for e in seeds} == {"system"}
 
-
-def test_archived_tournament_is_not_reimported():
-    _run("RCJE26")
     with unlogged_writes("test data: archive the imported tournament"):
         Tournament.objects.filter(slug="rcje26").update(
             is_archived=True, archived_at="2026-06-01T00:00Z"

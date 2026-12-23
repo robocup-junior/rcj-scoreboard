@@ -18,6 +18,7 @@ from soccer.models import Match
 from soccer.tests.factories import MatchFactory, ModuleFactory, report_match
 from soccer.tests.referee_api_helpers import mint_scorer_token
 from tests.audit_guard import unlogged_writes
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
@@ -28,10 +29,17 @@ PASS, CONDITIONAL, FAIL = (
 )
 
 
-@pytest.fixture
-def stage():
+def _build_stage():
     league = LeagueFactory(tournament=TournamentFactory(timezone="Europe/Bratislava"))
     return StageFactory(league=league)
+
+
+stage = module_world(_build_stage)
+
+
+def _fresh(stage):
+    """A stage of a new league in the same tournament (a league has one inspection profile)."""
+    return StageFactory(league=LeagueFactory(tournament=stage.league.tournament))
 
 
 @pytest.fixture
@@ -170,6 +178,7 @@ def test_short_match_override_keeps_the_live_clock_inside_its_slot(stage, get_de
 
 
 def test_module_macs_are_indexed_by_fielded_robot_number(stage, get_detail):
+    stage = _fresh(stage)
     LeagueInspectionFactory(league=stage.league, robots_per_team=3)
     match = _match(stage)
     tournament = stage.league.tournament
@@ -190,21 +199,19 @@ def test_module_macs_are_indexed_by_fielded_robot_number(stage, get_detail):
     assert body["away_module_macs"] == ["11:11:11:11:11:11", "22:22:22:22:22:22", ""]
 
 
-@pytest.mark.parametrize(
-    "home_results, expected",
-    [
+def test_inspection_status_per_team(stage, get_detail):
+    for home_results, expected in (
         ([PASS, CONDITIONAL], "conditional"),
         ([PASS, FAIL], "failed"),
         ([PASS, None], "missing"),
-    ],
-)
-def test_inspection_status_per_team(stage, get_detail, home_results, expected):
-    body = get_detail(_inspected_match(stage, home_results, [PASS, PASS]))
-    assert body["home_inspection_status"] == expected
-    assert body["away_inspection_status"] == "ok"
+    ):
+        body = get_detail(_inspected_match(_fresh(stage), home_results, [PASS, PASS]))
+        assert body["home_inspection_status"] == expected, home_results
+        assert body["away_inspection_status"] == "ok"
 
 
 def test_inspection_notes_and_robots_per_fielded_robot(stage, get_detail):
+    stage = _fresh(stage)
     match = _inspected_match(
         stage,
         home_results=[CONDITIONAL, FAIL, PASS, None],
@@ -232,6 +239,7 @@ def test_inspection_notes_and_robots_per_fielded_robot(stage, get_detail):
 
 # clause: IN-088
 def test_a_cleared_conditional_robot_reads_cleared_and_may_play(stage, get_detail):
+    stage = _fresh(stage)
     match = _inspected_match(stage, [CONDITIONAL], [PASS])
     with unlogged_writes("test data: the committee cleared the Conditional"):
         Inspection.objects.filter(robot__team=match.home_team).update(
@@ -245,6 +253,7 @@ def test_a_cleared_conditional_robot_reads_cleared_and_may_play(stage, get_detai
 
 
 def test_inspection_fields_reflect_the_current_day_only(stage, get_detail):
+    stage = _fresh(stage)
     match = _inspected_match(stage, [PASS], [PASS], home_notes=["seen yesterday"])
     yesterday = tournament_today(stage.league.tournament) - dt.timedelta(days=1)
     with unlogged_writes("test data: an inspection from yesterday"):
@@ -257,6 +266,7 @@ def test_inspection_fields_reflect_the_current_day_only(stage, get_detail):
 
 
 def test_unresolved_side_reports_the_empty_shape(stage, get_detail):
+    stage = _fresh(stage)
     LeagueInspectionFactory(league=stage.league, robots_per_team=1)
     match = _match(stage, home=None)
     robot = RobotFactory(team=match.away_team, number=1)
@@ -280,19 +290,15 @@ def test_field_short_name_is_also_sent_as_legacy_venue_key(stage, get_detail):
     assert body["field"] == body["venue"] == "F3"
 
 
-@pytest.mark.parametrize(
-    "on_missing, expected",
-    [("block", False), ("warn", True), ("ignore", True)],
-)
-def test_robot_can_play_follows_the_missing_inspection_setting(
-    stage, get_detail, on_missing, expected
-):
-    match = _inspected_match(stage, [None], [PASS])
-    setup = LeagueInspection.objects.get(league=stage.league)
-    setup.on_missing = on_missing
-    setup.save()
-    body = get_detail(match)
-    (robot,) = body["home_inspection_robots"]
-    assert robot["can_play"] is expected
-    assert robot["status"] == "missing"
-    assert body["home_can_play"] is expected
+def test_robot_can_play_follows_the_missing_inspection_setting(stage, get_detail):
+    for on_missing, expected in (("block", False), ("warn", True), ("ignore", True)):
+        stage_n = _fresh(stage)
+        match = _inspected_match(stage_n, [None], [PASS])
+        setup = LeagueInspection.objects.get(league=stage_n.league)
+        setup.on_missing = on_missing
+        setup.save()
+        body = get_detail(match)
+        (robot,) = body["home_inspection_robots"]
+        assert robot["can_play"] is expected, on_missing
+        assert robot["status"] == "missing"
+        assert body["home_can_play"] is expected
