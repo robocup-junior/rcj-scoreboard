@@ -207,10 +207,27 @@
 
   const switchKey = (slot, tile) => (tile ? `${slot}@t${tile}` : slot);
 
-  // The group a slot draws now: the one a flow switched it to for this tile (or for the run), else itself.
-  function drawnGroup(b, s, slot, tile) {
+  // The group `slot` (or `from`, the one a tap put there) draws at `c` once the switches that read no answer
+  // and no button are applied: they read only map and run facts, so they are state, not a tap's effect.
+  function stateGroup(b, s, slot, c, from) {
+    let at = from || slot;
+    const seen = new Set();
+    while (!seen.has(at)) {
+      seen.add(at);
+      const f = flowOf(b, at);
+      const act = (f.nodes || []).find((n) => n.type === "act" && n.do === "switch" && (n.tgt || "").startsWith("g:")
+        && M().group(b, n.tgt.slice(2)) && !upBlocks(f, n.id).size && active(b, s, f, n, c));
+      if (!act) break;
+      at = act.tgt.slice(2);
+    }
+    return at;
+  }
+
+  // The group a slot draws at `c`: the one a tap switched it to for this tile (or for the run), else itself,
+  // then whatever the map and run facts switch that to.
+  function drawnGroup(b, s, slot, tile, c) {
     const sw = (s.flow || {}).switched || {};
-    return sw[switchKey(slot, tile)] || sw[slot] || slot;
+    return stateGroup(b, s, slot, c || cursor(b, s, { tile }), sw[switchKey(slot, tile)] || sw[slot]);
   }
 
   // The groups a switch may draw in `slot`'s place: reached from it by switch actions. Those without a tile of
@@ -294,7 +311,7 @@
     (change ? change.edits : []).forEach((e) => M().set(after, e.path, e.to));
     const rounds = M().rounds(b);
     let round = c.round;
-    let strip = null, closed = null, toast = null;
+    let strip = null, toast = null;
     const edits = [];
     allActs(b).filter(({ act }) => EVENT.includes(act.do)).forEach(({ key, f, act }) => {
       // A switch reads the answer on the stretch it was tapped on, also when an advance of the same tap left it.
@@ -306,7 +323,7 @@
           if (act.do === "advance") toast = "This is the last stretch.";
           return;
         }
-        if (act.do === "advance") { strip = `Stretch ${at + 1} closed`; closed = round.id; }
+        if (act.do === "advance") strip = `Stretch ${at + 1} closed`;
         edits.push({ path: ["flow", "round"], to: to.id });
         round = to;
       } else {
@@ -318,16 +335,16 @@
         toast = to === slot ? null : `Switched ${act.scope === "run" ? "the run" : "this tile"} to ${g ? g.label : to}`;
       }
     });
-    return edits.length || toast ? { edits, strip, closed, toast } : null;
+    return edits.length || toast ? { edits, strip, toast } : null;
   }
 
   // `change` (a Model change or null) with the edits the flows add for block `id`; the label stays the
   // change's own (or the button's), so one tap is one entry in the log and one Undo.
   function withReaction(b, s, change, id, c, label) {
     const r = reaction(b, s, change, id, c);
-    if (!r) return { change, strip: null, closed: null, toast: null };
+    if (!r) return { change, strip: null, toast: null };
     const edits = [...(change ? change.edits : []), ...r.edits];
-    return { change: edits.length ? { label: change ? change.label : label, edits } : null, strip: r.strip, closed: r.closed, toast: r.toast };
+    return { change: edits.length ? { label: change ? change.label : label, edits } : null, strip: r.strip, toast: r.toast };
   }
 
   // Back to the group a tile was switched from: the change that clears the switch.
@@ -518,7 +535,7 @@
 
   J.Flow = {
     flowOf, flowsOf, ins, ev, active, cursor, facts, answer, rowOf,
-    repeatOf, runShows, showActs, slotOf, placedGroups, sharers, drawnGroup, switchKey, blockState, tileGroups, roundsShown,
+    repeatOf, runShows, showActs, slotOf, placedGroups, sharers, stateGroup, drawnGroup, switchKey, blockState, tileGroups, roundsShown,
     reaction, withReaction, unswitch, restore, expr, ruleEffects, scoreEffect, effectOn, closedBy, tileFields,
   };
 })(window);

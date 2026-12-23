@@ -255,3 +255,7 @@ Spec: D147. The cause was client side: `designer_layouts.js` `measuredFixed` too
 ## Round 23: hidden blocks, shared places, the Start page's tiles
 
 Spec: D148-D150. Code: `renderer_review.js` `entries`, `flow_eval.js` `tileSlots`/`sharers`, `designer_grid.js` (tabs), `designer_layouts.js` `sharing`, `flow_checks._placed_switch_checks`, `screen.placed_blocks`, `layouts.split_checks`, `renderer_start.js`. Known limits: a switch action in the Run flow does nothing (it has no slot); a hidden block's ghost counts in a group tile's least height; the Start photo gate is per device, so a photo put back where there is no free room is not asked there. Overlapping tiles for groups shown on opposite conditions were built in 797612b1e and taken out again: switch is the one mechanism.
+
+## Round 24: map-driven switches, the points breakdown, scoring only what was entered
+
+Spec: D151-D154. Code: `flow_eval.js` `stateGroup`/`drawnGroup`, `renderer_review.js` `tileGroups` (`gone(r)`), `rescue/judge/points.py` (preview and `flow.result_of`), `values.py` `reached`/`finished` and `core/rule_graph/nodes.py` `VOID`, `perfect.py` (`all_reached`), `api.py` preview. `closes_later` and the "Robot moved on / The run ended here" question are gone. Open: the last stretch of a Line map without an evacuation zone cannot be marked reached on the judge screen. Demo: run 160 re-scores to 54 (stored 69, not re-scored), R1 maximum 480, empty maps 5.

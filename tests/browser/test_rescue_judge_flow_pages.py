@@ -129,6 +129,39 @@ def test_a_switched_group_says_so_and_back_takes_it_away(page, judged):
     expect(page.get_by_role("button", name="Yes, reached")).to_be_visible()
 
 
+def test_a_group_the_map_switches_in_takes_the_stretch_tile_on_its_zone_stretch(page, judged):
+    def change(bundle):
+        no_advance(bundle)
+        bundle["map"]["rounds"][0]["zone"], bundle["map"]["rounds"][1]["zone"] = False, True
+        run = bundle["screen"]["flows"]["run"]
+        run["links"] = [x for x in run["links"] if x["to"] != "r5"]  # no tile step of its own
+        for devices in bundle["screen"]["layouts"].values():
+            for arr in devices.values():
+                arr[:] = [t for t in arr if t["ref"] != "g:sc_last"]
+        flow = bundle["screen"]["flows"]["sc_stretch"]
+        flow["nodes"] += [
+            {"id": "z", "type": "src", "key": "m_zone", "x": 0, "y": 0},
+            {"id": "zy", "type": "cond", "val": "yes", "x": 0, "y": 0},
+        ]
+        flow["links"].append({"from": "z", "to": "zy"})
+        add_act(bundle, "sc_stretch", "zy", do="switch", tgt="g:sc_last", scope="tile")
+
+    with_flows(page, change)
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    victims = page.get_by_text("Victims in the order rescued")
+    expect(page.get_by_role("button", name="Yes, reached")).to_be_visible()
+    expect(victims).to_have_count(0)
+    page.get_by_role("button", name=re.compile("Stretch 2")).click()
+    expect(victims).to_be_visible()
+    expect(page.locator(".rj-switched")).to_have_count(0)  # nothing to go back from
+
+    open_page(page, judged, "review")
+    expect(page.get_by_text("Checkpoint reached · stretch 1")).to_be_visible()
+    expect(page.get_by_text("Checkpoint reached · stretch 2")).to_have_count(0)
+    expect(victims).to_be_visible()
+
+
 def test_a_button_block_scores_nothing_and_sets_a_flow_off(page, judged):
     def change(bundle):
         bundle["screen"]["blocks"].append(
@@ -198,21 +231,13 @@ def test_a_tile_can_be_switched_to_another_group_and_back(page, judged):
     expect(dialog.get_by_text("Exit bonus reached")).to_have_count(0)
 
 
-def test_after_no_the_stretch_moves_on_and_its_question_stays_until_the_next_tap(page, judged):
+def test_after_no_the_stretch_moves_on_and_asks_nothing_more(page, judged):
     judged.started(FRESH)
     open_page(page, judged, "scoring")
     page.get_by_role("button", name="No, not reached").click()
     expect(page.locator(".rj-strip")).to_contain_text("Stretch 1 closed")
     expect(page.get_by_role("button", name=re.compile("Stretch 2.*current"))).to_be_visible()
-    expect(page.get_by_text("Stretch 1: the checkpoint was not reached")).to_be_visible()
-
-    ended = page.get_by_role("button", name=re.compile("The run ended here"))
-    ended.click()
-    expect(ended).to_have_attribute("aria-pressed", "true")  # answering is not the next tap
-    expect(page.locator(".rj-banner.is-bad")).to_contain_text("End of run")
-
-    page.locator(".rj-tile-card .rj-stepper").first.get_by_role("button", name="One more").click()
-    expect(page.get_by_text("Stretch 1: the checkpoint was not reached")).to_have_count(0)
+    expect(page.get_by_text("What happened?")).to_have_count(0)  # No needs nothing more
     log = settled_log(page, judged)
     assert log["controls"]["reached"]["cp:1"] is False
 
@@ -238,7 +263,7 @@ def test_an_answer_corrected_in_review_does_not_move_the_stretch(page, judged):
     assert all(x["path"][0] != "flow" for x in edits)
 
 
-def test_the_strip_and_the_question_show_at_once_even_when_the_score_is_slow(page, judged):
+def test_the_strip_shows_at_once_even_when_the_score_is_slow(page, judged):
     preview = re.compile(r".*/judge/preview/$")
     held = []
     page.route(
@@ -248,9 +273,6 @@ def test_the_strip_and_the_question_show_at_once_even_when_the_score_is_slow(pag
     open_page(page, judged, "scoring")
     page.get_by_role("button", name="No, not reached").click()
     expect(page.locator(".rj-strip")).to_contain_text("Stretch 1 closed", timeout=1000)
-    expect(page.get_by_text("Stretch 1: the checkpoint was not reached")).to_be_visible(
-        timeout=1000
-    )
     for route in held:  # let the held requests through, then the number arrives
         route.continue_()
     page.unroute(preview)

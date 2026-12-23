@@ -29,7 +29,7 @@
     Object.keys(data.bundle.controls).forEach(function (cid) {
       var c = data.bundle.controls[cid];
       S.controls[cid] = {
-        label: c.label, kind: "yesno", per: c.per, fills: c.fills || null, closes_later: !!c.closes_later,
+        label: c.label, kind: "yesno", per: c.per, fills: c.fills || null,
       };
       S.stored[cid] = c.per;
     });

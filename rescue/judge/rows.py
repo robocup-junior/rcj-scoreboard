@@ -36,7 +36,7 @@ def line_stretches(doc: dict, *, entry: bool = False) -> list[dict]:
                     }
                 )
                 last = position
-    rows.append({"id": "last", "tiles": len(path) - last - 1, "checkpoint": None})
+    rows.append({"id": "last", "tiles": max(0, len(path) - last - 1), "checkpoint": None})
     return rows
 
 

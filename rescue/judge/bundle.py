@@ -14,7 +14,7 @@ designer picked, else the stage's first, if it has one); a judge page gets :func
                "css": {"--rj-row": "56px", ...}},                      # rescue.judge.review_fit.css_vars: the sizes the renderer sets on .rj
      "inputs": {input id: {"label", "type", "enter", "rows", "fields": {key: {"label", "kind", "side",
                 "min", "max", "options": [{"key", "label"}]}}, "min", "max", "limit": {field: {option: n}}}},
-     "controls": {control id: {"label", "kind", "per", "closes_later", "fills", "when"}},
+     "controls": {control id: {"label", "kind", "per", "fills", "when"}},
      "score_rules": [the rule set's score rules: rescue.rules.layout],
      "flow": [input ids Advance sets to yes],
      "map": None | {"id", "name", "width", "length", "floors",

@@ -25,12 +25,17 @@ numbers on the way (:mod:`rescue.judge.controls`).
 from __future__ import annotations
 
 from core.rule_graph.catalogue import list_fields
+from core.rule_graph.nodes import VOID
 from rescue.elements.schema import effect
 from rescue.judge import controls as controls_module
 from rescue.judge.log import InvalidJudgeLog, bounds, field_bounds, number
 from rescue.judge.rows import Placed, line_stretches, maze_victims
 from rescue.maps import model as map_model
+from rescue.rules.layout.model import CHECKPOINT
 from rescue.rules.layout.starter import INPUT_TYPES
+
+#: The bind of the tick that says the robot finished (and left the evacuation zone).
+EXIT_BIND = "line.exit"
 
 #: What a layout's ``limit`` names (``map.<count>``) in the map's ``victims``.
 MAP_COUNTS = {"map.live_victims": "live", "map.dead_victims": "dead"}
@@ -48,7 +53,16 @@ class _Reader:
     """One pass over the entries of one run."""
 
     def __init__(
-        self, layout, graph, definition, inputs, controls, entry, clock=None, round_name=""
+        self,
+        layout,
+        graph,
+        definition,
+        inputs,
+        controls,
+        entry,
+        clock=None,
+        round_name="",
+        all_reached=False,
     ):
         """``controls``: the answers (None: no entry is read, only the rows); ``clock``: ``(seconds,
         Time input id or None, running)`` for the facts the score rules read."""
@@ -56,6 +70,7 @@ class _Reader:
         self.nodes = {n["id"]: n for n in graph["nodes"] if n.get("type") in INPUT_TYPES}
         self.inputs = inputs
         self.controls = controls or {}
+        self.all_reached = all_reached
         self.entry = entry
         self.placed = Placed(
             graph.get("league", ""), self.definition, layout.get("inputs") or {}, entry=entry
@@ -127,19 +142,24 @@ class _Reader:
                 tiles.update({rows[i]: None for i in raw if i in rows})
         return tuple(tiles)
 
-    def closed(self) -> set[str]:
-        """The stretch rows after the one a ``closes_later`` control (*The run ended here*) is set
-        on: the robot never got there, so their tiles earn nothing."""
-        ended = [
-            row
-            for cid, control in (self.layout.get("controls") or {}).items()
-            if control.get("closes_later")
-            for row, value in (self.controls.get(cid) or {}).items()
-            if value is True
-        ]
-        ids = [r["id"] for r in self.stretches]
-        first = min((ids.index(r) for r in ended if r in ids), default=None)
-        return set(ids[first + 1 :]) if first is not None else set()
+    def finished(self) -> bool:
+        """The exit tick (the input bound to ``line.exit``) is set: the last stretch was reached."""
+        for node_id, node in self.nodes.items():
+            spec = (self.layout.get("inputs") or {}).get(node_id)
+            if node.get("binds") == EXIT_BIND and spec:
+                if spec.get("enter") == "map":
+                    return any(row["done"] for row in self.ticks(node_id, spec))
+                return self.inputs.get(node_id) is True
+        return False
+
+    def reached(self, row_id: str, out: dict) -> bool:
+        """The judge said the robot reached the end of this stretch."""
+        if self.all_reached:
+            return True
+        if row_id == "last":
+            return self.finished()
+        answer = (self.controls.get(CHECKPOINT) or {}).get(row_id)
+        return answer is True or out.get("reached") is True
 
     # ticks -----------------------------------------------------------------------------------
 
@@ -173,6 +193,12 @@ class _Reader:
             if not judged.keys() <= fields.keys():
                 raise InvalidJudgeLog
             out.append(self._row(node["id"], row, judged, fields, sides))
+            if (
+                source != "element"
+                and "tiles" in out[-1]
+                and not (out[-1]["tiles"] and self.reached(row["id"], out[-1]))
+            ):
+                out[-1].update(tiles=0, **{VOID: ("tiles",)})  # also below the field's Lowest
             if source != "element" and "lop" in out[-1]:
                 self.lops[row["id"]] = out[-1]["lop"]
         if not given.keys() <= known:
@@ -182,14 +208,8 @@ class _Reader:
     def _base_rows(self, node_id, source):
         if source in ("stretches", "last_stretch"):
             last = source == "last_stretch"
-            closed = self.closed()
             return [
-                {
-                    **r,
-                    "tile": None,
-                    "values": {},
-                    "facts": {"tiles": 0 if r["id"] in closed else r["tiles"]},
-                }
+                {**r, "tile": None, "values": {}, "facts": {"tiles": r["tiles"]}}
                 for r in self.stretches
                 if (r["id"] == "last") == last
             ]
@@ -295,12 +315,15 @@ def build_values(
     clock_running: bool = False,
     round_name: str = "",
     entry: bool = False,
+    all_reached: bool = False,
 ) -> dict:
     """``{input node id: run value}`` for ``graph`` from the judge's ``inputs`` (log v2) on the
     normalized map ``definition`` (None: a league without a map), the ``clock`` seconds and the
     ``controls`` values (``clock_running`` and ``round_name`` (the run's round): facts for the score rules; the clock fills the Time input ``clock_input``, or every Time input the layout
     has the clock enter when None). ``entry``: Line Entry (one ramp per run of ramp tiles). Inputs the layout
-    has no entry for get no value (the graph scores them as nothing entered). Raises
+    has no entry for get no value (the graph scores them as nothing entered). A Line stretch counts
+    its tiles only when its checkpoint was answered Yes (the last one: when the exit is ticked);
+    ``all_reached`` counts every stretch (the map's maximum). Raises
     :class:`InvalidJudgeLog`."""
     reader = _Reader(
         layout,
@@ -311,6 +334,7 @@ def build_values(
         entry,
         (clock, clock_input, clock_running),
         round_name,
+        all_reached,
     )
     entries = layout.get("inputs") or {}
     if not isinstance(inputs, dict) or not inputs.keys() <= entries.keys() & reader.nodes.keys():

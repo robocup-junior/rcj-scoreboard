@@ -10,7 +10,13 @@ from rescue.rules.service import rule_set_for
 from rescue.run_page import run_url
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from rescue.tests.graph_builder import set_node
-from rescue.tests.rules_helpers import host_client, rules_stage, scored_run, stage_url
+from rescue.tests.rules_helpers import (
+    PAYLOAD,
+    host_client,
+    rules_stage,
+    scored_run,
+    stage_url,
+)
 from rescue.tests.views_helpers import _map_with_two_checkpoints, _run_stage
 
 pytestmark = pytest.mark.django_db
@@ -177,7 +183,8 @@ def test_a_judge_log_v2_is_re_scored_with_what_only_the_server_wrote_kept():
 
 def test_the_maps_hook_scores_a_run_against_the_map_it_is_given():
     stage = _run_stage()
-    run = scored_run(stage)
+    reached = {"reached": {"cp:1": True, "cp:2": True}}
+    run = scored_run(stage, {**PAYLOAD, "controls": reached})
     plain = RescueMapFactory(stage=stage)  # no checkpoints
     (row,) = rescore.plan(stage, judged=True, maps={run.map_id: plain})
     assert row.run.map == plain

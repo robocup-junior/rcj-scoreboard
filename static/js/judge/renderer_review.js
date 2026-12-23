@@ -52,9 +52,7 @@
       case "checkbox": return v === true ? "✓ Yes" : "✕ No";
       case "yesno": {
         if (v === undefined) return "Not answered";
-        const ender = M.closesLater(b);
-        const how = ender && v === false && r ? M.controlValue(s, ender, M.controlRow(b, ender, r)) : undefined;
-        return v === true ? "✓ Yes" : `✕ No${how === true ? " · run ended" : how === false ? " · moved on" : ""}`;
+        return v === true ? "✓ Yes" : "✕ No";
       }
       case "list": return v.length ? v.map((row) => M.optionLabel(b, el, row[M.listChoice(b, el).key])).join(", ") : "None";
       default: return "";
@@ -103,12 +101,12 @@
   // group (its members, per stretch where they are asked per stretch) or per block.
   // The stretches Review lists the block for. One a flow keeps hidden is left out, unless something was entered
   // while it showed: that still scores, so it is listed, read only.
-  // `gone`: a group no switch draws now, so only what was entered in it is listed.
+  // `gone(r)`: no switch draws the block's group on stretch `r` (null: on any), so only what was entered is listed.
   function entries(ctx, el, only, gone) {
     const { b, s } = ctx;
     const rounds = !ctx.design && perRound(b, el) ? only || M.rounds(b) : [null];
     return rounds.map((r) => {
-      const hidden = !ctx.design && (gone || J.Flow.blockState(b, s, el.id, J.Flow.cursor(b, s, r ? { round: r } : {})).hidden);
+      const hidden = !ctx.design && ((gone && gone(r)) || J.Flow.blockState(b, s, el.id, J.Flow.cursor(b, s, r ? { round: r } : {})).hidden);
       const path = hidden ? M.elementPath(b, el, r) : null;
       return hidden && !(path && M.get(s, path) != null) ? null : { r, hidden };
     }).filter(Boolean);
@@ -143,7 +141,12 @@
         const els = g && repeat !== "never" && repeat !== "tile" ? g.members.map((m) => M.block(b, m)).filter((e) => e && e.kind !== "text" && e.kind !== "button") : [];
         const shown = els.length && !ctx.design ? J.Flow.roundsShown(b, ctx.s, g) : null;
         const only = shown && shown.length < M.rounds(b).length ? shown : null;
-        if (els.some((el) => entries(ctx, el, only).length)) out.push(group(ctx, `grp:${id}`, g.label, (open) => blockItems(ctx, els, open, only), !locked(ctx)));
+        // What the switches on map and run facts draw in this tile, stretch by stretch (null: true on every one).
+        const F = J.Flow;
+        const drawnOn = (r, is) => (r ? [r] : only || M.rounds(b).length ? only || M.rounds(b) : [null])
+          .some((x) => is(F.stateGroup(b, ctx.s, id, F.cursor(b, ctx.s, x ? { round: x } : {}))));
+        const away = !ctx.design && g ? (r) => !drawnOn(r, (at) => at === id) : null;
+        if (els.some((el) => entries(ctx, el, only, away).length)) out.push(group(ctx, `grp:${id}`, g.label, (open) => blockItems(ctx, els, open, only, away), !locked(ctx)));
         // the groups a switch draws in this one's place: their entries score too
         const drawn = Object.values((ctx.s.flow || {}).switched || {});
         const unplaced = J.Flow.placedGroups(b);
@@ -151,7 +154,7 @@
           listed.add(other);
           const alt = M.group(b, other);
           const inside = alt.members.map((m) => M.block(b, m)).filter((e) => e && e.kind !== "text" && e.kind !== "button");
-          const gone = !drawn.includes(other);
+          const gone = (r) => !drawn.includes(other) && !drawnOn(r, (at) => at === other);
           if (inside.some((el) => entries(ctx, el, only, gone).length)) out.push(group(ctx, `grp:${other}`, alt.label, (open) => blockItems(ctx, inside, open, only, gone), !locked(ctx)));
         });
       } else if (kind === "b") {
@@ -251,7 +254,7 @@
     const ui = ctx.s.ui || {};
     const sc = ctx.s.score || {};
     const scored = sc.value != null && !sc.pending && !sc.error; // a fresh answer from the server, not an earlier one
-    const lines = scored ? ((ctx.s.result || {}).breakdown || []).slice(-8).map((x) => `<li>${ctx.esc(x.label)}: ${ctx.esc(num(x.value))}</li>`).join("") : "";
+    const lines = scored ? ((ctx.s.result || {}).breakdown || []).map((x) => `<li>${ctx.esc(x.label)}: ${ctx.esc(num(x.value))}</li>`).join("") : "";
     const left = Math.max(0, Math.ceil(ui.capLeft == null ? 60 : ui.capLeft));
     const agrees = ui.capAgrees;
     const needComment = agrees === false;

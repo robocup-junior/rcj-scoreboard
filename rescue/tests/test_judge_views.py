@@ -8,6 +8,7 @@ from inspection.tests.factories import LeagueInspectionFactory, PhotoFactory, Ro
 from rescue.constants import RESCUE_STAGE_TYPE_SIMULATION
 from rescue.judge import flow, screen
 from rescue.models import RescueRun
+from rescue.rules.rescore import plan
 from rescue.rules.service import time_limit
 from rescue.tests.judge_views_helpers import LOG, JudgedRun, judge_url, saved, send
 from rescue.tests.views_helpers import _run_stage, _simulation_run, _staff
@@ -178,7 +179,7 @@ def test_corrections_stop_once_the_captain_signed_but_events_still_pass(client):
 
 
 def test_the_preview_scores_the_log_and_stores_nothing(client):
-    world = JudgedRun(client)
+    world = JudgedRun(client, status=RUNNING)
     answer = world.post("preview", {"log": LOG}).json()
     assert answer["time_seconds"] == 120 and answer["breakdown"]
     assert world.refresh().judge_log == {} and world.run.score == 0
@@ -189,6 +190,15 @@ def test_the_preview_scores_the_log_and_stores_nothing(client):
         == 400
     )
     assert world.post("preview", {"log": "x"}).status_code == 400
+
+
+@pytest.mark.parametrize(
+    "clock", [{}, {"started_ms": 1_700_000_000_000}], ids=["no clock", "clock started"]
+)
+def test_nothing_scores_before_the_judge_advances(client, clock):
+    world = JudgedRun(client, status=PENDING)
+    answer = world.post("preview", {"log": {**LOG, "clock": clock}}).json()
+    assert (answer["score"], answer["raw_score"], answer["breakdown"]) == (0, 0, [])
 
 
 # --- advance --------------------------------------------------------------------------------
@@ -234,10 +244,17 @@ def test_advance_is_refused_while_the_inspection_gate_blocks_even_for_result_sta
 # --- no show --------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("status", [PENDING, RUNNING])
-def test_no_show_takes_the_whole_run_time_scores_zero_and_locks(client, status):
+@pytest.mark.parametrize(
+    "status,clock",
+    [
+        (PENDING, {}),
+        (PENDING, {"started_ms": 1}),  # marked long after the limit ran out
+        (RUNNING, {"seconds": 99}),
+    ],
+)
+def test_no_show_takes_the_whole_run_time_scores_zero_and_locks(client, status, clock):
     world = JudgedRun(client, status=status)
-    world.put(LOG)
+    world.put({**LOG, "clock": clock})
     assert world.post("no_show").json()["next"]
     run = world.refresh()
     assert (run.status, run.score, run.raw_score, run.judge_log) == (
@@ -248,6 +265,8 @@ def test_no_show_takes_the_whole_run_time_scores_zero_and_locks(client, status):
     )
     assert run.time_seconds == time_limit(world.stage.pk) > 0
     assert world.put(LOG).status_code == 409
+    [kept] = plan(world.stage, judged=True)  # a re-score leaves it at 0 and the limit
+    assert kept.new is None
 
 
 @pytest.mark.parametrize("status", [RescueRun.Status.SCORED, RescueRun.Status.SIGNED, NO_SHOW])

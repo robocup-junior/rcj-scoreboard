@@ -202,9 +202,10 @@ def test_a_refused_save_drops_the_tablets_copy_so_a_reload_carries_on_from_the_s
     )  # the refused entry is gone, not sent again
 
 
-def server_number(judged, **inputs):
-    """What the server says for a log that holds ``inputs`` (the rules decide, not the page)."""
-    log = {**FRESH, "inputs": inputs}
+def server_number(judged, controls=None, **inputs):
+    """What the server says for a log that holds ``inputs`` and the answers ``controls`` (the rules
+    decide, not the page)."""
+    log = {**FRESH, "inputs": inputs, "controls": controls or {}}
     return str(judged.post("preview", {"log": log}).json()["score"])
 
 
@@ -223,9 +224,7 @@ def test_checkpoint_not_reached_raises_the_lack_of_progress_and_moves_on_and_rea
     expect(page.locator(".rj-strip")).to_contain_text("Stretch 1 closed")
     expect(page.get_by_role("button", name=re.compile("Stretch 2.*current"))).to_be_visible()
     expect(stepper.locator(".rj-n")).to_have_text("0")  # stretch 2's own count
-    # the starter's rule raised stretch 1's lack of progress to at least 3
-    expect(score(page)).to_have_text(server_number(judged, in_stretches={"cp:1": {"lop": 3}}))
-    assert score(page).inner_text() != before
+    expect(score(page)).to_have_text(before)  # a stretch that was not reached counts no tiles
 
     page.locator(".rj-strip").get_by_role("button", name=re.compile("Undo")).click()
     expect(page.get_by_role("button", name=re.compile("Stretch 1.*current"))).to_be_visible()
@@ -235,7 +234,9 @@ def test_checkpoint_not_reached_raises_the_lack_of_progress_and_moves_on_and_rea
     page.get_by_role("button", name="Yes, reached").first.click()
     expect(page.locator(".rj-strip")).to_contain_text("Stretch 1 closed")
     expect(page.get_by_role("button", name=re.compile("Stretch 2.*current"))).to_be_visible()
-    expect(score(page)).to_have_text(before)
+    reached = server_number(judged, controls={"reached": {"cp:1": True}})
+    assert reached != before
+    expect(score(page)).to_have_text(reached)
 
 
 def test_under_an_at_least_rule_a_tap_moves_on_from_the_raised_number(page, judged):

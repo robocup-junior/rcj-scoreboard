@@ -97,6 +97,14 @@ def test_a_captain_who_cannot_sign_is_recorded_by_name_and_reason(page, judged):
     expect(page.get_by_text("Captain could not sign: Hurt hand")).to_be_visible()
 
 
+def test_the_captain_reads_every_row_of_the_breakdown(page, judged):
+    rows = [{"label": f"Row {i}", "value": i} for i in range(1, 13)]
+    page.route(PREVIEW, lambda route: route.fulfill(json={"score": 78, "breakdown": rows}))
+    open_review(page, judged)
+    judge_signs(page)
+    expect(open_captain(page).locator("ol li")).to_have_count(12)
+
+
 def test_the_captain_reads_a_pending_mark_while_the_server_checks_never_an_earlier_number(
     page, judged
 ):

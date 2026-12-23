@@ -10,7 +10,7 @@ from django.utils import timezone
 from core.activity.audit import REDACTED
 from core.rule_graph.evaluate import evaluate
 from rescue.constants import RESCUE_STAGE_TYPE_MAZE
-from rescue.judge import signing
+from rescue.judge import points, signing
 from rescue.judge.models import RunSignature
 from rescue.judge.values import build_values
 from rescue.maps import model as map_model
@@ -153,7 +153,10 @@ def test_submit_with_both_signatures_signs_and_locks_the_run_with_the_computed_s
     assert answer["result"]["score"] == result.score and answer["result"]["breakdown"]
     assert run.rule_version == rule_set_for(world.stage).current_version()
     assert run.judge_log["submitted"]["by"]["id"] == world.judge.pk
-    assert run.judge_log["breakdown"] == answer["result"]["breakdown"]
+    # the answer carries only the rows that give points; the log keeps every step
+    assert answer["result"]["breakdown"] == points.rows(
+        run.rule_version.definition, run.judge_log["breakdown"]
+    )
     assert world.post("submit", {"log": LOG}).status_code == 409  # a second submit
 
 

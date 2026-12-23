@@ -73,9 +73,6 @@
   const control = (b, id) => b.controls[id] || null;
   const controlRow = (b, id, r) => (control(b, id).per !== "run" && r ? r.id : "run");
   const controlValue = (s, id, row) => ((s.controls || {})[id] || {})[row];
-  // The control that asks "Robot moved on / The run ended here" after a No, if the rules have one.
-  const closesLater = (b) => Object.keys(b.controls).find((id) => b.controls[id].closes_later) || null;
-
   // What the answers of the round controls do to a counter that fills a field of the round's list
   // (display only; the server derives the number from the log): { set, atLeast, add, by, done } or
   // null. Adds sum, an at-least raises the sum to its number, a set replaces it all.
@@ -139,10 +136,6 @@
     const path = ["controls", id, controlRow(b, id, r)];
     if (get(s, path) == null) return null;
     const edits = [{ path, to: null }];
-    const ender = closesLater(b);
-    if (ender && ender !== id && get(s, ["controls", ender, controlRow(b, ender, r)]) != null) {
-      edits.push({ path: ["controls", ender, controlRow(b, ender, r)], to: null });
-    }
     return { label: `${control(b, id).label} (stretch ${roundNumber(b, r)}): answer cleared`, edits };
   }
 
@@ -267,27 +260,7 @@
     if (next === (now === undefined ? null : now)) return null;
     const words = next === true ? "Yes" : next === false ? "No" : "not answered";
     const edits = [{ path, to: next }];
-    const ender = closesLater(b);
-    const id = (el.link || {}).control;
-    // Yes takes the "run ended here / moved on" answer of the round back (it is a question about No).
-    if (id && ender && id !== ender && next !== false && control(b, id).per === "round") {
-      const answer = ["controls", ender, controlRow(b, ender, r)];
-      if (get(s, answer) != null) edits.push({ path: answer, to: null });
-    }
     return { label: `${name}${where}: ${words}`, edits };
-  }
-
-  // After No on a round control: the follow-up answer ("moved on" false / "ended here" true).
-  function endedEdit(b, s, r, how) {
-    const ender = closesLater(b);
-    if (!ender) return null;
-    const path = ["controls", ender, controlRow(b, ender, r)];
-    const next = how === "ended";
-    if (get(s, path) === next) return null;
-    return {
-      label: `Stretch ${roundNumber(b, r)}: ${next ? "the run ended here" : "robot moved on"}`,
-      edits: [{ path, to: next }],
-    };
   }
 
   const roundNumber = (b, r) => rounds(b).findIndex((x) => x.id === r.id) + 1;
@@ -399,7 +372,7 @@
   // The effect of a tap `a` ({ type, id, op, ... } from the renderer): { change, set, after, toast },
   // or null when the tap is not about the screen's entries. `change` is a Model change to log,
   // `set` page state to set at once ({ selected_row, floor }), `strip` the words of the strip that tells
-  // the stretch a flow closed (`closed`: its id), `toast` a word for the judge. The flows react to a tap
+  // the stretch a flow closed, `toast` a word for the judge. The flows react to a tap
   // (advance, back, switch) on the Scoring page only: an answer corrected in Review changes the answer
   // and the score, not where the judge is.
   function tap(b, s, a, page) {
@@ -416,11 +389,10 @@
         // The flows react to the answer in the same entry of the log (one Undo takes both).
         const c = J.Flow.cursor(b, s, a.tile ? { tile: a.tile } : { round: cur });
         const out = J.Flow.withReaction(b, s, change, el.id, el.kind === "button" ? { ...c, pressed: el.id } : c, `${el.label}: pressed`);
-        return { change: out.change, strip: out.strip, closed: out.closed, toast: out.toast };
+        return { change: out.change, strip: out.strip, toast: out.toast };
       }
       case "unswitch": return { change: J.Flow.unswitch(b, s, a.slot, a.tile || null) };
       case "clear-answer": return { change: clearAnswer(b, s, a.id, r(a.round)) };
-      case "ended": return { change: endedEdit(b, s, r(a.round), a.how) };
       case "floor": return { set: { floor: Number(a.id), selected_row: null } };
       case "select-tile": return { set: { selected_row: a.id || null } };
       // A number of the stretch strip: look at (and correct) that stretch; the run's own stretch shows again by
@@ -450,7 +422,7 @@
 
   J.Model = {
     get, set, copy, rounds, round, viewRound, isLastRound, input, label, control, controlRow,
-    block, group, groupShown, arrangement, controlValue, controlEffect, resolveEntry, clearAnswer, closesLater, elementPath, elementValue, elementEdit, endedEdit, bounds,
+    block, group, groupShown, arrangement, controlValue, controlEffect, resolveEntry, clearAnswer, elementPath, elementValue, elementEdit, bounds,
     listChoice, countOf, optionLabel, roundNumber, rowFields, rowEntry, rowState, rowToggle, rowStep,
     mapRows, tileRows, tileSummary, rowName, correctedPaths, isRoundInput, tap,
   };

@@ -32,10 +32,21 @@ def rule_set(name, definition=None):
     )
 
 
+REACHED = {"reached": {"cp:1": True, "cp:2": True}}
+
+
 def score_of(rules, doc, inputs):
-    """What a judge entering ``inputs`` by hand earns: ``build_values`` and the graph."""
+    """What a judge entering ``inputs`` by hand, and Yes at every checkpoint, earns: ``build_values``
+    and the graph."""
     entry = rules.variant == "entry"
-    values = build_values(rules.effective_layout(), rules.definition, doc, inputs, entry=entry)
+    values = build_values(
+        rules.effective_layout(),
+        rules.definition,
+        doc,
+        inputs,
+        entry=entry,
+        controls=REACHED if rules.definition["league"] == "line" else None,
+    )
     return evaluate(rules.definition, values).score
 
 
@@ -143,8 +154,8 @@ def test_an_entry_map_ends_in_the_zone_so_the_course_after_it_scores_nothing():
     standard = line_doc(ZONE_ROWS, items, walls=ZONE_WALLS)
     entry = line_doc(ZONE_ROWS, items, walls=ZONE_WALLS, league_type="entry")
     assert [maximum_score(rules, doc)["score"] for doc in (standard, entry)] == [
-        126,
-        105,
+        112,
+        98,
     ]  # Entry: nothing after the zone is driven
 
 

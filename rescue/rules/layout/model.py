@@ -21,6 +21,11 @@ class LayoutFormatError(ValueError):
     """The stored layout is not one this code can read; the message is a plain sentence."""
 
 
+#: The control that asks the judge whether a stretch's checkpoint was reached: only a stretch answered
+#: Yes counts its tiles (:mod:`rescue.judge.values`).
+CHECKPOINT = "reached"
+
+
 def graph_hash(graph) -> str:
     from core.rule_graph import model as graph_model
 
@@ -68,8 +73,9 @@ def scoring_part(layout: dict) -> dict:
     """What of ``layout`` the evaluator reads; a change here is a new rule version. A mirror rule of
     ``when`` (``"mirror": true``, :func:`rescue.judge.flow_rules.mirror_when`) is left out: it copies a
     score rule. A control that
-    fills nothing, closes nothing and has no rule beyond *advance* scores nothing: it is not here,
-    unless a score rule reads its answer (then its ``per`` is, which says at which row). The
+    fills nothing and has no rule beyond *advance* scores nothing: it is not here, unless a score
+    rule reads its answer (then its ``per`` is, which says at which row) or it is the checkpoint
+    question, whose Yes counts the stretch's tiles. The
     ``score_rules`` are here in order (a later set wins) without their ids, and only when there are
     any, so a layout without them keeps the hash it had."""
     controls = {}
@@ -87,10 +93,10 @@ def scoring_part(layout: dict) -> dict:
             if not rule.get("mirror")  # the copy of a score rule, which is hashed
             if (do := [a for a in rule.get("do", []) if a.get("op") != "advance"])
         ]
-        part = {"fills": c.get("fills"), "closes_later": bool(c.get("closes_later")), "when": when}
+        part = {"fills": c.get("fills"), "when": when}
         if cid in read:
             part["per"] = c.get("per")
-        if part["fills"] or part["closes_later"] or when or cid in read:
+        if part["fills"] or when or cid in read or cid == CHECKPOINT:
             controls[cid] = part
     part = {"controls": controls, "inputs": layout.get("inputs", {})}
     if rules:

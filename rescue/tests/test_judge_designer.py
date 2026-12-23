@@ -220,7 +220,7 @@ def test_a_save_over_a_newer_one_is_refused(client):
         (lambda b: flow_node(b, "n1").update(block=None), "Pick a block"),
         (lambda b: flow_node(b, "r1", "run").update(until="never"), "no exit"),
         (lambda b: b["layout"]["flows"].update(sc_stretch={"nodes": 5}), "malformed"),
-        (lambda b: b["controls"].pop("ended"), "needed by the rules"),
+        (lambda b: b["controls"].pop("reached"), "needed by the rules"),
         (lambda b: b["layout"].update(version=1), "reload the page"),
     ],
 )

@@ -6,6 +6,8 @@ import json
 
 import pytest
 
+from core.rule_graph.evaluate import evaluate
+from rescue.judge.rows import line_stretches
 from rescue.judge.values import build_values
 from rescue.maps import format as map_format
 from rescue.models import RescueRun
@@ -56,9 +58,11 @@ def test_stretches_and_the_last_stretch_come_from_the_path_and_the_lack_of_progr
         LINE,
         line_map(),
         {"in_stretches": {"cp:2": {"lop": 2}}, "list1": {"last": {"lop": 1}}},
+        controls={"reached": {"cp:1": True, "cp:2": True}},
     )
     assert values["in_stretches"] == [{"tiles": 1, "lop": 0}, {"tiles": 3, "lop": 2}]
-    assert values["list1"] == [{"tiles": 0, "lop": 1}]
+    # the course ends on the second checkpoint: nothing after it, whatever the field's Lowest is
+    assert values["list1"] == [{"tiles": 0, "lop": 1, "_void": ("tiles",)}]
 
 
 def test_ticks_are_one_row_per_placed_element_and_a_weighted_item_repeats_per_copy():
@@ -346,17 +350,40 @@ def test_a_control_that_fills_a_tick_field_sets_it_from_its_value():
     assert [r["reached"] for r in values["in_stretches"]] == [True, False]
 
 
-def test_the_run_ending_in_a_stretch_closes_the_stretches_after_it():
+@pytest.mark.parametrize(
+    "answers,exit_,counted",
+    [
+        ({}, False, []),  # nothing answered: nothing counts
+        ({"cp:1": False}, False, []),
+        ({"cp:1": True}, False, ["cp:1"]),
+        ({"cp:1": True}, True, ["cp:1", "last"]),  # the last stretch counts by the exit tick
+    ],
+)
+def test_a_line_stretch_counts_its_tiles_only_when_the_judge_said_it_was_reached(
+    answers, exit_, counted
+):
     layout = layout_of(LINE)
-    layout["controls"] = {"ended": {"label": "Ended", "closes_later": True, "when": []}}
+    layout["inputs"]["list1"] = {
+        "enter": "panel",
+        "rows": "last_stretch",
+        "fields": {"tiles": "map", "lop": "judge"},
+    }
+    doc = line_doc(["h* h h h h"], {(1, 0): {"checkpoint": True}, (2, 0): {"checkpoint": True}})
+    values = build_values(layout, LINE, doc, {"in_exit": exit_}, controls={"reached": answers})
+    rows = dict(zip(["cp:1", "cp:2"], values["in_stretches"], strict=False))
+    rows["last"] = values["list1"][0]
+    assert sorted(k for k, r in rows.items() if r["tiles"]) == sorted(counted)
 
-    def tiles(controls):
-        values = build_values(layout, LINE, line_map(), {}, controls=controls)
-        return [r["tiles"] for r in values["in_stretches"]]
 
-    whole_run, closed = tiles({}), tiles({"ended": {"cp:1": True}})
-    assert whole_run[1] > 0
-    assert closed == [whole_run[0], 0]
+def test_an_unanswered_stretch_scores_nothing_although_the_field_wants_one_tile_at_least():
+    start = evaluate(LINE, build_values(layout_of(LINE), LINE, line_map(), {}))
+    assert start.score == 5  # showed up, nothing else
+
+
+def test_an_empty_path_gives_the_last_stretch_no_tiles_not_minus_one():
+    empty = line_map()
+    empty["route"] = {**empty["route"], "passages": []}
+    assert line_stretches(empty)[-1]["tiles"] == 0
 
 
 # --- score rules and the facts they read --------------------------------------------------------

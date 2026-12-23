@@ -135,3 +135,35 @@ def test_the_browser_gives_every_group_the_repeat_the_server_gives(model_page, n
             "([doc, id]) => RCJJudge.Flow.slotOf({ screen: doc }, id)", [doc, group["id"]]
         )
         assert slot == flows.root_slot(doc, group["id"]), group["id"]
+
+
+def test_a_switch_that_reads_only_the_map_holds_while_its_condition_does(model_page):
+    def flow(source, block=None):
+        src = node("src", "src", key=source, **({"block": block} if block else {}))
+        return {
+            "nodes": [
+                src,
+                node("c", "cond", val="yes"),
+                node("sw", "act", do="switch", tgt="g:zone", scope="tile"),
+            ],
+            "links": [{"from": "src", "to": "c"}, {"from": "c", "to": "sw"}],
+        }
+
+    groups = [{"id": g, "label": g, "members": []} for g in ("a", "zone", "asked")]
+    bundle = {
+        "screen": {
+            "groups": groups,
+            "blocks": [],
+            "flows": {"a": flow("m_zone"), "asked": flow("answer", "q")},
+        },
+        "map": {"rounds": [{"id": "r1", "zone": False}, {"id": "r2", "zone": True}]},
+    }
+    drawn = model_page.evaluate(
+        """(b) => {
+          const F = window.RCJJudge.Flow;
+          const on = (slot, i) => F.drawnGroup(b, { flow: {} }, slot, null, { round: b.map.rounds[i], tile: null });
+          return [on("a", 0), on("a", 1), on("asked", 1)];
+        }""",
+        bundle,
+    )
+    assert drawn == ["a", "zone", "asked"]  # a switch that reads an answer waits for the tap

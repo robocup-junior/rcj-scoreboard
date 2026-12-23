@@ -13,9 +13,10 @@ from django.utils import timezone
 from django.views.generic import View
 
 from core.archive import locks_tournament
-from rescue.judge import bundle, flow, layouts, screen, signing
+from rescue.judge import bundle, flow, layouts, points, screen, signing
 from rescue.judge.access import JudgeRunAccess
 from rescue.judge.run_part import route, schedule_url
+from rescue.models import RescueRun
 from rescue.rules.service import NoRuleSet, RulesCannotScore, compute_from_inputs
 from rescue.run_writes import (
     InvalidJudgeLog,
@@ -97,7 +98,8 @@ class JudgeDraftView(JudgeJsonView):
 
 
 class JudgePreviewView(JudgeJsonView):
-    """``POST {log}``: the server's score of that log; nothing is stored."""
+    """``POST {log}``: the server's score of that log, 0 while the run is not started; nothing is
+    stored."""
 
     def post(self, request, *args, **kwargs):
         run = self.run
@@ -105,11 +107,15 @@ class JudgePreviewView(JudgeJsonView):
         fields = compute_from_inputs(
             run, flow.flow_log(run, self.body().get("log"), bundle.flow_inputs(self.judge_stage))
         )
+        if run.status == RescueRun.Status.PENDING:  # nothing scores before the judge's Advance
+            return self.ok(score=0, raw_score=0, time_seconds=None, breakdown=[])
         return self.ok(
             score=fields["score"],
             raw_score=fields["raw_score"],
             time_seconds=fields.get("time_seconds"),
-            breakdown=fields["judge_log"]["breakdown"],
+            breakdown=points.rows(
+                fields["rule_version"].definition, fields["judge_log"]["breakdown"]
+            ),
         )
 
 

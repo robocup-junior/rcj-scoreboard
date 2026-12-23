@@ -2,7 +2,7 @@
 
 :func:`perfect_inputs` is the judge log (v2, :mod:`rescue.judge.log`) of a run in which everything
 the map holds succeeded: every element passage, victim and checkpoint is done, nothing lacks
-progress, the exit bonus is reached, every victim of the map is rescued. :func:`maximum_score` runs
+progress, every stretch counts, the exit bonus is reached, every victim of the map is rescued. :func:`maximum_score` runs
 it through :func:`rescue.judge.values.build_values` and the rule graph's evaluator, the code a judge's
 run goes through, so the builder's number is the one a judge's perfect run would earn. Only the map
 builder uses it: the judge page has no "tick everything" any more (D125).
@@ -30,15 +30,13 @@ from core.rule_graph.evaluate import NodeError, evaluate
 from core.rule_graph.model import GraphFormatError
 from rescue.judge.log import VERSION, InvalidJudgeLog, field_bounds
 from rescue.judge.rows import Placed
-from rescue.judge.values import build_values, map_count, row_ids
+from rescue.judge.values import EXIT_BIND, build_values, map_count, row_ids
 from rescue.maps.model import has_zone
 from rescue.rules.layout.starter import INPUT_TYPES
 
 #: The most a judge-entered count is tried up to (the rules cap far below it: 2 rescue kits, 4 tries).
 TRY_UP_TO = 3
 JUDGE_SIDES = ("judge", "judge-on-map")
-#: The tick that pays for leaving the evacuation zone.
-EXIT_BIND = "line.exit"
 
 
 class MaximumScoreError(Exception):
@@ -106,7 +104,7 @@ def perfect_inputs(layout: dict, graph: dict, doc: dict | None, *, entry: bool =
 def _best_judged_numbers(layout, graph, doc, inputs, nodes, ids, entry) -> None:
     """Fill the judge-entered counts and choices of the list rows with what scores most, one row
     alone at a time (rows with the same map values share the answer)."""
-    values = build_values(layout, graph, doc, inputs, entry=entry)
+    values = build_values(layout, graph, doc, inputs, entry=entry, all_reached=True)
     for node_id, node in nodes.items():
         spec = (layout.get("inputs") or {}).get(node_id) or {}
         if node["type"] != "list":
@@ -165,7 +163,7 @@ def maximum_score(rule_set, doc: dict | None) -> dict | None:
     layout, entry = rule_set.effective_layout(), rule_set.variant == "entry"
     log = perfect_inputs(layout, graph, doc, entry=entry)
     try:
-        values = build_values(layout, graph, doc, log["inputs"], entry=entry)
+        values = build_values(layout, graph, doc, log["inputs"], entry=entry, all_reached=True)
         result = evaluate(graph, values)
     except InvalidJudgeLog as error:
         raise MaximumScoreError("The judge layout does not fit the rules or the map.") from error

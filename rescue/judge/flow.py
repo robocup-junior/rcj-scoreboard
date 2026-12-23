@@ -15,7 +15,7 @@ from core.people.service import user_names
 from inspection.rules import block_message
 from rescue.inspection_gate import KIND
 from rescue.judge import log as judge_log
-from rescue.judge import signing
+from rescue.judge import points, signing
 from rescue.judge.models import RunSignature
 from rescue.models import RescueRun
 from rescue.rules.service import compute_from_inputs
@@ -211,11 +211,14 @@ def unsign_captain(run, user) -> dict:
 
 
 def result_of(run, log: dict) -> dict:
+    breakdown = log.get("breakdown", [])
     return {
         "score": run.score,
         "raw_score": run.raw_score,
         "time_seconds": run.time_seconds,
-        "breakdown": log.get("breakdown", []),
+        "breakdown": points.rows(run.rule_version.definition, breakdown)
+        if run.rule_version_id
+        else breakdown,
     }
 
 

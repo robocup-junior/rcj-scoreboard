@@ -25,6 +25,7 @@ from rescue.rules import library, rescore
 from rescue.rules.layout import check as layout_check
 from rescue.rules.layout import model as layout_model
 from rescue.rules.layout import score_rules
+from rescue.rules.layout.model import CHECKPOINT
 from rescue.rules.models import RescueRuleSet, RescueStageRules, version_hash
 from rescue.rules.service import clock_node, rule_set_for
 
@@ -57,8 +58,8 @@ def _per_of(layout: dict) -> dict[str, str]:
 
 def clean_controls(posted, stored: dict, nodes: dict, layout: dict) -> dict:
     """The rule set's controls (the Yes/No questions) as the designer posted them, cut down to what a
-    browser may set: a question's label. What the rules own (``fills``, ``closes_later``, an
-    existing question's ``per``) is read from ``stored``; a new question is asked per stretch, per
+    browser may set: a question's label. What the rules own (``fills``, an existing question's
+    ``per``) is read from ``stored``; a new question is asked per stretch, per
     tile or per run as the group its block sits in is drawn (``layout``'s Run flow). A question's
     rules are not posted: they live in the flows and are compiled into the rule set's score
     rules, so ``when`` is always empty. Raises :class:`Refused` for a malformed one or the removal
@@ -76,14 +77,14 @@ def clean_controls(posted, stored: dict, nodes: dict, layout: dict) -> dict:
         old = stored.get(cid)
         out[cid] = {
             # a new question fills nothing; the rules own what an old one fills
-            **(old or {"fills": None, "closes_later": False}),
+            **(old or {"fills": None}),
             "label": label.strip(),
             "kind": "yesno",
             "per": old.get("per") if old else per_of.get(cid, "run"),
             "when": [],
         }
     for cid, old in stored.items():
-        if cid not in out and (old.get("fills") or old.get("closes_later")):
+        if cid not in out and (old.get("fills") or cid == CHECKPOINT):
             raise Refused(
                 f"“{old.get('label', cid)}” is needed by the rules and cannot be removed."
             )
