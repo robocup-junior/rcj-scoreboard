@@ -793,9 +793,7 @@ def expected_outcome(
             return Outcome.FORBIDDEN
     if outcome is Outcome.ALLOW and route.name in OBJECT_SPORT_403:
         cap, object_sport = OBJECT_SPORT_403[route.name]
-        # The file downloads take no POST: the gate lets it through to a 405.
-        file_post = route.name.endswith(("_file", ":file")) and method == "POST"
-        if cap not in caller.caps(object_sport or sport or SOCCER) and not file_post:
+        if cap not in caller.caps(object_sport or sport or SOCCER):
             return Outcome.FORBIDDEN
     return outcome
 

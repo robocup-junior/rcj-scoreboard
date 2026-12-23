@@ -109,7 +109,7 @@ def test_a_committee_manages_its_own_sports_cabinet_and_is_refused_the_others(
     assert client.post(team_url, {"delete": team_file.pk}).status_code == 403
     for other_file in (team_file, league_file):
         serve = reverse("cabinet:file", kwargs=_kw(world, file_pk=other_file.pk))
-        assert client.get(serve).status_code == 403
+        assert client.get(serve).status_code == 404  # as for a file that is not there
     assert CabinetFile.objects.filter(pk=team_file.pk).exists()
     team_file.delete()
     league_file.delete()
