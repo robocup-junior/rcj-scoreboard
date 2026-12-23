@@ -81,6 +81,7 @@ def _facet(request, label, reload):
     started = set(request._fixture_defs) if request is not None else ()
     if hasattr(mail, "outbox"):
         del mail.outbox[:]
+    cache.clear()
     clients = [(obj, copy.deepcopy(dict(obj.cookies))) for obj in reload if isinstance(obj, Client)]
 
     def get(fixture):
@@ -133,6 +134,8 @@ def cases(names, values):
     names = [n.strip() for n in names.split(",")] if isinstance(names, str) else list(names)
     for value in values:
         if isinstance(value, ParameterSet):
+            if value.marks:
+                raise ValueError(f"facets cannot keep the marks of a case: {value.marks}")
             value = value.values
         elif len(names) == 1:
             value = (value,)
@@ -159,17 +162,20 @@ def run_facets(fixtures, *facets):
     for one in facets:
         parameters = inspect.signature(one).parameters
         wanted = [name for name, p in parameters.items() if p.default is p.empty]
-        if client is not None:
-            client.cookies.clear()
-            client.cookies.update(copy.deepcopy(signed_in))  # a login changes it in place
-            if "host_client" in wanted:
-                client.force_login(fixtures["host"])
-            elif isinstance(fixtures.get("volunteer"), AbstractBaseUser) and "volunteer" in wanted:
-                client.force_login(fixtures["volunteer"])
         mail.outbox.clear()
         cache.clear()
         try:
             with transaction.atomic():
+                # Signed in inside: a login drops the previous user's session row.
+                if client is not None:
+                    client.cookies.clear()
+                    client.cookies.update(copy.deepcopy(signed_in))  # a login changes it in place
+                    if "host_client" in wanted:
+                        client.force_login(fixtures["host"])
+                    elif "volunteer" in wanted and isinstance(
+                        fixtures.get("volunteer"), AbstractBaseUser
+                    ):
+                        client.force_login(fixtures["volunteer"])
                 one(**{name: fixtures[name] for name in wanted})
                 transaction.set_rollback(True)
         except Exception as error:

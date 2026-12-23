@@ -47,11 +47,6 @@ def _serve_url(tournament, cabinet_file):
     return reverse("cabinet:file", kwargs={"slug": tournament.slug, "file_pk": cabinet_file.pk})
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-
 def test_a_cabinet_file_belongs_to_one_folder_of_its_own_tournament():
     tournament = TournamentFactory()
     league = make_rescue_league(tournament)
