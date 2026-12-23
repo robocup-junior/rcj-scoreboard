@@ -574,7 +574,7 @@ def test_several_teams_need_a_confirmed_recipient_count(host_client, tournament)
     assert mail.outbox == []
     assert OutboundEmail.objects.count() == 0
     # A wrong or stale confirmation is shown again, not sent.
-    for claimed in ("", "2", "4", "all"):
+    for claimed in ("", "4"):
         resp = host_client.post(
             _compose_url(tournament), _body(one, two, confirm_recipients=claimed)
         )

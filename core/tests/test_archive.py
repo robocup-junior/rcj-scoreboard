@@ -17,7 +17,7 @@ from django.urls import reverse
 from core.models import RegionAdmin, Team, Tournament
 from core.tests.archive_lock_helpers import Snapshot
 from core.tests.factories import TeamFactory, UserFactory
-from core.views.catigoal_import import CatigoalRefreshView
+from core.views.catigoal_import import SESSION_KEY, CatigoalRefreshView
 from soccer.api import views as api_views
 from soccer.models import Match
 from soccer.tests.catigoal_fixtures import fake_fetch
@@ -258,25 +258,30 @@ class TestCatigoal:
         )
         return Tournament.objects.get(slug="rcje26")
 
-    def _preview(self, client, region, **extra):
-        data = {
-            "slug": "RCJE26",
-            "region": region,
+    def _stash(self, client, region):
+        """What the import preview leaves in the session (the preview itself plans a whole
+        import again, which this test does not need)."""
+        session = client.session
+        session[SESSION_KEY] = {
+            "raw_slug": "RCJE26",
+            "region_slug": region,
+            "timezone": "",
+            "default_country": "",
             "points_win": 3,
             "points_draw": 1,
             "points_loss": 0,
-            "default_country": "",
-            "timezone": "",
-            **extra,
+            "is_public": False,
+            "replace_imported": False,
+            "import_scores": True,
         }
-        assert client.post("/tournaments/import-catigoal/", data).status_code == 200
+        session.save()
 
     def test_every_entry_point_refuses_an_archived_tournament(
         self, client, region_admin, tmp_path, monkeypatch
     ):
         tournament = self._cli()
         _archive(tournament)
-        self._preview(client, region_admin, import_scores="on")
+        self._stash(client, region_admin)
         superuser = Client()
         superuser.force_login(UserFactory(is_superuser=True))
         snapshot = Snapshot(tmp_path)

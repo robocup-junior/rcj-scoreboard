@@ -190,9 +190,12 @@ REPRESENTATIVE_WRITERS = (
     "result_propagation",
     "results_grid",
     "service_auto_seed",
-    "entry_withdraw",
     "service_assign_and_remove_referee",
 )
+
+# The live control of the default run: a page delete, a rescue writer and a service write; the
+# sweep checks every writer in LIVE_WRITERS.
+LIVE_REPRESENTATIVE = ("stage_delete", "rescue_run_edit", "result_propagation")
 
 # Writers with a live counterpart: the same request still writes while the tournament is live.
 LIVE_WRITERS = (
@@ -231,7 +234,7 @@ def test_representative_writers_refuse_an_archive_after_the_check(
 def test_representative_writers_still_write_while_the_tournament_is_live(
     host_client, stage, dispatch_sees_live
 ):
-    _live(host_client, stage, [n for n in REPRESENTATIVE_WRITERS if n in LIVE_WRITERS])
+    _live(host_client, stage, LIVE_REPRESENTATIVE)
 
 
 @pytest.mark.sweep

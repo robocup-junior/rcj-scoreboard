@@ -156,6 +156,7 @@ def _soccer_url(name, match):
     return reverse(f"soccer:{name}", kwargs=kwargs)
 
 
+@pytest.mark.sweep
 def test_results_grid_refuses_an_archive_that_commits_while_it_waits(host_client, stage):
     match = MatchFactory(stage=stage)
     body = json.dumps({"home_goals": 2, "away_goals": 1, "version": match.version})

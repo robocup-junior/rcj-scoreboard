@@ -98,7 +98,8 @@ def _latest_mailing():
 
 def test_the_compose_screen_and_its_recipient_tree(world, system_mail_templates):
     MailTemplateFactory(tournament=world.t, name="Welcome desk", purpose="")
-    html = world.c.get(_url(world)).content.decode()
+    page = world.c.get(_url(world))
+    html = page.content.decode()
     for text in ("Send now", "Send to these recipients at…", "Send to everyone who matches at…"):
         assert text in html, text
     assert "Save as draft" in html and "Soccer teams" in html and "Soccer referees" in html
@@ -121,11 +122,10 @@ def test_the_compose_screen_and_its_recipient_tree(world, system_mail_templates)
     assert "s:teams:rescue" not in picked.context["form"]["audience"].value()
 
     # A new message starts with every team ticked and offers the league rows.
-    page = world.c.get(_url(world))
     ticked = set(page.context["form"]["audience"].value())
     assert {"s:teams:rescue", "s:teams:soccer"} <= ticked
     assert not any(v.startswith(("s:referees", "s:volunteers", "everyone")) for v in ticked)
-    html = page.content.decode()  # League groups stay in the tree to untick one league.
+    # League groups stay in the tree to untick one league.
     assert f'value="l:teams:{world.se.pk}"' in html and f'value="l:teams:{world.rl.pk}"' in html
     url = reverse("tournament:mail_recipients", kwargs={"slug": world.t.slug})
     listed = world.c.post(url, {"audience": sorted(ticked), "handin": "any"}).content.decode()

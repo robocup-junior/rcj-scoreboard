@@ -202,8 +202,10 @@ class TestInterviewNotice:
 
 class TestImportedTournament:
     def test_import_refresh_and_what_a_local_match_does(self, client, region, monkeypatch):
-        """One import is 4 s of CatiGoal planning, so its facets run in one scenario."""
-        # Preview, then confirm: no results unless asked.
+        """One import is 4 s of CatiGoal planning, so its facets run in one scenario: the one
+        import asks for the scores, the refresh reads that setting back."""
+        # Preview: no results unless asked (the planner keeps them out then:
+        # soccer/tests/test_catigoal_planner.py::test_scores_import_only_when_opted_in).
         resp = client.post(PREVIEW_URL, _form(region))
         page = resp.content.decode()
         assert resp.status_code == 200 and "Confirm import" in page
@@ -212,15 +214,25 @@ class TestImportedTournament:
         assert "<strong>Replaces:</strong>" in page
         assert "nothing that already exists here" in page
         assert "what CatiGoal publishes now" in page and "new rows added" in page
+        # Scores when asked, and the import remembers it.
+        resp = client.post(PREVIEW_URL, _form(region, import_scores="on"))
+        assert "Importing results" in resp.content.decode()
+        assert client.session[SESSION_KEY]["import_scores"] is True
         resp = client.post(CONFIRM_URL, follow=True)
         assert resp.redirect_chain
         t = Tournament.objects.get(slug="rcje26")
         assert Match.objects.filter(stage__league__tournament=t).count() == TRIMMED_MATCHES
-        assert not _completed(t).exists()
+        assert _completed(t).exists()
+        assert t.external_ref["catigoal"]["import_scores"] is True
         assert SESSION_KEY not in client.session
         assert TestInterviewNotice.NOTICE not in _flashed(resp)
 
-        # The refresh button is idempotent and picks up a changed match.
+        # The refresh button is idempotent and picks up a changed match (scores off here, so
+        # the match stays open to the refresh).
+        results = dict.fromkeys(Match._RESULT_FIELDS)
+        _completed(t).update(status=Match.Status.SCHEDULED, **results)
+        t.external_ref["catigoal"]["import_scores"] = False
+        t.save(update_fields=["external_ref"])
         dashboard = reverse("tournament:dashboard", kwargs={"slug": t.slug})
         page = client.get(dashboard).content.decode()
         assert "Refresh from CatiGoal" in page and _refresh_url(t) in page
@@ -254,20 +266,15 @@ class TestImportedTournament:
         match.refresh_from_db()
         assert match.field_id is None
 
-        # Scores when asked, and a refresh remembers it.
+        # A refresh remembers that the import took the scores.
         monkeypatch.setattr(FETCH, fake_fetch)
-        resp = client.post(PREVIEW_URL, _form(region, import_scores="on"))
-        assert "Importing results" in resp.content.decode()
-        assert client.session[SESSION_KEY]["import_scores"] is True
-        assert client.post(CONFIRM_URL).status_code == 302
-        assert _completed(t).exists()
-        assert Tournament.objects.get(pk=t.pk).external_ref["catigoal"]["import_scores"] is True
-        _completed(t).update(status=Match.Status.SCHEDULED)
+        t.refresh_from_db()
+        t.external_ref["catigoal"]["import_scores"] = True
+        t.save(update_fields=["external_ref"])
         client.post(_refresh_url(t))
         assert _completed(t).exists()
 
         # A match made locally hides the confirm button and blocks the merge.
-        monkeypatch.setattr(FETCH, fake_fetch)
         match.refresh_from_db()
         match.external_ref = {}
         match.save()
