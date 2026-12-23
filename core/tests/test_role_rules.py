@@ -547,7 +547,11 @@ def test_the_migration_seeds_age_and_english_once_per_tournament():
 
 
 @pytest.mark.parametrize(
-    ("page", "found_by"), [("join_link", "account"), ("tournament_page", "email")]
+    ("page", "found_by"),
+    [
+        pytest.param("join_link", "account", marks=pytest.mark.sweep),
+        ("tournament_page", "email"),
+    ],
 )
 def test_an_approved_persons_yes_no_value_is_shown_ticked_and_kept(client, page, found_by):
     cache.clear()

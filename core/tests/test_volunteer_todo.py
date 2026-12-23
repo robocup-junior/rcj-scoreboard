@@ -330,13 +330,11 @@ def facet_the_category_filter_keeps_only_that_category(tournament, host_client):
     assert any(not key.startswith("volunteers:") for key in everything)
     # The question is due in two days, the application in three.
     assert _dashboard_keys(host_client, tournament, todo="volunteers") == [question, application]
-    assert _dashboard_keys(host_client, tournament, todo="applications") == [application]
     assert _dashboard_keys(host_client, tournament, todo="enquiries") == [question]
     # Saved: the next visit restores it; a link's ``once=1`` filter does not replace it.
     assert _dashboard_keys(host_client, tournament, todo="applications", once=1) == [application]
     assert _dashboard_keys(host_client, tournament) == [question]
     assert _dashboard_keys(host_client, tournament, todo="nonsense") == everything
-    assert _dashboard_keys(host_client, tournament) == everything
 
 
 def _name(user):

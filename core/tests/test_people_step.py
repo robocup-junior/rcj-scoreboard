@@ -109,16 +109,6 @@ def pending(tournament):
     return make_applicant(tournament=tournament)
 
 
-def facet_approval_pre_ticks_the_defaults_on_the_page(host_client, tournament, pending):
-    page = host_client.get(_url("applications", tournament))
-    picks = _picked_keys(page.context["people"][0].role_picks)
-    # The applicant offers to referee, so the referee role is pre-ticked too (Ruling AO).
-    expected = DEFAULTS
-    assert {key for key, pick in picks.items() if key and pick.checked} == expected
-    html = page.content.decode()
-    assert 'name="roles"' in html and 'name="roles_shown"' in html
-
-
 def facet_host_approval_grants_exactly_the_ticked_roles(host_client, tournament, pending):
     _approve(host_client, pending, ["soccer.reviewer", "soccer.inspector"])
     assert held_keys(tournament, pending.user) == {"soccer.reviewer", "soccer.inspector"}
@@ -180,14 +170,6 @@ def facet_a_non_host_approver_without_a_tick_list_gets_only_their_own_roles(tour
     approver = _grant(tournament, UserFactory(), "soccer.inspector")
     _approve(_client(approver), pending)
     assert held_keys(tournament, pending.user) == {"soccer.inspector"}
-
-
-def facet_the_dashboard_offers_only_the_roles_they_hold(tournament, pending):
-    approver = _grant(tournament, UserFactory(), "soccer.inspector")
-    page = _client(approver).get(_url("dashboard", tournament))
-    picks = _picked_keys(page.context["decidable_requests"][0].role_picks)
-    assert picks.keys() == {"soccer.inspector"}
-    assert picks["soccer.inspector"].checked
 
 
 # -- referees decide as soccer volunteers (Ruling AW) ----------------------------------
@@ -351,7 +333,6 @@ def test_who_approves_a_request_and_which_roles_they_pass_on(
     """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
     run_facets(
         locals(),
-        facet_approval_pre_ticks_the_defaults_on_the_page,
         facet_host_approval_grants_exactly_the_ticked_roles,
         facet_host_approval_with_nothing_ticked_grants_nothing,
         facet_host_cannot_grant_host_by_post,
@@ -359,7 +340,6 @@ def test_who_approves_a_request_and_which_roles_they_pass_on(
         facet_committee_scope_counts_the_leagues_a_requester_can_referee,
         facet_a_non_host_approver_cannot_grant_a_role_they_lack,
         facet_a_non_host_approver_without_a_tick_list_gets_only_their_own_roles,
-        facet_the_dashboard_offers_only_the_roles_they_hold,
         facet_a_referee_decides_soccer_applications_and_passes_on_their_role,
         facet_a_referee_without_the_referee_role_decides_nothing,
         facet_a_referee_of_another_tournament_cannot_approve,

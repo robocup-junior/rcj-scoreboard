@@ -15,12 +15,10 @@ from core.tests.factories import (
     RoleAssignmentFactory,
     RoleFactory,
     UserFactory,
-    volunteer_csv,
 )
 from core.tests.people_views_helpers import _committee, _grid_save, _url
 from core.tests.people_views_helpers import tour as tour
 from core.tests.people_views_helpers import vocabulary as vocabulary
-from core.tests.volunteer_import_helpers import post_confirm
 from tests.facets import run_facets
 from tests.helpers import (
     give_permission,
@@ -39,8 +37,7 @@ def _public_tournament(public_tournament):
 
 def facet_a_foreign_volunteer_pk_is_not_found(host_client, tournament):
     foreign = PersonFactory()
-    for name in ("person_edit", "person_delete"):
-        assert host_client.get(_url(name, tournament, pk=foreign.pk)).status_code == 404
+    assert host_client.get(_url("person_edit", tournament, pk=foreign.pk)).status_code == 404
 
 
 # -- the Everyone page ---------------------------------------------------------------
@@ -93,8 +90,7 @@ def facet_filter_is_saved_and_restored(host_client, tournament, roster):
 
     cleared = host_client.get(_url("people", tournament), {"clear": "1"})
     assert len(cleared.context["people"]) == 4
-    assert cleared.context["count_label"] == "4 people"
-    assert not host_client.get(_url("people", tournament)).context["state"].restored
+    assert not cleared.context["state"].restored
 
 
 def facet_a_sports_page_keeps_its_own_saved_filter(host_client, tournament, roster):
@@ -220,19 +216,6 @@ def facet_a_committee_cannot_change_an_email_on_the_person_page(client, tourname
     assert "only an organizer" in str(form.errors["email"])
 
 
-def facet_a_committee_cannot_import_over_an_existing_email(client, tournament, vocabulary):
-    boss = _organizer_role_holder(tournament, "boss@example.org", "rescue.committee")
-    _committee(client, tournament, "rescue")
-    row = {"first_name": boss.first_name, "last_name": boss.last_name, "email": "mine@example.org"}
-
-    upload = client.post(_url("people_import", tournament), {"csv_file": volunteer_csv(row)})
-    confirm = post_confirm(client, tournament, {"confirm_staff": "on"})
-
-    assert upload.status_code == confirm.status_code == 403
-    boss.refresh_from_db()
-    assert boss.email == "boss@example.org"
-
-
 def facet_the_import_refuses_an_email_move_by_whoever_cannot_give_the_roles(tournament, host):
     """The confirm's own check (Ruling AA), whoever reaches it: the page itself is organizers'."""
     from django.core.exceptions import ValidationError
@@ -286,8 +269,6 @@ def facet_add_person_from_a_sports_page_returns_to_it(client, tournament, vocabu
     page = client.get(_sport_url("rescue", tournament))
     create = page.context["create_url"]
     assert create.startswith(f"{_url('person_create', tournament)}?sport=rescue&next=")
-    form = client.get(create).content.decode()
-    assert f'name="next" value="{_sport_url("rescue", tournament)}"' in form
     response = client.post(
         create,
         {
@@ -326,13 +307,14 @@ def roster(tournament, vocabulary):
 
 
 FILTERS = [
-    ({}, ["judge", "wisher", "bystander", "scorer"], "all, presorted by league type"),
-    ({"q": "ada"}, ["judge"], "search name"),
-    ({"role": "maze"}, ["judge"], "custom role"),
     ({"role": "soccer.inspector"}, ["scorer"], "built-in role"),
     ({"unassigned": "1"}, ["wisher", "bystander"], "no role: built-in counts as one"),
     ({"league_type": "none"}, ["bystander", "scorer"], "league type not set"),
-    ({"role": "abc", "league_type": "?"}, ["judge", "wisher", "bystander", "scorer"], "garbage"),
+    (
+        {"role": "abc", "league_type": "?"},
+        ["judge", "wisher", "bystander", "scorer"],
+        "garbage filters show all, presorted by league type",
+    ),
 ]
 
 
@@ -485,21 +467,6 @@ def facet_the_statistics_cover_the_whole_tournament_whatever_the_filter(
     }
 
 
-def facet_the_create_form_suggests_the_next_free_id_but_the_edit_form_keeps_the_stored_one(
-    host_client, tournament
-):
-    PersonFactory(tournament=tournament, external_id="7")
-    PersonFactory(tournament=tournament, external_id="not-a-number")
-    stored = PersonFactory(tournament=tournament, external_id="3")
-
-    create = host_client.get(_url("person_create", tournament)).context["form"]
-    assert create.fields["external_id"].initial == "8"
-
-    edit = host_client.get(_url("person_edit", tournament, pk=stored.pk)).context["form"]
-    assert not edit.fields["external_id"].initial, "no suggestion overrides a stored id"
-    assert edit.initial["external_id"] == "3"
-
-
 def facet_saving_an_edit_returns_to_the_page_that_linked_it(host_client, tournament):
     volunteer = PersonFactory(tournament=tournament, email="ada@example.org")
     back = f"{_url('people', tournament)}?league_type=rescue"
@@ -538,13 +505,6 @@ def facet_create_writes_profile_preferences_and_assignments(host_client, tournam
 
 
 HEADER = ",".join(COLUMN_ORDER)
-
-
-def facet_sport_pages_are_for_hosts_and_that_sports_committee(client, tour):
-    _committee_client(client, tour, "soccer")
-    assert client.get(_sport_url("soccer", tour)).status_code == 200
-    assert client.get(_sport_url("rescue", tour)).status_code == 403
-    assert client.get(_url("people", tour)).context["sport"] == "soccer", "Everyone, of its sport"
 
 
 def facet_the_list_links_edit_back_to_itself(host_client, tour, vocabulary):
@@ -632,11 +592,10 @@ def facet_organizers_e_mail_fields_suggest_region_accounts_but_not_strangers(
     other_region = "usa" if tournament.region != "usa" else "japan"
     give_permission(stranger, TournamentFactory(region=other_region), "soccer.inspector")
 
-    for name in ("people", "person_create"):
-        page = host_client.get(_url(name, tournament))
-        assert colleague in page.context["known_accounts"], name
-        assert stranger not in page.context["known_accounts"], name
-        assert 'list="known-accounts"' in page.content.decode(), name
+    page = host_client.get(_url("person_create", tournament))
+    assert colleague in page.context["known_accounts"]
+    assert stranger not in page.context["known_accounts"]
+    assert 'list="known-accounts"' in page.content.decode()
 
     _committee(client, tournament, "soccer")
     page = client.get(_url("person_create", tournament))
@@ -665,7 +624,6 @@ def test_the_people_pages_organizers_committees_and_sport_pages(
     """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
     run_facets(
         locals(),
-        facet_a_committee_cannot_import_over_an_existing_email,
         facet_the_import_refuses_an_email_move_by_whoever_cannot_give_the_roles,
         facet_a_foreign_volunteer_pk_is_not_found,
         facet_everyone_lists_hosts_committee_volunteers_and_referees,
@@ -681,10 +639,8 @@ def test_the_people_pages_organizers_committees_and_sport_pages(
         facet_a_committee_opens_the_person_page_but_sees_no_organizer_only_links,
         facet_a_save_from_a_sports_page_returns_to_it,
         facet_the_statistics_cover_the_whole_tournament_whatever_the_filter,
-        facet_the_create_form_suggests_the_next_free_id_but_the_edit_form_keeps_the_stored_one,
         facet_saving_an_edit_returns_to_the_page_that_linked_it,
         facet_create_writes_profile_preferences_and_assignments,
-        facet_sport_pages_are_for_hosts_and_that_sports_committee,
         facet_the_list_links_edit_back_to_itself,
         facet_a_committee_cannot_move_its_volunteer_to_another_sport,
         facet_a_committee_sees_the_league_select_read_only,

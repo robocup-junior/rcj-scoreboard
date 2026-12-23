@@ -66,7 +66,10 @@ def facet_import_creates_and_updates_in_one_pass(host_client, tournament, vocabu
         english_proficiency="fluent",
         country="GB",
         preferences="Keep me",
+        league_type="soccer",
     )
+    # Who works where is decided in the scoreboard; the registration export must not undo it.
+    RoleAssignmentFactory(person=existing, role=vocabulary["timekeeper"])
 
     preview = _upload(
         host_client,
@@ -86,6 +89,7 @@ def facet_import_creates_and_updates_in_one_pass(host_client, tournament, vocabu
             "last_name": "L",
             "email": "ada@example.org",
             "english_proficiency": "basic",
+            "assigned_roles": "Rescue · Maze Judge",
         },
     )
     assert preview.context["summary"] == {
@@ -109,30 +113,6 @@ def facet_import_creates_and_updates_in_one_pass(host_client, tournament, vocabu
     assert existing.last_name == "L"
     assert existing.country.code == "GB", "a blank cell leaves the stored value alone"
     assert existing.preferences == "Keep me", "a blank preferences cell leaves it alone"
-
-
-def facet_a_re_import_never_touches_the_assignments_made_here(host_client, tournament, vocabulary):
-    """Who works where is decided in the scoreboard; the registration export must not undo it."""
-    existing = PersonFactory(
-        tournament=tournament, external_id="42", email="ada@example.org", league_type="soccer"
-    )
-    RoleAssignmentFactory(person=existing, role=vocabulary["timekeeper"])
-
-    _upload(
-        host_client,
-        tournament,
-        {
-            "id": "42",
-            "first_name": "Ada",
-            "last_name": "Lovelace",
-            "email": "ada@example.org",
-            "assigned_roles": "Rescue · Maze Judge",
-        },
-    )
-    _confirm(host_client, tournament)
-
-    existing.refresh_from_db()
-    assert existing.last_name == "Lovelace", "profile cells still update"
     assert existing.league_type == "soccer"
     assert [a.role for a in existing.assignments.all()] == [vocabulary["timekeeper"]]
 
@@ -151,6 +131,8 @@ def facet_import_creates_the_roles_the_file_names_once(host_client, tournament, 
     assert preview.context["summary"]["new_roles"] == 2
     assert b"will be created" in preview.content
     _confirm(host_client, tournament)
+    _confirm(host_client, tournament)  # confirming twice imports once
+    assert Person.objects.count() == 1
 
     ramp = Role.objects.get(tournament=tournament, name="Ramp Judge")
     runner = Role.objects.get(tournament=tournament, name="Runner")
@@ -172,17 +154,6 @@ def facet_import_creates_the_roles_the_file_names_once(host_client, tournament, 
     )
     _confirm(host_client, tournament)
     assert Role.objects.filter(tournament=tournament, name="Runner").count() == 1
-
-
-def facet_confirming_twice_imports_once(host_client, tournament):
-    _upload(
-        host_client,
-        tournament,
-        {"first_name": "Grace", "last_name": "Hopper", "email": "grace@example.org"},
-    )
-    _confirm(host_client, tournament)
-    _confirm(host_client, tournament)
-    assert Person.objects.count() == 1
 
 
 def facet_import_rolls_back_everything_when_a_row_dies(host_client, tournament, monkeypatch):
@@ -276,9 +247,7 @@ def test_the_people_import_previews_creates_updates_and_rolls_back(
         facet_the_import_never_creates_a_role_named_like_a_built_in,
         facet_a_failing_upload_discards_the_stash_of_the_earlier_clean_one,
         facet_import_creates_and_updates_in_one_pass,
-        facet_a_re_import_never_touches_the_assignments_made_here,
         facet_import_creates_the_roles_the_file_names_once,
-        facet_confirming_twice_imports_once,
         facet_import_rolls_back_everything_when_a_row_dies,
         facet_the_csv_template_downloads_as_a_file,
         facet_preview_confirm_names_the_volunteers_it_overwrites,

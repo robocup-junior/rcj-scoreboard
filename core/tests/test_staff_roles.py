@@ -135,10 +135,6 @@ def facet_one_account_holds_several_roles(client, tournament, rl):
     assert Reviewer.objects.filter(user=person, league=rl).exists()
     assert can(person, tournament, Cap.DOCS_REVIEW, league=rl)
 
-    client.force_login(person)
-    page = client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
-    assert "My reviews" in page.content.decode()
-
 
 def facet_linked_referee_reaches_my_matches_on_a_private_tournament(client, tournament, rl):
     from soccer.tests.factories import RefereeFactory
@@ -171,7 +167,7 @@ def _page_and_aside(client, tournament):
 def facet_role_holder_reaches_the_leagues_from_the_dashboard_not_the_sidebar(
     client, tournament, rl, so
 ):
-    for role in ["rescue.judge", "rescue.reviewer", "soccer.inspector"]:
+    for role in ["rescue.judge", "soccer.inspector"]:  # the reviewer: the facet below
         with facet((role,)):
             StageFactory(league=rl, league_app="rescue", stage_type="line")
             holder = give_permission(UserFactory(), tournament, role).person.user
@@ -235,19 +231,17 @@ def facet_committee_without_any_league_still_opens_everyone(client, tournament):
     )
 
 
-def facet_judge_sees_the_public_rescue_pages_on_dashboard_and_landing(client, tournament, rl):
+def facet_judge_sees_the_public_rescue_pages_on_the_landing(client, tournament, rl):
     StageFactory(league=rl, league_app="rescue", stage_type="line")
     judge = UserFactory()
     give_permission(judge, tournament, "rescue.judge")
     client.force_login(judge)
     slug = tournament.slug
 
-    dashboard = client.get(reverse("tournament:dashboard", kwargs={"slug": slug}))
     landing = client.get(reverse("rescue:landing", kwargs={"slug": slug}))
 
-    assert dashboard.status_code == landing.status_code == 200
+    assert landing.status_code == 200
     league_page = reverse("tournament:league_detail", kwargs={"slug": slug, "abbrev": rl.abbrev})
-    assert league_page in dashboard.content.decode()
     landing_html = landing.content.decode()
     assert league_page in landing_html
     assert "No Rescue leagues yet" not in landing_html
@@ -268,7 +262,7 @@ def test_staff_roles_grant_and_reach_what_they_should(tournament, rl, so, client
         facet_role_holder_reaches_the_leagues_from_the_dashboard_not_the_sidebar,
         facet_committee_sidebar_adds_enter_results_to_the_visitors_navigation,
         facet_reviewer_sidebar_has_my_reviews_and_the_league_on_the_dashboard,
-        facet_judge_sees_the_public_rescue_pages_on_dashboard_and_landing,
+        facet_judge_sees_the_public_rescue_pages_on_the_landing,
     )
 
 

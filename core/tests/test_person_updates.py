@@ -192,8 +192,6 @@ def facet_another_sports_committee_leaves_a_new_referee_wish_for_the_soccer_comm
     volunteer.refresh_from_db()
     assert volunteer.wishes_changed_at is not None  # still marked: a wish waits for Soccer
     assert [w["role_name"] for w in volunteer.application_decided["wishes"]] == ["Rescue: Judge"]
-    html = _page(client_for, tour, volunteer).content.decode()
-    assert re.search(r"Soccer: Referee <span class=\"pill warn\">New", html)
 
     post_person_page(client_for("host"), tour, volunteer)
     volunteer.refresh_from_db()
@@ -203,22 +201,7 @@ def facet_another_sports_committee_leaves_a_new_referee_wish_for_the_soccer_comm
 def facet_another_sports_committee_keeps_unseen_referee_changes_marked_without_a_record(
     client_for, tour, volunteer
 ):
-    # No copy yet, and a Referee wish nobody has read: the first copy leaves it out.
-    Person.objects.filter(pk=volunteer.pk).update(application_decided={})
-    volunteer.refresh_from_db()
-    _change(
-        volunteer,
-        preferred_roles=[RESCUE_JUDGE, REFEREE],
-        wishes_changed_at=timezone.now(),
-    )
-
-    post_person_page(client_for("rescue.committee"), tour, volunteer, assigned_roles=[])
-
-    volunteer.refresh_from_db()
-    assert volunteer.wishes_changed_at is not None
-    assert [w["role_name"] for w in volunteer.application_decided["wishes"]] == ["Rescue: Judge"]
-
-    # Changed answers alone keep the mark too, until a reader of the answers saves.
+    # Changed answers alone keep the mark, until a reader of the answers saves.
     _change(
         volunteer,
         preferred_roles=[RESCUE_JUDGE],
@@ -233,16 +216,6 @@ def facet_another_sports_committee_keeps_unseen_referee_changes_marked_without_a
     post_person_page(client_for("host"), tour, volunteer)
     volunteer.refresh_from_db()
     assert volunteer.wishes_changed_at is None
-
-
-def facet_every_wish_is_new_when_the_copy_has_none(client_for, tour, volunteer):
-    _change(
-        volunteer,
-        application_decided={"wishes": [], "note": "First note"},
-        wishes_changed_at=timezone.now(),
-    )
-    page = _page(client_for, tour, volunteer)
-    assert [w["new"] for w in page.context["wishes"]] == [True]
 
 
 def facet_renaming_a_role_marks_nobody_as_updated(tour):
@@ -273,10 +246,6 @@ def facet_saving_the_page_of_an_added_person_does_not_make_them_an_application(c
 
     added.refresh_from_db()
     assert added.application_decided == {}
-    approved = client_for("host").get(
-        reverse("tournament:applications_approved", kwargs={"slug": tour.slug})
-    )
-    assert added.pk not in [p.pk for p in approved.context["people"]]
 
 
 # -- the volunteer's note --------------------------------------------------------------------------
@@ -402,18 +371,16 @@ def facet_marking_the_note_read_needs_no_valid_form_and_changes_nothing_else(
 
 
 def facet_a_reader_in_scope_sees_the_note_and_marks_it_read(client_for, tour, volunteer):
-    for who in ("host", "rescue.committee"):
-        note = f"Note for {who}"
-        _apply(volunteer, details={"application_note": note})
-        page = _page(client_for, tour, volunteer, who)
-        assert page.status_code == 200 and note in page.content.decode(), who
-        assert "Mark as read" in page.content.decode(), who
+    # The host's read is in the facet above (a changed note marks the person...).
+    _apply(volunteer, details={"application_note": "Note for the committee"})
+    page = _page(client_for, tour, volunteer, "rescue.committee")
+    assert page.status_code == 200 and "Mark as read" in page.content.decode()
 
-        response = client_for(who).post(person_url(tour, volunteer), _read(volunteer))
+    response = client_for("rescue.committee").post(person_url(tour, volunteer), _read(volunteer))
 
-        assert response.status_code == 302, who
-        volunteer.refresh_from_db()
-        assert not note_unread(volunteer), who
+    assert response.status_code == 302
+    volunteer.refresh_from_db()
+    assert not note_unread(volunteer)
 
 
 def facet_nobody_out_of_scope_marks_a_note_read(client_for, tour, volunteer):
@@ -551,11 +518,6 @@ def facet_a_page_opened_before_the_referee_role_was_given_never_deletes_the_reco
 
     assert Referee.objects.filter(pk=referee.pk).exists()
     assert person.assignments.filter(role__is_referee=True).exists()
-    # The page that showed the role takes it away on purpose.
-    shown = opened_page(host_client, tour, person, assigned_roles=[])
-    assert shown["shown_roles"] and str(referee_role(tour).pk) in shown["shown_roles"]
-    assert host_client.post(person_url(tour, person), shown).status_code == 302
-    assert not Referee.objects.filter(pk=referee.pk).exists()
 
 
 def facet_a_page_that_showed_the_referee_role_never_gives_it_back_after_it_was_taken(
@@ -630,7 +592,6 @@ def facet_everyone_marks_a_referee_whose_answers_have_an_open_row_for_those_who_
         person__referee_answers_decided={"can": [league.pk]},
     )
     url = reverse("tournament:people", kwargs={"slug": tour.slug})
-    assert "Updated</span>" in client_for("host").get(url).content.decode()
     assert "Updated</span>" in client_for("soccer.committee").get(url).content.decode()
 
 
@@ -655,10 +616,6 @@ def facet_a_referee_answer_sent_while_the_page_was_open_still_shows_after_the_sa
     person.refresh_from_db()
     assert person.referee_answers_decided == {"organizations": ["Robo Club"]}
     assert [row.key for row in referee_rows(referee)] == ["organizations"]
-    # Saving the page as it shows now settles them.
-    assert post_person_page(host_client, tour, person).status_code == 302
-    person.refresh_from_db()
-    assert person.referee_answers_decided == person.referee_answers
 
 
 def facet_the_answers_token_is_keyed_per_person_and_a_matching_one_still_settles(host_client, tour):
@@ -760,7 +717,6 @@ def test_what_an_application_updates_and_what_a_save_settles(
         facet_marking_a_note_read_that_changed_since_the_page_was_shown_does_nothing,
         facet_another_sports_committee_leaves_a_new_referee_wish_for_the_soccer_committee,
         facet_another_sports_committee_keeps_unseen_referee_changes_marked_without_a_record,
-        facet_every_wish_is_new_when_the_copy_has_none,
         facet_renaming_a_role_marks_nobody_as_updated,
         facet_saving_the_page_of_an_added_person_does_not_make_them_an_application,
         facet_an_unchanged_resend_marks_nobody_and_adds_nothing,

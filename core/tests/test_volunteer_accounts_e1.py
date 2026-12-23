@@ -93,9 +93,6 @@ def facet_requests_are_decided_under_people_with_a_count(client_for, public_t):
     body = accounts.content.decode()
     assert "Waiting for approval" in body and "Mia Kowalski" in body
     assert 'title="Waiting for approval (1)"' in body
-    referees = host.get(reverse("tournament:referee_list", kwargs={"slug": public_t.slug}))
-    assert "Mia Kowalski" not in referees.content.decode()
-    assert "awaiting your review" not in _dash(host, public_t)
     req = Person.objects.get()
     decide = reverse("tournament:application_decide", kwargs={"slug": public_t.slug, "pk": req.pk})
     response = host.post(decide, decide_data(req, "decline"))

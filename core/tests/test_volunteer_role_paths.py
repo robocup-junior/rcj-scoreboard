@@ -185,13 +185,8 @@ def facet_a_stale_page_does_not_take_back_a_role_given_after_it_rendered(host_cl
     assert _held(tournament, volunteer.email) == {JUDGE}
     assert RoleAssignment.objects.filter(person=volunteer, role=custom).exists()
 
-
-def facet_a_page_that_showed_the_role_takes_it_back(host_client, tournament):
-    volunteer = PersonFactory(tournament=tournament)
-    _assign(host_client, tournament, volunteer, JUDGE)
-
+    # A page that did show the judge role takes it back when it is unticked.
     assert _assign(host_client, tournament, volunteer).status_code == 200
-
     assert _held(tournament, volunteer.email) == set()
 
 
@@ -390,7 +385,6 @@ def test_the_volunteer_pages_give_and_take_roles_through_the_service(
         facet_replacing_a_role_points_the_wishes_naming_it_at_the_built_in_role,
         facet_replacing_a_role_whose_holder_has_no_email_changes_nothing,
         facet_a_stale_page_does_not_take_back_a_role_given_after_it_rendered,
-        facet_a_page_that_showed_the_role_takes_it_back,
         facet_assign_roles_refuses_another_sports_permission_role,
         facet_assign_roles_refuses_another_sports_role_without_a_permission,
         facet_assign_roles_refuses_to_take_back_what_the_caller_may_not_give,

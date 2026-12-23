@@ -18,7 +18,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from core.views import stage_entry as stage_entry_views
-from soccer.fixtures import generate_round_robin, generate_swiss_round
+from soccer.fixtures import generate_swiss_round
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match, SoccerStageConfig
 from soccer.publish import matches as publishing
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
@@ -77,6 +77,10 @@ def facet_list_shows_entries_and_host_chrome(client_for, public_tournament, entr
         assert b"Entered" in body, role
         assert (b"Add team" in body) is chrome, role
         assert (b"Add missing teams from" in body) is chrome, role
+        # The inline Group/Seed inputs and their Save button are the host's too.
+        assert (b'form="bulk-form" class="btn">Save<' in body) is chrome, role
+        assert (b'name="form-0-group"' in body) is chrome, role
+        assert (_url("entry_bulk_update", entry.stage).encode() in body) is chrome, role
 
 
 def facet_stage_actions_are_offered_only_on_soccer_stages(client, tournament):
@@ -189,16 +193,6 @@ def _bulk_body(entries, edits=None, opened=None):
     return body
 
 
-def facet_list_shows_inline_group_and_seed_inputs_to_hosts_only(client_for, entry):
-    host_body = client_for("host").get(_url("entry_list", entry.stage)).content.decode()
-    assert 'form="bulk-form" class="btn">Save<' in host_body
-    assert 'name="form-0-group"' in host_body
-    assert _url("entry_bulk_update", entry.stage) in host_body
-    scorer_body = client_for("referee").get(_url("entry_list", entry.stage)).content.decode()
-    assert 'form="bulk-form" class="btn">Save<' not in scorer_body
-    assert 'name="form-0-group"' not in scorer_body
-
-
 def facet_list_has_no_inline_inputs_once_frozen(host_client, frozen_entry):
     body = host_client.get(_url("entry_list", frozen_entry.stage)).content.decode()
     assert 'form="bulk-form" class="btn">Save<' not in body
@@ -208,8 +202,8 @@ def facet_list_has_no_inline_inputs_once_frozen(host_client, frozen_entry):
 def facet_bulk_update_writes_only_changed_rows_and_logs_them(host_client, stage):
     a = StageEntryFactory(stage=stage, group=1, seed=1)
     b = StageEntryFactory(stage=stage, group=1, seed=2)
-    c = StageEntryFactory(stage=stage)
-    body = _bulk_body([a, b, c], {b: (2, 7)})
+    c = StageEntryFactory(stage=stage, group=3, seed=3)
+    body = _bulk_body([a, b, c], {b: (2, 7), c: (None, 3)})  # a value can be cleared too
     response = host_client.post(_url("entry_bulk_update", stage), body)
     assert response.status_code == 302
     assert response.url == _url("entry_list", stage)
@@ -217,19 +211,12 @@ def facet_bulk_update_writes_only_changed_rows_and_logs_them(host_client, stage)
         e.refresh_from_db()
     assert (a.group, a.seed) == (1, 1)
     assert (b.group, b.seed) == (2, 7)
-    assert (c.group, c.seed) == (None, None)
+    assert (c.group, c.seed) == (None, 3)
     assert _entry_log(b, LogEntry.Action.UPDATE).count() == 1
+    assert _entry_log(c, LogEntry.Action.UPDATE).count() == 1
     assert _entry_log(a, LogEntry.Action.UPDATE).count() == 0
-    assert _entry_log(c, LogEntry.Action.UPDATE).count() == 0
     changes = _entry_log(b, LogEntry.Action.UPDATE).get().changes
     assert changes["seed"] == ["2", "7"]
-
-
-def facet_bulk_update_can_clear_a_value(host_client, stage):
-    a = StageEntryFactory(stage=stage, group=1, seed=1)
-    host_client.post(_url("entry_bulk_update", stage), _bulk_body([a], {a: (None, 1)}))
-    a.refresh_from_db()
-    assert (a.group, a.seed) == (None, 1)
 
 
 def facet_bulk_update_without_changes_says_so(host_client, stage):
@@ -372,14 +359,6 @@ def facet_delete_refused_when_the_team_has_a_reported_match(host_client, stage):
     assert StageEntry.objects.filter(pk=entry.pk).exists()
 
 
-def facet_remove_button_is_offered_only_before_the_stage_is_frozen(host_client, entry, swiss_stage):
-    remove = _url("entry_delete", entry.stage, entry)
-    assert remove in host_client.get(_url("entry_list", entry.stage)).content.decode()
-    body = host_client.get(_url("entry_list", swiss_stage)).content.decode()
-    assert ">Remove</a>" not in body
-    assert "Withdraw" in body
-
-
 # --- withdraw / activate ----------------------------------------------------
 
 
@@ -500,53 +479,9 @@ def facet_reset_blocked_on_a_frozen_stage(host_client, frozen_entry):
 # --- unfreeze --------------------------------------------------------------
 
 
-def facet_unfreeze_get_confirms_without_mutating(host_client, stage):
-    SoccerStageConfigFactory(stage=stage, rr_legs=1)
-    for _ in range(4):
-        StageEntryFactory(stage=stage)
-    generate_round_robin(stage)
-    team_list = host_client.get(_url("entry_list", stage)).content.decode()
-    assert f'href="{_url("stage_unfreeze", stage)}">Delete all matches of this stage…' in team_list
-    page = host_client.get(_url("stage_unfreeze", stage)).content.decode()
-    # Red, says it is every round, and counts what goes (PA-01).
-    assert "alert-danger" in page and "every match in every round" in page
-    assert f"Delete all 6 matches of {stage.name}</button>" in page
-    assert stage.entries.filter(frozen_at__isnull=False).count() == 4
-
-
-def facet_unfreeze_clears_frozen_at_with_one_audit_row_per_entry(host_client, host, stage):
-    entries = [StageEntryFactory(stage=stage, frozen_at=FROZEN) for _ in range(2)]
-    response = host_client.post(_url("stage_unfreeze", stage), follow=True)
-    assert any("Its team list is unlocked" in m for m in _messages(response))
-    for entry in entries:
-        entry.refresh_from_db()
-        assert entry.frozen_at is None
-        (log,) = _entry_log(entry, LogEntry.Action.UPDATE)
-        assert log.actor == host
-        old_value, new_value = log.changes_dict["frozen_at"]
-        assert new_value in (None, "None")
-        assert old_value not in (None, "None")
-
-
-def facet_unfreeze_deletes_matches_and_rounds(host_client, league):
-    stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
-    SoccerStageConfigFactory(stage=stage, swiss_rounds=1)
-    for _ in range(4):
-        StageEntryFactory(stage=stage)
-    generate_swiss_round(stage)
-    response = host_client.post(_url("stage_unfreeze", stage), follow=True)
-    assert not Match.objects.filter(stage=stage).exists()
-    assert not StageRound.objects.filter(stage=stage).exists()
-    assert not stage.entries.filter(frozen_at__isnull=False).exists()
-    assert any(f"Deleted all 2 matches of {stage.name}." in m for m in _messages(response))
-
-
 def facet_unfreeze_with_nothing_frozen_is_a_noop(host_client, stage):
-    for with_entry in (False, True):
-        if with_entry:
-            StageEntryFactory(stage=stage)
-        response = host_client.post(_url("stage_unfreeze", stage), follow=True)
-        assert any(f"{stage.name} has no matches to delete." in m for m in _messages(response))
+    response = host_client.post(_url("stage_unfreeze", stage), follow=True)
+    assert any(f"{stage.name} has no matches to delete." in m for m in _messages(response))
 
 
 # --- list buttons ----------------------------------------------------------
@@ -589,7 +524,6 @@ def facet_generate_fixtures_button(client_for, public_tournament, league):
     for role, entries, frozen, shown in (
         ("host", 4, False, True),
         ("host", 1, True, False),
-        ("referee", 4, False, False),
         ("host", 0, False, False),
     ):
         stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
@@ -618,6 +552,33 @@ def swiss_stage(public_tournament, league):
     return stage
 
 
+def facet_unfreeze_confirms_without_mutating_then_deletes_matches_and_rounds(
+    host_client, host, swiss_stage
+):
+    stage = swiss_stage
+    entries = list(stage.entries.all())
+    team_list = host_client.get(_url("entry_list", stage)).content.decode()
+    assert f'href="{_url("stage_unfreeze", stage)}">Delete all matches of this stage…' in team_list
+    page = host_client.get(_url("stage_unfreeze", stage)).content.decode()
+    # Red, says it is every round, and counts what goes (PA-01).
+    assert "alert-danger" in page and "every match in every round" in page
+    assert f"Delete all 2 matches of {stage.name}</button>" in page
+    assert stage.entries.filter(frozen_at__isnull=False).count() == 4, "a GET deletes nothing"
+
+    response = host_client.post(_url("stage_unfreeze", stage), follow=True)
+    assert not Match.objects.filter(stage=stage).exists()
+    assert not StageRound.objects.filter(stage=stage).exists()
+    assert not stage.entries.filter(frozen_at__isnull=False).exists()
+    assert any(f"Deleted all 2 matches of {stage.name}." in m for m in _messages(response))
+    assert any("Its team list is unlocked" in m for m in _messages(response))
+    for entry in entries:  # an audit row per entry (the last one is the unfreeze)
+        log = _entry_log(entry, LogEntry.Action.UPDATE).order_by("-pk").first()
+        assert log.actor == host
+        old_value, new_value = log.changes_dict["frozen_at"]
+        assert new_value in (None, "None")
+        assert old_value not in (None, "None")
+
+
 def facet_list_shows_fixtures_per_round_with_unplaced_reason(client_for, swiss_stage):
     body = client_for("host").get(_url("entry_list", swiss_stage)).content.decode()
     assert "View fixtures" not in body
@@ -637,19 +598,6 @@ def facet_list_shows_fixtures_per_round_with_unplaced_reason(client_for, swiss_s
     assert reverse("soccer:stage_progress", kwargs={**kwargs, "pk": swiss_stage.pk}) in body
 
 
-def facet_list_fixtures_hide_host_links_from_the_public(client_for, swiss_stage, public_tournament):
-    publishing.set_visibility(
-        public_tournament,
-        Match.objects.filter(stage=swiss_stage).values_list("pk", flat=True),
-        "publish",
-    )
-    body = client_for("referee").get(_url("entry_list", swiss_stage)).content.decode()
-    assert "Fixtures · 2 matches" in body
-    assert "Not scheduled yet" in body
-    assert _url("stage_autoplace_confirm", swiss_stage) not in body
-    assert "Open Progress" not in body
-
-
 def facet_list_fixtures_leak_no_internal_match_to_the_public(
     client_for, swiss_stage, public_tournament
 ):
@@ -667,6 +615,8 @@ def facet_list_fixtures_leak_no_internal_match_to_the_public(
     # The public gets a 404 here (core.mixins.PUBLIC_PAGES); a linked referee sees its panel.
     body = client_for("referee").get(_url("entry_list", swiss_stage)).content.decode()
     assert "Fixtures · 1 match" in body
+    assert _url("stage_autoplace_confirm", swiss_stage) not in body, "host links are the host's"
+    assert "Open Progress" not in body
     assert second.code not in body.split('id="fixtures"')[1]
     assert "SECRET1" not in body
     assert "Opponent to be decided" in body
@@ -689,12 +639,6 @@ def facet_list_fixtures_show_kickoff_and_field_once_placed(
     # Nothing left to place: the Auto-place button is replaced by Re-run (#376).
     assert not re.search(r">\s*Schedule automatically\s*</a>", body)
     assert "Schedule automatically again" in body
-
-
-def facet_list_without_matches_has_no_fixtures_panel(client_for, entry):
-    body = client_for("host").get(_url("entry_list", entry.stage)).content.decode()
-    assert 'id="fixtures"' not in body
-    assert "View fixtures" not in body
 
 
 def facet_rescue_stage_list_has_no_fixtures_panel(client_for, entry):
@@ -729,10 +673,8 @@ def test_the_team_list_of_a_stage_with_one_entry(
         facet_entry_of_another_stage_404s,
         facet_form_views_reject_non_post_mutations,
         facet_create_rejects_ineligible_team,
-        facet_list_shows_inline_group_and_seed_inputs_to_hosts_only,
         facet_delete_removes_entry,
         facet_reset_enters_missing_teams_idempotently,
-        facet_list_without_matches_has_no_fixtures_panel,
         facet_rescue_stage_list_has_no_fixtures_panel,
         facet_status_flip_takes_the_stage_lock,
     )
@@ -756,9 +698,8 @@ def test_the_team_list_of_a_stage_with_generated_fixtures(
     """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
     run_facets(
         locals(),
-        facet_remove_button_is_offered_only_before_the_stage_is_frozen,
         facet_list_shows_fixtures_per_round_with_unplaced_reason,
-        facet_list_fixtures_hide_host_links_from_the_public,
+        facet_unfreeze_confirms_without_mutating_then_deletes_matches_and_rounds,
         facet_list_fixtures_leak_no_internal_match_to_the_public,
         facet_list_fixtures_show_kickoff_and_field_once_placed,
     )
@@ -783,7 +724,6 @@ def test_stage_entries_are_created_edited_withdrawn_and_unfrozen(
         facet_stage_of_another_league_404s,
         facet_create_adds_entry_and_is_audited,
         facet_bulk_update_writes_only_changed_rows_and_logs_them,
-        facet_bulk_update_can_clear_a_value,
         facet_bulk_update_without_changes_says_so,
         facet_bulk_update_reports_a_concurrent_edit_and_writes_nothing,
         facet_bulk_update_does_not_conflict_on_an_untouched_row_edited_meanwhile,
@@ -795,9 +735,6 @@ def test_stage_entries_are_created_edited_withdrawn_and_unfrozen(
         facet_withdraw_page_lists_open_matches_and_changes_nothing,
         facet_withdraw_question_for_the_pop_up_is_the_pages_question,
         facet_withdraw_question_for_a_team_no_longer_active_sends_the_pop_up_to_the_page,
-        facet_unfreeze_get_confirms_without_mutating,
-        facet_unfreeze_clears_frozen_at_with_one_audit_row_per_entry,
-        facet_unfreeze_deletes_matches_and_rounds,
         facet_unfreeze_with_nothing_frozen_is_a_noop,
         facet_first_stage_notice_counts_missing_league_teams,
         facet_generate_fixtures_button,

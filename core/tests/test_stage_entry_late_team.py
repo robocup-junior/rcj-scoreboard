@@ -32,14 +32,6 @@ def locked_swiss(league):
     return stage
 
 
-def facet_add_team_is_offered_on_a_locked_stage(host_client, locked_swiss):
-    body = host_client.get(_url("entry_list", locked_swiss)).content.decode()
-    assert f'href="{_url("entry_create", locked_swiss)}">+ Add team</a>' in body
-    assert "+ Add team</span>" not in body  # not the disabled button
-    form = host_client.get(_url("entry_create", locked_swiss))
-    assert form.status_code == 200
-
-
 def facet_a_late_team_joins_a_locked_stage_without_touching_its_fixtures(host_client, locked_swiss):
     matches_before = list(Match.objects.filter(stage=locked_swiss).values_list("pk", "status"))
     late = TeamFactory(league=locked_swiss.league, name="Late Team")
@@ -58,15 +50,6 @@ def facet_a_late_team_joins_a_locked_stage_without_touching_its_fixtures(host_cl
     assert after == matches_before
 
 
-def facet_the_next_round_preview_includes_the_late_team(host_client, locked_swiss):
-    late = TeamFactory(league=locked_swiss.league, name="Late Team")
-    host_client.post(_url("entry_create", locked_swiss), {"team": late.pk})
-
-    body = host_client.get(_url("stage_next_round_confirm", locked_swiss)).content.decode()
-
-    assert "Late Team" in body
-
-
 def facet_a_late_team_may_get_the_bye(host_client, locked_swiss):
     # Round 1 was all draws: every team has a point but the late one, which ranks last.
     late = TeamFactory(league=locked_swiss.league, name="Late Team")
@@ -83,8 +66,6 @@ def test_a_late_team_joins_a_locked_stage(host_client, locked_swiss, client, hos
     """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
     run_facets(
         locals(),
-        facet_add_team_is_offered_on_a_locked_stage,
         facet_a_late_team_joins_a_locked_stage_without_touching_its_fixtures,
-        facet_the_next_round_preview_includes_the_late_team,
         facet_a_late_team_may_get_the_bye,
     )

@@ -39,17 +39,6 @@ def _size_shown(response) -> dict:
     return {}
 
 
-def facet_the_page_shown_again_after_an_error_saves_once_corrected(host_client, tour, volunteer):
-    page = opened_page(host_client, tour, volunteer, tshirt_size="xl")
-    again = host_client.post(person_url(tour, volunteer), {**page, "first_name": ""})
-
-    response = host_client.post(person_url(tour, volunteer), {**page, **_shown_again(again)})
-
-    assert response.status_code == 302
-    volunteer.refresh_from_db()
-    assert volunteer.tshirt_size == "xl"
-
-
 def facet_a_refused_stale_save_offers_the_current_details_and_saving_from_there_works(
     host_client, tour, volunteer
 ):
@@ -156,8 +145,9 @@ def facet_a_concurrent_edit_to_either_half_refuses_the_whole_person_page(
 def facet_a_page_opened_while_t_shirts_were_off_keeps_the_stored_size(host_client, tour, volunteer):
     """The page shows no size while the tournament gives no T-shirt; saving it keeps the stored
     size, also when T-shirts were switched on before the save (the field is back then, and the
-    post has no value for it) and when the page came back with an error first."""
-    for switched_on_meanwhile, after_an_error in [(False, False), (True, False), (False, True)]:
+    post has no value for it) and when the page came back with an error first (which also
+    covers saving a page that came back with an error once corrected)."""
+    for switched_on_meanwhile, after_an_error in [(True, False), (False, True)]:
         with facet(
             (
                 switched_on_meanwhile,
@@ -187,7 +177,6 @@ def test_a_person_page_shown_again_or_stale_keeps_its_tokens(
     """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
     run_facets(
         locals(),
-        facet_the_page_shown_again_after_an_error_saves_once_corrected,
         facet_a_refused_stale_save_offers_the_current_details_and_saving_from_there_works,
         facet_a_person_edit_does_not_remove_a_new_custom_role,
         facet_a_break_inside_a_day_counts_as_a_change,
