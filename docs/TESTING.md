@@ -16,7 +16,7 @@ Each shared machine has one factor: reference time divided by its time. The warn
 
 | Machine | pytest | Browser tests | Source |
 |---|---|---|---|
-| `rcjserver` (i7-6700K) | 0.53 (146 s at 8 workers) | 0.63 (117 s at 4 workers) | calibrated on 23 December 2026 |
+| `rcjserver` (i7-6700K) | 0.84 (146 s at 8 workers) | 1.02 (117 s at 4 workers) | calibrated on 23 December 2026 |
 | `nightly` (GitHub runner) | 1.0 | 1.0 | **not calibrated**: the CPU is not known yet |
 
 The `rcjserver` times are of each suite running alone. A full `ci-local` run runs both side by
@@ -45,9 +45,11 @@ Take the time from pytest's summary line, on an otherwise idle machine.
 
 The 7900X is faster than the reference, so the times are scaled by PassMark CPU Mark
 (cpubenchmark.net, 23 December 2026). The reference CPU is the Ryzen 7 5700X (8 cores, 16
-threads): 26,535. The 7900X scores 51,204 on 24 threads, so the VM's 12 threads score about
-25,602. Reference time = measured time × 25,602 / 26,535 (0.965): **pytest about 77 s, browser
-tests about 74 s**.
+threads): 26,535. The 7900X scores 51,204 on 12 cores with SMT (24 threads). On an idle host the
+VM's 12 vCPUs each get a physical core of their own, so they score the whole chip minus SMT's gain
+(about 25 %): 51,204 / 1.25 ≈ 40,963. Reference time = measured time × 40,963 / 26,535 (1.54):
+**pytest about 123 s, browser tests about 119 s**. The SMT share is an estimate; a run on a real
+8-core PC replaces it.
 
 A factor belongs to the machine, not to the suite. Calibrate again only when a shared machine
 changes.
