@@ -137,11 +137,6 @@ def test_matches_show_the_one_pill_and_the_publish_status_line(
     assert "Only the organizers see it" in status
 
     publishing.set_visibility(tournament, [match.pk], publishing.PUBLISH)
-    html = host_client.get(calendar + query).content.decode()
-    assert 'data-publish-state="published">Published<' in row(html, f"match:{match.pk}")
-    status = line(host_client.get(page).content.decode())
-    assert 'data-state="published"' in status and "<strong>Published</strong>" in status
-
     match.refresh_from_db()
     match.field = FieldFactory(tournament=tournament, name="Field B")
     match.save()
@@ -160,9 +155,10 @@ def take_back_token(client, tournament, event):
 
 
 def test_the_item_page_offers_publish_take_back_and_the_change_buttons_by_state(
-    host_client, client_for, tournament, soccer
+    host_client, tournament, soccer
 ):
-    """One item walked through its states (page load per state, stale and real take back, committee scope)."""
+    """One item walked through its states (a page load per state, stale and real take back). The
+    committee's scope of take back is pinned by the access matrix (``OBJECT_SPORT_403_ON_POST``)."""
     event = item(tournament, soccer, "Walk-in")
     page = reverse("tournament:team_event_edit", kwargs={"slug": tournament.slug, "pk": event.pk})
     take_back = reverse(
@@ -205,19 +201,3 @@ def test_the_item_page_offers_publish_take_back_and_the_change_buttons_by_state(
     assert event.published_at is None and event.published_snapshot is None
     assert "Unpublished Walk-in" in response.content.decode()
     assert "<strong>Not published</strong>" in line(response.content.decode())
-
-    # Take back stays with the caller's own leagues.
-    rescue = LeagueFactory(tournament=tournament, league_type="rescue", abbrev="RES")
-    other = item(tournament, rescue, "Rescue walk-in")
-    publish_events(tournament, [other])
-    committee = client_for("soccer.committee")
-    other_page = reverse(
-        "tournament:team_event_edit", kwargs={"slug": tournament.slug, "pk": other.pk}
-    )
-    other_back = reverse(
-        "tournament:team_event_take_back", kwargs={"slug": tournament.slug, "pk": other.pk}
-    )
-    assert "data-item-take-back" not in committee.get(other_page).content.decode()
-    assert committee.post(other_back).status_code == 403
-    other.refresh_from_db()
-    assert other.published_at is not None

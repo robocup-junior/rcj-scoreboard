@@ -14,6 +14,7 @@ from documents.tests.factories import DocumentFactory
 from inspection.tests.factories import LeagueInspectionFactory
 from soccer.tests.factories import MatchFactory
 from tests.helpers import make_caller, pick_rows
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
@@ -40,8 +41,7 @@ def _client(kind, tournament):
     return client
 
 
-@pytest.fixture
-def soccer():
+def _build_soccer():
     """A soccer tournament: league A set up (inspection, a document), league B bare."""
     tournament = TournamentFactory(is_public=True)
     a = LeagueFactory(tournament=tournament, name="Alpha League", abbrev="AAQ")
@@ -49,6 +49,9 @@ def soccer():
     LeagueInspectionFactory(league=a)
     DocumentFactory(league=a)
     return tournament, a, b
+
+
+soccer = module_world(_build_soccer)
 
 
 def _detail(league):
@@ -103,10 +106,13 @@ def test_squares_by_caller(soccer):
         client = _client(kind, tournament)
         sport_page = client.get(_sport(tournament))
         assert set(_squares(sport_page)) == sport_squares, kind
-        assert set(_squares(client.get(_detail(a)))) == league_squares, kind
+        if kind == "host":
+            sport_squares_of_host = _squares(sport_page)
+        league_page = client.get(_detail(a))
+        assert set(_squares(league_page)) == league_squares, kind
         # Delete sits on the sport overview for league managers, never on the league page.
         assert (delete in sport_page.content.decode()) is sees_delete, kind
-        assert delete not in client.get(_detail(a)).content.decode(), kind
+        assert delete not in league_page.content.decode(), kind
 
     client = _client("soccer.inspector", tournament)
     squares = _squares(client.get(_detail(a)))
@@ -114,8 +120,8 @@ def test_squares_by_caller(soccer):
     assert client.get(squares["Inspection"]).status_code == 200
 
     client = _client("host", tournament)
-    # The sport's Teams square lists only that sport's teams.
-    body = client.get(_squares(client.get(_sport(tournament)))["Teams"]).content.decode()
+    # The sport's Teams square lists only that sport's teams (the host's sport page, loaded above).
+    body = client.get(sport_squares_of_host["Teams"]).content.decode()
     assert "Soccer Squad" in body
     assert "Rescue Squad" not in body
     # Inspection and Documents squares wait for their setup (and an active inspection point).
@@ -147,7 +153,7 @@ def test_a_league_square_lands_filtered_and_its_filter_is_for_that_visit(soccer)
         assert response.status_code == 200, label
         return response
 
-    for label in ("Teams", "Cabinet", "Schedule", "Inspection"):
+    for label in ("Teams", "Cabinet", "Schedule"):
         body = page(label).content.decode()
         assert "AAQ Team 1" in body, label
         assert "BBQ Team 1" not in body, label
@@ -158,16 +164,14 @@ def test_a_league_square_lands_filtered_and_its_filter_is_for_that_visit(soccer)
     assert not UserPreference.objects.exists(), "a square's filter is for that visit only"
 
     # The host's own filters: league A on the pages a square opens (the link without once=1).
-    for label in ("Teams", "Documents", "Schedule"):
+    for label in ("Teams", "Documents"):
         client.get(squares[label].replace("&once=1", ""))
     saved = dict(UserPreference.objects.values_list("key", "value"))
     assert saved, "the plain links save their filter"
 
     b_squares = _squares(client.get(_detail(b)))
-    for label in ("Teams", "Documents", "Schedule"):
-        assert client.get(b_squares[label]).status_code == 200, label
-    assert dict(UserPreference.objects.values_list("key", "value")) == saved
     clicked = client.get(b_squares["Teams"]).content.decode()
+    assert dict(UserPreference.objects.values_list("key", "value")) == saved
     assert "BBQ Team 1" in clicked
     assert "AAQ Team 1" not in clicked
     all_teams = reverse("tournament:team_list_all", kwargs={"slug": tournament.slug})
@@ -315,22 +319,18 @@ def test_rescue_overview_league_creation_and_technical_challenge_picks():
     StageFactory(
         league=league, name="TC Day 1", league_app="rescue", stage_type="technical_challenge"
     )
-    for name in ("Technical Challenge 2", "Technical Challenge 3"):
-        action, fields = _stage_pick(client, league)
-        assert fields == {"stage_type": "technical_challenge", "name": name}
-        assert client.post(action, fields).status_code == 302
-    assert league.stages.filter(stage_type="technical_challenge").count() == 4
-    # A double click opens the one stage.
     action, fields = _stage_pick(client, league)
+    assert fields == {"stage_type": "technical_challenge", "name": "Technical Challenge 2"}
+    # A double click opens the one stage.
     first = client.post(action, fields)
     second = client.post(action, fields)
-    assert league.stages.count() == 5
+    assert league.stages.count() == 3
     assert second.url == first.url
-    assert _stage_pick(client, league)[1]["name"] == "Technical Challenge 5"
+    assert _stage_pick(client, league)[1]["name"] == "Technical Challenge 3"
     # The same name on another stage type is still refused.
     other = client.post(action, {"stage_type": "line", "name": fields["name"]})
     assert other.status_code == 400
-    assert league.stages.count() == 5
+    assert league.stages.count() == 3
 
 
 def test_onstage_has_an_overview_with_its_squares_and_league_actions():

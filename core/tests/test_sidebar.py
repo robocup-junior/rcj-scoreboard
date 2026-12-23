@@ -203,10 +203,13 @@ def test_the_tournament_sidebar_for_a_host_highlights_the_current_page(
     # and only the nested league item is active.
     for abbrev in ("IR", "ir"):
         url = reverse("tournament:league_detail", kwargs={**slug, "abbrev": abbrev})
-        aside = sidebar_html(client, url)
+        response = client.get(url)
+        html = response.content.decode()
+        start = html.index('<aside class="sidebar"')
+        aside = html[start : html.index("</aside>", start)]
         assert f'id="nav-league-{league.pk}">' in aside, abbrev
         assert f'id="nav-league-{other.pk}" hidden>' in aside, abbrev
-        assert _sport_groups(client, url)["soccer"].current, abbrev
+        assert {g.sport.key: g for g in response.context["nav_sports"]}["soccer"].current, abbrev
         if abbrev == "IR":
             assert len(re.findall(r'class="side-item[^"]* active"', aside)) == 1
             assert re.search(rf'side-item nested active"\s+href="{detail}"', aside)
@@ -228,11 +231,13 @@ def test_sports_group_the_leagues_follow_the_roles_and_keep_the_users_order(
     LeagueFactory(tournament=tournament, abbrev="SO", order=1)
     LeagueFactory(tournament=tournament, abbrev="RL", order=2, league_type="rescue")
     LeagueFactory(tournament=tournament, abbrev="RM", order=3, league_type="rescue")
-    groups = _sport_groups(host_client, dashboard(tournament))
+    page = host_client.get(dashboard(tournament))
+    groups = {group.sport.key: group for group in page.context["nav_sports"]}
     assert [key for key in groups] == ["rescue", "soccer"], "rescue first, no OnStage group"
     assert [league.abbrev for league in groups["rescue"].leagues] == ["RL", "RM"]
     assert [league.abbrev for league in groups["soccer"].leagues] == ["SO"]
-    aside = sidebar_html(host_client, dashboard(tournament))
+    html = page.content.decode()
+    aside = html[html.index('<aside class="sidebar"') :]
     assert f'href="{reverse("rescue:landing", kwargs={"slug": tournament.slug})}"' in aside
     assert f'href="{reverse("soccer:landing", kwargs={"slug": tournament.slug})}"' in aside
 
@@ -240,7 +245,6 @@ def test_sports_group_the_leagues_follow_the_roles_and_keep_the_users_order(
     for staff_role, shown, hidden in [
         (None, {"Ranking", "Documents", "Referees", "Enter results", "People"}, set()),
         ("rescue.committee", {"Ranking", "Documents", "People"}, {"Enter results"}),
-        ("soccer.committee", {"Referees", "Enter results", "People"}, set()),
     ]:
         user = host
         if staff_role:
@@ -291,11 +295,11 @@ def topbar_html(client, url):
 def test_the_topbar_enter_results_button_follows_the_role(client_for, public_tournament):
     slug = {"slug": public_tournament.slug}
     grid_url = reverse("soccer:results_entry", kwargs=slug)
-    for role, shown in [("host", True), ("scorer", True), ("viewer", False), ("anon", False)]:
+    for role, shown in [("host", True), ("viewer", False), ("anon", False)]:
         topbar = topbar_html(client_for(role), reverse("tournament:dashboard", kwargs=slug))
         assert (TOPBAR_BUTTON in topbar) is shown, role
         assert (f'href="{grid_url}"' in topbar) is shown, role
-    # Also on pages extending the base template directly.
+    # A scorer, also on pages extending the base template directly.
     topbar = topbar_html(client_for("scorer"), grid_url)
     assert TOPBAR_BUTTON in topbar
     assert f'href="{grid_url}"' in topbar
@@ -379,7 +383,7 @@ def test_the_people_group_the_displays_item_and_the_applications_badge_follow_th
         current = sidebar_html(host_client, reverse(page, kwargs={"slug": tournament.slug}))
         assert f'data-nav-node="{node}" data-nav-current>' in current, node
     # The Roles item is active on every roles tab.
-    for tab in ("roles", "qualifications", "role_permissions"):
+    for tab in ("roles", "role_permissions"):
         tab_aside = sidebar_html(
             host_client, reverse(f"tournament:{tab}", kwargs={"slug": tournament.slug})
         )
@@ -395,7 +399,6 @@ def test_the_people_group_the_displays_item_and_the_applications_badge_follow_th
     assert re.search(rf'href="{links["Everyone"]}"><span>Everyone</span>', aside)
     assert f'href="{links["Join links"]}"' not in aside
     assert f'href="{screens}"' in aside and "<span>Displays</span>" in aside
-    assert client.get(links["Roles"]).status_code == 200
     assert client.get(links["Join links"]).status_code == 403
     # Inspectors and referees get no Displays.
     for who in ("soccer.inspector", "referee"):

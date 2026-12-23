@@ -302,18 +302,15 @@ def test_marking_registered_sends_the_saved_text_once(
 
 
 def test_only_the_international_side_works_the_cases(tour):
+    """The junior execs and the organizer are pinned by the access matrix (registration.py)."""
     for who, allowed in [
         ("international approver", True),
-        ("junior exec", True),
-        ("organizer", False),
         ("local approver", False),
     ]:
         user = {
             "international approver": lambda: _in_group(
                 tour, UserFactory(), ApprovalGroup.Kind.APPROVERS, Side.INTERNATIONAL
             ),
-            "junior exec": lambda: _in_group(tour, UserFactory(), ApprovalGroup.Kind.JUNIOR_EXECS),
-            "organizer": lambda: make_caller("host", tour),
             "local approver": lambda: _in_group(tour, UserFactory(), ApprovalGroup.Kind.APPROVERS),
         }[who]()
         client = signed_in(user)

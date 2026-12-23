@@ -173,33 +173,14 @@ def test_screens_are_managed_by_committees_of_their_own_leagues_only(
     rescue_wall.configs.set([rescue_hall])
     soccer_tv = Screen.objects.create(tournament=t, name="Soccer TV")
     soccer_tv.configs.set([soccer_hall])
-    wall_tv = Screen.objects.create(tournament=t, name="Wall TV", group=rescue_wall)
+    Screen.objects.create(tournament=t, name="Wall TV", group=rescue_wall)
     committee = client_for("soccer.committee")
-    # A member without a committee role may not manage screens.
-    judge = client_for("rescue.judge")
-    for name, args in (
-        ("screens", []),
-        ("screen_config_create", []),
-        ("screen_config_edit", [soccer_hall.pk]),
-        ("screen_config_delete", [soccer_hall.pk]),
-    ):
-        assert judge.get(url(name, *args)).status_code == 403, name
-    assert judge.post(url("screen_group_create"), {"name": "Sneaky"}).status_code == 403
-    assert not ScreenGroup.objects.exclude(pk=rescue_wall.pk).exists()
-
+    # The gate (judge 403) and the other sport's rows (404) are pinned by the access matrix
+    # (``SCREEN_ROWS``); here is what a committee is shown and may save.
     page = committee.get(url("screens"))
     assert page.status_code == 200
     shown = {row.name for key in ("screens", "groups", "configs") for row in page.context[key]}
     assert shown == {"Soccer hall", "Soccer TV"}
-    for name, pk in (
-        ("screen_config_edit", rescue_hall.pk),
-        ("screen_config_edit", both.pk),
-        ("screen_config_delete", both.pk),
-        ("screen_group_edit", rescue_wall.pk),
-        ("screen_edit", wall_tv.pk),
-        ("screen_delete", wall_tv.pk),
-    ):
-        assert committee.get(url(name, pk)).status_code == 404, name
 
     config_data = {
         "name": "Soccer foyer",

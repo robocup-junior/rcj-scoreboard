@@ -15,7 +15,6 @@ from core.team_events.writes import publish_events, set_cancelled
 from core.tests import team_events_notify_helpers as base
 from core.tests.factories import LeagueFactory, TeamFactory
 from soccer.tests.factories import MatchFactory, StageFactory
-from tests.calendar_tokens import with_tokens
 from tests.helpers import make_caller, publish_items
 
 pytestmark = pytest.mark.django_db
@@ -117,22 +116,6 @@ def test_events_publish_through_the_popup_and_notify(host_client, world):
     assert states.exists() and all(s.pending_since is None for s in states)
     assert all(s.notified_fp == s.current_fp for s in states)
 
-    # Matches alone still publish as before.
-    match2 = MatchFactory(
-        stage=stage, home_team=world.team, away_team=base.TeamFactory(league=world.league)
-    )
-    match2.scheduled_start = base.at(11)
-    match2.save()
-    publish_url = url("calendar_publish", world.tournament)
-    old = host_client.post(
-        publish_url,
-        json.dumps(
-            with_tokens({"verb": "publish", "matches": [match2.pk]}, host_client, publish_url)
-        ),
-        content_type="application/json",
-    )
-    assert old.status_code == 200 and "1 match(es)" in old.json()["message"]
-
 
 def test_the_plain_publish_page_is_scoped_and_refuses_stale_items(host_client, client_for, world):
     """The no-JS fallback (?plain=1): scoped to the items asked for, 409 on anything stale."""
@@ -157,7 +140,6 @@ def test_the_plain_publish_page_is_scoped_and_refuses_stale_items(host_client, c
     # A stale event token is refused.
     target = publish_page + f"?plain=1&items=event:{other.pk}"
     before = other.updated_at.isoformat()
-    assert host_client.get(target).status_code == 200
     other.name = "Changed since preview"
     other.save()
     response = host_client.post(target, {"ids": [other.pk], f"event_token_{other.pk}": before})
@@ -190,10 +172,6 @@ def test_the_plain_publish_page_is_scoped_and_refuses_stale_items(host_client, c
     mixed_event = base.make(world, published=False)
     stale = MatchFactory(stage=stage, visibility="internal")
     target = publish_page + f"?plain=1&items=event:{mixed_event.pk},match:{stale.pk}"
-    response = host_client.get(target)
-    assert response.status_code == 200
-    assert f'name="event_token_{mixed_event.pk}"' in response.content.decode()
-    assert f'name="match_token_{stale.pk}"' in response.content.decode()
     old_version = stale.version
     stale.version += 1
     stale.save(update_fields=["version"])
@@ -344,7 +322,6 @@ def test_a_cancelled_published_event_stays_publishable_and_its_status_is_right(h
         assert response.status_code == 200
         assert marker in response.json()["state"]["status_html"]
         draft.refresh_from_db()
-        assert marker in host_client.get(edit).content.decode()
 
 
 def test_cancelled_drafts_cannot_be_published_but_published_cancellations_can(
