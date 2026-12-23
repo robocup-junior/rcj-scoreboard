@@ -19,31 +19,33 @@ def at(tournament, hour, minute=0):
     )
 
 
-@pytest.mark.parametrize("shared", ["team", "field", "staff"])
-def test_batch_warns_about_its_own_proposals_before_writing(tournament, league, shared):
-    team = TeamFactory(league=league)
-    field = FieldFactory(tournament=tournament)
-    data = {"name": "Interview", "kind": "interview"}
-    if shared == "team":
-        data["audience"] = audience.from_values([f"t:{team.pk}"], tournament)
-    if shared == "staff":
-        data["staff_users"] = [UserFactory()]
-    items = [
-        {
-            "start": at(tournament, 10, minute),
-            "end": at(tournament, 10, minute + 20),
-            "tables": [field] if shared == "field" else [],
-        }
-        for minute in (0, 10)
-    ]
-    marks = probe_items(tournament, data, items)
-    assert all(marks.values())
-    with pytest.raises(TeamEventNeedsConfirmation):
-        save_team_events(tournament, data, items)
-    assert not TeamEvent.objects.exists()
-    assert len(save_team_events(tournament, data, items, confirm=True)) == 2
+def test_batch_warns_about_its_own_proposals_before_writing(tournament, league):
+    for shared in ("team", "field", "staff"):
+        team = TeamFactory(league=league)
+        field = FieldFactory(tournament=tournament)
+        data = {"name": "Interview", "kind": "interview"}
+        if shared == "team":
+            data["audience"] = audience.from_values([f"t:{team.pk}"], tournament)
+        if shared == "staff":
+            data["staff_users"] = [UserFactory()]
+        items = [
+            {
+                "start": at(tournament, 10, minute),
+                "end": at(tournament, 10, minute + 20),
+                "tables": [field] if shared == "field" else [],
+            }
+            for minute in (0, 10)
+        ]
+        marks = probe_items(tournament, data, items)
+        assert all(marks.values()), shared
+        with pytest.raises(TeamEventNeedsConfirmation):
+            save_team_events(tournament, data, items)
+        assert not TeamEvent.objects.exists(), shared
+        assert len(save_team_events(tournament, data, items, confirm=True)) == 2
+        TeamEvent.objects.all().delete()
 
 
+@pytest.mark.sweep
 def test_adjacent_batch_items_do_not_need_confirmation(tournament, league):
     team = TeamFactory(league=league)
     data = {

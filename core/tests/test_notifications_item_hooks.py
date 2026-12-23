@@ -41,7 +41,6 @@ def world(monkeypatch):
     team = TeamFactory(league=LeagueFactory(tournament=tournament))
     team.contacts.create(email="a@example.test", kind="mentor")
     optins.record_optin(tournament, "a@example.test", source="host")
-    made = {}
 
     def provider(_tournament):
         return [
@@ -52,50 +51,38 @@ def world(monkeypatch):
                 start=at(14),
                 fp={"start": at(14).isoformat(), "field": "Room B", "status": "scheduled"},
                 rule_key="slot:1",
-                extra={"kind_label": "Interview"} if made.get("kind") else {},
-                public=made.get("public", True),
-            )
+                extra={"kind_label": "Interview"},
+            ),
+            Item(
+                key="slot:2",
+                scope=("team", team.pk),
+                title="Briefing",
+                start=at(15),
+                fp={"start": at(15).isoformat(), "field": "Room B", "status": "scheduled"},
+                rule_key="slot:2",
+            ),
         ]
 
     monkeypatch.setattr(items_module, "PROVIDERS", [provider])
-    return tournament, team, made
+    return tournament, team
 
 
-def reminders():
-    return OutboundEmail.objects.filter(kind="reminder")
-
-
-def test_an_items_own_reminders_override_the_tournament_rule(world):
-    tournament, _team, _made = world
+def test_item_hooks_set_the_lead_the_label_and_who_gets_the_item(world):
+    tournament, team = world
     ReminderRule.objects.create(
-        tournament=tournament, item_key="slot:1", reminders=[{"before": 15}]
+        tournament=tournament, item_key="slot:2", reminders=[{"before": 15}]
     )  # the item's own reminders: an item rule
     plan_tournament(tournament, at(8))
     plan_tournament(tournament, at(13, 30))
-    assert not reminders()
-    plan_tournament(tournament, at(13, 45))
-    assert reminders().count() == 1
-
-
-def test_without_an_item_lead_the_tournament_lead_applies(world):
-    tournament, _team, _made = world
-    plan_tournament(tournament, at(8))
-    plan_tournament(tournament, at(13, 30))
-    assert reminders().count() == 1
-
-
-def test_a_kind_label_makes_the_reminder_read_by_kind_and_place(world):
-    tournament, _team, made = world
-    made["kind"] = True
-    plan_tournament(tournament, at(8))
-    plan_tournament(tournament, at(13, 30))
-    (reminder,) = reminders()
+    # Without an item lead the tournament lead applies; a kind label reads by kind and place.
+    (reminder,) = OutboundEmail.objects.filter(kind="reminder")
     assert reminder.subject == "Reminder: Interview in 30 minutes, Room B"
     assert reminder.payload["lines"] == ["Interview in 30 minutes, Room B."]
+    plan_tournament(tournament, at(14, 30))  # the item's own 15 minutes win over the 30
+    assert OutboundEmail.objects.filter(kind="reminder").count() == 1
+    plan_tournament(tournament, at(14, 45))
+    assert OutboundEmail.objects.filter(kind="reminder").count() == 2
 
-
-def test_a_follower_only_gets_public_items_and_a_contact_gets_all(world):
-    _tournament, team, _made = world
     private = Item("k", ("team", team.pk), "t", at(14), {}, public=False)
     public = Item("p", ("team", team.pk), "t", at(14), {})
 

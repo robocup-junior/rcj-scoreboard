@@ -19,6 +19,7 @@ from inspection.tests.factories import (
     league_url,
     robot_url,
 )
+from tests.facets import facet
 
 pytestmark = pytest.mark.django_db
 
@@ -51,7 +52,7 @@ def rename_url(team):
 
 
 class TestRename:
-    def test_inspector_renames_and_it_is_logged(self, inspector_client, team):
+    def facet_inspector_renames_and_it_is_logged(self, inspector_client, team):
         resp = inspector_client.post(rename_url(team), {"robot": 1, "name": "  Striker  "})
         assert resp.status_code == 302
         robot = Robot.objects.get(team=team, number=1)
@@ -60,7 +61,7 @@ class TestRename:
         page_html = inspector_client.get(robot_url(team)).content.decode()
         assert "Robot 1 · Striker" in page_html or 'value="Striker"' in page_html
 
-    def test_blank_removes_the_name_and_too_long_is_refused(self, inspector_client, team):
+    def facet_blank_removes_the_name_and_too_long_is_refused(self, inspector_client, team):
         robot = RobotFactory(team=team, number=1, name="Old")
         inspector_client.post(rename_url(team), {"robot": 1, "name": "x" * 101})
         robot.refresh_from_db()
@@ -68,6 +69,19 @@ class TestRename:
         inspector_client.post(rename_url(team), {"robot": 1, "name": ""})
         robot.refresh_from_db()
         assert robot.name == ""
+
+    @pytest.mark.sweep
+    @pytest.mark.django_db
+    def test_scenarios(self, request, team):
+        """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
+        with facet(request, team) as get:  # inspector_renames_and_it_is_logged
+            self.facet_inspector_renames_and_it_is_logged(
+                inspector_client=get("inspector_client"), team=team
+            )
+        with facet(request, team) as get:  # blank_removes_the_name_and_too_long_is_refused
+            self.facet_blank_removes_the_name_and_too_long_is_refused(
+                inspector_client=get("inspector_client"), team=team
+            )
 
 
 def test_rename_and_surplus_posts_run_under_the_tournament_lock(host_client, team):
@@ -81,7 +95,9 @@ class TestSurplusRobots:
     def surplus_url(self, league):
         return league_url("soccer:inspection_surplus_robots", league)
 
-    def test_lists_only_numbers_above_the_profile_and_deletes_with_cascade(self, host_client, team):
+    def facet_lists_only_numbers_above_the_profile_and_deletes_with_cascade(
+        self, host_client, team
+    ):
         keep = RobotFactory(team=team, number=2)
         extra = RobotFactory(team=team, number=3, name="Spare")
         inspection = InspectionFactory(robot=extra)
@@ -97,14 +113,14 @@ class TestSurplusRobots:
             object_pk=str(inspection.pk), action=LogEntry.Action.DELETE
         ).exists()
 
-    def test_needs_league_configure(self, inspector_client, team):
+    def facet_needs_league_configure(self, inspector_client, team):
         assert inspector_client.get(self.surplus_url(team.league)).status_code == 403
 
-    def test_a_non_ascii_digit_is_ignored_not_a_500(self, host_client, profile, team):
+    def facet_a_non_ascii_digit_is_ignored_not_a_500(self, host_client, profile, team):
         resp = host_client.post(self.surplus_url(team.league), {"robot": ["\u00b2"]})
         assert resp.status_code == 302
 
-    def test_lowering_the_profile_redirects_to_the_surplus_page(self, host_client, profile, team):
+    def facet_lowering_the_profile_redirects_to_the_surplus_page(self, host_client, profile, team):
         RobotFactory(team=team, number=2)
         resp = host_client.post(
             reverse("inspection:setup", kwargs={"slug": team.league.tournament.slug}),
@@ -112,12 +128,36 @@ class TestSurplusRobots:
         )
         assert resp.status_code == 302 and resp["Location"] == self.surplus_url(team.league)
 
-    def test_no_surplus_goes_back_to_the_league(self, host_client, profile, team):
+    def facet_no_surplus_goes_back_to_the_league(self, host_client, profile, team):
         resp = host_client.post(
             reverse("inspection:setup", kwargs={"slug": team.league.tournament.slug}),
             {"action": "save_robots", f"robots__{team.league.abbrev}": 3},
         )
         assert resp["Location"] != self.surplus_url(team.league)
+
+    @pytest.mark.django_db
+    def test_scenarios(self, request, team):
+        """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
+        with facet(
+            request, team
+        ) as get:  # lists_only_numbers_above_the_profile_and_deletes_with_cascade
+            self.facet_lists_only_numbers_above_the_profile_and_deletes_with_cascade(
+                host_client=get("host_client"), team=team
+            )
+        with facet(request, team) as get:  # needs_league_configure
+            self.facet_needs_league_configure(inspector_client=get("inspector_client"), team=team)
+        with facet(request, team) as get:  # a_non_ascii_digit_is_ignored_not_a_500
+            self.facet_a_non_ascii_digit_is_ignored_not_a_500(
+                host_client=get("host_client"), profile=get("profile"), team=team
+            )
+        with facet(request, team) as get:  # lowering_the_profile_redirects_to_the_surplus_page
+            self.facet_lowering_the_profile_redirects_to_the_surplus_page(
+                host_client=get("host_client"), profile=get("profile"), team=team
+            )
+        with facet(request, team) as get:  # no_surplus_goes_back_to_the_league
+            self.facet_no_surplus_goes_back_to_the_league(
+                host_client=get("host_client"), profile=get("profile"), team=team
+            )
 
 
 class TestPastDays:
@@ -149,6 +189,7 @@ class TestPastDays:
         inspection.refresh_from_db()
         assert inspection.result == "pass"
 
+    @pytest.mark.sweep
     def test_future_and_outside_the_event_are_refused(self, host_client, team, event_days):
         RobotFactory(team=team, number=1)
         for day in (event_days + dt.timedelta(days=1), event_days - dt.timedelta(days=30)):

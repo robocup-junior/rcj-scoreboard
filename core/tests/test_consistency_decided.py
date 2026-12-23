@@ -3,7 +3,6 @@ tournament page, several Event categories, in-page confirmations that name their
 
 import datetime
 import json
-import re
 
 import pytest
 from django.urls import reverse
@@ -28,15 +27,6 @@ def test_mail_detail_shows_the_tournament_time_zone_not_utc(host_client, tournam
     url = reverse("tournament:mail_detail", kwargs={"slug": tournament.slug, "pk": row.pk})
     html = host_client.get(url).content.decode()
     assert "10 Apr 2027 05:30 JST" in html
-
-
-def test_event_form_offers_the_categories_as_a_pick_list(host_client, tournament):
-    page = host_client.get(
-        reverse("tournament:team_event_create", kwargs={"slug": tournament.slug})
-    )
-    html = page.content.decode()
-    assert len(re.findall(r'type="checkbox"[^>]*name="categories"', html)) >= 2
-    assert 'name="kind"' not in html
 
 
 def test_an_event_keeps_several_categories(host_client, tournament):

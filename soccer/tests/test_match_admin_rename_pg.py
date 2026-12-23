@@ -19,6 +19,7 @@ from tests.helpers import race_writes
 pytestmark = [
     pytest.mark.django_db(transaction=True),
     pytest.mark.skipif(connection.vendor != "postgresql", reason="needs PG row locks"),
+    pytest.mark.sweep,
 ]
 
 

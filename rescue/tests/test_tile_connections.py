@@ -46,6 +46,7 @@ WEST_BRANCH_BELOW = marker(110, 170, 0)
 # --- edge points --------------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     "shapes, edges",
     [
@@ -86,6 +87,7 @@ def test_the_edge_points_are_where_a_line_meets_the_tiles_border(shapes, edges):
 # --- what joins ---------------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     "shapes, joined",
     [
@@ -120,6 +122,7 @@ def test_the_edge_points_of_one_track_and_of_a_gap_are_joined(shapes, joined):
     assert got == joined
 
 
+@pytest.mark.sweep
 def test_a_plus_joins_all_four_points_in_six_pairs():
     assert len(connections.design_connections(design(*PLUS))) == 6
 
@@ -158,6 +161,7 @@ def test_gaps_pair_the_ends_that_face_each_other_not_the_nearest_ones():
     assert len(connections.check_design(sideways)) == 2
 
 
+@pytest.mark.sweep
 def test_a_loop_with_a_gap_in_it_is_not_a_loose_end():
     loop = design(
         line((0, 150), (100, 150)),
@@ -170,6 +174,7 @@ def test_a_loop_with_a_gap_in_it_is_not_a_loose_end():
     assert connections.design_edges(loop) == pts(("east", 150), ("west", 150))
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     "shapes, paths",
     [
@@ -207,6 +212,7 @@ def test_an_intersection_goes_straight_unless_a_marker_turns_or_turns_it_round(s
     assert connections.design_paths(design(*shapes)) == paths
 
 
+@pytest.mark.sweep
 def test_the_routes_name_the_edge_point_a_robot_leaves_by():
     routes = connections.design_routes(design(*PLUS, WEST_BRANCH_ABOVE))
     leaving = {(r["enter"]["side"], r["exit"]["side"]) for r in routes}
@@ -219,6 +225,7 @@ def test_a_marker_that_is_not_beside_a_branch_is_ignored():
     assert connections.design_paths(design(*PLUS, stray)) == connections.design_paths(design(*PLUS))
 
 
+@pytest.mark.sweep
 def test_joins_are_read_as_words():
     assert connections.describe(design(ACROSS)) == "Connects left and right"
     assert connections.describe(design(*TEE)) == "Connects left, right and bottom"
@@ -232,6 +239,7 @@ def test_joins_are_read_as_words():
 CORNER = design(line((0, 100), (100, 100), (100, 0), kind="polyline"))  # west 100, north 100
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     "rotation, mirror, expected",
     [
@@ -247,6 +255,7 @@ def test_points_turn_clockwise_after_mirroring_left_to_right(rotation, mirror, e
     assert connections.turned(CORNER, rotation, mirror) == expected
 
 
+@pytest.mark.sweep
 def test_four_quarter_turns_are_the_identity_and_two_mirrors_too():
     edges = connections.design_edges(CORNER)
     once = [connections.turn_point(p, 90) for p in edges]
@@ -276,6 +285,7 @@ def test_a_tile_only_turns_in_quarter_turns():
 # --- neighbours ---------------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_neighbours_meet_when_their_points_on_the_touching_sides_coincide():
     straight = design(ACROSS)
     assert connections.neighbours_match(straight, 0, False, straight, 0, False, "east")
@@ -285,6 +295,7 @@ def test_neighbours_meet_when_their_points_on_the_touching_sides_coincide():
     assert connections.neighbours_match(straight, 90, False, straight, 90, False, "south")
 
 
+@pytest.mark.sweep
 def test_points_within_a_millimetre_coincide_and_a_millimetre_and_a_half_does_not():
     a = design(line((0, 150), (300, 150)))
     near = design(line((0, 150.9), (300, 150)))
@@ -293,6 +304,7 @@ def test_points_within_a_millimetre_coincide_and_a_millimetre_and_a_half_does_no
     assert not connections.neighbours_match(a, 0, False, off, 0, False, "east")
 
 
+@pytest.mark.sweep
 def test_two_sides_without_points_match_and_one_with_and_one_without_do_not():
     across = design(ACROSS)  # no point on its north or south side
     assert connections.neighbours_match(CORNER, 0, False, across, 0, False, "south")  # none, none
@@ -310,11 +322,13 @@ def test_a_mirrored_neighbour_meets_the_points_it_has_after_the_mirror():
 # --- the rules for a design ---------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_a_normal_tile_whose_line_stops_inside_the_tile_is_reported_with_where():
     (problem,) = connections.check_design(design(line((0, 150), (130, 150))))
     assert "130 mm from the left and 150 mm from the top" in problem
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     "shapes",
     [
@@ -331,6 +345,7 @@ def test_a_normal_tile_with_no_loose_ends_has_no_problems(shapes):
     assert connections.check_design(design(*shapes)) == []
 
 
+@pytest.mark.sweep
 def test_a_start_or_end_tile_has_exactly_one_connection():
     one = (line((150, 150), (300, 150)), START_BOX)
     assert connections.check_design(design(*one, role="start")) == []
@@ -348,6 +363,7 @@ def test_a_bad_role_is_one_problem():
     ]
 
 
+@pytest.mark.sweep
 def test_a_design_row_is_read_like_its_dict():
     row = SimpleNamespace(kind="drawing", role="normal", shapes=[ACROSS], paths={})
     assert connections.design_edges(row) == connections.design_edges(design(ACROSS))

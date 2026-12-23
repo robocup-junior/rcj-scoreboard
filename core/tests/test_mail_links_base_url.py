@@ -62,6 +62,7 @@ def test_a_notifier_mail_links_to_the_address_the_instance_is_served_on(test_ins
     assert delivery.click_map and all(v.startswith(f"{BASE}/") for v in delivery.click_map.values())
 
 
+@pytest.mark.sweep
 def test_public_base_url_wins_and_nothing_is_remembered(test_instance, settings):
     settings.PUBLIC_BASE_URL = "https://scores.example.org"
     serve_a_page()
@@ -81,6 +82,7 @@ def test_in_production_mail_without_public_base_url_still_waits(
     assert delivery.status == "queued"
 
 
+@pytest.mark.sweep
 def test_a_sign_in_link_in_test_mode_uses_the_same_address(test_instance):
     user = UserFactory(email="vol@example.test")
     Client(HTTP_HOST=HOST).post("/accounts/login/", {"email": user.email})

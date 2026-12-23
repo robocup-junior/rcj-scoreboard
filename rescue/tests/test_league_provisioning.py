@@ -28,6 +28,7 @@ def _rescue_league(**overrides):
     )
 
 
+@pytest.mark.sweep
 def test_provisions_only_the_main_stage_once():
     league = _rescue_league()
     provision_rescue_league(league, Subleague.LINE)
@@ -38,6 +39,7 @@ def test_provisions_only_the_main_stage_once():
     ]
 
 
+@pytest.mark.sweep
 def test_saves_no_ranking_config():
     """The rules defaults apply until a host saves settings, so the league's "Ranking settings"
     to-do item stays open."""

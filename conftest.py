@@ -6,12 +6,11 @@ import re
 import pytest
 
 # Fails tests whose bulk writes to audited models go unlogged; see the module docstring.
-# impact_plugin adds --impact / --impact-record (run only the affected tests, tests/impact.py).
 pytest_plugins = [
     "tests.audit_guard",
     "inspection.tests.fixtures",
     "interviews.tests.fixtures",
-    "tests.impact_plugin",
+    "tests.world",
 ]
 
 
@@ -22,10 +21,18 @@ def pytest_configure():
     settings.PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 
 
-# The exhaustive route sweeps, the link crawls, the glossary scan and the migration tests are slow, and check
-# routing, permissions, navigation and data migrations rather than features. `addopts`
-# deselects them (`-m "not sweep"`); the nightly `sweeps` workflow (`-m sweep`) runs them.
-# The two route sweeps are split over several files, so files are matched by prefix
+# The sweep tier is what the nightly `sweeps` workflow (`-m sweep`) runs; `addopts` deselects it
+# from the default run (`-m "not sweep"`). It holds three kinds of test:
+#   * the exhaustive route sweeps, the link crawls, the glossary scan and the migration tests: slow,
+#     and they check routing, permissions, navigation and data migrations rather than features
+#     (marked below by file name);
+#   * tests whose app lines the default run already covers, moved here to keep the default run
+#     short (#798). Each such module, test or parametrized case says so in code: `pytestmark =
+#     pytest.mark.sweep`, `@pytest.mark.sweep`, or `pytest.param(..., marks=pytest.mark.sweep)`.
+#     Nothing is deleted: every rule still runs every night on main;
+#   * exhaustive-by-input variants of a rule the default run checks once.
+# A new test goes in the default run; mark it `sweep` only when its lines are covered there
+# already. The two route sweeps are split over several files, so files are matched by prefix
 # (test_access_matrix*.py, test_archive_lock*.py).
 _SWEEP_PREFIXES = (
     "test_archive_lock",
@@ -35,7 +42,7 @@ _SWEEP_PREFIXES = (
     "test_choosers_are_picklists",
     "test_glossary_words",  # scans every source and renders ~25 pages; wording, not behaviour
 )
-_MIGRATION_FILE = re.compile(r"^test_migration_\d+_.*\.py$|_migration\.py$")
+_MIGRATION_FILE = re.compile(r"^test_migration_(?!audit).*\.py$|_migration\.py$")
 
 
 @pytest.hookimpl(tryfirst=True)  # mark before `-m` deselects
@@ -43,9 +50,6 @@ def pytest_collection_modifyitems(items):
     for item in items:
         name = item.path.name
         cls = item.cls.__name__ if item.cls else ""
-        # Cheap per-push smoke of the matrix: every new route must be classified.
-        if item.originalname == "test_every_route_is_classified":
-            continue
         if (
             name.startswith(_SWEEP_PREFIXES)
             or _MIGRATION_FILE.search(name)
@@ -55,12 +59,12 @@ def pytest_collection_modifyitems(items):
 
 
 @pytest.fixture(autouse=True)
-def _forget_served_address():
-    """Test-mode requests remember the served address in the cache, which outlives a test."""
+def _empty_cache():
+    """The cache outlives a test, and tests sharing a module world share primary keys."""
     yield
-    from core import site_address
+    from tests.facets import forget_cached_state
 
-    site_address.forget()
+    forget_cached_state()
 
 
 @pytest.fixture(autouse=True)
@@ -86,33 +90,13 @@ def _scoring_graph_library(request):
         request.getfixturevalue("transactional_db")
     else:
         return
-    from documents.graphs import bundled
-    from documents.models import ScoringGraph
+    from tests.world import seed_scoring_graph_library
 
-    # The shipped graphs, and one per sport for a league that has no catalog league (the factories').
-    sports = [
-        {
-            "name": f"{sport.title()} ranking",
-            "league_kind": sport,
-            "year": 2026,
-            "notes": "",
-            "definition": bundled.default_definition(sport),
-        }
-        for sport in ("soccer", "rescue")
-    ]
-    # (``documents.0002`` loads the bundled graphs into a database it creates; a flush removes them.)
-    have = set(ScoringGraph.objects.filter(tournament__isnull=True).values_list("name", flat=True))
-    ScoringGraph.objects.bulk_create(
-        ScoringGraph(
-            name=e["name"],
-            league_kind=e["league_kind"],
-            year=e["year"],
-            notes=e["notes"],
-            definition=e["definition"],
-        )
-        for e in [*bundled.LIBRARY, *sports]
-        if e["name"] not in have
-    )
+    # In the module's open transaction the library is already there, and a test's deletion of it
+    # is rolled back with the test.
+    if "_module_atomic" in names and request.getfixturevalue("_module_atomic"):
+        return
+    seed_scoring_graph_library()
 
 
 @pytest.fixture
@@ -146,7 +130,9 @@ def archive_deletes_data(db):
 
 
 @pytest.fixture
-def tournament(db):
+def tournament(_shared_copy):
+    if _shared_copy is not None:
+        return _shared_copy["tournament"]
     from core.tests.factories import TournamentFactory
 
     return TournamentFactory(is_public=False)
@@ -179,36 +165,46 @@ def public_tournament(tournament):
 
 
 @pytest.fixture
-def league(tournament):
+def league(tournament, _shared_copy):
+    if _shared_copy is not None and "league" in _shared_copy:
+        return _shared_copy["league"]
     from core.tests.factories import LeagueFactory
 
     return LeagueFactory(tournament=tournament, abbrev="IR", name="Infrared")
 
 
 @pytest.fixture
-def stage(league):
+def stage(league, _shared_copy):
+    if _shared_copy is not None and "stage" in _shared_copy:
+        return _shared_copy["stage"]
     from core.tests.factories import StageFactory
 
     return StageFactory(league=league, name="Round 1", stage_type="round_robin")
 
 
 @pytest.fixture
-def host(tournament):
+def host(tournament, _shared_copy):
+    if _shared_copy is not None and "host" in _shared_copy:
+        return _shared_copy["host"]
     from tests.helpers import make_caller
 
     return make_caller("host", tournament)
 
 
 @pytest.fixture
-def scorer(tournament):
+def scorer(tournament, _shared_copy):
     """The results desk: sport-wide Rescue judge + Soccer committee."""
+    if _shared_copy is not None and "scorer" in _shared_copy:
+        return _shared_copy["scorer"]
     from tests.helpers import make_caller
 
     return make_caller("scorer", tournament)
 
 
 @pytest.fixture
-def region_admin(tournament):
+def region_admin(tournament, _shared_copy):
+    if _shared_copy is not None and "region_admin" in _shared_copy:
+        return _shared_copy["region_admin"]
     from tests.helpers import make_caller
 
     return make_caller("region_admin", tournament)

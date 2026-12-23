@@ -11,7 +11,7 @@ from core.team_events.writes import publish_events, save_team_event, set_cancell
 from core.tests.factories import TeamFactory
 from tests.helpers import publish_items
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def at(tournament, hour, minute=0):

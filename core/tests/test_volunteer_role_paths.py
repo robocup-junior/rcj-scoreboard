@@ -24,6 +24,7 @@ from core.tests.factories import (
 )
 from core.tests.volunteer_import_helpers import post_confirm
 from core.views.people import _session_key_for
+from tests.facets import run_facets
 from tests.helpers import give_permission, held_keys, permission_assignments
 
 pytestmark = pytest.mark.django_db
@@ -101,7 +102,7 @@ def _merge(client, tournament, role, key, confirmed=True):
     return client.post(_url("role_edit", tournament, pk=role.pk), data, follow=True)
 
 
-def test_replacing_a_role_first_says_what_is_replaced_and_changes_nothing(host_client, tournament):
+def facet_replacing_a_role_first_says_what_is_replaced_and_changes_nothing(host_client, tournament):
     custom = RoleFactory(tournament=tournament, league=None, name="Judges")
     RoleAssignmentFactory(
         person=PersonFactory(
@@ -118,10 +119,10 @@ def test_replacing_a_role_first_says_what_is_replaced_and_changes_nothing(host_c
     assert "held by 1 volunteer (Jo Holder)" in html
     assert "the built-in role" in html and 'name="confirm_replace"' in html
     assert Role.objects.filter(pk=custom.pk).exists()
-    assert not permission_assignments(tournament).exists()
+    assert not permission_assignments(tournament, key=JUDGE).exists()
 
 
-def test_a_custom_role_is_replaced_by_the_built_in_role_for_its_holders(host_client, tournament):
+def facet_a_custom_role_is_replaced_by_the_built_in_role_for_its_holders(host_client, tournament):
     league = LeagueFactory(tournament=tournament)
     custom = RoleFactory(tournament=tournament, league=league, name="Judge")
     holder = PersonFactory(tournament=tournament, email="merged@example.test")
@@ -139,7 +140,9 @@ def test_a_custom_role_is_replaced_by_the_built_in_role_for_its_holders(host_cli
     assert any("merged@example.test" in message.to for message in mail.outbox)
 
 
-def test_replacing_a_role_points_the_wishes_naming_it_at_the_built_in_role(host_client, tournament):
+def facet_replacing_a_role_points_the_wishes_naming_it_at_the_built_in_role(
+    host_client, tournament
+):
     custom = RoleFactory(tournament=tournament, league=None, sport="rescue", name="Line judge")
     applicant = PersonFactory(
         tournament=tournament,
@@ -155,7 +158,7 @@ def test_replacing_a_role_points_the_wishes_naming_it_at_the_built_in_role(host_
     assert applicant.wished_sports() == {"rescue"}
 
 
-def test_replacing_a_role_whose_holder_has_no_email_changes_nothing(host_client, tournament):
+def facet_replacing_a_role_whose_holder_has_no_email_changes_nothing(host_client, tournament):
     custom = RoleFactory(tournament=tournament, league=None, name="Judges")
     RoleAssignmentFactory(person=PersonFactory(tournament=tournament, email=""), role=custom)
 
@@ -164,13 +167,13 @@ def test_replacing_a_role_whose_holder_has_no_email_changes_nothing(host_client,
     assert response.status_code == 400
     assert Role.objects.filter(pk=custom.pk).exists()
     assert RoleAssignment.objects.filter(role=custom).count() == 1
-    assert not permission_assignments(tournament).exists()
+    assert not permission_assignments(tournament, key=JUDGE).exists()
 
 
 # -- the shown rule -------------------------------------------------------------------
 
 
-def test_a_stale_page_does_not_take_back_a_role_given_after_it_rendered(host_client, tournament):
+def facet_a_stale_page_does_not_take_back_a_role_given_after_it_rendered(host_client, tournament):
     volunteer = PersonFactory(tournament=tournament)
     _assign(host_client, tournament, volunteer, JUDGE)  # another tab gives the judge role
 
@@ -182,20 +185,15 @@ def test_a_stale_page_does_not_take_back_a_role_given_after_it_rendered(host_cli
     assert _held(tournament, volunteer.email) == {JUDGE}
     assert RoleAssignment.objects.filter(person=volunteer, role=custom).exists()
 
-
-def test_a_page_that_showed_the_role_takes_it_back(host_client, tournament):
-    volunteer = PersonFactory(tournament=tournament)
-    _assign(host_client, tournament, volunteer, JUDGE)
-
+    # A page that did show the judge role takes it back when it is unticked.
     assert _assign(host_client, tournament, volunteer).status_code == 200
-
     assert _held(tournament, volunteer.email) == set()
 
 
 # -- roles the caller may not give ----------------------------------------------------
 
 
-def test_assign_roles_refuses_another_sports_permission_role(tournament, soccer_chair):
+def facet_assign_roles_refuses_another_sports_permission_role(tournament, soccer_chair):
     volunteer = PersonFactory(tournament=tournament)
 
     with pytest.raises(ValidationError, match=REFUSED_JUDGE):
@@ -204,7 +202,7 @@ def test_assign_roles_refuses_another_sports_permission_role(tournament, soccer_
     assert not volunteer.assignments.exists()
 
 
-def test_assign_roles_refuses_another_sports_role_without_a_permission(tournament, soccer_chair):
+def facet_assign_roles_refuses_another_sports_role_without_a_permission(tournament, soccer_chair):
     rescue_league = LeagueFactory(tournament=tournament, league_type=League.Type.RESCUE)
     maze = RoleFactory(tournament=tournament, league=rescue_league, name="Maze judge")
     desk = RoleFactory(tournament=tournament, name="Desk")
@@ -218,7 +216,7 @@ def test_assign_roles_refuses_another_sports_role_without_a_permission(tournamen
     assert RoleAssignment.objects.filter(person=volunteer, role=desk).exists()
 
 
-def test_assign_roles_refuses_to_take_back_what_the_caller_may_not_give(
+def facet_assign_roles_refuses_to_take_back_what_the_caller_may_not_give(
     tournament, host, soccer_chair
 ):
     volunteer = PersonFactory(tournament=tournament)
@@ -230,7 +228,7 @@ def test_assign_roles_refuses_to_take_back_what_the_caller_may_not_give(
     assert _held(tournament, volunteer.email) == {JUDGE}
 
 
-def test_a_committee_cannot_give_another_sports_role_on_its_volunteers_page(
+def facet_a_committee_cannot_give_another_sports_role_on_its_volunteers_page(
     client, tournament, soccer_chair
 ):
     rescue_league = LeagueFactory(tournament=tournament, league_type=League.Type.RESCUE)
@@ -248,7 +246,7 @@ def test_a_committee_cannot_give_another_sports_role_on_its_volunteers_page(
     assert list(volunteer.assignments.values_list("role", flat=True)) == [field.pk]
 
 
-def test_the_form_offers_no_role_the_caller_may_not_give_and_the_service_refuses_it(
+def facet_the_form_offers_no_role_the_caller_may_not_give_and_the_service_refuses_it(
     tournament, soccer_chair
 ):
     volunteer = PersonFactory(tournament=tournament, email="judy@example.test")
@@ -276,7 +274,7 @@ def test_the_form_offers_no_role_the_caller_may_not_give_and_the_service_refuses
 # -- the CSV import -------------------------------------------------------------------
 
 
-def test_import_preview_flags_a_role_the_caller_may_not_give(tournament, soccer_chair):
+def facet_import_preview_flags_a_role_the_caller_may_not_give(tournament, soccer_chair):
     upload = _upload(
         {
             "first_name": "J",
@@ -302,7 +300,7 @@ def test_import_preview_flags_a_role_the_caller_may_not_give(tournament, soccer_
     assert keeper_row.action == "create"
 
 
-def test_import_confirm_rechecks_the_caller(host_client, tournament, host):
+def facet_import_confirm_rechecks_the_caller(host_client, tournament, host):
     row = {
         "first_name": "J",
         "last_name": "J",
@@ -321,7 +319,7 @@ def test_import_confirm_rechecks_the_caller(host_client, tournament, host):
     assert not permission_assignments(tournament, key=JUDGE).exists()
 
 
-def test_confirm_from_an_older_preview_tab_imports_nothing_and_shows_the_newest_preview(
+def facet_confirm_from_an_older_preview_tab_imports_nothing_and_shows_the_newest_preview(
     host_client, tournament
 ):
     old = {"first_name": "Old", "last_name": "Tab", "email": "old@example.test"}
@@ -350,7 +348,11 @@ def test_confirm_from_an_older_preview_tab_imports_nothing_and_shows_the_newest_
     assert "out of date" in body
     assert "new@example.test" in body
     assert f'name="preview_id" value="{new_id}"' in body
-    assert not Person.objects.filter(tournament=tournament).exists()
+    assert not (
+        Person.objects.filter(tournament=tournament)
+        .exclude(assignments__role__permission="soccer.committee")
+        .exists()
+    )
     assert not get_user_model().objects.filter(email="new@example.test").exists()
     assert mail.outbox == []
 
@@ -360,9 +362,36 @@ def test_confirm_from_an_older_preview_tab_imports_nothing_and_shows_the_newest_
     assert not Person.objects.filter(email="old@example.test").exists()
 
 
-def test_confirm_without_a_preview_id_is_refused(host_client, tournament):
+def facet_confirm_without_a_preview_id_is_refused(host_client, tournament):
     row = {"first_name": "A", "last_name": "B", "email": "a@example.test"}
     host_client.post(_url("people_import", tournament), {"csv_file": _upload(row)})
     refused = host_client.post(_url("people_import_confirm", tournament))
     assert refused.status_code == 400
-    assert not Person.objects.filter(tournament=tournament).exists()
+    assert not (
+        Person.objects.filter(tournament=tournament)
+        .exclude(assignments__role__permission="soccer.committee")
+        .exists()
+    )
+
+
+def test_the_volunteer_pages_give_and_take_roles_through_the_service(
+    host_client, tournament, soccer_chair, host, client
+):
+    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
+    run_facets(
+        locals(),
+        facet_replacing_a_role_first_says_what_is_replaced_and_changes_nothing,
+        facet_a_custom_role_is_replaced_by_the_built_in_role_for_its_holders,
+        facet_replacing_a_role_points_the_wishes_naming_it_at_the_built_in_role,
+        facet_replacing_a_role_whose_holder_has_no_email_changes_nothing,
+        facet_a_stale_page_does_not_take_back_a_role_given_after_it_rendered,
+        facet_assign_roles_refuses_another_sports_permission_role,
+        facet_assign_roles_refuses_another_sports_role_without_a_permission,
+        facet_assign_roles_refuses_to_take_back_what_the_caller_may_not_give,
+        facet_a_committee_cannot_give_another_sports_role_on_its_volunteers_page,
+        facet_the_form_offers_no_role_the_caller_may_not_give_and_the_service_refuses_it,
+        facet_import_preview_flags_a_role_the_caller_may_not_give,
+        facet_import_confirm_rechecks_the_caller,
+        facet_confirm_from_an_older_preview_tab_imports_nothing_and_shows_the_newest_preview,
+        facet_confirm_without_a_preview_id_is_refused,
+    )

@@ -31,6 +31,7 @@ SAMPLE = """# What changed
 """
 
 
+@pytest.mark.sweep
 def test_parse_changelog_groups_and_orders_releases():
     releases = parse_changelog(SAMPLE)
     assert [release.date for release in releases] == [
@@ -44,6 +45,7 @@ def test_parse_changelog_groups_and_orders_releases():
     assert "Public schedules rotate on venue TVs." in entry
 
 
+@pytest.mark.sweep
 def test_parse_changelog_escapes_raw_html():
     releases = parse_changelog("## 2026-12-15\n\n### Added\n- <script>alert(1)</script>\n")
     html = releases[0].sections[0].entries[0].html
@@ -81,6 +83,7 @@ def test_parse_changelog_rejects_malformed_files(text):
         parse_changelog(text)
 
 
+@pytest.mark.sweep
 def test_shipped_changelog_parses():
     assert get_releases()
 
@@ -92,6 +95,7 @@ def releases(tmp_path, monkeypatch):
     monkeypatch.setattr(loader, "CHANGELOG_PATH", path)
 
 
+@pytest.mark.sweep
 def test_whats_new_lists_both_releases(client, releases):
     client.force_login(UserFactory())
     response = client.get(reverse("core:whats_new"))
@@ -103,6 +107,7 @@ def test_whats_new_lists_both_releases(client, releases):
     assert "Renaming a code renames its matches too." in html
 
 
+@pytest.mark.sweep
 def test_home_shows_the_latest_release_to_signed_in_users(client, releases):
     client.force_login(UserFactory())
     html = client.get(reverse("core:home")).content.decode()
@@ -112,6 +117,7 @@ def test_home_shows_the_latest_release_to_signed_in_users(client, releases):
     assert f'href="{reverse("core:whats_new")}"' in html
 
 
+@pytest.mark.sweep
 def test_home_hides_the_release_card_from_visitors(client, releases):
     html = client.get(reverse("core:home")).content.decode()
     assert "changelog-card" not in html
@@ -134,6 +140,7 @@ def test_unavailable_changelog_hides_notes_without_error(client, tmp_path, monke
     assert "changelog-release" not in whats_new.content.decode()
 
 
+@pytest.mark.sweep
 def test_unavailable_changelog_logs_once(client, tmp_path, monkeypatch, caplog):
     path = tmp_path / "CHANGELOG.md"
     path.write_text("## not-a-date\n")

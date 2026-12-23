@@ -32,17 +32,20 @@ def drain(user):
     return list(get_messages(request))
 
 
+@pytest.mark.sweep
 def test_bogus_level_rejected_by_db():
     with pytest.raises(IntegrityError):
         toast(UserFactory(), "x", level="bogus")
 
 
+@pytest.mark.sweep
 def test_anonymous_request_is_noop():
     request = RequestFactory().get("/")
     request.user = AnonymousUser()
     assert pending_toasts(request) == {}
 
 
+@pytest.mark.sweep
 def test_drain_renders_undelivered_once_in_order():
     user = UserFactory()
     toast(user, "old", delivered_at=timezone.now())
@@ -88,6 +91,7 @@ def test_unknown_level_renders_as_info_and_logs(caplog):
     assert any("bogus" in record.getMessage() for record in caplog.records)
 
 
+@pytest.mark.sweep
 def test_concurrent_claims_never_double_deliver():
     user = UserFactory()
     one = toast(user, "one", level="warning")

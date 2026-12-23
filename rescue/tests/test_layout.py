@@ -32,6 +32,7 @@ def test_the_starter_of_a_bundled_graph_is_valid_and_reads_back_unchanged(entry)
     assert model.read(json.loads(json.dumps(layout))) == layout
 
 
+@pytest.mark.sweep
 def test_a_ticks_input_is_entered_on_the_map_whatever_the_rules_call_it_and_names_no_type():
     b = GraphBuilder("line", "New")
     b.add("in_tunnel", "ticks", "Tunnel")
@@ -40,6 +41,7 @@ def test_a_ticks_input_is_entered_on_the_map_whatever_the_rules_call_it_and_name
     assert "element_types" not in layout
 
 
+@pytest.mark.sweep
 def test_a_layout_names_no_element_type_and_an_older_one_loses_them_on_read():
     layout = starter(maze())
     assert "element_types" not in layout
@@ -48,6 +50,7 @@ def test_a_layout_names_no_element_type_and_an_older_one_loses_them_on_read():
     assert "element_types" not in model.read(older)
 
 
+@pytest.mark.sweep
 def test_the_inputs_whose_copies_each_count_are_marked_weighted():
     line = next(e for e in ENTRIES if e["name"] == "Rescue Line 2026")["definition"]
     inputs = starter(line)["inputs"]
@@ -59,6 +62,7 @@ def test_the_inputs_whose_copies_each_count_are_marked_weighted():
     assert not any(v.get("weights") for v in starter(maze())["inputs"].values())
 
 
+@pytest.mark.sweep
 def test_the_graph_of_the_one_maze_set_is_what_the_layout_was_made_from():
     assert model.graph_hash(maze()) == starter(maze())["graph_hash"]
 
@@ -150,6 +154,7 @@ def test_only_the_score_affecting_part_of_a_stored_layout_makes_a_new_rule_versi
     assert rule_set.current_version() not in (first, stored)
 
 
+@pytest.mark.sweep
 def test_the_hash_of_a_layout_less_rule_set_is_its_graphs():
     from rescue.rules.models import content_hash, version_hash
 

@@ -1,6 +1,7 @@
 """Helpers shared between tests, moved out of ``test_team_events_notify``."""
 
 import datetime as dt
+from types import SimpleNamespace
 
 import pytest
 from django.utils import timezone
@@ -20,8 +21,7 @@ def at(hour, minute=0):
     return dt.datetime(2030, 3, 14, hour, minute, tzinfo=UTC)
 
 
-@pytest.fixture
-def world():
+def build_world():
     tournament = TournamentFactory(
         timezone="UTC", start_date=dt.date(2030, 3, 14), end_date=dt.date(2030, 3, 16)
     )
@@ -41,12 +41,12 @@ def world():
     team.contacts.create(email="a@example.test", kind="mentor")
     optins.record_optin(tournament, "a@example.test", source="host")
 
-    class W:
-        pass
+    return SimpleNamespace(tournament=tournament, league=league, team=team)
 
-    w = W()
-    w.tournament, w.league, w.team = tournament, league, team
-    return w
+
+@pytest.fixture
+def world():
+    return build_world()
 
 
 def make(w, *, published=True, public=False, lead=None, hour=14, **fields):

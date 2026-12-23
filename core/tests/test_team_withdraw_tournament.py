@@ -72,7 +72,9 @@ def world(tournament, league, stage):
     }
 
 
-def test_the_team_page_has_a_withdraw_button_not_a_checkbox(host_client, world):
+def test_the_withdrawal_page_lists_what_changes_and_withdraws_from_every_stage(
+    host_client, world, stage, league
+):
     team = world["team"]
     body = host_client.get(_url("team_edit", team)).content.decode()
     assert (
@@ -81,9 +83,7 @@ def test_the_team_page_has_a_withdraw_button_not_a_checkbox(host_client, world):
     )
     assert 'type="checkbox" name="withdraw' not in body
 
-
-def test_the_confirmation_lists_what_changes_and_changes_nothing(host_client, world):
-    team = world["team"]
+    # The confirmation lists what changes and changes nothing.
     response = host_client.get(_url("team_withdraw", team))
     assert response.status_code == 200
     page = response.content.decode()
@@ -96,20 +96,30 @@ def test_the_confirmation_lists_what_changes_and_changes_nothing(host_client, wo
     assert "Reminders are switched off for this tournament" in page
     assert StageEntry.objects.filter(team=team, status=StageEntry.Status.ACTIVE).count() == 2
 
-
-def test_a_wrong_team_code_withdraws_nothing(host_client, world):
-    team = world["team"]
+    # A wrong team code withdraws nothing.
     response = host_client.post(_url("team_withdraw", team), {"team_code": "goners"})
     assert response.status_code == 200
     assert "Type &#x27;Goners&#x27; exactly to confirm." in response.content.decode()
     assert StageEntry.objects.filter(team=team, status=StageEntry.Status.ACTIVE).count() == 2
 
+    # A next link brings the withdrawal back to that page.
+    fixtures = reverse(
+        "tournament:entry_list",
+        kwargs={
+            "slug": stage.league.tournament.slug,
+            "abbrev": stage.league.abbrev,
+            "pk": stage.pk,
+        },
+    )
+    page = host_client.get(f"{_url('team_withdraw', team)}?{urlencode({'next': fixtures})}")
+    assert f'name="next" value="{fixtures}"' in page.content.decode()
 
-def test_typing_the_team_code_withdraws_it_from_every_stage_and_nothing_else(host_client, world):
-    team = world["team"]
-    response = host_client.post(_url("team_withdraw", team), {"team_code": " Goners "})
+    # Typing the team code withdraws it from every stage and nothing else.
+    response = host_client.post(
+        _url("team_withdraw", team), {"team_code": " Goners ", "next": fixtures}
+    )
     assert response.status_code == 302
-    assert response["Location"] == _url("team_edit", team)
+    assert response["Location"] == fixtures
     for entry in world["active"]:
         entry.refresh_from_db()
         assert entry.status == StageEntry.Status.WITHDRAWN
@@ -122,28 +132,13 @@ def test_typing_the_team_code_withdraws_it_from_every_stage_and_nothing_else(hos
     world["event"].refresh_from_db()
     assert list(world["event"].teams.all()) == [team]
 
-
-def test_a_next_link_brings_the_withdrawal_back_to_that_page(host_client, world, stage):
-    team = world["team"]
-    fixtures = reverse(
-        "tournament:entry_list",
-        kwargs={
-            "slug": stage.league.tournament.slug,
-            "abbrev": stage.league.abbrev,
-            "pk": stage.pk,
-        },
-    )
-    page = host_client.get(f"{_url('team_withdraw', team)}?{urlencode({'next': fixtures})}")
-    assert f'name="next" value="{fixtures}"' in page.content.decode()
-    response = host_client.post(
-        _url("team_withdraw", team), {"team_code": "Goners", "next": fixtures}
-    )
-    assert response["Location"] == fixtures
-
-
-def test_a_team_active_in_no_stage_has_nothing_to_withdraw(host_client, league):
-    team = TeamFactory(league=league, name="Idle")
-    page = host_client.get(_url("team_withdraw", team)).content.decode()
+    # Without a next it goes back to the team page; a team active in no stage has nothing to withdraw.
+    other = TeamFactory(league=league, name="Other")
+    StageEntryFactory(stage=stage, team=other)
+    response = host_client.post(_url("team_withdraw", other), {"team_code": "Other"})
+    assert response["Location"] == _url("team_edit", other)
+    idle = TeamFactory(league=league, name="Idle")
+    page = host_client.get(_url("team_withdraw", idle)).content.decode()
     assert "is not active in any stage, so there is nothing to withdraw" in page
     assert 'name="team_code"' not in page
 
@@ -176,37 +171,34 @@ def _team_with_a_published_match(league):
     return team, match
 
 
-def test_an_unpublished_cancel_still_gets_reminders_until_it_is_published(host_client, league):
-    """Reminders read the published schedule: a match cancelled but not yet published is no
-    open match, but its reminder still goes out until the cancel is published."""
+def test_withdraw_reminders_follow_the_published_schedule_and_the_settings(host_client, league):
+    from core.tests.factories import LeagueFactory
+
+    def page_for(team):
+        return " ".join(host_client.get(_url("team_withdraw", team)).content.decode().split())
+
+    # An unpublished cancel still gets reminders until it is published: reminders read the
+    # published schedule, so a match cancelled but not yet published is no open match.
     NotificationSettings.objects.create(tournament=league.tournament, enabled=True)
     team, match = _team_with_a_published_match(league)
     match.status = Match.Status.CANCELLED
     match.save()
     found = consequences(team)
     assert found.matches == [] and found.reminder_count == 1
-    page = " ".join(host_client.get(_url("team_withdraw", team)).content.decode().split())
-    assert "Reminders for 1 upcoming item still go out" in page
-
+    assert "Reminders for 1 upcoming item still go out" in page_for(team)
     publishing.publish_changes(league.tournament)
-    page = " ".join(host_client.get(_url("team_withdraw", team)).content.decode().split())
-    assert "No reminders are due" in page
+    assert "No reminders are due" in page_for(team)
 
+    # No reminders are promised when the tournament sends none.
+    for enabled, reminders_enabled in ((False, True), (True, False)):
+        row = NotificationSettings.objects.get(tournament=league.tournament)
+        row.enabled, row.reminders_enabled = enabled, reminders_enabled
+        row.save()
+        team, _ = _team_with_a_published_match(LeagueFactory(tournament=league.tournament))
+        assert "Reminders are switched off for this tournament, so none go out." in page_for(team)
+        assert consequences(team).reminder_count == 0
 
-@pytest.mark.parametrize("enabled, reminders_enabled", [(False, True), (True, False)])
-def test_no_reminders_are_promised_when_the_tournament_sends_none(
-    host_client, league, enabled, reminders_enabled
-):
-    NotificationSettings.objects.create(
-        tournament=league.tournament, enabled=enabled, reminders_enabled=reminders_enabled
-    )
-    team, _ = _team_with_a_published_match(league)
-    page = " ".join(host_client.get(_url("team_withdraw", team)).content.decode().split())
-    assert "Reminders are switched off for this tournament, so none go out." in page
-    assert consequences(team).reminder_count == 0
-
-
-def test_open_rescue_runs_are_listed_and_played_ones_are_not():
+    # Open rescue runs are listed and played ones are not.
     run = RescueRunFactory()
     team = TeamFactory(league=run.stage.league)
     run.team = team

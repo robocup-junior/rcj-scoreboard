@@ -168,13 +168,20 @@ def _copy(client, library, row):
     return client.post(reverse(library.copy_route, kwargs={"pk": row.pk}))
 
 
-def test_copy_makes_a_new_library_row_and_opens_its_editor(admin_client, library):
+def test_the_copy_row_action(admin_client, client_for, tournament, library):
     row = library.make()
     before = library.snapshot(row)
     total = _site_rows(library).count()
+    copy_url = reverse(library.copy_route, kwargs={"pk": row.pk})
 
+    # The library page offers it on every row; it is POST only.
+    html = admin_client.get(reverse(library.list_route)).content.decode()
+    assert f'action="{copy_url}"' in html
+    assert "csrfmiddlewaretoken" in html
+    assert admin_client.get(copy_url).status_code == 405
+
+    # It makes a new library row and opens its editor.
     response = _copy(admin_client, library, row)
-
     copy = _copies(library).get()
     assert _site_rows(library).count() == total + 1
     assert response.status_code == 302
@@ -184,72 +191,38 @@ def test_copy_makes_a_new_library_row_and_opens_its_editor(admin_client, library
     assert library.snapshot(copy) == before
     assert library.snapshot(row) == before
 
-
-def test_each_further_copy_gets_its_own_free_name(admin_client, library):
-    row = library.make()
-    for _ in range(3):
+    # Each further copy gets its own free name.
+    for _ in range(2):
         _copy(admin_client, library, row)
     names = set(_copies(library).values_list("name", flat=True))
     assert names == {f"Copy of {row.name}", f"Copy of {row.name} (2)", f"Copy of {row.name} (3)"}
 
-
-def test_editing_the_copy_never_changes_the_original_and_the_other_way_round(admin_client, library):
-    row = library.make()
-    _copy(admin_client, library, row)
-    copy = _copies(library).get()
-    original = library.snapshot(row)
-
+    # Editing the copy never changes the original, and the other way round.
     library.change(copy)
     row.refresh_from_db()
-    assert library.snapshot(row) == original
-
+    assert library.snapshot(row) == before
     copy_state = library.snapshot(copy)
     library.change(row)
     copy.refresh_from_db()
     assert library.snapshot(copy) == copy_state
 
-
-def test_a_tournament_copy_is_not_a_copy_of_the_library_copy(admin_client, tournament, library):
-    row = library.make()
+    # A tournament copy is not a copy of the library copy, and only a library row can be copied.
     mine = library.tournament_copy(row, tournament)
-    _copy(admin_client, library, row)
-    copy = _copies(library).get()
     mine.refresh_from_db()
     assert mine.source_id == row.pk
     assert not copy.copies.exists()
     assert list(row.copies.all()) == [mine]
-
-
-def test_only_a_library_row_can_be_copied(admin_client, tournament, library):
-    row = library.make()
-    mine = library.tournament_copy(row, tournament)
     total = library.model.objects.count()
     assert _copy(admin_client, library, mine).status_code == 404
     assert library.model.objects.count() == total
 
-
-def test_only_a_site_admin_copies(client, host_client, library):
-    row = library.make()
-    total = library.model.objects.count()
-    url = reverse(library.copy_route, kwargs={"pk": row.pk})
-    assert host_client.post(url).status_code == 403
-    client.logout()
-    assert client.post(url).status_code == 302
+    # Only a site admin copies.
+    assert client_for("host").post(copy_url).status_code == 403
+    assert client_for("anon").post(copy_url).status_code == 302
     assert library.model.objects.count() == total
 
 
-def test_copy_is_post_only(admin_client, library):
-    row = library.make()
-    assert admin_client.get(reverse(library.copy_route, kwargs={"pk": row.pk})).status_code == 405
-
-
-def test_the_library_page_offers_copy_on_every_row(admin_client, library):
-    row = library.make()
-    html = admin_client.get(reverse(library.list_route)).content.decode()
-    assert f'action="{reverse(library.copy_route, kwargs={"pk": row.pk})}"' in html
-    assert "csrfmiddlewaretoken" in html
-
-
+@pytest.mark.sweep
 def test_the_name_is_free_whatever_its_case_and_fits_the_column():
     assert library_copy_name(["copy of x"], "x", 120) == "Copy of x (2)"
     long = "y" * 120

@@ -10,7 +10,7 @@ from core import audience
 from core.team_events.writes import save_team_event
 from core.tests.factories import FieldFactory, TeamFactory
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def at(tournament, hour, minute=0):

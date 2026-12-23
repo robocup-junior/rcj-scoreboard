@@ -34,6 +34,7 @@ UNBOUND = {
 }
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("entry", ENTRIES, ids=lambda e: e["name"])
 def test_a_bundled_rule_set_reads_and_checks_with_no_note_but_its_known_unbound_inputs(entry):
     graph = entry["definition"]
@@ -49,6 +50,7 @@ def test_a_bundled_rule_set_reads_and_checks_with_no_note_but_its_known_unbound_
     }
 
 
+@pytest.mark.sweep
 def test_load_bundled_is_idempotent_and_leaves_a_stages_copy_and_a_library_copy_alone(admin_client):
     library.load_bundled()
     count = library.library_rows().count()
@@ -93,6 +95,7 @@ def test_the_default_is_the_bundled_row_never_a_copy_or_a_draft(admin_client):
     assert library.default_for("line") == original
 
 
+@pytest.mark.sweep
 def test_a_missing_default_is_loaded_without_resetting_edited_library_rows():
     library.load_bundled()
     edited = library.library_rows().get(name="Rescue Maze 2026")
@@ -104,6 +107,7 @@ def test_a_missing_default_is_loaded_without_resetting_edited_library_rows():
     assert edited.definition["name"] == "Edited"
 
 
+@pytest.mark.sweep
 def test_update_from_library_resets_a_copy_and_leaves_scores_alone():
     stage = rules_stage()
     run = scored_run(stage)
@@ -117,6 +121,7 @@ def test_update_from_library_resets_a_copy_and_leaves_scores_alone():
     assert run.score == 25
 
 
+@pytest.mark.sweep
 def test_a_long_name_is_cut_before_the_copy_suffix_so_it_fits_and_differs():
     tournament = _run_stage().league.tournament
     limit = RescueRuleSet._meta.get_field("name").max_length
@@ -141,6 +146,7 @@ def test_new_on_the_site_library_refuses_a_bundled_name_but_takes_another(admin_
     assert resp.status_code == 302 and library.library_rows().get().name == "Regional"
 
 
+@pytest.mark.sweep
 def test_a_refused_library_load_writes_nothing(client):
     client.force_login(UserFactory())
     assert client.post(reverse("rescue_rules:library"), {"action": "load"}).status_code in (
@@ -156,6 +162,7 @@ def test_the_load_action_fills_an_empty_library_with_the_bundled_sets(admin_clie
     assert library.library_rows().count() == len(ENTRIES)
 
 
+@pytest.mark.sweep
 def test_load_bundled_leaves_a_stages_copy_of_a_bundled_name_alone():
     copy = rule_set_for(_run_stage())
     copy.definition = {**copy.definition, "name": "Mine"}
@@ -174,6 +181,7 @@ def test_a_library_post_without_an_action_is_a_400(admin_client):
     assert admin_client.post(reverse("rescue_rules:library")).status_code == 400
 
 
+@pytest.mark.sweep
 def test_maze_2027_is_maze_2026_with_its_own_year_and_a_new_maze_stage_starts_with_2026():
     by_name = {e["name"]: e for e in ENTRIES}
     old, new = by_name["Rescue Maze 2026"], by_name["Rescue Maze 2027"]
@@ -182,6 +190,7 @@ def test_maze_2027_is_maze_2026_with_its_own_year_and_a_new_maze_stage_starts_wi
     assert library.default_for("maze").name == "Rescue Maze 2026"
 
 
+@pytest.mark.sweep
 def test_the_site_rule_set_editor_has_no_problems_card_and_a_blocking_problem_still_refuses_the_save(
     client, admin_user
 ):
@@ -234,6 +243,7 @@ def test_deleting_a_library_rule_set_keeps_the_tournament_copies_and_they_lose_o
     assert RescueStageRules.objects.get(stage=stage).rule_set == kept
 
 
+@pytest.mark.sweep
 def test_loading_the_bundle_updates_a_changed_rule_set_in_place_and_leaves_the_others():
     library.load_bundled()
     site = RescueRuleSet.objects.get(tournament__isnull=True, name=LINE)

@@ -1,6 +1,4 @@
-"""Helpers shared between tests, moved out of ``test_audience``."""
-
-import pytest
+"""The world the audience tests share, moved out of ``test_audience``."""
 
 from core.tests.factories import (
     LeagueFactory,
@@ -8,14 +6,17 @@ from core.tests.factories import (
     RoleAssignmentFactory,
     RoleFactory,
     TeamFactory,
+    TournamentFactory,
     UserFactory,
 )
 from soccer.tests.factories import RefereeFactory, RefereeLeagueEligibilityFactory
 from tests.helpers import give_permission
 
 
-@pytest.fixture
-def world(tournament):
+def build_world():
+    """A tournament with leagues, teams and people; a module shares it with
+    ``world = module_world(build_world)`` and ``tournament`` = ``world["tournament"]``."""
+    tournament = TournamentFactory(is_public=False)
     se = LeagueFactory(
         tournament=tournament, league_type="soccer", abbrev="SE", name="Soccer Entry"
     )
@@ -43,6 +44,7 @@ def world(tournament):
     RoleAssignmentFactory(person=general, role=RoleFactory(tournament=tournament, league=None))
     grant = give_permission(UserFactory(), tournament, "soccer.committee").person
     return {
+        "tournament": tournament,
         "se": se,
         "sl": sl,
         "rl": rl,

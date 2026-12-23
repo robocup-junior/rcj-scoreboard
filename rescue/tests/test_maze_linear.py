@@ -6,7 +6,7 @@ start tile, ``B`` a black tile, ``+`` and a space are nothing. Results are read 
 ``L`` linear, ``.`` floating; ``R`` reachable. ``fixtures/maze_linear.json`` holds 78 maps (the
 CMS cases and seeded random ones, with black tiles, several floors and elevators) and what the
 CMS's own ``mazeLinear.js`` computes for each, run with node (``scripts/gen_maze_linear_fixtures.js``
-makes the file); the same file is checked against the JavaScript port in ``tests/browser/test_rescue_maze_linear.py``.
+makes the file); the same file is checked against the JavaScript port in ``tests/browser/test_rescue_editor_parity.py``.
 """
 
 import json
@@ -110,6 +110,7 @@ def test_every_fixture_matches_what_the_cms_computes(case, own_floor):
     assert all("isLinear" in c for c in definition["cells"].values() if c["isTile"])
 
 
+@pytest.mark.sweep
 def test_tiles_along_the_outer_wall_are_linear_and_the_middle_is_floating():
     # The start tile counts as walled on all sides, which also makes its diagonal neighbour linear.
     definition = drawn([OPEN_5x5])
@@ -122,6 +123,7 @@ def test_tiles_along_the_outer_wall_are_linear_and_the_middle_is_floating():
     ]
 
 
+@pytest.mark.sweep
 def test_walls_joined_to_the_outer_wall_make_the_tiles_next_to_them_linear():
     rows = list(OPEN_5x5)
     rows[1], rows[3], rows[4] = "|S  |     |", "|   |     |", "+ + +-+ + +"
@@ -131,6 +133,7 @@ def test_walls_joined_to_the_outer_wall_make_the_tiles_next_to_them_linear():
     assert definition["cells"]["5,4,0"].get("isLinear") is None  # a wall cell: only tiles carry it
 
 
+@pytest.mark.sweep
 def test_walls_that_do_not_touch_the_outer_wall_stay_floating():
     rows = list(OPEN_5x5)
     rows[5], rows[6] = "|   |     |", "+ + +-+ + +"
@@ -139,6 +142,7 @@ def test_walls_that_do_not_touch_the_outer_wall_stay_floating():
     assert linear_rows(definition, recalc(definition)) == linear_rows(plain, recalc(plain))
 
 
+@pytest.mark.sweep
 def test_a_black_tile_counts_as_walled_so_it_extends_the_linear_area():
     rows = list(OPEN_5x5)
     rows[1] = "|S   B    |"
@@ -152,6 +156,7 @@ def test_a_black_tile_counts_as_walled_so_it_extends_the_linear_area():
     ]
 
 
+@pytest.mark.sweep
 def test_tiles_closed_off_by_walls_are_not_reachable():
     rows = list(OPEN_5x5)
     rows[8], rows[9] = "+ + + + +-+", "|       | |"
@@ -160,6 +165,7 @@ def test_tiles_closed_off_by_walls_are_not_reachable():
     assert "9,9,0" not in reachable and "7,9,0" in reachable
 
 
+@pytest.mark.sweep
 def test_an_elevator_makes_the_other_floor_reachable():
     floors = [["+-+-+", "|S  |", "+-+-+"], ["+-+-+", "|   |", "+-+-+"]]
     with_elevator = drawn(floors, {"3,1,0": 1, "3,1,1": 0})
@@ -168,6 +174,7 @@ def test_an_elevator_makes_the_other_floor_reachable():
     assert "1,1,1" not in recalc(without).reachable
 
 
+@pytest.mark.sweep
 def test_nothing_is_calculated_before_a_start_tile_is_set():
     rows = list(OPEN_5x5)
     rows[1] = "|         |"
@@ -178,6 +185,7 @@ def test_nothing_is_calculated_before_a_start_tile_is_set():
     assert not any(c.get("isLinear") for c in definition["cells"].values())
 
 
+@pytest.mark.sweep
 def test_the_answer_does_not_depend_on_the_order_the_cells_are_stored_in():
     case = CASES["random 11"]
     definition = drawn(case["floors"], case["elevators"])
@@ -189,6 +197,7 @@ def test_the_answer_does_not_depend_on_the_order_the_cells_are_stored_in():
         assert recalc(shuffled) == expected
 
 
+@pytest.mark.sweep
 def test_a_large_maze_does_not_run_out_of_recursion():
     side = 40  # 1,600 tiles on each of 3 floors; the chain of walls and the flood are 1,000+ deep
     open_row, wall = "|" + " " * (2 * side - 1) + "|", "+-" * side + "+"
@@ -230,6 +239,7 @@ def doc_of(floors, elevators=None, placed=()):
     )
 
 
+@pytest.mark.sweep
 def test_the_editor_gets_isLinear_from_the_walls():
     shown = legacy_editor.to_editor(doc_of([OPEN_5x5]))
     assert shown["cells"]["5,5,0"]["isLinear"] is False
@@ -273,6 +283,7 @@ def test_a_map_document_gives_the_answer_the_cms_computes(case):
     assert [own_rows(doc, found.reachable, "R", z) for z in floors] == case["reachable"]
 
 
+@pytest.mark.sweep
 def test_the_no_entry_effect_of_the_embedded_types_decides_which_tiles_count_as_walled():
     rows = list(OPEN_5x5)
     rows[1] = "|S   B    |"
@@ -287,6 +298,7 @@ def test_the_no_entry_effect_of_the_embedded_types_decides_which_tiles_count_as_
     assert own_rows(doc, analyse(doc).linear, "L") == without
 
 
+@pytest.mark.sweep
 def test_a_hole_takes_a_tile_out_and_the_border_runs_round_it():
     doc = doc_of([OPEN_5x5])
     plain = analyse(doc)
@@ -298,6 +310,7 @@ def test_a_hole_takes_a_tile_out_and_the_border_runs_round_it():
     assert found.reachable == plain.reachable - {"4,2,0"}
 
 
+@pytest.mark.sweep
 def test_a_floor_change_leads_both_ways_and_a_chain_of_walls_continues_through_it():
     doc = maze_document(size=(3, 1, 2), start=(0, 0, 0), tiles=[(2, 0, 0, 1)])
     found = analyse(doc)
@@ -365,6 +378,7 @@ ANALYSIS_CASES = json.loads(
 )["cases"]
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("case", ANALYSIS_CASES, ids=range(len(ANALYSIS_CASES)))
 def test_the_linear_and_reachable_tiles_of_a_document_are_what_the_fixture_says(case):
     """``maze_analysis.json`` is the Python's answer the JavaScript twin is held to

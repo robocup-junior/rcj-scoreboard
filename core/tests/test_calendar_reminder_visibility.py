@@ -37,11 +37,7 @@ def event(tournament, league):
     return row
 
 
-def panel(client, tournament, event, role, schedule_viewer_for):
-    if role == "viewer":
-        client = schedule_viewer_for(tournament)
-    else:
-        client.force_login(make_caller(role, tournament))
+def panel(client, tournament, event):
     response = client.get(
         reverse("tournament:calendar_reminders", kwargs={"slug": tournament.slug}),
         {"items": f"event:{event.pk}"},
@@ -51,14 +47,19 @@ def panel(client, tournament, event, role, schedule_viewer_for):
 
 
 @pytest.mark.parametrize("role", ["viewer", "soccer.committee"])
-def test_draft_event_details_and_rules_are_only_in_the_editor_preflight(
+def test_the_preflight_follows_the_published_boundary_of_the_calendar(
     client, schedule_viewer_for, tournament, event, role
 ):
+    if role == "viewer":
+        client = schedule_viewer_for(tournament)
+    else:
+        client.force_login(make_caller(role, tournament))
+    editor = role == "soccer.committee"
+
+    # A draft event's details and rules are only in the editor's preflight.
     assert public_events(tournament) == []
-
-    data = panel(client, tournament, event, role, schedule_viewer_for)
-
-    if role == "soccer.committee":
+    data = panel(client, tournament, event)
+    if editor:
         assert data["selected"] == 1
         assert data["categories"][0]["category"] == "interview"
         assert data["categories"][0]["items"][0]["name"] == event.name
@@ -71,51 +72,29 @@ def test_draft_event_details_and_rules_are_only_in_the_editor_preflight(
         assert "interview" not in json.dumps(data)
         assert "1378" not in json.dumps(data)
 
-
-@pytest.mark.parametrize("role", ["viewer", "soccer.committee"])
-def test_published_event_is_available_in_both_preflights(
-    client, schedule_viewer_for, tournament, event, role
-):
-    publish_events(tournament, [event])
-    assert [row.name for row in public_events(tournament)] == [event.name]
-
-    data = panel(client, tournament, event, role, schedule_viewer_for)
-
-    assert data["selected"] == 1
-    assert data["categories"][0]["items"][0]["name"] == event.name
-    assert data["levels"][0]["rows"] == [1378]
-
-
-@pytest.mark.parametrize("role", ["viewer", "soccer.committee"])
-def test_only_editors_see_an_unpublished_working_name_in_preflight(
-    client, schedule_viewer_for, tournament, event, role
-):
+    # A published event is available in both.
     published_name = event.name
     publish_events(tournament, [event])
+    assert [row.name for row in public_events(tournament)] == [published_name]
+    data = panel(client, tournament, event)
+    assert data["selected"] == 1
+    assert data["categories"][0]["items"][0]["name"] == published_name
+    assert data["levels"][0]["rows"] == [1378]
+
+    # Only editors see an unpublished working name.
     event.name = "Unannounced changed jury interview"
     event.save(update_fields=["name"])
     assert [row.name for row in public_events(tournament)] == [published_name]
-
-    data = panel(client, tournament, event, role, schedule_viewer_for)
-
+    data = panel(client, tournament, event)
     assert data["selected"] == 1
-    expected = event.name if role == "soccer.committee" else published_name
-    assert data["categories"][0]["items"][0]["name"] == expected
-    if role == "viewer":
+    assert data["categories"][0]["items"][0]["name"] == (event.name if editor else published_name)
+    if not editor:
         assert event.name not in json.dumps(data)
 
-
-@pytest.mark.parametrize("role", ["viewer", "soccer.committee"])
-def test_preflight_category_follows_the_same_published_boundary(
-    client, schedule_viewer_for, tournament, event, role
-):
-    publish_events(tournament, [event])
+    # The category follows the same boundary.
     event.refresh_from_db()
     event.kind = "briefing"
     event.categories = ["briefing"]
     event.save()
-
-    data = panel(client, tournament, event, role, schedule_viewer_for)
-
-    expected = "briefing" if role == "soccer.committee" else "interview"
-    assert data["categories"][0]["category"] == expected
+    data = panel(client, tournament, event)
+    assert data["categories"][0]["category"] == ("briefing" if editor else "interview")

@@ -20,11 +20,15 @@ def _setup(tournament):
     template.save()
 
 
-@pytest.fixture
-def tables(tournament):
+_pairs = iter(range(1, 100))
+
+
+def pair(tournament):
+    """Two open tables nothing else is on: the broken one and the spare."""
+    n = next(_pairs)
     return (
-        open_field(tournament, name="Table 1", short_name="T1"),
-        open_field(tournament, name="Table 3", short_name="T3"),
+        open_field(tournament, name=f"Table {n}a", short_name=f"A{n}"),
+        open_field(tournament, name=f"Table {n}b", short_name=f"B{n}"),
     )
 
 
@@ -47,26 +51,31 @@ def local(tournament, hour):
     return at(tournament, hour).strftime("%Y-%m-%dT%H:%M")
 
 
-def test_drag_selected_matches_to_another_column_keeps_their_times(
-    host_client, tournament, stage, tables
+def test_moving_matches_to_another_column(
+    host_client, schedule_viewer_for, host, tournament, stage
 ):
-    broken, spare = tables
+    # Drag selected matches to another column: they keep their times; a preview changes nothing.
+    broken, spare = pair(tournament)
     a, b = on(stage, broken, 10), on(stage, broken, 10, 25)
     preview = move(
         host_client, tournament, matches=[a.pk, b.pk], target=spare.pk, preview=True
     ).json()
     assert preview["applied"] is False and len(preview["moved"]) == 2
-    assert Match.objects.get(pk=a.pk).field == broken  # a preview changes nothing
+    assert Match.objects.get(pk=a.pk).field == broken
     done = move(host_client, tournament, matches=[a.pk, b.pk], target=spare.pk).json()
     assert done["applied"] and len(done["moved"]) == 2
     a.refresh_from_db()
     assert a.field == spare and a.scheduled_start == at(tournament, 10)
 
+    # Every status is listed: a match the busy spare cannot take is refused in the preview.
+    broken, spare = pair(tournament)
+    ok = on(stage, broken, 10)
+    on(stage, spare, 10)
+    data = move(host_client, tournament, matches=[ok.pk], target=spare.pk, preview=True).json()
+    assert data["refused"] and data["refused"][0]["id"] == ok.pk and not data["moved"]
 
-def test_a_broken_table_moves_everything_left_on_it_from_a_time_on(
-    host_client, tournament, stage, tables
-):
-    broken, spare = tables
+    # A broken table moves everything left on it from a time on.
+    broken, spare = pair(tournament)
     early, late = on(stage, broken, 9), on(stage, broken, 11)
     data = move(
         host_client,
@@ -79,24 +88,8 @@ def test_a_broken_table_moves_everything_left_on_it_from_a_time_on(
     assert [r["id"] for r in data["moved"]] == [late.pk]
     assert Match.objects.get(pk=early.pk).field == broken
 
-
-def test_the_hours_tick_moves_the_tables_hours_too(host_client, tournament, stage, tables):
-    broken, spare = tables
-    on(stage, broken, 11)
-    move(
-        host_client,
-        tournament,
-        source=broken.pk,
-        target=spare.pk,
-        since=local(tournament, 10),
-        availability="move",
-    )
-    assert FieldAvailability.objects.filter(field=spare).exists()
-
-
-def test_a_table_out_moves_every_match_or_none(host_client, tournament, stage, tables):
-    # SSC-073: one match that cannot go to the spare keeps all of them on the broken table.
-    broken, spare = tables
+    # A table out moves every match or none (SSC-073): one that cannot go keeps all of them.
+    broken, spare = pair(tournament)
     clash = on(stage, broken, 10)
     on(stage, broken, 11)
     on(stage, spare, 10)  # the spare is busy at 10:00
@@ -105,76 +98,16 @@ def test_a_table_out_moves_every_match_or_none(host_client, tournament, stage, t
     assert data["ok"] and data["applied"] is False
     assert [r["id"] for r in data["refused"]] == [clash.pk]
 
-
-def test_every_status_is_listed(host_client, tournament, stage, tables):
-    broken, spare = tables
-    ok = on(stage, broken, 10)
-    clash = on(stage, spare, 10)  # the spare table is busy then: refused
-    data = move(host_client, tournament, matches=[ok.pk], target=spare.pk, preview=True).json()
-    assert data["refused"] and data["refused"][0]["id"] == ok.pk and not data["moved"]
-    assert clash.field == spare
-
-
-def test_matches_of_other_leagues_are_refused_for_a_caller_who_may_not_edit_them(
-    client, schedule_viewer_for, tournament, stage, tables
-):
-    broken, spare = tables
-    match = on(stage, broken, 10)
-    client = schedule_viewer_for(tournament)
-    data = move(client, tournament, matches=[match.pk], target=spare.pk).json()
-    assert data["refused"] and "may not change" in data["refused"][0]["messages"][0]
-    assert Match.objects.get(pk=match.pk).field == broken
-
-
-def test_bad_requests(host_client, tournament, stage, tables):
-    broken, _ = tables
-    assert move(host_client, tournament, matches=[1]).status_code == 400
-    assert (
-        move(
-            host_client, tournament, source=broken.pk, target=broken.pk, since=local(tournament, 10)
-        ).status_code
-        == 400
-    )
-    assert (
-        move(
-            host_client, tournament, source=broken.pk, target=999999, since=local(tournament, 10)
-        ).status_code
-        == 400
-    )
-
-
-def test_painting_a_table_closed_reports_where_the_stranded_matches_begin(
-    host_client, tournament, stage, tables
-):
-    broken, _ = tables
-    on(stage, broken, 11)
-    from core.calendar.availability import digest
-
-    day = tournament.start_date.isoformat()
-    response = host_client.post(
-        reverse("tournament:calendar_paint", kwargs={"slug": tournament.slug}),
-        {
-            "fields": [broken.pk],
-            "dates": [day],
-            "start": "10:00",
-            "end": "18:00",
-            "mode": "unavailable",
-            "digests": json.dumps({str(broken.pk): digest(list(broken.availability.all()))}),
-        },
-        HTTP_ACCEPT="application/json",
-    )
-    data = response.json()
-    assert data["ok"] and data["stranded"] == 1
-    assert data["stranded_from"][str(broken.pk)] == {"count": 1, "since": f"{day}T11:00"}
-
-
-# --- P-C12b: one dialog, one tick -------------------------------------------------------------
-
-
-def test_move_hours_one_moves_the_matches_and_the_hours_in_one_post(
-    host_client, tournament, stage, tables
-):
-    broken, spare = tables
+    # One dialog, one tick: the hours move with the matches in one post, or stay without it.
+    broken, spare = pair(tournament)
+    late = on(stage, broken, 11)
+    hours = FieldAvailability.objects.filter(field=spare).count()
+    body = {"source": broken.pk, "target": spare.pk, "since": local(tournament, 10)}
+    done = move(host_client, tournament, move_hours=0, **body).json()
+    assert [r["id"] for r in done["moved"]] == [late.pk] and not done["availability"]
+    assert FieldAvailability.objects.filter(field=spare).count() == hours
+    assert Match.objects.get(pk=late.pk).field == spare
+    broken, spare = pair(tournament)
     late = on(stage, broken, 11)
     body = {"source": broken.pk, "target": spare.pk, "since": local(tournament, 10)}
     done = move(host_client, tournament, move_hours=1, **body).json()
@@ -182,24 +115,9 @@ def test_move_hours_one_moves_the_matches_and_the_hours_in_one_post(
     assert any("Hours moved" in line for line in done["availability"])
     assert FieldAvailability.objects.filter(field=spare).exists()
 
-
-def test_without_the_tick_only_the_matches_move(host_client, tournament, stage, tables):
-    broken, spare = tables
-    late = on(stage, broken, 11)
-    before = FieldAvailability.objects.filter(field=spare).count()
-    body = {"source": broken.pk, "target": spare.pk, "since": local(tournament, 10)}
-    done = move(host_client, tournament, move_hours=0, **body).json()
-    assert [r["id"] for r in done["moved"]] == [late.pk] and not done["availability"]
-    assert FieldAvailability.objects.filter(field=spare).count() == before
-    assert Match.objects.get(pk=late.pk).field == spare
-
-
-def test_table_out_with_a_cancelled_match_later_on_it_is_not_stale(
-    host_client, host, tournament, stage, tables
-):
-    """The calendar does not show a cancelled match, so the page holds no token for it; the move
-    does not touch it either, so it must not be asked for (review RA-B1)."""
-    broken, spare = tables
+    # A cancelled match later on the table is not stale: the calendar does not show it, so the
+    # page holds no token for it, and the move does not touch it (review RA-B1).
+    broken, spare = pair(tournament)
     late = on(stage, broken, 11)
     gone = on(stage, broken, 12)
     gone.status = Match.Status.CANCELLED
@@ -223,19 +141,57 @@ def test_table_out_with_a_cancelled_match_later_on_it_is_not_stale(
     late.refresh_from_db()
     assert late.field == spare
 
-
-def test_a_stale_token_is_refused_with_409_and_nothing_moves(
-    host_client, tournament, stage, tables
-):
-    broken, spare = tables
+    # A stale token is refused with 409 and nothing moves.
+    broken, spare = pair(tournament)
     a = on(stage, broken, 10)
     url = reverse("tournament:calendar_move_column", kwargs={"slug": tournament.slug})
     body = with_tokens({"matches": [a.pk], "target": spare.pk}, host_client, url)
-    Match.objects.filter(pk=a.pk).update(version=a.version + 1)  # someone else saved it meanwhile
-
+    Match.objects.filter(pk=a.pk).update(version=a.version + 1)  # someone saved it meanwhile
     response = host_client.post(url, json.dumps(body), content_type="application/json")
-
     assert response.status_code == 409
     assert response.json()["stale"] is True
     a.refresh_from_db()
     assert a.field_id == broken.pk
+
+    # Matches of other leagues are refused for a caller who may not edit them.
+    broken, spare = pair(tournament)
+    match = on(stage, broken, 10)
+    data = move(
+        schedule_viewer_for(tournament), tournament, matches=[match.pk], target=spare.pk
+    ).json()
+    assert data["refused"] and "may not change" in data["refused"][0]["messages"][0]
+    assert Match.objects.get(pk=match.pk).field == broken
+
+    # Bad requests.
+    assert move(host_client, tournament, matches=[1]).status_code == 400
+    for target in (broken.pk, 999999):
+        since = local(tournament, 10)
+        assert (
+            move(host_client, tournament, source=broken.pk, target=target, since=since).status_code
+            == 400
+        )
+
+
+def test_painting_a_table_closed_reports_where_the_stranded_matches_begin(
+    host_client, tournament, stage
+):
+    broken, _ = pair(tournament)
+    on(stage, broken, 11)
+    from core.calendar.availability import digest
+
+    day = tournament.start_date.isoformat()
+    response = host_client.post(
+        reverse("tournament:calendar_paint", kwargs={"slug": tournament.slug}),
+        {
+            "fields": [broken.pk],
+            "dates": [day],
+            "start": "10:00",
+            "end": "18:00",
+            "mode": "unavailable",
+            "digests": json.dumps({str(broken.pk): digest(list(broken.availability.all()))}),
+        },
+        HTTP_ACCEPT="application/json",
+    )
+    data = response.json()
+    assert data["ok"] and data["stranded"] == 1
+    assert data["stranded_from"][str(broken.pk)] == {"count": 1, "since": f"{day}T11:00"}

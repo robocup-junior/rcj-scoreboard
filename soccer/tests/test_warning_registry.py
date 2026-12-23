@@ -13,7 +13,7 @@ from core.setup.todo import TodoContext, league_todo
 from soccer.schedule import problems, ripple
 from soccer.schedule import warnings as registry
 from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
-from soccer.tests.calendar_moves_helpers import api, post
+from soccer.tests.calendar_moves_helpers import api, post, run_variants
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, scheduled_match, slot_25
 
 pytestmark = pytest.mark.django_db
@@ -47,7 +47,7 @@ def _double_booking(stage):
 # --- The registry ----------------------------------------------------------------------
 
 
-def test_every_kind_has_a_name_a_level_and_its_sentences():
+def _every_kind_has_a_name_a_level_and_its_sentences():
     for key, kind in registry.REGISTRY.items():
         assert kind.key == key and kind.name and kind.level in (registry.AMBER, registry.RED)
         assert kind.sentence
@@ -66,7 +66,7 @@ def test_every_kind_has_a_name_a_level_and_its_sentences():
 # --- Red: a team in two places at once is confirmed, not refused -------------------------
 
 
-def test_a_team_in_two_places_asks_for_the_red_confirmation_and_logs_it(stage):
+def _a_team_in_two_places_asks_for_the_red_confirmation_and_logs_it(stage):
     tournament, field, _first, second = _double_booking(stage)
     change = ScheduleChange(second, second.version, at(tournament, 9, 10), field)
     with pytest.raises(ScheduleChangeError) as caught:
@@ -86,7 +86,7 @@ def test_a_team_in_two_places_asks_for_the_red_confirmation_and_logs_it(stage):
     assert "confirmed_team_overlap" in entry.changes
 
 
-def test_red_and_amber_together_need_the_red_confirmation_once(host_client, stage):
+def _red_and_amber_together_need_the_red_confirmation_once(host_client, stage):
     tournament, field, _first, second = _double_booking(stage)
     # 09:10 is off the league's grid (amber) and the team already plays then (red).
     url = api("calendar_move", tournament)
@@ -105,7 +105,7 @@ def test_red_and_amber_together_need_the_red_confirmation_once(host_client, stag
     assert second.scheduled_start == at(tournament, 9, 10)
 
 
-def test_a_ripple_with_a_double_booking_applies_only_with_the_red_confirmation(host_client, stage):
+def _a_ripple_with_a_double_booking_applies_only_with_the_red_confirmation(host_client, stage):
     tournament, field, first, second = _double_booking(stage)
     change_schedule([ScheduleChange(second, second.version, at(tournament, 10), field)])
     second.refresh_from_db()
@@ -137,7 +137,7 @@ def test_a_ripple_with_a_double_booking_applies_only_with_the_red_confirmation(h
 # --- The to-do item ------------------------------------------------------------------------
 
 
-def test_a_double_booked_team_is_a_to_do_until_it_is_resolved(stage):
+def _a_double_booked_team_is_a_to_do_until_it_is_resolved(stage):
     tournament, field, _first, second = _double_booking(stage)
     host = StaffSnapshot(everything=True)
 
@@ -164,7 +164,7 @@ def test_a_double_booked_team_is_a_to_do_until_it_is_resolved(stage):
 # --- The include ---------------------------------------------------------------------------
 
 
-def test_the_include_renders_amber_and_red_buttons_from_one_template():
+def _the_include_renders_amber_and_red_buttons_from_one_template():
     amber = render_to_string(
         "soccer/_warning_confirm.html",
         {"part": "buttons", "level": "amber", "kinds": ["team_rest"], "verb": "Schedule it"},
@@ -181,7 +181,7 @@ def test_the_include_renders_amber_and_red_buttons_from_one_template():
     assert html.escape(registry.legend()) in legend
 
 
-def test_a_confirmed_red_override_is_found_in_the_stored_schedule_scan(stage):
+def _a_confirmed_red_override_is_found_in_the_stored_schedule_scan(stage):
     tournament, field, _first, second = _double_booking(stage)
     change_schedule(
         [ScheduleChange(second, second.version, at(tournament, 9, 10), field)],
@@ -191,7 +191,7 @@ def test_a_confirmed_red_override_is_found_in_the_stored_schedule_scan(stage):
     assert [p.kind for p in problems.team_clashes(tournament)] == [problems.TEAM_OVERLAP]
 
 
-def test_q3_what_was_refused_is_red_and_confirmable_except_the_same_table_clash():
+def _q3_what_was_refused_is_red_and_confirmable_except_the_same_table_clash():
     for key in (
         registry.WRONG_LEAGUE_TABLE,
         registry.OUTSIDE_TOURNAMENT_DATES,
@@ -204,7 +204,7 @@ def test_q3_what_was_refused_is_red_and_confirmable_except_the_same_table_clash(
     assert registry.get(registry.FIELD_OVERLAP).refused  # two matches, one table: a swap
 
 
-def test_the_red_button_names_its_own_reason():
+def _the_red_button_names_its_own_reason():
     assert "does not serve this league" in registry.button_suffix(
         registry.RED, [registry.WRONG_LEAGUE_TABLE]
     )
@@ -213,4 +213,25 @@ def test_the_red_button_names_its_own_reason():
     )
     assert "more than one" in registry.button_suffix(
         registry.RED, [registry.WRONG_LEAGUE_TABLE, registry.TEAM_OVERLAP]
+    )
+
+
+def test_warning_registry(stage, host_client, host):
+    """One world, each case a variant rolled back afterwards: building the world per test costs more than
+    most cases spend checking."""
+    run_variants(
+        [
+            _every_kind_has_a_name_a_level_and_its_sentences,
+            _a_team_in_two_places_asks_for_the_red_confirmation_and_logs_it,
+            _red_and_amber_together_need_the_red_confirmation_once,
+            _a_ripple_with_a_double_booking_applies_only_with_the_red_confirmation,
+            _a_double_booked_team_is_a_to_do_until_it_is_resolved,
+            _the_include_renders_amber_and_red_buttons_from_one_template,
+            _a_confirmed_red_override_is_found_in_the_stored_schedule_scan,
+            _q3_what_was_refused_is_red_and_confirmable_except_the_same_table_clash,
+            _the_red_button_names_its_own_reason,
+        ],
+        stage=stage,
+        host_client=host_client,
+        host=host,
     )

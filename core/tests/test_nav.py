@@ -4,6 +4,8 @@ from django.test import RequestFactory
 
 from core.web.nav import safe_next_url
 
+pytestmark = pytest.mark.sweep
+
 
 @pytest.mark.parametrize(
     ("next_value", "expected"),

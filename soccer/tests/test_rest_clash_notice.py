@@ -18,17 +18,17 @@ from soccer.schedule import ripple
 from soccer.schedule import warnings as registry
 from soccer.schedule.autoplace import predict_autoplace
 from soccer.schedule.clash_notices import clash_notices
+from soccer.tests.calendar_moves_helpers import Group, run_variants
 from soccer.tests.factories import SoccerStageConfigFactory
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, scheduled_match, slot_25
 from soccer.views.autoplace import _AutoplaceReport, _proposed_row
 from tests.audit_guard import unlogged_writes
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 TEXT = "1 match is dangerously close to a team's other schedule items: IR Round 1."
 
 
-@pytest.fixture
 def clash(tournament, stage):
     """A team plays 09:00-09:25 and again at 09:35: 10 minutes, under the 30-minute rest."""
     slot_25(tournament)
@@ -71,7 +71,7 @@ def _page(client, name, **kwargs):
     return client.get(reverse(name, kwargs=kwargs)).content.decode()
 
 
-def test_a_rest_clash_is_a_to_do_with_resolve_until_the_match_moves(clash, stage):
+def _a_rest_clash_is_a_to_do_with_resolve_until_the_match_moves(clash, stage):
     _first, second = clash
     (item,) = _todo(stage)
     assert item.title == (
@@ -85,7 +85,7 @@ def test_a_rest_clash_is_a_to_do_with_resolve_until_the_match_moves(clash, stage
     assert _todo(stage) == []
 
 
-def test_the_notice_counts_matches_and_names_the_stage(clash, stage):
+def _the_notice_counts_matches_and_names_the_stage(clash, stage):
     first, _second = clash
     tournament = stage.league.tournament
     scheduled_match(stage, start=at(tournament, 10, 10), home_team=first.home_team)
@@ -96,7 +96,7 @@ def test_the_notice_counts_matches_and_names_the_stage(clash, stage):
     )
 
 
-def test_the_same_notice_stands_above_the_calendar_fixtures_and_referee_planner(
+def _the_same_notice_stands_above_the_calendar_fixtures_and_referee_planner(
     host_client, clash, tournament, stage
 ):
     SoccerStageConfigFactory(stage=stage, rr_legs=1)
@@ -117,13 +117,13 @@ def test_the_same_notice_stands_above_the_calendar_fixtures_and_referee_planner(
     assert "data-clash-notice" not in _page(host_client, "tournament:entry_list", pk=other.pk, **kw)
 
 
-def test_the_dashboard_to_do_is_the_same_component(host_client, clash, tournament):
+def _the_dashboard_to_do_is_the_same_component(host_client, clash, tournament):
     (notice,) = clash_notices(tournament)
     dashboard = _page(host_client, "tournament:dashboard", slug=tournament.slug)
     assert _notice_html(notice) in dashboard
 
 
-def test_a_team_in_two_places_at_once_is_a_red_line_of_the_same_notice(
+def _a_team_in_two_places_at_once_is_a_red_line_of_the_same_notice(
     host_client, clash, tournament, stage
 ):
     first, _second = clash
@@ -136,9 +136,7 @@ def test_a_team_in_two_places_at_once_is_a_red_line_of_the_same_notice(
     assert 'data-clash-notice="team_overlap"' in calendar
 
 
-def test_no_notice_without_a_clash_and_no_menu_entry_for_rest_clashes(
-    host_client, tournament, stage
-):
+def _no_notice_without_a_clash_and_no_menu_entry_for_rest_clashes(host_client, tournament, stage):
     slot_25(tournament)
     field = open_field(tournament)
     first = scheduled_match(stage, start=at(tournament, 9), field=field)
@@ -149,13 +147,13 @@ def test_no_notice_without_a_clash_and_no_menu_entry_for_rest_clashes(
         assert _rest_url(stage) not in page
 
 
-def test_only_people_who_may_schedule_see_the_notice(schedule_viewer_for, clash, tournament):
+def _only_people_who_may_schedule_see_the_notice(schedule_viewer_for, clash, tournament):
     viewer = schedule_viewer_for(tournament)
     page = _page(viewer, "tournament:calendar", slug=tournament.slug)
     assert "data-clash-notice" not in page
 
 
-def test_dismissing_the_to_do_quiets_the_notice_until_a_new_clash(
+def _dismissing_the_to_do_quiets_the_notice_until_a_new_clash(
     host_client, clash, tournament, stage
 ):
     first, _second = clash
@@ -170,7 +168,7 @@ def test_dismissing_the_to_do_quiets_the_notice_until_a_new_clash(
     assert "data-clash-notice" in _page(host_client, "tournament:calendar", slug=tournament.slug)
 
 
-def test_a_new_earlier_clash_on_a_dismissed_later_match_comes_back(
+def _a_new_earlier_clash_on_a_dismissed_later_match_comes_back(
     host_client, clash, tournament, stage
 ):
     _first, second = clash
@@ -188,7 +186,7 @@ def test_a_new_earlier_clash_on_a_dismissed_later_match_comes_back(
     assert "data-clash-notice" in _page(host_client, "tournament:calendar", slug=tournament.slug)
 
 
-def test_a_dismissed_notice_stays_quiet_when_one_of_its_clashes_is_played(
+def _a_dismissed_notice_stays_quiet_when_one_of_its_clashes_is_played(
     host_client, clash, tournament, stage
 ):
     first, second = clash
@@ -226,7 +224,7 @@ def test_a_dismissed_notice_stays_quiet_when_one_of_its_clashes_is_played(
     assert [i.state for i in _todo(stage)] == ["open"]
 
 
-def test_ripple_and_auto_place_name_an_event_overlap_the_same_way(host_client, tournament, stage):
+def _ripple_and_auto_place_name_an_event_overlap_the_same_way(host_client, tournament, stage):
     """Both flag a lunch overlap with the same amber pill and the registry's sentence."""
     flag = render_to_string(
         "soccer/_warning_confirm.html", {"part": "flag", "kind": registry.TEAM_EVENT_OVERLAP}
@@ -286,9 +284,7 @@ def _json(client, name, query, **kwargs):
     return client.get(reverse(name, kwargs=kwargs) + query).json()
 
 
-def test_the_calendar_refresh_brings_the_notices_as_they_are_now(
-    host_client, clash, tournament, stage
-):
+def _the_calendar_refresh_brings_the_notices_as_they_are_now(host_client, clash, tournament, stage):
     """The box above the Calendar is filled again after each write, so a resolved clash
     loses its notice and a new one gets it without a reload."""
     _first, second = clash
@@ -306,7 +302,7 @@ def test_the_calendar_refresh_brings_the_notices_as_they_are_now(
     assert "data-clash-host" in _page(host_client, "tournament:calendar", slug=slug)
 
 
-def test_the_fixtures_page_refresh_brings_its_stage_notices_to_schedulers_only(
+def _the_fixtures_page_refresh_brings_its_stage_notices_to_schedulers_only(
     host_client, schedule_viewer_for, clash, tournament, stage
 ):
     (notice,) = clash_notices(tournament)
@@ -317,4 +313,37 @@ def test_the_fixtures_page_refresh_brings_its_stage_notices_to_schedulers_only(
     viewer = schedule_viewer_for(tournament)
     assert (
         _json(viewer, "tournament:stage_continue_checks", "?notices=1", **kw)["notices_html"] == ""
+    )
+
+
+def test_rest_clash_notice(stage, host_client, tournament, schedule_viewer_for, host):
+    """One world, each case a variant rolled back afterwards: building the world per test costs more than
+    most cases spend checking."""
+    run_variants(
+        [
+            _no_notice_without_a_clash_and_no_menu_entry_for_rest_clashes,
+            _ripple_and_auto_place_name_an_event_overlap_the_same_way,
+            Group(
+                "clash",
+                [
+                    _a_rest_clash_is_a_to_do_with_resolve_until_the_match_moves,
+                    _the_notice_counts_matches_and_names_the_stage,
+                    _the_same_notice_stands_above_the_calendar_fixtures_and_referee_planner,
+                    _the_dashboard_to_do_is_the_same_component,
+                    _a_team_in_two_places_at_once_is_a_red_line_of_the_same_notice,
+                    _only_people_who_may_schedule_see_the_notice,
+                    _dismissing_the_to_do_quiets_the_notice_until_a_new_clash,
+                    _a_new_earlier_clash_on_a_dismissed_later_match_comes_back,
+                    _a_dismissed_notice_stays_quiet_when_one_of_its_clashes_is_played,
+                    _the_calendar_refresh_brings_the_notices_as_they_are_now,
+                    _the_fixtures_page_refresh_brings_its_stage_notices_to_schedulers_only,
+                ],
+            ),
+        ],
+        stage=stage,
+        host_client=host_client,
+        host=host,
+        tournament=tournament,
+        schedule_viewer_for=schedule_viewer_for,
+        lazy={"clash": clash},
     )

@@ -14,6 +14,7 @@ def row(start, end, date=datetime.date(2027, 4, 9)):
     return SimpleNamespace(starts_at=start, ends_at=end, date=date)
 
 
+@pytest.mark.sweep
 def test_available_joins_touching_and_overlapping_windows():
     assert paint([(T(9), T(10))], start=T(10), end=T(11), mode="available") == [(T(9), T(11))]
     assert paint([(T(9), T(10))], start=T(9, 30), end=T(12), mode="available") == [(T(9), T(12))]
@@ -23,6 +24,7 @@ def test_available_joins_touching_and_overlapping_windows():
     ]
 
 
+@pytest.mark.sweep
 def test_unavailable_cuts_a_window_in_two():
     assert paint([(T(9), T(12))], start=T(10), end=T(11), mode="unavailable") == [
         (T(9), T(10)),
@@ -30,6 +32,7 @@ def test_unavailable_cuts_a_window_in_two():
     ]
 
 
+@pytest.mark.sweep
 def test_unavailable_over_a_whole_window_removes_it():
     assert paint(
         [(T(9), T(10)), (T(11), T(12))], start=T(8), end=T(10, 30), mode="unavailable"
@@ -50,10 +53,12 @@ def test_bad_input_is_refused():
         paint([], start=T(9), end=T(10), mode="maybe")
 
 
+@pytest.mark.sweep
 def test_merge_sorts_and_joins():
     assert merge([(T(11), T(12)), (T(9), T(11, 30))]) == [(T(9), T(12))]
 
 
+@pytest.mark.sweep
 def test_diff_reuses_rows_so_a_stretch_is_an_update():
     rows = [row(T(9), T(10)), row(T(13), T(14))]
     change = diff(rows, [(T(9), T(11)), (T(13), T(14))])
@@ -61,6 +66,7 @@ def test_diff_reuses_rows_so_a_stretch_is_an_update():
     assert change.create == [] and change.delete == []
 
 
+@pytest.mark.sweep
 def test_diff_creates_and_deletes_the_surplus():
     rows = [row(T(9), T(12))]
     split = diff(rows, [(T(9), T(10)), (T(11), T(12))])
@@ -69,6 +75,7 @@ def test_diff_creates_and_deletes_the_surplus():
     assert gone.delete == rows
 
 
+@pytest.mark.sweep
 def test_digest_ignores_order_and_sees_changes():
     a, b = row(T(9), T(10)), row(T(11), T(12))
     assert digest([a, b]) == digest([b, a])

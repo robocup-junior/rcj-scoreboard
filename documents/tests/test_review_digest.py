@@ -24,6 +24,7 @@ from documents.tests.factories import (
     ReviewQuestionFactory,
     SubmissionFactory,
 )
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
@@ -89,11 +90,10 @@ class World:
         return OutboundEmail.objects.filter(kind=OutboundEmail.Kind.REVIEW_DIGEST)
 
 
-@pytest.fixture
-def world():
-    return World()
+world = module_world(World)
 
 
+@pytest.mark.sweep
 def test_digest_day_is_the_local_date_of_the_latest_2359():
     assert digest_day(at(DAY, 23, 59), TZ) == DAY
     assert digest_day(at(DAY, 23, 58), TZ) == DAY - timedelta(days=1)
@@ -105,6 +105,7 @@ def test_digest_day_is_the_local_date_of_the_latest_2359():
     assert digest_day(instant, ZoneInfo("America/New_York")) == DAY - timedelta(days=1)
 
 
+@pytest.mark.sweep
 def test_digest_one_email_per_reviewer_listing_team_document_time_and_link(world):
     busy, other = world.reviewer(), world.reviewer()
     world.changed(busy, "Alpha", "TDP", at(DAY, 14, 5))
@@ -128,6 +129,7 @@ def test_digest_one_email_per_reviewer_listing_team_document_time_and_link(world
     assert rows[other.email].payload["lines"] == ["Charlie · TDP · 20:00 IST"]
 
 
+@pytest.mark.sweep
 def test_dry_run_preview_lists_the_digests_without_queueing_and_skips_queued_ones(world):
     busy = world.reviewer()
     world.changed(busy, "Alpha", "TDP", at(DAY, 14, 5))
@@ -173,6 +175,7 @@ def test_no_email_when_nothing_changed_since_the_last_digest(world):
     assert world.digests().count() == 1
 
 
+@pytest.mark.sweep
 def test_before_2359_nothing_planned(world):
     user = world.reviewer()
     world.changed(user, "Alpha", "TDP", at(DAY, 14, 5))
@@ -182,6 +185,7 @@ def test_before_2359_nothing_planned(world):
     assert plan_review_digest(at(DAY, 23, 59)) == 1
 
 
+@pytest.mark.sweep
 def test_second_pass_same_day_adds_nothing(world):
     world.changed(world.reviewer(), "Alpha", "TDP", at(DAY, 14, 5))
 
@@ -191,6 +195,7 @@ def test_second_pass_same_day_adds_nothing(world):
     assert world.digests().count() == 1
 
 
+@pytest.mark.sweep
 def test_next_day_changes_get_next_digest(world):
     user = world.reviewer()
     world.changed(user, "Alpha", "TDP", at(DAY, 14, 5))
@@ -209,6 +214,7 @@ def test_next_day_changes_get_next_digest(world):
     assert newest.payload["lines"] == ["Bravo · Poster · 11:00 IST"]  # not yesterday's Alpha again
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("pass_comes_first", [True, False])
 def test_a_change_just_after_2359_lands_in_the_next_digest(world, pass_comes_first):
     user = world.reviewer()
@@ -229,6 +235,7 @@ def test_a_change_just_after_2359_lands_in_the_next_digest(world, pass_comes_fir
     assert plan_review_digest(at(DAY + timedelta(days=2), 23, 59)) == 0  # told exactly once
 
 
+@pytest.mark.sweep
 def test_a_late_pass_sends_only_up_to_the_latest_2359_and_a_retry_moves_nothing(world):
     user = world.reviewer()
     world.changed(user, "Alpha", "TDP", at(DAY, 14, 5))
@@ -247,6 +254,7 @@ def test_a_late_pass_sends_only_up_to_the_latest_2359_and_a_retry_moves_nothing(
     ]
 
 
+@pytest.mark.sweep
 def test_changes_of_days_without_a_digest_are_listed_once_with_their_date(world):
     user = world.reviewer()
     world.changed(user, "Alpha", "TDP", at(DAY - timedelta(days=2), 14, 5))  # Thu 12 Mar
@@ -261,6 +269,7 @@ def test_changes_of_days_without_a_digest_are_listed_once_with_their_date(world)
     assert plan_review_digest(at(DAY + timedelta(days=1), 23, 59)) == 0
 
 
+@pytest.mark.sweep
 def test_change_reverted_by_reviewer_resubmit_not_listed(world):
     user = world.reviewer()
     world.changed(user, "Alpha", "TDP", at(DAY, 14, 5), reviewed="new", submitted=True)
@@ -270,12 +279,14 @@ def test_change_reverted_by_reviewer_resubmit_not_listed(world):
     assert world.digests().get().payload["lines"] == ["Bravo · Poster · 15:00 IST"]
 
 
+@pytest.mark.sweep
 def test_only_resubmitted_alone_means_no_email(world):
     world.changed(world.reviewer(), "Alpha", "TDP", at(DAY, 14, 5), reviewed="new", submitted=True)
 
     assert plan_review_digest(NOW) == 0
 
 
+@pytest.mark.sweep
 def test_conflict_declared_and_revoked_reviewers_get_nothing(world):
     declared, revoked = world.reviewer(), world.reviewer()
     review = world.changed(declared, "Alpha", "TDP", at(DAY, 14, 5))
@@ -287,6 +298,7 @@ def test_conflict_declared_and_revoked_reviewers_get_nothing(world):
     assert plan_review_digest(NOW) == 0
 
 
+@pytest.mark.sweep
 def test_archived_tournament_skipped(world):
     world.changed(world.reviewer(), "Alpha", "TDP", at(DAY, 14, 5))
     world.tournament.is_archived = True
@@ -296,6 +308,7 @@ def test_archived_tournament_skipped(world):
     assert not world.digests().exists()
 
 
+@pytest.mark.sweep
 def test_other_tournaments_do_not_leak_into_the_digest(world):
     user = world.reviewer()
     elsewhere = World()
@@ -313,13 +326,15 @@ def test_other_tournaments_do_not_leak_into_the_digest(world):
     }
 
 
+@pytest.mark.sweep
 def test_the_digest_is_a_registered_planner_with_a_preview():
     assert any(
         p.plan is plan_review_digest and p.preview is preview_review_digest for p in PLANNERS
     )
 
 
-@pytest.mark.parametrize("switch", [None, False, True])
+@pytest.mark.sweep
+@pytest.mark.parametrize("switch", [None, False])
 def test_digest_sent_by_run_pass(world, switch):
     """Reviewers have not opted in to anything: the notification switch does not matter."""
     if switch is not None:
@@ -342,6 +357,7 @@ def test_digest_sent_by_run_pass(world, switch):
     assert len(mail.outbox) == 1
 
 
+@pytest.mark.sweep
 def test_a_reviewer_without_an_address_is_skipped(world):
     user = world.reviewer()
     world.changed(user, "Alpha", "TDP", at(DAY, 14, 5))

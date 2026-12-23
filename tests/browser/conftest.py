@@ -82,13 +82,41 @@ class _InFlight:
     def wait_idle(self, timeout=15):
         deadline = time.monotonic() + timeout
         quiet = 0
-        # Idle twice in a row: a request the server accepted but has not parsed yet is not
-        # counted, and shows up within a few milliseconds.
-        while quiet < 2:
+        # Idle several times in a row: a request the server accepted but has not parsed yet is
+        # not counted, and shows up within a few milliseconds.
+        while quiet < 8:
             if time.monotonic() > deadline:
                 raise AssertionError(f"{self.count} live-server request(s) still running")
             quiet = quiet + 1 if not self.count else 0
-            time.sleep(0.02)
+            time.sleep(0.005)
+
+
+# Rows the database keeps between tests: Django's flush recreates them with post_migrate.
+_KEPT_TABLES = {"django_content_type", "auth_permission"}
+
+
+def _delete_written_rows(self):
+    """Replaces Django's flush after each test: it truncates all ~160 tables and then runs
+    post_migrate (~340 ms); this deletes the rows of the tables that hold any (a few ms). The
+    foreign keys are deferred, so one transaction may delete in any order. Sequences are not
+    reset, as with the flush."""
+    from django.db import connection, transaction
+
+    tables = connection.introspection.django_table_names(only_existing=True, include_views=False)
+    tables = sorted(set(tables) - _KEPT_TABLES)
+    with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute(" UNION ALL ".join(f"(SELECT '{t}' FROM \"{t}\" LIMIT 1)" for t in tables))
+        for (table,) in cursor.fetchall():
+            cursor.execute(f'DELETE FROM "{table}"')
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _fast_flush():
+    from django.test import TransactionTestCase
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(TransactionTestCase, "_fixture_teardown", _delete_written_rows)
+        yield
 
 
 @pytest.fixture
@@ -130,16 +158,26 @@ def context(browser, live_server, server_inflight, request):
         device_scale_factor=2,
     )
     ctx.set_default_timeout(10_000)
-    ctx.tracing.start(screenshots=True, snapshots=True)
+    # A trace with screenshots and snapshots slows every test by about a third: opt in with
+    # BROWSER_TRACE=1 to chase a failure.
+    traced = os.environ.get("BROWSER_TRACE") == "1"
+    if traced:
+        ctx.tracing.start(screenshots=True, snapshots=True)
+    ctx.requests_open = set()
+    ctx.on("request", lambda r: ctx.requests_open.add(r))
+    ctx.on("requestfinished", lambda r: ctx.requests_open.discard(r))
+    ctx.on("requestfailed", lambda r: ctx.requests_open.discard(r))
     yield ctx
     failed = getattr(request.node, "rep_call", None) is not None and request.node.rep_call.failed
     name = re.sub(r"[^\w.-]+", "_", request.node.name)
     if failed:
         ARTIFACTS.mkdir(parents=True, exist_ok=True)
-        ctx.tracing.stop(path=ARTIFACTS / f"{name}.trace.zip")
+        if traced:
+            ctx.tracing.stop(path=ARTIFACTS / f"{name}.trace.zip")
         for i, page in enumerate(ctx.pages):
             page.screenshot(path=ARTIFACTS / f"{name}.{i}.png", full_page=True)
-    else:
+            (ARTIFACTS / f"{name}.{i}.html").write_text(page.content())
+    elif traced:
         ctx.tracing.stop()
     ctx.close()
     server_inflight.wait_idle()
@@ -156,10 +194,14 @@ def page(context):
     page.on("pageerror", lambda e: page.console_errors.append(f"uncaught: {e}"))
     yield page
     # Let each page finish its own requests; `context` then closes it and waits until the live
-    # server is idle (`server_inflight`), which is what keeps a late request off the TRUNCATE
-    # that flushes the test database.
-    for open_page in context.pages:
-        open_page.wait_for_load_state("networkidle")
+    # server is idle (`server_inflight`), which is what keeps a late request from writing
+    # rows after the test database is emptied.
+    # Cheaper than waiting for "networkidle", which is always 500 ms of silence on top.
+    # A request the page cancelled by navigating away may never report back: wait only briefly,
+    # `context` waits for the server side afterwards.
+    deadline = time.monotonic() + 1
+    while context.requests_open and context.pages and time.monotonic() < deadline:
+        context.pages[0].wait_for_timeout(10)
 
 
 @pytest.fixture
@@ -193,17 +235,22 @@ def smoke(db):
 
 @pytest.fixture
 def host_page(page, context, live_server, smoke):
-    """``page`` already signed in as the tournament host (session cookie, no email round trip)."""
+    """``page`` already signed in as the tournament host."""
+    sign_in(context, live_server, smoke.host)
+    return page
+
+
+def sign_in(context, live_server, user):
+    """Give the browser ``context`` ``user``'s session cookie (no e-mail round trip)."""
     from django.conf import settings
     from django.test import Client
 
     client = Client()
-    client.force_login(smoke.host)
+    client.force_login(user)
     cookie = client.cookies[settings.SESSION_COOKIE_NAME].value
     context.add_cookies(
         [{"name": settings.SESSION_COOKIE_NAME, "value": cookie, "url": live_server.url}]
     )
-    return page
 
 
 def assert_no_console_errors(page):

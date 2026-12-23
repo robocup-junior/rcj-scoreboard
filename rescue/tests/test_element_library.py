@@ -72,6 +72,7 @@ def test_loading_the_bundled_types_is_idempotent_restores_edits_and_leaves_admin
     }
 
 
+@pytest.mark.sweep
 def test_the_inputs_a_type_may_link_to_are_the_ones_a_map_fills_with_their_choice_fields():
     rule_library.load_bundled()
     maze = {c["id"]: c for c in library.link_choices("maze")}
@@ -83,6 +84,7 @@ def test_the_inputs_a_type_may_link_to_are_the_ones_a_map_fills_with_their_choic
     assert "in_stretches" not in {c["id"] for c in library.link_choices("line")}
 
 
+@pytest.mark.sweep
 def test_a_copy_in_the_library_gets_its_own_id_and_name():
     row = site()
     copy = library.copy_in_library(row)
@@ -93,6 +95,7 @@ def test_a_copy_in_the_library_gets_its_own_id_and_name():
 # --- a stage's types ---------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_a_new_stage_gets_a_copy_of_every_group_of_its_league_once_and_keeps_its_own():
     stage = _run_stage()
     tournament = stage.league.tournament
@@ -154,6 +157,7 @@ def test_update_from_library_replaces_the_copy_keeps_its_id_and_changes_no_map()
         copies.update_from_library(own)
 
 
+@pytest.mark.sweep
 def test_the_migration_hash_is_the_schemas_content_hash():
     """Migration 0005 freezes ``content_hash`` so it needs no schema check; they must agree."""
     migration = importlib.import_module("rescue.migrations.0005_stage_element_types")
@@ -162,6 +166,7 @@ def test_the_migration_hash_is_the_schemas_content_hash():
             assert migration.content_hash(doc) == content_hash(doc)
 
 
+@pytest.mark.sweep
 def test_the_update_adds_missing_types_and_updates_unchanged_copies_but_keeps_those_changed_here():
     stage = _run_stage()
     other = _run_stage(stage.league.tournament, league=stage.league)
@@ -193,6 +198,7 @@ def test_the_update_adds_missing_types_and_updates_unchanged_copies_but_keeps_th
     assert mine(other).get(name="Ramp").document["colour"] != "#222222"  # other stages keep theirs
 
 
+@pytest.mark.sweep
 def test_the_picker_offers_the_stages_types_by_group_as_a_map_embeds_them():
     stage = _run_stage()
     offered = library.types_for_stage(stage)
@@ -251,6 +257,7 @@ def test_a_map_lists_the_types_whose_source_changed_and_takes_them_unless_it_is_
         embed.update_embedded(doc, "nope", new)
 
 
+@pytest.mark.sweep
 def test_a_file_cannot_make_a_map_read_another_stages_types():
     mine_ = _run_stage()
     theirs = _run_stage(mine_.league.tournament, league=mine_.league)
@@ -669,6 +676,7 @@ def test_a_locked_maps_types_change_only_through_the_rescore_step_which_is_audit
     assert entry.actor is not None and embed.rescore_candidates(stage) == []
 
 
+@pytest.mark.sweep
 def test_ticking_no_map_leaves_its_types_alone_and_scores_the_run_on_the_stored_map():
     stage = _run_stage()
     gate, map_, _run = _locked_map_with_a_gate_that_does_not_end_a_stretch(stage)

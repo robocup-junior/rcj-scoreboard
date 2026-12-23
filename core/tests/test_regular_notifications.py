@@ -69,6 +69,7 @@ def _run():
 
 @pytest.mark.django_db
 class TestHoldExpiry:
+    @pytest.mark.sweep
     def test_a_hold_that_ran_out_gives_the_roles_of_its_approval_and_tells_once(
         self, international, host
     ):
@@ -134,6 +135,7 @@ class TestHoldExpiry:
             tournament=international, to_email__in=[undecided.email, no_roles.email]
         ).exists()
 
+    @pytest.mark.sweep
     def test_an_archived_tournament_is_left_alone(self, international):
         expired = _held(international, hours_left=-1, roles=[RoleFactory(tournament=international)])
         with unlogged_writes("the test archives the tournament without its side effects"):
@@ -198,6 +200,7 @@ class TestHoldExpiry:
 
 @pytest.mark.django_db
 class TestPendingDigest:
+    @pytest.mark.sweep
     def test_every_approver_with_something_to_decide_gets_one_a_day(self, international, host):
         international.volunteers_may_decide_requests = True
         international.save(update_fields=["volunteers_may_decide_requests"])
@@ -275,6 +278,7 @@ class TestPendingDigest:
     def test_the_count_and_the_wait_read_as_sentences(self, count, waited, said):
         assert waiting_summary(count, datetime.timedelta(**waited)) == said
 
+    @pytest.mark.sweep
     def test_nobody_is_written_to_when_nothing_waits(self, international, host):
         make_applicant(tournament=international, status=S.APPROVED)
         _run()

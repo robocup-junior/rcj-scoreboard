@@ -24,6 +24,7 @@ def test_humanize_placeholder(raw, label):
     assert humanize_placeholder(raw) == label
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_match_labels_prefer_the_team_name():
     from soccer.tests.factories import MatchFactory
