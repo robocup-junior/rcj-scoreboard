@@ -10,6 +10,7 @@ from auditlog.models import LogEntry
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.contenttypes.models import ContentType
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.http import HttpResponsePermanentRedirect
 from django.shortcuts import get_object_or_404, redirect, render
@@ -22,7 +23,7 @@ from django.views.generic import View
 from core.activity.audit import log_change
 from core.archive import lock_tournament
 from core.archive_views import TournamentLockedPostMixin
-from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin
+from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin, role_denied_message
 from core.models import League
 from core.roles import Cap, Sport
 from inspection.gate_views import confirm_conditions_post
@@ -93,18 +94,28 @@ def _raw_user_submission(post):
 
 
 class MatchMixin:
-    """``get_match()`` for the ``code`` URL kwarg, scoped to ``self.tournament``."""
+    """``get_match()`` for the ``number`` URL kwarg, scoped to ``self.tournament``.
+
+    The role check of every match page reads the match, so the lookup is where a caller with
+    no seat in the tournament is refused: they get the same 403 for a match and for a number
+    that names none. Everyone else gets a 404 for a missing match.
+    """
 
     match_select_related = ("stage__league__tournament",)
 
     def get_match(self) -> Match:
         if not hasattr(self, "_match_cache"):
-            self._match_cache = get_object_or_404(
-                Match.objects.select_related(*self.match_select_related),
-                stage__league__tournament=self.tournament,
-                number=self.kwargs["number"],
-            )
+            if not self.has_staff_role:
+                raise PermissionDenied(role_denied_message("staff and referees", self.tournament))
+            self._match_cache = self.load_match()
         return self._match_cache
+
+    def load_match(self) -> Match:
+        return get_object_or_404(
+            Match.objects.select_related(*self.match_select_related),
+            stage__league__tournament=self.tournament,
+            number=self.kwargs["number"],
+        )
 
     def edit_url(self, match):
         return self.url("soccer:match_edit", number=match.number)
@@ -135,14 +146,12 @@ class LegacyMatchCodeRedirectView(MatchEditAccessMixin, View):
 
     allow_when_archived = True  # writes nothing; the page it leads to refuses
 
-    def get_match(self) -> Match:
-        if not hasattr(self, "_match_cache"):
-            self._match_cache = get_object_or_404(
-                Match.objects.select_related(*self.match_select_related).exclude(number=None),
-                stage__league__tournament=self.tournament,
-                code=self.kwargs["code"],
-            )
-        return self._match_cache
+    def load_match(self) -> Match:
+        return get_object_or_404(
+            Match.objects.select_related(*self.match_select_related).exclude(number=None),
+            stage__league__tournament=self.tournament,
+            code=self.kwargs["code"],
+        )
 
     def get(self, request, *args, **kwargs):
         match = self.get_match()

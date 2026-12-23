@@ -355,18 +355,16 @@ class MatchEntryRowView(MatchMixin, CapabilityRequiredMixin, View):
     capability_sport = Sport.SOCCER
     match_select_related = ("stage__league__tournament", "home_team", "away_team", "field")
 
-    def get_match(self):
+    def load_match(self):
         """The match for whatever was typed: a number, or an old stage-local code."""
-        if not hasattr(self, "_match_cache"):
-            match = find_match(
-                self.tournament,
-                self.kwargs["ref"],
-                Match.objects.select_related(*self.match_select_related),
-            )
-            if match is None or match.number is None:
-                raise Http404("No such match.")
-            self._match_cache = match
-        return self._match_cache
+        match = find_match(
+            self.tournament,
+            self.kwargs["ref"],
+            Match.objects.select_related(*self.match_select_related),
+        )
+        if match is None or match.number is None:
+            raise Http404("No such match.")
+        return match
 
     def capability_league(self):
         return self.get_match().stage.league

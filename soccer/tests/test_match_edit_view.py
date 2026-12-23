@@ -519,6 +519,31 @@ def facet_device_time(scorer_client, scorer, match):
         assert match.status == Match.Status.COMPLETED and match.device_submitted_at is None
 
 
+@pytest.mark.parametrize(
+    ("route", "kwarg", "missing"),
+    [
+        ("soccer:match_edit", "number", 9999),  # result staff or the match's referees
+        ("soccer:match_schedule", "number", 9999),  # a capability in the match's league
+        ("soccer:match_entry_row", "ref", "9999"),  # looked up by number or code
+        ("soccer:match_code_redirect", "code", "ZZ#9:99"),  # the old code addresses
+    ],
+)
+def test_an_account_with_no_role_cannot_tell_a_match_from_a_missing_one(
+    viewer_client, client_for, tournament, match, route, kwarg, missing
+):
+    tournament.is_public = True  # a private tournament is a 404 for this caller either way
+    tournament.save()
+
+    def url(value):
+        return reverse(route, kwargs={"slug": tournament.slug, kwarg: value})
+
+    there = viewer_client.get(url(match.code if kwarg == "code" else match.number))
+    gone = viewer_client.get(url(missing))
+    assert (there.status_code, gone.status_code) == (403, 403)
+    assert there.context["exception"] == gone.context["exception"]  # the reason on the page
+    assert client_for("host").get(url(missing)).status_code == 404  # staff are told as before
+
+
 @pytest.mark.django_db
 def test_scenarios_part_1(request, scorer, tournament, match):
     """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 1 of 2.)"""
