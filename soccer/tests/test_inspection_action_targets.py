@@ -16,6 +16,7 @@ from inspection.tests.factories import (
     robot_url,
 )
 from soccer.inspection_gate import KIND
+from soccer.tests.facets import cases, facet
 from soccer.tests.factories import MatchFactory
 
 
@@ -76,7 +77,7 @@ def records(tournament, league, stage):
     return team, robot, matches, inspections
 
 
-def test_clear_targets_the_requested_pregame_inspection(host_client, records):
+def facet_clear_targets_the_requested_pregame_inspection(host_client, records):
     team, _robot, _matches, inspections = records
     response = host_client.post(
         clear_url(team),
@@ -92,7 +93,7 @@ def test_clear_targets_the_requested_pregame_inspection(host_client, records):
         assert (inspection.cleared_at is not None) is (index == 1)
 
 
-def test_explicit_foreign_inspection_cannot_clear_the_current_robot(host_client, records):
+def facet_explicit_foreign_inspection_cannot_clear_the_current_robot(host_client, records):
     team, _robot, _matches, inspections = records
     foreign = InspectionFactory(result="conditional")
     response = host_client.post(
@@ -105,7 +106,7 @@ def test_explicit_foreign_inspection_cannot_clear_the_current_robot(host_client,
         assert inspection.cleared_at is None
 
 
-def test_repeated_clear_of_a_closed_record_does_not_clear_another(host_client, records):
+def facet_repeated_clear_of_a_closed_record_does_not_clear_another(host_client, records):
     team, _robot, _matches, inspections = records
 
     clear_open_conditional(inspections[0], user=None, note="Already cleared")
@@ -118,8 +119,7 @@ def test_repeated_clear_of_a_closed_record_does_not_clear_another(host_client, r
     assert inspections[1].cleared_at is None
 
 
-@pytest.mark.parametrize("page", ["match", "robot"])
-def test_clear_form_submits_the_inspection_it_displays(host_client, records, page):
+def facet_clear_form_submits_the_inspection_it_displays(host_client, records, page):
     team, _robot, matches, inspections = records
     if page == "match":
         url = reverse(
@@ -135,3 +135,27 @@ def test_clear_form_submits_the_inspection_it_displays(host_client, records, pag
     forms = [form for form in Forms(response.content.decode()).forms if form["action"] == action]
     assert len(forms) == 1
     assert forms[0]["inputs"].get("inspection") == str(expected.pk)
+
+
+@pytest.mark.django_db
+def test_scenarios(request, records):
+    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
+    with facet(request, records) as get:  # clear_targets_the_requested_pregame_inspection
+        facet_clear_targets_the_requested_pregame_inspection(
+            host_client=get("host_client"), records=records
+        )
+    with facet(
+        request, records
+    ) as get:  # explicit_foreign_inspection_cannot_clear_the_current_robot
+        facet_explicit_foreign_inspection_cannot_clear_the_current_robot(
+            host_client=get("host_client"), records=records
+        )
+    with facet(request, records) as get:  # repeated_clear_of_a_closed_record_does_not_clear_another
+        facet_repeated_clear_of_a_closed_record_does_not_clear_another(
+            host_client=get("host_client"), records=records
+        )
+    for p0 in cases("page", ["match", "robot"]):
+        with facet(request, records) as get:  # clear_form_submits_the_inspection_it_displays
+            facet_clear_form_submits_the_inspection_it_displays(
+                host_client=get("host_client"), records=records, **p0
+            )

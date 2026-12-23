@@ -22,6 +22,7 @@ from soccer.results import standings
 from soccer.services.auto_seed import AutoSeedError, auto_seed_from_source
 from soccer.stages import run_state
 from soccer.stages.run_state import IneligibilityReason as Reason
+from soccer.tests.facets import cases, facet, patched
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from tests.audit_guard import unlogged_writes
 
@@ -55,15 +56,7 @@ def _played(stage, home, away, home_goals, away_goals, **kwargs):
     )
 
 
-@pytest.mark.parametrize(
-    "stages, expected",
-    [
-        ([(Stage.Status.OPEN, [S.SCHEDULED]), (Stage.Status.OPEN, [S.SCHEDULED])], 0),
-        ([(Stage.Status.COMPLETE, [S.COMPLETED]), (Stage.Status.COMPLETE, [S.COMPLETED])], 1),
-        ([(Stage.Status.OPEN, [S.COMPLETED])], 0),
-    ],
-)
-def test_current_stage_for_league(stages, expected):
+def facet_current_stage_for_league(stages, expected):
     league = LeagueFactory()
     created = []
     for order, (status, kinds) in enumerate(stages):
@@ -75,11 +68,7 @@ def test_current_stage_for_league(stages, expected):
     assert got == (None if expected is None else created[expected])
 
 
-@pytest.mark.parametrize(
-    "kinds, total, byes, blocking",
-    [(["bye"], 0, 1, 0)],
-)
-def test_match_counts(stage, kinds, total, byes, blocking):
+def facet_match_counts(stage, kinds, total, byes, blocking):
     for kind in kinds:
         _match(stage, kind)
     rs = run_state.get_stage_run_state(stage)
@@ -99,7 +88,7 @@ def _entered(stage, n, **entry_kwargs):
     return teams
 
 
-def test_round_robin_multi_group_standings():
+def facet_round_robin_multi_group_standings():
     stage = StageFactory(stage_type=STAGE_TYPE_ROUND_ROBIN)
     for group in (1, 2):
         home, away = _entered(stage, 2, group=group)
@@ -110,8 +99,7 @@ def test_round_robin_multi_group_standings():
     assert len(rs.standings_overall) == 4
 
 
-@pytest.mark.parametrize("group", [1])
-def test_swiss_standings_never_grouped(group):
+def facet_swiss_standings_never_grouped(group):
     stage = StageFactory(stage_type=STAGE_TYPE_SWISS)
     t1, t2 = _entered(stage, 2, group=group)
     _played(stage, t1, t2, 1, 0, stage_round=StageRoundFactory(stage=stage, index=1))
@@ -215,22 +203,7 @@ def _gate_unordered_and_short(source, monkeypatch):
     return _ready_target(source, bracket_size=8)
 
 
-@pytest.mark.parametrize(
-    "gate, reason",
-    [
-        (_gate_no_next_stage, Reason.NO_NEXT_STAGE),
-        (_gate_no_config, Reason.TARGET_NO_CONFIG),
-        (_gate_no_seed_source, Reason.TARGET_NO_SEED_SOURCE),
-        (_gate_other_seed_source, Reason.TARGET_SEED_SOURCE_OTHER_STAGE),
-        (_gate_target_has_matches, Reason.TARGET_HAS_MATCHES),
-        (_gate_pipeline_entries, Reason.TARGET_HAS_PIPELINE_ENTRIES),
-        (_gate_frozen, Reason.TARGET_FROZEN),
-        (_gate_source_incomplete, Reason.SOURCE_INCOMPLETE),
-        (_gate_unordered, Reason.SOURCE_STANDINGS_UNORDERED),
-        (_gate_unordered_and_short, Reason.SOURCE_STANDINGS_UNORDERED),
-    ],
-)
-def test_ineligible_reason_matches_auto_seed_refusal(gate, reason, monkeypatch):
+def facet_ineligible_reason_matches_auto_seed_refusal(gate, reason, monkeypatch):
     source = StageFactory(league=LeagueFactory(), order=0, stage_type=STAGE_TYPE_ROUND_ROBIN)
     target = gate(source, monkeypatch)
     rs = run_state.get_stage_run_state(source)
@@ -242,7 +215,7 @@ def test_ineligible_reason_matches_auto_seed_refusal(gate, reason, monkeypatch):
             auto_seed_from_source(target)
 
 
-def test_under_supply_never_blocks_and_carries_a_hint():
+def facet_under_supply_never_blocks_and_carries_a_hint():
     source = StageFactory(league=LeagueFactory(), order=0, stage_type=STAGE_TYPE_ROUND_ROBIN)
     target = _ready_target(source, bracket_size=8)
     rs = run_state.get_stage_run_state(source)
@@ -251,13 +224,13 @@ def test_under_supply_never_blocks_and_carries_a_hint():
     assert len(auto_seed_from_source(target).entries) == 4
 
 
-def test_a_full_supply_has_no_hint():
+def facet_a_full_supply_has_no_hint():
     source = StageFactory(league=LeagueFactory(), order=0, stage_type=STAGE_TYPE_ROUND_ROBIN)
     _ready_target(source)
     assert run_state.get_stage_run_state(source).fewer_qualify == ""
 
 
-def test_eligible_source_is_accepted_by_auto_seed():
+def facet_eligible_source_is_accepted_by_auto_seed():
     source = StageFactory(league=LeagueFactory(), order=0, stage_type=STAGE_TYPE_ROUND_ROBIN)
     target = _ready_target(source)
     rs = run_state.get_stage_run_state(source)
@@ -267,10 +240,7 @@ def test_eligible_source_is_accepted_by_auto_seed():
     assert result.tied_at_cut == []
 
 
-@pytest.mark.parametrize(
-    ("stage_type", "config"), [("swiss", {"swiss_rounds": 2}), ("round_robin", {"rr_legs": 1})]
-)
-def test_swiss_and_round_robin_targets_take_every_source_team(stage_type, config):
+def facet_swiss_and_round_robin_targets_take_every_source_team(stage_type, config):
     source = StageFactory(league=LeagueFactory(), order=0, stage_type=STAGE_TYPE_ROUND_ROBIN)
     _complete_rr_source(source)
     target = StageFactory(league=source.league, order=1, stage_type=stage_type)
@@ -281,7 +251,7 @@ def test_swiss_and_round_robin_targets_take_every_source_team(stage_type, config
     assert [e.seed for e in auto_seed_from_source(target).entries] == [1, 2, 3, 4]
 
 
-def test_single_elim_source_keeps_parity():
+def facet_single_elim_source_keeps_parity():
     league = LeagueFactory()
     source = StageFactory(league=league, order=0, stage_type=STAGE_TYPE_SINGLE_ELIM)
     SoccerStageConfigFactory(stage=source, se_bracket_size=4)
@@ -298,11 +268,7 @@ def test_single_elim_source_keeps_parity():
             auto_seed_from_source(target)
 
 
-@pytest.mark.parametrize(
-    "n_teams, bracket_size, qualifying, nonqualifying",
-    [(4, 4, 4, 0), (3, 8, 3, 0)],
-)
-def test_cut_splits_standings_at_bracket_size(n_teams, bracket_size, qualifying, nonqualifying):
+def facet_cut_splits_standings_at_bracket_size(n_teams, bracket_size, qualifying, nonqualifying):
     source = StageFactory(league=LeagueFactory(), order=0, stage_type=STAGE_TYPE_ROUND_ROBIN)
     _complete_rr_source(source, n_teams)
     _se_target(source, bracket_size=bracket_size)
@@ -321,17 +287,13 @@ def test_cut_splits_standings_at_bracket_size(n_teams, bracket_size, qualifying,
     assert (rs.fewer_qualify == "") is (n_teams >= bracket_size)
 
 
-@pytest.mark.parametrize(
-    "gate",
-    [_gate_no_config, _gate_other_seed_source],
-)
-def test_cut_is_none_without_a_seed_linked_se_target(gate, monkeypatch):
+def facet_cut_is_none_without_a_seed_linked_se_target(gate, monkeypatch):
     source = StageFactory(league=LeagueFactory(), order=0, stage_type=STAGE_TYPE_ROUND_ROBIN)
     gate(source, monkeypatch)
     assert run_state.get_stage_run_state(source).cut is None
 
 
-def test_tie_at_cut_reported_when_fallback_separates_teams():
+def facet_tie_at_cut_reported_when_fallback_separates_teams():
     source = StageFactory(league=LeagueFactory(), order=0, stage_type=STAGE_TYPE_ROUND_ROBIN)
     t0, t1, t2, t3 = _entered(source, 4)
     for home, away, hg, ag in [
@@ -352,7 +314,7 @@ def test_tie_at_cut_reported_when_fallback_separates_teams():
     assert set(rs.cut.tied_team_ids) == {t1.id, t2.id}
 
 
-def test_only_single_elim_stages_carry_a_final_ranking():
+def facet_only_single_elim_stages_carry_a_final_ranking():
     from soccer.tests.factories import make_soccer_stage
 
     knockout, _ = make_soccer_stage("single_elim", entries=2, se_bracket_size=2)
@@ -360,3 +322,74 @@ def test_only_single_elim_stages_carry_a_final_ranking():
     assert run_state.get_stage_run_state(knockout).final_ranking is not None
     assert run_state.get_stage_run_state(knockout).standings_overall == []
     assert run_state.get_stage_run_state(league_table).final_ranking is None
+
+
+@pytest.mark.django_db
+def test_scenarios(request):
+    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
+    for p0 in cases(
+        "stages, expected",
+        [
+            ([(Stage.Status.OPEN, [S.SCHEDULED]), (Stage.Status.OPEN, [S.SCHEDULED])], 0),
+            ([(Stage.Status.COMPLETE, [S.COMPLETED]), (Stage.Status.COMPLETE, [S.COMPLETED])], 1),
+            ([(Stage.Status.OPEN, [S.COMPLETED])], 0),
+        ],
+    ):
+        with facet(request) as get:  # current_stage_for_league
+            facet_current_stage_for_league(**p0)
+    for p0 in cases("kinds, total, byes, blocking", [(["bye"], 0, 1, 0)]):
+        with facet(request) as get:  # match_counts
+            facet_match_counts(stage=get("stage"), **p0)
+    with facet(request) as get:  # round_robin_multi_group_standings
+        facet_round_robin_multi_group_standings()
+    for p0 in cases("group", [1]):
+        with facet(request) as get:  # swiss_standings_never_grouped
+            facet_swiss_standings_never_grouped(**p0)
+    for p0 in cases(
+        "gate, reason",
+        [
+            (_gate_no_next_stage, Reason.NO_NEXT_STAGE),
+            (_gate_no_config, Reason.TARGET_NO_CONFIG),
+            (_gate_no_seed_source, Reason.TARGET_NO_SEED_SOURCE),
+            (_gate_other_seed_source, Reason.TARGET_SEED_SOURCE_OTHER_STAGE),
+            (_gate_target_has_matches, Reason.TARGET_HAS_MATCHES),
+            (_gate_pipeline_entries, Reason.TARGET_HAS_PIPELINE_ENTRIES),
+            (_gate_frozen, Reason.TARGET_FROZEN),
+            (_gate_source_incomplete, Reason.SOURCE_INCOMPLETE),
+            (_gate_unordered, Reason.SOURCE_STANDINGS_UNORDERED),
+            (_gate_unordered_and_short, Reason.SOURCE_STANDINGS_UNORDERED),
+        ],
+    ):
+        with (
+            facet(request) as get,
+            patched() as p,
+        ):  # ineligible_reason_matches_auto_seed_refusal
+            facet_ineligible_reason_matches_auto_seed_refusal(monkeypatch=p.monkeypatch, **p0)
+    with facet(request) as get:  # under_supply_never_blocks_and_carries_a_hint
+        facet_under_supply_never_blocks_and_carries_a_hint()
+    with facet(request) as get:  # a_full_supply_has_no_hint
+        facet_a_full_supply_has_no_hint()
+    with facet(request) as get:  # eligible_source_is_accepted_by_auto_seed
+        facet_eligible_source_is_accepted_by_auto_seed()
+    for p0 in cases(
+        ("stage_type", "config"), [("swiss", {"swiss_rounds": 2}), ("round_robin", {"rr_legs": 1})]
+    ):
+        with facet(request) as get:  # swiss_and_round_robin_targets_take_every_source_team
+            facet_swiss_and_round_robin_targets_take_every_source_team(**p0)
+    with facet(request) as get:  # single_elim_source_keeps_parity
+        facet_single_elim_source_keeps_parity()
+    for p0 in cases(
+        "n_teams, bracket_size, qualifying, nonqualifying", [(4, 4, 4, 0), (3, 8, 3, 0)]
+    ):
+        with facet(request) as get:  # cut_splits_standings_at_bracket_size
+            facet_cut_splits_standings_at_bracket_size(**p0)
+    for p0 in cases("gate", [_gate_no_config, _gate_other_seed_source]):
+        with (
+            facet(request) as get,
+            patched() as p,
+        ):  # cut_is_none_without_a_seed_linked_se_target
+            facet_cut_is_none_without_a_seed_linked_se_target(monkeypatch=p.monkeypatch, **p0)
+    with facet(request) as get:  # tie_at_cut_reported_when_fallback_separates_teams
+        facet_tie_at_cut_reported_when_fallback_separates_teams()
+    with facet(request) as get:  # only_single_elim_stages_carry_a_final_ranking
+        facet_only_single_elim_stages_carry_a_final_ranking()

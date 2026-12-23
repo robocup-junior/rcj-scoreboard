@@ -9,6 +9,7 @@ from inspection.models import Inspection
 from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
 from soccer.inspection_gate import KIND
 from soccer.models import Match
+from soccer.tests.facets import facet
 from soccer.tests.factories import MatchFactory
 
 pytestmark = pytest.mark.django_db
@@ -33,7 +34,7 @@ def at(hours):
 
 
 class TestNextOccasion:
-    def test_is_the_teams_next_scheduled_match(self, stage, team):
+    def facet_is_the_teams_next_scheduled_match(self, stage, team):
         MatchFactory(stage=stage, home_team=team, scheduled_start=at(-2))
         soon = MatchFactory(stage=stage, home_team=team, scheduled_start=at(1))
         MatchFactory(stage=stage, away_team=team, scheduled_start=at(3))
@@ -42,27 +43,39 @@ class TestNextOccasion:
         assert occasion.starts_at == soon.scheduled_start
         assert occasion.label.startswith(f"match {soon.label}")
 
-    def test_skips_a_bye(self, stage, team):
+    def facet_skips_a_bye(self, stage, team):
         MatchFactory(
             stage=stage, home_team=team, away_team=None, is_bye=True, scheduled_start=at(1)
         )
         real = MatchFactory(stage=stage, away_team=team, scheduled_start=at(2))
         assert HOOKS.next_occasion(team).key == KIND.key(real)
 
-    def test_skips_a_played_match(self, stage, team):
+    def facet_skips_a_played_match(self, stage, team):
         done = MatchFactory(stage=stage, home_team=team, scheduled_start=at(1))
         done.status = Match.Status.CANCELLED
         done.save()
         real = MatchFactory(stage=stage, home_team=team, scheduled_start=at(2))
         assert HOOKS.next_occasion(team).key == KIND.key(real)
 
-    def test_none_without_a_future_scheduled_match(self, stage, team):
+    def facet_none_without_a_future_scheduled_match(self, stage, team):
         MatchFactory(stage=stage, home_team=team, scheduled_start=at(-3))
         MatchFactory(stage=stage, home_team=team, scheduled_start=None)
         assert HOOKS.next_occasion(team) is None
 
+    @pytest.mark.django_db
+    def test_scenarios(self, request, stage, team):
+        """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
+        with facet(request, stage, team):  # is_the_teams_next_scheduled_match
+            self.facet_is_the_teams_next_scheduled_match(stage=stage, team=team)
+        with facet(request, stage, team):  # skips_a_bye
+            self.facet_skips_a_bye(stage=stage, team=team)
+        with facet(request, stage, team):  # skips_a_played_match
+            self.facet_skips_a_played_match(stage=stage, team=team)
+        with facet(request, stage, team):  # none_without_a_future_scheduled_match
+            self.facet_none_without_a_future_scheduled_match(stage=stage, team=team)
 
-def test_occasions_today_lists_the_teams_matches_of_the_day_in_time_order(stage, team):
+
+def facet_occasions_today_lists_the_teams_matches_of_the_day_in_time_order(stage, team):
     tz = dt.UTC
     tournament = stage.league.tournament
     from core.models import tournament_tz
@@ -95,22 +108,22 @@ class TestOccasionError:
     def robot(self, team):
         return team.robots.get()
 
-    def test_is_fine_for_an_upcoming_match_of_the_team(self, stage, team, setup):
+    def facet_is_fine_for_an_upcoming_match_of_the_team(self, stage, team, setup):
         match = MatchFactory(stage=stage, home_team=team, scheduled_start=at(1))
         assert HOOKS.occasion_error(self.robot(team), setup, KIND.key(match)) is None
 
-    def test_unknown_match(self, team, setup):
+    def facet_unknown_match(self, team, setup):
         error = HOOKS.occasion_error(self.robot(team), setup, "match:999999")
         assert error == "That match does not exist."
         assert HOOKS.occasion_error(self.robot(team), setup, "junk") == "That match does not exist."
 
-    def test_another_tournaments_match_is_not_described(self, team, setup):
+    def facet_another_tournaments_match_is_not_described(self, team, setup):
         """The key may name any match; the error says nothing of one that is not the team's."""
         match = MatchFactory()  # in a tournament of its own
         error = HOOKS.occasion_error(self.robot(team), setup, KIND.key(match))
         assert error == "That is not a match of this team."
 
-    def test_league_not_inspecting_before_every_match(self, stage, team, setup):
+    def facet_league_not_inspecting_before_every_match(self, stage, team, setup):
         match = MatchFactory(stage=stage, home_team=team, scheduled_start=at(1))
         point = setup.league.inspection_points.get()
         point.moment = "daily"
@@ -119,7 +132,7 @@ class TestOccasionError:
         error = HOOKS.occasion_error(self.robot(team), setup, KIND.key(match))
         assert error == "This league does not inspect before every match."
 
-    def test_a_played_match_only_when_correcting(self, stage, team, setup):
+    def facet_a_played_match_only_when_correcting(self, stage, team, setup):
         match = MatchFactory(stage=stage, home_team=team, scheduled_start=at(-1))
         match.status = Match.Status.CANCELLED
         match.save()
@@ -127,15 +140,31 @@ class TestOccasionError:
         assert "not an upcoming match" in HOOKS.occasion_error(self.robot(team), setup, key)
         assert HOOKS.occasion_error(self.robot(team), setup, key, correcting=True) is None
 
+    @pytest.mark.django_db
+    def test_scenarios(self, request, stage, setup, team):
+        """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
+        with facet(request, stage, setup, team):  # is_fine_for_an_upcoming_match_of_the_team
+            self.facet_is_fine_for_an_upcoming_match_of_the_team(
+                stage=stage, team=team, setup=setup
+            )
+        with facet(request, stage, setup, team):  # unknown_match
+            self.facet_unknown_match(team=team, setup=setup)
+        with facet(request, stage, setup, team):  # another_tournaments_match_is_not_described
+            self.facet_another_tournaments_match_is_not_described(team=team, setup=setup)
+        with facet(request, stage, setup, team):  # league_not_inspecting_before_every_match
+            self.facet_league_not_inspecting_before_every_match(stage=stage, team=team, setup=setup)
+        with facet(request, stage, setup, team):  # a_played_match_only_when_correcting
+            self.facet_a_played_match_only_when_correcting(stage=stage, team=team, setup=setup)
 
-def test_occasion_starts(stage, team):
+
+def facet_occasion_starts(stage, team):
     timed = MatchFactory(stage=stage, home_team=team, scheduled_start=at(1))
     untimed = MatchFactory(stage=stage, home_team=team, scheduled_start=None)
     starts = HOOKS.occasion_starts([KIND.key(timed), KIND.key(untimed), "match:999999", "x"])
     assert starts == {KIND.key(timed): timed.scheduled_start, KIND.key(untimed): None}
 
 
-def test_deleting_a_match_deletes_its_occasion_inspections_only(stage, team):
+def facet_deleting_a_match_deletes_its_occasion_inspections_only(stage, team):
     robot = team.robots.get()
     doomed = MatchFactory(stage=stage, home_team=team, scheduled_start=at(1))
     kept = MatchFactory(stage=stage, home_team=team, scheduled_start=at(2))
@@ -145,3 +174,18 @@ def test_deleting_a_match_deletes_its_occasion_inspections_only(stage, team):
     doomed.delete()
     assert set(Inspection.objects.values_list("pk", flat=True)) == {other.pk, plain.pk}
     assert not Inspection.objects.filter(occasion=f"match:{doomed.pk}").exists()
+
+
+@pytest.mark.django_db
+def test_scenarios(request, stage, team):
+    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
+    with facet(
+        request, stage, team
+    ):  # occasions_today_lists_the_teams_matches_of_the_day_in_time_order
+        facet_occasions_today_lists_the_teams_matches_of_the_day_in_time_order(
+            stage=stage, team=team
+        )
+    with facet(request, stage, team):  # occasion_starts
+        facet_occasion_starts(stage=stage, team=team)
+    with facet(request, stage, team):  # deleting_a_match_deletes_its_occasion_inspections_only
+        facet_deleting_a_match_deletes_its_occasion_inspections_only(stage=stage, team=team)

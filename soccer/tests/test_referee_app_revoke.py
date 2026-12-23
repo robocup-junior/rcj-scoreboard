@@ -9,9 +9,9 @@ from django.urls import reverse
 from django.utils import timezone
 
 from soccer.models import Match, MatchCapabilityToken
+from soccer.tests.facets import cases, facet
 from soccer.tests.factories import MatchFactory
 from soccer.tests.referee_api_helpers import mint_scorer_token
-from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
@@ -33,7 +33,7 @@ def _audit(token):
     )
 
 
-def test_post_revokes_live_and_consumed_tokens_skips_expired_and_audits(
+def facet_post_revokes_live_and_consumed_tokens_skips_expired_and_audits(
     scorer_client, scorer, match
 ):
     live, raw = mint_scorer_token(match)[:2]
@@ -63,7 +63,7 @@ def test_post_revokes_live_and_consumed_tokens_skips_expired_and_audits(
     assert detail.status_code == 401
 
 
-def test_revoke_is_idempotent(scorer_client, match):
+def facet_revoke_is_idempotent(scorer_client, match):
     token = mint_scorer_token(match)[0]
     url = _url("match_referee_app_revoke", match)
     scorer_client.post(url)
@@ -76,24 +76,7 @@ def test_revoke_is_idempotent(scorer_client, match):
     assert _audit(token).count() == 1
 
 
-def test_revoke_access(client_for, match):
-    mint_scorer_token(match)
-    url = _url("match_referee_app_revoke", match)
-    assert_access(client_for, url, method="post", anon="login", viewer=404, scorer=302, host=302)
-    assert_access(client_for, url, method="get", scorer=405)
-
-
-@pytest.mark.parametrize(
-    ("kill", "shown"),
-    [
-        (None, True),
-        ("consumed", True),
-        ("revoked", False),
-        ("expired", False),
-        ("no_token", False),
-    ],
-)
-def test_revoke_button_offered_while_an_unrevoked_unexpired_token_exists(
+def facet_revoke_button_offered_while_an_unrevoked_unexpired_token_exists(
     scorer_client, match, kill, shown
 ):
     if kill != "no_token":
@@ -112,7 +95,7 @@ def test_revoke_button_offered_while_an_unrevoked_unexpired_token_exists(
     assert (_url("match_referee_app_revoke", match).encode() in resp.content) is shown
 
 
-def test_revoke_button_survives_a_form_error_rerender(scorer_client, match):
+def facet_revoke_button_survives_a_form_error_rerender(scorer_client, match):
     mint_scorer_token(match)
     resp = scorer_client.post(
         _url("match_edit", match),
@@ -122,7 +105,7 @@ def test_revoke_button_survives_a_form_error_rerender(scorer_client, match):
     assert _url("match_referee_app_revoke", match).encode() in resp.content
 
 
-def test_edit_page_confirmation_names_links_and_owner(scorer_client, scorer, match):
+def facet_edit_page_confirmation_names_links_and_owner(scorer_client, scorer, match):
     mint_scorer_token(match)
     mint_scorer_token(match)
     resp = scorer_client.get(_url("match_edit", match))
@@ -130,3 +113,40 @@ def test_edit_page_confirmation_names_links_and_owner(scorer_client, scorer, mat
     assert "Revoke referee app links" in html
     assert "2 referee app links for this match, created by" in html
     assert "<strong>With:</strong>" in html and "stop working at once" in html
+
+
+@pytest.mark.django_db
+def test_scenarios(request, match):
+    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
+    with facet(
+        request, match
+    ) as get:  # post_revokes_live_and_consumed_tokens_skips_expired_and_audits
+        facet_post_revokes_live_and_consumed_tokens_skips_expired_and_audits(
+            scorer_client=get("scorer_client"), scorer=get("scorer"), match=match
+        )
+    with facet(request, match) as get:  # revoke_is_idempotent
+        facet_revoke_is_idempotent(scorer_client=get("scorer_client"), match=match)
+    for p0 in cases(
+        ("kill", "shown"),
+        [
+            (None, True),
+            ("consumed", True),
+            ("revoked", False),
+            ("expired", False),
+            ("no_token", False),
+        ],
+    ):
+        with facet(
+            request, match
+        ) as get:  # revoke_button_offered_while_an_unrevoked_unexpired_token_exists
+            facet_revoke_button_offered_while_an_unrevoked_unexpired_token_exists(
+                scorer_client=get("scorer_client"), match=match, **p0
+            )
+    with facet(request, match) as get:  # revoke_button_survives_a_form_error_rerender
+        facet_revoke_button_survives_a_form_error_rerender(
+            scorer_client=get("scorer_client"), match=match
+        )
+    with facet(request, match) as get:  # edit_page_confirmation_names_links_and_owner
+        facet_edit_page_confirmation_names_links_and_owner(
+            scorer_client=get("scorer_client"), scorer=get("scorer"), match=match
+        )

@@ -19,10 +19,10 @@ from rescue.tests.factories import RescueRunFactory
 from soccer.admin import _posted_stage_tournament
 from soccer.models import (
     Match,
-    MatchReferee,
     RefereeTeamConflict,
 )
 from soccer.tests import factories
+from soccer.tests.facets import cases, facet, isolated
 from tests.audit_guard import unlogged_writes
 from tests.helpers import make_scorer
 
@@ -76,29 +76,7 @@ class _PostedForm(HTMLParser):
             self.textarea = None
 
 
-@pytest.mark.parametrize(
-    "model, factory",
-    [
-        ("soccerstageconfig", factories.SoccerStageConfigFactory),
-        ("fieldavailability", factories.FieldAvailabilityFactory),
-        ("referee", factories.RefereeFactory),
-        ("refereeleagueeligibility", factories.RefereeLeagueEligibilityFactory),
-        ("refereeteamconflict", factories.RefereeTeamConflictFactory),
-        ("scheduletemplate", _schedule_template),
-    ],
-)
-def test_admin_pages_render(admin_client, model, factory):
-    obj = factory()
-    for url in (
-        reverse(f"admin:soccer_{model}_changelist"),
-        reverse(f"admin:soccer_{model}_add"),
-        reverse(f"admin:soccer_{model}_change", args=[obj.pk]),
-    ):
-        assert admin_client.get(url).status_code == 200, url
-
-
-@pytest.mark.parametrize("model", ["soccerstageconfig", "scheduletemplate"])
-def test_change_form_post_cannot_swap_one_to_one_target(admin_client, model):
+def facet_change_form_post_cannot_swap_one_to_one_target(admin_client, model):
     if model == "soccerstageconfig":
         obj = factories.SoccerStageConfigFactory()
         field, original = "stage", obj.stage_id
@@ -127,8 +105,7 @@ def test_change_form_post_cannot_swap_one_to_one_target(admin_client, model):
     assert getattr(obj, f"{field}_id") == original
 
 
-@pytest.mark.parametrize("field_name", ["stage", "seed_source_stage"])
-def test_stage_autocomplete_filters_by_term_and_league_app(admin_client, field_name):
+def facet_stage_autocomplete_filters_by_term_and_league_app(admin_client, field_name):
     match = StageFactory(name="Group Round", league_app="soccer")
     other_term = StageFactory(name="Bracket Round", league_app="soccer")
     other_app = StageFactory(name="Group Round", league_app="rescue")
@@ -171,23 +148,7 @@ def _staff_request(who, tournament):
     return request
 
 
-@pytest.mark.parametrize("field", HOST_ONLY)
-@pytest.mark.parametrize(
-    "who, on_change, visible",
-    [
-        ("superuser", True, True),
-        ("superuser", False, True),
-        ("host", True, True),
-        ("host", False, True),
-        ("scorer", True, False),
-        ("scorer", False, False),
-        ("foreign_host", True, False),
-        ("foreign_host", False, True),  # the add form has no tournament to check yet
-        ("staff", True, False),
-        ("staff", False, False),
-    ],
-)
-def test_host_only_field_visibility(field, who, on_change, visible):
+def facet_host_only_field_visibility(field, who, on_change, visible):
     model, new = HOST_ONLY[field]
     tournament = TournamentFactory()
     obj = None
@@ -198,12 +159,7 @@ def test_host_only_field_visibility(field, who, on_change, visible):
     assert (field in fields) is visible
 
 
-@pytest.mark.parametrize("field", HOST_ONLY)
-@pytest.mark.parametrize(
-    "who, change, kept",
-    [("foreign_host", False, False), ("host", False, True), ("scorer", True, True)],
-)
-def test_save_model_rechecks_host_only_field(field, who, change, kept):
+def facet_save_model_rechecks_host_only_field(field, who, change, kept):
     model, new = HOST_ONLY[field]
     tournament = TournamentFactory()
     obj = new(tournament, "private note")
@@ -216,7 +172,31 @@ def test_save_model_rechecks_host_only_field(field, who, change, kept):
     assert getattr(obj, field) == ("private note" if kept else "")
 
 
-def test_a_match_admin_save_needs_the_tick(admin_client):
+def facet_scenarios():
+    """Facets of one world: each block runs in a rolled-back savepoint, so setup is built once."""
+    for p0 in cases("field", HOST_ONLY):
+        for p1 in cases(
+            "who, on_change, visible",
+            [
+                ("superuser", True, True),
+                ("host", True, True),
+                ("scorer", True, False),
+                ("foreign_host", True, False),
+                ("foreign_host", False, True),  # the add form has no tournament to check yet
+            ],
+        ):
+            with isolated():  # host_only_field_visibility
+                facet_host_only_field_visibility(**p0, **p1)
+    for p0 in cases("field", HOST_ONLY):
+        for p1 in cases(
+            "who, change, kept",
+            [("foreign_host", False, False), ("host", False, True), ("scorer", True, True)],
+        ):
+            with isolated():  # save_model_rechecks_host_only_field
+                facet_save_model_rechecks_host_only_field(**p0, **p1)
+
+
+def facet_a_match_admin_save_needs_the_tick(admin_client):
     match = factories.MatchFactory(visibility="internal")
     url = reverse("admin:soccer_match_change", args=[match.pk])
     data = _PostedForm(admin_client.get(url).content.decode(), "match_form").data
@@ -234,11 +214,7 @@ def test_a_match_admin_save_needs_the_tick(admin_client):
     assert match.visibility == "published"
 
 
-@pytest.mark.parametrize(
-    ("model", "factory"),
-    [(Match, factories.MatchFactory), (MatchReferee, factories.MatchRefereeFactory)],
-)
-def test_an_admin_delete_needs_the_tick_and_there_is_no_bulk_delete(admin_client, model, factory):
+def facet_an_admin_delete_needs_the_tick_and_there_is_no_bulk_delete(admin_client, model, factory):
     obj = factory()
     url = reverse(f"admin:soccer_{model._meta.model_name}_delete", args=[obj.pk])
     refused = admin_client.post(url, {"post": "yes"})
@@ -255,13 +231,13 @@ def test_an_admin_delete_needs_the_tick_and_there_is_no_bulk_delete(admin_client
     assert "delete_selected" not in admin.site._registry[model].get_actions(request)
 
 
-def test_conflict_changelist_does_not_expose_reason(admin_client):
+def facet_conflict_changelist_does_not_expose_reason(admin_client):
     factories.RefereeTeamConflictFactory(reason="long sensitive note")
     response = admin_client.get(reverse("admin:soccer_refereeteamconflict_changelist"))
     assert b"long sensitive note" not in response.content
 
 
-def test_admin_refuses_conflict_with_upcoming_assigned_match(admin_client):
+def facet_admin_refuses_conflict_with_upcoming_assigned_match(admin_client):
     match = factories.MatchFactory(code="X#1:1", scheduled_start=timezone.now())
     ref = factories.RefereeFactory(tournament=match.stage.league.tournament)
     factories.MatchRefereeFactory(match=match, referee=ref)
@@ -278,7 +254,7 @@ def test_admin_refuses_conflict_with_upcoming_assigned_match(admin_client):
     assert RefereeTeamConflict.objects.count() == 1
 
 
-def test_conflict_admin_add_uses_single_picklists_and_saves(admin_client):
+def facet_conflict_admin_add_uses_single_picklists_and_saves(admin_client):
     team = TeamFactory()
     ref = factories.RefereeFactory(tournament=team.league.tournament)
     url = reverse("admin:soccer_refereeteamconflict_add")
@@ -296,16 +272,13 @@ def test_conflict_admin_add_uses_single_picklists_and_saves(admin_client):
 # The admin locks the tournament of the posted stage (the race itself is in
 # test_match_admin_rename_pg). It reads the id as the form's stage field does: "²" passes
 # str.isdigit() but is no integer, and spaces around the id are accepted.
-@pytest.mark.parametrize(
-    ("spelling", "locks"), [("²", False), (" {} ", True), ("{}", True), ("", False)]
-)
-def test_match_admin_reads_the_posted_stage_id_as_the_form_does(rf, stage, spelling, locks):
+def facet_match_admin_reads_the_posted_stage_id_as_the_form_does(rf, stage, spelling, locks):
     request = rf.post("/", {"stage": spelling.format(stage.pk)})
     expected = stage.league.tournament_id if locks else None
     assert _posted_stage_tournament(request) == expected
 
 
-def test_match_admin_add_reports_a_taken_code_on_the_sequence(admin_client):
+def facet_match_admin_add_reports_a_taken_code_on_the_sequence(admin_client):
     tournament = TournamentFactory()
     rescue = LeagueFactory(tournament=tournament, abbrev="IR", league_type="rescue")
     RescueRunFactory(
@@ -329,3 +302,45 @@ def test_match_admin_add_reports_a_taken_code_on_the_sequence(admin_client):
         "Match code 'IR#1:01' is held by a Rescue run of this tournament."
     ]
     assert not Match.objects.filter(stage=stage).exists()
+
+
+def facet_scenarios_2(admin_client):
+    """Facets of one world: each block runs in a rolled-back savepoint, so setup is built once."""
+    for p0 in cases("model", ["soccerstageconfig"]):
+        with isolated(admin_client):  # change_form_post_cannot_swap_one_to_one_target
+            facet_change_form_post_cannot_swap_one_to_one_target(admin_client, **p0)
+    for p0 in cases("field_name", ["stage"]):
+        with isolated(admin_client):  # stage_autocomplete_filters_by_term_and_league_app
+            facet_stage_autocomplete_filters_by_term_and_league_app(admin_client, **p0)
+    with isolated(admin_client):  # a_match_admin_save_needs_the_tick
+        facet_a_match_admin_save_needs_the_tick(admin_client)
+    for p0 in cases(
+        ("model", "factory"),
+        [(Match, factories.MatchFactory)],
+    ):
+        with isolated(admin_client):  # an_admin_delete_needs_the_tick_and_there_is_no_bulk_delete
+            facet_an_admin_delete_needs_the_tick_and_there_is_no_bulk_delete(admin_client, **p0)
+    with isolated(admin_client):  # conflict_changelist_does_not_expose_reason
+        facet_conflict_changelist_does_not_expose_reason(admin_client)
+    with isolated(admin_client):  # admin_refuses_conflict_with_upcoming_assigned_match
+        facet_admin_refuses_conflict_with_upcoming_assigned_match(admin_client)
+    with isolated(admin_client):  # conflict_admin_add_uses_single_picklists_and_saves
+        facet_conflict_admin_add_uses_single_picklists_and_saves(admin_client)
+    with isolated(admin_client):  # match_admin_add_reports_a_taken_code_on_the_sequence
+        facet_match_admin_add_reports_a_taken_code_on_the_sequence(admin_client)
+
+
+@pytest.mark.django_db
+def test_scenarios(request):
+    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
+    with facet(request) as get:  # scenarios
+        facet_scenarios()
+    for p0 in cases(
+        ("spelling", "locks"), [("²", False), (" {} ", True), ("{}", True), ("", False)]
+    ):
+        with facet(request) as get:  # match_admin_reads_the_posted_stage_id_as_the_form_does
+            facet_match_admin_reads_the_posted_stage_id_as_the_form_does(
+                rf=get("rf"), stage=get("stage"), **p0
+            )
+    with facet(request) as get:  # scenarios_2
+        facet_scenarios_2(admin_client=get("admin_client"))

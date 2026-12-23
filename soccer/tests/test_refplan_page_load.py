@@ -12,6 +12,7 @@ from django.urls import reverse
 
 from core.tests.factories import TeamFactory
 from soccer.models import RefereePlanDraft
+from soccer.tests.facets import facet, patched
 from soccer.tests.factories import (
     MatchFactory,
     PersonAvailabilityFactory,
@@ -72,22 +73,13 @@ def _break_ortools(monkeypatch):
     monkeypatch.setattr(builtins, "__import__", failing)
 
 
-def test_the_page_loads_without_the_solver_so_a_broken_install_shows_only_on_run(
+def facet_the_page_loads_without_the_solver_and_its_queries_do_not_grow(
     host_client, tournament, league, stage, monkeypatch
 ):
-    """Loading the page neither imports OR-Tools nor solves: it renders with the run form."""
-    _fill(tournament, league, stage, teams=50, matches=150, referees=30)
-    _break_ortools(monkeypatch)
-    response, _ = _get(host_client, tournament)
-    html = response.content.decode()
-    assert "Recent plans" in html and "The planner proposes referees" in html
-    assert "wrong ELF class" not in html
-
-
-def test_query_count_does_not_grow_with_the_tournament(host_client, tournament, league, stage):
+    """Loading the page neither imports OR-Tools nor solves, and costs few queries however big
+    the tournament is. One 150-match world serves both checks (building it takes seconds)."""
     _fill(tournament, league, stage, teams=50, matches=150, referees=30)
     response, count = _get(host_client, tournament)
-
     # The shell counts the Drafts (P-N12b) and the events waiting to be published (P-C19).
     assert (
         count <= 32
@@ -97,8 +89,14 @@ def test_query_count_does_not_grow_with_the_tournament(host_client, tournament, 
     assert len(response.context["drafts"]) == RefereePlanDraft.KEEP
     assert all("result" in d.get_deferred_fields() for d in response.context["drafts"])
 
+    _break_ortools(monkeypatch)  # a broken install shows only on a run, never on a view
+    response, _ = _get(host_client, tournament)
+    html = response.content.decode()
+    assert "Recent plans" in html and "The planner proposes referees" in html
+    assert "wrong ELF class" not in html
 
-def test_a_broken_install_still_refuses_the_run_with_the_reason(
+
+def facet_a_broken_install_still_refuses_the_run_with_the_reason(
     host_client, tournament, league, stage, monkeypatch
 ):
     _fill(tournament, league, stage, teams=4, matches=2, referees=1)
@@ -107,3 +105,30 @@ def test_a_broken_install_still_refuses_the_run_with_the_reason(
     response = host_client.post(url, {"scope": "stage", "stage": stage.pk, "mode": "fill"})
     assert response.status_code == 503
     assert "wrong ELF class" in response.content.decode()
+
+
+@pytest.mark.django_db
+def test_scenarios(request, league, stage, tournament):
+    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
+    with (
+        facet(request, league, stage, tournament) as get,
+        patched() as p,
+    ):  # the_page_loads_without_the_solver_and_its_queries_do_not_grow
+        facet_the_page_loads_without_the_solver_and_its_queries_do_not_grow(
+            host_client=get("host_client"),
+            tournament=tournament,
+            league=league,
+            stage=stage,
+            monkeypatch=p.monkeypatch,
+        )
+    with (
+        facet(request, league, stage, tournament) as get,
+        patched() as p,
+    ):  # a_broken_install_still_refuses_the_run_with_the_reason
+        facet_a_broken_install_still_refuses_the_run_with_the_reason(
+            host_client=get("host_client"),
+            tournament=tournament,
+            league=league,
+            stage=stage,
+            monkeypatch=p.monkeypatch,
+        )

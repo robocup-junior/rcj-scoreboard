@@ -13,6 +13,7 @@ from soccer.models import (
     RefereeLeagueEligibility,
     RefereeTeamConflict,
 )
+from soccer.tests.facets import cases, facet
 from soccer.tests.factories import (
     RefereeFactory,
     RefereeLeagueEligibilityFactory,
@@ -32,15 +33,7 @@ def _window(ref, day, hour, hours):
     )
 
 
-@pytest.mark.parametrize(
-    "day, hour, hours, ok",
-    [
-        (-3, 9, 2, False),
-        (5, 9, 2, False),
-        (2, 22, 6, True),  # starts on the last day, ends after it
-    ],
-)
-def test_availability_must_overlap_tournament(day, hour, hours, ok):
+def facet_availability_must_overlap_tournament(day, hour, hours, ok):
     window = _window(RefereeFactory(), day, hour, hours)
     if ok:
         window.full_clean()
@@ -50,13 +43,13 @@ def test_availability_must_overlap_tournament(day, hour, hours, ok):
     assert "starts_at" in exc.value.error_dict
 
 
-def test_availability_end_must_follow_start():
+def facet_availability_end_must_follow_start():
     window = _window(RefereeFactory(), 0, 10, 0)
     with pytest.raises(IntegrityError):
         window.save()
 
 
-def test_availability_rejects_naive_datetimes_per_field():
+def facet_availability_rejects_naive_datetimes_per_field():
     window = _window(RefereeFactory(), 0, 10, 1)
     window.starts_at = timezone.make_naive(window.starts_at)
     window.ends_at = timezone.make_naive(window.ends_at)
@@ -65,7 +58,7 @@ def test_availability_rejects_naive_datetimes_per_field():
     assert {"starts_at", "ends_at"} <= set(exc.value.error_dict)
 
 
-def test_availability_reports_unknown_tournament_timezone():
+def facet_availability_reports_unknown_tournament_timezone():
     ref = RefereeFactory()
     window = _window(ref, 0, 10, 2)
     with unlogged_writes("test data: a timezone save() would refuse"):
@@ -76,17 +69,13 @@ def test_availability_reports_unknown_tournament_timezone():
     assert "__all__" in exc.value.error_dict
 
 
-@pytest.mark.parametrize(
-    "factory, field",
-    [(RefereeLeagueEligibilityFactory, "league"), (RefereeTeamConflictFactory, "team")],
-)
-def test_duplicate_rows_rejected(factory, field):
+def facet_duplicate_rows_rejected(factory, field):
     row = factory()
     with pytest.raises(IntegrityError):
         type(row).objects.create(referee=row.referee, **{field: getattr(row, field)})
 
 
-def test_eligibility_league_must_share_the_tournament():
+def facet_eligibility_league_must_share_the_tournament():
     ref = RefereeFactory()
     RefereeLeagueEligibilityFactory(referee=ref).full_clean()
     other = RefereeLeagueEligibility(referee=ref, league=LeagueFactory())
@@ -95,7 +84,7 @@ def test_eligibility_league_must_share_the_tournament():
     assert "league" in exc.value.error_dict
 
 
-def test_conflict_team_must_share_the_tournament():
+def facet_conflict_team_must_share_the_tournament():
     ref = RefereeFactory()
     RefereeTeamConflictFactory(referee=ref, reason="").full_clean()
     other = RefereeTeamConflict(referee=ref, team=TeamFactory())
@@ -104,7 +93,7 @@ def test_conflict_team_must_share_the_tournament():
     assert "team" in exc.value.error_dict
 
 
-def test_a_referees_person_cannot_be_deleted_alone():
+def facet_a_referees_person_cannot_be_deleted_alone():
     from django.db.models import RestrictedError
 
     referee = RefereeFactory()
@@ -112,7 +101,7 @@ def test_a_referees_person_cannot_be_deleted_alone():
         referee.person.delete()
 
 
-def test_deleting_a_tournament_sweeps_its_referees_and_their_people():
+def facet_deleting_a_tournament_sweeps_its_referees_and_their_people():
     """RESTRICT, not PROTECT: the tournament cascade removes the person and the referee."""
     from core.models import Person
     from soccer.models import Referee
@@ -123,8 +112,7 @@ def test_deleting_a_tournament_sweeps_its_referees_and_their_people():
     assert not Person.objects.filter(pk=referee.person_id).exists()
 
 
-@pytest.mark.parametrize("status", ["applied", "declined"])
-def test_a_referee_whose_person_is_not_approved_gets_no_access(status):
+def facet_a_referee_whose_person_is_not_approved_gets_no_access(status):
     from core.scopes import is_linked_referee
     from core.tests.factories import UserFactory
     from soccer.permissions import can_edit_match
@@ -142,3 +130,41 @@ def test_a_referee_whose_person_is_not_approved_gets_no_access(status):
     user.__dict__.pop("_linked_referee", None)
     assert can_edit_match(user, assignment.match)
     assert is_linked_referee(user, referee.tournament.slug)
+
+
+@pytest.mark.django_db
+def test_scenarios(request):
+    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
+    for p0 in cases(
+        "day, hour, hours, ok",
+        [
+            (-3, 9, 2, False),
+            (5, 9, 2, False),
+            (2, 22, 6, True),  # starts on the last day, ends after it
+        ],
+    ):
+        with facet(request):  # availability_must_overlap_tournament
+            facet_availability_must_overlap_tournament(**p0)
+    with facet(request):  # availability_end_must_follow_start
+        facet_availability_end_must_follow_start()
+    with facet(request):  # availability_rejects_naive_datetimes_per_field
+        facet_availability_rejects_naive_datetimes_per_field()
+    with facet(request):  # availability_reports_unknown_tournament_timezone
+        facet_availability_reports_unknown_tournament_timezone()
+    for p0 in cases(
+        "factory, field",
+        [(RefereeLeagueEligibilityFactory, "league"), (RefereeTeamConflictFactory, "team")],
+    ):
+        with facet(request):  # duplicate_rows_rejected
+            facet_duplicate_rows_rejected(**p0)
+    with facet(request):  # eligibility_league_must_share_the_tournament
+        facet_eligibility_league_must_share_the_tournament()
+    with facet(request):  # conflict_team_must_share_the_tournament
+        facet_conflict_team_must_share_the_tournament()
+    with facet(request):  # a_referees_person_cannot_be_deleted_alone
+        facet_a_referees_person_cannot_be_deleted_alone()
+    with facet(request):  # deleting_a_tournament_sweeps_its_referees_and_their_people
+        facet_deleting_a_tournament_sweeps_its_referees_and_their_people()
+    for p0 in cases("status", ["applied", "declined"]):
+        with facet(request):  # a_referee_whose_person_is_not_approved_gets_no_access
+            facet_a_referee_whose_person_is_not_approved_gets_no_access(**p0)

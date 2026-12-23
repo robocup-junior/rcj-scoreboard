@@ -11,6 +11,7 @@ from soccer.importance import (
     match_importances,
 )
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS
+from soccer.tests.facets import facet
 from soccer.tests.factories import MatchFactory, feed_cut, make_soccer_stage, report_match
 
 pytestmark = pytest.mark.django_db
@@ -29,7 +30,7 @@ def _swiss(index, stage=None, **kwargs):
     return MatchFactory(stage=stage, stage_round=rnd, **kwargs)
 
 
-def test_knockout_tiers_by_round_and_all_important():
+def facet_knockout_tiers_by_round_and_all_important():
     stage = make_soccer_stage(STAGE_TYPE_SINGLE_ELIM)[0]
     found = {
         label: match_importance(_knockout(label, stage))
@@ -55,21 +56,21 @@ def _outlook(points, remaining, qualifiers=2):
     return _Outlook(qualifiers, points, remaining, win=3, loss=0)
 
 
-def test_a_team_that_has_clinched_is_not_flipped():
+def facet_a_team_that_has_clinched_is_not_flipped():
     # A 9, B 9, C 0, D 0, one match each left. A: only B (ceiling 12) can reach 9: 1 < 2.
     o = _outlook({"A": 9, "B": 9, "C": 0, "D": 0}, dict.fromkeys("ABCD", 1))
     assert o.clinched("A") and o.clinched("B")
     assert not o.can_flip("A", "B") and not o.can_flip("B", "A")
 
 
-def test_a_team_that_is_eliminated_is_not_flipped():
+def facet_a_team_that_is_eliminated_is_not_flipped():
     # Same table: C and D can reach 3 at most; A and B are already above that.
     o = _outlook({"A": 9, "B": 9, "C": 0, "D": 0}, dict.fromkeys("ABCD", 1))
     assert o.eliminated("C") and o.eliminated("D")
     assert not o.can_flip("C", "D") and not o.can_flip("D", "C")
 
 
-def test_the_cut_line_teams_are_flipped_in_the_last_round():
+def facet_the_cut_line_teams_are_flipped_in_the_last_round():
     # A 6, B 3, C 3, D 0, one match left each (A-D and B-C).
     o = _outlook({"A": 6, "B": 3, "C": 3, "D": 0}, dict.fromkeys("ABCD", 1))
     assert not o.clinched("A")  # B and C can still tie 6 (ceiling 6 each)
@@ -78,12 +79,12 @@ def test_the_cut_line_teams_are_flipped_in_the_last_round():
     assert o.can_flip("D", "A")  # a loss to A: A 9, B and C already above 0
 
 
-def test_an_early_round_cannot_flip_anyone():
+def facet_an_early_round_cannot_flip_anyone():
     o = _outlook(dict.fromkeys("ABCD", 0), dict.fromkeys("ABCD", 3))
     assert not any(o.can_flip(a, b) for a, b in (("A", "B"), ("B", "A"), ("C", "D")))
 
 
-def test_a_match_decides_nothing_when_everybody_qualifies():
+def facet_a_match_decides_nothing_when_everybody_qualifies():
     stage, _ = make_soccer_stage()
     feed_cut(stage, 4)
     teams = [TeamFactory(league=stage.league) for _ in range(4)]
@@ -113,7 +114,7 @@ def _play(stage, teams, results, **kwargs):
         )
 
 
-def test_last_round_near_the_cut_is_important():
+def facet_last_round_near_the_cut_is_important():
     stage, t = _table()
     # A beat B and C, B beat D, C beat D: A 6, B 3, C 3, D 0; A-D and B-C are left.
     _play(stage, t, {(0, 1): (1, 0), (0, 2): (1, 0), (1, 3): (1, 0), (2, 3): (1, 0)})
@@ -125,7 +126,7 @@ def test_last_round_near_the_cut_is_important():
     assert a_d.important and "can decide who qualifies" in a_d.why
 
 
-def test_last_round_after_the_teams_are_settled_is_not_important():
+def facet_last_round_after_the_teams_are_settled_is_not_important():
     stage, t = _table()
     # A and B beat C and D: A 6, B 6, C 0, D 0; A-B and C-D are left. A and B are in
     # (only the other can reach 6... 9), C and D are out (3 at most, two teams above).
@@ -138,7 +139,7 @@ def test_last_round_after_the_teams_are_settled_is_not_important():
     assert not a_b.important and not c_d.important
 
 
-def test_an_early_round_is_not_important():
+def facet_an_early_round_is_not_important():
     stage, t = _table()
     games = [MatchFactory(stage=stage, home_team=t[i], away_team=t[j]) for i, j in PAIRS]
     ctx = ImportanceContext()
@@ -146,7 +147,7 @@ def test_an_early_round_is_not_important():
     assert not any(match_importance(m, ctx).important for m in games)
 
 
-def test_swiss_last_round_and_pending_last_round():
+def facet_swiss_last_round_and_pending_last_round():
     stage, t = _table(STAGE_TYPE_SWISS, swiss_rounds=3)
     r1, r2 = StageRoundFactory(stage=stage, index=1), StageRoundFactory(stage=stage, index=2)
     _play(stage, t, {(0, 1): (1, 0), (2, 3): (1, 0)}, stage_round=r1)
@@ -161,7 +162,7 @@ def test_swiss_last_round_and_pending_last_round():
     assert "Swiss round 3 of 3" in match_importance(drawn, ctx).why
 
 
-def test_swiss_early_round_is_not_important():
+def facet_swiss_early_round_is_not_important():
     stage, t = _table(STAGE_TYPE_SWISS, swiss_rounds=3)
     r1 = StageRoundFactory(stage=stage, index=1)
     first = MatchFactory(stage=stage, stage_round=r1, home_team=t[0], away_team=t[1])
@@ -171,7 +172,7 @@ def test_swiss_early_round_is_not_important():
     assert importance.value == pytest.approx(0.3 + 0.1 / 3, abs=1e-3)
 
 
-def test_a_hand_set_value_wins_both_ways():
+def facet_a_hand_set_value_wins_both_ways():
     final = _knockout("F", importance_override=0.1)
     assert match_importance(final).value == 0.1 and not match_importance(final).important
     assert match_importance(final).manual
@@ -180,7 +181,7 @@ def test_a_hand_set_value_wins_both_ways():
     assert match_importance(plain).important and match_importance(plain).why == "set by hand"
 
 
-def test_tier_order_is_final_semi_decisive_swiss_group():
+def facet_tier_order_is_final_semi_decisive_swiss_group():
     stage = make_soccer_stage(STAGE_TYPE_SINGLE_ELIM)[0]
     final = match_importance(_knockout("F", stage)).value
     semi = match_importance(_knockout("SF2", stage)).value
@@ -190,7 +191,7 @@ def test_tier_order_is_final_semi_decisive_swiss_group():
     assert final > semi > DECISIVE_SCORE > swiss_late > swiss_early > group
 
 
-def test_many_matches_cost_the_same_queries_as_a_few():
+def facet_many_matches_cost_the_same_queries_as_a_few():
     from django.db import connection
     from django.test.utils import CaptureQueriesContext
 
@@ -206,3 +207,36 @@ def test_many_matches_cost_the_same_queries_as_a_few():
         return len(queries)
 
     assert cost(many) == cost(few)
+
+
+@pytest.mark.django_db
+def test_scenarios(request):
+    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
+    with facet(request):  # knockout_tiers_by_round_and_all_important
+        facet_knockout_tiers_by_round_and_all_important()
+    with facet(request):  # a_team_that_has_clinched_is_not_flipped
+        facet_a_team_that_has_clinched_is_not_flipped()
+    with facet(request):  # a_team_that_is_eliminated_is_not_flipped
+        facet_a_team_that_is_eliminated_is_not_flipped()
+    with facet(request):  # the_cut_line_teams_are_flipped_in_the_last_round
+        facet_the_cut_line_teams_are_flipped_in_the_last_round()
+    with facet(request):  # an_early_round_cannot_flip_anyone
+        facet_an_early_round_cannot_flip_anyone()
+    with facet(request):  # a_match_decides_nothing_when_everybody_qualifies
+        facet_a_match_decides_nothing_when_everybody_qualifies()
+    with facet(request):  # last_round_near_the_cut_is_important
+        facet_last_round_near_the_cut_is_important()
+    with facet(request):  # last_round_after_the_teams_are_settled_is_not_important
+        facet_last_round_after_the_teams_are_settled_is_not_important()
+    with facet(request):  # an_early_round_is_not_important
+        facet_an_early_round_is_not_important()
+    with facet(request):  # swiss_last_round_and_pending_last_round
+        facet_swiss_last_round_and_pending_last_round()
+    with facet(request):  # swiss_early_round_is_not_important
+        facet_swiss_early_round_is_not_important()
+    with facet(request):  # a_hand_set_value_wins_both_ways
+        facet_a_hand_set_value_wins_both_ways()
+    with facet(request):  # tier_order_is_final_semi_decisive_swiss_group
+        facet_tier_order_is_final_semi_decisive_swiss_group()
+    with facet(request):  # many_matches_cost_the_same_queries_as_a_few
+        facet_many_matches_cost_the_same_queries_as_a_few()

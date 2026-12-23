@@ -9,6 +9,7 @@ from django.test import override_settings
 from django.urls import reverse
 
 from soccer.models import Match, MatchCapabilityToken, Referee
+from soccer.tests.facets import cases, facet
 from soccer.tests.factories import MatchFactory
 from tests.audit_guard import unlogged_writes
 
@@ -33,7 +34,7 @@ def _primary_button_href(body):
     return None
 
 
-def test_post_mints_token_and_renders_handoff(scorer_client, scorer, match):
+def facet_post_mints_token_and_renders_handoff(scorer_client, scorer, match):
     resp = scorer_client.post(_url("match_referee_app", match))
     assert resp.status_code == 200
     assert resp["Cache-Control"] == "no-store"
@@ -57,21 +58,18 @@ def test_post_mints_token_and_renders_handoff(scorer_client, scorer, match):
     assert follow["Cache-Control"] == "no-store"
 
 
-def test_non_scheduled_match_does_not_mint(scorer_client, match):
+def facet_non_scheduled_match_does_not_mint(scorer_client, match):
     with unlogged_writes("test data: a completed match"):
         Match.objects.filter(pk=match.pk).update(status=Match.Status.COMPLETED)
     assert scorer_client.post(_url("match_referee_app", match)).status_code == 302
     assert not MatchCapabilityToken.objects.filter(match=match).exists()
 
 
-def test_get_is_not_allowed(scorer_client, match):
+def facet_get_is_not_allowed(scorer_client, match):
     assert scorer_client.get(_url("match_referee_app", match)).status_code == 405
 
 
-@pytest.mark.parametrize(
-    ("status", "shown"), [(Match.Status.SCHEDULED, True), (Match.Status.FORFEITED, False)]
-)
-def test_button_only_on_scheduled_match_edit_page(scorer_client, match, status, shown):
+def facet_button_only_on_scheduled_match_edit_page(scorer_client, match, status, shown):
     with unlogged_writes("test data: a match that is no longer scheduled"):
         Match.objects.filter(pk=match.pk).update(status=status)
     resp = scorer_client.get(_url("match_edit", match))
@@ -79,7 +77,7 @@ def test_button_only_on_scheduled_match_edit_page(scorer_client, match, status, 
     assert (_url("match_referee_app", match).encode() in resp.content) is shown
 
 
-def test_landing_page_sets_no_store_and_does_not_echo_token(client):
+def facet_landing_page_sets_no_store_and_does_not_echo_token(client):
     resp = client.get("/r/abc.def/")
     assert resp.status_code == 200
     assert resp["Cache-Control"] == "no-store"
@@ -114,7 +112,7 @@ def test_apple_app_site_association_shape(client):
     }
 
 
-def test_minting_a_link_is_audited_without_the_secret(scorer_client, scorer, match):
+def facet_minting_a_link_is_audited_without_the_secret(scorer_client, scorer, match):
     from auditlog.models import LogEntry
     from django.contrib.contenttypes.models import ContentType
 
@@ -143,7 +141,7 @@ def _linked_referee(match, user):
     return Referee.objects.get(tournament=tournament, person__user=user)
 
 
-def test_minting_adds_the_opening_referee_to_the_match(scorer_client, scorer, match):
+def facet_minting_adds_the_opening_referee_to_the_match(scorer_client, scorer, match):
     from soccer.models import MatchReferee
 
     ref = _linked_referee(match, scorer)
@@ -158,7 +156,7 @@ def test_minting_adds_the_opening_referee_to_the_match(scorer_client, scorer, ma
     )
 
 
-def test_minting_again_does_not_duplicate_the_assignment(scorer_client, scorer, match):
+def facet_minting_again_does_not_duplicate_the_assignment(scorer_client, scorer, match):
     from soccer.models import MatchReferee
 
     _linked_referee(match, scorer)
@@ -167,7 +165,7 @@ def test_minting_again_does_not_duplicate_the_assignment(scorer_client, scorer, 
     assert MatchReferee.objects.filter(match=match).count() == 1
 
 
-def test_a_user_who_is_no_referee_is_not_assigned(client, match):
+def facet_a_user_who_is_no_referee_is_not_assigned(client, match):
     """A soccer committee member enters results but is no referee."""
     from soccer.models import MatchReferee
     from tests.helpers import make_caller
@@ -177,7 +175,7 @@ def test_a_user_who_is_no_referee_is_not_assigned(client, match):
     assert not MatchReferee.objects.exists()
 
 
-def test_a_conflicted_referee_is_added_and_flagged(scorer_client, scorer, match):
+def facet_a_conflicted_referee_is_added_and_flagged(scorer_client, scorer, match):
     from auditlog.models import LogEntry
 
     from soccer.models import MatchReferee
@@ -195,3 +193,45 @@ def test_a_conflicted_referee_is_added_and_flagged(scorer_client, scorer, match)
     ).get()
     # Recorded as a conflict, but not as one a host confirmed.
     assert entry.additional_data["conflict"]
+
+
+@pytest.mark.django_db
+def test_scenarios(request, scorer):
+    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
+    with facet(request, scorer) as get:  # post_mints_token_and_renders_handoff
+        facet_post_mints_token_and_renders_handoff(
+            scorer_client=get("scorer_client"), scorer=scorer, match=get("match")
+        )
+    with facet(request, scorer) as get:  # non_scheduled_match_does_not_mint
+        facet_non_scheduled_match_does_not_mint(
+            scorer_client=get("scorer_client"), match=get("match")
+        )
+    with facet(request, scorer) as get:  # get_is_not_allowed
+        facet_get_is_not_allowed(scorer_client=get("scorer_client"), match=get("match"))
+    for p0 in cases(
+        ("status", "shown"), [(Match.Status.SCHEDULED, True), (Match.Status.FORFEITED, False)]
+    ):
+        with facet(request, scorer) as get:  # button_only_on_scheduled_match_edit_page
+            facet_button_only_on_scheduled_match_edit_page(
+                scorer_client=get("scorer_client"), match=get("match"), **p0
+            )
+    with facet(request, scorer) as get:  # landing_page_sets_no_store_and_does_not_echo_token
+        facet_landing_page_sets_no_store_and_does_not_echo_token(client=get("client"))
+    with facet(request, scorer) as get:  # minting_a_link_is_audited_without_the_secret
+        facet_minting_a_link_is_audited_without_the_secret(
+            scorer_client=get("scorer_client"), scorer=scorer, match=get("match")
+        )
+    with facet(request, scorer) as get:  # minting_adds_the_opening_referee_to_the_match
+        facet_minting_adds_the_opening_referee_to_the_match(
+            scorer_client=get("scorer_client"), scorer=scorer, match=get("match")
+        )
+    with facet(request, scorer) as get:  # minting_again_does_not_duplicate_the_assignment
+        facet_minting_again_does_not_duplicate_the_assignment(
+            scorer_client=get("scorer_client"), scorer=scorer, match=get("match")
+        )
+    with facet(request, scorer) as get:  # a_user_who_is_no_referee_is_not_assigned
+        facet_a_user_who_is_no_referee_is_not_assigned(client=get("client"), match=get("match"))
+    with facet(request, scorer) as get:  # a_conflicted_referee_is_added_and_flagged
+        facet_a_conflicted_referee_is_added_and_flagged(
+            scorer_client=get("scorer_client"), scorer=scorer, match=get("match")
+        )

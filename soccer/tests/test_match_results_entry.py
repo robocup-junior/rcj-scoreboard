@@ -18,6 +18,7 @@ from soccer.services.match_writes import (
     completion_payload,
     resolve_downstream_placeholders_best_effort,
 )
+from soccer.tests.facets import cases, facet, patched
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from soccer.tests.match_results_entry_helpers import (
     _edit_url,
@@ -45,7 +46,7 @@ def _at(tournament, day, hour=10):
     return dt.datetime.combine(day, dt.time(hour), tzinfo=zoneinfo.ZoneInfo(tournament.timezone))
 
 
-def test_grid_lists_every_playable_match(scorer_client, tournament, stage, match):
+def facet_grid_lists_every_playable_match(scorer_client, tournament, stage, match):
     completed = MatchFactory(stage=stage)
     _update(completed, status=Match.Status.COMPLETED, home_goals=3, away_goals=1)
     forfeited = MatchFactory(stage=stage)
@@ -73,7 +74,7 @@ def test_grid_lists_every_playable_match(scorer_client, tournament, stage, match
     assert 'name="code"' in content
 
 
-def test_grid_rows_have_their_state_in_text(scorer_client, tournament, stage, match):
+def facet_grid_rows_have_their_state_in_text(scorer_client, tournament, stage, match):
     scored = MatchFactory(stage=stage)
     _update(scored, status=Match.Status.COMPLETED, home_goals=0, away_goals=0)
     waiting = MatchFactory(stage=stage)
@@ -91,7 +92,7 @@ def test_grid_rows_have_their_state_in_text(scorer_client, tournament, stage, ma
     assert f'id="refapp-{waiting.code}"' not in content
 
 
-def test_grid_unscored_toggle_hides_scored_rows_but_not_the_counts(
+def facet_grid_unscored_toggle_hides_scored_rows_but_not_the_counts(
     scorer_client, tournament, stage, match
 ):
     scored = MatchFactory(stage=stage)
@@ -110,7 +111,7 @@ def test_grid_unscored_toggle_hides_scored_rows_but_not_the_counts(
     assert "1 of 2 left to score" in only
 
 
-def test_grid_all_scored_with_the_toggle_on_offers_show_all(scorer_client, tournament, stage):
+def facet_grid_all_scored_with_the_toggle_on_offers_show_all(scorer_client, tournament, stage):
     for _ in range(3):
         m = MatchFactory(stage=stage)
         _update(m, status=Match.Status.COMPLETED, home_goals=1, away_goals=0)
@@ -125,14 +126,14 @@ def test_grid_all_scored_with_the_toggle_on_offers_show_all(scorer_client, tourn
     assert "All scored" in content  # the counter
 
 
-def test_grid_with_nothing_in_the_filter_says_so(scorer_client, tournament, match):
+def facet_grid_with_nothing_in_the_filter_says_so(scorer_client, tournament, match):
     content = scorer_client.get(_grid_url(tournament), {"league": "NOPE"}).content.decode()
 
     assert "No matches match these filters" in content
     assert "are scored" not in content
 
 
-def test_grid_next_match_day_looks_at_scored_matches_too(scorer_client, tournament, stage):
+def facet_grid_next_match_day_looks_at_scored_matches_too(scorer_client, tournament, stage):
     later = _today(tournament) + dt.timedelta(5)
     m = MatchFactory(stage=stage, scheduled_start=_at(tournament, later))
     _update(m, status=Match.Status.COMPLETED, home_goals=1, away_goals=0)
@@ -142,7 +143,7 @@ def test_grid_next_match_day_looks_at_scored_matches_too(scorer_client, tourname
     assert f"?date={later.isoformat()}" in content.content.decode()
 
 
-def test_grid_order_is_stable_across_a_save(scorer_client, tournament, stage):
+def facet_grid_order_is_stable_across_a_save(scorer_client, tournament, stage):
     start = _at(tournament, _today(tournament))
     matches = [MatchFactory(stage=stage, scheduled_start=start) for _ in range(4)]
 
@@ -176,7 +177,7 @@ def filter_rows(tournament, league, stage):
 ALL_ROWS = {"today_field", "other_league", "later"}
 
 
-def test_grid_filters(scorer_client, tournament, filter_rows):
+def facet_grid_filters(scorer_client, tournament, filter_rows):
     cases = [
         ({}, ALL_ROWS),
         ({"date": "all"}, ALL_ROWS),
@@ -198,7 +199,7 @@ def test_grid_filters(scorer_client, tournament, filter_rows):
             assert shown == (name in visible), (params, name)
 
 
-def test_date_filter_uses_tournament_timezone(scorer_client, tournament, stage):
+def facet_date_filter_uses_tournament_timezone(scorer_client, tournament, stage):
     tournament.timezone = "Asia/Tokyo"
     # Tournament days cover the match, so no "outside the tournament dates" to-do names it.
     tournament.start_date = dt.date(2026, 4, 22)
@@ -214,7 +215,7 @@ def test_date_filter_uses_tournament_timezone(scorer_client, tournament, stage):
     assert match.code.encode() not in utc_day.content
 
 
-def test_invalid_tournament_timezone_falls_back_to_utc(scorer_client, tournament, stage):
+def facet_invalid_tournament_timezone_falls_back_to_utc(scorer_client, tournament, stage):
     with unlogged_writes("test data: a timezone save() would refuse"):
         type(tournament).objects.filter(pk=tournament.pk).update(timezone="Not/A/Real/Zone")
     utc_today = timezone.now().astimezone(dt.UTC).date()
@@ -238,7 +239,7 @@ def test_invalid_tournament_timezone_falls_back_to_utc(scorer_client, tournament
     assert tomorrow_match.code.encode() not in filtered.content
 
 
-def test_json_completes_match(scorer_client, scorer, match):
+def facet_json_completes_match(scorer_client, scorer, match):
     # A hand-entered result clears any earlier referee-app confirmation.
     _update(match, home_confirmed=True, away_confirmed=True)
     match.refresh_from_db()
@@ -284,7 +285,7 @@ INVALID_BODIES = [
 ]
 
 
-def test_json_invalid_input_is_422(scorer_client, match):
+def facet_json_invalid_input_is_422(scorer_client, match):
     for raw, field in INVALID_BODIES:
         body = {key: match.version if value is VERSION else value for key, value in raw.items()}
 
@@ -298,7 +299,7 @@ def test_json_invalid_input_is_422(scorer_client, match):
         assert match.status == Match.Status.SCHEDULED, raw
 
 
-def test_json_malformed_body_is_422(scorer_client, match):
+def facet_json_malformed_body_is_422(scorer_client, match):
     response = scorer_client.post(
         _json_url(match), data="not json", content_type="application/json"
     )
@@ -306,7 +307,7 @@ def test_json_malformed_body_is_422(scorer_client, match):
     assert response.json()["reason"] == "invalid"
 
 
-def test_json_unresolved_placeholder_is_422(scorer_client, match):
+def facet_json_unresolved_placeholder_is_422(scorer_client, match):
     with unlogged_writes("test data: unresolved placeholder teams"):
         Match.objects.filter(pk=match.pk).update(home_team=None, away_team=None)
     response = _post(scorer_client, match, _score(match))
@@ -314,10 +315,7 @@ def test_json_unresolved_placeholder_is_422(scorer_client, match):
     assert response.json()["errors"] == {"__all__": ["match has unresolved placeholders"]}
 
 
-@pytest.mark.parametrize(
-    ("stale", "status", "reason"), [(False, 422, "invalid"), (True, 409, "stale")]
-)
-def test_json_single_elim_tie_is_checked_only_for_the_current_version(
+def facet_json_single_elim_tie_is_checked_only_for_the_current_version(
     scorer_client, league, stale, status, reason
 ):
     stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
@@ -335,7 +333,7 @@ def test_json_single_elim_tie_is_checked_only_for_the_current_version(
     assert match.status == Match.Status.SCHEDULED
 
 
-def test_json_save_over_a_newer_one_names_who_saved_it(client_for, tournament, match):
+def facet_json_save_over_a_newer_one_names_who_saved_it(client_for, tournament, match):
     first, second = Client(), client_for("scorer")
     saver = make_caller("scorer", tournament)
     first.force_login(saver)
@@ -362,7 +360,7 @@ def test_json_save_over_a_newer_one_names_who_saved_it(client_for, tournament, m
     assert (match.home_goals, match.away_goals) == (3, 1)
 
 
-def test_json_non_scheduled_at_the_same_version_is_stale(scorer_client, match):
+def facet_json_non_scheduled_at_the_same_version_is_stale(scorer_client, match):
     for status in (Match.Status.CANCELLED, Match.Status.COMPLETED, Match.Status.FORFEITED):
         with unlogged_writes("test data: a match that is no longer scheduled"):
             Match.objects.filter(pk=match.pk).update(status=status, home_goals=1, away_goals=1)
@@ -375,7 +373,7 @@ def test_json_non_scheduled_at_the_same_version_is_stale(scorer_client, match):
         assert match.home_goals == 1, status
 
 
-def test_json_propagation_failure_still_commits(scorer_client, match, monkeypatch):
+def facet_json_propagation_failure_still_commits(scorer_client, match, monkeypatch):
     def boom(*args, **kwargs):
         raise RuntimeError("downstream exploded")
 
@@ -389,7 +387,7 @@ def test_json_propagation_failure_still_commits(scorer_client, match, monkeypatc
     assert match.status == Match.Status.COMPLETED
 
 
-def test_json_draw_in_round_robin_reports_no_propagation_failure(scorer_client, match, caplog):
+def facet_json_draw_in_round_robin_reports_no_propagation_failure(scorer_client, match, caplog):
     # A 1:1 draw feeds no placeholder, so there is no winner to resolve and nothing failed.
     response = _post(scorer_client, match, _score(match, 1, 1))
 
@@ -400,7 +398,7 @@ def test_json_draw_in_round_robin_reports_no_propagation_failure(scorer_client, 
     assert match.status == Match.Status.COMPLETED
 
 
-def test_draw_that_feeds_a_placeholder_still_fails_with_a_specific_reason(scorer, match, caplog):
+def facet_draw_that_feeds_a_placeholder_still_fails_with_a_specific_reason(scorer, match, caplog):
     # Validation stops a knockout draw at save(); this is the bulk-update shape.
     with unlogged_writes("test data: a completed drawn match set up directly"):
         Match.objects.filter(pk=match.pk).update(
@@ -418,13 +416,13 @@ def test_draw_that_feeds_a_placeholder_still_fails_with_a_specific_reason(scorer
     assert "depend on it" in caplog.text
 
 
-def test_json_requires_csrf(scorer, match):
+def facet_json_requires_csrf(scorer, match):
     client = Client(enforce_csrf_checks=True)
     client.force_login(scorer)
     assert _post(client, match, _score(match)).status_code == 403
 
 
-def test_sequential_submits_keep_their_rows_listed(scorer_client, tournament, stage):
+def facet_sequential_submits_keep_their_rows_listed(scorer_client, tournament, stage):
     matches = [MatchFactory(stage=stage) for _ in range(3)]
     assert all(m.code.encode() in scorer_client.get(_grid_url(tournament)).content for m in matches)
 
@@ -455,7 +453,7 @@ def _grid_tags(client, tournament, params=None):
     return _Tags(client.get(_grid_url(tournament), params or {}).content.decode()).tags
 
 
-def test_grid_steppers_are_out_of_the_tab_order(scorer_client, tournament, match):
+def facet_grid_steppers_are_out_of_the_tab_order(scorer_client, tournament, match):
     tags = _grid_tags(scorer_client, tournament)
 
     steppers = [a for t, a in tags if t == "button" and "js-stepper" in a.get("class", "")]
@@ -483,7 +481,7 @@ def _counter(client, tournament, params=None):
     return next((a for t, a in tags if a.get("id") == "mre-remaining"), None), html
 
 
-def test_grid_counter_carries_the_counts_the_js_decrements(scorer_client, tournament, stage):
+def facet_grid_counter_carries_the_counts_the_js_decrements(scorer_client, tournament, stage):
     MatchFactory(stage=stage)
     MatchFactory(stage=stage)
     placeholder = MatchFactory(stage=stage)
@@ -499,7 +497,9 @@ def test_grid_counter_carries_the_counts_the_js_decrements(scorer_client, tourna
     assert "2 of 3 left to score" in html
 
 
-def test_grid_counter_reads_all_scored_with_only_placeholder_rows(scorer_client, tournament, match):
+def facet_grid_counter_reads_all_scored_with_only_placeholder_rows(
+    scorer_client, tournament, match
+):
     with unlogged_writes("test data: a match still waiting for its teams"):
         Match.objects.filter(pk=match.pk).update(home_team=None, away_team=None)
 
@@ -510,11 +510,11 @@ def test_grid_counter_reads_all_scored_with_only_placeholder_rows(scorer_client,
     assert "All scored" in html
 
 
-def test_grid_without_rows_has_no_counter(scorer_client, tournament):
+def facet_grid_without_rows_has_no_counter(scorer_client, tournament):
     assert _counter(scorer_client, tournament)[0] is None
 
 
-def test_commit_cas_takes_stage_lock(scorer, match, monkeypatch):
+def facet_commit_cas_takes_stage_lock(scorer, match, monkeypatch):
     # Serialises with stage unfreeze so it cannot wipe the row mid-save.
     calls = []
     original = Stage.objects.select_for_update
@@ -530,3 +530,138 @@ def test_commit_cas_takes_stage_lock(scorer, match, monkeypatch):
         match=match, payload=payload, submitted_version=match.version, actor=scorer
     )
     assert calls
+
+
+@pytest.mark.django_db
+def test_scenarios(request, tournament):
+    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
+    with facet(request, tournament) as get:  # grid_lists_every_playable_match
+        facet_grid_lists_every_playable_match(
+            scorer_client=get("scorer_client"),
+            tournament=tournament,
+            stage=get("stage"),
+            match=get("match"),
+        )
+    with facet(request, tournament) as get:  # grid_rows_have_their_state_in_text
+        facet_grid_rows_have_their_state_in_text(
+            scorer_client=get("scorer_client"),
+            tournament=tournament,
+            stage=get("stage"),
+            match=get("match"),
+        )
+    with facet(
+        request, tournament
+    ) as get:  # grid_unscored_toggle_hides_scored_rows_but_not_the_counts
+        facet_grid_unscored_toggle_hides_scored_rows_but_not_the_counts(
+            scorer_client=get("scorer_client"),
+            tournament=tournament,
+            stage=get("stage"),
+            match=get("match"),
+        )
+    with facet(request, tournament) as get:  # grid_all_scored_with_the_toggle_on_offers_show_all
+        facet_grid_all_scored_with_the_toggle_on_offers_show_all(
+            scorer_client=get("scorer_client"), tournament=tournament, stage=get("stage")
+        )
+    with facet(request, tournament) as get:  # grid_with_nothing_in_the_filter_says_so
+        facet_grid_with_nothing_in_the_filter_says_so(
+            scorer_client=get("scorer_client"), tournament=tournament, match=get("match")
+        )
+    with facet(request, tournament) as get:  # grid_next_match_day_looks_at_scored_matches_too
+        facet_grid_next_match_day_looks_at_scored_matches_too(
+            scorer_client=get("scorer_client"), tournament=tournament, stage=get("stage")
+        )
+    with facet(request, tournament) as get:  # grid_order_is_stable_across_a_save
+        facet_grid_order_is_stable_across_a_save(
+            scorer_client=get("scorer_client"), tournament=tournament, stage=get("stage")
+        )
+    with facet(request, tournament) as get:  # grid_filters
+        facet_grid_filters(
+            scorer_client=get("scorer_client"),
+            tournament=tournament,
+            filter_rows=get("filter_rows"),
+        )
+    with facet(request, tournament) as get:  # date_filter_uses_tournament_timezone
+        facet_date_filter_uses_tournament_timezone(
+            scorer_client=get("scorer_client"), tournament=tournament, stage=get("stage")
+        )
+    with facet(request, tournament) as get:  # invalid_tournament_timezone_falls_back_to_utc
+        facet_invalid_tournament_timezone_falls_back_to_utc(
+            scorer_client=get("scorer_client"), tournament=tournament, stage=get("stage")
+        )
+    with facet(request, tournament) as get:  # json_completes_match
+        facet_json_completes_match(
+            scorer_client=get("scorer_client"), scorer=get("scorer"), match=get("match")
+        )
+    with facet(request, tournament) as get:  # json_invalid_input_is_422
+        facet_json_invalid_input_is_422(scorer_client=get("scorer_client"), match=get("match"))
+    with facet(request, tournament) as get:  # json_malformed_body_is_422
+        facet_json_malformed_body_is_422(scorer_client=get("scorer_client"), match=get("match"))
+    with facet(request, tournament) as get:  # json_unresolved_placeholder_is_422
+        facet_json_unresolved_placeholder_is_422(
+            scorer_client=get("scorer_client"), match=get("match")
+        )
+    for p0 in cases(("stale", "status", "reason"), [(False, 422, "invalid"), (True, 409, "stale")]):
+        with facet(
+            request, tournament
+        ) as get:  # json_single_elim_tie_is_checked_only_for_the_current_version
+            facet_json_single_elim_tie_is_checked_only_for_the_current_version(
+                scorer_client=get("scorer_client"), league=get("league"), **p0
+            )
+    with facet(request, tournament) as get:  # json_save_over_a_newer_one_names_who_saved_it
+        facet_json_save_over_a_newer_one_names_who_saved_it(
+            client_for=get("client_for"), tournament=tournament, match=get("match")
+        )
+    with facet(request, tournament) as get:  # json_non_scheduled_at_the_same_version_is_stale
+        facet_json_non_scheduled_at_the_same_version_is_stale(
+            scorer_client=get("scorer_client"), match=get("match")
+        )
+    with (
+        facet(request, tournament) as get,
+        patched() as p,
+    ):  # json_propagation_failure_still_commits
+        facet_json_propagation_failure_still_commits(
+            scorer_client=get("scorer_client"), match=get("match"), monkeypatch=p.monkeypatch
+        )
+    with facet(
+        request, tournament
+    ) as get:  # json_draw_in_round_robin_reports_no_propagation_failure
+        facet_json_draw_in_round_robin_reports_no_propagation_failure(
+            scorer_client=get("scorer_client"), match=get("match"), caplog=get("caplog")
+        )
+    with facet(
+        request, tournament
+    ) as get:  # draw_that_feeds_a_placeholder_still_fails_with_a_specific_reason
+        facet_draw_that_feeds_a_placeholder_still_fails_with_a_specific_reason(
+            scorer=get("scorer"), match=get("match"), caplog=get("caplog")
+        )
+    with facet(request, tournament) as get:  # json_requires_csrf
+        facet_json_requires_csrf(scorer=get("scorer"), match=get("match"))
+    with facet(request, tournament) as get:  # sequential_submits_keep_their_rows_listed
+        facet_sequential_submits_keep_their_rows_listed(
+            scorer_client=get("scorer_client"), tournament=tournament, stage=get("stage")
+        )
+    with facet(request, tournament) as get:  # grid_steppers_are_out_of_the_tab_order
+        facet_grid_steppers_are_out_of_the_tab_order(
+            scorer_client=get("scorer_client"), tournament=tournament, match=get("match")
+        )
+    with facet(request, tournament) as get:  # grid_counter_carries_the_counts_the_js_decrements
+        facet_grid_counter_carries_the_counts_the_js_decrements(
+            scorer_client=get("scorer_client"), tournament=tournament, stage=get("stage")
+        )
+    with facet(
+        request, tournament
+    ) as get:  # grid_counter_reads_all_scored_with_only_placeholder_rows
+        facet_grid_counter_reads_all_scored_with_only_placeholder_rows(
+            scorer_client=get("scorer_client"), tournament=tournament, match=get("match")
+        )
+    with facet(request, tournament) as get:  # grid_without_rows_has_no_counter
+        facet_grid_without_rows_has_no_counter(
+            scorer_client=get("scorer_client"), tournament=tournament
+        )
+    with (
+        facet(request, tournament) as get,
+        patched() as p,
+    ):  # commit_cas_takes_stage_lock
+        facet_commit_cas_takes_stage_lock(
+            scorer=get("scorer"), match=get("match"), monkeypatch=p.monkeypatch
+        )
