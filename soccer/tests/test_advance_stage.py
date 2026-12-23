@@ -163,7 +163,7 @@ class TestConfirm:
         target = advanceable()
         report = _report(host_client, _advance(host_client, target))
         assert "<strong>generate</strong>" in report
-        assert "synthetic generator failure" in report
+        assert ">synthetic generator failure<" in report  # not the error's list form
         assert target.entries.count() == 4
         assert not Match.objects.filter(stage=target).exists()
 

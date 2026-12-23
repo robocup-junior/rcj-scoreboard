@@ -459,7 +459,8 @@ class Replay:
         try:
             round_ = generate_fixtures(stage, actor=self.actor)
         except FixtureGenerationError as exc:
-            self.report.diff(lg.abbrev, step, "pairing", "round played", f"refused: {exc}", "bug")
+            why = " ".join(exc.messages)
+            self.report.diff(lg.abbrev, step, "pairing", "round played", f"refused: {why}", "bug")
             lg.stopped = True
             self.report.stopped[lg.abbrev] = f"{step}: generation refused"
             return
