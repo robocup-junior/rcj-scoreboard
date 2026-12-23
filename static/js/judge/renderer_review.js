@@ -101,19 +101,27 @@
 
   // The entries of the Scoring page's tiles, in the order of its landscape arrangement: one card per
   // group (its members, per stretch where they are asked per stretch) or per block.
+  // The stretches Review lists the block for. One a flow keeps hidden is left out, unless something was entered
+  // while it showed: that still scores, so it is listed, read only.
+  function entries(ctx, el, only) {
+    const { b, s } = ctx;
+    const rounds = !ctx.design && perRound(b, el) ? only || M.rounds(b) : [null];
+    return rounds.map((r) => {
+      const hidden = !ctx.design && J.Flow.blockState(b, s, el.id, J.Flow.cursor(b, s, r ? { round: r } : {})).hidden;
+      const path = hidden ? M.elementPath(b, el, r) : null;
+      return hidden && !(path && M.get(s, path) != null) ? null : { r, hidden };
+    }).filter(Boolean);
+  }
+
   function blockItems(ctx, els, open, only) {
     const { b, s } = ctx;
-    const all = M.rounds(b);
-    return `<div class="rj-items">${els.map((el) => {
-      const rounds = !ctx.design && perRound(b, el) ? only || all : [null];
-      return rounds.map((r) => {
-        const c2 = r ? { ...ctx, s: { ...s, round: r.id } } : ctx;
-        const name = `${el.label}${r ? ` · stretch ${M.roundNumber(b, r)}` : ""}`;
-        const mark = badge(!ctx.design && corrected(ctx, M.elementPath(b, el, r)));
-        if (open && !ctx.design) return `<div class="rj-item"><span class="rj-item-t"><b>${ctx.esc(name)}</b> ${mark}</span></div><div class="rj-el">${J.blocks.elementBody(c2, el, r)}</div>`;
-        return `<div class="rj-item"><span class="rj-item-t"><span class="rj-nm">${ctx.esc(name)}</span> ${mark}</span><b>${ctx.esc(valueText(c2, el, r))}</b></div>`;
-      }).join("");
-    }).join("")}</div>`;
+    return `<div class="rj-items">${els.map((el) => entries(ctx, el, only).map(({ r, hidden }) => {
+      const c2 = r ? { ...ctx, s: { ...s, round: r.id } } : ctx;
+      const name = `${el.label}${r ? ` · stretch ${M.roundNumber(b, r)}` : ""}`;
+      const mark = badge(!ctx.design && corrected(ctx, M.elementPath(b, el, r)));
+      if (open && !hidden && !ctx.design) return `<div class="rj-item"><span class="rj-item-t"><b>${ctx.esc(name)}</b> ${mark}</span></div><div class="rj-el">${J.blocks.elementBody(c2, el, r)}</div>`;
+      return `<div class="rj-item"><span class="rj-item-t"><span class="rj-nm">${ctx.esc(name)}</span> ${mark}</span><b>${ctx.esc(valueText(c2, el, r))}</b></div>`;
+    }).join("")).join("")}</div>`;
   }
 
   function tileGroups(ctx) {
@@ -133,10 +141,10 @@
         const els = g && repeat !== "never" && repeat !== "tile" ? g.members.map((m) => M.block(b, m)).filter((e) => e && e.kind !== "text" && e.kind !== "button") : [];
         const shown = els.length && !ctx.design ? J.Flow.roundsShown(b, ctx.s, g) : null;
         const only = shown && shown.length < M.rounds(b).length ? shown : null;
-        if (els.length) out.push(group(ctx, `grp:${id}`, g.label, (open) => blockItems(ctx, els, open, only), !locked(ctx)));
+        if (els.some((el) => entries(ctx, el, only).length)) out.push(group(ctx, `grp:${id}`, g.label, (open) => blockItems(ctx, els, open, only), !locked(ctx)));
       } else if (kind === "b") {
         const el = M.block(b, id);
-        if (el && el.kind !== "text" && el.kind !== "button") out.push(group(ctx, `blk:${id}`, el.label, (open) => blockItems(ctx, [el], open, false), !locked(ctx)));
+        if (el && el.kind !== "text" && el.kind !== "button" && entries(ctx, el, false).length) out.push(group(ctx, `blk:${id}`, el.label, (open) => blockItems(ctx, [el], open, false), !locked(ctx)));
       }
     });
     return out;

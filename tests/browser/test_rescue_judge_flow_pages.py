@@ -49,6 +49,34 @@ def test_a_block_a_flow_starts_hidden_appears_when_the_flow_shows_it(page, judge
     expect(page.locator(".rj-tile-card .rj-stepper .rj-n").first).to_have_text("3")
 
 
+def test_review_lists_a_hidden_block_only_where_it_showed_or_was_entered(page, judged):
+    def change(bundle):
+        no_advance(bundle)
+        block(bundle, "in_stretches.lop")["start_hidden"] = True
+        add_act(bundle, "sc_stretch", "n3", do="show", tgt="b:in_stretches.lop")
+
+    with_flows(page, change)
+    judged.started(FRESH)
+    open_page(page, judged, "review")
+    expect(page.get_by_text("Checkpoint reached · stretch 1")).to_be_visible()
+    expect(page.get_by_text("Lack of progress")).to_have_count(0)
+    # entered while it showed, answer since changed: it still scores, so Review lists that stretch
+    judged.started({**FRESH, "inputs": {"in_stretches": {"cp:1": {"lop": 2}}}})
+    open_page(page, judged, "review")
+    expect(page.get_by_text("Lack of progress · stretch")).to_have_count(1)
+
+
+def test_a_hidden_tile_block_does_not_come_back_as_the_rows_own_stepper(page, judged):
+    with_flows(page, lambda b: b["screen"]["flows"]["sc_tile"].update(nodes=[], links=[]))
+    maze_world(judged)
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    tile(page, "Blue tile").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_be_visible()
+    expect(dialog.get_by_role("button", name=re.compile("^One more"))).to_have_count(0)
+
+
 def test_a_block_a_flow_disables_cannot_be_tapped(page, judged):
     def change(bundle):
         no_advance(bundle)

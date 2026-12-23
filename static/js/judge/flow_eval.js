@@ -228,20 +228,26 @@
     return { hidden, disabled };
   }
 
-  // The tile groups the judge sees for the open tile `key`: [{ slot, group, blocks }], each shown by the
-  // Run flow for this tile and holding at least one visible block.
-  function tileGroups(b, s, key) {
+  // The groups the Run flow shows for the open tile `key`: [{ slot, group }] (the one a switch drew).
+  function tileSlots(b, s, key) {
     if (!key) return [];
     const c = cursor(b, s, { tile: key });
     const out = [];
     b.screen.groups.forEach((g) => {
       if (repeatOf(b, g) !== "tile" || slotOf(b, g.id) !== g.id || !runShows(b, s, g.id, c)) return;
       const drawn = M().group(b, drawnGroup(b, s, g.id, key));
-      if (!drawn) return;
-      const blocks = drawn.members.filter((m) => !blockState(b, s, m, c).hidden);
-      if (blocks.length) out.push({ slot: g.id, group: drawn, blocks });
+      if (drawn) out.push({ slot: g.id, group: drawn });
     });
     return out;
+  }
+
+  // The tile groups the judge sees for the open tile `key`: [{ slot, group, blocks }], each shown by the
+  // Run flow for this tile and holding at least one visible block.
+  function tileGroups(b, s, key) {
+    const c = cursor(b, s, { tile: key });
+    return tileSlots(b, s, key)
+      .map((t) => ({ ...t, blocks: t.group.members.filter((m) => !blockState(b, s, m, c).hidden) }))
+      .filter((t) => t.blocks.length);
   }
 
   // The stretches a group shows in, for the Review page (all of them unless a flow says otherwise).
@@ -468,11 +474,12 @@
     return ruleEffects(bb, s, key, tile, o);
   }
 
-  // The "row id.field" entries the blocks shown for the open tile `key` edit (the one row each resolves to): the
-  // tile's list leaves those numbers to the blocks and keeps its own stepper for every other row.
+  // The "row id.field" entries the blocks of the open tile `key`'s groups edit (the one row each resolves to): the
+  // tile's list leaves those numbers to the blocks, also while a flow hides one, and keeps its own stepper for
+  // every other row.
   function tileFields(b, s, key) {
     const out = new Set();
-    tileGroups(b, s, key).forEach((t) => t.blocks.forEach((id) => {
+    tileSlots(b, s, key).forEach((t) => t.group.members.forEach((id) => {
       const el = M().block(b, id);
       const path = el && el.link && el.link.field ? M().elementPath(b, el, { id: key, tile: true }) : null;
       if (path) out.add(`${path[2]}.${path[3]}`);
