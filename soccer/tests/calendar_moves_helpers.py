@@ -15,6 +15,7 @@ from core.models import TeamEvent
 from core.tests.factories import TeamFactory
 from soccer.tests.factories import MatchFactory
 from soccer.tests.scheduling_helpers import at, open_field, slot_25
+from tests.audit_guard import check_before_rollback
 from tests.calendar_tokens import with_tokens
 
 MIN25 = datetime.timedelta(minutes=25)
@@ -117,6 +118,7 @@ def undone():
     """Run one variant of a scenario, then roll its writes back so the next starts clean."""
     with transaction.atomic():
         yield
+        check_before_rollback()
         transaction.set_rollback(True)
 
 

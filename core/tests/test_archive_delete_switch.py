@@ -211,7 +211,7 @@ def _admin_archive(admin_client, tournament):
 
 @pytest.mark.usefixtures("archive_deletes_data")
 def test_with_the_switch_on_an_archive_deletes_and_a_live_tournament_refuses_to(
-    host_client, admin_client, tournament, kept
+    host_client, admin_user, tournament, kept
 ):
     response = host_client.post(_delete_kept_url(tournament), follow=True)
     assert "Only an archived tournament" in _text(response)
@@ -224,7 +224,8 @@ def test_with_the_switch_on_an_archive_deletes_and_a_live_tournament_refuses_to(
         host_client.get(_archive_url(tournament))
     )
 
-    response = _admin_archive(admin_client, tournament)
+    host_client.force_login(admin_user)
+    response = _admin_archive(host_client, tournament)
 
     assert "Deleted the e-mail addresses of 1 visitor who followed teams." in _text(response)
     _assert_deleted(kept)

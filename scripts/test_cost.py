@@ -64,6 +64,9 @@ def load(out):
     db.close()
     cost = defaultdict(float)
     for case in ET.parse(out / "junit.xml").iter("testcase"):
+        skipped = case.find("skipped")
+        if skipped is not None and skipped.get("type") != "pytest.xfail":
+            continue  # it did not run, so it has no time to save
         cost[_junit_id(case.get("classname"), case.get("name"))] += float(case.get("time"))
     return lines, cost, imported
 
@@ -105,7 +108,11 @@ def rank(lines, cost, imported, max_lost, seconds=None, keep=()):
         return (loss(unit) / max(spent[unit], 0.01), -spent[unit], unit)
 
     # tests/ checks the test helpers themselves.
-    heap = [score(u) for u in tests if not u.startswith(("tests/", *keep))]
+    heap = [
+        score(u)
+        for u, cases in tests.items()
+        if not u.startswith(("tests/", *keep)) and any(t in cost for t in cases)
+    ]
     heapq.heapify(heap)
     picks, lost, saved = [], 0, 0.0
     while heap and (seconds is None or saved < seconds):
@@ -183,7 +190,8 @@ def mark(picks_file, root=Path(".")):
 # Fixtures the module builds once (conftest.py), so a merged test can ask for them up front.
 STABLE = {"tournament", "league", "stage", "host", "scorer", "region_admin"}
 # A test asking for one of these needs a test of its own.
-ALONE = {"request", "transactional_db", "live_server", "django_db_reset_sequences"}
+# monkeypatch: an autouse fixture (conftest.py) starts it first, so a facet never undoes it.
+ALONE = {"request", "monkeypatch", "transactional_db", "live_server", "django_db_reset_sequences"}
 
 
 def _is_fixture(node):
@@ -202,6 +210,68 @@ def _has_marks(node, defined, seen=()):
         )
         for n in ast.walk(node)
     )
+
+
+def _needs_alone(path, tree):
+    """ALONE plus the fixtures of `tree` and of the conftest.py files above that depend on one."""
+    # shortcut: fixtures imported from other modules are not followed; read the merged file.
+    trees = [tree] + [
+        ast.parse(conftest.read_text(encoding="utf-8"))
+        for parent in path.resolve().parents
+        if (conftest := parent / "conftest.py").is_file()
+    ]
+    asks = [
+        (n.name, {a.arg for a in n.args.args})
+        for t in trees
+        for n in ast.walk(t)
+        if isinstance(n, ast.FunctionDef)
+        and _is_fixture(n)
+        and "autouse" not in ast.unparse(n.decorator_list[0])
+    ]
+    alone = set(ALONE)
+    while found := {name for name, args in asks if args & alone} - alone:
+        alone |= found
+    return alone
+
+
+def _db_arguments(nodes):
+    """Whether these marks hold a `django_db` with arguments (transaction=True...)."""
+    return any(
+        isinstance(n, ast.Call)
+        and ast.unparse(n.func) == "pytest.mark.django_db"
+        and (n.args or n.keywords)
+        for node in nodes
+        for n in ast.walk(node)
+    )
+
+
+def _pytestmarks(body):
+    return [
+        n.value
+        for n in body
+        if isinstance(n, ast.Assign) and any(ast.unparse(t) == "pytestmark" for t in n.targets)
+    ]
+
+
+def _may_skip(node, defined, seen=()):
+    """Whether it calls `pytest.skip` or `run_node`, also through this file's functions."""
+    # shortcut: imported helpers that skip are not followed; read the merged file.
+    for n in ast.walk(node):
+        if isinstance(n, ast.Name | ast.Attribute):
+            text = ast.unparse(n)
+            if text == "pytest.skip" or text.split(".")[-1] == "run_node":
+                return True
+            if (
+                isinstance(n, ast.Name)
+                and n.id not in seen
+                and any(
+                    _may_skip(d, defined, (*seen, n.id))
+                    for d in defined.get(n.id, ())
+                    if isinstance(d, ast.FunctionDef)
+                )
+            ):
+                return True
+    return False
 
 
 def merge(file):
@@ -231,11 +301,20 @@ def merge(file):
     edits, merged, need_cases = [], 0, False
     containers = [(None, tree.body)]
     containers += [(n, n.body) for n in tree.body if isinstance(n, ast.ClassDef)]
+    alone = _needs_alone(path, tree)
+    if _db_arguments(_pytestmarks(tree.body)):
+        containers = []  # the merged test's bare django_db would override the module's arguments
     for cls, body in containers:
+        if cls and _db_arguments(cls.decorator_list + _pytestmarks(cls.body)):
+            continue
+        taken = {getattr(n, "name", None) for n in body}
         local = fixtures | ({n.name for n in body if n in functions and _is_fixture(n)})
         members = []
         for node in body:
             if not isinstance(node, ast.FunctionDef) or not node.name.startswith("test_"):
+                continue
+            # A second def of an existing name would silently replace it.
+            if node.name.replace("test_", "facet_", 1) in taken or _may_skip(node, defined):
                 continue
             args = [a.arg for a in node.args.args if a.arg != "self"]
             params = []
@@ -250,7 +329,7 @@ def merge(file):
                 elif text != "pytest.mark.django_db":
                     break
             else:
-                if set(args) & (ALONE | parametrized):
+                if set(args) & (alone | parametrized):
                     continue
                 names = set()
                 for deco in params:
@@ -267,9 +346,8 @@ def merge(file):
         merged += len(members)
         indent = " " * members[0][0].col_offset
         signature = (["self"] if cls else []) + ["request", *static]
-        # A second def of an existing name would silently replace it.
         scenarios = "test_scenarios"
-        while scenarios in {getattr(n, "name", None) for n in body}:
+        while scenarios in taken:
             scenarios += "_merged"
         out = [
             "",

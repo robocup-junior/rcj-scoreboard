@@ -178,6 +178,7 @@ def test_host_creates_edits_cancels_reinstates_and_deletes(host_client, tourname
     assert created.is_draft and not created.public, "an unticked public box saves as not public"
 
     cancel = url("team_event_cancel", tournament, pk=created.pk)
+    assert host_client.get(cancel).status_code == 200  # the confirmation page without JavaScript
     host_client.post(cancel)
     created.refresh_from_db()
     assert created.status == "cancelled"

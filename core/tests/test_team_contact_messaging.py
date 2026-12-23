@@ -288,7 +288,7 @@ def test_purge_clears_only_unkept_contacts_leaves_other_tournaments_and_runs_loc
 @pytest.mark.sweep
 @pytest.mark.usefixtures("archive_deletes_data")
 def test_the_archive_page_and_the_admin_toggle_purge_and_unarchive_restores_nothing(
-    host_client, admin_client, tournament, team
+    host_client, admin_user, tournament, team
 ):
     url = reverse("tournament:archive", kwargs={"slug": tournament.slug})
     _contact(team)
@@ -321,9 +321,8 @@ def test_the_archive_page_and_the_admin_toggle_purge_and_unarchive_restores_noth
         "is_archived": "on",
         "external_ref": "{}",
     }
-    response = admin_client.post(
-        reverse("admin:core_tournament_change", args=[tournament.pk]), data
-    )
+    host_client.force_login(admin_user)
+    response = host_client.post(reverse("admin:core_tournament_change", args=[tournament.pk]), data)
     assert response.status_code == 302, response.content.decode()[:2000]
     tournament.refresh_from_db()
     assert tournament.is_archived

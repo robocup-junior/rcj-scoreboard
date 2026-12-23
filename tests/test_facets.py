@@ -3,6 +3,9 @@ inside each facet; this fails if a pytest upgrade changes that."""
 
 import pytest
 
+from core.models import League
+from core.tests.factories import LeagueFactory
+from soccer.tests.calendar_moves_helpers import undone
 from tests.facets import facet
 
 pytestmark = pytest.mark.django_db
@@ -30,3 +33,15 @@ def test_each_facet_builds_and_tears_down_its_own_fixture(request):
 def test_a_failing_facet_names_itself_in_the_message():
     with pytest.raises(AssertionError, match=r"\[facet second\] nope"), facet("second"):
         raise AssertionError("nope")
+
+
+def test_an_unlogged_write_fails_before_its_rollback_forgets_it():
+    league = LeagueFactory()
+    rows = League.objects.filter(pk=league.pk)
+    with (
+        pytest.raises(AssertionError, match=r"(?s)\[facet bulk\].*update of League"),
+        facet("bulk"),
+    ):
+        rows.update(name="Renamed")
+    with pytest.raises(AssertionError, match="update of League"), undone():
+        rows.update(name="Renamed")

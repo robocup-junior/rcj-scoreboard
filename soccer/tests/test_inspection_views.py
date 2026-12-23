@@ -99,18 +99,19 @@ def facet_module_qr_filter_gives_one_team_or_the_reason(inspector_client, profil
     reason("not a mac", "That is not a valid module MAC address.")
     reason("AA:BB:CC:DD:EE:FF", "No registered module with MAC AA:BB:CC:DD:EE:FF.")
     with facet(inspector_client):
-        Module.objects.update(updated_at=timezone.now(), robot=None)
+        with unlogged_writes("test data: module row"):
+            Module.objects.update(updated_at=timezone.now(), robot=None)
         reason(MAC, f"Module {MAC} is registered but not assigned to a robot.")
     with facet(inspector_client):
         RobotFactory(team=other, number=2)
-        Module.objects.update(updated_at=timezone.now(), robot=other.robots.get(number=2))
+        with unlogged_writes("test data: module row"):
+            Module.objects.update(updated_at=timezone.now(), robot=other.robots.get(number=2))
         reason(MAC, f"Module {MAC} belongs to a robot outside this league's inspection profile.")
     with facet(inspector_client):
         elsewhere = LeagueFactory(tournament=tournament, abbrev="OTHER")
-        Module.objects.update(
-            updated_at=timezone.now(),
-            robot=RobotFactory(team=TeamFactory(league=elsewhere), number=1),
-        )
+        robot = RobotFactory(team=TeamFactory(league=elsewhere), number=1)
+        with unlogged_writes("test data: module row"):
+            Module.objects.update(updated_at=timezone.now(), robot=robot)
         reason(MAC, f"Module {MAC} belongs to a league without inspection.")
 
 

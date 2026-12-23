@@ -95,7 +95,7 @@ def _tabs_are_separate_urls_and_waiting_is_default(host_client, tournament):
     assert _names(host_client.get(_url("applications_declined", tournament))) == {"Dora Declined"}
 
 
-def _approve_assigns_picked_roles_in_one_step(host_client, host, tournament):
+def test_approve_assigns_picked_roles_in_one_step(host_client, host, tournament):
     helper = RoleFactory(tournament=tournament, name="Helper")
     referee = referee_role(tournament)
     person = make_applicant(
@@ -133,6 +133,8 @@ def _approve_assigns_picked_roles_in_one_step(host_client, host, tournament):
     [grant] = to_them
     assert grant.subject == f"You have a role at {tournament.name}"
     assert "Helper" in grant.body and referee.name in grant.body
+    accepted = host_client.get(_url("applications_approved", tournament))
+    assert f"Accepted by {host.email}" in accepted.content.decode()
 
 
 def _link_roles_are_preticked_whatever_the_wishes_which_only_add(host_client, tournament):
@@ -752,11 +754,10 @@ def _settings_tab_lists_past_tournaments_for_organizers_only(host_client, tourna
 
 @pytest.mark.sweep
 def test_the_applications_pages_and_decisions(host_client, host, tournament):
-    """Twelve small worlds on the shared tournament, each a facet that rolls back."""
+    """Eleven small worlds on the shared tournament, each a facet that rolls back."""
     run_facets(
         locals(),
         _tabs_are_separate_urls_and_waiting_is_default,
-        _approve_assigns_picked_roles_in_one_step,
         _link_roles_are_preticked_whatever_the_wishes_which_only_add,
         _an_approval_group_is_offered_every_wish_ticked_but_no_committee_or_permission_tick,
         _committee_decides_only_own_sport_wishes,

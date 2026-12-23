@@ -326,7 +326,7 @@ def test_a_step_that_needs_leagues_warns_and_stays_usable(host_client, started):
 
 @pytest.mark.sweep
 def test_the_basics_accept_any_length_and_creating_a_tournament_starts_the_wizard(
-    tournament, host_client, started, region_admin_client
+    tournament, host_client, started, region_admin
 ):
     """Slow: saves the basics form and creates a tournament from a template."""
 
@@ -344,7 +344,8 @@ def test_the_basics_accept_any_length_and_creating_a_tournament_starts_the_wizar
     started.refresh_from_db()
     assert (started.end_date - started.start_date).days == 6
 
-    response = region_admin_client.post(
+    host_client.force_login(region_admin)
+    response = host_client.post(
         reverse("core:tournament_create"),
         {
             "name": "Wizard Open",

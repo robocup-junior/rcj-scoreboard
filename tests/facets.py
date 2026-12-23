@@ -9,9 +9,10 @@ the file and line of its ``with``).
   at the start.
 * ``with facet(request, *reload) as get:`` also builds fixtures inside the facet:
   ``get("team")`` builds the fixture and the facet tears it down at its end (including what it
-  depends on: a client's login, a monkeypatch), so each facet starts from a fresh fixture, as a
-  test of its own would. Fixtures the test asks for in its signature stay (the module's shared
-  ``tournament``...).
+  depends on: a client's login), so each facet starts from a fresh fixture, as a test of its own
+  would. Fixtures already set up stay: those the test asks for in its signature (the module's
+  shared ``tournament``...) and those the autouse fixtures started, ``monkeypatch`` among them,
+  so what a facet patches through ``get`` leaks into the next: use ``patched()``.
 * ``with patched() as p:`` a monkeypatch and settings (``p.monkeypatch``, ``p.settings``) of the
   facet's own.
 * ``run_facets(locals(), a, b)`` calls plain functions in turn, each taking fixtures by name
@@ -34,6 +35,8 @@ from django.core import mail
 from django.core.cache import cache
 from django.db import models, transaction
 from django.test import Client
+
+from tests.audit_guard import check_before_rollback
 
 
 def _reload(obj, depth=0):
@@ -95,6 +98,7 @@ def _facet(request, label, reload):
     try:
         with atomic:
             yield get
+            check_before_rollback()
             transaction.set_rollback(True)
     except Exception as error:
         _say(error, label)
@@ -177,6 +181,7 @@ def run_facets(fixtures, *facets):
                     ):
                         client.force_login(fixtures["volunteer"])
                 one(**{name: fixtures[name] for name in wanted})
+                check_before_rollback()
                 transaction.set_rollback(True)
         except Exception as error:
             _say(error, getattr(one, "__name__", None) or getattr(one.func, "__name__", "facet"))

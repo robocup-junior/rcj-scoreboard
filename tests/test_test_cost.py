@@ -43,6 +43,38 @@ def test_mark_decorates_the_picked_functions_once(tmp_path):
     assert marked.startswith("import pytest\nfrom a import b\n")
 
 
+def test_merge_leaves_unsafe_tests_alone(tmp_path):
+    (tmp_path / "conftest.py").write_text(
+        "import pytest\n\n\n@pytest.fixture\ndef patching(monkeypatch):\n    pass\n"
+    )
+    file = tmp_path / "test_x.py"
+    file.write_text(
+        "import pytest\n\n\n"
+        "def facet_taken():\n    pass\n\n\n"
+        "def test_taken():\n    pass\n\n\n"
+        "def test_patching(patching):\n    pass\n\n\n"
+        'def _node():\n    pytest.skip("no node")\n\n\n'
+        "def test_skipping():\n    _node()\n\n\n"
+        "@pytest.mark.django_db(transaction=True)\n"
+        "class TestCommits:\n"
+        "    def test_c(self):\n        pass\n\n"
+        "    def test_d(self):\n        pass\n\n\n"
+        "def test_a():\n    pass\n\n\n"
+        "def test_b():\n    pass\n"
+    )
+    test_cost.merge(file)
+    merged = file.read_text()
+    for kept in ("test_taken(", "test_patching(", "test_skipping(", "test_c(", "test_d("):
+        assert f"def {kept}" in merged
+    assert "def facet_a():" in merged and "def facet_b():" in merged
+
+
+def test_rank_does_not_offer_a_skipped_test():
+    lines = {"core/t.py::skipped": {}, "core/t.py::ran": {}}
+    picks = test_cost.rank(lines, {"core/t.py::ran": 1.0}, {}, max_lost=0)
+    assert [p[0] for p in picks] == ["core/t.py::ran"]
+
+
 def test_merge_leaves_a_test_with_a_marked_case_alone(tmp_path):
     file = tmp_path / "test_x.py"
     file.write_text(

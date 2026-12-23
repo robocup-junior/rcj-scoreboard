@@ -1,12 +1,10 @@
 """End-to-end tests for ``autoplace_stage`` / ``predict_autoplace``."""
 
-import contextlib
 import datetime
 
 import pytest
 from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
-from django.db import transaction
 from django.urls import reverse
 from django.utils import timezone
 from prometheus_client import REGISTRY
@@ -27,6 +25,7 @@ from soccer.schedule.report import UnplacedReason
 from soccer.tests.autoplace_helpers import field as field
 from soccer.tests.autoplace_helpers import no_rest as no_rest
 from soccer.tests.autoplace_helpers import ref as ref
+from soccer.tests.calendar_moves_helpers import undone
 from soccer.tests.factories import MatchRefereeFactory
 from soccer.tests.scheduling_helpers import (
     MIN25,
@@ -41,14 +40,6 @@ from soccer.views.autoplace import _field_window_summary
 from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
-
-
-@contextlib.contextmanager
-def _undone():
-    """Run a variant of the scenario, then roll its writes back so the next variant starts clean."""
-    with transaction.atomic():
-        yield
-        transaction.set_rollback(True)
 
 
 def _starts(matches):
@@ -91,7 +82,7 @@ def test_the_auto_place_button_refuses_a_tournament_it_cannot_schedule(
         (_set_bad_timezone, "Tournament timezone &#x27;Not/A/Real_Zone&#x27; is not recognised."),
         (_drop_template, "Tournament has no schedule template."),
     ]:
-        with _undone():
+        with undone():
             breakage(stage)
             html = host_client.post(url).content.decode()
             match.refresh_from_db()
@@ -283,7 +274,7 @@ def test_automatic_placement_respects_preassigned_referee_constraints(tournament
             assert report.placed[0].assignments == [(ref, MatchReferee.Role.MAIN)]
 
     for constraint in ("availability", "occupied", "unusable"):
-        with _undone():
+        with undone():
             if constraint == "availability":
                 window = ref.person.availability.get()
                 window.starts_at = at(tournament, 9, 25)

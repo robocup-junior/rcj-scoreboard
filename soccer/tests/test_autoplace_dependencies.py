@@ -1,11 +1,9 @@
 """Autoplace tests for match, round and stage dependencies."""
 
-import contextlib
 import datetime
 
 import pytest
 from auditlog.models import LogEntry
-from django.db import transaction
 from django.utils import timezone
 
 from core.models import StageRound
@@ -18,6 +16,7 @@ from soccer.schedule.report import UnplacedReason
 from soccer.tests.autoplace_helpers import field as field
 from soccer.tests.autoplace_helpers import no_rest as no_rest
 from soccer.tests.autoplace_helpers import ref as ref
+from soccer.tests.calendar_moves_helpers import undone
 from soccer.tests.scheduling_helpers import (
     MIN25,
     at,
@@ -27,16 +26,9 @@ from soccer.tests.scheduling_helpers import (
     scheduled_match,
     slot_25,
 )
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
-
-
-@contextlib.contextmanager
-def _undone():
-    """Run one variant of a scenario, then roll its writes back so the next starts clean."""
-    with transaction.atomic():
-        yield
-        transaction.set_rollback(True)
 
 
 def _rounds(stage, n):
@@ -195,16 +187,16 @@ def test_a_match_starts_after_what_it_depends_on(tournament, league, field, ref)
         lambda: _played_source_match_without_a_time_does_not_block(tournament, league),
     ]
     for variant in variants:
-        with _undone():
+        with undone():
             variant()
 
 
 def test_a_match_waits_while_what_it_depends_on_has_no_time(tournament, league, field, ref):
-    with _undone():
+    with undone():
         _swiss_waits(league)
-    with _undone():
+    with undone():
         _knockout_waits(league)
-    with _undone():
+    with undone():
         _seeded_waits(league)
 
 
@@ -317,13 +309,14 @@ def test_quarterfinals_leave_time_for_untimed_semifinals_before_a_saved_final(to
         (50, True, 25, False),
         (50, False, 50, False),
     ]:
-        with _undone():
-            Match.objects.filter(pk=final.pk).update(
-                scheduled_start=at(tournament, 9, final_minute)
-            )
-            Match.objects.filter(pk=semifinal.pk).update(
-                duration=datetime.timedelta(minutes=semifinal_minutes)
-            )
+        with undone():
+            with unlogged_writes("test data: moved matches"):
+                Match.objects.filter(pk=final.pk).update(
+                    scheduled_start=at(tournament, 9, final_minute)
+                )
+                Match.objects.filter(pk=semifinal.pk).update(
+                    duration=datetime.timedelta(minutes=semifinal_minutes)
+                )
             if occupied:
                 scheduled_match(StageFactory(league=league), field=field)
             quarterfinal.refresh_from_db()
@@ -370,8 +363,9 @@ def test_knockout_feeders_are_placed_before_the_final(tournament, league, field,
     assert final.is_pairing_pending
 
     # A timed final: the automatic feeders must finish before it, the rest cannot fit.
-    with _undone():
-        Match.objects.filter(stage=stage).update(scheduled_start=None, field=None)
+    with undone():
+        with unlogged_writes("test data: moved matches"):
+            Match.objects.filter(stage=stage).update(scheduled_start=None, field=None)
         stage2 = StageFactory(league=league, stage_type="single_elim")
         SoccerStageConfig.objects.create(stage=stage2, se_bracket_size=4, third_place_match=False)
         first, second, final = plan_single_elim(stage2)
@@ -513,5 +507,5 @@ def test_saved_dependents_bound_their_feeders_only_when_result_ordered(tournamen
         lambda: _referee_retry_keeps_the_feeder_before_its_saved_final(tournament, league, field),
     ]
     for variant in variants:
-        with _undone():
+        with undone():
             variant()

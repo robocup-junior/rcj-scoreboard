@@ -1,10 +1,8 @@
 """Autoplace tests for the team rest rule and lunch windows."""
 
-import contextlib
 import datetime
 
 import pytest
-from django.db import transaction
 
 from core.models import TeamEvent
 from core.tests.factories import StageFactory, TeamFactory, make_event_block
@@ -13,6 +11,7 @@ from soccer.schedule import autoplace as scheduling
 from soccer.schedule.breaks import has_lunch
 from soccer.schedule.report import UnplacedReason
 from soccer.tests.autoplace_helpers import no_rest as no_rest
+from soccer.tests.calendar_moves_helpers import undone
 from soccer.tests.factories import MatchRefereeFactory
 from soccer.tests.scheduling_helpers import (
     MIN25,
@@ -25,14 +24,6 @@ from soccer.tests.scheduling_helpers import (
 )
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
-
-
-@contextlib.contextmanager
-def _undone():
-    """Run one variant of a scenario, then roll its writes back so the next starts clean."""
-    with transaction.atomic():
-        yield
-        transaction.set_rollback(True)
 
 
 def with_rest(tournament, slots=1):
@@ -304,5 +295,5 @@ def test_team_rest_and_lunch_windows(tournament, league):
         _a_team_keeps_the_gap_of_a_lunch_block_shorter_than_a_slot,
         _a_referee_who_would_lose_a_short_lunch_gap_is_picked_last,
     ):
-        with _undone():
+        with undone():
             variant(tournament, league)

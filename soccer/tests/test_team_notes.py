@@ -92,14 +92,17 @@ def _stale_review_cannot_clear_another_managers_warning(host_client, result):
     assert result.note_reviews.get(team=result.home_team).note == "Check bumper"
 
 
-def _committee_can_turn_a_dashboard_task_into_a_team_note(scorer_client, result, tournament, stage):
+def _committee_can_turn_a_dashboard_task_into_a_team_note(
+    client, scorer, result, tournament, stage
+):
+    client.force_login(scorer)  # every variant shares one client
     upcoming = MatchFactory(stage=stage, away_team=result.home_team)
     dashboard = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
     url = match_url("match_note_review", result)
-    assert f'href="{url}"' in scorer_client.get(dashboard).content.decode()
-    scorer_client.post(url, decision(result, "note", "Check bumper"))
+    assert f'href="{url}"' in client.get(dashboard).content.decode()
+    client.post(url, decision(result, "note", "Check bumper"))
     assert referee_notes(upcoming).get().note == "Check bumper"
-    assert f'href="{url}"' not in scorer_client.get(dashboard).content.decode()
+    assert f'href="{url}"' not in client.get(dashboard).content.decode()
 
 
 def _removed_comment_keeps_the_unsaved_draft(host_client, result):
@@ -200,7 +203,7 @@ def _the_marked_teams_note_starts_from_the_comment(host_client, stage):
 
 
 def test_team_notes(
-    tournament, stage, host_client, public_tournament, user, client, scorer_client, league, host
+    tournament, stage, host_client, public_tournament, user, client, scorer, league, host
 ):
     """One world, each case a variant rolled back afterwards: building the world per test costs more than
     most cases spend checking."""
@@ -233,7 +236,7 @@ def test_team_notes(
         public_tournament=public_tournament,
         user=user,
         client=client,
-        scorer_client=scorer_client,
+        scorer=scorer,
         league=league,
         lazy={"result": result},
     )
