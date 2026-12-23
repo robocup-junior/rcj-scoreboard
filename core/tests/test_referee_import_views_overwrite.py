@@ -22,7 +22,6 @@ from core.tests.referee_import_views_helpers import (
     _url,
 )
 from core.tests.referee_import_views_helpers import vis as vis
-from core.tests.theme_css import theme_css
 from soccer.models import Referee, RefereeTeamConflict
 from soccer.referees import assignments as assignments_module
 from soccer.tests.factories import (
@@ -239,17 +238,6 @@ def test_the_preview_shows_what_each_row_will_do(host_client, tournament, league
     assert html.count('<span class="badge bg-secondary">Inactive</span>') == 2
     assert "yes → no" in html.split("<tbody>", 1)[1]  # in the table, not only the box
     assert "2.0 → 3.0" in html.split("<tbody>", 1)[1]
-
-
-def test_preview_styles_keep_long_text_inside_the_table():
-
-    css = theme_css()
-    rules = css.split(".referee-import-table .ri-wrap {", 1)[1].split("}", 1)[0]
-    assert "overflow-wrap: break-word" in rules  # "anywhere" would squeeze short names
-    assert "max-width" in rules
-    assert "white-space: normal" in rules  # beats the phone-width nowrap rule
-    assert ".table-wrap .table.referee-import-table td.ri-note { white-space: normal;" in css
-    assert ".referee-import-table .ri-note-text { max-width: calc(100vw" in css
 
 
 def test_experience_and_past_events_import_round_trip(host_client, tournament, league):

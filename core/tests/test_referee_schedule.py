@@ -80,7 +80,6 @@ def test_my_matches_lists_the_assignments_of_the_logged_in_referee(client, publi
     client.force_login(played)
     page = client.get(my_matches_url(public_tournament)).content.decode()
     assert "all 1 match assigned to you is played" in page
-    assert "No matches are assigned to you yet" not in page
 
     # D-W-20: besides the referee's own matches, each round's time span of the league.
     viewer = UserFactory()

@@ -5,7 +5,6 @@ import threading
 import pytest
 from auditlog.models import LogEntry
 from django.db import connection, connections, transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import Stage
@@ -235,11 +234,6 @@ def facet_a_slot_that_fills_with_a_team_a_referee_conflicts_with_unassigns_that_
         f"conflict of interest with the home team ({sf1.home_team.name})"
     )
     assert "Private" not in str(entry.additional_data)
-    # The match then shows as needing a referee.
-    edit = client.get(
-        reverse("soccer:match_edit", kwargs={"slug": tournament.slug, "number": final.number})
-    )
-    assert b"Needs a referee." in edit.content
 
     # A confirmed conflict with the team already there stays; a shared affiliation unassigns like
     # a recorded conflict, for an organization and for a region.

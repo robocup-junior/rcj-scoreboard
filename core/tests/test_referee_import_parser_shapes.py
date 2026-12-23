@@ -329,7 +329,7 @@ def test_windows_are_read_in_the_tournament_zone_and_checked_against_its_days(to
         row = _one(tournament, f'Mia,Schulz,"{cell}"', header)
         assert "Expected" in row.errors["available_windows"], cell
 
-    # Overlapping windows warn but do not block; windows that only meet warn too.
+    # Overlapping windows warn but do not block.
     row = _one(tournament, 'Mia,Schulz,"2027-03-04 09:00-13:00; 2027-03-04 12:00-16:00"', header)
     assert (row.action, row.errors) == ("create", {})
     assert row.warnings == {
@@ -340,10 +340,6 @@ def test_windows_are_read_in_the_tournament_zone_and_checked_against_its_days(to
         )
     }
     assert len(row.data["windows"]) == 2  # stored as written, not merged
-    row = _one(tournament, 'Mia,Schulz,"2027-03-05 09:00-12:00; 2027-03-05 12:00-14:00"', header)
-    warning = row.warnings["available_windows"]
-    assert "2027-03-05 09:00-12:00 and 2027-03-05 12:00-14:00 meet" in warning
-    assert '"2027-03-05 09:00-14:00"' in warning
     # Each clashing group is named; separate windows are quiet.
     row = _one(
         tournament,

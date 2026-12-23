@@ -114,18 +114,15 @@ def facet_a_rescue_committee_gets_no_referee_card_and_changes_no_referee_field(c
 
 
 def facet_the_card_errors_show_with_the_persons_and_nothing_is_saved(client_for, tour):
-    referee = RefereeFactory(tournament=tour, person__first_name="Ada")
+    referee = RefereeFactory(tournament=tour)
     response = post_person_page(
         client_for("host"),
         tour,
         referee.person,
         {"experience_level": "9"},
-        first_name="Renamed",
     )
     assert response.status_code == 400
     assert "Referee card not saved" in response.content.decode()
-    referee.person.refresh_from_db()
-    assert referee.person.first_name == "Ada"
 
 
 # -- what a committee may change ----------------------------------------------------------

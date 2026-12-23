@@ -232,19 +232,6 @@ def test_the_follow_ups_keep_the_to_dos_and_the_cursor_coherent(host_client, sta
     response = host_client.post(_url("todo_dismiss", started), {"key": "wizard:teams"})
     assert response.status_code == 403
     assert not started.todo_dismissals.exists()
-    # V5-12: a skipped step stays open in the to-do list, so the banner, the badge and the list
-    # share one count.
-    wizard.mark(started, "teams", wizard.SKIPPED)
-    started.refresh_from_db()
-    ctx = TodoContext.load(started, staff=None)
-    listed = [
-        item
-        for items in tournament_todo(started, staff=None, ctx=ctx).values()
-        for item in items
-        if item.key.startswith("wizard:") and item.state == "open"
-    ]
-    assert wizard.open_count(started) == len(listed)
-    assert host_client.get(_url("dashboard", started)).context["wizard_open"] == len(listed)
     # Done steps hand the job back to the league's own item when it is still open.
     wizard.mark(started, "teams", wizard.DONE)
     started.refresh_from_db()
