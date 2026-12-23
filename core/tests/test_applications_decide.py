@@ -53,10 +53,6 @@ def _client(user):
     return client
 
 
-def _names(response):
-    return {person.full_name for person in response.context["people"]}
-
-
 def _apply(tournament, last_name, *roles, user=None):
     """An application as the volunteer form records it: wishes for ``roles``, best first (a
     built-in role or the referee role is a wish of no league)."""
@@ -285,11 +281,6 @@ class TestDecide:
 
 
 class TestHostSection:
-    def _html(self, client, tournament):
-        return client.get(
-            reverse("tournament:applications", kwargs={"slug": tournament.slug})
-        ).content.decode()
-
     @pytest.mark.sweep
     def test_hosts_see_pending_requests(self, client_for, tournament):
         ir = LeagueFactory(tournament=tournament, abbrev="IR")

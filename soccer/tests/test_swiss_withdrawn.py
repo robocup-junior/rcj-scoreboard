@@ -25,11 +25,6 @@ def _swiss(league, n=4, rounds=3):
     return stage
 
 
-def _withdraw(entry):
-    entry.status = StageEntry.Status.WITHDRAWN
-    entry.save(update_fields=["status"])
-
-
 def _regular(stage, index):
     return list(
         Match.objects.filter(stage=stage, stage_round__index=index, is_bye=False).order_by(

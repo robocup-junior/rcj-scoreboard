@@ -504,7 +504,7 @@ def facet_only_a_note_waits_for_a_reader_among_an_approved_volunteers_details(
 ):
     """Details and days are saved at once and wait for nobody; a new note waits to be
     marked as read (``core.people.updates``). Wishes and referee answers set the other mark
-    (``test_a_changed_wish_waits_for_a_decider``)."""
+    (``facet_a_changed_wish_waits_for_a_decider``)."""
     for extra, note_waits in [
         ({}, False),
         ({"application_note": "I can also drive"}, True),

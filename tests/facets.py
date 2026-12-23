@@ -79,12 +79,20 @@ def facet(*args, name=None):
     return _facet(request, label, args)
 
 
+def forget_cached_state():
+    """Drop what outlives a rollback: the cache and the site address held in the process."""
+    from core import site_address
+
+    cache.clear()
+    site_address.forget()
+
+
 @contextmanager
 def _facet(request, label, reload):
     started = set(request._fixture_defs) if request is not None else ()
     if hasattr(mail, "outbox"):
         del mail.outbox[:]
-    cache.clear()
+    forget_cached_state()
     clients = [(obj, copy.deepcopy(dict(obj.cookies))) for obj in reload if isinstance(obj, Client)]
 
     def get(fixture):
@@ -167,7 +175,7 @@ def run_facets(fixtures, *facets):
         parameters = inspect.signature(one).parameters
         wanted = [name for name, p in parameters.items() if p.default is p.empty]
         mail.outbox.clear()
-        cache.clear()
+        forget_cached_state()
         try:
             with transaction.atomic():
                 # Signed in inside: a login drops the previous user's session row.

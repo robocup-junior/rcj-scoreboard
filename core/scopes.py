@@ -110,7 +110,7 @@ def _own_q(user: User, request=None) -> Q:
     if request is not None and request.method in _READ_ONLY_METHODS:
         memo = request.__dict__.setdefault("_own_tournament_ids", {})
         if user.pk not in memo:
-            first, *rest = (rows.values("tid") for rows, _label in _own_sources(user))
+            first, *rest = (rows.order_by().values("tid") for rows, _label in _own_sources(user))
             memo[user.pk] = [row["tid"] for row in first.union(*rest, all=True)]
         return Q(pk__in=memo[user.pk])
     # The Q only describes subqueries (nothing runs until a query uses it), and it takes seven

@@ -387,7 +387,7 @@ def facet_a_committee_save_stays_within_its_sport(client, tournament, vocabulary
             "row": [ours.pk, theirs.pk],
             f"row_type_{ours.pk}": "rescue",
             # The soccer roles left unticked do not count (a forged role is refused:
-            # test_grid_post_by_committee_for_committee_role_is_forbidden).
+            # facet_grid_post_by_committee_for_committee_role_is_forbidden).
             f"row_roles_{ours.pk}": [vocabulary["maze"].pk],
             f"row_type_{theirs.pk}": "rescue",
         },

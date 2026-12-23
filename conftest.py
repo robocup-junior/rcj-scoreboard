@@ -62,12 +62,9 @@ def pytest_collection_modifyitems(items):
 def _empty_cache():
     """The cache outlives a test, and tests sharing a module world share primary keys."""
     yield
-    from django.core.cache import cache
+    from tests.facets import forget_cached_state
 
-    from core import site_address
-
-    cache.clear()
-    site_address.forget()  # also held in the process
+    forget_cached_state()
 
 
 @pytest.fixture(autouse=True)

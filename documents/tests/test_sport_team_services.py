@@ -9,12 +9,11 @@ import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
-from core.models import League, TournamentMembership
+from core.models import League
 from core.tests.factories import (
     LeagueFactory,
     TeamFactory,
     TournamentFactory,
-    add_member,
     add_staff,
     make_rescue_league,
 )
@@ -57,10 +56,6 @@ def _side(world, sport):
 
 def _kw(world, **extra):
     return {"slug": world["tournament"].slug, **extra}
-
-
-def _host(world):
-    return add_member(world["tournament"], TournamentMembership.Role.HOST)
 
 
 def test_a_committee_manages_its_own_sports_cabinet_and_is_refused_the_others(

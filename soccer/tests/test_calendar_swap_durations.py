@@ -32,7 +32,9 @@ def test_swapping_inherited_slots_exchanges_effective_durations(host_client, tou
         StageFactory(league=league), field=f1, start=at(tournament, 9), duration=None
     )
     other_stage = StageFactory(league=other)
-    b = scheduled_match(other_stage, field=f2, start=at(tournament, 10, 20), duration=None)
+    b = scheduled_match(
+        other_stage, sequence=1, field=f2, start=at(tournament, 10, 20), duration=None
+    )
     scheduled_match(other_stage, sequence=2, field=f2, start=at(tournament, 10, 40), duration=None)
 
     def swap(interface):

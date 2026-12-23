@@ -6,7 +6,6 @@ import inspect
 import json
 
 import pytest
-from django.core.cache import cache
 from django.db import transaction
 from django.urls import reverse
 from django.utils import timezone
@@ -17,6 +16,7 @@ from soccer.tests.factories import MatchFactory
 from soccer.tests.scheduling_helpers import at, open_field, slot_25
 from tests.audit_guard import check_before_rollback
 from tests.calendar_tokens import with_tokens
+from tests.facets import forget_cached_state
 
 MIN25 = datetime.timedelta(minutes=25)
 
@@ -181,7 +181,7 @@ def _run_one(variant, fixtures, lazy, refresh, shared):
             raise
     if "host_client" in fixtures and "host" in fixtures:  # the variant's login went with it
         fixtures["host_client"].force_login(fixtures["host"])
-    cache.clear()  # per-test state some views keep there
+    forget_cached_state()  # per-test state some views keep
     for value in fixtures.values():
         if hasattr(value, "cookies"):  # messages the variant left unread
             value.cookies.pop("messages", None)
