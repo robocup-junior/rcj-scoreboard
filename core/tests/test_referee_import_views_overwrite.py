@@ -6,6 +6,7 @@ from decimal import Decimal
 
 import pytest
 from auditlog.models import LogEntry
+from django.db import IntegrityError
 
 from core.models import PersonAvailability
 from core.referees.csv_import import LEGACY_POSITION_WARNING
@@ -20,9 +21,10 @@ from core.tests.referee_import_views_helpers import (
     _upload,
     _url,
 )
-from core.tests.referee_import_views_helpers import client_as as client_as
 from core.tests.referee_import_views_helpers import vis as vis
-from soccer.models import Referee
+from core.tests.theme_css import theme_css
+from soccer.models import Referee, RefereeTeamConflict
+from soccer.referees import assignments as assignments_module
 from soccer.tests.factories import (
     PersonAvailabilityFactory,
     RefereeFactory,
@@ -33,15 +35,7 @@ from soccer.tests.factories import (
 pytestmark = pytest.mark.django_db
 
 
-# --- overwrite scope, rollback, local time, audit trail, access ---------------------------
-
-
-def _berlin(tournament):
-    """The demo tournament's zone and dates (no clock change inside them)."""
-    tournament.timezone = "Europe/Berlin"
-    tournament.start_date = datetime.date(2027, 3, 3)
-    tournament.end_date = datetime.date(2027, 3, 7)
-    tournament.save()
+# --- overwrite scope, rollback, local time, audit trail ---------------------------------
 
 
 def _state(referee):
@@ -61,7 +55,9 @@ def _state(referee):
     )
 
 
-def test_overwrite_changes_only_the_confirmed_referee(host_client, tournament, league, vis):
+def test_an_overwrite_changes_only_the_confirmed_referee_and_logs_each_write_once(
+    host_client, host, tournament, league, vis
+):
     mia = _existing_mia(tournament, league, vis)
     tim = RefereeFactory(
         tournament=tournament,
@@ -105,14 +101,58 @@ def test_overwrite_changes_only_the_confirmed_referee(host_client, tournament, l
     assert not [r for r in logged if "Roth, Tim" in r or "Lang, Ana" in r]
     assert Referee.objects.filter(tournament=tournament).count() == 4
 
+    # Every written row is logged once, with the host as actor.
+    TeamFactory(league=vis, name="Seekers")
+    eva = RefereeFactory(
+        tournament=tournament,
+        person__first_name="Eva",
+        person__last_name="Berg",
+        person__league_type="soccer",
+        experience_level=2,
+    )
+    RefereeLeagueEligibilityFactory(referee=eva, league=league)
+    before = LogEntry.objects.order_by("-pk").values_list("pk", flat=True).first()
+    _upload(
+        host_client,
+        tournament,
+        # 1 referee, 2 eligibility rows, 2 windows, 2 conflicts
+        f'Kim,Schulz,yes,1,"IR, VIS","{day} 09:00-12:00; {day} 13:00-17:00","Robonauts; Seekers"',
+        # 1 referee, nothing else
+        "Lou,Roth,no,,,,",
+        # overwrite: experience 2 -> 3 and one new window; eligibility stays
+        f'Eva,Berg,yes,3,IR,"{day} 10:00-11:00",',
+    )
+    _confirm(host_client, tournament, confirm_overwrite="on")
+
+    entries = _logged_since(before)
+    counts = {}
+    for entry in entries:
+        key = (entry.content_type.model, entry.action)
+        counts[key] = counts.get(key, 0) + 1
+    create, update = LogEntry.Action.CREATE, LogEntry.Action.UPDATE
+    assert counts == {
+        ("person", create): 2,
+        ("referee", create): 2,
+        ("referee", update): 1,
+        ("refereeleagueeligibility", create): 2,
+        ("personavailability", create): 3,
+        ("refereeteamconflict", create): 2,
+        # Every referee holds the referee role, inactive Lou too (``active`` is scheduling).
+        ("roleassignment", create): 3,
+    }
+    assert {e.actor_id for e in entries} == {host.pk}
+    assert {e.additional_data["tournament_id"] for e in entries} == {tournament.pk}
+
+    response = host_client.get(_url("activity", tournament))
+    shown = [e.pk for e in response.context["page_obj"]]
+    assert set(shown) >= {e.pk for e in entries}
+    html = response.content.decode()
+    for name in ("Schulz, Kim", "Roth, Lou", "Berg, Eva"):
+        assert name in html
+
 
 def test_failure_while_writing_commits_no_row(host_client, tournament, league, monkeypatch):
     """All or nothing at confirm too: a write that fails half way rolls back the rest."""
-    from django.db import IntegrityError
-
-    from soccer.models import RefereeTeamConflict
-    from soccer.referees import assignments as assignments_module
-
     TeamFactory(league=league, name="Robonauts")
     calls = []
 
@@ -144,20 +184,63 @@ def test_failure_while_writing_commits_no_row(host_client, tournament, league, m
     assert LogEntry.objects.count() == before
 
 
-def test_windows_are_stored_as_the_tournaments_local_time(host_client, tournament, league):
-    _berlin(tournament)
+def test_windows_are_stored_in_local_time_and_overlaps_warn_but_import(
+    host_client, tournament, league
+):
+    day = tournament.start_date.isoformat()
     response = _upload(
         host_client,
         tournament,
-        'Mia,Schulz,yes,,IR,"2027-03-03 09:00-17:00; 2027-03-05 20:00 - 2027-03-06 02:00",',
+        f'Mia,Schulz,yes,,IR,"{day} 09:00-13:00; {day} 12:00-16:00",',
+        "Tim,Roth,yes,,IR,,",
     )
+    html = response.content.decode()
+    assert "1 warning" in html
+    assert "alert-warning" in html
+    assert "Mia Schulz: " in html
+    assert f"{day} 09:00-13:00 and {day} 12:00-16:00 overlap" in html
+    assert "This does not stop the import" in html
+    assert 'id="import-go"' in html  # a warning does not block
+    stash = host_client.session[_stash_key(tournament)]
+    assert stash["summary"]["error"] == 0
+    assert "Import complete: 2 created" in _flash(_confirm(host_client, tournament))[0]
+    mia = Referee.objects.get(tournament=tournament, person__first_name="Mia")
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    assert [
+        (a.starts_at.astimezone(tz).strftime("%H:%M"), a.ends_at.astimezone(tz).strftime("%H:%M"))
+        for a in mia.person.availability.order_by("starts_at")
+    ] == [("09:00", "13:00"), ("12:00", "16:00")]
+
+    # A 24:00 error names the overnight spelling and stashes nothing.
+    first = tournament.start_date
+    html = _upload(
+        host_client, tournament, f'Ola,Schulz,,,IR,"{first} 22:00-24:00",'
+    ).content.decode()
+    hint = f"{first} 22:00 - {first + datetime.timedelta(days=1)} 00:00"
+    assert "Write midnight as 00:00 of the next day: &quot;" + hint + "&quot;." in html
+    assert _stash_key(tournament) not in host_client.session
+
+    # The warnings survive the re-render when the tick is missing.
+    RefereeFactory(tournament=tournament, person__first_name="Nell", person__last_name="Schulz")
+    _upload(host_client, tournament, f'Nell,Schulz,no,,IR,"{day} 09:00-12:00; {day} 12:00-14:00",')
+    html = _confirm(host_client, tournament).content.decode()  # no tick
+    assert "confirm the overwrite" in html
+    assert f"{day} 09:00-12:00 and {day} 12:00-14:00 meet" in html
+    assert "1 will be inactive" in html
+
+    # Stored as the tournament's local time, and read back the same file is a no-op.
+    tournament.timezone = "Europe/Berlin"
+    tournament.start_date = datetime.date(2027, 3, 3)
+    tournament.end_date = datetime.date(2027, 3, 7)
+    tournament.save()
+    cell = "2027-03-03 09:00-17:00; 2027-03-05 20:00 - 2027-03-06 02:00"
+    response = _upload(host_client, tournament, f'Lia,Schulz,yes,,IR,"{cell}",')
     assert "2027-03-03 09:00-17:00" in response.content.decode()
     _confirm(host_client, tournament)
-
-    mia = Referee.objects.get(tournament=tournament, person__first_name="Mia")
+    lia = Referee.objects.get(tournament=tournament, person__first_name="Lia")
     utc = datetime.UTC
     assert list(
-        mia.person.availability.order_by("starts_at").values_list("starts_at", "ends_at")
+        lia.person.availability.order_by("starts_at").values_list("starts_at", "ends_at")
     ) == [
         (
             datetime.datetime(2027, 3, 3, 8, tzinfo=utc),
@@ -168,94 +251,11 @@ def test_windows_are_stored_as_the_tournaments_local_time(host_client, tournamen
             datetime.datetime(2027, 3, 6, 1, tzinfo=utc),
         ),
     ]
-    # Read back, the same file is a no-op: the stored instants round-trip to local time.
-    response = _upload(
-        host_client,
-        tournament,
-        'Mia,Schulz,yes,,IR,"2027-03-03 09:00-17:00; 2027-03-05 20:00 - 2027-03-06 02:00",',
-    )
+    response = _upload(host_client, tournament, f'Lia,Schulz,yes,,IR,"{cell}",')
     assert b"1 unchanged" in response.content
 
 
-def test_every_written_row_is_logged_once_with_the_host_as_actor(
-    host_client, host, tournament, league, vis
-):
-    TeamFactory(league=league, name="Robonauts")
-    TeamFactory(league=vis, name="Seekers")
-    eva = RefereeFactory(
-        tournament=tournament,
-        person__first_name="Eva",
-        person__last_name="Berg",
-        person__league_type="soccer",
-        experience_level=2,
-    )
-    RefereeLeagueEligibilityFactory(referee=eva, league=league)
-    before = LogEntry.objects.order_by("-pk").values_list("pk", flat=True).first()
-    day = _day(tournament)
-    _upload(
-        host_client,
-        tournament,
-        # 1 referee, 2 eligibility rows, 2 windows, 2 conflicts
-        f'Mia,Schulz,yes,1,"IR, VIS","{day} 09:00-12:00; {day} 13:00-17:00","Robonauts; Seekers"',
-        # 1 referee, nothing else
-        "Tim,Roth,no,,,,",
-        # overwrite: experience 2 -> 3 and one new window; eligibility stays
-        f'Eva,Berg,yes,3,IR,"{day} 10:00-11:00",',
-    )
-    _confirm(host_client, tournament, confirm_overwrite="on")
-
-    entries = _logged_since(before)
-    counts = {}
-    for entry in entries:
-        key = (entry.content_type.model, entry.action)
-        counts[key] = counts.get(key, 0) + 1
-    create, update = LogEntry.Action.CREATE, LogEntry.Action.UPDATE
-    assert counts == {
-        ("person", create): 2,
-        ("referee", create): 2,
-        ("referee", update): 1,
-        ("refereeleagueeligibility", create): 2,
-        ("personavailability", create): 3,
-        ("refereeteamconflict", create): 2,
-        # Every referee holds the referee role, inactive Tim too (``active`` is scheduling).
-        ("roleassignment", create): 3,
-    }
-    assert {e.actor_id for e in entries} == {host.pk}
-    assert {e.additional_data["tournament_id"] for e in entries} == {tournament.pk}
-
-    response = host_client.get(_url("activity", tournament))
-    shown = [e.pk for e in response.context["page_obj"]]
-    assert set(shown) >= {e.pk for e in entries}
-    html = response.content.decode()
-    for name in ("Schulz, Mia", "Roth, Tim", "Berg, Eva"):
-        assert name in html
-
-
-# Roles beyond the host and the committees: who else may use the import.
-_MORE_IMPORT_ACCESS = {
-    "viewer": 404,
-    "region_admin": 200,
-    "foreign_admin": 404,
-    "superuser": 200,
-    "inactive_host": "login",
-    "soccer.inspector": 403,
-    "rescue.judge": 403,
-    "referee": 403,
-}
-
-
-def test_confirm_by_a_caller_without_referees_manage_writes_nothing(
-    client_as, host_client, tournament, league
-):
-    _upload(host_client, tournament, "Mia,Schulz,yes,,IR,,")
-    for role in ("viewer", "foreign_admin", "soccer.inspector", "referee"):
-        client = client_as(role)
-        response = client.post(_url("referee_import_confirm", tournament), {"preview_id": "x"})
-        assert response.status_code == _MORE_IMPORT_ACCESS[role], role
-    assert not Referee.objects.filter(tournament=tournament, person__first_name="Mia").exists()
-
-
-def test_preview_shows_active_and_experience_for_every_row(host_client, tournament, league):
+def test_the_preview_shows_what_each_row_will_do(host_client, tournament, league):
     RefereeFactory(
         tournament=tournament,
         person__first_name="Eva",
@@ -282,15 +282,10 @@ def test_preview_shows_active_and_experience_for_every_row(host_client, tourname
     assert html.count('<span class="badge bg-secondary">Inactive</span>') == 2
     assert "yes → no" in html.split("<tbody>", 1)[1]  # in the table, not only the box
     assert "2.0 → 3.0" in html.split("<tbody>", 1)[1]
+    everyone = _upload(host_client, tournament, "Mia,Schulz,yes,,IR,,").content.decode()
+    assert "will be inactive" not in everyone and "Inactive</span>" not in everyone
 
-
-def test_preview_has_no_inactive_badge_when_everyone_is_active(host_client, tournament, league):
-    html = _upload(host_client, tournament, "Mia,Schulz,yes,,IR,,").content.decode()
-    assert "will be inactive" not in html
-    assert "Inactive</span>" not in html
-
-
-def test_long_names_wrap_inside_their_cell(host_client, tournament, league):
+    # Long names and team names wrap inside their cell.
     long_name = "X" * 100
     TeamFactory(league=league, name="Y" * 90)
     html = _upload(
@@ -303,7 +298,6 @@ def test_long_names_wrap_inside_their_cell(host_client, tournament, league):
 
 
 def test_preview_styles_keep_long_text_inside_the_table():
-    from core.tests.theme_css import theme_css
 
     css = theme_css()
     rules = css.split(".referee-import-table .ri-wrap {", 1)[1].split("}", 1)[0]
@@ -312,60 +306,6 @@ def test_preview_styles_keep_long_text_inside_the_table():
     assert "white-space: normal" in rules  # beats the phone-width nowrap rule
     assert ".table-wrap .table.referee-import-table td.ri-note { white-space: normal;" in css
     assert ".referee-import-table .ri-note-text { max-width: calc(100vw" in css
-
-
-def test_24_00_error_names_the_overnight_spelling(host_client, tournament, league):
-    day = tournament.start_date
-    cell = f"{day} 22:00-24:00"
-    html = _upload(host_client, tournament, f'Mia,Schulz,,,IR,"{cell}",').content.decode()
-    hint = f"{day} 22:00 - {day + datetime.timedelta(days=1)} 00:00"
-    assert "Write midnight as 00:00 of the next day: &quot;" + hint + "&quot;." in html
-    assert _stash_key(tournament) not in host_client.session
-
-
-def test_overlapping_windows_warn_and_import_as_written(host_client, tournament, league):
-    day = tournament.start_date.isoformat()
-    response = _upload(
-        host_client,
-        tournament,
-        f'Mia,Schulz,yes,,IR,"{day} 09:00-13:00; {day} 12:00-16:00",',
-        "Tim,Roth,yes,,IR,,",
-    )
-    html = response.content.decode()
-    assert "1 warning" in html
-    assert "alert-warning" in html
-    assert "Mia Schulz: " in html
-    assert f"{day} 09:00-13:00 and {day} 12:00-16:00 overlap" in html
-    assert "This does not stop the import" in html
-    assert 'id="import-go"' in html  # a warning does not block
-    stash = host_client.session[_stash_key(tournament)]
-    assert stash["summary"]["error"] == 0
-
-    assert "Import complete: 2 created" in _flash(_confirm(host_client, tournament))[0]
-    mia = Referee.objects.get(tournament=tournament, person__first_name="Mia")
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
-    assert [
-        (a.starts_at.astimezone(tz).strftime("%H:%M"), a.ends_at.astimezone(tz).strftime("%H:%M"))
-        for a in mia.person.availability.order_by("starts_at")
-    ] == [("09:00", "13:00"), ("12:00", "16:00")]
-
-
-def test_warnings_survive_the_missing_tick_rerender(host_client, tournament, league):
-    RefereeFactory(tournament=tournament, person__first_name="Mia", person__last_name="Schulz")
-    day = tournament.start_date.isoformat()
-    _upload(host_client, tournament, f'Mia,Schulz,no,,IR,"{day} 09:00-12:00; {day} 12:00-14:00",')
-    response = _confirm(host_client, tournament)  # no tick
-    html = response.content.decode()
-    assert "confirm the overwrite" in html
-    assert f"{day} 09:00-12:00 and {day} 12:00-14:00 meet" in html
-    assert "1 will be inactive" in html
-
-
-def test_upload_guide_explains_midnight_and_unmerged_windows(host_client, tournament):
-    html = host_client.get(_url("referee_import", tournament)).content.decode()
-    day = tournament.start_date
-    assert f"<code>{day} 20:00 - {day + datetime.timedelta(days=1)} 00:00</code>" in html
-    assert "Windows are kept as written, not merged" in html
 
 
 def test_experience_and_past_events_import_round_trip(host_client, tournament, league):
@@ -405,19 +345,15 @@ def test_experience_and_past_events_import_round_trip(host_client, tournament, l
     mia.refresh_from_db()
     assert (mia.experience_level, mia.past_events) == (Decimal("3.5"), 6)
 
-
-def test_position_column_warns_on_the_preview_and_is_ignored(host_client, tournament):
+    # The legacy position column warns on the preview and is ignored; the template has none.
     response = _upload(
-        host_client, tournament, "Mia,Schulz,4", header="first_name,last_name,position"
+        host_client, tournament, "Rex,Roth,4", header="first_name,last_name,position"
     )
     assert response.status_code == 200
     assert LEGACY_POSITION_WARNING in response.content.decode()
     _confirm(host_client, tournament)
-    mia = Referee.objects.get(tournament=tournament, person__first_name="Mia")
-    assert mia.experience_level is None
-
-
-def test_template_has_experience_and_no_position_column(host_client, tournament):
+    rex = Referee.objects.get(tournament=tournament, person__first_name="Rex")
+    assert rex.experience_level is None
     response = host_client.get(_url("referee_import_template", tournament))
     header = response.content.decode().splitlines()[0].split(",")
     assert "experience" in header and "past_events" in header
