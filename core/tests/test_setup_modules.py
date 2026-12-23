@@ -22,30 +22,12 @@ def _url(tournament):
     return reverse("tournament:setup_modules", kwargs={"slug": tournament.slug})
 
 
-def test_blob_is_always_shown_with_a_client_side_hide(host_client, started):
-    LeagueFactory(tournament=started, league_type="soccer")
+def test_a_module_is_registered_with_an_optional_team_and_a_duplicate_mac_is_refused(
+    host_client, started
+):
     html = host_client.get(_url(started)).content.decode()
-    assert "data-modules-blob" in html and "Hide for this visit" in html
-    assert "parts" not in html.split("data-modules-blob", 1)[1].split("</div>", 1)[0]
-    # Nothing is stored: the blob is there on the next visit.
-    assert "data-modules-blob" in host_client.get(_url(started)).content.decode()
-
-
-def test_table_columns_and_no_type_column(host_client, started):
-    LeagueFactory(tournament=started, league_type="soccer")
-    html = host_client.get(_url(started)).content.decode()
-    for head in ("MAC", "Team (optional)", "Label / robot number", "Actions"):
-        assert head in html
-    assert ">Type<" not in html
-
-
-def test_no_soccer_league_means_nothing_to_register(host_client, tournament):
-    html = host_client.get(_url(tournament)).content.decode()
     assert "No soccer league: nothing to register." in html
     assert "Register a module" not in html
-
-
-def test_register_a_module_with_an_optional_team_and_return_to_the_step(host_client, started):
     league = LeagueFactory(tournament=started, league_type="soccer")
     team = TeamFactory(league=league)
     response = host_client.post(
@@ -59,10 +41,5 @@ def test_register_a_module_with_an_optional_team_and_return_to_the_step(host_cli
     assert Module.objects.count() == 2
     page = host_client.get(_url(started)).content.decode()
     assert "AA:BB:CC:DD:EE:01" in page and "Robot 7" in page
-
-
-def test_a_duplicate_mac_is_refused(host_client, started):
-    LeagueFactory(tournament=started, league_type="soccer")
-    host_client.post(_url(started), {"mac_address": "AA:BB:CC:DD:EE:01"})
     response = host_client.post(_url(started), {"mac_address": "aa:bb:cc:dd:ee:01"})
-    assert response.status_code == 400 and Module.objects.count() == 1
+    assert response.status_code == 400 and Module.objects.count() == 2

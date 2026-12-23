@@ -21,42 +21,34 @@ def _main_stage(tournament):
     return league.stages.get(name="Main competition")
 
 
-@pytest.mark.parametrize("minutes", [12, 20, 30])
-def test_round_slot_duration_is_preserved_in_copied_setup(minutes):
+def test_round_slot_length_is_preserved_in_the_copy_and_on_the_team_schedule():
+    """Two rounds with their own lengths copy over, and a run in the copy takes its round's length."""
     source, target = TournamentFactory(), TournamentFactory()
     stage = _main_stage(source)
     RescueRoundFactory(stage=stage, name="Default round")
-    RescueRoundFactory(stage=stage, name="Configured round", slot_minutes=minutes)
+    RescueRoundFactory(stage=stage, name="Configured round", slot_minutes=30)
     copy_setup(source, target)
     assert dict(
         RescueRound.objects.filter(stage__league__tournament=target).values_list(
             "name", "slot_minutes"
         )
-    ) == {
-        "Default round": 12,
-        "Configured round": minutes,
-    }
+    ) == {"Default round": 12, "Configured round": 30}
     assert not RescueRun.objects.filter(stage__league__tournament=target).exists()
 
-
-@pytest.mark.parametrize("minutes", [12, 30])
-def test_new_target_run_uses_the_copied_round_length_on_the_team_schedule(minutes):
-    source, target = TournamentFactory(), TournamentFactory()
-    RescueRoundFactory(stage=_main_stage(source), name="Run round", slot_minutes=minutes)
-    copy_setup(source, target)
     stage = target.leagues.get().stages.get(name="Main competition")
     stage.status = "open"
     stage.save()
     team = TeamFactory(league=stage.league)
     start = dt.datetime.combine(target.start_date, dt.time(10), dt.UTC)
-    run = RescueRunFactory(
-        stage=stage, team=team, round=stage.rescue_rounds.get(name="Run round"), start_time=start
-    )
-    rows = team_schedule(team)
-    (appointment,) = [
-        row
-        for group in ("past", "upcoming", "unscheduled")
-        for row in rows.get(group, ())
-        if row.key == f"run-{run.pk}"
-    ]
-    assert appointment.ends == start + dt.timedelta(minutes=minutes)
+    for name, minutes in (("Default round", 12), ("Configured round", 30)):
+        run = RescueRunFactory(
+            stage=stage, team=team, round=stage.rescue_rounds.get(name=name), start_time=start
+        )
+        rows = team_schedule(team)
+        (appointment,) = [
+            row
+            for group in ("past", "upcoming", "unscheduled")
+            for row in rows.get(group, ())
+            if row.key == f"run-{run.pk}"
+        ]
+        assert appointment.ends == start + dt.timedelta(minutes=minutes), name

@@ -11,8 +11,13 @@ from core.tests.factories import FieldFactory, LeagueFactory, TournamentFactory
 pytestmark = pytest.mark.django_db
 
 
-def test_copy_preserves_custom_catalog_labels_order_and_removed_seeds():
+def test_copy_keeps_one_of_each_code_and_preserves_custom_labels_order_and_removed_seeds():
     source, target = TournamentFactory(), TournamentFactory()
+    copy_setup(source, target)  # an unchanged seed catalog keeps one copy of each code
+    assert list(target.field_types.values_list("code", "name", "order")) == list(
+        source.field_types.values_list("code", "name", "order")
+    )
+    target = TournamentFactory()
     source.field_types.filter(code__in=["2v2", "line", "maze"]).delete()
     renamed = source.field_types.get(code="1v1")
     renamed.name, renamed.order = "Small arena", 30
@@ -32,11 +37,3 @@ def test_copy_preserves_custom_catalog_labels_order_and_removed_seeds():
     assert ("precision", "Precision arena") in list(form.fields["table_type"].choices)
     assert report.counts["field types"] == 2
     assert source.field_types.get(code="precision").name == "Precision arena"
-
-
-def test_unchanged_seed_catalog_keeps_one_copy_of_each_code():
-    source, target = TournamentFactory(), TournamentFactory()
-    copy_setup(source, target)
-    assert list(target.field_types.values_list("code", "name", "order")) == list(
-        source.field_types.values_list("code", "name", "order")
-    )
