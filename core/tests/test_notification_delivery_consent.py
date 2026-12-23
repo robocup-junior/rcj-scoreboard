@@ -36,59 +36,63 @@ def _queue(world, kind="reminder"):
     return delivery, now
 
 
-# The type and the level that switches it off are varied together: a reminder switched off by the
-# recipient's choice, a change notice switched off by the tournament.
-@pytest.mark.parametrize(
-    ("kind", "disabled_by"), [("reminder", "recipient"), ("change", "tournament")]
-)
-def test_queued_type_obeys_preferences_changed_before_delivery(
-    client, monkeypatch, kind, disabled_by
-):
-    world = _world(monkeypatch)
-    delivery, now = _queue(world, kind)
-    if disabled_by == "recipient":
-        remaining = "changes" if kind == "reminder" else "reminders"
-        response = client.post(
-            reverse("core:notify_manage", args=[world.optin.manage_token]), {remaining: "on"}
-        )
-        assert response.status_code == 200
-        world.optin.refresh_from_db()
-        assert world.optin.active and getattr(world.optin, remaining)
-    else:
-        field = "reminders_enabled" if kind == "reminder" else "changes_enabled"
-        setattr(world.conf, field, False)
-        world.conf.save(update_fields=[field])
+def test_queued_type_obeys_preferences_changed_before_delivery(client, monkeypatch):
+    """Each type switched off by the recipient and by the tournament (a fresh world each)."""
+    for kind in ("reminder", "change"):
+        for disabled_by in ("recipient", "tournament"):
+            world = _world(monkeypatch)
+            delivery, now = _queue(world, kind)
+            if disabled_by == "recipient":
+                remaining = "changes" if kind == "reminder" else "reminders"
+                response = client.post(
+                    reverse("core:notify_manage", args=[world.optin.manage_token]),
+                    {remaining: "on"},
+                )
+                assert response.status_code == 200
+                world.optin.refresh_from_db()
+                assert world.optin.active and getattr(world.optin, remaining)
+            else:
+                field = "reminders_enabled" if kind == "reminder" else "changes_enabled"
+                setattr(world.conf, field, False)
+                world.conf.save(update_fields=[field])
 
-    result = outbox.drain(now)
+            result = outbox.drain(now)
 
-    delivery.refresh_from_db()
-    assert result.dropped == 1 and delivery.status == "dropped"
-    assert not mail.outbox
+            delivery.refresh_from_db()
+            assert result.dropped == 1 and delivery.status == "dropped", (kind, disabled_by)
+            assert not mail.outbox
 
 
-@pytest.mark.parametrize(
-    ("role", "remove"), [("contact", False), ("contact", True), ("referee", True), ("extra", True)]
-)
-def test_queued_mail_requires_a_current_role(monkeypatch, role, remove):
-    world = _world(monkeypatch, role)
-    delivery, now = _queue(world)
-    if remove:
-        if role == "contact":
-            world.member.delete()
-        elif role == "referee":
-            world.member.active = False
-            world.member.save(update_fields=["active"])
-        else:
-            world.membership.clear()
-    assert (world.email in audience_module.audience(world.tournament)) is not remove
-    assert NotificationOptIn.objects.get(pk=world.optin.pk).active
+def test_queued_mail_requires_a_current_role(monkeypatch):
+    for role, remove in (
+        ("contact", False),
+        ("contact", True),
+        ("referee", False),
+        ("referee", True),
+        ("extra", False),
+        ("extra", True),
+    ):
+        mail.outbox.clear()
+        world = _world(monkeypatch, role)
+        delivery, now = _queue(world)
+        if remove:
+            if role == "contact":
+                world.member.delete()
+            elif role == "referee":
+                world.member.active = False
+                world.member.save(update_fields=["active"])
+            else:
+                world.membership.clear()
+        where = (role, remove)
+        assert (world.email in audience_module.audience(world.tournament)) is not remove, where
+        assert NotificationOptIn.objects.get(pk=world.optin.pk).active
 
-    result = outbox.drain(now)
+        result = outbox.drain(now)
 
-    delivery.refresh_from_db()
-    assert delivery.status == ("dropped" if remove else "sent")
-    assert result.dropped == int(remove) and result.sent == int(not remove)
-    assert [message.to for message in mail.outbox] == ([] if remove else [[world.email]])
+        delivery.refresh_from_db()
+        assert delivery.status == ("dropped" if remove else "sent"), where
+        assert result.dropped == int(remove) and result.sent == int(not remove), where
+        assert [m.to for m in mail.outbox] == ([] if remove else [[world.email]]), where
 
 
 def test_recreated_contact_keeps_consent_and_receives_queued_mail(monkeypatch):

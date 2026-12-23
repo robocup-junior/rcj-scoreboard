@@ -71,6 +71,7 @@ def world(client, monkeypatch, settings):
     ("outcome", "delay"),
     [
         ("automatic_drop", "base_url"),
+        ("automatic_drop", "smtp"),
         ("dont_send", "base_url"),
         ("sent", "none"),
     ],

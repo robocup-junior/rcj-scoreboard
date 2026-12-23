@@ -15,8 +15,8 @@ pytestmark = pytest.mark.django_db
 
 @pytest.mark.parametrize(
     ("status", "newer_count"),
-    [("sent", 300), ("error", 0)],
-    ids=["sent-behind-limit", "error-within-limit"],
+    [("sent", 300), ("error", 300), ("sent", 0), ("error", 0)],
+    ids=["sent-behind-limit", "error-behind-limit", "sent-within-limit", "error-within-limit"],
 )
 def test_explicit_log_day_finds_history_before_applying_the_row_limit(client, newer_count, status):
     now = timezone.now().replace(microsecond=0)
