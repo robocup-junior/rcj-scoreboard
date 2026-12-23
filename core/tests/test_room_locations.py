@@ -40,7 +40,18 @@ def _column(client, tournament, location_id):
     return column, held
 
 
-def test_a_room_set_up_from_a_calendar_item_is_a_column_under_rooms(host_client, tournament):
+def _event(client, tournament, name):
+    data = client.get(_url("calendar_data", tournament)).json()
+    return next(e for e in data["events"] if e["name"] == name)
+
+
+def test_calendar_items_hold_their_locations_and_never_create_one(host_client, tournament):
+    # The old free-text "new room" field is gone: a name posted with the item adds nothing.
+    assert _add(host_client, tournament, new_room="Room Q").status_code == 302
+    assert not Field.objects.filter(tournament=tournament).exists()
+    assert TeamEvent.objects.get().field_ids == set()
+
+    # A room set up from a calendar item is a column under Rooms.
     response = host_client.post(
         _url("locations_add", tournament),
         {"from": "item", "group": "room", "prefix": "  Room   B ", "count": "1"},
@@ -52,55 +63,29 @@ def test_a_room_set_up_from_a_calendar_item_is_a_column_under_rooms(host_client,
     column, held = _column(host_client, tournament, room.pk)
     assert column["groupLabel"] == "Rooms" and held == ["Interview"]
 
+    # An existing location picked on the form holds the item, soccer or Rescue alike.
+    for location in (
+        FieldFactory(tournament=tournament),
+        RescueFieldFactory(tournament=tournament),
+    ):
+        assert _add(host_client, tournament, tables=[location.pk]).status_code == 302
+        assert TeamEvent.objects.latest("pk").field_ids == {location.pk}
+        _column_row, held = _column(host_client, tournament, location.pk)
+        assert held == ["Interview"]
 
-def test_a_calendar_item_never_creates_a_location(host_client, tournament):
-    # The old free-text "new room" field is gone: a name posted with the item adds nothing.
-    assert _add(host_client, tournament, new_room="Room Q").status_code == 302
-    assert not Field.objects.filter(tournament=tournament).exists()
-    assert TeamEvent.objects.get().field_ids == set()
-
-
-@pytest.mark.parametrize("kind", ["soccer", "rescue"])
-def test_an_existing_location_picked_on_the_form_holds_the_item(host_client, tournament, kind):
-    location = (
-        FieldFactory(tournament=tournament)
-        if kind == "soccer"
-        else RescueFieldFactory(tournament=tournament)
-    )
-    assert _add(host_client, tournament, tables=[location.pk]).status_code == 302
-    assert TeamEvent.objects.get().field_ids == {location.pk}
-    _column_row, held = _column(host_client, tournament, location.pk)
-    assert held == ["Interview"]
-
-
-# --- Venue-wide items keep their location; bands follow the location groups ----------------
-
-
-def _event(client, tournament, name):
-    data = client.get(_url("calendar_data", tournament)).json()
-    return next(e for e in data["events"] if e["name"] == name)
-
-
-def test_a_lunch_keeps_its_room_and_is_still_a_band_over_every_column(host_client, tournament):
-    pitch = FieldFactory(tournament=tournament, name="Pitch")
+    # A lunch keeps its room and is still a band over every column.
     cafeteria = FieldFactory(
         tournament=tournament, group="room", name="Cafeteria", short_name="Cafeteria"
     )
     response = _add(host_client, tournament, name="Lunch", kind="lunch", tables=[cafeteria.pk])
     assert response.status_code == 302
-    assert TeamEvent.objects.get().field_ids == {cafeteria.pk}
+    assert TeamEvent.objects.latest("pk").field_ids == {cafeteria.pk}
     lunch = _event(host_client, tournament, "Lunch")
     assert lunch["venue"] is True and lunch["locations"] == [cafeteria.pk]
-    assert set(lunch["tables"]) == {pitch.pk, cafeteria.pk}
+    assert set(lunch["tables"]) == set(Field.objects.values_list("pk", flat=True))
 
 
-@pytest.mark.parametrize(
-    ("audience", "banded"),
-    [("league", {"Pitch"}), ("everyone", {"Pitch", "Line 1", "Room A"})],
-)
-def test_a_band_without_a_location_covers_the_groups_of_its_leagues(
-    host_client, tournament, audience, banded
-):
+def test_a_band_without_a_location_covers_the_groups_of_its_leagues(host_client, tournament):
     from core.tests.factories import LeagueFactory
 
     soccer = LeagueFactory(tournament=tournament, abbrev="SOC")
@@ -113,12 +98,14 @@ def test_a_band_without_a_location_covers_the_groups_of_its_leagues(
             FieldFactory(tournament=tournament, group="room", name="Room A", short_name="Room A"),
         )
     }
-    who = [f"l:teams:{soccer.pk}"] if audience == "league" else ["everyone"]
-    assert (
-        _add(host_client, tournament, name="Lunch", kind="lunch", audience=who).status_code == 302
-    )
-    lunch = _event(host_client, tournament, "Lunch")
-    assert {columns[t] for t in lunch["tables"]} == banded
+    for name, who, banded in [
+        ("Soccer lunch", [f"l:teams:{soccer.pk}"], {"Pitch"}),
+        ("Lunch for all", ["everyone"], {"Pitch", "Line 1", "Room A"}),
+    ]:
+        response = _add(host_client, tournament, name=name, kind="lunch", audience=who)
+        assert response.status_code == 302
+        lunch = _event(host_client, tournament, name)
+        assert {columns[t] for t in lunch["tables"]} == banded, name
 
 
 # --- Rooms and other locations on the Fields & rooms page --------------------------------

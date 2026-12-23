@@ -33,9 +33,9 @@ def test_order_and_removal_are_personal_to_one_tournament(host_client, host, tou
     assert someone.preferences.get(key=PINS).value == ["wizard"]
 
 
-@pytest.mark.parametrize("key, pinned", [("", True), ([], True), ("mail", "false")])
-def test_bad_shortcut_not_saved(host_client, tournament, key, pinned):
-    assert _pin(host_client, tournament, key, pinned).status_code == 400
+def test_bad_shortcut_not_saved(host_client, tournament):
+    for key, pinned in [("", True), ([], True), ("mail", "false")]:
+        assert _pin(host_client, tournament, key, pinned).status_code == 400, (key, pinned)
     assert not UserPreference.objects.filter(key=PINS).exists()
 
 

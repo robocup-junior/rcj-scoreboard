@@ -21,50 +21,48 @@ def continue_navigation(host_client, tournament):
     return {"moveAttrs": form["attrs"], "action": form["inputs"]["action"]}
 
 
-@pytest.mark.parametrize("change", ["formDirty", "reminderDirty"])
-def test_continue_saves_dirty_settings_and_current_reminder_level(continue_navigation, change):
-    result = run_js(
-        **continue_navigation, category="briefing", level="l:teams:42", **{change: True}
-    )
-    assert result["dialogs"] == 1
-    assert len(result["moves"]) == 1
-    assert result["moves"][0]["action"] == "continue"
-    posts = [r for r in result["requests"] if r["method"] == "POST"]
-    assert len(posts) == 1
-    if change == "reminderDirty":
-        assert posts[0]["body"] == {
-            "category": "briefing",
-            "level": "l:teams:42",
-            "verb": "replace",
-            "rows": [{"before": 23}],
-            "preview": False,
-        }
+def test_continue_saves_what_is_dirty_and_waits_for_it(continue_navigation):
+    """The Continue button's JS against the page's real form: one page render, many runs."""
+    # Dirty settings or a dirty current reminder level are saved before moving on.
+    for change in ("formDirty", "reminderDirty"):
+        result = run_js(
+            **continue_navigation, category="briefing", level="l:teams:42", **{change: True}
+        )
+        assert result["dialogs"] == 1, change
+        assert len(result["moves"]) == 1, change
+        assert result["moves"][0]["action"] == "continue", change
+        posts = [r for r in result["requests"] if r["method"] == "POST"]
+        assert len(posts) == 1, change
+        if change == "reminderDirty":
+            assert posts[0]["body"] == {
+                "category": "briefing",
+                "level": "l:teams:42",
+                "verb": "replace",
+                "rows": [{"before": 23}],
+                "preview": False,
+            }
 
-
-def test_continue_waits_for_both_dirty_form_and_reminder_save(continue_navigation):
+    # It waits for both the dirty form and the reminder save.
     result = run_js(**continue_navigation, formDirty=True, reminderDirty=True)
     assert result["dialogs"] == 1
     assert len([r for r in result["requests"] if r["method"] == "POST"]) == 2
     assert len(result["moves"]) == 1
 
+    # A failed reminder save, or choosing to stay, keeps the edits on the page.
+    for control in ("fail", "stay"):
+        result = run_js(**continue_navigation, reminderDirty=True, **{control: True})
+        assert result["dialogs"] == 1, control
+        assert result["moves"] == [], control
+        if control == "fail":
+            assert result["error"] == "Refused"
 
-@pytest.mark.parametrize("control", ["fail", "stay"])
-def test_failed_reminder_save_or_stay_keeps_edits_on_page(continue_navigation, control):
-    result = run_js(**continue_navigation, reminderDirty=True, **{control: True})
-    assert result["dialogs"] == 1
-    assert result["moves"] == []
-    if control == "fail":
-        assert result["error"] == "Refused"
-
-
-def test_unchanged_and_explicitly_saved_reminders_do_not_prompt(continue_navigation):
+    # Unchanged and explicitly saved reminders do not prompt.
     for config in ({}, {"reminderDirty": True, "explicit": True}):
         result = run_js(**continue_navigation, **config)
         assert result["dialogs"] == 0
         assert len(result["moves"]) == 1
 
-
-def test_unsaved_suggested_reminders_are_saved_before_continuing(continue_navigation):
+    # Unsaved suggested reminders are saved before continuing.
     result = run_js(**continue_navigation, unsaved=True)
     assert result["dialogs"] == 1
     assert any(r["method"] == "POST" for r in result["requests"])
@@ -85,8 +83,24 @@ def test_refused_form_save_still_opens_refusal_page_without_moving():
     assert result["assigned"] == ["/login/"]
 
 
-def test_real_basics_slug_save_supplies_move_url_and_moves_under_new_slug(host_client, tournament):
+def test_real_basics_slug_save_moves_under_the_new_slug_and_an_invalid_one_keeps_state(
+    host_client, tournament
+):
     wizard.enable(tournament)
+    # An invalid slug keeps the state and has no navigation header.
+    before = tournament.slug
+    response = host_client.post(
+        reverse("tournament:edit", kwargs={"slug": before}),
+        _update_payload(tournament, slug="Invalid Slug!"),
+        HTTP_X_REQUESTED_WITH="wizard",
+    )
+    assert response.status_code == 400
+    assert "X-Wizard-Move" not in response
+    tournament.refresh_from_db()
+    assert tournament.slug == before
+    assert wizard.position(tournament).step == "basics"
+
+    # A real slug save supplies the move URL and moves under the new slug.
     old_url = reverse("tournament:edit", kwargs={"slug": tournament.slug})
     response = host_client.post(
         old_url, _update_payload(tournament, slug="wizard-renamed"), HTTP_X_REQUESTED_WITH="wizard"
@@ -105,18 +119,3 @@ def test_real_basics_slug_save_supplies_move_url_and_moves_under_new_slug(host_c
     tournament.refresh_from_db()
     assert wizard.position(tournament).step == "leagues"
     assert host_client.get(old_url).status_code == 404
-
-
-def test_real_invalid_slug_save_keeps_state_and_has_no_navigation_header(host_client, tournament):
-    wizard.enable(tournament)
-    before = tournament.slug
-    response = host_client.post(
-        reverse("tournament:edit", kwargs={"slug": before}),
-        _update_payload(tournament, slug="Invalid Slug!"),
-        HTTP_X_REQUESTED_WITH="wizard",
-    )
-    assert response.status_code == 400
-    assert "X-Wizard-Move" not in response
-    tournament.refresh_from_db()
-    assert tournament.slug == before
-    assert wizard.position(tournament).step == "basics"

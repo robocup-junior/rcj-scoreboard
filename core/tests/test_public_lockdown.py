@@ -37,30 +37,30 @@ def _urls(world):
     return keep, closed
 
 
-@pytest.mark.parametrize("kind", ["anon", "viewer"])
-def test_the_public_opens_only_the_keep_list(kind, settings, tmp_path):
+def test_the_public_opens_only_the_keep_list_and_a_linked_referee_keeps_their_pages(
+    settings, tmp_path
+):
+    """One world (the slow part) for the anonymous visitor, a viewer and a linked referee."""
     settings.MEDIA_ROOT = tmp_path
     world = build_world(True)
-    client = new_client(kind, world)
     keep, closed = _urls(world)
-    assert {url: client.get(url).status_code for url in keep} == dict.fromkeys(keep, 200)
-    if kind == "anon":
-        # Signed out: closed pages send the visitor to sign in.
-        for url in closed:
-            response = client.get(url)
-            assert (response.status_code, response["Location"]) == (
-                302,
-                f"/accounts/login/?next={url}",
-            ), url
-    else:
-        assert {url: client.get(url).status_code for url in closed} == dict.fromkeys(closed, 404)
+    for kind in ("anon", "viewer"):
+        client = new_client(kind, world)
+        assert {url: client.get(url).status_code for url in keep} == dict.fromkeys(keep, 200), kind
+        if kind == "anon":
+            # Signed out: closed pages send the visitor to sign in.
+            for url in closed:
+                response = client.get(url)
+                assert (response.status_code, response["Location"]) == (
+                    302,
+                    f"/accounts/login/?next={url}",
+                ), url
+        else:
+            assert {url: client.get(url).status_code for url in closed} == dict.fromkeys(
+                closed, 404
+            )
 
-
-def test_a_linked_referee_keeps_the_pages_and_their_match(settings, tmp_path):
-    settings.MEDIA_ROOT = tmp_path
-    world = build_world(True)
     client = new_client("assigned_referee", world)
-    _keep, closed = _urls(world)
     assert {url: client.get(url).status_code for url in closed} == dict.fromkeys(closed, 200)
     match = reverse(
         "soccer:match_edit", kwargs={"slug": world.tournament.slug, "number": world.match.number}

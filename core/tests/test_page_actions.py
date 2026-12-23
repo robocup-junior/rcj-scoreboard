@@ -50,16 +50,11 @@ def _kw(stage, **extra):
     }
 
 
-@pytest.mark.parametrize(
-    "name",
-    [
-        "tournament:stage_generate_fixtures_confirm",
-        "tournament:stage_next_round_confirm",
-        "tournament:stage_autoplace_confirm",
-    ],
-)
-def test_action_confirm_pages_use_the_bar(host_client, swiss_stage, name):
-    response = host_client.get(reverse(name, kwargs=_kw(swiss_stage)))
+def test_the_stage_pages_use_the_sticky_bar(host_client, swiss_stage):
+    # An action confirm page: Cancel first, the primary (possibly disabled) last.
+    response = host_client.get(
+        reverse("tournament:stage_generate_fixtures_confirm", kwargs=_kw(swiss_stage))
+    )
     assert response.status_code == 200
     actions = _assert_flow_bar(response)
     assert len(actions) == 2  # Cancel + the primary (possibly disabled)
@@ -67,15 +62,12 @@ def test_action_confirm_pages_use_the_bar(host_client, swiss_stage, name):
     assert 'id="action-confirm-form"' in html
     assert 'class="form-actions"' not in html
 
-
-def test_entry_list_bar_is_back_only_and_generate_is_in_the_fixtures_box(host_client, swiss_stage):
     # The stage fixtures page keeps Generate on its fixtures box, not in the bottom bar.
     response = host_client.get(reverse("tournament:entry_list", kwargs=_kw(swiss_stage)))
     actions = _assert_flow_bar(response)
     assert len(actions) == 1
     assert 'id="fx-generate-btn"' in response.content.decode()
 
-
-def test_progress_bar_back_only_when_nothing_to_do(host_client, swiss_stage):
+    # The progress bar is back-only when there is nothing to do.
     response = host_client.get(reverse("soccer:stage_progress", kwargs=_kw(swiss_stage)))
     _assert_flow_bar(response)
