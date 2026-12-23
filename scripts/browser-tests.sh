@@ -90,7 +90,15 @@ fi
   -v rcj-browser-uv-cache:/uvcache \
   "$IMAGE" \
   bash -euc '
-    pip install --quiet --break-system-packages "uv=='"$UV_VERSION"'"
+    # uv is kept in the cache volume: downloading it takes up to a minute. Renamed when complete,
+    # so a run beside this one never starts half a file.
+    uv="/uvcache/uv-'"$UV_VERSION"'"
+    if [ ! -x "$uv" ]; then
+      pip install --quiet --break-system-packages "uv=='"$UV_VERSION"'"
+      cp "$(command -v uv)" "$uv.$HOSTNAME"
+      mv "$uv.$HOSTNAME" "$uv"
+    fi
+    ln -sf "$uv" /usr/local/bin/uv
     uv sync --frozen --group browser
     uv run --frozen --group browser pytest tests/browser -v -p no:cacheprovider \
       -n "$BROWSER_WORKERS" --dist loadgroup -o addopts="" --create-db --no-migrations "$@"
