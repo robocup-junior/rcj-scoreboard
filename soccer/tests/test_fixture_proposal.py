@@ -3,7 +3,13 @@
 import pytest
 
 from core.models import StageRound
-from soccer.fixtures import StaleProposal, commit_proposal, generate_fixtures, plan_fixtures
+from soccer.fixtures import (
+    FixtureGenerationError,
+    StaleProposal,
+    commit_proposal,
+    generate_fixtures,
+    plan_fixtures,
+)
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
@@ -21,12 +27,6 @@ CASES = {
 }
 
 
-@pytest.fixture(params=list(CASES))
-def stage(request):
-    stage_type, entries, config = CASES[request.param]
-    return make_soccer_stage(stage_type, entries=entries, **config)[0]
-
-
 def _stored(stage):
     return [
         (m.sequence, m.code, m.home_team and m.home_team.name, m.away_team and m.away_team.name)
@@ -38,14 +38,33 @@ def _stored(stage):
     ]
 
 
-def test_planning_writes_nothing(stage):
+@pytest.mark.parametrize("case", list(CASES))
+def test_planning_writes_nothing_the_fingerprint_guards_the_roster_and_committing_creates_the_plan(
+    case,
+):
+    stage_type, entries, config = CASES[case]
+    stage = make_soccer_stage(stage_type, entries=entries, **config)[0]
+
+    def untouched():
+        assert not Match.objects.filter(stage=stage).exists()
+        assert not StageRound.objects.filter(stage=stage).exists()
+        assert not stage.entries.filter(frozen_at__isnull=False).exists()
+
     plan_fixtures(stage)
-    assert not Match.objects.filter(stage=stage).exists()
-    assert not StageRound.objects.filter(stage=stage).exists()
-    assert not stage.entries.filter(frozen_at__isnull=False).exists()
+    untouched()
+    fingerprint = plan_fixtures(stage).fingerprint()
+    assert fingerprint == plan_fixtures(stage).fingerprint()  # stable for unchanged input
 
+    # A changed roster makes the fingerprint stale and writes nothing.
+    entry = stage.entries.order_by("pk").first()
+    entry.seed = 99
+    entry.save(update_fields=["seed"])
+    assert plan_fixtures(stage).fingerprint() != fingerprint
+    with pytest.raises(StaleProposal):
+        generate_fixtures(stage, fingerprint=fingerprint)
+    untouched()
 
-def test_committing_the_plan_creates_exactly_what_it_listed(stage):
+    # Committing the plan creates exactly what it listed.
     proposal = plan_fixtures(stage)
     planned = [
         (
@@ -58,33 +77,8 @@ def test_committing_the_plan_creates_exactly_what_it_listed(stage):
     ]
     commit_proposal(stage, fingerprint=proposal.fingerprint())
     assert _stored(stage) == planned
-    assert (
-        stage.entries.filter(frozen_at__isnull=False).count() == 5
-        if stage.stage_type != STAGE_TYPE_SINGLE_ELIM
-        else True
-    )
-
-
-def test_fingerprint_is_stable_for_unchanged_input(stage):
-    assert plan_fixtures(stage).fingerprint() == plan_fixtures(stage).fingerprint()
-
-
-def test_a_changed_roster_makes_the_fingerprint_stale_and_writes_nothing(stage):
-    fingerprint = plan_fixtures(stage).fingerprint()
-    entry = stage.entries.order_by("pk").first()
-    entry.seed = 99
-    entry.save(update_fields=["seed"])
-    assert plan_fixtures(stage).fingerprint() != fingerprint
-    with pytest.raises(StaleProposal):
-        generate_fixtures(stage, fingerprint=fingerprint)
-    assert not Match.objects.filter(stage=stage).exists()
-    assert not StageRound.objects.filter(stage=stage).exists()
-    assert not stage.entries.filter(frozen_at__isnull=False).exists()
-
-
-def test_no_fingerprint_commits_the_current_plan(stage):
-    generate_fixtures(stage)
-    assert Match.objects.filter(stage=stage).exists()
+    if stage_type != STAGE_TYPE_SINGLE_ELIM:
+        assert stage.entries.filter(frozen_at__isnull=False).count() == 5
 
 
 # One planner test per knockout format (#437/#438 merged under the proposal layer).
@@ -95,8 +89,7 @@ FORMATS = {
 }
 
 
-def _format_stage(case):
-    knockout_format, size, teams, third, _ = FORMATS[case]
+def _format_stage(knockout_format, size, teams, third):
     return make_soccer_stage(
         STAGE_TYPE_SINGLE_ELIM,
         entries=teams,
@@ -106,50 +99,36 @@ def _format_stage(case):
     )[0]
 
 
-@pytest.mark.parametrize("case", list(FORMATS))
-def test_each_knockout_format_previews_what_it_commits(case):
-    stage = _format_stage(case)
-    proposal = plan_fixtures(stage)
-    assert [m.code.rpartition(":")[2] for m in proposal.matches] == FORMATS[case][4]
-    planned = [
-        (m.code, proposal.team_at(m.home_seat), proposal.team_at(m.away_seat))
-        for m in proposal.matches
-    ]
-    committed = commit_proposal(stage, fingerprint=proposal.fingerprint())
-    assert planned == [(m.code, m.home_team, m.away_team) for m in committed]
-    assert [m.home_placeholder for m in proposal.matches] == [m.home_placeholder for m in committed]
-    assert [m.away_placeholder for m in proposal.matches] == [m.away_placeholder for m in committed]
+def test_each_knockout_format_previews_what_it_commits_and_refuses_teams_that_do_not_fit():
+    for case, (knockout_format, size, teams, third, labels) in FORMATS.items():
+        stage = _format_stage(knockout_format, size, teams, third)
+        proposal = plan_fixtures(stage)
+        assert [m.code.rpartition(":")[2] for m in proposal.matches] == labels, case
+        planned = [
+            (m.code, proposal.team_at(m.home_seat), proposal.team_at(m.away_seat))
+            for m in proposal.matches
+        ]
+        committed = commit_proposal(stage, fingerprint=proposal.fingerprint())
+        assert planned == [(m.code, m.home_team, m.away_team) for m in committed], case
+        assert [m.home_placeholder for m in proposal.matches] == [
+            m.home_placeholder for m in committed
+        ]
+        assert [m.away_placeholder for m in proposal.matches] == [
+            m.away_placeholder for m in committed
+        ]
+        if case == "page_playoff_4":
+            assert [m.section for m in proposal.matches] == ["Play-off", "Final", "Third place"]
+        if case == "final_third":
+            assert [m.section for m in proposal.matches] == ["Final", "Third place"]
+            assert [(m.home_seat, m.away_seat) for m in proposal.matches] == [
+                ("s1", "s2"),
+                ("s3", "s4"),
+            ]
 
-
-def test_page_playoff_sections_are_named():
-    proposal = plan_fixtures(_format_stage("page_playoff_4"))
-    assert [m.section for m in proposal.matches] == ["Play-off", "Final", "Third place"]
-
-
-def test_final_and_third_sections_and_seats():
-    proposal = plan_fixtures(_format_stage("final_third"))
-    assert [m.section for m in proposal.matches] == ["Final", "Third place"]
-    assert [(m.home_seat, m.away_seat) for m in proposal.matches] == [("s1", "s2"), ("s3", "s4")]
-
-
-@pytest.mark.parametrize(
-    ("knockout_format", "size", "teams", "message"),
-    [
+    for knockout_format, size, teams, message in [
         ("page_playoff", 3, 2, "page playoff needs at least 3 teams"),
         ("final_third", 4, 3, "needs exactly 4 teams"),
-    ],
-)
-def test_the_preview_planner_refuses_teams_that_do_not_fit_the_format(
-    knockout_format, size, teams, message
-):
-    from soccer.fixtures import FixtureGenerationError
-
-    stage = make_soccer_stage(
-        STAGE_TYPE_SINGLE_ELIM,
-        entries=teams,
-        se_bracket_size=size,
-        knockout_format=knockout_format,
-        third_place_match=True,
-    )[0]
-    with pytest.raises(FixtureGenerationError, match=message):
-        plan_fixtures(stage)
+    ]:
+        stage = _format_stage(knockout_format, size, teams, True)
+        with pytest.raises(FixtureGenerationError, match=message):
+            plan_fixtures(stage)

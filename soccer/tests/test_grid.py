@@ -173,37 +173,33 @@ def _template_payload(template, **extra):
     }
 
 
-def test_setting_the_start_for_all_leagues_clears_their_own_starts(tournament, league):
+def test_the_default_start_alone_leaves_league_starts_alone_and_for_all_leagues_clears_them(
+    tournament, league
+):
     other = LeagueFactory(tournament=tournament)
+    LeagueScheduleOverrides.objects.create(league=league, grid_anchor=datetime.time(11))
     LeagueScheduleOverrides.objects.create(
         league=other, grid_anchor=datetime.time(11), match_duration=45 * MIN
     )
+    template = tournament.schedule_template
+    form = ScheduleTemplateForm(_template_payload(template, grid_anchor="09:00"), instance=template)
+    assert form.is_valid(), form.errors
+    form.save()
+    assert LeagueScheduleOverrides.objects.get(league=league).grid_anchor == datetime.time(11)
+
     form = ScheduleTemplateForm(
-        _template_payload(
-            tournament.schedule_template, grid_anchor="09:00", apply_grid_anchor_to_leagues="on"
-        ),
-        instance=tournament.schedule_template,
+        _template_payload(template, grid_anchor="09:00", apply_grid_anchor_to_leagues="on"),
+        instance=template,
     )
     assert form.is_valid(), form.errors
     form.save()
-    tournament.schedule_template.refresh_from_db()
-    assert tournament.schedule_template.grid_anchor == datetime.time(9)
+    template.refresh_from_db()
+    assert template.grid_anchor == datetime.time(9)
     overrides = {
         o.league_id: (o.grid_anchor, o.match_duration)
         for o in LeagueScheduleOverrides.objects.all()
     }
-    assert overrides == {other.pk: (None, 45 * MIN)}
-
-
-def test_the_default_start_alone_leaves_league_starts_alone(tournament, league):
-    LeagueScheduleOverrides.objects.create(league=league, grid_anchor=datetime.time(11))
-    form = ScheduleTemplateForm(
-        _template_payload(tournament.schedule_template, grid_anchor="09:00"),
-        instance=tournament.schedule_template,
-    )
-    assert form.is_valid(), form.errors
-    form.save()
-    assert LeagueScheduleOverrides.objects.get(league=league).grid_anchor == datetime.time(11)
+    assert overrides == {other.pk: (None, 45 * MIN)}  # an emptied override row goes
 
 
 def test_an_emptied_grid_start_stays_empty_and_each_day_starts_at_its_first_opening(
@@ -257,7 +253,7 @@ def test_batch_shift_takes_any_nonzero_number_of_minutes(minutes, valid):
 # --- per-match slot length ----------------------------------------------------------
 
 
-def test_a_slot_length_writes_the_match_duration_and_is_logged(stage, host):
+def test_a_slot_length_is_written_logged_checked_for_conflicts_and_cleared_by_no_slot(stage, host):
     tournament = stage.league.tournament
     field = open_field(tournament)
     match = scheduled_match(stage, field=field, duration=None)
@@ -269,34 +265,26 @@ def test_a_slot_length_writes_the_match_duration_and_is_logged(stage, host):
     assert match.duration == 50 * MIN
     entry = LogEntry.objects.filter(object_pk=str(match.pk)).latest("pk")
     assert "duration" in entry.changes_dict
+    # No slot clears it and KEEP_SLOT, the default, keeps it.
+    change_schedule([ScheduleChange(match, match.version, at(tournament, 9), field, None)])
+    match.refresh_from_db()
+    assert match.duration == 50 * MIN
+    change_schedule([ScheduleChange(match, match.version, at(tournament, 9), field, None, None)])
+    match.refresh_from_db()
+    assert match.duration is None
 
-
-def test_a_longer_slot_runs_through_the_conflict_check(stage):
-    tournament = stage.league.tournament
-    field = open_field(tournament)
-    match = scheduled_match(stage, field=field, duration=None)
+    # A longer slot runs through the conflict check.
     other = scheduled_match(
         StageFactory(league=stage.league), field=field, start=at(tournament, 9, 40), duration=None
     )
     for legacy in (match, other):  # new matches get a duration; legacy rows may be null
         legacy.duration = None
         legacy.save()
+    match.refresh_from_db()
     with pytest.raises(ScheduleChangeError) as error:
         change_schedule(
             [ScheduleChange(match, match.version, match.scheduled_start, field, None, 50 * MIN)]
         )
     assert "The field is already used by another match" in " ".join(error.value.errors)
-    match.refresh_from_db()
-    assert match.duration is None
-
-
-def test_no_slot_clears_it_and_keep_slot_keeps_it(stage):
-    tournament = stage.league.tournament
-    field = open_field(tournament)
-    match = scheduled_match(stage, field=field, duration=50 * MIN)
-    change_schedule([ScheduleChange(match, match.version, at(tournament, 9), field, None)])
-    match.refresh_from_db()
-    assert match.duration == 50 * MIN  # KEEP_SLOT, the default
-    change_schedule([ScheduleChange(match, match.version, at(tournament, 9), field, None, None)])
     match.refresh_from_db()
     assert match.duration is None

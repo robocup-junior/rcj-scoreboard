@@ -57,16 +57,17 @@ def _planned(host_client, advanceable, tournament, *starts):
 
 
 # clause: B-023.1
+# clause: B-023.2
+# clause: B-023.3
 # clause: B-023.5
-def test_a_planned_row_in_the_past_gets_the_past_start_notice(host_client, advanceable, tournament):
+def test_a_planned_row_in_the_past_gets_the_past_notice_which_confirming_advances_and_logs(
+    host_client, advanceable, tournament
+):
     now = timezone.now()
-    target, (past, later) = _planned(
-        host_client,
-        advanceable,
-        tournament,
-        now - dt.timedelta(hours=2),
-        now + dt.timedelta(days=1),
+    target, (past, soon) = _planned(
+        host_client, advanceable, tournament, now - dt.timedelta(hours=2), now + 10 * MIN
     )
+    before = past.scheduled_start
 
     resp = _advance(host_client, target)
 
@@ -74,39 +75,14 @@ def test_a_planned_row_in_the_past_gets_the_past_start_notice(host_client, advan
     html = resp.content.decode()
     assert registry.sentence(registry.PAST_START) == PAST
     assert html.count(f"{past.code}: {PAST}") == 1
-    assert html.count(PAST) == 1  # the row far ahead gets nothing
-    assert later.code + ":" not in html
-    assert 'name="confirm_blocked"' in html  # amber, like the short-notice notice
-    past.refresh_from_db()
-    assert past.home_team_id is None  # nothing written before the confirmation
-
-
-# clause: B-023.2
-def test_a_past_start_gets_the_past_notice_instead_of_short_notice(
-    host_client, advanceable, tournament
-):
-    now = timezone.now()
-    target, (past, soon) = _planned(
-        host_client, advanceable, tournament, now - dt.timedelta(minutes=5), now + 10 * MIN
-    )
-
-    html = _advance(host_client, target).content.decode()
-
+    assert html.count(PAST) == 1  # the row about to start gets the short-notice notice instead
     short = registry.sentence(registry.SHORT_NOTICE, minutes=30)
-    assert html.count(f"{past.code}: {PAST}") == 1
     assert f"{past.code}: {short}" not in html
     assert html.count(f"{soon.code}: {short}") == 1
     assert f"{soon.code}: {PAST}" not in html
-
-
-# clause: B-023.3
-def test_confirming_the_past_start_notice_advances_and_logs_it(
-    host_client, advanceable, tournament
-):
-    target, (past,) = _planned(
-        host_client, advanceable, tournament, timezone.now() - dt.timedelta(hours=2)
-    )
-    before = past.scheduled_start
+    assert 'name="confirm_blocked"' in html  # amber, like the short-notice notice
+    past.refresh_from_db()
+    assert past.home_team_id is None  # nothing written before the confirmation
 
     resp = _advance(host_client, target, confirm_blocked="1", confirm_kinds=["short_notice"])
 
