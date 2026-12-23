@@ -32,7 +32,9 @@ def measure(args):
     cmd = [sys.executable, "-m", "pytest", "-n", args.workers, "--dist", "loadgroup"]
     cmd += [f"--cov={app}" for app in APPS]
     cmd += ["--cov-context=test", "--cov-report=", f"--junitxml={OUT / 'junit.xml'}"]
-    env = {**os.environ, "COVERAGE_FILE": str(OUT / "coverage")}
+    # ctrace: coverage's default on Python 3.14 (sysmon) credits a line only to the first test
+    # that runs it.
+    env = {**os.environ, "COVERAGE_FILE": str(OUT / "coverage"), "COVERAGE_CORE": "ctrace"}
     return subprocess.run(cmd + args.pytest_args, env=env).returncode
 
 
@@ -170,7 +172,10 @@ def mark(picks_file, root=Path(".")):
             isinstance(n, ast.Import) and "pytest" in [a.name for a in n.names] for n in imports
         ):
             at = next((n for n in imports if getattr(n, "module", "") != "__future__"), None)
-            rows.insert(at.lineno - 1 if at else 0, "import pytest")
+            # A file with no other import: below its docstring and `from __future__` lines.
+            head = [n for n in tree.body if n in imports or isinstance(n, ast.Expr)]
+            after = head[-1].end_lineno if head and head[0] is tree.body[0] else 0
+            rows.insert(at.lineno - 1 if at else after, "import pytest")
         file.write_text("\n".join(rows), encoding="utf-8", newline="\n")
     print(f"marked tests in {len(wanted)} files; now run ruff check --fix and ruff format")
 
@@ -238,10 +243,14 @@ def merge(file):
         merged += len(members)
         indent = " " * members[0][0].col_offset
         signature = (["self"] if cls else []) + ["request", *static]
+        # A second def of an existing name would silently replace it.
+        scenarios = "test_scenarios"
+        while scenarios in {getattr(n, "name", None) for n in body}:
+            scenarios += "_merged"
         out = [
             "",
             f"{indent}@pytest.mark.django_db",
-            f"{indent}def test_scenarios({', '.join(signature)}):",
+            f"{indent}def {scenarios}({', '.join(signature)}):",
             f'{indent}    """Facets of one world: each block runs in a rolled-back savepoint."""',
         ]
         for node, args, params in members:

@@ -32,7 +32,8 @@ that were calibrated.
 The calibration of 23 December 2026 measured on an AMD Ryzen 9 7900X with a Docker Desktop VM
 limited to 12 threads and 16 GB, all inside Linux containers:
 `mcr.microsoft.com/playwright/python:v1.64.1-noble` and `postgres:16` with its data on tmpfs and
-`fsync` off. The code was `b1766bbfe` (#799) merged with `15af13c71` (#807).
+`fsync` off. The code was `b1766bbfe` (#799) merged with `15af13c71` (#807). The browser tests' 4
+workers and `--no-migrations` come with #807.
 
 1. Run `uv run pytest -n auto --dist loadgroup` (12 workers) once and discard it: it creates and
    migrates the worker databases, which the timings leave out.
@@ -69,7 +70,8 @@ uv run python scripts/test_cost.py mark test-results/cost/picks.tsv
 uv run python scripts/test_cost.py merge FILE       # one shared world for a file's plain tests
 ```
 
-`rank` covers the pytest suite only and stops at the 1-point limit. It sees lines, not rules:
+`rank` covers the pytest suite only and stops at the 1-point limit. It also lists tests that save
+almost no time: `--seconds N` stops once N test seconds are saved. It sees lines, not rules:
 keep a test that alone checks a rule, and keep the view tests that browser tests rely on
 (`--keep`). The browser tests have no sweep tier.
 
