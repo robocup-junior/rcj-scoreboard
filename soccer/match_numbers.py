@@ -77,6 +77,8 @@ def find_match(tournament, ref, queryset=None):
         if found is not None:
             return found
     code = str(ref).strip()
-    found = list(qs.filter(code__iexact=code)[:20])
-    exact = [match for match in found if match.code == code]
-    return (exact or found)[0] if exact or len(found) == 1 else None
+    exact = qs.filter(code=code).first()
+    if exact is not None:
+        return exact
+    found = list(qs.filter(code__iexact=code)[:2])
+    return found[0] if len(found) == 1 else None
