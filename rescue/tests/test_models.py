@@ -3,10 +3,10 @@ and RescueRun's cross-model validation."""
 
 import pytest
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 
 from core.models import Stage
-from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
+from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE
 from rescue.models import RescueMap, RescueRound, RescueRun
 from rescue.tests.factories import (
@@ -20,57 +20,36 @@ from soccer.tests.factories import MatchFactory
 pytestmark = pytest.mark.django_db
 
 
-def _run_stage(tournament=None, stage_type=RESCUE_STAGE_TYPE_LINE):
-    league = LeagueFactory(tournament=tournament) if tournament else LeagueFactory()
-    return StageFactory(league=league, league_app=RESCUE_APP_LABEL, stage_type=stage_type)
+def _run_stage(tournament, stage_type=RESCUE_STAGE_TYPE_LINE):
+    return StageFactory(
+        league=LeagueFactory(tournament=tournament),
+        league_app=RESCUE_APP_LABEL,
+        stage_type=stage_type,
+    )
 
 
-class TestRescueRound:
-    def test_unique_per_stage(self):
-        stage = _run_stage()
-        RescueRound.objects.create(stage=stage, name="R1")
-        with pytest.raises(IntegrityError):
-            RescueRound.objects.create(stage=stage, name="R1")
+class TestRescueRoundAndMap:
+    def test_each_is_unique_per_stage_but_not_across_stages_and_needs_a_run_stage(self, tournament):
+        stage = _run_stage(tournament)
+        for model, name in ((RescueRound, "R1"), (RescueMap, "M1")):
+            model.objects.create(stage=stage, name=name)
+            with pytest.raises(IntegrityError), transaction.atomic():
+                model.objects.create(stage=stage, name=name)
+            other = _run_stage(tournament, RESCUE_STAGE_TYPE_MAZE)
+            model.objects.create(stage=other, name=name)  # the same name in another stage is fine
+            assert model.objects.filter(name=name).count() == 2
 
-    def test_same_name_allowed_in_two_stages(self):
-        tournament = TournamentFactory()
-        RescueRound.objects.create(stage=_run_stage(tournament), name="R1")
-        RescueRound.objects.create(stage=_run_stage(tournament, RESCUE_STAGE_TYPE_MAZE), name="R1")
-        assert RescueRound.objects.filter(name="R1").count() == 2
+        challenge = StageFactory(league_app=RESCUE_APP_LABEL, stage_type="technical_challenge")
+        for row in (RescueRound(stage=challenge, name="R2"), RescueMap(stage=challenge, name="M2")):
+            with pytest.raises(ValidationError):
+                row.full_clean()
 
-    def test_rejects_non_run_stage(self):
-        stage = StageFactory(league_app=RESCUE_APP_LABEL, stage_type="technical_challenge")
-        with pytest.raises(ValidationError):
-            RescueRound(stage=stage, name="R1").full_clean()
-
-
-class TestRescueMap:
-    def test_unique_per_stage(self):
-        stage = _run_stage()
-        RescueMap.objects.create(stage=stage, name="M1")
-        with pytest.raises(IntegrityError):
-            RescueMap.objects.create(stage=stage, name="M1")
-
-    def test_rejects_non_run_stage(self):
-        stage = StageFactory(league_app=RESCUE_APP_LABEL, stage_type="technical_challenge")
-        map_ = RescueMap(stage=stage, name="M1")
-        with pytest.raises(ValidationError):
-            map_.full_clean()
-
-    def test_rejects_simulation_stage(self):
+    def test_a_map_is_refused_on_a_simulation_stage(self):
         """Simulation is a run stage (RescueRun works there) but has no map
         concept at all -- source: models/simRun.js carries no map field."""
         stage = StageFactory(league_app=RESCUE_APP_LABEL, stage_type="simulation")
-        map_ = RescueMap(stage=stage, name="M1")
         with pytest.raises(ValidationError):
-            map_.full_clean()
-
-    def test_same_name_allowed_across_different_stages(self):
-        stage_a = _run_stage()
-        stage_b = _run_stage()
-        RescueMap.objects.create(stage=stage_a, name="M1")
-        RescueMap.objects.create(stage=stage_b, name="M1")
-        assert RescueMap.objects.filter(name="M1").count() == 2
+            RescueMap(stage=stage, name="M1").full_clean()
 
 
 class TestRescueRun:
@@ -118,16 +97,16 @@ class TestRescueRun:
             MatchFactory(stage=stage, number=run.number)
         assert "number" in caught.value.message_dict
 
-    @pytest.mark.parametrize("shared", ["code", "number"])
-    def test_the_database_refuses_a_repeat_in_the_tournament(self, shared):
-        taken = RescueRunFactory(stage=_run_stage())
-        other = _run_stage(taken.stage.league.tournament)
-        row = RescueRunFactory.build(stage=other, field=taken.field)
-        row.tournament_id, row.number, row.code = taken.tournament_id, 999, "RL#9:99"
-        setattr(row, shared, getattr(taken, shared))
-        # bulk_create skips save() and its code assignment: only the database stands in the way.
-        with pytest.raises(IntegrityError):
-            RescueRun.objects.bulk_create([row])
+    def test_the_database_refuses_a_repeat_in_the_tournament(self, tournament):
+        taken = RescueRunFactory(stage=_run_stage(tournament))
+        other = _run_stage(tournament)
+        for shared in ("code", "number"):
+            row = RescueRunFactory.build(stage=other, field=taken.field)
+            row.tournament_id, row.number, row.code = taken.tournament_id, 999, "RL#9:99"
+            setattr(row, shared, getattr(taken, shared))
+            # bulk_create skips save() and its code assignment: only the database stands in the way.
+            with pytest.raises(IntegrityError), transaction.atomic():
+                RescueRun.objects.bulk_create([row])
 
     def test_a_code_skips_one_a_soccer_match_holds(self, tournament, stage):
         run_stage = _run_stage(tournament)
@@ -152,38 +131,24 @@ class TestRescueRun:
             "Match code 'RL#1:01' is held by a Rescue run of this tournament."
         ]
 
-    def test_round_must_belong_to_the_runs_stage(self):
-        stage = _run_stage()
-        other_round = RescueRoundFactory(stage=_run_stage(stage.league.tournament))
-        field = RescueFieldFactory(tournament=stage.league.tournament)
+    def test_a_run_needs_its_round_field_map_and_team_from_its_own_stage_tournament_and_league(
+        self, tournament
+    ):
+        stage = _run_stage(tournament)
+        other_stage = _run_stage(tournament)
+        field = RescueFieldFactory(tournament=tournament)
         map_ = RescueMapFactory(stage=stage)
+        other_round = RescueRoundFactory(stage=other_stage)
         run = RescueRun(stage=stage, round=other_round, field=field, map=map_)
         with pytest.raises(ValidationError, match="run's stage"):
             run.full_clean(exclude=["field", "map"])
-
-    def test_field_must_belong_to_stage_tournament(self):
-        stage = _run_stage()
-        other_field = RescueFieldFactory()  # different tournament
-        map_ = RescueMapFactory(stage=stage)
-        run = RescueRun(stage=stage, field=other_field, map=map_)
+        run = RescueRun(stage=stage, field=RescueFieldFactory(), map=map_)  # another tournament
         with pytest.raises(ValidationError, match="tournament"):
             run.full_clean(exclude=["map"])
-
-    def test_map_must_belong_to_same_stage(self):
-        stage = _run_stage()
-        other_stage = _run_stage(stage.league.tournament)
-        field = RescueFieldFactory(tournament=stage.league.tournament)
-        other_map = RescueMapFactory(stage=other_stage)
-        run = RescueRun(stage=stage, field=field, map=other_map)
+        run = RescueRun(stage=stage, field=field, map=RescueMapFactory(stage=other_stage))
         with pytest.raises(ValidationError, match="stage"):
             run.full_clean(exclude=["field"])
-
-    def test_team_must_belong_to_stage_league(self):
-        stage = _run_stage()
-        field = RescueFieldFactory(tournament=stage.league.tournament)
-        map_ = RescueMapFactory(stage=stage)
-        other_team = TeamFactory()  # different league
-        run = RescueRun(stage=stage, field=field, map=map_, team=other_team)
+        run = RescueRun(stage=stage, field=field, map=map_, team=TeamFactory())  # another league
         with pytest.raises(ValidationError, match="league"):
             run.full_clean(exclude=["field", "map"])
 

@@ -18,17 +18,27 @@ from rescue.tests.factories import RescueRunFactory
 from rescue.tests.judging_simulation_helpers import _judge_url
 from rescue.tests.views_helpers import (
     _member,
+    _run_stage,
     _simulation_run,
     _simulation_stage,
     _staff,
 )
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
 
-def test_judge_simulation_post_computes_and_persists_score(client):
+def build_world():
+    """A tournament with a stage, built once for the module."""
     tournament = TournamentFactory(is_public=False)
-    stage = _simulation_stage(tournament)
+    return tournament, _simulation_stage(tournament)
+
+
+world = module_world(build_world)
+
+
+def test_judge_simulation_post_computes_and_persists_score(client, world):
+    tournament, stage = world
     run = _simulation_run(stage, status=RescueRun.Status.PENDING)
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
@@ -46,9 +56,8 @@ def test_judge_simulation_post_computes_and_persists_score(client):
     assert run.judge_log["manual_entry"] is True
 
 
-def test_the_judge_page_gets_the_score_and_time_limits_of_the_rule_set(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _simulation_stage(tournament)
+def test_the_judge_page_gets_the_score_and_time_limits_of_the_rule_set(client, world):
+    tournament, stage = world
     run = _simulation_run(stage, status=RescueRun.Status.PENDING)
     rules = rule_set_for(stage)
     for node in rules.definition["nodes"]:
@@ -63,9 +72,8 @@ def test_the_judge_page_gets_the_score_and_time_limits_of_the_rule_set(client):
     assert (ctx["min_score"], ctx["max_score"], ctx["max_time_seconds"]) == (-7, 111, 333)
 
 
-def test_judge_simulation_post_clamps_score_floor(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _simulation_stage(tournament)
+def test_judge_simulation_post_clamps_score_floor(client, world):
+    tournament, stage = world
     run = _simulation_run(stage, status=RescueRun.Status.PENDING)
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
@@ -78,9 +86,8 @@ def test_judge_simulation_post_clamps_score_floor(client):
     assert run.score == -1000
 
 
-def test_judge_simulation_post_clamps_time_to_600_seconds(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _simulation_stage(tournament)
+def test_judge_simulation_post_clamps_time_to_600_seconds(client, world):
+    tournament, stage = world
     run = _simulation_run(stage, status=RescueRun.Status.PENDING)
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
@@ -94,9 +101,8 @@ def test_judge_simulation_post_clamps_time_to_600_seconds(client):
 
 
 @pytest.mark.parametrize("locked_status", [RescueRun.Status.SIGNED, RescueRun.Status.NO_SHOW])
-def test_judge_simulation_post_rejected_when_locked(client, locked_status):
-    tournament = TournamentFactory(is_public=False)
-    stage = _simulation_stage(tournament)
+def test_judge_simulation_post_rejected_when_locked(client, locked_status, world):
+    tournament, stage = world
     run = _simulation_run(stage, status=locked_status, score=42, raw_score=42)
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
@@ -109,9 +115,8 @@ def test_judge_simulation_post_rejected_when_locked(client, locked_status):
     assert run.score == 42
 
 
-def test_judge_simulation_post_refused_when_run_was_signed_after_page_load(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _simulation_stage(tournament)
+def test_judge_simulation_post_refused_when_run_was_signed_after_page_load(client, world):
+    tournament, stage = world
     run = _simulation_run(stage, status=RescueRun.Status.RUNNING)
     client.force_login(_staff(tournament, "rescue.committee"))
     url = _judge_url(tournament, stage.league, stage, run)
@@ -131,12 +136,10 @@ def test_judge_simulation_post_refused_when_run_was_signed_after_page_load(clien
     assert (run.status, run.score, run.time_seconds) == (RescueRun.Status.SIGNED, 42, 0)
 
 
-def test_judge_simulation_get_rejected_for_non_simulation_stage(client):
+def test_judge_simulation_get_rejected_for_non_simulation_stage(client, world):
     """The simulation judge view must 404 on a Line-typed stage."""
-    from rescue.tests.views_helpers import _run_stage, _staff
-
-    tournament = TournamentFactory(is_public=False)
-    line_stage = _run_stage(tournament)
+    tournament, stage = world
+    line_stage = _run_stage(tournament, league=stage.league)
     run = RescueRunFactory(stage=line_stage)
     client.force_login(_staff(tournament, "rescue.committee"))
 
@@ -144,9 +147,8 @@ def test_judge_simulation_get_rejected_for_non_simulation_stage(client):
     assert resp.status_code == 404
 
 
-def test_judge_simulation_get_resumes_prior_manual_entry(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _simulation_stage(tournament)
+def test_judge_simulation_get_resumes_prior_manual_entry(client, world):
+    tournament, stage = world
     run = _simulation_run(
         stage,
         status=RescueRun.Status.SCORED,
@@ -160,8 +162,8 @@ def test_judge_simulation_get_resumes_prior_manual_entry(client):
     assert b"88" in resp.content
 
 
-def test_stale_judge_retains_the_draft_after_another_judge_scores(client, tournament):
-    stage = _simulation_stage(tournament)
+def test_stale_judge_retains_the_draft_after_another_judge_scores(client, world):
+    tournament, stage = world
     run = _simulation_run(stage, status=RescueRun.Status.PENDING)
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
     url = _judge_url(tournament, stage.league, stage, run)

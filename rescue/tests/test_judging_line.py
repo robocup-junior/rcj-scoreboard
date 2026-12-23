@@ -24,6 +24,7 @@ from rescue.tests.views_helpers import (
     _staff,
 )
 from tests.helpers import give_permission
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
@@ -47,22 +48,39 @@ def _post(client, tournament, stage, run, payload):
     )
 
 
-def _scored_setup(client, definition):
+def build_world():
+    """A Line stage, a host and a committee member."""
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
-    map_ = RescueMapFactory(stage=stage, definition=definition)
-    run = RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.PENDING)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-    return tournament, stage, run
+    return (
+        tournament,
+        stage,
+        _member(tournament, TournamentMembership.Role.HOST),
+        _staff(tournament, "rescue.committee"),
+    )
 
 
-def test_judge_line_post_computes_and_persists_score(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
-    map_ = RescueMapFactory(stage=stage, definition=_map_with_two_checkpoints())
-    run = RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.PENDING)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+world = module_world(build_world)
 
+
+def _run(world, definition=None, status=RescueRun.Status.PENDING, **extra):
+    _tournament, stage, *_ = world
+    map_ = RescueMapFactory(stage=stage, definition=definition or _map_with_two_checkpoints())
+    return RescueRunFactory(stage=stage, map=map_, status=status, **extra)
+
+
+def _score(client, world, run, tiles, **payload):
+    """Post the judge log and return the run's raw score."""
+    tournament, stage, *_ = world
+    _post(client, tournament, stage, run, {"tiles": tiles, **payload})
+    run.refresh_from_db()
+    return run.raw_score
+
+
+def test_a_judge_post_computes_and_persists_the_score_from_the_stored_map(client, world):
+    tournament, stage, host, _committee = world
+    client.force_login(host)
+    run = _run(world)
     payload = {
         "tiles": {"1": ["checkpoint"], "4": ["checkpoint"]},
         "LoPs": [0, 0],
@@ -75,7 +93,6 @@ def test_judge_line_post_computes_and_persists_score(client):
         {"judge_log_json": json.dumps(payload)},
     )
     assert resp.status_code in (302, 303)
-
     run.refresh_from_db()
     # Checkpoint@1: tileCount=1-0=1, LoPs[0]=0 -> 5. Checkpoint@4:
     # tileCount=4-1=3, LoPs[1]=0 -> 15. Baseline +5 (score>0). Total 25.
@@ -88,43 +105,39 @@ def test_judge_line_post_computes_and_persists_score(client):
     assert run.judge_log["tiles"] == payload["tiles"]
     assert run.status == RescueRun.Status.SCORED
 
-
-def test_judge_line_unscored_checkpoint_still_advances_segment(client):
-    """Source initRunData.js lists every checkpoint (scored or not), so an
-    unreached CP1 contributes 0 but CP2's distance is measured from CP1."""
-    tournament, stage, run = _scored_setup(client, _map_with_two_checkpoints())
-
-    _post(client, tournament, stage, run, {"tiles": {"4": ["checkpoint"]}, "LoPs": [0, 0]})
-    run.refresh_from_db()
-    # Rescue Line 2026 pays every stretch, reached or not: stretch 1 = 1 tile * 5,
-    # stretch 2 = (4-1) = 3 tiles * 5 -> 20; showed up +5 -> 25.
-    assert run.raw_score == 25
-
-
-def test_judge_line_unscored_checkpoint_charges_lops_to_its_own_segment(client):
-    tournament, stage, run = _scored_setup(client, _map_with_two_checkpoints())
-
-    _post(client, tournament, stage, run, {"tiles": {"4": ["checkpoint"]}, "LoPs": [3, 0]})
-    run.refresh_from_db()
+    # Source initRunData.js lists every checkpoint (scored or not), so an unreached CP1
+    # contributes 0 but CP2's distance is measured from CP1. Rescue Line 2026 pays every stretch,
+    # reached or not: stretch 1 = 1 tile * 5, stretch 2 = (4-1) = 3 tiles * 5 -> 20; showed up +5.
+    run = _run(world)
+    assert _score(client, world, run, {"4": ["checkpoint"]}, LoPs=[0, 0]) == 25
     # CP1's 3 LoPs pay 0 per tile on stretch 1 and do not touch stretch 2: 0 + 15, +5 showed up.
-    assert run.raw_score == 20
+    run = _run(world)
+    assert _score(client, world, run, {"4": ["checkpoint"]}, LoPs=[3, 0]) == 20
+    # No usable LoPs read as 0: stretches 1 * 5 + 3 * 5 = 20, showed up +5.
+    run = _run(world)
+    assert _score(client, world, run, {"1": ["checkpoint"]}, LoPs={"0": 1}) == 25
 
-
-def test_judge_line_tile_crossed_in_two_directions_scores_per_direction(client):
-    # west to east over the crossing (position 1), round the block, then south to north (position 5)
+    # a tile crossed in two directions scores per direction: west to east over the crossing
+    # (position 1), round the block, then south to north (position 5)
     rows = [". goal .", "h* cross ws", ". en wn"]
-    doc = line_doc(rows, {(1, 0): {"checkpoint": True}})
-    tournament, stage, run = _scored_setup(client, doc)
-
-    _post(client, tournament, stage, run, {"tiles": {"1": ["intersection"], "5": ["intersection"]}})
-    run.refresh_from_db()
+    run = _run(world, line_doc(rows, {(1, 0): {"checkpoint": True}}))
     # 2 intersections x 10 = 20; the one stretch (path index 6, 0 -> 6 = 6 tiles) pays 6 * 5 = 30
     # although its checkpoint is not ticked; showed up +5 -> 55.
-    assert run.raw_score == 55
+    assert _score(client, world, run, {"1": ["intersection"], "5": ["intersection"]}) == 55
+    assert _score(client, world, run, {"1": ["intersection"]}) == 45  # 1 x 10 + 30 + 5
 
-    _post(client, tournament, stage, run, {"tiles": {"1": ["intersection"]}})
-    run.refresh_from_db()
-    assert run.raw_score == 45  # 1 x 10 + 30 + 5
+    # rescues are capped at the map's victim counts
+    definition = _map_with_two_checkpoints()
+    definition["victims"] = {"live": 1, "dead": 1}
+    run = _run(world, definition)
+    rescued = [{"victimType": "LIVE", "zoneType": "GREEN"}] * 3
+    rescued += [{"victimType": "DEAD", "zoneType": "RED"}] * 2
+    assert _score(client, world, run, {}, LoPs=[0, 0, 0], showedUp=True, rescueOrder=rescued) == 25
+    # Capped to 1 LIVE + 1 DEAD, in that order. The live victim counts (x1.4); the dead one
+    # counts only after 2 live ones (the graph assumes 2 per field), so it does not.
+    # Raw: stretches (1 + 3 tiles) * 5 = 20, showed up +5 = 25; 25 * 1.4 = 35.
+    assert run.score == 35
+    assert len(run.judge_log["rescueOrder"]) == 2
 
 
 def test_judge_line_same_direction_repeat_lists_the_hazard_once():
@@ -138,65 +151,6 @@ def test_judge_line_same_direction_repeat_lists_the_hazard_once():
     assert [e["index"] for e in path if any(i["item"] == "obstacle" for i in e["items"])] == [1]
 
 
-@pytest.mark.parametrize(
-    "tiles",
-    [
-        {"0": ["checkpoint"]},  # no checkpoint on that path position
-        {"9": ["checkpoint"]},  # path index out of range
-        {"1,0,0": ["checkpoint"]},  # not a path index
-        {"1": "checkpoint"},  # not a list
-        {"1": [{"item": "checkpoint", "scored": "1"}]},  # not an item name
-        ["checkpoint"],  # not an object
-    ],
-)
-def test_judge_line_rejects_items_not_on_the_map(client, tiles):
-    tournament, stage, run = _scored_setup(client, _map_with_two_checkpoints())
-
-    resp = _post(client, tournament, stage, run, {"tiles": tiles, "LoPs": [0, 0]})
-    assert resp.status_code in (302, 303)
-    assert resp.url == _judge_url(tournament, stage.league, stage, run)
-    run.refresh_from_db()
-    assert run.score == 0
-    assert run.status == RescueRun.Status.PENDING
-
-
-def test_judge_line_malformed_lops_do_not_error(client):
-    tournament, stage, run = _scored_setup(client, _map_with_two_checkpoints())
-
-    resp = _post(client, tournament, stage, run, {"tiles": {"1": ["checkpoint"]}, "LoPs": {"0": 1}})
-    assert resp.status_code in (302, 303)
-    run.refresh_from_db()
-    # No usable LoPs read as 0: stretches 1 * 5 + 3 * 5 = 20, showed up +5.
-    assert run.raw_score == 25
-
-
-def test_judge_line_caps_rescues_at_map_victim_counts(client):
-    definition = _map_with_two_checkpoints()
-    definition["victims"] = {"live": 1, "dead": 1}
-    tournament, stage, run = _scored_setup(client, definition)
-
-    _post(
-        client,
-        tournament,
-        stage,
-        run,
-        {
-            "tiles": {},
-            "LoPs": [0, 0, 0],
-            "showedUp": True,
-            "rescueOrder": [{"victimType": "LIVE", "zoneType": "GREEN"}] * 3
-            + [{"victimType": "DEAD", "zoneType": "RED"}] * 2,
-        },
-    )
-    run.refresh_from_db()
-    # Capped to 1 LIVE + 1 DEAD, in that order. The live victim counts (x1.4); the dead one
-    # counts only after 2 live ones (the graph assumes 2 per field), so it does not.
-    # Raw: stretches (1 + 3 tiles) * 5 = 20, showed up +5 = 25; 25 * 1.4 = 35.
-    assert run.raw_score == 25
-    assert run.score == 35
-    assert len(run.judge_log["rescueOrder"]) == 2
-
-
 def test_build_line_path_tiles_entry_rules_collapse_consecutive_ramps():
     doc = line_doc(["h* h h h"], {(1, 0): {"ramp": True}, (2, 0): {"ramp": True}})
 
@@ -207,70 +161,69 @@ def test_build_line_path_tiles_entry_rules_collapse_consecutive_ramps():
     assert ramp_positions(build_line_path_tiles(doc, entry_rules=True)) == [2]
 
 
-@pytest.mark.parametrize("locked_status", [RescueRun.Status.SIGNED, RescueRun.Status.NO_SHOW])
-def test_judge_line_post_rejected_when_locked(client, locked_status):
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
-    map_ = RescueMapFactory(stage=stage, definition=_map_with_two_checkpoints())
-    run = RescueRunFactory(stage=stage, map=map_, status=locked_status, score=42, raw_score=42)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+TILES_NOT_ON_THE_MAP = [
+    {"0": ["checkpoint"]},  # no checkpoint on that path position
+    {"9": ["checkpoint"]},  # path index out of range
+    {"1,0,0": ["checkpoint"]},  # not a path index
+    {"1": "checkpoint"},  # not a list
+    {"1": [{"item": "checkpoint", "scored": "1"}]},  # not an item name
+    ["checkpoint"],  # not an object
+]
 
-    resp = client.post(
-        _judge_url(tournament, stage.league, stage, run),
-        {"judge_log_json": json.dumps({"tiles": {}, "LoPs": [], "rescueOrder": []})},
-    )
+
+def test_a_judge_post_is_refused_for_items_not_on_the_map_for_a_locked_run_and_for_no_map(
+    client, world
+):
+    tournament, stage, host, committee = world
+    client.force_login(host)
+    run = _run(world)
+    for tiles in TILES_NOT_ON_THE_MAP:
+        resp = _post(client, tournament, stage, run, {"tiles": tiles, "LoPs": [0, 0]})
+        assert resp.status_code in (302, 303), tiles
+        assert resp.url == _judge_url(tournament, stage.league, stage, run), tiles
+        run.refresh_from_db()
+        assert run.score == 0 and run.status == RescueRun.Status.PENDING, tiles
+
+    for locked_status in (RescueRun.Status.SIGNED, RescueRun.Status.NO_SHOW):
+        locked = _run(world, status=locked_status, score=42, raw_score=42)
+        resp = _post(
+            client, tournament, stage, locked, {"tiles": {}, "LoPs": [], "rescueOrder": []}
+        )
+        assert resp.status_code in (302, 303)
+        locked.refresh_from_db()
+        assert locked.score == 42  # untouched
+
+    nomap = RescueRunFactory(stage=stage, map=None, status=RescueRun.Status.PENDING)
+    resp = _post(client, tournament, stage, nomap, {"tiles": {}, "LoPs": [0], "showedUp": True})
     assert resp.status_code in (302, 303)
-    run.refresh_from_db()
-    assert run.score == 42  # untouched
+    errors = [str(m) for m in get_messages(resp.wsgi_request) if m.level_tag == "error"]
+    assert errors == ["This run has no map yet, so it cannot be scored."]
+    nomap.refresh_from_db()
+    assert (nomap.status, nomap.judge_log) == (RescueRun.Status.PENDING, {})
 
-
-def test_judge_line_post_refused_when_run_was_signed_after_page_load(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
-    map_ = RescueMapFactory(stage=stage, definition=_map_with_two_checkpoints())
-    run = RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.RUNNING)
-    client.force_login(_staff(tournament, "rescue.committee"))
-    url = _judge_url(tournament, stage.league, stage, run)
+    client.force_login(committee)  # a run signed after the page was loaded
+    running = _run(world, status=RescueRun.Status.RUNNING)
+    url = _judge_url(tournament, stage.league, stage, running)
     assert client.get(url).context["locked"] is False
-
-    signed = RescueRun.objects.get(pk=run.pk)
+    signed = RescueRun.objects.get(pk=running.pk)
     signed.status = RescueRun.Status.SIGNED
     signed.score = signed.raw_score = 42
     signed.save()
-
     resp = client.post(
-        url,
-        {"judge_log_json": json.dumps({"tiles": {"1": ["checkpoint"]}, "showedUp": True})},
+        url, {"judge_log_json": json.dumps({"tiles": {"1": ["checkpoint"]}, "showedUp": True})}
     )
-
     assert resp.status_code in (302, 303)
     errors = [str(m) for m in get_messages(resp.wsgi_request) if m.level_tag == "error"]
     assert errors == ["This run is locked and can no longer be judged."]
-    run.refresh_from_db()
-    assert (run.status, run.score, run.judge_log) == (RescueRun.Status.SIGNED, 42, {})
+    running.refresh_from_db()
+    assert (running.status, running.score, running.judge_log) == (RescueRun.Status.SIGNED, 42, {})
 
 
-def test_judge_line_get_locked_run_shows_readonly_notice(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
-    map_ = RescueMapFactory(stage=stage, definition=_map_with_two_checkpoints())
-    run = RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.SIGNED)
-    client.force_login(_staff(tournament, "rescue.committee"))
-
-    resp = client.get(_judge_url(tournament, stage.league, stage, run))
-    assert resp.status_code == 200
-    assert b"no longer be scored" in resp.content
-    assert b"Signed" in resp.content
-
-
-def test_judge_line_get_run_without_map_says_so_and_links_the_run_page(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
+def test_the_judge_page_of_a_locked_run_or_a_run_without_a_map_says_what_is_wrong(client, world):
+    tournament, stage, _host, committee = world
+    client.force_login(committee)
     run = RescueRunFactory(stage=stage, map=None, status=RescueRun.Status.PENDING)
-    client.force_login(_staff(tournament, "rescue.committee"))
-
     resp = client.get(_judge_url(tournament, stage.league, stage, run))
-
     assert resp.status_code == 200
     html = resp.content.decode()
     assert "This run has no map yet" in html
@@ -286,36 +239,20 @@ def test_judge_line_get_run_without_map_says_so_and_links_the_run_page(client):
     assert f'href="{run_page}"' in html
     assert "This stage has no maps yet" in html
 
+    signed = _run(world, status=RescueRun.Status.SIGNED)
+    resp = client.get(_judge_url(tournament, stage.league, stage, signed))
+    assert resp.status_code == 200
+    assert b"no longer be scored" in resp.content
+    assert b"Signed" in resp.content
 
-def test_judge_line_get_run_without_map_tells_a_seated_judge_to_ask_the_organizers(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
-    RescueMapFactory(stage=stage)  # the stage has a map, the run has none yet
-    run = RescueRunFactory(stage=stage, map=None, status=RescueRun.Status.PENDING)
+    # the stage has a map by now (the signed run made one), the run has none yet
     judge = UserFactory()
     give_permission(judge, tournament, "rescue.judge")
     RunPerson.objects.create(run=run, user=judge, role="rescue.judge")
     client.force_login(judge)
-
     resp = client.get(_judge_url(tournament, stage.league, stage, run))
-
     assert resp.status_code == 200
     html = resp.content.decode()
     assert "This run has no map yet" in html
     assert "Ask the organizers to choose its map" in html
     assert "This stage has no maps yet" not in html
-
-
-def test_judge_line_post_on_run_without_map_is_refused_not_a_500(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
-    run = RescueRunFactory(stage=stage, map=None, status=RescueRun.Status.PENDING)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-
-    resp = _post(client, tournament, stage, run, {"tiles": {}, "LoPs": [0], "showedUp": True})
-
-    assert resp.status_code in (302, 303)
-    errors = [str(m) for m in get_messages(resp.wsgi_request) if m.level_tag == "error"]
-    assert errors == ["This run has no map yet, so it cannot be scored."]
-    run.refresh_from_db()
-    assert (run.status, run.judge_log) == (RescueRun.Status.PENDING, {})

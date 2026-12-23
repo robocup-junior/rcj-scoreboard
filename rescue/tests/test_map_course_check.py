@@ -13,17 +13,26 @@ from rescue.models import RescueMap
 from rescue.tests.factories import RescueMazeMapFactory
 from rescue.tests.maze_map_editor_helpers import _document_post_data, _maze_stage, maze_document
 from rescue.tests.views_helpers import _map_editor_url, _map_import_url, _member
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
 TILES = ["0,0,0", "1,0,0", "2,0,0"]
 
 
-@pytest.fixture
-def course(client):
+def build_world():
+    """A Maze stage and a host of its tournament."""
     tournament = TournamentFactory(is_public=False)
-    stage = _maze_stage(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    return _maze_stage(tournament), _member(tournament, TournamentMembership.Role.HOST)
+
+
+world = module_world(build_world)
+
+
+@pytest.fixture
+def course(client, world):
+    stage, host = world
+    client.force_login(host)
     return RescueMazeMapFactory(stage=stage, definition=maze_document(finished=False))
 
 

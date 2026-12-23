@@ -21,6 +21,7 @@ from rescue.tests.views_helpers import (
     _staff,
     _stage_url,
 )
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
@@ -32,14 +33,18 @@ def _maps_pdf_url(tournament, league, stage):
     )
 
 
-def _setup():
+def build_world():
+    """A public tournament with a Line stage holding one finished map."""
     tournament = TournamentFactory(is_public=True)
     stage = _run_stage(tournament)
     map_ = RescueMapFactory(stage=stage, definition=_line_map_document(), is_finished=True)
     return tournament, stage, map_
 
 
-def _user(actor, tournament, stage):
+world = module_world(build_world)
+
+
+def _user(actor, stage):
     if actor == "no_role":
         return UserFactory()
     if actor == "reviewer":
@@ -47,25 +52,26 @@ def _user(actor, tournament, stage):
     raise ValueError(f"Unknown actor: {actor}")
 
 
-@pytest.mark.parametrize("actor", [None, "no_role", "reviewer"])
-def test_non_staff_post_changes_nothing(client, actor):
-    tournament, stage, map_ = _setup()
+def test_non_staff_post_changes_nothing(client, world):
+    tournament, stage, map_ = world
     run = RescueRunFactory(stage=stage)
-    if actor:
-        client.force_login(_user(actor, tournament, stage))
-    expected = 403 if actor else 302
+    for actor in (None, "no_role", "reviewer"):
+        client.logout()
+        if actor:
+            client.force_login(_user(actor, stage))
+        expected = 403 if actor else 302
 
-    resp = client.post(_maps_url(tournament, stage.league, stage), {"name": "Sneaky"})
-    assert resp.status_code == expected
-    resp = client.post(_map_editor_url(tournament, stage.league, stage, map_), {"name": "X"})
-    assert resp.status_code == expected
-    resp = client.post(_runs_url(tournament, stage.league, stage), {"run_id": [run.pk]})
-    assert resp.status_code == expected
+        resp = client.post(_maps_url(tournament, stage.league, stage), {"name": "Sneaky"})
+        assert resp.status_code == expected, actor
+        resp = client.post(_map_editor_url(tournament, stage.league, stage, map_), {"name": "X"})
+        assert resp.status_code == expected, actor
+        resp = client.post(_runs_url(tournament, stage.league, stage), {"run_id": [run.pk]})
+        assert resp.status_code == expected, actor
 
-    assert not RescueMap.objects.filter(stage=stage, name="Sneaky").exists()
-    map_.refresh_from_db()
-    assert map_.name != "X"
-    assert RescueRun.objects.filter(pk=run.pk).exists()
+        assert not RescueMap.objects.filter(stage=stage, name="Sneaky").exists()
+        map_.refresh_from_db()
+        assert map_.name != "X"
+        assert RescueRun.objects.filter(pk=run.pk).exists()
 
 
 # ---------------------------------------------------------------------------
@@ -77,10 +83,12 @@ def _pdf_page_count(content):
     return len(pdfium.PdfDocument(content))
 
 
-def test_maps_pdf_leaves_drafts_out_by_default(client):
-    tournament, stage, _ = _setup()
-    RescueMapFactory(stage=stage, name="Draft", definition=_line_map_document(name="Draft"))
+def test_maps_pdf_leaves_drafts_out_and_the_list_offers_the_pdf_button_only_when_a_map_is_ready(
+    client, world
+):
+    tournament, stage, _ = world
     client.force_login(_staff(tournament, "rescue.committee"))
+    RescueMapFactory(stage=stage, name="Draft", definition=_line_map_document(name="Draft"))
     url = _maps_pdf_url(tournament, stage.league, stage)
 
     assert _pdf_page_count(client.get(url).content) == 1
@@ -88,41 +96,28 @@ def test_maps_pdf_leaves_drafts_out_by_default(client):
     assert _pdf_page_count(client.get(url, {"maps": [draft.pk]}).content) == 1  # ticked: printed
     assert client.get(url, {"maps": ["\u00b2"]}).status_code in (200, 404)  # no digit, no 500
 
-
-def test_maps_pdf_with_only_drafts_is_404_by_default(client):
-    tournament = TournamentFactory(is_public=True)
-    stage = _run_stage(tournament)
-    RescueMapFactory(stage=stage, definition=_line_map_document())
-    client.force_login(_staff(tournament, "rescue.committee"))
-
-    assert client.get(_maps_pdf_url(tournament, stage.league, stage)).status_code == 404
-
-
-@pytest.mark.parametrize(
-    ("finished", "show_plain"),
-    [([], False), ([False], False), ([True], True), ([True, False], True)],
-)
-def test_maps_list_offers_the_pdf_button_only_when_a_map_is_ready(client, finished, show_plain):
-    tournament = TournamentFactory(is_public=True)
-    stage = _run_stage(tournament)
-    for i, is_finished in enumerate(finished):
-        RescueMapFactory(
-            stage=stage,
-            name=f"Map {i}",
-            definition=_line_map_document(name=f"Map {i}"),
-            is_finished=is_finished,
-        )
-    client.force_login(_staff(tournament, "rescue.committee"))
-    pdf_url = _maps_pdf_url(tournament, stage.league, stage)
-
-    html = client.get(_maps_url(tournament, stage.league, stage)).content.decode()
-
-    assert (f'href="{pdf_url}"' in html) is show_plain
-    assert ("Download PDF" in html) is show_plain
-    assert "PDF with drafts" not in html  # ticking maps and "PDF of selected" replaced it
-    # Every button shown must lead to a PDF, never the 404 for "no maps".
-    if show_plain:
-        assert client.get(pdf_url).status_code == 200
+    for finished, show_plain in (
+        ([], False),
+        ([False], False),
+        ([True], True),
+        ([True, False], True),
+    ):
+        own = _run_stage(tournament, league=stage.league)  # a stage of its own, no maps yet
+        for i, is_finished in enumerate(finished):
+            RescueMapFactory(
+                stage=own,
+                name=f"Map {i}",
+                definition=_line_map_document(name=f"Map {i}"),
+                is_finished=is_finished,
+            )
+        pdf_url = _maps_pdf_url(tournament, own.league, own)
+        html = client.get(_maps_url(tournament, own.league, own)).content.decode()
+        assert (f'href="{pdf_url}"' in html) is show_plain, finished
+        assert ("Download PDF" in html) is show_plain
+        assert "PDF with drafts" not in html  # ticking maps and "PDF of selected" replaced it
+        # Every button shown must lead to a PDF; with only drafts it is the 404 for "no maps".
+        if finished:
+            assert client.get(pdf_url).status_code == (200 if show_plain else 404), finished
 
 
 # ---------------------------------------------------------------------------
@@ -137,32 +132,21 @@ def _staff_links(tournament, stage):
     ]
 
 
-@pytest.mark.parametrize("page", ["landing", "stage"])
-def test_hub_pages_hide_staff_links_from_visitors(client, page):
-    tournament, stage, _ = _setup()
-    url = (
-        _landing_url(tournament)
-        if page == "landing"
-        else _stage_url(tournament, stage.league, stage)
-    )
+def test_hub_pages_show_staff_links_only_to_those_with_the_capabilities(client, world):
+    tournament, stage, _ = world
+    pages = (_landing_url(tournament), _stage_url(tournament, stage.league, stage))
+    for who in (None, UserFactory()):  # visitors, and a user with no role
+        client.logout()
+        if who:
+            client.force_login(who)
+        for url in pages:
+            html = client.get(url).content.decode()
+            for link in _staff_links(tournament, stage):
+                assert f'href="{link}"' not in html
 
-    html = client.get(url).content.decode()
-    for link in _staff_links(tournament, stage):
-        assert f'href="{link}"' not in html
-
-    client.force_login(UserFactory())
-    html = client.get(url).content.decode()
-    for link in _staff_links(tournament, stage):
-        assert f'href="{link}"' not in html
-
-
-def test_hub_pages_show_staff_links_for_their_capabilities(client):
-    tournament, stage, _ = _setup()
     client.force_login(_staff(tournament, "rescue.committee"))
-
-    landing = client.get(_landing_url(tournament)).content.decode()
-    assert f'href="{_stage_url(tournament, stage.league, stage)}"' in landing
-
-    hub = client.get(_stage_url(tournament, stage.league, stage)).content.decode()
+    landing = client.get(pages[0]).content.decode()
+    assert f'href="{pages[1]}"' in landing
+    hub = client.get(pages[1]).content.decode()
     for link in _staff_links(tournament, stage):
         assert f'href="{link}"' in hub

@@ -21,8 +21,18 @@ from rescue.models import RescueRankingConfig, RescueRun
 from rescue.ranking import compute_ranking, effective_score
 from rescue.tests.factories import RescueRunFactory
 from rescue.tests.views_helpers import _run_stage, _staff
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
+
+
+def build_world():
+    """A tournament with a Line stage and a committee member."""
+    tournament = TournamentFactory(is_public=False)
+    return tournament, _run_stage(tournament), _staff(tournament, "rescue.committee")
+
+
+world = module_world(build_world)
 
 
 def _stage_ranking_url(tournament, league, stage):
@@ -55,8 +65,8 @@ def test_effective_score_applies_adjustment_percentage():
     assert effective_score(run) == Decimal(50)
 
 
-def test_compute_ranking_sum_of_best_n_uses_only_the_top_n_runs():
-    stage = _run_stage()
+def test_compute_ranking_sum_of_best_n_uses_only_the_top_n_runs(world):
+    stage = world[1]
     team = TeamFactory(league=stage.league)
     _played_run(stage=stage, team=team, score=10, adjustment=0)
     _played_run(stage=stage, team=team, score=30, adjustment=0)
@@ -74,8 +84,8 @@ def test_compute_ranking_sum_of_best_n_uses_only_the_top_n_runs():
     assert {int(g.effective_score) for g in used} == {30, 20}
 
 
-def test_compute_ranking_breaks_score_ties_by_faster_time():
-    stage = _run_stage()
+def test_compute_ranking_breaks_score_ties_by_faster_time(world):
+    stage = world[1]
     team = TeamFactory(league=stage.league)
     slow = _played_run(stage=stage, team=team, score=50, time_seconds=120)
     fast = _played_run(stage=stage, team=team, score=50, time_seconds=60)
@@ -87,8 +97,8 @@ def test_compute_ranking_breaks_score_ties_by_faster_time():
     assert used_run.pk != slow.pk
 
 
-def test_compute_ranking_applies_adjustment_before_ranking():
-    stage = _run_stage()
+def test_compute_ranking_applies_adjustment_before_ranking(world):
+    stage = world[1]
     team_a = TeamFactory(league=stage.league, name="A")
     team_b = TeamFactory(league=stage.league, name="B")
     _played_run(stage=stage, team=team_a, score=100, adjustment=0)  # effective 100
@@ -102,8 +112,8 @@ def test_compute_ranking_applies_adjustment_before_ranking():
     assert rows[1].final_score == Decimal(50)
 
 
-def test_compute_ranking_normalized_mode_scales_by_group_max():
-    stage = _run_stage()
+def test_compute_ranking_normalized_mode_scales_by_group_max(world):
+    stage = world[1]
     team_a = TeamFactory(league=stage.league, name="A")
     team_b = TeamFactory(league=stage.league, name="B")
     # Group "G1": max score is 200 (team_a). team_b's 100 normalizes to 0.5.
@@ -119,8 +129,8 @@ def test_compute_ranking_normalized_mode_scales_by_group_max():
     assert row_b.final_score == Decimal("0.5")
 
 
-def test_compute_ranking_normalized_group_max_is_zero_normalizes_to_zero():
-    stage = _run_stage()
+def test_compute_ranking_normalized_group_max_is_zero_normalizes_to_zero(world):
+    stage = world[1]
     team = TeamFactory(league=stage.league)
     _played_run(stage=stage, team=team, score=0, normalization_group="G1")
     config = RescueRankingConfig(count_mode=RescueRankingConfig.Counting.MEAN, best_n=5)
@@ -129,11 +139,11 @@ def test_compute_ranking_normalized_group_max_is_zero_normalizes_to_zero():
     assert rows[0].final_score == Decimal(0)
 
 
-def test_compute_ranking_mean_uses_actual_game_count_not_best_n():
+def test_compute_ranking_mean_uses_actual_game_count_not_best_n(world):
     """A team with fewer runs than best_n still gets a correct mean (source:
     ``gameSum.normalizedScoreMean = gameSum.normalizedScore / bestRuns.length``,
     dividing by the actual selected count, not the configured N)."""
-    stage = _run_stage()
+    stage = world[1]
     team = TeamFactory(league=stage.league)
     _played_run(stage=stage, team=team, score=100, normalization_group="G1")
     config = RescueRankingConfig(count_mode=RescueRankingConfig.Counting.MEAN, best_n=20)
@@ -142,8 +152,8 @@ def test_compute_ranking_mean_uses_actual_game_count_not_best_n():
     assert rows[0].final_score == Decimal(1)  # mean of [1.0], not 1.0/20
 
 
-def test_compute_ranking_excludes_runs_without_a_team():
-    stage = _run_stage()
+def test_compute_ranking_excludes_runs_without_a_team(world):
+    stage = world[1]
     _played_run(stage=stage, team=None, score=999)
     config = RescueRankingConfig(count_mode=RescueRankingConfig.Counting.SUM, best_n=1)
 
@@ -158,55 +168,32 @@ def test_ranking_config_rejects_non_run_stage():
         config.full_clean()
 
 
-@pytest.mark.parametrize(
-    "status",
-    [RescueRun.Status.PENDING],
-)
-def test_compute_ranking_ignores_unplayed_runs_in_normalized_mean(status):
-    stage = _run_stage()
+def test_compute_ranking_counts_played_runs_and_ignores_unplayed_ones(world):
+    stage = world[1]
     team = TeamFactory(league=stage.league)
     _played_run(stage=stage, team=team, score=100, normalization_group="G1")
-    _played_run(stage=stage, team=team, score=0, normalization_group="G1", status=status)
+    _played_run(
+        stage=stage,
+        team=team,
+        score=0,
+        normalization_group="G1",
+        status=RescueRun.Status.PENDING,
+    )
     config = RescueRankingConfig(count_mode=RescueRankingConfig.Counting.MEAN, best_n=5)
-
     rows, _, _ = compute_ranking(stage, config=config)
     assert rows[0].final_score == Decimal(1)
     assert len(rows[0].games) == 1
 
-
-@pytest.mark.parametrize(
-    "status",
-    [RescueRun.Status.RUNNING, RescueRun.Status.SCORED, RescueRun.Status.SIGNED],
-)
-def test_compute_ranking_counts_played_runs(status):
-    stage = _run_stage()
-    team = TeamFactory(league=stage.league)
-    _played_run(stage=stage, team=team, score=40, status=status)
     config = RescueRankingConfig(count_mode=RescueRankingConfig.Counting.SUM, best_n=5)
-
-    rows, _, _ = compute_ranking(stage, config=config)
-    assert rows[0].final_score == Decimal(40)
-
-
-# ---------------------------------------------------------------------------
-# RescueRankingView
-# ---------------------------------------------------------------------------
-
-
-def test_ranking_view_renders_standings_for_member(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
-    team = TeamFactory(league=stage.league, name="Alpha")
-    _played_run(stage=stage, team=team, score=50)
-    client.force_login(_staff(tournament, "rescue.committee"))
-
-    resp = client.get(_stage_ranking_url(tournament, stage.league, stage))
-    assert resp.status_code == 200
-    assert b"Alpha" in resp.content
+    for status in (RescueRun.Status.RUNNING, RescueRun.Status.SCORED, RescueRun.Status.SIGNED):
+        other = TeamFactory(league=stage.league)
+        _played_run(stage=stage, team=other, score=40, status=status)
+        rows, _, _ = compute_ranking(stage, config=config)
+        assert next(r for r in rows if r.team == other).final_score == Decimal(40), status
 
 
 # ---------------------------------------------------------------------------
-# RescueRankingPrintView
+# RescueRankingView and its print view
 # ---------------------------------------------------------------------------
 
 
@@ -219,13 +206,15 @@ def _stage_ranking_print_url(tournament, league, stage):
     )
 
 
-def test_ranking_print_view_renders_for_committee(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
-    team = TeamFactory(league=stage.league, name="MemberTeam")
-    _played_run(stage=stage, team=team, score=10)
-    client.force_login(_staff(tournament, "rescue.committee"))
-
-    resp = client.get(_stage_ranking_print_url(tournament, stage.league, stage))
-    assert resp.status_code == 200
-    assert b"MemberTeam" in resp.content
+def test_the_ranking_page_and_its_print_view_list_the_standings_for_the_committee(client, world):
+    tournament, stage, committee = world
+    team = TeamFactory(league=stage.league, name="Alpha")
+    _played_run(stage=stage, team=team, score=50)
+    client.force_login(committee)
+    for url in (
+        _stage_ranking_url(tournament, stage.league, stage),
+        _stage_ranking_print_url(tournament, stage.league, stage),
+    ):
+        resp = client.get(url)
+        assert resp.status_code == 200
+        assert b"Alpha" in resp.content

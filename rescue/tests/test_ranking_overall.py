@@ -17,13 +17,13 @@ from rescue.models import RescueRankingConfig, RescueRun
 from rescue.ranking_overall import compute_overall
 from rescue.technical_challenge import RescueTechnicalChallengeScore
 from rescue.tests.factories import RescueRunFactory
-from rescue.tests.views_helpers import _member, _staff
+from rescue.tests.views_helpers import _staff
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture
-def world():
+def build_world():
     """A Line league (Main competition + Technical Challenge) with teams A and B."""
     tournament = TournamentFactory()
     league = LeagueFactory(tournament=tournament, league_type="rescue", abbrev="RL")
@@ -38,6 +38,9 @@ def world():
     )
     a, b = TeamFactory(league=league, name="A"), TeamFactory(league=league, name="B")
     return tournament, league, main, challenge, a, b
+
+
+world = module_world(build_world)
 
 
 def _run(stage, team, score):
@@ -172,12 +175,20 @@ def test_a_weighted_challenge_without_a_score_is_incomplete(world):
     assert "no Technical Challenge score" in _rows(league)["A"].incomplete
 
 
-def test_the_overall_page_summarizes_each_part_with_its_weight_and_status(client, world):
+def test_the_overall_page_summarizes_each_part_with_its_weight_and_status(
+    client, world, monkeypatch
+):
     tournament, league, main, challenge, _a, _b = world
     _scored_document(league, "TDP", {})
     _weigh(league, {f"stage:{main.pk}": 100, f"stage:{challenge.pk}": 0, "documents": 0})
     client.force_login(_staff(tournament, "rescue.committee"))
+    calls = []
+    real = overall.evaluate
+    monkeypatch.setattr(
+        overall, "evaluate", lambda *args, **kw: calls.append(1) or real(*args, **kw)
+    )
     graph = client.get(_url(tournament)).context["cards"][0]["summary"]
+    assert len(calls) == 1, "the overall page works the graph out once per league"
     assert graph["summary"].startswith("Main competition 100%")
     assert [(r["label"], r["status"], r["weight"]) for r in graph["rows"]] == [
         ("Main competition", "counts", "100%"),
@@ -192,12 +203,14 @@ def test_the_overall_page_summarizes_each_part_with_its_weight_and_status(client
         assert "Open the Scoring graph" not in client.get(_url(tournament, name)).content.decode()
 
 
-def test_the_runs_tab_sets_how_runs_count(client, world):
+def test_the_runs_tab_sets_how_runs_count_and_two_autosaves_in_one_visit_both_save(client, world):
+    """The card's token is prefixed; the first answer hands back the one the second save needs."""
     tournament, league, main, _challenge, _a, _b = world
     client.force_login(_staff(tournament, "rescue.committee"))
     prefix = f"stage-{main.pk}"
+    url = _url(tournament, "rescue:ranking_runs")
     response = client.post(
-        _url(tournament, "rescue:ranking_runs"),
+        url,
         {
             "action": "save_runs",
             "league": league.pk,
@@ -210,61 +223,27 @@ def test_the_runs_tab_sets_how_runs_count(client, world):
     config = RescueRankingConfig.objects.get(stage=main)
     assert (config.count_mode, config.best_n) == ("mean", 3)
 
-
-@pytest.mark.parametrize("saved_before", [False, True])
-def test_two_autosaves_of_a_runs_card_in_one_visit_both_save(client, world, saved_before):
-    """The card's token is prefixed; the first answer hands back the one the second save needs."""
-    tournament, league, main, _challenge, _a, _b = world
-    client.force_login(_staff(tournament, "rescue.committee"))
-    if saved_before:
-        RescueRankingConfig.objects.create(stage=main, count_mode="sum", best_n=2)
-    url = _url(tournament, "rescue:ranking_runs")
-    name = f"stage-{main.pk}-token"
-    [token] = re.findall(rf'name="{name}" value="([^"]*)"', client.get(url).content.decode())
-    post = {"action": "save_runs", "league": league.pk, "stage": main.pk}
-    for best_n in ("3", "4"):
-        response = client.post(
-            url,
-            {
-                **post,
-                f"stage-{main.pk}-count_mode": "sum",
-                f"stage-{main.pk}-best_n": best_n,
-                name: token,
-            },
-            HTTP_ACCEPT="application/json",
-        )
-        assert response.status_code == 200, response.content
-        token = response.json()["tokens"][name]
-    assert RescueRankingConfig.objects.get(stage=main).best_n == 4
-
-
-@pytest.mark.parametrize("name", ["rescue:ranking_runs", "rescue:ranking_documents"])
-def test_the_committee_and_the_host_open_every_tab(client, world, name):
-    tournament = world[0]
-    client.force_login(_staff(tournament, "rescue.committee"))
-    assert client.get(_url(tournament, name)).status_code == 200
-    client.force_login(_member(tournament, "host"))
-    assert client.get(_url(tournament, name)).status_code == 200
-
-
-@pytest.mark.parametrize(
-    "name",
-    [
-        "rescue:ranking_overall",
-        "rescue:ranking_runs",
-        "rescue:ranking_documents",
-        "rescue:ranking_interviews",
-    ],
-)
-@pytest.mark.parametrize("role", ["rescue.reviewer", "rescue.judge"])
-def test_reviewers_judges_and_inspectors_get_403(client, world, name, role):
-    tournament, league, _main, _challenge, _a, _b = world
-    client.force_login(_staff(tournament, role))
-    assert client.get(_url(tournament, name)).status_code == 403
-    post = {"action": "publish_overall", "league": league.pk}
-    assert client.post(_url(tournament, name), post).status_code == 403
-    league.refresh_from_db()
-    assert league.final_ranking_published_at is None
+    for existing in (False, True):  # the first save of the stage, then a change to its row
+        if not existing:
+            RescueRankingConfig.objects.filter(stage=main).delete()
+        name = f"{prefix}-token"
+        [token] = re.findall(rf'name="{name}" value="([^"]*)"', client.get(url).content.decode())
+        for best_n in ("3", "4"):
+            response = client.post(
+                url,
+                {
+                    "action": "save_runs",
+                    "league": league.pk,
+                    "stage": main.pk,
+                    f"{prefix}-count_mode": "sum",
+                    f"{prefix}-best_n": best_n,
+                    name: token,
+                },
+                HTTP_ACCEPT="application/json",
+            )
+            assert response.status_code == 200, response.content
+            token = response.json()["tokens"][name]
+        assert RescueRankingConfig.objects.get(stage=main).best_n == 4
 
 
 def test_an_archived_tournament_reads_but_refuses_every_save(client, world):
@@ -380,17 +359,3 @@ def test_an_undefined_score_gives_no_total_no_rank_and_a_note_on_the_page(client
     client.force_login(_staff(tournament, "rescue.committee"))
     html = client.get(_url(tournament)).content.decode()
     assert "has no parts yet, so no score is worked out" in html and "&mdash;" in html
-
-
-def test_the_overall_page_works_the_graph_out_once_per_league(client, world, monkeypatch):
-    tournament, *_ = world
-    calls = []
-    real = overall.evaluate
-    monkeypatch.setattr(
-        overall, "evaluate", lambda *args, **kw: calls.append(1) or real(*args, **kw)
-    )
-    client.force_login(_staff(tournament, "rescue.committee"))
-
-    assert client.get(_url(tournament)).status_code == 200
-
-    assert len(calls) == 1

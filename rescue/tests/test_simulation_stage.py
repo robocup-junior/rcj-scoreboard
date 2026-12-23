@@ -20,8 +20,16 @@ from rescue.models import RescueMap, RescueRun
 from rescue.run_writes import run_version
 from rescue.tests.factories import RescueFieldFactory
 from rescue.tests.views_helpers import _run_stage, _staff
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
+
+
+def build_tournament():
+    return TournamentFactory(is_public=False)
+
+
+world = module_world(build_tournament)  # an empty tournament, built once for the module
 
 
 def _sim_stage(tournament=None, **overrides):
@@ -118,8 +126,8 @@ def test_maps_pdf_view_404s_for_simulation_stage(client):
 # ---------------------------------------------------------------------------
 
 
-def test_stage_hub_simulation_has_schedule_runs_ranking_but_no_maps_card(client):
-    tournament = TournamentFactory(is_public=False)
+def test_stage_hub_simulation_has_schedule_runs_ranking_but_no_maps_card(client, world):
+    tournament = world
     stage = _sim_stage(tournament)
     client.force_login(_staff(tournament, "rescue.committee"))
 
@@ -140,8 +148,8 @@ def test_stage_hub_simulation_has_schedule_runs_ranking_but_no_maps_card(client)
 # ---------------------------------------------------------------------------
 
 
-def test_run_edit_updates_simulation_run_without_map(client):
-    tournament = TournamentFactory(is_public=False)
+def test_run_edit_updates_simulation_run_without_map(client, world):
+    tournament = world
     stage = _sim_stage(tournament)
     field = RescueFieldFactory(tournament=tournament)
     team = TeamFactory(league=stage.league)
@@ -185,9 +193,9 @@ def _edit_url(tournament, stage, run):
     )
 
 
-def test_run_edit_score_on_unplayed_run_marks_it_scored(client):
+def test_run_edit_score_on_unplayed_run_marks_it_scored(client, world):
     """A typed result must not leave the run PENDING, where rankings ignore it."""
-    tournament = TournamentFactory(is_public=False)
+    tournament = world
     stage = _sim_stage(tournament)
     field = RescueFieldFactory(tournament=tournament)
     run = RescueRun.objects.create(stage=stage, field=field, team=TeamFactory(league=stage.league))
@@ -210,8 +218,8 @@ def test_run_edit_score_on_unplayed_run_marks_it_scored(client):
     assert run.status == RescueRun.Status.SCORED
 
 
-def test_run_edit_refuses_explicit_unplayed_status_with_a_result(client):
-    tournament = TournamentFactory(is_public=False)
+def test_run_edit_refuses_explicit_unplayed_status_with_a_result(client, world):
+    tournament = world
     stage = _sim_stage(tournament)
     field = RescueFieldFactory(tournament=tournament)
     run = RescueRun.objects.create(
@@ -246,8 +254,8 @@ def test_run_edit_refuses_explicit_unplayed_status_with_a_result(client):
 # ---------------------------------------------------------------------------
 
 
-def test_ranking_view_computes_standings_for_simulation_stage(client):
-    tournament = TournamentFactory(is_public=False)
+def test_ranking_view_computes_standings_for_simulation_stage(client, world):
+    tournament = world
     stage = _sim_stage(tournament)
     field = RescueFieldFactory(tournament=tournament)
     team = TeamFactory(league=stage.league, name="Alpha")

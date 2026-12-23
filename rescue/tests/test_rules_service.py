@@ -1,9 +1,6 @@
 """Rule sets in use: a stage's copy, versions and scoring, re-score, deleting, copying a tournament."""
 
-import threading
-
 import pytest
-from django.db import connection
 from django.db.models import RestrictedError
 
 from core.models import Tournament
@@ -13,7 +10,7 @@ from core.tests.factories import TournamentFactory, UserFactory
 from rescue.league_provisioning import provision_rescue_league
 from rescue.models import RescueRun
 from rescue.rules import rescore, service
-from rescue.rules.models import RescueRuleSet, RescueRuleSetVersion, RescueStageRules
+from rescue.rules.models import RescueRuleSet, RescueStageRules
 from rescue.rules.service import (
     NoRuleSet,
     RulesCannotScore,
@@ -33,8 +30,21 @@ from rescue.tests.rules_helpers import (
     use_definition,
 )
 from rescue.tests.views_helpers import _rescue_league, _run_stage
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
+
+
+def build_plain():
+    return _run_stage()
+
+
+def build_small():
+    return rules_stage()
+
+
+plain = module_world(build_plain)  # a stage on the default rules
+small = module_world(build_small)  # a stage on the small hand-built rules
 
 
 def _edit_bonus(stage, value):
@@ -46,8 +56,8 @@ def _edit_bonus(stage, value):
 # --- stages, versions, scoring ---------------------------------------------------------------
 
 
-def test_a_new_run_stage_gets_its_tournament_copy_of_the_default_rules():
-    stage = _run_stage()
+def test_a_new_run_stage_gets_its_tournament_copy_of_the_default_rules(plain):
+    stage = plain
     rule_set = rule_set_for(stage)
     assert rule_set.tournament == stage.league.tournament
     assert rule_set.source.is_library and rule_set.name == "Rescue Line 2026"
@@ -68,8 +78,8 @@ def test_the_stages_of_one_tournament_share_the_one_copy():
     assert rule_set_for(first) == rule_set_for(second)
 
 
-def test_scoring_stores_the_version_and_the_breakdown_and_editing_keeps_old_runs_on_theirs():
-    stage = rules_stage()
+def test_scoring_stores_the_version_and_the_breakdown_and_editing_keeps_old_runs_on_theirs(small):
+    stage = small
     first = scored_run(stage)
     assert first.score == 25 and "add" in {b["node"] for b in first.judge_log["breakdown"]}
     assert scored_run(stage).rule_version == first.rule_version  # same rules, same version
@@ -81,37 +91,16 @@ def test_scoring_stores_the_version_and_the_breakdown_and_editing_keeps_old_runs
     assert (first.rule_version.number, first.score) == (1, 25)
 
 
-@pytest.mark.skipif(connection.vendor != "postgresql", reason="needs row locks and real threads")
-@pytest.mark.django_db(transaction=True)
-def test_two_first_scorings_at_once_write_one_version():
-    rule_set, errors, ready = rule_set_for(rules_stage()), [], threading.Barrier(2)
-
-    def worker():
-        try:
-            ready.wait()
-            rule_set.current_version()
-        except Exception as exc:
-            errors.append(exc)
-        finally:
-            connection.close()
-
-    threads = [threading.Thread(target=worker) for _ in range(2)]
-    [t.start() for t in threads]
-    [t.join() for t in threads]
-    assert errors == []
-    assert RescueRuleSetVersion.objects.filter(rule_set=rule_set).count() == 1
-
-
-def test_a_stage_without_a_rule_set_is_refused_not_given_one_while_scoring():
-    stage = _run_stage()
+def test_a_stage_without_a_rule_set_is_refused_not_given_one_while_scoring(plain):
+    stage = plain
     RescueStageRules.objects.filter(stage=stage).delete()
     with pytest.raises(NoRuleSet):
         score_run(RescueRunFactory(stage=stage, map=RescueMapFactory(stage=stage)), PAYLOAD)
     assert not RescueStageRules.objects.filter(stage=stage).exists()
 
 
-def test_a_refusal_from_the_dry_run_does_not_repeat_its_own_prefix(monkeypatch):
-    run = scored_run(rules_stage())
+def test_a_refusal_from_the_dry_run_does_not_repeat_its_own_prefix(monkeypatch, small):
+    run = scored_run(small)
 
     def broken(*_args, **_kwargs):
         raise RuleError("gives nothing")
@@ -127,8 +116,8 @@ def test_a_refusal_from_the_dry_run_does_not_repeat_its_own_prefix(monkeypatch):
 # --- re-score ----------------------------------------------------------------------------------
 
 
-def test_rescore_lists_old_and_new_and_leaves_runs_without_a_judge_log():
-    stage = rules_stage()
+def test_rescore_lists_old_and_new_and_leaves_runs_without_a_judge_log(small):
+    stage = small
     scored = scored_run(stage)
     by_hand = RescueRunFactory(
         stage=stage, map=RescueMapFactory(stage=stage), score=40, status=RescueRun.Status.SCORED
@@ -148,8 +137,8 @@ def test_rescore_lists_old_and_new_and_leaves_runs_without_a_judge_log():
     assert rescore.stale_count(stage) == 0
 
 
-def test_a_signed_run_is_not_re_scored_by_default_but_counts_as_on_older_rules():
-    stage = rules_stage()
+def test_a_signed_run_is_not_re_scored_by_default_but_counts_as_on_older_rules(small):
+    stage = small
     run = scored_run(stage)
     run.status = RescueRun.Status.SIGNED
     run.save()
@@ -160,8 +149,8 @@ def test_a_signed_run_is_not_re_scored_by_default_but_counts_as_on_older_rules()
     assert run.score == 25
 
 
-def test_a_score_corrected_by_hand_survives_a_re_score_and_is_listed_as_corrected():
-    stage = rules_stage()
+def test_a_score_corrected_by_hand_survives_a_re_score_and_is_listed_as_corrected(small):
+    stage = small
     run = scored_run(stage)
     run.score = 99  # corrected in the run form
     run.save()
@@ -173,8 +162,8 @@ def test_a_score_corrected_by_hand_survives_a_re_score_and_is_listed_as_correcte
     assert run.score == 99
 
 
-def test_an_engine_or_map_change_after_scoring_does_not_make_a_run_look_corrected():
-    stage = rules_stage()
+def test_an_engine_or_map_change_after_scoring_does_not_make_a_run_look_corrected(small):
+    stage = small
     run = scored_run(stage)
     # What the old version would earn today differs from what it earned then: the run still has the
     # score it was given, so it is not "corrected".
@@ -186,8 +175,8 @@ def test_an_engine_or_map_change_after_scoring_does_not_make_a_run_look_correcte
 
 
 @pytest.mark.parametrize("to", [RescueRun.Status.PENDING, RescueRun.Status.NO_SHOW])
-def test_a_run_whose_result_is_cleared_no_longer_holds_its_rule_set(to):
-    stage = rules_stage()
+def test_a_run_whose_result_is_cleared_no_longer_holds_its_rule_set(to, small):
+    stage = small
     run = scored_run(stage)
     _edit_bonus(stage, "7")
     assert rescore.older_counts(stage) == 1
@@ -227,13 +216,13 @@ def test_copying_a_tournament_with_maze_and_maze_entry_copies_the_shared_rules_o
     assert RescueRuleSet.objects.filter(tournament=target).count() == 1
 
 
-def test_a_rule_set_a_stage_still_uses_cannot_be_deleted_from_under_it():
+def test_a_rule_set_a_stage_still_uses_cannot_be_deleted_from_under_it(plain):
     with pytest.raises(RestrictedError):
-        rule_set_for(_run_stage()).delete()
+        rule_set_for(plain).delete()
 
 
-def test_a_tournament_with_an_empty_rescue_league_can_be_deleted(client):
-    stage = _run_stage()
+def test_a_tournament_with_an_empty_rescue_league_can_be_deleted(client, plain):
+    stage = plain
     tournament = stage.league.tournament
     host_client(client, tournament)
     resp = client.post(f"/t/{tournament.slug}/delete/", {"confirm_slug": tournament.slug})

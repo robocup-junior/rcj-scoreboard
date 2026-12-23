@@ -75,22 +75,26 @@ def browser_maze():
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("kind", ["maze", "line"])
-def test_a_fresh_site_offers_the_bundled_types_and_no_rules(kind):
-    page = public_builder_context(kind)
-    env = page["builder_environment"]
-    assert {t["id"] for t in env["types"]} == set(seed_types(kind))
-    assert {t["id"] for t in page["map_document"]["types"]} >= set(seed_types(kind))
-    assert (env["ruleSet"], env["ruleInputs"], env["inputs"], env["public"]) == (
-        False,
-        None,
-        {},
-        True,
-    )
-    assert env["draftKey"] == f"public-{kind}"
-    cards = page["cards"]
-    assert (cards["public"], cards["taps"], cards["maximum"]) == (True, None, None)
-    assert RULES_TODO not in {p.code for p in cards["problems"]}
+def test_a_fresh_site_offers_the_bundled_types_and_tiles_and_no_rules():
+    assert not RescueTileDesign.objects.exists()
+    for kind in ("maze", "line"):
+        page = public_builder_context(kind)
+        env = page["builder_environment"]
+        assert {t["id"] for t in env["types"]} == set(seed_types(kind))
+        assert {t["id"] for t in page["map_document"]["types"]} >= set(seed_types(kind))
+        assert (env["ruleSet"], env["ruleInputs"], env["inputs"], env["public"]) == (
+            False,
+            None,
+            {},
+            True,
+        )
+        assert env["draftKey"] == f"public-{kind}"
+        cards = page["cards"]
+        assert (cards["public"], cards["taps"], cards["maximum"]) == (True, None, None)
+        assert RULES_TODO not in {p.code for p in cards["problems"]}
+    palette = env["palette"]  # the line page: the bundled tiles when the site library is empty
+    assert "bundled-rcj-line-001" in palette and len(palette) >= 80
+    assert not RescueTileDesign.objects.exists()  # read from the bundled file, nothing written
 
 
 @pytest.mark.django_db
@@ -243,11 +247,3 @@ def test_a_line_made_in_the_public_builder_imports_with_its_tile_designs_under_t
     stored = map_format.read(RescueMap.objects.get(pk=target.pk).definition)
     assert set(stored["tile_set"]["designs"]) == set(doc["tile_set"]["designs"])
     assert [t["design"] for t in stored["tiles"]] == ["h", "h"]
-
-
-@pytest.mark.django_db
-def test_the_public_line_palette_offers_the_bundled_tiles_when_the_site_library_is_empty():
-    assert not RescueTileDesign.objects.exists()
-    palette = public_builder_context("line")["builder_environment"]["palette"]
-    assert "bundled-rcj-line-001" in palette and len(palette) >= 80
-    assert not RescueTileDesign.objects.exists()  # read from the bundled file, nothing written

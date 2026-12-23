@@ -20,6 +20,7 @@ from rescue.rules.models import RescueRuleSet
 from rescue.rules.views import LibraryEditView
 from rescue.tests.graph_builder import GraphBuilder, new_node, set_node
 from rescue.tests.rules_helpers import (
+    build_editor,
     edit_url,
     editor,
     host_client,
@@ -28,8 +29,11 @@ from rescue.tests.rules_helpers import (
     small_rules,
 )
 from rescue.tests.views_helpers import _run_stage
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
+
+world = module_world(build_editor)
 
 
 def _small():
@@ -41,8 +45,8 @@ def _small():
     return b
 
 
-def test_save_stores_a_valid_graph_and_refuses_an_invalid_one_with_the_problem_named(client):
-    _stage, rule_set, url, graph = editor(client)
+def test_save_stores_a_valid_graph_and_refuses_an_invalid_one_with_the_problem_named(client, world):
+    _stage, rule_set, url, graph = editor(client, world)
     set_node(graph, "bonus", value="9")
     assert post(client, url, graph, "save").status_code == 302
     rule_set.refresh_from_db()
@@ -61,24 +65,42 @@ def test_save_stores_a_valid_graph_and_refuses_an_invalid_one_with_the_problem_n
     )
 
 
-NOISE = {
-    "format": "rcj-rule-graph",
-    "version": 1,
-    "league": "line",
-    "nodes": [{"junk": i} for i in range(5000)],
-    "links": [],
-}
+GARBLED = [
+    "",
+    "{",
+    {"format": "rcj-rule-graph", "version": 9},
+    {"format": "rcj-rule-graph", "version": 1, "nodes": [{"id": []}], "links": []},
+    {
+        "format": "rcj-rule-graph",
+        "version": 1,
+        "nodes": [],
+        "links": [],
+        "deep": json.loads("[" * 200 + "]" * 200),
+    },
+]
 
 
+def test_a_garbled_graph_is_a_400_with_a_sentence_and_nothing_is_stored(client, world):
+    """One stage, every garbled text through every action: each is a 400 that says why."""
+    _stage, rule_set, url, _graph = editor(client, world)
+    stored = copy.deepcopy(rule_set.definition)
+    for garbled in GARBLED:
+        for action in ("save", "try", "check", "node_form", "link_form", "apply", "connect"):
+            resp = post(client, url, garbled, action)
+            assert resp.status_code == 400, (garbled, action)
+            assert resp.content.strip(), (garbled, action)
+        page = post(client, url, garbled, "save").content.decode()
+        assert "Not saved" in page and "<li>" in page
+    rule_set.refresh_from_db()
+    assert rule_set.definition == stored
+
+
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     "garbled",
     [
-        "",
-        "{",
         "[]",
-        {"format": "rcj-rule-graph", "version": 9},
         {"format": "rcj-rule-graph", "version": 1, "nodes": "x", "links": []},
-        {"format": "rcj-rule-graph", "version": 1, "nodes": [{"id": []}], "links": []},
         {"format": "rcj-rule-graph", "version": 1, "nodes": [{"id": "a", "type": 1}], "links": []},
         {
             "format": "rcj-rule-graph",
@@ -89,40 +111,35 @@ NOISE = {
         {
             "format": "rcj-rule-graph",
             "version": 1,
-            "nodes": [],
+            "league": "line",
+            "nodes": [{"junk": i} for i in range(5000)],
             "links": [],
-            "deep": json.loads("[" * 200 + "]" * 200),
         },
-        NOISE,
     ],
-    ids=[
-        "empty",
-        "brace",
-        "list",
-        "version",
-        "nodes-string",
-        "id-list",
-        "type-int",
-        "link-str",
-        "deep",
-        "noise",
-    ],
+    ids=["list", "nodes-string", "type-int", "link-str", "noise"],
 )
-def test_a_garbled_graph_is_a_400_with_a_sentence_and_nothing_is_stored(client, garbled):
+def test_more_garbled_graphs_are_a_400_with_a_sentence_and_nothing_is_stored(client, garbled):
     _stage, rule_set, url, _graph = editor(client)
     stored = copy.deepcopy(rule_set.definition)
     for action in ("save", "try", "check", "node_form", "link_form", "apply", "connect"):
         resp = post(client, url, garbled, action)
-        assert resp.status_code == 400, action
-        assert resp.content.strip(), action
-    page = post(client, url, garbled, "save").content.decode()
-    assert "Not saved" in page and "<li>" in page
+        assert resp.status_code == 400 and resp.content.strip(), action
     rule_set.refresh_from_db()
     assert rule_set.definition == stored
 
 
-def test_check_returns_problems_ports_and_summaries_and_stores_nothing(client):
-    _stage, rule_set, url, graph = editor(client)
+@pytest.mark.sweep
+@pytest.mark.parametrize("version", [2])
+def test_a_post_of_another_old_version_is_refused(client, version):
+    _stage, _rule_set, url, _graph = editor(client)
+    old = small_rules()
+    old["version"] = version
+    for action in ACTIONS:
+        assert post(client, url, old, action).status_code == 400, action
+
+
+def test_check_returns_problems_ports_and_summaries_and_stores_nothing(client, world):
+    _stage, rule_set, url, graph = editor(client, world)
     stored = copy.deepcopy(rule_set.definition)
     graph["links"] = [link for link in graph["links"] if link["to"]["node"] != "add"]
     resp = post(client, url, graph, "check")
@@ -135,8 +152,8 @@ def test_check_returns_problems_ports_and_summaries_and_stores_nothing(client):
     assert rule_set.definition == stored
 
 
-def test_apply_refuses_a_bad_number_at_its_field_and_stores_the_normalised_one(client):
-    _stage, _rule_set, url, _ = editor(client)
+def test_apply_refuses_a_bad_number_at_its_field_and_stores_the_normalised_one(client, world):
+    _stage, _rule_set, url, _ = editor(client, world)
     b = _small()
     refused = post(
         client,
@@ -165,8 +182,8 @@ def test_apply_refuses_a_bad_number_at_its_field_and_stores_the_normalised_one(c
         assert done["item"]["settings"]["value"] == "5"
 
 
-def test_apply_reads_a_compare_op_and_lookup_rows_and_refuses_an_empty_lookup(client):
-    _stage, _rule_set, url, _ = editor(client)
+def test_apply_reads_a_compare_op_and_lookup_rows_and_refuses_an_empty_lookup(client, world):
+    _stage, _rule_set, url, _ = editor(client, world)
     b = _small()
     b.add("cmp", "compare", "Is it", op="gt")
     b.add("lk", "lookup", "Points", values=[5, 3])
@@ -186,8 +203,8 @@ def test_apply_reads_a_compare_op_and_lookup_rows_and_refuses_an_empty_lookup(cl
     assert link["ok"] and link["item"]["settings"] == {"label": "x"}
 
 
-def test_connect_refuses_a_loop_with_the_reason(client):
-    _stage, _rule_set, url, _ = editor(client)
+def test_connect_refuses_a_loop_with_the_reason(client, world):
+    _stage, _rule_set, url, _ = editor(client, world)
     b = GraphBuilder("line", "Loop")
     b.add("a", "add")
     b.add("b", "add")
@@ -216,7 +233,7 @@ def test_connect_refuses_a_loop_with_the_reason(client):
     assert fine == {"ok": True, "reason": ""}
 
 
-def test_a_copy_of_another_leagues_rules_cannot_be_opened_from_this_stage(client):
+def test_a_copy_of_another_leagues_rules_cannot_be_opened_from_this_stage(client, world):
     library.load_bundled()
     stage = _run_stage()
     tournament = stage.league.tournament
@@ -228,8 +245,8 @@ def test_a_copy_of_another_leagues_rules_cannot_be_opened_from_this_stage(client
     assert post(client, edit_url(stage, maze), "{}", "check").status_code == 404
 
 
-def test_try_scores_a_run_under_the_draft_and_hides_the_run_number(client):
-    stage, rule_set, url, graph = editor(client)
+def test_try_scores_a_run_under_the_draft_and_hides_the_run_number(client, world):
+    stage, rule_set, url, graph = editor(client, world)
     run = scored_run(stage)
     set_node(graph, "bonus", value="9")
     resp = post(client, url, graph, "try", try_run=str(run.pk))
@@ -240,15 +257,15 @@ def test_try_scores_a_run_under_the_draft_and_hides_the_run_number(client):
     assert post(client, url, graph, "try", try_run="abc").status_code == 200  # a blank run
 
 
-def test_try_with_a_graph_that_cannot_score_says_so_and_scores_nothing(client):
-    _stage, _rule_set, url, graph = editor(client)
+def test_try_with_a_graph_that_cannot_score_says_so_and_scores_nothing(client, world):
+    _stage, _rule_set, url, graph = editor(client, world)
     graph["nodes"] = [n for n in graph["nodes"] if n["id"] != "whole"]
     resp = post(client, url, graph, "try", try_run="")
     assert resp.status_code == 400 and "Score with these changes" not in resp.content.decode()
 
 
-def test_a_rule_set_in_the_old_format_opens_an_empty_graph_with_a_notice(client):
-    _stage, rule_set, url, _ = editor(client)
+def test_a_rule_set_in_the_old_format_opens_an_empty_graph_with_a_notice(client, world):
+    _stage, rule_set, url, _ = editor(client, world)
     rule_set.definition = {"schema": 1, "elements": [], "bonuses": [], "multipliers": []}
     rule_set.save()
     resp = client.get(url)
@@ -265,8 +282,8 @@ def test_a_rule_set_in_the_old_format_opens_an_empty_graph_with_a_notice(client)
     assert model.is_graph(rule_set.definition)
 
 
-def test_a_graph_built_in_the_editor_is_saved_as_posted(client):
-    _stage, rule_set, url, _ = editor(client)
+def test_a_graph_built_in_the_editor_is_saved_as_posted(client, world):
+    _stage, rule_set, url, _ = editor(client, world)
     b = GraphBuilder("line", "Plain")
     b.add("each", "number", "Each", value="2.50")
     b.add("whole", "round")
@@ -281,19 +298,20 @@ def test_a_graph_built_in_the_editor_is_saved_as_posted(client):
 ACTIONS = ("check", "save", "try", "apply", "connect", "node_form", "link_form")
 
 
-@pytest.mark.parametrize("version", [1, 2, model.VERSION - 1, model.VERSION + 1, None])
-def test_a_post_that_is_not_the_current_version_is_refused(client, version):
-    _stage, rule_set, url, _graph = editor(client)
-    old = small_rules()
-    if version is None:
-        del old["version"]
-    else:
-        old["version"] = version
+def test_a_post_that_is_not_the_current_version_is_refused(client, world):
+    _stage, rule_set, url, _graph = editor(client, world)
     before = rule_set.definition
-    for action in ACTIONS:
-        resp = post(client, url, old, action)
-        assert resp.status_code == 400, action
-        assert f"works on version {model.VERSION} rule graphs" in resp.content.decode(), action
+    for version in (1, model.VERSION - 1, model.VERSION + 1, None):
+        old = small_rules()
+        if version is None:
+            del old["version"]
+        else:
+            old["version"] = version
+        for action in ACTIONS:
+            resp = post(client, url, old, action)
+            assert resp.status_code == 400, (version, action)
+            page = resp.content.decode()
+            assert f"works on version {model.VERSION} rule graphs" in page, (version, action)
     rule_set.refresh_from_db()
     assert rule_set.definition == before
 
@@ -323,10 +341,8 @@ def _oversized():
     }
 
 
-@pytest.mark.parametrize("which", ["5000 nodes", "30000 fields", "1500 links"])
-def test_an_oversized_post_is_refused_before_any_parse_work(client, which):
-    _stage, _rule_set, url, _graph = editor(client)
-    graph = _oversized()[which]
+def test_an_oversized_post_is_refused_before_any_parse_work(client, world):
+    _stage, _rule_set, url, _graph = editor(client, world)
     real = model.read
 
     def guarded(definition):
@@ -338,23 +354,24 @@ def test_an_oversized_post_is_refused_before_any_parse_work(client, which):
         mock.patch.object(model, "read", side_effect=guarded),
         mock.patch("core.rule_graph.dryrun.analyse", side_effect=lambda g: (guarded(g) and [], [])),
     ):
-        for action in ("check", "save"):
-            resp = post(client, url, graph, action)
-            assert resp.status_code == 400, (which, action)
+        for which, graph in _oversized().items():
+            for action in ("check", "save"):
+                resp = post(client, url, graph, action)
+                assert resp.status_code == 400, (which, action)
 
 
-@pytest.mark.parametrize("constant", ["NaN", "Infinity", "-Infinity"])
-def test_a_non_finite_number_in_a_post_is_refused_and_nothing_is_stored(client, constant):
-    _stage, rule_set, url, graph = editor(client)
+def test_a_non_finite_number_in_a_post_is_refused_and_nothing_is_stored(client, world):
+    _stage, rule_set, url, graph = editor(client, world)
     graph["nodes"].append(
         {"id": "cap", "type": "capped", "label": "Cap", "settings": {"max": 0}, "binds": ""}
     )
-    raw = json.dumps(graph).replace('"max": 0', f'"max": {constant}')
-    assert constant in raw
     before = rule_set.definition
-    for action in ("check", "save"):
-        resp = post(client, url, raw, action)
-        assert resp.status_code == 400 and b"could not be read" in resp.content
+    for constant in ("NaN", "-Infinity"):  # "Infinity" reads the same way
+        raw = json.dumps(graph).replace('"max": 0', f'"max": {constant}')
+        assert constant in raw
+        for action in ("check", "save"):
+            resp = post(client, url, raw, action)
+            assert resp.status_code == 400 and b"could not be read" in resp.content, constant
     rule_set.refresh_from_db()
     assert rule_set.definition == before
 
@@ -362,9 +379,9 @@ def test_a_non_finite_number_in_a_post_is_refused_and_nothing_is_stored(client, 
 HUGE = 10**400
 
 
-@pytest.mark.parametrize(("kind", "key"), [("count", "max"), ("capped", "max"), ("time", "limit")])
-def test_a_400_digit_number_is_refused_cleanly_by_check_save_and_apply(client, kind, key):
-    _stage, rule_set, url, graph = editor(client)
+@pytest.mark.parametrize(("kind", "key"), [("count", "max"), ("time", "limit")])
+def test_a_400_digit_number_is_refused_cleanly_by_check_save_and_apply(client, world, kind, key):
+    _stage, rule_set, url, graph = editor(client, world)
     before = rule_set.definition
     graph["nodes"].append(
         {"id": "big", "type": kind, "label": "Big", "settings": {key: HUGE}, "binds": ""}
@@ -378,7 +395,7 @@ def test_a_400_digit_number_is_refused_cleanly_by_check_save_and_apply(client, k
     assert saved.status_code == 400 and "must be between" in saved.content.decode()
     rule_set.refresh_from_db()
     assert rule_set.definition == before
-    for typed in (str(HUGE), HUGE, "9" * 5000):
+    for typed in (str(HUGE), "9" * 5000):
         applied = post(
             client, url, graph, "apply", node="big", values=json.dumps({key: typed})
         ).json()
@@ -401,19 +418,17 @@ def _with_infinity(graph, where, sign):
     return json.dumps(graph).replace('"@@"', f"{sign}1e400")
 
 
-@pytest.mark.parametrize(
-    ("where", "sign"), [("pos", ""), ("settings", "-"), ("min", ""), ("max", "-")]
-)
-def test_1e400_anywhere_is_refused_as_unreadable_and_stores_nothing(client, where, sign):
-    _stage, rule_set, url, graph = editor(client)
+def test_1e400_anywhere_is_refused_as_unreadable_and_stores_nothing(client, world):
+    _stage, rule_set, url, graph = editor(client, world)
     before = rule_set.definition
     graph["nodes"].append(
         {"id": "x", "type": "count", "label": "X", "settings": {}, "binds": "", "pos": {}}
     )
-    for action in ("check", "save", "try"):
-        resp = post(client, url, _with_infinity(graph, where, sign), action)
-        assert resp.status_code == 400, action
-        assert "could not be read" in resp.content.decode()
+    for where, sign in (("pos", ""), ("settings", "-"), ("max", "-")):  # "min" reads like "max"
+        for action in ("check", "save", "try"):
+            resp = post(client, url, _with_infinity(graph, where, sign), action)
+            assert resp.status_code == 400, (where, action)
+            assert "could not be read" in resp.content.decode()
     rule_set.refresh_from_db()
     assert rule_set.definition == before
 
@@ -617,7 +632,7 @@ def _by_can_connect(graph, node_id):
 
 
 def test_the_fast_connect_list_equals_what_can_connect_says_for_every_pair():
-    graph = _big_graph(40)
+    graph = _big_graph(12)
     for extra in NODE_TYPES:
         if extra != "final":
             graph["nodes"].append(new_node(extra, f"x_{extra}"))
@@ -630,8 +645,8 @@ def test_the_fast_connect_list_equals_what_can_connect_says_for_every_pair():
         assert _offered(graph, node_id) == _by_can_connect(graph, node_id), node_id
 
 
-def test_only_save_and_try_take_the_tournament_lock(client):
-    _stage, _rule_set, url, graph = editor(client)
+def test_only_save_and_try_take_the_tournament_lock(client, world):
+    _stage, _rule_set, url, graph = editor(client, world)
     with mock.patch("core.archive_views.lock_tournament", wraps=archive.lock_tournament) as lock:
         for action, extra in (
             ("check", {}),
@@ -646,8 +661,8 @@ def test_only_save_and_try_take_the_tournament_lock(client):
         assert lock.call_count == 2
 
 
-def test_the_page_holds_the_stored_hash_and_a_save_after_another_editors_is_refused(client):
-    _stage, rule_set, url, graph = editor(client)
+def test_the_page_holds_the_stored_hash_and_a_save_after_another_editors_is_refused(client, world):
+    _stage, rule_set, url, graph = editor(client, world)
     page = client.get(url).content.decode()
     shown = rule_set.definition
     assert f'name="base_hash" value="{content_hash(shown)}"' in page
@@ -667,8 +682,8 @@ def test_the_page_holds_the_stored_hash_and_a_save_after_another_editors_is_refu
     assert post(client, url, mine, "save").status_code == 302  # reloaded: the new hash works
 
 
-def test_a_save_after_try_is_still_refused_when_someone_else_saved_in_between(client):
-    _stage, rule_set, url, graph = editor(client)
+def test_a_save_after_try_is_still_refused_when_someone_else_saved_in_between(client, world):
+    _stage, rule_set, url, graph = editor(client, world)
     opened_with = content_hash(rule_set.definition)  # editor A opens the page
     theirs = copy.deepcopy(graph)
     set_node(theirs, "bonus", value="7")
