@@ -2,49 +2,38 @@
 
 import pytest
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 
 from core.models import League, Stage
-from core.tests.factories import LeagueFactory, StageFactory
+from core.tests.factories import LeagueFactory, StageFactory, TournamentFactory
 
 pytestmark = pytest.mark.django_db
 
 
-def test_league_abbrev_is_uppercased_on_save():
-    league = LeagueFactory(abbrev="ir")
+def test_league_abbrev_is_normalised_and_leagues_are_unique_per_tournament(tournament):
+    elsewhere = TournamentFactory()
+    league = LeagueFactory(tournament=tournament, abbrev="ir", name="Infrared", order=1)
     league.refresh_from_db()
     assert league.abbrev == "IR"
+    for abbrev in ("I-R", "ir"):  # full_clean runs before save() uppercases
+        with pytest.raises(ValidationError):
+            LeagueFactory.build(abbrev=abbrev).full_clean()
 
-
-@pytest.mark.parametrize("abbrev", ["I-R", "ir"])  # full_clean runs before save() uppercases
-def test_league_abbrev_validator_rejects(abbrev):
-    with pytest.raises(ValidationError):
-        LeagueFactory.build(abbrev=abbrev).full_clean()
-
-
-@pytest.mark.parametrize(("field", "value"), [("abbrev", "IR"), ("name", "Infrared"), ("order", 1)])
-def test_league_fields_are_unique_per_tournament(field, value):
-    league = LeagueFactory(**{field: value})
-    LeagueFactory(**{field: value})  # another tournament is fine
-    with pytest.raises(IntegrityError):
-        LeagueFactory(tournament=league.tournament, **{field: value})
-
-
-def test_league_abbrev_uniqueness_is_case_insensitive_in_the_db():
-    league = LeagueFactory(abbrev="IR")
-    sibling = LeagueFactory(tournament=league.tournament, abbrev="OTHER")
-    with pytest.raises(IntegrityError):
+    # Another tournament is fine; the same abbrev, name or order in one tournament is not.
+    for field, value in (("abbrev", "IR"), ("name", "Infrared"), ("order", 1)):
+        LeagueFactory(tournament=elsewhere, **{field: value})
+        with pytest.raises(IntegrityError), transaction.atomic():
+            LeagueFactory(tournament=tournament, **{field: value})
+    # The abbrev is unique whatever its case, in the database too.
+    sibling = LeagueFactory(tournament=tournament, abbrev="OTHER")
+    with pytest.raises(IntegrityError), transaction.atomic():
         League.objects.filter(pk=sibling.pk).update(abbrev="ir")
 
 
-def test_stage_order_is_unique_per_league():
+def test_stage_order_is_unique_per_league_and_its_status_is_checked():
     stage = StageFactory(order=1)
     StageFactory(order=1)  # another league is fine
-    with pytest.raises(IntegrityError):
+    with pytest.raises(IntegrityError), transaction.atomic():
         StageFactory(league=stage.league, order=1)
-
-
-def test_stage_status_check_constraint():
-    stage = StageFactory()
-    with pytest.raises(IntegrityError):
+    with pytest.raises(IntegrityError), transaction.atomic():
         Stage.objects.filter(pk=stage.pk).update(status="garbage")
