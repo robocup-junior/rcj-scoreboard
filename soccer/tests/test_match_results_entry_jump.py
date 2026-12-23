@@ -11,7 +11,7 @@ from soccer.tests.match_results_entry_helpers import match as match
 from tests.facets import cases, facet
 from tests.helpers import get_home
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 # Top-bar "Jump to…" box: a GET to the same resolver the grid's jump field POSTs to.

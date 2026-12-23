@@ -61,6 +61,7 @@ def test_create_map_redirects_straight_into_editor(client, world):
     assert resp["Location"] == _map_editor_url(tournament, stage.league, stage, map_)
 
 
+@pytest.mark.sweep
 def test_map_delete_removes_row(client, world):
     tournament, stage, _host, committee = world
     map_ = RescueMapFactory(stage=stage)

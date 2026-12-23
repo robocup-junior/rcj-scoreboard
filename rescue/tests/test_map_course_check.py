@@ -117,6 +117,7 @@ def post_document(client, course, document):
     )
 
 
+@pytest.mark.sweep
 def test_an_edit_makes_the_map_a_draft_again_and_clears_the_ticks(client, course):
     tick(client, course, TILES)
     assert mark(client, course) is True

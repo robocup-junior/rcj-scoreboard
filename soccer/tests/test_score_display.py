@@ -45,6 +45,7 @@ def test_rule_names_the_cap_and_keeps_the_actual_score():
     assert "actual score is kept" in RULE
 
 
+@pytest.mark.sweep
 def test_rule_only_for_a_score_the_cap_cut(stage):
     capped = _capped(stage)
     assert result_rule(capped, 10) == RULE

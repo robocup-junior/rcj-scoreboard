@@ -77,6 +77,7 @@ def _score(client, world, run, tiles, **payload):
     return run.raw_score
 
 
+@pytest.mark.sweep
 def test_a_judge_post_computes_and_persists_the_score_from_the_stored_map(client, world):
     tournament, stage, host, _committee = world
     client.force_login(host)

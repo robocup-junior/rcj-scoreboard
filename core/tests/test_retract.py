@@ -60,6 +60,7 @@ def _html(response) -> str:
     return response.content.decode().replace("&#x27;", "'")
 
 
+@pytest.mark.sweep
 def test_a_volunteers_request_waits_for_the_organizers_and_can_be_cancelled(tour, volunteer, me):
     """One shared world for several facets of one scenario; a world costs more than a check
     (slow: a volunteer with every role and record, and a dozen page loads)."""

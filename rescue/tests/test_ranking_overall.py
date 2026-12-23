@@ -305,6 +305,7 @@ def test_a_complete_team_with_a_total_of_zero_gets_no_rank(world):
     assert [(r.team.name, r.rank) for r in compute_overall(league).rows] == [("A", 1), ("B", None)]
 
 
+@pytest.mark.sweep
 def test_a_tie_goes_to_the_higher_run_part_then_the_shorter_run_time(world):
     _t, league, main, _challenge, a, b = world
     c = TeamFactory(league=league, name="C")

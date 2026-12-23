@@ -188,6 +188,7 @@ def test_next_to_review_links_to_the_first_unfinished_team(client):
     assert b"Next to review" not in client.get(_my_reviews_url(tournament)).content
 
 
+@pytest.mark.sweep
 def test_nothing_to_review_says_so_and_a_grant_in_another_tournament_does_not_leak(client):
     tournament = TournamentFactory(is_public=False)
     league = make_rescue_league(tournament)

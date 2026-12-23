@@ -399,6 +399,7 @@ def test_a_contacts_home_and_coming_up_list_only_their_current_teams(
     )
 
 
+@pytest.mark.sweep
 def test_the_public_team_schedule_is_visibility_safe_and_scoped(client, public_tournament):
     from core.teams.schedule import team_schedule
     from soccer.models import Match

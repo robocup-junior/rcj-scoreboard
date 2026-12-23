@@ -324,6 +324,7 @@ def test_the_team_form_cleans_saves_shows_and_audits_the_affiliation(league):
     _team_affiliation_edit_is_audited(league)
 
 
+@pytest.mark.sweep
 def test_the_referee_card_saves_refuses_and_audits_the_affiliation():
     _referee_card_saves_several_organizations_and_regions()
     _referee_card_rejects_an_unknown_region()

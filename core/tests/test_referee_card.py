@@ -223,6 +223,7 @@ def test_the_card_is_validated_with_the_referee_wish_only(
     assert answers["can"] == [setup["se"].pk] and answers["organizations"] == []
 
 
+@pytest.mark.sweep
 def test_the_answers_go_from_the_application_to_the_referee_record(
     client, client_for, volunteer, public_tournament, setup, django_assert_num_queries
 ):

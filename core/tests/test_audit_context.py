@@ -13,7 +13,7 @@ from soccer.services.match_writes import log_result_change, snapshot
 from soccer.tests.factories import MatchFactory
 from tests.helpers import entry_markers
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 @pytest.fixture(autouse=True)

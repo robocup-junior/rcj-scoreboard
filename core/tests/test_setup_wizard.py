@@ -245,6 +245,7 @@ def test_the_league_walk_goes_through_each_league_and_saving_goes_on(host_client
     assert response["Location"] == _url("league_edit", started, abbrev="SV")
 
 
+@pytest.mark.sweep
 def test_the_leagues_step_preticks_and_a_new_league_carries_on_only_inside_the_wizard(
     host_client, started
 ):

@@ -101,6 +101,7 @@ def _toggle_entries(tournament):
     )
 
 
+@pytest.mark.sweep
 def test_the_archive_switch_is_an_audited_event_with_a_banner_and_a_stale_tab_guard(
     client_for, host_client, host, tournament, league
 ):

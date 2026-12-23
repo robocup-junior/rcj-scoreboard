@@ -65,6 +65,7 @@ def _save(client, field, *leagues, **values):
     return client.post(_page(field.tournament), data)
 
 
+@pytest.mark.sweep
 def test_adding_locations(
     rescue_committee, host_client, client_for, tournament, league, rescue_league
 ):

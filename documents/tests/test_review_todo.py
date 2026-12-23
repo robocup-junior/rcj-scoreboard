@@ -98,6 +98,7 @@ def test_late_is_the_newest_versions(s):
     assert {row.team.name: row.late for row in s.rows()} == {"Alpha": True, "Beta": False}
 
 
+@pytest.mark.sweep
 def test_draft_only_team_is_not_listed(s):
     s.team("Alpha")
     s.team("Drafty", submitted=False)

@@ -219,6 +219,7 @@ def test_screens_are_managed_by_committees_of_their_own_leagues_only(
     assert _show(client_for("rescue.judge"), soccer_tv, preview="1").status_code == 404
 
 
+@pytest.mark.sweep
 def test_a_saved_screen_cycles_its_configurations_and_groups_keep_their_screens_together(
     monkeypatch, host_client, tournament, league
 ):

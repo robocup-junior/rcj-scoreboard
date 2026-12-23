@@ -101,6 +101,7 @@ def test_upload_page_file_errors_and_previews_stash_nothing_until_valid(host_cli
     assert host_client.session[_stash_key(other)]["rows"][0]["data"]["name"] == "Bob"
 
 
+@pytest.mark.sweep
 def test_confirm_creates_updates_and_rolls_back(host_client, league):
     response = host_client.post(_url("team_import_confirm", league))
     assert response.status_code == 302 and response.url == _url("team_import", league)

@@ -529,6 +529,7 @@ class TestTheLinkOpensTheVolunteerForm:
         assert [d.isoformat() for d in day_picks(person)] == [day]
         assert person.application_note == "Weekends"
 
+    @pytest.mark.sweep
     def test_a_referee_wish_stays_one_with_its_league_and_the_card_asks_for_one(
         self, client, joiner, tournament
     ):

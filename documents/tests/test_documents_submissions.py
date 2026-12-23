@@ -64,6 +64,7 @@ def _url(tournament):
     return reverse("documents:submissions", kwargs={"slug": tournament.slug})
 
 
+@pytest.mark.sweep
 def test_one_row_per_team_and_item_including_the_missing(world):
     alpha = world["teams"][0]
     _hand_in(alpha, "poster")

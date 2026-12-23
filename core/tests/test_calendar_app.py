@@ -317,6 +317,7 @@ def test_matches_off_the_grid_wait_in_the_tray_and_the_grid_range_follows_the_pl
     assert beyond["from"] == 8 * 60 and beyond["to"] == 15 * 60
 
 
+@pytest.mark.sweep
 def test_days_outside_the_tournament_dates_are_shown_and_marked(host_client, w):
     late = at(w.t, 10) + datetime.timedelta(days=(w.t.end_date - w.t.start_date).days + 2)
     # Saved there after a confirmed warning; the factory writes it directly.

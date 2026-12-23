@@ -462,6 +462,7 @@ def test_ripple_part_1(stage, host_client, tournament, monkeypatch, host):
     )
 
 
+@pytest.mark.sweep
 def test_ripple_part_2(stage, host_client, tournament, monkeypatch, host):
     """One world, each case a variant rolled back afterwards: building the world per test costs more than
     most cases spend checking. (Part 2 of 2.)"""

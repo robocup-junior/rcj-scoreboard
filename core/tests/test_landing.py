@@ -176,6 +176,7 @@ def _teams_to_review(league, user, count, *, submitted=0):
     return document
 
 
+@pytest.mark.sweep
 def test_home_says_how_many_reviews_are_left(client):
     user, tournament, league = _reviewer()
     document = _teams_to_review(league, user, 3, submitted=1)

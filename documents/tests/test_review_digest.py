@@ -286,6 +286,7 @@ def test_only_resubmitted_alone_means_no_email(world):
     assert plan_review_digest(NOW) == 0
 
 
+@pytest.mark.sweep
 def test_conflict_declared_and_revoked_reviewers_get_nothing(world):
     declared, revoked = world.reviewer(), world.reviewer()
     review = world.changed(declared, "Alpha", "TDP", at(DAY, 14, 5))

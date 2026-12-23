@@ -176,6 +176,7 @@ def test_before_each_agrees_with_the_gate_in_every_case(tournament, stage, first
     _check_before_each(tournament, stage, first_played, OCCASION_CASES)
 
 
+@pytest.mark.sweep
 def test_a_chosen_match_left_from_yesterday_and_inspected_today_agrees(tournament, stage):
     """The hub judges a chosen match on its own day, and counts its own record made later, as
     the gate does (a match left over from yesterday, inspected today); that record also replaces

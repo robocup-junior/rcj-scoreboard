@@ -295,6 +295,7 @@ def test_failed_stale_and_unconfigured_rows_are_retried_marked_or_ended(tourney,
     assert delivery.status == "queued" and delivery.attempts == 0 and not mail.outbox
 
 
+@pytest.mark.sweep
 def test_send_limits_the_hourly_fuse_and_test_mode(tourney):
     for i in range(5):
         queue(tourney, email=f"p{i}@example.test")

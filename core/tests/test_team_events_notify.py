@@ -34,6 +34,7 @@ def deliveries(kind=None):
     return qs.filter(kind=kind) if kind else qs
 
 
+@pytest.mark.sweep
 def test_reminders_who_gets_them_how_they_read_and_which_lead_wins(world):
     """Every facet starts from the same world (a team of one contact who opted in)."""
     with facet("a draft notifies nobody; others and followers of a teams-only event are not told"):

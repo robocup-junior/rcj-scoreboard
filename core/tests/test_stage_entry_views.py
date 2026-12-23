@@ -663,6 +663,7 @@ def facet_bulk_update_409_for_a_vanished_row_keeps_the_other_submitted_values(ho
     assert a.seed == 1
 
 
+@pytest.mark.sweep
 def test_the_team_list_of_a_stage_with_one_entry(
     client_for, public_tournament, entry, host_client, league, monkeypatch, client, host
 ):

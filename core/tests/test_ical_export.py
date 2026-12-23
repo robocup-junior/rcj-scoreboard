@@ -257,6 +257,7 @@ def test_etag_ignores_the_build_time():
 # --- the token route ------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_the_token_route(world):
     """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
     t = world["tournament"]

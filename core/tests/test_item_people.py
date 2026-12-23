@@ -155,6 +155,7 @@ def test_a_category_needs_seats_and_the_form_offers_them_to_those_holding_the_ro
     assert sorted(seat["names"]) == ["Ria Rescuer", "Sam Scorer"]
 
 
+@pytest.mark.sweep
 def test_seats_on_a_published_item_are_staff_only_and_taken_and_freed_in_the_activity_log(
     host_client, schedule_viewer_for, tournament
 ):

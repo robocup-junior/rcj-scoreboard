@@ -45,7 +45,7 @@ from tests.audit_guard import unlogged_writes
 from tests.calendar_tokens import with_tokens
 from tests.facets import run_facets
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def public_start(w, team):

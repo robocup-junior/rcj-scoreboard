@@ -623,6 +623,7 @@ def facet_group_source_preview_seeding_and_order_follow_receiving_intake(
     assert not stage_source.source_status(target).notice
 
 
+@pytest.mark.sweep
 def test_the_stage_series_part_1(league):
     """The stage series of the setup wizard, one league per facet, each rolled back (run_facets), so the fixtures are paid for once. (Part 1 of 3.)"""
     run_facets(

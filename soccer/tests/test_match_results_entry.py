@@ -528,6 +528,7 @@ def facet_commit_cas_takes_stage_lock(scorer, match, monkeypatch):
     assert calls
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_scenarios_part_1(request, tournament):
     """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 1 of 3.)"""
@@ -578,6 +579,7 @@ def test_scenarios_part_1(request, tournament):
         )
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_scenarios_part_2(request, tournament):
     """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 2 of 3.)"""

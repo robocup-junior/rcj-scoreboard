@@ -88,6 +88,7 @@ _RUBRIC = [
 ]
 
 
+@pytest.mark.sweep
 def test_a_host_copies_edits_and_adds_from_library_types_and_documents_keep_their_own_values(
     client, tournament, league
 ):

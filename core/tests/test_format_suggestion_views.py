@@ -166,6 +166,7 @@ def test_apply_round_robin_and_what_it_refuses(host_client, league):
     assert stage.entries.count() == 5
 
 
+@pytest.mark.sweep
 def test_apply_groups_is_atomic_and_links_the_seeding_to_the_knockout(
     host_client, league, monkeypatch
 ):

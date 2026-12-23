@@ -193,6 +193,7 @@ def test_status_rows_count_reviewers_and_tell_each_ones_progress(world):
     assert (untouched.state, untouched.answered) == ("not_started", 0)
 
 
+@pytest.mark.sweep
 def test_status_lists_what_each_reviewer_is_to_review_and_how_far_they_are(client, world):
     tournament = world["tournament"]
     league, document, blocks, _reviewer, teams = _unpack(world)

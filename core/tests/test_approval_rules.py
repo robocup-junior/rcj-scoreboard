@@ -370,6 +370,7 @@ def international(tournament):
     tournament.save(update_fields=["approval_mode"])
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_one_side_holds_and_the_other_confirms(host, host_client, tournament, international):
     committee = make_caller("soccer.committee", tournament)

@@ -73,6 +73,7 @@ def _messages(response) -> str:
 # -- before any recorded work -------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_deleting_removes_everything_frees_the_seats_and_records_the_marker(tour, volunteer, host):
     kind, verb = "retracted", "Retracted an application"
     user, referee = volunteer.user, volunteer.referee
@@ -288,6 +289,7 @@ def test_a_seat_is_helping_once_its_match_has_started_a_cancelled_item_is_not(to
     assert not Person.objects.filter(pk=cancelled.pk).exists()
 
 
+@pytest.mark.sweep
 def test_a_person_the_organizers_added_or_declined_is_not_an_application_to_delete(tour):
     host = signed_in(make_caller("host", tour))
     for status in (Person.Status.APPROVED, Person.Status.DECLINED):
@@ -369,6 +371,7 @@ def _reapply(tournament, user, email):
     )
 
 
+@pytest.mark.sweep
 def test_organizers_see_the_marker_on_a_later_application_by_email_or_account_in_its_tournament(
     tour, volunteer
 ):
@@ -464,6 +467,7 @@ def _row_delete_url(tour, person):
     return reverse("tournament:person_delete", kwargs={"slug": tour.slug, "pk": person.pk})
 
 
+@pytest.mark.sweep
 def test_the_row_delete_of_an_applicant_ends_in_delete_application(tour, volunteer, host):
     listed = host.get(reverse("tournament:people", kwargs={"slug": tour.slug})).content.decode()
     assert _row_delete_url(tour, volunteer) in listed  # the view sends an applicant on

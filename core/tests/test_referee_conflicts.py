@@ -23,7 +23,7 @@ from soccer.tests.factories import (
 from soccer.tests.scheduling_helpers import at, scheduled_match
 from tests.audit_guard import unlogged_writes
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 SECRET = "Sibling of the goalkeeper"
 

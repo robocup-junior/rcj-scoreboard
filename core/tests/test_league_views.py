@@ -73,6 +73,7 @@ def _row_html(html, league):
 # --- dashboard -------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_dashboard_lists_leagues_in_order_and_offers_controls_to_hosts(
     client_for, public_tournament, league
 ):
@@ -111,6 +112,7 @@ def test_dashboard_lists_leagues_in_order_and_offers_controls_to_hosts(
 # --- host-only pages -------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_a_committee_edits_a_league_but_cannot_delete_it_or_move_the_grid_start(
     client, public_tournament, league
 ):
@@ -148,6 +150,7 @@ def test_a_committee_edits_a_league_but_cannot_delete_it_or_move_the_grid_start(
 # --- create / edit ---------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_create_a_league_and_edit_a_rescue_league(host_client, tournament):
     create = _create_url(tournament)
     response = host_client.post(create, _soccer(name="Infrared", abbrev="ir"))

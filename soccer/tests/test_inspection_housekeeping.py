@@ -70,6 +70,7 @@ class TestRename:
         robot.refresh_from_db()
         assert robot.name == ""
 
+    @pytest.mark.sweep
     @pytest.mark.django_db
     def test_scenarios(self, request, team):
         """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""

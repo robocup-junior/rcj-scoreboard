@@ -16,6 +16,7 @@ from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 pytestmark = [
     pytest.mark.django_db(transaction=True),
     pytest.mark.skipif(connection.vendor != "postgresql", reason="needs SELECT ... SKIP LOCKED"),
+    pytest.mark.sweep,
 ]
 
 

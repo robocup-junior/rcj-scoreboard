@@ -46,6 +46,7 @@ def _no_seed_source(league):
     return target
 
 
+@pytest.mark.sweep
 def test_a_later_stage_reviews_populates_and_rejects_what_the_service_rejects(host_client, league):
     source, _teams = _ranked_source(league, 6)
     target = _target(league, source)
@@ -138,6 +139,7 @@ def tied(league):
     return source, teams, _target(league, source, size=2)
 
 
+@pytest.mark.sweep
 def test_a_tie_at_the_cut_is_reviewed_and_a_stale_or_forged_token_is_not_followed(
     host_client, league, tied
 ):

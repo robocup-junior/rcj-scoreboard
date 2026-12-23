@@ -70,6 +70,7 @@ def _drop_template(stage):
     ScheduleTemplate.objects.filter(tournament=stage.league.tournament).delete()
 
 
+@pytest.mark.sweep
 def test_the_auto_place_button_refuses_a_tournament_it_cannot_schedule(
     host_client, tournament, league, stage, field
 ):
@@ -409,6 +410,7 @@ def test_rerun_after_adding_a_referee_leaves_understaffed_matches_alone(
     assert second.match_referees.count() == 1
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db(transaction=True)
 def test_failure_mid_run_rolls_back_every_write(stage, field, ref, monkeypatch):
     matches = [pending_match(stage), pending_match(stage)]

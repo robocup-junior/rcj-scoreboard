@@ -35,6 +35,7 @@ def _other_league(league, abbrev):
     return LeagueFactory(tournament=league.tournament, abbrev=abbrev)
 
 
+@pytest.mark.sweep
 def test_edit_changes_type_swaps_config_and_goes_back_to_a_safe_next(host_client, stage, league):
     # A stage of another league, or a Rescue stage, is not reachable through these views.
     foreign = StageFactory(league=_other_league(league, "VIS"))

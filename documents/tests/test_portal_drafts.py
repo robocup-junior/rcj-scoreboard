@@ -455,6 +455,7 @@ def test_the_page_shows_the_draft_and_carries_what_the_submit_script_needs(
     assert 'data-closes-at-deadline="1"' in page and "portal_submit.js" in page
 
 
+@pytest.mark.sweep
 def test_only_what_a_team_submitted_is_read_listed_scored_and_counted(
     client, team, config, contact
 ):

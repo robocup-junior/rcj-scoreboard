@@ -30,7 +30,7 @@ from soccer.tests.swiss_fixtures_helpers import _play
 from tests.audit_guard import unlogged_writes
 from tests.facets import run_facets
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def _swiss(n, rounds=3):

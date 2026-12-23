@@ -361,6 +361,7 @@ class TestCommitteeClear:
             host_client.post(robot_url(setup.home_team), {"robot": 1})
         assert lock.call_count == 2
 
+    @pytest.mark.sweep
     @pytest.mark.django_db
     def test_scenarios(self, request, setup):
         """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""

@@ -16,7 +16,7 @@ from soccer.stages.run_state import cut_at
 from soccer.tests.factories import MatchFactory, report_match
 from tests.facets import run_facets
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def _stage(order=None, names="ABCD"):

@@ -31,7 +31,7 @@ from soccer.views.progress import SCORE_SEPARATOR
 from tests.audit_guard import unlogged_writes
 from tests.facets import cases, facet
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 COLUMNS = ["Match", "Teams", "Status / result", "Time", "Field", "Referees", "Action"]
 

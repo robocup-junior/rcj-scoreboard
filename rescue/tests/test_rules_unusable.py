@@ -68,6 +68,7 @@ def _engine_fault(monkeypatch, error):
     return run
 
 
+@pytest.mark.sweep
 def test_an_engine_fault_is_logged_with_its_traceback_and_the_judge_sees_the_same_sentence(
     monkeypatch, caplog
 ):

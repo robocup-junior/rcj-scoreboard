@@ -123,6 +123,7 @@ def _warnings(response, status=409):
     return response.json()["warnings"]
 
 
+@pytest.mark.sweep
 def test_a_run_moves_to_a_free_slot_with_its_audit_entry_and_is_refused_where_its_league_may_not_play(
     host_client, w
 ):
@@ -233,6 +234,7 @@ def test_a_move_that_clashes_warns_and_leaves_the_run_where_it_is(host_client, w
     assert (w.run.field, w.run.start_time) == (w.f1, at(w.t, 9))
 
 
+@pytest.mark.sweep
 def test_a_move_that_needs_confirming_saves_when_it_is_confirmed(host_client, w):
     r = move(host_client, w.run, w.f2, "10:05")
     assert r.status_code == 409
@@ -288,6 +290,7 @@ def test_a_move_that_needs_confirming_saves_when_it_is_confirmed(host_client, w)
     assert move(host_client, w.run, w.f1, "10:30").status_code == 200
 
 
+@pytest.mark.sweep
 def test_a_stale_run_is_a_409_with_the_fresh_state_and_only_schedule_editors_in_its_league_move_it(
     host_client, client_for, w
 ):

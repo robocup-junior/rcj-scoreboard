@@ -102,6 +102,7 @@ class TestForm:
         assert 'type="radio" name="region" value="germany"' in body
         assert 'type="radio" name="timezone" value=""' in body  # optional: keeps a "none" row
 
+    @pytest.mark.sweep
     def test_access_and_page(self, client):
         resp = client.get(PREVIEW_URL)
         assert resp.status_code == 302 and "login" in resp.url

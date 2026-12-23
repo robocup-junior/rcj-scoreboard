@@ -266,6 +266,7 @@ def assessed_node(node_id, part, label=""):
     return bundled.node_of(node_id, "assessed", 0, 0, label, part=part)
 
 
+@pytest.mark.sweep
 def test_the_pick_list_groups_names_and_flags_what_does_not_count_or_is_taken(ir_league):
     node = assessed_node("a", "")
     forged = {**assessed_node("b", ""), "settings": {"part": ["x"]}}
@@ -376,6 +377,7 @@ def made_document(tournament, league, template):
     return add_document(league, copy)
 
 
+@pytest.mark.sweep
 def test_a_template_node_is_kept_with_an_error_until_its_document_is_made_and_comes_back_on_update(
     host_client, tournament, ir_league, template_graph
 ):

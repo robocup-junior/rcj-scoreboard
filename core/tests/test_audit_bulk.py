@@ -61,6 +61,7 @@ def new_entries(before, model, action=None):
     return entries.filter(action=action) if action is not None else entries
 
 
+@pytest.mark.sweep
 def test_reorder_leagues_logs_order_change(host_client, tournament, host):
     leagues = [LeagueFactory(tournament=tournament, order=order) for order in (1, 2, 3)]
     before = snapshot()

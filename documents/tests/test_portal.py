@@ -255,6 +255,7 @@ def test_a_contact_uses_the_portal_pages_images_hand_ins_and_the_calendar_link(
     assert "<script" not in other_answer["value"]
 
 
+@pytest.mark.sweep
 def test_who_may_open_the_portal_and_view_as_team_and_what_ends_access(client, team):
     tournament = team.league.tournament
     league = team.league

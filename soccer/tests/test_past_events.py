@@ -27,7 +27,7 @@ from soccer.tests.factories import (
     report_match,
 )
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def _worked(referee, status=Match.Status.COMPLETED):

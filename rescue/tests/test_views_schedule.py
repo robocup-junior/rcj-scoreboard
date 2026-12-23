@@ -139,6 +139,7 @@ def _csv(*rows):
     return file
 
 
+@pytest.mark.sweep
 def test_the_generator_form_takes_its_start_from_the_tournament_and_flags_the_night(client, world):
     w = world.login(client)
     # a run in the night on a field without hours is flagged, not clipped
@@ -191,6 +192,7 @@ def test_the_map_change_time_is_asked_only_when_a_field_changes_its_map(client):
     assert "hidden" not in _change_time_block(w.generate(schedule_mode="fixedMap"))
 
 
+@pytest.mark.sweep
 def test_a_simulation_stage_has_no_map_change_time_and_the_seated_judge_scores_their_run(client):
     w = World(client, teams=4, rounds=3, fields=1, stage_type=RESCUE_STAGE_TYPE_SIMULATION)
     assert "data-map-change" not in client.get(w.url).content.decode()

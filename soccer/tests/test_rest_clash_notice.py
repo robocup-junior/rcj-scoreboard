@@ -24,7 +24,7 @@ from soccer.tests.scheduling_helpers import at, open_field, pending_match, sched
 from soccer.views.autoplace import _AutoplaceReport, _proposed_row
 from tests.audit_guard import unlogged_writes
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 TEXT = "1 match is dangerously close to a team's other schedule items: IR Round 1."
 

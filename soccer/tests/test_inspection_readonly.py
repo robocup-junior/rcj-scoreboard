@@ -30,7 +30,7 @@ from tests.audit_guard import unlogged_writes
 from tests.facets import cases, facet
 from tests.helpers import give_permission, pick_rows, picked
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 FAIL_BODY = {**FULL_PASS, "result": "fail", "crit_handle": "false", "notes": "bent handle"}
 CONDITIONAL_BODY = {**FULL_PASS, "result": "conditional", "conditions": "Tape the handle"}

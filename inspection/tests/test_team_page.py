@@ -302,6 +302,7 @@ def test_a_record_keeps_the_checklist_it_was_checked_against(soccer_inspector, s
     assert newest.number > first_version.number and newest.pk == recorded.checklist_version_id
 
 
+@pytest.mark.sweep
 def test_conditions_are_kept_replaced_and_cleared_by_the_committee(
     client, tournament, soccer, soccer_inspector
 ):

@@ -194,6 +194,7 @@ def test_a_seeded_item_its_editors_and_the_hub_offer_of_templates(
     assert document.late_policy == "accept_late", "a blank document and template start the same"
 
 
+@pytest.mark.sweep
 def test_a_league_starts_empty_and_each_committee_adds_only_in_its_own_sport(
     client, tournament, league
 ):

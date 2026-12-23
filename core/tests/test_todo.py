@@ -124,6 +124,7 @@ def _report_all(stage):
 # --- setup -------------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_setup_items_dismissal_and_the_held_back_line(soccer):
     """The engine's states for a league that starts empty: next step, due, optional, done, dismissed,
     and the line that counts the to-dos waiting on a stage."""
@@ -549,6 +550,7 @@ def _urgency_of(ctx, league, due):
     ).urgency(ctx.now)
 
 
+@pytest.mark.sweep
 def test_urgency_buckets_follow_the_tournament_zone():
     tournament = TournamentFactory(timezone="Europe/London")
     league = LeagueFactory(tournament=tournament, league_type="soccer")

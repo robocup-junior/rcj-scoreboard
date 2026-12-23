@@ -84,6 +84,7 @@ def test_a_refused_file_never_reaches_the_confirm(host_client, tournament, leagu
     assert not Referee.objects.filter(tournament=tournament).exists()
 
 
+@pytest.mark.sweep
 def test_a_new_file_previews_confirms_and_is_audited(host_client, tournament, league, vis):
     team = TeamFactory(league=league, name="Robonauts")
     day = _day(tournament)

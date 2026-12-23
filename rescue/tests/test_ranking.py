@@ -134,6 +134,7 @@ def test_compute_ranking_normalized_mode_scales_by_group_max(world):
     assert row_b.final_score == Decimal("0.5")
 
 
+@pytest.mark.sweep
 def test_compute_ranking_normalized_group_max_is_zero_normalizes_to_zero(world):
     stage = world[1]
     team = TeamFactory(league=stage.league)

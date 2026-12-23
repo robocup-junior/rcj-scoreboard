@@ -66,6 +66,7 @@ def test_the_guards_refuse_a_bad_type_a_missing_config_and_a_config_without_its_
         generate_fixtures(stage)
 
 
+@pytest.mark.sweep
 def test_generating_locks_named_targets_logs_the_actor_and_refuses_to_regenerate():
     """A bare FOR UPDATE across a nullable outer join 500s on PostgreSQL; SQLite has no
     FOR UPDATE at all, so spy on the lock query's targets instead."""

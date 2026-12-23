@@ -292,6 +292,7 @@ def facet_a_slot_length_is_written_logged_checked_for_conflicts_and_cleared_by_n
     assert match.duration is None
 
 
+@pytest.mark.sweep
 def test_the_slot_grid(tournament, league, stage, host):
     """The slot grid: one world per facet, each rolled back (run_facets)."""
     run_facets(

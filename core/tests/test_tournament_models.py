@@ -35,6 +35,7 @@ def _persist(tournament, how):
     tournament.refresh_from_db()
 
 
+@pytest.mark.sweep
 def test_validation_archived_at_and_volunteer_requests():
     for field, overrides in (
         ("timezone", {"timezone": "../etc/passwd"}),

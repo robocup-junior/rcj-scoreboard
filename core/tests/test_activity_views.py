@@ -548,6 +548,7 @@ def _run(steps, fixtures):
         step(**{name: fixtures[name] for name in names})
 
 
+@pytest.mark.sweep
 def test_the_list_scopes_filters_and_labels_the_entries(
     host_client, client_for, tournament, team, host
 ):

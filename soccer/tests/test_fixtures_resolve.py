@@ -293,6 +293,7 @@ def facet_a_page_playoff_routes_its_winner_to_the_final_and_its_loser_to_third_p
     assert _fresh(m["F"])[0].away_team_id == m["PO"].home_team_id
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_resolving_feeders(client):
     """Feeder results into dependent slots: one bracket per facet, each rolled back (run_facets)."""

@@ -21,7 +21,7 @@ from soccer.tests.match_results_entry_helpers import (
 from soccer.tests.match_results_entry_helpers import match as match
 from tests.facets import facet, patched
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 # Ctrl+K popup: the row fragment endpoint, the dialog in the base template and the JS contract.

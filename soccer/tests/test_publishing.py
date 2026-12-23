@@ -383,6 +383,7 @@ def welcomes():
     return OutboundEmail.objects.filter(kind="welcome")
 
 
+@pytest.mark.sweep
 @override_settings(PUBLIC_BASE_URL="https://x.example.test")
 def test_the_welcome_mail_waits_for_the_first_publish_and_goes_once(mailing):
     world = mailing

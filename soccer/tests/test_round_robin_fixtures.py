@@ -15,6 +15,8 @@ from soccer.models import Match
 from soccer.tests.factories import make_soccer_stage
 from tests.facets import run_facets
 
+pytestmark = pytest.mark.sweep
+
 
 class _Entry:
     def __init__(self, seed):

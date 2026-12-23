@@ -257,6 +257,7 @@ def test_single_mode_is_radios_with_one_pk_and_an_optional_none_row(tour):
     assert form.is_valid() and form.cleaned_data["team"] is None
 
 
+@pytest.mark.sweep
 def test_the_forms_that_use_a_pick_list(tour):
     from core.forms.join import VolunteerForm
     from core.forms.team_event import AddEventsForm, EditEventForm

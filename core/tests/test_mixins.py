@@ -16,7 +16,7 @@ from core.tests.factories import TournamentFactory
 from rcj_scoreboard.urls import urlpatterns as root_urlpatterns
 from tests.helpers import make_caller
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 METHODS = ["get", "post", "head", "options", "patch", "delete"]
 

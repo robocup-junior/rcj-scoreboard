@@ -168,6 +168,7 @@ def test_a_rule_set_that_is_not_one_the_page_acts_on_is_a_404(client, world):
     assert RescueRuleSet.objects.count() == before
 
 
+@pytest.mark.sweep
 def test_the_editor_looks_the_rule_set_up_before_it_checks_the_action(client, world):
     line, host = world
     client.force_login(host)

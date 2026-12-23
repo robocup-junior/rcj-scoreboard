@@ -217,6 +217,7 @@ def test_the_bulk_bar_starts_hidden_and_nothing_is_ticked_in_the_judge_list(clie
     assert 'type="radio"' in judge and "checked" not in judge
 
 
+@pytest.mark.sweep
 def test_the_run_edit_page_follows_the_same_rules(client, world):
     stage, _url, user = world
     tournament = stage.league.tournament

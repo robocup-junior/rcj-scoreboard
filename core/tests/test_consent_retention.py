@@ -29,7 +29,7 @@ from soccer.models import MatchReferee
 from soccer.tests.factories import MatchFactory
 from soccer.tests.scheduling_helpers import at, eligible_referee
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 DETAILS = {
     "external_id": "ext-7",

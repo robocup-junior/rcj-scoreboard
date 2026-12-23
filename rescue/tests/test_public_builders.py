@@ -165,6 +165,7 @@ def _freeze_ratelimit_window(monkeypatch):
     monkeypatch.setattr(django_ratelimit.core, "time", types.SimpleNamespace(time=lambda: frozen))
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 @pytest.mark.usefixtures("_freeze_ratelimit_window")
 @pytest.mark.parametrize("name", ["cards", "check"])

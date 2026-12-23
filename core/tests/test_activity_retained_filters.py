@@ -51,6 +51,7 @@ def make_object(kind, tournament, label):
     return FieldFactory(tournament=tournament, name=label)
 
 
+@pytest.mark.sweep
 def test_deleted_object_selection_survives_page_saved_filter_and_csv(host_client, tournament):
     """Two kinds (a live-object filter and a person filter) in the default run: each kind costs
     three page loads and an export; the other two share the code and run in the sweep."""

@@ -204,6 +204,7 @@ def test_the_categories_view_lists_saves_deletes_and_feeds_the_event_form_and_ca
     assert set(TeamEvent.objects.filter(kind="interview")) == set()
 
 
+@pytest.mark.sweep
 def test_reading_never_writes(host_client, tournament, league):
     """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
     for row in EventCategory.objects.filter(tournament=tournament):

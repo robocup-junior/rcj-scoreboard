@@ -469,6 +469,7 @@ def test_the_match_lifecycle_reads_before_and_after_on_the_page_and_in_the_csv(
     _older_update_is_reconstructed_from_the_other_entries(lifecycle)
 
 
+@pytest.mark.sweep
 def test_each_record_is_rebuilt_masked_or_unknown_where_the_log_cannot_tell(
     host_client, tournament, stage
 ):

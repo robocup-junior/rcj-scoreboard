@@ -81,6 +81,7 @@ GARBLED = [
 ]
 
 
+@pytest.mark.sweep
 def test_a_garbled_graph_is_a_400_with_a_sentence_and_nothing_is_stored(client, world):
     """One stage, every garbled text through every action: each is a 400 that says why."""
     _stage, rule_set, url, _graph = editor(client, world)
@@ -459,6 +460,7 @@ def _huge_list(fields, options):
     return b.graph
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(("fields", "options"), [(20, 1000)])
 def test_the_connect_popup_builds_each_nodes_ports_once_and_lists_a_bounded_number_of_targets(
     fields, options

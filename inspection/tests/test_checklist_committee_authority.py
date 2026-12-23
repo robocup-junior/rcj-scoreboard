@@ -220,6 +220,7 @@ def _unused_checklist(client, tournament, role, own_sport, operation):
     assert any(row["label"] == "Unused item" for row in version.items)
 
 
+@pytest.mark.sweep
 def test_only_the_leagues_own_sport_committee_changes_its_inspection_points(client, tournament):
     """The rescue committee is refused all three actions on a soccer league; the soccer
     committee does the one that adds a point."""

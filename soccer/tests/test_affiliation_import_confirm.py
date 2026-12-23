@@ -97,6 +97,7 @@ def _unassign_entries():
 # --- the referee import ---------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_a_referee_import_asks_for_a_tick_only_for_a_new_conflict(
     host_client, tournament, assigned, host
 ):

@@ -13,7 +13,7 @@ from core.tests.team_events_publish_helpers import at, make
 from core.tests.team_events_publish_helpers import team as team
 from tests.helpers import publish_keys
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def test_an_events_publish_life_from_draft_to_changed_and_back(

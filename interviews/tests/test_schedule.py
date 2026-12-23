@@ -253,6 +253,7 @@ def test_the_plan_goes_around_matches_groups_teams_and_says_what_does_not_fit(wo
     assert not TeamEvent.objects.exists()
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_saving_and_replacing_scheduled_interviews(world):
     """One world (3 teams, 2 interviewers; slow: every step plans and saves: every step plans and saves):

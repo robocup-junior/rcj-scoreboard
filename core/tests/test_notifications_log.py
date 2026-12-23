@@ -151,6 +151,7 @@ def test_the_log_lists_by_role_and_scope_and_opens_what_it_lists(client, world):
     assert "s@example.test" not in client.get(world.log).content.decode()
 
 
+@pytest.mark.sweep
 def test_lookup_explains_each_reason_and_shows_tracked_items(client, world):
     import datetime as dt
     from zoneinfo import ZoneInfo

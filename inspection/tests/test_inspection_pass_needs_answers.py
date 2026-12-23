@@ -15,7 +15,7 @@ from inspection.tests.factories import (
     robot_url,
 )
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 CLOSING = "Record Fail, or Conditional for an explicit override."
 

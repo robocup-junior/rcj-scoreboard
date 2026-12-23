@@ -205,6 +205,7 @@ def test_a_series_is_checked_saved_and_edited_not_repeated(host_client, started)
 # -- the follow-ups -----------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_the_follow_ups_keep_the_to_dos_and_the_cursor_coherent(host_client, started, rf):
     """Slow: nine to-do lists and a dashboard load."""
 

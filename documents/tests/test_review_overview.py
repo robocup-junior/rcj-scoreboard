@@ -174,6 +174,7 @@ def test_open_of_a_team_that_has_not_handed_in_is_404(client, world):
     assert client.get(_url(world, team=third)).status_code == 404, "nothing handed in"
 
 
+@pytest.mark.sweep
 def test_status_points_equal_the_open_total_the_graph_score_and_the_late_penalty(client, world):
     for name, score in zip("ABCDE", (1, 2, 3, 4, 6), strict=True):
         _review(world, _reviewer(world, name), score)

@@ -128,6 +128,7 @@ def test_clean_accepts_and_rejects_each_stage_type_config():
     assert _errors(later, se_bracket_size=4, seed_source_stage=source) == {}
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_db_constraints_back_the_clean_and_deletion_semantics():
     rr, swiss, se = (StageFactory(stage_type=t) for t in (RR, SWISS, SE))

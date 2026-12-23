@@ -230,6 +230,7 @@ def set_short_notice(world, minutes):
     template.save(update_fields=["rest_threshold_minutes"])
 
 
+@pytest.mark.sweep
 def test_late_changes_wait_for_the_window_unless_they_are_urgent(world):
     from core.notifications.items import Item
     from core.notifications.planner import is_urgent

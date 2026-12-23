@@ -420,6 +420,7 @@ def test_a_shared_mailbox_gives_mail_to_the_tournament_it_belongs_to(server, tou
     assert stale.last_checked_at is None
 
 
+@pytest.mark.sweep
 def test_a_failing_mailbox_does_not_stop_the_next_and_a_poison_mail_is_set_aside(
     server, tournament, host_client, monkeypatch
 ):

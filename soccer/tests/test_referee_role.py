@@ -22,7 +22,7 @@ from soccer.tests.factories import (
 from tests.facets import cases, facet
 from tests.helpers import decide_data, give_permission, make_caller
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def _url(name, tournament, **kwargs):

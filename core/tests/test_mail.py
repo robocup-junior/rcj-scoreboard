@@ -96,6 +96,7 @@ def test_render_template_handles_empty_text():
     assert render_template(None, {}) == ""
 
 
+@pytest.mark.sweep
 def test_the_compose_form_ticks_every_team_and_prefills_only_own_templates(host_client, tournament):
     league = LeagueFactory(tournament=tournament)
     teams = [TeamFactory(league=league, name=f"Team {i}") for i in range(3)]

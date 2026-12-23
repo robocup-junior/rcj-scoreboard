@@ -15,7 +15,7 @@ from soccer.models import AwardScore
 from soccer.results import award_ranking as ar
 from tests.helpers import give_permission
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 TABS = (
     "soccer:ranking_overall",

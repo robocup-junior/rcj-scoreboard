@@ -27,6 +27,7 @@ pytestmark = [
 ]
 
 
+@pytest.mark.sweep
 def test_a_peer_whose_peer_approval_is_switched_off_while_she_waits_decides_nothing(tournament):
     tournament.volunteers_may_decide_requests = True
     tournament.save(update_fields=["volunteers_may_decide_requests"])

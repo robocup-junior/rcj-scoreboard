@@ -335,6 +335,7 @@ def test_the_review_page_my_reviews_and_the_status_say_changed_until_the_reviewe
     assert "submitted late" in client.get(_url(world, "team")).content.decode()
 
 
+@pytest.mark.sweep
 def test_a_tab_opened_before_a_resubmission_never_overwrites_or_clears_changed_unseen(
     client, world
 ):

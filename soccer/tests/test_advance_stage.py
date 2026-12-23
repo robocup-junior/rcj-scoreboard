@@ -34,7 +34,7 @@ from soccer.tests.factories import (
 from soccer.views.seeding import _serialize_cut_snapshot
 from tests.facets import run_facets
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def _url(stage, name):

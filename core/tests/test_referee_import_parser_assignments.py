@@ -45,6 +45,7 @@ def _file_row(tournament, window="09:00-12:00", leagues="IR", active="yes", team
     return _parse(tournament, f'Mia,Schulz,{active},,{leagues},"{day} {window}",{teams}').rows[0]
 
 
+@pytest.mark.sweep
 def test_assignment_problems_the_file_introduces_block_the_overwrite(tournament, league, assigned):
     ref, match = assigned
     row = _file_row(tournament, leagues="")

@@ -189,6 +189,7 @@ def test_update_adds_missing_tiles_updates_unchanged_copies_and_keeps_edited_one
 # --- a tournament copy keeps the stage's tiles (12) -------------------------------------------
 
 
+@pytest.mark.sweep
 def test_copying_a_tournament_keeps_each_stages_tiles_with_their_edits(world):
     site_tile("Keep", [LINE])
     site_tile("Drop", [LINE])
@@ -367,6 +368,7 @@ def test_bulk_actions_label_copy_update_and_delete_tiles_without_touching_the_li
     assert names(stage) == ["Copy of Gap", "Gap", "Straight"]
 
 
+@pytest.mark.sweep
 def test_the_tab_opens_on_the_stages_label_and_belongs_to_line_stages_only(host_client, tournament):
     stage = _run_stage(tournament)  # the library is empty: the stage loaded no tile
     response = host_client.get(page("map_tiles", stage, RescueMapFactory(stage=stage)))

@@ -117,6 +117,7 @@ def _locations_post(client, tournament, location, **data):
     return client.post(_url("locations", tournament), {"pk": location.pk, **data}, follow=True)
 
 
+@pytest.mark.sweep
 def test_the_fields_page_renames_and_deletes_rooms(host_client, tournament):
     room = FieldFactory(tournament=tournament, group="room", name="Rom B", short_name="Rom B")
     other = FieldFactory(tournament=tournament, group="other", name="Stage", short_name="Stage")

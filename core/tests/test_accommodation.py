@@ -211,6 +211,7 @@ def _soccer(tour):
     return soccer, field, bed
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     ("side", "total", "over"),
     [
@@ -244,6 +245,7 @@ def test_only_the_loc_confirms_more_beds_than_there_are_and_only_after_it_said_y
         assert Ledger(tour).taken[soccer.pk, night] == 3
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(("first", "changed"), [(Side.INTERNATIONAL, False), (Side.LOCAL, True)])
 def test_a_bed_needs_both_sides_in_either_order_and_the_last_yes_sends_the_email(
     tour, first, changed
@@ -318,6 +320,7 @@ def test_the_locs_yes_is_final_with_one_side_or_for_a_role_the_loc_confirms_alon
         assert confirm(_bed(person), side=Side.LOCAL, by=UserFactory()).final is final, picked
 
 
+@pytest.mark.sweep
 def test_the_approval_that_accepts_a_volunteer_picks_the_block_of_their_bed(tour, host_client):
     judges = AccommodationBlock.objects.create(tournament=tour, name="Judges", beds=2)
     for picked, block in ((ROLE_BLOCK, None), (str(judges.pk), "Judges")):
@@ -363,6 +366,7 @@ def _block_items(tour, user):
     }
 
 
+@pytest.mark.sweep
 def test_a_role_change_that_leaves_a_picked_block_astray_is_a_to_do_for_the_loc_alone(
     tour, host, host_client
 ):

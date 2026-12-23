@@ -481,6 +481,7 @@ def test_role_regrant_then_assignment_reopens_review_when_team_resubmitted_meanw
 # -- only assigned reviewers cover a document -------------------------------
 
 
+@pytest.mark.sweep
 def test_reviewer_without_assignment_does_not_see_opens_or_scores_the_document(client, world):
     review = _review(world)  # made before the reviewer stopped being assigned
     sync_coverage(world["config"])  # what removing the assignment does

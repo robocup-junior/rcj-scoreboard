@@ -56,6 +56,7 @@ def _stage(world):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_the_run_filters_take_rounds_statuses_teams_and_offer_only_this_leagues_choices(
     client, world, monkeypatch
 ):
@@ -207,6 +208,7 @@ def test_rescue_write_denial_names_the_role(client):
         )
 
 
+@pytest.mark.sweep
 def test_rounds_are_added_within_their_limits_and_listed_in_natural_order(client, world):
     """R2 before R10, Line 2 before Line 10: on the Runs page and in the run edit form."""
     tournament, _stage0, host, committee = world

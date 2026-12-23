@@ -64,6 +64,7 @@ def _detail(world, delivery):
     )
 
 
+@pytest.mark.sweep
 def test_the_page_lists_what_will_go_out_and_what_went_out_and_the_filters_narrow_it(world):
     """One world, every facet of the listing and its filters: they are all reads."""
     stored(world, subject="Coming", to_email="c@example.test")

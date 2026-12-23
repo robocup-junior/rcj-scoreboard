@@ -168,6 +168,7 @@ class TestLater:
 
 
 class TestNoticeText:
+    @pytest.mark.sweep
     def test_the_tournaments_own_text_replaces_the_sites_and_a_blank_one_restores_it(
         self, client, host, volunteer, public_tournament
     ):

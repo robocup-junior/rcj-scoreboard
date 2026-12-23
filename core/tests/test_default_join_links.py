@@ -14,7 +14,7 @@ from core.tests.factories import (
 from core.tests.volunteer_form_helpers import TICK
 from tests.helpers import link_keys
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 @pytest.fixture

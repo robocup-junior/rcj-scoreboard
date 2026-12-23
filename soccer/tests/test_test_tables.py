@@ -17,7 +17,7 @@ from soccer.schedule.changes import (
 from soccer.tests.calendar_moves_helpers import api, post, run_variants
 from soccer.tests.scheduling_helpers import at, eligible_referee, open_field, pending_match, slot_25
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 @pytest.fixture(autouse=True)

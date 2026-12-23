@@ -120,6 +120,7 @@ def test_first_import_of_a_full_feed_creates_the_graph(
     assert not Match.objects.filter(code="").exists()
 
 
+@pytest.mark.sweep
 def test_imported_stages_are_first_class_soccer_stages(rcji25):
     stages = Stage.objects.filter(league__tournament__slug="rcji25")
     assert all(hasattr(s, "soccer_config") for s in stages)
@@ -341,6 +342,7 @@ class TestStageResync:
             "Grand Final": 5,
         }
 
+    @pytest.mark.sweep
     def test_feed_rename_adopts_the_existing_stage(self, rcje26):
         finals = Stage.objects.get(league__abbrev="1V1ST", name="Finals")
         match_pks = set(finals.matches.values_list("pk", flat=True))
@@ -392,6 +394,7 @@ class TestStageResync:
 
 
 class TestTournamentIdentity:
+    @pytest.mark.sweep
     def test_refuses_foreign_slug_owner_and_other_region(self, db):
         actor = get_user_model().objects.create_superuser(email="su@example.test", password="x")
         owner = TournamentFactory(slug="rcje2025")
@@ -421,6 +424,7 @@ class TestTournamentIdentity:
             stage__league__tournament=t, status=Match.Status.COMPLETED
         ).exists()
 
+    @pytest.mark.sweep
     def test_reimport_follows_catigoal_identity_and_timezone(self, rcje26):
         t = Tournament.objects.get(slug="rcje26")
         assert t.timezone == "Etc/GMT-1"
@@ -530,6 +534,7 @@ class TestFieldLeagues:
         assert match.field_id is None and before is not None
         assert result.warnings == []  # the plan already reported it
 
+    @pytest.mark.sweep
     def test_commit_refuses_a_field_restricted_after_the_preview(self, rcje26):
         actor = rcje26
         # Match 1 is new to this import: drop it locally so the plan creates it again.

@@ -46,6 +46,7 @@ def my_matches_url(tournament):
     return reverse("tournament:my_matches", kwargs={"slug": tournament.slug})
 
 
+@pytest.mark.sweep
 def test_my_matches_lists_the_assignments_of_the_logged_in_referee(client, public_tournament):
     user = UserFactory()
     ref = RefereeFactory(tournament=public_tournament, person__user=user)

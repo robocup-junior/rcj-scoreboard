@@ -260,6 +260,7 @@ def test_a_reviewer_without_a_number_for_the_document_gets_none_and_the_reason_s
     )
 
 
+@pytest.mark.sweep
 def test_existing_assignments_count_but_not_an_unconfirmed_conflicted_or_declared_one(four):
     _t, _unused, document, blocks, volunteers, teams = four
     first, second, third = (_holder(v, document) for v in volunteers[:3])

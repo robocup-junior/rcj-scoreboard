@@ -78,6 +78,7 @@ def _deadline_post(config, zone, local="2027-03-29T23:59"):
     }
 
 
+@pytest.mark.sweep
 def test_a_zone_is_stored_read_back_and_shown_and_the_picker_refuses_an_unknown_one(
     client, tournament, league, host, hub_url
 ):

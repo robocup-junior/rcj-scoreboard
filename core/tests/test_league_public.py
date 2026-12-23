@@ -10,7 +10,7 @@ from rescue.models import RescuePublishedRound
 from rescue.tests.factories import RescueRoundFactory
 from soccer.tests.factories import MatchFactory, report_match
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def _page(client, league):

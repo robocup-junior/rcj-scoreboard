@@ -457,6 +457,7 @@ class TestWishesChanged:
         person.refresh_from_db()
         return person
 
+    @pytest.mark.sweep
     def test_marked_on_the_approved_tab_with_the_link_roles_requested(
         self, host_client, tournament, changed
     ):

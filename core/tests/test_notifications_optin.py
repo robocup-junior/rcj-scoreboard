@@ -411,6 +411,7 @@ def test_the_manage_link_works_without_a_session(optin, client):
     assert not optin.active
 
 
+@pytest.mark.sweep
 @override_settings(RATELIMIT_ENABLE=True)
 def test_manage_post_is_rate_limited_per_ip(optin, client):
     statuses = [client.post(manage_url(optin), {"reminders": "on"}).status_code for _ in range(31)]

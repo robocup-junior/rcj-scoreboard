@@ -123,6 +123,7 @@ def test_rerun_rule_decides_which_run_of_a_round_shows_and_counts(client, world)
     assert compute_ranking(world["stage"], config=_SUM)[0][0].final_score == 60
 
 
+@pytest.mark.sweep
 def test_normalized_display_shows_the_share_of_the_groups_best_run(client, world):
     for name, score in (("Alpha", 100), ("Beta", 50)):
         team = TeamFactory(league=world["league"], name=name)

@@ -449,6 +449,7 @@ def test_schedule_views_part_1(client, tournament, stage, client_for, monkeypatc
     )
 
 
+@pytest.mark.sweep
 def test_schedule_views_part_2(client, tournament, stage, client_for, monkeypatch):
     """One world, each case a variant rolled back afterwards: building the world per test costs more than
     most cases spend checking. (Part 2 of 2.)"""

@@ -195,6 +195,7 @@ class TestPost:
         assert placeholder.code in body and "No valid field + time slot" in body
         assert "Schedule them by hand" in body
 
+    @pytest.mark.sweep
     def test_too_few_referees_place_the_match_understaffed(
         self, host_client, ready_stage, tournament, league
     ):
