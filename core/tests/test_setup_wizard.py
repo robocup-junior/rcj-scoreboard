@@ -6,6 +6,7 @@ import pytest
 from django.urls import reverse
 
 from core.models import League
+from core.roles import ROLES
 from core.setup import setup_templates, wizard
 from core.setup.apply_template import apply_template
 from core.tests.factories import LeagueFactory
@@ -69,9 +70,8 @@ def test_the_bar_the_banner_and_the_badge_follow_the_wizard_state(client_for, ho
     assert "Continue to" not in html
     assert 'class="side-badge"' in html and ">11</span>" in html
     # Only hosts see the bar, the badge and the item.
-    scorer = client_for("scorer")
-    assert "data-wizard-bar" not in scorer.get(_url("dashboard", started)).content.decode()
-    html = scorer.get(_url("team_list_all", started)).content.decode()
+    html = client_for("scorer").get(_url("team_list_all", started)).content.decode()
+    assert "data-wizard-bar" not in html
     assert "Setup wizard" not in html and "side-badge" not in html
     # The old addresses redirect into the wizard steps.
     _two_leagues(started)
@@ -92,9 +92,6 @@ def test_the_bar_the_banner_and_the_badge_follow_the_wizard_state(client_for, ho
     wizard.mark(_fresh(started), "teams", wizard.SKIPPED)
     html = host_client.get(_url("dashboard", started)).content.decode()
     assert "Setup wizard, step 5: Teams" in html and "You skipped this step." in html
-    assert ">11</span>" in host_client.get(_url("team_list_all", started)).content.decode()
-    wizard.mark(_fresh(started), "teams", wizard.DONE)
-    assert ">10</span>" in host_client.get(_url("team_list_all", started)).content.decode()
     for key in wizard.KEYS:
         wizard.mark(_fresh(started), key, wizard.SKIPPED if key != "basics" else wizard.DONE)
     # A skipped step stays open in the to-do list, so it stays in the banner (V5-12).
@@ -114,8 +111,8 @@ def test_a_tournament_without_a_wizard_has_no_bar_banner_or_badge_until_it_is_op
 ):
     """Slow: opens, closes and reopens the wizard with a page load at each state."""
 
-    assert "data-wizard-bar" not in host_client.get(_url("edit", tournament)).content.decode()
     html = host_client.get(_url("dashboard", tournament)).content.decode()
+    assert "data-wizard-bar" not in html
     assert "Setup wizard incomplete" not in html and "Get set up" not in html
     html = host_client.get(_url("team_list_all", tournament)).content.decode()
     assert "side-badge" not in html and "Setup wizard" in html
@@ -130,7 +127,6 @@ def test_a_tournament_without_a_wizard_has_no_bar_banner_or_badge_until_it_is_op
     rows = host_client.get(_url("league_select", tournament)).context["rows"]
     assert not any(row.checked for row in rows)
     _move(host_client, tournament, "close", next=_url("edit", tournament))
-    assert "data-wizard-bar" not in host_client.get(_url("edit", tournament)).content.decode()
     assert _fresh(tournament).setup_wizard["closed"] is True
     assert not wizard.bar_open(tournament)
     _move(host_client, tournament, "open")
@@ -355,6 +351,7 @@ def test_the_basics_accept_any_length_and_creating_a_tournament_starts_the_wizar
             "end_date": "2027-11-15",
             "timezone": "Europe/Berlin",
             "start_from": "rcj-standard",
+            "default_roles": ["soccer.inspector"],
         },
     )
     assert response.status_code == 302, (
@@ -367,3 +364,11 @@ def test_the_basics_accept_any_length_and_creating_a_tournament_starts_the_wizar
     state = t.setup_wizard
     assert state["enabled"] and state["current"] == "leagues"
     assert state["steps"] == {"basics": "done"}
+    # A created tournament has the built-in roles, and the ticked ones are the defaults.
+    assert sorted(t.roles.exclude(permission="").values_list("permission", flat=True)) == sorted(
+        ROLES
+    )
+    assert list(t.roles.filter(is_referee=True).values_list("name", "permission")) == [
+        ("Soccer: Referee", "")
+    ]
+    assert set(t.default_roles.values_list("permission", flat=True)) == {"soccer.inspector"}

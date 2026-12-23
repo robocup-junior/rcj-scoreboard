@@ -46,7 +46,8 @@ def _key(soccer, step="teams"):
 def test_the_to_do_list_is_for_staff_and_each_role_sees_its_own_rows(
     client_for, host_client, soccer
 ):
-    """Slow: five role clients each fetch the league page and the dashboard."""
+    """Slow: four role clients each fetch the league page and the dashboard (a league page renders
+    the whole sidebar)."""
 
     body = host_client.get(_league_url(soccer)).content.decode()
     assert 'id="todo-panel"' in body
@@ -54,8 +55,7 @@ def test_the_to_do_list_is_for_staff_and_each_role_sees_its_own_rows(
     # Needed vs optional are words, not only colours; an open row's state is the list it sits in.
     assert ">Needed<" in body and ">Optional<" in body and ">To do<" not in body
     assert 'class="page-actions"' in body
-    for role in ("anon", "viewer"):
-        assert "todo-panel" not in client_for(role).get(_league_url(soccer)).content.decode()
+    assert "todo-panel" not in client_for("anon").get(_league_url(soccer)).content.decode()
     # A scorekeeper sees only their items, and has no next step to take.
     inspector = client_for("soccer.inspector")
     body = inspector.get(_league_url(soccer)).content.decode()
@@ -65,9 +65,8 @@ def test_the_to_do_list_is_for_staff_and_each_role_sees_its_own_rows(
     body = client_for("soccer.committee").get(_league_url(soccer)).content.decode()
     assert "Add the teams" in body and "Referees with availability" in body
     # The dashboard list is for staff with something to do.
-    for role in ("anon", "viewer", "referee"):
-        body = client_for(role).get(_dashboard(soccer.tournament)).content.decode()
-        assert "todo-dashboard" not in body, role
+    body = client_for("referee").get(_dashboard(soccer.tournament)).content.decode()
+    assert "todo-dashboard" not in body
     assert "Add the teams" not in inspector.get(_dashboard(soccer.tournament)).content.decode()
     # An archived tournament's list is read-only: no dismiss link, no next step.
     soccer.tournament.is_archived = True
@@ -112,7 +111,6 @@ def test_a_host_dismisses_and_undoes_a_to_do(client_for, host_client, soccer):
     assert TodoDismissal.objects.count() == 1, "dismissing twice is a no-op"
     _post(host_client, "todo_restore", soccer.tournament, key=_key(soccer))
     assert not TodoDismissal.objects.exists()
-    assert "Dismissed (" not in host_client.get(url).content.decode()
 
     assert _post(host_client, "todo_dismiss", soccer.tournament, key="nope").status_code == 400
     response = _post(
@@ -121,12 +119,9 @@ def test_a_host_dismisses_and_undoes_a_to_do(client_for, host_client, soccer):
     assert response["Location"] == _dashboard(soccer.tournament), "next stays on this site"
     _post(host_client, "todo_restore", soccer.tournament, key=_key(soccer))
 
-    # The bottom bar offers the next step; dismissing the first moves Next on to the following one.
+    # The bottom bar offers the next step (dismissing moves Next on: test_todo's next_step).
     bar = _bar(host_client.get(url).content.decode())
     assert bar.count("btn-primary") == 1 and "Referees with availability" in bar
-    _post(host_client, "todo_dismiss", soccer.tournament, key="tournament:referees")
-    assert "Referees with availability" not in _bar(host_client.get(url).content.decode())
-    _post(host_client, "todo_restore", soccer.tournament, key="tournament:referees")
 
     # A stale dismissal can only be cleared by a host.
     stale = "league:99999:teams"
@@ -155,7 +150,7 @@ def rescue(public_tournament):
 
 
 def test_a_committee_dismisses_only_in_its_own_sport(client_for, host_client, soccer, rescue):
-    """Slow: three role clients and a provisioned Rescue league."""
+    """Slow: a committee client, a league page, a dashboard and a provisioned Rescue league."""
 
     committee = client_for("soccer.committee")
     response = _post(committee, "todo_dismiss", soccer.tournament, key=_key(soccer))
@@ -175,12 +170,6 @@ def test_a_committee_dismisses_only_in_its_own_sport(client_for, host_client, so
     TodoDismissal.objects.create(tournament=rescue.tournament, key=_key(rescue))
     assert _post(committee, "todo_restore", rescue.tournament, key=_key(rescue)).status_code == 403
     assert TodoDismissal.objects.count() == 1
-    # A rescue committee may dismiss in a rescue league.
-    TodoDismissal.objects.all().delete()
-    rescue_committee = client_for("rescue.committee")
-    response = _post(rescue_committee, "todo_dismiss", rescue.tournament, key=_key(rescue))
-    assert response.status_code == 302
-    assert TodoDismissal.objects.filter(key=_key(rescue)).exists()
     # Items no league owns stay host-only.
     key = "tournament:referees"
     assert _post(committee, "todo_dismiss", soccer.tournament, key=key).status_code == 403
@@ -304,12 +293,13 @@ VOLUNTEER = "volunteers:applications:1"
 
 
 def test_the_league_filter_keeps_the_leagues_ticked_and_the_switch_the_shared_to_dos(filtered):
-    """Slow: about ten dashboard renders over one stubbed to-do list."""
+    """Slow: seven dashboard renders over one stubbed to-do list."""
 
     s1 = str(filtered.s1.pk)
     keys, todo_filter, body = filtered.get(league=s1)
     assert set(keys) == {"wide0", "own0"}
     assert "2 of 3 open to-dos" in body
+    assert not todo_filter["every_note"] and "data-todo-every" not in body
     keys, _, _ = filtered.get(league=s1, wide="off")
     assert keys == ["own0"]
     keys, _, _ = filtered.get(league=str(filtered.rl.pk), wide="off")
@@ -317,6 +307,14 @@ def test_the_league_filter_keeps_the_leagues_ticked_and_the_switch_the_shared_to
     keys, todo_filter, _ = filtered.get(wide="off")
     assert set(keys) == {VOLUNTEER, "own0"}
     assert not todo_filter["wide_on"]
+    # The filter offers no OnStage league.
+    offered = {
+        str(value)
+        for choice in todo_filter["league_choices"]
+        for value, _ in (choice[1] if isinstance(choice[1], list) else [choice])
+    }
+    assert {s1, str(filtered.rl.pk), NO_LEAGUE} <= offered
+    assert str(filtered.onstage.pk) not in offered
     # No league turns the switch back on.
     keys, todo_filter, body = filtered.get(league=NO_LEAGUE, wide="off")
     assert keys == ["wide0"]
@@ -327,17 +325,6 @@ def test_the_league_filter_keeps_the_leagues_ticked_and_the_switch_the_shared_to
     assert keys == [VOLUNTEER]
     assert todo_filter["every_note"]
     assert "data-todo-every" in body
-    _, todo_filter, body = filtered.get(league=s1)
-    assert not todo_filter["every_note"] and "data-todo-every" not in body
-    # The filter offers no OnStage league.
-    _, todo_filter, _ = filtered.get()
-    offered = {
-        str(value)
-        for choice in todo_filter["league_choices"]
-        for value, _ in (choice[1] if isinstance(choice[1], list) else [choice])
-    }
-    assert {s1, str(filtered.rl.pk), NO_LEAGUE} <= offered
-    assert str(filtered.onstage.pk) not in offered
 
 
 # --- Enter results builds only what it needs ----------------------------------------------

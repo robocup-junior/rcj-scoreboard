@@ -261,13 +261,14 @@ def test_a_swiss_stage_is_followed_from_its_fixtures_to_advance(soccer):
         )
     assert _by_step(_items(soccer), "enter_results", stage).due == early
     _schedule(stage)
-    assert next_step(_items(soccer), HOST).step == "enter_results"
     # #R45: results are entered while the event runs, not under "Before the event".
     now = datetime.datetime(2025, 1, 1, tzinfo=UTC)  # before the event starts
-    item = _by_step(_items(soccer, now=now), "enter_results", stage)
+    items = _items(soccer, now=now)
+    assert next_step(items, HOST).step == "enter_results"
+    item = _by_step(items, "enter_results", stage)
     assert item.urgency(now) == Urgency.DURING_EVENT
     assert URGENCY_LABELS[Urgency.DURING_EVENT] == "During the tournament"
-    assert _by_step(_items(soccer, now=now), "teams").urgency(now) == Urgency.BEFORE_EVENT
+    assert _by_step(items, "teams").urgency(now) == Urgency.BEFORE_EVENT
     # W-23: the row lands on this league's unscored matches, not on every match.
     assert item.url.endswith(f"?league={stage.league.abbrev}&unscored=1")
 
@@ -298,9 +299,10 @@ def test_a_swiss_stage_is_followed_from_its_fixtures_to_advance(soccer):
     generate_swiss_round(stage)
     _schedule(stage)
     _report_all(stage)
-    step = next_step(_items(soccer), HOST)
+    items = _items(soccer)
+    step = next_step(items, HOST)
     assert (step.step, step.title) == ("advance", "Advance to Finals")
-    assert _by_step(_items(soccer), "swiss_round").done
+    assert _by_step(items, "swiss_round").done
     grouped = tournament_todo(soccer.tournament, staff=HOST, now=now)
     advance = [i for items in grouped.values() for i in items if i.step == "advance"]
     assert advance and all(i.ready and i.due == now for i in advance)
@@ -425,7 +427,6 @@ def _semis(league, *, seeded):
 def test_a_single_round_stage_asks_for_the_places_by_hand_only_with_level_losers(soccer):
     """Slow: generates and plays two four-team knockout stages."""
 
-    _setup_done(soccer)
     with unlogged_writes("test data: entries without a seed"):
         stage = _semis(soccer, seeded=False)
     items = [i for i in _items(soccer) if i.step.startswith("shared_place_")]
@@ -433,7 +434,6 @@ def test_a_single_round_stage_asks_for_the_places_by_hand_only_with_level_losers
     assert all("share place" in i.title and "set the places by hand" in i.title for i in items)
     assert all(i.stage == stage for i in items)
     seeded = LeagueFactory(tournament=soccer.tournament, abbrev="SD", league_type="soccer")
-    _setup_done(seeded)
     _semis(seeded, seeded=True)
     assert not [i for i in _items(seeded) if i.step.startswith("shared_place_")]
 

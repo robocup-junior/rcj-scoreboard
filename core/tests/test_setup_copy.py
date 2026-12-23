@@ -6,8 +6,11 @@ import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
 
+from core.fields import types as field_types
+from core.forms.league import LeagueForm
 from core.models import (
     Field,
+    FieldType,
     PersonQualification,
     Qualification,
     Role,
@@ -20,6 +23,7 @@ from core.models import (
 )
 from core.roles import ROLES
 from core.setup.copy_tournament import copy_setup
+from core.teams.schedule import team_schedule
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
@@ -43,8 +47,9 @@ from rescue.models import (
     RescuePublishing,
     RescueRankingConfig,
     RescueRound,
+    RescueRun,
 )
-from rescue.tests.factories import RescueFieldFactory, RescueRoundFactory
+from rescue.tests.factories import RescueFieldFactory, RescueRoundFactory, RescueRunFactory
 from soccer.models import (
     FieldAvailability,
     LeagueScheduleOverrides,
@@ -202,6 +207,12 @@ def test_the_setup_is_copied_and_remapped(source):
     )
     save_notice(source, "First words.", by=None)
     save_notice(source, "Latest words.", by=None)
+    # Field types: removed seeds stay removed, a renamed one and a custom one come over.
+    source.field_types.filter(code__in=["line", "maze"]).delete()
+    renamed = source.field_types.get(code="1v1")
+    renamed.name, renamed.order = "Small arena", 30
+    renamed.save()
+    FieldType.objects.create(tournament=source, code="precision", name="Precision arena", order=5)
     swiss_src, finals_src = sir_src.stages.order_by("order")
     wizard.save_series_meta(
         source,
@@ -281,6 +292,15 @@ def test_the_setup_is_copied_and_remapped(source):
     assert list(rescue.values_list("name", flat=True)) == ["Arena 1"]
     assert report.counts["leagues"] == 2 and report.counts["fields"] == 1
     assert report.dropped == []
+    assert list(target.field_types.values_list("code", "name", "order")) == list(
+        source.field_types.values_list("code", "name", "order")
+    )
+    assert {"precision", "1v1"} <= set(target.field_types.values_list("code", flat=True))
+    assert not target.field_types.filter(code__in=["line", "maze"]).exists()
+    assert field_types.label_for(table) == source.field_types.get(code="2v2").name
+    form = LeagueForm(instance=sir, tournament=target)
+    assert ("precision", "Precision arena") in list(form.fields["table_type"].choices)
+    assert report.counts["field types"] == source.field_types.count()
     copied_mail = MailTemplate.objects.filter(tournament=target)
     assert {t.purpose: t.subject for t in copied_mail} == {"handin_reminder": "Reminder"}
     assert "1 message text" in report.summary()
@@ -335,10 +355,12 @@ def test_a_rescue_tournament_made_from_the_catalog_is_copied_whole():
     RescueRankingConfig.objects.create(
         stage=line.stages.get(name="Main competition"), count_mode="mean", best_n=7
     )
+    line_stage = line.stages.get(name="Main competition")
     RescuePublishing.objects.create(league=line, score_display="normalized", rerun_rule="last")
     RescueRoundFactory(stage=maze.stages.get(name="Main competition"), name="Round 1")
-    RescueRoundFactory(stage=line.stages.get(name="Main competition"), name="Round 1")
-    RescueRoundFactory(stage=line.stages.get(name="Main competition"), name="Round 2")
+    round_one = RescueRoundFactory(stage=line_stage, name="Round 1")
+    RescueRoundFactory(stage=line_stage, name="Round 2", slot_minutes=30)
+    RescueRunFactory(stage=line_stage, team=TeamFactory(league=line), round=round_one)
     RescueFieldFactory(tournament=src, name="Arena A")
     own = RankingSettings.objects.get(league=line).scoring_graph
     own.name, own.definition["name"] = "Edited by the source's host", "Edited"
@@ -364,6 +386,31 @@ def test_a_rescue_tournament_made_from_the_catalog_is_copied_whole():
         for r in RescueRound.objects.filter(stage__league__tournament=target)
     } == {("RME", "Round 1"), ("RL", "Round 1"), ("RL", "Round 2")}
     assert report.counts["rescue rounds"] == 3
+    assert not RescueRun.objects.filter(stage__league__tournament=target).exists()
+    # Each round keeps its reservation length, and a run in the copy takes its round's length.
+    copied_line = copies["RL"].stages.get(name="Main competition")
+    assert dict(copied_line.rescue_rounds.values_list("name", "slot_minutes")) == {
+        "Round 1": 12,
+        "Round 2": 30,
+    }
+    copied_line.status = "open"
+    copied_line.save()
+    team = TeamFactory(league=copies["RL"])
+    start = datetime.datetime.combine(target.start_date, datetime.time(10), datetime.UTC)
+    for name, minutes in (("Round 1", 12), ("Round 2", 30)):
+        run = RescueRunFactory(
+            stage=copied_line,
+            team=team,
+            round=copied_line.rescue_rounds.get(name=name),
+            start_time=start,
+        )
+        (appointment,) = [
+            row
+            for group in ("past", "upcoming", "unscheduled")
+            for row in team_schedule(team).get(group, ())
+            if row.key == f"run-{run.pk}"
+        ]
+        assert appointment.ends == start + datetime.timedelta(minutes=minutes), name
     assert Field.objects.filter(tournament=target, name="Arena A", group="rescue").exists()
     assert report.counts["leagues"] == 2
     assert not ScoringGraph.objects.filter(tournament=target, name=own.name).exists()
@@ -392,40 +439,9 @@ def _payload(region, **extra):
     }
 
 
-def test_a_created_tournament_has_the_builtin_roles_and_the_ticked_defaults(client, source):
-    """Slow: two create-form posts, one of which builds a tournament with its built-in roles."""
-
-    from core.tests.factories import RegionAdminFactory
-
-    client.force_login(RegionAdminFactory(region="germany").user)
-    response = client.post(
-        reverse("core:tournament_create"),
-        _payload("germany", default_roles=["rescue.judge", "soccer.inspector"]),
-    )
-    assert response.status_code == 302
-    created = Tournament.objects.get(slug="this-year")
-    permission_roles = created.roles.exclude(permission="")
-    assert sorted(permission_roles.values_list("permission", flat=True)) == sorted(ROLES)
-    assert list(created.roles.filter(is_referee=True).values_list("name", "permission")) == [
-        ("Soccer: Referee", "")
-    ]
-    assert set(created.default_roles.values_list("permission", flat=True)) == {
-        "rescue.judge",
-        "soccer.inspector",
-    }
-    # A tournament the user does not run is not offered and cannot be copied.
-    assert source.region != "germany"
-    page = client.get(reverse("core:tournament_create"))
-    assert "last-year" not in [slug for slug, _ in page.context["form"].fields["copy_from"].choices]
-    response = client.post(
-        reverse("core:tournament_create"), _payload("germany", slug="other", copy_from="last-year")
-    )
-    assert response.status_code == 400
-    assert not Tournament.objects.filter(slug="other").exists()
-
-
 def test_the_create_form_copies_the_roles_and_qualifications_without_their_holders(client, source):
-    """An archived source is offered and copied; the creator becomes host of the copy."""
+    """An archived source is offered and copied; the creator becomes host of the copy. Slow: it
+    posts the create form, which builds a tournament with its built-in roles."""
     from core.people.service import permission_role, referee_role
     from core.tests.factories import RegionAdminFactory
 
@@ -503,6 +519,16 @@ def test_the_create_form_copies_the_roles_and_qualifications_without_their_holde
         ("Soccer: Referee", "Age", "16"),
     ]
     assert not PersonQualification.objects.filter(qualification__tournament=created).exists()
+    # A tournament the user does not run is not offered and cannot be copied.
+    assert source.region != "germany"
+    client.force_login(RegionAdminFactory(region="germany").user)
+    page = client.get(reverse("core:tournament_create"))
+    assert "last-year" not in [slug for slug, _ in page.context["form"].fields["copy_from"].choices]
+    response = client.post(
+        reverse("core:tournament_create"), _payload("germany", slug="other", copy_from="last-year")
+    )
+    assert response.status_code == 400
+    assert not Tournament.objects.filter(slug="other").exists()
 
 
 def test_setup_template_holds_a_copy_of_the_longest_slug():

@@ -110,14 +110,10 @@ def test_audience_rules_copy_portable_and_leave_people_and_lost_scope_behind():
     assert not copied.staff_referees.exists() and not copied.staff_users.exists()
     assert all(not section.get("people") for section in copied.audience["sections"])
 
-
-def test_a_rule_whose_only_league_is_not_copied_is_dropped_and_reported():
-    """Slow: builds a league and a block with its audience rule."""
-
-    source, target = TournamentFactory(), TournamentFactory()
-    league = LeagueFactory(tournament=source)
-    make(source, audience.from_values([f"l:teams:{league.pk}"], source))
-    report = CopyReport()
-    _copy_blocks(source, target, {}, {}, _shift(source, target), report)
-    assert not target.team_events.exists()
-    assert report.dropped == ["1 calendar item block(s) of leagues that are not copied"]
+    # A block whose only league is not copied is dropped and reported.
+    lone, lone_target = TournamentFactory(), TournamentFactory()
+    make(lone, audience.from_values([f"l:teams:{LeagueFactory(tournament=lone).pk}"], lone))
+    lone_report = CopyReport()
+    _copy_blocks(lone, lone_target, {}, {}, _shift(lone, lone_target), lone_report)
+    assert not lone_target.team_events.exists()
+    assert lone_report.dropped == ["1 calendar item block(s) of leagues that are not copied"]

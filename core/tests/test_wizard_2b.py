@@ -237,21 +237,13 @@ def _fresh(tournament):
 # -- hand-in documents (S15) -----------------------------------------------------------------------
 
 
-def test_the_hand_in_step_is_the_documents_hub_and_never_blocks(host_client, started):
-    """Slow: the hub, a skip and a document's settings page."""
+def test_the_hand_in_step_is_the_documents_hub_and_its_pages_keep_the_bar(host_client, started):
+    """Slow: the hub and a document's settings page, each a full page with the sidebar. The
+    no-league warning and the skip are the wizard's own (test_setup_wizard)."""
 
     from documents.tests.factories import DocumentFactory
 
     url = reverse("documents:hub", kwargs={"slug": started.slug})
-    _at(started, "handin")
-    assert "no league is ticked" in host_client.get(url).content.decode()
-    response = host_client.post(
-        _url("setup_move", started), {"action": "skip", "step": "handin", "league": ""}
-    )
-    assert response.status_code == 302
-    started.refresh_from_db()
-    assert wizard.status(started, "handin") == wizard.SKIPPED
-
     sv = LeagueFactory(tournament=started, abbrev="SV", name="Soccer Vision", league_type="soccer")
     document = DocumentFactory(league=sv, name="Poster")
     _at(started, "handin")
