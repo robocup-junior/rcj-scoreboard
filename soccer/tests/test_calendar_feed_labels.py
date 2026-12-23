@@ -10,7 +10,7 @@ from django.urls import reverse
 from core.calendar.component import round_groups
 from core.tests.factories import StageFactory
 from soccer.models import STAGE_TYPE_SINGLE_ELIM
-from soccer.tests.calendar_moves_helpers import run_variants
+from soccer.tests.calendar_moves_helpers import Group, run_variants
 from soccer.tests.factories import MatchFactory
 from soccer.tests.scheduling_helpers import at, open_field
 
@@ -98,9 +98,14 @@ def test_calendar_feed_labels(host_client, tournament, stage, league, host):
     most cases spend checking."""
     run_variants(
         [
-            _planned_knockout_rows_on_the_calendar_read_winner_sf1,
-            _the_tray_has_a_rounds_pick_list_grouped_by_league,
             _rounds_are_those_the_caller_moves_in_natural_order,
+            Group(
+                "knockout",
+                [
+                    _planned_knockout_rows_on_the_calendar_read_winner_sf1,
+                    _the_tray_has_a_rounds_pick_list_grouped_by_league,
+                ],
+            ),
         ],
         host_client=host_client,
         host=host,

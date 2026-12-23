@@ -11,7 +11,7 @@ from core.models import Field, Tournament
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory
 from soccer.models import Match
 from soccer.schedule import autoplace as scheduling
-from soccer.tests.calendar_moves_helpers import run_variants
+from soccer.tests.calendar_moves_helpers import Group, run_variants
 from soccer.tests.factories import FieldAvailabilityFactory
 from soccer.tests.scheduling_helpers import at, eligible_referee, pending_match, scheduled_match
 from tests.audit_guard import unlogged_writes
@@ -289,21 +289,29 @@ def test_field_sharing(host_client, tournament, league, client_for, monkeypatch,
     most cases spend checking."""
     run_variants(
         [
-            _a_field_shared_from_the_panel_serves_both_leagues,
-            _no_league_picked_stores_an_empty_set,
-            _removing_a_league_with_unplayed_matches_is_refused,
-            _the_refusal_lists_ten_matches_then_counts_the_rest,
-            _the_refusal_names_a_match_without_a_kickoff,
-            _a_bye_does_not_block_removing_a_league,
-            (_the_refusal_survives_a_corrupt_stored_timezone, {"stored": "Not/A/Real_Zone"}),
-            (_the_refusal_survives_a_corrupt_stored_timezone, {"stored": ""}),
-            _narrowing_an_any_league_field_checks_every_league_it_drops,
-            _removing_a_league_whose_matches_are_played_or_elsewhere_is_allowed,
-            _league_changes_are_audit_logged_and_shown_in_activity,
-            _only_field_managers_may_share_a_field,
-            _an_archive_that_lands_after_dispatch_still_refuses_the_edit,
-            _a_soccer_field_takes_soccer_leagues_only,
             _removing_a_league_with_unplayed_runs_is_refused,
+            Group(
+                "vis",
+                [
+                    _a_field_shared_from_the_panel_serves_both_leagues,
+                    _no_league_picked_stores_an_empty_set,
+                    _removing_a_league_with_unplayed_matches_is_refused,
+                    _the_refusal_lists_ten_matches_then_counts_the_rest,
+                    _the_refusal_names_a_match_without_a_kickoff,
+                    _a_bye_does_not_block_removing_a_league,
+                    (
+                        _the_refusal_survives_a_corrupt_stored_timezone,
+                        {"stored": "Not/A/Real_Zone"},
+                    ),
+                    (_the_refusal_survives_a_corrupt_stored_timezone, {"stored": ""}),
+                    _narrowing_an_any_league_field_checks_every_league_it_drops,
+                    _removing_a_league_whose_matches_are_played_or_elsewhere_is_allowed,
+                    _league_changes_are_audit_logged_and_shown_in_activity,
+                    _only_field_managers_may_share_a_field,
+                    _an_archive_that_lands_after_dispatch_still_refuses_the_edit,
+                    _a_soccer_field_takes_soccer_leagues_only,
+                ],
+            ),
         ],
         host_client=host_client,
         host=host,

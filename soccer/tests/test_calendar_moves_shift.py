@@ -260,8 +260,13 @@ def _stale_cases(w, interview):
     }
 
 
-def _an_old_token_is_refused_with_the_state_and_nothing_is_written(host_client, w, interview):
-    for command in ["move", "swap", "unplace", "shift", "publish", "event_move", "move_column"]:
+OLD_TOKEN_COMMANDS = ["move", "swap", "unplace", "shift", "publish", "event_move", "move_column"]
+
+
+def _an_old_token_is_refused_with_the_state_and_nothing_is_written(
+    host_client, w, interview, commands=("move", "shift")
+):
+    for command in commands:
         with undone():
             _old_token_case(host_client, w, interview, command)
         for match in (w.m, w.o, w.x):
@@ -388,4 +393,11 @@ def test_calendar_moves_shift(host_client, w, schedule_viewer_for, monkeypatch, 
         w=w,
         schedule_viewer_for=schedule_viewer_for,
         monkeypatch=monkeypatch,
+    )
+
+
+@pytest.mark.sweep  # one calendar command at a time: the default run keeps move and shift
+def test_every_calendar_command_refuses_an_old_token(host_client, w, interview):
+    _an_old_token_is_refused_with_the_state_and_nothing_is_written(
+        host_client, w, interview, commands=OLD_TOKEN_COMMANDS
     )

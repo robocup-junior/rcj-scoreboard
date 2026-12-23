@@ -17,7 +17,7 @@ from soccer.referees.conflict_alerts import (
     referee_managers,
     referee_notices,
 )
-from soccer.tests.calendar_moves_helpers import run_variants
+from soccer.tests.calendar_moves_helpers import Group, run_variants
 from soccer.tests.scheduling_helpers import eligible_referee, scheduled_match
 from tests.helpers import give_permission
 
@@ -129,14 +129,19 @@ def test_conflict_alerts(client, stage):
     most cases spend checking."""
     run_variants(
         [
-            _a_conflict_created_by_a_change_is_open_and_a_to_do,
-            _a_confirmed_conflict_is_not_new,
-            _a_conflicted_referee_who_opened_the_match_in_the_app_is_an_open_conflict,
-            _swapping_the_referee_clears_the_to_do,
-            _referee_managers_are_hosts_and_roles_that_assign,
-            _managers_are_toasted_once_per_conflict,
-            _the_referee_sees_the_notice_on_their_own_matches,
-            _no_conflict_no_notice,
+            Group(
+                "match",
+                [
+                    _a_conflict_created_by_a_change_is_open_and_a_to_do,
+                    _a_confirmed_conflict_is_not_new,
+                    _a_conflicted_referee_who_opened_the_match_in_the_app_is_an_open_conflict,
+                    _swapping_the_referee_clears_the_to_do,
+                    _referee_managers_are_hosts_and_roles_that_assign,
+                    _managers_are_toasted_once_per_conflict,
+                    _the_referee_sees_the_notice_on_their_own_matches,
+                    _no_conflict_no_notice,
+                ],
+            ),
         ],
         client=client,
         stage=stage,

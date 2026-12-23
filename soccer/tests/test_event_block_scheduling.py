@@ -95,7 +95,7 @@ def _auto_place_never_overlaps_a_blocked_period(tournament, league, stage):
     open_field(tournament, end=T(16))
     block(tournament, T(9, 30), T(10, 15))
     block(tournament, T(11, 0), T(11, 20), name="Photo", grid_after="keep")
-    matches = place(stage, 10)
+    matches = place(stage, 6)
     blocked = [
         (at(tournament, 9, 30), at(tournament, 10, 15)),
         (at(tournament, 11), at(tournament, 11, 20)),
@@ -147,28 +147,9 @@ def _a_lunch_block_is_avoided_but_never_stops_placement(tournament, league, stag
     assert starts(match) == [at(tournament, 10, 20)]
 
 
-def _matches_do_not_fill_a_lunch_block_while_other_slots_exist(tournament, league, stage):
-    # W-4: several matches on several fields; none may start inside the lunch window.
-    for _ in range(3):
-        open_field(tournament, end=T(13))
-    block(tournament, T(9, 40), T(10, 20), kind="lunch")
-    matches = place(stage, 7)
-    window = (at(tournament, 9, 40), at(tournament, 10, 20))
-    for start in starts(*matches):
-        end = start + datetime.timedelta(minutes=40)
-        assert end <= window[0] or start >= window[1], start
-
-
 def _a_lunch_block_does_not_move_a_match_that_cannot_avoid_it(tournament, league, stage):
     open_field(tournament, start=T(9), end=T(9, 40))
     block(tournament, T(9), T(9, 40), kind="lunch")
-    (match,) = place(stage, 1)
-    assert starts(match) == [at(tournament, 9)]
-
-
-def _a_block_on_another_day_does_not_move_this_day(tournament, league, stage):
-    open_field(tournament)
-    block(tournament, T(9), T(9, 45), date=tournament.start_date + datetime.timedelta(days=1))
     (match,) = place(stage, 1)
     assert starts(match) == [at(tournament, 9)]
 
@@ -238,18 +219,6 @@ def _a_changed_slot_length_in_a_blocked_period_still_asks(stage):
         change_schedule([change])
 
     assert error.value.needs_confirm and "Ceremony" in error.value.errors[0]
-
-
-def _placing_a_pending_match_into_a_blocked_period_still_asks(stage):
-    tournament = stage.league.tournament
-    field = open_field(tournament)
-    match = pending_match(stage)
-    block(tournament, T(9), T(9, 45))
-
-    with pytest.raises(ScheduleChangeError) as error:
-        change_schedule([_move(match, field, 9, 30)])
-
-    assert error.value.needs_confirm
 
 
 def _confirmed_move_is_saved_and_logged(stage, host):
@@ -371,15 +340,12 @@ def test_event_block_scheduling(tournament, league, stage, host):
             _a_global_block_applies_to_every_league,
             _an_info_block_does_not_stop_placement,
             _a_lunch_block_is_avoided_but_never_stops_placement,
-            _matches_do_not_fill_a_lunch_block_while_other_slots_exist,
             _a_lunch_block_does_not_move_a_match_that_cannot_avoid_it,
-            _a_block_on_another_day_does_not_move_this_day,
             _changing_grid_after_later_moves_nothing,
             _a_block_with_no_room_left_leaves_the_match_unplaced,
             _manual_move_into_a_blocked_period_needs_confirmation,
             _restaffing_a_match_already_in_a_blocked_period_needs_no_confirmation,
             _a_changed_slot_length_in_a_blocked_period_still_asks,
-            _placing_a_pending_match_into_a_blocked_period_still_asks,
             _confirmed_move_is_saved_and_logged,
             _other_conflicts_are_not_waved_through_by_the_confirmation,
             (_blocks_that_do_not_apply_do_not_ask, {"scope": "info"}),

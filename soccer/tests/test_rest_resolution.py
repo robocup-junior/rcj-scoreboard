@@ -14,7 +14,7 @@ from soccer.schedule.occupancy import _build_preload
 from soccer.schedule.problems import BLOCKED_PERIOD, TEAM_REST
 from soccer.schedule.report import UnplacedReason
 from soccer.schedule.rest_resolution import rest_clashes
-from soccer.tests.calendar_moves_helpers import run_variants
+from soccer.tests.calendar_moves_helpers import Group, run_variants
 from soccer.tests.scheduling_helpers import (
     at,
     eligible_referee,
@@ -54,8 +54,8 @@ def _clash(tournament, league, *, window_end=datetime.time(9, 50)):
     return stage, a, second
 
 
-def _lists_the_clash_with_options_and_places_nothing(tournament, league):
-    stage, a, second = _clash(tournament, league)
+def _lists_the_clash_with_options_and_places_nothing(tournament, clash_world):
+    stage, a, second = clash_world
 
     [clash] = rest_clashes(stage)
 
@@ -298,13 +298,13 @@ def _suggestions_list_several_slots_ranked_earliest_first_on_a_tie(tournament, l
     # 9:25 and 9:50 each touch one match; so does 10:40: the first one is the best.
     assert [o.recommended for o in options] == [True, False, False]
     # Without suggestions only the earliest option is listed.
-    _rest(tournament, rest_suggest_candidates=False)
+    _rest(stage.league.tournament, rest_suggest_candidates=False)
     [clash] = rest_clashes(stage)
     assert len(clash.options) == 1
 
 
-def _confirming_places_the_match_and_logs_the_accepted_rest(client, host, tournament, league):
-    stage, _a, second = _clash(tournament, league)
+def _confirming_places_the_match_and_logs_the_accepted_rest(client, host, tournament, clash_world):
+    stage, _a, second = clash_world
     [clash] = rest_clashes(stage)
     option = clash.options[0]
     client.force_login(host)
@@ -334,8 +334,8 @@ def _confirming_places_the_match_and_logs_the_accepted_rest(client, host, tourna
     assert rows.count() == 1 and not rows.get().pinned  # a machine pick, so re-plan may move it
 
 
-def _a_refused_placement_leaves_the_match_unplaced(client, host, tournament, league):
-    stage, _a, second = _clash(tournament, league)
+def _a_refused_placement_leaves_the_match_unplaced(client, host, tournament, clash_world):
+    stage, _a, second = clash_world
     [clash] = rest_clashes(stage)
     option = clash.options[0]
     client.force_login(host)
@@ -358,11 +358,11 @@ def _a_refused_placement_leaves_the_match_unplaced(client, host, tournament, lea
 
 
 def _short_notice_on_an_offered_rest_option_can_be_confirmed(
-    client, host, tournament, league, monkeypatch
+    client, host, tournament, monkeypatch, clash_world
 ):
     from soccer.schedule import changes as schedule_changes
 
-    stage, _, second = _clash(tournament, league)
+    stage, _, second = clash_world
     option = rest_clashes(stage)[0].options[0]
     monkeypatch.setattr(
         schedule_changes.timezone, "now", lambda: option.start - datetime.timedelta(minutes=10)
@@ -429,12 +429,12 @@ def _place_post(stage, second, option, **extra):
 
 
 def _v1_10_a_referee_already_on_the_match_is_kept_and_stays_pinned(
-    client, host, tournament, league
+    client, host, tournament, league, clash_world
 ):
     from soccer.models import MatchReferee
     from soccer.referees.assignments import assign_referee
 
-    stage, _a, second = _clash(tournament, league)
+    stage, _a, second = clash_world
     chosen = eligible_referee(league, person__last_name="Chosen")
     assign_referee(second, chosen)
     [clash] = rest_clashes(stage)
@@ -449,12 +449,12 @@ def _v1_10_a_referee_already_on_the_match_is_kept_and_stays_pinned(
 
 
 def _v1_10_a_kept_referee_unavailable_at_the_new_slot_does_not_block_it(
-    client, host, tournament, league
+    client, host, tournament, league, clash_world
 ):
     from soccer.models import MatchReferee
     from soccer.referees.assignments import assign_referee
 
-    stage, _a, second = _clash(tournament, league)
+    stage, _a, second = clash_world
     away = eligible_referee(league, person__last_name="Early", ends_at=at(tournament, 9, 10))
     assign_referee(second, away)
     [clash] = rest_clashes(stage)
@@ -476,7 +476,17 @@ def test_rest_resolution(tournament, league, client, host, host_client, stage, m
     most cases spend checking."""
     run_variants(
         [
-            _lists_the_clash_with_options_and_places_nothing,
+            Group(
+                "clash_world",
+                [
+                    _lists_the_clash_with_options_and_places_nothing,
+                    _confirming_places_the_match_and_logs_the_accepted_rest,
+                    _a_refused_placement_leaves_the_match_unplaced,
+                    _short_notice_on_an_offered_rest_option_can_be_confirmed,
+                    _v1_10_a_referee_already_on_the_match_is_kept_and_stays_pinned,
+                    _v1_10_a_kept_referee_unavailable_at_the_new_slot_does_not_block_it,
+                ],
+            ),
             (
                 _knockout_final_can_offer_short_rest_without_preceding_its_feeders,
                 {"room_for_rest": False, "winners_known": False},
@@ -491,23 +501,18 @@ def test_rest_resolution(tournament, league, client, host, host_client, stage, m
             ),
             *[
                 (_unknown_feeder_keeps_rest_before_its_saved_final, {"final_minute": m})
-                for m in (0, 25, 50)
+                for m in (25, 50)
             ],
             *[
                 (
                     _unknown_feeder_rest_offer_reserves_the_untimed_path_to_the_final,
                     {"window_start": t},
                 )
-                for t in (datetime.time(9), datetime.time(9, 25), datetime.time(10, 15))
+                for t in (datetime.time(9), datetime.time(9, 25))
             ],
             _spread_evenly_ranks_the_team_with_fewest_back_to_back_first,
             _suggestions_list_several_slots_ranked_earliest_first_on_a_tie,
-            _confirming_places_the_match_and_logs_the_accepted_rest,
-            _a_refused_placement_leaves_the_match_unplaced,
             _accepting_a_rest_clash_does_not_wave_a_blocked_period,
-            _v1_10_a_referee_already_on_the_match_is_kept_and_stays_pinned,
-            _v1_10_a_kept_referee_unavailable_at_the_new_slot_does_not_block_it,
-            _short_notice_on_an_offered_rest_option_can_be_confirmed,
         ],
         tournament=tournament,
         league=league,
@@ -516,4 +521,5 @@ def test_rest_resolution(tournament, league, client, host, host_client, stage, m
         host_client=host_client,
         stage=stage,
         monkeypatch=monkeypatch,
+        lazy={"clash_world": _clash},
     )

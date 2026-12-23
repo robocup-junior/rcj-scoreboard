@@ -18,7 +18,7 @@ from soccer.schedule import ripple
 from soccer.schedule import warnings as registry
 from soccer.schedule.autoplace import predict_autoplace
 from soccer.schedule.clash_notices import clash_notices
-from soccer.tests.calendar_moves_helpers import run_variants
+from soccer.tests.calendar_moves_helpers import Group, run_variants
 from soccer.tests.factories import SoccerStageConfigFactory
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, scheduled_match, slot_25
 from soccer.views.autoplace import _AutoplaceReport, _proposed_row
@@ -321,19 +321,24 @@ def test_rest_clash_notice(stage, host_client, tournament, schedule_viewer_for, 
     most cases spend checking."""
     run_variants(
         [
-            _a_rest_clash_is_a_to_do_with_resolve_until_the_match_moves,
-            _the_notice_counts_matches_and_names_the_stage,
-            _the_same_notice_stands_above_the_calendar_fixtures_and_referee_planner,
-            _the_dashboard_to_do_is_the_same_component,
-            _a_team_in_two_places_at_once_is_a_red_line_of_the_same_notice,
             _no_notice_without_a_clash_and_no_menu_entry_for_rest_clashes,
-            _only_people_who_may_schedule_see_the_notice,
-            _dismissing_the_to_do_quiets_the_notice_until_a_new_clash,
-            _a_new_earlier_clash_on_a_dismissed_later_match_comes_back,
-            _a_dismissed_notice_stays_quiet_when_one_of_its_clashes_is_played,
             _ripple_and_auto_place_name_an_event_overlap_the_same_way,
-            _the_calendar_refresh_brings_the_notices_as_they_are_now,
-            _the_fixtures_page_refresh_brings_its_stage_notices_to_schedulers_only,
+            Group(
+                "clash",
+                [
+                    _a_rest_clash_is_a_to_do_with_resolve_until_the_match_moves,
+                    _the_notice_counts_matches_and_names_the_stage,
+                    _the_same_notice_stands_above_the_calendar_fixtures_and_referee_planner,
+                    _the_dashboard_to_do_is_the_same_component,
+                    _a_team_in_two_places_at_once_is_a_red_line_of_the_same_notice,
+                    _only_people_who_may_schedule_see_the_notice,
+                    _dismissing_the_to_do_quiets_the_notice_until_a_new_clash,
+                    _a_new_earlier_clash_on_a_dismissed_later_match_comes_back,
+                    _a_dismissed_notice_stays_quiet_when_one_of_its_clashes_is_played,
+                    _the_calendar_refresh_brings_the_notices_as_they_are_now,
+                    _the_fixtures_page_refresh_brings_its_stage_notices_to_schedulers_only,
+                ],
+            ),
         ],
         stage=stage,
         host_client=host_client,

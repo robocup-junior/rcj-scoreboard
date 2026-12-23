@@ -8,7 +8,7 @@ from core.models import PlaceOverride, QualifyOverride, TournamentMembership
 from core.tests.factories import StageFactory, TeamFactory, UserFactory
 from soccer.results import place_overrides
 from soccer.results.stage_ranking import FinalRanking, PlaceRow
-from soccer.tests.calendar_moves_helpers import run_variants
+from soccer.tests.calendar_moves_helpers import Group, run_variants
 from soccer.tests.overall_results_helpers import _finished_stage, _items, _urls
 
 pytestmark = pytest.mark.django_db
@@ -304,10 +304,15 @@ def test_place_overrides(client, public_tournament, league, host, stage):
             _the_final_ranking_override_reaches_the_public_only_when_published,
             _resetting_after_publishing_is_an_unpublished_change_too,
             _a_knockout_ranking_applies_the_override_in_display_order,
-            _qualification_override_set_show_audit_reset,
-            _advance_pre_ticks_follow_the_qualification_override,
             _award_gameplay_override_set_show_audit_reset_and_total,
-            _the_qualification_list_starts_empty_and_an_empty_set_hits_the_guard,
+            Group(
+                "cut_stage",
+                [
+                    _qualification_override_set_show_audit_reset,
+                    _advance_pre_ticks_follow_the_qualification_override,
+                    _the_qualification_list_starts_empty_and_an_empty_set_hits_the_guard,
+                ],
+            ),
         ],
         client=client,
         public_tournament=public_tournament,

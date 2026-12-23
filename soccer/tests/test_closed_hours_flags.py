@@ -16,7 +16,7 @@ from core.setup.todo import TodoContext, league_todo
 from core.tests.factories import FieldFactory
 from soccer.schedule.changes import ScheduleChangeError, change_schedule
 from soccer.schedule.warnings import OUTSIDE_WINDOW
-from soccer.tests.calendar_moves_helpers import run_variants
+from soccer.tests.calendar_moves_helpers import Group, run_variants
 from soccer.tests.schedule_changes_helpers import change
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, scheduled_match
 from tests.audit_guard import unlogged_writes
@@ -182,16 +182,21 @@ def test_closed_hours_flags(host_client, stage, schedule_viewer_for, host):
     most cases spend checking."""
     run_variants(
         [
-            _a_match_left_before_the_ceremony_cut_is_flagged_on_the_calendar,
-            _a_match_inside_the_hours_carries_no_flag,
-            _a_match_in_closed_hours_is_a_to_do_until_it_is_moved,
-            _a_match_after_the_last_day_is_one_outside_dates_to_do_not_also_closed_hours,
-            _a_manual_move_into_closed_hours_warns_names_the_ceremony_and_needs_acceptance,
             _the_award_ceremony_cut_names_the_ceremony_when_the_hours_end_early,
             _hours_painted_by_hand_give_no_reason,
-            _a_ceremony_moved_after_the_cut_gives_no_stale_reason,
             _a_cut_that_closes_the_whole_day_names_the_ceremony,
-            _people_who_only_view_the_schedule_get_no_flag,
+            Group(
+                "cut",
+                [
+                    _a_match_left_before_the_ceremony_cut_is_flagged_on_the_calendar,
+                    _a_match_inside_the_hours_carries_no_flag,
+                    _a_match_in_closed_hours_is_a_to_do_until_it_is_moved,
+                    _a_match_after_the_last_day_is_one_outside_dates_to_do_not_also_closed_hours,
+                    _a_manual_move_into_closed_hours_warns_names_the_ceremony_and_needs_acceptance,
+                    _a_ceremony_moved_after_the_cut_gives_no_stale_reason,
+                    _people_who_only_view_the_schedule_get_no_flag,
+                ],
+            ),
         ],
         host_client=host_client,
         host=host,

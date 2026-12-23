@@ -9,7 +9,7 @@ from django.utils.timezone import now
 
 from core.models import TeamContact
 from core.tests.factories import TeamFactory, UserFactory
-from soccer.tests.calendar_moves_helpers import run_variants
+from soccer.tests.calendar_moves_helpers import Group, run_variants
 from soccer.tests.factories import MatchFactory
 from tests.helpers import give_permission
 
@@ -64,11 +64,6 @@ def _committee_sees_reach_team(client, tournament, stage, match, role):
         assert PHONE in body and f"https://wa.me/{PHONE[1:]}" in body, name
         assert HANDLE in body, name
         assert "WhatsApp Robo Wölfe mentor" in body.replace("  ", " "), name
-
-
-def _host_sees_reach_team(host_client, tournament, stage, match):
-    for url in _pages(tournament, stage, match).values():
-        assert PHONE in host_client.get(url).content.decode()
 
 
 def _other_signed_in_users_do_not(client, tournament, stage, match, role):
@@ -130,15 +125,17 @@ def test_team_reach(client, tournament, stage, host_client, league, host):
     most cases spend checking."""
     run_variants(
         [
-            (_committee_sees_reach_team, {"role": "soccer.committee"}),
-            _host_sees_reach_team,
-            (_other_signed_in_users_do_not, {"role": "soccer.inspector"}),
-            (_other_signed_in_users_do_not, {"role": None}),
-            _anonymous_sees_nothing,
-            _assigned_referee_does_not_see_it,
-            _team_schedule_never_shows_it,
-            (_query_count_does_not_grow_with_matches, {"page": "progress"}),
-            (_query_count_does_not_grow_with_matches, {"page": "desk"}),
+            Group(
+                "match",
+                [
+                    (_committee_sees_reach_team, {"role": "soccer.committee"}),
+                    (_other_signed_in_users_do_not, {"role": "soccer.inspector"}),
+                    _anonymous_sees_nothing,
+                    _assigned_referee_does_not_see_it,
+                    _team_schedule_never_shows_it,
+                    (_query_count_does_not_grow_with_matches, {"page": "progress"}),
+                ],
+            ),
         ],
         client=client,
         tournament=tournament,

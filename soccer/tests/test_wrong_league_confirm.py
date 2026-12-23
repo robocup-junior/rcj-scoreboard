@@ -5,6 +5,7 @@ import pytest
 
 from core.tests.factories import LeagueFactory
 from soccer.tests.calendar_moves_helpers import (
+    Group,
     api,
     marks,
     minutes,
@@ -71,9 +72,14 @@ def test_wrong_league_confirm(host_client, w, host):
     most cases spend checking."""
     run_variants(
         [
-            _a_time_only_drag_on_the_confirmed_table_does_not_ask_again,
-            _the_confirmed_table_shows_no_red_marks_for_its_own_match,
-            _moving_to_another_table_that_does_not_serve_the_league_still_asks,
+            Group(
+                "confirmed",
+                [
+                    _a_time_only_drag_on_the_confirmed_table_does_not_ask_again,
+                    _the_confirmed_table_shows_no_red_marks_for_its_own_match,
+                    _moving_to_another_table_that_does_not_serve_the_league_still_asks,
+                ],
+            ),
         ],
         host_client=host_client,
         host=host,

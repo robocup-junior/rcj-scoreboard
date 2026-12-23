@@ -7,7 +7,7 @@ import pytest
 from auditlog.models import LogEntry
 
 from soccer.models import Match
-from soccer.tests.calendar_moves_helpers import run_variants
+from soccer.tests.calendar_moves_helpers import Group, run_variants
 from soccer.tests.factories import MatchFactory
 from soccer.tests.match_edit_view_helpers import _post, _write_elsewhere
 
@@ -106,12 +106,17 @@ def test_match_warning_flow(scorer_client, scorer, stage):
     most cases spend checking."""
     run_variants(
         [
-            _successive_warning_confirmation_retains_checked_codes,
-            (
-                _keep_mine_clock_survives_the_score_warning_form,
-                {"selected_time": "2026-11-03T12:05:09+00:00"},
+            Group(
+                "match",
+                [
+                    _successive_warning_confirmation_retains_checked_codes,
+                    (
+                        _keep_mine_clock_survives_the_score_warning_form,
+                        {"selected_time": "2026-11-03T12:05:09+00:00"},
+                    ),
+                    (_keep_mine_clock_survives_the_score_warning_form, {"selected_time": ""}),
+                ],
             ),
-            (_keep_mine_clock_survives_the_score_warning_form, {"selected_time": ""}),
         ],
         scorer_client=scorer_client,
         scorer=scorer,

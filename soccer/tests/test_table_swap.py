@@ -15,7 +15,7 @@ from soccer.schedule.table_swap import (
     remaining_matches,
     run_swap,
 )
-from soccer.tests.calendar_moves_helpers import run_variants
+from soccer.tests.calendar_moves_helpers import Group, run_variants
 from soccer.tests.scheduling_helpers import at, open_field, scheduled_match, slot_25
 
 pytestmark = pytest.mark.django_db
@@ -284,20 +284,25 @@ def test_table_swap(tournament, stage, host):
     most cases spend checking."""
     run_variants(
         [
-            _only_unplayed_matches_from_the_time_on_move_and_times_stay,
-            _preview_changes_nothing_but_judges_as_applying_would,
-            _a_hard_conflict_on_the_new_table_moves_nothing,
-            _an_unaccepted_warning_keeps_every_match_on_the_old_table,
             _a_closed_new_table_asks_unless_the_playing_times_come_along,
             _move_takes_the_playing_times_from_the_cut_over_and_copy_keeps_them,
             _move_also_closes_later_days_of_the_broken_table,
-            _a_soft_warning_needs_the_hosts_confirmation_per_match,
-            _every_move_and_the_swap_itself_are_audit_logged,
-            _a_moved_match_keeps_its_slot_length_and_status_and_only_its_table_changes,
-            _an_archived_tournament_refuses,
-            _bad_requests,
-            _matches_of_leagues_the_caller_may_not_edit_are_refused,
-            _remaining_matches_skip_byes_and_cancelled,
+            Group(
+                "tables",
+                [
+                    _only_unplayed_matches_from_the_time_on_move_and_times_stay,
+                    _preview_changes_nothing_but_judges_as_applying_would,
+                    _a_hard_conflict_on_the_new_table_moves_nothing,
+                    _an_unaccepted_warning_keeps_every_match_on_the_old_table,
+                    _a_soft_warning_needs_the_hosts_confirmation_per_match,
+                    _every_move_and_the_swap_itself_are_audit_logged,
+                    _a_moved_match_keeps_its_slot_length_and_status_and_only_its_table_changes,
+                    _an_archived_tournament_refuses,
+                    _bad_requests,
+                    _matches_of_leagues_the_caller_may_not_edit_are_refused,
+                    _remaining_matches_skip_byes_and_cancelled,
+                ],
+            ),
         ],
         tournament=tournament,
         stage=stage,

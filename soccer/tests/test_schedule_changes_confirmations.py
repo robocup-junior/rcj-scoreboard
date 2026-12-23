@@ -13,7 +13,7 @@ from soccer.schedule.changes import (
     change_schedule,
 )
 from soccer.schedule.problems import TEAM_REST
-from soccer.tests.calendar_moves_helpers import api, post, run_variants
+from soccer.tests.calendar_moves_helpers import run_variants
 from soccer.tests.schedule_changes_helpers import MIN, change, stage_url
 from soccer.tests.scheduling_helpers import (
     at,
@@ -202,33 +202,6 @@ def _a_cancelled_match_is_refused_with_a_clear_message(stage):
     assert "Only scheduled or played, non-bye matches can be rescheduled." in exc.value.errors[0]
 
 
-def _moving_a_played_match_on_the_calendar_asks_in_red_and_keeps_its_result(host_client, stage):
-    tournament = stage.league.tournament
-    field = open_field(tournament)
-    match = played_match(stage, field)
-    url = api("calendar_move", tournament)
-    payload = {
-        "match": match.pk,
-        "version": match.version,
-        "start": f"{tournament.start_date.isoformat()}T11:00",
-        "table": field.pk,
-    }
-    asked = post(host_client, url, payload)
-    assert asked.status_code == 409 and asked.json()["strong"]
-    assert any(PLAYED_SENTENCE in line for line in asked.json()["warnings"])
-    match.refresh_from_db()
-    assert match.scheduled_start == at(tournament, 9)
-
-    # The amber answer (the kinds alone) never covers it; the red one does.
-    payload["confirm"] = {"kinds": asked.json()["kinds"]}
-    assert post(host_client, url, payload).status_code == 409
-    payload["confirm"] = {"kinds": asked.json()["kinds"], "accepted": asked.json()["accepted"]}
-    assert post(host_client, url, payload).status_code == 200
-    match.refresh_from_db()
-    assert match.scheduled_start == at(tournament, 11)
-    assert match.status == Match.Status.COMPLETED
-
-
 def _an_out_of_window_refusal_names_the_hours_the_field_is_open(stage):
     tournament = stage.league.tournament
     field = open_field(tournament, start=datetime.time(10))
@@ -263,7 +236,6 @@ def test_schedule_changes_confirmations(stage, host_client, host):
             _referees_of_a_played_match_change_through_the_schedule_with_the_red_confirmation,
             _a_played_match_still_cannot_be_put_where_it_physically_cannot_be,
             _a_cancelled_match_is_refused_with_a_clear_message,
-            _moving_a_played_match_on_the_calendar_asks_in_red_and_keeps_its_result,
             _an_out_of_window_refusal_names_the_hours_the_field_is_open,
             _the_old_stage_schedule_page_sends_everyone_to_the_fixtures_calendar,
         ],

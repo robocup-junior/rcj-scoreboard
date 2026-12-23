@@ -10,7 +10,7 @@ from core.setup.todo import can_dismiss, tournament_todo
 from inspection.service import tournament_today
 from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory
 from soccer.results.team_notes import pending_reviews, referee_notes
-from soccer.tests.calendar_moves_helpers import run_variants
+from soccer.tests.calendar_moves_helpers import Group, run_variants
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory, report_match
 
 
@@ -206,20 +206,25 @@ def test_team_notes(
     most cases spend checking."""
     run_variants(
         [
-            _review_follows_the_draw,
-            _assigned_referee_sees_only_the_selected_teams_note,
-            _revising_a_decision_can_clear_a_note,
-            _stale_review_cannot_clear_another_managers_warning,
-            _committee_can_turn_a_dashboard_task_into_a_team_note,
-            _removed_comment_keeps_the_unsaved_draft,
-            _corrected_comment_needs_review_again,
-            (_both_decisions_required, {"data": {"away": ""}}),
-            (_both_decisions_required, {"data": {"home": "note", "note": " "}}),
-            (_only_link_an_open_condition_of_the_selected_team, {"gone": "deleted"}),
-            (_only_link_an_open_condition_of_the_selected_team, {"gone": "replaced"}),
-            (_cannot_link_checks_the_next_referee_will_not_see, {"reason": "later_game"}),
-            (_cannot_link_checks_the_next_referee_will_not_see, {"reason": "ignored"}),
             _the_marked_teams_note_starts_from_the_comment,
+            Group(
+                "result",
+                [
+                    _review_follows_the_draw,
+                    _assigned_referee_sees_only_the_selected_teams_note,
+                    _revising_a_decision_can_clear_a_note,
+                    _stale_review_cannot_clear_another_managers_warning,
+                    _committee_can_turn_a_dashboard_task_into_a_team_note,
+                    _removed_comment_keeps_the_unsaved_draft,
+                    _corrected_comment_needs_review_again,
+                    (_both_decisions_required, {"data": {"away": ""}}),
+                    (_both_decisions_required, {"data": {"home": "note", "note": " "}}),
+                    (_only_link_an_open_condition_of_the_selected_team, {"gone": "deleted"}),
+                    (_only_link_an_open_condition_of_the_selected_team, {"gone": "replaced"}),
+                    (_cannot_link_checks_the_next_referee_will_not_see, {"reason": "later_game"}),
+                    (_cannot_link_checks_the_next_referee_will_not_see, {"reason": "ignored"}),
+                ],
+            ),
         ],
         tournament=tournament,
         stage=stage,

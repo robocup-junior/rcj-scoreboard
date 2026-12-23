@@ -253,10 +253,8 @@ def test_pending_swiss_rows_keep_preassigned_referees_and_reserve_their_time(tou
     assert MatchReferee.objects.get(match=matches[1]).role == MatchReferee.Role.MAIN
 
 
-@pytest.mark.parametrize("constraint", ["availability", "occupied", "unusable"])
-def test_automatic_placement_respects_preassigned_referee_constraints(
-    tournament, league, constraint
-):
+def test_automatic_placement_respects_preassigned_referee_constraints(tournament, league):
+    """One world, each constraint rolled back afterwards."""
     slot_25(tournament)
     field = open_field(tournament)
     ref = eligible_referee(league)
@@ -265,14 +263,6 @@ def test_automatic_placement_respects_preassigned_referee_constraints(
     round_ = StageRound.objects.create(stage=stage, index=2)
     match = pending_match(stage, stage_round=round_, home_team=None, away_team=None)
     kept = assign_referee(match, ref)
-    if constraint == "availability":
-        window = ref.person.availability.get()
-        window.starts_at = at(tournament, 9, 25)
-        window.save()
-    elif constraint == "occupied":
-        open_field(tournament)  # another field is free; only the retained referee must wait
-        other = scheduled_match(StageFactory(league=league), field=field)
-        assign_referee(other, ref)
 
     def assert_unplaced():
         for run in (scheduling.predict_autoplace, scheduling.autoplace_stage):
@@ -280,23 +270,37 @@ def test_automatic_placement_respects_preassigned_referee_constraints(
             assert report.placed == []
             assert [u.reason for u in report.unplaced] == [UnplacedReason.NO_VALID_SLOT]
 
-    if constraint == "unusable":
-        ref.active = False  # an inactive referee, then one with no league eligibility
-        ref.save()
-        assert_unplaced()
-        ref.active = True
-        ref.save()
-        ref.league_eligibilities.all().delete()
-        assert_unplaced()
-    else:
+    def assert_waits_for_the_referee():
         for run in (scheduling.predict_autoplace, scheduling.autoplace_stage):
             report = run(stage)
             assert report.unplaced == []
             assert report.placed[0].start == at(tournament, 9, 25)
             assert report.placed[0].assignments == [(ref, MatchReferee.Role.MAIN)]
-    kept.refresh_from_db()
-    assert kept.pinned and kept.role == MatchReferee.Role.MAIN
-    assert match.match_referees.count() == 1
+
+    for constraint in ("availability", "occupied", "unusable"):
+        with _undone():
+            if constraint == "availability":
+                window = ref.person.availability.get()
+                window.starts_at = at(tournament, 9, 25)
+                window.save()
+            elif constraint == "occupied":
+                open_field(tournament)  # another field is free; only the retained referee waits
+                other = scheduled_match(StageFactory(league=league), field=field)
+                assign_referee(other, ref)
+            if constraint == "unusable":
+                ref.active = False  # an inactive referee, then one with no league eligibility
+                ref.save()
+                assert_unplaced()
+                ref.active = True
+                ref.save()
+                ref.league_eligibilities.all().delete()
+                assert_unplaced()
+            else:
+                assert_waits_for_the_referee()
+            kept.refresh_from_db()
+            assert kept.pinned and kept.role == MatchReferee.Role.MAIN
+            assert match.match_referees.count() == 1
+        ref.refresh_from_db()
 
 
 def test_automatic_placement_only_audits_new_referees_and_preserves_the_existing_lead(

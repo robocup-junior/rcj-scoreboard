@@ -8,7 +8,7 @@ from core.scopes import StaffSnapshot
 from core.setup.todo import TodoContext, league_todo, visible_items
 from core.tests.factories import LeagueFactory, TeamFactory
 from inspection.tests.factories import LeagueInspectionFactory, RobotFactory
-from soccer.tests.calendar_moves_helpers import run_variants
+from soccer.tests.calendar_moves_helpers import Group, run_variants
 
 pytestmark = pytest.mark.django_db
 
@@ -211,20 +211,28 @@ def test_todo_surplus_robots(soccer, public_tournament, host_client, client_for,
     most cases spend checking."""
     run_variants(
         [
-            _present_only_with_surplus_robots,
             _a_league_without_inspection_setup_has_no_item,
-            _title_hint_and_url_for_several_robots,
-            _title_for_one_robot,
-            _dismissing_hides_it_and_is_logged,
-            _it_comes_back_when_the_number_changes,
-            _it_goes_when_the_surplus_is_removed_or_the_number_raised,
-            (_a_host_and_a_soccer_committee_see_and_dismiss_it, {"role": "host"}),
-            (_a_host_and_a_soccer_committee_see_and_dismiss_it, {"role": "soccer.committee"}),
-            (_others_cannot_act_on_it, {"role": "soccer.inspector"}),
-            (_others_cannot_act_on_it, {"role": "rescue.committee"}),
-            _other_robots_with_the_same_count_bring_it_back,
-            _the_dashboard_shows_the_item_with_its_link,
             _the_query_count_does_not_grow_with_the_inspected_leagues,
+            Group(
+                "team",
+                [
+                    _present_only_with_surplus_robots,
+                    _title_hint_and_url_for_several_robots,
+                    _title_for_one_robot,
+                    _dismissing_hides_it_and_is_logged,
+                    _it_comes_back_when_the_number_changes,
+                    _it_goes_when_the_surplus_is_removed_or_the_number_raised,
+                    (_a_host_and_a_soccer_committee_see_and_dismiss_it, {"role": "host"}),
+                    (
+                        _a_host_and_a_soccer_committee_see_and_dismiss_it,
+                        {"role": "soccer.committee"},
+                    ),
+                    (_others_cannot_act_on_it, {"role": "soccer.inspector"}),
+                    (_others_cannot_act_on_it, {"role": "rescue.committee"}),
+                    _other_robots_with_the_same_count_bring_it_back,
+                    _the_dashboard_shows_the_item_with_its_link,
+                ],
+            ),
         ],
         soccer=soccer,
         public_tournament=public_tournament,

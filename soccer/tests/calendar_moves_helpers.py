@@ -120,14 +120,19 @@ def undone():
         transaction.set_rollback(True)
 
 
+def _needs(function):
+    """The fixtures a function asks for: its parameters without a default."""
+    parameters = inspect.signature(function).parameters
+    return [name for name, p in parameters.items() if p.default is p.empty]
+
+
 def _arguments(function, given, built, fixtures, lazy):
     """The arguments for one variant: its own case values, then the fixtures it names."""
 
     def resolve(name):
         if name not in built:
             if name in lazy:
-                needs = inspect.signature(lazy[name]).parameters
-                built[name] = lazy[name](**{p: resolve(p) for p in needs})
+                built[name] = lazy[name](**{p: resolve(p) for p in _needs(lazy[name])})
             elif name == "interview":
                 built[name] = make_interview(fixtures["w"])
             else:
@@ -135,51 +140,84 @@ def _arguments(function, given, built, fixtures, lazy):
         return built[name]
 
     args = dict(given)
-    for name in inspect.signature(function).parameters:
-        if name not in args:
+    for name, parameter in inspect.signature(function).parameters.items():
+        if name not in args and parameter.default is parameter.empty:
             args[name] = resolve(name)
     return args
+
+
+class Group:
+    """Variants that share one built fixture: ``Group("name", [variants])`` builds the ``lazy``
+    fixture ``name`` once (inside its own rollback) and each member runs on it, rolled back
+    after it, instead of every member building it again."""
+
+    def __init__(self, shared, variants):
+        self.shared, self.variants = shared, variants
+
+
+def _reload(value, depth=0):
+    if hasattr(value, "refresh_from_db") and getattr(value, "pk", None) is not None:
+        value.refresh_from_db()
+    elif depth < 2 and isinstance(value, (list, tuple)):
+        for item in value:
+            _reload(item, depth + 1)
+    elif depth < 2 and hasattr(value, "__dict__") and not callable(value):
+        for item in vars(value).values():
+            _reload(item, depth + 1)
+
+
+def _run_one(variant, fixtures, lazy, refresh, shared):
+    w = fixtures.get("w")
+    function, given = variant if isinstance(variant, tuple) else (variant, {})
+    with undone(), pytest.MonkeyPatch.context() as patch:
+        # one monkeypatch per variant: its patches end with it
+        built = {"monkeypatch": patch, **shared}
+        try:
+            function(**_arguments(function, given, built, fixtures, lazy))
+        except Exception as error:
+            error.add_note(f"in variant {function.__name__} {given or ''}")
+            raise
+    if "host_client" in fixtures and "host" in fixtures:  # the variant's login went with it
+        fixtures["host_client"].force_login(fixtures["host"])
+    cache.clear()  # per-test state some views keep there
+    for value in fixtures.values():
+        if hasattr(value, "cookies"):  # messages the variant left unread
+            value.cookies.pop("messages", None)
+    for name in refresh:
+        if name in fixtures:
+            fixtures[name].refresh_from_db()
+            fixtures[name]._state.fields_cache.clear()  # e.g. the schedule template it cached
+    for value in [*fixtures.values(), *shared.values()]:
+        _reload(value)
+    if w is not None:
+        for match in (w.m, w.o, w.x):
+            match.refresh_from_db()
 
 
 def run_variants(variants, refresh=("tournament",), lazy=None, **fixtures):
     """Run each variant in turn on one shared world, rolling its writes back after it.
 
     A variant is a function, or ``(function, {param: value})`` for one case of a parametrized
-    test. It names the fixtures it needs as parameters (``interview`` is made fresh for it).
-    Building the world per test costs more than most variants spend on what they check. After
-    each rollback the ``refresh`` fixtures and the calendar world's matches are reloaded, since
-    the objects in memory still hold what the variant wrote. ``lazy`` maps a name to a function
-    that builds that fixture's rows for the variants asking for it (inside their rollback), when
-    only some variants want them.
+    test, or a ``Group``. It names the fixtures it needs as parameters (``interview`` is made
+    fresh for it). Building the world per test costs more than most variants spend on what they
+    check. After each rollback the ``refresh`` fixtures and the calendar world's matches are
+    reloaded, since the objects in memory still hold what the variant wrote. ``lazy`` maps a
+    name to a function that builds that fixture's rows for the variants asking for it (inside
+    their rollback), when only some variants want them.
     """
-    w = fixtures.get("w")
+    lazy = lazy or {}
     for variant in variants:
-        function, given = variant if isinstance(variant, tuple) else (variant, {})
-        with undone(), pytest.MonkeyPatch.context() as patch:
-            # one monkeypatch per variant: its patches end with it
-            built = {"monkeypatch": patch}
-            try:
-                function(**_arguments(function, given, built, fixtures, lazy or {}))
-            except Exception as error:
-                error.add_note(f"in variant {function.__name__} {given or ''}")
-                raise
-        if "host_client" in fixtures and "host" in fixtures:  # the variant's login went with it
-            fixtures["host_client"].force_login(fixtures["host"])
-        cache.clear()  # per-test state some views keep there
-        for value in fixtures.values():
-            if hasattr(value, "cookies"):  # messages the variant left unread
-                value.cookies.pop("messages", None)
-        for name in refresh:
-            if name in fixtures:
-                fixtures[name].refresh_from_db()
-        for value in fixtures.values():  # a fixture holding a list of rows (a chain of matches)
-            if isinstance(value, (list, tuple)):
-                for row in value:
-                    if hasattr(row, "refresh_from_db"):
-                        row.refresh_from_db()
-        if w is not None:
-            for match in (w.m, w.o, w.x):
-                match.refresh_from_db()
+        if isinstance(variant, Group):
+            with undone():
+                build = lazy[variant.shared]
+                shared = {variant.shared: build(**{p: fixtures[p] for p in _needs(build)})}
+                for member in variant.variants:
+                    _run_one(member, fixtures, lazy, refresh, shared)
+            for name in refresh:
+                if name in fixtures:
+                    fixtures[name].refresh_from_db()
+        else:
+            _run_one(variant, fixtures, lazy, refresh, {})
 
 
 def unplace_payload(match, **extra):

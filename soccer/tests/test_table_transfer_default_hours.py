@@ -9,7 +9,7 @@ from django.urls import reverse
 from core.calendar.hours import TournamentHours, effective_windows
 from core.tests.factories import FieldFactory
 from soccer.models import FieldAvailability, FieldHoursDay
-from soccer.tests.calendar_moves_helpers import run_variants
+from soccer.tests.calendar_moves_helpers import Group, run_variants
 from soccer.tests.scheduling_helpers import at, scheduled_match, slot_25
 from tests.calendar_tokens import with_tokens
 
@@ -193,28 +193,33 @@ def test_table_transfer_default_hours(host_client, tournament, stage, client, sc
     most cases spend checking."""
     run_variants(
         [
-            (
-                _target_keeps_default_hours_around_transferred_piece_and_existing_matches,
-                {"mode": "move"},
+            Group(
+                "fields",
+                [
+                    (
+                        _target_keeps_default_hours_around_transferred_piece_and_existing_matches,
+                        {"mode": "move"},
+                    ),
+                    (
+                        _target_keeps_default_hours_around_transferred_piece_and_existing_matches,
+                        {"mode": "copy"},
+                    ),
+                    (
+                        _move_closes_later_default_source_days_and_preserves_pre_cutover_hours,
+                        {"painted_first_day": False},
+                    ),
+                    (
+                        _move_closes_later_default_source_days_and_preserves_pre_cutover_hours,
+                        {"painted_first_day": True},
+                    ),
+                    _copy_transfers_default_source_hours_without_deciding_or_changing_source,
+                    _days_before_the_cutover_remain_undecided_live_defaults,
+                    _decided_target_windows_are_unioned_and_copy_retains_stored_source,
+                    _preview_rolls_back_hours_decisions_and_match_moves,
+                    _none_mode_and_unprivileged_caller_do_not_decide_default_days,
+                    _transfer_with_missing_match_token_is_refused,
+                ],
             ),
-            (
-                _target_keeps_default_hours_around_transferred_piece_and_existing_matches,
-                {"mode": "copy"},
-            ),
-            (
-                _move_closes_later_default_source_days_and_preserves_pre_cutover_hours,
-                {"painted_first_day": False},
-            ),
-            (
-                _move_closes_later_default_source_days_and_preserves_pre_cutover_hours,
-                {"painted_first_day": True},
-            ),
-            _copy_transfers_default_source_hours_without_deciding_or_changing_source,
-            _days_before_the_cutover_remain_undecided_live_defaults,
-            _decided_target_windows_are_unioned_and_copy_retains_stored_source,
-            _preview_rolls_back_hours_decisions_and_match_moves,
-            _none_mode_and_unprivileged_caller_do_not_decide_default_days,
-            _transfer_with_missing_match_token_is_refused,
         ],
         host_client=host_client,
         host=host,

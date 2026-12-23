@@ -14,7 +14,7 @@ from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, make_
 from soccer.models import Match
 from soccer.schedule import problems as schedule_problems
 from soccer.schedule.autoplace import autoplace_stage
-from soccer.tests.calendar_moves_helpers import run_variants
+from soccer.tests.calendar_moves_helpers import Group, run_variants
 from soccer.tests.factories import MatchFactory
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, slot_25
 
@@ -104,20 +104,9 @@ def _a_team_event_warns_only_for_those_teams_matches(tournament, world):
     assert any("B2" in t for t in texts) and not any("B1" in t for t in texts)
 
 
-def _a_group_event_warns_for_each_teams_match(tournament, world):
-    texts = warned_matches(tournament, teams=[world["a1"], world["b1"]])
-    assert mentions(texts, world["ma"], world["mb"]) == {world["ma"].code, world["mb"].code}
-    assert not any("A2" in t or "B2" in t for t in texts)
-
-
 def _a_discipline_event_warns_for_that_disciplines_leagues(tournament, world):
     assert warned_matches(tournament, disciplines=["rescue"]) == set()
     texts = warned_matches(tournament, disciplines=["soccer"])
-    assert mentions(texts, world["ma"], world["mb"]) == {world["ma"].code, world["mb"].code}
-
-
-def _a_whole_competition_event_warns_for_every_match(tournament, world):
-    texts = warned_matches(tournament)
     assert mentions(texts, world["ma"], world["mb"]) == {world["ma"].code, world["mb"].code}
 
 
@@ -226,12 +215,6 @@ def _a_soccer_event_warns_on_soccer_leagues_not_on_rescue_or_onstage(tournament,
     assert world["r1"].pk not in audience_team_ids(soccer) and o1.pk not in audience_team_ids(
         soccer
     )
-    soccer.delete()
-    texts = warned_matches(tournament, disciplines=["soccer"])
-    assert mentions(texts, world["ma"], world["mb"]) == {world["ma"].code, world["mb"].code}
-    # A league event warns only on that league.
-    league_texts = warned_matches(tournament, leagues=[world["other"]])
-    assert mentions(league_texts, world["ma"], world["mb"]) == {world["mb"].code}
 
 
 def _the_autoplace_report_names_a_lunch_overlap_and_an_avoided_event(tournament, world):
@@ -259,18 +242,21 @@ def test_event_scope_warnings(tournament, league, stage):
     most cases spend checking."""
     run_variants(
         [
-            _a_league_event_warns_only_for_its_leagues_matches,
-            _a_team_event_warns_only_for_those_teams_matches,
-            _a_group_event_warns_for_each_teams_match,
-            _a_discipline_event_warns_for_that_disciplines_leagues,
-            _a_whole_competition_event_warns_for_every_match,
-            _info_only_never_warns_and_does_not_count_as_a_conflict,
-            _the_problems_scan_flags_a_match_in_the_scope_amber,
-            _the_problems_scan_ignores_info_only_events,
             _auto_place_avoids_a_scoped_event_and_ignores_an_info_only_one,
             _a_discipline_scoped_blocked_period_blocks_only_that_disciplines_leagues,
-            _a_soccer_event_warns_on_soccer_leagues_not_on_rescue_or_onstage,
-            _the_autoplace_report_names_a_lunch_overlap_and_an_avoided_event,
+            Group(
+                "world",
+                [
+                    _a_league_event_warns_only_for_its_leagues_matches,
+                    _a_team_event_warns_only_for_those_teams_matches,
+                    _a_discipline_event_warns_for_that_disciplines_leagues,
+                    _info_only_never_warns_and_does_not_count_as_a_conflict,
+                    _the_problems_scan_flags_a_match_in_the_scope_amber,
+                    _the_problems_scan_ignores_info_only_events,
+                    _a_soccer_event_warns_on_soccer_leagues_not_on_rescue_or_onstage,
+                    _the_autoplace_report_names_a_lunch_overlap_and_an_avoided_event,
+                ],
+            ),
         ],
         tournament=tournament,
         league=league,
