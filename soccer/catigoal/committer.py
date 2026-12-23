@@ -115,6 +115,16 @@ def _find_renamed_stage(lg, ps, planned_seqs, planned_names):
     return stage
 
 
+def refuse_other_region(tournament, params, cat_slug):
+    """Raise ``ImportConflict`` when ``tournament`` is not in the region the import was asked
+    for. The web import calls it before it plans, so no page describes that tournament."""
+    if tournament.region != params.region_slug:
+        raise ImportConflict(
+            f"CatiGoal tournament {cat_slug!r} already exists in a different "
+            f"region; re-import it from that region."
+        )
+
+
 def _resolve_tournament(plan, params, actor, cat_slug):
     """Find by CatiGoal identity or create; refuse a foreign slug owner or another region."""
     pt = plan.tournament
@@ -151,11 +161,8 @@ def _resolve_tournament(plan, params, actor, cat_slug):
             TournamentMembership.objects.get_or_create(
                 user=actor, tournament=tournament, defaults={"role": TournamentMembership.Role.HOST}
             )
-    elif tournament.region != params.region_slug:
-        raise ImportConflict(
-            f"CatiGoal tournament {cat_slug!r} already exists in a different "
-            f"region; re-import it from that region."
-        )
+    else:
+        refuse_other_region(tournament, params, cat_slug)
     # Checked under the row lock: the CLI and both web entry points all land here.
     try:
         tournament = lock_tournament(tournament.pk)
