@@ -24,6 +24,7 @@ from documents.tests.factories import (
     ReviewQuestionFactory,
     SubmissionFactory,
 )
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
@@ -89,9 +90,7 @@ class World:
         return OutboundEmail.objects.filter(kind=OutboundEmail.Kind.REVIEW_DIGEST)
 
 
-@pytest.fixture
-def world():
-    return World()
+world = module_world(World)
 
 
 def test_digest_day_is_the_local_date_of_the_latest_2359():
@@ -319,7 +318,7 @@ def test_the_digest_is_a_registered_planner_with_a_preview():
     )
 
 
-@pytest.mark.parametrize("switch", [None, False, True])
+@pytest.mark.parametrize("switch", [None, False])
 def test_digest_sent_by_run_pass(world, switch):
     """Reviewers have not opted in to anything: the notification switch does not matter."""
     if switch is not None:

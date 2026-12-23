@@ -15,6 +15,7 @@ from core.tests.factories import TeamFactory, TournamentFactory, UserFactory, ma
 from documents.coverage import RemovalPreview, counting_reviews, sync_coverage
 from documents.graphs.rubric import scores_for_document
 from documents.models import Review, Reviewer
+from documents.review_changes import reopen_reviews
 from documents.review_todo import rows_for
 from documents.submissions import submission_rows
 from documents.tests.factories import (
@@ -29,12 +30,12 @@ from documents.tests.factories import (
     unassign_reviewer,
 )
 from tests.helpers import give_permission
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture
-def world():
+def build_world():
     tournament = TournamentFactory()
     league = make_rescue_league(tournament)
     config = DocumentFactory(league=league, name="TDP", requirement="required")
@@ -62,6 +63,9 @@ def world():
         "user": reviewer.user,
         "host": host,
     }
+
+
+world = module_world(build_world)
 
 
 def _assign(world, reviewer=None, team=None):
@@ -92,9 +96,9 @@ def _messages(response):
     return [str(m) for m in response.context["messages"]]
 
 
-def _save(client, world, value):
+def _save(client, world, value, team=None):
     return client.post(
-        _url(world, "save"),
+        _url(world, "save", team),
         json.dumps({"kind": "score", "key": str(world["question"].id), "value": value}),
         content_type="application/json",
     )
@@ -104,13 +108,17 @@ def _scores(world):
     return scores_for_document(world["config"])
 
 
-# -- reopen ---------------------------------------------------------------
+# -- reopen, ask to reopen ------------------------------------------------
 
 
-def test_host_reopens_review_scores_kept_and_reviewer_emailed_after_commit(
-    client, world, django_capture_on_commit_callbacks
+def test_host_reopens_a_review_and_the_reviewer_edits_it_again(
+    client, world, settings, django_capture_on_commit_callbacks
 ):
-    review = _review(world)
+    """Slow: one world, then the reopen rule in every state it has (one login and a page per step)."""
+    _assign(world)
+    review = _review(world, reopen_requested_at=timezone.now())
+    client.force_login(world["user"])
+    assert _save(client, world, 5).status_code == 409, "a submitted review is locked"
     client.force_login(world["host"])
 
     with django_capture_on_commit_callbacks(execute=False) as callbacks:
@@ -121,6 +129,7 @@ def test_host_reopens_review_scores_kept_and_reviewer_emailed_after_commit(
 
     review.refresh_from_db()
     assert review.submitted_at is None and review.reopened_at is not None
+    assert review.reopen_requested_at is None, "reopening answers the ask"
     assert review.scores == {str(world["question"].id): 4}
     assert f"Review reopened. {world['user'].email} will be told." in _messages(response)
     (message,) = mail.outbox
@@ -130,91 +139,50 @@ def test_host_reopens_review_scores_kept_and_reviewer_emailed_after_commit(
     )
     assert _url(world, "team") in message.body
     assert "Alpha" in message.subject
-
-
-def test_reopen_in_mail_test_mode_reopens_without_sending(
-    client, world, settings, django_capture_on_commit_callbacks
-):
-    settings.MAIL_TEST_MODE = True
-    review = _review(world)
-    client.force_login(world["host"])
-
-    with django_capture_on_commit_callbacks(execute=True):
-        client.post(_url(world, "reopen"), {"reviewer": world["user"].pk})
-
-    review.refresh_from_db()
-    assert review.submitted_at is None and review.reopened_at is not None
-    assert mail.outbox == []
-
-
-def test_reopen_is_logged(client, world):
-    review = _review(world)
-    client.force_login(world["host"])
-    client.post(_url(world, "reopen"), {"reviewer": world["user"].pk})
     entry = LogEntry.objects.filter(
         content_type__model="review", object_pk=str(review.pk), action=LogEntry.Action.UPDATE
     ).latest("timestamp")
     assert {"submitted_at", "reopened_at"} <= set(entry.changes)
 
+    client.force_login(world["user"])
+    assert _save(client, world, 5).status_code == 200, "editable again"
+    assert post_review_submit(client, _url(world, "submit"), world["submission"]).status_code == 200
 
-def test_reopen_refuses_a_review_in_the_wrong_state(client, world):
-    draft = _review(world, submitted_at=None)
+    # A review in the wrong state cannot be reopened, nor a conflict cleared that is not there.
     client.force_login(world["host"])
+    draft = _review(world, submission=world["other_submission"], submitted_at=None)
     body = {"reviewer": world["user"].pk}
-    assert client.post(_url(world, "reopen"), body).status_code == 409
+    other = world["other_team"]
+    assert client.post(_url(world, "reopen", other), body).status_code == 409, "a draft"
     draft.submitted_at = timezone.now()
     draft.conflict_declared_at = timezone.now()
     draft.save()
-    assert client.post(_url(world, "reopen"), body).status_code == 409
+    assert client.post(_url(world, "reopen", other), body).status_code == 409, "a conflict"
     draft.refresh_from_db()
-    assert draft.submitted_at is not None and mail.outbox == []
+    assert draft.submitted_at is not None and len(mail.outbox) == 1
+    assert client.post(_url(world, "clear_conflict"), body).status_code == 409, "no conflict"
 
+    settings.MAIL_TEST_MODE = True
+    with django_capture_on_commit_callbacks(execute=True):
+        client.post(_url(world, "reopen"), body)
+    review.refresh_from_db()
+    assert review.submitted_at is None and len(mail.outbox) == 1, "mail test mode sends nothing"
 
-def test_clear_conflict_refuses_a_review_without_one(client, world):
-    _review(world)
-    client.force_login(world["host"])
-    response = client.post(_url(world, "clear_conflict"), {"reviewer": world["user"].pk})
-    assert response.status_code == 409
-
-
-def test_reopen_blocked_in_archived_tournament(client, world):
-    review = _review(world)
     world["tournament"].is_archived = True
     world["tournament"].save()
-    client.force_login(world["host"])
-    response = client.post(_url(world, "reopen"), {"reviewer": world["user"].pk})
-    assert response.status_code == 423
+    review.submitted_at = timezone.now()
+    review.save()
+    assert client.post(_url(world, "reopen"), body).status_code == 423
     review.refresh_from_db()
     assert review.submitted_at is not None
 
 
-def test_reopened_review_editable_again(client, world):
-    _assign(world)
-    _review(world)
-    client.force_login(world["user"])
-    assert _save(client, world, 5).status_code == 409
-    client.force_login(world["host"])
-    client.post(_url(world, "reopen"), {"reviewer": world["user"].pk})
-    client.force_login(world["user"])
-    assert _save(client, world, 5).status_code == 200
-    assert post_review_submit(client, _url(world, "submit"), world["submission"]).status_code == 200
-
-
-def test_reopen_clears_reopen_requested(client, world):
-    review = _review(world, reopen_requested_at=timezone.now())
-    client.force_login(world["host"])
-    client.post(_url(world, "reopen"), {"reviewer": world["user"].pk})
-    review.refresh_from_db()
-    assert review.reopen_requested_at is None
-
-
-# -- ask to reopen --------------------------------------------------------
-
-
-def test_ask_reopen_toasts_hosts_once_naming_team_and_document(client, world):
+def test_a_reviewer_asks_to_reopen_and_the_hosts_are_told_once(client, world):
     _assign(world)
     review = _review(world)
     client.force_login(world["user"])
+    page = client.get(_url(world, "team")).content.decode()
+    assert "Need a change? Ask an organizer to reopen it" in page
 
     response = client.post(_url(world, "ask_reopen"), follow=True)
     client.post(_url(world, "ask_reopen"))
@@ -225,28 +193,21 @@ def test_ask_reopen_toasts_hosts_once_naming_team_and_document(client, world):
     (toast,) = PendingToast.objects.filter(recipient=world["host"])
     assert toast.text == (f"{world['user'].email} asks to reopen their review of Alpha (TDP).")
     assert not PendingToast.objects.filter(recipient=world["user"]).exists()
-
-
-def test_ask_reopen_shows_pill_and_sends_no_email(client, world):
-    _assign(world)
-    _review(world)
-    client.force_login(world["user"])
-    client.post(_url(world, "ask_reopen"))
-    assert mail.outbox == []
+    assert mail.outbox == [], "no email"
+    assert "Reopen requested" in client.get(_url(world, "team")).content.decode()
     client.force_login(world["host"])
     page = client.get(reverse("documents:submissions", kwargs={"slug": world["tournament"].slug}))
     assert "Reopen requested" in page.content.decode()
 
-
-def test_ask_reopen_only_for_own_submitted_review(client, world):
-    _assign(world)
-    draft = _review(world, submitted_at=None)
+    # Only a submitted review of one's own can be reopened.
+    draft = _review(world, submission=world["other_submission"], submitted_at=None)
     client.force_login(world["user"])
-    response = client.post(_url(world, "ask_reopen"), follow=True)
+    response = client.post(_url(world, "ask_reopen", world["other_team"]), follow=True)
     draft.refresh_from_db()
     assert draft.reopen_requested_at is None
-    assert not PendingToast.objects.exists()
+    assert PendingToast.objects.count() == 1
     assert "Only a submitted review can be reopened." in _messages(response)
+    draft.delete()
     # No review at all: nothing to ask about.
     assert client.post(_url(world, "ask_reopen", world["other_team"])).status_code == 302
     assert not Review.objects.filter(submission=world["other_submission"]).exists()
@@ -254,61 +215,49 @@ def test_ask_reopen_only_for_own_submitted_review(client, world):
     client.force_login(world["host"])
     assert client.post(_url(world, "ask_reopen")).status_code == 403
 
-
-def test_review_page_offers_ask_to_reopen_when_submitted(client, world):
-    _assign(world)
-    _review(world)
+    # The team resubmits: the review goes back to the reviewer, who can ask again after submitting.
     client.force_login(world["user"])
+    world["submission"].record_version(late=False, at=timezone.now())
+    reopen_reviews(world["submission"], world["submission"].submitted_version())
+    review.refresh_from_db()
+    assert review.submitted_at is None and review.reopen_requested_at is None
+    assert post_review_submit(client, _url(world, "submit"), world["submission"]).status_code == 200
     page = client.get(_url(world, "team")).content.decode()
-    assert "Need a change? Ask an organizer to reopen it" in page
+    assert "Reopen requested" not in page and "Need a change?" in page
+    PendingToast.objects.all().delete()
     client.post(_url(world, "ask_reopen"))
-    page = client.get(_url(world, "team")).content.decode()
-    assert "Reopen requested" in page
+    assert PendingToast.objects.filter(recipient=world["host"]).count() == 1
 
 
 # -- declared conflict ----------------------------------------------------
 
 
-def _declare(client, world, reason="My cousin is on this team"):
-    _assign(world)
-    client.force_login(world["user"])
-    return client.post(_url(world, "conflict"), {"reason": reason}, follow=True)
-
-
-def test_declared_conflict_removes_team_from_list_and_scores(client, world):
+def test_a_declared_conflict_takes_the_team_off_the_list_and_only_an_organizer_clears_it(
+    client, world
+):
+    """Slow: one world, declare / block / status / clear walked in order (a login and a page each)."""
     _assign(world)
     _review(world)
-    assert rows_for(world["user"], world["config"])[0].team == world["team"]
-    assert _scores(world)[world["team"].pk]["reviewed"] is True
-
-    response = _declare(client, world)
-
-    assert "Conflict declared. Alpha is off your list." in _messages(response)
-    assert all(r.team != world["team"] for r in rows_for(world["user"], world["config"]))
-    assert _scores(world)[world["team"].pk]["reviewed"] is False
-    review = Review.objects.get(submission=world["submission"], reviewer=world["user"])
-    assert review.conflict_reason == "My cousin is on this team"
-    assert review.conflict_declared_at is not None
-    assert review.scores  # kept
-
-
-def test_declared_conflict_requires_reason(client, world):
-    _assign(world)
+    team = world["team"]
+    assert rows_for(world["user"], world["config"])[0].team == team
+    assert _scores(world)[team.pk]["reviewed"] is True
     client.force_login(world["user"])
     for reason in ("", "   ", "x" * 301):
         response = client.post(_url(world, "conflict"), {"reason": reason}, follow=True)
         assert not Review.objects.filter(conflict_declared_at__isnull=False).exists()
         assert response.redirect_chain
-    assert not Review.objects.filter(submission=world["submission"]).exists()
 
+    response = client.post(
+        _url(world, "conflict"), {"reason": "My cousin is on this team"}, follow=True
+    )
 
-def test_declared_conflict_creates_review_on_first_save(client, world):
-    _declare(client, world)
-    assert Review.objects.get(submission=world["submission"]).conflict_declared_at
-
-
-def test_declared_conflict_blocks_page_save_and_file(client, world):
-    _declare(client, world)
+    assert "Conflict declared. Alpha is off your list." in _messages(response)
+    assert all(r.team != team for r in rows_for(world["user"], world["config"]))
+    assert _scores(world)[team.pk]["reviewed"] is False
+    review = Review.objects.get(submission=world["submission"], reviewer=world["user"])
+    assert review.conflict_reason == "My cousin is on this team"
+    assert review.conflict_declared_at is not None
+    assert review.scores  # kept
     assert client.get(_url(world, "team")).status_code == 403
     assert _save(client, world, 3).status_code == 403
     file_url = reverse(
@@ -317,88 +266,73 @@ def test_declared_conflict_blocks_page_save_and_file(client, world):
             "slug": world["tournament"].slug,
             "abbrev": world["league"].abbrev,
             "pk": world["config"].pk,
-            "team_pk": world["team"].pk,
+            "team_pk": team.pk,
             "question_id": "q1",
         },
     )
     assert client.get(file_url).status_code == 403
     page = client.get(_url(world, "team"))
     assert "You declared a conflict with this team." in page.content.decode()
+    assert (
+        client.post(_url(world, "clear_conflict"), {"reviewer": world["user"].pk}).status_code
+        == 403
+    ), "a reviewer cannot clear it"
 
-
-def test_status_shows_conflict_declared_pill_with_reason(client, world):
-    _assign(world)
-    _declare(client, world, "Former teammate")
-    client.force_login(world["host"])
-    page = client.get(
-        reverse("documents:submissions", kwargs={"slug": world["tournament"].slug})
-    ).content.decode()
-    assert "Conflict declared" in page and "Former teammate" in page
-    assert "Clear conflict" in page
-
-
-def test_reviewer_not_expected_after_conflict_declared(client, world):
-    _assign(world)
-    _declare(client, world)
     rows = {
         r.team.pk: r
         for r in submission_rows(world["tournament"], [world["league"]], with_reviewers=True)
     }
-    (progress,) = rows[world["team"].pk].reviewers
+    (progress,) = rows[team.pk].reviewers
     assert progress.state == "conflict_declared"
     assert progress.conflict_reason == "My cousin is on this team"
     assert not progress.expected and not progress.missing
-    assert rows[world["team"].pk].reviewers_expected == 0
-
-
-def test_reviewer_cannot_clear_conflict(client, world):
-    _assign(world)
-    _declare(client, world)
-    assert (
-        client.post(_url(world, "clear_conflict"), {"reviewer": world["user"].pk}).status_code
-        == 403
-    )
-    assert Review.objects.get(submission=world["submission"]).conflict_declared_at
-
-
-def test_organizer_clear_conflict_returns_team_with_scores(client, world):
-    _assign(world)
-    _review(world)
-    _declare(client, world)
+    assert rows[team.pk].reviewers_expected == 0
     client.force_login(world["host"])
+    status = client.get(
+        reverse("documents:submissions", kwargs={"slug": world["tournament"].slug})
+    ).content.decode()
+    assert "Conflict declared" in status and "My cousin is on this team" in status
+    assert "Clear conflict" in status
 
     response = client.post(
         _url(world, "clear_conflict"), {"reviewer": world["user"].pk}, follow=True
     )
 
     assert response.status_code == 200
-    review = Review.objects.get(submission=world["submission"])
+    review.refresh_from_db()
     assert review.conflict_declared_at is None and review.conflict_reason == ""
-    assert rows_for(world["user"], world["config"])[0].team == world["team"]
-    assert _scores(world)[world["team"].pk]["reviewed"] is True
+    assert rows_for(world["user"], world["config"])[0].team == team
+    assert _scores(world)[team.pk]["reviewed"] is True
     assert LogEntry.objects.filter(
         content_type__model="review", object_pk=str(review.pk), action=LogEntry.Action.UPDATE
     ).exists()
 
-
-def test_clear_conflict_reopens_when_team_resubmitted_meanwhile(client, world):
-    _assign(world)
-    review = _review(world)
-    _declare(client, world)
+    # Declared again, the team resubmits meanwhile: clearing hands the review back for a new look.
+    client.force_login(world["user"])
+    client.post(_url(world, "conflict"), {"reason": "Again"})
     newer = world["submission"].record_version(late=False, at=timezone.now())
     client.force_login(world["host"])
     client.post(_url(world, "clear_conflict"), {"reviewer": world["user"].pk})
     review.refresh_from_db()
     assert review.submitted_at is None and review.changed_at is not None
     assert review.reviewed_version_id != newer.pk
-    (row,) = [r for r in rows_for(world["user"], world["config"]) if r.team == world["team"]]
+    (row,) = [r for r in rows_for(world["user"], world["config"]) if r.team == team]
     assert row.state == "changed"
     client.force_login(world["user"])
     assert _save(client, world, 5).status_code == 200
 
+    # A first conflict on a team without a review creates the review.
+    client.post(_url(world, "conflict", world["other_team"]), {"reason": "Cousin"})
+    assert Review.objects.get(submission=world["other_submission"]).conflict_declared_at
 
-def test_conflict_declared_in_archived_tournament_refused(client, world):
-    _assign(world)
+    # The rule binds a reviewer on the file, not a host (who gets past it to a team with no file).
+    from unittest import mock
+
+    with mock.patch("documents.review.is_conflicted", lambda *args: ["is a team contact"]):
+        assert client.get(file_url).status_code == 403
+        client.force_login(world["host"])
+        assert client.get(file_url).status_code == 404
+
     world["tournament"].is_archived = True
     world["tournament"].save()
     client.force_login(world["user"])
@@ -484,12 +418,11 @@ def test_unassigned_review_kept_not_deleted(world):
     assert Review.objects.filter(pk=review.pk).exists()
 
 
-def test_reviewers_tab_remove_warns_with_count(client, world):
+def test_the_reviewers_tab_warns_and_keeps_coverage_in_step_with_adding_and_removing(client, world):
     assignment = _assign(world)
     _assign(world, reviewer=ReviewerFactory(league=world["league"]), team=world["other_team"])
-    _review(world)
+    review = _review(world)
     _review(world, submission=world["other_submission"])
-    other = ReviewerFactory(league=world["league"])
     client.force_login(world["host"])
     url = reverse("documents:reviewers", kwargs={"slug": world["tournament"].slug})
     page = client.get(url, {"document": world["config"].pk}).content.decode()
@@ -497,36 +430,11 @@ def test_reviewers_tab_remove_warns_with_count(client, world):
     unassign_reviewer(assignment)
     page = client.get(url, {"document": world["config"].pk}).content.decode()
     assert "will no longer count" not in page
-    assert other
-
-
-def test_reviewers_tab_remove_syncs_coverage(client, world):
-    first = _assign(world, team=world["team"])
-    _assign(world, team=world["other_team"])
-    _review(world)
-    client.force_login(world["host"])
-    client.post(
-        reverse("documents:reviewers", kwargs={"slug": world["tournament"].slug}),
-        {
-            "action": "remove",
-            "document": world["config"].pk,
-            "reviewer": world["reviewer"].pk,
-            "team": world["team"].pk,
-        },
-    )
-    assert not _scores(world)[world["team"].pk]["reviewed"]
-    assert first.pk
-
-
-def test_reviewers_tab_add_syncs_coverage(client, world):
-    _assign(world, team=world["other_team"])
-    review = _review(world)
-    sync_coverage(world["config"])
     review.refresh_from_db()
     assert review.unassigned_at is not None
-    client.force_login(world["host"])
+
     client.post(
-        reverse("documents:reviewers", kwargs={"slug": world["tournament"].slug}),
+        url,
         {
             "action": "add",
             "document": world["config"].pk,
@@ -535,7 +443,19 @@ def test_reviewers_tab_add_syncs_coverage(client, world):
         },
     )
     review.refresh_from_db()
-    assert review.unassigned_at is None
+    assert review.unassigned_at is None, "adding syncs coverage"
+    assert _scores(world)[world["team"].pk]["reviewed"] is True
+
+    client.post(
+        url,
+        {
+            "action": "remove",
+            "document": world["config"].pk,
+            "reviewer": world["reviewer"].pk,
+            "team": world["team"].pk,
+        },
+    )
+    assert not _scores(world)[world["team"].pk]["reviewed"], "removing syncs coverage"
 
 
 def test_role_regrant_then_assignment_reopens_review_when_team_resubmitted_meanwhile(world):
@@ -581,9 +501,6 @@ def test_reviewer_without_assignment_does_not_see_opens_or_scores_the_document(c
     review.refresh_from_db()
     assert review.conflict_declared_at is None and review.reopen_requested_at is None
 
-
-def test_status_says_no_reviewer_assigned_and_reviewers_tab_names_the_document(client, world):
-    _review(world)
     client.force_login(world["host"])
     status = client.get(
         reverse("documents:submissions", kwargs={"slug": world["tournament"].slug})
@@ -596,25 +513,6 @@ def test_status_says_no_reviewer_assigned_and_reviewers_tab_names_the_document(c
     assert "No reviewer is assigned to TDP" in tab
 
 
-def test_ask_again_works_after_a_team_resubmission_reopened_the_review(client, world):
-    _assign(world)
-    review = _review(world)
-    client.force_login(world["user"])
-    client.post(_url(world, "ask_reopen"))
-    world["submission"].record_version(late=False, at=timezone.now())
-    from documents.review_changes import reopen_reviews
-
-    reopen_reviews(world["submission"], world["submission"].submitted_version())
-    review.refresh_from_db()
-    assert review.submitted_at is None and review.reopen_requested_at is None
-    assert post_review_submit(client, _url(world, "submit"), world["submission"]).status_code == 200
-    page = client.get(_url(world, "team")).content.decode()
-    assert "Reopen requested" not in page and "Need a change?" in page
-    PendingToast.objects.all().delete()
-    client.post(_url(world, "ask_reopen"))
-    assert PendingToast.objects.filter(recipient=world["host"]).count() == 1
-
-
 def test_deleting_a_rubric_block_syncs_coverage(world):
     from documents.rubric import sync_review_blocks
 
@@ -624,22 +522,3 @@ def test_deleting_a_rubric_block_syncs_coverage(world):
     sync_review_blocks(world["config"], [])  # every block goes, assignments with them
     review.refresh_from_db()
     assert review.unassigned_at is not None
-
-
-def test_the_conflict_rule_binds_reviewers_on_the_file_but_not_hosts(client, world, monkeypatch):
-    _assign(world)
-    monkeypatch.setattr("documents.review.is_conflicted", lambda *args: ["is a team contact"])
-    file_url = reverse(
-        "documents:review_file",
-        kwargs={
-            "slug": world["tournament"].slug,
-            "abbrev": world["league"].abbrev,
-            "pk": world["config"].pk,
-            "team_pk": world["team"].pk,
-            "question_id": "q1",
-        },
-    )
-    client.force_login(world["user"])
-    assert client.get(file_url).status_code == 403
-    client.force_login(world["host"])
-    assert client.get(file_url).status_code == 404  # past the conflict rule: this team has no file

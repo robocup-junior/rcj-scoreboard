@@ -9,12 +9,19 @@ from django.urls import reverse
 from core.models import JoinLink
 from core.people.models import Person
 from core.people.service import permission_role
-from core.tests.factories import LeagueFactory, PersonFactory, RoleFactory, UserFactory
+from core.tests.factories import (
+    LeagueFactory,
+    PersonFactory,
+    RoleFactory,
+    TournamentFactory,
+    UserFactory,
+)
 from core.tests.volunteer_form_helpers import TICK
 from documents.models import ReviewOffer
 from documents.review_offers import TOO_FEW
 from documents.tests.factories import DocumentFactory, ReviewBlockFactory, login_host
 from tests.helpers import give_permission
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
@@ -26,10 +33,9 @@ def _clear_ratelimit_cache():
     cache.clear()
 
 
-@pytest.fixture
-def world(public_tournament):
+def build_world():
     """Rescue Line and Maze, a soccer league; the documents and the roles to wish."""
-    t = public_tournament
+    t = TournamentFactory(is_public=True)
     line = LeagueFactory(tournament=t, league_type="rescue", name="Rescue Line", abbrev="RL")
     maze = LeagueFactory(tournament=t, league_type="rescue", name="Rescue Maze", abbrev="RM")
     soccer = LeagueFactory(tournament=t, league_type="soccer", name="Soccer Open", abbrev="SO")
@@ -58,6 +64,9 @@ def world(public_tournament):
     }
 
 
+world = module_world(build_world)
+
+
 def _url(tournament):
     return reverse("tournament:volunteer_form", kwargs={"slug": tournament.slug})
 
@@ -71,16 +80,21 @@ def _post(client, world, *roles, **counts):
     return client.post(_url(world["tournament"]), data)
 
 
-@pytest.fixture
-def volunteer(client):
+def _volunteer(client):
     user = UserFactory(first_name="Grace", last_name="Hopper")
     client.force_login(user)
     return user
 
 
-def test_the_form_lists_the_open_documents_with_a_rubric_of_the_reviewer_roles(
-    client, volunteer, world
+def _offers(person):
+    return dict(ReviewOffer.objects.filter(person=person).values_list("document__name", "count"))
+
+
+def test_the_volunteer_form_lists_the_rubric_documents_and_saves_the_numbers_of_the_wished_leagues(
+    client, world
 ):
+    """Slow: one tournament world, then a volunteer form post per variant (each renders the big form)."""
+    volunteer = _volunteer(client)
     page = client.get(_url(world["tournament"]))
 
     form = page.context["form"]
@@ -95,72 +109,50 @@ def test_the_form_lists_the_open_documents_with_a_rubric_of_the_reviewer_roles(
     assert rows["Soccer TDP"] == str(soccer)
     assert f'data-review-roles="{rescue}"' in html and "review_counts.js" in html
 
+    response = _post(
+        client, world, world["rescue_reviewer"], tdp=3, poster=0, maze_tdp=4, soccer_tdp=9
+    )
+    assert response.status_code == 302
+    person = Person.objects.get(user=volunteer)
+    assert _offers(person) == {"TDP": 3, "Poster": 0, "Maze TDP": 4}, "not the soccer one"
 
-def test_no_reviewer_role_to_wish_lists_no_documents(client, volunteer, world):
+    person.status = Person.Status.DECLINED
+    person.save()
+    _post(client, world, world["soccer_reviewer"], soccer_tdp=6)
+    assert _offers(person) == {"TDP": 3, "Poster": 0, "Maze TDP": 4}, "a declined volunteer"
+
+    both = _volunteer(client)
+    _post(client, world, world["soccer_reviewer"], world["rescue_reviewer"], tdp=2, soccer_tdp=3)
+    assert _offers(Person.objects.get(user=both)) == {"TDP": 2, "Soccer TDP": 3}, "two wishes"
+
+    runner = _volunteer(client)
+    response = _post(client, world, world["runner"], tdp=99, soccer_tdp=2)
+    assert response.status_code == 302, "a number of a hidden document is not checked either"
+    assert not ReviewOffer.objects.filter(person__user=runner).exists()
+
+
+def test_a_reviewer_wish_needs_five_in_total_and_at_most_50_each(client, world):
+    volunteer = _volunteer(client)
+    for counts in ({}, {"tdp": 2, "maze_tdp": 2}):
+        response = _post(client, world, world["rescue_reviewer"], soccer_tdp=20, **counts)
+        assert response.status_code == 200
+        assert TOO_FEW in response.content.decode(), counts
+        assert not Person.objects.filter(user=volunteer).exists()
+    assert "at least 5 in total" in TOO_FEW
+
+    response = _post(client, world, world["rescue_reviewer"], tdp=51)
+    assert response.status_code == 200
+    assert response.context["form"].errors[f"review_{world['tdp'].pk}"]
+
     world["rescue_reviewer"].delete()
     world["soccer_reviewer"].delete()
-
     page = client.get(_url(world["tournament"]))
-
     assert page.context["form"].review_documents == []
     assert "Documents you can review" not in page.content.decode()
 
 
-def test_a_reviewer_wish_saves_the_numbers_of_its_leagues_only(client, volunteer, world):
-    response = _post(
-        client, world, world["rescue_reviewer"], tdp=3, poster=0, maze_tdp=4, soccer_tdp=9
-    )
-
-    assert response.status_code == 302
-    person = Person.objects.get(user=volunteer)
-    offers = dict(ReviewOffer.objects.filter(person=person).values_list("document__name", "count"))
-    assert offers == {"TDP": 3, "Poster": 0, "Maze TDP": 4}  # not the soccer one
-
-
-def test_two_reviewer_wishes_list_the_documents_of_both(client, volunteer, world):
-    _post(client, world, world["soccer_reviewer"], world["rescue_reviewer"], tdp=2, soccer_tdp=3)
-
-    person = Person.objects.get(user=volunteer)
-    offers = dict(ReviewOffer.objects.filter(person=person).values_list("document__name", "count"))
-    assert offers == {"TDP": 2, "Soccer TDP": 3}
-
-
-def test_without_a_reviewer_wish_the_numbers_are_cleared(client, volunteer, world):
-    response = _post(client, world, world["runner"], tdp=99, soccer_tdp=2)
-
-    assert response.status_code == 302, "a number of a hidden document is not checked either"
-    assert not ReviewOffer.objects.exists()
-
-
-@pytest.mark.parametrize("counts", [{}, {"tdp": 2, "maze_tdp": 2}])
-def test_a_reviewer_wish_needs_at_least_five_in_total(client, volunteer, world, counts):
-    response = _post(client, world, world["rescue_reviewer"], soccer_tdp=20, **counts)
-
-    assert response.status_code == 200
-    assert TOO_FEW in response.content.decode()
-    assert "at least 5 in total" in TOO_FEW
-    assert not Person.objects.filter(user=volunteer).exists()
-
-
-def test_a_number_above_50_is_refused(client, volunteer, world):
-    response = _post(client, world, world["rescue_reviewer"], tdp=51)
-
-    assert response.status_code == 200
-    assert response.context["form"].errors[f"review_{world['tdp'].pk}"]
-
-
-def test_a_declined_volunteer_cannot_replace_the_numbers_sent_before(client, volunteer, world):
-    _post(client, world, world["rescue_reviewer"], tdp=3, poster=3)
-    person = Person.objects.get(user=volunteer)
-    person.status = Person.Status.DECLINED
-    person.save()
-
-    _post(client, world, world["soccer_reviewer"], soccer_tdp=6)
-    offers = dict(ReviewOffer.objects.filter(person=person).values_list("document__name", "count"))
-    assert offers == {"TDP": 3, "Poster": 3}  # the refused application changes nothing
-
-
-def test_an_auto_approve_link_giving_the_reviewer_role_asks_the_numbers(client, volunteer, world):
+def test_an_auto_approve_link_giving_the_reviewer_role_asks_the_numbers(client, world):
+    volunteer = _volunteer(client)
     link = JoinLink.create_for(
         world["tournament"], auto_approve=True, roles=[world["rescue_reviewer"]]
     )
@@ -181,18 +173,11 @@ def test_an_auto_approve_link_giving_the_reviewer_role_asks_the_numbers(client, 
     assert list(ReviewOffer.objects.filter(person=person).values_list("count", flat=True)) == [5]
 
 
-def test_the_applications_page_shows_the_numbers(client, volunteer, world):
+def test_organizers_see_and_edit_the_numbers_a_committee_only_its_sports(client, world):
+    """Slow: two volunteer posts, then the applications page for host and committee and the person form."""
+    _volunteer(client)
     _post(client, world, world["rescue_reviewer"], tdp=3, maze_tdp=4)
-    login_host(client, world["tournament"])
-
-    page = client.get(reverse("tournament:applications", kwargs={"slug": world["tournament"].slug}))
-
-    assert "Can review: RL TDP: 3, RM Maze TDP: 4" in page.content.decode()
-
-
-def test_a_committee_sees_only_its_sports_numbers_and_off_documents_drop_out(
-    client, volunteer, world
-):
+    _volunteer(client)
     _post(
         client,
         world,
@@ -202,21 +187,7 @@ def test_a_committee_sees_only_its_sports_numbers_and_off_documents_drop_out(
         poster=2,
         soccer_tdp=4,
     )
-    world["poster"].requirement = "off"
-    world["poster"].save()
-    chair = UserFactory()
-    give_permission(chair, world["tournament"], "soccer.committee")
-    client.force_login(chair)
-    url = reverse("tournament:applications", kwargs={"slug": world["tournament"].slug})
-
-    html = client.get(url).content.decode()
-
-    assert "Can review: SO Soccer TDP: 4" in html and "RL TDP" not in html
     login_host(client, world["tournament"])
-    assert "Can review: RL TDP: 3, SO Soccer TDP: 4" in client.get(url).content.decode()
-
-
-def test_the_person_form_shows_and_edits_the_numbers_of_their_reviewer_roles(host_client, world):
     person = PersonFactory(
         tournament=world["tournament"], email="ada@example.org", staff_roles=["rescue.reviewer"]
     )
@@ -225,7 +196,7 @@ def test_the_person_form_shows_and_edits_the_numbers_of_their_reviewer_roles(hos
         "tournament:person_edit", kwargs={"slug": world["tournament"].slug, "pk": person.pk}
     )
 
-    page = host_client.get(url)
+    page = client.get(url)
 
     form = page.context["form"]
     assert {doc.name for doc in form.review_documents} == {"TDP", "Poster", "Maze TDP"}
@@ -241,6 +212,20 @@ def test_the_person_form_shows_and_edits_the_numbers_of_their_reviewer_roles(hos
         f"review_{world['tdp'].pk}": "",
         f"review_{world['poster'].pk}": "7",
     }
-    assert host_client.post(url, data).status_code == 302
-    offers = dict(ReviewOffer.objects.filter(person=person).values_list("document__name", "count"))
-    assert offers == {"Poster": 7}
+    assert client.post(url, data).status_code == 302
+    assert _offers(person) == {"Poster": 7}
+
+    world["poster"].requirement = "off"
+    world["poster"].save()
+    chair = UserFactory()
+    give_permission(chair, world["tournament"], "soccer.committee")
+    client.force_login(chair)
+    url = reverse("tournament:applications", kwargs={"slug": world["tournament"].slug})
+
+    html = client.get(url).content.decode()
+
+    assert "Can review: SO Soccer TDP: 4" in html and "RL TDP" not in html
+    login_host(client, world["tournament"])
+    html = client.get(url).content.decode()
+    assert "Can review: RL TDP: 3, RM Maze TDP: 4" in html
+    assert "Can review: RL TDP: 3, SO Soccer TDP: 4" in html, "the off document drops out"
