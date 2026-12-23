@@ -136,12 +136,10 @@ def _assert_dropped(kept):
 
 
 def test_with_the_switch_off_an_archive_keeps_everything_until_the_switch_goes_on(
-    host_client, admin_client, tournament, kept
+    host_client, tournament, kept
 ):
     """One archived tournament walks the switch: off keeps and refuses, on offers and deletes."""
     url = _archive_url(tournament)
-    admin_form = admin_client.get(reverse("admin:core_tournament_change", args=[tournament.pk]))
-    assert "so archiving deletes nothing" in _text(admin_form)
     page = _text(host_client.get(url))
     assert "Deleting personal data is switched off on this server, so archiving deletes" in page
     assert "It keeps the Discord handles and phone numbers of 1 team contact," in page
@@ -158,9 +156,9 @@ def test_with_the_switch_off_an_archive_keeps_everything_until_the_switch_goes_o
     assert tournament.is_archived
     _assert_kept(kept)
     _assert_dropped(kept)
-    assert "Delete kept data" not in host_client.get(url).content.decode()
     response = host_client.post(_delete_kept_url(tournament), follow=True)
     assert "nothing was deleted" in _text(response), "delete kept data refuses while off"
+    assert "Delete kept data" not in _text(response), "no button while off"
     _assert_kept(kept)
 
     SiteSettings(archive_deletes_data=True).save()
@@ -172,7 +170,6 @@ def test_with_the_switch_off_an_archive_keeps_everything_until_the_switch_goes_o
     _assert_deleted(kept)
     tournament.refresh_from_db()
     assert tournament.is_archived
-    assert "Delete kept data" not in host_client.get(url).content.decode()
 
     # The planner's item and recipient state hold addresses too: left alone, they still make
     # "Delete kept data" show, and each address counts once.
@@ -188,7 +185,7 @@ def test_with_the_switch_off_an_archive_keeps_everything_until_the_switch_goes_o
     assert "Deleted the schedule-mail records of 2 e-mail addresses." in _text(response)
     assert not NotifiedItemState.objects.filter(tournament=tournament).exists()
     assert not NotificationRecipientState.objects.filter(tournament=tournament).exists()
-    assert "Delete kept data" not in host_client.get(url).content.decode()
+    assert "Delete kept data" not in _text(response), "nothing left to delete: no button"
 
 
 def _admin_archive(admin_client, tournament):

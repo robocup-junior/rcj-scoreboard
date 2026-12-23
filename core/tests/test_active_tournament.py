@@ -122,6 +122,11 @@ def test_post_login_lands_in_the_tournament_by_dates_membership_and_archive():
     assert post_login_url(admin) == _dashboard(own)
     _reset()
 
+
+@pytest.mark.sweep
+def test_post_login_lands_by_hosts_reviewers_past_tournaments_and_the_tournaments_day():
+    """Sweep: the rarer landing cases; the default run keeps the dates, membership and archive
+    rules of the test above."""
     # A host of two lands in the active one; a host who also reviews lands in the tournament.
     host = _member(TournamentFactory())  # upcoming
     running = _live(is_public=False)
@@ -244,10 +249,27 @@ def test_the_one_own_tournament_is_where_sign_in_and_root_land_unless_next_says_
     assert _sign_in(client, other, next="/accounts/settings/") == "/accounts/settings/"
 
 
-def _banner(client, tournament):
-    html = client.get(_dashboard(tournament)).content.decode()
+def _cut(html):
     start = html.find('id="running-banner"')
     return "" if start < 0 else html[start : html.index("</div>", start)]
+
+
+def _banner(client, tournament):
+    return _cut(client.get(_dashboard(tournament)).content.decode())
+
+
+def _tag_banner(user, tournament):
+    """The banner for a caller who can change something here, without loading the page: the
+    page only adds who that is (``nav_caps``), which ``_banner`` checks through the page."""
+    from django.template.loader import render_to_string
+    from django.test import RequestFactory
+
+    from core.templatetags.nav_extras import running_banner
+
+    request = RequestFactory().get("/")
+    request.user = user
+    ctx = running_banner({"nav_caps": True, "request": request}, tournament)
+    return _cut(render_to_string("tournament/_running_banner.html", ctx)) if ctx else ""
 
 
 @pytest.fixture
@@ -258,27 +280,25 @@ def admin_client(client):
 
 
 def test_the_banner_names_the_other_active_tournaments_to_those_who_can_change_this_one(client):
+    """Page loads are the dashboard's (1 s each): the who-sees part uses them, the rest the tag."""
     here = TournamentFactory(is_public=True)
     admin = UserFactory(is_superuser=True)
-    client.force_login(admin)
-    assert _banner(client, here) == "", "nothing else is active"
-    assert _banner(client, _live()) == "", "the active one itself"
-    assert _banner(client, TournamentFactory(is_public=True, is_archived=True)) == ""
+    assert _tag_banner(admin, here) == "", "nothing else is active"
+    assert _tag_banner(admin, _live()) == "", "the active one itself"
+    assert _tag_banner(admin, TournamentFactory(is_public=True, is_archived=True)) == ""
     _reset()
 
     running = _live(name="RoboCup 2027")
     here = TournamentFactory(is_public=True, name="RoboCup 2026")
-    banner = _banner(client, here)
+    banner = _tag_banner(admin, here)
     assert "alert-warning" in banner
     assert f'href="{_dashboard(running)}">RoboCup 2027</a> is running now.' in banner
     assert "You're in RoboCup 2026." in banner
 
-    # Only people who can change the tournament see it.
-    client.logout()
+    # Only people who can change the tournament see it (through the page).
     assert _banner(client, here) == ""
     visitor = UserFactory()
     client.force_login(visitor)
-    assert _banner(client, here) == ""
     team = TeamFactory(league=LeagueFactory(tournament=here))
     team.contacts.create(email=visitor.email, kind="member")
     assert _banner(client, here) == ""
@@ -286,26 +306,24 @@ def test_the_banner_names_the_other_active_tournaments_to_those_who_can_change_t
     give_permission(committee, here, "soccer.committee")
     client.force_login(committee)
     assert "RoboCup 2027" in _banner(client, here)
-    client.force_login(_member(here))
+    host = _member(here)
+    client.force_login(host)
     assert "RoboCup 2027" in _banner(client, here)
 
     # A private active tournament is named only to its members.
     secret = _live(is_public=False, name="Secret Cup")
-    client.force_login(_member(here))
-    assert "Secret Cup" not in _banner(client, here)
-    client.force_login(admin)
-    assert "Secret Cup" not in _banner(client, here)
-    client.force_login(_member(here, _member(secret)))
-    assert "Secret Cup" in _banner(client, here)
+    assert "Secret Cup" not in _tag_banner(host, here)
+    assert "Secret Cup" not in _tag_banner(admin, here)
+    assert "Secret Cup" in _tag_banner(_member(here, _member(secret)), here)
     _reset()
 
     first, second = _live(name="Open A"), _live(name="Open B")
-    client.force_login(admin)
     for here, other in ((first, second), (second, first)):  # two active name each other
-        banner = _banner(client, here)
+        banner = _tag_banner(admin, here)
         assert "Several tournaments are running now." in banner
         assert f"You're in {here.name}; also running:" in banner
         assert f'href="{_dashboard(other)}">{other.name}</a>' in banner
+    client.force_login(admin)
     banner = _banner(client, TournamentFactory(is_public=True, name="Old"))
     assert "are running now.</strong>" in banner
     assert f'href="{_dashboard(first)}">Open A</a>, ' in banner

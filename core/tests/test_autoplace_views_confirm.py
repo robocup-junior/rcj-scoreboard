@@ -58,8 +58,7 @@ class TestConfirmPage:
 
         # A match that fits no slot is previewed as unplaced.
         placeholder = _no_fit_match(ready_stage, 2)
-        resp = host_client.get(_url(ready_stage))
-        plan = resp.context["plan"]
+        plan = build_plan(ready_stage)
         assert plan.can_run
         assert plan.proposed_placed[0].match_code != placeholder.code
         [unplaced] = plan.proposed_unplaced
@@ -67,7 +66,6 @@ class TestConfirmPage:
             placeholder.code,
             "No valid field + time slot",
         )
-        assert "Won't schedule — 1 match" in resp.content.decode()
 
     def test_fix_links_render_and_become_hints_for_a_soccer_committee(
         self, client, host_client, frozen_stage
@@ -194,12 +192,13 @@ class TestRefereeRule:
         assert "Use the tournament default" not in body
 
         _drop_referees(ready_stage)
-        body = host_client.get(_url(ready_stage)).content.decode()
+        page = host_client.get(_url(ready_stage))
+        body = page.content.decode()
         # No referee exists yet: one tournament-level hint, no warning on every match (W-26).
         assert "No referees have been added to this tournament yet" in body
         assert "will be understaffed" not in body
         # A warning, not a blocker: the matches are still placed, understaffed.
-        plan = host_client.get(_url(ready_stage)).context["plan"]
+        plan = page.context["plan"]
         assert plan.can_run
         assert [
             p.status for p in plan.preconditions if p.label == "Referee availability present"

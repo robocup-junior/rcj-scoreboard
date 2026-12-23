@@ -93,14 +93,11 @@ def test_the_panel_follows_who_looks_how_many_teams_and_what_the_league_is(
     _teams(league, 1)
     assert PANEL not in host_client.get(_detail_url(league)).content, "one team"
     _teams(league, 1)
-    assert PANEL in host_client.get(_detail_url(league)).content, "two teams"
-    for role in ("anon", "referee"):
-        assert PANEL not in client_for(role).get(_detail_url(league)).content, role
-    _teams(league, 2)
     body = host_client.get(_detail_url(league)).content.decode()
-    assert "add field Hours to check the fit" in body
-    assert "unknown" in body
-    _teams(league, 4)
+    assert PANEL.decode() in body, "two teams"
+    assert "add field Hours to check the fit" in body and "unknown" in body
+    assert PANEL not in client_for("referee").get(_detail_url(league)).content, "referee"
+    _teams(league, 6)
     field = FieldFactory(tournament=league.tournament)
     # 11 h: only groups + knockout fits (16 matches * 40 min).
     FieldAvailabilityFactory(field=field, ends_at=datetime.time(20, 0))

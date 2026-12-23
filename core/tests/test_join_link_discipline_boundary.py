@@ -84,7 +84,7 @@ def _follow_the_rendered_form(client, discipline, auto_approve, *, check_form=Fa
 
 def test_a_rescue_link_does_not_enlist_referees(client):
     """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
-    _follow_the_rendered_form(client, "rescue", False)
+    # The approval path of a non-soccer link is kept by the onstage test below.
     _follow_the_rendered_form(client, "rescue", True, check_form=True)
     # Already a volunteer: nothing waits; the link's sport applies, its roles do not.
     tournament, _, _host, link, user = setup_link(client, "rescue", False)
