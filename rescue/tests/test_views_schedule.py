@@ -240,7 +240,9 @@ def test_rounds_belong_to_their_stage_and_a_round_with_runs_is_not_deleted(clien
         {"action": "add_rounds", "count": 1, "slot_minutes": 20},
     )
 
-    rows = RescueRound.objects.values_list("stage_id", "name", "slot_minutes")
+    rows = RescueRound.objects.filter(stage__league__tournament=w.t).values_list(
+        "stage_id", "name", "slot_minutes"
+    )
     assert sorted(rows) == sorted(
         [(w.stage.pk, f"R{n}", 12) for n in (1, 2, 3)] + [(technical.pk, "R1", 20)]
     )
