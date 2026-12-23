@@ -5,7 +5,7 @@ from django.urls import reverse
 from soccer.tests.factories import MatchFactory
 from soccer.tests.referee_api_helpers import mint_scorer_token
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def test_token_submission_stamps_via_token(client):

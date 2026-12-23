@@ -60,6 +60,7 @@ def test_the_chain_stays_exact_until_rounded():
     assert to_json(Fraction(4, 2)) == 2
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(("points", "expected"), [("-5", -2), ("5", 3), ("-7", -3), ("7", 4)])
 def test_round_is_half_up_toward_plus_infinity(points, expected):
     b = GraphBuilder("line", "t")
@@ -69,6 +70,7 @@ def test_round_is_half_up_toward_plus_infinity(points, expected):
     assert score(scored(b, "m")) == expected
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     ("kind", "a", "c", "expected"),
     [("add", "2", "3", 5), ("subtract", "2", "5", -3), ("min", "2", "5", 2), ("max", "2", "5", 5)],
@@ -86,6 +88,7 @@ def test_arithmetic_of_two(kind, a, c, expected):
     assert score(scored(b, "x")) == expected
 
 
+@pytest.mark.sweep
 def test_divide_is_exact_and_zero_gives_zero_unless_strict():
     assert score(binary("divide", "7", "2")) == 4  # 3.5
     zero = binary("divide", "7", "0")
@@ -111,6 +114,7 @@ def test_strict_refuses_a_zero_divisor_from_a_run_value_in_any_row():
         score(b, run, strict=True)
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     ("base", "exponent", "expected"),
     [("2", "3", 8), ("2", "-3", 1), ("2", "2.9", 4), ("0", "0", 1), ("1.5", "2", 2)],
@@ -119,6 +123,7 @@ def test_power_floors_the_exponent_and_a_negative_one_is_zero(base, exponent, ex
     assert score(binary("power", base, exponent)) == expected  # 1.5**2 = 2.25
 
 
+@pytest.mark.sweep
 def test_a_huge_exponent_is_refused_when_the_result_is_too_large_and_stays_fast():
     with pytest.raises(NodeError, match="too large"):
         score(binary("power", "2", "1000000000000000000"))
@@ -126,6 +131,7 @@ def test_a_huge_exponent_is_refused_when_the_result_is_too_large_and_stays_fast(
     assert score(binary("power", "1", "1000000000000000000")) == 1
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     ("index", "expected"), [("-1", 5), ("0", 5), ("1", 3), ("1.7", 3), ("3", 0), ("99", 0)]
 )
@@ -166,6 +172,7 @@ def compared(op, a, c):
     return score(scored(b, "pick")) == 10
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     ("kind", "run", "expected"),
     [
@@ -232,6 +239,7 @@ RUN = {
 }
 
 
+@pytest.mark.sweep
 def test_sum_product_and_count_yes_reduce_a_column():
     b = _rows_graph()
     b.add("s", "sum")
@@ -248,6 +256,7 @@ def test_sum_product_and_count_yes_reduce_a_column():
     assert result.score == 18 + 360 + 3 + 3
 
 
+@pytest.mark.sweep
 def test_running_count_and_running_sum_count_only_the_earlier_rows():
     b = _rows_graph()
     b.add("rc", "running_count")
@@ -264,6 +273,7 @@ def test_running_count_and_running_sum_count_only_the_earlier_rows():
     assert score(scored(b, "both"), RUN) == 4 + 22
 
 
+@pytest.mark.sweep
 def test_a_scalar_broadcasts_over_a_column():
     b = _rows_graph()
     numbers(b, ten="10")
@@ -286,6 +296,7 @@ def test_two_columns_of_different_lists_are_an_error_naming_the_node():
     assert caught.value.node_id == "plus"
 
 
+@pytest.mark.sweep
 def test_a_reducer_fed_one_value_names_itself():
     b = GraphBuilder("line", "t")
     numbers(b, a="1")
@@ -304,6 +315,7 @@ def test_a_column_reaching_final_is_a_node_error():
     assert caught.value.node_id == "final"
 
 
+@pytest.mark.sweep
 def test_an_empty_list_has_no_rows():
     b = _rows_graph()
     numbers(b, one="1")
@@ -317,6 +329,7 @@ def test_an_empty_list_has_no_rows():
     assert score(scored(b, "t"), {}) == 1
 
 
+@pytest.mark.sweep
 def test_unbound_inputs_use_their_defaults():
     b = GraphBuilder("line", "t")
     b.add("t", "tick")
@@ -333,6 +346,7 @@ def test_unbound_inputs_use_their_defaults():
     assert score(scored(b, "all")) == 0
 
 
+@pytest.mark.sweep
 def test_an_unrecorded_time_is_none_at_final_and_zero_elsewhere():
     b = GraphBuilder("line", "t")
     b.add("tm", "time")
@@ -347,6 +361,7 @@ def test_an_unrecorded_time_is_none_at_final_and_zero_elsewhere():
     assert (ran.time_seconds, ran.score) == (90, 95)
 
 
+@pytest.mark.sweep
 def test_time_limit_and_input_settings():
     b = GraphBuilder("line", "t")
     b.add("tm", "time", limit=60)
@@ -363,6 +378,7 @@ def test_time_limit_and_input_settings():
     assert evaluate(b.graph, {"c": 0}).score == 2
 
 
+@pytest.mark.sweep
 def test_final_raw_defaults_to_the_score():
     b = GraphBuilder("line", "t")
     numbers(b, a="4", c="9")
@@ -372,6 +388,7 @@ def test_final_raw_defaults_to_the_score():
     assert evaluate(b.graph, {}).raw_score == 9
 
 
+@pytest.mark.sweep
 def test_list_columns_follow_the_fields_and_a_missing_cell_is_zero_or_no():
     b = _rows_graph()
     b.add("s", "sum")
@@ -403,6 +420,7 @@ def test_junk_run_values_never_raise(junk):
     evaluate(b.graph, {"l": junk, "t": junk, "c": junk, "ts": junk, "tm": junk})
 
 
+@pytest.mark.sweep
 def test_the_breakdown_lists_scalar_non_zero_calculations_in_order():
     b = _rows_graph()
     numbers(b, two="2", zero="0")
@@ -437,6 +455,7 @@ def test_a_node_of_an_unknown_type_is_skipped_and_a_loop_is_an_error():
         evaluate(b.graph, {})
 
 
+@pytest.mark.sweep
 def test_a_graph_of_another_version_is_refused():
     g = GraphBuilder("line", "t").graph
     g["version"] = model.VERSION - 1
@@ -451,12 +470,14 @@ def _score(b, *rows):
     return evaluate(b.graph, {"l": list(rows)}).score
 
 
+@pytest.mark.sweep
 def test_a_count_field_is_held_between_its_lowest_and_highest():
     b = one_list({"key": "f", "kind": "count", "min": 2, "max": 5})
     # one row per value: 0 -> 2 (lowest), 3 stays, 9 -> 5 (highest), -4 -> 2 : 2 + 3 + 5 + 2
     assert _score(b, {"f": 0}, {"f": 3}, {"f": 9}, {"f": -4}) == 12
 
 
+@pytest.mark.sweep
 def test_a_count_field_with_an_empty_bound_is_open_on_that_side():
     b = one_list({"key": "f", "kind": "count", "max": 5})
     assert _score(b, {"f": -7}, {"f": 9}) == -7 + 5
@@ -464,16 +485,19 @@ def test_a_count_field_with_an_empty_bound_is_open_on_that_side():
     assert _score(b, {"f": 0}, {"f": 9}) == 1 + 9
 
 
+@pytest.mark.sweep
 def test_a_number_field_with_a_lowest_is_raised_to_it():
     b = one_list({"key": "f", "kind": "number", "min": 1})
     assert _score(b, {"f": 0}, {"f": 4}) == 1 + 4
 
 
+@pytest.mark.sweep
 def test_a_capped_field_keeps_its_floor_of_0_and_its_highest():
     b = one_list({"key": "f", "kind": "capped", "min": -3, "max": 4})
     assert _score(b, {"f": -2}, {"f": 2}, {"f": 9}) == 0 + 2 + 4
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("bound", [{"field": "allowed"}, 2.5, "3", [3], True])
 def test_a_stored_bound_that_is_not_a_whole_number_is_open_when_scoring(bound):
     b = one_list(
@@ -483,11 +507,13 @@ def test_a_stored_bound_that_is_not_a_whole_number_is_open_when_scoring(bound):
     assert _score(b, {"f": 5, "allowed": 2}, {"f": 4}) == 5 + 4
 
 
+@pytest.mark.sweep
 def test_a_bound_above_int_max_is_held_to_it_when_scoring():
     b = one_list({"key": "f", "kind": "count", "min": -HUGE, "max": HUGE})
     assert _score(b, {"f": 7}) == 7
 
 
+@pytest.mark.sweep
 def test_a_forged_bound_clamps_when_scoring():
     b = GraphBuilder("line", "Clamp")
     b.add("c", "count", max=HUGE, min=-HUGE)
@@ -500,6 +526,7 @@ def test_a_forged_bound_clamps_when_scoring():
     assert evaluate(b.graph, {"c": 7}).score == -INT_MAX
 
 
+@pytest.mark.sweep
 def test_a_number_of_zero_is_zero_not_missing_and_makes_the_score_zero():
     assert NODE_FUNCS["number"]({"value": "0"}, {}, None)["value"] == 0
     b = GraphBuilder("line", "Zero")
@@ -516,11 +543,13 @@ def test_a_number_of_zero_is_zero_not_missing_and_makes_the_score_zero():
     assert found == {} and changed["settings"]["value"] == "0"
 
 
+@pytest.mark.sweep
 def test_a_time_limit_of_zero_is_a_limit():
     assert NODE_FUNCS["time"]({"limit": 0}, {}, 50)["time"] == 0
     assert NODE_FUNCS["time"]({"limit": None}, {}, 50)["time"] == 50
 
 
+@pytest.mark.sweep
 def test_an_empty_lowest_on_a_count_is_no_lowest():
     from core.rule_graph.evaluate import evaluate
 

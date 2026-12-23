@@ -33,6 +33,7 @@ def with_types(*ids, league="maze"):
     return [*BUILTIN_TYPES.values(), *(seeds[i] for i in ids)]
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     "make", [_map_with_two_checkpoints, _maze_map_document], ids=["line", "maze"]
 )
@@ -44,6 +45,7 @@ def test_a_map_exports_and_imports_back_unchanged(make):
     assert map_format.export(again) == text  # and the file is the same text
 
 
+@pytest.mark.sweep
 def test_the_documents_of_the_two_leagues_say_what_they_hold():
     maze = _maze_map_document()
     assert (maze["league"], maze["version"], maze["league_type"]) == ("maze", 2, "standard")
@@ -59,6 +61,7 @@ def test_the_documents_of_the_two_leagues_say_what_they_hold():
     assert map_format.read({**line, "path": {"count": 99}})["path"] == line["path"]
 
 
+@pytest.mark.sweep
 def test_a_map_embeds_the_built_in_types_and_cannot_lose_them():
     doc = map_format.read(maze_with(types=[]))
     assert [t["id"] for t in doc["types"]] == ["floor_change"]
@@ -66,11 +69,13 @@ def test_a_map_embeds_the_built_in_types_and_cannot_lose_them():
     assert map_format.read(maze_with(types=[fake]))["types"][0] == BUILTIN_TYPES["floor_change"]
 
 
+@pytest.mark.sweep
 def test_a_version_1_file_is_refused_with_the_redraw_sentence():
     with pytest.raises(MapFormatError, match="older format; redraw it"):
         map_format.read({"format": "rcj-rescue-map", "version": 1, "league": "maze"})
 
 
+@pytest.mark.sweep
 def test_the_border_is_implicit_and_never_stored_and_it_runs_round_the_holes():
     doc = maze_with(
         holes=[[2, 1]],
@@ -84,6 +89,7 @@ def test_the_border_is_implicit_and_never_stored_and_it_runs_round_the_holes():
     assert map_format.read(doc)["walls"] == [{"x": 1, "y": 1, "z": 0, "side": "north"}]
 
 
+@pytest.mark.sweep
 def test_a_map_is_the_same_whatever_order_its_walls_and_holes_come_in():
     walls = [{"x": x, "y": 1, "z": 0, "side": "west"} for x in (2, 1)]
     assert map_format.read(maze_with(walls=walls, holes=[[2, 0], [0, 0]])) == map_format.read(
@@ -103,6 +109,7 @@ def floor_change(x, y, z, to, id_="fc"):
     return {"id": id_, "type": "floor_change", "tile": [x, y, z], "attrs": {"to": to}}
 
 
+@pytest.mark.sweep
 def test_a_floor_change_leads_to_another_floor_the_map_has_and_the_partner_is_derived():
     doc = map_format.read(maze_with(elements=[floor_change(1, 0, 0, 1)]))
     assert doc["elements"] == [floor_change(1, 0, 0, 1)]  # stored once, on the source floor
@@ -291,6 +298,7 @@ def test_a_line_map_that_breaks_the_shape_is_refused_naming_the_first_problem(ch
         map_format.read(doc)
 
 
+@pytest.mark.sweep
 def test_a_design_keeps_its_links_role_and_derived_edges_and_a_drawing_its_paths():
     drawn = {
         "kind": "drawing",
@@ -343,6 +351,7 @@ def test_a_file_that_is_not_json_or_too_large_is_refused_before_anything_is_buil
         map_format.load_text(" " * (map_format.MAX_BYTES + 1))
 
 
+@pytest.mark.sweep
 def test_a_stored_definition_that_is_not_a_map_document_stands_for_an_empty_map_of_the_row():
     row = SimpleNamespace(
         definition={"cells": {"1,1,0": {"tile": {"checkpoint": True}}}, "width": 3},  # a CMS shape
@@ -361,6 +370,7 @@ def test_a_stored_definition_that_is_not_a_map_document_stands_for_an_empty_map_
     assert map_model.load(row)["league"] == "line"
 
 
+@pytest.mark.sweep
 def test_the_line_path_lists_each_passage_with_the_items_of_its_tile_and_design():
     doc = _map_with_two_checkpoints()
     doc["tile_set"]["designs"]["t1"]["links"] = [{"input": "in_gap", "count": 2}]
@@ -371,6 +381,7 @@ def test_the_line_path_lists_each_passage_with_the_items_of_its_tile_and_design(
     assert (gap["input"], gap["type"], gap["count"], gap["direction"]) == ("in_gap", None, 2, 0)
 
 
+@pytest.mark.sweep
 def test_the_exported_text_is_json_a_person_can_read():
     data = json.loads(map_format.export(_maze_map_document()))
     assert list(data)[:4] == ["format", "version", "league", "name"]

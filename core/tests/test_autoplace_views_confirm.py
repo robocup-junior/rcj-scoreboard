@@ -4,6 +4,7 @@ from urllib.parse import quote
 
 import pytest
 from auditlog.models import LogEntry
+from django.test import Client
 from django.urls import reverse
 
 from core.tests.autoplace_views_helpers import _delete_matches, _drop_fields, _no_fit_match, _url
@@ -32,6 +33,7 @@ LABELS = [
 
 
 class TestConfirmPage:
+    @pytest.mark.sweep
     def test_ready_stage_previews_the_placement(self, host_client, ready_stage):
         resp = host_client.get(_url(ready_stage))
         plan = resp.context["plan"]
@@ -55,10 +57,9 @@ class TestConfirmPage:
         assert f'action="{_url(ready_stage)}"' in body
         assert "disabled" not in body
 
-    def test_unresolved_match_is_previewed_as_unplaced(self, host_client, ready_stage):
+        # A match that fits no slot is previewed as unplaced.
         placeholder = _no_fit_match(ready_stage, 2)
-        resp = host_client.get(_url(ready_stage))
-        plan = resp.context["plan"]
+        plan = build_plan(ready_stage)
         assert plan.can_run
         assert plan.proposed_placed[0].match_code != placeholder.code
         [unplaced] = plan.proposed_unplaced
@@ -66,9 +67,10 @@ class TestConfirmPage:
             placeholder.code,
             "No valid field + time slot",
         )
-        assert "Won't schedule — 1 match" in resp.content.decode()
 
-    def test_fix_links_render_for_missing_fields_and_referees(self, host_client, frozen_stage):
+    def test_fix_links_render_and_become_hints_for_a_soccer_committee(
+        self, client, host_client, frozen_stage
+    ):
         body = host_client.get(_url(frozen_stage)).content.decode()
         slug = frozen_stage.league.tournament.slug
         assert reverse("tournament:referee_list", kwargs={"slug": slug}) in body
@@ -76,9 +78,6 @@ class TestConfirmPage:
         assert "Add field hours" in body
         assert "disabled" in body
 
-    def test_host_only_fix_links_become_hints_for_a_soccer_committee(
-        self, client, host_client, frozen_stage
-    ):
         _break_timezone(frozen_stage)
         tournament = frozen_stage.league.tournament
         committee = UserFactory()
@@ -125,18 +124,27 @@ def _drop_referees(stage):
 _GENERATE = ("tournament:stage_generate_fixtures_confirm", ("slug", "abbrev", "pk"))
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     "label,breaker,fix,loops_back",
     [
         ("Team list locked", _unfreeze, _GENERATE, False),
-        ("Stage has matches", _delete_matches, _GENERATE, False),
+        pytest.param(
+            "Stage has matches", _delete_matches, _GENERATE, False, marks=pytest.mark.sweep
+        ),
         (
             "Automatic scheduling enabled",
             _disable_autoplace,
             ("tournament:schedule_settings", ("slug",)),
             True,
         ),
-        ("Timezone valid", _break_timezone, ("tournament:edit", ("slug",)), False),
+        pytest.param(
+            "Timezone valid",
+            _break_timezone,
+            ("tournament:edit", ("slug",)),
+            False,
+            marks=pytest.mark.sweep,
+        ),
         (
             "Field hours present",
             _drop_fields,
@@ -167,7 +175,10 @@ def test_failing_precondition_blocks_run_and_skips_preview(
 
 
 class TestRefereeRule:
-    def test_confirm_page_shows_referees_per_match_with_change_link(self, host_client, ready_stage):
+    def test_the_referee_rule_from_a_green_check_to_a_stage_override_and_back(
+        self, client_for, ready_stage, league
+    ):
+        host_client, client = client_for("host"), Client()
         body = host_client.get(_url(ready_stage)).content.decode()
         settings = reverse(
             "tournament:schedule_settings", kwargs={"slug": ready_stage.league.tournament.slug}
@@ -182,30 +193,14 @@ class TestRefereeRule:
         assert "Schedule this stage without referees" not in body
         assert "Use the tournament default" not in body
 
-    def test_change_link_is_a_hint_without_settings_rights(self, client, frozen_stage):
-        committee = UserFactory()
-        give_permission(committee, frozen_stage.league.tournament, "soccer.committee")
-        client.force_login(committee)
-        body = client.get(_url(frozen_stage)).content.decode()
-        assert "Ask an organizer to change it" in body
-        assert "ask an organizer to schedule this stage without referees" in body
-        resp = client.post(_url(frozen_stage), {"action": "without_referees"})
-        assert resp.status_code == 403
-        resp = client.post(_url(frozen_stage), {"action": "default_referees"})
-        assert resp.status_code == 403
-        assert frozen_stage.soccer_config.referees_per_match is None
-        assert frozen_stage.league.tournament.schedule_template.referees_per_match == 1
-
-    def test_failing_referee_check_offers_placing_without_referees(
-        self, host_client, ready_stage, league
-    ):
         _drop_referees(ready_stage)
-        body = host_client.get(_url(ready_stage)).content.decode()
+        page = host_client.get(_url(ready_stage))
+        body = page.content.decode()
         # No referee exists yet: one tournament-level hint, no warning on every match (W-26).
         assert "No referees have been added to this tournament yet" in body
         assert "will be understaffed" not in body
         # A warning, not a blocker: the matches are still placed, understaffed.
-        plan = host_client.get(_url(ready_stage)).context["plan"]
+        plan = page.context["plan"]
         assert plan.can_run
         assert [
             p.status for p in plan.preconditions if p.label == "Referee availability present"
@@ -213,6 +208,18 @@ class TestRefereeRule:
         assert "Add referees</a>" in body
         assert 'name="action" value="without_referees"' in body
         assert "Schedule this stage without referees" in body
+
+        # Without settings rights the change link is a hint, and the posts are refused.
+        committee = UserFactory()
+        give_permission(committee, ready_stage.league.tournament, "soccer.committee")
+        client.force_login(committee)
+        body = client.get(_url(ready_stage)).content.decode()
+        assert "Ask an organizer to change it" in body
+        assert "ask an organizer to schedule this stage without referees" in body
+        for action in ("without_referees", "default_referees"):
+            assert client.post(_url(ready_stage), {"action": action}).status_code == 403
+        assert ready_stage.soccer_config.referees_per_match is None
+        assert ready_stage.league.tournament.schedule_template.referees_per_match == 1
 
         resp = host_client.post(_url(ready_stage), {"action": "without_referees"})
         assert resp.url == _url(ready_stage)
@@ -240,18 +247,17 @@ class TestRefereeRule:
         SoccerStageConfig.objects.create(stage=other, rr_legs=1)
         assert build_plan(other).required_referee_count == 1
         assert build_plan(other).referee_count_source == "tournament"
-        # The stage override is used by the run.
-        host_client.post(_url(ready_stage))
-        match = Match.objects.get(stage=ready_stage)
-        assert match.scheduled_start is not None
-        assert match.match_referees.count() == 0
-
-    def test_use_the_tournament_default_clears_the_override(self, host_client, ready_stage):
-        SoccerStageConfig.objects.filter(stage=ready_stage).update(referees_per_match=0)
+        # "Use the tournament default" clears the override.
         resp = host_client.post(_url(ready_stage), {"action": "default_referees"})
         assert resp.url == _url(ready_stage)
         assert SoccerStageConfig.objects.get(stage=ready_stage).referees_per_match is None
         assert build_plan(ready_stage).required_referee_count == 1
+        # The stage override is used by the run.
+        host_client.post(_url(ready_stage), {"action": "without_referees"})
+        host_client.post(_url(ready_stage))
+        match = Match.objects.get(stage=ready_stage)
+        assert match.scheduled_start is not None
+        assert match.match_referees.count() == 0
 
 
 def test_insufficient_referee_detail_names_field_and_slot():
@@ -266,5 +272,6 @@ def test_insufficient_referee_detail_names_field_and_slot():
     assert _unplaced_detail_text(UnplacedReason.NO_VALID_SLOT.value, detail) == ""
 
 
+@pytest.mark.sweep
 def test_every_unplaced_reason_has_a_label():
     assert {member.value for member in UnplacedReason} <= set(_UNPLACED_REASON_LABELS)

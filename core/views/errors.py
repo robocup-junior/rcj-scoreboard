@@ -25,7 +25,8 @@ def _grant_advice(exception) -> str:
 def permission_denied(request, exception):
     slug = scoped_slug(request)
     # A tournament the caller can't see has no dashboard for them: send them home instead.
-    if slug is not None and tournaments_visible_to(request.user).filter(slug=slug).exists():
+    visible = tournaments_visible_to(request.user, request)
+    if slug is not None and visible.filter(slug=slug).exists():
         back_url, back_label = reverse("tournament:dashboard", kwargs={"slug": slug}), "tournament"
     else:
         back_url, back_label = reverse("core:home"), "home page"

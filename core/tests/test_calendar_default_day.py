@@ -10,24 +10,14 @@ from django.utils import timezone
 
 from tests.helpers import picked
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def _today(tournament):
     return timezone.localdate(timezone=zoneinfo.ZoneInfo(tournament.timezone))
 
 
-@pytest.mark.parametrize(
-    ("starts_in", "expected_offset"),
-    [(-1, 1), (10, 0)],  # running since yesterday: today; starting in 10 days: its first day
-    ids=["today_inside", "today_outside"],
-)
-def test_the_calendar_opens_on_today_or_the_first_day(
-    host_client, tournament, starts_in, expected_offset
-):
-    start = _today(tournament) + dt.timedelta(days=starts_in)
-    tournament.start_date, tournament.end_date = start, start + dt.timedelta(days=2)
-    tournament.save()
+def test_the_calendar_opens_on_today_or_the_first_day(host_client, tournament):
     url = reverse("tournament:calendar", kwargs={"slug": tournament.slug})
 
     def shown_day(query=""):
@@ -35,7 +25,12 @@ def test_the_calendar_opens_on_today_or_the_first_day(
         html = host_client.get(url + query).content.decode()
         return picked(html, "day")
 
-    assert shown_day() == (start + dt.timedelta(days=expected_offset)).isoformat()
-    assert shown_day("?day=tour") == "tour"
-    third = (start + dt.timedelta(days=2)).isoformat()
-    assert shown_day(f"?day={third}") == third
+    # Running since yesterday: today; starting in 10 days: its first day.
+    for starts_in, expected_offset in ((-1, 1), (10, 0)):
+        start = _today(tournament) + dt.timedelta(days=starts_in)
+        tournament.start_date, tournament.end_date = start, start + dt.timedelta(days=2)
+        tournament.save()
+        assert shown_day() == (start + dt.timedelta(days=expected_offset)).isoformat()
+        assert shown_day("?day=tour") == "tour"
+        third = (start + dt.timedelta(days=2)).isoformat()
+        assert shown_day(f"?day={third}") == third

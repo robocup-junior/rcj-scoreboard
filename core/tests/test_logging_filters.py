@@ -12,6 +12,7 @@ def _filtered_message(msg, args):
     return filtered.getMessage()
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     "msg, args",
     [
@@ -26,6 +27,7 @@ def test_redacts_referee_token(msg, args):
     assert "/r/[redacted]" in message
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     "msg, args",
     [
@@ -41,6 +43,7 @@ def test_redacts_login_link_query_values(msg, args):
     assert "challenge=[redacted]" in message
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     "query",
     [
@@ -56,16 +59,19 @@ def test_redacts_login_link_values_under_percent_encoded_names(query):
     assert "SECRET2" not in message
 
 
+@pytest.mark.sweep
 def test_keeps_other_query_values_and_names():
     message = _filtered_message("GET /x/?page=2&%73ort=name&tokens=ok HTTP/1.1", None)
     assert message == "GET /x/?page=2&%73ort=name&tokens=ok HTTP/1.1"
 
 
+@pytest.mark.sweep
 def test_leaves_non_token_paths_alone():
     message = _filtered_message("%s", ("/rescue/cabinet/team/7/",))
     assert message == "/rescue/cabinet/team/7/"
 
 
+@pytest.mark.sweep
 def test_request_repr_is_redacted_on_a_copy_not_the_original_record():
     class FakeRequest:
         def __repr__(self):

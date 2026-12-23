@@ -32,7 +32,8 @@ def states(response):
     return {r["item"]: r["state"] for d in response.context["rows"] for r in d["rows"]}
 
 
-def test_the_filter_offers_every_field_type_used_unused_renamed_and_added(host_client, w):
+def test_the_filter_offers_every_field_type_and_keeps_items_by_their_locations(host_client, w):
+    # Every field type is offered, used or not, renamed and added ones too.
     arena = field_types.add_type(w.t, "Arena", group="rescue")
     field_types.rename_type(arena, "Big arena")
     field_types.add_type(w.t, "Mini", group="soccer")
@@ -54,16 +55,11 @@ def test_the_filter_offers_every_field_type_used_unused_renamed_and_added(host_c
         (code, False) for code in ("1v1", "2v2", "mini", "other", "line", "maze", "arena")
     ]
 
-
-def test_several_picked_types_keep_their_items_and_stay_in_the_page(host_client, w):
-    w.f1.table_type = "1v1"
-    w.f1.save()
+    # Several picked types keep their items and stay in the page.
     w.f2.table_type = "2v2"
     w.f2.save()
     nowhere = event(w.t)
-
     response = host_client.get(page(w.t, view="list", field_type="1v1,line,nonsense"))
-
     assert response.context["page_state"]["fieldTypes"] == ["1v1", "line"]
     found = states(response)
     assert found[f"match:{w.m1.pk}"] == "show"
@@ -71,21 +67,15 @@ def test_several_picked_types_keep_their_items_and_stay_in_the_page(host_client,
     assert found[f"event:{nowhere.pk}"] == "show"  # on no location: kept
     assert ("1v1", True) in type_options(response.content.decode())
     assert ("line", True) in type_options(response.content.decode())
-
     both = host_client.get(page(w.t, view="list") + "&field_type=1v1&field_type=2v2")
-    assert set(states(both).values()) == {"show"}
+    assert {v for k, v in states(both).items() if k.startswith("match:")} == {"show"}
 
-
-def test_an_item_stays_when_one_of_its_locations_has_a_picked_type(host_client, w):
-    w.f1.table_type = "1v1"
-    w.f1.save()
+    # An item stays when one of its locations has a picked type.
     room = FieldFactory(tournament=w.t, group=Field.Group.ROOM, name="Interview room")
     shared = event(w.t, field=w.f1, name="Briefing")
     shared.fields.add(room)
     in_room = event(w.t, field=room, name="Interviews", hour=15)
-
     found = states(host_client.get(page(w.t, view="list", field_type="1v1")))
-
     assert found[f"event:{shared.pk}"] == "show"
     assert found[f"event:{in_room.pk}"] == "hide"  # a room has no type
 

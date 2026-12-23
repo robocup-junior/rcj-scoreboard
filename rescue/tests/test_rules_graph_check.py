@@ -34,10 +34,12 @@ def one(graph, code):
     return found[0]
 
 
+@pytest.mark.sweep
 def test_a_valid_graph_has_no_problems():
     assert check(valid().graph) == []
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     "garbage",
     [
@@ -64,6 +66,7 @@ def test_the_check_never_raises_on_garbage(garbage):
     assert all(p.as_json()["message"] for p in check(garbage))
 
 
+@pytest.mark.sweep
 def test_the_check_never_raises_on_a_5000_node_random_graph():
     rng = random.Random(1)
     types = ["number", "add", "round", "tick", "list", "sum", "if", "lookup", "divide", "final"]
@@ -81,6 +84,7 @@ def test_the_check_never_raises_on_a_5000_node_random_graph():
     assert errors(check(graph))
 
 
+@pytest.mark.sweep
 def test_a_deep_chain_does_not_overflow_the_stack():
     b = GraphBuilder("line", "T")
     b.add("n0", "number", value="1")
@@ -91,6 +95,7 @@ def test_a_deep_chain_does_not_overflow_the_stack():
     assert errors(check(b.graph)) == []
 
 
+@pytest.mark.sweep
 def test_format_error_is_one_problem():
     (p,) = check({"format": "other"})
     assert (p.level, p.code) == ("error", "format")
@@ -104,6 +109,7 @@ def test_unknown_type_and_duplicate_id():
     assert one(g, "duplicate-id").nodes == ["five"]
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("count", [0, 2])
 def test_exactly_one_final(count):
     g = valid().graph
@@ -112,6 +118,7 @@ def test_exactly_one_final(count):
     assert one(g, "final-count").nodes == [f"f{i}" for i in range(count)]
 
 
+@pytest.mark.sweep
 def test_link_ending_nowhere():
     g = valid().graph
     g["links"].append(
@@ -145,6 +152,7 @@ def test_port_missing_and_direction():
     assert p.links == ["back"] and set(p.nodes) == {"final", "five"}
 
 
+@pytest.mark.sweep
 def test_a_list_column_port_that_a_field_change_removed_is_port_missing():
     b = GraphBuilder("line", "T")
     b.add("l", "list", fields=[{"key": "q", "label": "Q", "kind": "number"}])
@@ -167,6 +175,7 @@ def test_type_mismatch_names_both_nodes_the_link_and_the_in_port():
     assert "Switch" in p.message and "Final score" in p.message
 
 
+@pytest.mark.sweep
 def test_every_problem_with_a_field_names_node_and_field():
     b = GraphBuilder("line", "T")
     b.add("c", "round", "Round it")
@@ -175,6 +184,7 @@ def test_every_problem_with_a_field_names_node_and_field():
     assert p.nodes == ["c"] and p.field == "port:in"
 
 
+@pytest.mark.sweep
 def test_min_and_max_need_two_values():
     b = GraphBuilder("line", "T")
     b.add("one", "number", value="1")
@@ -185,6 +195,7 @@ def test_min_and_max_need_two_values():
     assert (p.nodes, p.field) == (["lowest"], "port:values")
 
 
+@pytest.mark.sweep
 def test_too_many_links_into_one_port():
     b = valid()
     b.add("six", "number", value="6")
@@ -203,6 +214,7 @@ def test_cycle():
     assert {"a", "b"} <= set(one(b.graph, "cycle").nodes)
 
 
+@pytest.mark.sweep
 def test_dangling_calculation_is_an_error():
     b = valid()
     b.add("lonely", "number", "Lonely")
@@ -210,6 +222,7 @@ def test_dangling_calculation_is_an_error():
     assert p.nodes == ["lonely"]
 
 
+@pytest.mark.sweep
 def test_an_input_nothing_scores_is_a_note_not_an_error():
     b = valid()
     b.add("spare", "tick", "Spare", binds="line.showed_up")
@@ -218,6 +231,7 @@ def test_an_input_nothing_scores_is_a_note_not_an_error():
     assert errors(check(b.graph)) == []
 
 
+@pytest.mark.sweep
 def test_an_input_without_binds_is_a_note():
     g = valid().graph
     g["nodes"][1]["binds"] = ""
@@ -228,6 +242,7 @@ def test_an_input_without_binds_is_a_note():
     )  # also what a duplicated input shows
 
 
+@pytest.mark.sweep
 def test_a_bind_on_a_calculation_node_is_cleared_with_a_note_and_the_graph_is_untouched():
     g = valid().graph
     five = next(n for n in g["nodes"] if n["id"] == "five")
@@ -248,6 +263,7 @@ def test_capped_needs_a_highest_value():
 # Numbers, settings -------------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("value", [None, "", "  ", "abc", "1.2345678", "1e3"])
 def test_a_number_needs_a_valid_decimal(value):
     b = GraphBuilder("line", "T")
@@ -284,6 +300,7 @@ def test_a_lookup_needs_numbers():
     assert one(_lookup([1.5]), "setting-type").field == "values"
 
 
+@pytest.mark.sweep
 def test_a_compare_op_must_be_one_of_the_five():
     b = GraphBuilder("line", "T")
     b.add("a", "count")
@@ -340,6 +357,7 @@ def _rows(*extra_fields):
     return b
 
 
+@pytest.mark.sweep
 def test_a_reducer_needs_a_column():
     b = GraphBuilder("line", "T")
     b.add("c", "count")
@@ -357,6 +375,7 @@ def test_a_reducer_needs_a_column():
         assert any(p.code == "needs-column" for p in check(b2.graph))
 
 
+@pytest.mark.sweep
 def test_a_column_survives_arithmetic_and_a_reducer_makes_it_one_value_again():
     b = _rows()
     b.add("ten", "number", value="10")
@@ -382,6 +401,7 @@ def test_columns_of_two_lists_cannot_be_combined():
     assert p.nodes[0] == "plus" and {"l", "m"} <= set(p.nodes)
 
 
+@pytest.mark.sweep
 def test_a_column_at_final_is_refused_and_a_sum_fixes_it():
     b = _rows()
     b.link("l.q", "final.score")
@@ -394,6 +414,7 @@ def test_a_column_at_final_is_refused_and_a_sum_fixes_it():
     assert errors(check(b2.graph)) == []
 
 
+@pytest.mark.sweep
 def test_analyse_names_the_row_nodes_which_are_the_nodes_whose_output_is_a_value_per_row():
     b = _rows()
     b.add("plus", "add")
@@ -422,6 +443,7 @@ def _scaled(*, rounding, value="1.5"):
     return b
 
 
+@pytest.mark.sweep
 def test_a_fraction_reaching_final_without_round_is_refused_and_a_round_node_fixes_it():
     p = one(_scaled(rounding=False).graph, "fraction-at-final")
     assert (set(p.nodes), p.field) == ({"final", "m"}, "port:score")
@@ -441,12 +463,14 @@ def test_a_whole_decimal_is_not_a_fraction_but_divide_is():
     assert one(b.graph, "fraction-at-final").nodes == ["final", "d"]
 
 
+@pytest.mark.sweep
 def test_the_raw_port_needs_rounding_too():
     b = _scaled(rounding=True)
     b.link("m.out", "final.raw")
     assert one(b.graph, "fraction-at-final").field == "port:raw"
 
 
+@pytest.mark.sweep
 def test_a_fraction_travels_through_if_min_sum_and_lookup_but_not_through_compare_or_count_yes():
     # lookup with a decimal value, summed over rows
     b = _rows()
@@ -479,6 +503,7 @@ def test_a_fraction_travels_through_if_min_sum_and_lookup_but_not_through_compar
     assert one(b.graph, "fraction-at-final").nodes == ["final", "w"]
 
 
+@pytest.mark.sweep
 def test_a_time_may_not_be_a_column_but_a_fraction_is_fine_there():
     b = GraphBuilder("line", "T")
     b.add("half", "number", value="0.5")
@@ -507,6 +532,7 @@ def test_dividing_by_a_constant_zero_is_refused():
     assert errors(check(_divide("2"))) == []
 
 
+@pytest.mark.sweep
 def test_a_divisor_that_is_not_a_constant_is_not_refused_by_the_check():
     g = _divide("2")
     g["nodes"][1] = {"id": "z", "type": "count", "label": "Count", "settings": {}, "binds": ""}
@@ -567,6 +593,7 @@ def test_the_check_refuses_a_list_field_bound_above_int_max():
     assert any("field “f”" in m and "Highest" in m for m in messages)
 
 
+@pytest.mark.sweep
 def test_int_max_itself_is_fine():
     assert not [p for p in check(_huge_node("count", "max", INT_MAX)) if p.code == "setting-type"]
 
@@ -607,6 +634,7 @@ def test_the_check_computes_each_nodes_ports_once_and_refuses_a_huge_list(fields
     assert any(p.code == "too-many-fields" for p in found)
 
 
+@pytest.mark.sweep
 def test_a_list_of_the_largest_size_has_no_too_many_fields_problem():
     assert not any(p.code == "too-many-fields" for p in check(_wide(MAX_ROWS, 3)))
 
@@ -615,6 +643,7 @@ def _kinds(b):
     return port_kinds(b.graph, analyse(b.graph)[1])
 
 
+@pytest.mark.sweep
 def test_port_kinds_start_with_everything_a_port_can_take_or_give():
     b = _rows()
     b.add("plus", "add")
@@ -627,6 +656,7 @@ def test_port_kinds_start_with_everything_a_port_can_take_or_give():
     assert k["final"] == {"score": ["number"], "raw": ["number"], "time": ["number"]}
 
 
+@pytest.mark.sweep
 def test_a_column_into_add_leaves_its_output_numbers_per_row():
     b = _rows()
     b.add("plus", "add")
@@ -634,6 +664,7 @@ def test_a_column_into_add_leaves_its_output_numbers_per_row():
     assert _kinds(b)["plus"]["out"] == ["number_rows"]
 
 
+@pytest.mark.sweep
 def test_add_into_final_leaves_the_inputs_of_add_one_number_and_so_on_upstream():
     b = _rows()
     b.add("plus", "add")
@@ -648,6 +679,7 @@ def test_add_into_final_leaves_the_inputs_of_add_one_number_and_so_on_upstream()
     assert k["plus"]["out"] == ["number"]
 
 
+@pytest.mark.sweep
 def test_a_full_input_fed_one_value_leaves_the_output_one_value():
     b = _rows()
     b.add("n", "number", value="2")
@@ -693,6 +725,7 @@ def _per_row(b, k, node_id, direction):
     return any(x.endswith("_rows") for p in ports if p.dir == direction for x in k[node_id][p.id])
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("name", FREE_CHAINS)
 def test_the_ports_along_a_chain_of_free_nodes_agree_and_do_not_depend_on_the_wiring_order(name):
     """Every link joins two ports that share a kind, a node can give a column exactly when one of its inputs can
@@ -725,6 +758,7 @@ def test_add_into_compare_into_count_yes_keeps_every_port_open_to_a_column():
     assert k["y"] == {"in": ["yesno_rows"], "out": ["number"]}
 
 
+@pytest.mark.sweep
 def test_a_running_sum_with_nothing_wired_in_can_give_either_and_a_column_in_makes_it_rows():
     b = _rows()
     b.add("rs", "running_sum")
@@ -733,6 +767,7 @@ def test_a_running_sum_with_nothing_wired_in_can_give_either_and_a_column_in_mak
     assert _kinds(b)["rs"]["out"] == ["number_rows"] and "rs" in analyse(b.graph)[1]
 
 
+@pytest.mark.sweep
 def test_sum_takes_rows_only_and_gives_one_value():
     b = _rows()
     b.add("s", "sum")

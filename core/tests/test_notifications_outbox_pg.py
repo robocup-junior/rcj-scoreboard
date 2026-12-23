@@ -16,9 +16,11 @@ from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 pytestmark = [
     pytest.mark.django_db(transaction=True),
     pytest.mark.skipif(connection.vendor != "postgresql", reason="needs SELECT ... SKIP LOCKED"),
+    pytest.mark.sweep,
 ]
 
 
+@pytest.mark.sweep
 def test_parallel_drains_send_each_delivery_once():
     with override_settings(PUBLIC_BASE_URL="https://x.example.test", NOTIFY_SEND_PER_MINUTE=100):
         tournament = TournamentFactory()

@@ -155,6 +155,7 @@ def _big_venue(t):
     set_published(shown, "publish")
 
 
+@pytest.mark.sweep  # ~20 s of bulk setup: the packing rules are also covered by the small tests below
 @pytest.mark.audit_unlogged("test data: a venue's full day, written in bulk to stay fast")
 def test_a_big_venue_fits_four_pages_of_a_42_inch_widescreen(public_tournament):
     """The benchmark: every league in one list, the default panels, one minute at 15 s a page."""
@@ -174,7 +175,7 @@ def test_a_big_venue_fits_four_pages_of_a_42_inch_widescreen(public_tournament):
     assert {row["score"] for row in results} == {"2 : 1"}
 
 
-def test_now_marks_the_slot_playing_and_finished_slots_drop_out(public_tournament, stage):
+def test_the_next_panel_marks_now_and_fills_the_shapes_columns(public_tournament, stage):
     t = public_tournament
     field = FieldFactory(tournament=t, name="T1")
     for hour in (10, 11, 12, 13):
@@ -186,6 +187,7 @@ def test_now_marks_the_slot_playing_and_finished_slots_drop_out(public_tournamen
         )
     setting = Setting(leagues=(stage.league,), panels=(NEXT,))
     shape = Shape()
+    # Now marks the slot playing and finished slots drop out.
     (page,) = pages(t, setting, shape, now=_at(t, 11, 5))
     (section,) = page.sections
     assert [(row["time"], row["now"]) for row in section["rows"]] == [
@@ -198,8 +200,28 @@ def test_now_marks_the_slot_playing_and_finished_slots_drop_out(public_tournamen
     (page,) = pages(t, setting, shape, now=_at(t, 13, 30))
     assert page.sections == []
 
+    # Sections fill the shape's columns and continue under their heading.
+    for n in range(30):
+        MatchFactory(
+            stage=stage,
+            field=FieldFactory(tournament=t, name=f"Field {n + 1:02d}"),
+            scheduled_start=_at(t, 14),
+        )
+    setting = Setting(leagues=(stage.league,), panels=(NEXT,), per_location=1)
+    for shape, columns in [(Shape("42", "landscape"), {1, 2}), (Shape("42", "portrait"), {1})]:
+        found = pages(t, setting, shape, now=_at(t, 13, 45))
+        placed = [s for page in found for s in page.sections]
+        assert {s["column"] for s in placed} == columns, shape
+        assert all(s["line"] + s["span"] - 1 <= shape.rows for s in placed), shape
+        assert all(s["span"] == len(s["rows"]) + 1 for s in placed), shape
+        assert [s["more"] for s in placed] == [False] + [True] * (len(placed) - 1), shape
+        assert sum(len(s["rows"]) for s in placed) == 30, shape
+        assert len(found) == -(-30 // (shape.columns * shape.rows - shape.columns)), shape
 
-def test_an_interview_in_two_rooms_counts_in_each_room(public_tournament, league):
+
+def test_interviews_count_in_each_room_and_the_door_follows_published_slots(
+    public_tournament, league
+):
     t = public_tournament
     team = TeamFactory(league=league)
     room_a = FieldFactory(tournament=t, group="room", name="Room A")
@@ -210,6 +232,7 @@ def test_an_interview_in_two_rooms_counts_in_each_room(public_tournament, league
     both.fields.add(room_b)
     set_published([first, second, both], "publish")
     setting = Setting(leagues=(league,), panels=(INTERVIEWS,), per_location=1)
+    # An interview in two rooms counts in each room.
     (page,) = pages(t, setting, Shape(), now=_at(t, 9))
     assert [row["title"] for row in _lines([page], "Interviews")] == [
         f"First · {team.name}",
@@ -218,20 +241,18 @@ def test_an_interview_in_two_rooms_counts_in_each_room(public_tournament, league
     (page,) = pages(t, setting, Shape(), now=_at(t, 10, 55))
     assert [row["title"] for row in _lines([page], "Interviews")] == [f"Both · {team.name}"]
 
-
-def test_interview_door_follows_published_slots_across_a_gap(public_tournament, league):
-    t = public_tournament
+    # The door follows the published slots across a gap.
     room = FieldFactory(tournament=t, group="room")
     other = FieldFactory(tournament=t, group="room")
-    first = TeamFactory(league=league)
-    second = TeamFactory(league=LeagueFactory(tournament=t))
-    a = _event(t, "interview", "First", _at(t, 10), 20, first, room)
-    b = _event(t, "interview", "Second", _at(t, 10, 30), 20, second, room)
-    elsewhere = _event(t, "interview", "Other", _at(t, 10, 21), 5, first, other)
+    door_first = TeamFactory(league=league)
+    door_second = TeamFactory(league=LeagueFactory(tournament=t))
+    a = _event(t, "interview", "First", _at(t, 10), 20, door_first, room)
+    b = _event(t, "interview", "Second", _at(t, 10, 30), 20, door_second, room)
+    elsewhere = _event(t, "interview", "Other", _at(t, 10, 21), 5, door_first, other)
     set_published([a, b, elsewhere], "publish")
     # Moving the first interview and swapping its team are still draft edits.
     a.fields.set([other])
-    a.teams.set([second])
+    a.teams.set([door_second])
     a.starts_at, a.ends_at = _at(t, 11), _at(t, 11, 20)
     a.save()
 
@@ -239,26 +260,27 @@ def test_interview_door_follows_published_slots_across_a_gap(public_tournament, 
         door = interview_door(t, room, clock)
         return [[item["teams"] for item in door[key]] for key in ("current", "upcoming")]
 
-    assert names(_at(t, 9)) == [[], [first.name]]
-    assert names(_at(t, 10)) == [[first.name], [second.name]]
-    assert names(_at(t, 10, 20)) == [[], [second.name]]
-    assert names(_at(t, 10, 30)) == [[second.name], []]
+    assert names(_at(t, 9)) == [[], [door_first.name]]
+    assert names(_at(t, 10)) == [[door_first.name], [door_second.name]]
+    assert names(_at(t, 10, 20)) == [[], [door_second.name]]
+    assert names(_at(t, 10, 30)) == [[door_second.name], []]
     assert names(_at(t, 10, 50)) == [[], []]
 
 
-def test_results_show_a_rescue_score_only_of_a_published_round(public_tournament):
+def test_the_results_and_standings_panels_show_only_what_is_published(public_tournament, stage):
     t = public_tournament
+    # Results: a Rescue score only of a published round.
     league = LeagueFactory(tournament=t, abbrev="RL", league_type="rescue")
-    stage = StageFactory(
+    rescue_stage = StageFactory(
         league=league, league_app="rescue", stage_type="line", status=Stage.Status.OPEN
     )
-    shown_round, held_round = (RescueRoundFactory(stage=stage, name=n) for n in ("R1", "R2"))
+    shown_round, held_round = (RescueRoundFactory(stage=rescue_stage, name=n) for n in ("R1", "R2"))
     for rnd, field, score, hour in (
         (shown_round, "Arena 1", 120, 9),
         (held_round, "Arena 2", 80, 10),
     ):
         RescueRunFactory(
-            stage=stage,
+            stage=rescue_stage,
             round=rnd,
             team=TeamFactory(league=league, name=f"Team {rnd.name}"),
             field=RescueFieldFactory(tournament=t, name=field),
@@ -266,7 +288,7 @@ def test_results_show_a_rescue_score_only_of_a_published_round(public_tournament
             status=RescueRun.Status.SCORED,
             score=score,
         )
-    RescuePublishedRound.objects.create(stage=stage, round=shown_round)
+    RescuePublishedRound.objects.create(stage=rescue_stage, round=shown_round)
     setting = Setting(leagues=(league,), panels=(RESULTS,))
     (page,) = pages(t, setting, Shape(), now=_at(t, 12))
     (section,) = page.sections
@@ -274,9 +296,8 @@ def test_results_show_a_rescue_score_only_of_a_published_round(public_tournament
         ("Team R1 · R1", "120 points", "Arena 1")
     ]
 
-
-def test_standings_show_the_top_rows_of_the_latest_stage(public_tournament, stage):
-    t = public_tournament
+    # Standings show the top rows of the latest stage; a league without a published Overall
+    # ranking has no section.
     teams = [TeamFactory(league=stage.league, name=f"Place {n}") for n in range(1, 6)]
     for team in teams:
         StageEntryFactory(stage=stage, team=team)
@@ -292,10 +313,8 @@ def test_standings_show_the_top_rows_of_the_latest_stage(public_tournament, stag
                 reported_by=UserFactory(),
                 reported_at=timezone.now(),
             )
-    rescue = LeagueFactory(tournament=t, abbrev="RL", league_type="rescue")
-    setting = Setting(leagues=(stage.league, rescue), panels=(STANDINGS,), standings_top=3)
+    setting = Setting(leagues=(stage.league, league), panels=(STANDINGS,), standings_top=3)
     (page,) = pages(t, setting, Shape(), now=_at(t, 12))
-    # The Rescue league has no published Overall ranking: no section.
     (section,) = page.sections
     assert section["kind"] == "soccer"
     assert [
@@ -306,23 +325,23 @@ def test_standings_show_the_top_rows_of_the_latest_stage(public_tournament, stag
         ("3", "Place 3", "2-0-2", "4:4", 6),
     ]
 
-
-def test_standings_of_a_finished_knockout_show_its_places(public_tournament):
-    t = public_tournament
-    stage = StageFactory(
+    # The standings of a finished knockout show its places.
+    knockout = StageFactory(
         league=LeagueFactory(tournament=t), stage_type="single_elim", name="Finals"
     )
-    SoccerStageConfigFactory(stage=stage, se_bracket_size=2)
+    SoccerStageConfigFactory(stage=knockout, se_bracket_size=2)
     for seed, name in enumerate(("Alpha", "Beta"), start=1):
-        StageEntryFactory(stage=stage, team=TeamFactory(league=stage.league, name=name), seed=seed)
-    (final,) = generate_single_elim(stage)
+        StageEntryFactory(
+            stage=knockout, team=TeamFactory(league=knockout.league, name=name), seed=seed
+        )
+    (final,) = generate_single_elim(knockout)
     report_match(final, 3, 1)
-    setting = Setting(leagues=(stage.league,), panels=(STANDINGS,))
+    setting = Setting(leagues=(knockout.league,), panels=(STANDINGS,))
     # A knockout's places stay internal until the final ranking is published (S08b).
     (page,) = pages(t, setting, Shape(), now=_at(t, 12))
     assert page.sections == []
-    stage.league.final_ranking_published_at = timezone.now()
-    stage.league.save(update_fields=["final_ranking_published_at"])
+    knockout.league.final_ranking_published_at = timezone.now()
+    knockout.league.save(update_fields=["final_ranking_published_at"])
     (page,) = pages(t, setting, Shape(), now=_at(t, 12))
     (section,) = page.sections
     assert (section["kind"], section["detail"]) == ("ranking", "Finals")
@@ -330,27 +349,3 @@ def test_standings_of_a_finished_knockout_show_its_places(public_tournament):
         ("1", "Alpha", "Won the final"),
         ("2", "Beta", "Lost the final"),
     ]
-
-
-@pytest.mark.parametrize(
-    "shape, columns", [(Shape("42", "landscape"), {1, 2}), (Shape("42", "portrait"), {1})]
-)
-def test_sections_fill_the_shapes_columns_and_continue_under_their_heading(
-    public_tournament, stage, shape, columns
-):
-    t = public_tournament
-    for n in range(30):
-        MatchFactory(
-            stage=stage,
-            field=FieldFactory(tournament=t, name=f"Field {n + 1:02d}"),
-            scheduled_start=_at(t, 10),
-        )
-    setting = Setting(leagues=(stage.league,), panels=(NEXT,), per_location=1)
-    found = pages(t, setting, shape, now=_at(t, 9))
-    placed = [s for page in found for s in page.sections]
-    assert {s["column"] for s in placed} == columns
-    assert all(s["line"] + s["span"] - 1 <= shape.rows for s in placed)
-    assert all(s["span"] == len(s["rows"]) + 1 for s in placed)
-    assert [s["more"] for s in placed] == [False] + [True] * (len(placed) - 1)
-    assert sum(len(s["rows"]) for s in placed) == 30
-    assert len(found) == -(-30 // (shape.columns * shape.rows - shape.columns))

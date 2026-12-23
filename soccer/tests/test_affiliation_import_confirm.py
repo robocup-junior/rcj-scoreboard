@@ -97,34 +97,37 @@ def _unassign_entries():
 # --- the referee import ---------------------------------------------------------------------
 
 
-def test_a_referee_import_lists_the_new_conflict_and_needs_the_tick(
-    host_client, tournament, assigned
-):
-    match, referee = assigned
-    team = match.home_team
-    team.organizations = ["Ada School"]
-    team.save()
-    preview = _upload_referees(host_client, tournament, "Ada School")
-    html = preview.content.decode()
-    assert "would conflict with a team" in html and match.code in html and "Mia Schulz" in html
-    assert 'name="confirm_unassign"' in html
-    # Without the tick: refused, nothing written, the preview stays so the tick can follow.
-    refused = _confirm_referees(host_client, tournament)
-    assert "confirm the unassignments" in refused.content.decode()
-    referee.refresh_from_db()
-    assert referee.organizations == [] and MatchReferee.objects.filter(match=match).exists()
-    assert not _unassign_entries().exists()
-
-
-def test_ticking_applies_the_import_and_unassigns_with_the_derived_reason(
+@pytest.mark.sweep
+def test_a_referee_import_asks_for_a_tick_only_for_a_new_conflict(
     host_client, tournament, assigned, host
 ):
     match, referee = assigned
     team = match.home_team
     team.organizations = ["Ada School"]
     team.save()
+    # No new conflict: the preview itself changes nothing, and no tick is needed.
+    before = LogEntry.objects.count()
+    preview = _upload_referees(host_client, tournament, "Some Other School")
+    assert "would conflict with a team" not in preview.content.decode()
+    assert Referee.objects.get(pk=referee.pk).organizations == []
+    assert LogEntry.objects.count() == before
+    _confirm_referees(host_client, tournament)
+    referee.refresh_from_db()
+    assert referee.organizations == ["Some Other School"]
+    assert MatchReferee.objects.filter(match=match).exists()
+
+    # A new conflict is listed and needs the tick; without it nothing is written.
     version = match.version
-    _upload_referees(host_client, tournament, "Ada School")
+    html = _upload_referees(host_client, tournament, "Ada School").content.decode()
+    assert "would conflict with a team" in html and match.code in html and "Mia Schulz" in html
+    assert 'name="confirm_unassign"' in html
+    refused = _confirm_referees(host_client, tournament)
+    assert "confirm the unassignments" in refused.content.decode()
+    referee.refresh_from_db()
+    assert referee.organizations == ["Some Other School"]
+    assert MatchReferee.objects.filter(match=match).exists()
+    assert not _unassign_entries().exists()
+    # Ticking applies the import and unassigns with the derived reason.
     _confirm_referees(host_client, tournament, confirm_unassign="on")
     referee.refresh_from_db()
     assert referee.organizations == ["Ada School"]
@@ -135,80 +138,47 @@ def test_ticking_applies_the_import_and_unassigns_with_the_derived_reason(
     match.refresh_from_db()
     assert match.version == version + 1
 
-
-def test_a_referee_import_without_a_new_conflict_needs_no_tick(host_client, tournament, assigned):
-    match, referee = assigned
-    preview = _upload_referees(host_client, tournament, "Some Other School")
-    assert "would conflict with a team" not in preview.content.decode()
-    _confirm_referees(host_client, tournament)
-    referee.refresh_from_db()
-    assert referee.organizations == ["Some Other School"]
-    assert MatchReferee.objects.filter(match=match).exists()
-
-
-def test_a_conflict_that_appears_after_the_preview_is_refused_not_unassigned(
-    host_client, tournament, assigned
-):
-    match, referee = assigned
-    _upload_referees(host_client, tournament, "Ada School")  # no conflict at preview
-    team = match.home_team
-    team.organizations = ["Ada School"]
+    # A conflict that appears after the preview is refused, not unassigned.
+    team.organizations = ["Zed School"]
+    team.save()
+    MatchRefereeFactory(match=match, referee=referee)
+    _upload_referees(host_client, tournament, "Cee School")  # no conflict at preview
+    team.organizations = ["Cee School"]
     team.save()
     response = _confirm_referees(host_client, tournament)
     assert any("Import refused" in m for m in _flash(response)), _flash(response)
     referee.refresh_from_db()
-    assert referee.organizations == [] and MatchReferee.objects.filter(match=match).exists()
+    assert referee.organizations == ["Ada School"]
+    assert MatchReferee.objects.filter(match=match).exists()
 
 
 # --- the team import ------------------------------------------------------------------------
 
 
-def test_a_team_import_lists_the_new_conflict_and_needs_the_tick(host_client, assigned):
+def test_a_team_import_asks_for_a_tick_only_for_a_new_conflict(host_client, assigned, host):
     match, referee = assigned
+    team = match.home_team
+    league = team.league
+    # No new conflict: it just applies.
+    preview = _upload_teams(host_client, league, team, "Other School")
+    assert "would conflict" not in preview.content.decode()
+    _confirm_teams(host_client, league)
+    assert Team.objects.get(pk=team.pk).organizations == ["Other School"]
+    assert MatchReferee.objects.filter(match=match).exists()
+
     referee.organizations = ["Ada School"]
     referee.save()
-    team = match.home_team
-    preview = _upload_teams(host_client, team.league, team, "Ada School")
-    html = preview.content.decode()
+    html = _upload_teams(host_client, league, team, "Ada School").content.decode()
     assert "would conflict with these teams" in html and "Mia Schulz" in html
-    refused = _confirm_teams(host_client, team.league)
+    refused = _confirm_teams(host_client, league)
     assert any("Import refused" in m for m in _flash(refused)), _flash(refused)
-    team.refresh_from_db()
-    assert team.organizations == [] and MatchReferee.objects.filter(match=match).exists()
-
-
-def test_ticking_applies_the_team_import_and_unassigns_with_an_audit_entry(
-    host_client, assigned, host
-):
-    match, referee = assigned
-    referee.organizations = ["Ada School"]
-    referee.save()
-    team = match.home_team
-    _upload_teams(host_client, team.league, team, "Ada School")
-    _confirm_teams(host_client, team.league, confirm_unassign="on")
+    assert Team.objects.get(pk=team.pk).organizations == ["Other School"]
+    assert MatchReferee.objects.filter(match=match).exists()
+    # Ticking applies the import and unassigns with an audit entry.
+    _upload_teams(host_client, league, team, "Ada School")
+    _confirm_teams(host_client, league, confirm_unassign="on")
     assert Team.objects.get(pk=team.pk).organizations == ["Ada School"]
     assert not MatchReferee.objects.filter(match=match).exists()
     entry = _unassign_entries().get()
     assert entry.actor == host and entry.additional_data["event"] == "referee_removed"
     assert "same organization" in entry.additional_data["conflict"]
-
-
-def test_a_team_import_that_adds_no_conflict_just_applies(host_client, assigned):
-    match, _referee = assigned
-    team = match.home_team
-    preview = _upload_teams(host_client, team.league, team, "Ada School")
-    assert "would conflict" not in preview.content.decode()
-    _confirm_teams(host_client, team.league)
-    assert Team.objects.get(pk=team.pk).organizations == ["Ada School"]
-    assert MatchReferee.objects.filter(match=match).exists()
-
-
-def test_the_preview_itself_changes_nothing(host_client, tournament, assigned):
-    match, referee = assigned
-    team = match.home_team
-    team.organizations = ["Ada School"]
-    team.save()
-    before = LogEntry.objects.count()
-    _upload_referees(host_client, tournament, "Ada School")
-    assert Referee.objects.get(pk=referee.pk).organizations == []
-    assert LogEntry.objects.count() == before

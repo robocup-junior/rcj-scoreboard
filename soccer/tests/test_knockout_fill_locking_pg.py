@@ -23,6 +23,7 @@ from soccer.tests.scheduling_helpers import eligible_referee, open_field, slot_2
 pytestmark = [
     pytest.mark.django_db(transaction=True),
     pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks."),
+    pytest.mark.sweep,
 ]
 
 

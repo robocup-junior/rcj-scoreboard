@@ -11,7 +11,7 @@ from core.web.widgets import PickList
 from soccer.tests.factories import RefereeFactory
 from tests.helpers import run_node
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 class Tags(HTMLParser):

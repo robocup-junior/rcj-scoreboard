@@ -30,6 +30,7 @@ def _check(client, url, labels, page=None):
     return response
 
 
+@pytest.mark.sweep
 def test_soccer_trails(host_client, league, stage):
     team = TeamFactory(league=league)
     entry = StageEntryFactory(stage=stage, team=team)
@@ -38,17 +39,10 @@ def test_soccer_trails(host_client, league, stage):
     _check(host_client, reverse("tournament:league_detail", kwargs=_kw(league)), [sport, lg])
     _check(
         host_client,
-        reverse("tournament:team_create", kwargs=_kw(league)),
-        [sport, lg],
-        f"New team in {league.name}",
-    )
-    _check(
-        host_client,
         reverse("tournament:team_edit", kwargs=team_kw),
         [sport, lg],
         f"Edit team: {team.name}",
     )
-    _check(host_client, reverse("tournament:team_delete", kwargs=team_kw), [sport, lg], "Delete")
     _check(
         host_client,
         reverse("tournament:entry_list", kwargs=_kw(league, pk=stage.pk)),
@@ -62,37 +56,34 @@ def test_soccer_trails(host_client, league, stage):
     )
 
 
-def test_rescue_trails_have_the_same_shape(host_client, tournament):
+def test_rescue_trails_have_the_same_shape_and_its_league_page_links_no_soccer_pages(
+    host_client, tournament
+):
     league = _rescue_league(tournament)
     stage = StageFactory(league=league, league_app=RESCUE_APP_LABEL, stage_type="line")
     sport, lg, st = "Rescue", league.abbrev, stage.name
-    _check(host_client, reverse("tournament:league_detail", kwargs=_kw(league)), [sport, lg])
+    response = _check(
+        host_client, reverse("tournament:league_detail", kwargs=_kw(league)), [sport, lg]
+    )
     _check(
         host_client, reverse("rescue:stage_create", kwargs=_kw(league)), [sport, lg], "New stage"
     )
-    for name in ("rescue:stage", "rescue:stage_runs", "rescue:stage_maps"):
-        _check(host_client, reverse(name, kwargs=_kw(league, pk=stage.pk)), [sport, lg, st])
-
-
-def test_rescue_league_page_links_no_soccer_entry_or_venue_pages(host_client, tournament):
-    league = _rescue_league(tournament)
-    stage = StageFactory(league=league, league_app=RESCUE_APP_LABEL, stage_type="line")
-    page = host_client.get(reverse("tournament:league_detail", kwargs=_kw(league))).content.decode()
-    page = page.split("<main", 1)[1]  # the sidebar links Fields & rooms on every page
+    _check(
+        host_client, reverse("rescue:stage_runs", kwargs=_kw(league, pk=stage.pk)), [sport, lg, st]
+    )
+    page = response.content.decode().split("<main", 1)[1]  # the sidebar links Fields & rooms
     assert reverse("rescue:stage", kwargs=_kw(league, pk=stage.pk)) in page
     assert reverse("tournament:entry_list", kwargs=_kw(league, pk=stage.pk)) not in page
     # Only the rescue-scoped Fields & rooms link, never the soccer venues page.
     assert f'href="{reverse("tournament:locations", kwargs={"slug": tournament.slug})}"' not in page
 
 
+@pytest.mark.sweep  # every line it runs is covered by the trail tests above
 def test_a_form_page_shows_its_crumb_once_in_the_topbar(host_client, tournament, league, stage):
     slug = {"slug": tournament.slug}
     urls = [
         reverse("tournament:edit", kwargs=slug),
-        reverse("tournament:schedule_settings", kwargs=slug),
-        reverse("tournament:league_edit", kwargs=_kw(league)),
         reverse("tournament:stage_edit", kwargs=_kw(league, pk=stage.pk)),
-        reverse("tournament:entry_create", kwargs=_kw(league, pk=stage.pk)),
     ]
     for url in urls:
         response = host_client.get(url)

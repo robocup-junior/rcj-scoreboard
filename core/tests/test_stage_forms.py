@@ -28,85 +28,37 @@ def _config_values(stage):
     return config.rr_legs, config.swiss_rounds, config.se_bracket_size
 
 
-@pytest.mark.parametrize(
-    ("stage_type", "extra"),
-    [
+def test_validation_of_the_type_specific_config_fields(league):
+    for stage_type, extra in (
         (SWISS, {"swiss_rounds": 99}),  # no cap before the stage has entries
         (RR, {"rr_legs": 1, "swiss_rounds": 0}),
-    ],
-)
-def test_valid(stage_type, extra):
-    form = _form(stage_type, **extra)
-    assert form.is_valid(), form.errors
-
-
-def test_invalid_value_is_not_also_reported_as_required():
+    ):
+        form = _form(stage_type, **extra)
+        assert form.is_valid(), form.errors
+    # An invalid value is not also reported as required.
     form = _form(RR, rr_legs=0)
     assert not form.is_valid()
     assert not any("required for this stage type" in e for e in form.errors["rr_legs"])
-
-
-@pytest.mark.parametrize(("swiss_rounds", "valid"), [(3, True), (4, False)])
-def test_swiss_rounds_capped_by_active_entries(swiss_rounds, valid):
-    stage = StageFactory(stage_type=SWISS)
+    # Swiss rounds are capped by the active entries.
+    stage = StageFactory(league=league, stage_type=SWISS)
     for _ in range(4):
         StageEntryFactory(stage=stage)  # max_rounds_for(4) == 3
-    form = _form(SWISS, instance=stage, swiss_rounds=swiss_rounds)
-    assert form.is_valid() is valid
-    assert ("swiss_rounds" in form.errors) is not valid
-
-
-def test_save_on_type_change_swaps_the_config_field():
-    stage = StageFactory(stage_type=RR)
-    SoccerStageConfig.objects.create(stage=stage, rr_legs=1)
-    form = _form(SWISS, instance=stage, swiss_rounds=5)
-    assert form.is_valid(), form.errors
-    form.save()
-    assert _config_values(stage) == (None, 5, None)
-
-
-def test_save_updates_a_config_created_concurrently():
-    base = StageFactory(stage_type=RR)
-    stage = Stage.objects.get(pk=base.pk)
-    form = _form(RR, instance=stage, rr_legs=2)
-    assert form.is_valid(), form.errors  # the form has now cached soccer_config=None
-    SoccerStageConfig.objects.create(stage=Stage.objects.get(pk=base.pk), rr_legs=1)
-    form.save()
-    assert SoccerStageConfig.objects.filter(stage=base).count() == 1
-    assert _config_values(base) == (2, None, None)
-
-
-def test_save_keeps_seeding_fields():
-    source = StageFactory(order=1)
-    stage = StageFactory(league=source.league, order=2, stage_type=SE)
-    SoccerStageConfig.objects.create(
-        stage=stage, se_bracket_size=4, seed_source_stage=source, takes_to_place=4
-    )
-    form = _form(SE, instance=stage, se_bracket_size=8)
-    assert form.is_valid(), form.errors
-    form.save()
-    config = SoccerStageConfig.objects.get(stage=stage)
-    assert (config.se_bracket_size, config.seed_source_stage, config.takes_to_place) == (
-        8,
-        source,
-        8,  # the places follow the knockout size (derived)
-    )
-
-
-def test_typed_name_is_kept():
+    for swiss_rounds, valid in ((3, True), (4, False)):
+        form = _form(SWISS, instance=stage, swiss_rounds=swiss_rounds)
+        assert form.is_valid() is valid
+        assert ("swiss_rounds" in form.errors) is not valid
+    # The typed name is kept and required; an unknown knockout choice is refused.
     form = _form(SWISS, swiss_rounds=3)
     assert form.is_valid(), form.errors
     assert form.cleaned_data["name"] == "X"
-
-
-def test_the_name_is_required():
-    stage = StageFactory(stage_type=SWISS, name="Swiss")
-    form = StageForm(data={"name": "", "stage_type": SE, "se_bracket_size": 4}, instance=stage)
+    named = StageFactory(league=league, stage_type=SWISS, name="Swiss")
+    form = StageForm(data={"name": "", "stage_type": SE, "se_bracket_size": 4}, instance=named)
     assert not form.is_valid()
     assert "name" in form.errors
-
-
-def test_knockout_choices_say_what_the_stage_plays():
+    form = _form(SE, se_bracket_size="3")
+    assert not form.is_valid()
+    assert "se_bracket_size" in form.errors
+    # The knockout choices say what the stage plays.
     labels = [label for _, label in StageForm().fields["se_bracket_size"].choices if label][:8]
     assert labels == [
         "Final (2 teams)",
@@ -120,9 +72,63 @@ def test_knockout_choices_say_what_the_stage_plays():
     ]
 
 
-@pytest.mark.parametrize(
-    ("choice", "third", "stored"),
-    [
+def test_save_stores_the_config_for_the_stage_type(league):
+    # A type change swaps the config field.
+    stage = StageFactory(league=league, stage_type=RR)
+    SoccerStageConfig.objects.create(stage=stage, rr_legs=1)
+    form = _form(SWISS, instance=stage, swiss_rounds=5)
+    assert form.is_valid(), form.errors
+    form.save()
+    assert _config_values(stage) == (None, 5, None)
+
+    # A config created concurrently is updated, not duplicated.
+    base = StageFactory(league=league, stage_type=RR)
+    stale = Stage.objects.get(pk=base.pk)
+    form = _form(RR, instance=stale, rr_legs=2)
+    assert form.is_valid(), form.errors  # the form has now cached soccer_config=None
+    SoccerStageConfig.objects.create(stage=Stage.objects.get(pk=base.pk), rr_legs=1)
+    form.save()
+    assert SoccerStageConfig.objects.filter(stage=base).count() == 1
+    assert _config_values(base) == (2, None, None)
+
+    # The seeding fields are kept.
+    source = StageFactory(league=league, order=1)
+    seeded = StageFactory(league=league, order=2, stage_type=SE)
+    SoccerStageConfig.objects.create(
+        stage=seeded, se_bracket_size=4, seed_source_stage=source, takes_to_place=4
+    )
+    form = _form(SE, instance=seeded, se_bracket_size=8)
+    assert form.is_valid(), form.errors
+    form.save()
+    config = SoccerStageConfig.objects.get(stage=seeded)
+    assert (config.se_bracket_size, config.seed_source_stage, config.takes_to_place) == (
+        8,
+        source,
+        8,  # the places follow the knockout size (derived)
+    )
+
+    # Other stage types always store the bracket format.
+    stage = StageFactory(league=league, stage_type=SE)
+    SoccerStageConfig.objects.create(
+        stage=stage, se_bracket_size=3, knockout_format="page_playoff", third_place_match=False
+    )
+    stage.stage_type = RR
+    form = _form(RR, instance=stage, rr_legs=1)
+    assert form.is_valid(), form.errors
+    form.save()
+    config = SoccerStageConfig.objects.get(stage=stage)
+    assert (config.knockout_format, config.rr_legs, config.se_bracket_size) == ("bracket", 1, None)
+    # ... and a non-knockout save leaves the stored third-place choice.
+    stage = StageFactory(league=league, stage_type=RR)
+    SoccerStageConfig.objects.create(stage=stage, rr_legs=1, third_place_match=False)
+    form = _form(RR, instance=stage, rr_legs=2)
+    assert form.is_valid(), form.errors
+    form.save()
+    assert SoccerStageConfig.objects.get(stage=stage).third_place_match is False
+
+
+def test_the_knockout_choice_maps_to_format_size_and_third_place(league):
+    for choice, third, stored in [
         ("page_playoff", True, ("page_playoff", 4, True)),
         ("page_playoff", False, ("page_playoff", 3, False)),
         # The Final with the third-place tick is a final and a small final of four teams;
@@ -133,20 +139,17 @@ def test_knockout_choices_say_what_the_stage_plays():
         # A single round never plays a third-place match, even when the box was ticked.
         ("round:4", True, ("single_round", 4, False)),
         ("round:16", False, ("single_round", 16, False)),
-    ],
-)
-def test_save_maps_the_knockout_choice_to_format_and_size(choice, third, stored):
-    stage = StageFactory(stage_type=SE)
-    extra = {"third_place_match": "on"} if third else {}
-    form = _form(SE, instance=stage, se_bracket_size=choice, **extra)
-    assert form.is_valid(), form.errors
-    form.save()
-    config = SoccerStageConfig.objects.get(stage=stage)
-    assert (config.knockout_format, config.se_bracket_size, config.third_place_match) == stored
+    ]:
+        stage = StageFactory(league=league, stage_type=SE)
+        extra = {"third_place_match": "on"} if third else {}
+        form = _form(SE, instance=stage, se_bracket_size=choice, **extra)
+        assert form.is_valid(), form.errors
+        form.save()
+        config = SoccerStageConfig.objects.get(stage=stage)
+        assert (config.knockout_format, config.se_bracket_size, config.third_place_match) == stored
 
-
-def test_switching_a_stage_back_to_a_bracket_resets_the_format():
-    stage = StageFactory(stage_type=SE)
+    # Switching a stage back to a bracket resets the format.
+    stage = StageFactory(league=league, stage_type=SE)
     SoccerStageConfig.objects.create(
         stage=stage, se_bracket_size=3, knockout_format="page_playoff", third_place_match=False
     )
@@ -156,60 +159,23 @@ def test_switching_a_stage_back_to_a_bracket_resets_the_format():
     config = SoccerStageConfig.objects.get(stage=stage)
     assert (config.knockout_format, config.se_bracket_size) == ("bracket", 8)
 
+    # The edit form preselects the stored knockout.
+    for knockout_format, size, choice in [
+        ("bracket", 8, "8"),
+        ("page_playoff", 4, "page_playoff"),
+        ("final_third", 4, "2"),
+    ]:
+        stage = StageFactory(league=league, stage_type=SE)
+        SoccerStageConfig.objects.create(
+            stage=stage, se_bracket_size=size, knockout_format=knockout_format
+        )
+        assert StageForm(instance=stage).initial["se_bracket_size"] == choice
 
-def test_other_stage_types_always_store_the_bracket_format():
-    stage = StageFactory(stage_type=SE)
-    SoccerStageConfig.objects.create(
-        stage=stage, se_bracket_size=3, knockout_format="page_playoff", third_place_match=False
-    )
-    stage.stage_type = RR
-    form = _form(RR, instance=stage, rr_legs=1)
-    assert form.is_valid(), form.errors
-    form.save()
-    config = SoccerStageConfig.objects.get(stage=stage)
-    assert (config.knockout_format, config.rr_legs, config.se_bracket_size) == ("bracket", 1, None)
-
-
-@pytest.mark.parametrize(
-    ("knockout_format", "size", "choice"),
-    [("bracket", 8, "8"), ("page_playoff", 4, "page_playoff"), ("final_third", 4, "2")],
-)
-def test_edit_form_preselects_the_stored_knockout(knockout_format, size, choice):
-    stage = StageFactory(stage_type=SE)
-    SoccerStageConfig.objects.create(
-        stage=stage, se_bracket_size=size, knockout_format=knockout_format
-    )
-    assert StageForm(instance=stage).initial["se_bracket_size"] == choice
-
-
-def test_unknown_knockout_choice_is_refused():
-    form = _form(SE, se_bracket_size="3")
-    assert not form.is_valid()
-    assert "se_bracket_size" in form.errors
-
-
-@pytest.mark.parametrize("checked", [True, False])
-def test_save_stores_the_third_place_choice(checked):
-    stage = StageFactory(stage_type=SE)
-    extra = {"third_place_match": "on"} if checked else {}
-    form = _form(SE, instance=stage, se_bracket_size=4, **extra)
-    assert form.is_valid(), form.errors
-    form.save()
-    assert SoccerStageConfig.objects.get(stage=stage).third_place_match is checked
-
-
-def test_non_knockout_save_leaves_the_stored_third_place_choice():
-    stage = StageFactory(stage_type=RR)
-    SoccerStageConfig.objects.create(stage=stage, rr_legs=1, third_place_match=False)
-    form = _form(RR, instance=stage, rr_legs=2)
-    assert form.is_valid(), form.errors
-    form.save()
-    assert SoccerStageConfig.objects.get(stage=stage).third_place_match is False
-
-
-def test_third_place_choice_is_locked_once_fixtures_exist():
-    stage = StageFactory(stage_type=SE)
+    # The third-place choice is locked once fixtures exist; unlocked it carries no lock marker.
+    stage = StageFactory(league=league, stage_type=SE)
     SoccerStageConfig.objects.create(stage=stage, se_bracket_size=4, third_place_match=True)
+    unlocked = _form(SE, instance=stage, se_bracket_size=4)
+    assert "data-locked" not in str(unlocked["third_place_match"])
     MatchFactory(stage=stage)
     # The unchecked box a locked field posts must not turn the stored value off.
     form = _form(SE, instance=stage, se_bracket_size=4)
@@ -220,8 +186,3 @@ def test_third_place_choice_is_locked_once_fixtures_exist():
     assert form.is_valid(), form.errors
     form.save()
     assert SoccerStageConfig.objects.get(stage=stage).third_place_match is True
-
-
-def test_unlocked_third_place_choice_carries_no_lock_marker():
-    form = _form(SE, instance=StageFactory(stage_type=SE), se_bracket_size=4)
-    assert "data-locked" not in str(form["third_place_match"])

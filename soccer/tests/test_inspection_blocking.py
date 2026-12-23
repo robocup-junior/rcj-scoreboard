@@ -25,6 +25,7 @@ from soccer.inspection_gate import KIND
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
 from soccer.tests.referee_api_helpers import mint_scorer_token
+from tests.facets import cases, facet
 
 pytestmark = pytest.mark.django_db
 
@@ -64,7 +65,7 @@ class TestPayloadAndApi:
         resp = client.get(reverse("soccer_api:match_detail"), HTTP_AUTHORIZATION=f"Bearer {raw}")
         return resp.json()
 
-    def test_payload_lists_conditions_and_blocked(self, client, setup):
+    def facet_payload_lists_conditions_and_blocked(self, client, setup):
         _, (cond,) = conditional(setup.home_team, 1)
         body = self.detail(client, setup)
         assert body["home_inspection_conditions"] == [
@@ -83,7 +84,7 @@ class TestPayloadAndApi:
             HTTP_AUTHORIZATION=f"Bearer {raw}",
         )
 
-    def test_confirm_partly_then_fully_clears(self, client, setup):
+    def facet_confirm_partly_then_fully_clears(self, client, setup):
         inspection, (a, b) = conditional(setup.home_team, 1, ("A", "B"))
         token, raw, _ = mint_scorer_token(setup)
         resp = self.post_conditions(client, raw, [a.pk])
@@ -102,7 +103,7 @@ class TestPayloadAndApi:
         assert inspection.cleared_how == "conditions_met" and not inspection.is_open_conditional
         assert not token.__class__.objects.get(pk=token.pk).consumed_at  # not used up
 
-    def test_a_third_teams_condition_cannot_be_confirmed(self, client, setup):
+    def facet_a_third_teams_condition_cannot_be_confirmed(self, client, setup):
         other = TeamFactory(league=setup.stage.league)
         RobotFactory(team=other, number=1)
         _, (cond,) = conditional(other, 1)
@@ -111,7 +112,7 @@ class TestPayloadAndApi:
         cond.refresh_from_db()
         assert cond.met_at is None
 
-    def test_bad_token_body_and_archive(self, client, setup):
+    def facet_bad_token_body_and_archive(self, client, setup):
         _t, raw, _ = mint_scorer_token(setup)
         assert self.post_conditions(client, "x.y", []).status_code == 401
         assert (
@@ -128,13 +129,13 @@ class TestPayloadAndApi:
         tournament.save()
         assert self.post_conditions(client, raw, []).status_code == 423
 
-    def test_revoked_token_gets_401(self, client, setup):
+    def facet_revoked_token_gets_401(self, client, setup):
         token, raw, _ = mint_scorer_token(setup)
         token.revoked_at = dt.datetime.now(dt.UTC)
         token.save()
         assert self.post_conditions(client, raw, []).status_code == 401
 
-    def test_confirmation_audit_carries_via_token(self, client, setup):
+    def facet_confirmation_audit_carries_via_token(self, client, setup):
         _, (cond,) = conditional(setup.home_team)
         _t, raw, _ = mint_scorer_token(setup)
         self.post_conditions(client, raw, [cond.pk])
@@ -143,7 +144,7 @@ class TestPayloadAndApi:
         ).first()
         assert entry is not None and "via_token" in json.dumps(entry.additional_data)
 
-    def test_result_is_accepted_with_a_warning(self, client, setup):
+    def facet_result_is_accepted_with_a_warning(self, client, setup):
         conditional(setup.home_team)
         _t, raw, _ = mint_scorer_token(setup)
         resp = client.post(
@@ -165,6 +166,26 @@ class TestPayloadAndApi:
         setup.refresh_from_db()
         assert setup.status == Match.Status.COMPLETED
 
+    @pytest.mark.django_db
+    def test_scenarios(self, request, setup):
+        """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
+        with facet(request, setup) as get:  # payload_lists_conditions_and_blocked
+            self.facet_payload_lists_conditions_and_blocked(client=get("client"), setup=setup)
+        with facet(request, setup) as get:  # confirm_partly_then_fully_clears
+            self.facet_confirm_partly_then_fully_clears(client=get("client"), setup=setup)
+        with facet(request, setup) as get:  # a_third_teams_condition_cannot_be_confirmed
+            self.facet_a_third_teams_condition_cannot_be_confirmed(
+                client=get("client"), setup=setup
+            )
+        with facet(request, setup) as get:  # bad_token_body_and_archive
+            self.facet_bad_token_body_and_archive(client=get("client"), setup=setup)
+        with facet(request, setup) as get:  # revoked_token_gets_401
+            self.facet_revoked_token_gets_401(client=get("client"), setup=setup)
+        with facet(request, setup) as get:  # confirmation_audit_carries_via_token
+            self.facet_confirmation_audit_carries_via_token(client=get("client"), setup=setup)
+        with facet(request, setup) as get:  # result_is_accepted_with_a_warning
+            self.facet_result_is_accepted_with_a_warning(client=get("client"), setup=setup)
+
 
 def edit_url(match, name="soccer:match_edit", **kw):
     return reverse(
@@ -173,7 +194,7 @@ def edit_url(match, name="soccer:match_edit", **kw):
 
 
 class TestMatchPage:
-    def test_panel_confirm_and_partial(self, scorer_client, setup):
+    def facet_panel_confirm_and_partial(self, scorer_client, setup):
         inspection, (a, b) = conditional(setup.home_team, 1, ("A", "B"))
         page = scorer_client.get(edit_url(setup)).content.decode()
         assert "Before kick-off" in page and "Robot 1 may not play" in page
@@ -203,14 +224,14 @@ class TestMatchPage:
         assert inspection.cleared_how == "conditions_met"
         assert "Before kick-off" not in scorer_client.get(edit_url(setup)).content.decode()
 
-    def test_a_non_ascii_digit_is_ignored_not_a_500(self, scorer_client, setup):
+    def facet_a_non_ascii_digit_is_ignored_not_a_500(self, scorer_client, setup):
         conditional(setup.home_team)
         resp = scorer_client.post(
             edit_url(setup, "soccer:match_inspection_confirm"), {"condition": ["\u00b2"]}
         )
         assert resp.status_code == 302
 
-    def test_confirming_runs_under_the_tournament_lock(self, scorer_client, setup):
+    def facet_confirming_runs_under_the_tournament_lock(self, scorer_client, setup):
         _, (a,) = conditional(setup.home_team)
         with mock.patch(
             "core.archive_views.lock_tournament", wraps=archive.lock_tournament
@@ -220,10 +241,10 @@ class TestMatchPage:
             )
         lock.assert_called_once_with(setup.stage.league.tournament.pk)
 
-    def test_no_panel_without_open_conditions(self, scorer_client, setup):
+    def facet_no_panel_without_open_conditions(self, scorer_client, setup):
         assert "Before kick-off" not in scorer_client.get(edit_url(setup)).content.decode()
 
-    def test_confirm_needs_the_match_role(self, client, setup):
+    def facet_confirm_needs_the_match_role(self, client, setup):
         _, (a,) = conditional(setup.home_team)
         client.force_login(UserFactory())
         resp = client.post(
@@ -233,7 +254,7 @@ class TestMatchPage:
         a.refresh_from_db()
         assert a.met_at is None
 
-    def test_a_score_is_saved_with_a_warning(self, scorer_client, setup):
+    def facet_a_score_is_saved_with_a_warning(self, scorer_client, setup):
         conditional(setup.home_team)
         resp = scorer_client.post(
             edit_url(setup),
@@ -250,6 +271,30 @@ class TestMatchPage:
         setup.refresh_from_db()
         assert setup.status == Match.Status.COMPLETED
         assert "Inspection:" in resp.content.decode()
+
+    @pytest.mark.django_db
+    def test_scenarios(self, request, setup):
+        """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
+        with facet(request, setup) as get:  # panel_confirm_and_partial
+            self.facet_panel_confirm_and_partial(scorer_client=get("scorer_client"), setup=setup)
+        with facet(request, setup) as get:  # a_non_ascii_digit_is_ignored_not_a_500
+            self.facet_a_non_ascii_digit_is_ignored_not_a_500(
+                scorer_client=get("scorer_client"), setup=setup
+            )
+        with facet(request, setup) as get:  # confirming_runs_under_the_tournament_lock
+            self.facet_confirming_runs_under_the_tournament_lock(
+                scorer_client=get("scorer_client"), setup=setup
+            )
+        with facet(request, setup) as get:  # no_panel_without_open_conditions
+            self.facet_no_panel_without_open_conditions(
+                scorer_client=get("scorer_client"), setup=setup
+            )
+        with facet(request, setup) as get:  # confirm_needs_the_match_role
+            self.facet_confirm_needs_the_match_role(client=get("client"), setup=setup)
+        with facet(request, setup) as get:  # a_score_is_saved_with_a_warning
+            self.facet_a_score_is_saved_with_a_warning(
+                scorer_client=get("scorer_client"), setup=setup
+            )
 
 
 class TestResultsEntry:
@@ -276,7 +321,7 @@ class TestCommitteeClear:
         )
         return client.post(url, {"robot": 1, "inspection": inspection.pk, **body})
 
-    def test_inspector_is_refused(self, client, setup):
+    def facet_inspector_is_refused(self, client, setup):
         inspection, _ = conditional(setup.home_team)
         staff_client(client, setup.stage.league.tournament, "soccer.inspector")
         resp = self.clear(client, setup, setup.home_team, inspection, clear_note="ok")
@@ -284,7 +329,7 @@ class TestCommitteeClear:
         inspection.refresh_from_db()
         assert inspection.is_open_conditional
 
-    def test_committee_needs_a_note_then_clears_and_logs(self, host_client, setup):
+    def facet_committee_needs_a_note_then_clears_and_logs(self, host_client, setup):
         inspection, _ = conditional(setup.home_team)
         self.clear(host_client, setup, setup.home_team, inspection, clear_note="  ")
         inspection.refresh_from_db()
@@ -305,7 +350,7 @@ class TestCommitteeClear:
             or LogEntry.objects.filter(object_pk=str(inspection.pk)).count() >= 2
         )
 
-    def test_clearing_and_the_inspectors_save_run_under_the_tournament_lock(
+    def facet_clearing_and_the_inspectors_save_run_under_the_tournament_lock(
         self, host_client, setup
     ):
         inspection, _ = conditional(setup.home_team)
@@ -315,6 +360,23 @@ class TestCommitteeClear:
             self.clear(host_client, setup, setup.home_team, inspection, clear_note="ok")
             host_client.post(robot_url(setup.home_team), {"robot": 1})
         assert lock.call_count == 2
+
+    @pytest.mark.sweep
+    @pytest.mark.django_db
+    def test_scenarios(self, request, setup):
+        """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
+        with facet(request, setup) as get:  # inspector_is_refused
+            self.facet_inspector_is_refused(client=get("client"), setup=setup)
+        with facet(request, setup) as get:  # committee_needs_a_note_then_clears_and_logs
+            self.facet_committee_needs_a_note_then_clears_and_logs(
+                host_client=get("host_client"), setup=setup
+            )
+        with facet(
+            request, setup
+        ) as get:  # clearing_and_the_inspectors_save_run_under_the_tournament_lock
+            self.facet_clearing_and_the_inspectors_save_run_under_the_tournament_lock(
+                host_client=get("host_client"), setup=setup
+            )
 
 
 class TestModeGate:
@@ -339,15 +401,7 @@ class TestModeGate:
 
         return make
 
-    @pytest.mark.parametrize(
-        "mode, need",
-        [
-            ("once", "inspection"),
-            ("daily", "inspection_today"),
-            ("every_game", "pregame_inspection"),
-        ],
-    )
-    def test_payload_and_panel_show_the_reason_per_mode(
+    def facet_payload_and_panel_show_the_reason_per_mode(
         self, client, scorer_client, bare, mode, need
     ):
         match = bare(mode)
@@ -362,7 +416,7 @@ class TestModeGate:
         page = scorer_client.get(edit_url(match)).content.decode()
         assert "Before kick-off" in page and "Robot 1 may not play" in page
 
-    def test_a_before_each_match_point_blocks_every_robot_not_inspected_for_the_match(
+    def facet_a_before_each_match_point_blocks_every_robot_not_inspected_for_the_match(
         self, client, scorer_client, bare
     ):
         """A "before each match" point (the default a soccer league starts with) blocks robots
@@ -384,7 +438,7 @@ class TestModeGate:
         url = reverse("soccer:results_entry", kwargs={"slug": match.stage.league.tournament.slug})
         assert "Inspection due: robot" in scorer_client.get(url).content.decode()
 
-    def test_one_inspected_robot_lets_the_team_play(self, client, bare):
+    def facet_one_inspected_robot_lets_the_team_play(self, client, bare):
         match = bare("daily")
         InspectionFactory(robot=match.home_team.robots.get(number=2))
         _t, raw, _ = mint_scorer_token(match)
@@ -395,7 +449,7 @@ class TestModeGate:
         assert body["away_can_play"] is False
         assert "robot 1" in body["block_message"]
 
-    def test_a_score_and_a_forfeit_are_never_refused(self, scorer_client, bare):
+    def facet_a_score_and_a_forfeit_are_never_refused(self, scorer_client, bare):
         match = bare("every_game")
         resp = scorer_client.post(
             edit_url(match, "soccer:match_result_json"),
@@ -418,3 +472,32 @@ class TestModeGate:
         assert resp.status_code == 302
         other.refresh_from_db()
         assert other.status == Match.Status.FORFEITED
+
+    @pytest.mark.sweep
+    @pytest.mark.django_db
+    def test_scenarios(self, request, bare):
+        """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
+        for p0 in cases(
+            "mode, need",
+            [
+                ("once", "inspection"),
+                ("daily", "inspection_today"),
+                ("every_game", "pregame_inspection"),
+            ],
+        ):
+            with facet(request, bare) as get:  # payload_and_panel_show_the_reason_per_mode
+                self.facet_payload_and_panel_show_the_reason_per_mode(
+                    client=get("client"), scorer_client=get("scorer_client"), bare=bare, **p0
+                )
+        with facet(
+            request, bare
+        ) as get:  # a_before_each_match_point_blocks_every_robot_not_inspected_for_the_match
+            self.facet_a_before_each_match_point_blocks_every_robot_not_inspected_for_the_match(
+                client=get("client"), scorer_client=get("scorer_client"), bare=bare
+            )
+        with facet(request, bare) as get:  # one_inspected_robot_lets_the_team_play
+            self.facet_one_inspected_robot_lets_the_team_play(client=get("client"), bare=bare)
+        with facet(request, bare) as get:  # a_score_and_a_forfeit_are_never_refused
+            self.facet_a_score_and_a_forfeit_are_never_refused(
+                scorer_client=get("scorer_client"), bare=bare
+            )

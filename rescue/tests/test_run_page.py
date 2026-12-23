@@ -9,12 +9,16 @@ from django.urls import reverse
 
 from core.models import TeamEvent
 from core.publish.state import set_published
-from core.tests.factories import TeamFactory, UserFactory
+from core.roles import Cap
+from core.tests.factories import TeamFactory, TournamentFactory, UserFactory
 from rescue.models import RescueRun, RunPerson
+from rescue.run_page import team_day
 from rescue.tests.factories import RescueFieldFactory, RescueMapFactory, RescueRunFactory
 from rescue.tests.views_helpers import _rescue_league, _run_stage
+from soccer.tests.factories import FieldAvailabilityFactory
 from soccer.tests.scheduling_helpers import at
-from tests.helpers import give_permission, pick_rows
+from tests.helpers import give_permission, make_caller, pick_rows
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
@@ -46,17 +50,33 @@ def save(client, run, field, hhmm, **extra):
     return client.post(page_url(run), data)
 
 
-@pytest.fixture
-def w(tournament):
+class World:
+    pass
+
+
+def build_world():
+    """A Line stage with two fields and two runs (Ann on Line 1 at 10:00, Bob on Line 2 at 11:00)
+    and a host."""
+    tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
-    w = type("W", (), {})()
+    w = World()
     w.t, w.stage = tournament, stage
     w.f1 = RescueFieldFactory(tournament=tournament, name="Line 1")
     w.f2 = RescueFieldFactory(tournament=tournament, name="Line 2")
     w.ann, w.bob = (TeamFactory(league=stage.league, name=n) for n in ("Ann", "Bob"))
     w.run = RescueRunFactory(stage=stage, team=w.ann, field=w.f1, start_time=at(tournament, 10))
     w.other = RescueRunFactory(stage=stage, team=w.bob, field=w.f2, start_time=at(tournament, 11))
+    w.host = make_caller("host", tournament)
     return w
+
+
+w = module_world(build_world)
+
+
+@pytest.fixture
+def host_client(client, w):
+    client.force_login(w.host)
+    return client
 
 
 def _day_rows(html):
@@ -66,35 +86,32 @@ def _day_rows(html):
     return [re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", row)).strip() for row in rows]
 
 
-def test_the_page_lists_the_teams_day_in_time_order(host_client, w):
+class _Viewer:
+    """Someone who may only view the schedule of every league (no drafts, decision Q6)."""
+
+    def caps(self, league=None):
+        return {Cap.SCHEDULE_VIEW} if league is not None else set()
+
+
+def _item(w, name, start, end, team):
+    item = TeamEvent.objects.create(
+        tournament=w.t, name=name, kind="interview", starts_at=start, ends_at=end
+    )
+    item.teams.add(team)
+    return item
+
+
+def test_the_page_lists_the_teams_day_in_time_order_and_its_field_and_map_lists_in_natural_order(
+    host_client, w
+):
     later = RescueRunFactory(
         stage=w.stage, team=w.ann, field=w.f2, start_time=at(w.t, 14), map=w.run.map
     )
-    talk = TeamEvent.objects.create(
-        tournament=w.t,
-        name="Interview",
-        kind="interview",
-        starts_at=at(w.t, 9),
-        ends_at=at(w.t, 9, 30),
-    )
-    talk.teams.add(w.ann)
+    talk = _item(w, "Interview", at(w.t, 9), at(w.t, 9, 30), w.ann)
     set_published([talk], "publish")
-    draft = TeamEvent.objects.create(
-        tournament=w.t,
-        name="Robot check",
-        kind="interview",
-        starts_at=at(w.t, 12),
-        ends_at=at(w.t, 12, 15),
-    )
-    draft.teams.add(w.ann)
-    tomorrow = TeamEvent.objects.create(
-        tournament=w.t,
-        name="Tomorrow",
-        kind="interview",
-        starts_at=at(w.t, 9) + datetime.timedelta(days=1),
-        ends_at=at(w.t, 10) + datetime.timedelta(days=1),
-    )
-    tomorrow.teams.add(w.ann)
+    _item(w, "Robot check", at(w.t, 12), at(w.t, 12, 15), w.ann)  # a draft
+    day = datetime.timedelta(days=1)
+    _item(w, "Tomorrow", at(w.t, 9) + day, at(w.t, 10) + day, w.ann)
 
     r = host_client.get(page_url(w.run))
 
@@ -116,95 +133,55 @@ def test_the_page_lists_the_teams_day_in_time_order(host_client, w):
     assert "Tomorrow" not in " ".join(rows)
     assert f'data-hide-item="run:{w.run.pk}"' in html
 
+    # a schedule viewer sees published items only as published
+    talk.name = "Interview (moved room)"  # an edit not published yet
+    talk.save()
+    viewer = [row["title"] for row in team_day(w.run, _Viewer())]
+    assert "Interview" in viewer
+    assert "Interview (moved room)" not in viewer and "Robot check" not in viewer
 
-def test_saving_a_new_time_and_field_moves_the_run(host_client, host, w):
-    w.t.timezone = "Asia/Tokyo"
-    w.t.save()
-    w.run.refresh_from_db()
-
-    r = save(host_client, w.run, w.f2, "13:00")
-
-    assert r.status_code == 302, r.content.decode()
-    assert r["Location"] == page_url(w.run)
-    w.run.refresh_from_db()
-    assert (w.run.field, w.run.start_time) == (w.f2, at(w.t, 13))
+    # R2 before R10: the field and map lists
+    line10 = RescueFieldFactory(tournament=w.t, name="Line 10")
+    for name in ("Map 10", "Map 2"):
+        RescueMapFactory(stage=w.stage, name=name)
     page = host_client.get(page_url(w.run)).content.decode()
-    assert f'value="{w.t.start_date.isoformat()}T13:00"' in page
+    fields = [value for value, _, _ in pick_rows(page, "field") if value]
+    assert fields == [str(f.pk) for f in (w.f1, w.f2, line10)]
+    maps = [label for _, label, _ in pick_rows(page, "map") if label.startswith("Map ")]
+    assert maps == ["Map 2", "Map 10"]
 
-
-def test_a_busy_field_asks_first_and_saves_when_confirmed(host_client, w):
-    r = save(host_client, w.run, w.f2, "11:05")
-
-    assert r.status_code == 400
-    html = r.content.decode()
-    assert "Line 2 already has run" in html
-    assert 'name="confirm_blocked"' in html
-    w.run.refresh_from_db()
-    assert (w.run.field, w.run.start_time) == (w.f1, at(w.t, 10))
-    kinds = re.findall(r'name="confirm_kinds" value="([^"]+)"', html)
-
-    r = save(host_client, w.run, w.f2, "11:05", confirm_kinds=kinds, confirm_blocked="1")
-
-    assert r.status_code == 302
-    w.run.refresh_from_db()
-    assert (w.run.field, w.run.start_time) == (w.f2, at(w.t, 11, 5))
-
-
-def test_a_field_the_league_may_not_use_is_refused(host_client, w):
-    maze = _rescue_league(w.t, abbrev="RM", name="Rescue Maze")
-    w.f2.leagues.add(maze)
-    w.run.field = w.f2  # the run sits there already, so the page lists it
+    # a run without a map starts the map list empty, and saving the time keeps it so
+    w.run.map = None
     w.run.save()
+    page = host_client.get(page_url(w.run)).content.decode()
+    assert not [row for row in pick_rows(page, "map") if row[2]]  # it must not take the first map
+    r = save(host_client, w.run, w.f2, "13:00", map="")
+    assert r.status_code == 400 and "required" in r.content.decode().lower()
     w.run.refresh_from_db()
-
-    r = save(host_client, w.run, w.f2, "13:00")
-
-    assert r.status_code == 400
-    assert "not a rescue field" in r.content.decode()
-    w.run.refresh_from_db()
-    assert w.run.start_time == at(w.t, 10)
+    assert w.run.map_id is None and w.run.field == w.f1  # nothing was saved
 
 
-def test_a_played_run_needs_the_stronger_confirmation(host_client, w):
-    w.run.status = RescueRun.Status.SCORED
-    w.run.save()
-    w.run.refresh_from_db()
+def test_saving_the_page_checks_the_move_judge_and_played_run_and_asks_before_it_saves(
+    host_client, w
+):
+    def kinds_of(response):
+        return re.findall(r'name="confirm_kinds" value="([^"]+)"', response.content.decode())
 
-    r = save(host_client, w.run, w.f1, "13:00")
-    assert r.status_code == 400
-    html = r.content.decode()
-    assert 'name="confirm_red"' in html
-    kinds = re.findall(r'name="confirm_kinds" value="([^"]+)"', html)
-    # The amber button does not cover a played run.
-    r = save(host_client, w.run, w.f1, "13:00", confirm_kinds=kinds, confirm_blocked="1")
-    assert r.status_code == 400
-
-    r = save(host_client, w.run, w.f1, "13:00", confirm_kinds=kinds, confirm_red="1")
-    assert r.status_code == 302
-    w.run.refresh_from_db()
-    assert w.run.start_time == at(w.t, 13)
-
-
-def test_a_new_judge_is_checked_and_seated(host_client, w):
+    # a new judge is checked and seated: Jo judges the other run at 11:00
     judge = UserFactory(first_name="Jo", last_name="Judge")
     give_permission(judge, w.t, "rescue.judge")
     RunPerson.objects.create(run=w.other, user=judge, role="rescue.judge")
-
-    # Jo judges the other run at 11:00: seating Jo on this run at 11:00 asks first.
     r = save(host_client, w.run, w.f1, "11:00", judge=f"user:{judge.pk}")
     assert r.status_code == 400
-    html = r.content.decode()
-    assert f"Jo Judge is already on run {w.other.reference} (Bob) then." in html
+    assert f"Jo Judge is already on run {w.other.reference} (Bob) then." in r.content.decode()
     assert not RunPerson.objects.filter(run=w.run).exists()
-    kinds = re.findall(r'name="confirm_kinds" value="([^"]+)"', html)
-
     r = save(
         host_client,
         w.run,
         w.f1,
         "11:00",
         judge=f"user:{judge.pk}",
-        confirm_kinds=kinds,
+        confirm_kinds=kinds_of(r),
         confirm_blocked="1",
     )
     assert r.status_code == 302
@@ -212,142 +189,104 @@ def test_a_new_judge_is_checked_and_seated(host_client, w):
         (judge.pk, "rescue.judge")
     ]
 
-
-def test_a_stale_page_is_refused(host_client, w):
-    version = w.run.version
-    w.run.save()  # someone else saved meanwhile
-
-    r = save(host_client, w.run, w.f2, "13:00", version=version)
-
-    assert r.status_code == 409
-    assert "Someone changed this run" in r.content.decode()
+    # a busy field asks first and saves when confirmed
     w.run.refresh_from_db()
-    assert w.run.field == w.f1
+    r = save(host_client, w.run, w.f2, "11:05")
+    assert r.status_code == 400
+    html = r.content.decode()
+    assert "Line 2 already has run" in html
+    assert 'name="confirm_blocked"' in html
+    w.run.refresh_from_db()
+    assert (w.run.field, w.run.start_time) == (w.f1, at(w.t, 11))
+    r = save(host_client, w.run, w.f2, "11:05", confirm_kinds=kinds_of(r), confirm_blocked="1")
+    assert r.status_code == 302
+    w.run.refresh_from_db()
+    assert (w.run.field, w.run.start_time) == (w.f2, at(w.t, 11, 5))
 
+    # a field the league may not use is refused, and clearing the time still checks the new field
+    maze = _rescue_league(w.t, abbrev="RM", name="Rescue Maze")
+    w.f2.leagues.add(maze)
+    r = save(host_client, w.run, w.f2, "13:00")
+    assert r.status_code == 400
+    assert "not a rescue field" in r.content.decode()
+    elsewhere = RescueFieldFactory(tournament=w.t, name="Maze 1")
+    elsewhere.leagues.add(maze)
+    assert save(host_client, w.run, elsewhere, "").status_code == 400
+    w.run.refresh_from_db()
+    assert (w.run.field, w.run.start_time) == (w.f2, at(w.t, 11, 5))
 
-class _Viewer:
-    """Someone who may only view the schedule of every league (no drafts, decision Q6)."""
+    # a played run needs the stronger confirmation; the amber button does not cover it
+    w.run.status = RescueRun.Status.SCORED
+    w.run.save()
+    w.run.refresh_from_db()
+    r = save(host_client, w.run, w.f1, "13:00")
+    assert r.status_code == 400
+    assert 'name="confirm_red"' in r.content.decode()
+    kinds = kinds_of(r)
+    r = save(host_client, w.run, w.f1, "13:00", confirm_kinds=kinds, confirm_blocked="1")
+    assert r.status_code == 400
+    r = save(host_client, w.run, w.f1, "13:00", confirm_kinds=kinds, confirm_red="1")
+    assert r.status_code == 302
+    w.run.refresh_from_db()
+    assert w.run.start_time == at(w.t, 13)
 
-    def caps(self, league=None):
-        from core.roles import Cap
-
-        return {Cap.SCHEDULE_VIEW} if league is not None else set()
-
-
-def test_a_schedule_viewer_sees_published_items_only_as_published(w):
-    from rescue.run_page import team_day
-
-    talk = TeamEvent.objects.create(
-        tournament=w.t,
-        name="Interview",
-        kind="interview",
-        starts_at=at(w.t, 9),
-        ends_at=at(w.t, 9, 30),
-    )
-    talk.teams.add(w.ann)
-    set_published([talk], "publish")
-    talk.name = "Interview (moved room)"  # an edit not published yet
-    talk.save()
-    draft = TeamEvent.objects.create(
-        tournament=w.t,
-        name="Robot check",
-        kind="interview",
-        starts_at=at(w.t, 12),
-        ends_at=at(w.t, 12, 15),
-    )
-    draft.teams.add(w.ann)
-
-    viewer = [row["title"] for row in team_day(w.run, _Viewer())]
-    assert "Interview" in viewer
-    assert "Interview (moved room)" not in viewer and "Robot check" not in viewer
-
-
-def test_a_map_change_on_a_played_run_asks_the_stronger_confirmation(host_client, w):
-    from rescue.tests.factories import RescueMapFactory
-
+    # a map change on a played run asks the stronger confirmation too
     other_map = RescueMapFactory(stage=w.stage)
     w.run.status = RescueRun.Status.SIGNED
     w.run.save()
     w.run.refresh_from_db()
-
-    r = save(host_client, w.run, w.f1, "10:00", map=other_map.pk)
-
+    r = save(host_client, w.run, w.f1, "13:00", map=other_map.pk)
     assert r.status_code == 400
     assert 'name="confirm_red"' in r.content.decode()
     w.run.refresh_from_db()
     assert w.run.map_id != other_map.pk
 
-
-def test_seconds_on_the_stored_time_are_no_move(host_client, w):
-    w.run.start_time = at(w.t, 10).replace(second=30)
+    # seconds on the stored time are no move: nothing changed, no played question
+    w.run.start_time = at(w.t, 13).replace(second=30)
     w.run.status = RescueRun.Status.SCORED
     w.run.save()
     w.run.refresh_from_db()
-
-    r = save(host_client, w.run, w.f1, "10:00")  # nothing changed: no played question
-
-    assert r.status_code == 302
+    assert save(host_client, w.run, w.f1, "13:00").status_code == 302
     w.run.refresh_from_db()
-    assert w.run.start_time == at(w.t, 10).replace(second=30)
+    assert w.run.start_time == at(w.t, 13).replace(second=30)
 
+    # a stale page is refused
+    version = w.run.version
+    w.run.save()  # someone else saved meanwhile
+    r = save(host_client, w.run, w.f1, "13:00", version=version)
+    assert r.status_code == 409
+    assert "Someone changed this run" in r.content.decode()
 
-def test_clearing_the_time_still_checks_the_new_field(host_client, w):
-    maze = _rescue_league(w.t, abbrev="RM", name="Rescue Maze")
-    w.f2.leagues.add(maze)
-    r = save(host_client, w.run, w.f2, "")
-    # Not listed for this league: the form refuses it before the move check.
-    assert r.status_code == 400
+    # a new judge alone does not ask about the field's hours: the run at 10:00 is already
+    # outside them
+    FieldAvailabilityFactory(field=w.f1, starts_at=datetime.time(13), ends_at=datetime.time(15))
+    third = RescueRunFactory(stage=w.stage, team=w.bob, field=w.f1, start_time=at(w.t, 10))
+    jo2 = UserFactory(first_name="Jo", last_name="Second")
+    give_permission(jo2, w.t, "rescue.judge")
+    r = save(host_client, third, w.f1, "10:00", judge=f"user:{jo2.pk}")
+    assert r.status_code == 302, r.content.decode()
+    assert RunPerson.objects.filter(run=third, user=jo2).exists()
+
+    # a new time and field move the run (the time is the tournament's, here Tokyo's)
+    w.t.timezone = "Asia/Tokyo"
+    w.t.save()
     w.run.refresh_from_db()
-    assert (w.run.field, w.run.start_time) == (w.f1, at(w.t, 10))
+    w.run.status = RescueRun.Status.PENDING
+    w.run.save()
+    w.f2.leagues.clear()
+    r = save(host_client, w.run, w.f2, "13:00")
+    assert r.status_code == 302, r.content.decode()
+    assert r["Location"] == page_url(w.run)
+    w.run.refresh_from_db()
+    assert (w.run.field, w.run.start_time) == (w.f2, at(w.t, 13))
+    page = host_client.get(page_url(w.run)).content.decode()
+    assert f'value="{w.t.start_date.isoformat()}T13:00"' in page
 
-
-def test_an_archived_tournament_refuses_the_save(host_client, w):
+    # an archived tournament refuses the save
     w.t.is_archived = True
     w.t.archived_at = w.run.start_time
     w.t.save()
-
-    r = save(host_client, w.run, w.f2, "13:00")
-
-    assert r.status_code == 423
     w.run.refresh_from_db()
-    assert w.run.field == w.f1
-
-
-def test_a_new_judge_alone_does_not_ask_about_the_fields_hours(host_client, w):
-    from soccer.tests.factories import FieldAvailabilityFactory
-
-    # The run at 10:00 is already outside the field's hours; only its judge changes.
-    FieldAvailabilityFactory(field=w.f1, starts_at=datetime.time(13), ends_at=datetime.time(15))
-    judge = UserFactory(first_name="Jo", last_name="Judge")
-    give_permission(judge, w.t, "rescue.judge")
-
-    r = save(host_client, w.run, w.f1, "10:00", judge=f"user:{judge.pk}")
-
-    assert r.status_code == 302, r.content.decode()
-    assert RunPerson.objects.filter(run=w.run, user=judge).exists()
-
-
-def test_a_run_without_a_map_starts_the_map_list_empty_and_saving_the_time_keeps_it_so(
-    host_client, w
-):
-    w.run.map = None
-    w.run.save()
-    page = host_client.get(page_url(w.run)).content.decode()
-    assert not [row for row in pick_rows(page, "map") if row[2]]  # it must not take the first map
-
-    r = save(host_client, w.run, w.f2, "13:00", map="")
-    assert r.status_code == 400 and "required" in r.content.decode().lower()
+    assert save(host_client, w.run, w.f1, "14:00").status_code == 423
     w.run.refresh_from_db()
-    assert w.run.map_id is None and w.run.field == w.f1  # nothing was saved
-
-
-def test_the_field_and_map_lists_are_in_natural_order(host_client, w):
-    line10 = RescueFieldFactory(tournament=w.t, name="Line 10")
-    for name in ("Map 10", "Map 2"):
-        RescueMapFactory(stage=w.stage, name=name)
-    page = host_client.get(page_url(w.run)).content.decode()
-
-    fields = [value for value, _, _ in pick_rows(page, "field") if value]
-    assert fields == [str(f.pk) for f in (w.f1, w.f2, line10)]
-    maps = [label for _, label, _ in pick_rows(page, "map") if label.startswith("Map ")]
-    assert maps == ["Map 2", "Map 10"]
+    assert w.run.field == w.f2

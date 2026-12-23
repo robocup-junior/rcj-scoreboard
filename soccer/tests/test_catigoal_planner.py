@@ -33,6 +33,7 @@ def _matches(slug, **params):
 
 
 class TestStages:
+    @pytest.mark.sweep
     def test_swiss_rounds_collapse_into_one_stage(self):
         stages = plan_stages(feed("RCJI25"))
         [swiss] = [s for s in stages if (s.league_abbrev, s.stage_type) == ("OPEN", "swiss")]
@@ -40,6 +41,7 @@ class TestStages:
         assert swiss.stage_round_indexes == [1, 2, 3, 4, 5, 6, 7]
         assert {"SwissR1", "SwissR7"} <= set(swiss.source_stages)
 
+    @pytest.mark.sweep
     def test_bare_swiss_stage_becomes_a_one_round_shell(self):
         def collapse_leagues(payload):
             for league in payload["leagues"]:
@@ -62,6 +64,7 @@ class TestStages:
         in_swiss = [m for m in matches if m.stage_key in {s.key for s in swiss}]
         assert in_swiss and {m.stage_round_index for m in in_swiss} == {1}
 
+    @pytest.mark.sweep
     def test_numbered_group_phases_collapse_into_one_round_robin(self):
         stages = plan_stages(feed("RCJE2025"))
         assert any(
@@ -70,6 +73,7 @@ class TestStages:
 
 
 class TestMatches:
+    @pytest.mark.sweep
     def test_two_team_match_is_a_scheduled_fixture_with_referees(self):
         matches, _ = _matches("RCJI25")
         first = {(m.league_abbrev, m.sequence): m for m in matches}[("OPEN", 1)]
@@ -79,6 +83,7 @@ class TestMatches:
         assert first.stage_round_index == 1
         assert first.referees == (("Referee", "062"), ("Referee", "057"), ("Referee", "059"))
 
+    @pytest.mark.sweep
     def test_bye_is_a_canonical_win_and_placeholders_are_dropped(self):
         matches, warnings = _matches("RCJI25", points_win=3)
         bye = next(m for m in matches if m.is_bye)
@@ -90,6 +95,7 @@ class TestMatches:
         stage_keys = {s.key for s in plan_stages(feed("RCJI25"))}
         assert all(m.stage_key in stage_keys for m in matches)
 
+    @pytest.mark.sweep
     @pytest.mark.parametrize("import_scores", [False, True])
     def test_scores_import_only_when_opted_in(self, import_scores):
         matches, warnings = _matches("RCJE26", import_scores=import_scores)
@@ -131,6 +137,7 @@ class TestMatches:
 
 
 class TestBuildPlan:
+    @pytest.mark.sweep
     def test_full_graph(self):
         plan = _plan("RCJE26")
         summary = plan.summary()
@@ -143,6 +150,7 @@ class TestBuildPlan:
         assert "already_scored" in _kinds(plan)
         assert all(m.status == "scheduled" or m.is_bye for m in plan.matches)
 
+    @pytest.mark.sweep
     def test_only_competitive_leagues_and_their_teams(self):
         plan = _plan("RCJI25", default_country="BR")
         abbrevs = {lg.abbrev for lg in plan.leagues}
@@ -152,6 +160,7 @@ class TestBuildPlan:
         assert sorted(lg.order for lg in plan.leagues) == [1, 2, 3, 4]
         assert {"country_unresolved", "placeholder_dropped"} <= _kinds(plan)
 
+    @pytest.mark.sweep
     def test_unchanged_matches_skip_on_reimport(self):
         snapshot = ExistingSnapshot(tournament=object())
         snapshot.match_lastpub_by_seq = {
@@ -177,6 +186,7 @@ class TestBuildPlan:
 
 
 class TestPresenter:
+    @pytest.mark.sweep
     def test_context_summary_and_grouped_warnings(self):
         ctx = plan_to_context(_plan("RCJI25", default_country="BR"))
         assert ctx["summary"]["leagues"]["create"] == 4

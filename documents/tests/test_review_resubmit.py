@@ -10,7 +10,8 @@ from auditlog.models import LogEntry
 from django.urls import reverse
 from django.utils import timezone
 
-from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_league
+from core.models import TournamentMembership
+from core.tests.factories import TeamFactory, TournamentFactory, UserFactory, make_rescue_league
 from documents.models import (
     Document,
     Review,
@@ -31,6 +32,7 @@ from documents.tests.factories import (
     SubmissionFileFactory,
     post_review_submit,
 )
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
@@ -71,8 +73,7 @@ BLOCKS = [
 FIRST = {"q_text": "<p>One</p>", "q_pick": ["a"], "q_link": "https://example.test/v"}
 
 
-@pytest.fixture
-def world():
+def build_world():
     tournament = TournamentFactory()
     league = make_rescue_league(tournament)
     config = DocumentFactory(league=league, name="TDP", requirement="required", blocks=BLOCKS)
@@ -100,10 +101,13 @@ def world():
     }
 
 
-def _review(world, **fields):
+world = module_world(build_world)
+
+
+def _review(world, user=None, **fields):
     fields.setdefault("reviewed_version", world["first"])
     fields.setdefault("scores", {str(world["question"].id): 4})
-    return ReviewFactory(submission=world["submission"], reviewer=world["user"], **fields)
+    return ReviewFactory(submission=world["submission"], reviewer=user or world["user"], **fields)
 
 
 def _resubmit(world, **answers):
@@ -179,6 +183,7 @@ def test_changed_block_ids_only_blocks_with_different_answers(world):
     assert changed_block_ids(config, None, changed) == set()
 
 
+@pytest.mark.sweep
 def test_changed_block_ids_treats_every_empty_answer_alike(world):
     """A question cleared, never filled or stored as ""/[]/None/blank text is no change; a
     scale answer of 0 is an answer."""
@@ -204,119 +209,78 @@ def test_changed_block_ids_treats_every_empty_answer_alike(world):
     assert changed_block_ids(config, zero, SubmissionVersion(answers={"q_scale": 1})) == {"b"}
 
 
-def test_resubmit_reopens_submitted_reviews_keeping_scores_and_comments(world):
-    submitted = timezone.now() - timedelta(hours=2)
-    review = _review(
-        world,
-        submitted_at=submitted,
-        comments={str(world["rubric"].id): "Block note", "overall": "Overall note"},
+@pytest.mark.sweep
+def test_a_resubmission_reopens_the_reviews_it_should_and_nothing_else(world):
+    """One new version, four reviewers in different states: the submitted review goes back to
+    the reviewer (scores and comments kept), a draft is only marked changed, a declared
+    conflict and a removed reviewer are left alone."""
+    now = timezone.now()
+    users = [ReviewerFactory(league=world["league"]).user for _ in range(4)]
+    comments = {str(world["rubric"].id): "Block note", "overall": "Overall note"}
+    submitted = _review(
+        world, user=users[0], submitted_at=now - timedelta(hours=2), comments=comments
     )
-
-    version = _resubmit(world, q_text="<p>Two</p>")
-
-    review.refresh_from_db()
-    assert review.submitted_at is None
-    assert review.reopened_at is not None and review.changed_at == review.reopened_at
-    assert review.scores == {str(world["question"].id): 4}
-    assert review.comments == {str(world["rubric"].id): "Block note", "overall": "Overall note"}
-    assert review.reviewed_version == world["first"] != version
-
-
-def test_reopen_is_logged(world):
-    review = _review(world, submitted_at=timezone.now())
-
-    _resubmit(world, q_text="<p>Two</p>")
-
-    entry = LogEntry.objects.get(
-        content_type__model="review", object_pk=str(review.pk), action=LogEntry.Action.UPDATE
-    )
-    assert {"submitted_at", "changed_at", "reopened_at"} <= set(entry.changes)
-
-
-def test_resubmit_marks_in_progress_review_changed_without_touching_submitted_at(world):
-    review = _review(world)  # a draft: never submitted
-
-    _resubmit(world, q_text="<p>Two</p>")
-
-    review.refresh_from_db()
-    assert review.changed_at is not None
-    assert review.submitted_at is None and review.reopened_at is None
-    assert review.scores == {str(world["question"].id): 4}
-
-
-def test_first_version_touches_no_review(world):
-    draft = Submission.objects.create(
+    draft = _review(world, user=users[1])
+    conflicted = _review(world, user=users[2], submitted_at=now, conflict_declared_at=now)
+    removed = _review(world, user=users[3], submitted_at=now)
+    Reviewer.objects.filter(user=users[3]).delete()
+    # The first version of a team's submission touches no review.
+    fresh = Submission.objects.create(
         team=TeamFactory(league=world["league"], name="Bravo"),
         document=world["config"],
         answers=dict(FIRST),
     )
-    stray = ReviewFactory(submission=draft, reviewer=world["user"], scores={"1": 3})
-
-    assert submit(draft, None).version is not None
-
+    stray = ReviewFactory(submission=fresh, reviewer=users[0], scores={"1": 3})
+    assert submit(fresh, None).version is not None
     stray.refresh_from_db()
     assert stray.changed_at is None and stray.reopened_at is None
 
+    version = _resubmit(world, q_text="<p>Two</p>")
 
-def test_double_submit_no_new_version_no_reopen(world):
-    review = _review(world, submitted_at=timezone.now())
-    submission = Submission.objects.get(pk=world["submission"].pk)
+    scores = {str(world["question"].id): 4}
+    submitted.refresh_from_db()
+    assert submitted.submitted_at is None
+    assert submitted.reopened_at is not None and submitted.changed_at == submitted.reopened_at
+    assert submitted.scores == scores and submitted.comments == comments
+    assert submitted.reviewed_version == world["first"] != version
+    entry = LogEntry.objects.get(
+        content_type__model="review",
+        object_pk=str(submitted.pk),
+        action=LogEntry.Action.UPDATE,
+    )
+    assert {"submitted_at", "changed_at", "reopened_at"} <= set(entry.changes)
+    draft.refresh_from_db()
+    assert draft.changed_at is not None, "a draft is marked changed"
+    assert draft.submitted_at is None and draft.reopened_at is None and draft.scores == scores
+    for untouched in (conflicted, removed):
+        untouched.refresh_from_db()
+        assert untouched.submitted_at is not None
+        assert untouched.changed_at is None and untouched.reopened_at is None
 
-    again = submit(submission, None)
-
-    assert again.version == world["first"]
-    assert submission.versions.count() == 1
-    review.refresh_from_db()
-    assert review.submitted_at is not None
-    assert review.changed_at is None and review.reopened_at is None
-
-
-def test_late_resubmit_reopens_and_page_says_submitted_late(client, world):
-    review = _review(world, submitted_at=timezone.now())
-    client.force_login(world["user"])
-    assert "submitted late" not in client.get(_url(world, "team")).content.decode()
-    config = world["config"]
-    config.default_deadline = timezone.now() - timedelta(hours=1)
-    config.late_policy = Document.LatePolicy.ACCEPT_LATE
-    config.save()
-
-    version = _resubmit(world, q_text="<p>Late</p>")
-
-    assert version.late is True
-    review.refresh_from_db()
-    assert review.submitted_at is None and review.reopened_at is not None
-    assert "submitted late" in client.get(_url(world, "team")).content.decode()
-
-
-def test_removed_reviewer_review_not_reopened(world):
-    review = _review(world, submitted_at=timezone.now())
-    Reviewer.objects.filter(user=world["user"]).delete()
-
-    _resubmit(world, q_text="<p>Two</p>")
-
-    review.refresh_from_db()
-    assert review.submitted_at is not None
-    assert review.changed_at is None and review.reopened_at is None
+    # Handing in again without a change makes no new version and reopens nothing more.
+    changed_at = submitted.changed_at
+    again = submit(Submission.objects.get(pk=world["submission"].pk), None)
+    assert again.version == version and world["submission"].versions.count() == 2
+    submitted.refresh_from_db()
+    assert submitted.changed_at == changed_at
 
 
-def test_declared_conflict_review_not_reopened(world):
-    review = _review(world, submitted_at=timezone.now(), conflict_declared_at=timezone.now())
-
-    _resubmit(world, q_text="<p>Two</p>")
-
-    review.refresh_from_db()
-    assert review.submitted_at is not None
-    assert review.changed_at is None and review.reopened_at is None
-
-
-def test_review_page_marks_changed_blocks_and_my_reviews_shows_changed_pill(client, world):
+def test_the_review_page_my_reviews_and_the_status_say_changed_until_the_reviewer_submits(
+    client, world
+):
+    """Slow: three views of one resubmission, then the late flag, each a login and a page."""
     _review(world, submitted_at=timezone.now())
+    client.force_login(world["user"])
+    html = client.get(_url(world, "team")).content.decode()
+    assert "Changed" not in html and "newer version" not in html, "unchanged: no marks"
+    assert "submitted late" not in html
     SubmissionFile.objects.filter(submission=world["submission"]).delete()
     SubmissionFileFactory(
         submission=world["submission"], question_id="q_pdf", file__filename="second.pdf"
     )
     _resubmit(world, q_pick=["b"])
-    client.force_login(world["user"])
+    slug = world["tournament"].slug
+    my_reviews_url = reverse("documents:my_reviews", kwargs={"slug": slug})
 
     html = client.get(_url(world, "team")).content.decode()
 
@@ -328,116 +292,7 @@ def test_review_page_marks_changed_blocks_and_my_reviews_shows_changed_pill(clie
         assert f'href="#block-{block_id}">' in html
     assert "The team handed in a newer version" in html
     assert "no longer be changed" not in html  # reopened: it can be edited again
-    my_reviews = client.get(
-        reverse("documents:my_reviews", kwargs={"slug": world["tournament"].slug})
-    ).content.decode()
-    assert '<span class="pill accent">Changed</span>' in my_reviews
-
-
-def test_page_of_an_unchanged_review_has_no_changed_marks(client, world):
-    _review(world, submitted_at=timezone.now())
-    client.force_login(world["user"])
-
-    html = client.get(_url(world, "team")).content.decode()
-
-    assert "Changed" not in html and "newer version" not in html
-
-
-def test_reviewer_submit_clears_changed(client, world):
-    _review(world, submitted_at=timezone.now())
-    newest = _resubmit(world, q_text="<p>Two</p>")
-    client.force_login(world["user"])
-    my_reviews = reverse("documents:my_reviews", kwargs={"slug": world["tournament"].slug})
-    assert "Changed</span>" in client.get(my_reviews).content.decode()
-
-    response = _post(client, world, "submit", {"version": newest.pk})
-
-    assert response.status_code == 200
-    review = Review.objects.get()
-    assert review.reviewed_version == newest and review.submitted_at is not None
-    assert "Changed</span>" not in client.get(my_reviews).content.decode()
-    assert "Changed" not in client.get(_url(world, "team")).content.decode()
-
-
-def test_stale_tab_save_after_resubmit(client, world):
-    """A tab opened before the resubmission keeps saving into the reopened review; a tab of a
-    review that is still submitted gets the refusal message, nothing is dropped silently."""
-    client.force_login(world["user"])
-    assert _score(client, world, 3).status_code == 200  # the page a tab was opened on
-    assert _submit_page(client, world).status_code == 200
-    _resubmit(world, q_text="<p>Two</p>")
-
-    saved = _score(client, world, 5, version=world["first"].pk)  # the stale tab keeps scoring
-
-    assert saved.status_code == 200 and saved.json()["saved"] is True
-    review = Review.objects.get()
-    assert review.scores == {str(world["question"].id): 5}
-    assert review.submitted_at is None and review.changed_at is not None
-
-    assert _submit_page(client, world).status_code == 200  # submitted again ...
-    refused = _score(client, world, 2)  # ... another tab still saves
-    assert refused.status_code == 409
-    assert "submitted" in refused.json()["error"] and "reopen" in refused.json()["error"]
-    assert Review.objects.get().scores == {str(world["question"].id): 5}
-
-
-def test_stale_tab_submit_after_resubmit_is_refused(client, world):
-    """Submitting from a tab that never showed the newer version would clear Changed unseen."""
-    client.force_login(world["user"])
-    assert _score(client, world, 3).status_code == 200
-    html = client.get(_url(world, "team")).content.decode()
-    assert f'data-version="{world["first"].pk}"' in html
-    newest = _resubmit(world, q_text="<p>Two</p>")
-
-    stale = _post(client, world, "submit", {"version": world["first"].pk})
-
-    assert stale.status_code == 409 and "newer version" in stale.json()["error"]
-    review = Review.objects.get()
-    assert review.submitted_at is None and review.reviewed_version == world["first"]
-    assert f'data-version="{newest.pk}"' in client.get(_url(world, "team")).content.decode()
-    assert _post(client, world, "submit", {"version": newest.pk}).status_code == 200
-    assert Review.objects.get().reviewed_version == newest
-
-
-def test_stale_tab_first_save_after_resubmit_is_refused(client, world):
-    """The save that gives a review its version must not record a version the page never
-    showed: nothing is created, the message says why; from the fresh page it works."""
-    client.force_login(world["user"])
-    assert f'data-version="{world["first"].pk}"' in client.get(_url(world, "team")).content.decode()
-    newest = _resubmit(world, q_text="<p>Two</p>")
-
-    stale = _score(client, world, 4, version=world["first"].pk)
-
-    assert stale.status_code == 409 and "newer version" in stale.json()["error"]
-    assert not Review.objects.exists()
-    fresh = _score(client, world, 4, version=newest.pk)
-    assert fresh.status_code == 200
-    assert Review.objects.get().reviewed_version == newest
-
-
-def test_stale_first_save_keeps_a_half_done_review_working(client, world):
-    """A review that already has its version keeps taking saves from an old page, and keeps
-    Changed (its version is not moved to the newest)."""
-    review = _review(world)
-    _resubmit(world, q_text="<p>Two</p>")
-    client.force_login(world["user"])
-
-    assert _score(client, world, 6, version=world["first"].pk).status_code == 200
-
-    review.refresh_from_db()
-    assert review.scores == {str(world["question"].id): 6}
-    assert review.reviewed_version == world["first"]
-
-
-def test_status_and_open_view_say_changed_like_my_reviews(client, world):
-    from core.models import TournamentMembership
-    from core.tests.factories import UserFactory
-
-    _review(world, submitted_at=timezone.now())
-    _resubmit(world, q_pick=["b"])
-    slug = world["tournament"].slug
-    client.force_login(world["user"])
-    my_reviews = client.get(reverse("documents:my_reviews", kwargs={"slug": slug})).content.decode()
+    my_reviews = client.get(my_reviews_url).content.decode()
     assert '<span class="pill accent">Changed</span>' in my_reviews
 
     host = UserFactory()
@@ -458,3 +313,66 @@ def test_status_and_open_view_say_changed_like_my_reviews(client, world):
         )
     ).content.decode()
     assert '<span class="pill accent">Changed</span>' in overview
+
+    # The reviewer submits the newest version: Changed goes everywhere.
+    client.force_login(world["user"])
+    newest = world["submission"].submitted_version()
+    response = _post(client, world, "submit", {"version": newest.pk})
+    assert response.status_code == 200
+    review = Review.objects.get()
+    assert review.reviewed_version == newest and review.submitted_at is not None
+    assert "Changed</span>" not in client.get(my_reviews_url).content.decode()
+    assert "Changed" not in client.get(_url(world, "team")).content.decode()
+
+    # A late resubmission reopens the review and the page says it was late.
+    config = world["config"]
+    config.default_deadline = timezone.now() - timedelta(hours=1)
+    config.late_policy = Document.LatePolicy.ACCEPT_LATE
+    config.save()
+    assert _resubmit(world, q_text="<p>Late</p>").late is True
+    review.refresh_from_db()
+    assert review.submitted_at is None and review.reopened_at is not None
+    assert "submitted late" in client.get(_url(world, "team")).content.decode()
+
+
+@pytest.mark.sweep
+def test_a_tab_opened_before_a_resubmission_never_overwrites_or_clears_changed_unseen(
+    client, world
+):
+    """A first save or a submit from a page that never showed the newer version is refused
+    (nothing is created, the message says why); a review that has its version keeps taking
+    saves from an old tab and keeps Changed; a tab of a still submitted review is refused."""
+    client.force_login(world["user"])
+    first = world["first"]
+    assert f'data-version="{first.pk}"' in client.get(_url(world, "team")).content.decode()
+    second = _resubmit(world, q_text="<p>Two</p>")
+
+    stale = _score(client, world, 4, version=first.pk)
+
+    assert stale.status_code == 409 and "newer version" in stale.json()["error"]
+    assert not Review.objects.exists()
+    assert _score(client, world, 4, version=second.pk).status_code == 200
+    assert Review.objects.get().reviewed_version == second
+
+    third = _resubmit(world, q_pick=["b"])
+    stale = _post(client, world, "submit", {"version": second.pk})
+    assert stale.status_code == 409 and "newer version" in stale.json()["error"]
+    review = Review.objects.get()
+    assert review.submitted_at is None and review.reviewed_version == second
+    assert f'data-version="{third.pk}"' in client.get(_url(world, "team")).content.decode()
+    assert _post(client, world, "submit", {"version": third.pk}).status_code == 200
+    assert Review.objects.get().reviewed_version == third
+
+    _resubmit(world, q_link="https://example.test/w")
+    saved = _score(client, world, 5, version=third.pk)  # the old tab keeps scoring
+    assert saved.status_code == 200 and saved.json()["saved"] is True
+    review = Review.objects.get()
+    assert review.scores == {str(world["question"].id): 5}
+    assert review.submitted_at is None and review.changed_at is not None
+    assert review.reviewed_version == third, "its version is not moved to the newest"
+
+    assert _submit_page(client, world).status_code == 200  # submitted again ...
+    refused = _score(client, world, 2)  # ... another tab still saves
+    assert refused.status_code == 409
+    assert "submitted" in refused.json()["error"] and "reopen" in refused.json()["error"]
+    assert Review.objects.get().scores == {str(world["question"].id): 5}

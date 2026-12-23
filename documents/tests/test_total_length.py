@@ -52,48 +52,38 @@ def _set_limit(team, limit):
     document.save(update_fields=["max_length"])
 
 
-def test_the_written_answers_together_stay_within_the_document_limit(client, team):
+def test_the_document_limit_counts_the_written_answers_together_and_the_page_shows_it(client, team):
+    _save(client, team, "q_a", "<p>Fast</p>")
+    url = team_document_url(team.league.tournament, team, None, "document")
+    page = client.get(url).content.decode()
+    assert "at most 50 characters together" in page
+    assert 'data-total-count data-max="50"><span data-chars>4</span> of 50 characters' in page
+
+    Submission.objects.all().delete()
     assert _save(client, team, "q_a", "<p>" + "a" * 30 + "</p>").status_code == 200
     # Markup is not counted: 20 visible characters (an entity is one) fill the limit of 50.
     assert _save(client, team, "q_b", "<p>" + "b" * 19 + "&amp;</p>").status_code == 200
     kept = _answers(team)["q_b"]
-
     response = _save(client, team, "q_b", "b" * 21)
-
     assert response.status_code == 400
     assert "at most 50 characters" in response.json()["error"]
     assert _answers(team)["q_b"] == kept
     # A link is not a written answer and does not count.
     assert _save(client, team, "q_url", "https://example.org/" + "v" * 40).status_code == 200
 
-
-def test_a_question_keeps_its_own_limit_and_a_blank_document_limit_is_none(client, team):
+    Submission.objects.all().delete()
     assert _save(client, team, "q_a", "a" * 31).status_code == 400
     _set_limit(team, None)
-    assert _save(client, team, "q_a", "a" * 31).status_code == 400
-    assert _save(client, team, "q_b", "b" * 500).status_code == 200
+    assert _save(client, team, "q_a", "a" * 31).status_code == 400, "a question keeps its limit"
+    assert _save(client, team, "q_b", "b" * 500).status_code == 200, "a blank limit is none"
 
-
-def test_over_a_limit_set_later_answers_can_shrink_but_not_submit(client, team):
-    _set_limit(team, None)
+    Submission.objects.all().delete()
     _save(client, team, "q_a", "a" * 30)
     _save(client, team, "q_b", "b" * 40)
     _set_limit(team, 50)
-
     assert _save(client, team, "q_b", "b" * 41).status_code == 400
     assert _save(client, team, "q_b", "b" * 35).status_code == 200
     response = _post(client, team, "submit", {})
-
     assert response.status_code == 400
     assert "it has 65" in response.json()["error"]
     assert Submission.objects.get(team=team).submitted_at is None
-
-
-def test_the_portal_shows_the_limit_and_the_running_total(client, team):
-    _save(client, team, "q_a", "<p>Fast</p>")
-    url = team_document_url(team.league.tournament, team, None, "document")
-
-    page = client.get(url).content.decode()
-
-    assert "at most 50 characters together" in page
-    assert 'data-total-count data-max="50"><span data-chars>4</span> of 50 characters' in page

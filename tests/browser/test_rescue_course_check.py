@@ -7,7 +7,7 @@ from playwright.sync_api import expect
 from rescue.maps import format as map_format
 from rescue.tests.factories import RescueMapFactory
 from rescue.tests.line_map_helpers import DESIGNS
-from rescue.tests.maze_map_editor_helpers import _maze_map_document, _maze_stage, maze_document
+from rescue.tests.maze_map_editor_helpers import _maze_stage, maze_document
 from rescue.tests.views_helpers import _maps_url, _run_stage
 
 
@@ -36,6 +36,12 @@ def two_floor_line_map():
     )
 
 
+def saves_answered(page):
+    """A tick shows at once as "ticked by you"; the server's answer, drawn once every save is answered,
+    names the host. So no "you" left means every save is stored."""
+    expect(page.locator("[data-check-tile][title*='ticked by you']")).to_have_count(0)
+
+
 def test_line_check_covers_placed_tiles_across_floors(host_page, smoke):
     """Drive a multi-floor check in a real browser: the ticks are saved and come back after a reload."""
     page = host_page
@@ -50,8 +56,8 @@ def test_line_check_covers_placed_tiles_across_floors(host_page, smoke):
     page.get_by_role("button", name="Floor 1").click()
     expect(tiles.first.locator("img.line-design")).to_have_attribute("style", re.compile("rotate"))
     tiles.first.press("Enter")
+    saves_answered(page)
     expect(page.locator("progress")).to_have_js_property("value", 2)
-    page.wait_for_load_state("networkidle")  # the saves have been answered
     page.reload()
     expect(page.locator("progress")).to_have_js_property("value", 2)
     expect(tiles.first).to_have_attribute("title", re.compile("ticked by"))
@@ -61,41 +67,37 @@ def test_line_check_covers_placed_tiles_across_floors(host_page, smoke):
     assert len(course.course_check) == 2
 
 
-def test_maze_check_keeps_walls_fixed(host_page, smoke):
-    """The Maze grid is drawn in JavaScript: tiles are buttons, walls are not."""
+def test_mark_ready_is_offered_only_when_every_tile_is_ticked(host_page, smoke):
     page = host_page
-    open_check(page, _maze_stage(smoke.tournament), _maze_map_document())
+    open_check(
+        page,
+        _maze_stage(smoke.tournament),
+        maze_document(size=(2, 2, 1), walls=[(1, 1, 0, "west")]),  # a wall that blocks no way
+    )
+    # stage: walls stay fixed
     walls = page.locator(".maze-edge.is-wall:not(.is-border)")
-    expect(
-        walls.first
-    ).to_be_visible()  # the grid is drawn on DOMContentLoaded; count() does not wait
+    expect(walls.first).to_be_visible()  # the grid is drawn on DOMContentLoaded
     before = walls.count()
     assert before
     walls.first.click()
     expect(walls).to_have_count(before)
     tiles = page.locator("[data-check-tile]")
-    expect(tiles).to_have_count(4)
+    expect(tiles).to_have_count(4)  # the wall is no tile
     tiles.first.click()
     tiles.first.click()
     expect(tiles.first).to_have_attribute("data-mark", "unchecked")
-
-
-def test_mark_ready_is_offered_only_when_every_tile_is_ticked(host_page, smoke):
-    page = host_page
-    open_check(page, _maze_stage(smoke.tournament), maze_document())
-    tiles = page.locator("[data-check-tile]")
+    # stage: Mark ready is offered only when every tile is ticked
     ready = page.get_by_role("button", name="Mark ready")
-    expect(tiles).to_have_count(3)
-    for n in range(2):
+    for n in range(3):
         tiles.nth(n).click()
     expect(ready).to_be_hidden()
-    tiles.nth(2).click()
+    tiles.nth(3).click()
     expect(ready).to_be_visible()
-    tiles.nth(2).click()
+    tiles.nth(3).click()
     expect(ready).to_be_hidden()
-    tiles.nth(2).click()
-    page.wait_for_load_state("networkidle")  # the saves have been answered
+    tiles.nth(3).click()
+    saves_answered(page)
     page.reload()
-    expect(page.locator("[data-mark=ticked]")).to_have_count(3)
+    expect(page.locator("[data-mark=ticked]")).to_have_count(4)
     ready.click()
     expect(page.get_by_role("button", name="Back to draft")).to_be_visible()

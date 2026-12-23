@@ -24,6 +24,8 @@ def _save_with_artwork(kind, png, pdf):
 
 
 def test_badge_kinds_and_the_standings_template_copy_with_files_of_their_own():
+    """Slow: writes four artwork files and copies them."""
+
     source, target = TournamentFactory(), TournamentFactory()
     committee = source.badge_kinds.get(key="committee")
     committee.name = "Organisers"
@@ -58,10 +60,22 @@ def test_badge_kinds_and_the_standings_template_copy_with_files_of_their_own():
 
 
 @pytest.mark.audit_unlogged("names a file that is not on disk, as a lost media directory leaves")
-def test_artwork_whose_file_is_missing_is_left_out_and_reported():
+def test_missing_artwork_is_reported_and_swapped_built_in_names_copy_with_their_names():
+    """Slow: ten badge-kind saves, then a copy."""
+
     source, target = TournamentFactory(), TournamentFactory()
-    mentor = source.badge_kinds.get(key="mentor")
-    BadgeKind.objects.filter(pk=mentor.pk).update(
+    kinds = {kind.key: kind for kind in source.badge_kinds.all()}
+    mentor, volunteer = kinds["mentor"].name, kinds["volunteer"].name
+    # Built-in kinds whose names were swapped park under a name no custom kind holds.
+    kinds["mentor"].name = "Swap"
+    kinds["mentor"].save()
+    kinds["volunteer"].name = mentor
+    kinds["volunteer"].save()
+    kinds["mentor"].name = volunteer
+    kinds["mentor"].save()
+    for key in ("mentor", "volunteer"):
+        BadgeKind.objects.create(tournament=source, key=f"custom-{key}", name=f"~{key}")
+    BadgeKind.objects.filter(pk=kinds["mentor"].pk).update(
         artwork=f"badges/{source.pk}/mentor-gone.png", artwork_name="mentor.png"
     )
     StandingsTemplate.objects.create(
@@ -74,47 +88,13 @@ def test_artwork_whose_file_is_missing_is_left_out_and_reported():
 
     report = copy_setup(source, target)
 
+    names = dict(target.badge_kinds.values_list("key", "name"))
+    assert (names["mentor"], names["volunteer"]) == (volunteer, mentor)
+    assert (names["custom-mentor"], names["custom-volunteer"]) == ("~mentor", "~volunteer")
     copy = target.badge_kinds.get(key="mentor")
     assert (copy.artwork.name, copy.artwork_name) == ("", "")
     assert not StandingsTemplate.objects.filter(tournament=target).exists()
     assert {
-        f"the artwork of the badge kind {mentor.name} (file missing)",
+        f"the artwork of the badge kind {volunteer} (file missing)",
         "the standings template (file missing)",
     } <= set(report.dropped)
-
-
-def test_built_in_kinds_whose_names_were_swapped_copy_with_their_names():
-    source, target = TournamentFactory(), TournamentFactory()
-    kinds = {kind.key: kind for kind in source.badge_kinds.all()}
-    mentor, volunteer = kinds["mentor"].name, kinds["volunteer"].name
-    kinds["mentor"].name = "Swap"
-    kinds["mentor"].save()
-    kinds["volunteer"].name = mentor
-    kinds["volunteer"].save()
-    kinds["mentor"].name = volunteer
-    kinds["mentor"].save()
-
-    copy_setup(source, target)
-
-    names = dict(target.badge_kinds.values_list("key", "name"))
-    assert (names["mentor"], names["volunteer"]) == (volunteer, mentor)
-
-
-def test_swapped_kinds_park_under_a_name_no_custom_kind_holds():
-    source, target = TournamentFactory(), TournamentFactory()
-    kinds = {kind.key: kind for kind in source.badge_kinds.all()}
-    mentor, volunteer = kinds["mentor"].name, kinds["volunteer"].name
-    kinds["mentor"].name = "Swap"
-    kinds["mentor"].save()
-    kinds["volunteer"].name = mentor
-    kinds["volunteer"].save()
-    kinds["mentor"].name = volunteer
-    kinds["mentor"].save()
-    for key in ("mentor", "volunteer"):
-        BadgeKind.objects.create(tournament=source, key=f"custom-{key}", name=f"~{key}")
-
-    copy_setup(source, target)
-
-    names = dict(target.badge_kinds.values_list("key", "name"))
-    assert (names["mentor"], names["volunteer"]) == (volunteer, mentor)
-    assert (names["custom-mentor"], names["custom-volunteer"]) == ("~mentor", "~volunteer")

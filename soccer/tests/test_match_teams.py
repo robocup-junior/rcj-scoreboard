@@ -20,6 +20,7 @@ from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFac
 from soccer.tests.publish_changes_helpers import _fresh_cache as _fresh_cache
 from soccer.tests.publish_changes_helpers import at, publish
 from soccer.tests.publish_changes_helpers import world as world
+from tests.facets import cases, facet
 
 pytestmark = pytest.mark.django_db
 
@@ -73,10 +74,7 @@ def _planned_ahead(stage):
     return match, (a, b), "planned ahead: Generate sets its teams"
 
 
-@pytest.mark.parametrize(
-    "case", [_played, _bye, _outside_the_group, _the_same_team_twice, _planned_ahead]
-)
-def test_a_refused_change_writes_nothing(stage, case):
+def facet_a_refused_change_writes_nothing(stage, case):
     match, (home, away), reason = case(stage)
     before = Match.objects.values().get(pk=match.pk)
     with pytest.raises(TeamChangeError, match=reason):
@@ -84,7 +82,7 @@ def test_a_refused_change_writes_nothing(stage, case):
     assert Match.objects.values().get(pk=match.pk) == before
 
 
-def test_a_change_from_a_stale_page_is_refused(stage):
+def facet_a_change_from_a_stale_page_is_refused(stage):
     a, b, c = _entered(stage, 3)
     match = MatchFactory(stage=stage, home_team=a, away_team=b)
     with pytest.raises(TeamChangeError, match="changed meanwhile"):
@@ -142,8 +140,7 @@ def _feeder_side(stage):
     return final, (d, c), "stops following"
 
 
-@pytest.mark.parametrize("case", [_busy, _interview, _swiss_rematch, _feeder_side])
-def test_a_warning_changes_nothing_until_change_anyway(stage, case):
+def facet_a_warning_changes_nothing_until_change_anyway(stage, case):
     match, (home, away), warning = case(stage)
     before = _teams(match)
     with pytest.raises(TeamChangeNeedsConfirmation) as asked:
@@ -154,7 +151,7 @@ def test_a_warning_changes_nothing_until_change_anyway(stage, case):
     assert _teams(match) == (home, away)
 
 
-def test_after_change_anyway_reporting_the_feeder_leaves_the_side_alone(stage):
+def facet_after_change_anyway_reporting_the_feeder_leaves_the_side_alone(stage):
     final, (home, away), _ = _feeder_side(stage)
     semi_code = final.home_placeholder.removeprefix(WINNER_PREFIX)
     _change(final, home, away, confirmed=True)
@@ -164,7 +161,7 @@ def test_after_change_anyway_reporting_the_feeder_leaves_the_side_alone(stage):
     assert final.home_placeholder == ""
 
 
-def test_a_referee_with_a_conflict_against_the_new_team_is_unassigned(stage):
+def facet_a_referee_with_a_conflict_against_the_new_team_is_unassigned(stage):
     a, b = _entered(stage, 2)
     newcomer = TeamFactory(league=stage.league, organizations=["Ada School"])
     StageEntryFactory(stage=stage, team=newcomer)
@@ -187,7 +184,7 @@ def _post(client, match, **data):
     return client.post(url, data)
 
 
-def test_the_match_page_asks_before_a_warning_and_changes_after_change_anyway(host_client, stage):
+def facet_the_match_page_asks_before_a_warning_and_changes_after_change_anyway(host_client, stage):
     match, (home, away), warning = _busy(stage)
     data = {"home_team": home.pk, "away_team": away.pk, "version": match.version}
     page = _post(host_client, match, **data).content.decode()
@@ -196,7 +193,7 @@ def test_the_match_page_asks_before_a_warning_and_changes_after_change_anyway(ho
     assert _teams(match) == (home, away)
 
 
-def test_a_post_without_teams_goes_back_to_the_match_page(host_client, stage):
+def facet_a_post_without_teams_goes_back_to_the_match_page(host_client, stage):
     a, b = _entered(stage, 2)
     match = MatchFactory(stage=stage, home_team=a, away_team=b)
     assert _post(host_client, match).status_code == 302
@@ -210,15 +207,7 @@ def _listed(team):
     return bool(team_schedule(team, public=True)["upcoming"])
 
 
-@pytest.mark.parametrize(
-    ("before", "after", "line"),
-    [
-        (("rival", "third"), ("mine", "third"), "New: "),
-        (("mine", "rival"), ("third", "rival"), "No longer on your schedule: "),
-    ],
-    ids=["mine-arrives", "mine-leaves"],
-)
-def test_teams_see_and_hear_of_a_change_only_on_publish(world, before, after, line):
+def facet_teams_see_and_hear_of_a_change_only_on_publish(world, before, after, line):
     for team in (world.mine, world.rival, world.third):
         StageEntryFactory(stage=world.stage, team=team)
     old_home, old_away = (getattr(world, name) for name in before)
@@ -240,7 +229,7 @@ def test_teams_see_and_hear_of_a_change_only_on_publish(world, before, after, li
     assert notice.payload["lines"][0].startswith(line)
 
 
-def test_a_result_before_publish_waits_for_publish_with_the_teams(world):
+def facet_a_result_before_publish_waits_for_publish_with_the_teams(world):
     for team in (world.mine, world.rival, world.third):
         StageEntryFactory(stage=world.stage, team=team)
     match = world.match(1, home_team=world.rival, away_team=world.third)
@@ -258,7 +247,7 @@ def test_a_result_before_publish_waits_for_publish_with_the_teams(world):
     assert public_side() == (world.mine.name, 3)
 
 
-def test_a_published_placeholder_filled_by_its_feeder_keeps_the_result(world):
+def facet_a_published_placeholder_filled_by_its_feeder_keeps_the_result(world):
     match = world.match(
         1,
         home_team=None,
@@ -273,3 +262,51 @@ def test_a_published_placeholder_filled_by_its_feeder_keeps_the_result(world):
     report_match(match, 3, 1)
     (view,) = published_view([Match.objects.get(pk=match.pk)])
     assert (view.status, view.home_goals) == (Match.Status.COMPLETED, 3)
+
+
+@pytest.mark.django_db
+def test_scenarios(request, stage):
+    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
+    for p0 in cases(
+        "case", [_played, _bye, _outside_the_group, _the_same_team_twice, _planned_ahead]
+    ):
+        with facet(request, stage) as get:  # a_refused_change_writes_nothing
+            facet_a_refused_change_writes_nothing(stage=stage, **p0)
+    with facet(request, stage) as get:  # a_change_from_a_stale_page_is_refused
+        facet_a_change_from_a_stale_page_is_refused(stage=stage)
+    for p0 in cases("case", [_busy, _interview, _swiss_rematch, _feeder_side]):
+        with facet(request, stage) as get:  # a_warning_changes_nothing_until_change_anyway
+            facet_a_warning_changes_nothing_until_change_anyway(stage=stage, **p0)
+    with facet(
+        request, stage
+    ) as get:  # after_change_anyway_reporting_the_feeder_leaves_the_side_alone
+        facet_after_change_anyway_reporting_the_feeder_leaves_the_side_alone(stage=stage)
+    with facet(
+        request, stage
+    ) as get:  # a_referee_with_a_conflict_against_the_new_team_is_unassigned
+        facet_a_referee_with_a_conflict_against_the_new_team_is_unassigned(stage=stage)
+    with facet(
+        request, stage
+    ) as get:  # the_match_page_asks_before_a_warning_and_changes_after_change_anyway
+        facet_the_match_page_asks_before_a_warning_and_changes_after_change_anyway(
+            host_client=get("host_client"), stage=stage
+        )
+    with facet(request, stage) as get:  # a_post_without_teams_goes_back_to_the_match_page
+        facet_a_post_without_teams_goes_back_to_the_match_page(
+            host_client=get("host_client"), stage=stage
+        )
+    for p0 in cases(
+        ("before", "after", "line"),
+        [
+            (("rival", "third"), ("mine", "third"), "New: "),
+            (("mine", "rival"), ("third", "rival"), "No longer on your schedule: "),
+        ],
+    ):
+        with facet(request, stage) as get:  # teams_see_and_hear_of_a_change_only_on_publish
+            facet_teams_see_and_hear_of_a_change_only_on_publish(world=get("world"), **p0)
+    with facet(request, stage) as get:  # a_result_before_publish_waits_for_publish_with_the_teams
+        facet_a_result_before_publish_waits_for_publish_with_the_teams(world=get("world"))
+    with facet(
+        request, stage
+    ) as get:  # a_published_placeholder_filled_by_its_feeder_keeps_the_result
+        facet_a_published_placeholder_filled_by_its_feeder_keeps_the_result(world=get("world"))

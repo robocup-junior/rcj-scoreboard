@@ -36,24 +36,55 @@ def _settings(**changes):
     return {**form, **changes}
 
 
-def test_organizer_adds_an_interview_from_a_template_and_edits_it(
+def _add_url(tournament, **query):
+    return f"{_url('interview_add', tournament)}?{urlencode(query)}"
+
+
+def test_organizer_adds_an_interview_empty_or_from_a_template_edits_it_and_cancels(
     organizer_client, tournament, league
 ):
+    """The add flow of one league in order: the empty form is not saved until it is posted
+    (cancel leaves nothing, a name is needed, a name is taken once); from a template it is named
+    after it and made free; a template deleted before save is a form error; the saved interview
+    is edited (settings and rubric), invalid settings are refused."""
+    hub = organizer_client.get(_url("hub", tournament)).content.decode()
+    assert ("", "An empty interview") in [(v, lb) for v, lb, _c in pick_rows(hub, "template")]
+    assert "Add interview</button>" in hub and "+ New interview" not in hub
+
+    nameless = organizer_client.get(_add_url(tournament, league=league.pk, name=" "))
+    assert nameless.url.endswith(f"#league-{league.pk}")
+    assert "Give the new interview a name." in organizer_client.get(nameless.url).content.decode()
+
+    add = _add_url(tournament, league=league.pk, template="", name="Lab")
+    page = organizer_client.get(add).content.decode()
+    cancel = re.search(r'href="([^"]*)">Cancel</a>', page).group(1)
+    organizer_client.get(html.unescape(cancel))
+    assert 'value="Lab"' in page and cancel.endswith(f"#league-{league.pk}")
+    assert re.search(rf'href="[^"]*league={league.pk}[^"]*tab=rubric"', page)  # Rubric tab keeps it
+    assert not Interview.objects.exists()  # Add then Cancel: the league has no new interview
+
+    response = organizer_client.post(add, _settings(name="Lab"))
+    lab = Interview.objects.get(league=league)
+    assert (lab.name, lab.review_blocks.count()) == ("Lab", 0)
+    assert response.url.endswith(f"#league-{league.pk}")
+    taken = organizer_client.get(_add_url(tournament, league=league.pk, name="lab"))
+    assert "already has an interview called lab" in organizer_client.get(taken.url).content.decode()
+    refused = organizer_client.post(add, _settings(name="lab"))
+    assert refused.status_code == 400 and Interview.objects.count() == 1
+
     InterviewTemplateFactory(tournament=tournament, name="Lab talk")
     template = InterviewTemplateFactory(tournament=tournament, name="Poster talk")
     hub = organizer_client.get(_url("hub", tournament)).content.decode()
     assert (str(template.pk), "From template: Poster talk", False) in pick_rows(hub, "template")
-
     add = _add_url(tournament, league=league.pk, template=template.pk)
     page = organizer_client.get(add).content.decode()
-    assert 'value="Poster talk"' in page and not Interview.objects.exists()  # not saved yet
-
+    assert 'value="Poster talk"' in page and Interview.objects.count() == 1  # not saved yet
     organizer_client.post(add, _settings(name="Poster talk"))
-
-    interview = Interview.objects.get(league=league)
-    assert (interview.name, interview.template) == ("Poster talk", template)
-    assert [b.title for b in interview.review_blocks.all()] == ["Robot", "Team"]
+    poster = Interview.objects.get(league=league, name="Poster talk")
+    assert poster.template == template
+    assert [b.title for b in poster.review_blocks.all()] == ["Robot", "Team"]
     assert "Poster talk" in organizer_client.get(_url("hub", tournament)).content.decode()
+    assert 'value="Poster talk (2)"' in organizer_client.get(add).content.decode()
 
     rubric = [
         {
@@ -65,16 +96,39 @@ def test_organizer_adds_an_interview_from_a_template_and_edits_it(
             ],
         }
     ]
+    edit = _url("interview_edit", tournament, pk=poster.pk)
     response = organizer_client.post(
-        _url("interview_edit", tournament, pk=interview.pk),
-        _settings(interviewers_per_team="3", mix_leagues="on", rubric_json=json.dumps(rubric)),
+        edit,
+        _settings(
+            name="Poster talk",
+            interviewers_per_team="3",
+            mix_leagues="on",
+            rubric_json=json.dumps(rubric),
+        ),
     )
-
     assert response.status_code == 302
-    interview.refresh_from_db()
-    assert (interview.interviewers_per_team, interview.mix_leagues) == (3, True)
-    assert [b.title for b in interview.review_blocks.all()] == ["Talk"]
+    poster.refresh_from_db()
+    assert (poster.interviewers_per_team, poster.mix_leagues) == (3, True)
+    assert [b.title for b in poster.review_blocks.all()] == ["Talk"]
     assert "Max 5 points" in organizer_client.get(_url("hub", tournament)).content.decode()
+    invalid = organizer_client.post(edit, _settings(name="Poster talk", teams_per_interview="5"))
+    assert invalid.status_code == 400
+    assert "less than or equal to 4" in invalid.content.decode()
+    poster.refresh_from_db()
+    assert poster.teams_per_interview == 1
+
+    # A template deleted before save gives a form error and keeps the input.
+    gone = InterviewTemplateFactory(tournament=tournament, name="Gone talk")
+    add = _add_url(tournament, league=league.pk, template=gone.pk)
+    gone.delete()
+    response = organizer_client.post(add, _settings(name="Gone talk", description="Typed"))
+    page = response.content.decode()
+    assert response.status_code == 400 and not Interview.objects.filter(name="Gone talk").exists()
+    assert "The template was deleted; choose another or start empty." in page
+    assert 'value="Gone talk"' in page and "Typed" in page
+    action = html.unescape(re.search(r'id="document-config-form" action="([^"]*)"', page).group(1))
+    organizer_client.post(action, _settings(name="Gone talk"))  # Save again: starts empty
+    assert Interview.objects.get(league=league, name="Gone talk").template is None
 
 
 def test_only_hosts_edit_a_template_for_everyone(organizer_client, host, tournament):
@@ -90,46 +144,29 @@ def test_only_hosts_edit_a_template_for_everyone(organizer_client, host, tournam
     assert template.name == "Ours"
 
 
-def test_hosts_open_interviews_of_every_sport_from_the_sidebar(host_client, tournament, league):
-    LeagueFactory(tournament=tournament, abbrev="RL", name="Rescue Line", league_type="rescue")
-    hub = _url("hub", tournament)
-    dashboard = host_client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
-
-    assert re.search(
-        rf'href="{hub}">\s*<span class="icon">✎</span><span>Interviews</span>',
-        dashboard.content.decode(),
-    )
-    body = host_client.get(hub).content.decode()
-    assert "Infrared" in body and "Rescue Line" in body
-
-
-def test_invalid_settings_are_rejected_with_a_message(organizer_client, tournament, interview):
-    response = organizer_client.post(
-        _url("interview_edit", tournament, pk=interview.pk), _settings(teams_per_interview="5")
-    )
-
-    assert response.status_code == 400
-    assert "less than or equal to 4" in response.content.decode()
-    interview.refresh_from_db()
-    assert interview.teams_per_interview == 1
-
-
-def test_assign_gives_each_team_its_number_of_interviewers(organizer_client, tournament, interview):
-    teams = [TeamFactory(league=interview.league) for _ in range(3)]
-    for _ in range(3):
-        interviewer_user(tournament)
-
-    organizer_client.post(
-        _url("assignments", tournament), {"action": "assign", "interview": interview.pk}
-    )
-
-    for team in teams:
-        assert InterviewAssignment.objects.filter(interview=interview, team=team).count() == 2
-
-
-def test_the_team_page_shows_comments_to_the_committee_only(
-    client, organizer_client, tournament, interview, interviewer
+def test_interview_filters_keep_choices_comments_are_private_and_hosts_see_every_sport(
+    client, organizer_client, host, tournament, league, interview, interviewer
 ):
+    """The Assignments and Status filters keep the chosen interviews (a comma in a name is no
+    separator), Templates has none; the team page shows comments to the committee only;
+    reopening makes a submitted score editable again; the hub lists the interviews of every
+    sport for hosts. All on one `client`: each step logs in again."""
+    poster, lab = _two_interviews(league)
+    comma = Interview.objects.create(league=league, name="Talk, part 2")
+    Interview.objects.create(league=league, name="Talk")  # a piece of the comma name
+    for tab in ("assignments", "status"):
+        url = _url(tab, tournament)
+        if tab == "status":  # the one-name filter and its checked box; both tabs share the rest
+            page = organizer_client.get(url, {"interview": "Lab talk"}).content.decode()
+            assert 'id="interviews-interview"' in page and 'value="Poster talk"' in page
+            assert re.search(r'value="Lab talk"[^>]*checked', page)
+            assert f'id="interview-{lab.pk}"' in page and f'id="interview-{poster.pk}"' not in page
+        page = organizer_client.get(url, {"interview": ["Lab talk", "Talk, part 2"]})
+        shown = set(re.findall(r'id="interview-(\d+)"', page.content.decode()))
+        assert shown == {str(lab.pk), str(comma.pk)}, tab  # not "Talk"
+    page = organizer_client.get(_url("templates", tournament)).content.decode()
+    assert 'id="interviews-interview"' not in page
+
     team = TeamFactory(league=interview.league)
     block = interview.review_blocks.get(title="Robot")
     score_by_title(
@@ -140,177 +177,76 @@ def test_the_team_page_shows_comments_to_the_committee_only(
         comments={str(block.pk): "Neat wiring", "overall": "Great team"},
     )
     url = _url("team", tournament, pk=interview.pk, team_pk=team.pk)
-
     page = organizer_client.get(url).content.decode()
     assert "Neat wiring" in page and "Great team" in page
-
-    client.force_login(interviewer)
-    assert client.get(url).status_code == 403
-    rescue = staff_client(client, tournament, "rescue.committee")
-    LeagueFactory(tournament=tournament, league_type="rescue")
-    assert rescue.get(url).status_code == 404
-
-
-def test_reopen_makes_a_submitted_score_editable_again(
-    organizer_client, tournament, interview, interviewer
-):
-    team = TeamFactory(league=interview.league)
-    score_by_title(interview, team, interviewer, {"Design": 5})
-
     organizer_client.post(
         _url("score_reopen", tournament, pk=interview.pk, team_pk=team.pk),
         {"interviewer": interviewer.pk},
     )
-
     assert InterviewScore.objects.get(team=team).submitted_at is None
-    page = organizer_client.get(_url("team", tournament, pk=interview.pk, team_pk=team.pk))
-    assert "In progress" in page.content.decode()
+    assert "In progress" in organizer_client.get(url).content.decode()
 
+    client.force_login(interviewer)
+    assert client.get(url).status_code == 403
+    rescue = staff_client(client, tournament, "rescue.committee")
+    LeagueFactory(tournament=tournament, abbrev="RL", name="Rescue Line", league_type="rescue")
+    assert rescue.get(url).status_code == 404
 
-def _add_url(tournament, **query):
-    return f"{_url('interview_add', tournament)}?{urlencode(query)}"
-
-
-def test_add_interview_opens_an_unsaved_form_and_cancel_leaves_nothing(
-    organizer_client, tournament, league
-):
-    hub = organizer_client.get(_url("hub", tournament)).content.decode()
-    assert ("", "An empty interview") in [(v, lb) for v, lb, _c in pick_rows(hub, "template")]
-    assert "Add interview</button>" in hub and "+ New interview" not in hub
-
-    nameless = organizer_client.get(_add_url(tournament, league=league.pk, name=" "))
-    assert nameless.url.endswith(f"#league-{league.pk}")
-    assert "Give the new interview a name." in organizer_client.get(nameless.url).content.decode()
-
-    add = _add_url(tournament, league=league.pk, template="", name="Lab")
-    page = organizer_client.get(add).content.decode()
-    cancel = re.search(r'href="([^"]*)">Cancel</a>', page).group(1)
-    organizer_client.get(html.unescape(cancel))
-
-    assert 'value="Lab"' in page and cancel.endswith(f"#league-{league.pk}")
-    assert re.search(rf'href="[^"]*league={league.pk}[^"]*tab=rubric"', page)  # Rubric tab keeps it
-    assert not Interview.objects.exists()  # Add then Cancel: the league has no new interview
-
-    response = organizer_client.post(add, _settings(name="Lab"))
-
-    interview = Interview.objects.get(league=league)
-    assert (interview.name, interview.review_blocks.count()) == ("Lab", 0)
-    assert response.url.endswith(f"#league-{league.pk}")
-
-    taken = organizer_client.get(_add_url(tournament, league=league.pk, name="lab"))
-    assert "already has an interview called lab" in organizer_client.get(taken.url).content.decode()
-    refused = organizer_client.post(add, _settings(name="lab"))
-    assert refused.status_code == 400 and Interview.objects.count() == 1
-
-
-def test_add_interview_from_a_template_is_named_after_it_and_made_free(
-    organizer_client, tournament, league
-):
-    template = InterviewTemplateFactory(tournament=tournament, name="Poster talk")
-    add = _add_url(tournament, league=league.pk, template=template.pk)
-    organizer_client.post(add, _settings(name="Poster talk"))
-
-    assert 'value="Poster talk (2)"' in organizer_client.get(add).content.decode()
-
-
-def test_declining_or_unlinking_an_interviewer_drops_their_assignments(tournament, interview):
-    from core.models import Person
-    from core.people.service import set_account, set_status
-
-    team = TeamFactory(league=interview.league)
-    kept = interviewer_user(tournament)
-    declined, unlinked = interviewer_user(tournament), interviewer_user(tournament)
-    for user in (kept, declined, unlinked):
-        InterviewAssignment.objects.create(interview=interview, team=team, interviewer=user)
-
-    set_status(Person.objects.get(user=declined), Person.Status.DECLINED, by=None)
-    set_account(Person.objects.get(user=unlinked), None)
-
-    assert list(InterviewAssignment.objects.values_list("interviewer", flat=True)) == [kept.pk]
-
-
-def test_a_template_deleted_before_save_gives_a_form_error_and_keeps_the_input(
-    organizer_client, tournament, league
-):
-    template = InterviewTemplateFactory(tournament=tournament, name="Poster talk")
-    add = _add_url(tournament, league=league.pk, template=template.pk)
-    template.delete()
-
-    response = organizer_client.post(add, _settings(name="Poster talk", description="Typed"))
-    page = response.content.decode()
-
-    assert response.status_code == 400 and not Interview.objects.exists()
-    assert "The template was deleted; choose another or start empty." in page
-    assert 'value="Poster talk"' in page and "Typed" in page
-    action = html.unescape(re.search(r'id="document-config-form" action="([^"]*)"', page).group(1))
-    organizer_client.post(action, _settings(name="Poster talk"))  # Save again: starts empty
-    assert Interview.objects.get(league=league).template is None
-
-
-def test_an_archived_tournament_shows_no_add_buttons_or_forms(
-    organizer_client, tournament, interview
-):
-    TeamFactory(league=interview.league)
-    from django.utils import timezone
-
-    tournament.is_archived, tournament.archived_at = True, timezone.now()
-    tournament.save()
-
-    pages = "".join(
-        organizer_client.get(_url(name, tournament)).content.decode()
-        for name in ("hub", "templates", "assignments")
-    )
-
-    assert "Add interview" not in pages and "New template" not in pages
-    assert "Add by hand" not in pages
-    assert pages.count('method="post"') == pages.count(
-        'action="/accounts/logout/"'
-    )  # sign-out only
+    client.force_login(host)
+    hub = _url("hub", tournament)
+    body = client.get(hub).content.decode()
+    assert "Infrared" in body and "Rescue Line" in body
 
 
 def _two_interviews(league):
     return [Interview.objects.create(league=league, name=n) for n in ("Poster talk", "Lab talk")]
 
 
-@pytest.mark.parametrize("tab", ["assignments", "status"])
-def test_interview_filter_keeps_the_chosen_interviews(organizer_client, tournament, league, tab):
-    poster, lab = _two_interviews(league)
-    comma = Interview.objects.create(league=league, name="Talk, part 2")
-    Interview.objects.create(league=league, name="Talk")  # a piece of the comma name
-    url = _url(tab, tournament)
+def test_assignments_follow_the_interviewers_roles_and_the_archive_hides_the_forms(
+    organizer_client, tournament, interview
+):
+    """Assign gives each team its number of interviewers; a declined or unlinked interviewer, or
+    one who loses the role, loses their assignments (a committee member may still be assigned by
+    hand, a score stays stored); an archived tournament shows no add buttons or forms."""
+    from django.utils import timezone
 
-    page = organizer_client.get(url, {"interview": "Lab talk"}).content.decode()
-
-    assert 'id="interviews-interview"' in page and 'value="Poster talk"' in page
-    assert re.search(r'value="Lab talk"[^>]*checked', page)
-    assert f'id="interview-{lab.pk}"' in page and f'id="interview-{poster.pk}"' not in page
-
-    page = organizer_client.get(url, {"interview": ["Lab talk", "Talk, part 2"]}).content.decode()
-
-    shown = set(re.findall(r'id="interview-(\d+)"', page))
-    assert shown == {str(lab.pk), str(comma.pk)}  # not "Talk"
-
-
-def test_templates_tab_has_no_interview_filter(organizer_client, tournament, league):
-    _two_interviews(league)
-    page = organizer_client.get(_url("templates", tournament)).content.decode()
-    assert 'id="interviews-interview"' not in page
-
-
-def test_an_interviewer_who_loses_the_role_loses_their_assignments(tournament, interview):
+    from core.models import Person
+    from core.people.service import set_account, set_status
     from tests.helpers import give_permission, permission_assignments
 
-    team = TeamFactory(league=interview.league)
-    kept, lapsed, committee = (interviewer_user(tournament) for _ in range(3))
-    give_permission(committee, tournament, "soccer.committee")  # may still be assigned by hand
-    for user in (kept, lapsed, committee):
-        score_by_title(interview, team, user, {})
+    teams = [TeamFactory(league=interview.league) for _ in range(3)]
+    for _ in range(3):
+        interviewer_user(tournament)
+    organizer_client.post(
+        _url("assignments", tournament), {"action": "assign", "interview": interview.pk}
+    )
+    for team in teams:
+        assert InterviewAssignment.objects.filter(interview=interview, team=team).count() == 2
+    InterviewAssignment.objects.all().delete()
 
+    team = teams[0]
+    kept, declined, unlinked, lapsed, committee = (interviewer_user(tournament) for _ in range(5))
+    give_permission(committee, tournament, "soccer.committee")  # may still be assigned by hand
+    for user in (kept, declined, unlinked, lapsed, committee):
+        score_by_title(interview, team, user, {})
+    set_status(Person.objects.get(user=declined), Person.Status.DECLINED, by=None)
+    set_account(Person.objects.get(user=unlinked), None)
     for user in (lapsed, committee):
         permission_assignments(tournament, user, "soccer.interviewer").delete()
-
     assert set(InterviewAssignment.objects.values_list("interviewer", flat=True)) == {
         kept.pk,
         committee.pk,
     }
     assert InterviewScore.objects.filter(interviewer=lapsed).exists()  # the score stays stored
+
+    tournament.is_archived, tournament.archived_at = True, timezone.now()
+    tournament.save()
+    pages = "".join(
+        organizer_client.get(_url(name, tournament)).content.decode()
+        for name in ("hub", "templates", "assignments")
+    )
+    assert "Add interview" not in pages and "New template" not in pages
+    assert "Add by hand" not in pages
+    assert pages.count('method="post"') == pages.count(
+        'action="/accounts/logout/"'
+    )  # sign-out only

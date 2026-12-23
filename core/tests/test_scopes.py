@@ -1,7 +1,9 @@
 import pytest
+from django.test import RequestFactory
 
 from core import scopes
-from core.tests.factories import TournamentFactory
+from core.models import TournamentMembership
+from core.tests.factories import TournamentFactory, TournamentMembershipFactory, UserFactory
 from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
@@ -35,25 +37,36 @@ MATRIX = {
 }
 
 
-@pytest.mark.parametrize("kind", MATRIX)
-def test_permission_matrix(kind, public, private):
-    visible, editable, can_create = MATRIX[kind]
+def test_permission_matrix(public, private):
     by_name = {"public": public, "private": private}
-    caller = make_caller(kind, private)
-    assert set(scopes.tournaments_visible_to(caller)) == {by_name[n] for n in visible}
-    assert set(scopes.tournaments_editable_by(caller)) == {by_name[n] for n in editable}
+    for kind, (visible, editable, can_create) in MATRIX.items():
+        caller = make_caller(kind, private)
+        assert set(scopes.tournaments_visible_to(caller)) == {by_name[n] for n in visible}, kind
+        assert set(scopes.tournaments_editable_by(caller)) == {by_name[n] for n in editable}, kind
+        assert scopes.can_create_tournament_in_region(caller, private.region) is can_create, kind
 
-    assert scopes.can_create_tournament_in_region(caller, private.region) is can_create
 
-
-@pytest.mark.parametrize(
-    "call",
-    [
+def test_unknown_principal_type_raises():
+    for call in (
         scopes.tournaments_visible_to,
         scopes.tournaments_editable_by,
         lambda caller: scopes.can_create_tournament_in_region(caller, "global"),
-    ],
-)
-def test_unknown_principal_type_raises(call):
-    with pytest.raises(NotImplementedError, match="Unsupported principal"):
-        call(object())
+    ):
+        with pytest.raises(NotImplementedError, match="Unsupported principal"):
+            call(object())
+
+
+def test_a_read_request_keeps_the_callers_ids_and_a_write_reads_them_again(private):
+    user = UserFactory()
+    later = TournamentFactory(is_public=False)
+    TournamentMembershipFactory(user=user, tournament=private, role=TournamentMembership.Role.HOST)
+    get, post = RequestFactory().get("/"), RequestFactory().post("/")
+
+    def seen(request=None):
+        return set(scopes.tournaments_visible_to(user, request))
+
+    assert seen(get) == seen(post) == seen() == {private}
+    TournamentMembershipFactory(user=user, tournament=later, role=TournamentMembership.Role.HOST)
+    assert seen(post) == seen() == {private, later}
+    assert seen(get) == {private}, "a read keeps what it saw until the response ends"
+    assert seen(RequestFactory().get("/")) == {private, later}

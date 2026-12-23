@@ -20,8 +20,16 @@ from rescue.tests.views_helpers import (
     _stage_create_url,
     _stage_url,
 )
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
+
+
+def build_tournament():
+    return TournamentFactory(is_public=False)
+
+
+world = module_world(build_tournament)  # an empty tournament, built once for the module
 
 
 def _fields_url(tournament):
@@ -33,8 +41,9 @@ def _fields_url(tournament):
 # ---------------------------------------------------------------------------
 
 
-def test_landing_lists_the_leagues_with_their_stage_pages(client):
-    tournament = TournamentFactory(is_public=False)
+@pytest.mark.sweep
+def test_landing_lists_the_leagues_with_their_stage_pages(client, world):
+    tournament = world
     league = _rescue_league(tournament, abbrev="LIN", name="Line")
     stage = StageFactory(
         league=league, league_app=RESCUE_APP_LABEL, stage_type=RESCUE_STAGE_TYPE_LINE
@@ -65,8 +74,8 @@ def test_landing_offers_new_league_to_league_managers_only(client, host):
 # ---------------------------------------------------------------------------
 
 
-def test_host_can_add_and_delete_field(client):
-    tournament = TournamentFactory(is_public=False)
+def test_host_can_add_and_delete_field(client, world):
+    tournament = world
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.post(
@@ -81,10 +90,11 @@ def test_host_can_add_and_delete_field(client):
     assert not Field.objects.filter(pk=field.pk).exists()
 
 
-def test_fields_shared_across_leagues(client):
+@pytest.mark.sweep
+def test_fields_shared_across_leagues(client, world):
     """A field created once is visible from every league's schedule
     generator in the same tournament (source CMS parity)."""
-    tournament = TournamentFactory(is_public=False)
+    tournament = world
     RescueFieldFactory(tournament=tournament, name="F1")
     line_stage = _run_stage(
         tournament, RESCUE_STAGE_TYPE_LINE, league=_rescue_league(tournament, abbrev="LIN")
@@ -105,8 +115,8 @@ def test_fields_shared_across_leagues(client):
 # ---------------------------------------------------------------------------
 
 
-def test_stage_hub_non_run_stage_has_no_maps_schedule_runs_links(client):
-    tournament = TournamentFactory(is_public=False)
+def test_stage_hub_non_run_stage_has_no_maps_schedule_runs_links(client, world):
+    tournament = world
     league = _rescue_league(tournament)
     stage = StageFactory(
         league=league, league_app=RESCUE_APP_LABEL, stage_type="technical_challenge"
@@ -123,8 +133,8 @@ def test_stage_hub_non_run_stage_has_no_maps_schedule_runs_links(client):
 # ---------------------------------------------------------------------------
 
 
-def test_rescue_stage_create_host_posts_rescue_stage_and_redirects_to_it(client):
-    tournament = TournamentFactory(is_public=False)
+def test_rescue_stage_create_host_posts_rescue_stage_and_redirects_to_it(client, world):
+    tournament = world
     league = _rescue_league(tournament)
     StageFactory(league=league, order=2)
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
@@ -139,8 +149,8 @@ def test_rescue_stage_create_host_posts_rescue_stage_and_redirects_to_it(client)
     assert stage.order == 3
 
 
-def test_rescue_stage_create_404s_for_soccer_league_without_creating(client):
-    tournament = TournamentFactory(is_public=False)
+def test_rescue_stage_create_404s_for_soccer_league_without_creating(client, world):
+    tournament = world
     league = LeagueFactory(tournament=tournament, league_type=League.Type.SOCCER)
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
@@ -152,8 +162,8 @@ def test_rescue_stage_create_404s_for_soccer_league_without_creating(client):
     assert league.stages.count() == 0
 
 
-def test_sidebar_routes_rescue_stage_to_rescue_and_exposes_rescue_landing(client):
-    tournament = TournamentFactory(is_public=False)
+def test_sidebar_routes_rescue_stage_to_rescue_and_exposes_rescue_landing(client, world):
+    tournament = world
     league = _rescue_league(tournament, abbrev="RSC")
     rescue_stage = StageFactory(
         league=league,
@@ -184,8 +194,8 @@ def test_sidebar_routes_rescue_stage_to_rescue_and_exposes_rescue_landing(client
 # ---------------------------------------------------------------------------
 
 
-def test_field_delete_refused_when_pending_run_references_it(client):
-    tournament = TournamentFactory(is_public=False)
+def test_field_delete_refused_when_pending_run_references_it(client, world):
+    tournament = world
     stage = _run_stage(tournament)
     round_ = RescueRoundFactory(stage=stage)
     field = RescueFieldFactory(tournament=tournament)

@@ -80,6 +80,7 @@ LINE_BY_HAND = {
 }
 
 
+@pytest.mark.sweep
 def test_a_perfect_line_run_is_the_log_a_judge_ticking_everything_enters():
     rules, doc = rule_set("Rescue Line 2026"), line_map()
     log = perfect_inputs(rules.effective_layout(), rules.definition, doc)
@@ -123,6 +124,7 @@ def test_a_perfect_line_entry_run_also_reaches_every_checkpoint_and_shows_up():
     assert maximum_score(rules, doc)["score"] == score_of(rules, doc, log["inputs"])
 
 
+@pytest.mark.sweep
 def test_a_map_with_no_evacuation_zone_rescues_nobody_and_has_no_exit_bonus():
     """The victim counts a map lists are ignored without an entrance (D80): the same course, with and
     without a zone, differs by the victims' points and the exit bonus."""
@@ -135,6 +137,7 @@ def test_a_map_with_no_evacuation_zone_rescues_nobody_and_has_no_exit_bonus():
     assert maximum_score(rules, plain)["score"] == 95
 
 
+@pytest.mark.sweep
 def test_an_entry_map_ends_in_the_zone_so_the_course_after_it_scores_nothing():
     """D104: the same map with an exit and a checkpoint after the zone: a Standard one goes on to
     its end tile, an Entry one is over at the entrance."""
@@ -148,6 +151,7 @@ def test_an_entry_map_ends_in_the_zone_so_the_course_after_it_scores_nothing():
     ]  # Entry: nothing after the zone is driven
 
 
+@pytest.mark.sweep
 def test_a_perfect_maze_run_identifies_every_victim_with_the_kits_its_state_pays_for():
     rules = rule_set("Rescue Maze 2026")
     doc = maze_map(("phi", {}), ("psi", {}), ("omega", {}))
@@ -168,6 +172,7 @@ def test_a_perfect_maze_run_identifies_every_victim_with_the_kits_its_state_pays
     assert maximum_score(rules, doc)["score"] == score_of(rules, doc, by_hand)
 
 
+@pytest.mark.sweep
 def test_a_perfect_maze_run_covers_smileys_too_in_the_same_rule_set():
     rules = rule_set("Rescue Maze 2026")
     doc = maze_map(("smiley", {"state": "harmed"}), ("smiley", {"state": "stable"}))
@@ -177,6 +182,7 @@ def test_a_perfect_maze_run_covers_smileys_too_in_the_same_rule_set():
     assert maximum_score(rules, doc)["score"] > 0
 
 
+@pytest.mark.sweep
 def test_an_unharmed_smiley_scores_its_identification_and_no_kit_points():
     # The bundled state field lists harmed and stable only: unharmed matches neither, with no error
     rules = rule_set("Rescue Maze 2026")
@@ -193,6 +199,7 @@ def test_an_unharmed_smiley_scores_its_identification_and_no_kit_points():
     assert log["inputs"]["in_victims"][key] == {"scored": True, "kits": 0}
 
 
+@pytest.mark.sweep
 def test_a_rule_set_with_an_extra_ticks_input_adds_its_points():
     graph = copy.deepcopy(ENTRIES["Rescue Line 2026"]["definition"])
     graph["nodes"] += [
@@ -234,6 +241,7 @@ def test_a_rule_set_with_an_extra_ticks_input_adds_its_points():
     assert extra == 10  # 7 points, times the 1.4 of the evacuated live victim
 
 
+@pytest.mark.sweep
 def test_the_judges_own_counts_are_the_best_case_not_the_lowest_or_highest_number():
     """Lack of progress 0; the same Maze map earns less when a victim is left unidentified."""
     rules = rule_set("Rescue Maze 2026")

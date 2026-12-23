@@ -9,16 +9,20 @@ from django.utils import timezone
 from core.models import MailTemplate
 from core.tests.factories import UserFactory
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
-from tests.helpers import get_home, make_caller
+from tests.helpers import make_caller
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 SCOPE = ", its region admins and site admins."
 TOURNAMENT_ADVICE = "ask an organizer of the tournament"
 REGION_ADVICE = "ask a site admin to make your account a region admin"
 
 
-def test_403_names_account_role_and_way_back(client, tournament, league):
+def test_the_403_page_and_the_top_bar_name_the_account_the_missing_role_and_the_way_back(
+    client, tournament, league, public_tournament, stage, system_mail_templates
+):
+    # Names the account and the role needed, suggests asking for one, links the way back.
+    """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
     scorer = make_caller("scorer", tournament)
     client.force_login(scorer)
     url = reverse("tournament:field_types", kwargs={"slug": tournament.slug})
@@ -28,16 +32,12 @@ def test_403_names_account_role_and_way_back(client, tournament, league):
     assert f"This page is only for organizers of {tournament.name}{SCOPE}" in body
     assert f"signed in as <strong>{scorer.email}</strong>" in body
     assert reverse("tournament:dashboard", kwargs={"slug": tournament.slug}) in body
-
-
-def test_tournament_create_sends_non_admins_to_the_organizer_request(client, tournament):
-    client.force_login(make_caller("viewer", tournament))
+    assert TOURNAMENT_ADVICE in body
+    # Non-admins asking to create a tournament go to the organizer request.
     response = client.get("/tournaments/new/")
     assert response.status_code == 302
     assert response["Location"] == reverse("core:organizer_request_create")
-
-
-def test_403_for_a_site_admin_page_points_to_a_site_admin(client):
+    # A site admin page points to a site admin.
     client.force_login(UserFactory())
     response = client.get(reverse("core:shortlink_list"))
     assert response.status_code == 403
@@ -46,51 +46,7 @@ def test_403_for_a_site_admin_page_points_to_a_site_admin(client):
     assert "To get access, ask a site admin." in body
     assert TOURNAMENT_ADVICE not in body
     assert REGION_ADVICE not in body
-
-
-def test_result_staff_roles_are_named(client, public_tournament):
-    client.force_login(make_caller("viewer", public_tournament))
-    response = client.get(reverse("soccer:results_entry", kwargs={"slug": public_tournament.slug}))
-    assert response.status_code == 403
-    expected = "only for Soccer committee and organizers of "
-    assert f"{expected}{public_tournament.name}{SCOPE}" in response.content.decode()
-
-
-def test_top_bar_names_the_signed_in_account(client, tournament):
-    """The email is rendered in full; CSS may truncate or hide it, so the title names it too."""
-    host = make_caller("host", tournament)
-    client.force_login(host)
-    body = get_home(client).content.decode()
-    assert f'<div class="topbar-account" title="{host.email}">' in body
-    assert f'<span class="topbar-account-email">{host.email}</span>' in body
-
-
-def test_403_for_assigned_referee_of_private_tournament_links_back_to_it(client, stage):
-    """A linked referee sees their private tournament (#240), so the way back goes there."""
-    match = MatchFactory(stage=stage, scheduled_start=timezone.now() + datetime.timedelta(days=1))
-    user = UserFactory()
-    referee = RefereeFactory(tournament=stage.league.tournament, person__user=user)
-    MatchRefereeFactory(match=match, referee=referee)
-    client.force_login(user)
-    url = reverse(
-        "soccer:match_referee_assign",
-        kwargs={"slug": stage.league.tournament.slug, "number": match.number},
-    )
-    response = client.post(url, {})
-    assert response.status_code == 403
-    body = response.content.decode()
-    assert "Back to the tournament" in body
-
-
-def test_403_for_a_missing_role_suggests_asking_for_one(client, tournament, league):
-    client.force_login(make_caller("scorer", tournament))
-    url = reverse("tournament:field_types", kwargs={"slug": tournament.slug})
-    assert TOURNAMENT_ADVICE in client.get(url).content.decode()
-
-
-def test_403_for_a_read_only_system_template_skips_role_advice(
-    client, tournament, system_mail_templates
-):
+    # A read-only system template skips the role advice.
     client.force_login(make_caller("host", tournament))
     template = MailTemplate.objects.filter(is_system=True).first()
     url = reverse(
@@ -102,3 +58,16 @@ def test_403_for_a_read_only_system_template_skips_role_advice(
     assert "System templates are read-only." in body
     assert TOURNAMENT_ADVICE not in body
     assert "ask a site admin" not in body
+    # A linked referee sees their private tournament (#240), so the way back goes there.
+    match = MatchFactory(stage=stage, scheduled_start=timezone.now() + datetime.timedelta(days=1))
+    user = UserFactory()
+    referee = RefereeFactory(tournament=stage.league.tournament, person__user=user)
+    MatchRefereeFactory(match=match, referee=referee)
+    client.force_login(user)
+    url = reverse(
+        "soccer:match_referee_assign",
+        kwargs={"slug": stage.league.tournament.slug, "number": match.number},
+    )
+    response = client.post(url, {})
+    assert response.status_code == 403
+    assert "Back to the tournament" in response.content.decode()

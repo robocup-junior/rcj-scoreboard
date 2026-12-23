@@ -15,9 +15,10 @@ from soccer.schedule.table_swap import (
     remaining_matches,
     run_swap,
 )
+from soccer.tests.calendar_moves_helpers import Group, run_variants
 from soccer.tests.scheduling_helpers import at, open_field, scheduled_match, slot_25
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 @pytest.fixture(autouse=True)
@@ -28,7 +29,6 @@ def _setup(tournament):
     template.save()
 
 
-@pytest.fixture
 def tables(tournament):
     broken = open_field(tournament, name="Table 1", short_name="T1")
     spare = open_field(tournament, name="Table 3", short_name="T3")
@@ -45,7 +45,7 @@ def _swap(tournament, source, target, hour=10, **kwargs):
     return run_swap(tournament, source, target, at(tournament, hour), **kwargs)
 
 
-def test_only_unplayed_matches_from_the_time_on_move_and_times_stay(tournament, stage, tables):
+def _only_unplayed_matches_from_the_time_on_move_and_times_stay(tournament, stage, tables):
     broken, spare = tables
     before = _on(stage, broken, 9)
     first = _on(stage, broken, 10)
@@ -66,7 +66,7 @@ def test_only_unplayed_matches_from_the_time_on_move_and_times_stay(tournament, 
     assert plan.applied
 
 
-def test_preview_changes_nothing_but_judges_as_applying_would(tournament, stage, tables):
+def _preview_changes_nothing_but_judges_as_applying_would(tournament, stage, tables):
     broken, spare = tables
     match = _on(stage, broken, 10)
     plan = _swap(tournament, broken, spare, apply=False)
@@ -85,7 +85,7 @@ def _windows(field_obj, day):
     )
 
 
-def test_a_hard_conflict_on_the_new_table_moves_nothing(tournament, stage, tables):
+def _a_hard_conflict_on_the_new_table_moves_nothing(tournament, stage, tables):
     # SSC-073: the move is all or nothing, so no match is left behind on the dropped table.
     broken, spare = tables
     clash = _on(stage, broken, 10)
@@ -105,7 +105,7 @@ def test_a_hard_conflict_on_the_new_table_moves_nothing(tournament, stage, table
     assert not any("table_swap" in entry.changes for entry in entries)
 
 
-def test_an_unaccepted_warning_keeps_every_match_on_the_old_table(tournament, stage, tables):
+def _an_unaccepted_warning_keeps_every_match_on_the_old_table(tournament, stage, tables):
     broken, spare = tables
     warned = _on(stage, broken, 10)
     fine = _on(stage, broken, 11)
@@ -127,7 +127,7 @@ def test_an_unaccepted_warning_keeps_every_match_on_the_old_table(tournament, st
     assert {m.field for m in Match.objects.filter(pk__in=[warned.pk, fine.pk])} == {spare}
 
 
-def test_a_closed_new_table_asks_unless_the_playing_times_come_along(tournament, stage):
+def _a_closed_new_table_asks_unless_the_playing_times_come_along(tournament, stage):
     # Q3 (2026-11-05): a table outside its playing times is a red confirmation, not a refusal.
     broken = open_field(tournament, name="Table 1", short_name="T1")
     closed = open_field(
@@ -142,7 +142,7 @@ def test_a_closed_new_table_asks_unless_the_playing_times_come_along(tournament,
     assert match.field == closed
 
 
-def test_move_takes_the_playing_times_from_the_cut_over_and_copy_keeps_them(tournament, stage):
+def _move_takes_the_playing_times_from_the_cut_over_and_copy_keeps_them(tournament, stage):
     broken = open_field(
         tournament, name="Table 1", short_name="T1", start=datetime.time(9), end=datetime.time(12)
     )
@@ -172,7 +172,7 @@ def test_move_takes_the_playing_times_from_the_cut_over_and_copy_keeps_them(tour
     assert (datetime.time(10), datetime.time(12)) in windows(other_spare)
 
 
-def test_move_also_closes_later_days_of_the_broken_table(tournament, stage):
+def _move_also_closes_later_days_of_the_broken_table(tournament, stage):
     broken = open_field(tournament, name="Table 1", short_name="T1")
     spare = open_field(tournament, name="Table 3", short_name="T3")
     next_day = tournament.start_date + datetime.timedelta(days=1)
@@ -184,7 +184,7 @@ def test_move_also_closes_later_days_of_the_broken_table(tournament, stage):
     assert FieldAvailability.objects.filter(field=spare, date=next_day).exists()
 
 
-def test_a_soft_warning_needs_the_hosts_confirmation_per_match(tournament, stage, tables):
+def _a_soft_warning_needs_the_hosts_confirmation_per_match(tournament, stage, tables):
     broken, spare = tables
     warned = _on(stage, broken, 10)
     make_event_block(
@@ -209,7 +209,7 @@ def test_a_soft_warning_needs_the_hosts_confirmation_per_match(tournament, stage
     assert "confirmed_soft_block" in entry.changes
 
 
-def test_every_move_and_the_swap_itself_are_audit_logged(tournament, stage, tables, host):
+def _every_move_and_the_swap_itself_are_audit_logged(tournament, stage, tables, host):
     broken, spare = tables
     match = _on(stage, broken, 10)
     _swap(tournament, broken, spare, apply=True, actor=host)
@@ -226,7 +226,7 @@ def test_every_move_and_the_swap_itself_are_audit_logged(tournament, stage, tabl
     assert LogEntry.objects.filter(content_type__model="fieldavailability", actor=host).exists()
 
 
-def test_a_moved_match_keeps_its_slot_length_and_status_and_only_its_table_changes(
+def _a_moved_match_keeps_its_slot_length_and_status_and_only_its_table_changes(
     tournament, stage, tables
 ):
     broken, spare = tables
@@ -239,7 +239,7 @@ def test_a_moved_match_keeps_its_slot_length_and_status_and_only_its_table_chang
     assert match.status == Match.Status.SCHEDULED
 
 
-def test_an_archived_tournament_refuses(tournament, stage, tables):
+def _an_archived_tournament_refuses(tournament, stage, tables):
     broken, spare = tables
     match = _on(stage, broken, 10)
     tournament.is_archived = True
@@ -250,7 +250,7 @@ def test_an_archived_tournament_refuses(tournament, stage, tables):
     assert match.field == broken
 
 
-def test_bad_requests(tournament, stage, tables):
+def _bad_requests(tournament, stage, tables):
     broken, spare = tables
     with pytest.raises(TableSwapError):
         _swap(tournament, broken, broken)
@@ -263,7 +263,7 @@ def test_bad_requests(tournament, stage, tables):
         run_swap(tournament, broken, spare, datetime.datetime(2030, 1, 1, 9, 0))
 
 
-def test_matches_of_leagues_the_caller_may_not_edit_are_refused(tournament, stage, tables):
+def _matches_of_leagues_the_caller_may_not_edit_are_refused(tournament, stage, tables):
     broken, spare = tables
     match = _on(stage, broken, 10)
     plan = _swap(tournament, broken, spare, apply=True, allowed=lambda m: False)
@@ -272,8 +272,40 @@ def test_matches_of_leagues_the_caller_may_not_edit_are_refused(tournament, stag
     assert match.field == broken
 
 
-def test_remaining_matches_skip_byes_and_cancelled(tournament, stage, tables):
+def _remaining_matches_skip_byes_and_cancelled(tournament, stage, tables):
     broken, _spare = tables
     _on(stage, broken, 10, status=Match.Status.CANCELLED)
     keep = _on(stage, broken, 10, 25)
     assert [m.pk for m in remaining_matches(tournament, broken, at(tournament, 9))] == [keep.pk]
+
+
+def test_table_swap(tournament, stage, host):
+    """One world, each case a variant rolled back afterwards: building the world per test costs more than
+    most cases spend checking."""
+    run_variants(
+        [
+            _a_closed_new_table_asks_unless_the_playing_times_come_along,
+            _move_takes_the_playing_times_from_the_cut_over_and_copy_keeps_them,
+            _move_also_closes_later_days_of_the_broken_table,
+            Group(
+                "tables",
+                [
+                    _only_unplayed_matches_from_the_time_on_move_and_times_stay,
+                    _preview_changes_nothing_but_judges_as_applying_would,
+                    _a_hard_conflict_on_the_new_table_moves_nothing,
+                    _an_unaccepted_warning_keeps_every_match_on_the_old_table,
+                    _a_soft_warning_needs_the_hosts_confirmation_per_match,
+                    _every_move_and_the_swap_itself_are_audit_logged,
+                    _a_moved_match_keeps_its_slot_length_and_status_and_only_its_table_changes,
+                    _an_archived_tournament_refuses,
+                    _bad_requests,
+                    _matches_of_leagues_the_caller_may_not_edit_are_refused,
+                    _remaining_matches_skip_byes_and_cancelled,
+                ],
+            ),
+        ],
+        tournament=tournament,
+        stage=stage,
+        host=host,
+        lazy={"tables": tables},
+    )

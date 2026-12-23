@@ -39,47 +39,31 @@ def _table(client, w):
     return r.content.decode()
 
 
-def test_the_popup_names_a_hidden_slot_as_the_public_will_see_it(host_client, world):
-    hidden = _open_slot(world, 1, hide=True)
-    shown = _open_slot(world, 2, hide=False)
+def test_the_previews_name_a_hidden_slot_as_the_public_will_see_it(host_client, world):
+    shown = _open_slot(world, 1, hide=False)
+    world.match(2, home_team=world.mine, away_team=world.rival, hide_placeholders=True)
+    # The table adds nothing when the public sees the same matchup.
+    assert "data-public-matchup" not in _table(host_client, world)
+
+    hidden = _open_slot(world, 3, hide=True)
+    body = _table(host_client, world)
+    assert "Once published, teams and the public see Mine vs Opponent to be decided" in body
     items = _popup(host_client, world, hidden, shown)
     assert items[hidden.pk]["public"] == "Mine vs Opponent to be decided"
     assert items[shown.pk]["public"] == "Mine vs Winner SF1"
+    # The no-JavaScript publish page says the same.
+    u = reverse("tournament:team_event_publish", kwargs={"slug": world.t.slug})
+    plain = host_client.get(u, {"plain": "1", "items": f"match:{hidden.pk}"}).content.decode()
+    assert "Mine vs Opponent to be decided" in plain and "Winner SF1" not in plain
 
-
-def test_the_popup_shows_the_version_being_published_not_the_published_one(host_client, world):
-    m = _open_slot(world, hide=False)
-    publish(world, m)
-    resave(m, hide_placeholders=True)
-    assert _popup(host_client, world, m)[m.pk]["public"] == "Mine vs Opponent to be decided"
-
-
-def test_the_table_says_what_the_public_sees_for_a_hidden_slot(host_client, world):
-    _open_slot(world, 1, hide=True)
-    body = _table(host_client, world)
-    assert "Once published, teams and the public see Mine vs Opponent to be decided" in body
-
-
-def test_the_table_adds_nothing_when_the_public_sees_the_same_matchup(host_client, world):
-    _open_slot(world, 1, hide=False)
-    world.match(2, home_team=world.mine, away_team=world.rival, hide_placeholders=True)
-    assert "data-public-matchup" not in _table(host_client, world)
-
-
-def test_teams_see_reads_the_published_hidden_slot_as_the_public_does(host_client, world):
-    m = _open_slot(world, hide=True)
-    publish(world, m)
-    resave(m, scheduled_start=m.scheduled_start + dt.timedelta(hours=1))
+    # "Teams see" reads the published hidden slot as the public does.
+    publish(world, hidden)
+    resave(hidden, scheduled_start=hidden.scheduled_start + dt.timedelta(hours=1))
     body = _table(host_client, world)
     assert "Mine vs Opponent to be decided." in body
     assert "Mine vs Winner SF1." not in body
 
-
-def test_the_no_javascript_publish_page_names_a_hidden_slot_as_the_public_will_see_it(
-    host_client, world
-):
-    m = _open_slot(world, hide=True)
-    u = reverse("tournament:team_event_publish", kwargs={"slug": world.t.slug})
-    body = host_client.get(u, {"plain": "1", "items": f"match:{m.pk}"}).content.decode()
-    assert "Mine vs Opponent to be decided" in body
-    assert "Winner SF1" not in body
+    # The pop-up shows the version being published, not the published one.
+    publish(world, shown)
+    resave(shown, hide_placeholders=True)
+    assert _popup(host_client, world, shown)[shown.pk]["public"] == "Mine vs Opponent to be decided"

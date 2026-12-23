@@ -16,7 +16,18 @@ def _switch(t):
     return reverse("tournament:visibility", kwargs={"slug": t.slug})
 
 
-def test_host_makes_the_tournament_public_and_back(client_for, tournament):
+def test_host_makes_the_tournament_public_and_back_and_only_the_host_may(client_for, tournament):
+    assert_access(
+        client_for,
+        _switch(tournament),
+        method="post",
+        anon="login",
+        viewer=404,
+        scorer=403,
+        host=302,
+    )
+    tournament.refresh_from_db()
+    assert not tournament.is_public  # a post without a choice changes nothing
     host = client_for("host")
     html = host.get(_dash(tournament)).content.decode()
     assert "Make public" in html and "data-public-link" in html
@@ -27,15 +38,3 @@ def test_host_makes_the_tournament_public_and_back(client_for, tournament):
     host.post(_switch(tournament), {"public": "0"})
     tournament.refresh_from_db()
     assert not tournament.is_public
-
-
-def test_switch_is_host_only(client_for, tournament):
-    assert_access(
-        client_for,
-        _switch(tournament),
-        method="post",
-        anon="login",
-        viewer=404,
-        scorer=403,
-        host=302,
-    )

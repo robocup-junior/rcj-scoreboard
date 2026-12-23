@@ -61,6 +61,7 @@ def test_malformed_feed_raises_catigoal_error(matches_payload):
         parse_feed(raw)
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     "affiliation, expected",
     [("INTERNATIONAL", None)],

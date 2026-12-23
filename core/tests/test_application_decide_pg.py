@@ -27,6 +27,7 @@ pytestmark = [
 ]
 
 
+@pytest.mark.sweep
 def test_a_peer_whose_peer_approval_is_switched_off_while_she_waits_decides_nothing(tournament):
     tournament.volunteers_may_decide_requests = True
     tournament.save(update_fields=["volunteers_may_decide_requests"])
@@ -105,6 +106,7 @@ def test_archive_wins_before_rejection_delivery(tournament):
     assert not OutboundEmail.objects.filter(to_email=person.email).exists()
 
 
+@pytest.mark.sweep
 def test_a_veto_lifted_while_its_rejection_e_mail_goes_out_leaves_the_e_mail_sent(tournament):
     host = make_caller("host", tournament)
     person, veto = _vetoed(tournament, host)
