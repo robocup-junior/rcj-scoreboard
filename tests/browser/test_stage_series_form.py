@@ -63,24 +63,24 @@ def test_top_k_of_each_group_is_offered_only_after_a_group_phase(host_page, smok
 
 
 @pytest.mark.ledger("H-N63")
-def test_a_new_stage_name_follows_its_type_until_one_is_typed(host_page, smoke):
+def test_a_new_stage_name_follows_its_type_and_the_last_round_box_keeps_its_choice(
+    host_page, smoke
+):
     LeagueFactory(tournament=smoke.tournament, abbrev="SER", name="Series")
     block = _open(host_page, smoke)
     name = block.locator('input[name="s.SER.0.name"]')
+    kind = block.locator('[id="s.SER.0.kind"]')
+    # Stage 1, a new stage's name follows its type until one is typed.
     expect(name).to_have_value("Swiss")
     expect(block.locator('input[name="s.SER.0.rounds"]')).to_have_attribute("placeholder", "5")
-    pick(block.locator('[id="s.SER.0.kind"]'), value="group")
+    pick(kind, value="group")
     expect(name).to_have_value("Group stage")
     name.fill("Opening")
-    pick(block.locator('[id="s.SER.0.kind"]'), value="swiss")
+    pick(kind, value="swiss")
     expect(name).to_have_value("Opening")
 
-
-def test_the_last_round_starts_ticked_only_for_a_knockout_that_plays_the_final(host_page, smoke):
-    LeagueFactory(tournament=smoke.tournament, abbrev="SER", name="Series")
-    block = _open(host_page, smoke)
-    box = block.locator('input[name="s.SER.0.last"]')
-    kind = block.locator('[id="s.SER.0.kind"]')
+    # Stage 2, the last round starts ticked only for a knockout that plays the final.
+    box = block.locator('input[type="checkbox"][name="s.SER.0.last"]')
     # A lone Swiss or round robin is ticked by hand (P05a).
     expect(box).not_to_be_checked()
     pick(kind, value="round_robin")
@@ -93,6 +93,12 @@ def test_the_last_round_starts_ticked_only_for_a_knockout_that_plays_the_final(h
     # Once the host clicks it, the box keeps their choice.
     box.check()
     pick(kind, value="swiss")
+    expect(box).to_be_checked()
+
+    # Stage 3, removing a temporary stage keeps the previous last-round choice through two
+    # server-rendered form replacements in Chromium.
+    block.locator('[name="add_stage"]').click()
+    block.locator('[name="remove_row"][value="SER.1"]').click()
     expect(box).to_be_checked()
 
 
@@ -111,14 +117,3 @@ def test_preview_does_not_save_an_empty_league_on_continue(host_page, smoke):
     smoke.stage.refresh_from_db()
     assert smoke.stage.name == "Updated"
     assert not league.stages.exists()
-
-
-def test_removing_a_temporary_stage_keeps_the_previous_last_round_choice(host_page, smoke):
-    """Follow the checkbox through two server-rendered form replacements in Chromium."""
-    LeagueFactory(tournament=smoke.tournament, abbrev="SER", name="Series")
-    block = _open(host_page, smoke)
-    box = block.locator('input[type="checkbox"][name="s.SER.0.last"]')
-    box.check()
-    block.locator('[name="add_stage"]').click()
-    block.locator('[name="remove_row"][value="SER.1"]').click()
-    expect(box).to_be_checked()

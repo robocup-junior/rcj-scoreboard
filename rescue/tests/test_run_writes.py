@@ -26,6 +26,7 @@ pytestmark = [
     pytest.mark.skipif(
         connection.vendor != "postgresql", reason="SQLite ignores select_for_update."
     ),
+    pytest.mark.sweep,
 ]
 
 

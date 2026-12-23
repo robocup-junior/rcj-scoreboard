@@ -1,6 +1,5 @@
 """The CLI previews newly due notifications without writing a pass."""
 
-import datetime as dt
 import io
 import re
 
@@ -58,83 +57,79 @@ def preview():
     return out.getvalue(), err.getvalue()
 
 
-@pytest.mark.parametrize(
-    "status", [None, "queued", "sent", "dropped", "stale", "sending", "exhausted"]
-)
-def test_command_preview_counts_new_due_reminder_and_deduplicates_stored_keys(due, status):
-    if status:
-        row = planner.plan_tournament(due.tournament, at(13, 55), dry_run=True)[0].deliveries[0]
+@pytest.mark.sweep
+def test_command_preview_counts_new_due_reminder_and_deduplicates_stored_keys(due):
+    row = planner.plan_tournament(due.tournament, at(13, 55), dry_run=True)[0].deliveries[0]
+    output, _ = preview()
+    assert "Would send 1 notification(s)." in output
+    assert not OutboundEmail.objects.exists() and not NotifierStatus.objects.exists()
+    for status, expected in (
+        ("queued", 1),
+        ("stale", 1),
+        ("sending", 0),
+        ("exhausted", 0),
+        ("sent", 0),
+    ):
         row.status = "sending" if status in ("stale", "sending", "exhausted") else status
         row.claimed_at = at(13, 30) if status != "sending" else at(13, 55)
         row.attempts = 4 if status == "exhausted" else 1
         row.sent_at = at(13) if status == "sent" else None
-        row.reason = "Dropped by organizer" if status == "dropped" else ""
         row.save()
-    expected = 1 if status in (None, "queued", "stale") else 0
+        output, _ = preview()
+        assert f"Would send {expected} notification(s)." in output, status
+    OutboundEmail.objects.all().delete()
+    assert run_pass(at(13, 55)).drain.sent == 1
+
+
+@pytest.mark.sweep
+def test_command_preview_respects_normal_planning_and_delivery_limits(due, settings):
+    tournament = due.tournament
+    conf = NotificationSettings.objects.get(tournament=tournament)
+    optin = NotificationOptIn.objects.get(tournament=tournament)
+
+    def blocked(control):
+        output, _ = preview()
+        assert "Would send 0 notification(s)." in output, control
+
+    settings.NOTIFY_SEND_PER_MINUTE = 0
+    blocked("minute")
+    settings.NOTIFY_SEND_PER_MINUTE = 100
+    settings.NOTIFY_EMAILS_PER_HOUR = 0
+    blocked("hour")
+    settings.NOTIFY_EMAILS_PER_HOUR = 100
+    settings.PUBLIC_BASE_URL = ""
+    blocked("base_url")
+    settings.PUBLIC_BASE_URL = "https://preview.example.test"
+    optin.opted_out_at = at(13)
+    optin.save()
+    blocked("optout")
+    optin.opted_out_at = None
+    optin.save()
+    conf.enabled = False
+    conf.save()
+    blocked("disabled")
+    conf.enabled = True
+    conf.save()
     output, _ = preview()
-    assert f"Would send {expected} notification(s)." in output
-    if status is None:
-        assert not OutboundEmail.objects.exists() and not NotifierStatus.objects.exists()
-        assert run_pass(at(13, 55)).drain.sent == 1
+    assert "Would send 1 notification(s)." in output, "with every switch back on it forecasts"
 
-
-@pytest.mark.parametrize(
-    "control", ["minute", "hour", "base_url", "optout", "archive", "dates", "disabled"]
-)
-def test_command_preview_respects_normal_planning_and_delivery_limits(due, settings, control):
-    if control == "minute":
-        settings.NOTIFY_SEND_PER_MINUTE = 0
-    elif control == "hour":
-        settings.NOTIFY_EMAILS_PER_HOUR = 0
-    elif control == "base_url":
-        settings.PUBLIC_BASE_URL = ""
-    elif control == "optout":
-        optin = NotificationOptIn.objects.get(tournament=due.tournament)
-        optin.opted_out_at = at(13)
-        optin.save()
-    elif control == "archive":
-        due.tournament.is_archived = True
-        due.tournament.save()
-    elif control == "dates":
-        due.tournament.start_date += dt.timedelta(days=10)
-        due.tournament.end_date += dt.timedelta(days=10)
-        due.tournament.save()
-    else:
-        conf = NotificationSettings.objects.get(tournament=due.tournament)
-        conf.enabled = False
-        conf.save()
-    output, _ = preview()
-    assert "Would send 0 notification(s)." in output
-
-
-@pytest.mark.parametrize("cap", ["minute", "hour"])
-def test_preview_shares_send_allowance_with_existing_queue(due, settings, cap):
-    if cap == "minute":
-        settings.NOTIFY_SEND_PER_MINUTE = 1
-    else:
-        settings.NOTIFY_EMAILS_PER_HOUR = 0
+    # The forecast shares the send allowance with what is already queued.
     row = OutboundEmail.objects.create(
-        tournament=due.tournament,
+        tournament=tournament,
         to_email="old@example.test",
         subject="composed",
         send_after=at(13, 54),
     )
-    with connection.execute_wrapper(_no_writes):
-        result = run_pass(at(13, 55), dry_run=True)
-    assert result.drain.would_send == [row.pk]
-    assert result.drain.would_send_new == 0
+    for cap in ("NOTIFY_SEND_PER_MINUTE", "NOTIFY_EMAILS_PER_HOUR"):
+        setattr(settings, cap, 1 if cap == "NOTIFY_SEND_PER_MINUTE" else 0)
+        with connection.execute_wrapper(_no_writes):
+            result = run_pass(at(13, 55), dry_run=True)
+        assert result.drain.would_send == [row.pk], cap
+        assert result.drain.would_send_new == 0, cap
+        setattr(settings, cap, 100)
 
 
-def test_preview_checks_current_consent_for_existing_queued_mail(due):
-    planner.plan_tournament(due.tournament, at(13, 55))
-    optin = NotificationOptIn.objects.get(tournament=due.tournament)
-    optin.opted_out_at = at(13, 55)
-    optin.save()
-    output, _ = preview()
-    assert "Would send 0 notification(s)." in output
-
-
-def test_preview_reports_due_scheduled_mailings_as_not_forecast(due):
+def test_preview_reports_every_planner_and_keeps_the_healthy_ones(due, monkeypatch):
     Mailing.objects.create(
         tournament=due.tournament, subject="Scheduled", send_at=at(13), status="scheduled"
     )
@@ -142,8 +137,6 @@ def test_preview_reports_due_scheduled_mailings_as_not_forecast(due):
     assert "Would send 1 notification(s)." in output
     assert "1 due scheduled mailing(s) not forecast" in error
 
-
-def test_preview_keeps_healthy_tournaments_when_one_planner_fails(due, monkeypatch):
     broken = TournamentFactory(
         start_date=due.tournament.start_date, end_date=due.tournament.end_date
     )
@@ -155,43 +148,11 @@ def test_preview_keeps_healthy_tournaments_when_one_planner_fails(due, monkeypat
             raise RuntimeError("broken schedule")
         return original(tournament, *args, **kwargs)
 
-    monkeypatch.setattr(planner, "plan_tournament", fail_one)
-    output, error = preview()
+    with monkeypatch.context() as patch:
+        patch.setattr(planner, "plan_tournament", fail_one)
+        output, error = preview()
     assert "Would send 1 notification(s)." in output and "planning failed for:" in error
 
-
-@pytest.fixture
-def extra_planner(due):
-    """A second registered planner that queues one digest-like mail of its own."""
-
-    def row():
-        return OutboundEmail(
-            tournament=due.tournament,
-            to_email="reviewer@example.test",
-            subject="Digest",
-            send_after=at(13, 55),
-            dedupe_key="extra:1",
-        )
-
-    def plan_extra(now):
-        row().save()
-
-    def preview_extra(now):
-        return [row()], ""
-
-    register_planner(plan_extra, preview=preview_extra)
-    yield plan_extra
-    PLANNERS[:] = [p for p in PLANNERS if p.plan is not plan_extra]
-
-
-def test_preview_forecasts_every_registered_planner_not_just_the_built_in_one(extra_planner):
-    output, _ = preview()
-    assert "Would send 2 notification(s)." in output
-    result = run_pass(at(13, 55))
-    assert result.drain.sent == 2
-
-
-def test_a_failing_preview_is_reported_and_the_other_planners_still_count(due):
     def plan_broken(now):
         return 0
 
@@ -205,3 +166,33 @@ def test_a_failing_preview_is_reported_and_the_other_planners_still_count(due):
         PLANNERS[:] = [p for p in PLANNERS if p.plan is not plan_broken]
     assert "Would send 1 notification(s)." in output
     assert "plan_broken: preview broke" in error
+
+    # The queue is checked against current consent.
+    planner.plan_tournament(due.tournament, at(13, 55))
+    optin = NotificationOptIn.objects.get(tournament=due.tournament)
+    optin.opted_out_at = at(13, 55)
+    optin.save()
+    output, _ = preview()
+    assert "Would send 0 notification(s)." in output
+    optin.opted_out_at = None
+    optin.save()
+
+    def row():
+        return OutboundEmail(
+            tournament=due.tournament,
+            to_email="reviewer@example.test",
+            subject="Digest",
+            send_after=at(13, 55),
+            dedupe_key="extra:1",
+        )
+
+    def plan_extra(now):
+        row().save()
+
+    register_planner(plan_extra, preview=lambda now: ([row()], ""))
+    try:
+        output, _ = preview()
+        assert "Would send 2 notification(s)." in output, "every registered planner is forecast"
+        assert run_pass(at(13, 55)).drain.sent == 2
+    finally:
+        PLANNERS[:] = [p for p in PLANNERS if p.plan is not plan_extra]

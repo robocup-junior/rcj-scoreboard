@@ -55,7 +55,7 @@ jobs:
     runs-on: [self-hosted, linux, x64, sandbox]
     # One job with every core: xdist balances all tests over all workers, and one red test
     # still lets the rest run, so every failure shows.
-    # A hung job would otherwise hold the runner for 6 h; the suite takes ~12 min alone.
+    # A hung job would otherwise hold the runner for 6 h; the suite takes a few minutes alone.
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -142,12 +142,13 @@ jobs:
           uv sync --frozen --group browser
           uv run --frozen --group browser playwright install --only-shell chromium firefox
 
+      # Four pytest-xdist workers, as in the script.
       - name: Browser tests
         run: >-
           uv run --frozen --group browser pytest tests/browser -v -p no:cacheprovider
-          -o addopts="" --create-db
+          -n 4 --dist loadgroup -o addopts="" --create-db --no-migrations
 
-      - name: Upload screenshots and traces
+      - name: Upload screenshots and page HTML
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

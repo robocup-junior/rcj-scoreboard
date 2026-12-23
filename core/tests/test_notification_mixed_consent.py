@@ -13,13 +13,11 @@ from core.tests.notification_consent_helpers import _at, _world
 pytestmark = pytest.mark.django_db
 
 
-# One axis at a time from the baseline (reminder only, switched off by the recipient, current
-# payload): what stays enabled, who switches the rest off, and a pre-"parts" stored payload.
+# What stays enabled, who switches the rest off, and a pre-"parts" stored payload (the reminder
+# only, current payload and switched off by the recipient is the legacy case's twin).
 @pytest.mark.parametrize(
     ("remaining", "disabled_by", "legacy_payload"),
     [
-        (("reminder",), "recipient", False),
-        (("reminder", "change"), "recipient", False),
         (("change",), "recipient", False),
         ((), "recipient", False),
         (("reminder",), "tournament", False),

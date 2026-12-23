@@ -11,6 +11,7 @@ from core.forms.stage import STAGE_NAME_HELP, StageForm
 from core.setup import wizard
 from core.tests.factories import LeagueFactory, StageEntryFactory, TeamFactory
 from soccer.stages import series
+from tests.facets import run_facets
 
 pytestmark = pytest.mark.django_db
 
@@ -36,7 +37,7 @@ def _input(html, name):
 # -- an empty name (OTHER-037) ------------------------------------------------------------------
 
 
-def test_a_new_stage_with_an_empty_name_is_refused_not_dropped(host_client, league):
+def facet_a_new_stage_with_an_empty_name_is_refused_not_dropped(host_client, league):
     response = host_client.post(
         _url(league.tournament),
         {
@@ -57,7 +58,9 @@ def test_a_new_stage_with_an_empty_name_is_refused_not_dropped(host_client, leag
 # -- names pre-filled from the type (ST-055) ---------------------------------------------------
 
 
-def test_new_rows_are_named_after_their_type_and_the_name_says_what_a_stage_is(host_client, league):
+def facet_new_rows_are_named_after_their_type_and_the_name_says_what_a_stage_is(
+    host_client, league
+):
     html = host_client.get(_url(league.tournament)).content.decode()
     first = _input(html, "s.SR.0.name")
     assert 'value="Swiss"' in first and "data-stage-name-default" in first
@@ -69,25 +72,25 @@ def test_new_rows_are_named_after_their_type_and_the_name_says_what_a_stage_is(h
     assert 'value="Knockout"' in _input(added, "s.SR.1.name")
 
 
-def test_a_saved_stage_keeps_its_name_and_is_not_swapped(host_client, league):
+def facet_a_saved_stage_keeps_its_name_and_is_not_swapped(host_client, league):
     series.apply_series(league, [series.Row(name="Opening", kind=series.SWISS, rounds=3)])
     html = host_client.get(_url(league.tournament)).content.decode()
     assert "data-stage-name-default" not in _input(html, "s.SR.0.name")
 
 
-def test_the_stage_form_explains_the_name(league):
+def facet_the_stage_form_explains_the_name(league):
     assert StageForm(league=league).fields["name"].help_text == STAGE_NAME_HELP
 
 
 # -- the suggested Swiss rounds (ST-058) ---------------------------------------------------------
 
 
-def test_the_wizard_suggests_5_rounds_without_teams(host_client, league):
+def facet_the_wizard_suggests_5_rounds_without_teams(host_client, league):
     html = host_client.get(_url(league.tournament)).content.decode()
     assert 'placeholder="5"' in _input(html, "s.SR.0.rounds")
 
 
-def test_a_later_swiss_stage_is_suggested_the_rounds_for_the_teams_it_takes(league):
+def facet_a_later_swiss_stage_is_suggested_the_rounds_for_the_teams_it_takes(league):
     _teams(league, 16)
     series.apply_series(
         league,
@@ -102,7 +105,7 @@ def test_a_later_swiss_stage_is_suggested_the_rounds_for_the_teams_it_takes(leag
     assert later.soccer_config.swiss_rounds == 3  # 4 teams: at most 3 rounds
 
 
-def test_wizard_uses_active_entries_in_a_saved_source(host_client, league):
+def facet_wizard_uses_active_entries_in_a_saved_source(host_client, league):
     teams = _teams(league, 16)
     series.apply_series(league, [series.Row(name="First", rounds=3)], with_teams=False)
     first = league.stages.get()
@@ -125,13 +128,13 @@ def test_wizard_uses_active_entries_in_a_saved_source(host_client, league):
 # -- the Swiss round count checked at creation (ST-057) -----------------------------------------
 
 
-def test_a_new_swiss_stage_with_too_many_rounds_is_refused():
+def facet_a_new_swiss_stage_with_too_many_rounds_is_refused():
     with pytest.raises(series.SeriesError, match="6 teams admits at most 5 rounds"):
         series.check([series.Row(name="Swiss", kind=series.SWISS, rounds=6)], team_count=6)
     series.check([series.Row(name="Swiss", kind=series.SWISS, rounds=5)], team_count=6)
 
 
-def test_a_later_swiss_stage_is_checked_before_the_league_has_teams():
+def facet_a_later_swiss_stage_is_checked_before_the_league_has_teams():
     rows = [
         series.Row(name="Groups", kind=series.GROUPS, groups=2),
         series.Row(name="Top 2", kind=series.SWISS, rounds=4, intake=series.GROUP_TOP, n=2),
@@ -140,7 +143,7 @@ def test_a_later_swiss_stage_is_checked_before_the_league_has_teams():
         series.check(rows)
 
 
-def test_the_wizard_refuses_too_many_swiss_rounds_on_save(host_client, league):
+def facet_the_wizard_refuses_too_many_swiss_rounds_on_save(host_client, league):
     _teams(league, 4)
     response = host_client.post(
         _url(league.tournament),
@@ -176,7 +179,7 @@ def _posted_rows(response):
     return [item["row"] for item in response.context["sections"][0]["rows"]]
 
 
-def test_remove_drops_only_that_new_row_and_saves_nothing(host_client, league):
+def facet_remove_drops_only_that_new_row_and_saves_nothing(host_client, league):
     series.apply_series(league, [series.Row(name="Opening", kind=series.SWISS, rounds=3)])
     saved = league.stages.get()
     response = host_client.post(
@@ -201,7 +204,7 @@ def test_remove_drops_only_that_new_row_and_saves_nothing(host_client, league):
     assert response.context["focus"] == "add-stage-SR"
 
 
-def test_remove_is_offered_on_new_rows_only_and_never_drops_a_saved_stage(host_client, league):
+def facet_remove_is_offered_on_new_rows_only_and_never_drops_a_saved_stage(host_client, league):
     series.apply_series(league, [series.Row(name="Opening", kind=series.SWISS, rounds=3)])
     saved = league.stages.get()
     post = {
@@ -218,7 +221,7 @@ def test_remove_is_offered_on_new_rows_only_and_never_drops_a_saved_stage(host_c
     assert league.stages.filter(pk=saved.pk).exists()
 
 
-def test_add_then_remove_keeps_the_last_round_tick_of_the_row_before(host_client, league):
+def facet_add_then_remove_keeps_the_last_round_tick_of_the_row_before(host_client, league):
     post = {
         "save_league": "SR",
         "s.SR.0.name": "Swiss",
@@ -262,7 +265,7 @@ def test_add_stage_after_swiss_suggests_the_finals_for_the_teams(teams, expected
     assert (row.kind, row.size, series.third_for(row)) == (series.KNOCKOUT, *expected)
 
 
-def test_add_stage_after_a_round_robin_suggests_the_finals_a_swiss_would():
+def facet_add_stage_after_a_round_robin_suggests_the_finals_a_swiss_would():
     # X03: 5 teams the Final, 6 the Final and the third-place match, 9 the bracket of 4.
     for teams in (5, 6, 9):
         rr = series.next_row([series.Row(name="RR", kind=series.ROUND_ROBIN)], teams)
@@ -274,12 +277,12 @@ def test_add_stage_after_a_round_robin_suggests_the_finals_a_swiss_would():
         )
 
 
-def test_add_stage_after_a_group_phase_still_suggests_the_bracket_of_4():
+def facet_add_stage_after_a_group_phase_still_suggests_the_bracket_of_4():
     row = series.next_row([series.Row(name="Groups", kind=series.GROUPS, groups=2)], 6)
     assert (row.kind, row.size, series.third_for(row)) == (series.KNOCKOUT, "4", True)
 
 
-def test_the_finals_after_a_later_swiss_follow_the_teams_it_plays_with():
+def facet_the_finals_after_a_later_swiss_follow_the_teams_it_plays_with():
     rows = [
         series.Row(name="Round robin", kind=series.ROUND_ROBIN),
         series.Row(name="Swiss", kind=series.SWISS, n=6),
@@ -288,7 +291,7 @@ def test_the_finals_after_a_later_swiss_follow_the_teams_it_plays_with():
     assert (row.size, series.third_for(row)) == ("2", True)
 
 
-def test_add_stage_on_the_page_uses_the_league_teams(host_client, league):
+def facet_add_stage_on_the_page_uses_the_league_teams(host_client, league):
     _teams(league, 7)
     response = host_client.post(
         _url(league.tournament),
@@ -301,7 +304,7 @@ def test_add_stage_on_the_page_uses_the_league_teams(host_client, league):
 # -- who may open it: whoever configures a soccer league (E-04) -------------------------------
 
 
-def test_the_soccer_committee_makes_its_stages_on_the_stages_step(client_for, league):
+def facet_the_soccer_committee_makes_its_stages_on_the_stages_step(client_for, league):
     committee = client_for("soccer.committee")
     assert committee.get(_url(league.tournament)).status_code == 200
     response = committee.post(
@@ -310,3 +313,29 @@ def test_the_soccer_committee_makes_its_stages_on_the_stages_step(client_for, le
     )
     assert response.status_code == 302
     assert list(league.stages.values_list("name", flat=True)) == ["Swiss"]
+
+
+@pytest.mark.sweep
+def test_the_stages_step(client, host, host_client, league, client_for):
+    """The Stages step: one league per facet, each rolled back (run_facets), so the fixtures are paid for once."""
+    run_facets(
+        locals(),
+        facet_a_new_stage_with_an_empty_name_is_refused_not_dropped,
+        facet_new_rows_are_named_after_their_type_and_the_name_says_what_a_stage_is,
+        facet_a_saved_stage_keeps_its_name_and_is_not_swapped,
+        facet_the_stage_form_explains_the_name,
+        facet_the_wizard_suggests_5_rounds_without_teams,
+        facet_a_later_swiss_stage_is_suggested_the_rounds_for_the_teams_it_takes,
+        facet_wizard_uses_active_entries_in_a_saved_source,
+        facet_a_new_swiss_stage_with_too_many_rounds_is_refused,
+        facet_a_later_swiss_stage_is_checked_before_the_league_has_teams,
+        facet_the_wizard_refuses_too_many_swiss_rounds_on_save,
+        facet_remove_drops_only_that_new_row_and_saves_nothing,
+        facet_remove_is_offered_on_new_rows_only_and_never_drops_a_saved_stage,
+        facet_add_then_remove_keeps_the_last_round_tick_of_the_row_before,
+        facet_add_stage_after_a_round_robin_suggests_the_finals_a_swiss_would,
+        facet_add_stage_after_a_group_phase_still_suggests_the_bracket_of_4,
+        facet_the_finals_after_a_later_swiss_follow_the_teams_it_plays_with,
+        facet_add_stage_on_the_page_uses_the_league_teams,
+        facet_the_soccer_committee_makes_its_stages_on_the_stages_step,
+    )

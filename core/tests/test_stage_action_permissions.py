@@ -6,7 +6,7 @@ from django.urls import reverse
 from core.tests.factories import LeagueFactory
 from tests.helpers import assert_access
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 GET_URLS = [
     "tournament:stage_plan_fixtures_confirm",
@@ -34,18 +34,32 @@ def _url(name, stage, abbrev=None):
     return reverse(name, kwargs={**kwargs, "pk": stage.pk})
 
 
-def test_post_only_views_reject_get(client_for, stage):
-    for name in POST_ONLY_URLS:
-        assert_access(client_for, _url(name, stage), host=405)
+ALL_ACTIONS = GET_URLS + POST_ONLY_URLS + REDIRECT_URLS
 
 
-def test_confirm_views_reject_put(client_for, stage):
-    for name in GET_URLS[:1] + GET_URLS[2:4]:
-        assert_access(client_for, _url(name, stage), method="put", host=405)
-
-
-def test_stage_under_another_league_404s(host_client, stage):
+def _under_another_league_is_404(host_client, stage, names):
     other = LeagueFactory(tournament=stage.league.tournament, abbrev="VIS")
-    for name in GET_URLS + POST_ONLY_URLS + REDIRECT_URLS:
+    for name in names:
         method = host_client.post if name in POST_ONLY_URLS else host_client.get
         assert method(_url(name, stage, abbrev=other.abbrev)).status_code == 404, name
+
+
+def test_stage_action_views_reject_the_wrong_method_and_a_stage_under_another_league(
+    client_for, host_client, stage
+):
+    """Default run: the first view of each kind (the guard is in each view's own lookup);
+    ``test_every_stage_action_view_rejects_a_stage_under_another_league`` runs them all."""
+    assert_access(client_for, _url(POST_ONLY_URLS[0], stage), host=405)
+    assert_access(client_for, _url(GET_URLS[0], stage), method="put", host=405)
+    _under_another_league_is_404(
+        host_client, stage, [GET_URLS[0], POST_ONLY_URLS[0], REDIRECT_URLS[0]]
+    )
+
+
+@pytest.mark.sweep
+def test_every_stage_action_view_rejects_a_stage_under_another_league(host_client, stage):
+    _under_another_league_is_404(host_client, stage, ALL_ACTIONS)
+    for name in POST_ONLY_URLS[1:]:
+        assert host_client.get(_url(name, stage)).status_code == 405, name
+    for name in GET_URLS[2:4]:
+        assert host_client.put(_url(name, stage)).status_code == 405, name

@@ -19,6 +19,7 @@ pytestmark = [
 ]
 
 
+@pytest.mark.sweep
 def test_autoplace_does_not_deadlock_with_stage_first_fixture_generation(stage):
     stage.stage_type = STAGE_TYPE_SINGLE_ELIM
     stage.save()

@@ -74,6 +74,7 @@ def test_review_waits_for_the_teams_next_run(scored):
     assert not can_dismiss(staff, review)
 
 
+@pytest.mark.sweep
 def test_review_stays_while_the_next_run_is_running(scored):
     start = timezone.now()
     _simulation_run(
@@ -82,11 +83,13 @@ def test_review_stays_while_the_next_run_is_running(scored):
     assert [run.next_start for run in pending_reviews(scored.stage.league.tournament)] == [start]
 
 
+@pytest.mark.sweep
 def test_the_comment_is_the_starting_note(committee, scored):
     form = committee.get(review_url(scored)).context["decisions"][0]
     assert form.initial == {"note": scored.comment}
 
 
+@pytest.mark.sweep
 def test_next_judge_sees_the_confirmed_note(committee, scored):
     upcoming = next_run(scored)
     response = committee.post(review_url(scored), decision(scored, review_revision=""))

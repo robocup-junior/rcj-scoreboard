@@ -36,15 +36,23 @@ def _privacy_step(client, tournament):
     return next((row for row in rows if row["step"].key == "privacy"), None)
 
 
+def _set(person, **fields):
+    """Put the person's answers back to a state, through ``save`` so the log sees it."""
+    person.refresh_from_db()
+    for name, value in fields.items():
+        setattr(person, name, value)
+    person.save()
+
+
 class TestYourData:
-    def test_an_earlier_applicant_was_not_asked_and_can_confirm_the_notice(
+    def test_the_volunteers_data_page_follows_the_notice(
         self, client, volunteer, public_tournament
     ):
         person = make_applicant(tournament=public_tournament, user=volunteer)
+        # An earlier applicant was not asked, and can confirm the notice.
         page = _data(client, public_tournament)
         assert not page.context["consent"]["asked"]
         assert 'data-consent="not-asked"' in page.content.decode()
-
         _save(client, public_tournament, **TICK)
         person.refresh_from_db()
         assert person.privacy_notice.body == BUILT_IN_NOTICE
@@ -52,14 +60,12 @@ class TestYourData:
         assert page.context["form"].notice_confirmed_at == person.privacy_notice_at
         assert "data-notice-confirmed" in page.content.decode()
 
-    def test_a_changed_notice_is_offered_and_confirming_it_is_recorded(
-        self, client, volunteer, public_tournament
-    ):
+        # A changed notice is offered, and confirming it is recorded.
         save_notice(public_tournament, "Original <terms>", by=None)
-        person = confirmed(public_tournament, volunteer)
+        _save(client, public_tournament, **ticked("Original <terms>"))
+        person.refresh_from_db()
         first = person.privacy_notice
         save_notice(public_tournament, NEW_WORDS, by=None)
-
         page = _data(client, public_tournament)
         html = page.content.decode()
         assert NEW_WORDS in html
@@ -67,11 +73,9 @@ class TestYourData:
         assert f"#{first.pk}" in html
         assert "data-notice-changed" in html
         assert page.context["consent"]["newer"]
-
         _save(client, public_tournament)  # saving without the tick confirms nothing
         person.refresh_from_db()
         assert person.privacy_notice == first
-
         _save(client, public_tournament, **ticked(NEW_WORDS))
         person.refresh_from_db()
         assert person.privacy_notice.body == NEW_WORDS
@@ -79,30 +83,33 @@ class TestYourData:
         assert not page.context["consent"]["newer"]
         assert "data-notice-changed" not in page.content.decode()
 
-    def test_a_notice_changed_while_the_page_was_open_comes_back_with_nothing_saved(
-        self, client, volunteer, public_tournament
-    ):
+        # A notice changed while the page was open comes back with nothing saved.
         since = timezone.now() - datetime.timedelta(days=3)
-        person = make_applicant(tournament=public_tournament, user=volunteer, retain_data_at=since)
+        _set(person, retain_data_at=since, privacy_notice=None)
         shown = re.compile(r'name="shown_notice" value="(\w+)"')
         old = shown.search(_data(client, public_tournament).content.decode()).group(1)
-        save_notice(public_tournament, NEW_WORDS, by=None)
-
+        save_notice(public_tournament, "Changed again", by=None)
         page = _save(client, public_tournament, privacy_notice="on", shown_notice=old)
         html = page.content.decode()
         assert "The privacy notice changed while you had this page open" in html
-        assert NEW_WORDS in html
+        assert "Changed again" in html
         assert not page.context["form"]["retain_data"].value()  # withdrawn, as posted
         assert "Nothing changed." not in html
         person.refresh_from_db()
         assert (person.privacy_notice_id, person.retain_data_at) == (None, since)
-
         _save(client, public_tournament, privacy_notice="on", shown_notice=shown.search(html)[1])
         person.refresh_from_db()
-        assert (person.privacy_notice.body, person.retain_data_at) == (NEW_WORDS, None)
+        assert (person.privacy_notice.body, person.retain_data_at) == ("Changed again", None)
 
-    def test_disabled_boxes_are_not_answers(self, client, volunteer, public_tournament):
-        person = make_applicant(tournament=public_tournament, user=volunteer)
+        # Disabled boxes are not answers.
+        _set(
+            person,
+            answered_at=None,
+            privacy_notice=None,
+            privacy_notice_at=None,
+            retain_data_at=None,
+            other_events_at=None,
+        )
         set_archived(public_tournament, True)
         assert not _save(client, public_tournament).context["consent"]["asked"]
         set_archived(public_tournament, False)
@@ -113,18 +120,13 @@ class TestYourData:
         person.refresh_from_db()
         assert person.answered_at == answered
 
-    def test_an_archived_tournament_takes_a_withdrawal_and_nothing_new(
-        self, client, volunteer, public_tournament
-    ):
-        since = timezone.now() - datetime.timedelta(days=3)
-        person = make_applicant(tournament=public_tournament, user=volunteer, retain_data_at=since)
+        # An archived tournament takes a withdrawal and nothing new.
+        _set(person, retain_data_at=since, privacy_notice=None, other_events_at=None)
         set_archived(public_tournament, True)
-
         form = _data(client, public_tournament).context["form"]
         assert "privacy_notice" not in form.fields
         assert form.fields["other_events"].disabled
         assert not form.fields["retain_data"].disabled
-
         answer = _save(
             client, public_tournament, privacy_notice="on", retain_data="on", other_events="on"
         )
@@ -133,7 +135,6 @@ class TestYourData:
         assert person.other_events_at is None
         assert person.retain_data_at == since
         assert [message.level_tag for message in answer.context["messages"]] == ["error"]
-
         _save(client, public_tournament)
         person.refresh_from_db()
         assert person.retain_data_at is None
@@ -149,30 +150,31 @@ class TestYourData:
         assert form.withdraw_only()
 
 
-@pytest.mark.parametrize("archived", [False, True])
+@pytest.mark.sweep
 def test_a_rejected_applicant_of_a_private_tournament_can_withdraw_a_box(
-    client, volunteer, tournament, archived
+    client, volunteer, tournament
 ):
-    person = make_applicant(
-        tournament=tournament, user=volunteer, status="declined", retain_data_at=timezone.now()
-    )
-    set_archived(tournament, archived)
-    page = _data(client, tournament)
-    assert page.status_code == 200
+    person = make_applicant(tournament=tournament, user=volunteer, status="declined")
     # Both pages link only what the person may open: the way to ask stays, the dashboard, the
     # checklist and the contact form (404 for them) go.
     closed = [_url(name, tournament) for name in ("dashboard", "volunteer_checklist", "contact")]
-    assert [client.get(link).status_code for link in closed] == [404, 404, 404]
-    ask = client.get(_url("volunteer_ask", tournament))
-    assert ask.status_code == 200
-    for html in (page.content.decode(), ask.content.decode()):
-        assert not any(f'href="{link}"' in html for link in closed)
+    for archived in (False, True):
+        _set(person, retain_data_at=timezone.now())
+        set_archived(tournament, archived)
+        page = _data(client, tournament)
+        assert page.status_code == 200
+        if not archived:
+            assert [client.get(link).status_code for link in closed] == [404, 404, 404]
+            ask = client.get(_url("volunteer_ask", tournament))
+            assert ask.status_code == 200
+            for html in (page.content.decode(), ask.content.decode()):
+                assert not any(f'href="{link}"' in html for link in closed)
+        _save(client, tournament)
+        person.refresh_from_db()
+        assert person.retain_data_at is None, archived
 
-    _save(client, tournament)
-    person.refresh_from_db()
-    assert person.retain_data_at is None
 
-
+@pytest.mark.sweep  # every line it runs is covered by the other tests of the file's area
 def test_the_staff_see_what_a_volunteer_answered(host_client, tournament):
     person = make_applicant(tournament=tournament)
     url = _url("person_edit", tournament, pk=person.pk)
@@ -212,6 +214,7 @@ def test_the_privacy_step_follows_the_confirmation(client, volunteer, public_tou
     assert _privacy_step(client, public_tournament)["state"] == "done"
 
 
+@pytest.mark.sweep
 def test_a_tournament_without_a_notice_has_no_privacy_step(client, volunteer, public_tournament):
     save_notice(None, "", by=None)  # the site's notice is blank: nothing is shown or confirmed
     make_applicant(tournament=public_tournament, user=volunteer)

@@ -14,6 +14,7 @@ from soccer.schedule.autoplace import autoplace_stage, predict_autoplace
 from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
 from soccer.schedule.occupancy import _build_preload
 from soccer.schedule.report import UnplacedReason
+from soccer.tests.calendar_moves_helpers import run_variants
 from soccer.tests.scheduling_helpers import (
     at,
     eligible_referee,
@@ -29,7 +30,7 @@ pytestmark = pytest.mark.django_db
 # --- auto-place ------------------------------------------------------------------------
 
 
-def test_auto_place_goes_around_a_teams_event(setup):
+def _auto_place_goes_around_a_teams_event(setup):
     tournament, _league, stage, _pitch, team = setup
     event(tournament, (9, 0), (9, 25), teams=[team])
     match = pending_match(stage, home_team=team, away_team=TeamFactory(league=team.league))
@@ -37,7 +38,7 @@ def test_auto_place_goes_around_a_teams_event(setup):
     assert start_of(match) == at(tournament, 9, 25)  # the 25-minute grid
 
 
-def test_a_draft_event_blocks_and_a_cancelled_one_does_not(setup):
+def _a_draft_event_blocks_and_a_cancelled_one_does_not(setup):
     tournament, _league, stage, _pitch, team = setup
     event(tournament, (9, 0), (9, 25), teams=[team])
     event(tournament, (9, 25), (9, 50), teams=[team], status="cancelled")
@@ -46,7 +47,7 @@ def test_a_draft_event_blocks_and_a_cancelled_one_does_not(setup):
     assert start_of(match) == at(tournament, 9, 25)
 
 
-def test_a_league_event_keeps_every_team_of_the_league_busy(setup):
+def _a_league_event_keeps_every_team_of_the_league_busy(setup):
     tournament, league, stage, _pitch, _team = setup
     event(tournament, (9, 0), (9, 50), leagues=[league], name="Ceremony")
     match = pending_match(stage)
@@ -54,7 +55,7 @@ def test_a_league_event_keeps_every_team_of_the_league_busy(setup):
     assert start_of(match) == at(tournament, 9, 50)
 
 
-def test_an_event_holding_a_table_blocks_it_for_every_team(setup):
+def _an_event_holding_a_table_blocks_it_for_every_team(setup):
     tournament, _league, stage, pitch, _team = setup
     event(tournament, (9, 0), (9, 50), field=pitch, name="Technical challenge")
     match = pending_match(stage)
@@ -62,7 +63,7 @@ def test_an_event_holding_a_table_blocks_it_for_every_team(setup):
     assert start_of(match) == at(tournament, 9, 50)
 
 
-def test_no_rest_gap_is_added_around_an_event(setup):
+def _no_rest_gap_is_added_around_an_event(setup):
     tournament, _league, stage, _pitch, team = setup
     template = tournament.schedule_template
     template.rest_free_slots = 2
@@ -73,7 +74,7 @@ def test_no_rest_gap_is_added_around_an_event(setup):
     assert start_of(match) == at(tournament, 9, 25)  # rest counts games only
 
 
-def test_a_match_placeable_only_through_an_event_becomes_team_event(setup):
+def _a_match_placeable_only_through_an_event_becomes_team_event(setup):
     tournament, league, stage, pitch, team = setup
     # The only table window is 09:00-09:25 and the team is in an interview then.
     from soccer.models import FieldAvailability
@@ -96,7 +97,7 @@ def test_a_match_placeable_only_through_an_event_becomes_team_event(setup):
     assert predict_autoplace(stage).unplaced[0].reason is UnplacedReason.TEAM_EVENT
 
 
-def test_preload_query_count_does_not_grow_with_events(setup, django_assert_max_num_queries):
+def _preload_query_count_does_not_grow_with_events(setup, django_assert_max_num_queries):
     tournament, league, stage, _pitch, team = setup
     for hour_offset in range(3):
         event(tournament, (9 + hour_offset, 0), (9 + hour_offset, 10), teams=[team])
@@ -120,7 +121,7 @@ def _move(match, pitch, hour, minute=0):
     )
 
 
-def test_a_hand_move_over_an_event_warns_then_confirms_and_logs(setup, host):
+def _a_hand_move_over_an_event_warns_then_confirms_and_logs(setup, host):
     tournament, league, stage, pitch, team = setup
     event(tournament, (10, 0), (10, 30), teams=[team], name="Jury talk")
     match = scheduled_match(
@@ -147,7 +148,7 @@ def test_a_hand_move_over_an_event_warns_then_confirms_and_logs(setup, host):
     assert "Jury talk" in entry.changes_dict["confirmed_team_event"][1]
 
 
-def test_a_hand_move_onto_a_table_an_event_holds_warns(setup):
+def _a_hand_move_onto_a_table_an_event_holds_warns(setup):
     tournament, _league, stage, pitch, _team = setup
     event(tournament, (10, 0), (10, 30), field=pitch, name="Challenge")
     match = scheduled_match(stage, field=pitch, start=at(tournament, 9))
@@ -156,7 +157,7 @@ def test_a_hand_move_onto_a_table_an_event_holds_warns(setup):
     assert error.value.needs_confirm and "held by Challenge" in error.value.errors[0]
 
 
-def test_a_hand_move_clear_of_events_needs_no_confirmation(setup):
+def _a_hand_move_clear_of_events_needs_no_confirmation(setup):
     tournament, league, stage, pitch, team = setup
     event(tournament, (10, 0), (10, 30), teams=[team])
     match = scheduled_match(
@@ -173,7 +174,7 @@ def test_a_hand_move_clear_of_events_needs_no_confirmation(setup):
 # --- the problems scan -----------------------------------------------------------------
 
 
-def test_the_problems_scan_lists_both_event_kinds(setup):
+def _the_problems_scan_lists_both_event_kinds(setup):
     tournament, league, stage, pitch, team = setup
     event(tournament, (9, 0), (9, 30), teams=[team], name="Jury talk")
     event(tournament, (9, 0), (9, 30), field=pitch, name="Challenge")
@@ -189,7 +190,7 @@ def test_the_problems_scan_lists_both_event_kinds(setup):
     assert (schedule_problems.FIELD_EVENT_OVERLAP, "Challenge") in kinds
 
 
-def test_the_problems_scan_ignores_cancelled_events(setup):
+def _the_problems_scan_ignores_cancelled_events(setup):
     tournament, _league, stage, pitch, team = setup
     event(tournament, (9, 0), (9, 30), teams=[team], status="cancelled")
     scheduled_match(stage, field=pitch, start=at(tournament, 9, 10), home_team=team)
@@ -199,7 +200,7 @@ def test_the_problems_scan_ignores_cancelled_events(setup):
 # --- lunch -----------------------------------------------------------------------------
 
 
-def test_an_event_counts_as_busy_when_looking_for_a_lunch_gap(setup):
+def _an_event_counts_as_busy_when_looking_for_a_lunch_gap(setup):
     tournament, league, stage, pitch, team = setup
     make_event_block(
         tournament=tournament,
@@ -229,7 +230,7 @@ def test_an_event_counts_as_busy_when_looking_for_a_lunch_gap(setup):
 # --- the people running an event are not sent to referee then (#435) -------------------
 
 
-def test_auto_place_does_not_assign_a_referee_during_an_event_they_run(setup):
+def _auto_place_does_not_assign_a_referee_during_an_event_they_run(setup):
     tournament, league, stage, _pitch, _team = setup
     busy = eligible_referee(league, person__first_name="Busy", person__last_name="Judge")
     free = eligible_referee(league, person__first_name="Free", person__last_name="Judge")
@@ -241,7 +242,7 @@ def test_auto_place_does_not_assign_a_referee_during_an_event_they_run(setup):
     assert list(match.match_referees.values_list("referee_id", flat=True)) == [free.pk]
 
 
-def test_an_account_running_an_event_counts_as_its_referee_for_auto_place(setup):
+def _an_account_running_an_event_counts_as_its_referee_for_auto_place(setup):
     from core.tests.factories import UserFactory
 
     tournament, league, stage, _pitch, _team = setup
@@ -256,7 +257,7 @@ def test_an_account_running_an_event_counts_as_its_referee_for_auto_place(setup)
     assert busy.pk != free.pk
 
 
-def test_a_referee_is_free_again_once_their_event_is_over_or_cancelled(setup):
+def _a_referee_is_free_again_once_their_event_is_over_or_cancelled(setup):
     tournament, league, stage, _pitch, _team = setup
     only = eligible_referee(league)
     over = event(tournament, (9, 0), (9, 25), teams=[TeamFactory(league=league)], name="Done")
@@ -273,7 +274,7 @@ def test_a_referee_is_free_again_once_their_event_is_over_or_cancelled(setup):
     assert list(match.match_referees.values_list("referee_id", flat=True)) == [only.pk]
 
 
-def test_a_hand_assignment_over_the_referees_own_event_warns_then_confirms(setup, host):
+def _a_hand_assignment_over_the_referees_own_event_warns_then_confirms(setup, host):
     tournament, league, stage, pitch, _team = setup
     ref = eligible_referee(league, person__first_name="Rita", person__last_name="Ref")
     row = event(tournament, (10, 0), (10, 30), teams=[TeamFactory(league=league)], name="Jury")
@@ -287,7 +288,7 @@ def test_a_hand_assignment_over_the_referees_own_event_warns_then_confirms(setup
     assert list(match.match_referees.values_list("referee_id", flat=True)) == [ref.pk]
 
 
-def test_a_hand_assignment_over_a_run_the_referee_judges_warns(setup):
+def _a_hand_assignment_over_a_run_the_referee_judges_warns(setup):
     """A referee who judges a Rescue run with the same account is busy then, as the run move
     check already says from the other side (rescue.calendar_moves)."""
     from core.tests.factories import UserFactory
@@ -306,3 +307,33 @@ def test_a_hand_assignment_over_a_run_the_referee_judges_warns(setup):
     with pytest.raises(ScheduleChangeError) as error:
         change_schedule([change], persist=False)
     assert error.value.needs_confirm and f"Rita runs run {run.reference}" in error.value.errors[0]
+
+
+def test_team_event_scheduling(setup, django_assert_max_num_queries, host):
+    """One world, each case a variant rolled back afterwards: building the world per test costs more than
+    most cases spend checking."""
+    run_variants(
+        [
+            _auto_place_goes_around_a_teams_event,
+            _a_draft_event_blocks_and_a_cancelled_one_does_not,
+            _a_league_event_keeps_every_team_of_the_league_busy,
+            _an_event_holding_a_table_blocks_it_for_every_team,
+            _no_rest_gap_is_added_around_an_event,
+            _a_match_placeable_only_through_an_event_becomes_team_event,
+            _preload_query_count_does_not_grow_with_events,
+            _a_hand_move_over_an_event_warns_then_confirms_and_logs,
+            _a_hand_move_onto_a_table_an_event_holds_warns,
+            _a_hand_move_clear_of_events_needs_no_confirmation,
+            _the_problems_scan_lists_both_event_kinds,
+            _the_problems_scan_ignores_cancelled_events,
+            _an_event_counts_as_busy_when_looking_for_a_lunch_gap,
+            _auto_place_does_not_assign_a_referee_during_an_event_they_run,
+            _an_account_running_an_event_counts_as_its_referee_for_auto_place,
+            _a_referee_is_free_again_once_their_event_is_over_or_cancelled,
+            _a_hand_assignment_over_the_referees_own_event_warns_then_confirms,
+            _a_hand_assignment_over_a_run_the_referee_judges_warns,
+        ],
+        setup=setup,
+        django_assert_max_num_queries=django_assert_max_num_queries,
+        host=host,
+    )

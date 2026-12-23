@@ -15,6 +15,7 @@ def _time_inputs(html, attr):
     return re.findall(rf"<input[^>]*{attr}[^>]*>", html)
 
 
+@pytest.mark.sweep
 def test_calendar_item_times_take_any_minute(host_client, tournament):
     page = host_client.get(
         reverse("tournament:team_event_create", kwargs={"slug": tournament.slug})

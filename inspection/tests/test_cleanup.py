@@ -42,6 +42,7 @@ def test_deleting_tournament_removes_photo_files(media_root, django_capture_on_c
     assert os.path.exists(other.image.path)
 
 
+@pytest.mark.sweep
 def test_team_photo_upload_and_delete_are_in_the_activity_log():
     team = TeamFactory()
     photo = PhotoFactory(robot=None, team=team)

@@ -96,18 +96,41 @@ def _own_sources(user: User) -> list[tuple[QuerySet, str | None]]:
     return sources
 
 
-def _own_q(user: User) -> Q:
+_READ_ONLY_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
+def _own_q(user: User, request=None) -> Q:
+    """``Q`` matching the tournaments the caller is linked to.
+
+    Seven subqueries OR-ed; building and compiling them costs more than running them, and a page
+    asks for the Q four times (visibility check, account menu, running banner...). Given the
+    ``request`` of a read-only method, the ids are read once by one query, kept on the request
+    (which ends with the response) and matched by value. A write may change the links before it
+    renders, so it, and a call without a request, builds the subqueries as before."""
+    if request is not None and request.method in _READ_ONLY_METHODS:
+        memo = request.__dict__.setdefault("_own_tournament_ids", {})
+        if user.pk not in memo:
+            first, *rest = (rows.order_by().values("tid") for rows, _label in _own_sources(user))
+            memo[user.pk] = [row["tid"] for row in first.union(*rest, all=True)]
+        return Q(pk__in=memo[user.pk])
+    # The Q only describes subqueries (nothing runs until a query uses it), and it takes seven
+    # querysets to build. Kept on the user object, keyed by what it is built from.
+    key = (user.pk, user.email)
+    memo = user.__dict__.get("_own_q_memo")
+    if memo is not None and memo[0] == key:
+        return memo[1]
     own = Q()
     for rows, _label in _own_sources(user):
         own |= Q(pk__in=rows.values("tid"))
+    user.__dict__["_own_q_memo"] = (key, own)
     return own
 
 
-def linked_tournaments(user_or_token) -> QuerySet[Tournament]:
+def linked_tournaments(user_or_token, request=None) -> QuerySet[Tournament]:
     """The tournaments the caller is linked to (the links of :func:`is_linked_to`; admin
-    rights alone are no link), in one query."""
+    rights alone are no link), in one query. ``request``: see :func:`_own_q`."""
     user = _resolve_principal(user_or_token)
-    return Tournament.objects.filter(_own_q(user)) if user else Tournament.objects.none()
+    return Tournament.objects.filter(_own_q(user, request)) if user else Tournament.objects.none()
 
 
 def is_linked_to(user_or_token, slug: str) -> bool:
@@ -167,12 +190,12 @@ def own_tournament_roles(user_or_token) -> dict[int, list[str]]:
     return roles
 
 
-def tournaments_visible_to(user_or_token) -> QuerySet[Tournament]:
+def tournaments_visible_to(user_or_token, request=None) -> QuerySet[Tournament]:
     """Public tournaments, plus the caller's own (linked, :func:`is_linked_to`), their
     regions' (region admins) or every one (site admins).
 
     A private tournament the caller has no link to answers 404 (signed out: the sign-in page).
-    Internal pages stay behind capabilities (``staff_snapshot``).
+    Internal pages stay behind capabilities (``staff_snapshot``). ``request``: see :func:`_own_q`.
     """
     user = _resolve_principal(user_or_token)
     if user is None:
@@ -180,7 +203,7 @@ def tournaments_visible_to(user_or_token) -> QuerySet[Tournament]:
     if user.is_superuser:
         return Tournament.objects.all()
     return Tournament.objects.filter(
-        Q(is_public=True) | Q(region__in=_admin_regions(user)) | _own_q(user)
+        Q(is_public=True) | Q(region__in=_admin_regions(user)) | _own_q(user, request)
     )
 
 

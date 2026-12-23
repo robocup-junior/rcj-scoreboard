@@ -517,6 +517,8 @@ ROOT = {
     "healthz": R_NONE,
     "favicon": R_NONE,  # the static icon redirect
     "metrics": R_NONE,
+    "core:backup_status": R_NONE,  # site-wide database backups, not tournament rows
+    "core:backup_start": R_NONE,
     "core:home": R_NONE,
     "core:whats_new": R_NONE,
     "accounts:login": R_NONE,

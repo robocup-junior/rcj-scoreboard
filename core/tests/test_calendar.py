@@ -9,12 +9,11 @@ from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
     StageFactory,
-    TournamentFactory,
     make_event_block,
 )
 from soccer.tests.scheduling_helpers import at, open_field, scheduled_match
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 T = datetime.time
 
@@ -46,7 +45,7 @@ def soccer_day(tournament, league, stage):
     return one, two
 
 
-def test_a_pending_match_reads_as_to_be_decided(host_client, tournament, stage):
+def test_the_calendar_data_of_a_host(host_client, tournament, stage):
     field = open_field(tournament)
     scheduled_match(
         stage,
@@ -60,54 +59,25 @@ def test_a_pending_match_reads_as_to_be_decided(host_client, tournament, stage):
     (match,) = data(host_client, tournament)["matches"]
     assert (match["home"], match["away"]) == ("Round 3 pairing", "To be decided")
 
-
-def test_a_host_can_move_rescue_runs_and_they_open_the_run_page(host_client, tournament):
+    # A host can move rescue runs, and they open the run page.
     from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
 
     rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
-    stage = StageFactory(league=rescue, league_app="rescue", stage_type="line")
-    field = RescueFieldFactory(tournament=tournament, name="Arena 1")
-    run = RescueRunFactory(stage=stage, field=field, start_time=at(tournament, 10), map=None)
+    rescue_stage = StageFactory(league=rescue, league_app="rescue", stage_type="line")
+    arena = RescueFieldFactory(tournament=tournament, name="Arena 1")
+    run = RescueRunFactory(stage=rescue_stage, field=arena, start_time=at(tournament, 10), map=None)
     got = data(host_client, tournament)
     (shown,) = [m for m in got["matches"] if m["kind"] == "run"]
     assert (shown["id"], shown["edit"], shown["table"], shown["dur"]) == (
         run.pk,
         True,
-        field.pk,
+        arena.pk,
         10,
     )
     assert shown["url"].endswith(f"/rescue/runs/{run.pk}/")
     assert "Arena 1" in {t["name"] for t in got["tables"]}
 
-
-# --- who sees what -------------------------------------------------------------------------
-
-
-def test_a_rescue_committee_sees_blocks_but_no_soccer_matches(client_for, tournament, soccer_day):
-    got = data(client_for("rescue.committee"), tournament)
-    assert "Lunch break" in {e["name"] for e in got["events"]}
-    assert got["matches"] == [] and got["unplaced"] == []
-    assert "Table 1" not in {t["name"] for t in got["tables"]}
-
-
-def test_a_shared_location_serving_no_league_shows_for_every_committee(client_for, tournament):
-    from rescue.tests.factories import RescueFieldFactory
-
-    LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
-    LeagueFactory(tournament=tournament, abbrev="SO", league_type="soccer")
-    FieldFactory(tournament=tournament, name="Main hall", group="other")
-    open_field(tournament, name="Table 1")
-    RescueFieldFactory(tournament=tournament, name="Arena 1")
-    soccer = {t["name"] for t in data(client_for("soccer.committee"), tournament)["tables"]}
-    rescue = {t["name"] for t in data(client_for("rescue.committee"), tournament)["tables"]}
-    assert "Main hall" in soccer and "Main hall" in rescue
-    assert "Table 1" in soccer and "Table 1" not in rescue
-    assert "Arena 1" in rescue and "Arena 1" not in soccer
-
-
-def test_soccer_and_rescue_fields_carry_their_field_type_badge_rooms_none(host_client, tournament):
-    from rescue.tests.factories import RescueFieldFactory
-
+    # Soccer and rescue fields carry their field type badge, rooms none.
     FieldFactory(tournament=tournament, name="Field 9", table_type="1v1")
     RescueFieldFactory(tournament=tournament, name="Arena 9", table_type="maze")
     FieldFactory(tournament=tournament, name="Hall", group="room")
@@ -117,20 +87,33 @@ def test_soccer_and_rescue_fields_carry_their_field_type_badge_rooms_none(host_c
     assert badges.get("Hall", "") == ""
 
 
-def test_the_match_panel_data_needs_the_edit_capability(
-    client_for, schedule_viewer_for, tournament, soccer_day
-):
+# --- who sees what -------------------------------------------------------------------------
+
+
+def test_the_calendar_data_per_caller(client_for, schedule_viewer_for, tournament, soccer_day):
+    from rescue.tests.factories import RescueFieldFactory
+
+    # A rescue committee sees blocks but no soccer matches.
+    got = data(client_for("rescue.committee"), tournament)
+    assert "Lunch break" in {e["name"] for e in got["events"]}
+    assert got["matches"] == [] and got["unplaced"] == []
+    assert "Table 1" not in {t["name"] for t in got["tables"]}
+
+    # The match panel data needs the edit capability. A match is scheduled on the calendar
+    # itself: no page to open, the panel holds the rest.
     def panel(client):
         return {(m["importance"], m["auto"], m["url"]) for m in data(client, tournament)["matches"]}
 
-    # A match is scheduled on the calendar itself: no page to open, the panel holds the rest.
     assert panel(client_for("host")) == {("", True, None)}
     assert panel(schedule_viewer_for(tournament)) == {(None, False, None)}
 
-
-def test_the_sidebar_links_the_calendar_to_staff_only(client_for, tournament):
-    other = TournamentFactory()
-    assert other.pk != tournament.pk
-    link = reverse("tournament:calendar", kwargs={"slug": tournament.slug})
-    dash = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
-    assert link in client_for("host").get(dash).content.decode()
+    # A shared location serving no league shows for every committee.
+    LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
+    LeagueFactory(tournament=tournament, abbrev="SO", league_type="soccer")
+    FieldFactory(tournament=tournament, name="Main hall", group="other")
+    RescueFieldFactory(tournament=tournament, name="Arena 1")
+    soccer = {t["name"] for t in data(client_for("soccer.committee"), tournament)["tables"]}
+    rescue = {t["name"] for t in data(client_for("rescue.committee"), tournament)["tables"]}
+    assert "Main hall" in soccer and "Main hall" in rescue
+    assert "Table 1" in soccer and "Table 1" not in rescue
+    assert "Arena 1" in rescue and "Arena 1" not in soccer

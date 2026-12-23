@@ -4,7 +4,7 @@ import pytest
 from django.urls import reverse
 
 from core.models import TeamEvent
-from core.tests import test_team_events_notify as base
+from core.tests import team_events_notify_helpers as base
 from tests.helpers import make_caller, publish_items
 
 pytestmark = pytest.mark.django_db
@@ -30,16 +30,10 @@ def item(world, name, *, kind="interview", placed=False):
     return row
 
 
-def test_the_popup_publishes_an_item_without_a_location(host_client, world):
-    row = item(world, "Opening")
-    done = publish_items(host_client, world.tournament, [("event", row.pk)])
-    assert done.status_code == 200 and "1 calendar item(s)" in done.json()["message"]
-    assert TeamEvent.objects.get(pk=row.pk).publish_state == "published"
-
-
-def test_the_preview_names_the_item_without_a_location(host_client, world):
+def test_an_item_without_a_location_is_named_and_published_after_a_warning(host_client, world):
+    # The preview names the item without a location (a venue-wide lunch expects none).
     opening = item(world, "Opening")
-    lunch = item(world, "Lunch", kind="lunch")  # venue-wide: no location expected
+    lunch = item(world, "Lunch", kind="lunch")
     placed = item(world, "Briefing", placed=True)
     keys = ",".join(f"event:{e.pk}" for e in (opening, lunch, placed))
     items = host_client.get(url(world.tournament, "calendar_publish_preview"), {"items": keys})
@@ -49,9 +43,12 @@ def test_the_preview_names_the_item_without_a_location(host_client, world):
         "Lunch": "",
         "Briefing": "",
     }
+    # The popup publishes it.
+    done = publish_items(host_client, world.tournament, [("event", opening.pk)])
+    assert done.status_code == 200 and "1 calendar item(s)" in done.json()["message"]
+    assert TeamEvent.objects.get(pk=opening.pk).publish_state == "published"
 
-
-def test_the_no_javascript_page_warns_and_publishes_without_location(host_client, world):
+    # The no-JavaScript page warns and publishes without location.
     row = item(world, "Award Ceremony")
     target = url(world.tournament, "team_event_publish") + f"?plain=1&items=event:{row.pk}"
     html = host_client.get(target).content.decode()

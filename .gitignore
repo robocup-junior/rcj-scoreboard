@@ -31,7 +31,6 @@ local_settings.py
 .coverage
 htmlcov/
 .testmondata
-.impact/
 .tox/
 coverage.xml
 *.cover

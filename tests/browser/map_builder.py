@@ -34,7 +34,7 @@ def click(page, x, y, *, shift=False):
         page.keyboard.up("Shift")
 
 
-def drag(page, start, end, *, shift=False, steps=14):
+def drag(page, start, end, *, shift=False, steps=6):
     """Press at ``start``, move along to ``end`` and let go, like a hand does."""
     if shift:
         page.keyboard.down("Shift")

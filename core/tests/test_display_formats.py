@@ -4,8 +4,11 @@ and the zone after the time (#369)."""
 import datetime
 from zoneinfo import ZoneInfo
 
+import pytest
 from django.template import Context, Template
 from django.utils import timezone
+
+pytestmark = pytest.mark.sweep
 
 
 def _render(source, **context):

@@ -17,23 +17,8 @@ def _historical_apps():
     return MigrationExecutor(connection).loader.project_state().apps
 
 
-def test_the_entry_is_found_by_activitys_tournament_filter():
+def test_a_data_migration_writes_one_uniform_entry_per_tournament():
     tournament, other = TournamentFactory(), TournamentFactory()
-    entry = summary(
-        _historical_apps(),
-        tournament_id=tournament.pk,
-        changes={"things": ["3 old", "3 new"]},
-        note="Things were redone.",
-        migration="soccer.0000_example",
-    )
-    assert entry is not None
-    assert entry.object_repr == tournament.name  # Activity names the tournament
-    assert [e.pk for e in tournament_entries(tournament).filter(pk=entry.pk)] == [entry.pk]
-    assert not tournament_entries(other).filter(pk=entry.pk).exists()
-
-
-def test_the_markers_are_uniform_and_valid():
-    tournament = TournamentFactory()
     entry = summary(
         _historical_apps(),
         tournament_id=tournament.pk,
@@ -41,6 +26,11 @@ def test_the_markers_are_uniform_and_valid():
         note="n",
         migration="core.0000_example",
     )
+    assert entry is not None
+    # Found by Activity's tournament filter, which names the tournament.
+    assert entry.object_repr == tournament.name
+    assert [e.pk for e in tournament_entries(tournament).filter(pk=entry.pk)] == [entry.pk]
+    assert not tournament_entries(other).filter(pk=entry.pk).exists()
     data = LogEntry.objects.get(pk=entry.pk).additional_data
     check_markers(data)
     assert data["source"] == "system" and "system" in SOURCES
@@ -50,8 +40,7 @@ def test_the_markers_are_uniform_and_valid():
     assert entry.action == LogEntry.Action.UPDATE
     assert entry.changes == {"x": ["a", "b"]}
 
-
-def test_a_missing_content_type_writes_nothing():
+    # A missing content type writes nothing.
     from django.contrib.contenttypes.models import ContentType
 
     ContentType.objects.filter(app_label="core", model="tournament").delete()

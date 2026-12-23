@@ -48,6 +48,7 @@ def test_rollback_removes_travel_evidence_but_keeps_the_booking(tournament, sett
     assert booking.confirmed_nights == ["2027-04-08"]
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 @pytest.mark.skipif(connection.vendor != "postgresql", reason="Production PostgreSQL constraints")
 def test_previous_app_can_delete_a_confirmer_volunteer_and_tournament(tournament):

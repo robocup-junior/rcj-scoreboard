@@ -24,7 +24,6 @@ def test_a_dragged_run_moves_in_steps_from_its_own_start(host_page, smoke):
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.set_viewport_size({"width": 1600, "height": 1000})
     page.goto(f"/t/{t.slug}/calendar/?view=calendar&day={t.start_date.isoformat()}")
-    page.wait_for_load_state("networkidle")
     card = page.locator(".k-run", has_text="09:12")
     expect(card).to_be_visible()
     card.scroll_into_view_if_needed()

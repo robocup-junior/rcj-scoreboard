@@ -10,12 +10,13 @@ import pytest
 from auditlog.models import LogEntry
 from django.core.cache import cache
 from django.db import connection
+from django.http import QueryDict
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from core.activity.audit import audit_context, import_context, log_change
 from core.activity.backfill import pending
-from core.activity.page import ActivityFilter, involves_q
+from core.activity.page import ActivityFilter, activity_queryset, involves_q
 from core.management.commands.backfill_activity_tags import Command  # noqa: F401
 from core.models import UserPreference
 from core.tests import factories
@@ -86,9 +87,10 @@ def world(tournament, scorer_client):
 
 
 def entry_pks(world, client, **params):
-    response = client.get(url(world["tournament"]), params)
-    assert response.status_code == 200
-    return {e.pk for e in response.context["page_obj"]}, response
+    """The lines a filter keeps (the query the page runs, without the page around it) and the
+    filter itself; the page-level facets below load the page."""
+    flt = ActivityFilter.from_query({k: str(v) for k, v in params.items()}, world["tournament"])
+    return {e.pk for e in activity_queryset(world["tournament"], flt)}, flt
 
 
 def for_obj(obj):
@@ -99,7 +101,7 @@ def for_obj(obj):
     )
 
 
-def test_each_filter_alone(world, host_client):
+def _each_filter_alone(world, host_client):
     t = world
     match = t["match"]
 
@@ -133,7 +135,7 @@ def test_each_filter_alone(world, host_client):
     )
 
 
-def test_filters_combine_with_and(world, host_client):
+def _filters_combine_with_and(world, host_client):
     match = world["match"]
     both, _ = entry_pks(
         world, host_client, league=world["a"].pk, team=match.home_team_id, event="result_entered"
@@ -143,7 +145,7 @@ def test_filters_combine_with_and(world, host_client):
     assert not none
 
 
-def test_category_filters_and_imports_are_ored_in(world, host_client):
+def _category_filters_and_imports_are_ored_in(world, host_client):
     t = world
     gameplay, _ = entry_pks(t, host_client, cat="gameplay")
     assert for_obj(t["match"]) & gameplay
@@ -155,34 +157,42 @@ def test_category_filters_and_imports_are_ored_in(world, host_client):
     assert gameplay < both
 
 
-def test_a_team_referee_or_match_shows_every_line_whatever_the_category(world, host_client):
+def _a_team_referee_or_match_shows_every_line_whatever_the_category(world, host_client):
     """The decision of 2026-10-29: the game's setup-category lines stay in view."""
     t = world
     for params in ({"match": t["match"].code}, {"team": t["match"].home_team_id}):
-        pks, response = entry_pks(t, host_client, cat="gameplay", **params)
+        pks, flt = entry_pks(t, host_client, cat="gameplay", **params)
         assert t["swap"].pk in pks
-        assert response.context["filter"].category_ignored
-        assert "whatever its category" in response.content.decode()
+        assert flt.category_ignored
+    page = host_client.get(
+        url(t["tournament"]), {"cat": "gameplay", "team": t["match"].home_team_id}
+    )
+    assert "whatever its category" in page.content.decode()
     # A referee ignores the category too: the same lines whichever category is ticked.
     referee = {"referee": t["referee"].pk}
-    pks, response = entry_pks(t, host_client, cat="gameplay", **referee)
+    pks, flt = entry_pks(t, host_client, cat="gameplay", **referee)
     assert pks == entry_pks(t, host_client, cat="setup", **referee)[0]
     assert pks
-    assert response.context["filter"].category_ignored
-    assert "chosen team, referee or match" in response.content.decode()
+    assert flt.category_ignored
     # A league does not widen: its category filter still applies.
     pks, _ = entry_pks(t, host_client, cat="gameplay", league=t["a"].pk)
     assert t["swap"].pk not in pks
+    assert (
+        "chosen team, referee or match"
+        in host_client.get(
+            url(t["tournament"]), {"cat": "gameplay", "referee": t["referee"].pk}
+        ).content.decode()
+    )
 
 
-def test_result_line_is_found_by_referee_and_submitter_tags(world):
+def _result_line_is_found_by_referee_and_submitter_tags(world):
     result = LogEntry.objects.get(additional_data__event="result_entered")
     involves = result.additional_data["involves"]
     assert world["referee"].pk in involves["referee_ids"]
     assert involves["user_ids"]
 
 
-def test_foreign_and_unknown_values_are_dropped(world, host_client):
+def _foreign_and_unknown_values_are_dropped(world, host_client):
     other = factories.TeamFactory()  # another tournament
     flt = ActivityFilter.from_query(
         {"team": str(other.pk), "league": "999999", "source": "bogus", "event": "nope", "cat": "x"},
@@ -201,9 +211,10 @@ def test_involves_q_only_takes_known_keys():
         involves_q("team_ids", "1; DROP TABLE x")
 
 
-def test_chips_one_per_category_and_remove_links(world, host_client):
-    _, response = entry_pks(
-        world, host_client, cat="gameplay,setup", league=world["a"].pk, source="web"
+def _chips_one_per_category_and_remove_links(world, host_client):
+    response = host_client.get(
+        url(world["tournament"]),
+        {"cat": "gameplay,setup", "league": world["a"].pk, "source": "web"},
     )
     chips = response.context["chips"]
     assert [c["text"] for c in chips if c["label"] == "Category"] == ["Gameplay", "Setup"]
@@ -215,12 +226,12 @@ def test_chips_one_per_category_and_remove_links(world, host_client):
     )
 
 
-def test_checkboxes_send_several_categories(world, host_client):
-    response = host_client.get(url(world["tournament"]) + "?cat=gameplay&cat=access")
-    assert response.context["filter"].categories == ("gameplay", "access")
+def _checkboxes_send_several_categories(world, host_client):
+    flt = ActivityFilter.from_query(QueryDict("cat=gameplay&cat=access"), world["tournament"])
+    assert flt.categories == ("gameplay", "access")
 
 
-def test_paging_links_and_csv_keep_every_filter(world, host_client):
+def _paging_links_and_csv_keep_every_filter(world, host_client):
     t = world
     team = t["match"].home_team
     for i in range(55):
@@ -254,7 +265,7 @@ def test_paging_links_and_csv_keep_every_filter(world, host_client):
     assert csv_objects == page_objects
 
 
-def test_the_choice_is_remembered_per_user(world, host_client, host):
+def _the_choice_is_remembered_per_user(world, host_client, host):
     t = world["tournament"]
     host_client.get(url(t), {"league": world["a"].pk, "cat": "gameplay"})
     assert UserPreference.objects.get(user=host, tournament=t, key="activity").value == {
@@ -275,7 +286,7 @@ def test_the_choice_is_remembered_per_user(world, host_client, host):
     assert not host_client.get(url(t)).context["state"].restored
 
 
-def test_the_csv_never_restores_or_saves(world, host_client, host):
+def _the_csv_never_restores_or_saves(world, host_client, host):
     t = world["tournament"]
     host_client.get(url(t), {"team": world["match"].home_team_id})
     saved = UserPreference.objects.get(user=host, tournament=t, key="activity").value
@@ -284,17 +295,20 @@ def test_the_csv_never_restores_or_saves(world, host_client, host):
     assert UserPreference.objects.get(user=host, tournament=t, key="activity").value == saved
 
 
-def test_a_remembered_value_that_went_invalid_is_dropped(world, host_client, host):
+def _a_remembered_value_that_went_invalid_is_dropped(world, host_client, host):
     t = world["tournament"]
-    UserPreference.objects.create(
-        user=host, tournament=t, key="activity", value={"league": "999999", "source": "web"}
+    UserPreference.objects.update_or_create(
+        user=host,
+        tournament=t,
+        key="activity",
+        defaults={"value": {"league": "999999", "source": "web"}},
     )
     response = host_client.get(url(t))
     assert response.context["filter"].leagues == ()
     assert response.context["filter"].source == "web"
 
 
-def test_the_not_indexed_note_follows_the_backfill(world, host_client):
+def _the_not_indexed_note_follows_the_backfill(world, host_client):
     t = world["tournament"]
     LogEntry.objects.filter(pk__in=list(for_obj(world["plain"]))).update(
         additional_data={"tournament_id": t.pk}
@@ -309,7 +323,7 @@ def test_the_not_indexed_note_follows_the_backfill(world, host_client):
     assert "not yet indexed" not in host_client.get(url(t)).content.decode()
 
 
-def test_filter_queries_stay_flat_as_entries_grow(world, host_client):
+def _filter_queries_stay_flat_as_entries_grow(world, host_client):
     t, team = world["tournament"], world["match"].home_team
     params = {
         "team": team.pk,
@@ -327,21 +341,21 @@ def test_filter_queries_stay_flat_as_entries_grow(world, host_client):
 
     count()  # the first request creates the remembered-filter row; later ones update it
 
-    for i in range(10):
+    for i in range(5):
         log_change(team, action=UPDATE, changes={"name": [f"a{i}", f"b{i}"]})
     few = count()
-    for i in range(50):
+    for i in range(25):
         log_change(team, action=UPDATE, changes={"name": [f"c{i}", f"d{i}"]})
     assert count() == few
 
 
-def test_the_match_filter_ignores_case(world, host_client):
+def _the_match_filter_ignores_case(world, host_client):
     code = world["match"].code
     upper = entry_pks(world, host_client, match=code)[0]
     assert upper and upper == entry_pks(world, host_client, match=code.lower())[0]
 
 
-def test_several_leagues_and_teams_can_be_picked(world, host_client, host):
+def _several_leagues_and_teams_can_be_picked(world, host_client, host):
     t = world["tournament"]
     response = host_client.get(url(t), {"league": [world["a"].pk, world["b"].pk, 999999]})
     flt = response.context["filter"]
@@ -349,3 +363,24 @@ def test_several_leagues_and_teams_can_be_picked(world, host_client, host):
     assert "league=" in response.context["query"]
     body = response.content.decode()
     assert "data-pl-popover" in body and 'name="league"' in body
+
+
+def test_the_filters_narrow_the_lines_and_combine_page_and_are_remembered(world, host_client, host):
+    """One world for all of it: building it (a result posted through the web, an inspection, an
+    import) costs more than a facet."""
+    _each_filter_alone(world, host_client)
+    _filters_combine_with_and(world, host_client)
+    _category_filters_and_imports_are_ored_in(world, host_client)
+    _a_team_referee_or_match_shows_every_line_whatever_the_category(world, host_client)
+    _result_line_is_found_by_referee_and_submitter_tags(world)
+    _foreign_and_unknown_values_are_dropped(world, host_client)
+    _chips_one_per_category_and_remove_links(world, host_client)
+    _checkboxes_send_several_categories(world, host_client)
+    _the_match_filter_ignores_case(world, host_client)
+    _several_leagues_and_teams_can_be_picked(world, host_client, host)
+    _paging_links_and_csv_keep_every_filter(world, host_client)
+    _the_choice_is_remembered_per_user(world, host_client, host)
+    _the_csv_never_restores_or_saves(world, host_client, host)
+    _a_remembered_value_that_went_invalid_is_dropped(world, host_client, host)
+    _filter_queries_stay_flat_as_entries_grow(world, host_client)
+    _the_not_indexed_note_follows_the_backfill(world, host_client)

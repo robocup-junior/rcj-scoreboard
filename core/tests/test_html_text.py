@@ -1,5 +1,6 @@
 """Plain-text alternative derived from HTML mail bodies (core/mail/html_text.py)."""
 
+import pytest
 from django.core import mail
 
 from core.mail.html_text import html_to_text
@@ -17,6 +18,7 @@ def test_html_to_text_keeps_links_paragraphs_and_breaks():
     )
 
 
+@pytest.mark.sweep
 def test_html_to_text_numbers_links_and_reuses_the_number_of_a_repeated_address():
     html = (
         '<p><a href="https://a.test">Rules</a>, <a href="${portal_url}">your portal</a>'
@@ -37,6 +39,7 @@ def test_html_to_text_empty():
     assert html_to_text("") == ""
 
 
+@pytest.mark.sweep
 def test_send_outbound_email_derives_text_when_row_has_no_plain_body(tournament):
     from core.mail.views import send_outbound_email
 
@@ -57,6 +60,7 @@ def test_html_to_text_nested_links_keep_both_texts():
     assert html_to_text(html) == "x [1] y [2] z\n\n[1] https://a.test\n[2] https://b.test"
 
 
+@pytest.mark.sweep
 def test_html_to_text_li_and_br_inside_a_link_keep_text_and_url():
     html = '<a href="https://a.test"><li>one</li>t<br>u</a>'
     text = html_to_text(html)
@@ -64,10 +68,12 @@ def test_html_to_text_li_and_br_inside_a_link_keep_text_and_url():
     assert text.endswith("u [1]\n\n[1] https://a.test")
 
 
+@pytest.mark.sweep
 def test_html_to_text_fragment_links_show_only_the_text():
     assert html_to_text('<p><a href="#top">Back to top</a></p>') == "Back to top"
 
 
+@pytest.mark.sweep
 def test_html_to_text_mailto_links_show_the_address_once():
     assert html_to_text('<a href="mailto:a@b.test">a@b.test</a>') == "a@b.test"
     assert html_to_text('<a href="mailto:a@b.test">mail me</a>') == (

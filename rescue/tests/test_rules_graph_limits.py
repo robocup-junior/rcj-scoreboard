@@ -49,6 +49,7 @@ def test_three_chained_powers_are_refused_quickly_naming_a_node_everywhere():
     assert [p.nodes for p in dryrun.problems(graph)] == [["p0"]]
 
 
+@pytest.mark.sweep
 def test_a_product_that_outgrows_the_limit_is_refused_after_the_last_step_that_fits():
     b = GraphBuilder("line", "Products")
     big = "9" * (MAX_DIGITS - 1)
@@ -75,6 +76,7 @@ def _without(graph, node_id):
     return graph
 
 
+@pytest.mark.sweep
 def test_a_fraction_that_grows_is_refused_by_its_denominator_too():
     """1/10 to the 41st power has the numerator 1 and 42 digits in the denominator: only the check of
     the denominator (``check_size``) refuses it, the Power node's pre-check on the bits does not."""
@@ -139,6 +141,7 @@ def _overflowing_score():
     return b.graph
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("make", [_negative_time, _huge_score], ids=["negative-time", "huge-score"])
 def test_a_final_the_run_columns_cannot_hold_is_refused_naming_final(make):
     with pytest.raises(NodeError, match=r"“Final score” gives a (time|score) of") as caught:
@@ -157,6 +160,7 @@ def test_a_final_the_run_columns_cannot_hold_is_refused_naming_final(make):
         assert (result.score, result.raw_score) == (score, raw)
 
 
+@pytest.mark.sweep
 def test_a_judge_save_under_rules_the_run_breaks_says_so_and_stores_nothing(client):
     stage = _simulation_stage()
     tournament = stage.league.tournament

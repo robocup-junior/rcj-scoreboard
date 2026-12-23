@@ -16,25 +16,33 @@ from core.tests.factories import TeamFactory
 from core.tests.team_events_publish_helpers import make
 from soccer.tests.factories import RefereeFactory
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
-@pytest.mark.parametrize("initial", [False, True])
-def test_public_choice_changes_only_at_publish(tournament, league, initial):
+def test_public_choice_changes_only_at_publish(tournament, league):
+    """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
     team = TeamFactory(league=league)
-    event = make(tournament, team, kind="interview", public=initial)
+    event = make(tournament, team, kind="interview", public=False)
     publish_events(tournament, [event])
-    change(event, public=not initial)
 
-    assert bool(public_events(tournament)) is initial
-    assert bool(events_for_team(team, public=True)) is initial
+    def public():
+        return (
+            event.pk in [row.pk for row in public_events(tournament)],
+            event.pk in [row.pk for row in events_for_team(team, public=True)],
+        )
 
+    change(event, public=True)
+    assert public() == (False, False)
     publish_events(tournament, [event])
-    assert bool(public_events(tournament)) is not initial
-    assert bool(events_for_team(team, public=True)) is not initial
+    assert public() == (True, True)
+    change(event, public=False)
+    assert public() == (True, True)
+    publish_events(tournament, [event])
+    assert public() == (False, False)
 
 
 def test_team_retargeting_keeps_the_published_audience_and_displayed_scope(tournament, league):
+    """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
     old, new = TeamFactory(league=league), TeamFactory(league=league)
     event = make(tournament, old, kind="interview")
     change(event, audience=aud.from_values([f"t:{old.pk}"], tournament))
@@ -54,6 +62,7 @@ def test_team_retargeting_keeps_the_published_audience_and_displayed_scope(tourn
 
 
 def test_referee_retargeting_keeps_the_published_personal_feed(tournament, league):
+    """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
     team = TeamFactory(league=league)
     old, new = RefereeFactory(tournament=tournament), RefereeFactory(tournament=tournament)
     event = make(tournament, team, kind="briefing")
