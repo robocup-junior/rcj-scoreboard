@@ -271,7 +271,7 @@ MAP_DRAWN = """(root) => {
 }"""
 
 
-@pytest.mark.parametrize("to", [(960, 280), (336, 640)], ids=["wide", "tall"])
+@pytest.mark.parametrize("to", [(960, 280), (336, 640), (640, 96)], ids=["wide", "tall", "flat"])
 def test_the_map_tile_takes_any_shape_and_the_map_keeps_its_proportions_centred_in_it(designer, to):
     page = designer
     # no block tiles, and the other locked tiles in the corner neither shape reaches: room both ways

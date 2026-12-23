@@ -100,9 +100,9 @@
     w = Math.max(w || lim.def[0], least);
     var free = ref === "f:sc_map", low = function (at) { return free ? lim.min[1] : high(at); };
     return {
-      min: [least, low(w)], max: lim.max,
+      min: [least, low(w)], max: lim.max, // `least` places a tile that found no room: the map's proportions still
       def: [Math.max(lim.def[0], least), free ? high(lim.def[0]) : Math.max(lim.def[1], high(lim.def[0]))],
-      least: [least, low(least)],
+      least: [least, high(least)],
     };
   }
 
