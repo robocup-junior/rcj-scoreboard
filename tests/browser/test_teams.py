@@ -1,5 +1,5 @@
-"""Browser checks for W3-E2: the View as team action, the red person
-change confirmation, New team from an empty league, and the CSV import button."""
+"""Browser checks for W3-E2: the red person change confirmation, the new-team picker's placement,
+the View as team action and a stale team edit that stays in view."""
 
 import re
 

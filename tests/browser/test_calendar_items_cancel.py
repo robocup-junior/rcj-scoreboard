@@ -130,6 +130,9 @@ def test_ck_calitem_01_05_06_10_11_20_the_edit_page_cancels_reinstates_fades_and
     # Stage CK-CALITEM-06: Delete removes it and returns to the calendar.
     page.wait_for_function("window.rcj && rcj.dialog")
     page.get_by_role("link", name="Delete the calendar item").click()
-    page.locator('.rcj-dialog [data-rcj="action"]').click()
+    # A red dialog: Cancel has the focus, so Enter does not delete.
+    expect(dialog.locator('[data-rcj="action"]')).to_have_class("btn btn-danger")
+    expect(dialog.locator('[data-rcj="cancel"]')).to_be_focused()
+    dialog.locator('[data-rcj="action"]').click()
     page.wait_for_url("**/calendar/**")
     assert not TeamEvent.objects.filter(pk=item.pk).exists()

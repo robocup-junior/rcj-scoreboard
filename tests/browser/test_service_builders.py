@@ -141,6 +141,17 @@ def test_the_map_is_kept_in_the_browser_and_exported_imported_and_started_anew(p
         before["size"],
     )
     assert [t["id"] for t in after["types"]] == [t["id"] for t in before["types"]]
+    # stage: opening a file over changes that were not exported asks first
+    tool(page, "wall")
+    drag(page, (2, 2), (3, 2))
+    file = [{"name": "map.json", "mimeType": "application/json", "buffer": text.encode()}]
+    page.locator("[data-public-file]").set_input_files(files=file)
+    dialog_button(page, "cancel")
+    assert len(walls(page)) == 2
+    page.locator("[data-public-file]").set_input_files(files=file)
+    dialog_button(page, "action")
+    page.wait_for_function("rcjEditor.doc.walls.length === 1")
+    assert walls(page) == [(1, 1, 0, "north")]
 
 
 def test_the_line_builder_opens_for_anyone_and_offers_only_what_applies_to_a_new_type(

@@ -42,8 +42,8 @@ def test_the_import_dialog_counts_by_league_fills_the_list_and_remove_all_asks_f
     host_page, smoke
 ):
     """The filters' own rules (region, organization, name) and the hint are in
-    rescue/tests/test_team_import_js.py; this checks the dialog's counts, what it saves and
-    Remove all."""
+    rescue/tests/test_team_import_js.py; this checks that typing a filter
+    narrows the dialog, its counts, what it saves and Remove all."""
     page = host_page
     config = _world(smoke)
     page.goto(_settings(smoke, config))
@@ -52,6 +52,9 @@ def test_the_import_dialog_counts_by_league_fills_the_list_and_remove_all_asks_f
     dialog = page.locator("dialog[open]")
     expect(dialog.get_by_text("11 of 11 matching teams will be imported.")).to_be_visible()
     _shot(page, "award-import-dialog")
+    dialog.get_by_label("Organization contains").fill("aurora")
+    expect(dialog.get_by_text("2 of 2 matching teams will be imported.")).to_be_visible()
+    dialog.get_by_label("Organization contains").fill("")
     dialog.get_by_label("Team Kiel").uncheck()
     expect(dialog.get_by_text("10 of 11 matching teams will be imported.")).to_be_visible()
     dialog.get_by_role("button", name="RL", exact=True).click()

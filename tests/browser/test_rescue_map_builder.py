@@ -337,6 +337,12 @@ def test_info_cards_open_stack_drag_and_close(host_page, smoke):
     assert round(after["y"] - before["y"]) == 80
     assert page.evaluate("rcjEditor.selection.kind") == "element"
     page.locator(".med-card-close").click()
+    # stage: a press outside the map closes every open card
+    open_card(page, 1.5, 0.19)
+    click(page, 2.5, 2.19)
+    expect(page.locator(".med-card")).to_have_count(2)
+    page.locator("[data-tool-hint]").click()
+    expect(page.locator(".med-card")).to_have_count(0)
     # stage: the card of a deleted element closes
     open_card(page, 1.5, 0.19)
     click(page, 2.5, 2.19)
@@ -389,6 +395,17 @@ def test_floors_are_added_and_removed_and_a_floor_change_has_a_partner(host_page
     page.locator('[data-floor="1"]').click()
     expect(page.locator(".med-partner")).to_have_count(1)
     assert len(elements(page, "floor_change")) == 1
+    # stage: removing a middle floor brings the floors above down one, with what stands on them
+    page.locator("[data-floors-add]").click()
+    page.locator('[data-floor="2"]').click()
+    tool(page, "wall")
+    drag(page, (1, 1), (2, 1))
+    page.locator('[data-floor="1"]').click()
+    page.locator("[data-floors-remove]").click()
+    page.locator("button[data-floors-confirm]").click()  # the floor change leads here
+    assert doc(page)["size"]["floors"] == 2
+    assert walls(page) == [(1, 1, 1, "north")]
+    assert elements(page, "floor_change") == []
 
 
 # --- the page -----------------------------------------------------------------------------------

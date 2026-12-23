@@ -143,6 +143,8 @@ def test_a_veto_leads_to_the_rejection_text_and_then_back_to_where_it_was_given(
 ):
     person = make_applicant(tournament=tournament)
     accepted = _url("applications_approved", tournament)
+    listed = host_client.get(_url("applications", tournament)).content.decode()
+    assert f'data-confirm="Veto the application from {person.full_name}?' in listed
     response = _decide(host_client, person, decision="decline", next=accepted)
     editor = _url("application_rejection", tournament, pk=person.pk)
     assert response["Location"].startswith(editor)

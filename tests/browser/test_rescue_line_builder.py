@@ -5,11 +5,12 @@ close the evacuation zone (tinted) an entrance opens. The rules are ``rescue/tes
 
 from playwright.sync_api import expect
 
-from rescue.maps.tile_library import palette
+from rescue.maps.tile_library import palette, stage_tiles
 from rescue.models import RescueTileDesign
 from rescue.tests.factories import RescueMapFactory
 from rescue.tests.line_map_helpers import drawn, library_designs, line_doc
 from rescue.tests.views_helpers import _run_stage
+from tests.browser.conftest import open_picklist
 from tests.browser.map_builder import click, doc, drag, open_editor, tool, walls
 
 
@@ -45,7 +46,7 @@ def start_at(page, x, y):
 def test_the_line_page_places_tiles_numbers_the_route_checks_neighbours_and_closes_the_zone(
     host_page, smoke
 ):
-    page, ids, _ = line(host_page, smoke)
+    page, ids, stage = line(host_page, smoke)
     # stage: walls go on any edge and close the zone the entrance opens
     expect(page.locator(".med-zone")).to_have_count(12)
     tool(page, "wall")
@@ -82,3 +83,29 @@ def test_the_line_page_places_tiles_numbers_the_route_checks_neighbours_and_clos
     page.keyboard.press("m")
     tile = next(t for t in doc(page)["tiles"] if (t["x"], t["y"]) == (2, 1))
     assert (tile["rotation"], tile["mirror"]) == (90, True)
+    # stage: removing a floor moves the tiles above it down, and placed tiles are named and go with it
+    ground = [t for t in doc(page)["tiles"] if t["z"] == 0]
+    page.locator("[data-floors-add]").click()
+    page.locator("[data-floors-add]").click()
+    page.locator('[data-floor="2"]').click()
+    pick(page, ids["straight"])
+    click(page, 0.5, 0.5)
+    page.locator('[data-floor="1"]').click()
+    page.locator("[data-floors-remove]").click()  # empty: no question
+    assert [t["z"] for t in doc(page)["tiles"] if t["z"]] == [1]
+    page.locator('[data-floor="1"]').click()
+    page.locator("[data-floors-remove]").click()
+    expect(page.locator("[data-floors-ask]")).to_contain_text("1 placed tile")
+    page.locator("button[data-floors-confirm]").click()
+    assert doc(page)["size"]["floors"] == 1
+    assert doc(page)["tiles"] == ground
+    # stage: the label filter starts on the stage's label and the ticked labels pick the tiles
+    tool(page, "tile")
+    chips = page.locator("[data-palette-designs] button[data-design]")
+    expect(chips).to_have_count(len(ids))  # the stage's loaded tiles, not Seesaw
+    pop = open_picklist(page, 'input[name="tile_labels"]')
+    pop.get_by_label("Extras", exact=True).check()
+    expect(chips).to_have_count(len(ids) + 1)
+    pop.get_by_label(stage_tiles.stage_label(stage), exact=True).uncheck()
+    expect(chips).to_have_count(1)
+    assert doc(page)["tile_set"]["id"] == ""  # the filter is not part of the map

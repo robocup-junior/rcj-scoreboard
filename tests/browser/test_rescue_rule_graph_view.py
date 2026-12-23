@@ -139,6 +139,14 @@ def test_zoom_with_wheel_keys_buttons_fit_and_touch_and_the_view_is_kept(host_pa
     page.locator("#rg-node-a").focus()
     page.keyboard.press("+")
     rg.near(rg.zoom(page), 1.25, 0.001)
+    # The arrows pan the focused canvas: the view moves, so the graph goes the other way.
+    page.locator("#rg-canvas").focus()
+    before = rg.view(page)
+    page.keyboard.press("ArrowRight")
+    page.keyboard.press("ArrowDown")
+    after = rg.view(page)
+    rg.near(after["x"], before["x"] - 60, 0.5)
+    rg.near(after["y"], before["y"] - 60, 0.5)
 
     # Stage buttons: zoom in / out / reset and Fit with a far node: every node ends up inside.
     rg.far_canvas(page)

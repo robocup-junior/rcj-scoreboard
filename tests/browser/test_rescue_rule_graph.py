@@ -135,8 +135,7 @@ def test_selecting_deleting_undoing_and_opening_nodes_and_links(host_page, smoke
     expect(node).not_to_have_attribute("aria-current", "true")
     expect(page.locator("#rg-hint")).to_have_text("Nothing selected.")
 
-    # Stage click link: selects it, a drag of a node leaves the selection, the cross removes the link at once,
-    # a focused link shows its cross.
+    # Stage click link: selects it, a drag of a node leaves the selection, the cross removes the link at once.
     head_a, _ = rg.two_nodes(page)
     rg.drag(page, rg.port(page, "a", "value"), rg.port(page, "b", "in"))
     rg.link_to_count(page, 1)
@@ -175,6 +174,13 @@ def test_selecting_deleting_undoing_and_opening_nodes_and_links(host_page, smoke
     expect(dialog.locator("form[data-kind=link]")).to_be_visible()
     page.keyboard.press("Escape")
     expect(dialog).to_be_hidden()
+    # The middle of a selected link is never under its cross: a double click there opens, not removes.
+    rg.on_link(page, "click")
+    rg.on_link(page, "dblclick")
+    expect(dialog.locator("form[data-kind=link]")).to_be_visible()
+    assert len(rg.graph(page)["links"]) == 1
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
 
     # Stage delete: Delete removes a focused link and the nodes stay.
     rg.two_nodes(page)
@@ -193,6 +199,8 @@ def test_selecting_deleting_undoing_and_opening_nodes_and_links(host_page, smoke
     head_a.click()
     page.keyboard.press("Delete")
     page.wait_for_function("RuleGraph.state.graph.nodes.length === 2")
+    assert rg.graph(page)["links"] == []
+    expect(page.locator(".rg-link")).to_have_count(0)
     page.evaluate(
         "RuleGraph.update((g) => { g.nodes.find((n) => n.id === 'b').label = 'Renamed after'; })"
     )

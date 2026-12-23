@@ -1,7 +1,6 @@
-"""Browser flow of the review UI: a reviewer-only user lands on My reviews, scores in the two-pane
-page (autosave, offline retry, comment, number keys, Submit pop-up), phones get tabs, a team's
-resubmission marks the review Changed, a conflict leaves the list; a host opens a team from Status,
-sees every reviewer's scores and comments, reopens a review and clears a conflict."""
+"""Browser flow of the review UI: a reviewer-only user lands on My reviews and scores in the two-pane
+page (autosave, offline retry, comment, number keys, Submit pop-up, a refused score), phones get
+tabs, and a host opens a team from Status and sees the reviewer's comment, read only."""
 
 import re
 
@@ -283,8 +282,10 @@ def test_reviewer_scores_on_desktop_a_refused_score_turns_red_and_phones_get_tab
     assert page.evaluate("window.scrollY") > 300
     # The page is never wider than the screen, with the test-mode strip in the top bar too.
     assert page.evaluate("document.documentElement.scrollWidth") <= 600
-    # My reviews fits a small phone.
+    # The review page (score bar showing) and My reviews fit a small phone.
     page.set_viewport_size({"width": 390, "height": 800})
+    tabs.get_by_role("tab", name="Scores").click()
+    assert page.evaluate("document.documentElement.scrollWidth") <= 390
     page.goto("/t/" + world["tournament"].slug + "/documents/my-reviews/")
     assert page.evaluate("document.documentElement.scrollWidth") <= 390
     assert errors == []

@@ -67,6 +67,8 @@ def test_a_room_set_up_in_another_tab_is_ticked_kept_and_slots_are_planned_again
     assert room_b.group == Field.Group.ROOM
     expect(page.locator(f'[data-loc-pick] input[value="{room_b.pk}"]')).to_be_checked()
     expect(page.locator("[data-loc-added]")).to_have_text("Room B added and ticked.")
+    # The small calendar gets a column for the new room.
+    expect(page.locator(".cal2-mini .cal2-lh").filter(has_text="Room B")).to_be_visible()
     page.get_by_role("button", name="Add calendar items").click()
     held[0].continue_()
     # Holding two rooms needs confirmation. A stale single-room plan would skip it.
@@ -96,8 +98,18 @@ def test_a_room_set_up_in_another_tab_is_ticked_kept_and_slots_are_planned_again
     page.wait_for_timeout(300)
     assert not stay.is_closed()
     assert Field.objects.filter(tournament=t, name="Room E").exists()
+    # Two setup tabs at once: the one opened first is still heard after the second opens.
+    earlier = set_up(page, context, "Room C")
+    page.bring_to_front()
+    later = set_up(page, context, "Room F")
+    with page.expect_response(PLAN):
+        save(earlier)
+    room_c = Field.objects.get(tournament=t, name="Room C")
+    expect(page.locator(f'[data-loc-pick] input[value="{room_c.pk}"]')).to_be_checked()
     page.route(PLAN, lambda route: route.abort(), times=1)
-    save(set_up(page, context, "Room C"))
+    save(later)
+    room_f = Field.objects.get(tournament=t, name="Room F")
+    expect(page.locator(f'[data-loc-pick] input[value="{room_f.pk}"]')).to_be_checked()
     expect(page.locator("[data-check-error]")).to_be_visible()
     add = page.get_by_role("button", name="Add calendar items")
     add.click()
@@ -107,7 +119,7 @@ def test_a_room_set_up_in_another_tab_is_ticked_kept_and_slots_are_planned_again
     add.click()
     page.wait_for_url(re.compile(r"/calendar/"))
     items = TeamEvent.objects.filter(tournament=t).exclude(pk__in=known)
-    assert set(items.values_list("fields__name", flat=True)) == {"Room A", "Room C"}
+    assert set(items.values_list("fields__name", flat=True)) == {"Room A", "Room C", "Room F"}
 
     # Stage 3, with the items tab gone the saved page links back to the item.
     back = f"/t/{t.slug}/team-events/new/"

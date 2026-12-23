@@ -194,8 +194,8 @@ def page(context):
     page.on("pageerror", lambda e: page.console_errors.append(f"uncaught: {e}"))
     yield page
     # Let each page finish its own requests; `context` then closes it and waits until the live
-    # server is idle (`server_inflight`), which is what keeps a late request off the TRUNCATE
-    # that empties the test database.
+    # server is idle (`server_inflight`), which is what keeps a late request from writing
+    # rows after the test database is emptied.
     # Cheaper than waiting for "networkidle", which is always 500 ms of silence on top.
     # A request the page cancelled by navigating away may never report back: wait only briefly,
     # `context` waits for the server side afterwards.

@@ -216,6 +216,13 @@ def test_selecting_lines_changes_their_colour_and_width_and_markers_and_previews
           new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))"""
     )
     assert prevented is False
+    # stage: a filled area is drawn point by point and Enter finishes it
+    _clear(page)
+    page.get_by_role("button", name="Filled area").click()
+    for point in ((100, 100), (200, 100), (200, 200)):
+        click(*point)
+    page.keyboard.press("Enter")
+    assert [s["kind"] for s in _shapes(page)] == ["area"]
 
 
 def click_at(page, x_mm, y_mm):

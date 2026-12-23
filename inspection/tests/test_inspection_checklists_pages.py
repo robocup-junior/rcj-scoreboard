@@ -71,6 +71,7 @@ def test_unused_checklist_is_deleted_from_the_list_and_a_used_one_asks_first(
     used = seed_checklist(tournament, "infrared", "Used")
     InspectionPointFactory(league=league, checklist=used)
     url = u("inspection_checklists", tournament)
+    assert 'data-confirm="Delete Unused? ' in host_client.get(url).content.decode()
     host_client.post(url, {"action": "delete", "checklist": used.pk})
     host_client.post(url, {"action": "delete", "checklist": unused.pk})
     used.refresh_from_db()

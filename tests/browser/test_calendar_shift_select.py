@@ -73,6 +73,11 @@ def test_selecting_on_the_grid_by_shift_ctrl_and_the_select_all_toggle_then_shif
     b = place(smoke, tables["B"], 0, 10)  # inside
     c = place(smoke, tables["C"], 0, 11)  # inside
     d = place(smoke, tables["D"], 0, 11)  # the other corner
+    # Show by Team draws only the first 12 teams by name: keep a's and b's among them, whatever
+    # number the factory sequence is at.
+    for n, team in enumerate((a.home_team, a.away_team, b.home_team, b.away_team)):
+        team.name = f"Aces {n}"
+        team.save()
     late = place(smoke, tables["C"], 0, 11, 30)  # starts as the rectangle ends
     early = place(smoke, tables["B"], 0, 8)  # ends before it starts
     lane = TeamEvent.objects.create(  # the Calendar items lane, left of Table A
@@ -222,6 +227,7 @@ def test_selecting_on_the_grid_by_shift_ctrl_and_the_select_all_toggle_then_shif
     # Stage: in Show by Team each team's copy of a match gets its outline.
     pick(page.locator("[data-by-select]"), value="team")
     expect(page).to_have_url(re.compile(r"by=team"))
+    assert page.evaluate("window.__noReload") == 1
     _select_and_preview(page, a, b, 30)
     cards = page.locator(
         f'.cal2-card[data-key="match:{a.pk}"], .cal2-card[data-key="match:{b.pk}"]'

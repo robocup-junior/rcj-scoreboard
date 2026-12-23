@@ -2,7 +2,7 @@
 
 One flow on the page: the wizard step and layout, then the operations whose trigger is JS
 (a setting saved on change, add a point inline, change a checklist after the red
-confirmation). What the server decides for each operation is tested in
+confirmation, remove a point). What the server decides for each operation is tested in
 soccer/tests/test_inspection_settings.py.
 """
 
@@ -125,4 +125,16 @@ def test_the_page_as_drawn_and_its_operations_save_add_change_checklist_and_remo
     expect(page.locator('[data-confirm="change"]')).to_have_count(0)
     world.point.refresh_from_db()
     assert world.point.checklist == world.checklists["infrared"]
+    assert Inspection.objects.filter(point=world.point).count() == 2
+
+    # Remove asks first; a point with records is switched off and keeps them.
+    row = block(page, "SIR").locator(f'tr[data-point="{world.point.pk}"]')
+    row.get_by_role("button", name="Remove").click()
+    dialog = page.locator(".rcj-dialog")
+    expect(dialog).to_contain_text("This will disable Before each match (SIR). Are you sure?")
+    with _saved(page):
+        dialog.get_by_role("button", name="Remove inspection point").click()
+    expect(row).to_have_count(0)
+    world.point.refresh_from_db()
+    assert not world.point.active
     assert Inspection.objects.filter(point=world.point).count() == 2
