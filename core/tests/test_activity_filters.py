@@ -365,7 +365,6 @@ def _several_leagues_and_teams_can_be_picked(world, host_client, host):
     assert "data-pl-popover" in body and 'name="league"' in body
 
 
-@pytest.mark.sweep
 def test_the_filters_narrow_the_lines_and_combine_page_and_are_remembered(world, host_client, host):
     """One world for all of it: building it (a result posted through the web, an inspection, an
     import) costs more than a facet."""

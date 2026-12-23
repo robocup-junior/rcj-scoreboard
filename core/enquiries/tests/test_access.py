@@ -54,7 +54,6 @@ def enquiries(tournament):
     }
 
 
-@pytest.mark.sweep
 def test_a_league_enquiry_is_for_that_leagues_volunteer_managers_and_the_organizers(
     client_for, host_client, tournament, enquiries
 ):

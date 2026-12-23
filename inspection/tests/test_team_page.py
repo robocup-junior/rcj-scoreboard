@@ -427,7 +427,6 @@ def before_each(tournament):
     return match
 
 
-@pytest.mark.sweep
 def test_a_before_each_league_records_inspections_for_the_next_match(soccer_inspector, before_each):
     """Slow on purpose: one match world serves the record, the foreign key, the pre-match photo
     and the no-next-match page."""

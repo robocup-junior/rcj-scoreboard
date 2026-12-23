@@ -272,7 +272,6 @@ def test_rounds_belong_to_their_stage_and_a_round_with_runs_is_not_deleted(clien
     ]
 
 
-@pytest.mark.sweep
 def test_the_preview_writes_nothing_until_save_and_is_saved_once_as_dragged(client, world):
     w = world.login(client)
     other = RescueFieldFactory(tournament=w.t, name="Maze 1")

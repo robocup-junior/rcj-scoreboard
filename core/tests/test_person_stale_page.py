@@ -19,7 +19,7 @@ from core.tests.person_page_helpers import (
 from soccer.models import Referee
 from tests.facets import facet, run_facets
 
-pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
+pytestmark = pytest.mark.django_db
 
 tour, volunteer = updates_tests.tour, updates_tests.volunteer  # their fixtures
 _apply = updates_tests._apply

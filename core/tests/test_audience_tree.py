@@ -58,7 +58,6 @@ def directory(tournament):
 # --- the value encoding ------------------------------------------------------------------
 
 
-@pytest.mark.sweep
 def test_every_value_kind_round_trips(tournament, world):
     values = [
         "d:rescue",

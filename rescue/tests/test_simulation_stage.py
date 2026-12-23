@@ -48,7 +48,6 @@ def _url(name, tournament, league, **kwargs):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.sweep
 def test_run_requires_map_for_line_stage():
     stage = _run_stage()  # default Line
     field = RescueFieldFactory(tournament=stage.league.tournament)
@@ -90,7 +89,6 @@ def test_maps_list_view_404s_for_simulation_stage(client):
     assert resp.status_code == 404
 
 
-@pytest.mark.sweep
 def test_map_editor_view_404s_for_simulation_stage(client):
     stage = _sim_stage()
     client.force_login(_staff(stage.league.tournament, "rescue.committee"))
@@ -259,7 +257,6 @@ def test_run_edit_refuses_explicit_unplayed_status_with_a_result(client, world):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.sweep
 def test_ranking_view_computes_standings_for_simulation_stage(client, world):
     tournament = world
     stage = _sim_stage(tournament)

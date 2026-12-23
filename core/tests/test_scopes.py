@@ -35,7 +35,6 @@ MATRIX = {
 }
 
 
-@pytest.mark.sweep
 def test_permission_matrix(public, private):
     by_name = {"public": public, "private": private}
     for kind, (visible, editable, can_create) in MATRIX.items():

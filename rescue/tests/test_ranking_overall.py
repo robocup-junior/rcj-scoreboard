@@ -208,7 +208,6 @@ def test_the_overall_page_summarizes_each_part_with_its_weight_and_status(
         assert "Open the Scoring graph" not in client.get(_url(tournament, name)).content.decode()
 
 
-@pytest.mark.sweep
 def test_the_runs_tab_sets_how_runs_count_and_two_autosaves_in_one_visit_both_save(client, world):
     """The card's token is prefixed; the first answer hands back the one the second save needs."""
     tournament, league, main, _challenge, _a, _b = world

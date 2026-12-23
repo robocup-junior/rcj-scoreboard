@@ -6,7 +6,7 @@ from soccer.models import Match
 from soccer.tests.factories import MatchFactory
 from tests.facets import cases, facet
 
-pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
+pytestmark = pytest.mark.django_db
 
 
 @pytest.fixture

@@ -72,7 +72,6 @@ def _vetoed(tournament, host):
     return person, record(person, move, actor=host)
 
 
-@pytest.mark.sweep
 @pytest.mark.parametrize("action", ["send", "skip"])
 def test_removed_approver_cannot_handle_a_rejection(tournament, action):
     person, veto = _vetoed(tournament, make_caller("host", tournament))

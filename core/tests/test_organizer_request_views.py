@@ -136,7 +136,6 @@ class TestSubmit:
         assert OrganizerRequest.objects.count() == 1
         assert PendingToast.objects.count() == 1
 
-    @pytest.mark.sweep
     def test_a_taken_slug_a_second_pending_request_and_a_backwards_date_are_form_errors(
         self, client, region
     ):

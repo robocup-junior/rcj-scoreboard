@@ -29,8 +29,6 @@ from tests.audit_guard import unlogged_writes
 from tests.facets import run_facets
 from tests.helpers import make_caller
 
-pytestmark = pytest.mark.sweep
-
 S = Match.Status
 _CLEARED = {
     "home_goals": None,

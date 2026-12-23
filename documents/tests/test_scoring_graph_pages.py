@@ -195,7 +195,6 @@ def test_a_league_added_while_the_library_is_empty_keeps_no_graph_until_it_loads
     ) == (None, ["result"], []), "a kind the library lacks gets the empty graph"
 
 
-@pytest.mark.sweep
 def test_the_editor_saves_refuses_and_syncs_the_graph(
     host_client, client_for, tournament, ir_league
 ):

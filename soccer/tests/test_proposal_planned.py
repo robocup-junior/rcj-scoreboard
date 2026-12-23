@@ -28,7 +28,7 @@ from soccer.tests.scheduling_helpers import eligible_referee, open_field, slot_2
 from soccer.tests.swiss_fixtures_helpers import _play
 from tests.audit_guard import unlogged_writes
 
-pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
+pytestmark = pytest.mark.django_db
 
 
 def _scheduled_plan(stage):

@@ -6,7 +6,7 @@ from django.urls import reverse
 from core.tests.factories import FieldFactory
 from tests.facets import facet
 
-pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
+pytestmark = pytest.mark.django_db
 
 
 def facet_field_filter_lists_tables_in_natural_number_order(scorer_client, stage):

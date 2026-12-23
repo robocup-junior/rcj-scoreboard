@@ -198,7 +198,6 @@ def _moved_off(client):
     return old, other, templates_url(stage)
 
 
-@pytest.mark.sweep
 def test_a_rule_set_that_scored_runs_is_refused_with_a_message_and_found_in_one_query(client):
     old, other, url = _moved_off(client)
     resp = client.post(url, {"action": "delete", "rule_set": old.pk}, follow=True)

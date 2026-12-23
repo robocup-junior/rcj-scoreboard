@@ -22,7 +22,7 @@ from tests.facets import run_facets
 world = _base.world  # the fixture of the publish tests
 publish, resave = _base.publish, _base.resave
 
-pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
+pytestmark = pytest.mark.django_db
 
 
 def _page(client, w, name):

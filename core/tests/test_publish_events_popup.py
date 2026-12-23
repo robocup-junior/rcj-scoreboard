@@ -118,7 +118,6 @@ def test_events_publish_through_the_popup_and_notify(host_client, world):
     assert all(s.notified_fp == s.current_fp for s in states)
 
 
-@pytest.mark.sweep
 def test_the_plain_publish_page_is_scoped_and_refuses_stale_items(host_client, client_for, world):
     """The no-JS fallback (?plain=1): scoped to the items asked for, 409 on anything stale."""
     from soccer.publish.snapshot import INTERNAL
@@ -327,7 +326,6 @@ def test_a_cancelled_published_event_stays_publishable_and_its_status_is_right(h
         draft.refresh_from_db()
 
 
-@pytest.mark.sweep
 def test_cancelled_drafts_cannot_be_published_but_published_cancellations_can(
     host_client, client_for, world
 ):

@@ -16,7 +16,7 @@ from core.tests.factories import make_applicant
 from core.tests.volunteer_form_helpers import volunteer as volunteer
 from tests.facets import facet, run_facets
 
-pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
+pytestmark = pytest.mark.django_db
 
 
 def _checklist(client, tournament):

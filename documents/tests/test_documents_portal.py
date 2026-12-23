@@ -20,7 +20,7 @@ from documents.tests.factories import (
 )
 from tests.world import module_world
 
-pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
+pytestmark = pytest.mark.django_db
 
 
 def build():

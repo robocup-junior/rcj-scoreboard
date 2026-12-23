@@ -63,7 +63,6 @@ def mark(client, course, action="ready"):
     return course.is_finished
 
 
-@pytest.mark.sweep
 def test_ticks_are_kept_per_map_with_who_and_when(client, course):
     other = RescueMazeMapFactory(stage=course.stage, definition=maze_document())
     assert tick(client, course, TILES[:2]).status_code == 200

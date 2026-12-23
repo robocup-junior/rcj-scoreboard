@@ -17,7 +17,7 @@ from core.tests.factories import (
     TournamentFactory,
 )
 
-pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
+pytestmark = pytest.mark.django_db
 
 
 def _set_frozen_at(stage, offset_from_entered):

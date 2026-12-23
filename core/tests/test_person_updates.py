@@ -48,7 +48,7 @@ from soccer.tests.factories import (
 from tests.facets import run_facets
 from tests.helpers import decide_data, make_caller
 
-pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
+pytestmark = pytest.mark.django_db
 
 REFEREE = {"role_name": "Referee", "league": None, "rank": 2}  # the wish; shown as Soccer: Referee
 

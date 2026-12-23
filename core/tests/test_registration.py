@@ -333,7 +333,6 @@ def test_only_the_international_side_works_the_cases(tour):
     assert outsider.get(_url(tour, "tournament:registration_export")).status_code == 404
 
 
-@pytest.mark.sweep
 def test_the_sidebar_links_the_page_for_the_international_side_only(intl, tour):
     shown = intl.get(_url(tour)).context["nav_people"]
     assert [(item["label"], item["active"]) for item in shown] == [("Cvent registration", True)]

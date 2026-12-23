@@ -38,7 +38,6 @@ def _base_url():
         yield
 
 
-@pytest.mark.sweep
 def test_sending_waits_while_off_then_leaves_only_in_production_and_reports_problems(monkeypatch):
     """The switch off keeps the outbox and a due scheduled mailing waiting; on, a message leaves the
     server only outside test mode, at the per-minute rate; a mailing that fails to expand is a problem."""

@@ -220,7 +220,6 @@ class TestPendingDigest:
         digests = _mails(international, Purpose.PENDING_APPROVALS)
         assert [mail.to_email for mail in digests] == [soccer.email]
 
-    @pytest.mark.sweep
     def test_the_digest_counts_what_waits_and_names_nobody(self, international, host, settings):
         settings.PUBLIC_BASE_URL = "https://scores.example.test"
         now = timezone.now()

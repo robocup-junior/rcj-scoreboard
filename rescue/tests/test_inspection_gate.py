@@ -219,7 +219,6 @@ def test_a_warned_run_scores_and_a_condition_is_met_at_the_run_by_whoever_may_en
     assert run.status == RescueRun.Status.SCORED
 
 
-@pytest.mark.sweep
 def test_a_teams_next_occasion_is_its_next_unscored_run_and_labels_name_the_stage_if_needed(
     warn_world,
 ):

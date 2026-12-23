@@ -120,7 +120,6 @@ def test_a_new_stage_gets_a_copy_of_every_group_of_its_league_once_and_keeps_its
     assert mine(sibling).filter(name="Seesaw").exists()
 
 
-@pytest.mark.sweep
 def test_copying_a_group_copies_only_what_is_missing_and_never_clashes_names_or_ids():
     stage = _run_stage()
     row = mine(stage).get(name="Ramp")
@@ -137,7 +136,6 @@ def test_copying_a_group_copies_only_what_is_missing_and_never_clashes_names_or_
     assert other.pk in {r.source_id for r in mine(stage)}
 
 
-@pytest.mark.sweep
 def test_update_from_library_replaces_the_copy_keeps_its_id_and_changes_no_map():
     stage = _run_stage()
     copy = mine(stage).get(name="Ramp")
@@ -695,7 +693,6 @@ def test_ticking_no_map_leaves_its_types_alone_and_scores_the_run_on_the_stored_
     )  # in memory only
 
 
-@pytest.mark.sweep
 def test_the_site_page_keeps_working_with_its_league_filter_set_and_restores_it(admin_client):
     page = reverse("rescue_elements:library")
     admin_client.post(page, {"action": "load"})

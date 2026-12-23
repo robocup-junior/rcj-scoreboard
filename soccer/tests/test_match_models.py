@@ -173,7 +173,6 @@ class TestBye:
         m.save()
         assert (m.home_goals, m.away_goals, m.home_points) == (5, 0, 3)
 
-    @pytest.mark.sweep
     @pytest.mark.django_db
     def test_scenarios(self, request):
         """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
@@ -345,7 +344,6 @@ def test_scenarios_part_1(request):
         facet_completed_match_uses_the_league_points_override()
 
 
-@pytest.mark.sweep
 @pytest.mark.django_db
 def test_scenarios_part_2(request):
     """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 2 of 2.)"""

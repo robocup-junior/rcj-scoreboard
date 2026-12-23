@@ -237,7 +237,6 @@ def _by_label(matches):
     return {m.code.rpartition(":")[2]: m for m in matches}
 
 
-@pytest.mark.sweep
 @pytest.mark.django_db
 def test_generating_persists_codes_teams_and_placeholders_for_every_format_and_refuses_misfits():
     for teams, message in [

@@ -324,7 +324,6 @@ class TestStageResync:
         orders = dict(Stage.objects.filter(league__abbrev="1V1ST").values_list("name", "order"))
         assert orders == {"Round Robin": 1, "Semifinals": 2, "Finals": 3, "Quarterfinals": 4}
 
-    @pytest.mark.sweep
     def test_local_stage_on_the_planned_order_is_kept(self, rcje26):
         league = League.objects.get(abbrev="1V1ST")
         Stage.objects.create(
@@ -457,7 +456,6 @@ def test_reimport_refuses_a_non_soccer_league_with_the_same_abbrev(rcje26):
     assert league.points_win is None
 
 
-@pytest.mark.sweep
 def test_reimport_refuses_a_match_code_a_rescue_run_holds(rcje26):
     t = Tournament.objects.get(slug="rcje26")
     gone = Match.objects.filter(stage__league__tournament=t, is_bye=False).order_by("pk").first()

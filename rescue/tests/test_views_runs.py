@@ -128,7 +128,6 @@ def test_the_bulk_delete_removes_unplayed_runs_and_reports_the_played_ones_it_sk
         RescueRun.objects.filter(stage=stage).delete()
 
 
-@pytest.mark.sweep
 def test_the_run_edit_page_saves_refuses_a_stale_form_and_lets_each_role_do_its_part(client, world):
     tournament, _stage0, host, committee = world
     stage = _stage(world)

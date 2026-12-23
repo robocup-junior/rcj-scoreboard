@@ -226,7 +226,6 @@ def _live(host_client, stage, names):
     assert not failures, "\n".join(failures)
 
 
-@pytest.mark.sweep
 def test_representative_writers_refuse_an_archive_after_the_check(
     host_client, stage, dispatch_sees_live
 ):

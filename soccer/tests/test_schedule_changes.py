@@ -36,7 +36,7 @@ from soccer.tests.scheduling_helpers import (
 from soccer.views.autoplace import build_plan
 from tests.audit_guard import unlogged_writes
 
-pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
+pytestmark = pytest.mark.django_db
 
 
 def _league_and_match_overrides_share_timing_and_validation(stage):

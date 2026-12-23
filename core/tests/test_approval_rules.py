@@ -218,7 +218,6 @@ def test_an_approver_cannot_take_the_peer_step():
         _plan(_person(), A.PEER_APPROVE)
 
 
-@pytest.mark.sweep
 @pytest.mark.django_db
 def test_a_recorded_move_is_saved_logged_and_settles_races_and_notices(tournament, host):
     person = make_applicant(tournament=tournament)

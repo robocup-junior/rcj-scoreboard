@@ -678,7 +678,6 @@ def test_days_are_stored_per_day_and_rewritten_only_where_asked():
     )
 
 
-@pytest.mark.sweep
 def test_the_application_and_the_person_page_take_days_and_times(
     client, volunteer, public_tournament, host_client, host
 ):

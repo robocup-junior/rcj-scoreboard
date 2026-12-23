@@ -128,7 +128,6 @@ def test_declared_conflict_is_not_listed(s):
     assert list(_states(s.rows())) == ["Beta"]
 
 
-@pytest.mark.sweep
 def test_uncovered_team_not_listed(s):
     alpha, _ = s.team("Alpha")
     beta, _ = s.team("Beta")

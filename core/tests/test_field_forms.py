@@ -14,7 +14,6 @@ def _form(league, instance=None, **data):
     return FieldForm(data=base | data, instance=instance, league=league)
 
 
-@pytest.mark.sweep
 def test_the_form_stores_the_leagues_and_the_table_type(league, tournament):
     # A ticked league is stored on create, and the form starts from the league it is opened from.
     """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""

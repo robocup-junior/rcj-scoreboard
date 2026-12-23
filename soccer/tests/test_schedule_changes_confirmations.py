@@ -25,7 +25,7 @@ from soccer.tests.scheduling_helpers import (
 )
 from tests.audit_guard import unlogged_writes
 
-pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
+pytestmark = pytest.mark.django_db
 
 
 def _rest_pair(stage):

@@ -136,7 +136,6 @@ def test_the_edit_form_saves_or_refuses_the_grid_restart(host_client, tournament
         event.delete()
 
 
-@pytest.mark.sweep
 def test_the_add_form_takes_scope_label_and_grid_fields(
     host_client, tournament, soccer_league, rescue_league, world
 ):

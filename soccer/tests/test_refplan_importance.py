@@ -14,7 +14,7 @@ from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS
 from soccer.tests.factories import MatchFactory, feed_cut, make_soccer_stage, report_match
 from tests.facets import facet
 
-pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
+pytestmark = pytest.mark.django_db
 
 
 def _knockout(label, stage=None, **kwargs):

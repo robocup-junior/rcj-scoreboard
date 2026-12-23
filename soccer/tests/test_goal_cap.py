@@ -242,7 +242,6 @@ def facet_the_edit_form_asks_for_ticks_shows_what_a_result_counts_as_and_keeps_a
     assert (awarded.home_points, awarded.away_points) == (1, 1)
 
 
-@pytest.mark.sweep
 def test_the_goal_cap(scorer_client, stage):
     """The goal cap and its two confirmations: one world per facet, each rolled back (run_facets)."""
     run_facets(

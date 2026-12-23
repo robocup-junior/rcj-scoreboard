@@ -123,7 +123,6 @@ def test_the_compose_form_ticks_every_team_and_prefills_only_own_templates(host_
     assert b"Should Not Appear Anywhere" not in resp.content
 
 
-@pytest.mark.sweep
 def test_compose_sends_one_personal_mail_per_team(host_client, tournament):
     league = LeagueFactory(tournament=tournament, name="<i>Line</i>")
     t1 = TeamFactory(league=league, name="<img src=x>", mentor_email="one@example.test")
@@ -341,7 +340,6 @@ def test_sending_survives_failures_and_stops_at_the_batch_deadline(
     assert FlakyBackend.opens == 2
 
 
-@pytest.mark.sweep
 def test_the_sent_log_and_templates_stay_inside_the_tournament(
     host_client, tournament, system_mail_templates
 ):
@@ -391,7 +389,6 @@ def test_the_sent_log_and_templates_stay_inside_the_tournament(
     assert MailTemplate.objects.filter(pk=system_template.pk).exists()
 
 
-@pytest.mark.sweep
 def test_click_and_open_tracking(client, tournament):
     from core.tests.factories import OutboundEmailFactory
 

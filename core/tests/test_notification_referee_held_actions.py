@@ -18,7 +18,7 @@ from core.tests.notification_held_helpers import world as world
 from soccer.tests.factories import MatchRefereeFactory, RefereeFactory
 from tests.helpers import make_caller
 
-pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
+pytestmark = pytest.mark.django_db
 
 
 def _referee(world, email):

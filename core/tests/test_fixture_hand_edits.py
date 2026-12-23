@@ -154,7 +154,6 @@ def swiss_round_two(league):
 
 
 class TestLaterSwissRound:
-    @pytest.mark.sweep
     def test_a_rematch_warns_a_team_brought_in_is_paired_and_a_bench_withdraws(
         self, host_client, swiss_round_two
     ):
@@ -210,7 +209,6 @@ class TestUpdatePreviewSubmitsEverySeat:
     """Every seat <select> is posted, not just the swapped ones (#375 review); Generate commits
     the seat mapping that was reviewed, or refuses with a fresh preview (U018)."""
 
-    @pytest.mark.sweep
     def test_a_bracket_replans_on_a_bench_and_applies_a_swap_with_the_roster_unchanged(
         self, host_client, league
     ):

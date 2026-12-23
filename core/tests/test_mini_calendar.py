@@ -15,7 +15,7 @@ from core import audience as aud
 from core.fields.locations import room
 from core.team_events.writes import save_team_event
 
-pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
+pytestmark = pytest.mark.django_db
 
 
 def _script(html, name):

@@ -177,7 +177,6 @@ def facet_deleting_a_match_deletes_its_occasion_inspections_only(stage, team):
     assert not Inspection.objects.filter(occasion=f"match:{doomed.pk}").exists()
 
 
-@pytest.mark.sweep
 @pytest.mark.django_db
 def test_scenarios(request, stage, team):
     """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
