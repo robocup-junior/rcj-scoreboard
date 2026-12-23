@@ -150,10 +150,16 @@ def _get_additional_data(self) -> dict:
         **(_MARKERS.get() or {}),
         "tournament_id": tournament_id if tournament_id is not None else tournament_id_for(self),
         # Signal-written: ``self`` holds the saved values. Trimmed to what the entry did not
-        # change (and dropped from creates and deletes) by ``_trim_record`` below.
-        "unchanged": record_state(self),
+        # change by ``_trim_record`` below, which drops it from creates and deletes: not read at all.
+        **_unchanged(self, action is None or action == LogEntry.Action.UPDATE),
         **_involves_data(self, LogEntry.Action.UPDATE if action is None else action),
     }
+
+
+def _unchanged(obj, kept: bool) -> dict:
+    """``{"unchanged": record}`` for an entry that keeps it (an update); ``_trim_record`` would
+    delete it from any other entry, so reading the row is skipped."""
+    return {"unchanged": record_state(obj)} if kept else {}
 
 
 def _involves_data(obj, action: int) -> dict:
@@ -550,7 +556,7 @@ def log_change(obj, *, action: int, actor=None, changes: dict, extra: dict | Non
             **scope,
             # ``obj`` may still hold the pre-``update()`` values of the changed fields, which
             # ``_trim_record`` drops; the rest of the row is the same either way.
-            "unchanged": record_state(obj),
+            **_unchanged(obj, action == LogEntry.Action.UPDATE),
             **({} if "scope" in scope else _involves_data(obj, action)),
         },
     )
