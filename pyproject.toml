@@ -72,7 +72,7 @@ markers = [
     "ledger(*ids): ledger rows a browser test verifies (scripts/ledger-coverage.py joins them to the checklists)",
     "console_errors_ok(reason): a browser test whose page may log console errors",
     "slow: long end-to-end checks, skipped unless RUN_SLOW_TESTS=1 (e.g. the CatiGoal replay, #385)",
-    "sweep: exhaustive route sweeps, link crawls, glossary scan and migration tests; set by conftest.py, run nightly by sweeps.yml",
+    "sweep: nightly tier (sweeps.yml): route sweeps, link crawls, glossary scan, migration tests, exhaustive variants, and tests whose lines the default run already covers; set by conftest.py or in the test",
     "sending_switch: the test reads the real Site settings switch for sending mail (conftest.py switches it on otherwise)",
 ]
 filterwarnings = [

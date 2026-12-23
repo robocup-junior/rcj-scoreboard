@@ -9,7 +9,7 @@ from soccer.schedule.occupancy import _build_preload
 from soccer.tests.factories import FieldAvailabilityFactory
 from soccer.tests.scheduling_helpers import eligible_referee, pending_match
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def test_autoplace_tries_table_2_before_table_10(league):

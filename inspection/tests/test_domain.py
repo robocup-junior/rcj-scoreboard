@@ -47,6 +47,7 @@ def team_inspection_robots(team, date):
 
 @pytest.mark.django_db
 class TestRobotsAndStatus:
+    @pytest.mark.sweep
     def test_mint_robots_is_idempotent_and_never_deletes(self):
         profile = LeagueInspectionFactory(robots_per_team=3)
         team = TeamFactory(league=profile.league)
@@ -57,6 +58,7 @@ class TestRobotsAndStatus:
         mint_robots([team], profile)
         assert team.robots.count() == 3
 
+    @pytest.mark.sweep
     def test_status_follows_profile_size(self):
         profile = LeagueInspectionFactory(robots_per_team=2)
         team = TeamFactory(league=profile.league)
@@ -77,6 +79,7 @@ class TestRobotsAndStatus:
         assert team_inspection_status(team, DAY) == "ok"
         assert team.robots.count() == 3
 
+    @pytest.mark.sweep
     def test_robots_mix_cleared_failed_and_pending_on_the_date_only(self):
         team = TeamFactory(league=LeagueInspectionFactory(robots_per_team=3).league)
         one, two, three = (RobotFactory(team=team, number=n) for n in (1, 2, 3))
@@ -91,6 +94,7 @@ class TestRobotsAndStatus:
             {"robot": 3, "status": "missing", "note": ""},
         ]
 
+    @pytest.mark.sweep
     def test_tournament_today_uses_tournament_timezone(self):
         fixed = datetime.datetime(2026, 6, 10, 23, 0, tzinfo=datetime.UTC)
         with mock.patch("inspection.service.timezone.now", return_value=fixed):
@@ -102,6 +106,7 @@ class TestRobotsAndStatus:
 
 @pytest.mark.django_db
 class TestModels:
+    @pytest.mark.sweep
     def test_profile_defaults_and_bounds(self):
         league = LeagueFactory()
         profile = LeagueInspection.objects.create(league=league)
@@ -112,6 +117,7 @@ class TestModels:
             LeagueInspectionFactory.build(robots_per_team=5000).full_clean(exclude=["league"])
         assert "robots_per_team" in exc.value.message_dict
 
+    @pytest.mark.sweep
     def test_robot_number_unique_per_team_and_positive(self):
         team = TeamFactory()
         Robot.objects.create(team=team, number=1)
@@ -120,6 +126,7 @@ class TestModels:
             with pytest.raises(IntegrityError), transaction.atomic():
                 Robot.objects.create(team=team, number=number)
 
+    @pytest.mark.sweep
     def test_one_measurement_per_criterion(self):
         inspection = InspectionFactory(inspection_date=DAY)
         InspectionResult.objects.create(inspection=inspection, criterion_key="weight_g")
@@ -138,6 +145,7 @@ class TestModels:
         path = photo_path(Photo(robot=robot), "front.jpg")
         assert path == f"robots/{team.league.tournament_id}/{team.pk}/front.jpg"
 
+    @pytest.mark.sweep
     def test_inspection_models_are_audited(self):
         registered = auditlog.get_models()
         for model in (
@@ -158,6 +166,7 @@ class TestForms:
 
         import_bundled()
 
+    @pytest.mark.sweep
     def test_record_form_rejects_blank_result_and_negative_measurement(self):
         form_class = build_inspection_form_class("vision")
         assert "" not in [
@@ -175,12 +184,14 @@ class TestConditionalStatus:
     def _team(self):
         return TeamFactory(league=LeagueInspectionFactory(robots_per_team=2).league)
 
+    @pytest.mark.sweep
     def test_worst_status_ranks_missing_failed_conditional_ok(self):
         assert worst_status(["ok", "conditional"]) == "conditional"
         assert worst_status(["conditional", "failed"]) == "failed"
         assert worst_status(["conditional", "missing"]) == "missing"
         assert worst_status(["ok", "ok"]) == "ok"
 
+    @pytest.mark.sweep
     def test_open_conditional_is_conditional_and_cleared_is_ok(self):
         team = self._team()
         one, two = (RobotFactory(team=team, number=n) for n in (1, 2))
@@ -192,12 +203,14 @@ class TestConditionalStatus:
         inspection.save()
         assert team_inspection_status(team, DAY) == "ok"
 
+    @pytest.mark.sweep
     def test_only_a_conditional_can_be_cleared(self):
         inspection = InspectionFactory(result="pass")
         inspection.cleared_at = datetime.datetime(2026, 6, 10, 12, tzinfo=datetime.UTC)
         with pytest.raises(IntegrityError), transaction.atomic():
             inspection.save()
 
+    @pytest.mark.sweep
     def test_kicker_choice_criterion(self):
         for category in ("vision", "entry_ir"):
             kicker = next(c for c in criteria_for(category) if c.key == "kicker_compliant")

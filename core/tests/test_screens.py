@@ -4,6 +4,7 @@ import datetime
 import re
 
 import pytest
+from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
@@ -37,6 +38,7 @@ def _show(client, screen, **query):
 def test_host_creates_edits_and_deletes_displays_tv_groups_and_tvs(
     host_client, public_tournament, league
 ):
+    """The whole host flow through the forms, ~25 requests."""
     t = public_tournament
     url = lambda name, *args: reverse(f"tournament:{name}", args=[t.slug, *args])  # noqa: E731
     config_data = {
@@ -122,28 +124,44 @@ def test_host_creates_edits_and_deletes_displays_tv_groups_and_tvs(
     host_client.post(url("screen_config_delete", config.pk))
     assert not Screen.objects.exists() and not ScreenConfig.objects.exists()
 
-
-def test_a_member_without_a_committee_role_may_not_manage_screens(
-    client_for, public_tournament, league
-):
-    t = public_tournament
-    config = _config(t, "Hall", league)
-    judge = client_for("rescue.judge")
-    for name, args in (
-        ("screens", []),
-        ("screen_config_create", []),
-        ("screen_config_edit", [config.pk]),
-        ("screen_config_delete", [config.pk]),
-    ):
-        assert judge.get(reverse(f"tournament:{name}", args=[t.slug, *args])).status_code == 403
-    response = judge.post(
-        reverse("tournament:screen_group_create", args=[t.slug]), {"name": "Sneaky"}
+    # No display and no TV group yet: the one choice is hidden, the TV shows its own (none).
+    create = url("screen_create")
+    assert host_client.get(create).context["form"]["shows"].is_hidden
+    response = host_client.post(
+        create, {"name": "Door", "size": "42", "orientation": "landscape", "shows": "own"}
     )
-    assert response.status_code == 403
-    assert not ScreenGroup.objects.exists()
+    assert response.status_code == 302 and response.url.endswith("/screens/#step-tvs")
+    empty = Screen.objects.get()
+    assert list(empty.shown_configs()) == []
+    assert "nothing to show yet" in _show(Client(), empty).content.decode()
+    empty.delete()
+
+    # A TV shows its own displays or a TV group, chosen in one field.
+    hall, wall = _config(t, "Hall", league), _config(t, "Wall", league)
+    group = ScreenGroup.objects.create(tournament=t, name="Wall of TVs")
+    group.configs.set([wall])
+    data = {"name": "Door", "size": "42", "orientation": "landscape"}
+    group_nothing = host_client.post(create, {**data, "shows": "group", "configs": [hall.pk]})
+    assert "group" in group_nothing.context["form"].errors
+    assert not Screen.objects.exists()
+    host_client.post(create, {**data, "shows": "own", "configs": [hall.pk]})
+    tv = Screen.objects.get()
+    assert list(tv.shown_configs()) == [hall]
+    # Following a group keeps the TV's own displays for later.
+    edit_tv = url("screen_edit", tv.pk)
+    host_client.post(edit_tv, {**data, "shows": "group", "group": group.pk})
+    tv.refresh_from_db()
+    assert tv.group == group and list(tv.shown_configs()) == [wall]
+    assert list(tv.configs.all()) == [hall]
+    host_client.post(edit_tv, {**data, "shows": "own", "configs": [hall.pk], "group": group.pk})
+    tv.refresh_from_db()
+    assert tv.group is None and list(tv.shown_configs()) == [hall]
 
 
-def test_a_committee_manages_the_screens_of_its_own_leagues_only(client_for, tournament, league):
+def test_screens_are_managed_by_committees_of_their_own_leagues_only(
+    client_for, tournament, league
+):
+    """A committee and a judge against one world of configs, groups and TVs: many requests."""
     t = tournament
     url = lambda name, *args: reverse(f"tournament:{name}", args=[t.slug, *args])  # noqa: E731
     rescue = LeagueFactory(tournament=t, league_type="rescue", abbrev="RL", name="Rescue Line")
@@ -155,22 +173,14 @@ def test_a_committee_manages_the_screens_of_its_own_leagues_only(client_for, tou
     rescue_wall.configs.set([rescue_hall])
     soccer_tv = Screen.objects.create(tournament=t, name="Soccer TV")
     soccer_tv.configs.set([soccer_hall])
-    wall_tv = Screen.objects.create(tournament=t, name="Wall TV", group=rescue_wall)
+    Screen.objects.create(tournament=t, name="Wall TV", group=rescue_wall)
     committee = client_for("soccer.committee")
-
+    # The gate (judge 403) and the other sport's rows (404) are pinned by the access matrix
+    # (``SCREEN_ROWS``); here is what a committee is shown and may save.
     page = committee.get(url("screens"))
     assert page.status_code == 200
     shown = {row.name for key in ("screens", "groups", "configs") for row in page.context[key]}
     assert shown == {"Soccer hall", "Soccer TV"}
-    for name, pk in (
-        ("screen_config_edit", rescue_hall.pk),
-        ("screen_config_edit", both.pk),
-        ("screen_config_delete", both.pk),
-        ("screen_group_edit", rescue_wall.pk),
-        ("screen_edit", wall_tv.pk),
-        ("screen_delete", wall_tv.pk),
-    ):
-        assert committee.get(url(name, pk)).status_code == 404, name
 
     config_data = {
         "name": "Soccer foyer",
@@ -209,30 +219,58 @@ def test_a_committee_manages_the_screens_of_its_own_leagues_only(client_for, tou
     assert _show(client_for("rescue.judge"), soccer_tv, preview="1").status_code == 404
 
 
-def test_saved_screen_is_public_only_and_unknown_codes_are_not_found(
-    host_client, client, tournament, league
+@pytest.mark.sweep
+def test_a_saved_screen_cycles_its_configurations_and_groups_keep_their_screens_together(
+    monkeypatch, host_client, tournament, league
 ):
-    screen = Screen.objects.create(tournament=tournament, name="Hall")
-    screen.configs.add(_config(tournament, "Hall", league))
+    t = tournament
+    client = Client()  # a visitor
+    screen = Screen.objects.create(tournament=t, name="Hall")
+    screen.configs.add(_config(t, "Hall", league))
+    # A saved screen is public only, and an unknown code is not found.
     assert _show(host_client, screen).status_code == 404
     # A host previews it while the tournament is still private.
     assert _show(host_client, screen, preview="1").status_code == 200
-    tournament.is_public = True
-    tournament.save(update_fields=["is_public"])
+    t.is_public = True
+    t.save(update_fields=["is_public"])
     assert _show(client, screen).status_code == 200
-    missing = reverse("tournament:saved_screen", args=[tournament.slug, "zzzzzzzz"])
+    assert _show(client, screen).context["page_bar"] is None  # one page: no page bar
+    missing = reverse("tournament:saved_screen", args=[t.slug, "zzzzzzzz"])
     assert client.get(missing).status_code == 404
+    # A screen with nothing to show says so.
+    spare = Screen.objects.create(tournament=t, name="Spare")
+    response = _show(client, spare)
+    assert response.status_code == 200
+    assert "nothing to show yet" in response.content.decode()
 
+    # A screen with two configurations cycles through both: the cycle is 30 s from midnight,
+    # 0-9 the first configuration, 10-29 the second.
+    cycling = Screen.objects.create(tournament=t, name="Cycling")
+    cycling.configs.set([_config(t, "C1", league, 10), _config(t, "C2", league, 20)])
+    seen = []
+    for second in (5, 15, 31):
+        _at(monkeypatch, t, 0, 0, second)
+        response = _show(client, cycling)
+        context = response.context
+        seen.append(
+            (
+                context["number"],
+                context["setting"].seconds,
+                context["refresh_seconds"],
+                context["page_bar"]["elapsed"],
+            )
+        )
+        # The footer gives the page length, not the seconds left of it.
+        assert f"Every {context['setting'].seconds}s" in response.content.decode()
+    # The page bar starts filled by the seconds of the page already gone.
+    assert seen == [(1, 10, 5, 5), (2, 20, 15, 5), (1, 10, 9, 1)]
 
-def test_screens_of_a_group_show_the_same_page_at_the_same_time(
-    monkeypatch, client, public_tournament, league
-):
-    t = public_tournament
+    # Screens of a group show the same page at the same time; the door's own configuration is
+    # not shown while it is in the group.
     group = ScreenGroup.objects.create(tournament=t, name="Halls")
     group.configs.set([_config(t, "First", league, 10), _config(t, "Second", league, 20)])
-    hall = Screen.objects.create(tournament=t, name="Hall", group=group)
+    hall = Screen.objects.create(tournament=t, name="Hall TV", group=group)
     door = Screen.objects.create(tournament=t, name="Door", group=group)
-    # The door's own configuration is not shown while it is in the group.
     door.configs.add(_config(t, "Own", league, 30))
     _at(monkeypatch, t, 9, 0, 15)
     shown = [_show(client, s).context for s in (hall, door)]
@@ -240,13 +278,7 @@ def test_screens_of_a_group_show_the_same_page_at_the_same_time(
     assert {c["setting"].seconds for c in shown} == {20}
     assert shown[0]["next_url"] == reverse("tournament:saved_screen", args=[t.slug, hall.code])
 
-
-def test_grouped_screens_of_different_shapes_change_configuration_together(
-    monkeypatch, client, public_tournament, league
-):
-    t = public_tournament
-    group = ScreenGroup.objects.create(tournament=t, name="Halls")
-    group.configs.set([_config(t, "First", league, 10), _config(t, "Second", league, 20)])
+    # Grouped screens of different shapes change configuration together.
     big = Screen.objects.create(tournament=t, name="Big", group=group, size="42")
     small = Screen.objects.create(tournament=t, name="Small", group=group, size="15")
     real_pages = screens_view.pages
@@ -268,91 +300,6 @@ def test_grouped_screens_of_different_shapes_change_configuration_together(
     assert [(c["setting"].seconds, c["refresh_seconds"]) for c in shown] == [(20, 15)] * 2
 
 
-def test_a_screen_with_two_configurations_cycles_through_both(
-    monkeypatch, client, public_tournament, league
-):
-    t = public_tournament
-    screen = Screen.objects.create(tournament=t, name="Hall")
-    screen.configs.set([_config(t, "First", league, 10), _config(t, "Second", league, 20)])
-    seen = []
-    # The cycle is 30 s from midnight: 0-9 the first configuration, 10-29 the second.
-    for second in (5, 15, 31):
-        _at(monkeypatch, t, 0, 0, second)
-        response = _show(client, screen)
-        context = response.context
-        seen.append(
-            (
-                context["number"],
-                context["setting"].seconds,
-                context["refresh_seconds"],
-                context["page_bar"]["elapsed"],
-            )
-        )
-        # The footer gives the page length, not the seconds left of it.
-        assert f"Every {context['setting'].seconds}s" in response.content.decode()
-    # The page bar starts filled by the seconds of the page already gone.
-    assert seen == [(1, 10, 5, 5), (2, 20, 15, 5), (1, 10, 9, 1)]
-
-
-def test_a_screen_with_one_page_has_no_page_bar(client, public_tournament, league):
-    t = public_tournament
-    screen = Screen.objects.create(tournament=t, name="Hall")
-    screen.configs.add(_config(t, "Only", league))
-    assert _show(client, screen).context["page_bar"] is None
-
-
-def test_a_screen_with_nothing_to_show_says_so(client, public_tournament):
-    screen = Screen.objects.create(tournament=public_tournament, name="Spare")
-    response = _show(client, screen)
-    assert response.status_code == 200
-    assert "nothing to show yet" in response.content.decode()
-
-
-def test_a_tv_shows_its_own_displays_or_a_tv_group_chosen_in_one_field(
-    host_client, public_tournament, league
-):
-    t = public_tournament
-    hall, wall = _config(t, "Hall", league), _config(t, "Wall", league)
-    group = ScreenGroup.objects.create(tournament=t, name="Wall of TVs")
-    group.configs.set([wall])
-    data = {"name": "Door", "size": "42", "orientation": "landscape"}
-    create = reverse("tournament:screen_create", args=[t.slug])
-
-    group_nothing = host_client.post(create, {**data, "shows": "group", "configs": [hall.pk]})
-    assert "group" in group_nothing.context["form"].errors
-    assert not Screen.objects.exists()
-
-    host_client.post(create, {**data, "shows": "own", "configs": [hall.pk]})
-    tv = Screen.objects.get()
-    assert list(tv.shown_configs()) == [hall]
-    # Following a group keeps the TV's own displays for later.
-    edit = reverse("tournament:screen_edit", args=[t.slug, tv.pk])
-    host_client.post(edit, {**data, "shows": "group", "group": group.pk})
-    tv.refresh_from_db()
-    assert tv.group == group and list(tv.shown_configs()) == [wall]
-    assert list(tv.configs.all()) == [hall]
-    host_client.post(edit, {**data, "shows": "own", "configs": [hall.pk], "group": group.pk})
-    tv.refresh_from_db()
-    assert tv.group is None and list(tv.shown_configs()) == [hall]
-
-
-def test_a_tv_may_be_created_with_no_display_and_says_it_has_nothing_to_show(
-    host_client, client, public_tournament
-):
-    t = public_tournament
-    # No display and no TV group yet: the one choice is hidden, the TV shows its own (none).
-    create = reverse("tournament:screen_create", args=[t.slug])
-    form = host_client.get(create).context["form"]
-    assert form["shows"].is_hidden
-    response = host_client.post(
-        create, {"name": "Door", "size": "42", "orientation": "landscape", "shows": "own"}
-    )
-    assert response.status_code == 302 and response.url.endswith("/screens/#step-tvs")
-    tv = Screen.objects.get()
-    assert list(tv.shown_configs()) == []
-    assert "nothing to show yet" in _show(client, tv).content.decode()
-
-
 def _post_ready(client, t, shown, public):
     return client.post(
         reverse("tournament:screen_ready_public", args=[t.slug]),
@@ -370,35 +317,29 @@ def _save_ready(client, t, unticked=()):
     return _post_ready(client, t, shown, [k for k in public if k not in unticked])
 
 
-def test_a_ready_made_display_is_public_until_save_takes_its_tick_off(
-    host_client, public_tournament, league
+def test_ready_made_displays_save_only_the_rows_shown_and_visitors_see_public_ones(
+    client_for, host_client, public_tournament, league
 ):
     t = public_tournament
+    client = Client()  # a visitor
     room = FieldFactory(tournament=t, group="room", name="Room 1")
     keys = ["next", f"next-{league.pk}", f"room-{room.pk}"]
     page = reverse("tournament:screens", args=[t.slug])
     assert {r.key: r.public for r in host_client.get(page).context["ready"]} == dict.fromkeys(
         keys, True
     )
-
-    # Save posts every row shown and the ticked ones; an unticked row is off.
+    # A ready-made display is public until Save takes its tick off: Save posts every row shown
+    # and the ticked ones; an unticked row is off.
     saved = _save_ready(host_client, t, unticked=["next", f"room-{room.pk}"])
     assert saved.url == page + "#step-ready"
     off = {r.key for r in host_client.get(page).context["ready"] if not r.public}
     assert off == {"next", f"room-{room.pk}"}
-
     _post_ready(host_client, t, keys, keys)
     assert not HiddenReadyDisplay.objects.exists()
 
-
-def test_save_changes_only_the_rows_it_was_shown_and_the_caller_may_tick(
-    client_for, host_client, public_tournament, league
-):
-    t = public_tournament
-    room = FieldFactory(tournament=t, group="room", name="Room 1")
+    # Save changes only the rows it was shown and the caller may tick.
     LeagueFactory(tournament=t, league_type="rescue", abbrev="RL", name="Rescue Line")
     league_key, room_key = f"next-{league.pk}", f"room-{room.pk}"
-    page = reverse("tournament:screens", args=[t.slug])
     committee = client_for("soccer.committee")
     rows = {r.key: r.can_tick for r in committee.get(page).context["ready"]}
     # A room door spans every league, so a committee of one sport gets a pill, not a tick.
@@ -411,11 +352,7 @@ def test_save_changes_only_the_rows_it_was_shown_and_the_caller_may_tick(
     _post_ready(host_client, t, [room_key], [])
     assert set(HiddenReadyDisplay.objects.values_list("key", flat=True)) == {league_key, room_key}
 
-
-def test_a_visitor_shows_a_public_display_and_a_tv_link_ignores_the_tick(
-    client, public_tournament, league
-):
-    t = public_tournament
+    # A visitor shows a public display; a TV link ignores the tick.
     shown = _config(t, "Soccer hall", league)
     hidden = _config(t, "Staff only", league)
     hidden.public = False
@@ -423,7 +360,6 @@ def test_a_visitor_shows_a_public_display_and_a_tv_link_ignores_the_tick(
     tv = Screen.objects.create(tournament=t, name="Hall TV")
     tv.configs.set([hidden])
     show = reverse("tournament:show_display", args=[t.slug])
-
     response = client.get(show, {"display": f"display-{shown.pk}"})
     assert response.url.startswith(reverse("tournament:venue_screen", args=[t.slug]) + "?")
     assert f"leagues={league.abbrev}" in response.url

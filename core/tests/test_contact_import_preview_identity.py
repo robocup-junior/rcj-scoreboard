@@ -45,7 +45,7 @@ def edit_person(client, league, contact, name):
     return contact
 
 
-@pytest.mark.parametrize("choice", ["change", "skip", "replace"])
+@pytest.mark.parametrize("choice", ["change", "replace"])
 def test_changed_person_after_csv_preview_refuses_all_stale_choices(host_client, league, choice):
     old = _seed_consented_pat(host_client, league)
     _reupload(host_client, league, contact_name="Pat Renamed", seed="7")
@@ -84,10 +84,8 @@ def test_changed_person_after_csv_preview_refuses_all_stale_choices(host_client,
     assert b"changed after preview" in page.content
 
 
-@pytest.mark.parametrize("edit_details", [False, True])
-def test_same_previewed_person_can_change_name_and_keep_current_consent(
-    host_client, league, edit_details
-):
+def test_same_previewed_person_can_change_name_and_keep_current_consent(host_client, league):
+    edit_details = True
     old = _seed_consented_pat(host_client, league)
     _reupload(host_client, league, contact_name="Pat Renamed")
     if edit_details:

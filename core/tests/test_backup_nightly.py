@@ -157,6 +157,7 @@ def test_a_run_rotating_beside_another_one_still_succeeds(tmp_path, postgres_dum
     assert sorted(p.suffix for p in tmp_path.iterdir()) == [".dump", ".media"]
 
 
+@pytest.mark.sweep
 def test_pg_dump_warnings_still_reach_cron_mail(tmp_path, monkeypatch, capsys):
     def warn(args, *, check, env, stdout, stderr):
         stdout.write(b"dump")
@@ -249,6 +250,7 @@ def test_a_media_snapshot_expires_with_its_dump(tmp_path, postgres_dump, monkeyp
     assert (tmp_path / f"{dump.stem}.media/kept.png").read_bytes() == b"kept"
 
 
+@pytest.mark.sweep
 def test_a_missing_media_directory_fails_after_the_dump(
     tmp_path, postgres_dump, monkeypatch, settings
 ):
@@ -261,6 +263,7 @@ def test_a_missing_media_directory_fails_after_the_dump(
     assert [path.suffix for path in backups.iterdir()] == [".dump"]
 
 
+@pytest.mark.sweep
 def test_a_failed_media_snapshot_still_rotates_old_dumps(
     tmp_path, postgres_dump, monkeypatch, settings
 ):
@@ -341,6 +344,7 @@ esac
     return run
 
 
+@pytest.mark.sweep
 def test_offsite_media_uses_same_crypt_remote_and_separate_history(copy_backups):
     result = copy_backups()
     assert result.returncode == 0, result.stderr
@@ -352,6 +356,7 @@ def test_offsite_media_uses_same_crypt_remote_and_separate_history(copy_backups)
     )
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("kind", ["daily", "hourly", "live", "manual"])
 def test_offsite_copies_every_kind_of_dump(copy_backups, kind):
     name = f"rcj-{kind}-20270303T150000.000000Z.dump"
@@ -363,18 +368,21 @@ def test_offsite_copies_every_kind_of_dump(copy_backups, kind):
     assert any(fnmatch.fnmatchcase(name, prefix + k + rest) for k in kinds.split(","))
 
 
+@pytest.mark.sweep
 def test_offsite_rejects_plain_remote_before_either_transfer(copy_backups):
     result = copy_backups(remote="plain")
     assert result.returncode == 1
     assert not result.stdout
 
 
+@pytest.mark.sweep
 def test_offsite_skips_media_without_recent_dumps(copy_backups):
     result = copy_backups(recent="")
     assert result.returncode == 0
     assert not result.stdout
 
 
+@pytest.mark.sweep
 def test_missing_media_reports_failure_after_copying_dumps(copy_backups, tmp_path):
     (tmp_path / "uploads").rename(tmp_path / "unmounted")
     result = copy_backups()
@@ -383,6 +391,7 @@ def test_missing_media_reports_failure_after_copying_dumps(copy_backups, tmp_pat
     assert "sync" not in result.stdout
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("fail", ["copy", "sync"])
 def test_offsite_transfer_failure_reaches_cron(copy_backups, fail):
     result = copy_backups(fail=fail)

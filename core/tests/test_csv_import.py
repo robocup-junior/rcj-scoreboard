@@ -4,6 +4,7 @@ import pytest
 
 from core.teams.csv_import import parse_teams_csv
 from core.tests.factories import LeagueFactory, TeamFactory
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
@@ -15,18 +16,26 @@ def _csv(*rows: str) -> io.BytesIO:
     return io.BytesIO((HEADER + "\n" + "".join(f"{row}\n" for row in rows)).encode())
 
 
-@pytest.fixture
-def league():
+def build_league():
     league = LeagueFactory()
     TeamFactory(league=league, name="Robonauts")
     TeamFactory(league=LeagueFactory(), name="Elsewhere")
     return league
 
 
+world = module_world(build_league)
+
+
+@pytest.fixture
+def league(world):
+    return world
+
+
 def _parse(league, *rows):
     return parse_teams_csv(_csv(*rows), league)
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     "body, expected",
     [
@@ -44,6 +53,7 @@ def test_whole_file_errors_short_circuit(league, body, expected):
     assert expected in " ".join(result.file_errors)
 
 
+@pytest.mark.sweep
 def test_accepts_2000_rows_and_a_utf8_bom(league):
     assert len(_parse(league, *[f"Team {i:04d},SK,,,,," for i in range(2000)]).rows) == 2000
     result = parse_teams_csv(io.BytesIO(b"\xef\xbb\xbf" + _csv("Alice,SK,,,,,").getvalue()), league)
@@ -51,6 +61,7 @@ def test_accepts_2000_rows_and_a_utf8_bom(league):
     assert result.rows[0].data["name"] == "Alice"
 
 
+@pytest.mark.sweep
 def test_valid_rows_normalise_and_number_from_two(league):
     result = _parse(
         league,
@@ -94,6 +105,7 @@ def test_row_errors(league, row, field):
     assert field in parsed.errors
 
 
+@pytest.mark.sweep
 def test_upsert_classification_is_per_league(league):
     existing = league.teams.get(name="Robonauts")
     result = _parse(league, "Robonauts,SK,,,,,", "Elsewhere,SK,,,,,", "NewC,JP,,,,,")
@@ -105,6 +117,7 @@ def test_upsert_classification_is_per_league(league):
     assert result.summary == {"create": 2, "update": 1, "error": 0}
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     "row, data",
     [
@@ -133,6 +146,7 @@ def test_within_file_duplicates_flag_every_copy(league, rows, field):
     assert "2" in second.errors[field]
 
 
+@pytest.mark.sweep
 def test_blank_start_numbers_are_not_duplicates(league):
     assert [r.action for r in _parse(league, "Alice,SK,,,,,", "Bob,US,,,,,").rows] == [
         "create",
@@ -148,6 +162,7 @@ def _parse_contacts(league, *rows, header=CONTACT_HEADER):
     return parse_teams_csv(io.BytesIO(body.encode()), league)
 
 
+@pytest.mark.sweep
 def test_contact_lines_attach_to_the_team_row_above(league):
     result = _parse_contacts(
         league,
@@ -167,6 +182,7 @@ def test_contact_lines_attach_to_the_team_row_above(league):
     assert result.summary == {"create": 2, "update": 0, "error": 0}
 
 
+@pytest.mark.sweep
 def test_team_without_contact_lines_keeps_its_contacts(league):
     row = _parse_contacts(league, "Robonauts,,,,,,,,,").rows[0]
     assert row.action == "update"
@@ -243,6 +259,7 @@ def test_old_region_header_next_to_regions_is_a_duplicate(league):
 # --- the old country column (Q-COUNTRY): read as a region, never stored -----------------------
 
 
+@pytest.mark.sweep
 def test_country_column_maps_to_the_region_when_regions_is_blank(league):
     row = _parse(league, "Alice,de,,,,,").rows[0]
     assert (row.action, row.errors, row.warnings) == ("create", {}, {})
@@ -250,6 +267,7 @@ def test_country_column_maps_to_the_region_when_regions_is_blank(league):
     assert "country" not in row.data
 
 
+@pytest.mark.sweep
 def test_country_without_a_region_is_ignored_with_a_warning(league):
     row = _parse(league, "Alice,CZ,,,,,").rows[0]
     assert row.action == "create"
@@ -263,6 +281,7 @@ def test_a_nonsense_country_is_ignored_with_a_warning_not_an_error(league):
     assert "country" in row.warnings
 
 
+@pytest.mark.sweep
 def test_country_is_optional_and_the_file_needs_no_country_column(league):
     header = "name,seed,start_number,mentor_name,mentor_email,members"
     parsed = parse_teams_csv(io.BytesIO(f"{header}\nAlice,,,,,\n".encode()), league)
@@ -270,6 +289,7 @@ def test_country_is_optional_and_the_file_needs_no_country_column(league):
     assert parsed.rows[0].warnings == {}
 
 
+@pytest.mark.sweep
 def test_the_regions_column_wins_over_country(league):
     header = HEADER + ",regions"
     parsed = parse_teams_csv(io.BytesIO(f"{header}\nAlice,DE,,,,,,austria\n".encode()), league)
@@ -278,6 +298,7 @@ def test_the_regions_column_wins_over_country(league):
     assert "regions column decides" in row.warnings["country"]
 
 
+@pytest.mark.sweep
 def test_minimal_file_with_organization_alias_and_unknown_columns_is_accepted():
     league = LeagueFactory(tournament__region="germany")
     body = b"Team Name,organization,city\nAlice,Gymnasium Nord,Berlin\n"
@@ -293,6 +314,7 @@ def test_minimal_file_with_organization_alias_and_unknown_columns_is_accepted():
     assert "city" in result.file_warnings[0]
 
 
+@pytest.mark.sweep
 def test_unknown_column_does_not_turn_a_contact_line_into_a_team():
     league = LeagueFactory(tournament__region="germany")
     body = (

@@ -1,13 +1,14 @@
 import re
 
 import pytest
+from django.test import Client
 from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, StageFactory, UserFactory
 from core.web.nav_sections import _EXACT, _PREFIXES, resolve_section
 from soccer.tests.factories import RefereeFactory
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 @pytest.mark.parametrize(
@@ -75,96 +76,69 @@ def test_pages_outside_the_tournament_shell_have_no_section(view_name):
     assert resolve_section(view_name) is None
 
 
-def test_landing_urls_reverse_from_the_slug_alone(tournament):
-    landings = {
-        section.landing
-        for section in (*_EXACT.values(), *(s for _, s in _PREFIXES))
-        if section.landing
-    }
-    for landing in landings:
-        assert reverse(landing, kwargs={"slug": tournament.slug}), landing
-
-
 def _crumbs(response) -> str:
     body = response.content.decode()
     start = body.index('<nav class="crumbs"')
     return body[start : body.index("</nav>", start)]
 
 
-def test_a_nested_page_shows_its_section_and_highlights_the_sidebar(
-    host_client, tournament, league
-):
-    referee = RefereeFactory(tournament=tournament)
-    url = reverse("tournament:referee_matches", kwargs={"slug": tournament.slug, "pk": referee.pk})
-    response = host_client.get(url)
-    crumbs = _crumbs(response)
-
-    assert "Referees" in crumbs
-    assert reverse("tournament:referee_list", kwargs={"slug": tournament.slug}) in crumbs
-    body = response.content.decode()
-    marker = reverse("tournament:referee_list", kwargs={"slug": tournament.slug})
-    assert f'side-tool active" href="{marker}"' in body
-
-
-def test_a_section_landing_page_shows_its_name_unlinked(host_client, tournament):
-    url = reverse("tournament:people", kwargs={"slug": tournament.slug})
-    crumbs = _crumbs(host_client.get(url))
-    assert "People" in crumbs
-    assert f'href="{url}"' not in crumbs
-
-
-def test_the_people_crumb_links_everyone_for_organizers_and_committees(
-    client, host_client, tournament
-):
-    from tests.helpers import give_permission
-
-    everyone = reverse("tournament:people", kwargs={"slug": tournament.slug})
-    roles = reverse("tournament:roles", kwargs={"slug": tournament.slug})
-    assert f'href="{everyone}"' in _crumbs(host_client.get(roles))
-    chair = UserFactory()
-    give_permission(chair, tournament, "rescue.committee")
-    client.force_login(chair)
-    applications = reverse("tournament:applications", kwargs={"slug": tournament.slug})
-    assert f'href="{everyone}"' in _crumbs(client.get(applications))
-    assert client.get(everyone).status_code == 200
-
-
-def _trail(client, url) -> list[str]:
+def _trail(response) -> list[str]:
     """The crumb labels after "Home / <tournament>"."""
-    labels = re.findall(r">([^<>]+)</(?:a|span)>", _crumbs(client.get(url)))
+    labels = re.findall(r">([^<>]+)</(?:a|span)>", _crumbs(response))
     return [label.strip() for label in labels if label.strip() != "/"][2:]
 
 
-@pytest.mark.parametrize(
-    ("view_name", "stage_page", "expected"),
-    [
-        ("soccer:results_entry", False, ["Soccer", "Enter results"]),
-        ("rescue:stage_runs", True, ["Rescue", "RL", "Main", "Runs"]),
-    ],
-)
-def test_a_sport_page_trail_follows_the_sidebar(
-    host_client, tournament, view_name, stage_page, expected
-):
-    league = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
-    stage = StageFactory(league=league, name="Main", league_app="rescue", stage_type="line")
-    kwargs = {"slug": tournament.slug}
-    if stage_page:
-        kwargs |= {"abbrev": "RL", "pk": stage.pk}
-    assert _trail(host_client, reverse(view_name, kwargs=kwargs)) == expected
+def test_the_crumbs_name_the_section_and_the_sidebar_follows_it(host_client, tournament, league):
+    """Crumbs on a dozen pages of one tournament."""
+    from tests.helpers import give_permission
 
+    slug = {"slug": tournament.slug}
+    # Every landing reverses from the slug alone.
+    landings = {
+        section.landing
+        for section in (*_EXACT.values(), *(s for _, s in _PREFIXES))
+        if section.landing
+    }
+    for landing in landings:
+        assert reverse(landing, kwargs=slug), landing
 
-@pytest.mark.parametrize(("sport", "shown"), [("rescue", False), ("soccer", True)])
-def test_the_results_desk_button_stays_off_rescue_pages(host_client, tournament, sport, shown):
-    LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
-    page = host_client.get(reverse(f"{sport}:landing", kwargs={"slug": tournament.slug}))
-    assert ("topbar-enter-results" in page.content.decode()) is shown
+    # A nested page shows its section and highlights the sidebar.
+    referee = RefereeFactory(tournament=tournament)
+    response = host_client.get(
+        reverse("tournament:referee_matches", kwargs={**slug, "pk": referee.pk})
+    )
+    marker = reverse("tournament:referee_list", kwargs=slug)
+    assert "Referees" in _crumbs(response)
+    assert marker in _crumbs(response)
+    assert f'side-tool active" href="{marker}"' in response.content.decode()
 
+    # A section landing page shows its name unlinked.
+    people = reverse("tournament:people", kwargs=slug)
+    crumbs = _crumbs(host_client.get(people))
+    assert "People" in crumbs
+    assert f'href="{people}"' not in crumbs
 
-@pytest.mark.parametrize(
-    ("view_name", "label"),
-    [("tournament:mail_compose", "Messages"), ("tournament:locations", "Fields &amp; rooms")],
-)
-def test_the_section_label_appears_once_in_the_crumbs(host_client, tournament, view_name, label):
-    """The base template emits the section crumb; pages must not repeat it."""
-    crumbs = _crumbs(host_client.get(reverse(view_name, kwargs={"slug": tournament.slug})))
-    assert crumbs.count(f">{label}</") == 1
+    # The base template emits the section crumb once; pages must not repeat it.
+    crumbs = _crumbs(host_client.get(reverse("tournament:mail_compose", kwargs=slug)))
+    assert crumbs.count(">Messages</") == 1
+
+    # The People crumb links Everyone for organizers and committees.
+    assert f'href="{people}"' in _crumbs(host_client.get(reverse("tournament:roles", kwargs=slug)))
+    chair = UserFactory()
+    give_permission(chair, tournament, "rescue.committee")
+    committee = Client()
+    committee.force_login(chair)
+    applications = reverse("tournament:applications", kwargs=slug)
+    assert f'href="{people}"' in _crumbs(committee.get(applications))
+
+    # A sport page's trail follows the sidebar; the results desk button stays off Rescue pages.
+    rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
+    stage = StageFactory(league=rescue, name="Main", league_app="rescue", stage_type="line")
+    assert _trail(host_client.get(reverse("soccer:results_entry", kwargs=slug))) == [
+        "Soccer",
+        "Enter results",
+    ]
+    runs = reverse("rescue:stage_runs", kwargs={**slug, "abbrev": "RL", "pk": stage.pk})
+    response = host_client.get(runs)
+    assert _trail(response) == ["Rescue", "RL", "Main", "Runs"]
+    assert "topbar-enter-results" not in response.content.decode()

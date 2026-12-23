@@ -8,7 +8,7 @@ from django.contrib.contenttypes.models import ContentType
 from documents.models import DocumentType
 from documents.tests.factories import tournament_type
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def entries(row):

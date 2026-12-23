@@ -318,9 +318,24 @@ def probe(w, row, built, column):
     return _verdict(kind, texts, named=named, changed="changes not published" in row)
 
 
-@pytest.mark.parametrize("row", MATRIX)
+# The default run probes one row per reader path (published/internal match, unpublished changes, a
+# hidden placeholder, an internal team event, a staff-only block); the other rows run in the sweeps.
+_DEFAULT_ROWS = {
+    "Match, published, with changes not published",
+    "Match, internal",
+    "Placeholder slot, hidden (published match)",
+    "Team event, internal",
+    "Event block, information, staff only",
+}
+
+
+@pytest.mark.parametrize(
+    "row",
+    [row if row in _DEFAULT_ROWS else pytest.param(row, marks=pytest.mark.sweep) for row in MATRIX],
+)
 def test_the_matrix_holds_on_the_real_readers(world, row):
-    """One build per row, every column probed on it; the "n/a" cells have no reader."""
+    """One build per row, every column probed on it; the "n/a" cells have no reader. A row costs
+    1-2 s (staff and public pages are fetched): the rows of the same reader path are sweeps."""
     built = _build(world, row)
     got = {column: probe(world, row, built, column) for column in COLUMNS}
     assert got == dict(zip(COLUMNS, MATRIX[row], strict=True))

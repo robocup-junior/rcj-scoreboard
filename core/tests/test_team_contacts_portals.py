@@ -15,6 +15,7 @@ from core.models import OutboundEmail, TeamContact
 from core.teams.contacts import legacy_contacts, linked_teams, parse_contact_lines
 from core.teams.csv_import import parse_teams_csv
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, UserFactory
+from core.tests.team_contact_messaging_helpers import _edit_url
 from rescue.tests.factories import (
     RescueRunFactory,
 )
@@ -25,14 +26,25 @@ from tests.helpers import get_home, pick_rows, team_edit_token
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture
-def contact_team(tournament, user):
+def _contact_team(tournament, user):
     team = TeamFactory(league=LeagueFactory(tournament=tournament, league_type="rescue"))
     team.contacts.create(email=user.email.upper(), kind="mentor", name="Private mentor")
     return team
 
 
-def test_contact_email_is_normalized_and_unique_per_team(contact_team, user):
+@pytest.fixture
+def contact_team(tournament, user):
+    return _contact_team(tournament, user)
+
+
+def _team_post(team, **extra):
+    return {"name": "Must not save", "country": "SK", "token": team_edit_token(team), **extra}
+
+
+def test_contact_addresses_are_normalised_unique_and_parsed_from_text(contact_team, user):
+    from django.core.exceptions import ValidationError
+    from django.core.validators import validate_email
+
     assert contact_team.contacts.get().email == user.email.lower()
     with transaction.atomic(), pytest.raises(IntegrityError):
         TeamContact.objects.create(team=contact_team, email=user.email.upper(), kind="member")
@@ -40,57 +52,187 @@ def test_contact_email_is_normalized_and_unique_per_team(contact_team, user):
     other.contacts.create(email=user.email)
     assert set(linked_teams(user)) == {contact_team, other}
 
-
-@pytest.mark.parametrize(
-    "address",
-    [
+    # Legacy contact extraction skips partial addresses (a stranger is not linked by them) ...
+    stranger = UserFactory(email="member@club.com")
+    for address in (
         "member@club.comрф",  # noqa: RUF001 - Cyrillic suffix
         "member@club.com123",
         "member@club.com@other.test",
-    ],
-)
-def test_legacy_contact_extraction_skips_partial_addresses(client, tournament, address):
-    tournament.is_public = False
-    tournament.save()
-    members = f"Ivan <{address}>; Alex <alex@example.test>"
-    team = TeamFactory(
-        league=LeagueFactory(tournament=tournament, league_type="rescue"), members=members
-    )
-    for contact in legacy_contacts("", members=members):
-        team.contacts.create(**contact)
-
-    assert list(team.contacts.values_list("email", flat=True)) == ["alex@example.test"]
-    stranger = UserFactory(email="member@club.com")
-    assert team not in linked_teams(stranger)
-    team.refresh_from_db()
-    assert team.members == members
-
-
-def test_legacy_contact_extraction_keeps_sentence_ending_addresses():
+    ):
+        members = f"Ivan <{address}>; Alex <alex@example.test>"
+        team = TeamFactory(league=contact_team.league, members=members)
+        for contact in legacy_contacts("", members=members):
+            team.contacts.create(**contact)
+        assert list(team.contacts.values_list("email", flat=True)) == ["alex@example.test"], address
+        assert team not in linked_teams(stranger)
+        team.refresh_from_db()
+        assert team.members == members
+    # ... keeps sentence-ending addresses, and leaves overlong ones in the source only.
     members = "Contact alex@example.test. Or sam@example.test, thanks."
     found = [c["email"] for c in legacy_contacts("", members=members)]
     assert sorted(found) == ["alex@example.test", "sam@example.test"]
-
-
-def test_legacy_contact_extraction_keeps_overlong_addresses_in_source_only():
-    from django.core.validators import validate_email
-
     address = "a" * 64 + "@" + ".".join(["b" * 63, "c" * 63, "d" * 63, "test"])
     validate_email(address)
     assert len(address) > TeamContact._meta.get_field("email").max_length
-    members = f"Long address <{address}>; normal@example.test"
-    assert legacy_contacts("", members=members) == [
+    assert legacy_contacts("", members=f"Long address <{address}>; normal@example.test") == [
         {"email": "normal@example.test", "name": "", "kind": "member"}
     ]
 
+    # The contact cell: loose separators and Windows line endings are fine, bad lines are named.
+    assert parse_contact_lines(
+        "  Mentor|Pat|  PAT@example.test \r\n\r\nmember |  | b@example.test"
+    ) == [
+        {"email": "pat@example.test", "name": "Pat", "kind": "mentor"},
+        {"email": "b@example.test", "name": "", "kind": "member"},
+    ]
+    for text, message in [
+        ("mentor | A | invalid", "Contact line 1: email: Enter a valid email address."),
+        ("admin | A | a@example.test", "Contact line 1: choose mentor or member."),
+        (
+            "mentor | A | a@example.test\nmember | B | A@example.test",
+            "Contact line 2: duplicate email a@example.test.",
+        ),
+        (
+            "mentor | A | a@example.test\nmember | B | ",
+            "Contact line 2: email: This field cannot be blank.",
+        ),
+        ("mentor | a@example.test", "Contact line 1: use kind | name | email."),
+    ]:
+        with pytest.raises(ValidationError) as excinfo:
+            parse_contact_lines(text)
+        assert excinfo.value.messages == [message]
 
-def test_contact_form_saves_and_deletes_with_team(host_client, contact_team, user):
+
+def test_the_contact_form_saves_and_deletes_with_the_team_and_rolls_back_on_errors(
+    host_client, tournament, contact_team, user, monkeypatch
+):
     team = contact_team
-    url = reverse(
-        "tournament:team_edit",
-        kwargs={"slug": team.league.tournament.slug, "abbrev": team.league.abbrev, "pk": team.pk},
+    url = _edit_url(team)
+    # The role list offers member and mentor with the current kind ticked; so does the empty row.
+    html = host_client.get(url).content.decode()
+    assert pick_rows(html, "contacts-0-kind") == [
+        ("member", "Member", False),
+        ("mentor", "Mentor", True),
+    ]
+    assert [row[:2] for row in pick_rows(html, "contacts-1-kind")] == [
+        ("member", "Member"),
+        ("mentor", "Mentor"),
+    ]
+
+    # An invalid contact does not save the team; a duplicate address (also an existing one) neither.
+    base = {"contacts-TOTAL_FORMS": "1", "contacts-INITIAL_FORMS": "0", "contacts-0-kind": "mentor"}
+    response = host_client.post(url, _team_post(team, **base, **{"contacts-0-email": "invalid"}))
+    assert response.status_code == 400
+    response = host_client.post(
+        url,
+        _team_post(
+            team,
+            **{
+                "contacts-TOTAL_FORMS": "2",
+                "contacts-INITIAL_FORMS": "0",
+                "contacts-0-kind": "mentor",
+                "contacts-0-email": "same@example.test",
+                "contacts-1-kind": "member",
+                "contacts-1-email": "SAME@example.test",
+            },
+        ),
     )
+    assert response.status_code == 400
     original = team.contacts.get()
+    response = host_client.post(
+        url,
+        _team_post(
+            team,
+            **{
+                "contacts-TOTAL_FORMS": "2",
+                "contacts-INITIAL_FORMS": "1",
+                "contacts-0-id": str(original.pk),
+                "contacts-0-kind": "mentor",
+                "contacts-0-email": user.email,
+                "contacts-1-kind": "member",
+                "contacts-1-email": user.email.upper(),
+            },
+        ),
+    )
+    assert response.status_code == 400
+    assert b"Each contact email may appear only once per team." in response.content
+    assert b"core_teamcontact_email_ci_uniq" not in response.content
+    team.refresh_from_db()
+    assert team.name != "Must not save" and team.contacts.count() == 1
+
+    # A race on saving a contact rolls the team update back, with and without a deleted original.
+    with monkeypatch.context() as patched:
+
+        def fail_save(*args, **kwargs):
+            raise IntegrityError("contact race")
+
+        patched.setattr(TeamContact, "save", fail_save)
+        for delete_original in (False, True):
+            data = {**base, "contacts-0-email": "new@example.test"}
+            if delete_original:
+                data.update(
+                    {
+                        "contacts-TOTAL_FORMS": "2",
+                        "contacts-INITIAL_FORMS": "1",
+                        "contacts-0-id": str(original.pk),
+                        "contacts-0-email": original.email,
+                        "contacts-0-DELETE": "on",
+                        "contacts-1-kind": "mentor",
+                        "contacts-1-email": "new@example.test",
+                    }
+                )
+            response = host_client.post(url, _team_post(team, **data))
+            assert response.status_code == 400
+            assert b"A team or contact with these details already exists." in response.content
+            assert b"contact race" not in response.content
+            team.refresh_from_db()
+            assert team.name != "Must not save" and team.contacts.count() == 1
+
+    # A deleted address can be taken again by a new row, in either order of the rows.
+    for replace_existing in (False, True):
+        other = _contact_team(tournament, UserFactory(email=f"replace{replace_existing}@x.test"))
+        old = other.contacts.get()
+        email = old.email
+        replacement = other.contacts.create(email="replacement@example.test", kind="member")
+        data = {
+            "name": other.name,
+            "country": "SK",
+            "contacts-TOTAL_FORMS": "2",
+            "contacts-INITIAL_FORMS": "1",
+            "contacts-0-id": str(old.pk),
+            "contacts-0-kind": "mentor",
+            "contacts-0-email": email,
+            "contacts-0-DELETE": "on",
+            "contacts-1-kind": "member",
+            "contacts-1-name": "Replacement contact",
+            "contacts-1-email": email.upper(),
+        }
+        if replace_existing:
+            # Save the edited replacement before the deleted row in form order.
+            data.update(
+                {
+                    "contacts-INITIAL_FORMS": "2",
+                    "contacts-0-id": str(replacement.pk),
+                    "contacts-0-kind": "member",
+                    "contacts-0-name": "Replacement contact",
+                    "contacts-0-email": email.upper(),
+                    "contacts-0-DELETE": "",
+                    "contacts-1-id": str(old.pk),
+                    "contacts-1-kind": "mentor",
+                    "contacts-1-email": email,
+                    "contacts-1-DELETE": "on",
+                }
+            )
+        else:
+            replacement.delete()
+        data["token"] = team_edit_token(other)
+        assert host_client.post(_edit_url(other), data).status_code == 302
+        assert not other.contacts.filter(pk=old.pk).exists()
+        assert list(other.contacts.values_list("email", "name", "kind")) == [
+            (email.lower(), "Replacement contact", "member")
+        ]
+
+    # Saving deletes the old contact and adds the new one; the old address no longer links.
     data = {
         "name": "New name",
         "country": "SK",
@@ -109,156 +251,79 @@ def test_contact_form_saves_and_deletes_with_team(host_client, contact_team, use
     assert not linked_teams(user).exists()
     assert list(team.contacts.values_list("email", flat=True)) == ["new@example.test"]
 
+    # Committing the formset without saving defers the replacement.
+    from core.forms.team import TeamContactFormSet
 
-def test_the_role_list_offers_member_and_mentor_with_the_current_kind_ticked(
-    host_client, contact_team
-):
-    team = contact_team
-    url = reverse(
-        "tournament:team_edit",
-        kwargs={"slug": team.league.tournament.slug, "abbrev": team.league.abbrev, "pk": team.pk},
-    )
-    html = host_client.get(url).content.decode()
-    assert pick_rows(html, "contacts-0-kind") == [
-        ("member", "Member", False),
-        ("mentor", "Mentor", True),
-    ]
-    # The empty row the Add contact button copies offers the same kinds.
-    assert [row[:2] for row in pick_rows(html, "contacts-1-kind")] == [
-        ("member", "Member"),
-        ("mentor", "Mentor"),
-    ]
-
-
-def test_invalid_contact_does_not_save_team(host_client, contact_team):
-    team = contact_team
-    url = reverse(
-        "tournament:team_edit",
-        kwargs={"slug": team.league.tournament.slug, "abbrev": team.league.abbrev, "pk": team.pk},
-    )
-    response = host_client.post(
-        url,
-        {
-            "name": "Must not save",
-            "country": "SK",
-            "token": team_edit_token(team),
-            "contacts-TOTAL_FORMS": "1",
-            "contacts-INITIAL_FORMS": "0",
+    spare = _contact_team(tournament, UserFactory())
+    first = spare.contacts.get()
+    formset = TeamContactFormSet(
+        instance=spare,
+        prefix="contacts",
+        data={
+            "contacts-TOTAL_FORMS": "2",
+            "contacts-INITIAL_FORMS": "1",
+            "contacts-0-id": str(first.pk),
             "contacts-0-kind": "mentor",
-            "contacts-0-email": "invalid",
+            "contacts-0-email": first.email,
+            "contacts-0-DELETE": "on",
+            "contacts-1-kind": "member",
+            "contacts-1-email": first.email.upper(),
         },
     )
-    assert response.status_code == 400
-    team.refresh_from_db()
-    assert team.name != "Must not save"
+    assert formset.is_valid()
+    instances = formset.save(commit=False)
+    assert len(instances) == 1
+    assert instances[0].pk is None
+    assert formset.deleted_objects == [first]
+    assert spare.contacts.get().pk == first.pk
 
 
-def test_contact_csv_preview_and_confirm_replace_addresses(host_client, league):
+@pytest.mark.sweep
+def test_the_teams_csv_replaces_contact_addresses_and_keeps_legacy_names(
+    host_client, league, contact_team, user
+):
+    def upload(target, header, row):
+        text = io.StringIO()
+        writer = csv.writer(text)
+        writer.writerow(header)
+        writer.writerow(row)
+        content = text.getvalue().encode()
+        kwargs = {"slug": target.tournament.slug, "abbrev": target.abbrev}
+        response = host_client.post(
+            reverse("tournament:team_import", kwargs=kwargs),
+            {"csv_file": SimpleUploadedFile("teams.csv", content)},
+        )
+        assert response.status_code == 200
+        confirm = host_client.post(reverse("tournament:team_import_confirm", kwargs=kwargs))
+        assert confirm.status_code == 302
+        return content
+
     team = TeamFactory(league=league, name="Team")
     team.contacts.create(email="old@example.test")
-    text = io.StringIO()
-    writer = csv.writer(text)
-    writer.writerow(
-        [
-            "name",
-            "country",
-            "seed",
-            "start_number",
-            "mentor_name",
-            "mentor_email",
-            "members",
-            "contacts",
-        ]
+    header = ["name", "country", "seed", "start_number", "mentor_name", "mentor_email", "members"]
+    contacts_cell = "mentor | Pat | PAT@example.test\nmember | | alex@example.test"
+    content = upload(
+        league, [*header, "contacts"], ["Team", "SK", "", "", "", "", "", contacts_cell]
     )
-    writer.writerow(
-        [
-            "Team",
-            "SK",
-            "",
-            "",
-            "",
-            "",
-            "",
-            "mentor | Pat | PAT@example.test\nmember | | alex@example.test",
-        ]
-    )
-    content = text.getvalue().encode()
     parsed = parse_teams_csv(io.BytesIO(content), league)
     assert not parsed.file_errors
     assert parsed.rows[0].data["contacts"][0]["email"] == "pat@example.test"
-    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev}
-    response = host_client.post(
-        reverse("tournament:team_import", kwargs=kwargs),
-        {"csv_file": SimpleUploadedFile("teams.csv", content)},
-    )
-    assert response.status_code == 200
-    assert (
-        host_client.post(reverse("tournament:team_import_confirm", kwargs=kwargs)).status_code
-        == 302
-    )
     assert set(team.contacts.values_list("email", flat=True)) == {
         "pat@example.test",
         "alex@example.test",
     }
 
-
-@pytest.mark.parametrize("blank_contacts_column", [False, True])
-def test_legacy_csv_preserves_contact_names_and_mentor_kind(
-    host_client, contact_team, user, blank_contacts_column
-):
-    team = contact_team
-    text = io.StringIO()
-    writer = csv.writer(text)
-    header = ["name", "country", "seed", "start_number", "mentor_name", "mentor_email", "members"]
-    row = [team.name, "SK", "", "", "", "", f"{user.email}; new@example.test"]
-    writer.writerow(header + (["contacts"] if blank_contacts_column else []))
-    writer.writerow(row + ([""] if blank_contacts_column else []))
-    kwargs = {"slug": team.league.tournament.slug, "abbrev": team.league.abbrev}
-    response = host_client.post(
-        reverse("tournament:team_import", kwargs=kwargs),
-        {"csv_file": SimpleUploadedFile("teams.csv", text.getvalue().encode())},
-    )
-    assert response.status_code == 200
-    assert (
-        host_client.post(reverse("tournament:team_import_confirm", kwargs=kwargs)).status_code
-        == 302
-    )
-    current = team.contacts.get(email=user.email)
-    assert (current.name, current.kind) == ("Private mentor", "mentor")
-    assert team.contacts.get(email="new@example.test").kind == "member"
-
-
-@pytest.mark.parametrize(
-    "text, message",
-    [
-        ("mentor | A | invalid", "Contact line 1: email: Enter a valid email address."),
-        ("admin | A | a@example.test", "Contact line 1: choose mentor or member."),
-        (
-            "mentor | A | a@example.test\nmember | B | A@example.test",
-            "Contact line 2: duplicate email a@example.test.",
-        ),
-        (
-            "mentor | A | a@example.test\nmember | B | ",
-            "Contact line 2: email: This field cannot be blank.",
-        ),
-        ("mentor | a@example.test", "Contact line 1: use kind | name | email."),
-    ],
-)
-def test_contact_csv_rejects_invalid_or_duplicate_addresses(text, message):
-    from django.core.exceptions import ValidationError
-
-    with pytest.raises(ValidationError) as excinfo:
-        parse_contact_lines(text)
-    assert excinfo.value.messages == [message]
-
-
-def test_contact_cell_tolerates_loose_separators_and_windows_line_endings():
-    assert parse_contact_lines(
-        "  Mentor|Pat|  PAT@example.test \r\n\r\nmember |  | b@example.test"
-    ) == [
-        {"email": "pat@example.test", "name": "Pat", "kind": "mentor"},
-        {"email": "b@example.test", "name": "", "kind": "member"},
-    ]
+    # A legacy file (members column only, or a blank contacts column) keeps names and the mentor kind.
+    for blank_contacts_column in (False, True):
+        row = [contact_team.name, "SK", "", "", "", "", f"{user.email}; new@example.test"]
+        upload(
+            contact_team.league,
+            header + (["contacts"] if blank_contacts_column else []),
+            row + ([""] if blank_contacts_column else []),
+        )
+        current = contact_team.contacts.get(email=user.email)
+        assert (current.name, current.kind) == ("Private mentor", "mentor")
+        assert contact_team.contacts.get(email="new@example.test").kind == "member"
 
 
 def test_mail_sends_once_per_address_and_mentors_only(host_client, tournament, contact_team):
@@ -297,7 +362,10 @@ def test_mail_sends_once_per_address_and_mentors_only(host_client, tournament, c
     assert len(mail.outbox) == 5
 
 
-def test_home_lists_only_current_contacts_teams(client, user, contact_team):
+@pytest.mark.sweep
+def test_a_contacts_home_and_coming_up_list_only_their_current_teams(
+    client, user, contact_team, public_tournament
+):
     other = TeamFactory(league=contact_team.league, name="Other private team")
     second = TeamFactory(league=contact_team.league)
     second.contacts.create(email=user.email)
@@ -311,20 +379,86 @@ def test_home_lists_only_current_contacts_teams(client, user, contact_team):
     assert b"Private mentor" not in response.content
     contact_team.contacts.all().delete()
     assert contact_team.name.encode() not in get_home(client).content
-
-
-def test_my_teams_is_gone(client, user, contact_team):
-    client.force_login(user)
     assert client.get("/my-teams/").status_code == 404
 
+    # The team's portal orders its upcoming matches.
+    playing = TeamFactory(league=LeagueFactory(tournament=public_tournament))
+    playing.contacts.create(email=user.email)
+    stage = StageFactory(league=playing.league)
+    later = MatchFactory(
+        stage=stage, home_team=playing, scheduled_start=timezone.now() + timedelta(hours=2)
+    )
+    sooner = MatchFactory(
+        stage=stage, home_team=playing, scheduled_start=timezone.now() + timedelta(hours=1)
+    )
+    response = client.get(
+        reverse("portal:home", kwargs={"slug": public_tournament.slug, "team_pk": playing.pk})
+    )
+    assert response.content.index(sooner.away_team.name.encode()) < response.content.index(
+        later.away_team.name.encode()
+    )
 
-def test_public_schedule_is_visibility_safe_and_in_tournament_timezone(client, public_tournament):
+
+@pytest.mark.sweep
+def test_the_public_team_schedule_is_visibility_safe_and_scoped(client, public_tournament):
+    from core.teams.schedule import team_schedule
+    from soccer.models import Match
+
+    # The landing page's team picker scopes the team and rejects invalid ids.
+    team = TeamFactory(league=LeagueFactory(tournament=public_tournament))
+    other = TeamFactory()
+    url = reverse("tournament:dashboard", kwargs={"slug": public_tournament.slug})
+    assert team.name.encode() in client.get(url).content
+    assert client.get(url, {"team": team.pk}).status_code == 302
+    assert client.get(url, {"team": other.pk}).status_code == 404
+    assert client.get(url, {"team": "invalid"}).status_code == 404
+
+    # Draft stages and contact fields are not public.
     league = LeagueFactory(tournament=public_tournament, league_type="rescue")
+    drafted = TeamFactory(league=league)
+    drafted.contacts.create(email="private-contact@example.test", name="Private Contact Name")
+    draft = StageFactory(league=league, league_app="rescue", stage_type="line", status="draft")
+    RescueRunFactory(team=drafted, stage=draft)
+    schedule_url = reverse(
+        "tournament:team_schedule",
+        kwargs={"slug": public_tournament.slug, "abbrev": league.abbrev, "team_pk": drafted.pk},
+    )
+    response = client.get(schedule_url)
+    assert b"No runs or matches scheduled yet" in response.content
+    assert draft.name.encode() not in response.content
+    for name, kwargs in [("team_list", {"abbrev": league.abbrev}), ("team_list_all", {})]:
+        body = client.get(
+            reverse(f"tournament:{name}", kwargs={"slug": public_tournament.slug, **kwargs})
+        ).content
+        assert b"private-contact@example.test" not in body
+        assert b"Private Contact Name" not in body
+
+    # The service never shows a cross-league match, and cancelled ones are past.
+    own = TeamFactory(league=LeagueFactory(tournament=public_tournament))
+    cancelled = MatchFactory(
+        stage=StageFactory(league=own.league, status="open"),
+        home_team=own,
+        status="cancelled",
+        scheduled_start=timezone.now() + timedelta(days=1),
+    )
+    foreign = MatchFactory(stage=StageFactory(status="open"))
+    with unlogged_writes("test data: a raw import's cross-league match"):
+        Match.objects.filter(pk=foreign.pk).update(home_team=own)
+    # Raw imports can bypass model validation. Never display the foreign stage.
+    schedule = team_schedule(own, public=True)
+    assert not schedule["upcoming"] and not schedule["unscheduled"] and not schedule["past"]
+    private_schedule = team_schedule(own)
+    assert len(private_schedule["past"]) == 1
+    assert private_schedule["past"][0].round == f"Match {cancelled.sequence}"
+
+    # The public page hides private fields and shows times in the tournament's time zone.
     public_tournament.timezone = "Europe/Bratislava"
     public_tournament.save()
-    team = TeamFactory(league=league, mentor_email="secret@example.test", members="Private member")
+    scheduled = TeamFactory(
+        league=league, mentor_email="secret@example.test", members="Private member"
+    )
     run = RescueRunFactory(
-        team=team,
+        team=scheduled,
         stage=StageFactory(league=league, league_app="rescue", stage_type="line", status="open"),
         start_time=timezone.datetime(2026, 7, 1, 10, tzinfo=timezone.get_default_timezone()),
         score=1234567,
@@ -332,11 +466,11 @@ def test_public_schedule_is_visibility_safe_and_in_tournament_timezone(client, p
     )
     run.map.name = "SECRET MAP"
     run.map.save()
-    url = reverse(
+    schedule_url = reverse(
         "tournament:team_schedule",
-        kwargs={"slug": public_tournament.slug, "abbrev": league.abbrev, "team_pk": team.pk},
+        kwargs={"slug": public_tournament.slug, "abbrev": league.abbrev, "team_pk": scheduled.pk},
     )
-    response = client.get(url)
+    response = client.get(schedule_url)
     assert response.status_code == 200
     for private in [
         "secret@example.test",
@@ -349,261 +483,6 @@ def test_public_schedule_is_visibility_safe_and_in_tournament_timezone(client, p
     assert b"12:00" in response.content and run.field.name.encode() in response.content
     public_tournament.is_public = False
     public_tournament.save()
-    response = client.get(url)  # signed out: sign in first (#570), nothing of the page
+    response = client.get(schedule_url)  # signed out: sign in first (#570), nothing of the page
     assert response.status_code == 302
-    assert response["Location"] == f"/accounts/login/?next={url}"
-
-
-def test_coming_up_orders_the_team_s_upcoming_matches(client, user, public_tournament):
-    league = LeagueFactory(tournament=public_tournament)
-    team = TeamFactory(league=league)
-    team.contacts.create(email=user.email)
-    stage = StageFactory(league=league)
-    later = MatchFactory(
-        stage=stage, home_team=team, scheduled_start=timezone.now() + timedelta(hours=2)
-    )
-    sooner = MatchFactory(
-        stage=stage, home_team=team, scheduled_start=timezone.now() + timedelta(hours=1)
-    )
-    client.force_login(user)
-    response = client.get(
-        reverse("portal:home", kwargs={"slug": public_tournament.slug, "team_pk": team.pk})
-    )
-    assert response.content.index(sooner.away_team.name.encode()) < response.content.index(
-        later.away_team.name.encode()
-    )
-
-
-def test_public_schedule_hides_draft_events_and_contact_fields(client, public_tournament):
-    team = TeamFactory(league=LeagueFactory(tournament=public_tournament, league_type="rescue"))
-    team.contacts.create(email="private-contact@example.test", name="Private Contact Name")
-    draft = StageFactory(league=team.league, league_app="rescue", stage_type="line", status="draft")
-    RescueRunFactory(team=team, stage=draft)
-    url = reverse(
-        "tournament:team_schedule",
-        kwargs={"slug": public_tournament.slug, "abbrev": team.league.abbrev, "team_pk": team.pk},
-    )
-    response = client.get(url)
-    assert b"No runs or matches scheduled yet" in response.content
-    assert draft.name.encode() not in response.content
-    for name, kwargs in [("team_list", {"abbrev": team.league.abbrev}), ("team_list_all", {})]:
-        body = client.get(
-            reverse(f"tournament:{name}", kwargs={"slug": public_tournament.slug, **kwargs})
-        ).content
-        assert b"private-contact@example.test" not in body
-        assert b"Private Contact Name" not in body
-
-
-def test_landing_team_picker_scopes_team_and_rejects_invalid_ids(client, public_tournament):
-    team = TeamFactory(league=LeagueFactory(tournament=public_tournament))
-    other = TeamFactory()
-    url = reverse("tournament:dashboard", kwargs={"slug": public_tournament.slug})
-    assert team.name.encode() in client.get(url).content
-    assert client.get(url, {"team": team.pk}).status_code == 302
-    assert client.get(url, {"team": other.pk}).status_code == 404
-    assert client.get(url, {"team": "invalid"}).status_code == 404
-
-
-def test_contact_form_rejects_duplicate_emails_and_rolls_back(host_client, contact_team):
-    team = contact_team
-    url = reverse(
-        "tournament:team_edit",
-        kwargs={"slug": team.league.tournament.slug, "abbrev": team.league.abbrev, "pk": team.pk},
-    )
-    response = host_client.post(
-        url,
-        {
-            "name": "Must not save",
-            "country": "SK",
-            "token": team_edit_token(team),
-            "contacts-TOTAL_FORMS": "2",
-            "contacts-INITIAL_FORMS": "0",
-            "contacts-0-kind": "mentor",
-            "contacts-0-email": "same@example.test",
-            "contacts-1-kind": "member",
-            "contacts-1-email": "SAME@example.test",
-        },
-    )
-    assert response.status_code == 400
-    team.refresh_from_db()
-    assert team.name != "Must not save"
-    assert team.contacts.count() == 1
-
-
-@pytest.mark.parametrize("delete_original", [False, True])
-def test_contact_form_race_rolls_back_team_update(
-    host_client, contact_team, monkeypatch, delete_original
-):
-    team = contact_team
-    url = reverse(
-        "tournament:team_edit",
-        kwargs={"slug": team.league.tournament.slug, "abbrev": team.league.abbrev, "pk": team.pk},
-    )
-
-    def fail_save(*args, **kwargs):
-        raise IntegrityError("contact race")
-
-    monkeypatch.setattr(TeamContact, "save", fail_save)
-    data = {
-        "name": "Must not save",
-        "country": "SK",
-        "token": team_edit_token(team),
-        "contacts-TOTAL_FORMS": "1",
-        "contacts-INITIAL_FORMS": "0",
-        "contacts-0-kind": "mentor",
-        "contacts-0-email": "new@example.test",
-    }
-    if delete_original:
-        data.update(
-            {
-                "contacts-TOTAL_FORMS": "2",
-                "contacts-INITIAL_FORMS": "1",
-                "contacts-0-id": str(team.contacts.get().pk),
-                "contacts-0-email": team.contacts.get().email,
-                "contacts-0-DELETE": "on",
-                "contacts-1-kind": "mentor",
-                "contacts-1-email": "new@example.test",
-            }
-        )
-    response = host_client.post(url, data)
-    assert response.status_code == 400
-    assert b"A team or contact with these details already exists." in response.content
-    assert b"contact race" not in response.content
-    team.refresh_from_db()
-    assert team.name != "Must not save"
-    assert team.contacts.count() == 1
-
-
-def test_schedule_ignores_cross_league_bad_data_and_cancelled_public_events(public_tournament):
-    from core.teams.schedule import team_schedule
-    from soccer.models import Match
-
-    team = TeamFactory(league=LeagueFactory(tournament=public_tournament))
-    own_stage = StageFactory(league=team.league, status="open")
-    cancelled = MatchFactory(
-        stage=own_stage,
-        home_team=team,
-        status="cancelled",
-        scheduled_start=timezone.now() + timedelta(days=1),
-    )
-    foreign = MatchFactory(stage=StageFactory(status="open"))
-    with unlogged_writes("test data: a raw import's cross-league match"):
-        Match.objects.filter(pk=foreign.pk).update(home_team=team)
-    # Raw imports can bypass model validation. Never display the foreign stage.
-    schedule = team_schedule(team, public=True)
-    assert not schedule["upcoming"] and not schedule["unscheduled"] and not schedule["past"]
-    private_schedule = team_schedule(team)
-    assert len(private_schedule["past"]) == 1
-    assert private_schedule["past"][0].round == f"Match {cancelled.sequence}"
-
-
-def test_contact_form_existing_duplicate_has_readable_error(host_client, contact_team, user):
-    team = contact_team
-    original = team.contacts.get()
-    url = reverse(
-        "tournament:team_edit",
-        kwargs={"slug": team.league.tournament.slug, "abbrev": team.league.abbrev, "pk": team.pk},
-    )
-    response = host_client.post(
-        url,
-        {
-            "name": "Must not save",
-            "country": "SK",
-            "token": team_edit_token(team),
-            "contacts-TOTAL_FORMS": "2",
-            "contacts-INITIAL_FORMS": "1",
-            "contacts-0-id": str(original.pk),
-            "contacts-0-kind": "mentor",
-            "contacts-0-email": user.email,
-            "contacts-1-kind": "member",
-            "contacts-1-email": user.email.upper(),
-        },
-    )
-    assert response.status_code == 400
-    assert b"Each contact email may appear only once per team." in response.content
-    assert b"core_teamcontact_email_ci_uniq" not in response.content
-    team.refresh_from_db()
-    assert team.name != "Must not save"
-    assert team.contacts.count() == 1
-
-
-@pytest.mark.parametrize("replace_existing", [False, True])
-def test_contact_form_can_replace_deleted_address(
-    host_client, contact_team, user, replace_existing
-):
-    team = contact_team
-    original = team.contacts.get()
-    replacement = team.contacts.create(email="replacement@example.test", kind="member")
-    url = reverse(
-        "tournament:team_edit",
-        kwargs={"slug": team.league.tournament.slug, "abbrev": team.league.abbrev, "pk": team.pk},
-    )
-    data = {
-        "name": team.name,
-        "country": "SK",
-        "contacts-TOTAL_FORMS": "2",
-        "contacts-INITIAL_FORMS": "1",
-        "contacts-0-id": str(original.pk),
-        "contacts-0-kind": "mentor",
-        "contacts-0-email": user.email,
-        "contacts-0-DELETE": "on",
-        "contacts-1-kind": "member",
-        "contacts-1-name": "Replacement contact",
-        "contacts-1-email": user.email.upper(),
-    }
-    if replace_existing:
-        # Save the edited replacement before the deleted row in form order.
-        data.update(
-            {
-                "contacts-INITIAL_FORMS": "2",
-                "contacts-0-id": str(replacement.pk),
-                "contacts-0-kind": "member",
-                "contacts-0-name": "Replacement contact",
-                "contacts-0-email": user.email.upper(),
-                "contacts-0-DELETE": "",
-                "contacts-1-id": str(original.pk),
-                "contacts-1-kind": "mentor",
-                "contacts-1-email": user.email,
-                "contacts-1-DELETE": "on",
-            }
-        )
-    else:
-        replacement.delete()
-    data["token"] = team_edit_token(team)
-    assert host_client.post(url, data).status_code == 302
-    assert not team.contacts.filter(pk=original.pk).exists()
-    assert list(team.contacts.values_list("email", "name", "kind")) == [
-        (user.email.lower(), "Replacement contact", "member")
-    ]
-
-
-def test_contact_formset_commit_false_defers_replacement(contact_team, user):
-    from core.forms.team import TeamContactFormSet
-
-    original = contact_team.contacts.get()
-    formset = TeamContactFormSet(
-        instance=contact_team,
-        prefix="contacts",
-        data={
-            "contacts-TOTAL_FORMS": "2",
-            "contacts-INITIAL_FORMS": "1",
-            "contacts-0-id": str(original.pk),
-            "contacts-0-kind": "mentor",
-            "contacts-0-email": user.email,
-            "contacts-0-DELETE": "on",
-            "contacts-1-kind": "member",
-            "contacts-1-email": user.email.upper(),
-        },
-    )
-    assert formset.is_valid()
-    instances = formset.save(commit=False)
-    assert len(instances) == 1
-    assert instances[0].pk is None
-    assert formset.deleted_objects == [original]
-    assert contact_team.contacts.get().pk == original.pk
-
-
-def _archive(tournament):
-    tournament.is_archived = True
-    tournament.archived_at = timezone.now()
-    tournament.save()
+    assert response["Location"] == f"/accounts/login/?next={schedule_url}"

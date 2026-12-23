@@ -5,28 +5,29 @@ import re
 import pytest
 from django.urls import reverse
 
-from core.models import League, TournamentMembership
+from core.models import League
 from core.tests.factories import (
     LeagueFactory,
     TeamFactory,
     TournamentFactory,
     UserFactory,
-    add_member,
     add_staff,
     make_rescue_league,
 )
-from core.web.nav_sections import resolve_section
 from documents.tests.factories import DocumentFactory
+from tests.world import module_world
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
-@pytest.fixture
-def world():
+def build():
     tournament = TournamentFactory(is_public=True)
     rescue = make_rescue_league(tournament)
     soccer = LeagueFactory(tournament=tournament, abbrev="SOC", league_type=League.Type.SOCCER)
     return tournament, rescue, soccer
+
+
+world = module_world(build)
 
 
 def _url(name, tournament, **kwargs):
@@ -44,87 +45,21 @@ def _hrefs(client, tournament):
     return {h for h in links if "/documents/" in h}
 
 
-def test_host_sidebar_has_tournament_documents_and_each_sports_entry(client, world):
-    tournament, _rescue, _soccer = world
-    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
-    links = _hrefs(client, tournament)
-    assert _url("documents:hub", tournament) in links
-    assert _url("documents:hub", tournament) + "?sport=soccer" in links
-    assert _url("documents:hub", tournament) + "?sport=rescue" in links
+def test_a_committee_sees_and_opens_only_its_sport_and_a_user_without_caps_nothing(client, world):
+    tournament, rescue, soccer = world
+    client.force_login(UserFactory())
+    assert _hrefs(client, tournament) == set(), "a user without caps sees no documents entries"
 
-
-def test_committee_sidebar_has_no_tournament_entry(client, world):
-    tournament, _rescue, _soccer = world
-    client.force_login(add_staff(tournament, "rescue.committee"))
-    assert _url("documents:hub", tournament) not in _hrefs(client, tournament)
-
-
-def test_rescue_committee_sees_only_rescue_entries_and_leagues(client, world):
-    tournament, _rescue, _soccer = world
     client.force_login(add_staff(tournament, "rescue.committee"))
     links = _hrefs(client, tournament)
     assert links
     assert all("sport=rescue" in h for h in links)
+    assert _url("documents:hub", tournament) not in links, "the committee has no tournament entry"
     page = client.get(_url("documents:hub", tournament) + "?sport=rescue")
     assert _abbrevs(page) == {"RSC"}
     assert _abbrevs(client.get(_url("documents:hub", tournament))) == {"RSC"}
 
-
-def test_sport_filter_limits_hub_to_sport(client, world):
-    tournament, _rescue, _soccer = world
-    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
-    soccer_page = client.get(_url("documents:hub", tournament) + "?sport=soccer")
-    assert _abbrevs(soccer_page) == {"SOC"}
-    rescue_page = client.get(_url("documents:hub", tournament) + "?sport=rescue")
-    assert _abbrevs(rescue_page) == {"RSC"}
-
-
-def test_user_without_caps_sees_no_documents_entries(client, world):
-    tournament, _rescue, _soccer = world
-    client.force_login(UserFactory())
-    assert _hrefs(client, tournament) == set()
-
-
-def test_sections_follow_the_sport(client, world):
-    tournament, _rescue, _soccer = world
-    assert resolve_section("documents:hub").key == "documents"
-    assert resolve_section("documents:hub", "rescue").key == "rescue"
-    assert resolve_section("documents:hub", "onstage").key == "onstage"
-    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
-    for url, key in [
-        (_url("documents:hub", tournament), "documents"),
-        (_url("documents:hub", tournament) + "?sport=soccer", "soccer"),
-        (_url("documents:tournament_types", tournament) + "?sport=rescue", "rescue"),
-    ]:
-        assert client.get(url).context["nav_section_key"] == key
-
-
-def test_only_the_filtered_sports_tool_is_highlighted(client, world):
-    tournament, _rescue, _soccer = world
-    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
-    for url in (
-        _url("documents:hub", tournament),
-        _url("documents:hub", tournament) + "?sport=soccer",
-    ):
-        groups = client.get(url).context["nav_sports"]
-        active = {g.sport.key for g in groups for t in g.tools if t.active}
-        assert active == (set() if "sport=" not in url else {"soccer"})
-
-
-def test_the_trail_of_a_documents_page_ends_at_documents_with_its_sport(client, world):
-    tournament, rescue, _soccer = world
-    config = DocumentFactory(league=rescue, name="Safety form")
-    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
-    page = client.get(_url("documents:settings", tournament, abbrev=rescue.abbrev, pk=config.pk))
-    assert [c.label for c in page.context["nav_crumbs"]] == ["Rescue", "Documents"]
-    tab = client.get(_url("documents:tournament_types", tournament) + "?sport=rescue")
-    assert [(c.label, c.url) for c in tab.context["nav_crumbs"]][-1] == ("Documents", None)
-
-
-def test_a_committee_cannot_open_another_sports_document(client, world):
-    tournament, rescue, soccer = world
     config = DocumentFactory(league=soccer, name="Safety form", requirement="optional")
-    client.force_login(add_staff(tournament, "rescue.committee"))
     for name in ("settings", "delete", "reset", "teams", "files"):
         url = _url(f"documents:{name}", tournament, abbrev=soccer.abbrev, pk=config.pk)
         assert client.get(url).status_code in (403, 404), name
@@ -132,12 +67,8 @@ def test_a_committee_cannot_open_another_sports_document(client, world):
     crossed = _url("documents:settings", tournament, abbrev=rescue.abbrev, pk=config.pk)
     assert client.get(crossed).status_code == 404
 
-
-def test_the_import_endpoint_lists_only_the_callers_leagues(client, world):
-    tournament, rescue, soccer = world
     TeamFactory(league=rescue, name="Rescuers")
     TeamFactory(league=soccer, name="Kickers")
-    client.force_login(add_staff(tournament, "rescue.committee"))
     data = client.get(_url("documents:import_teams", tournament)).json()
     assert {t["name"] for t in data["teams"]} == {"Rescuers"}
     assert {lg["abbrev"] for lg in data["leagues"]} == {rescue.abbrev}

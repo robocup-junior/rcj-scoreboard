@@ -1,14 +1,10 @@
-"""Browser flow of the review UI: a reviewer-only user lands on My reviews, scores in the two-pane
-page (autosave, offline retry, comment, number keys, Submit pop-up), phones get tabs, a team's
-resubmission marks the review Changed, a conflict leaves the list; a host opens a team from Status,
-sees every reviewer's scores and comments, reopens a review and clears a conflict."""
+"""Browser flow of the review UI: a reviewer-only user lands on My reviews and scores in the two-pane
+page (autosave, offline retry, comment, number keys, Submit pop-up, a refused score), phones get
+tabs, and a host opens a team from Status and sees the reviewer's comment, read only."""
 
-import json
 import re
 
 import pytest
-from django.conf import settings
-from django.test import Client
 from playwright.sync_api import expect
 
 from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_league
@@ -19,8 +15,8 @@ from documents.tests.factories import (
     ReviewBlockFactory,
     ReviewQuestionFactory,
     SubmissionFileFactory,
-    team_contact,
 )
+from tests.browser.conftest import sign_in
 from tests.helpers import make_caller
 
 PDF = (
@@ -50,25 +46,15 @@ LEVELS = [
     {"points": 1, "to": 3, "description": "Weak: hard to follow"},
     {"points": 4, "to": 6, "description": "Strong: clear and complete"},
 ]
-TEAMS = ["Alpha", "Beta", "Gamma"]
+TEAMS = ["Alpha", "Beta"]
 
 
-def sign_in(browser, live_server, user, **options):
+def signed_in_context(browser, live_server, user, **options):
     context = browser.new_context(
         base_url=live_server.url, viewport={"width": 1280, "height": 900}, **options
     )
     context.set_default_timeout(10_000)
-    client = Client()
-    client.force_login(user)
-    context.add_cookies(
-        [
-            {
-                "name": settings.SESSION_COOKIE_NAME,
-                "value": client.cookies[settings.SESSION_COOKIE_NAME].value,
-                "url": live_server.url,
-            }
-        ]
-    )
+    sign_in(context, live_server, user)
     return context
 
 
@@ -107,7 +93,6 @@ def world(db):
         "teams": teams,
         "questions": (q_design, q_code, q_ten),
         "reviewer": make_caller("rescue.reviewer", tournament),
-        "other": make_caller("rescue.reviewer", tournament),
         "host": make_caller("host", tournament),
     }
 
@@ -138,8 +123,12 @@ def status(page):
     return page.locator("[data-autosave-status]")
 
 
-def test_reviewer_scores_on_desktop(browser, live_server, world):
-    context = sign_in(browser, live_server, world["reviewer"])
+def test_reviewer_scores_on_desktop_a_refused_score_turns_red_and_phones_get_tabs(
+    browser, live_server, world
+):
+    """One world serves the whole review UI: the resubmission, conflict and host stages are view
+    tests (documents/tests/test_review_resubmit.py, test_review_organiser.py)."""
+    context = signed_in_context(browser, live_server, world["reviewer"])
     page = context.new_page()
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
@@ -149,7 +138,7 @@ def test_reviewer_scores_on_desktop(browser, live_server, world):
     # it is covered by core's landing tests); "Next to review" opens the first team. From a page
     # of the site, so `/` stays Home instead of landing in the reviewer's one tournament.
     page.goto("/", referer=f"{live_server.url}/")
-    page.get_by_role("link", name=re.compile("You have 3 reviews to do")).click()
+    page.get_by_role("link", name=re.compile(r"You have 2 reviews to do")).click()
     expect(page).to_have_url(re.compile(r"/documents/my-reviews/"))
     expect(page.get_by_text("Not started").first).to_be_visible()
     page.get_by_role("link", name="Next to review").click()
@@ -222,6 +211,11 @@ def test_reviewer_scores_on_desktop(browser, live_server, world):
     assert review.scores[str(q_ten.pk)] == 10
     assert review.comments[str(q_design.review_block_id)] == "Clear diagrams, thin tests."
 
+    overall = page.locator("[data-review-comment='overall']")
+    overall.fill("Solid work.")
+    overall.blur()
+    expect(status(page)).to_have_text("Saved")
+
     # Submit with a required question missing: the pop-up lists it with a jump link.
     page.locator(f'.review-question[data-question="{q_code.pk}"] [data-score-reset]').click()
     expect(status(page)).to_have_text("Saved")
@@ -240,129 +234,16 @@ def test_reviewer_scores_on_desktop(browser, live_server, world):
     assert Review.objects.get(
         reviewer=world["reviewer"], submission__team=world["teams"][0]
     ).submitted_at
-    assert errors == []
 
-
-def test_phone_tabs_keep_their_scroll_and_the_bar_fits(browser, live_server, world):
-    context = sign_in(browser, live_server, world["reviewer"])
-    page = context.new_page()
-    page.set_viewport_size({"width": 600, "height": 800})
-    page.goto(review_url(world, world["teams"][0]))
-    tabs = page.get_by_role("tablist")
-    expect(tabs.get_by_role("tab", name="Document")).to_have_attribute("aria-selected", "true")
-    page.evaluate("window.scrollTo({ top: 500, behavior: 'instant' })")
-    tabs.get_by_role("tab", name="Scores").click()
-    expect(page.locator("[data-review-progress]")).to_have_text("0 of 3 scored")
-    assert page.evaluate("window.scrollY") == 0
-    tabs.get_by_role("tab", name="Document").click()
-    assert page.evaluate("window.scrollY") > 300
-    # The page is never wider than the screen, with the test-mode strip in the top bar too.
-    assert page.evaluate("document.documentElement.scrollWidth") <= 600
-    page.set_viewport_size({"width": 390, "height": 800})
-    for url in (
-        review_url(world, world["teams"][0]),
-        "/t/" + world["tournament"].slug + "/documents/my-reviews/",
-    ):
-        page.goto(url)
-        assert page.evaluate("document.documentElement.scrollWidth") <= 390
-
-
-def test_resubmission_shows_changed_and_a_conflict_leaves_the_list(browser, live_server, world):
-    context = sign_in(browser, live_server, world["reviewer"])
-    page = context.new_page()
-    q_design, q_code, q_ten = world["questions"]
-    alpha, beta, _ = world["teams"]
-    page.goto(review_url(world, alpha))
-    score(page, q_design, 5)
-    expect(status(page)).to_have_text("Saved")
-
-    # The team (a second browser context) changes the Robot section and submits again.
-    contact = team_contact(alpha)
-    team_context = sign_in(browser, live_server, contact)
-    team_page = team_context.new_page()
-    base = f"/t/{world['tournament'].slug}/team/{alpha.pk}/documents/{world['document'].pk}/"
-    team_page.goto(base)
-    token = next(c["value"] for c in team_context.cookies() if c["name"] == "csrftoken")
-    headers = {"X-CSRFToken": token, "Content-Type": "application/json"}
-    body = json.dumps({"question_id": "q_text", "value": "<p>A rebuilt robot.</p>"})
-    assert team_page.request.post(base + "answer/", data=body, headers=headers).ok
-    assert team_page.request.post(base + "submit/", data="{}", headers=headers).ok
-
-    page.goto(f"/t/{world['tournament'].slug}/documents/my-reviews/")
-    row = page.locator("tr", has_text="Alpha")
-    expect(row.get_by_text("Changed")).to_be_visible()
-    row.get_by_role("link", name="Continue").click()
-    expect(page.locator(".review-doc-block.is-changed")).to_have_count(1)
-    expect(page.locator(".review-doc-block.is-changed")).to_contain_text("Robot")
-    score(page, q_code, 4)
-    score(page, q_ten, 7)
-    expect(status(page)).to_have_text("Saved")
-    page.get_by_role("button", name="Submit", exact=True).click()
-    page.locator("dialog[open]").get_by_role("button", name="Submit", exact=True).click()
-    page.wait_for_load_state()
-    expect(page.locator(".review-doc-block.is-changed")).to_have_count(0)
-
-    # Declaring a conflict takes the team off the list.
-    page.goto(review_url(world, beta))
+    # The conflict button opens its dialog on the review page (declaring it is a view test).
     page.get_by_role("button", name="I have a conflict with this team").click()
-    page.get_by_label(re.compile("Why")).fill("I mentor this team.")
-    page.get_by_role("button", name="Declare conflict").click()
-    page.goto(f"/t/{world['tournament'].slug}/documents/my-reviews/")
-    expect(page.locator("tr", has_text="Beta")).to_have_count(0)
+    expect(page.get_by_label(re.compile("Why"))).to_be_visible()
+    expect(page.get_by_role("button", name="Declare conflict")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.get_by_label(re.compile("Why"))).to_be_hidden()
 
-
-def test_host_opens_a_team_reopens_and_clears_a_conflict(browser, live_server, world):
-    alpha, beta, _ = world["teams"]
-    q_design, q_code, q_ten = world["questions"]
-    slug = world["tournament"].slug
-    # Alpha: the first reviewer submitted with a comment. Beta: the second declared a conflict.
-    reviewer_page = sign_in(browser, live_server, world["reviewer"]).new_page()
-    reviewer_page.goto(review_url(world, alpha))
-    for question, points in ((q_design, 5), (q_code, 4), (q_ten, 8)):
-        score(reviewer_page, question, points)
-        expect(status(reviewer_page)).to_have_text("Saved")
-    comment = reviewer_page.locator("[data-review-comment='overall']")
-    comment.fill("Solid work.")
-    comment.blur()
-    expect(status(reviewer_page)).to_have_text("Saved")
-    reviewer_page.get_by_role("button", name="Submit", exact=True).click()
-    reviewer_page.locator("dialog[open]").get_by_role("button", name="Submit", exact=True).click()
-    expect(reviewer_page.get_by_text("A submitted review can no longer be changed")).to_be_visible()
-    reviewer_page.get_by_role("button", name=re.compile("Ask an organizer to reopen")).click()
-    expect(reviewer_page.get_by_text("Reopen requested")).to_be_visible()
-
-    other_page = sign_in(browser, live_server, world["other"]).new_page()
-    other_page.goto(review_url(world, beta))
-    other_page.get_by_role("button", name="I have a conflict with this team").click()
-    other_page.get_by_label(re.compile("Why")).fill("Same school.")
-    other_page.get_by_role("button", name="Declare conflict").click()
-
-    host = sign_in(browser, live_server, world["host"]).new_page()
-    host.goto(f"/t/{slug}/documents/status/")
-    expect(host.get_by_text("Reopen requested").first).to_be_visible()
-    expect(host.get_by_text("Conflict declared").first).to_be_visible()
-    host.get_by_role("link", name=re.compile("Open Alpha")).click()
-    expect(host.get_by_text("Solid work.")).to_be_visible()
-    expect(host.get_by_text("Read only")).to_be_visible()
-    host.get_by_role("link", name="Status").first.click()
-
-    # Clear the declared conflict, reopen the submitted review.
-    host.locator("li", has_text="Conflict declared").get_by_role(
-        "button", name="Clear conflict"
-    ).click()
-    expect(host.get_by_text("Conflict declared")).to_have_count(0)
-    host.get_by_role("button", name="Reopen review").first.click()
-    host.locator("dialog[open]").get_by_role("button", name="Reopen review").click()
-    expect(host.get_by_role("button", name="Reopen review")).to_have_count(0)
-    review = Review.objects.get(reviewer=world["reviewer"], submission__team=alpha)
-    assert review.submitted_at is None and review.reopened_at is not None
-
-
-def test_a_refused_score_is_marked_red_until_it_changes(browser, live_server, world):
-    q_code = world["questions"][1]
-    page = sign_in(browser, live_server, world["reviewer"]).new_page()
-    page.goto(review_url(world, world["teams"][0]))
-    # An organizer narrows the scale while the page is open: 6 is no longer a valid score.
+    # A refused score is marked red until it changes (on Beta, same page). An organizer narrows
+    # the scale while the page is open: 6 is no longer a valid score.
     q_code.scale_most = 3
     q_code.save()
     score(page, q_code, 6)
@@ -374,3 +255,34 @@ def test_a_refused_score_is_marked_red_until_it_changes(browser, live_server, wo
     expect(bar).not_to_have_class(re.compile("is-invalid"))
     expect(page.locator("[data-score-error]")).to_have_count(0)
     expect(status(page)).to_have_text("Saved")
+
+    # Phones get tabs that keep their scroll, and the bar fits (a fresh load of Beta, after
+    # forgetting the tab choice the desktop page stored).
+    page.evaluate("localStorage.clear(); sessionStorage.clear()")
+    page.set_viewport_size({"width": 600, "height": 800})
+    page.goto(review_url(world, world["teams"][1]))
+    tabs = page.get_by_role("tablist")
+    expect(tabs.get_by_role("tab", name="Document")).to_have_attribute("aria-selected", "true")
+    page.evaluate("window.scrollTo({ top: 500, behavior: 'instant' })")
+    tabs.get_by_role("tab", name="Scores").click()
+    expect(page.locator("[data-review-progress]")).to_have_text("1 of 3 scored")
+    assert page.evaluate("window.scrollY") == 0
+    tabs.get_by_role("tab", name="Document").click()
+    assert page.evaluate("window.scrollY") > 300
+    # The page is never wider than the screen, with the test-mode strip in the top bar too.
+    assert page.evaluate("document.documentElement.scrollWidth") <= 600
+    # The review page (score bar showing) and My reviews fit a small phone.
+    page.set_viewport_size({"width": 390, "height": 800})
+    tabs.get_by_role("tab", name="Scores").click()
+    assert page.evaluate("document.documentElement.scrollWidth") <= 390
+    page.goto("/t/" + world["tournament"].slug + "/documents/my-reviews/")
+    assert page.evaluate("document.documentElement.scrollWidth") <= 390
+    assert errors == []
+
+    # The host opens Alpha from Status: the submitted review is read only and shows the
+    # reviewer's comment.
+    host = signed_in_context(browser, live_server, world["host"]).new_page()
+    host.goto(f"/t/{world['tournament'].slug}/documents/status/")
+    host.get_by_role("link", name=re.compile("Open Alpha")).click()
+    expect(host.get_by_text("Solid work.")).to_be_visible()
+    expect(host.get_by_text("Read only")).to_be_visible()

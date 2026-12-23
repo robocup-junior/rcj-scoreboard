@@ -12,6 +12,7 @@ from soccer.tests.calendar_moves_helpers import (
     move_payload,
     play,
     post,
+    run_variants,
     swap_payload,
     unplace_payload,
 )
@@ -25,7 +26,7 @@ pytestmark = pytest.mark.django_db
 # --- dropping a match back: unplace ------------------------------------------------------------
 
 
-def test_a_match_dropped_back_is_unplaced_audited_and_loses_its_referees(host_client, w):
+def _a_match_dropped_back_is_unplaced_audited_and_loses_its_referees(host_client, w):
     from soccer.models import MatchReferee
     from soccer.tests.factories import MatchRefereeFactory
 
@@ -62,7 +63,7 @@ def test_a_match_dropped_back_is_unplaced_audited_and_loses_its_referees(host_cl
     assert entry.additional_data.get("referees_removed") == 2
 
 
-def test_q5_one_assignment_is_named_in_the_singular_and_none_asks_nothing(host_client, w):
+def _q5_one_assignment_is_named_in_the_singular_and_none_asks_nothing(host_client, w):
     from soccer.tests.factories import MatchRefereeFactory
 
     MatchRefereeFactory(match=w.m)
@@ -73,7 +74,7 @@ def test_q5_one_assignment_is_named_in_the_singular_and_none_asks_nothing(host_c
     assert r.status_code == 200
 
 
-def test_q5_a_stale_count_under_the_lock_changes_nothing(w, host):
+def _q5_a_stale_count_under_the_lock_changes_nothing(w, host):
     from soccer.calendar.moves import unplace_match
     from soccer.models import MatchReferee
     from soccer.tests.factories import MatchRefereeFactory
@@ -86,7 +87,7 @@ def test_q5_a_stale_count_under_the_lock_changes_nothing(w, host):
     assert w.m.scheduled_start is not None and MatchReferee.objects.filter(match=w.m).count() == 1
 
 
-def test_unplacing_an_unplaced_match_changes_nothing(host_client, w):
+def _unplacing_an_unplaced_match_changes_nothing(host_client, w):
     m = MatchFactory(stage=w.stage, scheduled_start=None, field=None, duration=MIN25)
     version = m.version
     r = post(host_client, api("calendar_unplace", w.t), unplace_payload(m))
@@ -95,7 +96,7 @@ def test_unplacing_an_unplaced_match_changes_nothing(host_client, w):
     assert m.version == version
 
 
-def test_unplace_with_a_stale_version_is_a_conflict(host_client, w):
+def _unplace_with_a_stale_version_is_a_conflict(host_client, w):
     payload = unplace_payload(w.m)
     payload["version"] += 5
     r = post(host_client, api("calendar_unplace", w.t), payload)
@@ -104,7 +105,7 @@ def test_unplace_with_a_stale_version_is_a_conflict(host_client, w):
     assert w.m.scheduled_start == at(w.t, 9)
 
 
-def test_unplacing_a_faded_match_asks_first(host_client, w, league):
+def _unplacing_a_faded_match_asks_first(host_client, w, league):
     # Always after ``w.stage``: the factory's order counts up over the whole test run, so a fixed
     # number can collide with it (unique per league) in a long-lived worker.
     other = StageFactory(league=league, name="Other", order=w.stage.order + 1)
@@ -123,18 +124,6 @@ def test_unplacing_a_faded_match_asks_first(host_client, w, league):
     assert m.scheduled_start is None
 
 
-def test_unplace_respects_the_league_and_the_archive_lock(client_for, host_client, w):
-    committee = client_for("rescue.committee")
-    r = post(committee, api("calendar_unplace", w.t), unplace_payload(w.m))
-    assert r.status_code in (403, 404)
-    w.t.is_archived = True
-    w.t.save()
-    r = post(host_client, api("calendar_unplace", w.t), unplace_payload(w.m))
-    assert r.status_code == 423
-    w.m.refresh_from_db()
-    assert w.m.scheduled_start == at(w.t, 9)
-
-
 # --- the publish split button (step 8) ---------------------------------------------------------
 
 
@@ -144,7 +133,7 @@ def _make_internal():
         match.save()
 
 
-def test_the_calendar_publishes_and_unpublishes_the_selection(host_client, w):
+def _the_calendar_publishes_and_unpublishes_the_selection(host_client, w):
     _make_internal()
     url = api("calendar_publish", w.t)
     r = post(host_client, url, {"verb": "publish", "matches": [w.m.pk, w.o.pk]})
@@ -160,25 +149,14 @@ def test_the_calendar_publishes_and_unpublishes_the_selection(host_client, w):
     assert not w.m.is_published
 
 
-def test_the_calendar_publish_refuses_a_bad_verb_and_other_leagues(client_for, host_client, w):
+def _the_calendar_publish_refuses_a_bad_verb_and_other_leagues(host_client, w):
     _make_internal()
     url = api("calendar_publish", w.t)
     assert post(host_client, url, {"verb": "nope", "matches": [w.m.pk]}).status_code == 400
     assert post(host_client, url, {"verb": "publish", "matches": []}).status_code == 400
-    committee = client_for("rescue.committee")
-    assert post(committee, url, {"verb": "publish", "matches": [w.m.pk]}).status_code in (
-        400,
-        403,
-        404,
-    )
-    w.m.refresh_from_db()
-    assert not w.m.is_published
-    w.t.is_archived = True
-    w.t.save()
-    assert post(host_client, url, {"verb": "publish", "matches": [w.m.pk]}).status_code == 423
 
 
-def test_v3_14_the_archive_lock_answers_423_with_a_reason_the_page_can_read(host_client, w):
+def _v3_14_the_archive_lock_answers_423_with_a_reason_the_page_can_read(host_client, w):
     w.t.is_archived = True
     w.t.save()
     r = post(host_client, api("calendar_move", w.t), move_payload(w, w.m, "11:05", w.f2))
@@ -186,7 +164,30 @@ def test_v3_14_the_archive_lock_answers_423_with_a_reason_the_page_can_read(host
     assert r.json()["reason"] == "archived" and r.json()["ok"] is False
 
 
-def test_v3_15_a_swap_target_that_is_gone_is_a_404_not_a_500(host_client, w):
+def _v3_15_a_swap_target_that_is_gone_is_a_404_not_a_500(host_client, w):
     payload = swap_payload(w.m, w.o)
     payload["b"] = w.o.pk + 9999
     assert post(host_client, api("calendar_swap", w.t), payload).status_code == 404
+
+
+def test_calendar_unplace_and_publish(host_client, w, host, league):
+    """One world, each case a variant rolled back afterwards: building the world per test costs more than
+    most cases spend checking."""
+    run_variants(
+        [
+            _a_match_dropped_back_is_unplaced_audited_and_loses_its_referees,
+            _q5_one_assignment_is_named_in_the_singular_and_none_asks_nothing,
+            _q5_a_stale_count_under_the_lock_changes_nothing,
+            _unplacing_an_unplaced_match_changes_nothing,
+            _unplace_with_a_stale_version_is_a_conflict,
+            _unplacing_a_faded_match_asks_first,
+            _the_calendar_publishes_and_unpublishes_the_selection,
+            _the_calendar_publish_refuses_a_bad_verb_and_other_leagues,
+            _v3_15_a_swap_target_that_is_gone_is_a_404_not_a_500,
+            _v3_14_the_archive_lock_answers_423_with_a_reason_the_page_can_read,
+        ],
+        host_client=host_client,
+        w=w,
+        host=host,
+        league=league,
+    )

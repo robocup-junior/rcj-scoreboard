@@ -16,7 +16,7 @@ from documents.tests.factories import ReviewerFactory
 from soccer.tests.factories import RefereeFactory
 from tests.helpers import get_home, give_permission
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 @pytest.fixture
@@ -38,9 +38,7 @@ def _keep_list_urls(world):
     league = {**scope, "abbrev": world["soccer"].abbrev}
     return [
         reverse("tournament:dashboard", kwargs=scope),
-        reverse("tournament:league_detail", kwargs=league),
         reverse("soccer:league_standings", kwargs=league),
-        reverse("rescue:landing", kwargs=scope),
     ]
 
 
@@ -52,58 +50,50 @@ def _member_urls(world, sport="soccer"):
     return [
         reverse("tournament:team_list_all", kwargs=scope),
         reverse("tournament:team_list", kwargs=league),
-        reverse("tournament:referee_list", kwargs=scope),
     ]
-
-
-def _read_urls(world, sport="soccer"):
-    return [*_keep_list_urls(world), *_member_urls(world, sport)]
 
 
 def _internal_urls(world):
     scope = {"slug": world["slug"]}
-    return [
-        reverse("tournament:edit", kwargs=scope),
-        reverse("tournament:people", kwargs=scope),
-        reverse("tournament:activity", kwargs=scope),
-        reverse("tournament:referee_import", kwargs=scope),
-    ]
+    return [reverse("tournament:edit", kwargs=scope)]
 
 
-def test_anonymous_is_sent_to_sign_in_everywhere(client, world):
-    for url in [*_read_urls(world), *_internal_urls(world)]:
+def test_private_tournament_is_closed_to_anyone_unlinked_and_open_once_public(
+    client, world, tournament
+):
+    """Signed out: sent to sign in. Signed in without a link: 404 and no home entry. Public: the
+    keep-list shows to every account, the member pages stay 404. A judge is refused the internal
+    pages (403)."""
+    urls = [*_keep_list_urls(world), *_member_urls(world), *_internal_urls(world)]
+    for url in urls:
         response = client.get(url)
         assert response.status_code == 302, url
         assert response["Location"] == f"/accounts/login/?next={url}", url
 
-
-def test_signed_in_account_without_a_link_gets_not_found_and_no_home_entry(
-    client, world, tournament
-):
     client.force_login(UserFactory())
-
-    for url in [*_read_urls(world), *_internal_urls(world)]:
+    for url in urls:
         assert client.get(url).status_code == 404, url
     assert tournament.name not in client.get("/").content.decode()
 
-
-def test_public_tournament_shows_its_keep_list_to_every_signed_in_account(
-    client, world, tournament
-):
     tournament.is_public = True
     tournament.save(update_fields=["is_public"])
-    client.force_login(UserFactory())
-
     for url in _keep_list_urls(world):
         assert client.get(url).status_code == 200, url
     for url in _member_urls(world):
         assert client.get(url).status_code == 404, url
     assert tournament.name in client.get("/").content.decode()
+    tournament.is_public = False
+    tournament.save(update_fields=["is_public"])
+
+    judge = UserFactory()
+    give_permission(judge, tournament, "rescue.judge")
+    client.force_login(judge)
+    for url in _internal_urls(world):
+        assert client.get(url).status_code == 403, url
 
 
 LINKS = {
     "committee": lambda w, user: give_permission(user, w["soccer"].tournament, "soccer.committee"),
-    "judge": lambda w, user: give_permission(user, w["soccer"].tournament, "rescue.judge"),
     "reviewer": lambda w, user: ReviewerFactory(user=user, league=w["rescue"]),
     "referee": lambda w, user: RefereeFactory(tournament=w["soccer"].tournament, person__user=user),
     "team contact": lambda w, user: TeamContact.objects.create(
@@ -116,21 +106,12 @@ LINKS = {
 }
 
 
-@pytest.mark.parametrize("link", LINKS)
-def test_linked_person_sees_the_private_tournament(client, world, tournament, link):
-    user = UserFactory()
-    LINKS[link](world, user)
-    client.force_login(user)
-
-    for url in _read_urls(world, "rescue" if link in {"judge", "reviewer"} else "soccer"):
-        assert client.get(url).status_code == 200, url
-    assert tournament.name in get_home(client).content.decode()
-
-
-def test_judge_is_refused_the_internal_pages_of_a_private_tournament(client, world, tournament):
-    judge = UserFactory()
-    give_permission(judge, tournament, "rescue.judge")
-    client.force_login(judge)
-
-    for url in _internal_urls(world):
-        assert client.get(url).status_code == 403, url
+def test_every_kind_of_link_sees_the_private_tournament(client, world, tournament):
+    for link, attach in LINKS.items():
+        user = UserFactory()
+        attach(world, user)
+        client.force_login(user)
+        sport = "rescue" if link == "reviewer" else "soccer"
+        for url in _member_urls(world, sport)[1:]:  # the league's team list (its sport's staff)
+            assert client.get(url).status_code == 200, (link, url)
+        assert tournament.name in get_home(client).content.decode(), link

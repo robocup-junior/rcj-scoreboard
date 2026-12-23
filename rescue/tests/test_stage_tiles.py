@@ -21,6 +21,7 @@ from rescue.tests.factories import RescueMapFactory
 from rescue.tests.line_map_helpers import line_doc
 from rescue.tests.views_helpers import _rescue_league, _run_stage
 from tests.helpers import emptied_filter_bar
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
@@ -32,6 +33,13 @@ ACROSS = {
     "points": [[0, 150], [300, 150]],
 }
 GAP = [{"input": "in_gap", "count": 1}]
+
+
+def build_tournament():
+    return TournamentFactory()
+
+
+world = module_world(build_tournament)
 
 
 def site_tile(name, labels, **extra):
@@ -82,14 +90,14 @@ def entries(model, **extra):
 # --- a new stage gets its tiles (1, 2, 7) -------------------------------------------------------
 
 
-def test_a_new_line_stage_copies_the_tiles_labelled_with_its_default_rule_sets_name():
+@pytest.mark.sweep
+def test_a_new_line_stage_copies_the_tiles_labelled_with_its_default_rule_sets_name(world):
     both = site_tile("Straight", [LINE, ENTRY])
     gap = site_tile("Gap", [LINE], links=GAP)
     site_tile("Entry only", [ENTRY])
     site_tile("Nobody's", ["Other"])
-    tournament = TournamentFactory()
-    line = main_stage(tournament)
-    entry = main_stage(tournament, "RLE", "line_entry")
+    line = main_stage(world)
+    entry = main_stage(world, "RLE", "line_entry")
     assert names(line) == ["Gap", "Straight"] and names(entry) == ["Entry only", "Straight"]
     assert (stage_tiles.stage_label(line), stage_tiles.stage_label(entry)) == (LINE, ENTRY)
     copy = mine(line).get(name="Gap")
@@ -100,21 +108,11 @@ def test_a_new_line_stage_copies_the_tiles_labelled_with_its_default_rule_sets_n
         site_tile("Gap", [])
 
 
-def test_later_rule_changes_and_library_edits_add_and_remove_no_tile():
-    site_tile("Gap", [LINE], links=GAP)
-    stage = main_stage(TournamentFactory())
-    before = list(mine(stage).values_list("pk", "name"))
-    switch_rules(stage, own_rules(stage.league.tournament))
-    for site in library.library_rows():  # the library moves on
-        site.name = "Renamed"
-        site.save()
-    assert list(mine(stage).values_list("pk", "name")) == before
-
-
-def test_loading_the_tiles_writes_one_summary_entry_and_none_for_the_tiles():
+@pytest.mark.sweep
+def test_loading_the_tiles_writes_one_summary_entry_and_none_for_the_tiles(world):
     for n in range(3):
         site_tile(f"T{n}", [LINE])
-    stage = main_stage(TournamentFactory())
+    stage = main_stage(world)
     assert len(names(stage)) == 3
     assert not entries(RescueTileDesign).exists()
     summary = entries(RescueStageRules, changes__has_key="tiles").get()
@@ -125,10 +123,11 @@ def test_loading_the_tiles_writes_one_summary_entry_and_none_for_the_tiles():
 # --- links the rules lack (11) ------------------------------------------------------------------
 
 
-def test_a_rule_change_makes_links_to_missing_inputs_none_and_logs_one_entry():
+def test_a_rule_change_makes_links_to_missing_inputs_none_and_later_changes_add_no_tile(world):
     site_tile("Gap", [LINE], links=GAP)
     site_tile("Plain", [LINE])
-    stage = main_stage(TournamentFactory())
+    site_tile("Late", ["Later"], links=GAP)
+    stage = main_stage(world)
     switch_rules(stage, own_rules(stage.league.tournament))
     gap, plain = mine(stage).get(name="Gap"), mine(stage).get(name="Plain")
     assert (gap.links, gap.lost_links) == ([], GAP)
@@ -139,24 +138,26 @@ def test_a_rule_change_makes_links_to_missing_inputs_none_and_logs_one_entry():
     switch_rules(stage, own_rules(stage.league.tournament, "Again"))  # nothing left to clear
     assert len(entries(RescueStageRules, changes__has_key="tiles")) == len(changes)
 
-
-def test_a_tile_copied_in_under_rules_made_from_scratch_arrives_without_links():
-    site_tile("Gap", ["Later"], links=GAP)
-    stage = main_stage(TournamentFactory())
-    switch_rules(stage, own_rules(stage.league.tournament))
+    # a tile copied in under rules made from scratch arrives without links
     found = stage_tiles.plan(stage, ["Later"], [])
     stage_tiles.apply(stage, found, "Later")
-    copy = mine(stage).get(name="Gap")
+    copy = mine(stage).get(name="Late")
     assert (copy.links, copy.lost_links) == ([], GAP)
+
+    before = list(mine(stage).values_list("pk", "name"))
+    for site in library.library_rows():  # the library moves on: no tile is added or removed
+        site.name = f"Renamed {site.pk}"
+        site.save()
+    assert list(mine(stage).values_list("pk", "name")) == before
 
 
 # --- Update from the site library (6, 9) --------------------------------------------------------
 
 
-def test_update_adds_missing_tiles_updates_unchanged_copies_and_keeps_edited_ones():
+def test_update_adds_missing_tiles_updates_unchanged_copies_and_keeps_edited_ones(world):
     one, two, three = (site_tile(n, [LINE]) for n in ("One", "Two", "Three"))
     other = site_tile("Pic", ["Other"])
-    stage = main_stage(TournamentFactory())
+    stage = main_stage(world)
     two_copy = mine(stage).get(name="Two")
     two_copy.name, two_copy.edited = "Mine", True
     two_copy.save()
@@ -188,10 +189,11 @@ def test_update_adds_missing_tiles_updates_unchanged_copies_and_keeps_edited_one
 # --- a tournament copy keeps the stage's tiles (12) -------------------------------------------
 
 
-def test_copying_a_tournament_keeps_each_stages_tiles_with_their_edits():
+@pytest.mark.sweep
+def test_copying_a_tournament_keeps_each_stages_tiles_with_their_edits(world):
     site_tile("Keep", [LINE])
     site_tile("Drop", [LINE])
-    source, target = TournamentFactory(), TournamentFactory()
+    source, target = world, TournamentFactory()
     stage = main_stage(source)
     kept = mine(stage).get(name="Keep")
     kept.name, kept.edited, kept.labels = "Edited", True, ["Mine"]
@@ -241,6 +243,7 @@ def shown(response):
     return sorted(r["design"].name for r in response.context["rows"])
 
 
+@pytest.mark.sweep
 def test_the_tab_lists_the_stages_tiles_starting_on_its_label_and_an_empty_filter_shows_none(tab):
     client, stage, _map, url = tab
     response = client.get(url)
@@ -288,8 +291,10 @@ def test_editing_a_tile_changes_neither_a_saved_map_nor_the_library_nor_another_
     assert "name" in logged.changes and "labels" in logged.changes
 
 
-def test_a_tile_keeps_its_name_unique_in_the_stage_but_may_share_it_with_other_stages(tab):
-    client, stage, map_, _url = tab
+def test_a_tile_name_is_unique_in_the_stage_a_relinked_tile_clears_its_note_and_a_new_drawing_is_the_stages(
+    tab,
+):
+    client, stage, map_, url = tab
     gap = mine(stage).get(name="Gap")
     edit = page("map_tile_edit", stage, map_, tile=gap.pk)
     clash = edit_post(client, edit, name="straight")
@@ -299,14 +304,10 @@ def test_a_tile_keeps_its_name_unique_in_the_stage_but_may_share_it_with_other_s
     other = main_stage(stage.league.tournament, "RL2")
     assert "Gap" in names(other)  # the same name in another stage is fine
 
-
-def test_saving_a_relinked_tile_clears_its_relink_note(tab):
-    client, stage, map_, url = tab
     switch_rules(stage, own_rules(stage.league.tournament))
     gap = mine(stage).get(name="Gap")
     assert gap.lost_links == GAP and shown(client.get(url)) == ["Gap", "Straight"]
     assert client.get(url).context["relink"] == 1
-    edit = page("map_tile_edit", stage, map_, tile=gap.pk)
     form_page = client.get(edit)
     assert "which the stage's rules lack" in form_page.content.decode()
     assert "in_gap" not in dict(form_page.context["form"].fields["link_inputs"].choices)
@@ -314,53 +315,6 @@ def test_saving_a_relinked_tile_clears_its_relink_note(tab):
     gap.refresh_from_db()
     assert gap.lost_links == []
 
-
-def test_deleting_a_tile_leaves_the_library_other_stages_and_saved_maps_and_update_brings_it_back(
-    tab,
-):
-    client, stage, map_, url = tab
-    other = main_stage(stage.league.tournament, "RL2")
-    gap = mine(stage).get(name="Gap")
-    before = json.loads(json.dumps(map_.definition))
-    client.post(url, {"action": "delete", "tiles": [gap.pk]})
-    assert names(stage) == ["Straight"] and "Gap" in names(other)
-    assert library.library_rows().filter(name="Gap").exists()
-    map_.refresh_from_db()
-    assert map_.definition == before
-    assert entries(RescueTileDesign, object_pk=str(gap.pk), action=LogEntry.Action.DELETE).exists()
-    client.post(url, {"action": "update_all", "label": LINE})
-    assert names(stage) == ["Gap", "Straight"]
-
-
-def test_ticked_tiles_get_a_label_added_or_removed_at_once(tab):
-    client, stage, _map, url = tab
-    ids = list(mine(stage).values_list("pk", flat=True))
-    client.post(url, {"action": "label_add", "tiles": ids, "label": "  New   label "})
-    assert all("New label" in t.labels for t in mine(stage))
-    client.post(url, {"action": "label_remove", "tiles": ids[:1], "label": "New label"})
-    labels = [("New label" in t.labels) for t in mine(stage).order_by("pk")]
-    assert labels == [False, True]
-    assert not [t for t in library.library_rows() if "New label" in t.labels]
-
-
-def test_a_copy_is_a_drawn_tile_and_update_from_library_replaces_an_edited_one(tab):
-    client, stage, _map, url = tab
-    gap = mine(stage).get(name="Gap")
-    client.post(url, {"action": "copy", "tiles": [gap.pk]})
-    made = mine(stage).get(name="Copy of Gap")
-    assert made.source is None and made.links == GAP
-    gap.name, gap.edited = "Mine", True
-    gap.save()
-    assert next(r for r in client.get(url).context["rows"] if r["design"].pk == gap.pk)[
-        "can_update"
-    ]
-    client.post(url, {"action": "update", "tiles": [gap.pk]})
-    gap.refresh_from_db()
-    assert (gap.name, gap.edited) == ("Gap", False)
-
-
-def test_a_new_drawing_belongs_to_the_stage_and_starts_with_its_label(tab):
-    client, stage, map_, _url = tab
     new = page("map_tile_new", stage, map_)
     assert client.get(new).context["form"].fields["labels"].initial == [LINE]
     response = client.post(
@@ -379,21 +333,53 @@ def test_a_new_drawing_belongs_to_the_stage_and_starts_with_its_label(tab):
     assert not library.library_rows().filter(name="Mine").exists()
 
 
-def test_the_tab_opens_on_the_stages_label_even_when_no_tile_carries_it(host_client, tournament):
+def test_bulk_actions_label_copy_update_and_delete_tiles_without_touching_the_library(tab):
+    client, stage, map_, url = tab
+    other = main_stage(stage.league.tournament, "RL2")
+    ids = list(mine(stage).values_list("pk", flat=True))
+    client.post(url, {"action": "label_add", "tiles": ids, "label": "  New   label "})
+    assert all("New label" in t.labels for t in mine(stage))
+    client.post(url, {"action": "label_remove", "tiles": ids[:1], "label": "New label"})
+    labels = [("New label" in t.labels) for t in mine(stage).order_by("pk")]
+    assert labels == [False, True]
+    assert not [t for t in library.library_rows() if "New label" in t.labels]
+
+    gap = mine(stage).get(name="Gap")
+    client.post(url, {"action": "copy", "tiles": [gap.pk]})
+    made = mine(stage).get(name="Copy of Gap")
+    assert made.source is None and made.links == GAP  # a copy is a drawn tile
+    gap.name, gap.edited = "Mine", True
+    gap.save()
+    assert next(r for r in client.get(url).context["rows"] if r["design"].pk == gap.pk)[
+        "can_update"
+    ]
+    client.post(url, {"action": "update", "tiles": [gap.pk]})
+    gap.refresh_from_db()
+    assert (gap.name, gap.edited) == ("Gap", False)  # update replaces an edited one
+
+    before = json.loads(json.dumps(map_.definition))
+    client.post(url, {"action": "delete", "tiles": [gap.pk]})
+    assert names(stage) == ["Copy of Gap", "Straight"] and "Gap" in names(other)
+    assert library.library_rows().filter(name="Gap").exists()
+    map_.refresh_from_db()
+    assert map_.definition == before
+    assert entries(RescueTileDesign, object_pk=str(gap.pk), action=LogEntry.Action.DELETE).exists()
+    client.post(url, {"action": "update_all", "label": LINE})
+    assert names(stage) == ["Copy of Gap", "Gap", "Straight"]
+
+
+@pytest.mark.sweep
+def test_the_tab_opens_on_the_stages_label_and_belongs_to_line_stages_only(host_client, tournament):
     stage = _run_stage(tournament)  # the library is empty: the stage loaded no tile
     response = host_client.get(page("map_tiles", stage, RescueMapFactory(stage=stage)))
     assert response.status_code == 200 and shown(response) == []
     assert [c["text"] for c in response.context["chips"]] == [LINE]
+    maze = _run_stage(tournament, stage_type=RESCUE_STAGE_TYPE_MAZE, league=stage.league)
+    assert host_client.get(page("map_tiles", maze, RescueMapFactory(stage=maze))).status_code == 404
 
 
-def test_the_tab_belongs_to_line_stages_only(host_client, tournament):
-    stage = _run_stage(tournament, stage_type=RESCUE_STAGE_TYPE_MAZE)
-    map_ = RescueMapFactory(stage=stage)
-    assert host_client.get(page("map_tiles", stage, map_)).status_code == 404
-
-
-def test_the_export_downloads_a_pdf_of_the_tiles_the_tab_shows(tab):
-    client, _stage, _map, url = tab
+def test_the_export_downloads_a_pdf_of_the_tiles_the_tab_shows_and_names_its_pages(tab):
+    client, stage, _map, url = tab
     client.post(url, {"action": "update_all", "label": "Other"})  # the stage now holds 3 tiles
     response = client.get(client.get(url).context["pdf_url"])  # the start label's filter travels
     assert response["Content-Type"] == "application/pdf"
@@ -402,23 +388,13 @@ def test_the_export_downloads_a_pdf_of_the_tiles_the_tab_shows(tab):
     everything = client.get(client.get(url, {"label": ""}).context["pdf_url"])
     assert "(Other kind) Tj" in everything.content.decode("latin-1")
 
-
-def test_the_export_of_another_stages_map_is_not_found(tab):
-    client, stage, _map, _url = tab
-    other = RescueMapFactory(stage=_run_stage(league=stage.league))
+    other = RescueMapFactory(stage=_run_stage(league=stage.league))  # another stage's map
     assert client.get(page("map_tiles_pdf", stage, other)).status_code == 404
 
-
-@pytest.mark.parametrize(
-    ("key", "scale", "pages"),
-    [("sheet", "2", 2), ("full", "", 2)],
-)
-def test_the_export_dialog_names_the_pages_and_file_the_download_has(tab, key, scale, pages):
-    client, _stage, _map, url = tab
-    client.post(url, {"action": "update_all", "label": "Other"})  # 3 tiles, the tab shows 2
-    context = client.get(url).context
-    query = f"&format={key}" + (f"&scale={scale}" if scale else "")
-    response = client.get(context["pdf_url"] + query)
-    chosen = {o["key"]: o for o in context["export_options"]}[key]["variants"][scale or "1"]
-    assert response.content.decode("latin-1").count("/Type /Page ") == chosen["pages"] == pages
-    assert chosen["file"] in response["Content-Disposition"] and context["export_count"] == 2
+    context = client.get(url).context  # the dialog names the pages and file the download has
+    for key, scale, pages in (("sheet", "2", 2), ("full", "", 2)):
+        query = f"&format={key}" + (f"&scale={scale}" if scale else "")
+        response = client.get(context["pdf_url"] + query)
+        chosen = {o["key"]: o for o in context["export_options"]}[key]["variants"][scale or "1"]
+        assert response.content.decode("latin-1").count("/Type /Page ") == chosen["pages"] == pages
+        assert chosen["file"] in response["Content-Disposition"] and context["export_count"] == 2

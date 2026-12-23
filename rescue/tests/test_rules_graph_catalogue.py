@@ -29,6 +29,7 @@ def _graph(*nodes, links=()):
     }  # fmt: skip
 
 
+@pytest.mark.sweep
 def test_a_list_has_one_column_output_per_field_and_one_per_choice_option():
     node = new_node("list", "l")
     node["settings"]["fields"] = [
@@ -54,6 +55,7 @@ def test_a_list_has_one_column_output_per_field_and_one_per_choice_option():
     assert port_of(new_node("count", "c"), "count").shape == ""
 
 
+@pytest.mark.sweep
 def test_ports_of_a_list_with_garbled_settings_never_raises():
     for settings in (
         None,
@@ -81,6 +83,7 @@ def test_can_connect_refuses_each_wrong_wiring_with_a_sentence():
     assert "loop" in can_connect(g, "r2", "out", "r1", "in")[1]
 
 
+@pytest.mark.sweep
 def test_a_column_port_of_a_list_can_be_wired_by_its_dynamic_id():
     lst = new_node("list", "l")
     lst["settings"]["fields"] = [
@@ -105,6 +108,7 @@ def test_read_refuses_any_other_version_and_keeps_unknown_settings():
         model.read(g)
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     "bad",
     [None, [], {"format": "x"}, {"format": model.FORMAT, "version": 1, "nodes": "n", "links": []}],
@@ -114,6 +118,7 @@ def test_read_refuses_garbage(bad):
         model.read(bad)
 
 
+@pytest.mark.sweep
 def test_canonical_drops_pos_only():
     g = model.empty_graph("line", "x")
     c = model.canonical(g)
@@ -121,12 +126,14 @@ def test_canonical_drops_pos_only():
     assert {k: v for k, v in g["nodes"][0].items() if k != "pos"} == c["nodes"][0]
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("bad", [None, [], 5, {"nodes": "n"}, {"nodes": [1, None, {"pos": 1}]}])
 def test_canonical_never_raises_on_what_is_stored(bad):
     out = model.canonical(bad)
     assert out == bad or out == {"nodes": [1, None, {}]}
 
 
+@pytest.mark.sweep
 def test_normalize_binds_clears_a_bind_on_a_calculation_node():
     g = model.empty_graph("line", "x")
     g["nodes"].append(new_node("number", "n"))
@@ -134,6 +141,7 @@ def test_normalize_binds_clears_a_bind_on_a_calculation_node():
     assert len(model.normalize_binds(g)) == 1 and g["nodes"][-1]["binds"] == ""
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     ("text", "expected"),
     [

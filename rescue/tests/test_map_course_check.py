@@ -13,17 +13,26 @@ from rescue.models import RescueMap
 from rescue.tests.factories import RescueMazeMapFactory
 from rescue.tests.maze_map_editor_helpers import _document_post_data, _maze_stage, maze_document
 from rescue.tests.views_helpers import _map_editor_url, _map_import_url, _member
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
 TILES = ["0,0,0", "1,0,0", "2,0,0"]
 
 
-@pytest.fixture
-def course(client):
+def build_world():
+    """A Maze stage and a host of its tournament."""
     tournament = TournamentFactory(is_public=False)
-    stage = _maze_stage(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    return _maze_stage(tournament), _member(tournament, TournamentMembership.Role.HOST)
+
+
+world = module_world(build_world)
+
+
+@pytest.fixture
+def course(client, world):
+    stage, host = world
+    client.force_login(host)
     return RescueMazeMapFactory(stage=stage, definition=maze_document(finished=False))
 
 
@@ -78,6 +87,7 @@ def test_a_tile_ticked_twice_keeps_its_first_tick_and_a_stranger_tile_is_refused
     assert tick(client, course, ["9,9,9"]).status_code == 400
 
 
+@pytest.mark.sweep
 def test_maze_check_covers_every_square_but_the_holes():
     document = maze_document(size=(3, 2, 1), holes=[[1, 1]])
     assert course_check.tiles(document) == ["0,0,0", "1,0,0", "2,0,0", "0,1,0", "2,1,0"]
@@ -107,6 +117,7 @@ def post_document(client, course, document):
     )
 
 
+@pytest.mark.sweep
 def test_an_edit_makes_the_map_a_draft_again_and_clears_the_ticks(client, course):
     tick(client, course, TILES)
     assert mark(client, course) is True
@@ -125,6 +136,7 @@ def test_a_save_that_changes_nothing_keeps_the_check(client, course):
     assert course.is_finished and course.course_check
 
 
+@pytest.mark.sweep
 def test_importing_a_file_makes_a_draft_even_when_it_says_finished(client, course):
     tick(client, course, TILES)
     assert mark(client, course) is True

@@ -25,6 +25,7 @@ def rf():
     return RequestFactory()
 
 
+@pytest.mark.sweep
 @override_settings(TRUSTED_PROXY_HOPS=0)
 def test_untrusted_by_default_ignores_forwarded_for(rf):
     """With no trusted proxies configured, X-Forwarded-For is attacker
@@ -37,6 +38,7 @@ def test_untrusted_by_default_ignores_forwarded_for(rf):
     assert client_ip("", request) == "10.0.0.9"
 
 
+@pytest.mark.sweep
 @override_settings(TRUSTED_PROXY_HOPS=1)
 def test_one_trusted_hop_uses_last_forwarded_entry(rf):
     """One proxy appends the address it accepted the connection from,
@@ -49,6 +51,7 @@ def test_one_trusted_hop_uses_last_forwarded_entry(rf):
     assert client_ip("", request) == "203.0.113.7"
 
 
+@pytest.mark.sweep
 @override_settings(TRUSTED_PROXY_HOPS=1)
 def test_one_trusted_hop_ignores_client_supplied_prefix(rf):
     """A client that sends its own X-Forwarded-For gets it appended to,
@@ -62,6 +65,7 @@ def test_one_trusted_hop_ignores_client_supplied_prefix(rf):
     assert client_ip("", request) == "203.0.113.7"
 
 
+@pytest.mark.sweep
 @override_settings(TRUSTED_PROXY_HOPS=2)
 def test_two_trusted_hops_walks_back_two_entries(rf):
     """CDN -> nginx -> app: the CDN records the client, nginx appends
@@ -74,12 +78,14 @@ def test_two_trusted_hops_walks_back_two_entries(rf):
     assert client_ip("", request) == "203.0.113.7"
 
 
+@pytest.mark.sweep
 @override_settings(TRUSTED_PROXY_HOPS=1)
 def test_missing_forwarded_for_falls_back_to_remote_addr(rf):
     request = rf.post("/accounts/login/", REMOTE_ADDR="10.0.0.9")
     assert client_ip("", request) == "10.0.0.9"
 
 
+@pytest.mark.sweep
 @override_settings(TRUSTED_PROXY_HOPS=2)
 def test_forwarded_for_shorter_than_hop_count_fails_closed(rf):
     """Fewer entries than configured hops means the header did not come
@@ -93,6 +99,7 @@ def test_forwarded_for_shorter_than_hop_count_fails_closed(rf):
     assert client_ip("", request) == "10.0.0.9"
 
 
+@pytest.mark.sweep
 @override_settings(TRUSTED_PROXY_HOPS=1)
 def test_forwarded_for_entries_are_stripped(rf):
     request = rf.post(
@@ -118,6 +125,7 @@ def _ipv6_key(rf, address):
     return client_ip("", request)
 
 
+@pytest.mark.sweep
 @override_settings(TRUSTED_PROXY_HOPS=1)
 def test_ipv6_clients_are_grouped_by_slash_64(rf):
     assert _ipv6_key(rf, "2001:db8:0:1::1") == _ipv6_key(rf, "2001:db8:0:1:ffff::9")
@@ -129,6 +137,7 @@ def test_unparseable_forwarded_entry_is_used_verbatim_not_a_500(rf):
     assert _ipv6_key(rf, "not-an-ip") == "not-an-ip"
 
 
+@pytest.mark.sweep
 def test_missing_remote_addr_yields_stable_sentinel(rf):
     """RequestFactory always sets REMOTE_ADDR, but a misconfigured proxy
     can strip it. Return a constant rather than None so django-ratelimit

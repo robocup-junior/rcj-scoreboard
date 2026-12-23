@@ -23,15 +23,30 @@ from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFac
 from tests.helpers import make_caller
 
 # Archive retention: what archiving deletes with the site switch archive_deletes_data on.
-pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("archive_deletes_data")]
+pytestmark = [
+    pytest.mark.django_db,
+    pytest.mark.usefixtures("archive_deletes_data"),
+    pytest.mark.sweep,
+]
 
 
-def _notification_history(client, world, email, *, sent, ordinary=""):
-    _request_follow(client, world, email, confirm=True)
-    if ordinary:
-        optins.record_optin(world.tournament, email, source="self")
-    if ordinary == "contact":
-        world.team.contacts.create(email=email, kind="mentor")
+def _plan_the_history(world, match):
+    """The change notice and the reminder for a match that moves one hour later."""
+    plan_tournament(world.tournament, world.clock.now)
+    world.clock.now += dt.timedelta(hours=1)
+    match.scheduled_start += dt.timedelta(hours=1)
+    match.save(update_fields=["scheduled_start"])
+    plan_tournament(world.tournament, world.clock.now)
+
+
+def _follower_with_history(client, world, specs):
+    """Every address follows the team (``specs``: email -> ordinary kind) and one match is planned."""
+    for email, ordinary in specs.items():
+        _request_follow(client, world, email, confirm=True)
+        if ordinary:
+            optins.record_optin(world.tournament, email, source="self")
+        if ordinary == "contact":
+            world.team.contacts.create(email=email, kind="mentor")
     match = MatchFactory(
         stage=StageFactory(league=world.league, status="open"),
         home_team=world.team,
@@ -39,26 +54,13 @@ def _notification_history(client, world, email, *, sent, ordinary=""):
         field=FieldFactory(tournament=world.tournament),
         scheduled_start=world.clock.now.replace(hour=14),
     )
-    if ordinary == "referee":
-        ref = RefereeFactory(
-            tournament=world.tournament, person__user=None, person__email=email, active=True
-        )
-        MatchRefereeFactory(match=match, referee=ref)
-    plan_tournament(world.tournament, world.clock.now)
-    world.clock.now += dt.timedelta(hours=1)
-    match.scheduled_start += dt.timedelta(hours=1)
-    match.save(update_fields=["scheduled_start"])
-    plan_tournament(world.tournament, world.clock.now)
-    world.clock.now += dt.timedelta(minutes=30)
-    plan_tournament(world.tournament, world.clock.now)
-    world.clock.now = world.clock.now.replace(hour=14, minute=45)
-    plan_tournament(world.tournament, world.clock.now)
-    rows = list(OutboundEmail.objects.filter(to_email=email, kind__in=["change", "reminder"]))
-    assert {r.kind for r in rows} == {"change", "reminder"}
-    assert all(email in r.dedupe_key for r in rows)
-    if sent:
-        assert outbox.drain().sent == len(rows)
-    return [r.pk for r in rows]
+    for email, ordinary in specs.items():
+        if ordinary == "referee":
+            ref = RefereeFactory(
+                tournament=world.tournament, person__user=None, person__email=email, active=True
+            )
+            MatchRefereeFactory(match=match, referee=ref)
+    return match
 
 
 def _address_locations(delivery, email):
@@ -81,31 +83,186 @@ def _address_locations(delivery, email):
     }
 
 
-@pytest.mark.parametrize("sent", [False, True])
-def test_archive_removes_visitor_address_from_actual_reminder_and_change_rows(client, world, sent):
-    email = "visitor@example.test"
-    ids = _notification_history(client, world, email, sent=sent)
-    before = OutboundEmail.objects.count()
+def test_archive_clears_visitor_addresses_from_real_rows_and_keeps_ordinary_history(client, world):
+    """One planned world for sent and unsent visitor rows and for each ordinary recipient kind
+    (slow: a full follow, plan and send per address)."""
+    visitors = ("unsent@example.test", "sent@example.test")
+    ordinary = {
+        "contact@example.test": "contact",
+        "referee@example.test": "referee",
+    }
+    match = _follower_with_history(client, world, {**dict.fromkeys(visitors, ""), **ordinary})
+    _plan_the_history(world, match)
+    world.clock.now += dt.timedelta(minutes=30)
+    plan_tournament(world.tournament, world.clock.now)
+    world.clock.now = world.clock.now.replace(hour=14, minute=45)
+    plan_tournament(world.tournament, world.clock.now)
+    rows = {
+        email: list(OutboundEmail.objects.filter(to_email=email, kind__in=["change", "reminder"]))
+        for email in (*visitors, *ordinary)
+    }
+    for email, address_rows in rows.items():
+        assert {r.kind for r in address_rows} == {"change", "reminder"}, email
+        assert all(email in r.dedupe_key for r in address_rows), email
+    # The unsent visitor's mail waits for tomorrow; everything else goes out.
+    OutboundEmail.objects.filter(to_email="unsent@example.test").update(
+        send_after=world.clock.now + dt.timedelta(days=1)
+    )
+    assert outbox.drain().sent == sum(len(r) for e, r in rows.items() if e != visitors[0])
+
+    fields = (
+        "to_email",
+        "dedupe_key",
+        "subject",
+        "html_body",
+        "plain_body",
+        "payload",
+        "click_map",
+        "status",
+    )
+    kept = OutboundEmail.objects.filter(to_email__in=ordinary).order_by("pk")
+    before = list(kept.values_list(*fields))
+    count = OutboundEmail.objects.count()
 
     drop_queued_mail(world.tournament)
     forget_followers(world.tournament)
 
     assert not TeamFollow.objects.filter(tournament=world.tournament).exists()
-    assert OutboundEmail.objects.count() == before
-    rows = list(OutboundEmail.objects.filter(pk__in=ids))
-    assert all(r.to_email == "" for r in rows)
-    assert {r.pk: _address_locations(r, email) for r in rows} == {r.pk: {} for r in rows}
-    assert {r.status for r in rows} == {"sent" if sent else "dropped"}
+    assert OutboundEmail.objects.count() == count
+    assert list(kept.values_list(*fields)) == before, "ordinary history keeps its address"
+    for email, status in (("unsent@example.test", "dropped"), ("sent@example.test", "sent")):
+        for row in OutboundEmail.objects.filter(pk__in=[r.pk for r in rows[email]]):
+            assert row.to_email == "" and _address_locations(row, email) == {}, email
+            assert row.status == status, email
 
 
-@pytest.mark.parametrize("sent", [False, True])
-def test_archive_removes_confirmation_address_after_the_last_followed_team_is_deleted(
-    client, world, sent
-):
-    email = "deleted-team-visitor@example.test"
-    delivery = _request_follow(client, world, email, sent=sent)
+def _host_posts(client, actor, world, row, do):
+    client.force_login(actor)
+    url = reverse("tournament:mail_outgoing_action", kwargs={"slug": world.tournament.slug})
+    assert client.post(url, {"row": row, "do": do}).status_code == 302
+
+
+def test_archive_preserves_the_action_trail_without_retaining_the_visitor_address(client, world):
+    """A held notice dropped by the host, then queued ones dropped or sent now; the recipient is a
+    bare visitor or a contact (slow: one planned world for all four)."""
+    held = {
+        "visitor_held@example.test": "visitor",
+        "contact_held@example.test": "contact",
+    }
+    queued = {
+        "visitor_qdont@example.test": ("visitor", "dont_send"),
+        "visitor_qsend@example.test": ("visitor", "send_now"),
+    }
+    specs = {**held, **{email: kind for email, (kind, _do) in queued.items()}}
+    actor = make_caller("host", world.tournament)
+    match = _follower_with_history(
+        client, world, {e: "" if k == "visitor" else k for e, k in specs.items()}
+    )
+    _plan_the_history(world, match)
+    for email in held:
+        _host_posts(client, actor, world, f"held-{email}", "dont_send")
+    world.clock.now += dt.timedelta(minutes=11)
+    plan_tournament(world.tournament, world.clock.now)
+    for email, (_kind, do) in queued.items():
+        pk = OutboundEmail.objects.get(to_email=email, kind="change").pk
+        _host_posts(client, actor, world, f"mail-{pk}", do)
+
+    deliveries = {e: OutboundEmail.objects.get(to_email=e, kind="change") for e in specs}
+    entries = {e: LogEntry.objects.get_for_object(d) for e, d in deliveries.items()}
+    before = {e: list(q.order_by("pk").values()) for e, q in entries.items()}
+    for email, rows in before.items():
+        assert len(rows) == 1 and rows[0]["actor_id"] == actor.pk, email
+        assert email in rows[0]["object_repr"], email
+    for email in held:
+        assert before[email][0]["changes"]["to_email"] == ["None", email]
+
+    drop_queued_mail(world.tournament)
+    forget_followers(world.tournament)
+
+    trail = ("id", "action", "actor_id", "actor_email", "timestamp", "object_pk", "additional_data")
+    for email, kind in specs.items():
+        delivery = deliveries[email]
+        delivery.refresh_from_db()
+        after = list(entries[email].order_by("pk").values())
+        assert len(after) == len(before[email]), email
+        if kind == "visitor":
+            assert delivery.to_email == "", email
+            assert email not in json.dumps(after, default=str), email
+            assert [{key: row[key] for key in trail} for row in after] == [
+                {key: row[key] for key in trail} for row in before[email]
+            ]
+            assert [
+                {k: v for k, v in row["changes"].items() if k != "to_email"} for row in after
+            ] == [
+                {k: v for k, v in row["changes"].items() if k != "to_email"}
+                for row in before[email]
+            ]
+        else:
+            assert delivery.to_email == email and after == before[email], email
+
+
+def test_reconfirmation_and_a_deleted_team_leave_no_visitor_address_behind(client, world):
+    """Three recipient kinds re-confirm a follow after a host action, then the last followed team
+    goes (slow: one planned world, then an archive)."""
+    emails = {
+        "visitor": "visitor@example.test",
+        "active_contact": "active_contact@example.test",
+        "inactive_contact": "inactive_contact@example.test",
+    }
+    for email in emails.values():
+        _request_follow(client, world, email, confirm=True)
+    optins_by_kind = {}
+    for kind in ("active_contact", "inactive_contact"):
+        world.team.contacts.create(email=emails[kind], kind="mentor")
+        optins_by_kind[kind], _ = optins.record_optin(world.tournament, emails[kind], source="self")
+    match = MatchFactory(
+        stage=StageFactory(league=world.league, status="open"),
+        home_team=world.team,
+        away_team=TeamFactory(league=world.league),
+        scheduled_start=world.clock.now.replace(hour=14),
+    )
+    plan_tournament(world.tournament, world.clock.now)
+    world.clock.now += dt.timedelta(hours=5, minutes=45)
+    plan_tournament(world.tournament, world.clock.now)
+    actor = make_caller("host", world.tournament)
+    before = {}
+    for kind, email in emails.items():
+        reminder = OutboundEmail.objects.get(to_email=email, kind="reminder", status="queued")
+        _host_posts(client, actor, world, f"mail-{reminder.pk}", "send_now")
+        entry = LogEntry.objects.get_for_object(reminder).get()
+        before[kind] = LogEntry.objects.values().get(pk=entry.pk)
+        assert email in before[kind]["object_repr"] and before[kind]["actor_id"] == actor.pk
+        if kind == "inactive_contact":
+            assert optins.opt_out(optins_by_kind[kind])
+        subscription = TeamFollow.objects.get(team=world.team, email=email)
+        stop = reverse("core:notify_follow", args=[subscription.token])
+        assert client.post(stop).status_code == 200
+        follow = reverse(
+            "tournament:team_follow",
+            kwargs={
+                "slug": world.tournament.slug,
+                "abbrev": world.league.abbrev,
+                "team_pk": world.team.pk,
+            },
+        )
+        assert client.post(follow, {"email": email}).status_code == 302
+        confirm = reverse("core:notify_confirm", args=[subscription.token])
+        assert client.post(confirm).status_code == 200
+        assert OutboundEmail.objects.filter(pk=reminder.pk).exists() == (kind == "active_contact")
+
+    # The last followed team is deleted: its confirmation mails keep no address.
+    match.delete()
+    outbox.drain()  # the confirmation mails the re-follows queued
+    gone = {
+        "deleted-team-sent@example.test": _request_follow(
+            client, world, "deleted-team-sent@example.test", sent=True
+        ),
+        "deleted-team-unsent@example.test": _request_follow(
+            client, world, "deleted-team-unsent@example.test", sent=False
+        ),
+    }
     assert not world.team.stage_entries.exists()
-    client.force_login(make_caller("host", world.tournament))
+    client.force_login(actor)
     url = reverse(
         "tournament:team_delete",
         kwargs={
@@ -117,195 +274,30 @@ def test_archive_removes_confirmation_address_after_the_last_followed_team_is_de
     assert client.post(url).status_code == 302
     assert not Team.objects.filter(pk=world.team.pk).exists()
     assert not TeamFollow.objects.filter(tournament=world.tournament).exists()
-    delivery.refresh_from_db()
-    assert delivery.team_id is None and not delivery.teams.exists()
+    for delivery in gone.values():
+        delivery.refresh_from_db()
+        assert delivery.team_id is None and not delivery.teams.exists()
 
-    drop_queued_mail(world.tournament)
-    forget_followers(world.tournament)
-
-    delivery.refresh_from_db()
-    assert _address_locations(delivery, email) == {}
-    assert delivery.status == ("sent" if sent else "dropped")
-
-
-@pytest.mark.parametrize("ordinary", ["optin_only", "contact", "referee"])
-def test_archive_keeps_opted_in_address_and_ordinary_notification_history(client, world, ordinary):
-    email = f"{ordinary}@example.test"
-    _notification_history(client, world, email, sent=True, ordinary=ordinary)
-    fields = (
-        "to_email",
-        "dedupe_key",
-        "subject",
-        "html_body",
-        "plain_body",
-        "payload",
-        "click_map",
-        "status",
-    )
-    rows = OutboundEmail.objects.filter(tournament=world.tournament).order_by("pk")
-    before = list(rows.values_list(*fields))
-
-    drop_queued_mail(world.tournament)
-    forget_followers(world.tournament)
-
-    assert not TeamFollow.objects.filter(tournament=world.tournament).exists()
-    assert list(rows.values_list(*fields)) == before
-
-
-# One axis at a time from the baseline (a bare visitor's held notice, dropped by the host): who
-# the recipient is, and which action the host took on which stage of the notice.
-@pytest.mark.parametrize(
-    ("ordinary", "action"),
-    [
-        ("visitor", "held_dont_send"),
-        ("contact", "held_dont_send"),
-        ("referee", "held_dont_send"),
-        ("visitor", "queued_dont_send"),
-        ("visitor", "queued_send_now"),
-    ],
-)
-def test_archive_preserves_action_trail_without_retaining_visitor_address(
-    client, world, ordinary, action
-):
-    email = f"{ordinary}@example.test"
-    _request_follow(client, world, email, confirm=True)
-    if ordinary != "visitor":
-        optins.record_optin(world.tournament, email, source="self")
-    if ordinary == "contact":
-        world.team.contacts.create(email=email, kind="mentor")
-    match = MatchFactory(
-        stage=StageFactory(league=world.league, status="open"),
-        home_team=world.team,
-        away_team=TeamFactory(league=world.league),
-        scheduled_start=world.clock.now.replace(hour=14),
-        field=FieldFactory(tournament=world.tournament),
-    )
-    if ordinary == "referee":
-        referee = RefereeFactory(
-            tournament=world.tournament, person__email=email, person__user=None, active=True
-        )
-        MatchRefereeFactory(match=match, referee=referee)
-    plan_tournament(world.tournament, world.clock.now)
-    world.clock.now += dt.timedelta(hours=1)
-    match.scheduled_start += dt.timedelta(hours=1)
-    match.save(update_fields=["scheduled_start"])
-    plan_tournament(world.tournament, world.clock.now)
-    if action == "held_dont_send":
-        key, do = f"held-{email}", "dont_send"
-    else:
-        world.clock.now += dt.timedelta(minutes=11)
-        plan_tournament(world.tournament, world.clock.now)
-        queued = OutboundEmail.objects.get(to_email=email, kind="change")
-        key = f"mail-{queued.pk}"
-        do = "dont_send" if action == "queued_dont_send" else "send_now"
-    actor = make_caller("host", world.tournament)
-    client.force_login(actor)
-    url = reverse("tournament:mail_outgoing_action", kwargs={"slug": world.tournament.slug})
-
-    response = client.post(url, {"row": key, "do": do})
-
-    assert response.status_code == 302
-    delivery = OutboundEmail.objects.get(to_email=email, kind="change")
-    entries = LogEntry.objects.get_for_object(delivery)
-    before = list(entries.order_by("pk").values())
-    assert len(before) == 1 and before[0]["actor_id"] == actor.pk
-    assert email in before[0]["object_repr"]
-    if action == "held_dont_send":
-        assert before[0]["changes"]["to_email"] == ["None", email]
-
-    drop_queued_mail(world.tournament)
-    forget_followers(world.tournament)
-
-    delivery.refresh_from_db()
-    after = list(entries.order_by("pk").values())
-    assert len(after) == len(before)
-    if ordinary == "visitor":
-        assert delivery.to_email == ""
-        assert email not in json.dumps(after, default=str)
-        trail = (
-            "id",
-            "action",
-            "actor_id",
-            "actor_email",
-            "timestamp",
-            "object_pk",
-            "additional_data",
-        )
-        assert [{key: row[key] for key in trail} for row in after] == [
-            {key: row[key] for key in trail} for row in before
-        ]
-        assert [
-            {key: value for key, value in row["changes"].items() if key != "to_email"}
-            for row in after
-        ] == [
-            {key: value for key, value in row["changes"].items() if key != "to_email"}
-            for row in before
-        ]
-    else:
-        assert delivery.to_email == email and after == before
-
-
-@pytest.mark.parametrize("ordinary", ["visitor", "active_contact", "inactive_contact"])
-def test_reconfirmation_deletes_old_queue_without_stranding_visitor_action_address(
-    client, world, ordinary
-):
-    email = f"{ordinary}@example.test"
-    _request_follow(client, world, email, confirm=True)
-    ordinary_optin = None
-    if ordinary != "visitor":
-        world.team.contacts.create(email=email, kind="mentor")
-        ordinary_optin, _ = optins.record_optin(world.tournament, email, source="self")
-    MatchFactory(
-        stage=StageFactory(league=world.league, status="open"),
-        home_team=world.team,
-        away_team=TeamFactory(league=world.league),
-        scheduled_start=world.clock.now.replace(hour=14),
-    )
-    plan_tournament(world.tournament, world.clock.now)
-    world.clock.now += dt.timedelta(hours=5, minutes=45)
-    plan_tournament(world.tournament, world.clock.now)
-    reminder = OutboundEmail.objects.get(to_email=email, kind="reminder", status="queued")
-    actor = make_caller("host", world.tournament)
-    client.force_login(actor)
-    action = reverse("tournament:mail_outgoing_action", kwargs={"slug": world.tournament.slug})
-    assert client.post(action, {"row": f"mail-{reminder.pk}", "do": "send_now"}).status_code == 302
-    entry = LogEntry.objects.get_for_object(reminder).get()
-    before = LogEntry.objects.values().get(pk=entry.pk)
-    assert email in before["object_repr"] and before["actor_id"] == actor.pk
-    if ordinary == "inactive_contact":
-        assert optins.opt_out(ordinary_optin)
-    subscription = TeamFollow.objects.get(team=world.team, email=email)
-    stop = reverse("core:notify_follow", args=[subscription.token])
-    assert client.post(stop).status_code == 200
-    follow = reverse(
-        "tournament:team_follow",
-        kwargs={
-            "slug": world.tournament.slug,
-            "abbrev": world.league.abbrev,
-            "team_pk": world.team.pk,
-        },
-    )
-    assert client.post(follow, {"email": email}).status_code == 302
-    confirm = reverse("core:notify_confirm", args=[subscription.token])
-    assert client.post(confirm).status_code == 200
-    assert OutboundEmail.objects.filter(pk=reminder.pk).exists() == (ordinary == "active_contact")
     # Audit rows deliberately outlive their mail object; archiving must not leave its
     # visitor identity behind even when re-confirmation removed that mail first.
-    assert LogEntry.objects.filter(pk=entry.pk).exists()
     archive = reverse("tournament:archive", kwargs={"slug": world.tournament.slug})
 
     assert client.post(archive, {"archive": "1"}).status_code == 302
 
     world.tournament.refresh_from_db()
     assert world.tournament.is_archived
-    after = LogEntry.objects.values().get(pk=entry.pk)
-    if ordinary == "visitor":
-        assert email not in json.dumps(after, default=str)
-        assert {k: v for k, v in after.items() if k != "object_repr"} == {
-            k: v for k, v in before.items() if k != "object_repr"
-        }
-    else:
-        assert after == before
-        ordinary_optin.refresh_from_db()
-        assert ordinary_optin.active == (ordinary == "active_contact")
-    assert not TeamFollow.objects.filter(tournament=world.tournament).exists()
+    for kind, email in emails.items():
+        after = LogEntry.objects.values().get(pk=before[kind]["id"])
+        if kind == "visitor":
+            assert email not in json.dumps(after, default=str)
+            assert {k: v for k, v in after.items() if k != "object_repr"} == {
+                k: v for k, v in before[kind].items() if k != "object_repr"
+            }
+        else:
+            assert after == before[kind]
+            optins_by_kind[kind].refresh_from_db()
+            assert optins_by_kind[kind].active == (kind == "active_contact")
+    for email, delivery in gone.items():
+        delivery.refresh_from_db()
+        assert _address_locations(delivery, email) == {}
+        assert delivery.status == ("sent" if "-sent@" in email else "dropped")

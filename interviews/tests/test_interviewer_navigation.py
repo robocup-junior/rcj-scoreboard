@@ -4,6 +4,7 @@ import pytest
 from django.urls import reverse
 
 from core.tests.factories import TeamFactory
+from inspection.tests.factories import staff_client
 from interviews.models import InterviewAssignment
 from tests.helpers import get_home
 
@@ -24,8 +25,7 @@ def test_an_interviewer_finds_my_interviews(interviewer_client, interviewer, int
     home = get_home(interviewer_client).content.decode()
     assert "You have 2 teams to interview" in home
 
-
-def test_organizers_have_no_my_interviews_item(organizer_client, tournament):
-    my = reverse("interviews:my_interviews", kwargs={"slug": tournament.slug})
-    page = organizer_client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
+    # Organizers have no My interviews item.
+    staff_client(interviewer_client, tournament, "soccer.committee")
+    page = interviewer_client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
     assert f'href="{my}"' not in page.content.decode()

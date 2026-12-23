@@ -65,6 +65,7 @@ def one(graph, run, node="f"):
     return evaluate_scores(graph, {"t": {node: run}})["t"]
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     ("kind", "settings", "ratings", "top", "expected"),
     [
@@ -83,6 +84,7 @@ def test_combine_judges_per_question(kind, settings, ratings, top, expected):
     assert one(judged(kind, settings), form(ratings, top=top)) == expected
 
 
+@pytest.mark.sweep
 def test_questions_add_up_and_missing_form_is_zero():
     two = form([1, 3], [2, 2])  # averages 2 and 2
     assert one(judged("avg"), two) == 4
@@ -97,6 +99,7 @@ def questions_item(*keys):
     )
 
 
+@pytest.mark.sweep
 def test_per_question_port_gives_one_question_and_a_removed_question_counts_zero():
     g = make(
         "ranking",
@@ -111,6 +114,7 @@ def test_per_question_port_gives_one_question_and_a_removed_question_counts_zero
     assert one(g, ratings) == 0  # the rubric has no such question: no ratings
 
 
+@pytest.mark.sweep
 def test_form_ports_follow_the_questions_and_skip_unusable_keys():
     questions = [
         {"key": "a", "label": "Aim"}, {"key": "a"}, {"key": ""}, {"key": "x.y"}, {"key": "b/c"}, {"key": "b"},
@@ -122,6 +126,7 @@ def test_form_ports_follow_the_questions_and_skip_unusable_keys():
     }  # fmt: skip
 
 
+@pytest.mark.sweep
 def test_mean_averages_the_wired_numbers():
     g = make(
         "ranking",
@@ -134,6 +139,7 @@ def test_mean_averages_the_wired_numbers():
     assert evaluate_scores(g, {"t": {}}) == {"t": 0}  # nothing wired: 0
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     ("settings", "expected"),
     [
@@ -152,6 +158,7 @@ def test_round_decimals_and_mode(settings, expected):
     assert evaluate_scores(g, {"t": {}}) == {"t": expected}
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(("typed", "expected"), [(F(4), 4), (None, 7), (F(0), 0)])
 def test_a_typed_in_score_says_whether_it_was_typed_and_an_if_picks_the_computed_number_otherwise(
     typed, expected
@@ -202,6 +209,7 @@ def test_an_older_graph_with_a_link_into_a_typed_in_score_gets_an_if_and_scores_
     assert upgrade.typed_in_links(new) == (new, [])
 
 
+@pytest.mark.sweep
 def test_part_score_passes_the_value_on_and_can_be_read_back():
     g = make(
         "ranking",
@@ -214,6 +222,7 @@ def test_part_score_passes_the_value_on_and_can_be_read_back():
     assert outputs["t"]["p"] == {"score": 7}
 
 
+@pytest.mark.sweep
 def test_on_time_factor_scales_the_score_and_defaults_to_one():
     g = make(
         "ranking",
@@ -260,12 +269,14 @@ def test_normalize_modes(settings, extra, expected):
     assert evaluate_scores(graph, parts(x=80, y=40)) == expected
 
 
+@pytest.mark.sweep
 def test_normalize_best_is_zero_when_nobody_scored():
     graph = overall("normalize", {"mode": "best", "to": "100"})
     graph["nodes"] = [n for n in graph["nodes"] if n["id"] != "b"]
     assert evaluate_scores(graph, parts(x=0, y=0)) == {"x": 0, "y": 0}
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     ("place", "points"), [(1, 30), (3, 25), (4, 24), (30, 0), (None, 0), (0, 0)]
 )  # first three listed, then 28 - place, never below 0
@@ -278,6 +289,7 @@ def test_places_points(place, points):
     assert evaluate_scores(g, {"t": {"h": None if place is None else F(place)}}) == {"t": points}
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     ("mode", "expected"),
     [("percent", 60), ("points", 200)],  # 80/100*50 + 20/100*100 ; 2*50 + 1*100
@@ -298,6 +310,7 @@ def test_weighted_percent_and_points(mode, expected):
     assert evaluate_scores(g, {"t": run}) == {"t": expected}
 
 
+@pytest.mark.sweep
 def test_weighted_ports_follow_entries_and_unwired_entry_counts_zero():
     entries = [{"key": "a", "label": "A", "weight": "50"}, {"key": "b", "weight": "50"}]
     node = {"type": "weighted", "settings": {"entries": entries}}
@@ -314,6 +327,7 @@ def test_weighted_ports_follow_entries_and_unwired_entry_counts_zero():
     assert evaluate_scores(g, {"t": {"a": {"score": F(80)}}}) == {"t": 40}  # 50/100*80
 
 
+@pytest.mark.sweep
 def test_all_teams_are_scored_and_none_input_is_zero():
     g = judged("avg")
     teams = {"x": {"f": form([2, 4])}, "y": {"f": None}, "z": {}}
@@ -323,6 +337,7 @@ def test_all_teams_are_scored_and_none_input_is_zero():
 # --- check -------------------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_wrong_scope_both_ways():
     ranking = judged("avg")
     ranking["nodes"].append({"id": "p", "type": "final", "settings": {}})
@@ -334,6 +349,7 @@ def test_wrong_scope_both_ways():
     ]
 
 
+@pytest.mark.sweep
 def test_a_valid_scoring_graph_has_no_problems_and_one_result_rule():
     g = judged("trim", {"drop": 1, "from": 5})
     assert check(g) == []
@@ -351,6 +367,7 @@ def test_questions_of_a_form_must_have_clean_keys_and_numbers():
     ]  # top "x"; key "a" twice
 
 
+@pytest.mark.sweep
 def test_link_to_a_question_port_that_is_gone_is_port_missing():
     g = make(
         "ranking",
@@ -362,6 +379,7 @@ def test_link_to_a_question_port_that_is_gone_is_port_missing():
     assert "port-missing" in codes(g, "error")
 
 
+@pytest.mark.sweep
 def test_judges_scores_keep_one_kind_and_combine_gives_numbers_per_row():
     g = judged("avg")
     kinds = port_kinds(g, analyse(g)[1])
@@ -393,6 +411,7 @@ def test_a_port_shows_only_kinds_the_scoring_legend_has():
     assert port_kinds(g, analyse(g)[1])["i"]["out"] == ["number", "number_rows"]
 
 
+@pytest.mark.sweep
 def test_column_into_result_is_refused():
     g = make(
         "ranking",
@@ -424,6 +443,7 @@ def test_per_question_column_into_a_one_number_node_is_refused(node, port, out):
     assert "add a Sum" in found[0].message
 
 
+@pytest.mark.sweep
 def test_result_graphs_say_score_not_final_score():
     g = make("ranking", [("f", "assessed", None)])
     assert [p.message for p in check(g) if p.code == "final-count"] == [
@@ -431,6 +451,7 @@ def test_result_graphs_say_score_not_final_score():
     ]
 
 
+@pytest.mark.sweep
 def test_unused_input_note_does_not_name_the_judge_screen():
     g = judged("avg")
     g["nodes"].append({"id": "p", "type": "competition", "settings": {}})
@@ -451,6 +472,7 @@ def _weighted(weights, mode="percent", wired=("a", "b")):
     )  # fmt: skip
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     ("weights", "mode", "wired", "notes"),
     [
@@ -497,6 +519,7 @@ def test_scoring_settings_are_validated(node, settings, code):
 # --- palette, fields, summaries, dry run -----------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_palette_holds_only_the_scope_of_the_graph():
     doc, line = catalogue.describe("ranking"), catalogue.describe("line")
     assert {"assessed", "competition", "trim", "mean", "part_score", "result", "sum"} <= set(
@@ -513,6 +536,7 @@ def test_palette_holds_only_the_scope_of_the_graph():
     assert "Overall" not in line["groups"] and "Combine judges" in doc["groups"]
 
 
+@pytest.mark.sweep
 def test_wire_of_judges_scores_only_fits_a_combine_node():
     g = make("ranking", [("f", "assessed", None), ("s", "sum", None)])
     assert not catalogue.can_connect(g, "f", "scores", "s", "in")[0]
@@ -629,6 +653,7 @@ def test_dry_run_names_the_node_that_cannot_score():
     assert [(p.code, p.nodes) for p in found] == [("dry-run", ["d"])]
 
 
+@pytest.mark.sweep
 def test_dry_run_fills_the_forms_own_questions_and_leaves_one_team_without_a_typed_score():
     g = make(
         "ranking",
@@ -640,6 +665,7 @@ def test_dry_run_fills_the_forms_own_questions_and_leaves_one_team_without_a_typ
     assert [(p.code, p.nodes) for p in found] == [("dry-run", ["d"])]
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(("scope", "level"), [("ranking", "note"), ("line", "error")])
 def test_a_node_that_leads_nowhere_is_a_note_only_in_scoring_graphs(scope, level):
     final = "result" if scope == "ranking" else "final"
@@ -686,6 +712,7 @@ def test_vanished_ports_drop_their_links_and_count_them():
     assert "x" not in {link["id"] for link in g["links"]}
 
 
+@pytest.mark.sweep
 def test_folding_a_node_is_not_a_change():
     a, b = _chain(["a"]), _chain(["a"])
     b["nodes"][0]["open"] = True

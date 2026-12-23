@@ -86,11 +86,18 @@ def post(client, url, graph, action, **extra):
     return client.post(url, {"action": action, "graph": raw, **extra})
 
 
-def editor(client):
-    """A host on a stage of small rules: (stage, rule set, its editor URL, a copy of its graph)."""
+def build_editor():
+    """A stage of small rules and a host on it, for ``module_world(build_editor)``."""
     stage = rules_stage()
-    rule_set = rule_set_for(stage)
-    host_client(client, stage.league.tournament)
+    host = _member(stage.league.tournament, TournamentMembership.Role.HOST)
+    return stage, rule_set_for(stage), host
+
+
+def editor(client, world=None):
+    """A host on a stage of small rules: (stage, rule set, its editor URL, a copy of its graph).
+    ``world``: what ``build_editor`` made once for the module (built here when left out)."""
+    stage, rule_set, host = world or build_editor()
+    client.force_login(host)
     return stage, rule_set, edit_url(stage, rule_set), copy.deepcopy(rule_set.definition)
 
 

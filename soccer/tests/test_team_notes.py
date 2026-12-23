@@ -2,7 +2,6 @@
 
 from datetime import timedelta
 
-import pytest
 from django.urls import reverse
 from django.utils import timezone
 
@@ -11,10 +10,10 @@ from core.setup.todo import can_dismiss, tournament_todo
 from inspection.service import tournament_today
 from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory
 from soccer.results.team_notes import pending_reviews, referee_notes
+from soccer.tests.calendar_moves_helpers import Group, run_variants
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory, report_match
 
 
-@pytest.fixture
 def result(stage):
     return report_match(MatchFactory(stage=stage), 2, 1, comment="Home bumper caught the carpet.")
 
@@ -35,7 +34,7 @@ def decision(match, home="none", note="", away="none"):
     }
 
 
-def test_review_follows_the_draw(result, tournament, stage):
+def _review_follows_the_draw(result, tournament, stage):
     assert not pending_reviews(tournament)
     MatchFactory(stage=stage, home_team=result.away_team)
     assert pending_reviews(tournament)[0].next_kickoff is None
@@ -48,7 +47,7 @@ def test_review_follows_the_draw(result, tournament, stage):
     assert not can_dismiss(staff, review)
 
 
-def test_assigned_referee_sees_only_the_selected_teams_note(
+def _assigned_referee_sees_only_the_selected_teams_note(
     host_client, result, public_tournament, stage, user, client
 ):
     note = "Check that the bumper clears the carpet."
@@ -68,7 +67,7 @@ def test_assigned_referee_sees_only_the_selected_teams_note(
     assert note not in public.content.decode()
 
 
-def test_revising_a_decision_can_clear_a_note(host_client, result, stage):
+def _revising_a_decision_can_clear_a_note(host_client, result, stage):
     upcoming = MatchFactory(stage=stage, home_team=result.home_team)
     url = match_url("match_note_review", result)
     host_client.post(url, decision(result, "note", "Check bumper"))
@@ -78,7 +77,7 @@ def test_revising_a_decision_can_clear_a_note(host_client, result, stage):
     assert result.note_reviews.count() == 2
 
 
-def test_stale_review_cannot_clear_another_managers_warning(host_client, result):
+def _stale_review_cannot_clear_another_managers_warning(host_client, result):
     url = match_url("match_note_review", result)
     stale = decision(result, away="note") | {f"{result.away_team_id}-note": "Check wheels"}
     stale["review_revision"] = host_client.get(url).context["review_revision"]
@@ -93,19 +92,20 @@ def test_stale_review_cannot_clear_another_managers_warning(host_client, result)
     assert result.note_reviews.get(team=result.home_team).note == "Check bumper"
 
 
-def test_committee_can_turn_a_dashboard_task_into_a_team_note(
-    scorer_client, result, tournament, stage
+def _committee_can_turn_a_dashboard_task_into_a_team_note(
+    client, scorer, result, tournament, stage
 ):
+    client.force_login(scorer)  # every variant shares one client
     upcoming = MatchFactory(stage=stage, away_team=result.home_team)
     dashboard = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
     url = match_url("match_note_review", result)
-    assert f'href="{url}"' in scorer_client.get(dashboard).content.decode()
-    scorer_client.post(url, decision(result, "note", "Check bumper"))
+    assert f'href="{url}"' in client.get(dashboard).content.decode()
+    client.post(url, decision(result, "note", "Check bumper"))
     assert referee_notes(upcoming).get().note == "Check bumper"
-    assert f'href="{url}"' not in scorer_client.get(dashboard).content.decode()
+    assert f'href="{url}"' not in client.get(dashboard).content.decode()
 
 
-def test_removed_comment_keeps_the_unsaved_draft(host_client, result):
+def _removed_comment_keeps_the_unsaved_draft(host_client, result):
     url = match_url("match_note_review", result)
     stale = decision(result, "note", "Check bumper")
     result.comment = ""
@@ -116,7 +116,7 @@ def test_removed_comment_keeps_the_unsaved_draft(host_client, result):
     assert not result.note_reviews.exists()
 
 
-def test_corrected_comment_needs_review_again(host_client, result, tournament, stage):
+def _corrected_comment_needs_review_again(host_client, result, tournament, stage):
     upcoming = MatchFactory(stage=stage, home_team=result.home_team)
     url = match_url("match_note_review", result)
     data = decision(result, "note", "Check bumper")
@@ -129,14 +129,12 @@ def test_corrected_comment_needs_review_again(host_client, result, tournament, s
     assert not referee_notes(upcoming)
 
 
-@pytest.mark.parametrize("data", [{"away": ""}, {"home": "note", "note": " "}])
-def test_both_decisions_required(host_client, result, data):
+def _both_decisions_required(host_client, result, data):
     host_client.post(match_url("match_note_review", result), decision(result, **data))
     assert not result.note_reviews.exists()
 
 
-@pytest.mark.parametrize("gone", ["deleted", "replaced"])
-def test_only_link_an_open_condition_of_the_selected_team(
+def _only_link_an_open_condition_of_the_selected_team(
     host_client, result, league, tournament, gone
 ):
     LeagueInspectionFactory(league=league)
@@ -166,8 +164,7 @@ def test_only_link_an_open_condition_of_the_selected_team(
     assert pending_reviews(tournament) == [result]
 
 
-@pytest.mark.parametrize("reason", ["later_game", "ignored"])
-def test_cannot_link_checks_the_next_referee_will_not_see(
+def _cannot_link_checks_the_next_referee_will_not_see(
     reason, result, stage, league, tournament, host_client
 ):
     LeagueInspectionFactory(
@@ -197,9 +194,49 @@ def test_cannot_link_checks_the_next_referee_will_not_see(
     assert not result.note_reviews.exists()
 
 
-def test_the_marked_teams_note_starts_from_the_comment(host_client, stage):
+def _the_marked_teams_note_starts_from_the_comment(host_client, stage):
     match = report_match(
         MatchFactory(stage=stage), 1, 0, comment="Loose bumper", comment_about_away=True
     )
     home, away = host_client.get(match_url("match_note_review", match)).context["decisions"]
     assert (home.initial, away.initial) == ({}, {"note": "Loose bumper"})
+
+
+def test_team_notes(
+    tournament, stage, host_client, public_tournament, user, client, scorer, league, host
+):
+    """One world, each case a variant rolled back afterwards: building the world per test costs more than
+    most cases spend checking."""
+    run_variants(
+        [
+            _the_marked_teams_note_starts_from_the_comment,
+            Group(
+                "result",
+                [
+                    _review_follows_the_draw,
+                    _assigned_referee_sees_only_the_selected_teams_note,
+                    _revising_a_decision_can_clear_a_note,
+                    _stale_review_cannot_clear_another_managers_warning,
+                    _committee_can_turn_a_dashboard_task_into_a_team_note,
+                    _removed_comment_keeps_the_unsaved_draft,
+                    _corrected_comment_needs_review_again,
+                    (_both_decisions_required, {"data": {"away": ""}}),
+                    (_both_decisions_required, {"data": {"home": "note", "note": " "}}),
+                    (_only_link_an_open_condition_of_the_selected_team, {"gone": "deleted"}),
+                    (_only_link_an_open_condition_of_the_selected_team, {"gone": "replaced"}),
+                    (_cannot_link_checks_the_next_referee_will_not_see, {"reason": "later_game"}),
+                    (_cannot_link_checks_the_next_referee_will_not_see, {"reason": "ignored"}),
+                ],
+            ),
+        ],
+        tournament=tournament,
+        stage=stage,
+        host_client=host_client,
+        host=host,
+        public_tournament=public_tournament,
+        user=user,
+        client=client,
+        scorer=scorer,
+        league=league,
+        lazy={"result": result},
+    )

@@ -1,11 +1,11 @@
-import datetime
-import zoneinfo
 from decimal import Decimal
 
 import pytest
 from django.contrib.auth import get_user_model
+from django.db import IntegrityError, transaction
 
 from core.forms.referee import RefereeCardForm
+from core.people.service import link_people
 from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
 from soccer.tests.factories import RefereeFactory, RefereeLeagueEligibilityFactory
 
@@ -34,13 +34,11 @@ def referee(tour):
     return RefereeFactory(tournament=tour)
 
 
-def _local(tour, day, hour, minute=0):
-    return datetime.datetime.combine(
-        day, datetime.time(hour, minute), tzinfo=zoneinfo.ZoneInfo(tour.timezone)
-    )
+def _wants(referee):
+    return dict(referee.league_eligibilities.values_list("league__abbrev", "wants"))
 
 
-def test_referee_form_scopes_leagues_to_the_tournament(tour, referee):
+def test_the_card_form_scopes_syncs_and_validates(tour, referee):
     in_league = LeagueFactory(tournament=tour, abbrev="IR")
     other = LeagueFactory()
     form = RefereeCardForm(data=_data(), tournament=tour, instance=referee)
@@ -50,51 +48,56 @@ def test_referee_form_scopes_leagues_to_the_tournament(tour, referee):
     assert form.is_valid(), form.errors
     assert form.save().tournament_id == tour.pk
 
-
-def test_sync_eligibility_adds_removes_and_is_idempotent(tour, referee):
-    ir = LeagueFactory(tournament=tour, abbrev="IR")
+    # The eligibility is added, removed and idempotent.
     vis = LeagueFactory(tournament=tour, abbrev="VIS")
     ev3 = LeagueFactory(tournament=tour, abbrev="EV3")
-    RefereeLeagueEligibilityFactory(referee=referee, league=ir)
-    RefereeLeagueEligibilityFactory(referee=referee, league=vis)
-    assert list(RefereeCardForm(instance=referee, tournament=tour).fields["leagues"].initial) in (
-        [ir.pk, vis.pk],
-        [vis.pk, ir.pk],
+    both = RefereeFactory(tournament=tour)
+    RefereeLeagueEligibilityFactory(referee=both, league=in_league)
+    RefereeLeagueEligibilityFactory(referee=both, league=vis)
+    assert list(RefereeCardForm(instance=both, tournament=tour).fields["leagues"].initial) in (
+        [in_league.pk, vis.pk],
+        [vis.pk, in_league.pk],
     )
-    form = RefereeCardForm(data=_data(leagues=[ir.pk, ev3.pk]), instance=referee, tournament=tour)
+    form = RefereeCardForm(
+        data=_data(leagues=[in_league.pk, ev3.pk]), instance=both, tournament=tour
+    )
     assert form.is_valid(), form.errors
     form.save()
-    form.sync_eligibility(referee)
-    form.sync_eligibility(referee)
-    assert _eligible(referee) == {ir.pk, ev3.pk}
-    assert referee.league_eligibilities.count() == 2
+    form.sync_eligibility(both)
+    form.sync_eligibility(both)
+    assert _eligible(both) == {in_league.pk, ev3.pk}
+    assert both.league_eligibilities.count() == 2
 
+    # R32: "can referee" versus "wants to referee", per league.
+    wanting = RefereeFactory(tournament=tour)
+    form = RefereeCardForm(
+        data=_data(leagues=[in_league.pk, vis.pk], wanted_leagues=[vis.pk, ev3.pk]),
+        instance=wanting,
+        tournament=tour,
+    )
+    assert form.is_valid(), form.errors
+    form.save()
+    form.sync_eligibility(wanting)
+    # Wanting EV3 also makes them able to referee it.
+    assert _wants(wanting) == {"IR": False, "VIS": True, "EV3": True}
+    # Editing changes wants without recreating rows.
+    old = RefereeFactory(tournament=tour)
+    row = RefereeLeagueEligibilityFactory(referee=old, league=in_league)  # a pre-split row: both
+    assert row.wants is True
+    form = RefereeCardForm(data=_data(leagues=[in_league.pk]), instance=old, tournament=tour)
+    assert form.is_valid(), form.errors
+    form.sync_eligibility(old)
+    row.refresh_from_db()
+    assert row.wants is False
+    # The form prefills the wanted leagues from the wants flag.
+    prefilled = RefereeFactory(tournament=tour)
+    RefereeLeagueEligibilityFactory(referee=prefilled, league=in_league, wants=True)
+    RefereeLeagueEligibilityFactory(referee=prefilled, league=vis, wants=False)
+    form = RefereeCardForm(instance=prefilled, tournament=tour)
+    assert list(form.fields["wanted_leagues"].initial) == [in_league.pk]
+    assert set(form.fields["leagues"].initial) == {in_league.pk, vis.pk}
 
-def test_login_does_not_link_a_second_person_of_the_same_tournament(tour):
-    from core.people.service import link_people
-
-    user = UserFactory(email="ref@example.com")
-    first = RefereeFactory(tournament=tour, person__user=user)
-    second = RefereeFactory(tournament=tour, person__email="REF@example.com")
-    assert link_people(user) == []
-    second.person.refresh_from_db()
-    assert second.person.user_id is None
-    first.person.refresh_from_db()
-    assert first.person.user_id == user.pk
-
-
-def test_db_rejects_duplicate_login_email_in_a_tournament(tour):
-    from django.db import IntegrityError, transaction
-
-    RefereeFactory(tournament=tour, person__email="ref@example.com")
-    with pytest.raises(IntegrityError), transaction.atomic():
-        RefereeFactory(tournament=tour, person__email="REF@example.com")
-    RefereeFactory(tournament=tour, person__email="")
-    RefereeFactory(tournament=tour, person__email="")
-
-
-def test_the_referee_card_asks_for_no_time(tour, referee):
-    """RF-01: availability is painted on the referee calendar, not typed here."""
+    # RF-01: availability is painted on the referee calendar, not typed here.
     for form in (
         RefereeCardForm(tournament=tour, instance=referee),
         RefereeCardForm(tournament=tour, instance=referee, data=_data()),
@@ -105,24 +108,17 @@ def test_the_referee_card_asks_for_no_time(tour, referee):
     assert form.is_valid(), form.errors
     assert not form.save().person.availability.exists()
 
-
-# --- experience level and past events (#382) ------------------------------------------------
-
-
-@pytest.mark.parametrize("value", ["0", "2.5", "5.0"])
-def test_experience_level_accepts_decimals_from_0_to_5(tour, referee, value):
-    form = RefereeCardForm(data=_data(experience_level=value), tournament=tour, instance=referee)
-    assert form.is_valid(), form.errors
-
-
-@pytest.mark.parametrize("value", ["5.1", "-1", "2.55", "abc"])
-def test_experience_level_rejects_values_outside_the_scale(tour, referee, value):
-    form = RefereeCardForm(data=_data(experience_level=value), tournament=tour, instance=referee)
-    assert not form.is_valid()
-    assert "experience_level" in form.errors
-
-
-def test_experience_and_past_events_are_saved_and_optional(tour, referee):
+    # Experience level (#382): decimals from 0 to 5, and past events, both optional.
+    for value in ("0", "2.5", "5.0"):
+        form = RefereeCardForm(
+            data=_data(experience_level=value), tournament=tour, instance=referee
+        )
+        assert form.is_valid(), (value, form.errors)
+    for value in ("5.1", "-1", "2.55", "abc"):
+        form = RefereeCardForm(
+            data=_data(experience_level=value), tournament=tour, instance=referee
+        )
+        assert not form.is_valid() and "experience_level" in form.errors, value
     form = RefereeCardForm(
         data=_data(experience_level="2.5", past_events="4"), tournament=tour, instance=referee
     )
@@ -133,58 +129,27 @@ def test_experience_and_past_events_are_saved_and_optional(tour, referee):
     blank = RefereeCardForm(data=_data(), tournament=tour, instance=referee)
     assert blank.is_valid(), blank.errors
     assert blank.save().experience_level is None
+    negative = RefereeCardForm(data=_data(past_events="-1"), tournament=tour, instance=referee)
+    assert not negative.is_valid()
+    for level, experienced in (("3.0", True), ("2.9", False), (None, False)):
+        built = RefereeFactory.build(experience_level=None if level is None else Decimal(level))
+        assert built.is_experienced is experienced, level
 
 
-def test_negative_past_events_are_rejected(tour, referee):
-    form = RefereeCardForm(data=_data(past_events="-1"), tournament=tour, instance=referee)
-    assert not form.is_valid()
+@pytest.mark.sweep
+def test_a_login_email_links_one_person_of_a_tournament(tour):
+    user = UserFactory(email="ref@example.com")
+    first = RefereeFactory(tournament=tour, person__user=user)
+    second = RefereeFactory(tournament=tour, person__email="REF@example.com")
+    assert link_people(user) == []
+    second.person.refresh_from_db()
+    assert second.person.user_id is None
+    first.person.refresh_from_db()
+    assert first.person.user_id == user.pk
 
-
-@pytest.mark.parametrize(("level", "experienced"), [("3.0", True), ("2.9", False), (None, False)])
-def test_three_or_more_counts_as_experienced(level, experienced):
-    referee = RefereeFactory.build(experience_level=None if level is None else Decimal(level))
-    assert referee.is_experienced is experienced
-
-
-# --- R32: "can referee" versus "wants to referee" ---------------------------------------------
-
-
-def _wants(referee):
-    return dict(referee.league_eligibilities.values_list("league__abbrev", "wants"))
-
-
-def test_the_form_saves_can_and_want_per_league(tour, referee):
-    ir = LeagueFactory(tournament=tour, abbrev="IR")
-    vis = LeagueFactory(tournament=tour, abbrev="VIS")
-    ev3 = LeagueFactory(tournament=tour, abbrev="EV3")
-    form = RefereeCardForm(
-        data=_data(leagues=[ir.pk, vis.pk], wanted_leagues=[vis.pk, ev3.pk]),
-        instance=referee,
-        tournament=tour,
-    )
-    assert form.is_valid(), form.errors
-    form.save()
-    form.sync_eligibility(referee)
-    # Wanting EV3 also makes them able to referee it.
-    assert _wants(referee) == {"IR": False, "VIS": True, "EV3": True}
-
-
-def test_editing_changes_wants_without_recreating_rows(tour, referee):
-    ir = LeagueFactory(tournament=tour, abbrev="IR")
-    row = RefereeLeagueEligibilityFactory(referee=referee, league=ir)  # a pre-split row: both
-    assert row.wants is True
-    form = RefereeCardForm(data=_data(leagues=[ir.pk]), instance=referee, tournament=tour)
-    assert form.is_valid(), form.errors
-    form.sync_eligibility(referee)
-    row.refresh_from_db()
-    assert row.wants is False
-
-
-def test_the_form_prefills_wanted_leagues_from_the_wants_flag(tour, referee):
-    ir = LeagueFactory(tournament=tour, abbrev="IR")
-    vis = LeagueFactory(tournament=tour, abbrev="VIS")
-    RefereeLeagueEligibilityFactory(referee=referee, league=ir, wants=True)
-    RefereeLeagueEligibilityFactory(referee=referee, league=vis, wants=False)
-    form = RefereeCardForm(instance=referee, tournament=tour)
-    assert list(form.fields["wanted_leagues"].initial) == [ir.pk]
-    assert set(form.fields["leagues"].initial) == {ir.pk, vis.pk}
+    # The database refuses a duplicate login email in a tournament, but not a blank one.
+    RefereeFactory(tournament=tour, person__email="dup@example.com")
+    with pytest.raises(IntegrityError), transaction.atomic():
+        RefereeFactory(tournament=tour, person__email="DUP@example.com")
+    RefereeFactory(tournament=tour, person__email="")
+    RefereeFactory(tournament=tour, person__email="")

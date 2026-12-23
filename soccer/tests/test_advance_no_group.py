@@ -10,7 +10,7 @@ from soccer.services import auto_seed
 from soccer.stages import series
 from soccer.tests.stage_series_helpers import _groups, _play_groups, _teams
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 PREFIX = "Not placed, no group:"
 
@@ -39,47 +39,33 @@ def _without_group(league, groups_stage, *names):
 
 
 # clause: B-061.1
-def test_the_teams_without_a_group_are_named_in_the_pick_list_order(host_client, phases):
+# clause: B-061.2
+# clause: B-061.3
+# clause: B-061.5
+def test_the_teams_without_a_group_are_named_left_out_of_advancing_and_the_reset_is_unchanged(
+    host_client, phases
+):
     league, groups_stage, finals = phases
+    preview = _url(finals, "soccer:advance_preview")
+    # No warning when every team has a group.
+    assert PREFIX not in host_client.get(preview).content.decode()
+
     _without_group(league, groups_stage, "Zebra", "Late")
-
-    html = host_client.get(_url(finals, "soccer:advance_preview")).content.decode()
-
+    html = host_client.get(preview).content.decode()
     assert f"{PREFIX} Late, Zebra." in html
     # The pick list further down lists them in the same order.
     picks = html[html.index('id="advance-picks"') :]
     assert picks.index(">Late</label>") < picks.index(">Zebra</label>")
 
-
-# clause: B-061.2
-def test_advancing_is_still_allowed_and_leaves_them_out(host_client, phases):
-    league, groups_stage, finals = phases
-    _without_group(league, groups_stage, "Late")
-
-    resp = host_client.post(_url(finals, "soccer:advance_confirm"))
-
-    assert resp.status_code == 302 and "advance/report/" in resp.url
-    assert sorted(finals.entries.values_list("team__seed", flat=True)) == [1, 2, 3, 4]
-    assert not finals.entries.filter(team__name="Late").exists()
-
-
-# clause: B-061.3
-def test_no_warning_when_every_team_has_a_group(host_client, phases):
-    _league, _groups_stage, finals = phases
-
-    html = host_client.get(_url(finals, "soccer:advance_preview")).content.decode()
-
-    assert PREFIX not in html
-
-
-# clause: B-061.5
-def test_reset_to_source_and_the_seeding_service_are_unchanged(host_client, phases):
-    league, groups_stage, finals = phases
-    _without_group(league, groups_stage, "Late")
-
+    # Reset to source and the seeding service are unchanged.
     page = host_client.get(_url(finals, "tournament:entry_populate_from_source"))
-
     assert page.status_code == 200
     assert PREFIX not in page.content.decode()
     auto_seed.auto_seed_from_source(finals)
     assert sorted(finals.entries.values_list("team__seed", flat=True)) == [1, 2, 3, 4]
+
+    # Advancing is still allowed and leaves them out.
+    resp = host_client.post(_url(finals, "soccer:advance_confirm"))
+    assert resp.status_code == 302 and "advance/report/" in resp.url
+    assert sorted(finals.entries.values_list("team__seed", flat=True)) == [1, 2, 3, 4]
+    assert not finals.entries.filter(team__name__in=["Late", "Zebra"]).exists()

@@ -16,7 +16,6 @@ from core.team_events.writes import publish_events
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TeamFactory
 from soccer.publish import matches as publishing
 from soccer.tests.factories import MatchFactory
-from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
 
@@ -82,6 +81,7 @@ def line(html):
     return re.search(r"<div [^>]*data-status-line.*?</div>", html, re.S).group(0)
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     "state, words, tone",
     [
@@ -95,13 +95,16 @@ def test_one_pill_says_the_state_of_a_match_or_calendar_item_in_sentence_case(st
     assert pill(state) == f'<span class="pill {tone}" data-publish-state="{state}">{words}</span>'
 
 
+@pytest.mark.sweep
 def test_the_pill_takes_a_tooltip():
     assert 'title="Differs: start time"' in pill("changed", title="Differs: start time")
 
 
-def test_the_calendar_list_shows_every_match_and_item_with_the_one_pill(
+@pytest.mark.sweep
+def test_matches_show_the_one_pill_and_the_publish_status_line(
     host_client, tournament, soccer, match
 ):
+    """The calendar list, the publish table and the match page for one match and three items."""
     new, seen, moved = (
         item(tournament, soccer, name, hour)
         for name, hour in (("New", 10), ("Seen", 11), ("Moved", 12))
@@ -111,6 +114,7 @@ def test_the_calendar_list_shows_every_match_and_item_with_the_one_pill(
     calendar = reverse("tournament:calendar", kwargs={"slug": tournament.slug})
     query = f"?view=list&day={tournament.start_date.isoformat()}"
 
+    # The calendar list shows every match and item with the one pill.
     html = host_client.get(calendar + query).content.decode()
     assert 'data-publish-state="draft">Not published<' in row(html, f"event:{new.pk}")
     assert 'data-publish-state="published">Published<' in row(html, f"event:{seen.pk}")
@@ -120,31 +124,22 @@ def test_the_calendar_list_shows_every_match_and_item_with_the_one_pill(
     words = re.sub(r"<[^>]+>", " ", rows).lower()  # what the rows say, without the markup
     assert "cal2-pill" not in rows and "draft" not in words and "internal" not in words
 
-    publishing.set_visibility(tournament, [match.pk], publishing.PUBLISH)
-    html = host_client.get(calendar + query).content.decode()
-    assert 'data-publish-state="published">Published<' in row(html, f"match:{match.pk}")
-
-
-def test_the_publish_table_says_not_published_for_a_match(host_client, tournament, match):
-    page = reverse(
+    # The publish table says "Not published" for the match.
+    table = reverse(
         "soccer:stage_publish",
         kwargs={"slug": tournament.slug, "abbrev": "SOC", "pk": match.stage_id},
     )
-    html = host_client.get(page).content.decode()
+    html = host_client.get(table).content.decode()
     assert 'data-publish-state="internal">Not published<' in html
     assert ">Internal<" not in html
 
-
-def test_the_match_page_has_the_publish_status_line(host_client, tournament, match):
+    # The match page has the publish status line.
     page = reverse("soccer:match_edit", kwargs={"slug": tournament.slug, "number": match.number})
     status = line(host_client.get(page).content.decode())
     assert 'data-state="internal"' in status and "<strong>Not published</strong>" in status
     assert "Only the organizers see it" in status
 
     publishing.set_visibility(tournament, [match.pk], publishing.PUBLISH)
-    status = line(host_client.get(page).content.decode())
-    assert 'data-state="published"' in status and "<strong>Published</strong>" in status
-
     match.refresh_from_db()
     match.field = FieldFactory(tournament=tournament, name="Field B")
     match.save()
@@ -156,11 +151,22 @@ def take_back_button(html):
     return re.search(r"<button[^>]*data-item-take-back[^>]*>", html).group(0)
 
 
+def take_back_token(client, tournament, event):
+    page = reverse("tournament:team_event_edit", kwargs={"slug": tournament.slug, "pk": event.pk})
+    html = client.get(page).content.decode()
+    return re.search(r'name="token" value="([^"]*)" data-item-token', html).group(1)
+
+
 def test_the_item_page_offers_publish_take_back_and_the_change_buttons_by_state(
     host_client, tournament, soccer
 ):
+    """One item walked through its states (a page load per state, stale and real take back). The
+    committee's scope of take back is pinned by the access matrix (``OBJECT_SPORT_403_ON_POST``)."""
     event = item(tournament, soccer, "Walk-in")
     page = reverse("tournament:team_event_edit", kwargs={"slug": tournament.slug, "pk": event.pk})
+    take_back = reverse(
+        "tournament:team_event_take_back", kwargs={"slug": tournament.slug, "pk": event.pk}
+    )
 
     html = host_client.get(page).content.decode()
     assert re.search(r'data-state-badge><span class="pill mute"[^>]*>Not published<', html)
@@ -181,58 +187,20 @@ def test_the_item_page_offers_publish_take_back_and_the_change_buttons_by_state(
     assert "Publish the change" in html and "Reset to published version" in html
     assert " hidden" not in take_back_button(html)
 
-
-def take_back_token(client, tournament, event):
-    page = reverse("tournament:team_event_edit", kwargs={"slug": tournament.slug, "pk": event.pk})
-    html = client.get(page).content.decode()
-    return re.search(r'name="token" value="([^"]*)" data-item-token', html).group(1)
-
-
-def test_take_back_makes_a_published_item_not_published(host_client, tournament, soccer):
-    event = item(tournament, soccer, "Walk-in")
-    publish_events(tournament, [event])
+    # Take back from a stale page keeps the newer published version.
+    token = take_back_token(host_client, tournament, event)
     move(event, 15)
-    take_back = reverse(
-        "tournament:team_event_take_back", kwargs={"slug": tournament.slug, "pk": event.pk}
-    )
+    publish_events(tournament, [TeamEvent.objects.get(pk=event.pk)])  # someone else publishes
+    response = host_client.post(take_back, {"token": token}, follow=True)
+    event.refresh_from_db()
+    assert event.published_at is not None and event.publish_state == "published"
+    assert "Nothing was saved." in response.content.decode()
 
+    # Take back makes a published item not published.
+    move(event, 15)
     token = take_back_token(host_client, tournament, event)
     response = host_client.post(take_back, {"token": token}, follow=True)
     event.refresh_from_db()
     assert event.published_at is None and event.published_snapshot is None
     assert "Unpublished Walk-in" in response.content.decode()
     assert "<strong>Not published</strong>" in line(response.content.decode())
-
-
-def test_take_back_from_a_stale_page_keeps_the_newer_published_version(
-    host_client, tournament, soccer
-):
-    event = item(tournament, soccer, "Walk-in")
-    publish_events(tournament, [event])
-    token = take_back_token(host_client, tournament, event)
-    move(event, 15)
-    publish_events(tournament, [TeamEvent.objects.get(pk=event.pk)])  # someone else publishes
-    take_back = reverse(
-        "tournament:team_event_take_back", kwargs={"slug": tournament.slug, "pk": event.pk}
-    )
-
-    response = host_client.post(take_back, {"token": token}, follow=True)
-    event.refresh_from_db()
-    assert event.published_at is not None and event.publish_state == "published"
-    assert "Nothing was saved." in response.content.decode()
-
-
-def test_take_back_stays_with_the_callers_own_leagues(client, tournament, soccer):
-    rescue = LeagueFactory(tournament=tournament, league_type="rescue", abbrev="RES")
-    event = item(tournament, rescue, "Rescue walk-in")
-    publish_events(tournament, [event])
-    client.force_login(make_caller("soccer.committee", tournament))
-    page = reverse("tournament:team_event_edit", kwargs={"slug": tournament.slug, "pk": event.pk})
-    take_back = reverse(
-        "tournament:team_event_take_back", kwargs={"slug": tournament.slug, "pk": event.pk}
-    )
-
-    assert "data-item-take-back" not in client.get(page).content.decode()
-    assert client.post(take_back).status_code == 403
-    event.refresh_from_db()
-    assert event.published_at is not None

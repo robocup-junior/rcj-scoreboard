@@ -60,6 +60,7 @@ def test_league_up_next_leaves_out_matches_whose_start_has_passed(
     assert "Started Home" not in up_next
 
 
+@pytest.mark.sweep
 def test_league_up_next_is_hidden_when_every_match_has_started(client, public_tournament, stage):
     MatchFactory(stage=stage, scheduled_start=timezone.now() - datetime.timedelta(minutes=5))
     response = _league_page(client, stage.league)

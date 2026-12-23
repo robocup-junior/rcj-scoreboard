@@ -28,6 +28,7 @@ from soccer.tests.factories import (
     RefereeLeagueEligibilityFactory,
     SoccerStageConfigFactory,
 )
+from tests.facets import facet, patched
 from tests.helpers import race
 
 pytestmark = pytest.mark.django_db
@@ -85,7 +86,7 @@ def _rows(match):
     return {r.referee_id: r for r in MatchReferee.objects.filter(match=match)}
 
 
-def test_a_plan_is_a_draft_that_applies_audited_once(world, host):
+def facet_a_plan_is_a_draft_that_applies_audited_once(world, host):
     match = world.match(0)
     ref = world.referee(3.5)
     draft = run_plan(world.tournament, world.scope, FILL, workers=1)
@@ -109,7 +110,7 @@ def test_a_plan_is_a_draft_that_applies_audited_once(world, host):
     assert second.applied == [] and second.refused and MatchReferee.objects.count() == 1
 
 
-def test_fill_never_touches_assigned_referees(world):
+def facet_fill_never_touches_assigned_referees(world):
     match = world.match(0)
     kept = world.referee(1)
     MatchRefereeFactory(match=match, referee=kept)
@@ -123,7 +124,7 @@ def test_fill_never_touches_assigned_referees(world):
     assert kept.pk in _rows(match) and better.pk is not None
 
 
-def test_replan_moves_unpinned_but_keeps_pinned_assignments(world, host):
+def facet_replan_moves_unpinned_but_keeps_pinned_assignments(world, host):
     unpinned_match, pinned_match = world.match(0), world.match(1)
     gone, pinned_gone = world.referee(3), world.referee(3)
     MatchRefereeFactory(match=unpinned_match, referee=gone)
@@ -150,7 +151,7 @@ def test_replan_moves_unpinned_but_keeps_pinned_assignments(world, host):
     assert deleted.count() == 1 and deleted.get().actor == host
 
 
-def test_a_match_changed_since_the_plan_is_refused_and_the_rest_applies(world, host):
+def facet_a_match_changed_since_the_plan_is_refused_and_the_rest_applies(world, host):
     changed, untouched = world.match(0), world.match(1)
     world.referee(3.5)
     world.referee(3.4)
@@ -163,7 +164,7 @@ def test_a_match_changed_since_the_plan_is_refused_and_the_rest_applies(world, h
     assert set(_rows(changed)) == {other.pk}
 
 
-def test_a_referee_who_became_unavailable_is_rechecked_and_refused(world, host):
+def facet_a_referee_who_became_unavailable_is_rechecked_and_refused(world, host):
     match = world.match(0)
     ref = world.referee(3.5)
     draft = run_plan(world.tournament, world.scope, FILL, workers=1)
@@ -173,8 +174,7 @@ def test_a_referee_who_became_unavailable_is_rechecked_and_refused(world, host):
     assert not MatchReferee.objects.exists()
 
 
-@pytest.mark.parametrize("reverse_order", [False, True])
-def test_refused_replacement_keeps_its_referee_busy_for_other_moves(world, host, reverse_order):
+def facet_refused_replacement_keeps_its_referee_busy_for_other_moves(world, host, reverse_order):
     from types import SimpleNamespace
 
     from soccer.refplan.snapshot import match_fingerprint
@@ -215,7 +215,7 @@ def test_refused_replacement_keeps_its_referee_busy_for_other_moves(world, host,
     assert {code for code, _ in outcome.refused} == {first.code, overlapping.code}
 
 
-def test_an_archived_tournament_refuses_the_apply_and_writes_nothing(world, host):
+def facet_an_archived_tournament_refuses_the_apply_and_writes_nothing(world, host):
     match = world.match(0)
     world.referee(3.5)
     draft = run_plan(world.tournament, world.scope, FILL, workers=1)
@@ -226,7 +226,7 @@ def test_an_archived_tournament_refuses_the_apply_and_writes_nothing(world, host
     assert not MatchReferee.objects.exists()
 
 
-def test_conflicted_referees_are_never_proposed(world):
+def facet_conflicted_referees_are_never_proposed(world):
     match = world.match(0)
     team = match.home_team
     team.organizations = ["Ada School"]
@@ -240,7 +240,7 @@ def test_conflicted_referees_are_never_proposed(world):
     }
 
 
-def test_the_conflict_switch_is_respected(world):
+def facet_the_conflict_switch_is_respected(world):
     match = world.match(0)
     team = match.home_team
     team.organizations = ["Ada School"]
@@ -253,7 +253,7 @@ def test_the_conflict_switch_is_respected(world):
     assert draft.result["matches"][str(match.pk)]["add"]
 
 
-def test_an_understaffed_match_is_planned_short_with_a_warning(world):
+def facet_an_understaffed_match_is_planned_short_with_a_warning(world):
     template = world.tournament.schedule_template
     template.referees_per_match = 2
     template.save()
@@ -266,14 +266,14 @@ def test_an_understaffed_match_is_planned_short_with_a_warning(world):
     assert draft.result["matches"][str(match.pk)]["short"] == [1, 2]
 
 
-def test_unrated_referees_are_called_out(world):
+def facet_unrated_referees_are_called_out(world):
     world.match(0)
     world.referee(None)
     draft = run_plan(world.tournament, world.scope, FILL, workers=1)
     assert any("no experience level" in w for w in draft.result["warnings"])
 
 
-def test_the_snapshot_reads_lunch_windows_and_the_staffing_limits(world):
+def facet_the_snapshot_reads_lunch_windows_and_the_staffing_limits(world):
     world.match(0)
     world.referee(3)
     lunch = make_event_block(
@@ -293,10 +293,10 @@ def test_the_snapshot_reads_lunch_windows_and_the_staffing_limits(world):
     assert build_snapshot(world.tournament, world.scope, FILL).input.lunch == []
 
 
-def test_only_the_last_five_drafts_are_kept(world):
+def facet_only_the_last_five_drafts_are_kept(world):
     world.match(0)
     world.referee(3)
-    for _ in range(7):
+    for _ in range(RefereePlanDraft.KEEP + 1):
         run_plan(world.tournament, world.scope, FILL, workers=1)
     assert RefereePlanDraft.objects.filter(tournament=world.tournament).count() == 5
 
@@ -322,6 +322,7 @@ def test_a_second_concurrent_solve_is_refused():
         other.close()  # an open copy would be reported as a leak in whichever test runs next
 
 
+@pytest.mark.sweep
 @PG_ONLY
 def test_the_solve_lock_is_released_after_a_normal_run_and_after_an_error():
     with one_solve_at_a_time(98):
@@ -351,6 +352,7 @@ def _two_overlapping_matches_planned(world):
     return first, second, draft, planned
 
 
+@pytest.mark.sweep  # a lock race on a flushed database: 2 s each; the default run keeps two
 @PG_ONLY
 @pytest.mark.django_db(transaction=True)
 def test_apply_refuses_a_referee_assigned_elsewhere_while_it_waited(world):
@@ -367,6 +369,7 @@ def test_apply_refuses_a_referee_assigned_elsewhere_while_it_waited(world):
     assert MatchReferee.objects.filter(match=second, referee=busy_now).count() == 1
 
 
+@pytest.mark.sweep  # a lock race on a flushed database: 2 s each; the default run keeps two
 @PG_ONLY
 @pytest.mark.django_db(transaction=True)
 def test_assign_referee_waits_for_a_running_apply_and_nothing_is_lost(world):
@@ -384,6 +387,7 @@ def test_assign_referee_waits_for_a_running_apply_and_nothing_is_lost(world):
     assert set(_rows(second)) == {other.pk}
 
 
+@pytest.mark.sweep  # a lock race on a flushed database: 2 s each; the default run keeps two
 @PG_ONLY
 @pytest.mark.django_db(transaction=True)
 def test_apply_refuses_a_match_that_auto_place_reset_while_it_waited(world):
@@ -415,6 +419,7 @@ def test_auto_place_waits_for_a_running_apply_and_then_runs_on_the_result(world)
     assert Match.objects.get(pk=first.pk).scheduled_start is None
 
 
+@pytest.mark.sweep
 @PG_ONLY
 @pytest.mark.django_db(transaction=True)
 def test_apply_waits_for_an_archive_and_writes_nothing(world):
@@ -438,7 +443,7 @@ def _url(name, tournament, **kwargs):
     return reverse(f"soccer:{name}", kwargs={"slug": tournament.slug, **kwargs})
 
 
-def test_a_host_runs_previews_and_applies_a_plan(host_client, world):
+def facet_a_host_runs_previews_and_applies_a_plan(host_client, world):
     match = world.match(0)
     world.referee(3.5)
     page = host_client.get(_url("referee_plan", world.tournament))
@@ -459,7 +464,7 @@ def test_a_host_runs_previews_and_applies_a_plan(host_client, world):
     assert MatchReferee.objects.filter(match=match).count() == 1
 
 
-def test_the_plan_preview_shows_match_times_in_the_tournament_timezone(host_client, world):
+def facet_the_plan_preview_shows_match_times_in_the_tournament_timezone(host_client, world):
     """U009: a 10:00 Berlin match shows 10:00, not the UTC time from the stored ISO string."""
     tournament = world.tournament
     tournament.timezone = "Europe/Berlin"
@@ -480,7 +485,7 @@ def test_the_plan_preview_shows_match_times_in_the_tournament_timezone(host_clie
     assert f"{day:%a} {day.day} {day:%b} 10:00 {start:%Z}" in preview
 
 
-def test_the_replan_page_asks_before_moving_referees(host_client, world):
+def facet_the_replan_page_asks_before_moving_referees(host_client, world):
     match = world.match(0)
     gone = world.referee(3)
     MatchRefereeFactory(match=match, referee=gone)
@@ -499,7 +504,7 @@ def test_the_replan_page_asks_before_moving_referees(host_client, world):
     assert gone.pk not in _rows(match)
 
 
-def test_the_page_says_so_when_the_solver_is_switched_off(host_client, world, settings):
+def facet_the_page_says_so_when_the_solver_is_switched_off(host_client, world, settings):
     settings.REFEREE_SOLVER_ENABLED = False
     page = host_client.get(_url("referee_plan", world.tournament))
     assert "switched off" in page.content.decode()
@@ -511,7 +516,7 @@ def test_the_page_says_so_when_the_solver_is_switched_off(host_client, world, se
     assert Match.objects.filter(pk=world.match(0).pk).exists()
 
 
-def test_the_plan_preview_shows_each_matchs_importance_and_why(host_client, world):
+def facet_the_plan_preview_shows_each_matchs_importance_and_why(host_client, world):
     """Standings and the hand-set value reach the plan; it is soccer.importance's value."""
     from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory
     from soccer.importance import DECISIVE_SCORE
@@ -545,7 +550,7 @@ def test_the_plan_preview_shows_each_matchs_importance_and_why(host_client, worl
 # --- planning per day or per stage ---------------------------------------------------------
 
 
-def test_the_page_offers_a_day_or_a_stage_not_the_whole_event(host_client, world):
+def facet_the_page_offers_a_day_or_a_stage_not_the_whole_event(host_client, world):
     page = host_client.get(_url("referee_plan", world.tournament)).content.decode()
     assert "One day" in page and "One stage" in page
     assert "All upcoming" not in page and "background worker" in page
@@ -564,7 +569,7 @@ def test_the_page_offers_a_day_or_a_stage_not_the_whole_event(host_client, world
     )
 
 
-def test_the_day_defaults_to_the_first_day_with_matches_from_today(world, monkeypatch):
+def facet_the_day_defaults_to_the_first_day_with_matches_from_today(world, monkeypatch):
     world.match(0)
 
     def pretend_today(days):
@@ -581,7 +586,7 @@ def test_the_day_defaults_to_the_first_day_with_matches_from_today(world, monkey
     assert default_plan_day(world.tournament) is None
 
 
-def test_matches_outside_the_chosen_scope_keep_their_referees_busy(world):
+def facet_matches_outside_the_chosen_scope_keep_their_referees_busy(world):
     from core.tests.factories import StageFactory
 
     elsewhere = StageFactory(league=world.league)
@@ -598,7 +603,7 @@ def test_matches_outside_the_chosen_scope_keep_their_referees_busy(world):
     assert added == [free.pk]
 
 
-def test_a_scope_with_too_many_matches_is_refused_with_advice(world, monkeypatch, host_client):
+def facet_a_scope_with_too_many_matches_is_refused_with_advice(world, monkeypatch, host_client):
     world.match(0)
     world.match(1)
     monkeypatch.setattr(solve, "MAX_SCOPE_MATCHES", 1)
@@ -618,7 +623,7 @@ def _only_can(referee):
         row.save()
 
 
-def test_the_planner_prefers_a_referee_who_wants_the_league_to_one_who_only_can(world):
+def facet_the_planner_prefers_a_referee_who_wants_the_league_to_one_who_only_can(world):
     match = world.match(0)
     only_can = world.referee(3)
     wants = world.referee(3)
@@ -627,9 +632,112 @@ def test_the_planner_prefers_a_referee_who_wants_the_league_to_one_who_only_can(
     assert [a["referee"] for a in draft.result["matches"][str(match.pk)]["add"]] == [wants.pk]
 
 
-def test_a_can_only_referee_fills_in_when_nobody_wants_the_league(world):
+def facet_a_can_only_referee_fills_in_when_nobody_wants_the_league(world):
     match = world.match(0)
     only_can = world.referee(3)
     _only_can(only_can)
     draft = run_plan(world.tournament, world.scope, FILL, workers=1)
     assert [a["referee"] for a in draft.result["matches"][str(match.pk)]["add"]] == [only_can.pk]
+
+
+@pytest.mark.django_db
+def test_scenarios_part_1(request, world):
+    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 1 of 2.)"""
+    with facet(request, world) as get:  # a_plan_is_a_draft_that_applies_audited_once
+        facet_a_plan_is_a_draft_that_applies_audited_once(world=world, host=get("host"))
+    with facet(request, world) as get:  # replan_moves_unpinned_but_keeps_pinned_assignments
+        facet_replan_moves_unpinned_but_keeps_pinned_assignments(world=world, host=get("host"))
+    with facet(request, world) as get:  # a_referee_who_became_unavailable_is_rechecked_and_refused
+        facet_a_referee_who_became_unavailable_is_rechecked_and_refused(
+            world=world, host=get("host")
+        )
+    with facet(
+        request, world
+    ) as get:  # an_archived_tournament_refuses_the_apply_and_writes_nothing
+        facet_an_archived_tournament_refuses_the_apply_and_writes_nothing(
+            world=world, host=get("host")
+        )
+    with facet(request, world) as get:  # the_conflict_switch_is_respected
+        facet_the_conflict_switch_is_respected(world=world)
+    with facet(request, world) as get:  # unrated_referees_are_called_out
+        facet_unrated_referees_are_called_out(world=world)
+    with facet(request, world) as get:  # only_the_last_five_drafts_are_kept
+        facet_only_the_last_five_drafts_are_kept(world=world)
+    with facet(
+        request, world
+    ) as get:  # the_plan_preview_shows_match_times_in_the_tournament_timezone
+        facet_the_plan_preview_shows_match_times_in_the_tournament_timezone(
+            host_client=get("host_client"), world=world
+        )
+    with (
+        facet(request, world) as get,
+        patched() as p,
+    ):  # the_page_says_so_when_the_solver_is_switched_off
+        facet_the_page_says_so_when_the_solver_is_switched_off(
+            host_client=get("host_client"), world=world, settings=p.settings
+        )
+    with facet(request, world) as get:  # the_page_offers_a_day_or_a_stage_not_the_whole_event
+        facet_the_page_offers_a_day_or_a_stage_not_the_whole_event(
+            host_client=get("host_client"), world=world
+        )
+    with facet(request, world) as get:  # matches_outside_the_chosen_scope_keep_their_referees_busy
+        facet_matches_outside_the_chosen_scope_keep_their_referees_busy(world=world)
+    with facet(
+        request, world
+    ) as get:  # the_planner_prefers_a_referee_who_wants_the_league_to_one_who_only_can
+        facet_the_planner_prefers_a_referee_who_wants_the_league_to_one_who_only_can(world=world)
+
+
+@pytest.mark.django_db
+def test_scenarios_part_2(request, world):
+    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 2 of 2.)"""
+    with facet(request, world) as get:  # fill_never_touches_assigned_referees
+        facet_fill_never_touches_assigned_referees(world=world)
+    with facet(
+        request, world
+    ) as get:  # a_match_changed_since_the_plan_is_refused_and_the_rest_applies
+        facet_a_match_changed_since_the_plan_is_refused_and_the_rest_applies(
+            world=world, host=get("host")
+        )
+    with facet(request, world) as get:  # refused_replacement_keeps_its_referee_busy_for_other_moves
+        facet_refused_replacement_keeps_its_referee_busy_for_other_moves(
+            world=world, host=get("host"), reverse_order=False
+        )
+    with facet(request, world) as get:  # conflicted_referees_are_never_proposed
+        facet_conflicted_referees_are_never_proposed(world=world)
+    with facet(request, world) as get:  # an_understaffed_match_is_planned_short_with_a_warning
+        facet_an_understaffed_match_is_planned_short_with_a_warning(world=world)
+    with facet(request, world) as get:  # the_snapshot_reads_lunch_windows_and_the_staffing_limits
+        facet_the_snapshot_reads_lunch_windows_and_the_staffing_limits(world=world)
+    with facet(request, world) as get:  # a_host_runs_previews_and_applies_a_plan
+        facet_a_host_runs_previews_and_applies_a_plan(host_client=get("host_client"), world=world)
+    with facet(request, world) as get:  # the_replan_page_asks_before_moving_referees
+        facet_the_replan_page_asks_before_moving_referees(
+            host_client=get("host_client"), world=world
+        )
+    with facet(request, world) as get:  # the_plan_preview_shows_each_matchs_importance_and_why
+        facet_the_plan_preview_shows_each_matchs_importance_and_why(
+            host_client=get("host_client"), world=world
+        )
+    with (
+        facet(request, world) as get,
+        patched() as p,
+    ):  # the_day_defaults_to_the_first_day_with_matches_from_today
+        facet_the_day_defaults_to_the_first_day_with_matches_from_today(
+            world=world, monkeypatch=p.monkeypatch
+        )
+    with (
+        facet(request, world) as get,
+        patched() as p,
+    ):  # a_scope_with_too_many_matches_is_refused_with_advice
+        facet_a_scope_with_too_many_matches_is_refused_with_advice(
+            world=world, monkeypatch=p.monkeypatch, host_client=get("host_client")
+        )
+    with facet(request, world) as get:  # a_can_only_referee_fills_in_when_nobody_wants_the_league
+        facet_a_can_only_referee_fills_in_when_nobody_wants_the_league(world=world)
+
+
+@pytest.mark.sweep
+def test_a_refused_replacement_keeps_its_referee_busy_whatever_the_order_of_the_moves(world, host):
+    """The default run applies the moves in order; this applies them reversed (4 s: a sweep)."""
+    facet_refused_replacement_keeps_its_referee_busy_for_other_moves(world, host, True)

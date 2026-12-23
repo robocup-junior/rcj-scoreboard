@@ -13,6 +13,8 @@ import pytest
 from django.conf import settings
 from django.urls import Resolver404, URLPattern, URLResolver, get_resolver, resolve
 
+pytestmark = pytest.mark.sweep
+
 REPO = Path(settings.BASE_DIR)
 BYPASS = re.compile(r"dev[-_]?login|login[-_]?as\b|loginas", re.IGNORECASE)
 SKIP_DIRS = {".git", ".venv", "node_modules", "__pycache__", ".ruff_cache", "media", "staticfiles"}

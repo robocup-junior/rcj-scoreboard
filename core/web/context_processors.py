@@ -133,11 +133,11 @@ def scoped_slug(request):
     return None
 
 
-def _account_context(user, is_region_admin):
+def _account_context(user, is_region_admin, request):
     role_label = "site admin" if user.is_superuser else "region admin" if is_region_admin else None
     return {
         "nav_tournaments": list(
-            tournaments_visible_to(user).order_by("-start_date", "name", "id")[:10]
+            tournaments_visible_to(user, request).order_by("-start_date", "name", "id")[:10]
         ),
         "can_create_tournament": user.is_superuser or is_region_admin,
         "display_name": user.get_full_name() or user.email,
@@ -455,7 +455,7 @@ def nav(request):
     league = None
     if user is not None and user.is_authenticated:
         is_region_admin = RegionAdmin.objects.filter(user=user).exists()
-        ctx.update(_account_context(user, is_region_admin))
+        ctx.update(_account_context(user, is_region_admin, request))
         if getattr(match, "view_name", None) == "core:home":
             ctx["nav_hide_sidebar"] = not user_is_committee_anywhere(user)
     if staff_shell and user is not None and user.is_authenticated:

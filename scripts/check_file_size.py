@@ -30,8 +30,6 @@ EXCEPTIONS: dict[str, str] = {
 # path -> its length when it was listed; it may shrink, not grow
 TO_SPLIT: dict[str, int] = {
     "core/people/service.py": 1194,
-    "core/tests/test_applications.py": 1415,
-    "core/tests/test_people_views.py": 1664,
     "core/views/people.py": 1492,
 }
 

@@ -16,9 +16,10 @@ from documents.tests.factories import DocumentFactory, ReviewerFactory
 pytestmark = pytest.mark.django_db
 
 
-def test_an_onstage_only_reviewer_gets_my_reviews_in_the_nav():
+def test_the_onstage_reviewer_nav_the_setup_note_and_the_league_id_cleaner():
     tournament = TournamentFactory(is_public=False)
     league = LeagueFactory(tournament=tournament, league_type=League.Type.ONSTAGE)
+    # An OnStage-only reviewer gets "My reviews" in the nav.
     user = ReviewerFactory(league=league).user
     path = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
     request = RequestFactory().get(path)
@@ -27,13 +28,14 @@ def test_an_onstage_only_reviewer_gets_my_reviews_in_the_nav():
     assert nav(request)["nav_my_reviews_url"] == reverse(
         "documents:my_reviews", kwargs={"slug": tournament.slug}
     )
-
-
-def test_the_league_setup_note_counts_documents():
-    league = LeagueFactory()
+    # The league setup note counts documents.
     DocumentFactory(league=league, name="A")
     DocumentFactory(league=league, name="B")
     assert any("2 documents" in part for part in _setup_summary(league))
+    # A non-ASCII digit is not a league id.
+    clean = leagues_cleaner(tournament)
+    assert clean("²") is None
+    assert clean(f"²,{league.pk}") == [league]
 
 
 class _View:
@@ -44,6 +46,7 @@ class _View:
         return League.objects.filter(pk__in=[lg.pk for lg in self._leagues])
 
 
+@pytest.mark.sweep
 def test_remind_reviewers_without_a_league_means_the_callers_own_leagues():
     mine, theirs = LeagueFactory(), LeagueFactory()
     rule = {"reviews": {"leagues": [], "item": ""}}
@@ -52,11 +55,3 @@ def test_remind_reviewers_without_a_league_means_the_callers_own_leagues():
     rule = {"reviews": {"leagues": [theirs.pk], "item": ""}}
     _limit_reviews(_View([mine]), rule)
     assert rule["reviews"]["leagues"] == []
-
-
-def test_a_non_ascii_digit_is_not_a_league_id():
-    tournament = TournamentFactory()
-    league = LeagueFactory(tournament=tournament)
-    clean = leagues_cleaner(tournament)
-    assert clean("²") is None
-    assert clean(f"²,{league.pk}") == [league]

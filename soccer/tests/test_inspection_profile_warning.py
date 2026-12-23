@@ -14,6 +14,7 @@ from inspection.tests.factories import (
     RobotFactory,
 )
 from soccer.inspection_gate import KIND
+from soccer.tests.calendar_moves_helpers import run_variants
 from soccer.tests.factories import MatchFactory
 
 pytestmark = pytest.mark.django_db
@@ -58,31 +59,31 @@ def _texts(resp):
     return [str(m) for m in get_messages(resp.wsgi_request)]
 
 
-def test_adding_a_point_before_each_match_warns_with_the_count(host_client, league, stage):
+def _adding_a_point_before_each_match_warns_with_the_count(host_client, league, stage):
     _matches(stage, 2)
     resp = _add(host_client, league, "before_each")
     assert "2 matches today will need a pre-game inspection." in _texts(resp)
 
 
-def test_one_match_reads_singular(host_client, league, stage):
+def _one_match_reads_singular(host_client, league, stage):
     _matches(stage, 1)
     assert "1 match today needs a pre-game inspection." in _texts(
         _add(host_client, league, "before_each")
     )
 
 
-def test_other_moments_do_not_warn(host_client, league, stage):
+def _other_moments_do_not_warn(host_client, league, stage):
     _matches(stage, 3)
     for moment in ("once", "daily"):
         assert not [t for t in _texts(_add(host_client, league, moment)) if "pre-game" in t]
 
 
-def test_no_warning_without_matches(host_client, league, stage):
+def _no_warning_without_matches(host_client, league, stage):
     assert not [t for t in _texts(_add(host_client, league, "before_each")) if "pre-game" in t]
     assert LeagueInspection.objects.get(league=league).mode == "every_game"
 
 
-def test_matches_already_inspected_or_not_today_are_not_counted(host_client, league, stage):
+def _matches_already_inspected_or_not_today_are_not_counted(host_client, league, stage):
     LeagueInspectionFactory(league=league, mode=None, robots_per_team=1)
     inspected, _other = _matches(stage, 2)
     for team in (inspected.home_team, inspected.away_team):
@@ -97,4 +98,22 @@ def test_matches_already_inspected_or_not_today_are_not_counted(host_client, lea
     )
     assert "1 match today needs a pre-game inspection." in _texts(
         _add(host_client, league, "before_each")
+    )
+
+
+def test_inspection_profile_warning(host_client, league, stage, host):
+    """One world, each case a variant rolled back afterwards: building the world per test costs more than
+    most cases spend checking."""
+    run_variants(
+        [
+            _adding_a_point_before_each_match_warns_with_the_count,
+            _one_match_reads_singular,
+            _other_moments_do_not_warn,
+            _no_warning_without_matches,
+            _matches_already_inspected_or_not_today_are_not_counted,
+        ],
+        host_client=host_client,
+        host=host,
+        league=league,
+        stage=stage,
     )

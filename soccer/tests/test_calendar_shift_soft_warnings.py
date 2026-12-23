@@ -6,7 +6,7 @@ import pytest
 
 from core.tests.factories import make_event_block
 from soccer.schedule import ripple
-from soccer.tests.calendar_moves_helpers import api, post, shift_body
+from soccer.tests.calendar_moves_helpers import api, post, shift_body, undone
 from soccer.tests.ripple_helpers import _select, _url
 from soccer.tests.ripple_helpers import chain as chain
 from soccer.tests.scheduling_helpers import at
@@ -14,8 +14,7 @@ from soccer.tests.scheduling_helpers import at
 pytestmark = pytest.mark.django_db
 
 
-@pytest.mark.parametrize("interface", ["stage", "calendar"])
-def test_confirmed_shift_accepts_the_actual_soft_block_kind(host_client, stage, chain, interface):
+def test_confirmed_shift_accepts_the_actual_soft_block_kind(host_client, stage, chain):
     tournament = stage.league.tournament
     make_event_block(
         tournament=tournament,
@@ -26,6 +25,14 @@ def test_confirmed_shift_accepts_the_actual_soft_block_kind(host_client, stage, 
         starts_at=datetime.time(10, 15),
         ends_at=datetime.time(10, 40),
     )
+    for interface in ("stage", "calendar"):
+        with undone():
+            _shift(host_client, stage, chain, tournament, interface)
+        for match in chain:
+            match.refresh_from_db()
+
+
+def _shift(host_client, stage, chain, tournament, interface):
     result = ripple.preview(stage, _select(chain), 25)
     assert result.collisions and not result.errors
     if interface == "stage":

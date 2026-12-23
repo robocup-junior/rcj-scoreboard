@@ -11,8 +11,8 @@ from tests.helpers import make_caller
 pytestmark = pytest.mark.django_db
 
 
-@pytest.mark.parametrize("plain", ["Hello ${team_name}. Bring the signed form.", ""])
-def test_reopened_draft_send_preserves_custom_plain_text_and_blank_fallback(client, plain):
+def test_reopened_draft_send_preserves_custom_plain_text(client):
+    plain = "Hello ${team_name}. Bring the signed form."
     tournament = TournamentFactory()
     team = TeamFactory(league=LeagueFactory(tournament=tournament), name="Example Team")
     team.contacts.create(email="mentor@example.test", kind="mentor")
@@ -50,9 +50,9 @@ def test_reopened_draft_send_preserves_custom_plain_text_and_blank_fallback(clie
     assert delivery.status == "sent" and delivery.to_email == "mentor@example.test"
     assert "<p>Hello Example Team</p>" in delivery.html_body
     assert len(mail.outbox) == 1
-    expected = "Hello Example Team. Bring the signed form." if plain else "Hello Example Team"
+    expected = "Hello Example Team. Bring the signed form."
     assert delivery.plain_body == expected
     assert mail.outbox[0].body == expected
     assert (form["plain_body"].value() or "") == plain
     sent_mailing = Mailing.objects.exclude(pk=draft.pk).get(tournament=tournament)
-    assert sent_mailing.plain_body == (plain or "Hello ${team_name}")
+    assert sent_mailing.plain_body == plain

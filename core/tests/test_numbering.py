@@ -1,5 +1,9 @@
+import pytest
+
 from core.numbering import natural_name_key
 from core.tests.factories import FieldFactory
+
+pytestmark = pytest.mark.sweep
 
 
 def test_natural_name_key_sorts_numbers_as_numbers():
