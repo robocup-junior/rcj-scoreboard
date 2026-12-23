@@ -72,8 +72,12 @@ def world(tournament):
 def small_limits(monkeypatch):
     """The token limit (120 an hour) and the address limit (600 an hour) become 3 and 8, in one
     epoch-aligned window, so the limits can be hit with a few requests."""
+    from core.ical import views
+
+    # The shipped limits, pinned here: the test scales exactly these two down.
+    assert (views.TOKEN_RATE, views.ADDRESS_RATE) == ("120/h", "600/h")
     split = django_ratelimit.core._split_rate
-    scaled = {"120/h": (3, 3600), "600/h": (8, 3600)}
+    scaled = {views.TOKEN_RATE: (3, 3600), views.ADDRESS_RATE: (8, 3600)}
     monkeypatch.setattr(django_ratelimit.core, "_split_rate", lambda r: scaled.get(r) or split(r))
     frozen = time.time()
     monkeypatch.setattr(django_ratelimit.core, "time", types.SimpleNamespace(time=lambda: frozen))

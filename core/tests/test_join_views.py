@@ -265,7 +265,8 @@ class TestJoinPage:
 @pytest.mark.usefixtures("_freeze_ratelimit_window")
 class TestRateLimit:
     def test_only_failed_lookups_count_per_ip(self, client, joiner, code, monkeypatch):
-        """A smaller limit than the shipped 20 an hour keeps this to a few requests."""
+        """A smaller limit than the shipped one keeps this to a few requests."""
+        assert join_views.MISS_RATE == "20/h"  # the shipped limit; the test scales it down
         monkeypatch.setattr(join_views, "MISS_RATE", "3/h")
         for _ in range(5):
             assert client.get(_join_url(code)).status_code == 200
