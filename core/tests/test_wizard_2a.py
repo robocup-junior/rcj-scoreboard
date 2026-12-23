@@ -32,6 +32,8 @@ def _at(tournament, step):
 
 
 def test_the_fields_teams_and_participants_steps(host_client, started):
+    """Slow: three steps with about 15 requests between them."""
+
     FieldFactory(tournament=started, name="Table 1", short_name="T1")
     FieldFactory(tournament=started, name="Table 2", short_name="T2")
     _at(started, "tables")
@@ -121,6 +123,8 @@ def _row(abbrev, i, **fields):
 
 
 def test_the_stages_page_lists_soccer_leagues_and_add_stage_makes_draft_rows(host_client, started):
+    """Slow: the series page and two Add stage posts."""
+
     league = LeagueFactory(tournament=started, abbrev="SV", league_type="soccer")
     LeagueFactory(tournament=started, abbrev="RL", league_type="rescue")
     assert wizard.page_url(started, wizard.Position("stages")) == _url("stage_series", started)
@@ -139,6 +143,8 @@ def test_the_stages_page_lists_soccer_leagues_and_add_stage_makes_draft_rows(hos
 
 
 def test_a_series_is_checked_saved_and_edited_not_repeated(host_client, started):
+    """Slow: saves series that generate fixtures for four teams."""
+
     league = LeagueFactory(tournament=started, abbrev="SV")
     # A series that does not fit shows the problem and saves nothing.
     data = {
@@ -198,6 +204,8 @@ def test_a_series_is_checked_saved_and_edited_not_repeated(host_client, started)
 
 
 def test_the_follow_ups_keep_the_to_dos_and_the_cursor_coherent(host_client, started, rf):
+    """Slow: nine to-do lists and a dashboard load."""
+
     from core.models import Tournament
     from core.scopes import staff_snapshot
     from core.setup.todo import TodoContext, tournament_todo

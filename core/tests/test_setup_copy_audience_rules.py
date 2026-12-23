@@ -36,6 +36,8 @@ def make(source, rule, name="Setup", kind="blocked"):
 
 
 def test_audience_rules_copy_portable_and_leave_people_and_lost_scope_behind():
+    """Slow: one copy of six audience rules, with people, teams and referees to resolve."""
+
     source, target = TournamentFactory(), TournamentFactory()
     league = LeagueFactory(tournament=source)  # a soccer league (the factory's default)
     LeagueFactory(tournament=source, league_type="rescue")
@@ -110,6 +112,8 @@ def test_audience_rules_copy_portable_and_leave_people_and_lost_scope_behind():
 
 
 def test_a_rule_whose_only_league_is_not_copied_is_dropped_and_reported():
+    """Slow: builds a league and a block with its audience rule."""
+
     source, target = TournamentFactory(), TournamentFactory()
     league = LeagueFactory(tournament=source)
     make(source, audience.from_values([f"l:teams:{league.pk}"], source))

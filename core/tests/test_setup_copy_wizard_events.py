@@ -15,6 +15,8 @@ pytestmark = pytest.mark.django_db
 
 
 def test_real_setup_event_kinds_keep_their_edited_times_and_lengths():
+    """Slow: the setup creates and publishes five kinds of event, then copies them all."""
+
     source = TournamentFactory(
         start_date=dt.date(2030, 6, 1), end_date=dt.date(2030, 6, 2), timezone="UTC"
     )

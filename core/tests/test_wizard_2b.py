@@ -148,6 +148,8 @@ def test_the_break_lines_are_offered_on_the_calendar_step_and_added_once(host_cl
 
 
 def test_the_stage_page_lists_each_stage_and_added_rows_count_as_unsaved(host_client, started):
+    """Slow: three stage pages for a Swiss stage."""
+
     league = LeagueFactory(tournament=started, abbrev="SV", league_type="soccer")
     stage = StageFactory(league=league, name="Swiss", stage_type="swiss")
     _at(started, "stages")
@@ -187,6 +189,8 @@ def _add_point(host_client, tournament, league, checklist, name="Check-in", mome
 
 
 def test_inspection_points_make_and_remove_the_leagues_profile(host_client, started):
+    """Slow: seeds two checklists and posts six inspection actions."""
+
     sv = LeagueFactory(tournament=started, abbrev="SV", name="Soccer Vision", league_type="soccer")
     rl = LeagueFactory(tournament=started, abbrev="RL", name="Rescue Line", league_type="rescue")
     _at(started, "inspect")
@@ -234,6 +238,8 @@ def _fresh(tournament):
 
 
 def test_the_hand_in_step_is_the_documents_hub_and_never_blocks(host_client, started):
+    """Slow: the hub, a skip and a document's settings page."""
+
     from documents.tests.factories import DocumentFactory
 
     url = reverse("documents:hub", kwargs={"slug": started.slug})
@@ -271,6 +277,8 @@ def _first_submit(html):
 
 
 def test_a_refused_rename_and_suggested_reminders_show_as_unsaved(host_client, started):
+    """Slow: a refused field save and two reminder posts."""
+
     from core.tests.factories import FieldFactory
 
     _at(started, "fields")

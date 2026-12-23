@@ -393,6 +393,8 @@ def _payload(region, **extra):
 
 
 def test_a_created_tournament_has_the_builtin_roles_and_the_ticked_defaults(client, source):
+    """Slow: two create-form posts, one of which builds a tournament with its built-in roles."""
+
     from core.tests.factories import RegionAdminFactory
 
     client.force_login(RegionAdminFactory(region="germany").user)
@@ -512,6 +514,8 @@ def test_setup_template_holds_a_copy_of_the_longest_slug():
 
 
 def test_copy_setup_copies_checklists_points_settings_not_results(source, tmp_path, settings):
+    """Slow: copies a source with checklists, inspection points, robots and photos."""
+
     from inspection.models import (
         ChecklistTemplate,
         Inspection,
@@ -573,6 +577,8 @@ def test_copy_setup_copies_checklists_points_settings_not_results(source, tmp_pa
 
 
 def test_leagues_sharing_a_checklist_share_its_copy_with_slots_and_library_link():
+    """Slow: seeds a checklist with versions and three points, then copies it."""
+
     from inspection.checklists import add_item, seed_checklist
     from inspection.models import ChecklistTemplate, InspectionPoint
     from inspection.tests.factories import InspectionPointFactory

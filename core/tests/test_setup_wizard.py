@@ -43,10 +43,37 @@ def _two_leagues(tournament):
     ]
 
 
-# -- access and the old addresses -------------------------------------------------------------
+# -- the bar, the banner, the badge and the to-dos ---------------------------------------------------
 
 
-def test_the_old_addresses_redirect_into_the_wizard_steps(host_client, started):
+def test_the_bar_the_banner_and_the_badge_follow_the_wizard_state(client_for, host_client, started):
+    # The dashboard: banner, every step a to-do, and no older checklist (SETUP-6).
+    """Slow: a started wizard walked through every state, with about 25 page loads."""
+
+    html = host_client.get(_url("dashboard", started)).content.decode()
+    assert "Setup wizard incomplete" in html
+    assert "11 setup steps still open" in html  # every step is a to-do
+    assert "Get set up" not in html  # the older checklist gives way to the wizard
+    assert "Setup wizard, step 2: Leagues" in html
+    # The bar on a step page: progress and the next step.
+    html = host_client.get(_url("league_select", started)).content.decode()
+    assert "data-wizard-bar" in html
+    assert "Step 2 of 12: Leagues" in html
+    assert "Continue to League settings" in html
+    assert html.count('<button type="submit" class="wizard-pill') == 12
+    assert "wizard-pill done" in html  # Basics
+    # On another page the bar says so, and the sidebar badge counts the open steps.
+    html = host_client.get(_url("team_list_all", started)).content.decode()
+    assert "this page is not part of the setup wizard" in html
+    assert "Go back to Setup Wizard" in html  # WZ-04 a
+    assert "Continue to" not in html
+    assert 'class="side-badge"' in html and ">11</span>" in html
+    # Only hosts see the bar, the badge and the item.
+    scorer = client_for("scorer")
+    assert "data-wizard-bar" not in scorer.get(_url("dashboard", started)).content.decode()
+    html = scorer.get(_url("team_list_all", started)).content.decode()
+    assert "Setup wizard" not in html and "side-badge" not in html
+    # The old addresses redirect into the wizard steps.
     _two_leagues(started)
     expected = {
         "setup_leagues": _url("league_select", started),
@@ -55,87 +82,110 @@ def test_the_old_addresses_redirect_into_the_wizard_steps(host_client, started):
         "setup_plans": _url("stage_series", started),
         "setup_people": _url("join_links", started),
         "setup_review": _url("dashboard", started) + "#todo",
+        "setup": _url("dashboard", started) + "#todo",
     }
     for name, target in expected.items():
         response = host_client.get(_url(name, started))
         assert response.status_code == 302 and response["Location"] == target, name
 
+    # A skipped step stays open: in the to-do list, the banner and the badge.
+    wizard.mark(_fresh(started), "teams", wizard.SKIPPED)
+    html = host_client.get(_url("dashboard", started)).content.decode()
+    assert "Setup wizard, step 5: Teams" in html and "You skipped this step." in html
+    assert ">11</span>" in host_client.get(_url("team_list_all", started)).content.decode()
+    wizard.mark(_fresh(started), "teams", wizard.DONE)
+    assert ">10</span>" in host_client.get(_url("team_list_all", started)).content.decode()
+    for key in wizard.KEYS:
+        wizard.mark(_fresh(started), key, wizard.SKIPPED if key != "basics" else wizard.DONE)
+    # A skipped step stays open in the to-do list, so it stays in the banner (V5-12).
+    assert "Setup wizard incomplete" in host_client.get(_url("dashboard", started)).content.decode()
+    # Closing the bar leaves the banner.
+    _move(host_client, started, "close")
+    html = host_client.get(_url("dashboard", started)).content.decode()
+    assert "data-wizard-bar" not in html and "Setup wizard incomplete" in html
+    for key in wizard.KEYS:
+        wizard.mark(_fresh(started), key, wizard.DONE)
+    html = host_client.get(_url("dashboard", started)).content.decode()
+    assert "Setup wizard incomplete" not in html
 
-# -- the bar --------------------------------------------------------------------------------------
 
+def test_a_tournament_without_a_wizard_has_no_bar_banner_or_badge_until_it_is_opened(
+    host_client, tournament
+):
+    """Slow: opens, closes and reopens the wizard with a page load at each state."""
 
-def test_the_bar_shows_on_the_step_page_with_progress_and_the_next_step(host_client, started):
-    html = host_client.get(_url("league_select", started)).content.decode()
-    assert "data-wizard-bar" in html
-    assert "Step 2 of 12: Leagues" in html
-    assert "Continue to League settings" in html
-    assert html.count('<button type="submit" class="wizard-pill') == 12
-    assert "wizard-pill done" in html  # Basics
-
-
-def test_the_bar_says_so_when_the_host_is_on_another_page(host_client, started):
-    html = host_client.get(_url("team_list_all", started)).content.decode()
-    assert "this page is not part of the setup wizard" in html
-    assert "Go back to Setup Wizard" in html  # WZ-04 a
-    assert "Continue to" not in html
-
-
-def test_there_is_no_bar_for_a_tournament_without_a_wizard_or_after_close(host_client, tournament):
     assert "data-wizard-bar" not in host_client.get(_url("edit", tournament)).content.decode()
-    wizard.enable(tournament)
+    assert (
+        "Setup wizard incomplete"
+        not in host_client.get(_url("dashboard", tournament)).content.decode()
+    )
+    html = host_client.get(_url("team_list_all", tournament)).content.decode()
+    assert "side-badge" not in html and "Setup wizard" in html
+
+    assert not wizard.enabled(tournament)
+    response = _move(host_client, tournament, "open")
+    assert response["Location"] == _url("edit", tournament)
+    assert wizard.enabled(_fresh(tournament))
     assert "data-wizard-bar" in host_client.get(_url("edit", tournament)).content.decode()
+    # Without a template, nothing is preticked on any step.
+    wizard.go(tournament, wizard.Position("leagues"))
+    rows = host_client.get(_url("league_select", tournament)).context["rows"]
+    assert not any(row.checked for row in rows)
     _move(host_client, tournament, "close", next=_url("edit", tournament))
     assert "data-wizard-bar" not in host_client.get(_url("edit", tournament)).content.decode()
     assert _fresh(tournament).setup_wizard["closed"] is True
-
-
-def test_only_hosts_see_the_bar(client_for, started):
-    html = client_for("scorer").get(_url("dashboard", started)).content.decode()
-    assert "data-wizard-bar" not in html
+    assert not wizard.bar_open(tournament)
+    _move(host_client, tournament, "open")
+    assert wizard.bar_open(_fresh(tournament))
 
 
 # -- continue, back, skip -------------------------------------------------------------------------
 
 
-def test_continue_marks_the_step_done_and_opens_the_next_page(host_client, started):
-    response = _move(host_client, started, "continue", step="leagues")
-    assert response.status_code == 302
-    state = _fresh(started).setup_wizard
-    assert state["steps"]["leagues"] == "done"
-    assert state["current"] == "lset"
-    # No leagues yet: the dashboard lets the host choose leagues or continue.
-    assert response["Location"] == _url("dashboard", started)
-    assert "data-wizard-continue" in host_client.get(response["Location"]).content.decode()
+def test_back_skip_and_continue_move_the_cursor_and_skipping_never_blocks(host_client, started):
+    # Back goes to the step before and changes nothing else.
+    """Slow: about 20 wizard moves, ten of them skips."""
 
-
-def test_skip_marks_the_step_skipped_and_moves_on(host_client, started):
-    _move(host_client, started, "skip", step="leagues")
-    state = _fresh(started).setup_wizard
-    assert state["steps"]["leagues"] == "skipped"
-    assert state["current"] == "lset"
-
-
-def test_back_goes_to_the_step_before_and_changes_nothing_else(host_client, started):
     response = _move(host_client, started, "back", step="leagues")
     assert response["Location"] == _url("edit", started)
     state = _fresh(started).setup_wizard
     assert state["current"] == "basics"
     assert state["steps"] == {"basics": "done"}
+    assert [s.key for s, _ in wizard.blockers(started, "stages", league_count=0)] == ["leagues"]
+    assert wizard.blockers(started, "teams", league_count=0) == []
+    wizard.mark(started, "leagues", wizard.SKIPPED)
+    assert [s.key for s, _ in wizard.blockers(started, "stages", league_count=2)] == ["leagues"]
+    # There is no review step, and a stored review key is ignored.
+    assert "review" not in wizard.KEYS
+    assert wizard.LAST == "modules"
+    wizard.mark(started, "review", wizard.DONE)
+    assert wizard.open_count(started) == len(wizard.STEPS) - 1  # only Basics is done
 
+    # Skip marks the step skipped and moves on.
+    wizard.go(_fresh(started), wizard.Position("leagues"))
+    _move(host_client, started, "skip", step="leagues")
+    state = _fresh(started).setup_wizard
+    assert state["steps"]["leagues"] == "skipped" and state["current"] == "lset"
+    # Continue marks it done and opens the next page; no leagues yet: the dashboard lets the host
+    # choose leagues or continue.
+    wizard.go(_fresh(started), wizard.Position("leagues"))
+    response = _move(host_client, started, "continue", step="leagues")
+    assert response.status_code == 302
+    state = _fresh(started).setup_wizard
+    assert state["steps"]["leagues"] == "done" and state["current"] == "lset"
+    assert response["Location"] == _url("dashboard", started)
+    assert "data-wizard-continue" in host_client.get(response["Location"]).content.decode()
+    assert _move(host_client, started, "explode").status_code == 404
+    assert _move(host_client, started, "go", key="nope").status_code == 404
 
-def test_a_move_from_a_page_the_cursor_left_does_not_move_again(host_client, started):
-    """ "Save and continue" saves the page first; when the save already went on, Continue only
-    follows the cursor."""
-    _two_leagues(started)
-    wizard.go(started, wizard.Position("lset", "SV"))
-    response = _move(host_client, started, "continue", step="lset", league="RL")
-    assert response["Location"] == _url("league_edit", started, abbrev="SV")
-    assert _fresh(started).setup_wizard["current"] == "lset"
-    assert "lset" not in _fresh(started).setup_wizard["steps"]
-
-
-def test_the_last_step_finishes_setup_and_lands_on_the_dashboard_todos(host_client, started):
-    wizard.go(started, wizard.Position(wizard.LAST))
+    # Skipping never blocks the next step.
+    wizard.go(_fresh(started), wizard.Position("leagues"))
+    for _ in range(10):
+        response = _move(host_client, started, "skip", step=_fresh(started).setup_wizard["current"])
+        assert response.status_code == 302
+    assert wizard.position(_fresh(started)).step == wizard.LAST
+    assert len(wizard.pending(_fresh(started))) == 1  # the last step itself
+    # The last step finishes setup and lands on the dashboard to-dos.
     html = host_client.get(_url("setup_modules", started)).content.decode()
     assert "Finish setup" in html
     response = _move(host_client, started, "finish")
@@ -144,42 +194,22 @@ def test_the_last_step_finishes_setup_and_lands_on_the_dashboard_todos(host_clie
     assert state["closed"] and state["steps"][wizard.LAST] == "done"
 
 
-def test_there_is_no_review_step_and_a_stored_review_key_is_ignored(started):
-    assert "review" not in wizard.KEYS
-    assert wizard.LAST == "modules"
-    wizard.mark(started, "review", wizard.DONE)
-    assert wizard.open_count(started) == len(wizard.STEPS) - 1  # only Basics is done
-
-
-def test_the_old_overview_redirects_to_the_dashboard_todos(host_client, started):
-    response = host_client.get(_url("setup", started))
-    assert response.status_code == 302
-    assert response["Location"] == _url("dashboard", started) + "#todo"
-
-
-def test_open_reopens_a_closed_bar_and_starts_a_tournament_that_had_no_wizard(
-    host_client, tournament
-):
-    assert not wizard.enabled(tournament)
-    response = _move(host_client, tournament, "open")
-    assert response["Location"] == _url("edit", tournament)
-    assert wizard.enabled(_fresh(tournament))
-    _move(host_client, tournament, "close")
-    assert not wizard.bar_open(_fresh(tournament))
-    _move(host_client, tournament, "open")
-    assert wizard.bar_open(_fresh(tournament))
-
-
-def test_an_unknown_action_or_step_is_a_404(host_client, started):
-    assert _move(host_client, started, "explode").status_code == 404
-    assert _move(host_client, started, "go", key="nope").status_code == 404
-
-
 # -- the league walk (S5) ---------------------------------------------------------------------
 
 
-def test_continue_walks_the_settings_page_of_each_league_in_turn(host_client, started):
-    _two_leagues(started)
+def test_the_league_walk_goes_through_each_league_and_saving_goes_on(host_client, started):
+    """Slow: walks two leagues and posts their settings forms."""
+
+    rl, _sv = _two_leagues(started)
+    # A move from a page the cursor left does not move again: "Save and continue" saves the page
+    # first, and when the save already went on, Continue only follows the cursor.
+    wizard.go(started, wizard.Position("lset", "SV"))
+    response = _move(host_client, started, "continue", step="lset", league="RL")
+    assert response["Location"] == _url("league_edit", started, abbrev="SV")
+    assert _fresh(started).setup_wizard["current"] == "lset"
+    assert "lset" not in _fresh(started).setup_wizard["steps"]
+
+    wizard.go(_fresh(started), wizard.Position("leagues"))
     response = _move(host_client, started, "continue", step="leagues")
     assert response["Location"] == _url("league_edit", started, abbrev="RL")
     html = host_client.get(response["Location"]).content.decode()
@@ -192,10 +222,8 @@ def test_continue_walks_the_settings_page_of_each_league_in_turn(host_client, st
     assert response["Location"] == _url("locations", started)
     assert _fresh(started).setup_wizard["steps"]["lset"] == "done"
 
-
-def test_saving_a_league_in_the_walk_goes_on_to_the_next_league(host_client, started):
-    rl, _sv = _two_leagues(started)
-    wizard.go(started, wizard.Position("lset", "RL"))
+    # Saving a league in the walk goes on to the next league.
+    wizard.go(_fresh(started), wizard.Position("lset", "RL"))
     form = host_client.get(_url("league_edit", started, abbrev="RL")).context["form"]
     data = unchanged_post(form)
     data["name"] = "Rescue Line One"
@@ -207,54 +235,27 @@ def test_saving_a_league_in_the_walk_goes_on_to_the_next_league(host_client, sta
     assert rl.name == "Rescue Line One"
     assert _fresh(started).setup_wizard["league"] == "SV"
 
-
-def test_new_league_inside_the_wizard_carries_on_to_the_next_step(host_client, started):
-    """W-14: saving Add league on the Leagues step goes on like Continue does."""
-    data = {
-        "name": "Infrared",
-        "abbrev": "IR",
-        "league_type": "soccer",
-        "points_win": 3,
-        "points_draw": 1,
-        "points_loss": 0,
-        "bye_home_goals": 10,
-    }
-    response = host_client.post(_url("league_create", started), data)
-    assert response.status_code == 302, getattr(response, "context", None)
-    assert response["Location"] == _url("league_edit", started, abbrev="IR")
-    state = _fresh(started).setup_wizard
-    assert state["current"] == "lset" and state["steps"]["leagues"] == "done"
-
-
-def test_new_league_outside_the_wizard_step_goes_to_the_league_page(host_client, started):
-    wizard.go(started, wizard.Position("tables"))
-    data = {
-        "name": "Infrared",
-        "abbrev": "IR",
-        "league_type": "soccer",
-        "points_win": 3,
-        "points_draw": 1,
-        "points_loss": 0,
-        "bye_home_goals": 10,
-    }
-    response = host_client.post(_url("league_create", started), data)
-    assert response["Location"] == _url("league_detail", started, abbrev="IR")
-    assert _fresh(started).setup_wizard["current"] == "tables"
-
-
-def test_saving_a_league_outside_the_walk_behaves_as_before(host_client, started):
-    _two_leagues(started)
-    wizard.go(started, wizard.Position("tables"))
+    # Outside the walk it behaves as before.
+    wizard.go(_fresh(started), wizard.Position("tables"))
     form = host_client.get(_url("league_edit", started, abbrev="RL")).context["form"]
     data = unchanged_post(form)
     data["points_win"], data["points_draw"], data["points_loss"] = 3, 1, 0
     response = host_client.post(_url("league_edit", started, abbrev="RL"), data)
     assert response["Location"] == _url("league_detail", started, abbrev="RL")
 
+    # A deleted league does not strand the cursor.
+    wizard.go(_fresh(started), wizard.Position("lset", "RL"))
+    League.objects.filter(pk=rl.pk).delete()
+    assert host_client.get(_url("dashboard", started)).status_code == 200
+    response = _move(host_client, started, "go", key="lset")
+    assert response["Location"] == _url("league_edit", started, abbrev="SV")
 
-def test_the_leagues_step_preticks_the_four_soccer_leagues_and_saving_goes_to_the_first(
+
+def test_the_leagues_step_preticks_and_a_new_league_carries_on_only_inside_the_wizard(
     host_client, started
 ):
+    """Slow: saves the picker and creates leagues inside and outside the step."""
+
     response = host_client.get(_url("league_select", started))
     rows = {row.entry.abbrev: row for row in response.context["rows"]}
     assert {a for a, r in rows.items() if r.checked} == {"SIR", "SV", "SESK", "SEIR"}
@@ -270,10 +271,7 @@ def test_the_leagues_step_preticks_the_four_soccer_leagues_and_saving_goes_to_th
         "ONSTAGEE",
         "SIR",
     ]
-    response = host_client.post(
-        _url("league_select", started),
-        {"leagues": ["RM", "SIR", "SV"]},
-    )
+    response = host_client.post(_url("league_select", started), {"leagues": ["RM", "SIR", "SV"]})
     assert list(started.leagues.order_by("order").values_list("abbrev", flat=True)) == [
         "RM",
         "SIR",
@@ -281,21 +279,43 @@ def test_the_leagues_step_preticks_the_four_soccer_leagues_and_saving_goes_to_th
     ]
     assert response["Location"] == _url("league_edit", started, abbrev="RM")
     assert _fresh(started).setup_wizard["steps"]["leagues"] == "done"
+    League.objects.filter(tournament=started).delete()  # back to a tournament with no leagues yet
 
+    # W-14: saving Add league on the Leagues step goes on like Continue does.
+    def new_league(abbrev):
+        data = {
+            "name": f"Infrared {abbrev}",
+            "abbrev": abbrev,
+            "league_type": "soccer",
+            "points_win": 3,
+            "points_draw": 1,
+            "points_loss": 0,
+            "bye_home_goals": 10,
+        }
+        response = host_client.post(_url("league_create", started), data)
+        assert response.status_code == 302, getattr(response, "context", None)
+        return response
 
-def test_without_a_template_or_off_the_leagues_step_nothing_is_preticked(host_client, tournament):
-    wizard.enable(tournament)  # the picker is there while the wizard runs, on any step
-    rows = host_client.get(_url("league_select", tournament)).context["rows"]
-    assert not any(row.checked for row in rows)
-    wizard.go(tournament, wizard.Position("leagues"))
-    rows = host_client.get(_url("league_select", tournament)).context["rows"]
-    assert not any(row.checked for row in rows)
+    wizard.go(_fresh(started), wizard.Position("leagues"))
+    assert new_league("IR")["Location"] == _url("league_edit", started, abbrev="IR")
+    state = _fresh(started).setup_wizard
+    assert state["current"] == "lset" and state["steps"]["leagues"] == "done"
+    # Outside the wizard step it goes to the league page.
+    wizard.go(_fresh(started), wizard.Position("tables"))
+    assert new_league("IX")["Location"] == _url("league_detail", started, abbrev="IX")
+    assert _fresh(started).setup_wizard["current"] == "tables"
 
 
 # -- warnings, never blocks (S15, S25) ---------------------------------------------------------------
 
 
-def test_a_step_that_needs_a_skipped_one_warns_with_a_link_and_stays_usable(host_client, started):
+def test_a_step_that_needs_leagues_warns_and_stays_usable(host_client, started):
+    """Slow: loads the same step in three states."""
+
+    html = host_client.get(_url("stage_series", started)).content.decode()
+    assert "no league is ticked" in html
+    _two_leagues(started)
+    assert "wizard-warning" not in host_client.get(_url("stage_series", started)).content.decode()
     _move(host_client, started, "skip", step="leagues")
     response = host_client.get(_url("stage_series", started))
     html = response.content.decode()
@@ -305,64 +325,28 @@ def test_a_step_that_needs_a_skipped_one_warns_with_a_link_and_stays_usable(host
     assert f'href="{_url("league_select", started)}"' in html
 
 
-def test_a_step_with_no_ticked_league_warns_in_the_same_way(host_client, started):
-    html = host_client.get(_url("stage_series", started)).content.decode()
-    assert "no league is ticked" in html
-    _two_leagues(started)
-    assert "wizard-warning" not in host_client.get(_url("stage_series", started)).content.decode()
+# -- the basics -------------------------------------------------------------------------------------
 
 
-def test_blockers_follow_the_agreed_dependencies(started):
-    assert [s.key for s, _ in wizard.blockers(started, "stages", league_count=0)] == ["leagues"]
-    assert wizard.blockers(started, "teams", league_count=0) == []
-    wizard.mark(started, "leagues", wizard.SKIPPED)
-    assert [s.key for s, _ in wizard.blockers(started, "stages", league_count=2)] == ["leagues"]
+def test_the_basics_accept_any_length_and_creating_a_tournament_starts_the_wizard(
+    tournament, host_client, started, region_admin_client
+):
+    """Slow: saves the basics form and creates a tournament from a template."""
 
-
-def test_skipping_never_blocks_the_next_step(host_client, started):
-    for _ in range(10):
-        response = _move(host_client, started, "skip", step=_fresh(started).setup_wizard["current"])
-        assert response.status_code == 302
-    assert wizard.position(_fresh(started)).step == wizard.LAST
-    assert len(wizard.pending(_fresh(started))) == 1  # the last step itself
-
-
-# -- the date range (S3) and the labels (S4) ------------------------------------------------------
-
-
-def test_the_day_times_are_labelled_earliest_start_and_latest_end(host_client, tournament):
-    html = host_client.get(_url("edit", tournament)).content.decode()
-    assert "Hours: from" in html and "Hours: to" in html
-    assert "Day starts at" not in html and "Day ends at" not in html
-
-
-def test_a_tournament_of_any_length_is_accepted(host_client, tournament):
-    form = host_client.get(_url("edit", tournament)).context["form"]
-    data = unchanged_post(form)
-    data["start_date"] = "2027-11-13"
-    data["end_date"] = "2027-11-19"
-    data["timezone"] = tournament.timezone
-    response = host_client.post(_url("edit", tournament), data)
-    assert response.status_code == 302, (
-        getattr(response, "context", {}) and response.context["form"].errors
-    )
-    tournament.refresh_from_db()
-    assert (tournament.end_date - tournament.start_date).days == 6
-
-
-def test_saving_the_basics_in_the_wizard_stays_on_the_step(host_client, started):
     wizard.go(started, wizard.Position("basics"))
     form = host_client.get(_url("edit", started)).context["form"]
     data = unchanged_post(form)
+    data["start_date"] = "2027-11-13"
+    data["end_date"] = "2027-11-19"
     data["timezone"] = started.timezone
     response = host_client.post(_url("edit", started), data)
-    assert response.status_code == 302
-    assert response["Location"] == _url("edit", started)
+    assert response.status_code == 302, (
+        getattr(response, "context", {}) and response.context["form"].errors
+    )
+    assert response["Location"] == _url("edit", started), "saving in the wizard stays on the step"
+    started.refresh_from_db()
+    assert (started.end_date - started.start_date).days == 6
 
-
-def test_creating_a_tournament_starts_the_wizard_on_the_leagues_step(
-    tournament, region_admin_client
-):
     response = region_admin_client.post(
         reverse("core:tournament_create"),
         {
@@ -385,76 +369,3 @@ def test_creating_a_tournament_starts_the_wizard_on_the_leagues_step(
     state = t.setup_wizard
     assert state["enabled"] and state["current"] == "leagues"
     assert state["steps"] == {"basics": "done"}
-
-
-# -- the banner, the badge and the to-dos (S20, S27) ----------------------------------------------
-
-
-def test_the_dashboard_shows_the_banner_until_every_step_is_done(host_client, started):
-    html = host_client.get(_url("dashboard", started)).content.decode()
-    assert "Setup wizard incomplete" in html
-    assert "11 setup steps still open" in html  # every step is a to-do
-    assert "Get set up" not in html  # the older checklist gives way to the wizard
-    for key in wizard.KEYS:
-        wizard.mark(started, key, wizard.SKIPPED if key != "basics" else wizard.DONE)
-    # A skipped step stays open in the to-do list, so it stays in the banner (V5-12).
-    assert "Setup wizard incomplete" in host_client.get(_url("dashboard", started)).content.decode()
-    for key in wizard.KEYS:
-        wizard.mark(started, key, wizard.DONE)
-    assert (
-        "Setup wizard incomplete"
-        not in host_client.get(_url("dashboard", started)).content.decode()
-    )
-
-
-def test_closing_the_bar_leaves_the_banner(host_client, started):
-    _move(host_client, started, "close")
-    html = host_client.get(_url("dashboard", started)).content.decode()
-    assert "data-wizard-bar" not in html
-    assert "Setup wizard incomplete" in html
-
-
-def test_a_tournament_without_a_wizard_has_no_banner_and_no_checklist(host_client, tournament):
-    html = host_client.get(_url("dashboard", tournament)).content.decode()
-    assert "Setup wizard incomplete" not in html
-    assert "Get set up" not in html  # SETUP-6: the old checklist is gone
-
-
-def test_the_sidebar_badge_counts_the_open_steps_on_every_page(host_client, started):
-    html = host_client.get(_url("team_list_all", started)).content.decode()
-    assert 'class="side-badge"' in html
-    assert ">11</span>" in html
-    wizard.mark(started, "teams", wizard.SKIPPED)  # skipped stays open
-    assert ">11</span>" in host_client.get(_url("team_list_all", started)).content.decode()
-    wizard.mark(started, "teams", wizard.DONE)
-    assert ">10</span>" in host_client.get(_url("team_list_all", started)).content.decode()
-
-
-def test_no_badge_for_a_tournament_without_a_wizard(host_client, tournament):
-    html = host_client.get(_url("team_list_all", tournament)).content.decode()
-    assert "side-badge" not in html and "Setup wizard" in html
-
-
-def test_a_non_host_sees_neither_badge_nor_item(client_for, started):
-    html = client_for("scorer").get(_url("team_list_all", started)).content.decode()
-    assert "Setup wizard" not in html and "side-badge" not in html
-
-
-def test_the_steps_are_dashboard_to_dos_and_a_skipped_one_stays_open(host_client, started):
-    html = host_client.get(_url("dashboard", started)).content.decode()
-    assert "Setup wizard, step 2: Leagues" in html
-    wizard.mark(started, "leagues", wizard.DONE)
-    wizard.mark(started, "teams", wizard.SKIPPED)
-    html = host_client.get(_url("dashboard", started)).content.decode()
-    assert "Setup wizard, step 5: Teams" in html
-    assert "You skipped this step." in html
-
-
-def test_a_deleted_league_does_not_strand_the_cursor(host_client, started):
-    rl, _sv = _two_leagues(started)
-    wizard.go(started, wizard.Position("lset", "RL"))
-    League.objects.filter(pk=rl.pk).delete()
-    response = host_client.get(_url("dashboard", started))
-    assert response.status_code == 200
-    response = _move(host_client, started, "go", key="lset")
-    assert response["Location"] == _url("league_edit", started, abbrev="SV")

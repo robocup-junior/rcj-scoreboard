@@ -25,6 +25,8 @@ def _url(tournament):
 def test_a_module_is_registered_with_an_optional_team_and_a_duplicate_mac_is_refused(
     host_client, started
 ):
+    """Slow: a started wizard, four posts and three page loads."""
+
     html = host_client.get(_url(started)).content.decode()
     assert "No soccer league: nothing to register." in html
     assert "Register a module" not in html

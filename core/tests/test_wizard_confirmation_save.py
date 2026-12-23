@@ -71,6 +71,8 @@ def test_reminder_rows_are_saved_before_the_settings_confirmation_and_a_failed_s
 
 
 def test_real_saved_reminders_survive_confirmation_without_enabling_early(host_client, tournament):
+    """Slow: four posts through the confirmation of the notification settings."""
+
     settings = NotificationSettings.objects.create(tournament=tournament, enabled=False)
     wizard.enable(tournament)
     wizard.go(tournament, wizard.Position("remind"))

@@ -24,6 +24,8 @@ def _save_with_artwork(kind, png, pdf):
 
 
 def test_badge_kinds_and_the_standings_template_copy_with_files_of_their_own():
+    """Slow: writes four artwork files and copies them."""
+
     source, target = TournamentFactory(), TournamentFactory()
     committee = source.badge_kinds.get(key="committee")
     committee.name = "Organisers"
@@ -59,6 +61,8 @@ def test_badge_kinds_and_the_standings_template_copy_with_files_of_their_own():
 
 @pytest.mark.audit_unlogged("names a file that is not on disk, as a lost media directory leaves")
 def test_missing_artwork_is_reported_and_swapped_built_in_names_copy_with_their_names():
+    """Slow: ten badge-kind saves, then a copy."""
+
     source, target = TournamentFactory(), TournamentFactory()
     kinds = {kind.key: kind for kind in source.badge_kinds.all()}
     mentor, volunteer = kinds["mentor"].name, kinds["volunteer"].name

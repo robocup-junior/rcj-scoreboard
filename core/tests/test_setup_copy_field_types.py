@@ -12,6 +12,8 @@ pytestmark = pytest.mark.django_db
 
 
 def test_copy_keeps_one_of_each_code_and_preserves_custom_labels_order_and_removed_seeds():
+    """Slow: two copies of a source with a custom field type."""
+
     source, target = TournamentFactory(), TournamentFactory()
     copy_setup(source, target)  # an unchanged seed catalog keeps one copy of each code
     assert list(target.field_types.values_list("code", "name", "order")) == list(

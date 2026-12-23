@@ -320,6 +320,8 @@ def test_a_swiss_stage_is_followed_from_its_fixtures_to_advance(soccer):
 
 
 def test_a_one_round_swiss_reports_untimed_withdrawn_and_misplaced_matches(soccer, host_client):
+    """Slow: generates a Swiss round and reports its matches."""
+
     stage = _swiss(soccer, rounds=1)
     _setup_done(soccer)
     assert _by_step(_items(soccer), "publish_final_ranking").ready is False
@@ -421,6 +423,8 @@ def _semis(league, *, seeded):
 
 
 def test_a_single_round_stage_asks_for_the_places_by_hand_only_with_level_losers(soccer):
+    """Slow: generates and plays two four-team knockout stages."""
+
     _setup_done(soccer)
     with unlogged_writes("test data: entries without a seed"):
         stage = _semis(soccer, seeded=False)
@@ -451,6 +455,8 @@ def _doc_items(league, step):
 
 
 def test_rescue_setup_overdue_runs_and_document_to_dos(rescue):
+    """Slow: provisions a Rescue league and builds its map, rounds, run and documents."""
+
     from documents.tests.factories import DocumentFactory, ReviewBlockFactory, ReviewerFactory
 
     items = _items(rescue)
