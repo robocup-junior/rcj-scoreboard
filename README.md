@@ -159,6 +159,9 @@ exhaustive route sweeps, link crawls, the glossary scan and migration tests (set
 `-m sweep` after changing routes, permissions, navigation, user-facing wording or migrations,
 and for any code the default run covers only thinly.
 
+Each suite has a budget of 4 minutes on an average PC. [docs/TESTING.md](docs/TESTING.md) says
+how it is measured and how to cut a suite that grew past it.
+
 Test settings notes: `[tool.pytest_env]` in `pyproject.toml` pins a
 test secret key, `testserver` host, and the plain static-files backend
 (the WhiteNoise manifest backend needs a `collectstatic` run that test

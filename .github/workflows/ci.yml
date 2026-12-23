@@ -60,6 +60,12 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
+      # This runner's factor in scripts/suite-budget.sh belongs to this CPU (docs/TESTING.md).
+      - name: CPU model
+        run: |
+          grep -m1 'model name' /proc/cpuinfo
+          echo "threads: $(nproc)"
+
       # Run the suite against Postgres (matching production, see
       # docker-compose.portainer.yml) instead of the SQLite fallback:
       # the select_for_update concurrency tests skip themselves on
@@ -139,7 +145,13 @@ jobs:
       # sweeps.yml; addopts in pyproject.toml deselects them here.
       # loadgroup keeps an xdist_group (a file sharing one expensive fixture) on one worker.
       - name: pytest
-        run: uv run pytest -v -n "$WORKERS" --dist loadgroup
+        shell: bash # pipefail: tee must not hide a red run
+        run: uv run pytest -v -n "$WORKERS" --dist loadgroup | tee "$RUNNER_TEMP/pytest.log"
+
+      # Only warns, never fails (docs/TESTING.md).
+      - name: Time budget
+        if: always()
+        run: bash scripts/suite-budget.sh pytest nightly "$RUNNER_TEMP/pytest.log"
 
       - name: Stop Postgres
         if: always()
@@ -197,7 +209,12 @@ jobs:
       # Runs pytest inside mcr.microsoft.com/playwright/python (pinned in the script), with
       # the checkout copied in rather than bind-mounted. Nothing is installed on the runner.
       - name: Browser tests
-        run: scripts/browser-tests.sh
+        shell: bash # pipefail: tee must not hide a red run
+        run: scripts/browser-tests.sh 2>&1 | tee "$RUNNER_TEMP/browser.log"
+
+      - name: Time budget
+        if: always()
+        run: bash scripts/suite-budget.sh browser nightly "$RUNNER_TEMP/browser.log"
 
       - name: Upload screenshots and traces
         if: failure()

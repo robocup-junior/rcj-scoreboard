@@ -42,6 +42,9 @@ run the sweeps (`uv run pytest -m sweep`; the tier also holds many tests of ordi
 whose lines the default run covers, so it is the wider net). If you changed a page's JavaScript or layout,
 run the browser tests (`scripts/browser-tests.sh`, see the README).
 
+The nightly run warns when a suite outgrows its time budget; [docs/TESTING.md](docs/TESTING.md)
+says what to do then. You do not need to time your own runs.
+
 ## Record your check run on Prehistoriq
 
 We expect every pull request to show its check run on
