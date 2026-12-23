@@ -35,25 +35,20 @@ MATRIX = {
 }
 
 
-@pytest.mark.parametrize("kind", MATRIX)
-def test_permission_matrix(kind, public, private):
-    visible, editable, can_create = MATRIX[kind]
+def test_permission_matrix(public, private):
     by_name = {"public": public, "private": private}
-    caller = make_caller(kind, private)
-    assert set(scopes.tournaments_visible_to(caller)) == {by_name[n] for n in visible}
-    assert set(scopes.tournaments_editable_by(caller)) == {by_name[n] for n in editable}
+    for kind, (visible, editable, can_create) in MATRIX.items():
+        caller = make_caller(kind, private)
+        assert set(scopes.tournaments_visible_to(caller)) == {by_name[n] for n in visible}, kind
+        assert set(scopes.tournaments_editable_by(caller)) == {by_name[n] for n in editable}, kind
+        assert scopes.can_create_tournament_in_region(caller, private.region) is can_create, kind
 
-    assert scopes.can_create_tournament_in_region(caller, private.region) is can_create
 
-
-@pytest.mark.parametrize(
-    "call",
-    [
+def test_unknown_principal_type_raises():
+    for call in (
         scopes.tournaments_visible_to,
         scopes.tournaments_editable_by,
         lambda caller: scopes.can_create_tournament_in_region(caller, "global"),
-    ],
-)
-def test_unknown_principal_type_raises(call):
-    with pytest.raises(NotImplementedError, match="Unsupported principal"):
-        call(object())
+    ):
+        with pytest.raises(NotImplementedError, match="Unsupported principal"):
+            call(object())

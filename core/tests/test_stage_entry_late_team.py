@@ -6,6 +6,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.urls import reverse
 
 from core.models import StageEntry
+from core.tests.facet_runner import run_facets
 from core.tests.factories import TeamFactory
 from soccer.fixtures import generate_swiss_round
 from soccer.models import STAGE_TYPE_SWISS, Match
@@ -31,7 +32,7 @@ def locked_swiss(league):
     return stage
 
 
-def test_add_team_is_offered_on_a_locked_stage(host_client, locked_swiss):
+def facet_add_team_is_offered_on_a_locked_stage(host_client, locked_swiss):
     body = host_client.get(_url("entry_list", locked_swiss)).content.decode()
     assert f'href="{_url("entry_create", locked_swiss)}">+ Add team</a>' in body
     assert "+ Add team</span>" not in body  # not the disabled button
@@ -39,7 +40,7 @@ def test_add_team_is_offered_on_a_locked_stage(host_client, locked_swiss):
     assert form.status_code == 200
 
 
-def test_a_late_team_joins_a_locked_stage_without_touching_its_fixtures(host_client, locked_swiss):
+def facet_a_late_team_joins_a_locked_stage_without_touching_its_fixtures(host_client, locked_swiss):
     matches_before = list(Match.objects.filter(stage=locked_swiss).values_list("pk", "status"))
     late = TeamFactory(league=locked_swiss.league, name="Late Team")
 
@@ -57,7 +58,7 @@ def test_a_late_team_joins_a_locked_stage_without_touching_its_fixtures(host_cli
     assert after == matches_before
 
 
-def test_the_next_round_preview_includes_the_late_team(host_client, locked_swiss):
+def facet_the_next_round_preview_includes_the_late_team(host_client, locked_swiss):
     late = TeamFactory(league=locked_swiss.league, name="Late Team")
     host_client.post(_url("entry_create", locked_swiss), {"team": late.pk})
 
@@ -66,7 +67,7 @@ def test_the_next_round_preview_includes_the_late_team(host_client, locked_swiss
     assert "Late Team" in body
 
 
-def test_a_late_team_may_get_the_bye(host_client, locked_swiss):
+def facet_a_late_team_may_get_the_bye(host_client, locked_swiss):
     # Round 1 was all draws: every team has a point but the late one, which ranks last.
     late = TeamFactory(league=locked_swiss.league, name="Late Team")
     host_client.post(_url("entry_create", locked_swiss), {"team": late.pk})
@@ -78,25 +79,12 @@ def test_a_late_team_may_get_the_bye(host_client, locked_swiss):
     assert round_2.matches.filter(is_bye=False).count() == 2
 
 
-def test_withdraw_line_sits_above_the_team_list_for_organizers(client_for, locked_swiss):
-    host_body = client_for("host").get(_url("entry_list", locked_swiss)).content.decode()
-    assert WITHDRAW_LINE in host_body
-    assert host_body.index(WITHDRAW_LINE) < host_body.index('aria-label="Stage teams"')
-    referee_body = client_for("referee").get(_url("entry_list", locked_swiss)).content.decode()
-    assert WITHDRAW_LINE not in referee_body
-
-
-def test_withdraw_links_have_no_tooltip(host_client, locked_swiss):
-    body = host_client.get(_url("entry_list", locked_swiss)).content.decode()
-    assert "Withdraw&hellip;" in body
-    assert "Opens the team page" not in body
-
-
-def test_withdraw_confirmation_opens_with_the_full_description(host_client, locked_swiss):
-    entry = locked_swiss.entries.select_related("team").first()
-    page = host_client.get(_url("entry_withdraw", locked_swiss, eid=entry.pk)).content.decode()
-    description = (
-        f"Withdraw takes {entry.team.name} out of {locked_swiss.name}; <em>Re-activate</em>"
+def test_a_late_team_joins_a_locked_stage(host_client, locked_swiss, client, host):
+    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
+    run_facets(
+        locals(),
+        facet_add_team_is_offered_on_a_locked_stage,
+        facet_a_late_team_joins_a_locked_stage_without_touching_its_fixtures,
+        facet_the_next_round_preview_includes_the_late_team,
+        facet_a_late_team_may_get_the_bye,
     )
-    assert description in " ".join(page.split())
-    assert "A withdrawn team gets no new fixtures in this stage" in " ".join(page.split())

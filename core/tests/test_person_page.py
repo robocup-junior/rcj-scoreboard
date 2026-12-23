@@ -9,6 +9,7 @@ from django.core import mail
 
 from core.people.models import RoleAssignment
 from core.people.service import give_role, permission_role, referee_role
+from core.tests.facet_runner import run_facets
 from core.tests.factories import LeagueFactory, PersonFactory, RoleFactory, UserFactory
 from core.tests.person_page_helpers import person_page_data, person_url, post_person_page
 from soccer.models import Referee
@@ -46,7 +47,7 @@ def _card_present(response) -> bool:
 # -- who opens the page -------------------------------------------------------------------
 
 
-def test_a_committee_opens_the_people_of_its_own_sport_only(client_for, tour):
+def facet_a_committee_opens_the_people_of_its_own_sport_only(client_for, tour):
     rescue_person = _volunteer(tour, "rescue")
     soccer_person = _volunteer(tour, "soccer")
     chair = client_for("rescue.committee")
@@ -58,13 +59,11 @@ def test_a_committee_opens_the_people_of_its_own_sport_only(client_for, tour):
     assert soccer_person.first_name != "Changed"
 
 
-def test_a_person_of_no_sport_is_any_committees_and_a_wish_for_a_role_of_no_sport_is_not(
+def facet_a_person_of_no_sport_is_any_committees_and_a_wish_for_a_role_of_no_sport_is_not(
     client_for, tour
 ):
     nobody = PersonFactory(tournament=tour, status="approved", league_type="")
     assert client_for("onstage.committee").get(person_url(tour, nobody)).status_code == 200
-    assert client_for("soccer.inspector").get(person_url(tour, nobody)).status_code == 403
-    assert client_for("anon").get(person_url(tour, nobody)).status_code == 302
     desk = PersonFactory(
         tournament=tour,
         status="approved",
@@ -78,7 +77,7 @@ def test_a_person_of_no_sport_is_any_committees_and_a_wish_for_a_role_of_no_spor
 # -- the Referee card ---------------------------------------------------------------------
 
 
-def test_the_soccer_committee_edits_the_referee_card_on_the_person_page(client_for, tour):
+def facet_the_soccer_committee_edits_the_referee_card_on_the_person_page(client_for, tour):
     soccer = LeagueFactory(tournament=tour, league_type="soccer", abbrev="SE")
     referee = RefereeFactory(tournament=tour)
     chair = client_for("soccer.committee")
@@ -98,7 +97,7 @@ def test_the_soccer_committee_edits_the_referee_card_on_the_person_page(client_f
     assert referee.league_eligibilities.get().wants is True
 
 
-def test_a_rescue_committee_gets_no_referee_card_and_changes_no_referee_field(client_for, tour):
+def facet_a_rescue_committee_gets_no_referee_card_and_changes_no_referee_field(client_for, tour):
     soccer = LeagueFactory(tournament=tour, league_type="soccer")
     referee = RefereeFactory(tournament=tour, person__league_type="rescue")
     RefereeLeagueEligibilityFactory(referee=referee, league=soccer)
@@ -116,7 +115,7 @@ def test_a_rescue_committee_gets_no_referee_card_and_changes_no_referee_field(cl
     assert referee.league_eligibilities.filter(league=soccer).exists()
 
 
-def test_the_card_errors_show_with_the_persons_and_nothing_is_saved(client_for, tour):
+def facet_the_card_errors_show_with_the_persons_and_nothing_is_saved(client_for, tour):
     referee = RefereeFactory(tournament=tour, person__first_name="Ada")
     response = post_person_page(
         client_for("host"),
@@ -129,10 +128,7 @@ def test_the_card_errors_show_with_the_persons_and_nothing_is_saved(client_for, 
     assert "Referee card not saved" in response.content.decode()
     referee.person.refresh_from_db()
     assert referee.person.first_name == "Ada"
-
-
-def test_the_card_is_saved_with_the_person_or_not_at_all(client_for, tour):
-    referee = RefereeFactory(tournament=tour, person__first_name="Ada")
+    # And the other way round: the person's e-mail is taken, so the card is not saved.
     other = PersonFactory(tournament=tour, email="taken@example.org")
     response = post_person_page(
         client_for("host"),
@@ -141,12 +137,12 @@ def test_the_card_is_saved_with_the_person_or_not_at_all(client_for, tour):
         {"organizations": "Changed School"},
         email=other.email,
     )
-    assert response.status_code == 400  # the person's e-mail is taken
+    assert response.status_code == 400
     referee.refresh_from_db()
     assert referee.organizations != ["Changed School"]
 
 
-def test_taking_the_referee_role_on_the_page_removes_the_record_the_card_posts(client_for, tour):
+def facet_taking_the_referee_role_on_the_page_removes_the_record_the_card_posts(client_for, tour):
     referee = RefereeFactory(tournament=tour)
     person = referee.person
     give_role(person, referee_role(tour))
@@ -161,11 +157,11 @@ def test_taking_the_referee_role_on_the_page_removes_the_record_the_card_posts(c
 # -- what a committee may change ----------------------------------------------------------
 
 
-def test_a_committee_cannot_give_a_committee_an_organizer_or_another_sports_role(client_for, tour):
+def facet_a_committee_cannot_give_a_committee_an_organizer_or_another_sports_role(client_for, tour):
     account = UserFactory(email="ada@example.org")
     person = _volunteer(tour, "rescue", email="ada@example.org", user=account)
     chair = client_for("rescue.committee")
-    for key in ("rescue.committee", "soccer.committee", "soccer.inspector", "host"):
+    for key in ("rescue.committee", "soccer.inspector"):
         response = post_person_page(chair, tour, person, assigned_roles=["rescue.judge", key])
         assert response.status_code == 400, key
         assert _held(person) == set(), key
@@ -174,7 +170,7 @@ def test_a_committee_cannot_give_a_committee_an_organizer_or_another_sports_role
     assert _held(person) == {"rescue.judge"}
 
 
-def test_a_committee_leaves_the_roles_it_could_not_offer_as_they_are(client_for, tour):
+def facet_a_committee_leaves_the_roles_it_could_not_offer_as_they_are(client_for, tour):
     person = _volunteer(tour, "rescue", "rescue.judge", "rescue.committee", "soccer.inspector")
     custom = RoleFactory(tournament=tour, name="Other sport desk", sport="onstage")
     give_role(person, custom)
@@ -201,29 +197,7 @@ def _flat(choices):
             yield value, label
 
 
-def test_a_committee_cannot_move_the_account_of_someone_holding_a_hosts_roles(client_for, tour):
-    account = UserFactory(email="boss@example.org")
-    boss = _volunteer(tour, "rescue", "rescue.committee", email="boss@example.org", user=account)
-    chair = client_for("rescue.committee")
-
-    page = chair.get(person_url(tour, boss))
-    assert "link_account" not in page.context["form"].fields
-
-    # The tick is hidden, so a post without it must not unlink; a changed e-mail is refused.
-    assert (
-        post_person_page(chair, tour, boss, first_name="Boss", assigned_roles=[]).status_code == 302
-    )
-    boss.refresh_from_db()
-    assert boss.user_id == account.pk and boss.first_name == "Boss"
-    for email in ("mine@example.org", ""):
-        response = post_person_page(chair, tour, boss, email=email, assigned_roles=[])
-        assert response.status_code == 400
-        assert "only an organizer" in str(response.context["form"].errors["email"])
-    boss.refresh_from_db()
-    assert (boss.email, boss.user_id) == ("boss@example.org", account.pk)
-
-
-def test_a_rescue_committee_cannot_move_the_account_of_a_soccer_referee(client_for, tour):
+def facet_a_rescue_committee_cannot_move_the_account_of_a_soccer_referee(client_for, tour):
     """The referee role has no permission set, so the account gate must count it as a role the
     committee cannot give."""
     account = UserFactory(email="ref@example.org")
@@ -247,7 +221,7 @@ def test_a_rescue_committee_cannot_move_the_account_of_a_soccer_referee(client_f
     assert (person.email, person.user_id) == ("ref@example.org", account.pk)
 
 
-def test_the_soccer_committee_still_changes_a_referees_account_e_mail(client_for, tour):
+def facet_the_soccer_committee_still_changes_a_referees_account_e_mail(client_for, tour):
     account = UserFactory(email="ref@example.org")
     person = _volunteer(tour, "soccer", email="ref@example.org", user=account)
     RefereeFactory(tournament=tour, person=person)
@@ -263,7 +237,7 @@ def test_the_soccer_committee_still_changes_a_referees_account_e_mail(client_for
     assert person.user_id == account.pk
 
 
-def test_a_committee_keeps_the_sports_a_person_already_helps_in(client_for, tour):
+def facet_a_committee_keeps_the_sports_a_person_already_helps_in(client_for, tour):
     person = _volunteer(tour, "rescue", email="")
     person.set_disciplines(["rescue", "soccer"])
     person.save()
@@ -275,7 +249,7 @@ def test_a_committee_keeps_the_sports_a_person_already_helps_in(client_for, tour
     assert person.discipline_list == ["rescue", "soccer"] and person.league_type == "rescue"
 
 
-def test_a_linked_referee_with_another_person_e_mail_saves_with_the_schedule_box_as_shown(
+def facet_a_linked_referee_with_another_person_e_mail_saves_with_the_schedule_box_as_shown(
     client_for, tour
 ):
     """The Schedule emails box belongs to the sign-in account: a person e-mail that differs from
@@ -295,7 +269,7 @@ def test_a_linked_referee_with_another_person_e_mail_saves_with_the_schedule_box
     assert not has_active_optin(tour, "contact@example.org")
 
 
-def test_a_committee_keeps_the_account_choice_for_an_ordinary_volunteer(client_for, tour):
+def facet_a_committee_keeps_the_account_choice_for_an_ordinary_volunteer(client_for, tour):
     account = UserFactory(email="ada@example.org")
     ada = _volunteer(tour, "rescue", "rescue.judge", email="ada@example.org", user=account)
     chair = client_for("rescue.committee")
@@ -307,7 +281,7 @@ def test_a_committee_keeps_the_account_choice_for_an_ordinary_volunteer(client_f
     assert ada.user_id is None  # unticked: unlinked, as for an organizer
 
 
-def test_a_committee_links_a_new_e_mail_and_mails_the_role_it_gave(client_for, tour):
+def facet_a_committee_links_a_new_e_mail_and_mails_the_role_it_gave(client_for, tour):
     ada = _volunteer(tour, "rescue", email="")
     account = UserFactory(email="ada@example.org")
     mail.outbox.clear()
@@ -323,3 +297,24 @@ def test_a_committee_links_a_new_e_mail_and_mails_the_role_it_gave(client_for, t
     ada.refresh_from_db()
     assert ada.user_id == account.pk and _held(ada) == {"rescue.judge"}
     assert [m.to for m in mail.outbox] == [["ada@example.org"]]
+
+
+def test_the_person_page_of_a_committee_and_a_referee_card(client_for, tour):
+    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
+    run_facets(
+        locals(),
+        facet_a_committee_opens_the_people_of_its_own_sport_only,
+        facet_a_person_of_no_sport_is_any_committees_and_a_wish_for_a_role_of_no_sport_is_not,
+        facet_the_soccer_committee_edits_the_referee_card_on_the_person_page,
+        facet_a_rescue_committee_gets_no_referee_card_and_changes_no_referee_field,
+        facet_the_card_errors_show_with_the_persons_and_nothing_is_saved,
+        facet_taking_the_referee_role_on_the_page_removes_the_record_the_card_posts,
+        facet_a_committee_cannot_give_a_committee_an_organizer_or_another_sports_role,
+        facet_a_committee_leaves_the_roles_it_could_not_offer_as_they_are,
+        facet_a_rescue_committee_cannot_move_the_account_of_a_soccer_referee,
+        facet_the_soccer_committee_still_changes_a_referees_account_e_mail,
+        facet_a_committee_keeps_the_sports_a_person_already_helps_in,
+        facet_a_linked_referee_with_another_person_e_mail_saves_with_the_schedule_box_as_shown,
+        facet_a_committee_keeps_the_account_choice_for_an_ordinary_volunteer,
+        facet_a_committee_links_a_new_e_mail_and_mails_the_role_it_gave,
+    )

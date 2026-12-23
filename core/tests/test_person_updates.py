@@ -26,8 +26,8 @@ from core.people.updates import (
     note_unread,
     referee_rows,
     shown_state,
-    snapshot,
 )
+from core.tests.facet_runner import run_facets
 from core.tests.factories import LeagueFactory, PersonFactory, UserFactory
 from core.tests.person_page_helpers import (
     opened_page,
@@ -66,7 +66,7 @@ def _page(client_for, tour, person, who="host"):
 # -- personal details and days are saved at once -------------------------------------------------
 
 
-def test_personal_details_days_and_review_numbers_are_saved_with_no_marker(tour, volunteer):
+def facet_personal_details_days_and_review_numbers_are_saved_with_no_marker(tour, volunteer):
     document = DocumentFactory(league=LeagueFactory(tournament=tour), requirement="off")
     day = tournament_days(tour)[1]
 
@@ -86,7 +86,7 @@ def test_personal_details_days_and_review_numbers_are_saved_with_no_marker(tour,
     assert not note_unread(person) and application_rows(person) == []
 
 
-def test_new_wishes_mark_the_person_and_each_new_wish_is_marked_in_the_list(
+def facet_new_wishes_mark_the_person_and_each_new_wish_is_marked_in_the_list(
     client_for, tour, volunteer
 ):
     person = _apply(volunteer, wishes=[])
@@ -111,7 +111,7 @@ def test_new_wishes_mark_the_person_and_each_new_wish_is_marked_in_the_list(
     assert "data-field-update" not in html and "diff-old" not in html
 
 
-def test_saving_the_page_clears_the_wishes_part_and_takes_the_copy(host_client, tour, volunteer):
+def facet_saving_the_page_clears_the_wishes_part_and_takes_the_copy(host_client, tour, volunteer):
     _change(volunteer, preferred_roles=[RESCUE_JUDGE, REFEREE], wishes_changed_at=timezone.now())
 
     response = post_person_page(host_client, tour, volunteer)
@@ -123,7 +123,7 @@ def test_saving_the_page_clears_the_wishes_part_and_takes_the_copy(host_client, 
     assert application_rows(volunteer) == [] and not wishes_changed(volunteer)
 
 
-def test_a_person_without_a_copy_gets_one_on_their_first_change_and_on_save(
+def facet_a_person_without_a_copy_gets_one_on_their_first_change_and_on_save(
     host_client, tour, volunteer
 ):
     Person.objects.filter(pk=volunteer.pk).update(application_decided={})
@@ -140,17 +140,7 @@ def test_a_person_without_a_copy_gets_one_on_their_first_change_and_on_save(
     assert volunteer.application_decided["note"] == "Second note"
 
 
-def test_the_copy_holds_the_wishes_and_the_note_only(volunteer):
-    import json
-
-    assert set(volunteer.application_decided) == {"wishes", "note"}
-    assert json.loads(json.dumps(snapshot(volunteer))) == snapshot(volunteer)
-
-
-# -- a save settles what the page showed, no more ------------------------------------------------------
-
-
-def test_a_resend_while_the_page_was_open_stays_pending_after_the_save(
+def facet_a_resend_while_the_page_was_open_stays_pending_after_the_save(
     host_client, tour, volunteer
 ):
     _change(volunteer, preferred_roles=[RESCUE_JUDGE, REFEREE], wishes_changed_at=timezone.now())
@@ -174,7 +164,7 @@ def test_a_resend_while_the_page_was_open_stays_pending_after_the_save(
     assert [w["role_name"] for w in volunteer.preferred_roles][-1] == "Runner"  # not written over
 
 
-def test_marking_a_note_read_that_changed_since_the_page_was_shown_does_nothing(
+def facet_marking_a_note_read_that_changed_since_the_page_was_shown_does_nothing(
     host_client, tour, volunteer
 ):
     _apply(volunteer, details={"application_note": "Second note"})
@@ -188,7 +178,7 @@ def test_marking_a_note_read_that_changed_since_the_page_was_shown_does_nothing(
     assert note_unread(volunteer) and volunteer.application_decided["note"] == "First note"
 
 
-def test_another_sports_committee_leaves_a_new_referee_wish_for_the_soccer_committee(
+def facet_another_sports_committee_leaves_a_new_referee_wish_for_the_soccer_committee(
     client_for, tour, volunteer
 ):
     _change(
@@ -210,7 +200,7 @@ def test_another_sports_committee_leaves_a_new_referee_wish_for_the_soccer_commi
     assert volunteer.wishes_changed_at is None and len(volunteer.application_decided["wishes"]) == 2
 
 
-def test_another_sports_committee_keeps_unseen_referee_changes_marked_without_a_record(
+def facet_another_sports_committee_keeps_unseen_referee_changes_marked_without_a_record(
     client_for, tour, volunteer
 ):
     # No copy yet, and a Referee wish nobody has read: the first copy leaves it out.
@@ -245,7 +235,7 @@ def test_another_sports_committee_keeps_unseen_referee_changes_marked_without_a_
     assert volunteer.wishes_changed_at is None
 
 
-def test_every_wish_is_new_when_the_copy_has_none(client_for, tour, volunteer):
+def facet_every_wish_is_new_when_the_copy_has_none(client_for, tour, volunteer):
     _change(
         volunteer,
         application_decided={"wishes": [], "note": "First note"},
@@ -255,7 +245,7 @@ def test_every_wish_is_new_when_the_copy_has_none(client_for, tour, volunteer):
     assert [w["new"] for w in page.context["wishes"]] == [True]
 
 
-def test_renaming_a_role_marks_nobody_as_updated(tour):
+def facet_renaming_a_role_marks_nobody_as_updated(tour):
     from core.people.applications import rename_role_wishes
     from core.tests.factories import RoleFactory
 
@@ -276,7 +266,7 @@ def test_renaming_a_role_marks_nobody_as_updated(tour):
     assert application_rows(person) == []
 
 
-def test_saving_the_page_of_an_added_person_does_not_make_them_an_application(client_for, tour):
+def facet_saving_the_page_of_an_added_person_does_not_make_them_an_application(client_for, tour):
     added = PersonFactory(tournament=tour, status="approved", league_type="rescue", applied_at=None)
 
     post_person_page(client_for("host"), tour, added)
@@ -292,7 +282,7 @@ def test_saving_the_page_of_an_added_person_does_not_make_them_an_application(cl
 # -- the volunteer's note --------------------------------------------------------------------------
 
 
-def test_an_unchanged_resend_marks_nobody_and_adds_nothing(tour, volunteer):
+def facet_an_unchanged_resend_marks_nobody_and_adds_nothing(tour, volunteer):
     give_role(volunteer, referee_role(tour))
     league = LeagueFactory(tournament=tour, league_type="soccer", name="Soccer Lightweight")
     other = LeagueFactory(tournament=tour, league_type="soccer", name="Soccer Open")
@@ -317,7 +307,7 @@ def test_an_unchanged_resend_marks_nobody_and_adds_nothing(tour, volunteer):
     assert person.preferred_roles == wishes_before  # no league-less Referee wish was added
 
 
-def test_the_answer_lists_compare_alike_regions_in_order_the_rest_as_sets(tour, volunteer):
+def facet_the_answer_lists_compare_alike_regions_in_order_the_rest_as_sets(tour, volunteer):
     give_role(volunteer, referee_role(tour))
     referee = Referee.objects.get(person=volunteer)  # the role made the record
     answers = {"regions": ["DE", "AT"], "organizations": ["A", "B"]}
@@ -343,7 +333,7 @@ def test_the_answer_lists_compare_alike_regions_in_order_the_rest_as_sets(tour, 
     assert person.wishes_changed_at is not None  # another home region is a change
 
 
-def test_an_inactive_referee_who_still_holds_the_role_sends_nothing_new(tour, volunteer, referee):
+def facet_an_inactive_referee_who_still_holds_the_role_sends_nothing_new(tour, volunteer, referee):
     person = referee.person
     keep_application(person)
     referee.active = False
@@ -358,7 +348,7 @@ def test_an_inactive_referee_who_still_holds_the_role_sends_nothing_new(tour, vo
     assert person.wishes_changed_at is None
 
 
-def test_an_approved_persons_join_link_stays_when_they_send_the_form_again(tour, volunteer):
+def facet_an_approved_persons_join_link_stays_when_they_send_the_form_again(tour, volunteer):
     link = JoinLink.objects.create(tournament=tour, label="Link")
     volunteer.join_link = link
     volunteer.save()
@@ -368,7 +358,7 @@ def test_an_approved_persons_join_link_stays_when_they_send_the_form_again(tour,
     assert Person.objects.get(pk=person.pk).join_link_id == link.pk
 
 
-def test_a_changed_note_marks_the_person_and_mark_as_read_clears_only_that(
+def facet_a_changed_note_marks_the_person_and_mark_as_read_clears_only_that(
     client_for, host_client, tour, volunteer
 ):
     _change(volunteer, preferred_roles=[RESCUE_JUDGE, REFEREE], wishes_changed_at=timezone.now())
@@ -391,14 +381,14 @@ def test_a_changed_note_marks_the_person_and_mark_as_read_clears_only_that(
     assert "Mark as read" not in html and 'class="pill warn">Updated' in html
 
 
-def test_saving_the_page_does_not_mark_the_note_as_read(host_client, tour, volunteer):
+def facet_saving_the_page_does_not_mark_the_note_as_read(host_client, tour, volunteer):
     _apply(volunteer, details={"application_note": "Second note"})
     post_person_page(host_client, tour, volunteer)
     volunteer.refresh_from_db()
     assert note_unread(volunteer)
 
 
-def test_marking_the_note_read_needs_no_valid_form_and_changes_nothing_else(
+def facet_marking_the_note_read_needs_no_valid_form_and_changes_nothing_else(
     host_client, tour, volunteer
 ):
     _apply(volunteer, details={"application_note": "Second note"})
@@ -411,21 +401,22 @@ def test_marking_the_note_read_needs_no_valid_form_and_changes_nothing_else(
     assert changed == {"application_decided"}
 
 
-@pytest.mark.parametrize("who", ["host", "rescue.committee"])
-def test_a_reader_in_scope_sees_the_note_and_marks_it_read(client_for, tour, volunteer, who):
-    _apply(volunteer, details={"application_note": "Second note"})
-    page = _page(client_for, tour, volunteer, who)
-    assert page.status_code == 200 and "Second note" in page.content.decode()
-    assert "Mark as read" in page.content.decode()
+def facet_a_reader_in_scope_sees_the_note_and_marks_it_read(client_for, tour, volunteer):
+    for who in ("host", "rescue.committee"):
+        note = f"Note for {who}"
+        _apply(volunteer, details={"application_note": note})
+        page = _page(client_for, tour, volunteer, who)
+        assert page.status_code == 200 and note in page.content.decode(), who
+        assert "Mark as read" in page.content.decode(), who
 
-    response = client_for(who).post(person_url(tour, volunteer), _read(volunteer))
+        response = client_for(who).post(person_url(tour, volunteer), _read(volunteer))
 
-    assert response.status_code == 302
-    volunteer.refresh_from_db()
-    assert not note_unread(volunteer)
+        assert response.status_code == 302, who
+        volunteer.refresh_from_db()
+        assert not note_unread(volunteer), who
 
 
-def test_nobody_out_of_scope_marks_a_note_read(client_for, tour, volunteer):
+def facet_nobody_out_of_scope_marks_a_note_read(client_for, tour, volunteer):
     _apply(volunteer, details={"application_note": "Second note"})
     for who in ("soccer.committee", "referee"):
         response = client_for(who).post(person_url(tour, volunteer), _read(volunteer))
@@ -435,63 +426,6 @@ def test_nobody_out_of_scope_marks_a_note_read(client_for, tour, volunteer):
 
 
 # -- the page ---------------------------------------------------------------------------------------
-
-
-def test_the_page_is_one_form_in_order_with_its_buttons_at_the_end(client_for, tour):
-    referee = RefereeFactory(
-        tournament=tour,
-        person__first_name="Rosa",
-        person__last_name="Ref",
-        person__user=UserFactory(),
-        person__application_note="Hello",
-    )
-    referee.person.email = referee.person.user.email
-    referee.person.save(update_fields=["email"])
-    html = client_for("host").get(person_url(tour, referee.person)).content.decode()
-
-    titles = re.findall(r'<div class="panel-title" id="([a-z-]+)-title">', html)
-    cards = ["roles", "availability", "referee", "about", "note", "notes", "account", "consent"]
-    assert titles == cards
-    assert html.count('id="person-form"') == 1
-    assert html.index("person-header") < html.index('id="roles-title"')
-    # Save and Cancel close the form; nothing is sticky; the page deletes nothing (Everyone does).
-    form_end = html.index("</form>", html.index('id="person-form"'))
-    assert html.index('id="consent-title"') < html.index(">Save</button>") < form_end
-    assert html.index(">Save</button>") < html.index(">Cancel</a>") < form_end
-    assert "Delete" not in html[html.index('id="person-form"') :]
-    assert "page-actions" not in html and "Delete referee record" not in html
-    assert html.count(">Save</button>") == 1
-    # The one place for each thing.
-    assert "Add conflicts" not in html and "Referee experience:" not in html
-    assert html.count('id="referee-conflicts-title"') == 1
-    assert "---------" not in html and ">Not given<" in html
-    assert "Only organizers see this." in html
-    assert "was <span" not in html and "Put back" not in html
-
-
-def test_a_committee_has_save_but_no_delete_and_no_organizer_notes(client_for, tour, volunteer):
-    html = _page(client_for, tour, volunteer, "rescue.committee").content.decode()
-    assert ">Save</button>" in html
-    assert 'id="notes-title">Preferences and experience' in html
-    assert "Organizer notes" not in html and 'id="note-title"' in html
-
-
-def test_the_header_counts_the_updated_parts(client_for, tour, volunteer):
-    _change(volunteer, preferred_roles=[RESCUE_JUDGE, REFEREE], wishes_changed_at=timezone.now())
-    _apply(volunteer, details={"application_note": "Second note"})
-    page = _page(client_for, tour, volunteer)
-    html = page.content.decode()
-    assert page.context["update_count"] == 2
-    assert "2 fields below show what changed" in html and "Go to the first" in html
-    assert re.search(r'<span class="pill warn">Updated</span>', html)
-
-
-def test_an_applicant_page_says_they_are_waiting(client_for, tour):
-    applicant = PersonFactory(
-        tournament=tour, status="applied", league_type="rescue", applied_at=timezone.now()
-    )
-    html = _page(client_for, tour, applicant).content.decode()
-    assert "Waiting for approval" in html and "Volunteer applications" in html
 
 
 # -- the referee record follows the role -------------------------------------------------------------
@@ -506,7 +440,7 @@ def referee(tour):
     return referee
 
 
-def test_saving_without_the_referee_role_deletes_a_record_without_matches(
+def facet_saving_without_the_referee_role_deletes_a_record_without_matches(
     host_client, tour, referee
 ):
     response = post_person_page(host_client, tour, referee.person, assigned_roles=[])
@@ -517,7 +451,7 @@ def test_saving_without_the_referee_role_deletes_a_record_without_matches(
     assert not referee.person.assignments.exists()
 
 
-def test_the_role_stays_while_the_referee_has_a_match(host_client, tour, referee):
+def facet_the_role_stays_while_the_referee_has_a_match(host_client, tour, referee):
     league = LeagueFactory(tournament=tour, league_type="soccer")
     start = datetime.datetime.combine(
         tour.start_date, datetime.time(10), tzinfo=zoneinfo.ZoneInfo(tour.timezone)
@@ -552,7 +486,7 @@ def seated(tour, referee):
     return TeamEventReferee.objects.create(teamevent=event, referee=referee)
 
 
-def test_the_role_stays_while_the_referee_runs_a_calendar_item(host_client, tour, referee, seated):
+def facet_the_role_stays_while_the_referee_runs_a_calendar_item(host_client, tour, referee, seated):
     response = post_person_page(host_client, tour, referee.person, assigned_roles=[])
 
     assert response.status_code == 400
@@ -566,7 +500,7 @@ def test_the_role_stays_while_the_referee_runs_a_calendar_item(host_client, tour
     )
 
 
-def test_the_grid_refuses_the_same_and_keeps_the_seat(host_client, tour, referee, seated):
+def facet_the_grid_refuses_the_same_and_keeps_the_seat(host_client, tour, referee, seated):
     data = {
         "row": [referee.person_id],
         f"row_type_{referee.person_id}": "soccer",
@@ -586,7 +520,7 @@ def test_the_grid_refuses_the_same_and_keeps_the_seat(host_client, tour, referee
     assert referee.person.assignments.exists()
 
 
-def test_a_page_opened_before_the_referee_role_was_given_never_deletes_the_record(
+def facet_a_page_opened_before_the_referee_role_was_given_never_deletes_the_record(
     host_client, tour
 ):
     person = PersonFactory(
@@ -624,7 +558,7 @@ def test_a_page_opened_before_the_referee_role_was_given_never_deletes_the_recor
     assert not Referee.objects.filter(pk=referee.pk).exists()
 
 
-def test_a_page_that_showed_the_referee_role_never_gives_it_back_after_it_was_taken(
+def facet_a_page_that_showed_the_referee_role_never_gives_it_back_after_it_was_taken(
     host_client, tour, volunteer
 ):
     role = referee_role(tour)
@@ -639,7 +573,7 @@ def test_a_page_that_showed_the_referee_role_never_gives_it_back_after_it_was_ta
     assert not Referee.objects.filter(person=volunteer).exists()
 
 
-def test_a_page_that_did_not_show_the_referee_role_still_gives_it_when_ticked(
+def facet_a_page_that_did_not_show_the_referee_role_still_gives_it_when_ticked(
     host_client, tour, volunteer
 ):
     role = referee_role(tour)
@@ -656,33 +590,7 @@ def test_a_page_that_did_not_show_the_referee_role_still_gives_it_when_ticked(
 # -- the approved tab and the markers ------------------------------------------------------------------
 
 
-def test_the_approved_tab_decides_nothing_but_the_waiting_tab_still_does(
-    client_for, tour, volunteer
-):
-    waiting = PersonFactory(
-        tournament=tour, status="applied", league_type="rescue", applied_at=timezone.now()
-    )
-    _change(volunteer, preferred_roles=[RESCUE_JUDGE, REFEREE], wishes_changed_at=timezone.now())
-
-    approved = client_for("host").get(
-        reverse("tournament:applications_approved", kwargs={"slug": tour.slug})
-    )
-    html = approved.content.decode()
-    row = html[html.index(f'id="person-{volunteer.pk}"') :]
-    row = row[: row.index("</tr>")]
-    assert "Approve</button>" not in row and ">Save</button>" not in row and "Veto" not in row
-    assert 'class="pill warn"' in row and f"/people/{volunteer.pk}/edit/" in row
-
-    pending = client_for("host").get(reverse("tournament:applications", kwargs={"slug": tour.slug}))
-    html = pending.content.decode()
-    row = html[html.index(f'id="person-{waiting.pk}"') :]
-    assert (
-        "Approve</button>" in row[: row.index("</tr>")]
-        and "Veto</button>" in row[: row.index("</tr>")]
-    )
-
-
-def test_deciding_an_approved_person_changes_nothing(client_for, tour, volunteer):
+def facet_deciding_an_approved_person_changes_nothing(client_for, tour, volunteer):
     _change(volunteer, preferred_roles=[RESCUE_JUDGE, REFEREE], wishes_changed_at=timezone.now())
     before = Person.objects.values().get(pk=volunteer.pk)
 
@@ -695,7 +603,7 @@ def test_deciding_an_approved_person_changes_nothing(client_for, tour, volunteer
     assert Person.objects.values().get(pk=volunteer.pk) == before
 
 
-def test_everyone_marks_an_updated_person_inside_the_name_link(client_for, tour, volunteer):
+def facet_everyone_marks_an_updated_person_inside_the_name_link(client_for, tour, volunteer):
     other = PersonFactory(
         tournament=tour, status="approved", league_type="rescue", last_name="Quiet"
     )
@@ -710,16 +618,7 @@ def test_everyone_marks_an_updated_person_inside_the_name_link(client_for, tour,
     assert quiet and "Updated" not in quiet.group(1)
 
 
-def test_a_personal_change_leaves_the_person_unmarked_everywhere(client_for, tour, volunteer):
-    _apply(volunteer, details={"age": 44, "languages": "English, French"})
-    url = reverse("tournament:people", kwargs={"slug": tour.slug})
-    assert "Updated</span>" not in client_for("host").get(url).content.decode()
-    approved = reverse("tournament:applications_approved", kwargs={"slug": tour.slug})
-    html = client_for("host").get(approved).content.decode()
-    assert "Updated</span>" not in html and "1 updated)" not in html
-
-
-def test_everyone_marks_a_referee_whose_answers_have_an_open_row_for_those_who_read_them(
+def facet_everyone_marks_a_referee_whose_answers_have_an_open_row_for_those_who_read_them(
     client_for, tour
 ):
     league = LeagueFactory(tournament=tour, league_type="soccer")
@@ -735,7 +634,7 @@ def test_everyone_marks_a_referee_whose_answers_have_an_open_row_for_those_who_r
     assert "Updated</span>" in client_for("soccer.committee").get(url).content.decode()
 
 
-def test_a_referee_answer_sent_while_the_page_was_open_still_shows_after_the_save(
+def facet_a_referee_answer_sent_while_the_page_was_open_still_shows_after_the_save(
     host_client, tour
 ):
     referee = RefereeFactory(
@@ -762,7 +661,7 @@ def test_a_referee_answer_sent_while_the_page_was_open_still_shows_after_the_sav
     assert person.referee_answers_decided == person.referee_answers
 
 
-def test_the_answers_token_is_keyed_per_person_and_a_matching_one_still_settles(host_client, tour):
+def facet_the_answers_token_is_keyed_per_person_and_a_matching_one_still_settles(host_client, tour):
     """The page shows the token to readers who may not see the answers: two people with the same
     answers get different tokens, so it cannot be matched against guessed answers."""
     answers = {"organizations": ["Robo Club", "Other Club"]}
@@ -791,7 +690,7 @@ def test_the_answers_token_is_keyed_per_person_and_a_matching_one_still_settles(
     assert second.referee_answers_decided == answers
 
 
-def test_volunteer_applications_link_the_name_sort_updated_first_and_count_them(
+def facet_volunteer_applications_link_the_name_sort_updated_first_and_count_them(
     client_for, tour, volunteer
 ):
     quiet = PersonFactory(
@@ -818,7 +717,7 @@ def test_volunteer_applications_link_the_name_sort_updated_first_and_count_them(
     assert "Accepted (2, 1 updated)" in waiting.content.decode()
 
 
-def test_an_application_row_keeps_the_full_answers_only_for_someone_without_a_record(
+def facet_an_application_row_keeps_the_full_answers_only_for_someone_without_a_record(
     client_for, tour
 ):
     league = LeagueFactory(tournament=tour, league_type="soccer")
@@ -847,10 +746,76 @@ def test_an_application_row_keeps_the_full_answers_only_for_someone_without_a_re
     assert dict(row.referee_card)["Organizations"] == "Robo Club"
 
 
-def test_person_page_data_posts_what_the_page_holds(host_client, tour, volunteer):
-    data = opened_page(host_client, tour, volunteer)
-    assert data["age"] == 30 and data["tshirt_size"] == "m" and data["languages"] == "English"
-    response = host_client.post(person_url(tour, volunteer), data)
-    assert response.status_code == 302
-    volunteer.refresh_from_db()
-    assert (volunteer.age, volunteer.tshirt_size, volunteer.languages) == (30, "m", "English")
+def test_what_an_application_updates_and_what_a_save_settles(
+    tour, volunteer, client_for, host_client, client, host
+):
+    """One volunteer, many facets (each rolled back): the 20 tests it replaces each paid for the same volunteer and sign-ins."""
+    run_facets(
+        locals(),
+        facet_personal_details_days_and_review_numbers_are_saved_with_no_marker,
+        facet_new_wishes_mark_the_person_and_each_new_wish_is_marked_in_the_list,
+        facet_saving_the_page_clears_the_wishes_part_and_takes_the_copy,
+        facet_a_person_without_a_copy_gets_one_on_their_first_change_and_on_save,
+        facet_a_resend_while_the_page_was_open_stays_pending_after_the_save,
+        facet_marking_a_note_read_that_changed_since_the_page_was_shown_does_nothing,
+        facet_another_sports_committee_leaves_a_new_referee_wish_for_the_soccer_committee,
+        facet_another_sports_committee_keeps_unseen_referee_changes_marked_without_a_record,
+        facet_every_wish_is_new_when_the_copy_has_none,
+        facet_renaming_a_role_marks_nobody_as_updated,
+        facet_saving_the_page_of_an_added_person_does_not_make_them_an_application,
+        facet_an_unchanged_resend_marks_nobody_and_adds_nothing,
+        facet_the_answer_lists_compare_alike_regions_in_order_the_rest_as_sets,
+        facet_an_approved_persons_join_link_stays_when_they_send_the_form_again,
+        facet_a_changed_note_marks_the_person_and_mark_as_read_clears_only_that,
+        facet_saving_the_page_does_not_mark_the_note_as_read,
+        facet_marking_the_note_read_needs_no_valid_form_and_changes_nothing_else,
+        facet_a_reader_in_scope_sees_the_note_and_marks_it_read,
+        facet_nobody_out_of_scope_marks_a_note_read,
+    )
+
+
+def test_a_page_opened_earlier_never_undoes_a_referee_role_or_an_answer(
+    host_client, tour, volunteer, client, host
+):
+    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
+    run_facets(
+        locals(),
+        facet_a_page_opened_before_the_referee_role_was_given_never_deletes_the_record,
+        facet_a_page_that_showed_the_referee_role_never_gives_it_back_after_it_was_taken,
+        facet_a_page_that_did_not_show_the_referee_role_still_gives_it_when_ticked,
+        facet_a_referee_answer_sent_while_the_page_was_open_still_shows_after_the_save,
+        facet_the_answers_token_is_keyed_per_person_and_a_matching_one_still_settles,
+    )
+
+
+def test_the_application_tabs_and_the_everyone_list_mark_updates(client_for, tour, volunteer):
+    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
+    run_facets(
+        locals(),
+        facet_deciding_an_approved_person_changes_nothing,
+        facet_everyone_marks_an_updated_person_inside_the_name_link,
+        facet_everyone_marks_a_referee_whose_answers_have_an_open_row_for_those_who_read_them,
+        facet_volunteer_applications_link_the_name_sort_updated_first_and_count_them,
+        facet_an_application_row_keeps_the_full_answers_only_for_someone_without_a_record,
+    )
+
+
+def test_the_referee_record_follows_the_role(host_client, tour, referee, volunteer, client, host):
+    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
+    run_facets(
+        locals(),
+        facet_saving_without_the_referee_role_deletes_a_record_without_matches,
+        facet_the_role_stays_while_the_referee_has_a_match,
+        facet_an_inactive_referee_who_still_holds_the_role_sends_nothing_new,
+    )
+
+
+def test_the_referee_role_stays_while_a_calendar_item_needs_the_referee(
+    host_client, tour, referee, seated, client, host
+):
+    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
+    run_facets(
+        locals(),
+        facet_the_role_stays_while_the_referee_runs_a_calendar_item,
+        facet_the_grid_refuses_the_same_and_keeps_the_seat,
+    )

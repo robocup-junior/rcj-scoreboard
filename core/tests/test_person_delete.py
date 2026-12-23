@@ -3,6 +3,7 @@ referee role."""
 
 from core.models import Person
 from core.people.service import referee_role
+from core.tests.facet_runner import run_facets
 from core.tests.factories import RoleAssignmentFactory
 from core.tests.people_views_helpers import _url
 
@@ -36,7 +37,7 @@ def _seat(tournament, referee):
     return TeamEventReferee.objects.create(teamevent=event, referee=referee)
 
 
-def test_delete_refuses_a_person_whose_referee_has_a_calendar_seat(host_client, tournament):
+def facet_delete_refuses_a_person_whose_referee_has_a_calendar_seat(host_client, tournament):
     from core.team_events.models import TeamEventReferee
 
     referee = _referee_person(tournament)
@@ -51,7 +52,7 @@ def test_delete_refuses_a_person_whose_referee_has_a_calendar_seat(host_client, 
     assert Person.objects.filter(pk=referee.person.pk).exists()
 
 
-def test_delete_names_the_loss_of_a_referee_without_a_referee_role(host_client, tournament):
+def facet_delete_names_the_loss_of_a_referee_without_a_referee_role(host_client, tournament):
     from soccer.tests.factories import RefereeFactory
 
     referee = RefereeFactory(tournament=tournament)
@@ -61,7 +62,7 @@ def test_delete_names_the_loss_of_a_referee_without_a_referee_role(host_client, 
     assert "Deleting them deletes" in html and "calendar feed link" in html
 
 
-def test_delete_names_the_matches_before_the_seats(host_client, tournament):
+def facet_delete_names_the_matches_before_the_seats(host_client, tournament):
     from core.team_events.models import TeamEventReferee
     from core.tests.factories import LeagueFactory
     from core.tests.retract_helpers import soccer_match
@@ -78,3 +79,13 @@ def test_delete_names_the_matches_before_the_seats(host_client, tournament):
     assert "can be unassigned first" in refusal and "calendar item(s)" not in refusal
     assert TeamEventReferee.objects.filter(pk=seat.pk).exists()
     assert Person.objects.filter(pk=referee.person.pk).exists()
+
+
+def test_deleting_a_person_names_what_it_takes_with_it(host_client, tournament, client, host):
+    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
+    run_facets(
+        locals(),
+        facet_delete_refuses_a_person_whose_referee_has_a_calendar_seat,
+        facet_delete_names_the_loss_of_a_referee_without_a_referee_role,
+        facet_delete_names_the_matches_before_the_seats,
+    )

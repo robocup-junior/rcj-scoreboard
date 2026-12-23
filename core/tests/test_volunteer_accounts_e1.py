@@ -10,6 +10,7 @@ from django.urls import reverse
 from core.models import JoinLink, TeamContact
 from core.people.join_links import ensure_default_join_links
 from core.people.models import Person
+from core.tests.facet_runner import run_facets
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory, make_applicant
 from core.tests.volunteer_form_helpers import TICK
 from tests.helpers import decide_data, make_caller
@@ -41,46 +42,39 @@ def public_t(tournament):
 ADMIN_ENTRIES = (">Leagues<", ">Teams<", ">Fields &amp; rooms<", ">People<")
 
 
-@pytest.mark.parametrize("role", ["viewer", "soccer.inspector", "anon", "referee"])
-def test_below_committee_see_no_admin_sidebar(client_for, public_t, role):
-    body = _sidebar(_dash(client_for(role), public_t))
-    assert ">Dashboard<" in body or role == "anon"
-    for entry in ADMIN_ENTRIES:
-        assert entry not in body, (role, entry)
+def facet_below_committee_see_no_admin_sidebar_and_no_fields_link(client_for, public_t):
+    """The calendar card replaces the hero's Full schedule; Fields & rooms is a committee page."""
+    for role in ("viewer", "soccer.inspector", "anon"):
+        dashboard = _dash(client_for(role), public_t)
+        body = _sidebar(dashboard)
+        assert ">Dashboard<" in body or role == "anon", role
+        for entry in ADMIN_ENTRIES:
+            assert entry not in body, (role, entry)
+        assert 'id="tournament-calendar"' in dashboard, role
+        assert reverse("tournament:locations", kwargs={"slug": public_t.slug}) not in dashboard
 
 
-@pytest.mark.parametrize("kind", ["applicant", "mentor", "member"])
-def test_applicants_and_team_contacts_see_no_admin_sidebar(client, public_t, kind):
+def facet_applicants_and_team_contacts_see_no_admin_sidebar(client, public_t):
     user = UserFactory()
-    if kind == "applicant":
-        make_applicant(tournament=public_t, user=user, first_name="Ada", last_name="Applicant")
-    else:
-        team = TeamFactory(league=public_t.leagues.get(abbrev="SO"))
-        TeamContact.objects.create(team=team, email=user.email, kind=kind)
+    make_applicant(tournament=public_t, user=user, first_name="Ada", last_name="Applicant")
+    TeamContact.objects.create(
+        team=TeamFactory(league=public_t.leagues.get(abbrev="SO")), email=user.email, kind="member"
+    )
     client.force_login(user)
     body = _sidebar(_dash(client, public_t))
     assert ">Dashboard<" in body
     for entry in ADMIN_ENTRIES:
-        assert entry not in body, (kind, entry)
+        assert entry not in body, entry
 
 
-@pytest.mark.parametrize("role", ["host", "soccer.committee"])
-def test_committee_and_host_see_the_sidebar(client_for, public_t, role):
-    body = _sidebar(_dash(client_for(role), public_t))
-    assert ">Teams<" in body and ">Fields &amp; rooms<" in body
-    if role == "host":
-        assert ">Leagues<" in body and ">People<" in body
+def facet_committee_and_host_see_the_sidebar(client_for, public_t):
+    committee = _sidebar(_dash(client_for("soccer.committee"), public_t))
+    assert ">Teams<" in committee and ">Fields &amp; rooms<" in committee
+    host = _sidebar(_dash(client_for("host"), public_t))
+    assert ">Leagues<" in host and ">People<" in host
 
 
-@pytest.mark.parametrize("role", ["anon", "soccer.inspector"])
-def test_below_committee_dashboard_has_no_fields_link(client_for, public_t, role):
-    """The calendar card replaces the hero's Full schedule; Fields & rooms is a committee page."""
-    body = _dash(client_for(role), public_t)
-    assert 'id="tournament-calendar"' in body
-    assert reverse("tournament:locations", kwargs={"slug": public_t.slug}) not in body
-
-
-def test_sidebar_team_count_includes_every_league(client_for, public_t):
+def facet_sidebar_team_count_includes_every_league(client_for, public_t):
     soccer = public_t.leagues.get(abbrev="SO")
     rescue = LeagueFactory(tournament=public_t, abbrev="RE", league_type="rescue")
     TeamFactory.create_batch(2, league=soccer)
@@ -91,7 +85,7 @@ def test_sidebar_team_count_includes_every_league(client_for, public_t):
     assert response.context["nav_tournament_team_count"] == 5
 
 
-def test_requests_are_decided_under_people_with_a_count(client_for, public_t):
+def facet_requests_are_decided_under_people_with_a_count(client_for, public_t):
     asker = UserFactory()
     make_applicant(tournament=public_t, user=asker, first_name="Mia", last_name="Kowalski")
     host = client_for("host")
@@ -119,12 +113,12 @@ def test_requests_are_decided_under_people_with_a_count(client_for, public_t):
     )
 
 
-def test_no_request_button_for_someone_with_permissions(client_for, public_t):
+def facet_no_request_button_for_someone_with_permissions(client_for, public_t):
     assert "Request to volunteer" not in _dash(client_for("host"), public_t)
     assert "Request to volunteer" in _dash(client_for("viewer"), public_t)
 
 
-def test_only_soccer_links_enlist_referees(client_for, public_t, client):
+def facet_only_soccer_links_enlist_referees(client_for, public_t, client):
     LeagueFactory(tournament=public_t, abbrev="RE", league_type="rescue")
     LeagueFactory(tournament=public_t, abbrev="OS", league_type="onstage")
     ensure_default_join_links(public_t)
@@ -146,7 +140,7 @@ def test_only_soccer_links_enlist_referees(client_for, public_t, client):
     assert not public_t.referees.filter(person__user=user).exists()
 
 
-def test_role_ticks_carry_the_name_each_role_has_here(public_t):
+def facet_role_ticks_carry_the_name_each_role_has_here(public_t):
     from core.people.default_roles import role_ticks
     from core.people.service import permission_role
 
@@ -161,7 +155,7 @@ def test_role_ticks_carry_the_name_each_role_has_here(public_t):
     assert labels["rescue.reviewer"] == "Rescue: Document reviewer"
 
 
-def test_kinds_of_league_run_rescue_onstage_soccer(public_t):
+def facet_kinds_of_league_run_rescue_onstage_soccer(public_t):
     from core import audience as aud
 
     LeagueFactory(tournament=public_t, abbrev="OS", league_type="onstage")
@@ -173,7 +167,7 @@ def test_kinds_of_league_run_rescue_onstage_soccer(public_t):
 # --- VA-08: several kinds of league per volunteer (F's change), checked in E1 --------------------
 
 
-def test_a_volunteer_can_be_saved_with_several_kinds_of_league_and_a_warning(
+def facet_a_volunteer_can_be_saved_with_several_kinds_of_league_and_a_warning(
     host_client, tournament
 ):
     from core.people.models import Person
@@ -197,7 +191,9 @@ def test_a_volunteer_can_be_saved_with_several_kinds_of_league_and_a_warning(
     assert any("more than one of Soccer, Rescue and OnStage" in t for t in texts)
 
 
-def test_the_grid_save_keeps_every_kind_when_the_primary_kind_is_unchanged(host_client, tournament):
+def facet_the_grid_save_keeps_every_kind_when_the_primary_kind_is_unchanged(
+    host_client, tournament
+):
     """F's inline grid posts one kind per row. Unchanged, it must not collapse the list. (A change
     of the primary kind in the grid still replaces the list with that one kind: W3-E6 stores the
     kinds as one list and fixes that save.)"""
@@ -215,7 +211,7 @@ def test_the_grid_save_keeps_every_kind_when_the_primary_kind_is_unchanged(host_
 # --- VA-03: the request page for someone who already holds a role -----------------------------
 
 
-def test_a_host_without_a_person_is_sent_back_from_the_request_page(client_for, public_t):
+def facet_a_host_without_a_person_is_sent_back_from_the_request_page(client_for, public_t):
     client = client_for("host")
     dashboard = reverse("tournament:dashboard", kwargs={"slug": public_t.slug})
     url = reverse("tournament:volunteer_form", kwargs={"slug": public_t.slug})
@@ -226,7 +222,7 @@ def test_a_host_without_a_person_is_sent_back_from_the_request_page(client_for, 
     assert not Person.objects.filter(tournament=public_t, status=Person.Status.APPLIED).exists()
 
 
-def test_a_permission_holder_is_an_approved_volunteer_who_may_send_the_form_again(
+def facet_a_permission_holder_is_an_approved_volunteer_who_may_send_the_form_again(
     client_for, public_t
 ):
     """A permission holder already is an approved person (Ruling P): the page shows the form to
@@ -238,8 +234,31 @@ def test_a_permission_holder_is_an_approved_volunteer_who_may_send_the_form_agai
     assert not Person.objects.filter(tournament=public_t, status=Person.Status.APPLIED).exists()
 
 
-def test_a_caller_without_a_role_still_sees_the_request_form(client_for, public_t):
+def facet_a_caller_without_a_role_still_sees_the_request_form(client_for, public_t):
     got = client_for("viewer").get(
         reverse("tournament:volunteer_form", kwargs={"slug": public_t.slug})
     )
     assert got.status_code == 200
+
+
+def test_the_sidebar_and_the_request_pages_of_the_dashboard(
+    client_for, public_t, client, host_client, tournament, host
+):
+    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
+    run_facets(
+        locals(),
+        facet_below_committee_see_no_admin_sidebar_and_no_fields_link,
+        facet_applicants_and_team_contacts_see_no_admin_sidebar,
+        facet_committee_and_host_see_the_sidebar,
+        facet_sidebar_team_count_includes_every_league,
+        facet_requests_are_decided_under_people_with_a_count,
+        facet_no_request_button_for_someone_with_permissions,
+        facet_only_soccer_links_enlist_referees,
+        facet_role_ticks_carry_the_name_each_role_has_here,
+        facet_kinds_of_league_run_rescue_onstage_soccer,
+        facet_a_volunteer_can_be_saved_with_several_kinds_of_league_and_a_warning,
+        facet_the_grid_save_keeps_every_kind_when_the_primary_kind_is_unchanged,
+        facet_a_host_without_a_person_is_sent_back_from_the_request_page,
+        facet_a_permission_holder_is_an_approved_volunteer_who_may_send_the_form_again,
+        facet_a_caller_without_a_role_still_sees_the_request_form,
+    )

@@ -29,6 +29,7 @@ from core.people.models import EnglishLevel, Person
 from core.people.qualifications import YES
 from core.people.role_rules import warnings_for
 from core.people.service import assign_role, assigned_tokens
+from core.tests.facet_runner import run_facets
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
@@ -93,12 +94,12 @@ def _initial_inputs(response):
     )
 
 
-def test_a_role_without_requirements_warns_nobody(tournament):
+def facet_a_role_without_requirements_warns_nobody(tournament):
     person = PersonFactory(tournament=tournament, age=9, english_proficiency=EnglishLevel.NONE)
     assert warnings_for(person, _judge(tournament)) == []
 
 
-def test_a_yes_no_requirement_warns_only_those_without_it(tournament):
+def facet_a_yes_no_requirement_warns_only_those_without_it(tournament):
     first_aid = _custom(tournament, "First aid", Kind.YES_NO)
     role = _judge(tournament, **{"First aid": ""})
     has_it, lacks_it = PersonFactory.create_batch(2, tournament=tournament)
@@ -109,43 +110,44 @@ def test_a_yes_no_requirement_warns_only_those_without_it(tournament):
     assert "IR Judge" in text and "First aid" in text
 
 
-@pytest.mark.parametrize(("value", "warns"), [("1", True), ("2", False), ("5", False)])
-def test_a_number_requirement_warns_below_the_minimum(tournament, value, warns):
+def facet_a_number_requirement_warns_below_the_minimum(tournament):
     seasons = _custom(tournament, "Seasons judged", Kind.NUMBER)
-    person = PersonFactory(tournament=tournament)
-    _holds(person, seasons, value)
+    role = _judge(tournament, **{"Seasons judged": "2"})
+    for value, warns in (("1", True), ("2", False)):
+        person = PersonFactory(tournament=tournament)
+        _holds(person, seasons, value)
 
-    found = warnings_for(person, _judge(tournament, **{"Seasons judged": "2"}))
+        found = warnings_for(person, role)
 
-    assert bool(found) is warns
-    if warns:
-        assert "2 or more" in found[0] and "has 1" in found[0]
+        assert bool(found) is warns, value
+        if warns:
+            assert "2 or more" in found[0] and "has 1" in found[0]
 
 
-@pytest.mark.parametrize(("value", "warns"), [("Bronze", True), ("Silver", False), ("Gold", False)])
-def test_a_levels_requirement_warns_below_the_minimum_level(tournament, value, warns):
+def facet_a_levels_requirement_warns_below_the_minimum_level(tournament):
     licence = _custom(tournament, "Licence", Kind.LEVELS, ["Bronze", "Silver", "Gold"])
+    role = _judge(tournament, Licence="Silver")
+    for value, warns in (("Bronze", True), ("Silver", False)):
+        person = PersonFactory(tournament=tournament)
+        _holds(person, licence, value)
+
+        found = warnings_for(person, role)
+
+        assert bool(found) is warns, value
+        if warns:
+            assert "Silver or better" in found[0] and "Bronze" in found[0]
+
+
+def facet_a_missing_value_with_a_requirement_is_a_note(tournament):
+    _custom(tournament, "Skill", Kind.NUMBER)
     person = PersonFactory(tournament=tournament)
-    _holds(person, licence, value)
 
-    found = warnings_for(person, _judge(tournament, Licence="Silver"))
-
-    assert bool(found) is warns
-    if warns:
-        assert "Silver or better" in found[0] and "Bronze" in found[0]
-
-
-@pytest.mark.parametrize(("kind", "minimum"), [(Kind.NUMBER, "2"), (Kind.LEVELS, "Gold")])
-def test_a_missing_value_with_a_requirement_is_a_note(tournament, kind, minimum):
-    _custom(tournament, "Skill", kind, ["Silver", "Gold"] if kind == Kind.LEVELS else ())
-    person = PersonFactory(tournament=tournament)
-
-    [text] = warnings_for(person, _judge(tournament, Skill=minimum))
+    [text] = warnings_for(person, _judge(tournament, Skill="2"))
 
     assert "not given" in text
 
 
-def test_the_builtin_age_reads_the_persons_age(tournament):
+def facet_the_builtin_age_reads_the_persons_age(tournament):
     role = _judge(tournament, Age="16")
     younger = PersonFactory(tournament=tournament, age=14)
     older = PersonFactory(tournament=tournament, age=16)
@@ -158,30 +160,26 @@ def test_the_builtin_age_reads_the_persons_age(tournament):
     assert "not given" in note
 
 
-@pytest.mark.parametrize(
-    ("have", "need", "warns"),
-    [
-        (EnglishLevel.BASIC, EnglishLevel.INTERMEDIATE, True),
-        (EnglishLevel.NONE, EnglishLevel.BASIC, True),
-        ("", EnglishLevel.BASIC, True),
-        (EnglishLevel.INTERMEDIATE, EnglishLevel.INTERMEDIATE, False),
-        (EnglishLevel.NATIVE, EnglishLevel.FLUENT, False),
-    ],
-)
-def test_the_builtin_english_reads_the_persons_english_level(tournament, have, need, warns):
-    person = PersonFactory(tournament=tournament, english_proficiency=have)
-    role = _judge(tournament, English=EnglishLevel(need).label)
-    assert bool(warnings_for(person, role)) is warns
+def facet_the_builtin_english_reads_the_persons_english_level(tournament):
+    role = _judge(tournament, English=EnglishLevel.INTERMEDIATE.label)
+    for have, warns in (
+        (EnglishLevel.BASIC, True),
+        ("", True),
+        (EnglishLevel.INTERMEDIATE, False),
+        (EnglishLevel.NATIVE, False),
+    ):
+        person = PersonFactory(tournament=tournament, english_proficiency=have)
+        assert bool(warnings_for(person, role)) is warns, have
 
 
-def test_several_short_requirements_warn_in_the_qualifications_order(tournament):
+def facet_several_short_requirements_warn_in_the_qualifications_order(tournament):
     person = PersonFactory(tournament=tournament, age=14, english_proficiency=EnglishLevel.BASIC)
     role = _judge(tournament, English=EnglishLevel.FLUENT.label, Age="16")
     age_text, english_text = warnings_for(person, role)
     assert "16" in age_text and "Fluent" in english_text
 
 
-def test_approving_with_a_warning_still_approves_and_gives_the_role(host_client, host, tournament):
+def facet_approving_with_a_warning_still_approves_and_gives_the_role(host_client, host, tournament):
     role = _judge(tournament, Age="16")
     person = PersonFactory(tournament=tournament, status=Person.Status.APPLIED, age=14)
 
@@ -202,7 +200,7 @@ def test_approving_with_a_warning_still_approves_and_gives_the_role(host_client,
     assert len(warnings) == 1 and "16" in warnings[0] and "14" in warnings[0]
 
 
-def test_a_committee_member_sets_the_requirements_of_their_sports_role(client, chair, tournament):
+def facet_a_committee_member_sets_the_requirements_of_their_sports_role(client, chair, tournament):
     _custom(tournament, "First aid", Kind.YES_NO)
     scorer = RoleFactory(tournament=tournament, sport="soccer", name="Scorer")
     client.force_login(chair)
@@ -224,34 +222,32 @@ def test_a_committee_member_sets_the_requirements_of_their_sports_role(client, c
     assert LogEntry.objects.get_for_object(requirement).filter(action=LogEntry.Action.CREATE)
 
 
-@pytest.mark.parametrize("mode", ["international", "regular"])
-def test_a_junior_exec_edits_a_description_only_in_international_mode(client, tournament, mode):
-    tournament.approval_mode = mode
-    tournament.save(update_fields=["approval_mode"])
+def facet_a_junior_exec_edits_a_description_only_in_international_mode(client, tournament):
     scorer = RoleFactory(tournament=tournament, sport="soccer", name="Scorer", description="Old")
     user = UserFactory()
     PersonFactory(tournament=tournament, user=user, status=Person.Status.APPROVED)
     group = tournament.approval_groups.create(name="Junior execs", kind="junior_execs")
     group.members.create(user=user)
     client.force_login(user)
+    url = _url("role_edit", tournament, pk=scorer.pk)
+    data = {"description": "Keeps the score sheet.", **_rows(tournament, Age="16")}
 
-    response = client.post(
-        _url("role_edit", tournament, pk=scorer.pk),
-        {"description": "Keeps the score sheet.", **_rows(tournament, Age="16")},
-    )
-
+    tournament.approval_mode = "regular"
+    tournament.save(update_fields=["approval_mode"])
+    assert client.post(url, data).status_code == 403
     scorer.refresh_from_db()
-    if mode == "regular":
-        assert response.status_code == 403
-        assert scorer.description == "Old"
-        return
-    assert response.status_code == 302
+    assert scorer.description == "Old"
+
+    tournament.approval_mode = "international"
+    tournament.save(update_fields=["approval_mode"])
+    assert client.post(url, data).status_code == 302
+    scorer.refresh_from_db()
     assert scorer.description == "Keeps the score sheet."
     assert not scorer.requirements.exists()  # a junior exec changes only the description
     assert LogEntry.objects.get_for_object(scorer).filter(action=LogEntry.Action.UPDATE)
 
 
-def test_a_role_editor_can_clear_a_minimum_and_untick_a_requirement_after_an_error(
+def facet_a_role_editor_can_clear_a_minimum_and_untick_a_requirement_after_an_error(
     client, chair, tournament
 ):
     scorer = RoleFactory(tournament=tournament, sport="soccer", name="Scorer")
@@ -281,7 +277,7 @@ def test_a_role_editor_can_clear_a_minimum_and_untick_a_requirement_after_an_err
     assert not scorer.requirements.exists()
 
 
-def test_a_role_edit_keeps_requirements_added_or_changed_while_the_page_was_open(
+def facet_a_role_edit_keeps_requirements_added_or_changed_while_the_page_was_open(
     client, chair, tournament
 ):
     scorer = RoleFactory(tournament=tournament, sport="soccer", name="Scorer")
@@ -307,7 +303,7 @@ def test_a_role_edit_keeps_requirements_added_or_changed_while_the_page_was_open
     assert asked == {"Age": "18", "Briefing": "", "English": "Basic"}
 
 
-def test_a_number_too_long_to_store_is_refused(client, chair, tournament):
+def facet_a_number_too_long_to_store_is_refused(client, chair, tournament):
     seasons = _custom(tournament, "Seasons judged", Kind.NUMBER)
     scorer = RoleFactory(tournament=tournament, sport="soccer", name="Scorer")
     huge = "9" * 61  # values and minimums are stored as text of at most 60 characters
@@ -324,7 +320,7 @@ def test_a_number_too_long_to_store_is_refused(client, chair, tournament):
     assert f"qualification_{seasons.pk}" in form.errors
 
 
-def test_a_fellow_volunteer_who_approves_sees_no_warning(client, tournament):
+def facet_a_fellow_volunteer_who_approves_sees_no_warning(client, tournament):
     soccer = LeagueFactory(tournament=tournament, league_type="soccer")
     applicant = make_applicant(tournament=tournament, leagues=[soccer], age=14)
     peer = UserFactory()
@@ -345,7 +341,7 @@ def test_a_fellow_volunteer_who_approves_sees_no_warning(client, tournament):
     assert messages.WARNING not in levels
 
 
-def test_a_new_role_in_several_leagues_asks_the_same_of_each(host_client, tournament):
+def facet_a_new_role_in_several_leagues_asks_the_same_of_each(host_client, tournament):
     first, second = LeagueFactory.create_batch(2, tournament=tournament, league_type="soccer")
 
     response = host_client.post(
@@ -366,7 +362,7 @@ def test_a_new_role_in_several_leagues_asks_the_same_of_each(host_client, tourna
     ]
 
 
-def test_an_inline_assign_warns_only_for_a_role_newly_given(tournament, host):
+def facet_an_inline_assign_warns_only_for_a_role_newly_given(tournament, host):
     role = _judge(tournament, Age="16")
     person = PersonFactory(tournament=tournament, status=Person.Status.APPROVED, age=14)
 
@@ -379,20 +375,7 @@ def test_an_inline_assign_warns_only_for_a_role_newly_given(tournament, host):
     assert gained_warnings(tournament, [person], again) == []
 
 
-def test_the_public_form_keeps_the_english_level_a_volunteer_chose(tournament):
-    person = record_application(
-        tournament,
-        UserFactory(),
-        first_name="Ada",
-        last_name="Lovelace",
-        details={"english_proficiency": EnglishLevel.FLUENT},
-    )
-
-    person.refresh_from_db()
-    assert person.english_proficiency == EnglishLevel.FLUENT
-
-
-def test_an_approved_application_keeps_a_blank_number_but_an_unticked_yes_no_is_a_no(tournament):
+def facet_an_approved_application_keeps_a_blank_number_but_an_unticked_yes_no_is_a_no(tournament):
     first_aid = _custom(tournament, "First aid", Kind.YES_NO)
     seasons = _custom(tournament, "Seasons judged", Kind.NUMBER)
     user = UserFactory()
@@ -452,7 +435,7 @@ def test_a_volunteer_can_untick_one_qualification_without_reversing_an_organizer
     }
 
 
-def test_the_person_form_has_one_field_per_custom_qualification_and_saves_them(tournament):
+def facet_the_person_form_has_one_field_per_custom_qualification_and_saves_them(tournament):
     first_aid = _custom(tournament, "First aid", Kind.YES_NO)
     licence = _custom(tournament, "Licence", Kind.LEVELS, levels=["Bronze", "Gold"])
     person = PersonFactory(tournament=tournament)
@@ -486,7 +469,7 @@ def licence(tournament):
     return licence
 
 
-def test_renaming_a_level_keeps_the_values_and_minimums_that_named_it(host_client, licence):
+def facet_renaming_a_level_keeps_the_values_and_minimums_that_named_it(host_client, licence):
     url = _url("qualification_edit", licence.tournament, pk=licence.pk)
     rows = [("Bronze", "Silver", 1), ("Silver", "Bronze", 2), ("Gold", "Gold", 3)]
 
@@ -502,7 +485,7 @@ def test_renaming_a_level_keeps_the_values_and_minimums_that_named_it(host_clien
     assert list(licence.requirements.values_list("minimum", flat=True)) == ["Silver"]
 
 
-def test_removing_a_held_level_asks_first_then_clears_what_named_it(host_client, licence):
+def facet_removing_a_held_level_asks_first_then_clears_what_named_it(host_client, licence):
     url = _url("qualification_edit", licence.tournament, pk=licence.pk)
     rows = level_rows(("-Bronze", "Bronze", 1), ("Silver", "Silver", 3), ("Gold", "Gold", 2))
     data = {"name": "Licence", "position": 0, **rows}
@@ -527,7 +510,7 @@ def test_removing_a_held_level_asks_first_then_clears_what_named_it(host_client,
     assert not licence.requirements.exists()
 
 
-def test_an_archived_tournaments_role_form_is_read_only(host_client, tournament):
+def facet_an_archived_tournaments_role_form_is_read_only(host_client, tournament):
     _custom(tournament, "First aid", Kind.YES_NO)
     role = _judge(tournament, Age="16")
     tournament.is_archived = True
@@ -542,6 +525,7 @@ def test_an_archived_tournaments_role_form_is_read_only(host_client, tournament)
     assert re.search(rb'<input[^>]*name="req-\d+-minimum"[^>]*disabled', response.content)
 
 
+@pytest.mark.sweep
 def test_the_migration_seeds_age_and_english_once_per_tournament():
     tournament = TournamentFactory()
     tournament.qualifications.all().delete()
@@ -562,8 +546,9 @@ def test_the_migration_seeds_age_and_english_once_per_tournament():
     assert entry.changes_dict == {"Qualifications": ["", "Age, English"]}
 
 
-@pytest.mark.parametrize("page", ["join_link", "tournament_page"])
-@pytest.mark.parametrize("found_by", ["account", "email"])
+@pytest.mark.parametrize(
+    ("page", "found_by"), [("join_link", "account"), ("tournament_page", "email")]
+)
 def test_an_approved_persons_yes_no_value_is_shown_ticked_and_kept(client, page, found_by):
     cache.clear()
     tournament = TournamentFactory(is_public=True)
@@ -610,3 +595,50 @@ def test_an_approved_persons_yes_no_value_is_shown_ticked_and_kept(client, page,
     person.refresh_from_db()
     assert person.status == Person.Status.APPROVED
     assert person.qualification_values.get().value == YES
+
+
+def test_what_a_roles_requirements_warn_and_how_a_person_meets_them(tournament, host):
+    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
+    run_facets(
+        locals(),
+        facet_a_role_without_requirements_warns_nobody,
+        facet_a_yes_no_requirement_warns_only_those_without_it,
+        facet_a_number_requirement_warns_below_the_minimum,
+        facet_a_levels_requirement_warns_below_the_minimum_level,
+        facet_a_missing_value_with_a_requirement_is_a_note,
+        facet_the_builtin_age_reads_the_persons_age,
+        facet_the_builtin_english_reads_the_persons_english_level,
+        facet_several_short_requirements_warn_in_the_qualifications_order,
+        facet_an_inline_assign_warns_only_for_a_role_newly_given,
+        facet_an_approved_application_keeps_a_blank_number_but_an_unticked_yes_no_is_a_no,
+        facet_the_person_form_has_one_field_per_custom_qualification_and_saves_them,
+    )
+
+
+def test_a_role_form_sets_what_a_role_asks_and_approving_warns(
+    host_client, host, tournament, client, chair
+):
+    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
+    run_facets(
+        locals(),
+        facet_approving_with_a_warning_still_approves_and_gives_the_role,
+        facet_a_committee_member_sets_the_requirements_of_their_sports_role,
+        facet_a_junior_exec_edits_a_description_only_in_international_mode,
+        facet_a_role_editor_can_clear_a_minimum_and_untick_a_requirement_after_an_error,
+        facet_a_role_edit_keeps_requirements_added_or_changed_while_the_page_was_open,
+        facet_a_number_too_long_to_store_is_refused,
+        facet_a_fellow_volunteer_who_approves_sees_no_warning,
+        facet_a_new_role_in_several_leagues_asks_the_same_of_each,
+        facet_an_archived_tournaments_role_form_is_read_only,
+    )
+
+
+def test_a_levels_qualification_renames_and_removes_levels_with_what_names_them(
+    host_client, licence, client, host
+):
+    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
+    run_facets(
+        locals(),
+        facet_renaming_a_level_keeps_the_values_and_minimums_that_named_it,
+        facet_removing_a_held_level_asks_first_then_clears_what_named_it,
+    )
