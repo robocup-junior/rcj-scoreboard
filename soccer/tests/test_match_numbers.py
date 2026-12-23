@@ -66,8 +66,12 @@ def facet_find_match_takes_a_number_a_hash_number_or_a_code(stage):
     assert find_match(tournament, match.number) == match
     assert find_match(tournament, f"#{match.number}") == match
     assert find_match(tournament, match.code) == match
+    assert find_match(tournament, match.code.lower()) == match
     assert find_match(tournament, "999") is None
     assert find_match(TournamentFactory(), match.number) is None
+    # A code that fits two matches when case is ignored finds neither.
+    upper, lower = MatchFactory(stage=stage, code="ABC"), MatchFactory(stage=stage, code="abc")
+    assert [find_match(tournament, code) for code in ("ABC", "abc", "Abc")] == [upper, lower, None]
 
 
 def facet_the_number_url_resolves_and_the_old_code_url_redirects(stage, host_client):

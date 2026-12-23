@@ -34,7 +34,7 @@ def reserve_numbers(tournament_id, count: int = 1) -> int:
             template = locked.get()
         top = template.last_match_number
         for model in (Match, RescueRun):
-            rows = model._base_manager.filter(stage__league__tournament_id=tournament_id)
+            rows = model._base_manager.filter(tournament_id=tournament_id)
             top = max(top, rows.aggregate(top=Max("number"))["top"] or 0)
         first = top + 1
         # Not ``save()``: the counter is not audited, and the lock is already held.
@@ -68,13 +68,17 @@ def parse_number(text) -> int | None:
 
 
 def find_match(tournament, ref, queryset=None):
-    """The ``tournament`` match for a number or a stage-local code, or None."""
-    qs = Match.objects.filter(stage__league__tournament=tournament)
-    if queryset is not None:
-        qs = queryset.filter(stage__league__tournament=tournament)
+    """The ``tournament`` match for a number or a stage-local code (in any case), or None. A code
+    that fits several matches only when case is ignored finds none of them."""
+    qs = (Match.objects.all() if queryset is None else queryset).filter(tournament=tournament)
     number = ref if isinstance(ref, int) else parse_number(ref)
     if number is not None:
         found = qs.filter(number=number).first()
         if found is not None:
             return found
-    return qs.filter(code=str(ref).strip()).first()
+    code = str(ref).strip()
+    exact = qs.filter(code=code).first()
+    if exact is not None:
+        return exact
+    found = list(qs.filter(code__iexact=code)[:2])
+    return found[0] if len(found) == 1 else None

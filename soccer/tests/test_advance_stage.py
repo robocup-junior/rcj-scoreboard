@@ -250,7 +250,8 @@ def facet_a_generator_failure_keeps_the_seeded_entries_and_a_later_advance_repor
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr("soccer.views.advance.generate_fixtures", boom)
         report = _report(host_client, _advance(host_client, target))
-    assert "<strong>generate</strong>" in report and "synthetic generator failure" in report
+    assert "<strong>generate</strong>" in report
+    assert ">synthetic generator failure<" in report  # not the error's list form
     assert target.entries.count() == 4
     assert not Match.objects.filter(stage=target).exists()
 
