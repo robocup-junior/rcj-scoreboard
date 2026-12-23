@@ -69,6 +69,7 @@ def _cards(response):
     ]
 
 
+@pytest.mark.sweep
 def test_a_card_per_document_in_the_granted_leagues_with_done_of_total(client):
     tournament = TournamentFactory(is_public=False)
     line = make_rescue_league(tournament, abbrev="RL", order=1)
@@ -107,6 +108,7 @@ def test_a_card_per_document_in_the_granted_leagues_with_done_of_total(client):
     assert "Drafty" not in html, "a team that only has a draft is not listed"
 
 
+@pytest.mark.sweep
 def test_start_continue_view_labels_and_states(client):
     tournament = TournamentFactory(is_public=False)
     league = make_rescue_league(tournament)
@@ -158,6 +160,7 @@ def _rows(client, tournament):
     return [r for c in client.get(_my_reviews_url(tournament)).context["cards"] for r in c.rows]
 
 
+@pytest.mark.sweep
 def test_next_to_review_links_to_the_first_unfinished_team(client):
     tournament = TournamentFactory(is_public=False)
     league = make_rescue_league(tournament)

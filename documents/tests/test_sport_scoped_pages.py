@@ -88,6 +88,7 @@ def test_a_new_template_in_a_sport_defaults_to_it_and_can_be_changed(
 # --- Saved filters never leak --------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_a_documents_filter_stays_on_its_tab_and_sport(client, tournament, host, soccer, rescue):
     url = _url("documents:tournament_types", tournament)
     assert client.get(url, {"sport": "soccer", "q": "x"}).status_code == 200

@@ -473,6 +473,7 @@ def test_the_loc_confirms_other_nights_than_asked_and_only_those_hold_beds(tour,
 # --- the volunteer's request ------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_the_nights_run_from_the_first_day_volunteers_help_to_the_last_and_start_ticked(tour):
     for before, after, first, last in ((0, 0, 0, 2), (2, 1, -2, 3)):
         tour.availability_days_before, tour.availability_days_after = before, after
@@ -649,6 +650,7 @@ def test_proof_files_are_served_to_their_readers_and_go_with_the_request(
     assert not stored.exists()
 
 
+@pytest.mark.sweep
 @pytest.mark.usefixtures("media")
 def test_the_archive_deletes_every_proof_and_the_unretained_notes_and_times(
     tour, django_capture_on_commit_callbacks

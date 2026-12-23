@@ -126,6 +126,7 @@ def scene(tournament, host):
     )
 
 
+@pytest.mark.sweep
 def test_an_archive_deletes_what_its_page_lists_and_only_while_the_switch_is_on(
     host_client, host, tournament, scene
 ):
@@ -217,6 +218,7 @@ def test_an_archive_deletes_what_its_page_lists_and_only_while_the_switch_is_on(
     assert not OutboundEmail.objects.filter(pk=again.pk).exists()
 
 
+@pytest.mark.sweep
 def test_a_deleted_enquiry_leaves_its_subject_out_of_the_log(tournament):
     for switched_on in (False, True):
         SiteSettings(archive_deletes_data=switched_on).save()
@@ -301,6 +303,7 @@ def test_an_archive_while_volunteer_mail_goes_out_is_no_error(settings, monkeypa
     assert not OutboundEmail.objects.exists()
 
 
+@pytest.mark.sweep
 def test_mail_sent_before_a_change_of_address_is_deleted_too(tournament):
     ada = PersonFactory(tournament=tournament, email="ada@old.test")
     accepted = volunteer_mail(tournament, Purpose.ACCEPTED, to=address(ada), applicant=ada)
@@ -316,6 +319,7 @@ def test_mail_sent_before_a_change_of_address_is_deleted_too(tournament):
     assert list(mails_to_delete(tournament)) == [accepted]
 
 
+@pytest.mark.sweep
 def test_the_migration_links_earlier_mail_to_its_one_volunteer(tournament):
     ada = PersonFactory(tournament=tournament, email="ada@home.test")
     PersonFactory(tournament=tournament, email="shared@example.test")
@@ -347,6 +351,7 @@ def test_the_migration_links_earlier_mail_to_its_one_volunteer(tournament):
     }
 
 
+@pytest.mark.sweep
 def test_role_mail_to_a_volunteers_account_and_earlier_draft_reminders_name_them(tournament):
     ada = PersonFactory(tournament=tournament, email="ada@home.test", user=UserFactory())
     reminder = volunteer_mail(

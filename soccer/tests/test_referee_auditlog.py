@@ -24,7 +24,7 @@ from soccer.tests.factories import (
 )
 from tests.facets import cases, facet
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 # A referee's notes are its person's now; the person masks them in the log.
 FREE_TEXT = [(RefereeTeamConflictFactory, "reason"), (PersonFactory, "notes")]

@@ -68,6 +68,7 @@ def _switch_off(client, tournament):
     return client.post(url, data)
 
 
+@pytest.mark.sweep
 def test_switching_t_shirts_off_takes_the_size_off_the_volunteer_form(
     client, volunteer, public_tournament
 ):

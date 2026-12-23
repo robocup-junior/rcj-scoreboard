@@ -372,6 +372,7 @@ def facet_a_short_supply_fills_what_it_can_of_the_planned_rows(host_client, adva
     assert not target.matches.filter(home_placeholder__startswith="Seed ").exists()
 
 
+@pytest.mark.sweep
 def test_the_advance_stage_preview_and_confirm_part_1(
     client,
     host,

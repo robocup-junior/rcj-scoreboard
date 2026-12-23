@@ -231,6 +231,7 @@ def test_with_the_switch_on_an_archive_deletes_and_a_live_tournament_refuses_to(
     _assert_dropped(kept)
 
 
+@pytest.mark.sweep
 def test_a_rejoining_visitor_s_deleted_reminder_keeps_no_address_in_the_audit_log(tournament, host):
     for deletes in (False, True):
         SiteSettings(archive_deletes_data=deletes).save()
@@ -250,6 +251,7 @@ def test_a_rejoining_visitor_s_deleted_reminder_keeps_no_address_in_the_audit_lo
         assert VISITOR not in json.dumps(LogEntry.objects.values().get(pk=entry.pk), default=str)
 
 
+@pytest.mark.sweep
 def test_a_site_admin_switches_deleting_in_django_admin_and_each_change_is_logged(
     admin_client, admin_user
 ):

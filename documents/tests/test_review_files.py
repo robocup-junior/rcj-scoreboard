@@ -188,6 +188,7 @@ def test_files_are_served_inline_only_when_safe_and_every_file_gets_a_link(clien
     assert client.get(url).status_code == 403, "a conflicted reviewer"
 
 
+@pytest.mark.sweep
 def test_reviewer_sees_only_the_newest_version_and_a_file_only_under_its_own_document(
     client, world
 ):

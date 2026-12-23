@@ -46,6 +46,7 @@ def _audit_actors(obj, action):
 FINDER = b"Find your team"
 
 
+@pytest.mark.sweep
 def test_home_and_the_schedule_finder(client, client_for, host, tournament, public_tournament):
     """#384: committee and hosts use the Teams lists; visitors and helpers get the finder."""
     # The home page: signed out prompts to sign in; signed in lists public and own tournaments;
@@ -105,6 +106,7 @@ def test_home_and_the_schedule_finder(client, client_for, host, tournament, publ
     assert FINDER not in client_for("host").get(url).content
 
 
+@pytest.mark.sweep
 def test_the_dashboard(client_for, public_tournament, stage):
     tournament = public_tournament
     scorer_client, host_client = client_for("scorer"), client_for("host")
@@ -294,6 +296,7 @@ def test_a_region_admin_creates_a_tournament(
         assert client.get(url).status_code == 200, url
 
 
+@pytest.mark.sweep
 def test_who_else_creates_and_the_region_picker(client, tournament):
     # A site admin gets no host membership.
     admin = UserFactory(is_superuser=True, is_staff=True)
@@ -330,6 +333,7 @@ def test_who_else_creates_and_the_region_picker(client, tournament):
     assert not hasattr(form, "timezone_aliases")
 
 
+@pytest.mark.sweep
 def test_the_host_edits_the_tournament_settings(host_client, host, tournament, monkeypatch):
     url = f"/t/{tournament.slug}/edit/"
     content = host_client.get(url).content

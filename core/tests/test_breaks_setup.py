@@ -173,6 +173,7 @@ def test_a_lunch_over_an_avoid_period_warns_and_writes_nothing_until_add_anyway(
     )
 
 
+@pytest.mark.sweep
 def test_without_overlaps_the_breaks_are_written_in_one_batch_as_drafts(started):
     created, errors = breaks_setup.create(started, {"lunch": "12:00", "opening": ""})
     assert not errors and len(created) == 4  # 3 lunches + the opening ceremony

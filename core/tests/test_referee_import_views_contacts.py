@@ -118,6 +118,7 @@ def test_the_login_email_column_sets_validates_and_overwrites_the_email(host_cli
     assert tim.email == "new@example.test"
 
 
+@pytest.mark.sweep
 def test_an_aborted_import_mails_nobody_and_a_committed_one_mails_each_referee(
     host_client, tournament, mailoutbox, monkeypatch
 ):

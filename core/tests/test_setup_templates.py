@@ -20,6 +20,7 @@ def _raw():
     return json.loads(STANDARD.read_text())
 
 
+@pytest.mark.sweep
 def test_the_standard_template_has_the_decided_defaults():
     t = setup_templates.load("rcj-standard")
     assert t.ref == "rcj-standard@1"
@@ -53,6 +54,7 @@ def test_the_standard_template_has_the_decided_defaults():
     ]
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("name", ["", "copy:some-slug", "nope", "../x", "RCJ"])
 def test_unknown_or_foreign_refs_load_nothing(name):
     assert setup_templates.load(name) is None
@@ -98,6 +100,7 @@ def test_a_non_object_is_refused():
 
 @pytest.mark.django_db
 class TestApply:
+    @pytest.mark.sweep
     def test_sets_the_tournament_level_defaults_and_records_the_template(self):
         tournament = TournamentFactory()
         apply_template(tournament, setup_templates.load("rcj-standard"))
@@ -112,6 +115,7 @@ class TestApply:
         assert schedule.default_match_duration == datetime.timedelta(minutes=40)
         assert (schedule.grid_anchor, schedule.referees_per_match) == (datetime.time(9), 1)
 
+    @pytest.mark.sweep
     def test_hours_the_host_typed_are_kept(self):
         tournament = TournamentFactory(
             day_starts_at=datetime.time(8), day_ends_at=datetime.time(12)
@@ -121,6 +125,7 @@ class TestApply:
         assert tournament.day_starts_at == datetime.time(8)
         assert tournament.setup_template == "rcj-standard@1"
 
+    @pytest.mark.sweep
     def test_the_change_log_names_the_template(self):
         tournament = TournamentFactory()
         last = LogEntry.objects.latest("pk").pk
@@ -130,5 +135,6 @@ class TestApply:
         assert {e.additional_data["template"] for e in entries} == {"rcj-standard@1"}
         assert all(e.additional_data["tournament_id"] == tournament.pk for e in entries)
 
+    @pytest.mark.sweep
     def test_existing_tournaments_have_no_template(self):
         assert TournamentFactory().setup_template == ""

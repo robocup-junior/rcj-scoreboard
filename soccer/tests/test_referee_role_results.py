@@ -18,7 +18,7 @@ from soccer.tests.scheduling_helpers import scheduled_match
 from tests.facets import facet
 from tests.helpers import decide_data, make_caller
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 PHONE = "+436601234567"
 

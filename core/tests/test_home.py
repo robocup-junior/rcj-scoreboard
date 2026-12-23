@@ -8,7 +8,7 @@ from core.tests.factories import TournamentFactory, UserFactory
 from soccer.tests.factories import RefereeFactory
 from tests.helpers import get_home
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def _section(html: str, gid: str) -> str:

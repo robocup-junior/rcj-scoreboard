@@ -14,7 +14,7 @@ from core.team_events.writes import publish_events, save_team_event
 from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory, TournamentFactory
 from tests.world import module_world
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def build_copied():

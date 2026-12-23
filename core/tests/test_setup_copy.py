@@ -531,6 +531,7 @@ def test_the_create_form_copies_the_roles_and_qualifications_without_their_holde
     assert not Tournament.objects.filter(slug="other").exists()
 
 
+@pytest.mark.sweep
 def test_setup_template_holds_a_copy_of_the_longest_slug():
     # V5-16: "copy:<slug>" with a 200-character slug must fit (Postgres enforces the length).
     from core.models import Tournament
@@ -602,6 +603,7 @@ def test_copy_setup_copies_checklists_points_settings_not_results(source, tmp_pa
         ).exists()
 
 
+@pytest.mark.sweep
 def test_leagues_sharing_a_checklist_share_its_copy_with_slots_and_library_link():
     """Slow: seeds a checklist with versions and three points, then copies it."""
 

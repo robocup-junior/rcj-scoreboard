@@ -105,6 +105,7 @@ def test_archive_wins_before_rejection_delivery(tournament):
     assert not OutboundEmail.objects.filter(to_email=person.email).exists()
 
 
+@pytest.mark.sweep
 def test_a_veto_lifted_while_its_rejection_e_mail_goes_out_leaves_the_e_mail_sent(tournament):
     host = make_caller("host", tournament)
     person, veto = _vetoed(tournament, host)

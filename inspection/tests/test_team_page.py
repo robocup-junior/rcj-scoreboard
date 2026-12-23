@@ -123,6 +123,7 @@ def test_rescue_inspector_sees_only_rescue_and_a_single_robot_has_no_picker(
             assert f"/inspection/teams/{team.pk}/?robot={number}" in hub, "hub links the team page"
 
 
+@pytest.mark.sweep
 def test_soccer_team_page_shows_every_robot_and_refuses_bad_urls(soccer_inspector, soccer):
     """Slow on purpose: one team and login serve the layout, point statuses, URL errors and the
     failed-form facets."""
@@ -169,6 +170,7 @@ def test_soccer_team_page_shows_every_robot_and_refuses_bad_urls(soccer_inspecto
     assert soccer_inspector.get(page_url(team, 1, inspection="²")).status_code == 404
 
 
+@pytest.mark.sweep
 def test_photo_slots_shape_the_form_the_uploads_and_the_save(soccer_inspector, soccer):
     """Slow on purpose: the checklist's photo asks change step by step on one team, so each facet
     builds on the one before."""
@@ -251,6 +253,7 @@ def test_photo_slots_shape_the_form_the_uploads_and_the_save(soccer_inspector, s
     assert soccer_inspector.post(page_url(team), {"robot": 2, **FULL_PASS}).status_code == 302
 
 
+@pytest.mark.sweep
 def test_a_record_keeps_the_checklist_it_was_checked_against(soccer_inspector, soccer):
     """Slow on purpose: one recorded inspection is checked against several later edits of the
     photo slots."""
@@ -340,6 +343,7 @@ def test_conditions_are_kept_replaced_and_cleared_by_the_committee(
     assert past == {str(tape.pk): "replaced", str(kicker.pk): "met"}
 
 
+@pytest.mark.sweep
 def test_a_league_without_points_has_no_team_page(client, tournament):
     league = LeagueFactory(tournament=tournament)
     LeagueInspectionFactory(league=league, robots_per_team=1, mode=None)
@@ -349,6 +353,7 @@ def test_a_league_without_points_has_no_team_page(client, tournament):
     assert client.get(page_url(team)).status_code == 404
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.skipif(connection.vendor != "postgresql", reason="needs two real connections")
 def test_two_saves_of_the_same_robot_and_day_at_once_make_one_inspection(tournament, soccer):

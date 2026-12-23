@@ -109,6 +109,7 @@ DISQUALIFIERS = [
 ]
 
 
+@pytest.mark.sweep
 def test_only_a_referee_who_may_and_can_take_the_match_is_given_it(tournament, league, stage):
     """One world, every disqualifier as a variant rolled back afterwards."""
     open_field(tournament)
@@ -139,6 +140,7 @@ def test_only_a_referee_who_may_and_can_take_the_match_is_given_it(tournament, l
         assert match.scheduled_start is not None and match.field is not None
 
 
+@pytest.mark.sweep
 def test_a_referee_is_not_double_booked_and_needs_one_window_that_holds_the_match(
     tournament, league, stage
 ):
@@ -231,6 +233,7 @@ def test_the_number_of_referees_per_match(tournament, league, stage):
             scheduling.autoplace_stage(stage, n_referees_per_match=n)
 
 
+@pytest.mark.sweep
 def test_every_assignment_of_a_busy_day_respects_every_referee_rule(tournament, league, stage):
     """A full round robin on two fields with mixed referees: every row passes the
     model checks and no referee works two overlapping matches."""
@@ -268,6 +271,7 @@ def test_every_assignment_of_a_busy_day_respects_every_referee_rule(tournament, 
             assert a_end <= b_start or b_end <= a_start
 
 
+@pytest.mark.sweep
 def test_windows_are_compared_in_the_tournament_time_zone_on_a_dst_day():
     """Berlin springs forward on 2027-03-28: 09:00 local is 07:00 UTC that day."""
     tz = zoneinfo.ZoneInfo("Europe/Berlin")

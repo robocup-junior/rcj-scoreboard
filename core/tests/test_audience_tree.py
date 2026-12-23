@@ -79,6 +79,7 @@ def test_every_value_kind_round_trips(tournament, world):
     assert audience["people"] == [world["grant"].user_id]
 
 
+@pytest.mark.sweep
 def test_everyone_and_heading_values(tournament, world):
     audience = aud.from_values(["everyone", "d:soccer"], tournament)
     assert audience["everyone"] is True and audience["disciplines"] == ["soccer"]
@@ -86,6 +87,7 @@ def test_everyone_and_heading_values(tournament, world):
     assert [(s["kind"], s["all"]) for s in sections] == [("referees", True), ("teams", True)]
 
 
+@pytest.mark.sweep
 def test_unknown_and_foreign_values_are_reported_and_dropped(tournament, world):
     foreign = LeagueFactory(league_type="soccer")
     foreign_team = TeamFactory(league=foreign)
@@ -107,6 +109,7 @@ def test_unknown_and_foreign_values_are_reported_and_dropped(tournament, world):
 # --- the rules of the tree ---------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_ticking_a_teams_section_covers_every_league_now_and_later(tournament, world):
     audience = aud.from_values(["s:teams:soccer"], tournament)
     assert aud.resolve(tournament, audience).counts["teams"] == 3
@@ -128,6 +131,7 @@ def test_unticking_mentors_notifies_members_only(tournament, world):
     assert counts["members"] == 0 and counts["mentors"] == 2
 
 
+@pytest.mark.sweep
 def test_a_referee_ticked_under_one_league_is_one_person_under_all(tournament, world):
     one = aud.from_values([f"r:{world['anna'].pk}"], tournament)
     both = aud.from_values([f"r:{world['anna'].pk}", f"l:referees:{world['sl'].pk}"], tournament)
@@ -154,6 +158,7 @@ def _ids(choices):
     return ids
 
 
+@pytest.mark.sweep
 def test_there_is_no_rescue_referees_section_and_general_volunteers_sit_on_top(
     tournament,
     world,
@@ -175,6 +180,7 @@ def test_there_is_no_rescue_referees_section_and_general_volunteers_sit_on_top(
     assert "· 1" in choices[-1][1]
 
 
+@pytest.mark.sweep
 def test_volunteers_are_roles_plus_grants(tournament, world):
     got = aud.resolve(tournament, aud.from_values(["s:volunteers:soccer"], tournament))
     assert got.volunteers == {world["lena"].pk} and got.counts["volunteers"] == 1
@@ -184,6 +190,7 @@ def test_volunteers_are_roles_plus_grants(tournament, world):
     assert one.volunteers == {world["lena"].pk} and not one.users
 
 
+@pytest.mark.sweep
 def test_the_where_tree_has_no_sections_and_no_people(tournament, world):
     choices = audience_choices.tree_choices(directory(tournament), mode="where")
     assert choices[0][0] == "everyone"
@@ -194,6 +201,7 @@ def test_the_where_tree_has_no_sections_and_no_people(tournament, world):
     assert f"l:teams:{world['se'].pk}" in ids and "d:soccer" in ids
 
 
+@pytest.mark.sweep
 def test_people_choices_offer_accounts_and_mark_nobody_twice(tournament, world):
     groups = audience_choices.people_choices(directory(tournament))
     titles = [str(g) for g, _ in groups]
@@ -219,6 +227,7 @@ def test_the_preview_counts_distinct_people_and_names_the_named(host_client, tou
     assert f"r:{world['anna'].pk}" in again["included"]
 
 
+@pytest.mark.sweep
 def test_the_preview_query_count_is_flat(
     host_client, tournament, world, django_assert_max_num_queries
 ):
@@ -273,6 +282,7 @@ def test_only_hosts_may_tick_everyone_or_name_no_league(tournament, world):
 # --- the save: the audience is the source ------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_saving_writes_the_columns_from_the_audience(tournament, world):
     audience = aud.from_values(
         [
@@ -294,6 +304,7 @@ def test_saving_writes_the_columns_from_the_audience(tournament, world):
     assert {u.pk for u in saved.staff_users.all()} == {world["grant"].user_id}
 
 
+@pytest.mark.sweep
 def test_an_event_for_referees_only_is_not_an_event_for_everyone(tournament, world):
     audience = aud.from_values(["s:referees:soccer"], tournament)
     saved = save_team_event(
@@ -375,6 +386,7 @@ def test_a_busy_referee_in_a_match_is_warned_for_an_audience_event(tournament, w
 # --- parity with the scope fields --------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_the_audience_of_the_scope_fields_reaches_the_same_teams(tournament, world):
     from core.team_events.service import _team_rows, scope_team_ids
 
@@ -434,6 +446,7 @@ def test_an_old_event_with_no_scope_still_reaches_only_the_teams(tournament, wor
     assert world["anna"].pk in ticked.referees and ticked.volunteers
 
 
+@pytest.mark.sweep
 def test_legacy_payloads_become_tree_posts():
     got = legacy_audience({"leagues": [4], "teams": [9], "disciplines": ["rescue"]})
     assert got["audience"] == ["d:rescue", "l:teams:4", "t:9"]

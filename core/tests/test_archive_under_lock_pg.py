@@ -41,6 +41,7 @@ from tests.helpers import race
 pytestmark = [
     pytest.mark.django_db(transaction=True),
     pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks."),
+    pytest.mark.sweep,
 ]
 
 

@@ -349,6 +349,7 @@ def test_scenarios_part_1(request):
             facet_ineligible_reason_matches_auto_seed_refusal(monkeypatch=p.monkeypatch, **p0)
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_scenarios_part_2(request):
     """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 2 of 3.)"""
@@ -373,6 +374,7 @@ def test_scenarios_part_2(request):
         facet_tie_at_cut_reported_when_fallback_separates_teams()
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_scenarios_part_3(request):
     """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 3 of 3.)"""

@@ -48,6 +48,7 @@ def test_the_gate_follows_the_leagues_points_and_on_missing(match):
     assert KIND.block(match) == []
 
 
+@pytest.mark.sweep
 def test_defaults_soccer_block_rescue_warn():
     tournament = TournamentFactory()
     soccer = LeagueFactory(tournament=tournament)

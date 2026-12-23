@@ -151,11 +151,13 @@ Pre-commit hooks (`.pre-commit-config.yaml`, run by
 checks on every commit. CI does not run on pushes or pull requests: it runs
 once a night on `main` (`.github/workflows/ci.yml`), so run the gate above and
 `uv run pytest` before asking for a review, and record the run on Prehistoriq
-(see [CONTRIBUTING.md](CONTRIBUTING.md)). The exhaustive route sweeps, link crawls,
-the glossary scan and migration tests (marker `sweep`, set in `conftest.py`) are
-deselected by default and run nightly in
-`.github/workflows/sweeps.yml`; run them yourself with `-m sweep` after changing routes,
-permissions, navigation, user-facing wording or migrations.
+(see [CONTRIBUTING.md](CONTRIBUTING.md)). The sweep tier (marker `sweep`) is
+deselected by default and runs nightly in `.github/workflows/sweeps.yml`. It holds the
+exhaustive route sweeps, link crawls, the glossary scan and migration tests (set in
+`conftest.py`), exhaustive variants, and tests whose lines the default run already covers
+(marked in the test file; they only keep the default run short). Run it yourself with
+`-m sweep` after changing routes, permissions, navigation, user-facing wording or migrations,
+and for any code the default run covers only thinly.
 
 ### Running only the affected tests
 

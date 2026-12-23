@@ -44,6 +44,7 @@ def _login(client, league, role):
     return person
 
 
+@pytest.mark.sweep
 def test_the_overall_tab_adds_up_the_graph_flags_incomplete_teams_and_locks_when_archived(
     client, league, places
 ):

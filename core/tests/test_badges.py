@@ -124,6 +124,7 @@ def test_old_team_without_contacts_gets_a_mentor_or_write_in_badge(host_client, 
     ]
 
 
+@pytest.mark.sweep
 def test_filtered_people_badges_use_only_the_sports_visible_roles(client_for, tournament):
     person = PersonFactory(
         tournament=tournament, first_name="Lee", disciplines="soccer,rescue", league_type="soccer"
@@ -143,6 +144,7 @@ def test_filtered_people_badges_use_only_the_sports_visible_roles(client_for, to
     assert faces(response) == [(person.full_name, referee.name, "Soccer", "volunteer")]
 
 
+@pytest.mark.sweep
 def test_a_committee_member_gets_a_committee_badge_on_their_own_sports_list(
     host_client, tournament
 ):
@@ -277,6 +279,7 @@ def kind(key, name, colour="", artwork=b""):
 ONE = Sheet(90, 55, one_per_page=True)
 
 
+@pytest.mark.sweep
 def test_each_kind_prints_its_own_band(db):
     kinds = {seed.key: kind(seed.key, seed.name, seed.colour) for seed in badge_kinds.SEED}
     kinds["press"] = kind("press", "Press", "#ff00ff")
@@ -314,6 +317,7 @@ def test_artwork_covers_the_badge_without_a_band(db, settings, tmp_path):
     assert "VIP" in page_text(plain)
 
 
+@pytest.mark.sweep
 def test_crop_marks_on_shared_pages_only_and_a_custom_paper_size():
     badges = [Badge(f"Name {i}", "", "", "x", str(i)) for i in range(3)]
     shared = Sheet(90, 55, 210, 297, 10)

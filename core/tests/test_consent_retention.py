@@ -181,6 +181,7 @@ def _assert_log_has_no_values(plain):
         assert times == {"None", "[redacted]"}
 
 
+@pytest.mark.sweep
 @pytest.mark.usefixtures("archive_deletes_data")
 def test_pre_registration_archive_forgets_the_symposium_answer_only_without_consent_and_the_blanking_query_follows_the_fields(
     tournament, host_client, monkeypatch
@@ -225,6 +226,7 @@ def archive_worker(monkeypatch, archive_deletes_data):
     monkeypatch.delitem(retention.BLANK, "dietary_note")
 
 
+@pytest.mark.sweep
 @pytest.mark.usefixtures("archive_worker")
 def test_archiving_in_the_django_admin_blanks_too_and_says_so(admin_client, tournament):
     """The blanking itself is the page's (its test above); here only the admin's own path."""
@@ -281,6 +283,7 @@ class TestEarlierAnswers:
             **{f"{name}_at": at for name in ticked},
         )
 
+    @pytest.mark.sweep
     def test_the_volunteer_form_starts_from_the_latest_answers(
         self, client, volunteer, public_tournament
     ):
@@ -297,6 +300,7 @@ class TestEarlierAnswers:
         record_answers(latest, retain=False)  # a withdrawal is the latest answer
         assert not form()["retain_data"].value()
 
+    @pytest.mark.sweep
     def test_the_join_form_starts_from_them_and_the_answer_stays_with_its_tournament(
         self, client, volunteer, tournament
     ):

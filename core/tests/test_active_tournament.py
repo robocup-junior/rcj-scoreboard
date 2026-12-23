@@ -67,6 +67,7 @@ def _past():
     return TournamentFactory(start_date=day, end_date=day)
 
 
+@pytest.mark.sweep
 def test_post_login_lands_in_the_tournament_by_dates_membership_and_archive():
     tournament = _live()
     user = UserFactory()
@@ -237,6 +238,7 @@ def test_sign_in_and_root_land_in_the_tournament_and_home_stays_reachable(client
     assert get_home(client).status_code == 200
 
 
+@pytest.mark.sweep
 def test_the_one_own_tournament_is_where_sign_in_and_root_land_unless_next_says_otherwise(client):
     own = TournamentFactory()  # starts in 30 days
     host = _member(own)
@@ -279,6 +281,7 @@ def admin_client(client):
     return client
 
 
+@pytest.mark.sweep
 def test_the_banner_names_the_other_active_tournaments_to_those_who_can_change_this_one(client):
     """Page loads are the dashboard's (1 s each): the who-sees part uses them, the rest the tag."""
     here = TournamentFactory(is_public=True)

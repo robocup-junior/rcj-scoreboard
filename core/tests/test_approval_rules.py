@@ -65,23 +65,27 @@ def _held():
     return _person(S.HELD, held=LOCAL, hold_until=LATER)
 
 
+@pytest.mark.sweep
 def test_regular_approval_accepts_a_waiting_application():
     move = _plan(_person(), A.APPROVE)
     assert (move.status, move.held_side, move.hold_until) == (S.APPROVED, "", None)
     assert (move.action, move.side) == (A.APPROVE, "")
 
 
+@pytest.mark.sweep
 def test_international_approval_holds_it_for_the_other_side():
     move = _plan(_person(), A.APPROVE, mode=INTERNATIONAL, sides=frozenset({INTL}))
     assert (move.status, move.held_side, move.hold_until) == (S.HELD, INTL, LATER)
     assert (move.action, move.side) == (A.APPROVE, INTL)
 
 
+@pytest.mark.sweep
 def test_someone_holding_both_sides_holds_it_for_the_local_side():
     move = _plan(_person(), A.APPROVE, mode=INTERNATIONAL, sides=BOTH)
     assert (move.status, move.held_side) == (S.HELD, LOCAL)
 
 
+@pytest.mark.sweep
 def test_someone_who_holds_no_side_decides_nothing():
     for mode in (REGULAR, INTERNATIONAL):
         for action in (A.APPROVE, A.VETO, A.LIFT_VETO):
@@ -89,12 +93,14 @@ def test_someone_who_holds_no_side_decides_nothing():
                 _plan(_person(), action, mode=mode, sides=frozenset())
 
 
+@pytest.mark.sweep
 def test_the_other_side_confirms_a_hold():
     move = _plan(_held(), A.APPROVE, mode=INTERNATIONAL, sides=frozenset({INTL}))
     assert (move.status, move.action, move.side) == (S.APPROVED, A.CONFIRM, INTL)
     assert (move.held_side, move.hold_until) == ("", None)
 
 
+@pytest.mark.sweep
 def test_the_side_that_held_it_cannot_confirm_it():
     with pytest.raises(Refused, match="other side"):
         _plan(_held(), A.APPROVE, mode=INTERNATIONAL, sides=frozenset({LOCAL}))
@@ -122,16 +128,19 @@ def test_a_hold_accepts_once_it_runs_out_and_not_before():
             plan(person, A.HOLD_EXPIRED, mode=INTERNATIONAL, now=NOW, hold_hours=48)
 
 
+@pytest.mark.sweep
 def test_a_regular_veto_rejects_with_no_side():
     move = _plan(_person(), A.VETO)
     assert (move.status, move.vetoed_side, move.hold_until) == (S.DECLINED, "", None)
 
 
+@pytest.mark.sweep
 def test_an_international_veto_records_the_vetoing_side():
     move = _plan(_person(), A.VETO, mode=INTERNATIONAL, sides=frozenset({INTL}))
     assert (move.status, move.held_side, move.vetoed_side) == (S.DECLINED, "", INTL)
 
 
+@pytest.mark.sweep
 def test_a_veto_on_a_held_application_keeps_which_side_held_it():
     move = _plan(_held(), A.VETO, mode=INTERNATIONAL, sides=frozenset({INTL}))
     assert (move.status, move.held_side, move.vetoed_side) == (S.DECLINED, LOCAL, INTL)
@@ -169,6 +178,7 @@ def test_only_the_side_that_vetoed_lifts_the_veto():
     assert (move.status, move.vetoed_side, move.hold_until) == (S.APPLIED, "", None)
 
 
+@pytest.mark.sweep
 def test_any_approver_lifts_a_regular_veto():
     move = _plan(_person(S.DECLINED), A.LIFT_VETO, sides=frozenset({INTL}))
     assert move.status == S.APPLIED
@@ -202,6 +212,7 @@ def test_a_peer_only_approves_a_waiting_application_in_either_mode():
                 plan(person, action, mode=mode, peer=True, now=NOW, hold_hours=48)
 
 
+@pytest.mark.sweep
 def test_an_approver_cannot_take_the_peer_step():
     with pytest.raises(Refused, match="Only the approvers"):
         _plan(_person(), A.PEER_APPROVE)
@@ -250,6 +261,7 @@ def test_a_recorded_move_is_saved_logged_and_settles_races_and_notices(tournamen
     assert veto.notice_state == Notice.CANCELLED
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_who_holds_which_side_of_an_application(tournament, host):
     applicant = make_applicant(tournament=tournament)  # offers to referee: a soccer one
@@ -440,6 +452,7 @@ def test_a_confirmation_keeps_the_roles_of_the_hold_and_gives_none_outside_its_o
     assert list(grants) == [(helper.pk, host.pk)]
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_a_hold_that_ran_out_keeps_its_roles_and_still_takes_a_veto(
     host_client, tournament, international
@@ -571,6 +584,7 @@ def test_a_dialog_left_open_does_nothing_once_the_application_changed(
     assert person.status == S.APPLIED
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_a_junior_exec_who_gives_no_role_gets_a_note_instead_of_an_empty_hold_dialog(
     host_client, tournament, international
@@ -653,6 +667,7 @@ def test_a_peer_accepts_a_waiting_application_and_does_nothing_else(tournament, 
     assert [d.action for d in person.application_decisions.all()] == [A.PEER_APPROVE]
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_regular_decisions(host_client, tournament):
     # One approval accepts and a second changes nothing.

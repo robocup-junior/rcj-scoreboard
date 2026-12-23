@@ -44,6 +44,7 @@ def _violations(tournament, league, stage):
     }
 
 
+@pytest.mark.sweep
 def test_db_constraints_and_uniqueness_scoped_to_the_parent(tournament, league, stage):
     for make in _violations(tournament, league, stage).values():
         with pytest.raises(IntegrityError), transaction.atomic():
@@ -99,6 +100,7 @@ def test_stageentry_clean_delete_semantics_and_field_league_links(tournament, le
         field.full_clean()
 
 
+@pytest.mark.sweep
 def test_field_usable_by_is_own_and_shared_fields_of_the_tournament(league):
     sibling = LeagueFactory(tournament=league.tournament)
     shared, pinned, multi, other = FieldFactory.create_batch(4, tournament=league.tournament)

@@ -71,6 +71,7 @@ def _create_payload(region, **overrides):
     }
 
 
+@pytest.mark.sweep
 def test_the_tournament_forms_save_validate_and_show_the_window(
     client, host_client, region_admin, tournament
 ):
@@ -121,6 +122,7 @@ def test_the_tournament_forms_save_validate_and_show_the_window(
     assert b"not set" in host_client.get(dashboard).content
 
 
+@pytest.mark.sweep
 def test_the_league_forms_set_an_override_and_show_the_tournament_s_hours(host_client, league):
     tournament = league.tournament
     url = reverse(

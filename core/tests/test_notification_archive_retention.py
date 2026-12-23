@@ -23,7 +23,11 @@ from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFac
 from tests.helpers import make_caller
 
 # Archive retention: what archiving deletes with the site switch archive_deletes_data on.
-pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("archive_deletes_data")]
+pytestmark = [
+    pytest.mark.django_db,
+    pytest.mark.usefixtures("archive_deletes_data"),
+    pytest.mark.sweep,
+]
 
 
 def _plan_the_history(world, match):

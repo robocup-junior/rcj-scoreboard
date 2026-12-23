@@ -12,7 +12,7 @@ from soccer.models import STAGE_TYPE_SWISS, Match
 from soccer.tests.factories import make_soccer_stage, report_match
 from tests.facets import run_facets
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 WITHDRAW_LINE = "Withdraw takes a team out of this stage; Re-activate undoes it."
 

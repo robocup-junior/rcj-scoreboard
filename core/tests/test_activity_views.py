@@ -566,6 +566,7 @@ def test_the_list_scopes_filters_and_labels_the_entries(
     _run(steps, locals())
 
 
+@pytest.mark.sweep
 def test_the_csv_matches_the_page_and_stays_bounded(
     host_client, tournament, team, host, django_assert_max_num_queries
 ):

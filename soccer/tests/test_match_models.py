@@ -216,6 +216,7 @@ class TestVersionAndUpdateFields:
         m.refresh_from_db()
         assert (m.home_points, m.away_points) == (WIN, 0)
 
+    @pytest.mark.sweep
     @pytest.mark.django_db
     def test_scenarios(self, request):
         """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""

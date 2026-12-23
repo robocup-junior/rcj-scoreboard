@@ -70,6 +70,7 @@ def test_reminder_rows_are_saved_before_the_settings_confirmation_and_a_failed_s
     assert result["moves"] == []
 
 
+@pytest.mark.sweep
 def test_real_saved_reminders_survive_confirmation_without_enabling_early(host_client, tournament):
     """Slow: four posts through the confirmation of the notification settings."""
 

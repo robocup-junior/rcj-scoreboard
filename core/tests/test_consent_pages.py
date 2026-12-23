@@ -150,6 +150,7 @@ class TestYourData:
         assert form.withdraw_only()
 
 
+@pytest.mark.sweep
 def test_a_rejected_applicant_of_a_private_tournament_can_withdraw_a_box(
     client, volunteer, tournament
 ):
@@ -213,6 +214,7 @@ def test_the_privacy_step_follows_the_confirmation(client, volunteer, public_tou
     assert _privacy_step(client, public_tournament)["state"] == "done"
 
 
+@pytest.mark.sweep
 def test_a_tournament_without_a_notice_has_no_privacy_step(client, volunteer, public_tournament):
     save_notice(None, "", by=None)  # the site's notice is blank: nothing is shown or confirmed
     make_applicant(tournament=public_tournament, user=volunteer)

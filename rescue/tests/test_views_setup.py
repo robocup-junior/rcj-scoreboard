@@ -41,6 +41,7 @@ def _fields_url(tournament):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_landing_lists_the_leagues_with_their_stage_pages(client, world):
     tournament = world
     league = _rescue_league(tournament, abbrev="LIN", name="Line")
@@ -89,6 +90,7 @@ def test_host_can_add_and_delete_field(client, world):
     assert not Field.objects.filter(pk=field.pk).exists()
 
 
+@pytest.mark.sweep
 def test_fields_shared_across_leagues(client, world):
     """A field created once is visible from every league's schedule
     generator in the same tournament (source CMS parity)."""

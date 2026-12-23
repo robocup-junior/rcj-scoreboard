@@ -34,6 +34,7 @@ def _starts(*matches):
 # --- the pure grid ------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     ("moment", "expected"),
     [

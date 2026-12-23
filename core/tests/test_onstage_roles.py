@@ -7,7 +7,7 @@ from core.scopes import StaffSnapshot
 from core.tests.factories import LeagueFactory
 from tests.facets import run_facets
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def facet_onstage_committee_holds_docs_configure_in_onstage_league_only():

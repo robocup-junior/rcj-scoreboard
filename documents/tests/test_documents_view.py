@@ -58,6 +58,7 @@ def _bar(tournament, items, **extra):
     return data | extra
 
 
+@pytest.mark.sweep
 def test_the_hub_has_its_tabs_cards_and_prompts_and_refuses_unknown_actions(
     client, tournament, league, host, hub_url
 ):

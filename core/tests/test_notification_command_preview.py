@@ -57,6 +57,7 @@ def preview():
     return out.getvalue(), err.getvalue()
 
 
+@pytest.mark.sweep
 def test_command_preview_counts_new_due_reminder_and_deduplicates_stored_keys(due):
     row = planner.plan_tournament(due.tournament, at(13, 55), dry_run=True)[0].deliveries[0]
     output, _ = preview()
@@ -80,6 +81,7 @@ def test_command_preview_counts_new_due_reminder_and_deduplicates_stored_keys(du
     assert run_pass(at(13, 55)).drain.sent == 1
 
 
+@pytest.mark.sweep
 def test_command_preview_respects_normal_planning_and_delivery_limits(due, settings):
     tournament = due.tournament
     conf = NotificationSettings.objects.get(tournament=tournament)

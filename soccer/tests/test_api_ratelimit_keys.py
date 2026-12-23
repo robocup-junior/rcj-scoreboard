@@ -26,7 +26,7 @@ from soccer.api.ratelimit import capability_token_key
 from soccer.models import MatchCapabilityToken
 from soccer.tests.factories import MatchFactory
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def _mint():

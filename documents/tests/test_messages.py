@@ -69,6 +69,7 @@ def _hand_in(team, name="Team description paper"):
     )
 
 
+@pytest.mark.sweep
 def test_hand_in_reminders_prefill_the_compose_page_with_who_is_missing_or_ticked(client, world):
     for document in world["se"].documents.all():
         _hand_in(world["b"], document.name)

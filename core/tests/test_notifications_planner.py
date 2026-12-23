@@ -56,6 +56,7 @@ def test_mail_times_keys_and_a_login_only_referee():
     assert [i.scope for i in soccer_referee_items(referee.tournament)] == [("referee", referee.pk)]
 
 
+@pytest.mark.sweep
 def test_reminders_go_out_once_at_start_minus_lead_never_after_the_start_and_follow_a_move(
     world, settings
 ):
@@ -104,6 +105,7 @@ def test_reminders_go_out_once_at_start_minus_lead_never_after_the_start_and_fol
     assert deliveries("reminder").count() == 3
 
 
+@pytest.mark.sweep
 def test_nothing_is_planned_or_sent_while_a_switch_is_off(world):
     assert plan(world, at(8), dry_run=True) and not NotifiedItemState.objects.exists()
     raw(NotificationSettings.objects.filter(pk=world.conf.pk)).update(enabled=False)
@@ -310,6 +312,7 @@ def test_tracked_change_mail_still_reserves_the_recipient_cap(
     assert deliveries("change").count() == 2
 
 
+@pytest.mark.sweep
 def test_notices_follow_the_audience_of_referees_and_teams(world):
     ref_user = make_caller("viewer", world.tournament)
     referee = RefereeFactory(
@@ -341,6 +344,7 @@ def test_notices_follow_the_audience_of_referees_and_teams(world):
         assert "token" not in blob.lower(), "team messages never carry names, contacts or tokens"
 
 
+@pytest.mark.sweep
 def test_a_person_who_opts_out_or_switches_off_changes_stops_getting_those_mails(world):
     plan(world, at(8))
     raw(NotificationOptIn.objects.all()).update(changes=False)
@@ -367,6 +371,7 @@ def test_a_person_who_opts_out_or_switches_off_changes_stops_getting_those_mails
     assert deliveries().count() == sent, "a removed contact is not mailed"
 
 
+@pytest.mark.sweep
 def test_opting_in_again_baselines_and_a_tournament_without_changes_merges_none(world):
     plan(world, at(8))
     optins.opt_out(NotificationOptIn.objects.get())
@@ -415,6 +420,7 @@ def test_one_failing_tournament_does_not_stop_the_others(world, monkeypatch):
     assert len(seen) == 2
 
 
+@pytest.mark.sweep
 def test_long_titles_and_addresses_fit_the_columns(world):
     world.home.name = "H" * 120
     world.home.save()

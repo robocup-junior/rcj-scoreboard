@@ -145,6 +145,7 @@ def _pages(content):
     return [(*page.get_size(), page.get_textpage().get_text_range()) for page in pdf]
 
 
+@pytest.mark.sweep
 def test_the_maps_pdf_is_one_page_per_map_or_per_ticked_map_in_list_order(client, world):
     tournament, committee = world["source"], world["committee"]
     stage = _run_stage(tournament, league=world["line"].league)

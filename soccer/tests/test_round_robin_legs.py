@@ -33,6 +33,7 @@ def _pairings(n, legs):
     return [(rnd, h.seed, a.seed) for rnd, h, a in _berger_pairings_for_group(seats, rr_legs=legs)]
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("n", [2, 3, 4, 5, 6])
 def test_three_legs_play_every_pair_three_times_and_swap_home_each_leg(n):
     pairs = _pairings(n, 3)
@@ -120,6 +121,7 @@ def facet_the_wizard_saves_a_triple_round_robin_and_shows_it_again(host_client, 
     assert 'name="s.SV.0.legs" type="number" min="1" max="10" value="3"' in html
 
 
+@pytest.mark.sweep
 def test_the_round_robin_legs(client, host, host_client, tournament):
     """Round-robin legs: one world per facet, each rolled back (run_facets)."""
     run_facets(

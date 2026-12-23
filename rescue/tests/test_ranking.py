@@ -54,6 +54,7 @@ def _played_run(**kwargs):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_effective_score_applies_adjustment_percentage():
     run = RescueRun(score=100, adjustment=10)
     assert effective_score(run) == Decimal(110)
@@ -65,6 +66,7 @@ def test_effective_score_applies_adjustment_percentage():
     assert effective_score(run) == Decimal(50)
 
 
+@pytest.mark.sweep
 def test_compute_ranking_sum_of_best_n_uses_only_the_top_n_runs(world):
     stage = world[1]
     team = TeamFactory(league=stage.league)
@@ -84,6 +86,7 @@ def test_compute_ranking_sum_of_best_n_uses_only_the_top_n_runs(world):
     assert {int(g.effective_score) for g in used} == {30, 20}
 
 
+@pytest.mark.sweep
 def test_compute_ranking_breaks_score_ties_by_faster_time(world):
     stage = world[1]
     team = TeamFactory(league=stage.league)
@@ -97,6 +100,7 @@ def test_compute_ranking_breaks_score_ties_by_faster_time(world):
     assert used_run.pk != slow.pk
 
 
+@pytest.mark.sweep
 def test_compute_ranking_applies_adjustment_before_ranking(world):
     stage = world[1]
     team_a = TeamFactory(league=stage.league, name="A")
@@ -112,6 +116,7 @@ def test_compute_ranking_applies_adjustment_before_ranking(world):
     assert rows[1].final_score == Decimal(50)
 
 
+@pytest.mark.sweep
 def test_compute_ranking_normalized_mode_scales_by_group_max(world):
     stage = world[1]
     team_a = TeamFactory(league=stage.league, name="A")
@@ -139,6 +144,7 @@ def test_compute_ranking_normalized_group_max_is_zero_normalizes_to_zero(world):
     assert rows[0].final_score == Decimal(0)
 
 
+@pytest.mark.sweep
 def test_compute_ranking_mean_uses_actual_game_count_not_best_n(world):
     """A team with fewer runs than best_n still gets a correct mean (source:
     ``gameSum.normalizedScoreMean = gameSum.normalizedScore / bestRuns.length``,
@@ -152,6 +158,7 @@ def test_compute_ranking_mean_uses_actual_game_count_not_best_n(world):
     assert rows[0].final_score == Decimal(1)  # mean of [1.0], not 1.0/20
 
 
+@pytest.mark.sweep
 def test_compute_ranking_excludes_runs_without_a_team(world):
     stage = world[1]
     _played_run(stage=stage, team=None, score=999)
@@ -161,6 +168,7 @@ def test_compute_ranking_excludes_runs_without_a_team(world):
     assert rows == []
 
 
+@pytest.mark.sweep
 def test_ranking_config_rejects_non_run_stage():
     stage = StageFactory(league_app=RESCUE_APP_LABEL, stage_type="technical_challenge")
     config = RescueRankingConfig(stage=stage)
@@ -168,6 +176,7 @@ def test_ranking_config_rejects_non_run_stage():
         config.full_clean()
 
 
+@pytest.mark.sweep
 def test_compute_ranking_counts_played_runs_and_ignores_unplayed_ones(world):
     stage = world[1]
     team = TeamFactory(league=stage.league)

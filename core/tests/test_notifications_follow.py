@@ -128,6 +128,7 @@ def test_a_follow_request_confirms_by_post_gives_everyone_the_same_answer_and_un
     assert oneclick.unsubscribed_at is not None
 
 
+@pytest.mark.sweep
 def test_followers_reach_the_audience_and_the_planner_and_archiving_forgets_them(world):
     from core.models import NotificationOptIn
     from core.notifications.archive import drop_queued_mail, forget_followers
@@ -287,6 +288,7 @@ def _confirmation_is_private(client, world, delivery, email, roles=("soccer.comm
                 assert email.encode() not in response.content, where
 
 
+@pytest.mark.sweep
 def test_real_follower_mail_is_private_without_hiding_contact_mail(client, world, privacy_clock):
     """One planned world checks every follower/contact overlap and each mail surface (slow: ~30 views)."""
     scopes = ("none", "same_sport", "former_contact", "other_sport")

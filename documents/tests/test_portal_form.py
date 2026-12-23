@@ -183,6 +183,7 @@ def _setting_url(team):
     )
 
 
+@pytest.mark.sweep
 def test_the_shipped_form_script_debounces_flushes_and_flags_conflicts():
     state = run_node(Path(__file__).parent / "js" / "portal_form.cjs")
     assert state["timers"] == [3000, 10000]
@@ -207,6 +208,7 @@ def test_the_shipped_form_script_debounces_flushes_and_flags_conflicts():
     assert state["chained"] == [["one", "rev-0"], ["two", "rev-1"]]
 
 
+@pytest.mark.sweep
 def test_the_shipped_submit_script_warns_closes_and_words_the_dialog():
     state = run_node(Path(__file__).parent / "js" / "portal_submit.cjs")
     # Warnings at 15, 10, 5 and 2 minutes by the server's clock, then the deadline.

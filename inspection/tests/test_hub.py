@@ -47,6 +47,7 @@ def sidebar(response):
     return page[page.index('class="side-section"') :]
 
 
+@pytest.mark.sweep
 def test_the_hub_tabs_lists_and_default_view_of_a_host(
     host_client, client_for, tournament, soccer, rescue
 ):
@@ -184,6 +185,7 @@ def test_the_setup_and_hub_filters_of_a_host_take_junk_input(
     assert response["Location"] == soccer_setup
 
 
+@pytest.mark.sweep
 def test_an_inspector_sees_only_their_sport_and_a_committee_keeps_the_inspection_entry(
     client_for, tournament, soccer, rescue
 ):

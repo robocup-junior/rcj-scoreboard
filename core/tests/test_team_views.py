@@ -67,6 +67,7 @@ def _links_volunteer(tournament):
     return client
 
 
+@pytest.mark.sweep
 def test_rosters_gate_members_and_actions_per_caller(client_for, public_tournament, league, team):
     """One world, every caller on both rosters: member fields and host chrome per role, the
     name links to the schedule with no schedule button, no row delete button, ordering."""
@@ -118,6 +119,7 @@ def test_rosters_gate_members_and_actions_per_caller(client_for, public_tourname
     assert body.index("Alpha") < body.index("Mid") < body.index("Zed")
 
 
+@pytest.mark.sweep
 def test_team_list_all_orders_leagues_and_gates_each_league(
     client_for, public_tournament, league, team
 ):
@@ -155,6 +157,7 @@ def test_team_list_all_orders_leagues_and_gates_each_league(
     assert _url("team_create", rescue) not in body
 
 
+@pytest.mark.sweep
 def test_team_list_all_empty_state_and_filter_bar_actions(client_for, tournament):
     url = reverse("tournament:team_list_all", kwargs={"slug": tournament.slug})
     create_league = reverse("tournament:league_create", kwargs={"slug": tournament.slug})
@@ -180,6 +183,7 @@ def test_team_list_all_empty_state_and_filter_bar_actions(client_for, tournament
     assert "data-new-team-picker" in host.get(url).content.decode()
 
 
+@pytest.mark.sweep
 def test_roster_loads_contact_details_only_for_visible_leagues(
     client_for, public_tournament, league, team
 ):
@@ -225,6 +229,7 @@ def test_roster_loads_contact_details_only_for_visible_leagues(
             )
 
 
+@pytest.mark.sweep
 def test_team_list_access_follows_the_sport_scope(client_for, client, tournament):
     from core.tests.factories import PersonFactory, RoleAssignmentFactory, RoleFactory
 
@@ -245,6 +250,7 @@ def test_team_list_access_follows_the_sport_scope(client_for, client, tournament
     assert team_list(client, soccer) == 200
 
 
+@pytest.mark.sweep
 def test_create_team_validates_uniqueness(host_client, league, team):
     response = host_client.post(_url("team_create", league), {"name": "Robonauts", **BLANK})
     assert response.status_code == 302
@@ -276,6 +282,7 @@ def test_create_integrity_race_becomes_form_error(host_client, league, monkeypat
     assert "name or start_number" in str(response.context["form"].non_field_errors())
 
 
+@pytest.mark.sweep
 def test_team_edit_saves_and_rejects_collisions_and_foreign_pks(host_client, league, team):
     mine = TeamFactory(
         league=league,
@@ -389,6 +396,7 @@ def test_team_delete_confirms_blocks_on_stage_use_then_deletes(host_client, leag
     assert not Team.objects.filter(pk=team.pk).exists()
 
 
+@pytest.mark.sweep
 def test_save_cancel_and_delete_return_to_a_safe_next(host_client, league, team):
     edit = _url("team_edit", league, pk=team.pk)
     delete = _url("team_delete", league, pk=team.pk)

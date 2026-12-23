@@ -112,6 +112,7 @@ def test_the_filters_and_the_count_blocks_follow_the_windows(tournament, refs):
         rc.paint_day([], 700, 600, "available")
 
 
+@pytest.mark.sweep
 def test_the_page_draws_people_and_count_blocks_with_their_filters(host_client, tournament, refs):
     response = host_client.get(page(tournament))
     assert response.status_code == 200

@@ -61,6 +61,7 @@ def _overlaps(run, start, end):
     return run.start_time < end and start < run.start_time + timedelta(minutes=SLOT)
 
 
+@pytest.mark.sweep
 def test_runs_skip_a_league_wide_avoid_item_and_continue_after_it(world):
     s = world
     s.item(s.at(9, 20), s.at(10), scheduling="avoid")
@@ -88,11 +89,13 @@ def test_a_team_in_a_timed_item_gets_no_run_during_it(world):
     assert any(r.team_name == "A" and r.start_time >= s.at(9, 40) for r in runs)
 
 
+@pytest.mark.sweep
 def test_with_nothing_on_the_calendar_the_times_are_the_plain_grid(world):
     s = world
     assert s.generate() == s.generate(fit=False)
 
 
+@pytest.mark.sweep
 def test_a_round_of_twelve_minute_runs_stays_back_to_back_off_the_five_minute_grid(world):
     runs = world.generate(slot=12)
     r1 = sorted({r.start_time for r in runs if r.round_name == "R1"})
@@ -105,11 +108,13 @@ def _round_two_start(runs):
     return min(r.start_time for r in runs if r.round_name == "R2")
 
 
+@pytest.mark.sweep
 def test_round_two_follows_round_one_after_the_break(world):
     s = world  # R1 09:00-09:40, then the break
     assert _round_two_start(s.generate()) == s.at(9, 40 + BREAK)
 
 
+@pytest.mark.sweep
 def test_a_break_ending_inside_an_avoid_item_starts_the_round_at_its_end(world):
     s = world
     s.item(s.at(9, 50), s.at(10, 10), scheduling="avoid")

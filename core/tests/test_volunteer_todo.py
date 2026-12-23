@@ -649,6 +649,7 @@ def facet_a_follow_up_on_a_tournament_day_keeps_the_assignee(tournament):
     assert enquiry.assignee == soccer
 
 
+@pytest.mark.sweep
 def test_changed_applications_are_items_for_those_who_decide_them(tour, host, volunteer):
     """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
     run_facets(

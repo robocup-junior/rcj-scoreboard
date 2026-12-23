@@ -186,6 +186,7 @@ def test_the_run_edit_page_saves_refuses_a_stale_form_and_lets_each_role_do_its_
     assert run.status == RescueRun.Status.SIGNED
 
 
+@pytest.mark.sweep
 def test_rescue_write_denial_names_the_role(client):
     tournament = TournamentFactory(is_public=True)
     stage = _run_stage(tournament)

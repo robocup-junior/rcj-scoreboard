@@ -62,6 +62,7 @@ def login(client, kind, w):
     client.force_login(make_caller(kind, w.tournament))
 
 
+@pytest.mark.sweep
 def test_the_log_lists_by_role_and_scope_and_opens_what_it_lists(client, world):
     login(client, "host", world)
     html = client.get(world.log).content.decode()

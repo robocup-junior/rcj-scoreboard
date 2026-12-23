@@ -151,6 +151,7 @@ def test_the_votes_are_counted_from_submitted_versions_and_the_filters_narrow_th
     assert "Award vote" not in _names(_bare(client, tournament)), "an off document is left out"
 
 
+@pytest.mark.sweep
 def test_cards_are_ordered_by_league_then_document_and_an_empty_state_says_so(
     client, tournament, host, soccer
 ):

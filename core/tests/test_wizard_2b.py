@@ -46,6 +46,7 @@ def _local(tournament, moment):
 # -- the step list --------------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_there_are_twelve_steps_and_inspection_and_hand_ins_are_two_of_them():
     assert len(wizard.STEPS) == 12
     keys = list(wizard.KEYS)
@@ -147,6 +148,7 @@ def test_the_break_lines_are_offered_on_the_calendar_step_and_added_once(host_cl
 # -- stage plans -----------------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_the_stage_page_lists_each_stage_and_added_rows_count_as_unsaved(host_client, started):
     """Slow: three stage pages for a Swiss stage."""
 
@@ -188,6 +190,7 @@ def _add_point(host_client, tournament, league, checklist, name="Check-in", mome
     )
 
 
+@pytest.mark.sweep
 def test_inspection_points_make_and_remove_the_leagues_profile(host_client, started):
     """Slow: seeds two checklists and posts six inspection actions."""
 
@@ -237,6 +240,7 @@ def _fresh(tournament):
 # -- hand-in documents (S15) -----------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_the_hand_in_step_is_the_documents_hub_and_its_pages_keep_the_bar(host_client, started):
     """Slow: the hub and a document's settings page, each a full page with the sidebar. The
     no-league warning and the skip are the wizard's own (test_setup_wizard)."""

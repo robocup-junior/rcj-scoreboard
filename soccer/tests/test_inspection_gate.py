@@ -62,6 +62,7 @@ class TestNextOccasion:
         MatchFactory(stage=stage, home_team=team, scheduled_start=None)
         assert HOOKS.next_occasion(team) is None
 
+    @pytest.mark.sweep
     @pytest.mark.django_db
     def test_scenarios(self, request, stage, team):
         """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""

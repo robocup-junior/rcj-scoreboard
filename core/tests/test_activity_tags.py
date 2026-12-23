@@ -57,6 +57,7 @@ def _walk(model, path):
 # --- Declarations -----------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_every_scoped_model_declares_involvement():
     """Like ``UNAUDITED``: a new audit-scoped model (#402's, say) fails here until ``TAGS``
     says what its entries involve, or why they involve nothing."""
@@ -85,6 +86,7 @@ def test_a_declaration_without_paths_must_say_why():
         Tags("nonsense", none="x")
 
 
+@pytest.mark.sweep
 def test_involvement_reads_recorded_strings_too():
     # The backfill feeds auditlog's recorded values ("12", "None") to the same function.
     values = {
@@ -144,6 +146,7 @@ def test_an_explicit_event_wins_and_access_events_make_access_entries():
 # --- What the hooks write ---------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_a_result_entry_involves_both_teams_its_league_field_and_referees(
     scorer_client, scorer, stage
 ):
@@ -177,6 +180,7 @@ def test_a_result_entry_involves_both_teams_its_league_field_and_referees(
     assert data["tag_v"] == TAG_VERSION
 
 
+@pytest.mark.sweep
 def test_a_referee_assignment_names_its_referee_and_match():
     assignment = soccer_factories.MatchRefereeFactory()
     match = assignment.match
@@ -194,11 +198,13 @@ def test_a_referee_assignment_names_its_referee_and_match():
     assert _latest(assignment, DELETE, pk=pk).additional_data["event"] == "referee_removed"
 
 
+@pytest.mark.sweep
 def test_a_fresh_match_reads_no_referees():
     match = soccer_factories.MatchFactory()
     assert "referee_ids" not in _latest(match, CREATE).additional_data["involves"]
 
 
+@pytest.mark.sweep
 def test_referee_app_writes_are_tagged_referee_app(client):
     match = soccer_factories.MatchFactory()
     _, raw, _ = mint_scorer_token(match)
@@ -212,6 +218,7 @@ def test_referee_app_writes_are_tagged_referee_app(client):
     assert _latest(match, UPDATE).additional_data["source"] == "referee_app"
 
 
+@pytest.mark.sweep
 def test_referee_app_links_are_access_entries():
     match = soccer_factories.MatchFactory()
     token, _ = MatchCapabilityToken.mint(
@@ -227,6 +234,7 @@ def test_referee_app_links_are_access_entries():
         assert entry.additional_data["involves"]["match_id"] == match.pk
 
 
+@pytest.mark.sweep
 def test_archive_hosts_and_roles_are_access_entries(tournament):
     tournament.is_archived = True
     tournament.save()
@@ -242,6 +250,7 @@ def test_archive_hosts_and_roles_are_access_entries(tournament):
     assert _latest(grant, CREATE).additional_data["event"] == "role_granted"
 
 
+@pytest.mark.sweep
 def test_a_field_link_involves_the_league_it_removed(league):
     field = factories.FieldFactory(tournament=league.tournament)
     field.leagues.add(league)
@@ -255,6 +264,7 @@ def test_a_field_link_involves_the_league_it_removed(league):
     }
 
 
+@pytest.mark.sweep
 def test_a_cascade_delete_keeps_the_ids_read_before_it(stage):
     match = _scheduled_match(stage)
     assignment = soccer_factories.MatchRefereeFactory(match=match)
@@ -273,6 +283,7 @@ def test_a_cascade_delete_keeps_the_ids_read_before_it(stage):
     assert data["involves"]["team_ids"] == teams
 
 
+@pytest.mark.sweep
 def test_bulk_logged_entries_carry_tags(league):
     teams = [factories.TeamFactory.build(league=league, name=f"T{i}") for i in range(3)]
     Team.objects.bulk_create(teams)
@@ -316,6 +327,7 @@ def test_markers_cannot_set_derived_tags_or_name_an_unknown_source_or_event():
             )
 
 
+@pytest.mark.sweep
 def test_team_csv_import_is_tagged_as_an_import(host_client, league):
     from django.core.files.uploadedfile import SimpleUploadedFile
 
@@ -363,6 +375,7 @@ def test_entering_a_result_adds_at_most_one_query(scorer_client, stage, tag_quer
     assert tag_queries and sum(tag_queries) <= 1
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("teams", [4])
 def test_generating_fixtures_adds_no_query_per_match(stage, teams, tag_queries):
     soccer_factories.SoccerStageConfigFactory(stage=stage)
@@ -374,6 +387,7 @@ def test_generating_fixtures_adds_no_query_per_match(stage, teams, tag_queries):
     assert len(tag_queries) >= teams and sum(tag_queries) == 0
 
 
+@pytest.mark.sweep
 def test_a_volunteer_role_involves_its_league(league):
     role = factories.RoleFactory(tournament=league.tournament, league=league)
     assert _latest(role, CREATE).additional_data["involves"] == {"league_ids": [league.pk]}
@@ -384,6 +398,7 @@ def test_a_volunteer_role_involves_its_league(league):
     )
 
 
+@pytest.mark.sweep
 def test_bulk_match_updates_read_their_referees_in_one_query(stage):
     matches = [_scheduled_match(stage) for _ in range(3)]
     referees = [soccer_factories.MatchRefereeFactory(match=m).referee_id for m in matches]

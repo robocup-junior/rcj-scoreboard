@@ -18,7 +18,7 @@ from soccer.models import (
 )
 from soccer.tests.factories import make_soccer_stage
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 CASES = {
     "round_robin": (STAGE_TYPE_ROUND_ROBIN, 5, {"rr_legs": 2}),

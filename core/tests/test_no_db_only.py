@@ -231,6 +231,7 @@ def _has_path(label: str) -> bool:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_every_model_has_a_non_admin_write_path():
     problems = []
     for model in _project_models():
@@ -311,6 +312,7 @@ def _shown(field: str) -> bool:
     return bool(re.search(rf"(?:\.|['\"]){re.escape(attr)}(?![\w])", _template_text()))
 
 
+@pytest.mark.sweep
 def test_shown_fields_are_real_fields():
     problems = []
     for entry in SHOWN_FIELDS:
@@ -324,6 +326,7 @@ def test_shown_fields_are_real_fields():
     assert not problems, "\n" + "\n".join(problems)
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("field", SHOWN_FIELDS)
 def test_stored_fields_are_shown_somewhere(field):
     shown = _shown(field)

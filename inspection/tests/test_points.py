@@ -13,6 +13,8 @@ from inspection.checklists import (
 from inspection.models import LeagueInspection
 from inspection.tests.factories import InspectionPointFactory, LeagueInspectionFactory
 
+pytestmark = pytest.mark.sweep
+
 
 def _league(league, abbrev):
     return LeagueFactory(tournament=league.tournament, abbrev=abbrev)

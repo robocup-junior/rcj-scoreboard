@@ -152,6 +152,7 @@ def _check_before_each(tournament, stage, first_played, names):
         assert _hub(tournament, league, team) == _gate(gate), name
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("mode", ["once", "daily"])
 def test_once_and_daily_agree(tournament, stage, mode):
     _check_day(tournament, stage, mode, DEFAULT_DAY[mode])
@@ -163,6 +164,7 @@ def test_once_and_daily_agree_in_every_case(tournament, stage, mode):
     _check_day(tournament, stage, mode, DAY_CASES)
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("first_played", [False, True], ids=["asked: first", "asked: second"])
 def test_before_each_agrees_with_the_gate(tournament, stage, first_played):
     _check_before_each(tournament, stage, first_played, DEFAULT_OCCASION[first_played])

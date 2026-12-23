@@ -167,6 +167,7 @@ class TestPlans:
             row = _failing(stage, "Active entries within bracket", _ENTRIES, False)
             assert message in row.detail
 
+    @pytest.mark.sweep
     def test_swiss(self, make_stage):
         """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
         plan = build_plan(make_stage(STAGE_TYPE_SWISS, swiss_rounds=3))
@@ -243,6 +244,7 @@ class TestPost:
         if stage_type == STAGE_TYPE_SWISS:
             assert StageRound.objects.filter(stage=stage, index=1).exists()
 
+    @pytest.mark.sweep
     def test_a_post_without_the_previews_current_fingerprint_writes_nothing(
         self, host_client, make_stage
     ):

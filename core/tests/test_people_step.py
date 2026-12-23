@@ -17,7 +17,7 @@ from soccer.tests.factories import RefereeFactory
 from tests.facets import run_facets
 from tests.helpers import decide_data, give_permission, held_keys, permission_assignments
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 # Committee roles and the referee role are never a default (Ruling AN).
 DEFAULTS = {key for key, role in ROLES.items() if not role.committee}

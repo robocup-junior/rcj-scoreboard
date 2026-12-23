@@ -46,6 +46,7 @@ def league(world):
     return world[1]
 
 
+@pytest.mark.sweep
 def test_what_counts_as_a_difference_from_the_type_and_how_an_update_names_the_document(league):
     config, _ = seed_item(league, "poster")
     for key, value in (("max_files", 3),):

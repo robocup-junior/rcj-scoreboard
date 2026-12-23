@@ -93,6 +93,7 @@ def test_an_events_publish_life_from_draft_to_changed_and_back(
     assert row.is_draft and row.published_snapshot is None
 
 
+@pytest.mark.sweep
 def test_the_category_default_makes_an_interview_public_and_a_briefing_not(tournament, team):
     interview = make(tournament, team, kind="interview", name="Jury talk")
     briefing = make(tournament, team, kind="briefing", name="Referees")

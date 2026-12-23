@@ -194,6 +194,7 @@ def facet_every_team_already_had_a_bye():
     assert _state(stage) == before
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_the_swiss_generator_part_1():
     """The Swiss generator: one stage per facet, each rolled back (run_facets), so the per-test cost is paid once. (Part 1 of 2.)"""

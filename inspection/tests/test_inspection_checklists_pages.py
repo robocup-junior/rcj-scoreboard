@@ -118,6 +118,7 @@ def test_the_checklist_list_creates_copies_edits_assigns_and_deletes(
     assert InspectionPoint.objects.filter(name="After repairs", checklist=a).exists()
 
 
+@pytest.mark.sweep
 def test_versions_follow_edits_and_old_records_keep_theirs_when_the_checklist_is_deleted(
     host_client, tournament, league
 ):

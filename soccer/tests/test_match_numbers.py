@@ -220,6 +220,7 @@ def test_scenarios(request, stage):
         facet_the_bulk_writer_advances_the_counter_by_the_batch(stage=stage)
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
 def test_concurrent_creates_get_distinct_numbers_pg(stage):

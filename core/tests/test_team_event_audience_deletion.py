@@ -114,6 +114,7 @@ def test_team_delete_preserves_published_event_for_surviving_mixed_audience(worl
             assert f"l:volunteers:{world.surviving.pk}" in aud.to_values(saved.audience)
 
 
+@pytest.mark.sweep
 def test_what_survives_a_team_delete_and_what_does_not(world):
     # Deleting the only selected team removes the empty event, whether or not it was saved with
     # an audience tree.

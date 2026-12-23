@@ -256,6 +256,7 @@ def test_a_teams_next_occasion_is_its_next_unscored_run_and_labels_name_the_stag
 
 # clause: IN-04.q48-1
 # clause: IN-04.q58-3
+@pytest.mark.sweep
 def test_a_runs_inspections_are_logged_with_it_and_go_with_it(client, warn_world):
     tournament, _stage, team, run = warn_world
     robot = RobotFactory(team=team, number=1)
@@ -337,6 +338,7 @@ def _maze_run(on_missing):
     return tournament, stage, run, {"tiles": {"1,1,0": {"scored_checkpoint": True}}, "LoPs": 0}
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     ("make_run", "judge_name"),
     [(_line_run, "stage_run_judge_line"), (_maze_run, "stage_run_judge_maze")],
@@ -368,6 +370,7 @@ def test_line_and_maze_judge_posts_follow_the_inspection_gate(client, make_run, 
     assert run.score > 0
 
 
+@pytest.mark.sweep
 def test_an_open_conditional_recorded_after_the_runs_day_blocks_until_a_newer_pass(block_world):
     """A run left over from yesterday, inspected today as Conditional: its open conditions block
     the run like a same-day record's would, and confirming them clears that record. Whichever is

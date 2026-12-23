@@ -546,6 +546,7 @@ def test_the_migration_seeds_age_and_english_once_per_tournament():
     assert entry.changes_dict == {"Qualifications": ["", "Age, English"]}
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     ("page", "found_by"),
     [

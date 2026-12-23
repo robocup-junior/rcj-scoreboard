@@ -303,6 +303,7 @@ def test_the_leagues_step_preticks_and_a_new_league_carries_on_only_inside_the_w
 # -- warnings, never blocks (S15, S25) ---------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_a_step_that_needs_leagues_warns_and_stays_usable(host_client, started):
     """Slow: loads the same step in three states."""
 
@@ -322,6 +323,7 @@ def test_a_step_that_needs_leagues_warns_and_stays_usable(host_client, started):
 # -- the basics -------------------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_the_basics_accept_any_length_and_creating_a_tournament_starts_the_wizard(
     tournament, host_client, started, region_admin_client
 ):

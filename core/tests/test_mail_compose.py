@@ -413,6 +413,7 @@ def test_drafts_localhost_links_and_the_plain_text(world):
     assert world.c.post(url, {"purpose": "nope", "subject": "x"}).status_code == 400
 
 
+@pytest.mark.sweep
 def test_localhost_links_finds_only_links_to_this_computer():
     from core.mail.compose_views import localhost_links
 

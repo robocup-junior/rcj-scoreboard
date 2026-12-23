@@ -38,7 +38,8 @@ uv run pytest
 ```
 
 If you changed routes, permissions, navigation, user-facing wording or migrations, also
-run the sweeps (`uv run pytest -m sweep`). If you changed a page's JavaScript or layout,
+run the sweeps (`uv run pytest -m sweep`; the tier also holds many tests of ordinary features
+whose lines the default run covers, so it is the wider net). If you changed a page's JavaScript or layout,
 run the browser tests (`scripts/browser-tests.sh`, see the README).
 
 ## Record your check run on Prehistoriq

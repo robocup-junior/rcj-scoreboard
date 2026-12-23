@@ -83,6 +83,7 @@ def _counts():
     return Submission.objects.count(), Review.objects.count()
 
 
+@pytest.mark.sweep
 def test_the_review_endpoints_refuse_whoever_may_not_review_and_write_nothing(client, world):
     """Slow: one world, then every refusal in turn (a login and a few requests each)."""
     client.force_login(world["user"])

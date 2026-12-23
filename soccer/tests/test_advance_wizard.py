@@ -737,6 +737,7 @@ def test_the_advance_wizard_steps_part_3(
     )
 
 
+@pytest.mark.sweep
 def test_the_advance_wizard_steps_part_4(
     client, host_client, tournament, advanceable, league, host
 ):

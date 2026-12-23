@@ -100,6 +100,7 @@ def _with_several_points_the_form_needs_the_point_chosen(client, tournament, wor
     assert refused.status_code == 302 and not Inspection.objects.exists()
 
 
+@pytest.mark.sweep
 def test_a_league_with_one_standing_point_needs_no_choice(client, tournament):
     league = LeagueFactory(tournament=tournament, abbrev="SE", name="Soccer Entry")
     LeagueInspectionFactory(league=league, mode="once", robots_per_team=1)

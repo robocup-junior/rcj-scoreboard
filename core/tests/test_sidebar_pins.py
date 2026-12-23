@@ -39,6 +39,7 @@ def test_bad_shortcut_not_saved(host_client, tournament):
     assert not UserPreference.objects.filter(key=PINS).exists()
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
 @pytest.mark.parametrize("existing", [[], ["stage-9"]])

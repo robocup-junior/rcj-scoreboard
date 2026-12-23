@@ -562,6 +562,7 @@ def _body(*teams, **extra):
     return {"teams": [t.pk for t in teams], "subject": "Hi", "html_body": "<p>Hi</p>", **extra}
 
 
+@pytest.mark.sweep
 def test_several_teams_need_a_confirmed_recipient_count(host_client, tournament):
     one, two = _two_teams(tournament)
     resp = host_client.post(_compose_url(tournament), _body(one, two))

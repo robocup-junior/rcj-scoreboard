@@ -13,7 +13,7 @@ from soccer.tests.calendar_moves_helpers import Group, run_variants
 from soccer.tests.scheduling_helpers import at, scheduled_match, slot_25
 from tests.calendar_tokens import with_tokens
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def fields(tournament, league):

@@ -45,6 +45,7 @@ def _event(client, tournament, name):
     return next(e for e in data["events"] if e["name"] == name)
 
 
+@pytest.mark.sweep
 def test_calendar_items_hold_their_locations_and_never_create_one(host_client, tournament):
     """One tournament, a calendar post per location kind and a calendar read after each."""
     # The old free-text "new room" field is gone: a name posted with the item adds nothing.

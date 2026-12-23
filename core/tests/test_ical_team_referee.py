@@ -250,6 +250,7 @@ def test_the_team_feed(world):
     assert {str(e["UID"]) for e in again} == {str(e["UID"]) for e in events}
 
 
+@pytest.mark.sweep
 def test_the_referee_feed(world):
     """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
     me = RefereeFactory(tournament=world["t"], person__first_name="Me", person__last_name="Myself")

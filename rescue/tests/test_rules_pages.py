@@ -58,6 +58,7 @@ def _fresh(tournament, **overrides):
 # --- the lists: what is offered, and what a posted rule set may be -----------------------
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     ("kind", "shown", "hidden"),
     [
@@ -82,6 +83,7 @@ def test_the_rules_page_offers_only_rule_sets_that_fit_the_stage(client, kind, s
     assert not any(name in page for name in hidden)
 
 
+@pytest.mark.sweep
 def test_the_rules_page_is_one_page_of_three_cards_for_a_stage_with_or_without_a_rule_set(
     client, world
 ):
@@ -134,6 +136,7 @@ def test_a_new_rule_set_from_a_stage_is_for_its_league_and_use_and_copy_act_on_t
     assert linked_rule_set(stage) == linked
 
 
+@pytest.mark.sweep
 def test_a_rule_set_that_is_not_one_the_page_acts_on_is_a_404(client, world):
     stage, host = world
     tournament = stage.league.tournament

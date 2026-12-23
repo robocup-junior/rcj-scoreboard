@@ -95,6 +95,7 @@ def _saved_review_block(league, config):
     ReviewQuestionFactory(review_block=block, client_key="sq", title="Saved question")
 
 
+@pytest.mark.sweep
 def test_the_editor_seeds_the_rubric_and_opens_on_the_requested_tab(client, world):
     tournament, league = world["tournament"], world["league"]
     config, url, _ = _editor(tournament, league)
@@ -142,6 +143,7 @@ def test_the_editor_seeds_the_rubric_and_opens_on_the_requested_tab(client, worl
     assert client.get(url + "?tab=nonsense").context["tab"] == "general"
 
 
+@pytest.mark.sweep
 def test_one_post_saves_settings_blocks_and_rubric_and_no_rubric_json_leaves_it_alone(
     client, world
 ):

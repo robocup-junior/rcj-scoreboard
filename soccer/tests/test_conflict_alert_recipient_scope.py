@@ -18,7 +18,7 @@ from soccer.tests.calendar_moves_helpers import run_variants
 from soccer.tests.scheduling_helpers import eligible_referee, scheduled_match
 from tests.helpers import give_permission, permission_assignments
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def _recipients_follow_soccer_management_permission(tournament, roles, active, expected):

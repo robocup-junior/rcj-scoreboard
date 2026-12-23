@@ -8,7 +8,7 @@ from django.urls import reverse
 from core.tests.factories import StageFactory, TeamFactory
 from soccer.tests.factories import SoccerStageConfigFactory
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 BAR = re.compile(r'<div class="page-actions[^"]*".*?(?=</main>)', re.S)
 

@@ -45,6 +45,7 @@ def _shown(page) -> str:
 
 
 class TestApplying:
+    @pytest.mark.sweep
     def test_the_notice_is_confirmed_before_an_application_is_taken(
         self, client, volunteer, public_tournament, runner
     ):
@@ -91,6 +92,7 @@ class TestApplying:
 class TestLater:
     """Someone who already has an application here sends the form again."""
 
+    @pytest.mark.sweep
     def test_an_earlier_applicant_must_tick_until_the_notice_is_confirmed_and_again_if_it_changes(
         self, client, volunteer, public_tournament, runner
     ):
@@ -184,6 +186,7 @@ class TestNoticeText:
         save_notice(None, "The site's own words.", by=None)
         assert _form(client, public_tournament).notice.body == "The site's own words."
 
+    @pytest.mark.sweep
     def test_the_built_in_text_kept_after_an_admins_text_does_not_replace_it(self, tournament):
         # A volunteer's form shows the built-in text; an admin saves the site's text before
         # their confirmation is stored, so the kept built-in row gets the higher id.
@@ -207,6 +210,7 @@ class TestNoticeText:
         notice = PrivacyNotice.objects.filter(tournament=public_tournament).latest("pk")
         assert len(notice.body) == 9999
 
+    @pytest.mark.sweep
     def test_the_admin_measures_and_compares_the_sites_text_as_it_is_stored(self, admin_client):
         url = reverse("admin:core_privacynotice_add")
         text = "x\r\n" * 5000  # 9,999 characters as stored
@@ -234,6 +238,7 @@ class TestNoticeText:
         assert admin_client.post(url, {"body": "Both wrote this."}).status_code == 302
         assert PrivacyNotice.objects.get(tournament=None).body == "Both wrote this."
 
+    @pytest.mark.sweep
     def test_clearing_both_boxes_without_a_notice_supersedes_an_earlier_opt_in(
         self, client, volunteer, public_tournament, runner
     ):
@@ -249,6 +254,7 @@ class TestNoticeText:
         assert not form["other_events"].value()
 
 
+@pytest.mark.sweep
 def test_a_tournament_whose_notice_was_confirmed_can_be_deleted(tournament):
     save_notice(tournament, "Our words.", by=None)
     record_answers(make_applicant(tournament=tournament), notice=current_notice(tournament))

@@ -37,6 +37,7 @@ def _update(league, where=None, **fields):
         config.save()
 
 
+@pytest.mark.sweep
 def test_the_shortcuts_the_seeded_deadline_and_the_aoe_tooltip(tournament, league):
     from documents.deadlines import AOE
 
@@ -171,6 +172,7 @@ def test_a_hand_in_message_names_the_earliest_open_deadline_with_the_teams_exten
     assert team_deadline_text(charlie, tournament) == texts[charlie.pk]
 
 
+@pytest.mark.sweep
 def test_the_page_script_puts_the_readers_own_time_in_the_tooltip():
     """A reader in Tokyo sees the AoE deadline in their own time, in the tooltip and after the
     deadline; month names and a 24-hour clock, whatever the browser's locale."""

@@ -102,6 +102,7 @@ def test_save_and_cancel_return_to_where_edit_was_clicked_for_documents_and_temp
     assert not Document.objects.filter(pk=config.pk).exists()
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
 def test_a_site_template_save_waits_for_a_concurrent_save_and_keeps_it(client, tournament):

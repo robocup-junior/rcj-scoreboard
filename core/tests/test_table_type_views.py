@@ -7,7 +7,7 @@ from core.forms.league import LeagueForm
 from core.models import League
 from core.tests.factories import FieldFactory, LeagueFactory
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def _fields_url(league):

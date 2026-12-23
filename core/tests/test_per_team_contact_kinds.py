@@ -12,7 +12,7 @@ from core.team_events.notify import team_event_items
 from core.team_events.writes import publish_events, save_team_events
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def _plan_slots(tournament, teams, selection, kinds):

@@ -120,6 +120,7 @@ def _compare(client, team, record, checklist=None):
 # clause: IN-04.q36-5
 # clause: IN-04.q36-6
 # clause: IN-04.q36-7
+@pytest.mark.sweep
 def test_comparing_with_another_checklist(inspector_client, team, profile, league):
     """Slow on purpose: one recorded inspection and one spare checklist serve every facet of the
     comparison dropdown and columns."""

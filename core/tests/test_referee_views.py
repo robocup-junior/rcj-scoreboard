@@ -111,6 +111,7 @@ def test_the_person_page_saves_a_referee_and_refuses_to_strand_an_assigned_one(
         ).exists()
 
 
+@pytest.mark.sweep
 def test_the_referee_role_gives_no_results_entry_whatever_active_says(host_client, tour):
     """The referee role has no permission set: the card's Active switch never grants (or takes
     away) results entry; a referee edits only their assigned matches (can_edit_match)."""
@@ -133,6 +134,7 @@ def rated(tour):
     )
 
 
+@pytest.mark.sweep
 def test_the_referee_pages_for_staff(host_client, tour, referee, window, rated):
     referee.person.notes = "SECRET-internal-note"
     referee.person.save()

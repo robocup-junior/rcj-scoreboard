@@ -166,6 +166,7 @@ BAD_FORMS = [  # one of each kind: a number, a time, a pick list
 ]
 
 
+@pytest.mark.sweep
 def test_the_map_change_time_is_asked_only_when_a_field_changes_its_map(client):
     w = World(client, rounds=3, fields=2)  # 3 maps move between rounds
     assert "hidden" not in _change_time_block(client.get(w.url))
@@ -340,6 +341,7 @@ def test_csv_import_is_previewed_then_saved_and_unknown_names_are_refused(client
     assert "unknown round" in bad.content.decode()
 
 
+@pytest.mark.sweep
 def test_every_selected_field_is_used_and_an_avoid_lunch_is_skipped(client):
     w = World(client, teams=4, rounds=2, fields=3)
     items = _items(w.generate())
@@ -408,6 +410,7 @@ def test_a_judge_seated_while_scheduling_or_later_is_flagged_when_double_booked(
     assert client.get(_judge_url(w.stage, other)).status_code == 403
 
 
+@pytest.mark.sweep
 def test_while_a_preview_is_open_the_list_is_unfiltered_and_has_no_paging(
     client, world, monkeypatch
 ):

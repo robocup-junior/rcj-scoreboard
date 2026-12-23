@@ -663,6 +663,7 @@ def facet_an_approved_referee_joining_through_an_approve_at_once_link_is_told_wh
     assert day_picks(assigned.person)[_day(t, 0)] is None  # still the whole day
 
 
+@pytest.mark.sweep
 def test_days_are_stored_per_day_and_rewritten_only_where_asked():
     """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
     run_facets(

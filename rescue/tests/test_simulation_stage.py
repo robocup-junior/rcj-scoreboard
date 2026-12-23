@@ -81,6 +81,7 @@ def test_run_rejects_map_for_simulation_stage():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_maps_list_view_404s_for_simulation_stage(client):
     stage = _sim_stage()
     client.force_login(_staff(stage.league.tournament, "rescue.committee"))
@@ -105,6 +106,7 @@ def test_map_editor_view_404s_for_simulation_stage(client):
     assert resp.status_code == 404
 
 
+@pytest.mark.sweep
 def test_maps_pdf_view_404s_for_simulation_stage(client):
     stage = _sim_stage()
     client.force_login(_staff(stage.league.tournament, "rescue.committee"))
@@ -148,6 +150,7 @@ def test_stage_hub_simulation_has_schedule_runs_ranking_but_no_maps_card(client,
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_run_edit_updates_simulation_run_without_map(client, world):
     tournament = world
     stage = _sim_stage(tournament)

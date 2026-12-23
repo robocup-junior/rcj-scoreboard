@@ -25,7 +25,7 @@ from rescue.tests.factories import RescueRunFactory
 from rescue.tests.views_helpers import _run_stage, _staff
 from tests.world import module_world
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 Subleague = RescueLeagueConfig.Subleague
 MEAN, SUM = RescueRankingConfig.Counting.MEAN, RescueRankingConfig.Counting.SUM

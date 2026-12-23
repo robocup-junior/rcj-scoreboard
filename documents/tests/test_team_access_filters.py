@@ -45,6 +45,7 @@ def test_the_query_only_seeds_the_box_and_a_bad_posted_id_is_a_404(host_client, 
     assert response.status_code == 404
 
 
+@pytest.mark.sweep
 def test_the_shipped_live_filter_widens_when_the_seeded_query_is_cleared():
     state = run_node(Path(__file__).parent / "js" / "team_access_filter.cjs")
     assert state["initial"] == [False, True]

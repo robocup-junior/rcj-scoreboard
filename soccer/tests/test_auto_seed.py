@@ -103,6 +103,7 @@ def test_refusals():
     assert not target.entries.exists()
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_seeds_the_top_n_audits_and_follows_new_results(caplog):
     source, teams = _source(6)
@@ -148,6 +149,7 @@ def test_seeds_the_top_n_audits_and_follows_new_results(caplog):
     assert target.entries.count() == 4
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_source_with_only_cancelled_matches_is_complete():
     source, _ = _source(2)
@@ -162,6 +164,7 @@ def test_source_with_only_cancelled_matches_is_complete():
     assert len(auto_seed_from_source(_target(source, size=2)).entries) == 2
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores FOR UPDATE.")
 def test_concurrent_runs_serialise_on_the_target_lock():
@@ -190,6 +193,7 @@ def test_concurrent_runs_serialise_on_the_target_lock():
     assert sorted(target.entries.values_list("seed", flat=True)) == [1, 2, 3, 4]
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_a_tie_at_the_cut_needs_a_matching_confirmation():
     def snapshot(tied, qualifying):
@@ -229,6 +233,7 @@ def _typed_target(source, stage_type, order=None, **config):
     return target
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_any_target_type_takes_the_ranked_source_teams():
     source, teams = _source(6)
@@ -266,6 +271,7 @@ def test_any_target_type_takes_the_ranked_source_teams():
     assert [name for name, _ in names(withdrawn)] == [f"T{i}" for i in range(2, 7)], "withdrawn"
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_a_finished_knockout_seeds_by_bracket_placement_not_standings():
     from soccer.results import standings
@@ -286,6 +292,7 @@ def test_a_finished_knockout_seeds_by_bracket_placement_not_standings():
     assert [e.team_id for e in result.entries] == [ko.team[3].pk, ko.team[1].pk]
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_a_source_nobody_has_played_is_refused_and_so_is_a_selection():
     source, teams = _source(4)
@@ -298,6 +305,7 @@ def test_a_source_nobody_has_played_is_refused_and_so_is_a_selection():
         )
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_a_rescue_stage_has_no_implied_source_but_a_soccer_stage_does():
     from soccer.services.stage_source import default_source

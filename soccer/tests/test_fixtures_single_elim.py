@@ -30,11 +30,13 @@ def _seeds(plan):
 
 
 class TestBracketPlan:
+    @pytest.mark.sweep
     def test_final_only(self):
         assert _bracket_plan(t=2, bracket_size=2, has_bronze=False) == [
             MatchSpec(1, "F", 1, 2, "", "")
         ]
 
+    @pytest.mark.sweep
     @pytest.mark.parametrize(
         ("t", "size", "labels", "seeds"),
         [
@@ -62,6 +64,7 @@ class TestBracketPlan:
         assert _labels(plan) == labels
         assert _seeds(plan) == seeds
 
+    @pytest.mark.sweep
     def test_b8_t6_placeholders(self):
         plan = _bracket_plan(t=6, bracket_size=8, has_bronze=True, code_prefix="LW#2:")
         assert _labels(plan) == ["QF1", "QF2", "SF1", "SF2", "F", "3RD"]
@@ -75,6 +78,7 @@ class TestBracketPlan:
             ("Runner-up of LW#2:SF1", "Runner-up of LW#2:SF2"),
         ]
 
+    @pytest.mark.sweep
     def test_b8_semis_are_fed_by_bracket_halves(self):
         plan = _bracket_plan(t=8, bracket_size=8, has_bronze=False, code_prefix="X:")
         assert [(s.home_placeholder, s.away_placeholder) for s in plan[4:6]] == [
@@ -82,6 +86,7 @@ class TestBracketPlan:
             ("Winner of X:QF3", "Winner of X:QF4"),
         ]
 
+    @pytest.mark.sweep
     def test_b16_full_bracket(self):
         plan = _bracket_plan(t=16, bracket_size=16, has_bronze=False)
         assert _labels(plan) == [
@@ -99,6 +104,7 @@ class TestBracketPlan:
             (6, 11),
         ]
 
+    @pytest.mark.sweep
     def test_b16_t10_keeps_every_qf_row(self):
         labels = _labels(_bracket_plan(t=10, bracket_size=16, has_bronze=False))
         assert labels == ["R16:1", "R16:2", "QF1", "QF2", "QF3", "QF4", "SF1", "SF2", "F"]
@@ -114,6 +120,7 @@ class TestBracketPlan:
             _bracket_plan(t=bad_t, bracket_size=4, has_bronze=False)
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     "size",
     [
@@ -147,6 +154,7 @@ def test_bracket_plan_invariants_for_every_team_count(size):
 
 
 class TestPageAndFinalThirdPlans:
+    @pytest.mark.sweep
     def test_page_playoff_with_four_teams_plays_for_third(self):
         plan = plan_knockout(
             "page_playoff", t=4, bracket_size=4, has_bronze=True, code_prefix="PP#2:"
@@ -157,11 +165,13 @@ class TestPageAndFinalThirdPlans:
             MatchSpec(3, "3RD", 4, None, "", "Runner-up of PP#2:PO"),
         ]
 
+    @pytest.mark.sweep
     def test_page_playoff_with_three_teams_has_no_third_place_match(self):
         plan = plan_knockout("page_playoff", t=3, bracket_size=3, has_bronze=False)
         assert _labels(plan) == ["PO", "F"]
         assert _seeds(plan) == [(2, 3), (1, None)]
 
+    @pytest.mark.sweep
     def test_three_teams_in_a_four_page_playoff_emit_no_third_place_match(self):
         assert _labels(plan_knockout("page_playoff", t=3, bracket_size=4, has_bronze=True)) == [
             "PO",
@@ -177,6 +187,7 @@ class TestPageAndFinalThirdPlans:
         plan = plan_knockout("page_playoff", t=4, bracket_size=4, has_bronze=True)
         assert bracket_round_count(spec.label for spec in plan) == 2
 
+    @pytest.mark.sweep
     def test_final_and_third_place_pairs_1v2_and_3v4(self):
         plan = plan_knockout("final_third", t=4, bracket_size=4, has_bronze=True)
         assert plan == [MatchSpec(1, "F", 1, 2, "", ""), MatchSpec(2, "3RD", 3, 4, "", "")]

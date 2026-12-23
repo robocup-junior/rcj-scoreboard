@@ -727,6 +727,7 @@ def test_what_an_application_updates_and_what_a_save_settles(
     )
 
 
+@pytest.mark.sweep
 def test_a_page_opened_earlier_never_undoes_a_referee_role_or_an_answer(
     host_client, tour, volunteer, client, host
 ):
@@ -741,6 +742,7 @@ def test_a_page_opened_earlier_never_undoes_a_referee_role_or_an_answer(
     )
 
 
+@pytest.mark.sweep
 def test_the_application_tabs_and_the_everyone_list_mark_updates(client_for, tour, volunteer):
     """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
     run_facets(
@@ -753,6 +755,7 @@ def test_the_application_tabs_and_the_everyone_list_mark_updates(client_for, tou
     )
 
 
+@pytest.mark.sweep
 def test_the_referee_record_follows_the_role(host_client, tour, referee, volunteer, client, host):
     """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
     run_facets(
@@ -763,6 +766,7 @@ def test_the_referee_record_follows_the_role(host_client, tour, referee, volunte
     )
 
 
+@pytest.mark.sweep
 def test_the_referee_role_stays_while_a_calendar_item_needs_the_referee(
     host_client, tour, referee, seated, client, host
 ):

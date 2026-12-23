@@ -11,7 +11,7 @@ from core.notifications import outbox
 from core.notifications.planner import plan_tournament
 from core.tests.notification_consent_helpers import _at, _world
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 @pytest.fixture(autouse=True)

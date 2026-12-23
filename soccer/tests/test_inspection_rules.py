@@ -14,7 +14,7 @@ from soccer.models import Match
 from soccer.tests.factories import MatchFactory
 from tests.facets import facet
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 DAY1 = dt.date(2026, 6, 10)
 DAY2 = DAY1 + dt.timedelta(days=1)

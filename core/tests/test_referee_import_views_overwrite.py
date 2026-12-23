@@ -54,6 +54,7 @@ def _state(referee):
     )
 
 
+@pytest.mark.sweep
 def test_an_overwrite_changes_only_the_confirmed_referee_and_logs_each_write_once(
     host_client, host, tournament, league, vis
 ):
@@ -159,6 +160,7 @@ def test_failure_while_writing_commits_no_row(host_client, tournament, league, m
     assert LogEntry.objects.count() == before
 
 
+@pytest.mark.sweep
 def test_windows_are_stored_in_local_time_and_overlaps_warn_but_import(
     host_client, tournament, league
 ):
@@ -240,6 +242,7 @@ def test_the_preview_shows_what_each_row_will_do(host_client, tournament, league
     assert "2.0 → 3.0" in html.split("<tbody>", 1)[1]
 
 
+@pytest.mark.sweep
 def test_experience_and_past_events_import_round_trip(host_client, tournament, league):
     _upload(
         host_client,

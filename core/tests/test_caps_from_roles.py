@@ -14,7 +14,7 @@ from core.tests.factories import (
 )
 from tests.helpers import give_permission
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 _roles = iter(range(1, 1000))

@@ -221,6 +221,7 @@ def test_the_exports_show_the_places_set_by_hand_and_the_public_standings_do_not
     assert [row[:2] for row in public.rows] == [["1", "Alpha"], ["2", "Bravo"]]
 
 
+@pytest.mark.sweep
 def test_only_the_committee_and_the_host_override_and_an_archived_tournament_refuses(world):
     stage = {"stage": world["stage"].pk}
     judge, host = _as("rescue.judge", world), _as("host", world)

@@ -296,6 +296,7 @@ class TestPageScope:
         # The waiting soccer application and the other's changed wishes; never their own.
         assert approved.context["nav_application_count"] == 2
 
+    @pytest.mark.sweep
     def test_what_the_page_lists(self, tournament, rescue, soccer, chair):
         with facet("the page never lists another sport s application", rescue, soccer):
             self._case_the_page_never_lists_another_sport_s_application(
@@ -320,6 +321,7 @@ class TestWishedSports:
         page = _client(make_caller(committee, tournament)).get(_url("applications", tournament))
         return {person.last_name for person in page.context["people"]}
 
+    @pytest.mark.sweep
     def test_each_committee_lists_the_wishes_of_its_sport_and_the_organizers_the_rest(
         self, host_client, tournament
     ):
@@ -467,6 +469,7 @@ class TestWishesChanged:
         assert page.context["nav_application_count"] == 1
         assert changed.status == "approved"
 
+    @pytest.mark.sweep
     def test_saving_the_persons_page_gives_the_roles_once_and_clears_the_marker(
         self, host_client, host, tournament, changed
     ):
@@ -486,6 +489,7 @@ class TestWishesChanged:
         assert not row.wishes_changed
         assert page.context["nav_application_count"] == 0
 
+    @pytest.mark.sweep
     def test_an_auto_approve_link_leaves_nothing_to_decide_but_an_unread_resend_stays_marked(
         self, rf, host_client, tournament, host
     ):
@@ -523,6 +527,7 @@ class TestWishesChanged:
         _decide(host_client, person, decision="approve")
         assert not RoleAssignment.objects.filter(person=person).exists()
 
+    @pytest.mark.sweep
     def test_an_organizer_added_person_following_a_waiting_link_is_a_change(
         self, client_for, public_tournament, host
     ):
@@ -606,6 +611,7 @@ def approval_mail(request):
     return message
 
 
+@pytest.mark.sweep
 def test_an_approved_volunteer_gets_the_right_mail_status_and_no_second_request(approve):
     """Two approval flows (a referee and not), each read by facets that roll back."""
     for referee in (True, False):
@@ -743,6 +749,7 @@ def _settings_tab_lists_past_tournaments_for_organizers_only(host_client, tourna
     assert "volunteer_events" not in host_client.get(_url("roles", tournament)).context
 
 
+@pytest.mark.sweep
 def test_the_applications_pages_and_decisions(host_client, host, tournament):
     """Twelve small worlds on the shared tournament, each a facet that rolls back."""
     run_facets(

@@ -63,6 +63,7 @@ def test_refusals_from_fetch_and_commit_become_command_errors(monkeypatch):
         _run("RCJE26")
 
 
+@pytest.mark.sweep
 def test_import_commits_names_the_importer_and_refuses_an_archived_reimport():
     from auditlog.models import LogEntry
 

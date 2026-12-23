@@ -20,7 +20,7 @@ from core.tests.factories import (
 from tests.facets import facet, run_facets
 from tests.helpers import give_permission, held_keys, make_scorer
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def facet_no_role_holds_a_tournament_capability():

@@ -47,6 +47,7 @@ def scheduled(tournament, *, send_at, recipients=None, **kwargs):
     )
 
 
+@pytest.mark.sweep
 def test_a_scheduled_mailing_becomes_one_row_per_recipient_at_send_at(tourney):
     now = timezone.now()
     mailing = scheduled(tourney, send_at=now + HOUR)
@@ -61,6 +62,7 @@ def test_a_scheduled_mailing_becomes_one_row_per_recipient_at_send_at(tourney):
     assert {r.status for r in rows} == {"queued"} and rows[0].team.name == "Robo FC"
 
 
+@pytest.mark.sweep
 def test_expanding_twice_is_idempotent(tourney):
     now = timezone.now()
     scheduled(tourney, send_at=now)
@@ -69,6 +71,7 @@ def test_expanding_twice_is_idempotent(tourney):
     assert OutboundEmail.objects.count() == 2
 
 
+@pytest.mark.sweep
 def test_a_row_that_already_exists_is_not_duplicated_after_a_half_finished_expansion(tourney):
     now = timezone.now()
     mailing = scheduled(tourney, send_at=now)
@@ -97,6 +100,7 @@ def test_hold_before_send_at_leaves_no_rows_and_a_draft_is_never_expanded(tourne
     assert entry.actor == user and "status" in entry.changes
 
 
+@pytest.mark.sweep
 def test_hold_after_the_expansion_does_nothing(tourney):
     now = timezone.now()
     mailing = scheduled(tourney, send_at=now)
@@ -106,6 +110,7 @@ def test_hold_after_the_expansion_does_nothing(tourney):
     assert mailing.status == Mailing.Status.SENT and OutboundEmail.objects.count() == 2
 
 
+@pytest.mark.sweep
 def test_the_pass_expands_then_sends_the_rows(tourney):
     now = timezone.now()
     scheduled(tourney, send_at=now - HOUR)
@@ -123,6 +128,7 @@ def test_expansion_is_audited(tourney):
     assert any(e.changes.get("status") == ["scheduled", "sent"] for e in entries)
 
 
+@pytest.mark.sweep
 def test_an_archived_tournament_is_not_expanded(tourney):
     now = timezone.now()
     scheduled(tourney, send_at=now)

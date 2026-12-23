@@ -562,6 +562,7 @@ def facet_a_changed_wish_waits_for_a_decider(client, volunteer, public_tournamen
     assert person.wishes_changed_at is not None
 
 
+@pytest.mark.sweep
 @pytest.mark.usefixtures("_freeze_ratelimit_window")
 def test_submissions_are_limited_per_user(client, volunteer, public_tournament):
     for _ in range(10):  # every POST below misses its first wish

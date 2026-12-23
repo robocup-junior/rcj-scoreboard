@@ -176,6 +176,7 @@ def test_audit_context_stamps_the_markers_and_the_tournament():
     _result_entries_read_like_signal_written_ones()
 
 
+@pytest.mark.sweep
 def test_actor_context_layers_on_the_request_context_and_restores_it():
     _nested_context_inherits_and_then_restores_the_request_context()
     _actor_context_without_an_outer_context()

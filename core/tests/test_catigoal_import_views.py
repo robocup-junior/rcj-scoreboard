@@ -89,6 +89,7 @@ class TestForm:
         assert form.is_valid(), form.errors
         assert (form.cleaned_data["slug"], form.cleaned_data["default_country"]) == ("RCJI25", "BR")
 
+    @pytest.mark.sweep
     def test_region_picker_carries_timezone_suggestions(self, client):
         user = UserFactory(is_superuser=True, is_staff=True)
         client.force_login(user)
@@ -114,6 +115,7 @@ class TestForm:
 
 
 class TestPreviewConfirm:
+    @pytest.mark.sweep
     def test_replace_confirm_text_names_updated_rows(self):
         from soccer.catigoal.plan import Action, Plan, PlannedTeam
         from soccer.catigoal.presenter import replace_confirm_text

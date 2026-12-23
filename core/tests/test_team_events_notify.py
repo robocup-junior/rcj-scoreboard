@@ -79,6 +79,7 @@ def test_reminders_who_gets_them_how_they_read_and_which_lead_wins(world):
         assert reminder.subject == "Reminder: Interview in 15 minutes, Room B"
 
 
+@pytest.mark.sweep
 def test_changes_a_new_event_a_move_a_revert_and_a_cancellation(world, settings):
     with facet("a newly published event is one new line; a whole slot sheet is one message"):
         plan(world, at(8))  # baseline with nothing
@@ -200,6 +201,7 @@ def staff_referee(w, email="ref@example.test", *, optin=True):
     return referee
 
 
+@pytest.mark.sweep
 def test_staff_running_an_event_are_items_get_reminders_and_changes_by_their_opt_in(world):
     with facet("a referee or an account running an event is an item on their seat"):
         referee = staff_referee(world)

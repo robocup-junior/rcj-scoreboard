@@ -1,7 +1,8 @@
 name: sweeps
 
-# The exhaustive archive-lock and access-matrix sweeps, the link crawls and the migration
-# tests (marked `sweep` by conftest.py) take more than twice the CPU of the whole ci.yml gate.
+# The exhaustive archive-lock and access-matrix sweeps, the link crawls, the migration tests and
+# the tests the default run only keeps for their rules (marked `sweep` by conftest.py or in the
+# test file) take more than twice the CPU of the whole ci.yml gate.
 # They run nightly on main, after ci.yml. There is no "Run workflow" button: in a public
 # repository only code merged to main runs on the self-hosted runner.
 on:

@@ -21,6 +21,7 @@ def continue_navigation(host_client, tournament):
     return {"moveAttrs": form["attrs"], "action": form["inputs"]["action"]}
 
 
+@pytest.mark.sweep
 def test_continue_saves_what_is_dirty_and_waits_for_it(continue_navigation):
     """The Continue button's JS against the page's real form: one page render, many runs."""
     # Dirty settings or a dirty current reminder level are saved before moving on.
@@ -69,6 +70,7 @@ def test_continue_saves_what_is_dirty_and_waits_for_it(continue_navigation):
     assert len(result["moves"]) == 1
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("close", [False, True])
 def test_form_save_uses_current_server_move_and_return_urls(close):
     result = run_js(formDirty=True, close=close, action="close" if close else "continue")
@@ -77,6 +79,7 @@ def test_form_save_uses_current_server_move_and_return_urls(close):
         assert result["moves"][0]["next"] == "/t/new/edit/"
 
 
+@pytest.mark.sweep
 def test_refused_form_save_still_opens_refusal_page_without_moving():
     result = run_js(formDirty=True, refused=True)
     assert result["moves"] == []

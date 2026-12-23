@@ -188,6 +188,7 @@ class TestPastDays:
         inspection.refresh_from_db()
         assert inspection.result == "pass"
 
+    @pytest.mark.sweep
     def test_future_and_outside_the_event_are_refused(self, host_client, team, event_days):
         RobotFactory(team=team, number=1)
         for day in (event_days + dt.timedelta(days=1), event_days - dt.timedelta(days=30)):

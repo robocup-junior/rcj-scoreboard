@@ -76,6 +76,7 @@ def _publish_rounds(client, world, *rounds):
     )
 
 
+@pytest.mark.sweep
 def test_ticked_round_shows_its_scores_with_team_names_and_unticked_rounds_stay_hidden(
     client, world
 ):
@@ -143,6 +144,7 @@ def test_normalized_display_shows_the_share_of_the_groups_best_run(client, world
     assert ">1.00<" in html and ">0.50<" in html and ">100<" not in html
 
 
+@pytest.mark.sweep
 def test_overall_ranking_is_public_only_once_published(client, world):
     team = TeamFactory(league=world["league"], name="Alpha")
     _run(world, team, world["r1"], 100)
@@ -157,6 +159,7 @@ def test_overall_ranking_is_public_only_once_published(client, world):
     assert overall not in _standings(client, world)
 
 
+@pytest.mark.sweep
 def test_each_stage_publishes_and_ranks_its_own_rounds(client, world):
     final = StageFactory(
         league=world["league"], league_app=RESCUE_APP_LABEL, stage_type=RESCUE_STAGE_TYPE_LINE

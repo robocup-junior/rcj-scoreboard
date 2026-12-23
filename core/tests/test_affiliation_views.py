@@ -53,6 +53,7 @@ def team(league):
 # --- visibility: teams ----------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_affiliation_is_shown_only_to_staff(client_for, public_tournament, league, client, team):
     # The team lists are not public (core.mixins.PUBLIC_PAGES): a linked referee is the low role.
     both = _team_url("team_list", league), _tournament_url("team_list_all", public_tournament)
@@ -101,6 +102,7 @@ def test_affiliation_is_shown_only_to_staff(client_for, public_tournament, leagu
 # --- forms through the views ----------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_host_edits_a_team_affiliation_through_the_form(host_client, league, team):
     response = host_client.post(
         _team_url("team_edit", league, pk=team.pk),

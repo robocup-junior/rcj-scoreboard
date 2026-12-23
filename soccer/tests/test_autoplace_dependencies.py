@@ -178,6 +178,7 @@ def _played_source_match_without_a_time_does_not_block(tournament, league):
     assert match.scheduled_start is not None
 
 
+@pytest.mark.sweep
 def test_a_match_starts_after_what_it_depends_on(tournament, league, field, ref):
     """One world, each dependency rule as a variant rolled back afterwards: building the
     tournament, field and referee per rule would cost most of the time."""
@@ -345,6 +346,7 @@ def test_quarterfinals_leave_time_for_untimed_semifinals_before_a_saved_final(to
             )
 
 
+@pytest.mark.sweep
 def test_knockout_feeders_are_placed_before_the_final(tournament, league, field, ref):
     slot_25(tournament)
     stage = StageFactory(league=league, stage_type="single_elim")
@@ -492,6 +494,7 @@ def _referee_retry_keeps_the_feeder_before_its_saved_final(tournament, league, f
     assert placement.understaffed and placement.assignments == []
 
 
+@pytest.mark.sweep
 def test_saved_dependents_bound_their_feeders_only_when_result_ordered(tournament, league):
     slot_25(tournament)
     field = open_field(tournament)

@@ -42,6 +42,7 @@ def without(data, *keys):
 # clause: IN-04.q40-2
 # clause: IN-04.q40-3
 # clause: IN-04.q40-4
+@pytest.mark.sweep
 def test_pass_needs_every_item_answered_and_fail_or_conditional_do_not(
     inspector_client, league, profile, tournament
 ):

@@ -14,6 +14,8 @@ from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeTea
 from soccer.tests.scheduling_helpers import MIN25, eligible_referee, scheduled_match
 from tests.audit_guard import unlogged_writes
 
+pytestmark = pytest.mark.sweep
+
 
 def _dt(h, m=0, s=0):
     return datetime.datetime(2026, 5, 1, h, m, s, tzinfo=datetime.UTC)

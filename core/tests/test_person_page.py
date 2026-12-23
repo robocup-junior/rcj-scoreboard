@@ -16,7 +16,7 @@ from soccer.tests.factories import RefereeFactory, RefereeLeagueEligibilityFacto
 from tests.facets import run_facets
 from tests.helpers import give_permission
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 User = get_user_model()
 

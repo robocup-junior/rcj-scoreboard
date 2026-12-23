@@ -254,6 +254,7 @@ class TestPregame:
         page = host_client.get(url).content.decode()
         assert "Inspect robot 1 now" in page and f"occasion={KIND.key(first)}" in page
 
+    @pytest.mark.sweep
     @pytest.mark.django_db
     def test_scenarios(self, request, stage, team):
         """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
@@ -616,6 +617,7 @@ class TestPlainRobotLink:
         assert 'id="insp-form"' not in resp.content.decode()
         assert resp.context["entry"]["inspection"] == record
 
+    @pytest.mark.sweep
     @pytest.mark.django_db
     def test_scenarios(self, request, stage, team):
         """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""

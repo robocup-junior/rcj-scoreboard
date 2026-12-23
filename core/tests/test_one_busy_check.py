@@ -119,6 +119,7 @@ def test_a_referee_who_judges_and_staffs_is_busy_in_every_drag_path(host_client,
     assert_warns(move_item(host_client, w, w.item, "12:30"), f"plays {long.code} at")
 
 
+@pytest.mark.sweep
 def test_holds_end_a_match_where_effective_match_duration_does_and_skip_cancelled_ones(w, stage):
     """The query finds a hold by its end, so it must compute the same end as the model. The
     tournament default is 30 minutes here, so each case gets a different length. All three drag
@@ -153,6 +154,7 @@ def test_holds_end_a_match_where_effective_match_duration_does_and_skip_cancelle
     assert [hold.pk for hold in held] == [live.pk]
 
 
+@pytest.mark.sweep
 def test_holds_end_a_run_where_its_length_does(w):
     """A hold ends where ``length`` does: the round's slot, else the stage rules' time limit; a run
     that ended before the window holds nothing in it."""

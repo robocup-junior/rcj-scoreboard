@@ -105,6 +105,7 @@ def test_rescue_reviewers_need_a_document_reviewer_wish_or_a_number_for_the_leag
     )
 
 
+@pytest.mark.sweep
 def test_soccer_reviewers_need_a_role_of_the_league_not_a_wish():
     sport = "soccer"
     tournament = TournamentFactory()
@@ -122,6 +123,7 @@ def test_soccer_reviewers_need_a_role_of_the_league_not_a_wish():
     assert general_role.pk not in _names(league) | _names(other)
 
 
+@pytest.mark.sweep
 def test_a_soccer_number_counts_only_for_a_live_rubric_document_and_a_login_with_the_role():
     tournament = TournamentFactory()
     league = _league(tournament, "soccer")
@@ -184,6 +186,7 @@ def _holder(volunteer, document):
     return Reviewer.objects.get(user=volunteer.user, league=document.league)
 
 
+@pytest.mark.sweep
 def test_the_proposal_gives_every_team_three_distinct_reviewers_within_their_numbers(four):
     _t, _unused, document, _blocks, volunteers, teams = four
 

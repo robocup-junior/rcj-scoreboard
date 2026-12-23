@@ -155,6 +155,7 @@ def test_confirm_creates_updates_and_rolls_back(host_client, league):
     assert _stash_key(league) not in host_client.session
 
 
+@pytest.mark.sweep
 def test_contact_lines_replace_keep_and_import_the_example(host_client, host, league):
     # Contact lines replace the team's contacts, and each change is audited.
     team = TeamFactory(league=league, name="Team")
@@ -265,6 +266,7 @@ def test_contact_lines_replace_keep_and_import_the_example(host_client, host, le
     }
 
 
+@pytest.mark.sweep
 def test_messaging_cells_consent_and_reimports(host_client, host, league):
     """One contact through its import history: consent is recorded, kept when the new cells are
     absent, and cleared (or renewed) when the same address comes back under another name."""

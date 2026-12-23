@@ -12,7 +12,7 @@ from soccer.models import Match, MatchReferee
 from soccer.tests.factories import MatchFactory, RefereeFactory
 from tests import audit_guard
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 @pytest.fixture

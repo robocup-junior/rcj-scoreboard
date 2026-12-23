@@ -21,7 +21,7 @@ from soccer.tests.factories import SoccerStageConfigFactory
 from soccer.tests.ranking_helpers import knockout
 from tests.facets import run_facets
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def _final_stage(source, *, third):

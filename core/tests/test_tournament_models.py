@@ -102,6 +102,7 @@ VIOLATIONS = {
 }
 
 
+@pytest.mark.sweep
 def test_db_constraints():
     for make in VIOLATIONS.values():
         with pytest.raises(IntegrityError), transaction.atomic():

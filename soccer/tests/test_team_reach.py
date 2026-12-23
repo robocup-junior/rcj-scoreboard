@@ -13,7 +13,7 @@ from soccer.tests.calendar_moves_helpers import Group, run_variants
 from soccer.tests.factories import MatchFactory
 from tests.helpers import give_permission
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 PHONE = "+436601234567"
 HANDLE = "wolfpack.mentor"

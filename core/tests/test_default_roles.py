@@ -246,6 +246,7 @@ def test_host_adds_a_person_with_the_default_roles_ticked(host_client, tournamen
     assert not form.fields["assigned_roles"].initial
 
 
+@pytest.mark.sweep
 def test_a_committee_add_person_only_offers_ticks_and_grants_roles_it_can_grant(
     client, tournament, soccer_chair
 ):
@@ -396,6 +397,7 @@ def _settings_post(tournament, **overrides):
     return {k: v for k, v in data.items() if v is not None}
 
 
+@pytest.mark.sweep
 def test_the_settings_form_shows_groups_and_saves_the_default_roles(host_client, tournament):
     """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
     _narrow(tournament, ["rescue.judge"])

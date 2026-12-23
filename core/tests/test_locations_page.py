@@ -219,6 +219,7 @@ def test_adding_locations(
     assert not Field.objects.filter(tournament=tournament, name__startswith="Atrium").exists()
 
 
+@pytest.mark.sweep
 def test_saving_a_location(host_client, rescue_committee, tournament, league, rescue_league):
     vis = LeagueFactory(tournament=tournament, abbrev="VIS")
     field = FieldFactory(tournament=tournament, name="Field 1", short_name="F1", table_type="1v1")
@@ -304,6 +305,7 @@ def test_saving_a_location(host_client, rescue_committee, tournament, league, re
     assert not mine.leagues.filter(pk=their_league.pk).exists()
 
 
+@pytest.mark.sweep
 def test_deleting_a_location(host_client, tournament, league, rescue_league):
     from core.publish.state import set_published
 

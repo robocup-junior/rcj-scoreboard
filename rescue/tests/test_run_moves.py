@@ -405,6 +405,7 @@ def test_a_runs_length_is_its_rounds_slot_or_the_rules_time_limit_for_the_calend
         interview.delete()
 
 
+@pytest.mark.sweep
 def test_saving_an_item_warns_for_a_run_on_its_location_or_with_its_people(host_client, w):
     """The other direction of the run move's check: an item at 10:00-10:30 on Line 2 (where
     Bob's run is at 10:00) or seating Bob's run's judge warns before it saves; on a free room

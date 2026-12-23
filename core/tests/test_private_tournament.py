@@ -16,7 +16,7 @@ from documents.tests.factories import ReviewerFactory
 from soccer.tests.factories import RefereeFactory
 from tests.helpers import get_home, give_permission
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 @pytest.fixture

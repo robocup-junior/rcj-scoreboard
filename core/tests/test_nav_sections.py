@@ -8,7 +8,7 @@ from core.tests.factories import LeagueFactory, StageFactory, UserFactory
 from core.web.nav_sections import _EXACT, _PREFIXES, resolve_section
 from soccer.tests.factories import RefereeFactory
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 @pytest.mark.parametrize(

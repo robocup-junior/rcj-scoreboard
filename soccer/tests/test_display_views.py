@@ -36,6 +36,7 @@ def at(minutes, **kwargs):
     return MatchFactory(scheduled_start=timezone.now() + minutes * MIN, **kwargs)
 
 
+@pytest.mark.sweep
 def test_private_tournament_leaks_nothing_to_anonymous(client, tournament, stage):
     home = TeamFactory(league=stage.league, name="Secret Home")
     at(60, stage=stage, home_team=home, away_team=TeamFactory(league=stage.league, name="Away"))
@@ -47,6 +48,7 @@ def test_private_tournament_leaks_nothing_to_anonymous(client, tournament, stage
         assert tournament.name.encode() not in response.content
 
 
+@pytest.mark.sweep
 def test_private_tournament_visible_to_members(host_client, scorer_client, tournament, stage):
     at(60, stage=stage, home_team=TeamFactory(league=stage.league, name="Members Only"))
     for member in (host_client, scorer_client):
@@ -55,6 +57,7 @@ def test_private_tournament_visible_to_members(host_client, scorer_client, tourn
         assert b"Members Only" in response.content
 
 
+@pytest.mark.sweep
 def test_unknown_tournament_signs_in_and_foreign_league_404s(client, public_tournament):
     gone = reverse("soccer:next_matches", kwargs={"slug": "nope"})
     response = client.get(gone)
@@ -72,6 +75,7 @@ def test_unknown_tournament_signs_in_and_foreign_league_404s(client, public_tour
     assert client.get(unknown).status_code == 404
 
 
+@pytest.mark.sweep
 def test_display_selection_helpers(tournament, league, stage):
     future = at(60, stage=stage)
     at(60, stage=stage, status=Match.Status.CANCELLED)
@@ -145,6 +149,7 @@ def test_view_groups_now_playing_by_field_and_scopes_a_league(
     assert "09:30" in client.get(display_url(public_tournament)).content.decode()
 
 
+@pytest.mark.sweep
 def test_row_limit_depends_on_field_count(client, public_tournament, stage):
     field = FieldFactory(tournament=public_tournament)
     for i in range(FLAT_LIMIT + 3):

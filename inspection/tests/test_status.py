@@ -325,6 +325,7 @@ def _fresh_stage(tournament):
     return StageFactory(league=LeagueFactory(tournament=tournament))
 
 
+@pytest.mark.sweep
 def test_due_today_lists_what_can_still_change(tournament):
     """Slow on purpose: each scenario takes a league of its own in one tournament, so the
     world is built once."""

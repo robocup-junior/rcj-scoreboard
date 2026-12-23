@@ -42,6 +42,7 @@ def test_report_lists_orphans_archived_too_and_truncates_long_lists(monkeypatch)
     assert "showing first 2" in output
 
 
+@pytest.mark.sweep
 def test_repair_creates_missing_templates_only_and_skips_archived_unless_forced():
     healthy = TournamentFactory()
     healthy_pk = healthy.schedule_template.pk

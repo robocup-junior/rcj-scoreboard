@@ -18,7 +18,7 @@ from soccer.tests.standings_views_helpers import completed, entered_teams, leaf_
 from soccer.views.standings import pdf_tables
 from tests.facets import run_facets
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def stage_url(stage):

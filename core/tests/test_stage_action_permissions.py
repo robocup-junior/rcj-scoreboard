@@ -6,7 +6,7 @@ from django.urls import reverse
 from core.tests.factories import LeagueFactory
 from tests.helpers import assert_access
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 GET_URLS = [
     "tournament:stage_plan_fixtures_confirm",

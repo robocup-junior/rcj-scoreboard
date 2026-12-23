@@ -10,7 +10,7 @@ from soccer.services import auto_seed
 from soccer.stages import series
 from soccer.tests.stage_series_helpers import _groups, _play_groups, _teams
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 PREFIX = "Not placed, no group:"
 

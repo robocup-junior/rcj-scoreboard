@@ -12,7 +12,7 @@ from core.models import TeamEvent
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TeamFactory
 from soccer.tests.scheduling_helpers import at, scheduled_match
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def _league_url(league):

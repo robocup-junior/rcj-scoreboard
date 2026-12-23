@@ -26,6 +26,7 @@ from tests.helpers import decide_data, submitted
 CHANGED = "changed while your page was open, so nothing was done"
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_the_token_is_keyed_with_the_secret_key_and_the_person(tournament):
     """Peers and approver groups get it on the dashboard though they may not read the referee
@@ -139,6 +140,7 @@ def _said(response):
     return " ".join(str(message) for message in get_messages(response.wsgi_request))
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 @pytest.mark.parametrize(
     ("decision", "status"),
@@ -197,6 +199,7 @@ def test_an_accept_dialog_from_before_its_join_link_was_edited_does_nothing(
     assert person.status == Person.Status.APPLIED
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 @pytest.mark.parametrize(
     "decision",

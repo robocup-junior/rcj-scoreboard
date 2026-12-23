@@ -56,6 +56,7 @@ def test_unknown_token_is_unauthorized(client, method, url_name, view):
     _assert_body(resp, 401, UNAUTHORIZED)
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(("method", "url_name", "view"), ENDPOINTS)
 def test_rate_limit_wins_over_a_valid_token(rf, raw_token, method, url_name, view):
     request = getattr(rf, method)(reverse(url_name), HTTP_AUTHORIZATION=f"Bearer {raw_token}")

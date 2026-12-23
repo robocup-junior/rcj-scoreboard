@@ -125,6 +125,7 @@ def _submit(client, world):
     )
 
 
+@pytest.mark.sweep
 def test_a_soccer_reviewer_scores_with_the_level_picker_and_a_submitted_review_is_locked(
     client, world
 ):
@@ -262,6 +263,7 @@ def test_naming_a_conflicted_reviewer_warns_and_a_confirmation_is_logged_and_lif
     assert entry.additional_data["conflict_confirmed"] == {"reviewer": reviewer.email}
 
 
+@pytest.mark.sweep
 def test_the_rubric_builder_is_seeded_with_levels_and_saves_edited_level_points(client, world):
     import re
 
@@ -310,6 +312,7 @@ def test_recorded_organization_and_region_conflicts(world):
     assert len(reasons) == 3  # recorded, organization, region
 
 
+@pytest.mark.sweep
 def test_a_rubric_edit_changes_only_that_league_in_that_tournament():
     """#16: the template in the repo is a starting point; each league of each event has its
     own rubric rows and scoring, so editing one never changes another."""

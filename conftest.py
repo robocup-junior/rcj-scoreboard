@@ -23,10 +23,18 @@ def pytest_configure():
     settings.PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 
 
-# The exhaustive route sweeps, the link crawls, the glossary scan and the migration tests are slow, and check
-# routing, permissions, navigation and data migrations rather than features. `addopts`
-# deselects them (`-m "not sweep"`); the nightly `sweeps` workflow (`-m sweep`) runs them.
-# The two route sweeps are split over several files, so files are matched by prefix
+# The sweep tier is what the nightly `sweeps` workflow (`-m sweep`) runs; `addopts` deselects it
+# from the default run (`-m "not sweep"`). It holds three kinds of test:
+#   * the exhaustive route sweeps, the link crawls, the glossary scan and the migration tests: slow,
+#     and they check routing, permissions, navigation and data migrations rather than features
+#     (marked below by file name);
+#   * tests whose app lines the default run already covers, moved here to keep the default run
+#     short (#798). Each such module, test or parametrized case says so in code: `pytestmark =
+#     pytest.mark.sweep`, `@pytest.mark.sweep`, or `pytest.param(..., marks=pytest.mark.sweep)`.
+#     Nothing is deleted: every rule still runs every night on main;
+#   * exhaustive-by-input variants of a rule the default run checks once.
+# A new test goes in the default run; mark it `sweep` only when its lines are covered there
+# already. The two route sweeps are split over several files, so files are matched by prefix
 # (test_access_matrix*.py, test_archive_lock*.py).
 _SWEEP_PREFIXES = (
     "test_archive_lock",

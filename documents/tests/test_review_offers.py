@@ -90,6 +90,7 @@ def _offers(person):
     return dict(ReviewOffer.objects.filter(person=person).values_list("document__name", "count"))
 
 
+@pytest.mark.sweep
 def test_the_volunteer_form_lists_the_rubric_documents_and_saves_the_numbers_of_the_wished_leagues(
     client, world
 ):
@@ -123,6 +124,7 @@ def test_the_volunteer_form_lists_the_rubric_documents_and_saves_the_numbers_of_
     assert not ReviewOffer.objects.filter(person__user=runner).exists()
 
 
+@pytest.mark.sweep
 def test_a_reviewer_wish_needs_five_in_total_and_at_most_50_each(client, world):
     volunteer = _volunteer(client)
     response = _post(client, world, world["rescue_reviewer"], soccer_tdp=20, tdp=2, maze_tdp=2)
@@ -142,6 +144,7 @@ def test_a_reviewer_wish_needs_five_in_total_and_at_most_50_each(client, world):
     assert "Documents you can review" not in page.content.decode()
 
 
+@pytest.mark.sweep
 def test_an_auto_approve_link_giving_the_reviewer_role_asks_the_numbers(client, world):
     volunteer = _volunteer(client)
     link = JoinLink.create_for(

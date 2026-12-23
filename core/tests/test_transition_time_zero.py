@@ -117,6 +117,7 @@ def test_the_probe_warns_only_below_the_configured_gap(tournament, league):
 # --- consumers 2 and 3: the planner and the interview scheduler ---------------------------------
 
 
+@pytest.mark.sweep
 def test_the_planner_and_the_interviews_leave_the_configured_gap_after_a_busy_team(tournament):
     for transition in TRANSITIONS:
         _set_transition(tournament, transition)

@@ -372,6 +372,7 @@ def test_windows_are_read_in_the_tournament_zone_and_checked_against_its_days(to
     assert overnight_end - overnight_start == datetime.timedelta(hours=7)
 
 
+@pytest.mark.sweep
 def test_ambiguous_fall_back_time_reads_as_its_first_occurrence():
     tz = zoneinfo.ZoneInfo("Europe/Berlin")  # 2027-10-31 03:00 CEST goes back to 02:00 CET
     ((start, _end),) = parse_windows("2027-10-31 02:30-04:00", tz)

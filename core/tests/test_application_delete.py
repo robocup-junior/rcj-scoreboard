@@ -134,6 +134,7 @@ def test_deleting_removes_everything_frees_the_seats_and_records_the_marker(tour
     assert logged.actor_id == entry.actor_id is not None
 
 
+@pytest.mark.sweep
 def test_only_organizers_delete_an_application(tour, volunteer):
     for kind in ("soccer.committee", "volunteer"):
         caller = volunteer.user if kind == "volunteer" else make_caller(kind, tour)
@@ -259,6 +260,7 @@ def test_recorded_work_refuses_the_deletion_with_the_reason(tour, volunteer, hos
         delete_application(volunteer, kind="retracted", reason="", by=None)
 
 
+@pytest.mark.sweep
 def test_a_seat_is_helping_once_its_match_has_started_a_cancelled_item_is_not(tour, host):
     from core.team_events.models import TeamEvent, TeamEventReferee
 
@@ -345,6 +347,7 @@ def test_seats_are_released_and_a_match_that_refuses_refuses_the_deletion(
     assert not TeamEventReferee.objects.filter(teamevent=event).exists()
 
 
+@pytest.mark.sweep
 def test_an_archived_tournament_refuses(tour, volunteer, host):
     tour.is_archived = True
     tour.save(update_fields=["is_archived"])
@@ -399,6 +402,7 @@ def test_organizers_see_the_marker_on_a_later_application_by_email_or_account_in
     assert "Did not show up on" not in listed.content.decode()
 
 
+@pytest.mark.sweep
 def test_the_collector_labels_name_the_models_it_would_null_out(tour):
     from django.db.models.deletion import Collector
 
@@ -433,6 +437,7 @@ def _tables_below(*roots):
     return found
 
 
+@pytest.mark.sweep
 def test_every_table_pointing_at_a_person_or_referee_is_classified():
     """A new table that points at a person or a referee must say whether deleting an application
     deletes it (``DELETED_WITH_APPLICATION``) or whether it is recorded work that blocks the
@@ -447,6 +452,7 @@ def test_every_table_pointing_at_a_person_or_referee_is_classified():
         assert apps.get_model(label)
 
 
+@pytest.mark.sweep
 def test_the_two_lists_do_not_overlap():
     assert not DELETED_WITH_APPLICATION & BLOCKS_DELETION
 

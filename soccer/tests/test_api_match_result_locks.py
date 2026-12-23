@@ -92,6 +92,7 @@ class TestRevocationLocks:
         monkeypatch.setattr(owner, name, wrapper)
         return reached
 
+    @pytest.mark.sweep
     def test_submission_waits_for_an_uncommitted_revocation(
         self, submit, match, token, monkeypatch
     ):
@@ -149,6 +150,7 @@ class TestRevocationLocks:
         assert token.consumed_at is not None
         assert token.revoked_at is not None
 
+    @pytest.mark.sweep
     def test_recovery_and_revocation_do_not_deadlock(
         self, submit, match, token, scorer, monkeypatch
     ):

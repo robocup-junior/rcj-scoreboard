@@ -634,6 +634,7 @@ def test_the_stage_series_part_1(league):
     )
 
 
+@pytest.mark.sweep
 def test_the_stage_series_part_2(league):
     """The stage series of the setup wizard, one league per facet, each rolled back (run_facets), so the fixtures are paid for once. (Part 2 of 3.)"""
     run_facets(

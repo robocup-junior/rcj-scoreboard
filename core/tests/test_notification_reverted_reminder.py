@@ -17,7 +17,7 @@ from core.tests.notification_review_helpers import at
 from core.tests.notification_review_helpers import schedule as schedule
 from tests.helpers import make_caller
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 @pytest.fixture(autouse=True)

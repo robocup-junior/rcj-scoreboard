@@ -177,6 +177,7 @@ def host_client(client, world):
     return client
 
 
+@pytest.mark.sweep
 def test_host_recorded_team_consent_stores_who_and_when_and_welcomes_once(host_client, world):
     tournament, league, team = world
     refused = team_post(host_client, team, notify=True)
@@ -320,6 +321,7 @@ def test_host_recorded_referee_consent_stores_who_when_how_and_welcomes_once(
 # --- enabling shows who is reached ------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_enabling_shows_counts_first_and_then_welcomes_host_signups(host_client, world):
     tournament, _, team = world
     team_post(host_client, team, notify=True, consent=True)
@@ -415,6 +417,7 @@ def test_manage_post_is_rate_limited_per_ip(optin, client):
     assert statuses[:30] == [200] * 30 and statuses[30] == 429
 
 
+@pytest.mark.sweep
 def test_reopting_in_drops_queued_reminders_and_changes_but_keeps_sent_mail(world, optin):
     from core.models import NotificationRecipientState
 
@@ -442,6 +445,7 @@ def test_reopting_in_drops_queued_reminders_and_changes_but_keeps_sent_mail(worl
 # --- archive ------------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_archiving_drops_queued_deliveries_once_and_keeps_the_optins(world, optin, client):
     from core.notifications.archive import drop_queued_mail
 
@@ -511,6 +515,7 @@ def _settings_form(**extra):
     }
 
 
+@pytest.mark.sweep
 def test_switching_the_referee_setting_on_shows_the_count_confirm_page_first(host_client, world):
     tournament, _league, _team = world
     settings_on(tournament)

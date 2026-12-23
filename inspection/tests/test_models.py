@@ -24,12 +24,14 @@ from inspection.tests.factories import (
 pytestmark = pytest.mark.django_db
 
 
+@pytest.mark.sweep
 def test_a_plain_inspection_is_one_per_robot_and_day():
     inspection = InspectionFactory()
     with pytest.raises(IntegrityError), transaction.atomic():
         InspectionFactory(robot=inspection.robot, inspection_date=inspection.inspection_date)
 
 
+@pytest.mark.sweep
 def test_an_inspection_per_occasion_is_one_per_robot_and_occasion():
     robot = RobotFactory()
     first = InspectionFactory(robot=robot, occasion="match:1")
@@ -59,12 +61,14 @@ def test_a_photo_is_of_a_robot_or_of_a_team_not_both(tmp_path, settings):
         Photo(photo_date="2026-01-01").check_owner()
 
 
+@pytest.mark.sweep
 def test_the_database_refuses_a_photo_of_nothing(tmp_path, settings):
     settings.MEDIA_ROOT = tmp_path
     with pytest.raises(IntegrityError), transaction.atomic():
         Photo.objects.bulk_create([Photo(photo_date="2026-01-01", image="x.png")])
 
 
+@pytest.mark.sweep
 def test_the_site_library_has_no_tournament_and_its_names_are_unique_per_sport():
     ChecklistTemplate.objects.create(name="Line", sport="rescue")
     ChecklistTemplate.objects.create(name="Line", sport="soccer")
@@ -72,6 +76,7 @@ def test_the_site_library_has_no_tournament_and_its_names_are_unique_per_sport()
         ChecklistTemplate.objects.create(name="Line", sport="rescue")
 
 
+@pytest.mark.sweep
 def test_a_league_setup_blocks_by_default_and_is_inspected_only_with_a_point(league):
     setup = LeagueInspectionFactory(league=league, mode=None)
     assert setup.on_missing == LeagueInspection.OnMissing.BLOCK
@@ -80,6 +85,7 @@ def test_a_league_setup_blocks_by_default_and_is_inspected_only_with_a_point(lea
     assert LeagueInspection.objects.get(pk=setup.pk).mode == "every_game"
 
 
+@pytest.mark.sweep
 def test_a_tournament_with_points_and_recorded_inspections_can_be_deleted(host_client, tournament):
     from core.models import Tournament
 
@@ -96,6 +102,7 @@ def test_a_tournament_with_points_and_recorded_inspections_can_be_deleted(host_c
     assert not ChecklistTemplate.objects.filter(tournament=tournament).exists()
 
 
+@pytest.mark.sweep
 def test_a_checklist_or_point_in_use_cannot_be_deleted_directly(league):
     from django.db.models import RestrictedError
 
@@ -114,6 +121,7 @@ def test_a_checklist_or_point_in_use_cannot_be_deleted_directly(league):
         checklist.delete()  # the recorded version still holds it
 
 
+@pytest.mark.sweep
 def test_an_inspection_cannot_be_saved_without_its_checklist_version():
     with pytest.raises(IntegrityError), transaction.atomic():
         InspectionFactory(checklist_version=None)

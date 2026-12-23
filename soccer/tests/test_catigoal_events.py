@@ -52,6 +52,7 @@ def interview_numbers():
     )
 
 
+@pytest.mark.sweep
 def test_the_planner_lists_interview_entries_as_events_and_no_matches():
     plan, _ = plan_for()
     numbers = interview_numbers()
@@ -72,6 +73,7 @@ def test_the_planner_lists_interview_entries_as_events_and_no_matches():
     assert not any(e.number in {m.sequence for m in plan.matches} for e in plan.events)
 
 
+@pytest.mark.sweep
 def test_an_entry_without_a_start_is_reported_not_imported():
     plan, _ = plan_for(edit_matches=republish(216, start=None))
     assert 216 not in {e.number for e in plan.events}
@@ -85,6 +87,7 @@ def _import_once():
 imported = module_world(_import_once)
 
 
+@pytest.mark.sweep
 def test_import_creates_team_less_or_linked_drafts_in_a_room_and_a_reimport_changes_nothing(
     imported,
 ):

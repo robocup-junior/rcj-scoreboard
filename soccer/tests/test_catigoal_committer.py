@@ -164,6 +164,7 @@ def _swap_teams(number, stamp):
     return edit
 
 
+@pytest.mark.sweep
 def test_reimport_syncs_republished_fixtures(rcje26):
     """One import then a chain of re-imports on one world (each costs a plan and a commit)."""
     actor = rcje26
@@ -220,6 +221,7 @@ def test_reimport_syncs_republished_fixtures(rcje26):
     assert match.visibility == "internal" and match.published_snapshot is None
 
 
+@pytest.mark.sweep
 def test_played_here_rows_keep_their_version_and_scores_fill_the_rest(rcje26):
     actor = rcje26
     played_here = _match("rcje26", 1)
@@ -260,6 +262,7 @@ def test_played_here_rows_keep_their_version_and_scores_fill_the_rest(rcje26):
     }
 
 
+@pytest.mark.sweep
 def test_officials_are_bound_matched_and_never_duplicated(rcji25):
     actor = rcji25
     assert _officials(_match("rcji25", 1)) == {
@@ -312,6 +315,7 @@ def test_officials_are_bound_matched_and_never_duplicated(rcji25):
 class TestStageResync:
     """Existing stages keep their order (match codes embed it) across feed restructures."""
 
+    @pytest.mark.sweep
     def test_stage_inserted_mid_sequence_appends_on_next_free_order(self, rcje26):
         changed = _add_stage("1v1St", "Quarterfinals", position=1)
         for _ in range(2):  # the second refresh matches the new stage by name
@@ -478,6 +482,7 @@ def test_reimport_stops_when_a_pitch_name_belongs_to_another_location_group(rcje
         assert not Field.objects.filter(tournament__slug="rcje26", name=pitch.name, group="soccer")
 
 
+@pytest.mark.sweep
 def test_snapshot_reads_only_catigoal_keyed_rows():
     assert load_snapshot("nope").tournament is None
     t = TournamentFactory(slug="rcjx99", external_ref={"catigoal": {"slug": "RCJX99"}})
@@ -548,6 +553,7 @@ class TestFieldLeagues:
         assert [w.kind for w in result.warnings] == ["field_not_usable"]
         assert "Match 1 " in result.warnings[0].message
 
+    @pytest.mark.sweep
     def test_a_field_listing_the_league_is_still_assigned(self, rcje26):
         actor = rcje26
         match = _match("rcje26", 1)

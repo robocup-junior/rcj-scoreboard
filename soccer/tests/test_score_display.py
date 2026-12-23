@@ -39,6 +39,7 @@ def _assert_explained(html):
     assert f'title="{RULE}"' in span
 
 
+@pytest.mark.sweep
 def test_rule_names_the_cap_and_keeps_the_actual_score():
     assert "at most 10 goals of difference per match" in RULE
     assert "actual score is kept" in RULE
@@ -61,6 +62,7 @@ def test_rule_only_for_a_score_the_cap_cut(stage):
     assert result_rule(forfeit, 10) == ""
 
 
+@pytest.mark.sweep
 def test_public_schedule_shows_the_counted_score_with_the_rule(client, public_tournament, stage):
     _capped(stage)
     html = client.get(reverse("soccer:schedule", kwargs={"slug": public_tournament.slug}))
@@ -91,6 +93,7 @@ def _status_cell(html, code):
     return found.group(1)
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("role", ["anon", "host"])
 def test_schedule_says_not_scheduled_for_a_match_without_a_time(
     client_for, public_tournament, stage, role

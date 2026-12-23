@@ -56,6 +56,7 @@ def _knockout_stage(league, **config):
     return make_soccer_stage(STAGE_TYPE_SINGLE_ELIM, entries=6, league=league, **config)[0]
 
 
+@pytest.mark.sweep
 def test_the_preview_names_what_it_fills_and_commit_keeps_times_tables_and_referees(
     host_client, league
 ):
@@ -142,6 +143,7 @@ def test_the_preview_names_what_it_fills_and_commit_keeps_times_tables_and_refer
         assert Match.objects.get(pk=row.pk).scheduled_start == row.scheduled_start
 
 
+@pytest.mark.sweep
 def test_page_playoff_and_final_third_fill_their_planned_rows():
     for knockout_format, size, teams, codes in [
         ("page_playoff", 3, 3, ["PO", "F"]),
@@ -280,6 +282,7 @@ def test_swiss_rounds_planned_ahead_are_filled_by_the_proposal():
         assert {m.pk: _kept(m) for m in _rows(stage, 2) if m.pk in kept_slots} == kept_slots
 
 
+@pytest.mark.sweep
 def test_the_proposal_path_and_the_direct_path_pair_the_same():
     via_proposal = _paired_round_one()
     direct = _paired_round_one()

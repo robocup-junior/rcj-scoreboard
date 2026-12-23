@@ -87,6 +87,7 @@ def test_a_tile_ticked_twice_keeps_its_first_tick_and_a_stranger_tile_is_refused
     assert tick(client, course, ["9,9,9"]).status_code == 400
 
 
+@pytest.mark.sweep
 def test_maze_check_covers_every_square_but_the_holes():
     document = maze_document(size=(3, 2, 1), holes=[[1, 1]])
     assert course_check.tiles(document) == ["0,0,0", "1,0,0", "2,0,0", "0,1,0", "2,1,0"]
@@ -134,6 +135,7 @@ def test_a_save_that_changes_nothing_keeps_the_check(client, course):
     assert course.is_finished and course.course_check
 
 
+@pytest.mark.sweep
 def test_importing_a_file_makes_a_draft_even_when_it_says_finished(client, course):
     tick(client, course, TILES)
     assert mark(client, course) is True

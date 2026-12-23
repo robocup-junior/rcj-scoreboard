@@ -10,7 +10,7 @@ from inspection.tests.factories import (
     criteria_for,
 )
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def u(name, tournament, **kw):

@@ -46,6 +46,7 @@ def _site_count():
     return DocumentType.objects.filter(tournament__isnull=True).count()
 
 
+@pytest.mark.sweep
 def test_the_shipped_file_imports_whole_and_a_second_import_adds_nothing():
     total = len(json.loads(BUNDLED.read_text(encoding="utf-8"))["templates"])
     assert import_bundled() == (total, 0)
@@ -66,6 +67,7 @@ def test_an_export_imports_back_as_the_same_library(client):
     assert export_library() == before
 
 
+@pytest.mark.sweep
 def test_import_updates_a_template_by_name_year_and_sport_and_adds_the_rest():
     ensure_site_library()
     data = _bundled()
@@ -134,6 +136,7 @@ def test_an_import_accepts_an_old_template_file_and_stores_upgraded_blocks(clien
     assert not {"hand_in", "formats", "max_file_mb"} & set(export_library()["templates"][0])
 
 
+@pytest.mark.sweep
 def test_every_shipped_template_has_its_own_fixed_uid():
     entries = json.loads(BUNDLED.read_text(encoding="utf-8"))["templates"]
     assert len({e["uid"] for e in entries}) == len(entries)
@@ -143,6 +146,7 @@ def test_every_shipped_template_has_its_own_fixed_uid():
     }
 
 
+@pytest.mark.sweep
 def test_import_finds_a_template_by_uid_before_name_and_keeps_the_uid_it_has():
     ensure_site_library()
     data = _bundled()
@@ -157,6 +161,7 @@ def test_import_finds_a_template_by_uid_before_name_and_keeps_the_uid_it_has():
     assert DocumentType.objects.get(name=other["name"]).late_penalty_percent == 3
 
 
+@pytest.mark.sweep
 def test_one_site_template_takes_one_file_row_even_when_a_second_matches_its_old_name():
     ensure_site_library()
     data = _bundled()
@@ -230,6 +235,7 @@ def test_copy_to_tournament_is_idempotent_per_source(tournament):
     assert copy_to_tournament([site], tournament) == []
 
 
+@pytest.mark.sweep
 def test_max_length_travels_in_the_library_file_and_older_files_without_it_stay_valid():
     entry = _bundled()["templates"][0]
     entry.pop("max_length")  # an older file does not carry it

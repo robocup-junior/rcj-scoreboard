@@ -140,6 +140,7 @@ def test_a_judge_post_computes_and_persists_the_score_from_the_stored_map(client
     assert len(run.judge_log["rescueOrder"]) == 2
 
 
+@pytest.mark.sweep
 def test_judge_line_same_direction_repeat_lists_the_hazard_once():
     # start and exit are one tile: out east, into the zone (the row below), back the same way
     marks = {(2, 0): {"zone_entrance": "south"}, (0, 0): {"zone_exit": "south"}}
@@ -219,6 +220,7 @@ def test_a_judge_post_is_refused_for_items_not_on_the_map_for_a_locked_run_and_f
     assert (running.status, running.score, running.judge_log) == (RescueRun.Status.SIGNED, 42, {})
 
 
+@pytest.mark.sweep
 def test_the_judge_page_of_a_locked_run_or_a_run_without_a_map_says_what_is_wrong(client, world):
     tournament, stage, _host, committee = world
     client.force_login(committee)

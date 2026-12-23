@@ -131,6 +131,7 @@ def _unpack(world):
     )
 
 
+@pytest.mark.sweep
 def test_the_tab_lists_who_reviews_which_team_of_the_filtered_document(client, world):
     tournament = world["tournament"]
     league, document, blocks, reviewer, teams = _unpack(world)

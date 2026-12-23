@@ -33,6 +33,7 @@ LABELS = [
 
 
 class TestConfirmPage:
+    @pytest.mark.sweep
     def test_ready_stage_previews_the_placement(self, host_client, ready_stage):
         resp = host_client.get(_url(ready_stage))
         plan = resp.context["plan"]
@@ -123,6 +124,7 @@ def _drop_referees(stage):
 _GENERATE = ("tournament:stage_generate_fixtures_confirm", ("slug", "abbrev", "pk"))
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     "label,breaker,fix,loops_back",
     [
@@ -270,5 +272,6 @@ def test_insufficient_referee_detail_names_field_and_slot():
     assert _unplaced_detail_text(UnplacedReason.NO_VALID_SLOT.value, detail) == ""
 
 
+@pytest.mark.sweep
 def test_every_unplaced_reason_has_a_label():
     assert {member.value for member in UnplacedReason} <= set(_UNPLACED_REASON_LABELS)

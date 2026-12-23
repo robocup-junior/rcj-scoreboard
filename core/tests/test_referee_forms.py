@@ -136,6 +136,7 @@ def test_the_card_form_scopes_syncs_and_validates(tour, referee):
         assert built.is_experienced is experienced, level
 
 
+@pytest.mark.sweep
 def test_a_login_email_links_one_person_of_a_tournament(tour):
     user = UserFactory(email="ref@example.com")
     first = RefereeFactory(tournament=tour, person__user=user)

@@ -51,6 +51,7 @@ def test_stopping_one_follow_keeps_the_other_and_its_queued_reminder_unauthorize
     assert result.sent == 0 and result.dropped == 1 and reminder.status == "dropped"
 
 
+@pytest.mark.sweep
 def test_batched_follow_changes_offer_stops_for_the_teams_in_the_message(client, world):
     first = confirm(client, world, world.team)
     second_team = TeamFactory(league=world.league, name="Second club")
@@ -85,6 +86,7 @@ def test_batched_follow_changes_offer_stops_for_the_teams_in_the_message(client,
     assert "No longer on your schedule" in rendered.plain
 
 
+@pytest.mark.sweep
 def test_reconfirmed_follow_starts_from_current_schedule_and_discards_old_queue(client, world):
     subscription = confirm(client, world, world.team)
     match = fixture_match(world, world.team, 14)
@@ -116,6 +118,7 @@ def test_reconfirmed_follow_starts_from_current_schedule_and_discards_old_queue(
     assert OutboundEmail.objects.filter(pk=history.pk, status="sent").exists()
 
 
+@pytest.mark.sweep
 def test_a_queued_change_batch_keeps_only_its_current_team_scopes(client, world):
     """A follower and a contact each get a batch over two teams; removing the first team's
     follow or contact before sending leaves only the second team's lines."""

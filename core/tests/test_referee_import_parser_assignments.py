@@ -132,6 +132,7 @@ def test_the_check_uses_the_template_duration_when_a_match_has_none(tournament, 
     assert assignment_problems(ref, data) == []
 
 
+@pytest.mark.sweep
 def test_normalize_name():
     assert normalize_name("  Jonas   WEBER ") == "jonas weber"
     assert normalize_name("Wéber") == "wéber"

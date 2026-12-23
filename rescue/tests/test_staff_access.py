@@ -97,6 +97,7 @@ def _staff_links(tournament, stage):
     ]
 
 
+@pytest.mark.sweep
 def test_hub_pages_show_staff_links_only_to_those_with_the_capabilities(client, world):
     tournament, stage, _ = world
     pages = (_landing_url(tournament), _stage_url(tournament, stage.league, stage))

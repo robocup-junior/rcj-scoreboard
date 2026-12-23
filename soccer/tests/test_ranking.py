@@ -13,7 +13,7 @@ from soccer.tests.ranking_helpers import Knockout, S, knockout
 from tests.audit_guard import unlogged_writes
 from tests.facets import run_facets
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def _replay(ko, **kwargs):

@@ -705,6 +705,7 @@ def test_the_team_list_of_a_stage_with_generated_fixtures(
     )
 
 
+@pytest.mark.sweep
 def test_the_team_list_of_a_seeded_stage(client_for, se_target):
     """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
     run_facets(

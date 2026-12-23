@@ -101,6 +101,7 @@ def test_the_auto_place_button_refuses_a_tournament_it_cannot_schedule(
     assert match.scheduled_start is not None
 
 
+@pytest.mark.sweep
 def test_placement_scenario_dry_run_rerun_report_audit_and_metric(tournament, league, stage):
     """One world: a dry run that writes nothing, the real run, a no-op fill rerun, the report
     details, the actor in the audit entry, the duration metric and a pairing-pending row keeping
@@ -166,6 +167,7 @@ def test_placement_scenario_dry_run_rerun_report_audit_and_metric(tournament, le
     assert not placeholder.is_pairing_pending
 
 
+@pytest.mark.sweep
 def test_report_details_and_back_to_back_slots_skip_a_team_busy_elsewhere(
     tournament, league, stage, field, ref
 ):
@@ -189,6 +191,7 @@ def test_report_details_and_back_to_back_slots_skip_a_team_busy_elsewhere(
     assert busy.field == field
 
 
+@pytest.mark.sweep
 def test_reset_replaces_scheduled_matches_and_keeps_terminal_ones(tournament, stage, field, ref):
     match = scheduled_match(stage, field=field)
     MatchRefereeFactory(match=match, referee=ref)
@@ -253,6 +256,7 @@ def test_pending_swiss_rows_keep_preassigned_referees_and_reserve_their_time(tou
     assert MatchReferee.objects.get(match=matches[1]).role == MatchReferee.Role.MAIN
 
 
+@pytest.mark.sweep
 def test_automatic_placement_respects_preassigned_referee_constraints(tournament, league):
     """One world, each constraint rolled back afterwards."""
     slot_25(tournament)
@@ -303,6 +307,7 @@ def test_automatic_placement_respects_preassigned_referee_constraints(tournament
         ref.refresh_from_db()
 
 
+@pytest.mark.sweep
 def test_automatic_placement_only_audits_new_referees_and_preserves_the_existing_lead(
     tournament, league, stage, field
 ):
@@ -327,6 +332,7 @@ def test_automatic_placement_only_audits_new_referees_and_preserves_the_existing
     assert audit.count() == before + 1
 
 
+@pytest.mark.sweep
 def test_the_less_loaded_free_referee_is_chosen_and_a_double_booked_one_is_skipped(
     tournament, league, stage, field
 ):
@@ -351,6 +357,7 @@ def test_the_less_loaded_free_referee_is_chosen_and_a_double_booked_one_is_skipp
     assert MatchReferee.objects.get(match=second).referee == busy
 
 
+@pytest.mark.sweep
 def test_field_eligibility_by_league_and_window(tournament, league, stage, ref):
     """No slot on a field whose window is too short or that belongs to another league; a field
     listing several leagues accepts each. The window summary counts own and shared fields."""
@@ -375,6 +382,7 @@ def test_field_eligibility_by_league_and_window(tournament, league, stage, ref):
     assert count == 2 and hours == pytest.approx(3 + 10 / 60, abs=0.1), (count, hours)
 
 
+@pytest.mark.sweep
 def test_rerun_after_adding_a_referee_leaves_understaffed_matches_alone(
     tournament, league, stage, field
 ):
@@ -420,6 +428,7 @@ def test_failure_mid_run_rolls_back_every_write(stage, field, ref, monkeypatch):
     assert not MatchReferee.objects.exists()
 
 
+@pytest.mark.sweep
 def test_retained_referee_window_keeps_the_tournament_local_grid(tournament, league):
     tournament.timezone = "America/New_York"
     tournament.start_date = tournament.end_date = datetime.date(2027, 7, 15)

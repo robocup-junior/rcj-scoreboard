@@ -177,6 +177,7 @@ def test_autoplace_reset_logs_cleared_schedule(tournament, stage):
     assert entry.actor == actor
 
 
+@pytest.mark.sweep
 def test_explicit_actor_email_outlives_the_account(tournament):
     from core.activity.audit import log_bulk, log_change
     from core.activity.page import who_label

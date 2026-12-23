@@ -400,6 +400,7 @@ class TestJoinThroughALink:
         tournament.join_links.get().deactivate()
         assert client.get(_join_url(request_code)).status_code == 404
 
+    @pytest.mark.sweep
     def test_a_host_approves_it_with_the_links_roles_preticked_and_can_and_want_apart(
         self, client, client_for, joiner, tournament, request_code
     ):
@@ -469,6 +470,7 @@ class TestJoinThroughALink:
 class TestTheLinkOpensTheVolunteerForm:
     """A join link opens the volunteer form: its preset roles stand, so no wish is required."""
 
+    @pytest.mark.sweep
     def test_the_form_follows_the_kind_of_link(self, client, joiner, tournament, request_code, rf):
         """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
         keys = ("soccer.inspector", "soccer.committee")

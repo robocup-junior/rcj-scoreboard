@@ -27,6 +27,7 @@ def tour():
     return TournamentFactory()
 
 
+@pytest.mark.sweep
 def test_flat_list_is_checkboxes_in_given_order_and_never_a_select():
     html = str(PickList(choices=[(2, "Beta"), (1, "Alpha")]).render("teams", ["1"]))
     assert "data-picklist" in html and "<select" not in html
@@ -34,6 +35,7 @@ def test_flat_list_is_checkboxes_in_given_order_and_never_a_select():
     assert html.count('type="checkbox"') == 2 and html.count("checked") == 1
 
 
+@pytest.mark.sweep
 def test_groups_nest_two_levels_with_counts():
     choices = [
         (
@@ -49,6 +51,7 @@ def test_groups_nest_two_levels_with_counts():
     assert html.index("Soccer Entry") < html.index("RoboRats") < html.index("Rescue")
 
 
+@pytest.mark.sweep
 def test_value_mode_groups_are_values_and_cover_their_rows():
     choices = [(PickGroup("Soccer Entry (SE)", "league:7"), [(1, "Kickbots")])]
     html = str(PickList(choices=choices, group="value").render("who", ["league:7"]))
@@ -93,6 +96,7 @@ def _checked(widget, value):
     return _checked_in(widget.render("f", value))
 
 
+@pytest.mark.sweep
 def test_a_plain_single_list_without_an_empty_choice_ticks_its_first_row_like_a_select():
     choices = [("a", "A"), ("b", "B")]
     required = PickList(single=True, choices=choices)
@@ -106,6 +110,7 @@ def test_a_plain_single_list_without_an_empty_choice_ticks_its_first_row_like_a_
     assert _checked(empty, None) == [] and _checked(empty, "b") == ["b"]
 
 
+@pytest.mark.sweep
 def test_a_single_list_with_a_placeholder_choice_starts_with_nothing_ticked():
     from django.template import Context, Template
 
@@ -126,6 +131,7 @@ def test_a_single_list_with_a_placeholder_choice_starts_with_nothing_ticked():
     assert _checked_in(tag) == []  # a template list starts empty unless it passes selected
 
 
+@pytest.mark.sweep
 def test_a_single_list_with_a_none_row_starts_on_none_and_a_multi_list_on_nothing():
     with_none = PickList(single=True, choices=[("", "None"), ("a", "A")])
     assert _checked(with_none, None) == [] or _checked(with_none, None) == [""]
@@ -135,6 +141,7 @@ def test_a_single_list_with_a_none_row_starts_on_none_and_a_multi_list_on_nothin
     assert _checked(multi, None) == []
 
 
+@pytest.mark.sweep
 def test_single_mode_template_tag_takes_one_selected_value():
     from django.template import Context, Template
 
@@ -145,12 +152,14 @@ def test_single_mode_template_tag_takes_one_selected_value():
     assert re.search(r'value="SE"[^>]*checked', html) and html.count("checked") == 1
 
 
+@pytest.mark.sweep
 def test_first_group_is_listed_first():
     choices = [(PickGroup("Rescue"), [(1, "a")]), (PickGroup("Soccer"), [(2, "b")])]
     html = str(PickList(choices=choices, first_group="Soccer").render("l", []))
     assert html.index("Soccer") < html.index("Rescue")
 
 
+@pytest.mark.sweep
 def test_template_tag_renders_outside_a_form():
     html = render_to_string_tag()
     assert "data-picklist" in html and 'data-team=""' in html and "Kickbots" in html
@@ -178,6 +187,7 @@ def test_mail_recipients_are_grouped_by_league():
     assert "data-picklist" in str(form["teams"])
 
 
+@pytest.mark.sweep
 def test_advance_pick_table_opts_in_and_keeps_its_order():
     html = render_to_string(
         "soccer/advance/_picks.html",
@@ -191,6 +201,7 @@ def test_advance_pick_table_opts_in_and_keeps_its_order():
     assert "<tbody data-picklist" in html
 
 
+@pytest.mark.sweep
 def test_bench_and_bring_in_lists_opt_in():
     team = SimpleNamespace(pk=1, name="Gamma")
     preview = SimpleNamespace(
@@ -215,6 +226,7 @@ def test_bench_and_bring_in_lists_opt_in():
     assert 'id="bring-select"' in html and 'name="bring"' in html and "<select" not in html
 
 
+@pytest.mark.sweep
 def test_single_mode_is_radios_with_one_pk_and_an_optional_none_row(tour):
     league = LeagueFactory(tournament=tour, name="Soccer Entry")
     alpha, beta = TeamFactory(league=league, name="Alpha"), TeamFactory(league=league, name="Beta")

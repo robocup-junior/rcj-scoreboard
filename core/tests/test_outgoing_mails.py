@@ -296,6 +296,7 @@ def test_the_drafts_page_opens_and_deletes_a_draft(world):
     assert LogEntry.objects.filter(object_pk=str(draft.pk), action=2).exists()
 
 
+@pytest.mark.sweep
 def test_a_dropped_held_change_keeps_its_record_by_scope_and_a_visitors_is_purged_on_archive(world):
     """A committee drops an in-scope held change and the record stays visible to the in-scope roles
     only; a visitor's dropped record stays private to the host and is purged on archive."""

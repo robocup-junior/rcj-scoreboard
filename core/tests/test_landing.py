@@ -40,6 +40,7 @@ def _dashboard(tournament):
     return reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
 
 
+@pytest.mark.sweep
 def test_only_reviewer_lands_on_my_reviews_and_any_other_role_on_the_dashboard(client):
     """Not My reviews with any other role: the dashboard of the user's one tournament (an
     admin's too; admin rights are no link), or Home with two."""

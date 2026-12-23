@@ -44,6 +44,7 @@ class TestRescueRoundAndMap:
             with pytest.raises(ValidationError):
                 row.full_clean()
 
+    @pytest.mark.sweep
     def test_a_map_is_refused_on_a_simulation_stage(self):
         """Simulation is a run stage (RescueRun works there) but has no map
         concept at all -- source: models/simRun.js carries no map field."""
@@ -53,6 +54,7 @@ class TestRescueRoundAndMap:
 
 
 class TestRescueRun:
+    @pytest.mark.sweep
     def test_matches_and_runs_share_the_counter(self, tournament, stage):
         first = MatchFactory(stage=stage)
         run = RescueRunFactory(stage=_run_stage(tournament))
@@ -63,6 +65,7 @@ class TestRescueRun:
         run.delete()
         assert MatchFactory(stage=stage).number == 3
 
+    @pytest.mark.sweep
     def test_codes_count_each_stage_separately_and_outlive_a_schedule_reset(self, tournament):
         league = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
         stages = [
@@ -75,6 +78,7 @@ class TestRescueRun:
         assert RescueRunFactory(stage=stages[1]).code == "RL#2:01"
         assert RescueRunFactory(stage=stages[0]).code == "RL#1:02"
 
+    @pytest.mark.sweep
     @pytest.mark.audit_unlogged("test data: the reorder view logs its own updates")
     def test_a_reordered_stage_skips_codes_another_stage_printed(self, tournament):
         league = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
@@ -91,12 +95,14 @@ class TestRescueRun:
         assert (printed.code, moved.code) == ("RL#1:01", "RL#1:02")
         assert RescueRunFactory(stage=second).code == "RL#1:03"
 
+    @pytest.mark.sweep
     def test_a_manual_match_number_cannot_claim_a_run(self, tournament, stage):
         run = RescueRunFactory(stage=_run_stage(tournament))
         with pytest.raises(ValidationError) as caught:
             MatchFactory(stage=stage, number=run.number)
         assert "number" in caught.value.message_dict
 
+    @pytest.mark.sweep
     def test_the_database_refuses_a_repeat_in_the_tournament(self, tournament):
         taken = RescueRunFactory(stage=_run_stage(tournament))
         other = _run_stage(tournament)
@@ -108,6 +114,7 @@ class TestRescueRun:
             with pytest.raises(IntegrityError), transaction.atomic():
                 RescueRun.objects.bulk_create([row])
 
+    @pytest.mark.sweep
     def test_a_code_skips_one_a_soccer_match_holds(self, tournament, stage):
         run_stage = _run_stage(tournament)
         code = f"{run_stage.league.abbrev}#{run_stage.order}:01"
@@ -152,6 +159,7 @@ class TestRescueRun:
         with pytest.raises(ValidationError, match="league"):
             run.full_clean(exclude=["field", "map"])
 
+    @pytest.mark.sweep
     def test_time_display_formats_mmss(self):
         run = RescueRun(time_seconds=125)
         assert run.time_display == "02:05"

@@ -14,7 +14,7 @@ from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE
 from tests.helpers import give_permission
 from tests.world import module_world
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def build_stage():

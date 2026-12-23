@@ -257,6 +257,7 @@ def test_the_add_league_form_offers_standard_leagues_once(host_client, tournamen
     assert not LeagueInspection.objects.filter(league=own).exists()
 
 
+@pytest.mark.sweep
 def test_edit_a_league(host_client, league):
     tournament = league.tournament
     edit_url = _league_url("league_edit", league)
@@ -338,6 +339,7 @@ def test_delete_a_league(host_client, league):
 # --- detail ----------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_detail_page_of_a_soccer_and_a_rescue_league(client_for, tournament, league):
     url = _league_url("league_detail", league)
     assert (
@@ -416,6 +418,7 @@ def test_detail_page_of_a_soccer_and_a_rescue_league(client_for, tournament, lea
 # --- detail: "Up next" panel -----------------------------------------------
 
 
+@pytest.mark.sweep
 def test_up_next_panel(client_for, public_tournament, stage, monkeypatch):
     league = stage.league
     url = _league_url("league_detail", league)
@@ -512,6 +515,7 @@ def _stage_with_fixtures(league, stage_type, teams, **config):
     return stage
 
 
+@pytest.mark.sweep
 def test_detail_fixture_summary_per_stage_and_its_query_count(client_for, fixture_league):
     """Builds ten generated stages (a 16-team bracket among them) to see every summary line."""
     host = client_for("host")
@@ -574,6 +578,7 @@ def test_detail_fixture_summary_per_stage_and_its_query_count(client_for, fixtur
     assert counts[-1] == counts[-2], counts
 
 
+@pytest.mark.sweep
 def test_a_featured_knockout_shows_the_ranking_not_a_points_table(client_for, fixture_league):
     host = client_for("host")
     url = _league_url("league_detail", fixture_league)
@@ -595,6 +600,7 @@ def _flags(response):
     ]
 
 
+@pytest.mark.sweep
 def test_final_ranking_is_offered_only_on_a_finished_last_stage_and_only_to_hosts(
     client_for, public_tournament, stage
 ):
@@ -653,6 +659,7 @@ def _steps(response):
     }
 
 
+@pytest.mark.sweep
 def test_swiss_offers_its_next_round_until_every_round_is_reported(client_for, fixture_league):
     """Plays a 4-team Swiss through three rounds (the heaviest page of the file: why it takes seconds)."""
     host = client_for("host")

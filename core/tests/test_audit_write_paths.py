@@ -15,10 +15,13 @@ is not a write the log misses. ``cls``/``self``/``type(self)`` name the enclosin
 import ast
 from pathlib import Path
 
+import pytest
 from auditlog.registry import auditlog
 from django.apps import apps
 
 from core.activity.audit import audited_fields
+
+pytestmark = pytest.mark.sweep
 
 ROOT = Path(__file__).resolve().parents[2]
 SCANNED = ("core", "soccer", "rescue", "rcj_scoreboard")

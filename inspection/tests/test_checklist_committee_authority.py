@@ -22,6 +22,7 @@ def _n(name):
     return f"{name} {next(_serial)}"
 
 
+@pytest.mark.sweep
 def test_committee_changes_only_its_own_sports_live_checklist(client, tournament):
     """The opposite sport's live checklist is refused (the own sport's edit is the unused
     checklist's, below, and the host's, in the shared edit)."""
@@ -75,6 +76,7 @@ def _own_or_opposite(client, tournament, own_sport):
     assert point.checklist_id == checklist.pk
 
 
+@pytest.mark.sweep
 def test_foreign_type_stays_readable_and_copyable_and_only_own_points_may_use_it(
     client, tournament
 ):
@@ -125,6 +127,7 @@ def _foreign_type(client, tournament, caller_sport):
     assert other_point.checklist_id == old.pk
 
 
+@pytest.mark.sweep
 def test_shared_edit_needs_every_attached_league_including_inactive(client, tournament):
     """A committee is refused when the other league's point is switched off; the host (who
     configures both sports) edits a checklist both leagues use."""
@@ -168,6 +171,7 @@ def _shared_edit(client, tournament, active, role):
     assert version.items[0]["label"] == before
 
 
+@pytest.mark.sweep
 def test_an_unused_checklist_needs_the_capability_in_its_own_sport(client, tournament):
     """Four of the eight role, sport and operation cases: each role once own and once foreign,
     each operation once on each side."""

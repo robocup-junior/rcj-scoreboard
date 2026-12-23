@@ -159,6 +159,7 @@ def test_the_person_page_offers_soccer_teams_and_logs_each_conflict_change(
     assert REDACTED in str(entries[1].changes_dict["reason"])
 
 
+@pytest.mark.sweep
 def test_a_conflict_with_an_upcoming_assignment_asks_then_unassigns(
     host_client, tour, league, referee, alpha, beta
 ):
@@ -225,6 +226,7 @@ def test_a_conflict_with_an_upcoming_assignment_asks_then_unassigns(
 # --- who sees what -------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_the_reason_is_the_hosts_and_the_list_counts_conflicts(
     client_for, tour, referee, conflict, beta
 ):
@@ -283,6 +285,7 @@ def test_the_reason_is_the_hosts_and_the_list_counts_conflicts(
 # --- audit log and archive lock -------------------------------------------------------------
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
 def test_referee_edit_locks_the_tournament_before_the_referee(host_client, tour, referee, beta):

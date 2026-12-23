@@ -45,6 +45,7 @@ def _post(client, stage, data):
     return client.post(url, {"rules_hash": seen.context["rules_hash"], **data})
 
 
+@pytest.mark.sweep
 def test_a_judged_run_re_scored_after_a_rule_fix_changes_and_leaves_an_audit_line(client, small):
     stage = small
     host_client(client, stage.league.tournament)
@@ -77,6 +78,7 @@ def test_a_judged_run_re_scored_after_a_rule_fix_changes_and_leaves_an_audit_lin
     assert (done["rule_version"], done["after_signing"]) == (2, False)
 
 
+@pytest.mark.sweep
 def test_a_signed_run_is_re_scored_only_when_signed_runs_are_included_and_keeps_its_status(
     client, small
 ):
@@ -101,6 +103,7 @@ def test_a_signed_run_is_re_scored_only_when_signed_runs_are_included_and_keeps_
     assert page.context["rescored"]["new"]["score"] == 27
 
 
+@pytest.mark.sweep
 def test_a_run_corrected_by_hand_is_re_scored_only_with_signed_runs_included(small):
     stage = small
     run = scored_run(stage)
@@ -113,6 +116,7 @@ def test_a_run_corrected_by_hand_is_re_scored_only_with_signed_runs_included(sma
     assert not rescore.after_signing(run)
 
 
+@pytest.mark.sweep
 def test_selected_runs_are_re_scored_and_the_others_keep_their_scores(client, small):
     stage = small
     host_client(client, stage.league.tournament)

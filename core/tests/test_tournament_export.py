@@ -6,6 +6,7 @@ from datetime import datetime, time
 from io import BytesIO, StringIO
 from zipfile import ZipFile
 
+import pytest
 from django.apps import apps
 from django.core.files.base import ContentFile
 from django.urls import reverse
@@ -317,6 +318,7 @@ def tournament_models():
     return {model._meta.label for model in found}
 
 
+@pytest.mark.sweep
 def test_every_tournament_model_is_exported_or_left_out():
     """A new tournament model goes in the export's FIELDS, or in LEFT_OUT with a reason."""
     fields, left_out, scopes = catalog()
@@ -332,6 +334,7 @@ def test_every_tournament_model_is_exported_or_left_out():
     assert all(left_out.values()), "every LEFT_OUT entry needs a reason"
 
 
+@pytest.mark.sweep
 def test_every_field_of_an_exported_model_is_exported_or_left_out():
     """A new field of an exported model goes in FIELDS, or in LEFT_OUT with a reason."""
     fields, left_out, _scopes = catalog()

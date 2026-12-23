@@ -433,6 +433,7 @@ def test_the_manual_welcome_needs_notifications_on_is_confirmed_in_the_page_and_
 # --- notifications default on -----------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_a_new_tournament_has_notifications_and_follow_on(client, region_admin, tournament):
     client.force_login(region_admin)
     response = client.post(

@@ -20,7 +20,7 @@ from core.tests.notification_follow_helpers import world as world
 from soccer.tests.factories import MatchFactory, RefereeFactory
 from tests.helpers import make_caller
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def _unsubscribe(client, message, surface, expected_path):

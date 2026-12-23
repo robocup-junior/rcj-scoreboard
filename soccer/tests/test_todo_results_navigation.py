@@ -10,7 +10,7 @@ from core.setup.todo import TodoContext, league_todo
 from core.tests.factories import LeagueFactory, StageFactory
 from soccer.tests.factories import MatchFactory, report_match
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 @pytest.fixture

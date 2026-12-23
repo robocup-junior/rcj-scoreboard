@@ -30,6 +30,7 @@ def _check(client, url, labels, page=None):
     return response
 
 
+@pytest.mark.sweep
 def test_soccer_trails(host_client, league, stage):
     team = TeamFactory(league=league)
     entry = StageEntryFactory(stage=stage, team=team)

@@ -339,6 +339,7 @@ def test_a_declared_conflict_takes_the_team_off_the_list_and_only_an_organizer_c
 # -- removal --------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_revoked_reviewer_scores_do_not_count(world):
     _assign(world)
     _review(world)
@@ -358,6 +359,7 @@ def test_counting_reviews_counts_submitted_only(world):
     assert counting_reviews(world["user"], world["tournament"], "soccer") == 0
 
 
+@pytest.mark.sweep
 def test_unassign_reviewer_from_team_drops_their_scores_for_that_team_only(world):
     mine = _assign(world, team=world["team"])
     _assign(world, team=world["other_team"])
@@ -373,6 +375,7 @@ def test_unassign_reviewer_from_team_drops_their_scores_for_that_team_only(world
     assert Review.objects.get(submission=world["submission"]).unassigned_at is not None
 
 
+@pytest.mark.sweep
 def test_unassign_all_teams_assignment_drops_scores_of_teams_no_longer_covered(world):
     everything = _assign(world)
     _assign(world, reviewer=ReviewerFactory(league=world["league"]), team=world["other_team"])
@@ -384,6 +387,7 @@ def test_unassign_all_teams_assignment_drops_scores_of_teams_no_longer_covered(w
     assert not scores[world["other_team"].pk]["reviewed"]
 
 
+@pytest.mark.sweep
 def test_reassign_restores_scores(world):
     assignment = _assign(world, team=world["team"])
     _assign(world, team=world["other_team"])
@@ -407,6 +411,7 @@ def test_reassign_reopens_review_when_team_resubmitted_meanwhile(world):
     assert review.submitted_at is None and review.changed_at is not None
 
 
+@pytest.mark.sweep
 def test_unassigned_review_kept_not_deleted(world):
     assignment = _assign(world, team=world["team"])
     _assign(world, team=world["other_team"])
@@ -499,6 +504,7 @@ def test_reviewer_without_assignment_does_not_see_opens_or_scores_the_document(c
     assert "No reviewer assigned" in status and world["user"].email not in status
 
 
+@pytest.mark.sweep
 def test_deleting_a_rubric_block_syncs_coverage(world):
     from documents.rubric import sync_review_blocks
 

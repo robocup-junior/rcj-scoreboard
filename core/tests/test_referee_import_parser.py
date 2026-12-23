@@ -165,6 +165,7 @@ def test_league_and_team_cells_are_matched_or_named_in_the_error(tournament, lea
     assert row.data["conflict_team_ids"] == [alpha.pk]  # case and spacing are ignored
 
 
+@pytest.mark.sweep
 def test_the_row_of_an_existing_referee_says_what_it_changes(tournament, league, vis):
     ref = RefereeFactory(
         tournament=tournament, person__first_name="Mia", person__last_name="Schulz"
@@ -217,6 +218,7 @@ def test_the_row_of_an_existing_referee_says_what_it_changes(tournament, league,
     assert row.diff == {}
 
 
+@pytest.mark.sweep
 def test_window_errors_surface_on_the_row(tournament):
     day = _day(tournament)
     result = _parse(
@@ -369,6 +371,7 @@ def test_nonexistent_local_time_is_rejected():
     )
 
 
+@pytest.mark.sweep
 def test_overnight_window_across_dst_is_measured_in_real_time():
     tz = zoneinfo.ZoneInfo("Europe/Bratislava")
     ((start, end),) = parse_windows("2026-03-28 22:00 - 2026-03-29 06:00", tz)

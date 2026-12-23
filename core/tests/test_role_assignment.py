@@ -38,7 +38,7 @@ from soccer.models import Referee
 from tests.facets import facet, run_facets
 from tests.helpers import give_permission, unchanged_post
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 @pytest.fixture

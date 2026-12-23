@@ -174,6 +174,7 @@ def _add(client, league, code, prefix="Field"):
     return client.get(url), client.post(url, data)
 
 
+@pytest.mark.sweep
 def test_leagues_create_fields_of_their_own_sports_types(host_client, league, tournament):
     """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
     for code in ("1v1", "other"):

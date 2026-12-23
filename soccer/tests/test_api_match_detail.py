@@ -95,6 +95,7 @@ def row(robot, status, note="", league=None):
     }
 
 
+@pytest.mark.sweep
 def test_full_payload_without_inspection_profile(stage, get_detail):
     match = _match(stage)
     body = get_detail(match)
@@ -138,6 +139,7 @@ def test_full_payload_without_inspection_profile(stage, get_detail):
     }
 
 
+@pytest.mark.sweep
 def test_team_notes_follow_the_team_when_it_switches_sides(stage, get_detail):
     first = report_match(_match(stage), 1, 0, comment="Home broke a wheel.")
     first.note_reviews.create(
@@ -199,6 +201,7 @@ def test_module_macs_are_indexed_by_fielded_robot_number(stage, get_detail):
     assert body["away_module_macs"] == ["11:11:11:11:11:11", "22:22:22:22:22:22", ""]
 
 
+@pytest.mark.sweep
 def test_inspection_status_per_team(stage, get_detail):
     for home_results, expected in (
         ([PASS, CONDITIONAL], "conditional"),
@@ -210,6 +213,7 @@ def test_inspection_status_per_team(stage, get_detail):
         assert body["away_inspection_status"] == "ok"
 
 
+@pytest.mark.sweep
 def test_inspection_notes_and_robots_per_fielded_robot(stage, get_detail):
     stage = _fresh(stage)
     match = _inspected_match(
@@ -238,6 +242,7 @@ def test_inspection_notes_and_robots_per_fielded_robot(stage, get_detail):
 
 
 # clause: IN-088
+@pytest.mark.sweep
 def test_a_cleared_conditional_robot_reads_cleared_and_may_play(stage, get_detail):
     stage = _fresh(stage)
     match = _inspected_match(stage, [CONDITIONAL], [PASS])
@@ -252,6 +257,7 @@ def test_a_cleared_conditional_robot_reads_cleared_and_may_play(stage, get_detai
     assert body["home_inspection_status"] == "ok"
 
 
+@pytest.mark.sweep
 def test_inspection_fields_reflect_the_current_day_only(stage, get_detail):
     stage = _fresh(stage)
     match = _inspected_match(stage, [PASS], [PASS], home_notes=["seen yesterday"])
@@ -281,6 +287,7 @@ def test_unresolved_side_reports_the_empty_shape(stage, get_detail):
     assert body["away_inspection_robots"] == [row(1, "ok", "", stage.league)]
 
 
+@pytest.mark.sweep
 def test_field_short_name_is_also_sent_as_legacy_venue_key(stage, get_detail):
     """soccer-referee-app still reads ``venue``; both keys carry the field's short name."""
     match = _match(stage)
@@ -290,6 +297,7 @@ def test_field_short_name_is_also_sent_as_legacy_venue_key(stage, get_detail):
     assert body["field"] == body["venue"] == "F3"
 
 
+@pytest.mark.sweep
 def test_robot_can_play_follows_the_missing_inspection_setting(stage, get_detail):
     for on_missing, expected in (("block", False), ("warn", True), ("ignore", True)):
         stage_n = _fresh(stage)

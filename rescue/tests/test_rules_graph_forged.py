@@ -134,6 +134,7 @@ def test_a_forged_graph_is_read_checked_and_dry_run_without_raising():
     assert seen > 30
 
 
+@pytest.mark.sweep
 def test_forged_stored_settings_never_500_in_the_editor(client, world):
     """A forged graph reaches the editor only as a stored row; the page renders (empty if unreadable).
     Each page render is ~0.4 s, so the default run opens only a handful of the forgeries (the editor
@@ -225,6 +226,7 @@ def test_a_choice_field_whose_options_are_not_a_list_checks_without_raising():
     check(model.read(graph))
 
 
+@pytest.mark.sweep
 def test_a_list_field_key_that_is_not_text_is_a_problem_never_a_500(client, world):
     _stage, _rule_set, url, _graph = editor(client, world)
     for key in (["x"], None, ""):  # a list, nothing, empty: the other forged shapes read alike

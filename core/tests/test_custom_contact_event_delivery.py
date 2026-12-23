@@ -24,6 +24,7 @@ def at(hour, minute=0):
     return dt.datetime(2030, 3, 14, hour, minute, tzinfo=dt.UTC)
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("selected", [("member", "mentor"), ("coach",)])
 def test_private_provider_and_real_planner_match_selected_contact_count(selected, settings):
     tournament = TournamentFactory(timezone="UTC", start_date=at(0).date(), end_date=at(0).date())

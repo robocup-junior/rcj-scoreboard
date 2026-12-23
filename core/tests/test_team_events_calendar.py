@@ -10,7 +10,7 @@ from core.models import TeamEvent
 from core.tests.factories import LeagueFactory, TeamFactory
 from soccer.tests.scheduling_helpers import at, open_field
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 SECRET = "Jury 2: private note"
 

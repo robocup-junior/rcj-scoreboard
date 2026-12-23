@@ -19,6 +19,7 @@ pytestmark = [
 ]
 
 
+@pytest.mark.sweep
 def test_parallel_drains_send_each_delivery_once():
     with override_settings(PUBLIC_BASE_URL="https://x.example.test", NOTIFY_SEND_PER_MINUTE=100):
         tournament = TournamentFactory()

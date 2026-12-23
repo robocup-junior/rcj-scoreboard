@@ -77,6 +77,7 @@ def _set_text(tournament, purpose, subject, html):
 
 @pytest.mark.django_db
 class TestSavedTexts:
+    @pytest.mark.sweep
     def test_each_purpose_gets_one_saved_text(self, tournament):
         texts = ensure_volunteer_texts(tournament)
         assert set(texts) == VOLUNTEER_PURPOSES
@@ -131,6 +132,7 @@ class TestSavedTexts:
 
 @pytest.mark.django_db
 class TestAcceptanceMail:
+    @pytest.mark.sweep
     def test_it_uses_the_saved_text_and_escapes_the_name(self, tournament):
         _set_text(
             tournament,
@@ -152,6 +154,7 @@ class TestAcceptanceMail:
         (mail,) = acceptance_mails(person, [role])
         assert (Purpose.ACCEPTED if offered else Purpose.ROLE_ASSIGNED) in mail.types
 
+    @pytest.mark.sweep
     def test_a_role_with_its_own_text_sends_that_text(self, tournament):
         _set_text(tournament, Purpose.ROLE_ASSIGNED, "Your roles", "<p>Roles</p>")
         own = MailTemplateFactory(
@@ -174,6 +177,7 @@ class TestAcceptanceMail:
         mixed = acceptance_mails(person, [referee, helper, runner])
         assert sorted(mail.subject for mail in mixed) == ["You referee Lightweight", "Your roles"]
 
+    @pytest.mark.sweep
     def test_the_default_texts_name_the_roles_and_link_the_page_to_open(self, tournament, settings):
         settings.PUBLIC_BASE_URL = site = "https://scores.example.test"
         helper = RoleFactory(tournament=tournament, name="Helper")
@@ -278,6 +282,7 @@ class TestRejectionNotice:
 
 @pytest.mark.django_db
 class TestMailRecord:
+    @pytest.mark.sweep
     def test_a_queued_mail_is_sent_by_the_notifier_once_and_then_logged(self, tournament, settings):
         person = make_applicant(tournament=tournament)
 
@@ -298,6 +303,7 @@ class TestMailRecord:
             (row.pk, OutboundEmail.Status.SENT)
         ]
 
+    @pytest.mark.sweep
     def test_a_notifier_pass_during_a_send_at_once_does_not_send_it_again(
         self, tournament, settings, monkeypatch, mailoutbox
     ):
@@ -314,6 +320,7 @@ class TestMailRecord:
         assert send_now(row) is True
         assert len(mailoutbox) == 1
 
+    @pytest.mark.sweep
     def test_a_request_through_a_join_link_gets_the_application_received_text(
         self, client, tournament, mailoutbox
     ):
@@ -328,6 +335,7 @@ class TestMailRecord:
         assert Purpose.APPLICATION_RECEIVED in received.types
         assert [m.to for m in mailoutbox] == [[joiner.email]]
 
+    @pytest.mark.sweep
     def test_the_record_lists_the_mail_to_applicants_and_none_to_approvers(self, tournament):
         person = make_applicant(tournament=tournament)
         for purpose in VOLUNTEER_PURPOSES:

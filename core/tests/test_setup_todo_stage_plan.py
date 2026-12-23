@@ -71,6 +71,7 @@ def _series_url(league):
     return reverse("tournament:stage_series", kwargs={"slug": league.tournament.slug})
 
 
+@pytest.mark.sweep
 def test_the_plan_is_done_once_the_last_stage_is_ticked_or_a_grand_final(soccer):
     """Every scenario is a league of its own, judged by one to-do load before and one after the
     ticks (a load per league was the cost)."""
@@ -197,6 +198,7 @@ def _post(client, league, rows, follow=False, **extra):
     return client.post(_series_url(league), data, follow=follow)
 
 
+@pytest.mark.sweep
 def test_the_stages_page_shows_and_saves_the_tick(host_client, soccer):
     tournament = soccer.tournament
     # The tick shows on the last stage only (saved unticked: Semi-finals is not a grand final).

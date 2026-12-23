@@ -250,6 +250,7 @@ def test_save_warns_about_games_runs_events_tables_and_dates_then_confirms(
     assert any(w.kind == "field_event" and t8.name in w.text for w in asked.value.warnings)
 
 
+@pytest.mark.sweep
 def test_publish_without_a_place_then_an_archived_tournament_refuses_every_writer(tournament, team):
     good = make(tournament, teams=[team])
     nobody = make(tournament, name="Nowhere", room="")
@@ -405,6 +406,7 @@ def _run(tournament, world, *, slot_minutes, start_hour=10, start_minute=0):
     )
 
 
+@pytest.mark.sweep
 def test_a_rescue_run_holds_its_rounds_slot_length(tournament, rescue_world):
     from rescue.tests.factories import RescueRunFactory
 
@@ -442,6 +444,7 @@ def test_a_rescue_run_holds_its_rounds_slot_length(tournament, rescue_world):
 # --- any number of any kind of team from any league ---------------------------------------
 
 
+@pytest.mark.sweep
 def test_an_event_takes_any_count_of_teams_from_any_league_and_sport(
     tournament, league, rescue_world, stage
 ):

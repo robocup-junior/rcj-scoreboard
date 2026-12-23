@@ -20,6 +20,7 @@ def host(client, tournament):
     return user
 
 
+@pytest.mark.sweep
 def test_the_groups_are_the_apps_texts_and_the_others(tournament, system_mail_templates):
     # a fresh tournament has no per-purpose texts; only the seeded system rows (in "other")
     assert [g["key"] for g in template_groups(tournament)] == ["other"]

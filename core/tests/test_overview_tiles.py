@@ -90,6 +90,7 @@ SPORT_SQUARES = {
 }
 
 
+@pytest.mark.sweep
 def test_squares_by_caller(soccer):
     """One world, four callers: who sees which squares, the delete link, and the setup-gated squares."""
     tournament, a, b = soccer
@@ -134,6 +135,7 @@ def test_squares_by_caller(soccer):
     assert "Inspection" not in _squares(client.get(_detail(league)))
 
 
+@pytest.mark.sweep
 def test_a_league_square_lands_filtered_and_its_filter_is_for_that_visit(soccer):
     """Each square opens its page filtered to the league without saving that filter; the plain
     links save it, the Documents chip clears it. Many page loads, one world."""
@@ -198,6 +200,7 @@ def _delete_link(page, url_name, **kwargs) -> str:
     return html.unescape(re.search(rf'href="({path}[^"]*)">Delete<', page).group(1))
 
 
+@pytest.mark.sweep
 def test_edit_and_delete_from_an_overview_return_to_it(soccer):
     """Walks the editors and deletes of one world: each return target needs its own request."""
     tournament, a, _b = soccer
@@ -333,6 +336,7 @@ def test_rescue_overview_league_creation_and_technical_challenge_picks():
     assert league.stages.count() == 3
 
 
+@pytest.mark.sweep
 def test_onstage_has_an_overview_with_its_squares_and_league_actions():
     """One OnStage world, about ten page loads."""
     tournament = TournamentFactory()

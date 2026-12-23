@@ -32,6 +32,7 @@ def enquiry(tournament):
     )
 
 
+@pytest.mark.sweep
 @pytest.mark.skipif(connection.vendor != "postgresql", reason="PostgreSQL rollout")
 def test_previous_release_deletes_without_knowing_the_enquiry_tables(tournament, enquiry):
     """Load the previous release's models so Django only collects the relations it knew."""
@@ -87,6 +88,7 @@ def _asking(tournament, subject="Parking"):
     )
 
 
+@pytest.mark.sweep
 def test_a_reply_goes_to_the_asker_names_the_mailbox_and_stays_text(
     host_client, host, enquiry, settings, monkeypatch
 ):
@@ -147,6 +149,7 @@ def test_a_reply_goes_to_the_asker_names_the_mailbox_and_stays_text(
     assert (refused.status, refused.awaits_staff) == (Status.OPEN, True)
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db(transaction=True)
 def test_the_reply_is_sent_after_the_tournament_lock_is_released(host_client, enquiry, monkeypatch):
     """A slow e-mail server must not hold the tournament lock: the send runs outside any

@@ -93,6 +93,7 @@ def _card(setup, **extra):
 # -- the card on the form ----------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_the_form_shows_the_card_and_the_referee_role_is_a_soccer_role(
     client, client_for, volunteer, public_tournament, setup
 ):
@@ -172,6 +173,7 @@ def test_the_form_shows_the_card_and_the_referee_role_is_a_soccer_role(
     assert all("Soccer: Referee" not in group for group in filter_names.values())
 
 
+@pytest.mark.sweep
 def test_the_card_is_validated_with_the_referee_wish_only(
     client, volunteer, public_tournament, setup
 ):
@@ -473,6 +475,7 @@ def _unsettle(referee, setup):
     assert set(_rows(referee)) == {"leagues", "organizations", "conflict_teams", "conflict_note"}
 
 
+@pytest.mark.sweep
 def test_a_new_application_shows_as_rows_the_committee_decides_on(
     client_for, host_client, public_tournament, setup, reapplied
 ):

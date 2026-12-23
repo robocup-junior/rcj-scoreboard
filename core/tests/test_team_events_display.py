@@ -17,7 +17,7 @@ from soccer.tests.factories import RefereeFactory
 from tests.helpers import make_caller
 from tests.world import module_world
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 SECRET = "Jury 2: private note"
 

@@ -86,6 +86,7 @@ def _submit(client, world, team):
     return post_review_submit(client, _url(world, "submit", team), submission)
 
 
+@pytest.mark.sweep
 def test_prev_next_follow_my_reviews_order_and_submit_and_next_finds_the_unfinished_team(
     client, world
 ):
@@ -120,6 +121,7 @@ def test_prev_next_follow_my_reviews_order_and_submit_and_next_finds_the_unfinis
     assert last == reverse("documents:my_reviews", kwargs={"slug": world["tournament"].slug})
 
 
+@pytest.mark.sweep
 def test_declared_conflict_team_is_absent_from_prev_next_and_submit_next(client, world):
     client.force_login(world["user"])
     a, _b, c = world["teams"]

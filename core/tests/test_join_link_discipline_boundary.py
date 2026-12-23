@@ -11,7 +11,7 @@ from core.tests.volunteer_form_helpers import TICK
 from soccer.models import Referee
 from tests.helpers import decide_data, held_keys, link_keys
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 @pytest.fixture(autouse=True)

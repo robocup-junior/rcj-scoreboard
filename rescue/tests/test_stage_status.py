@@ -54,6 +54,7 @@ def _host_client(client, tournament):
     return client
 
 
+@pytest.mark.sweep
 def test_stage_page_shows_the_status_and_its_control_to_a_host(client, world):
     stage = _stage(world, status=Stage.Status.OPEN)
     tournament = stage.league.tournament
@@ -65,6 +66,7 @@ def test_stage_page_shows_the_status_and_its_control_to_a_host(client, world):
     assert _status_url(stage) in content
 
 
+@pytest.mark.sweep
 def test_a_judge_sees_the_status_but_no_control(client, world):
     stage = _stage(world)
     tournament = stage.league.tournament
@@ -76,6 +78,7 @@ def test_a_judge_sees_the_status_but_no_control(client, world):
     assert _status_url(stage) not in content
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("role", [None, "rescue.committee"], ids=["host", "committee"])
 def test_host_and_committee_open_a_draft_stage(client, role, world):
     stage = _stage(world)
@@ -95,6 +98,7 @@ def test_host_and_committee_open_a_draft_stage(client, role, world):
     assert [str(m) for m in get_messages(resp.wsgi_request)] == ["Status: Open."]
 
 
+@pytest.mark.sweep
 def test_the_status_change_is_audited(client, world):
     stage = _stage(world)
     _host_client(client, stage.league.tournament).post(_status_url(stage), {"status": "complete"})
@@ -103,6 +107,7 @@ def test_the_status_change_is_audited(client, world):
     assert entry.changes_dict["status"] == ["draft", "complete"]
 
 
+@pytest.mark.sweep
 def test_opening_a_stage_lets_teams_and_the_public_see_its_runs(client, world):
     stage = _stage(world)
     run = RescueRunFactory(stage=stage)
@@ -132,6 +137,7 @@ def test_an_unknown_status_is_refused(client, world):
     assert stage.status == Stage.Status.DRAFT
 
 
+@pytest.mark.sweep
 def test_a_judge_cannot_change_the_status(client, world):
     stage = _stage(world)
     client.force_login(_staff(stage.league.tournament, "rescue.judge"))
@@ -143,6 +149,7 @@ def test_a_judge_cannot_change_the_status(client, world):
     assert stage.status == Stage.Status.DRAFT
 
 
+@pytest.mark.sweep
 def test_an_archived_tournament_refuses_the_change(client, world):
     stage = _stage(world)
     tournament = stage.league.tournament

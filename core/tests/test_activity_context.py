@@ -72,6 +72,7 @@ def _a_robot_is_setup_unless_written_from_a_game(playing_match):
     assert "context_match" not in data
 
 
+@pytest.mark.sweep
 def test_the_referee_api_marks_what_it_writes_as_gameplay_for_the_match(client):
     match = sf.MatchFactory()
     isf.LeagueInspectionFactory(league=match.stage.league, robots_per_team=2)
@@ -108,6 +109,7 @@ def test_the_referee_api_marks_what_it_writes_as_gameplay_for_the_match(client):
     assert raw not in str(result)
 
 
+@pytest.mark.sweep
 def test_a_web_result_names_the_submitting_account(scorer_client, scorer, stage):
     match = sf.MatchFactory(stage=stage)
     url = reverse(

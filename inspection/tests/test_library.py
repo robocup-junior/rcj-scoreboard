@@ -26,6 +26,7 @@ def bundled_items(key):
 
 
 # IN-024: Soccer rules 2026 for Vision and Infrared, Entry rules 2026 for the Entry leagues.
+@pytest.mark.sweep
 @pytest.mark.parametrize("key", SOCCER)
 def test_every_soccer_default_cites_its_rule_and_ships_pending_review(key):
     items = bundled_items(key)
@@ -33,6 +34,7 @@ def test_every_soccer_default_cites_its_rule_and_ships_pending_review(key):
 
 
 # IN-028: the communication module is a 2v2 item (Soccer rules 3.2, 7.1); Entry is 1v1.
+@pytest.mark.sweep
 @pytest.mark.parametrize("key", SOCCER)
 def test_only_the_2v2_leagues_ask_for_the_communication_module(key):
     keys = {item["key"] for item in bundled_items(key)}

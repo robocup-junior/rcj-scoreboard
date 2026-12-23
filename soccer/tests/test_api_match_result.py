@@ -147,6 +147,7 @@ def test_non_object_json_body_is_422(client, minted):
 # -- happy path and replays --------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_comment_marks_only_the_matchs_teams(submit, match):
     other = TeamFactory(league=match.stage.league)
     resp = submit(comment="Loose bumper", comment_teams=[match.away_team_id, other.pk])
@@ -155,6 +156,7 @@ def test_comment_marks_only_the_matchs_teams(submit, match):
     assert (match.comment_about_home, match.comment_about_away) == (False, True)
 
 
+@pytest.mark.sweep
 def test_happy_path_completes_consumes_and_audits(submit, match, token, scorer):
     resp = submit()
     assert resp.status_code == 200
@@ -214,6 +216,7 @@ def test_propagated_placeholder_is_audited_as_coming_from_the_referee_app(
     _assert_from_the_referee_app(entry, token, match, scorer)
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("home, away", [(True, True), (True, False)])
 def test_confirmations_are_stored_echoed_and_audited(submit, match, home, away):
     resp = submit(home_confirmed=home, away_confirmed=away)
@@ -225,6 +228,7 @@ def test_confirmations_are_stored_echoed_and_audited(submit, match, home, away):
     assert entry.changes_dict["home_confirmed"] == ["False", "True"]
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("extra", [{}, {"home_confirmed": True}])
 def test_same_key_replay_returns_the_stored_response(submit, token, extra):
     first = submit(**extra)
@@ -234,6 +238,7 @@ def test_same_key_replay_returns_the_stored_response(submit, token, extra):
     assert ResultSubmission.objects.filter(token=token).count() == 1
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     "first, second",
     [
@@ -335,6 +340,7 @@ def test_archived_tournament_refuses_new_results(submit, match, token):
     assert not ResultSubmission.objects.filter(token=token).exists()
 
 
+@pytest.mark.sweep
 def test_archived_tournament_still_replays_an_accepted_result(submit, match):
     # The write landed before the archive; a retry that lost its reply must still hear 200.
     first = submit()
@@ -370,6 +376,7 @@ def test_archive_landing_after_auth_writes_nothing(submit, match, token, monkeyp
 # -- CAS misses and recovery -------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_stale_version_on_scheduled_row_is_409_conflict(submit, match, token):
     """Result CAS is strict: no stale-version tolerance for a still-scheduled row (#148)."""
     stale_version = match.version
@@ -443,6 +450,7 @@ def test_completed_elsewhere_is_409_terminal(
     assert token.consumed_at is None
 
 
+@pytest.mark.sweep
 def test_own_committed_but_unrecorded_write_is_recovered(submit, match, token, scorer, monkeypatch):
     _complete(match, scorer, home_confirmed=True)
     monkeypatch.setattr(
@@ -457,6 +465,7 @@ def test_own_committed_but_unrecorded_write_is_recovered(submit, match, token, s
     assert token.consumed_at is not None
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("marked, recovered", [("away", True), ("home", False)])
 def test_recovery_needs_the_saved_comment_marks(submit, match, token, scorer, marked, recovered):
     _complete(match, scorer, comment="Loose bumper", comment_about_away=True)
@@ -520,6 +529,7 @@ class TestActualModules:
 
         return collect
 
+    @pytest.mark.sweep
     def test_reported_mac_updates_the_comm_module(self, submit, match, modules, reasons):
         resp = submit(actual_modules=_modules_report())
         assert resp.status_code == 200
@@ -527,6 +537,7 @@ class TestActualModules:
         assert modules[0].mac_address == NEW_MAC
         assert "applied" in reasons()
 
+    @pytest.mark.sweep
     def test_reconciled_mac_is_audited_as_coming_from_the_referee_app(
         self, submit, match, modules, token, scorer
     ):
@@ -639,6 +650,7 @@ class TestActualModules:
         assert modules[0].mac_address == OLD_MAC
         assert "skipped_stale_report" in reasons()
 
+    @pytest.mark.sweep
     def test_replay_does_not_reconcile_again(self, submit, modules):
         home = modules[0]
         assert submit(actual_modules=_modules_report()).status_code == 200
@@ -727,6 +739,7 @@ def test_revoked_before_the_commit_writes_nothing(submit, match, token, monkeypa
     assert not ResultSubmission.objects.filter(token=token).exists()
 
 
+@pytest.mark.sweep
 def test_revocation_losing_the_commit_race_keeps_the_accepted_result(
     submit, match, token, monkeypatch
 ):
@@ -805,11 +818,13 @@ def test_device_time_is_stored_when_valid_and_ignored_otherwise(submit, match, s
     )
 
 
+@pytest.mark.sweep
 def test_a_retry_with_another_device_time_is_the_same_replay(submit, match):
     assert submit(device_submitted_at="2026-11-03T13:05:09Z").status_code == 200
     assert submit(device_submitted_at="2026-11-03T13:09:00Z").status_code == 200
 
 
+@pytest.mark.sweep
 def test_metrics_distinguish_committed_result_replay_and_conflict(
     submit, django_capture_on_commit_callbacks
 ):

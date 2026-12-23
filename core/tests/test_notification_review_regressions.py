@@ -70,6 +70,7 @@ def test_enabling_previews_the_reminder_that_the_saved_settings_make_due(
     assert welcome_only_status == 200
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("switch", ["all_notifications"])
 @override_settings(PUBLIC_BASE_URL=BASE_URL)
 def test_enabling_follow_mail_previews_the_candidate_audience(

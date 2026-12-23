@@ -7,7 +7,7 @@ from django.db import IntegrityError, transaction
 from core.models import League, Stage
 from core.tests.factories import LeagueFactory, StageFactory, TournamentFactory
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def test_league_abbrev_is_normalised_and_leagues_are_unique_per_tournament(tournament):

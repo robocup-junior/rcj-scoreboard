@@ -47,6 +47,7 @@ def test_discord_and_phone_are_normalised_and_bad_values_rejected():
             normalize_phone(raw, strict=True)
 
 
+@pytest.mark.sweep
 def test_database_refuses_values_or_keep_without_consent(team):
     with pytest.raises(IntegrityError), transaction.atomic():
         TeamContact.objects.create(team=team, email="x@example.test", discord_handle="abc")
@@ -129,6 +130,7 @@ def test_form_saves_values_records_consent_once_and_rejects_bad_input(host_clien
     assert "[redacted]" in dump
 
 
+@pytest.mark.sweep
 def test_changing_the_person_resets_consent_and_phone_changes_keep_it(host_client, host, team):
     url = _edit_url(team)
     # A new person: the old consent and keep are cleared.
@@ -231,6 +233,7 @@ def test_changing_the_person_resets_consent_and_phone_changes_keep_it(host_clien
     assert contact.discord_handle == "wolf"
 
 
+@pytest.mark.sweep
 @pytest.mark.usefixtures("archive_deletes_data")
 def test_purge_clears_only_unkept_contacts_leaves_other_tournaments_and_runs_locked(
     tournament, team, host, monkeypatch
@@ -282,6 +285,7 @@ def test_purge_clears_only_unkept_contacts_leaves_other_tournaments_and_runs_loc
     assert team.contacts.get(email="u@example.test").discord_handle == "unarchivename"
 
 
+@pytest.mark.sweep
 @pytest.mark.usefixtures("archive_deletes_data")
 def test_the_archive_page_and_the_admin_toggle_purge_and_unarchive_restores_nothing(
     host_client, admin_client, tournament, team
@@ -410,6 +414,7 @@ def test_admin_inline_records_consent_and_checks_its_rows(admin_client, admin_us
     assert optin.has_active_optin(tournament.pk, contact.email)
 
 
+@pytest.mark.sweep
 def test_admin_on_an_archived_tournament_refuses_messaging_and_person_changes(
     admin_client, tournament, team
 ):

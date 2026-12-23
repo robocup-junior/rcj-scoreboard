@@ -133,6 +133,7 @@ class TestPost:
             session.pop(f"autoplace_report_{ready_stage.pk}", None)
             session.save()
 
+    @pytest.mark.sweep
     def test_places_and_lands_on_progress_with_times(self, host_client, ready_stage):
         resp = host_client.post(_url(ready_stage))
         assert resp.url == _progress_url(ready_stage)
@@ -261,6 +262,7 @@ class TestNothingLeftToPlace:
         assert plan.blocked_reason.startswith("Resolve the failing preconditions")
         assert not plan.can_reset
 
+    @pytest.mark.sweep
     def test_the_confirm_page_offers_the_reset_and_a_plain_run_says_what_was_left(
         self, host_client, ready_stage
     ):
@@ -298,6 +300,7 @@ class TestNothingLeftToPlace:
         assert b"Nothing was cleared" in refused.content
         assert Match.objects.get(stage=ready_stage).scheduled_start is None
 
+    @pytest.mark.sweep
     def test_clear_and_rerun_rechecks_under_the_schedule_lock(
         self, host_client, ready_stage, monkeypatch
     ):
@@ -329,6 +332,7 @@ class TestNothingLeftToPlace:
         match = Match.objects.get(stage=ready_stage)
         assert match.scheduled_start == before and match.field_id is not None
 
+    @pytest.mark.sweep
     def test_clear_and_rerun_reads_the_schedule_settings_under_the_lock(
         self, host_client, ready_stage, monkeypatch
     ):

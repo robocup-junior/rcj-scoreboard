@@ -3,7 +3,11 @@ section to a document section by title, and keeping the divider inside the windo
 
 from pathlib import Path
 
+import pytest
+
 from tests.helpers import run_node
+
+pytestmark = pytest.mark.sweep
 
 
 def test_section_matching_and_divider_limits():

@@ -355,6 +355,7 @@ def test_an_answer_lands_on_its_enquiry_by_our_signed_message_id_only_and_replie
     assert [m.kind for m in third.messages.all()] == ["in", "out", "in"]
 
 
+@pytest.mark.sweep
 def test_a_shared_mailbox_gives_mail_to_the_tournament_it_belongs_to(server, tournament, host):
     """Tournaments that name one address read it once. An unknown sender goes to the tournament
     that takes them (the later one when both or neither does: an e-mail is never dropped); a

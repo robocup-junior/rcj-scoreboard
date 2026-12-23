@@ -90,6 +90,7 @@ def _weigh(league, weights):
     RankingSettings.objects.update_or_create(league=league, defaults={"scoring_graph": row})
 
 
+@pytest.mark.sweep
 def test_main_and_documents_are_weighted_80_20_without_a_challenge(world):
     _t, league, main, challenge, a, b = world
     challenge.delete()
@@ -103,6 +104,7 @@ def test_main_and_documents_are_weighted_80_20_without_a_challenge(world):
     assert rows["A"].incomplete == [] and rows["B"].incomplete == []
 
 
+@pytest.mark.sweep
 def test_the_challenge_counts_with_its_weight_as_a_share_of_the_best_raw_score(world):
     _t, league, main, challenge, a, b = world
     _run(main, a, 100)
@@ -118,6 +120,7 @@ def test_the_challenge_counts_with_its_weight_as_a_share_of_the_best_raw_score(w
     assert [r.team.name for r in compute_overall(league).rows] == ["A", "B"]
 
 
+@pytest.mark.sweep
 def test_each_technical_challenge_is_its_own_part_with_its_own_weight(world):
     _t, league, main, challenge, a, b = world
     second = StageFactory(
@@ -147,6 +150,7 @@ def test_each_technical_challenge_is_its_own_part_with_its_own_weight(world):
     assert rows["B"].total == Decimal(75)
 
 
+@pytest.mark.sweep
 def test_a_team_without_runs_scores_zero_for_main_and_is_incomplete(world):
     _t, league, main, _challenge, a, b = world
     _run(main, a, 100)
@@ -158,6 +162,7 @@ def test_a_team_without_runs_scores_zero_for_main_and_is_incomplete(world):
     assert rows["B"].total == Decimal(20)
 
 
+@pytest.mark.sweep
 def test_a_part_without_weight_never_makes_a_team_incomplete(world):
     _t, league, main, challenge, a, _b = world
     _run(main, a, 100)
@@ -246,6 +251,7 @@ def test_the_runs_tab_sets_how_runs_count_and_two_autosaves_in_one_visit_both_sa
         assert RescueRankingConfig.objects.get(stage=main).best_n == 4
 
 
+@pytest.mark.sweep
 def test_an_archived_tournament_reads_but_refuses_every_save(client, world):
     tournament, league, main, _challenge, _a, _b = world
     client.force_login(_staff(tournament, "rescue.committee"))
@@ -267,6 +273,7 @@ def _main_only(league, main):
     _weigh(league, {f"stage:{main.pk}": 100, "documents": 0})
 
 
+@pytest.mark.sweep
 def test_incomplete_and_zero_teams_get_no_rank_and_sit_last(world):
     _t, league, main, challenge, _a, _b = world
     # Main and the challenge weigh 50 each: X has no challenge score (incomplete, total 50),
@@ -289,6 +296,7 @@ def test_incomplete_and_zero_teams_get_no_rank_and_sit_last(world):
     assert rows[2].total == 50 and rows[3].total == 0
 
 
+@pytest.mark.sweep
 def test_a_complete_team_with_a_total_of_zero_gets_no_rank(world):
     _t, league, main, _challenge, a, b = world
     _main_only(league, main)
@@ -334,6 +342,7 @@ def test_a_tie_goes_to_the_higher_run_part_then_the_shorter_run_time(world):
     assert [(r.team.name, r.rank) for r in rows] == [("C", 1), ("A", 2), ("B", 3)]
 
 
+@pytest.mark.sweep
 def test_teams_tied_on_everything_share_a_rank(world):
     _t, league, main, _challenge, a, b = world
     _main_only(league, main)

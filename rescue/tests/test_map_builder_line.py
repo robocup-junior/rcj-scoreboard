@@ -83,6 +83,7 @@ def line_page(client, tournament, doc=None, *, stage, **map_fields):
 # --- the tile set -------------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_a_library_design_becomes_a_palette_design_with_the_documents_sides():
     design = RescueTileDesign.objects.create(
         name="Corner",
@@ -94,6 +95,7 @@ def test_a_library_design_becomes_a_palette_design_with_the_documents_sides():
     assert shown["paths"] == {"west": "south", "south": "west"}
 
 
+@pytest.mark.sweep
 def test_a_drawn_design_brings_its_picture_and_the_paths_worked_out_from_its_strokes():
     design = RescueTileDesign.objects.create(
         name="Drawn",
@@ -132,6 +134,7 @@ def test_a_placed_drawn_design_is_embedded_with_its_strokes_and_paths_and_the_fi
     ]
 
 
+@pytest.mark.sweep
 def test_the_palette_offers_the_stages_own_tiles_and_its_filter_starts_on_their_label(
     host_client, tournament, stage
 ):
@@ -154,6 +157,7 @@ def test_the_palette_offers_the_stages_own_tiles_and_its_filter_starts_on_their_
     assert ("Line common", "Line common") in resp.context["palette_group_choices"]
 
 
+@pytest.mark.sweep
 def test_a_map_embedding_a_library_tile_finds_the_stages_copy_under_the_same_id(
     host_client, tournament, stage
 ):
@@ -177,6 +181,7 @@ def test_a_map_embedding_a_library_tile_finds_the_stages_copy_under_the_same_id(
     assert [d["name"] for d in env["palette"].values()].count("Corner") == 1
 
 
+@pytest.mark.sweep
 def test_the_label_filter_lists_the_stages_label_when_none_of_its_tiles_carry_it(
     host_client, tournament, stage
 ):
@@ -242,6 +247,7 @@ def codes(doc, layout=None, graph=None):
     return {p.code: p for p in check_line(doc, layout, graph)}
 
 
+@pytest.mark.sweep
 def test_no_start_tile_is_a_to_do_and_a_route_that_goes_nowhere_a_must_fix():
     assert codes(line_doc(["h h"]))["no-start"].level == "todo"
     found = codes(line_doc(["h* h"]))
@@ -249,11 +255,13 @@ def test_no_start_tile_is_a_to_do_and_a_route_that_goes_nowhere_a_must_fix():
     assert found["route-no-end"].tiles == ("1,0,0",)
 
 
+@pytest.mark.sweep
 def test_a_course_from_the_start_through_the_zone_to_the_end_tile_has_no_route_problem():
     doc = line_doc(ZONE_ROWS, ZONE_MARKS, walls=ZONE_WALLS)
     assert not {c for c in codes(doc) if c.startswith("route")}
 
 
+@pytest.mark.sweep
 def test_the_form_works_out_the_path_from_the_route(host_client, tournament, stage):
     doc = line_doc(ZONE_ROWS, {(0, 0): {"checkpoint": True}, **ZONE_MARKS}, walls=ZONE_WALLS)
     _stage, map_, url = line_map(tournament, doc, stage=stage)
@@ -281,6 +289,7 @@ def test_the_form_works_out_the_path_from_the_route(host_client, tournament, sta
 # --- the page -----------------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_only_a_site_admin_is_offered_the_link_to_edit_tiles(
     host_client, admin_user, tournament, stage
 ):

@@ -124,6 +124,7 @@ def test_map_delete_keeps_row_when_related_run_has_started(client, world):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_map_editor_post_persists_the_document_and_its_columns(client, world):
     tournament, stage, host, _committee = world
     map_ = RescueMapFactory(stage=stage, width=4, length=4)
@@ -163,6 +164,7 @@ def test_map_editor_post_persists_the_document_and_its_columns(client, world):
     assert (speed_bump["tile"], speed_bump["attrs"]) == ([1, 0, 1], {"count": 1})
 
 
+@pytest.mark.sweep
 def test_a_stale_map_save_keeps_the_drafted_tiles_on_the_page(client, world):
     tournament, stage, host, _committee = world
     map_ = RescueMapFactory(stage=stage, width=4, length=4)
@@ -280,6 +282,7 @@ def _upload(document_or_bytes, name="map.json"):
     return upload
 
 
+@pytest.mark.sweep
 def test_map_export_is_the_map_document_and_imports_back_unchanged(client, world):
     tournament, stage, host, _committee = world
     map_ = RescueMapFactory(
@@ -408,6 +411,7 @@ NUL_RAW = [
 ]
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("raw", NUL_RAW)
 def test_map_import_with_nul_is_refused_and_map_unchanged(client, world, raw):
     tournament, stage, host, _committee = world

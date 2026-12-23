@@ -42,6 +42,7 @@ def _observe(payload, run_map=None, graph=None):
     return values, inputs_by_binds(graph, values)
 
 
+@pytest.mark.sweep
 def test_line_inputs_follow_the_binds_of_the_graph():
     payload = {
         "tiles": {"1": ["checkpoint"]},
@@ -66,6 +67,7 @@ def test_line_inputs_follow_the_binds_of_the_graph():
     assert by_node["ramp"] == []
 
 
+@pytest.mark.sweep
 def test_the_evacuation_slot_is_in_its_stretch_row_and_in_the_evac_input_and_counted_once_in_the_total():
     # the route does not enter the zone: its stretch is the last one, after both checkpoints
     _, by_node = _observe({"LoPs": [0, 0, 4]})
@@ -74,6 +76,7 @@ def test_the_evacuation_slot_is_in_its_stretch_row_and_in_the_evac_input_and_cou
     assert by_node["lops_total"] == 4
 
 
+@pytest.mark.sweep
 def test_unbound_and_foreign_binds_get_no_value():
     g = GraphBuilder("line", "t")
     g.add("free", "tick", binds="")
@@ -83,6 +86,7 @@ def test_unbound_and_foreign_binds_get_no_value():
     assert inputs_by_binds(g.graph, values) == {"mine": True}
 
 
+@pytest.mark.sweep
 def test_a_bind_on_the_wrong_node_type_is_cleared_with_a_sentence():
     g = GraphBuilder("line", "t")
     g.add("c", "count", binds="line.exit")
@@ -94,6 +98,7 @@ def test_a_bind_on_the_wrong_node_type_is_cleared_with_a_sentence():
     assert binds["c"] == "" and binds["other"] == "" and binds["ok"] == "line.exit"
 
 
+@pytest.mark.sweep
 def test_a_line_entry_run_collapses_ramp_tiles_into_one_ramp():
     definition = line_doc(["h* h h"], {(i, 0): {"ramp": True} for i in range(3)})
     run_map = RescueMapFactory(definition=definition)
@@ -101,6 +106,7 @@ def test_a_line_entry_run_collapses_ramp_tiles_into_one_ramp():
     assert len(line.observe(run_map, {})[0]["line.items.ramp"]) == 3
 
 
+@pytest.mark.sweep
 def test_a_tile_with_two_of_a_weighted_item_gives_two_rows_on_the_one_mark_and_a_gap_one():
     counted = {
         **DESIGNS["h"],
@@ -124,6 +130,7 @@ def test_a_tile_with_two_of_a_weighted_item_gives_two_rows_on_the_one_mark_and_a
         assert values["line.items.speedbump"] == [{"done": ticked}]
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("junk", [-3, "x", None, 10**18, 2.7])
 def test_junk_payloads_still_clean_to_whole_numbers(junk):
     values, _ = line.observe(_map(), {"LoPs": [junk, junk, junk]})
@@ -133,6 +140,7 @@ def test_junk_payloads_still_clean_to_whole_numbers(junk):
     assert values["line.lops_evac"] >= 0
 
 
+@pytest.mark.sweep
 def test_maze_victim_rows_carry_type_state_kits_and_tile_type():
     run_map = RescueMazeMapFactory(definition=_maze_map_document())
     payload = {

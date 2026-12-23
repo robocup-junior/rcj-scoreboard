@@ -38,7 +38,7 @@ from soccer.tests.factories import MatchFactory
 from tests.facets import facet
 from tests.helpers import give_permission, make_caller
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 CREATE, UPDATE, DELETE = LogEntry.Action.CREATE, LogEntry.Action.UPDATE, LogEntry.Action.DELETE
 

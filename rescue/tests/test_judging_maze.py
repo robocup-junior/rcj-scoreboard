@@ -172,6 +172,7 @@ def test_a_stored_log_with_old_noise_in_it_is_still_scored_again_and_comes_out_c
     assert "error" not in tried and tried["score"] == 10
 
 
+@pytest.mark.sweep
 def test_a_locked_run_is_not_judged_and_a_run_signed_after_the_page_loaded_is_refused(
     client, world
 ):

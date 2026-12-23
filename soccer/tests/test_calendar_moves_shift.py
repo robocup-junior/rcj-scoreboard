@@ -21,6 +21,7 @@ from soccer.tests.calendar_moves_helpers import (
     undone,
     unplace_payload,
 )
+from soccer.tests.calendar_moves_helpers import interview as interview
 from soccer.tests.calendar_moves_helpers import w as w
 from soccer.tests.scheduling_helpers import at, open_field
 from tests.calendar_tokens import with_tokens
@@ -366,6 +367,7 @@ def _a_shift_beyond_two_weeks_is_refused_and_nothing_moves(host_client, w):
         assert w.m.scheduled_start == before
 
 
+@pytest.mark.sweep
 def test_calendar_moves_shift_part_1(host_client, w, schedule_viewer_for, monkeypatch, host):
     """One world, each case a variant rolled back afterwards: building the world per test costs more than
     most cases spend checking. (Part 1 of 2.)"""

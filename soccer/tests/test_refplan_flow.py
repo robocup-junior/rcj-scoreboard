@@ -322,6 +322,7 @@ def test_a_second_concurrent_solve_is_refused():
         other.close()  # an open copy would be reported as a leak in whichever test runs next
 
 
+@pytest.mark.sweep
 @PG_ONLY
 def test_the_solve_lock_is_released_after_a_normal_run_and_after_an_error():
     with one_solve_at_a_time(98):
@@ -418,6 +419,7 @@ def test_auto_place_waits_for_a_running_apply_and_then_runs_on_the_result(world)
     assert Match.objects.get(pk=first.pk).scheduled_start is None
 
 
+@pytest.mark.sweep
 @PG_ONLY
 @pytest.mark.django_db(transaction=True)
 def test_apply_waits_for_an_archive_and_writes_nothing(world):

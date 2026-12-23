@@ -134,6 +134,7 @@ def _games(rows, name):
     return next(r for r in rows if r.team.name == name)
 
 
+@pytest.mark.sweep
 def test_a_no_show_counts_as_a_played_run_scored_zero_and_alone_ranks_the_team_with_zero(world):
     tournament, stages, _host, _committee = world
     stage = stages[RESCUE_STAGE_TYPE_LINE]
@@ -169,6 +170,7 @@ def test_a_no_show_counts_as_a_played_run_scored_zero_and_alone_ranks_the_team_w
     assert [(r.team, r.final_score) for r in rows] == [(team, Decimal(0))]
 
 
+@pytest.mark.sweep
 def test_staff_set_undo_and_mark_no_shows_in_bulk_but_only_with_the_right_to_enter_results(
     client, world, monkeypatch
 ):

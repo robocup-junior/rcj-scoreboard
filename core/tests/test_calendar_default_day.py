@@ -10,7 +10,7 @@ from django.utils import timezone
 
 from tests.helpers import picked
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def _today(tournament):

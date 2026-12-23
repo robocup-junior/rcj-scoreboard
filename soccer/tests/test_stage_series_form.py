@@ -315,6 +315,7 @@ def facet_the_soccer_committee_makes_its_stages_on_the_stages_step(client_for, l
     assert list(league.stages.values_list("name", flat=True)) == ["Swiss"]
 
 
+@pytest.mark.sweep
 def test_the_stages_step(client, host, host_client, league, client_for):
     """The Stages step: one league per facet, each rolled back (run_facets), so the fixtures are paid for once."""
     run_facets(

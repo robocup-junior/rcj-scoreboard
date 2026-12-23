@@ -90,6 +90,7 @@ def entries(model, **extra):
 # --- a new stage gets its tiles (1, 2, 7) -------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_a_new_line_stage_copies_the_tiles_labelled_with_its_default_rule_sets_name(world):
     both = site_tile("Straight", [LINE, ENTRY])
     gap = site_tile("Gap", [LINE], links=GAP)
@@ -107,6 +108,7 @@ def test_a_new_line_stage_copies_the_tiles_labelled_with_its_default_rule_sets_n
         site_tile("Gap", [])
 
 
+@pytest.mark.sweep
 def test_loading_the_tiles_writes_one_summary_entry_and_none_for_the_tiles(world):
     for n in range(3):
         site_tile(f"T{n}", [LINE])
@@ -240,6 +242,7 @@ def shown(response):
     return sorted(r["design"].name for r in response.context["rows"])
 
 
+@pytest.mark.sweep
 def test_the_tab_lists_the_stages_tiles_starting_on_its_label_and_an_empty_filter_shows_none(tab):
     client, stage, _map, url = tab
     response = client.get(url)

@@ -130,6 +130,7 @@ def test_run_now_says_when_the_scheduler_itself_ran_and_sends_what_is_due(
     assert NotifierStatus.get().last_pass_at > scheduler_ran
 
 
+@pytest.mark.sweep
 def test_a_site_admin_switches_sending_in_django_admin_and_each_change_is_logged(
     admin_client, admin_user
 ):
@@ -150,6 +151,7 @@ def test_a_site_admin_switches_sending_in_django_admin_and_each_change_is_logged
     assert latest.changes_dict["mail_sending_enabled"] == ["True", "False"]
 
 
+@pytest.mark.sweep
 def test_the_previous_release_still_saves_site_settings_without_the_switch_column():
     """While a deploy or a rollback runs, the previous release writes the row without the column
     0017 adds; sending must then stay off."""

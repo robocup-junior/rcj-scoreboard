@@ -31,6 +31,7 @@ def test_validate_rounds_must_match_maps_count():
         validate_schedule_inputs(teams=["A"], rounds=["R1", "R2"], fields=["F1"], maps=["M1"])
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(("n_rounds", "n_fields"), [(3, 4), (5, 2), (4, 3)])
 def test_rounds_need_not_divide_by_fields_and_every_field_is_used(n_rounds, n_fields):
     teams = [f"T{i}" for i in range(8)]
@@ -63,6 +64,7 @@ def test_validate_needs_one_run_length_per_round():
         )
 
 
+@pytest.mark.sweep
 def test_each_round_advances_by_its_own_minutes():
     runs = generate_schedule(
         **_base_kwargs(
@@ -87,6 +89,7 @@ def _one_lane(**overrides):
     )
 
 
+@pytest.mark.sweep
 def test_the_break_follows_every_round_of_a_day():
     runs = _one_lane(
         rounds=["R1", "R2", "R3"],
@@ -97,6 +100,7 @@ def test_the_break_follows_every_round_of_a_day():
     assert [(r.start_time.hour, r.start_time.minute) for r in runs] == [(9, 0), (9, 25), (9, 50)]
 
 
+@pytest.mark.sweep
 def test_a_simulation_stage_plays_its_rounds_on_one_day_with_the_break_between_them():
     """A stage without maps (Simulation): one field, three rounds, as production lays them out."""
     runs = _one_lane(
@@ -123,11 +127,13 @@ def _round_two(slot, **overrides):
     return runs[1].start_time.time()
 
 
+@pytest.mark.sweep
 def test_the_next_round_starts_after_the_break_rounded_up_to_five_minutes():
     assert _round_two(108) == time(11, 5)  # R1 ends 10:48, + 15 = 11:03
     assert _round_two(105) == time(11, 0)  # R1 ends 10:45, + 15 = 11:00 stays
 
 
+@pytest.mark.sweep
 def test_runs_of_a_round_are_back_to_back():
     runs = _one_lane(
         teams=["A", "B", "C"],
@@ -139,6 +145,7 @@ def test_runs_of_a_round_are_back_to_back():
     assert [r.start_time.time() for r in runs] == [time(9, 0), time(9, 12), time(9, 24)]
 
 
+@pytest.mark.sweep
 def test_an_avoid_item_after_the_round_wins_over_the_break_without_stacking():
     avoid = (datetime(2026, 7, 17, 12, 5), datetime(2026, 7, 17, 13, 0))
 
@@ -164,6 +171,7 @@ def _base_kwargs(**overrides):
     return kwargs
 
 
+@pytest.mark.sweep
 def test_generate_schedule_every_team_plays_every_map_once_scrambled():
     runs = generate_schedule(**_base_kwargs(schedule_mode=SCHEDULE_MODE_SCRAMBLED))
     by_team = {}
@@ -173,6 +181,7 @@ def test_generate_schedule_every_team_plays_every_map_once_scrambled():
         assert by_team[team] == {"M1", "M2", "M3", "M4"}, by_team[team]
 
 
+@pytest.mark.sweep
 def test_generate_schedule_fixed_map_uses_one_map_per_round_for_every_field():
     runs = generate_schedule(**_base_kwargs(schedule_mode=SCHEDULE_MODE_FIXED_MAP))
     by_round_map = {}
@@ -182,6 +191,7 @@ def test_generate_schedule_fixed_map_uses_one_map_per_round_for_every_field():
         assert len(maps_used) == 1, (round_name, maps_used)
 
 
+@pytest.mark.sweep
 def test_generate_schedule_field_slots_share_start_time_within_a_round():
     runs = generate_schedule(**_base_kwargs(schedule_mode=SCHEDULE_MODE_SCRAMBLED))
     by_round = {}
@@ -194,6 +204,7 @@ def test_generate_schedule_field_slots_share_start_time_within_a_round():
         assert len(first_slot_times) == 1
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     "start",
     [
@@ -219,6 +230,7 @@ def test_generate_schedule_keeps_slot_length_across_dst_change(start):
     assert gaps == {30}
 
 
+@pytest.mark.sweep
 def test_a_round_the_calendar_pushes_into_the_next_morning_skips_no_day():
     day_one = datetime(2026, 7, 17, 9, tzinfo=UTC)
     day_two = datetime(2026, 7, 18, 9, 30, tzinfo=UTC)
@@ -263,6 +275,7 @@ def _round_starts(runs):
     }
 
 
+@pytest.mark.sweep
 def test_without_a_map_change_time_a_field_changes_its_map_after_the_break_alone():
     # 2 fields, 3 maps: the maps move between rounds. Empty = 0 minutes: only the break (10) applies,
     # R1 9:00-9:24, R2 9:35-9:59, R3 10:10; every round on the same day.
@@ -285,6 +298,7 @@ def test_a_map_change_time_keeps_the_rounds_on_one_day_with_the_gap_where_a_map_
     assert {r.map_name for r in runs if r.round_name == "R3"} == {"M3", "M1"}
 
 
+@pytest.mark.sweep
 def test_the_same_maps_on_a_field_need_only_the_break():
     runs = generate_schedule(
         **_base_kwargs(rounds=["R1", "R2", "R3", "R4"], map_change_minutes=30, break_minutes=10)
@@ -295,6 +309,7 @@ def test_the_same_maps_on_a_field_need_only_the_break():
     assert starts["R4"] == datetime(2026, 7, 17, 11, 5)  # R3 ends 10:54 + the break
 
 
+@pytest.mark.sweep
 def test_a_map_change_time_shorter_than_the_break_changes_nothing():
     starts = _round_starts(_three_maps(map_change_minutes=5))
     assert starts["R3"] == datetime(2026, 7, 17, 10, 10)  # R2 ends 9:59 + the 10-minute break
@@ -310,12 +325,14 @@ def _r3_with_fields_closing_at(hour, minute):
     return _round_starts(_three_maps(map_change_minutes=30, fit=fit))["R3"]
 
 
+@pytest.mark.sweep
 def test_a_round_past_the_end_of_the_day_moves_to_the_next_morning():
     # R3 would start at 10:50 (its first runs end 11:02).
     assert _r3_with_fields_closing_at(11, 2) == datetime(2026, 7, 17, 10, 50)
     assert _r3_with_fields_closing_at(11, 1) == datetime(2026, 7, 18, 9, 0)
 
 
+@pytest.mark.sweep
 def test_an_avoid_item_during_the_map_change_wins_without_stacking():
     avoid = (datetime(2026, 7, 17, 10, 30), datetime(2026, 7, 17, 11, 20))
 
@@ -337,6 +354,7 @@ def _four_fields(n_teams, mode):
     )
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("mode", [SCHEDULE_MODE_SCRAMBLED, SCHEDULE_MODE_FIXED_MAP])
 @pytest.mark.parametrize("n_teams", [8, 10])
 def test_a_team_keeps_its_slot_in_every_round(n_teams, mode):
@@ -351,6 +369,7 @@ def test_a_team_keeps_its_slot_in_every_round(n_teams, mode):
     assert all(len(set(per_round)) == 1 for per_round in slots.values()), slots
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("n_teams", [8, 10])
 def test_every_team_plays_every_field_and_map_once_and_a_field_keeps_its_map(n_teams):
     runs = _four_fields(n_teams, SCHEDULE_MODE_SCRAMBLED)
@@ -362,6 +381,7 @@ def test_every_team_plays_every_field_and_map_once_and_a_field_keeps_its_map(n_t
     assert len({(r.field_name, r.map_name) for r in runs}) == 4  # one map per field
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("map_change_minutes", [0, 30])
 @pytest.mark.parametrize(("n_fields", "n_maps"), [(2, 3), (3, 4), (3, 5), (4, 5)])
 @pytest.mark.parametrize("n_teams", [6, 8, 10])
@@ -393,6 +413,7 @@ def test_with_fewer_fields_than_maps_every_team_plays_every_map_once(
         assert len({m for _, m in hosted}) == len(hosted)  # no map on two fields at once
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("n_teams", [6, 8, 10])
 def test_with_fewer_fields_than_maps_a_team_keeps_its_slot_and_the_group_is_the_map(n_teams):
     runs = generate_schedule(
@@ -419,6 +440,7 @@ def test_with_fewer_fields_than_maps_a_team_keeps_its_slot_and_the_group_is_the_
 
 
 # The map change time only matters where a field changes its map between rounds.
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     ("n_fields", "n_maps", "n_teams", "map_change_minutes"),
     [
@@ -490,6 +512,7 @@ def test_the_map_change_time_is_asked_exactly_when_a_field_changes_its_map(n_fie
     assert changes == fields_change_maps(n_fields, n_maps, mode)
 
 
+@pytest.mark.sweep
 def test_the_round_after_one_the_calendar_pushed_follows_after_the_break():
     """R1 (two hours) does not fit on day one: the calendar pushes it to 09:30 on the 18th, and R2
     follows its end by the break, not at some imposed morning time."""
@@ -511,6 +534,7 @@ def test_the_round_after_one_the_calendar_pushed_follows_after_the_break():
     ]
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("n_fields", [1, 2, 3])
 def test_a_simulation_stage_never_asks_for_a_map_change_and_keeps_every_round_on_the_day(
     n_fields,
@@ -534,6 +558,7 @@ def test_a_simulation_stage_never_asks_for_a_map_change_and_keeps_every_round_on
     assert {r.map_name for r in runs} == {""}
 
 
+@pytest.mark.sweep
 def test_fixed_map_changes_the_map_every_round_after_the_map_change_time():
     runs = generate_schedule(
         **_base_kwargs(

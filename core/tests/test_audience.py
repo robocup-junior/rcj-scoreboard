@@ -26,6 +26,7 @@ def tournament(world):
     return world["tournament"]
 
 
+@pytest.mark.sweep
 def test_nothing_selected_is_nobody_and_everyone_is_everybody(tournament, world):
     assert aud.resolve(tournament, aud.empty()).counts["teams"] == 0
     everyone = aud.resolve(tournament, {**aud.empty(), "everyone": True})
@@ -34,6 +35,7 @@ def test_nothing_selected_is_nobody_and_everyone_is_everybody(tournament, world)
     assert c["members"] == 1 and c["mentors"] == 3
 
 
+@pytest.mark.sweep
 def test_a_whole_discipline_is_its_three_sections(tournament, world):
     r = aud.resolve(tournament, {**aud.empty(), "disciplines": ["soccer"]})
     assert r.counts["teams"] == 3 and r.counts["referees"] == 2
@@ -42,6 +44,7 @@ def test_a_whole_discipline_is_its_three_sections(tournament, world):
     assert r.counts["teams"] == 3 and r.counts["mentors"] == 2
 
 
+@pytest.mark.sweep
 def test_one_league_and_the_kinds_on_the_teams_section(tournament, world):
     mentors_only = {
         **aud.empty(),
@@ -60,6 +63,7 @@ def test_one_league_and_the_kinds_on_the_teams_section(tournament, world):
     assert r.counts["teams"] == 2 and r.counts["mentors"] == 2 and r.counts["members"] == 0
 
 
+@pytest.mark.sweep
 def test_a_referee_is_one_value_under_every_league(tournament, world):
     both = {
         **aud.empty(),
@@ -82,6 +86,7 @@ def test_a_referee_is_one_value_under_every_league(tournament, world):
     assert aud.resolve(tournament, one).referees == {world["anna"].pk}
 
 
+@pytest.mark.sweep
 def test_general_volunteers_and_named_people(tournament, world):
     r = aud.resolve(
         tournament,
@@ -94,6 +99,7 @@ def test_general_volunteers_and_named_people(tournament, world):
     assert r.volunteers == {world["general"].pk} and r.users == {world["grant"].user_id}
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("status", ["applied", "declined"])
 def test_a_person_not_approved_is_no_recipient_even_with_a_role(tournament, world, status):
     waiting = PersonFactory(tournament=tournament, status=status)
@@ -111,6 +117,7 @@ def test_a_person_not_approved_is_no_recipient_even_with_a_role(tournament, worl
     assert tree[-1]["id"] == "volunteers:general" and tree[-1]["count"] == 1
 
 
+@pytest.mark.sweep
 def test_rows_of_other_tournaments_are_never_reached(tournament, world):
     from core.tests.factories import TournamentFactory
 
@@ -165,6 +172,7 @@ def test_from_scope_is_the_audience_of_todays_fields(tournament, world):
     assert got["sections"][1]["kind"] == "referees" and got["people"] == [world["grant"].user_id]
 
 
+@pytest.mark.sweep
 def test_an_events_audience_mirrors_its_scope_when_saved(tournament, world):
     from core.team_events.writes import save_team_event
 

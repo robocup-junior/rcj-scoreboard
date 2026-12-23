@@ -35,6 +35,7 @@ def mean_terms(graph):
     return [k for k in graph["links"] if k["to"] == {"node": "documents_mean", "port": "terms"}]
 
 
+@pytest.mark.sweep
 def test_roles_are_bound_in_order_and_a_missing_one_stays_unlinked_counting_zero(rescue):
     team = TeamFactory(league=rescue)
     a, b = (_scored_document(rescue, name, {team: 10}) for name in ("Poster", "Paper"))

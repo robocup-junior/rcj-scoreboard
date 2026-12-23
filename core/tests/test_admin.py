@@ -8,7 +8,7 @@ from core.tests import factories
 from rescue.models import RescueLeagueConfig
 from tests.audit_guard import unlogged_writes
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def test_user_form_uses_email_and_autocompletes_find_by_search_term(admin_client):

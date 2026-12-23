@@ -11,7 +11,7 @@ from core.setup.copy_tournament import copy_setup
 from core.team_events.writes import publish_events, save_team_event
 from core.tests.factories import LeagueFactory, TournamentFactory
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def test_real_setup_event_kinds_keep_their_edited_times_and_lengths():

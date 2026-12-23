@@ -30,6 +30,7 @@ def test_raw_json_recipient_preview_does_not_reveal_an_unrelated_account(client,
         assert "Private Person" not in response.content.decode()
 
 
+@pytest.mark.sweep
 def test_current_tournament_accounts_remain_valid_named_mail_recipients(tournament):
     for seat in ("membership", "grant", "volunteer"):
         user = UserFactory()
@@ -43,6 +44,7 @@ def test_current_tournament_accounts_remain_valid_named_mail_recipients(tourname
         assert result.addresses() == [{"email": user.email, "team_id": None}], seat
 
 
+@pytest.mark.sweep
 def test_live_named_mail_stops_after_the_accounts_last_tournament_role_is_removed(tournament):
     user = UserFactory()
     grant = give_permission(user, tournament, "soccer.inspector")

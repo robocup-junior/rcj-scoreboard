@@ -45,6 +45,7 @@ def _small():
     return b
 
 
+@pytest.mark.sweep
 def test_save_stores_a_valid_graph_and_refuses_an_invalid_one_with_the_problem_named(client, world):
     _stage, rule_set, url, graph = editor(client, world)
     set_node(graph, "bonus", value="9")
@@ -138,6 +139,7 @@ def test_a_post_of_another_old_version_is_refused(client, version):
         assert post(client, url, old, action).status_code == 400, action
 
 
+@pytest.mark.sweep
 def test_check_returns_problems_ports_and_summaries_and_stores_nothing(client, world):
     _stage, rule_set, url, graph = editor(client, world)
     stored = copy.deepcopy(rule_set.definition)
@@ -203,6 +205,7 @@ def test_apply_reads_a_compare_op_and_lookup_rows_and_refuses_an_empty_lookup(cl
     assert link["ok"] and link["item"]["settings"] == {"label": "x"}
 
 
+@pytest.mark.sweep
 def test_connect_refuses_a_loop_with_the_reason(client, world):
     _stage, _rule_set, url, _ = editor(client, world)
     b = GraphBuilder("line", "Loop")
@@ -233,6 +236,7 @@ def test_connect_refuses_a_loop_with_the_reason(client, world):
     assert fine == {"ok": True, "reason": ""}
 
 
+@pytest.mark.sweep
 def test_a_copy_of_another_leagues_rules_cannot_be_opened_from_this_stage(client, world):
     library.load_bundled()
     stage = _run_stage()
@@ -298,6 +302,7 @@ def test_a_graph_built_in_the_editor_is_saved_as_posted(client, world):
 ACTIONS = ("check", "save", "try", "apply", "connect", "node_form", "link_form")
 
 
+@pytest.mark.sweep
 def test_a_post_that_is_not_the_current_version_is_refused(client, world):
     _stage, rule_set, url, _graph = editor(client, world)
     before = rule_set.definition
@@ -379,6 +384,7 @@ def test_a_non_finite_number_in_a_post_is_refused_and_nothing_is_stored(client, 
 HUGE = 10**400
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(("kind", "key"), [("count", "max"), ("time", "limit")])
 def test_a_400_digit_number_is_refused_cleanly_by_check_save_and_apply(client, world, kind, key):
     _stage, rule_set, url, graph = editor(client, world)
@@ -507,6 +513,7 @@ def test_the_second_of_two_library_saves_is_refused_as_stale(client, django_user
     assert row.definition["name"] == "First"
 
 
+@pytest.mark.sweep
 def test_a_library_save_compares_the_hash_on_the_row_it_locked(client, django_user_model):
     row, url = _library_editor(client, django_user_model)
     opened_with = content_hash(row.definition)
@@ -631,6 +638,7 @@ def _by_can_connect(graph, node_id):
     return found
 
 
+@pytest.mark.sweep
 def test_the_fast_connect_list_equals_what_can_connect_says_for_every_pair():
     graph = _big_graph(12)
     for extra in NODE_TYPES:
@@ -661,6 +669,7 @@ def test_only_save_and_try_take_the_tournament_lock(client, world):
         assert lock.call_count == 2
 
 
+@pytest.mark.sweep
 def test_the_page_holds_the_stored_hash_and_a_save_after_another_editors_is_refused(client, world):
     _stage, rule_set, url, graph = editor(client, world)
     page = client.get(url).content.decode()
@@ -682,6 +691,7 @@ def test_the_page_holds_the_stored_hash_and_a_save_after_another_editors_is_refu
     assert post(client, url, mine, "save").status_code == 302  # reloaded: the new hash works
 
 
+@pytest.mark.sweep
 def test_a_save_after_try_is_still_refused_when_someone_else_saved_in_between(client, world):
     _stage, rule_set, url, graph = editor(client, world)
     opened_with = content_hash(rule_set.definition)  # editor A opens the page

@@ -60,6 +60,7 @@ def _states(rows):
     return {row.team.name: row.state for row in rows}
 
 
+@pytest.mark.sweep
 def test_states_not_started_in_progress_submitted_changed(s):
     s.team("Alpha")
     _, beta = s.team("Beta")
@@ -90,6 +91,7 @@ def test_states_not_started_in_progress_submitted_changed(s):
     assert todo_count(s.user, s.tournament) == (4, 1)
 
 
+@pytest.mark.sweep
 def test_late_is_the_newest_versions(s):
     s.team("Alpha", late=True)
     s.team("Beta")
@@ -102,6 +104,7 @@ def test_draft_only_team_is_not_listed(s):
     assert list(_states(s.rows())) == ["Alpha"]
 
 
+@pytest.mark.sweep
 def test_conflicted_team_not_listed_unless_host_confirmed(s):
     alpha, _ = s.team("Alpha")
     beta, _ = s.team("Beta")
@@ -136,6 +139,7 @@ def test_uncovered_team_not_listed(s):
     assert list(_states(rows_for(other.user, s.document))) == ["Beta"]
 
 
+@pytest.mark.sweep
 def test_total_counts_only_the_assigned_sections(s):
     s.team("Alpha")
     second = ReviewBlockFactory(document=s.document)
@@ -145,6 +149,7 @@ def test_total_counts_only_the_assigned_sections(s):
     assert [r.total for r in s.rows()] == [1]
 
 
+@pytest.mark.sweep
 def test_rows_order_by_league_document_team(s):
     other_league = make_rescue_league(s.tournament, abbrev="RM", order=s.league.order + 10)
     other_row = ReviewerFactory(user=s.user, league=other_league)
@@ -176,6 +181,7 @@ def test_rows_order_by_league_document_team(s):
     ]
 
 
+@pytest.mark.sweep
 def test_next_unfinished_skips_submitted_and_wraps(s):
     for name in ("A", "B", "C", "D"):
         s.team(name)

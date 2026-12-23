@@ -173,6 +173,7 @@ def test_a_preview_goes_stale_when_the_tournament_changes(host_client, tournamen
     assert not Referee.objects.filter(tournament=tournament).exists()
 
 
+@pytest.mark.sweep
 def test_the_template_uploads_unchanged_and_its_league_codes_are_inert(host_client, tournament):
     # The model form only allows A-Z0-9 codes; a code saved around it must still be inert.
     odd = LeagueFactory(tournament=tournament, abbrev="-2+3", name="Odd")
@@ -270,6 +271,7 @@ def test_an_overwrite_needs_the_tick_and_keeps_what_the_file_does_not_say(
     assert mia.person.user is not None
 
 
+@pytest.mark.sweep
 def test_unchanged_rows_need_no_tick_and_only_a_change_is_logged(host_client, tournament, league):
     TeamFactory(league=league, name="Robonauts")
     day = _day(tournament)

@@ -37,6 +37,7 @@ def build_world():
 world = module_world(build_world)
 
 
+@pytest.mark.sweep
 def test_judge_simulation_post_computes_and_persists_score(client, world):
     tournament, stage = world
     run = _simulation_run(stage, status=RescueRun.Status.PENDING)
@@ -56,6 +57,7 @@ def test_judge_simulation_post_computes_and_persists_score(client, world):
     assert run.judge_log["manual_entry"] is True
 
 
+@pytest.mark.sweep
 def test_the_judge_page_gets_the_score_and_time_limits_of_the_rule_set(client, world):
     tournament, stage = world
     run = _simulation_run(stage, status=RescueRun.Status.PENDING)
@@ -72,6 +74,7 @@ def test_the_judge_page_gets_the_score_and_time_limits_of_the_rule_set(client, w
     assert (ctx["min_score"], ctx["max_score"], ctx["max_time_seconds"]) == (-7, 111, 333)
 
 
+@pytest.mark.sweep
 def test_judge_simulation_post_clamps_score_floor(client, world):
     tournament, stage = world
     run = _simulation_run(stage, status=RescueRun.Status.PENDING)
@@ -86,6 +89,7 @@ def test_judge_simulation_post_clamps_score_floor(client, world):
     assert run.score == -1000
 
 
+@pytest.mark.sweep
 def test_judge_simulation_post_clamps_time_to_600_seconds(client, world):
     tournament, stage = world
     run = _simulation_run(stage, status=RescueRun.Status.PENDING)
@@ -100,6 +104,7 @@ def test_judge_simulation_post_clamps_time_to_600_seconds(client, world):
     assert run.time_seconds == 600
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("locked_status", [RescueRun.Status.SIGNED, RescueRun.Status.NO_SHOW])
 def test_judge_simulation_post_rejected_when_locked(client, locked_status, world):
     tournament, stage = world
@@ -136,6 +141,7 @@ def test_judge_simulation_post_refused_when_run_was_signed_after_page_load(clien
     assert (run.status, run.score, run.time_seconds) == (RescueRun.Status.SIGNED, 42, 0)
 
 
+@pytest.mark.sweep
 def test_judge_simulation_get_rejected_for_non_simulation_stage(client, world):
     """The simulation judge view must 404 on a Line-typed stage."""
     tournament, stage = world

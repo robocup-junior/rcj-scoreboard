@@ -13,7 +13,7 @@ from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, 
 from soccer.tests.factories import RefereeFactory
 from tests.helpers import make_caller
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 @pytest.fixture(autouse=True)

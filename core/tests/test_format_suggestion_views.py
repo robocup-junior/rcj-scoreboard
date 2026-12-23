@@ -45,6 +45,7 @@ def _messages(response):
 # --- inputs --------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_the_inputs(league):
     """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
     _teams(league, 3)

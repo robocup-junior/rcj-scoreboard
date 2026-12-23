@@ -330,6 +330,7 @@ class TestNextRoundCta:
         )
         assert "Generate round" not in response.content.decode()
 
+    @pytest.mark.sweep
     @pytest.mark.django_db
     def test_scenarios(self, request):
         """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
@@ -425,6 +426,7 @@ def facet_se_round_label_names_the_page_playoff():
     ]
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_scenarios(request, stage):
     """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""

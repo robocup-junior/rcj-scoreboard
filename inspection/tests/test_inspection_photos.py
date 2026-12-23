@@ -272,6 +272,7 @@ class TestUploadAndServe:
         wiring.save()
         assert saved() == "Wiring photo saved."
 
+    @pytest.mark.sweep
     def test_photos_of_other_teams_and_a_league_without_inspection_are_closed(
         self, inspector_client, team, profile
     ):
@@ -322,6 +323,7 @@ class TestUploadAndServe:
         assert set(Photo.objects.all()) == {robot_photo, team_photo}
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores select_for_update.")
 def test_two_uploads_at_once_never_name_the_same_number(tournament, team, monkeypatch):

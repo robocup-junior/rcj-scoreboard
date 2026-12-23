@@ -14,7 +14,7 @@ from soccer.tests.test_inspection_admin_delete import PARENTS, _admin_delete, _w
 from tests.audit_guard import unlogged_writes
 from tests.facets import cases, facet
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 DELETE = LogEntry.Action.DELETE
 REMOVED = {Inspection, InspectionResult, InspectionCondition}
 

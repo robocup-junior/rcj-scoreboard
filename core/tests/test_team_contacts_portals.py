@@ -278,6 +278,7 @@ def test_the_contact_form_saves_and_deletes_with_the_team_and_rolls_back_on_erro
     assert spare.contacts.get().pk == first.pk
 
 
+@pytest.mark.sweep
 def test_the_teams_csv_replaces_contact_addresses_and_keeps_legacy_names(
     host_client, league, contact_team, user
 ):
@@ -361,6 +362,7 @@ def test_mail_sends_once_per_address_and_mentors_only(host_client, tournament, c
     assert len(mail.outbox) == 5
 
 
+@pytest.mark.sweep
 def test_a_contacts_home_and_coming_up_list_only_their_current_teams(
     client, user, contact_team, public_tournament
 ):

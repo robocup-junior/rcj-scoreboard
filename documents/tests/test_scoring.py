@@ -12,7 +12,7 @@ from documents.scoring import counting_documents
 from documents.tests.factories import ReviewFactory, SubmissionFactory
 from documents.tests.scoring_helpers import _scored_document
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 @pytest.fixture

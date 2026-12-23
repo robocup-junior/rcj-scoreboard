@@ -73,6 +73,7 @@ class TestSubmit:
         client.force_login(UserFactory())
         assert client.get(reverse("core:tournament_create"))["Location"] == REQUEST_URL
 
+    @pytest.mark.sweep
     def test_submit_stores_request_notifies_region_admins_and_toasts_them_as_info(
         self, client, region, reviewer
     ):
@@ -94,6 +95,7 @@ class TestSubmit:
         assert "orga@example.test asked to organize Hamburg Open." in body
         assert "alert-danger" not in body
 
+    @pytest.mark.sweep
     def test_the_form_is_single_choice_picklists_that_start_on_the_site_zone(
         self, client, settings, region
     ):
@@ -118,6 +120,7 @@ class TestSubmit:
         assert 'id="timezone-aliases"' not in body
         assert re.search(r'name="timezone" value="Asia/Tokyo"[^>]*checked', body)
 
+    @pytest.mark.sweep
     def test_region_without_admins_notifies_site_admins(self, client, region, admin_user):
         client.force_login(UserFactory())
         client.post(REQUEST_URL, _request_payload(region))
@@ -168,6 +171,7 @@ class TestReview:
     def req(self, region):
         return OrganizerRequestFactory(region=region, message="Hi there")
 
+    @pytest.mark.sweep
     def test_only_reviewers_open_it_and_the_form_is_prefilled(self, client, req, reviewer):
         for user in (req.requester, UserFactory(), RegionAdminFactory().user):
             client.force_login(user)
@@ -180,6 +184,7 @@ class TestReview:
         assert form.initial["region"] == req.region
         assert b"Hi there" in response.content
 
+    @pytest.mark.sweep
     def test_site_admin_may_review_any_region(self, admin_client, req):
         assert admin_client.get(_review_url(req)).status_code == 200
 
@@ -222,6 +227,7 @@ class TestReview:
         assert PendingToast.objects.get(recipient=req.requester).level == "warning"
 
 
+@pytest.mark.sweep
 def test_the_home_page_offers_the_request_button_and_counts_what_waits_for_review(
     client, region, reviewer
 ):

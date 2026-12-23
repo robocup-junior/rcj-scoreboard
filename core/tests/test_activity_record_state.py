@@ -486,6 +486,7 @@ def test_each_record_is_rebuilt_masked_or_unknown_where_the_log_cannot_tell(
     _an_auditlog_clear_entry_leaves_the_membership_before_it_unknown(tournament)
 
 
+@pytest.mark.sweep
 def test_the_record_columns_stay_flat_in_queries_and_masked(host_client, tournament, stage):
     LogEntry.objects.all().delete()
     _query_count_does_not_grow_with_the_rows(host_client, tournament, stage)

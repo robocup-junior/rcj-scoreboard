@@ -163,6 +163,7 @@ def test_the_public_calendar_shows_only_published_public_items_and_never_an_unpu
     ]
 
 
+@pytest.mark.sweep
 def test_the_pages_embed_the_calendar_and_a_private_tournament_hides_it(world):
     client = Client()
     base = reverse("tournament:public_calendar", kwargs={"slug": world.t.slug})
@@ -189,6 +190,7 @@ def test_the_pages_embed_the_calendar_and_a_private_tournament_hides_it(world):
         assert client.get(url).status_code == 404, url
 
 
+@pytest.mark.sweep
 def test_a_match_s_cancellation_result_and_pairing_reach_the_public_and_the_team_right(world):
     # A cancelled match leaves the public calendar but stays on the team's.
     report_match(world.final, status=Match.Status.CANCELLED)
@@ -236,6 +238,7 @@ def test_a_match_s_cancellation_result_and_pairing_reach_the_public_and_the_team
     assert {m["id"] for m in portal(world, pumas, pumas_client).json()["matches"]} == set()
 
 
+@pytest.mark.sweep
 def test_a_team_s_portal_calendar_its_runs_and_coming_up(world):
     # A team sees its own items and the cancelled one, plus the published items for everyone.
     world.called_off.teams.set([world.lions])

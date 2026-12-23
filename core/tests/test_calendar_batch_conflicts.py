@@ -45,6 +45,7 @@ def test_batch_warns_about_its_own_proposals_before_writing(tournament, league):
         TeamEvent.objects.all().delete()
 
 
+@pytest.mark.sweep
 def test_adjacent_batch_items_do_not_need_confirmation(tournament, league):
     team = TeamFactory(league=league)
     data = {

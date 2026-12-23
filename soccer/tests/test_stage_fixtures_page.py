@@ -374,6 +374,7 @@ def facet_continue_says_no_fixtures_is_quiet_when_done_and_mentions_what_is_not_
     assert "1 match has changes not published." in checks
 
 
+@pytest.mark.sweep
 def test_the_stage_fixtures_page_of_a_fresh_stage(
     client,
     host,

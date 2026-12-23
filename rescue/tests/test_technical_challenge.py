@@ -69,6 +69,7 @@ def test_score_accepts_matching_stage_and_team():
     assert RescueTechnicalChallengeScore.objects.filter(stage=stage, team=team).exists()
 
 
+@pytest.mark.sweep
 def test_score_unique_per_stage_and_team():
     stage = _tc_stage()
     team = TeamFactory(league=stage.league)
@@ -82,6 +83,7 @@ def test_score_unique_per_stage_and_team():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_scores_normalize_against_league_max():
     stage = _tc_stage()
     league = stage.league
@@ -109,6 +111,7 @@ def test_scores_treat_missing_row_as_zero():
     assert result[scored_team.id] == {"raw": Decimal(40), "score": Decimal(1)}
 
 
+@pytest.mark.sweep
 def test_scores_all_zero_normalizes_everyone_to_one():
     """Source quirk-to-keep: when every raw score in the league is 0
     (nobody scored yet), getTechnicalChallengeScore returns 1 for

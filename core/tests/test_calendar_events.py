@@ -362,6 +362,7 @@ def test_deleting_a_league_or_team_removes_the_events_only_it_scoped(
 # --- who may edit what (C-CAL-1) ---------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_a_committee_creates_across_leagues_after_a_confirmation_and_not_for_everyone(
     client_for, tournament, soccer_league, rescue_league
 ):

@@ -68,6 +68,7 @@ def _private_tournament_signs_in_anonymous_and_leaks_nothing(client, tournament,
     assert tournament.name.encode() not in response.content
 
 
+@pytest.mark.sweep
 @pytest.mark.audit_unlogged("test setup: a reported result skips the write path")
 def test_row_shows_code_teams_kickoff_field_referees_and_score(client, auckland, stage):
     stage.name = "Group Alpha"
@@ -416,6 +417,7 @@ def _hidden_placeholders_read_opponent_to_be_decided(client_for, public_tourname
     assert "SF1" not in html
 
 
+@pytest.mark.sweep
 def test_schedule_views_part_1(client, tournament, stage, client_for, monkeypatch):
     """One world, each case a variant rolled back afterwards: building the world per test costs more than
     most cases spend checking. (Part 1 of 2.)"""

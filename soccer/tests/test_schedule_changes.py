@@ -433,6 +433,7 @@ def _a_pairing_pending_match_can_be_scheduled_and_given_a_referee(stage):
     assert row.referee == ref
 
 
+@pytest.mark.sweep
 def test_schedule_changes_part_1(stage, tournament, league, host, host_client):
     """One world, each case a variant rolled back afterwards: building the world per test costs more than
     most cases spend checking. (Part 1 of 2.)"""

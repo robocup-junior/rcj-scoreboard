@@ -26,6 +26,7 @@ def _auth(header):
     return authenticate_capability_token(RequestFactory().get("/", HTTP_AUTHORIZATION=header))
 
 
+@pytest.mark.sweep
 def test_mint_stores_only_the_secret_hash(minted):
     token, raw, _ = minted
     selector, _, secret = raw.partition(".")
@@ -36,6 +37,7 @@ def test_mint_stores_only_the_secret_hash(minted):
     assert token.is_live() is True
 
 
+@pytest.mark.sweep
 def test_result_submission_unique_per_token_and_key(minted):
     token = minted[0]
     ResultSubmission.objects.create(
@@ -52,11 +54,13 @@ def test_result_submission_unique_per_token_and_key(minted):
         )
 
 
+@pytest.mark.sweep
 def test_valid_token_authenticates(minted):
     token, raw, _ = minted
     assert _auth(f"Bearer {raw}").pk == token.pk
 
 
+@pytest.mark.sweep
 def test_consumed_token_still_authenticates(minted):
     # Replays re-authenticate to fetch the stored reply; single-use is enforced by the view.
     token, raw, _ = minted
@@ -70,6 +74,7 @@ def test_malformed_headers_fail(header):
     assert _auth(header) is None
 
 
+@pytest.mark.sweep
 def test_wrong_secret_fails(minted):
     selector = minted[1].split(".")[0]
     assert _auth(f"Bearer {selector}.wrongsecret") is None

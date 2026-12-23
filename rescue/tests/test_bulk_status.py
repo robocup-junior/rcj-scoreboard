@@ -201,6 +201,7 @@ def test_set_status_moves_what_may_move_names_the_rest_and_refuses_what_it_canno
     assert "Nobody judges 1 run now" in _said(response)
 
 
+@pytest.mark.sweep
 def test_the_bulk_bar_starts_hidden_and_nothing_is_ticked_in_the_judge_list(client, world):
     """Left to itself the judge list ticks its "Nobody yet" row, and an untouched bar would unassign."""
     stage, url, user = world

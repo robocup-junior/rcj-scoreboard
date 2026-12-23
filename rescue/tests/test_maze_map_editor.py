@@ -59,6 +59,7 @@ def test_the_editor_json_is_the_documents_walls_with_the_border_drawn_all_round(
     assert "0,0,0" not in cells  # even/even post is never kept
 
 
+@pytest.mark.sweep
 def test_the_editor_json_has_the_rings_of_a_cognitive_target_by_ring_key(world):
     rings = ["K", "Y", "G", "Y", "Y"]
     doc = maze_document(placed=[("cognitive", 1, 0, 0, "north", {"rings": rings})])
@@ -84,6 +85,7 @@ def new_map(world, **kwargs):
     return tournament, stage, RescueMazeMapFactory(stage=stage, **kwargs)
 
 
+@pytest.mark.sweep
 def test_the_editor_stores_the_posted_document_with_the_form_fields_on_top(client, world):
     tournament, stage, map_ = new_map(world, name="Old Name")
     columns = (map_.live_victims, map_.dead_victims)
@@ -102,6 +104,7 @@ def test_the_editor_stores_the_posted_document_with_the_form_fields_on_top(clien
     assert (map_.live_victims, map_.dead_victims) == columns  # Line-only columns stay as they were
 
 
+@pytest.mark.sweep
 def test_nothing_but_the_document_itself_blocks_a_save(client, world):
     """A victim on a black tile is a Must fix check on the page, not a save error."""
     tournament, stage, map_ = new_map(world)
@@ -131,6 +134,7 @@ def test_a_document_the_map_cannot_hold_is_refused_and_nothing_is_stored(
     assert map_.name == "Kept"
 
 
+@pytest.mark.sweep
 def test_duplicating_carries_the_league_type(client, world):
     tournament, stage, map_ = new_map(world, name="Original")
     resp = post_editor(
@@ -147,6 +151,7 @@ def test_duplicating_carries_the_league_type(client, world):
     assert (duplicate.name, duplicate.definition["league_type"]) == ("Maze Final copy", "entry")
 
 
+@pytest.mark.sweep
 def test_a_map_with_a_started_run_cannot_be_saved(client, world):
     tournament, stage, map_ = new_map(world)
     RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.RUNNING)
@@ -161,6 +166,7 @@ def test_a_map_with_a_started_run_cannot_be_saved(client, world):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_maze_map_export_is_the_document_and_imports_back_unchanged(client, world):
     tournament, stage = world
     map_ = RescueMazeMapFactory(
@@ -188,6 +194,7 @@ def test_maze_map_export_is_the_document_and_imports_back_unchanged(client, worl
     assert map_format.read(target.definition) == map_format.read(exported)
 
 
+@pytest.mark.sweep
 def test_maze_map_import_rejects_a_line_map(client, world):
     tournament, stage = world
     map_ = RescueMazeMapFactory(stage=stage, width=1, length=1)
@@ -202,6 +209,7 @@ def test_maze_map_import_rejects_a_line_map(client, world):
     assert map_.name != "Line shaped"
 
 
+@pytest.mark.sweep
 def test_maze_map_import_of_deeply_nested_json_is_refused_and_map_unchanged(client, world):
     """Nesting past the parser's recursion limit is a form error, not a 500."""
     tournament, stage = world

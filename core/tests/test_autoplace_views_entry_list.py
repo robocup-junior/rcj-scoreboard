@@ -29,6 +29,7 @@ class TestEntryListCta:
     def _body(self, client, stage):
         return client.get(_url(stage, "tournament:entry_list")).content
 
+    @pytest.mark.sweep
     def test_the_button_follows_the_freeze_and_the_matches_and_the_rerun_link_replaces_it(
         self, client_for, public_tournament, ready_stage
     ):

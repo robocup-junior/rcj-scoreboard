@@ -183,6 +183,7 @@ def test_changed_block_ids_only_blocks_with_different_answers(world):
     assert changed_block_ids(config, None, changed) == set()
 
 
+@pytest.mark.sweep
 def test_changed_block_ids_treats_every_empty_answer_alike(world):
     """A question cleared, never filled or stored as ""/[]/None/blank text is no change; a
     scale answer of 0 is an answer."""
@@ -208,6 +209,7 @@ def test_changed_block_ids_treats_every_empty_answer_alike(world):
     assert changed_block_ids(config, zero, SubmissionVersion(answers={"q_scale": 1})) == {"b"}
 
 
+@pytest.mark.sweep
 def test_a_resubmission_reopens_the_reviews_it_should_and_nothing_else(world):
     """One new version, four reviewers in different states: the submitted review goes back to
     the reviewer (scores and comments kept), a draft is only marked changed, a declared

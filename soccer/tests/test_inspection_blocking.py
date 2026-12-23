@@ -472,6 +472,7 @@ class TestModeGate:
         other.refresh_from_db()
         assert other.status == Match.Status.FORFEITED
 
+    @pytest.mark.sweep
     @pytest.mark.django_db
     def test_scenarios(self, request, bare):
         """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""

@@ -67,6 +67,7 @@ def test_the_setup_step_and_the_calendar_panel_count_runs_of_draft_stages_and_ma
     assert levels["discipline:rescue"]["draft"] == 2
 
 
+@pytest.mark.sweep
 def test_a_team_gets_no_reminder_for_a_run_until_its_stage_opens(world):
     """One shared world for several facets of one scenario; a world costs more than a check."""
     league = LeagueFactory(tournament=world.tournament, league_type="rescue", abbrev="RL")

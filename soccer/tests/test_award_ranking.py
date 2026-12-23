@@ -19,6 +19,7 @@ def league():
     return LeagueFactory(tournament=TournamentFactory(), abbrev="SOC", league_type="soccer")
 
 
+@pytest.mark.sweep
 def test_a_tie_goes_to_the_better_gameplay_place(league, places):
     first = TeamFactory(league=league, name="First")
     second = TeamFactory(league=league, name="Second")
@@ -149,6 +150,7 @@ def _overall_url(league):
     return reverse("soccer:ranking_overall", kwargs={"slug": league.tournament.slug})
 
 
+@pytest.mark.sweep
 def test_the_empty_ranking_row_spans_every_column(client, host, league):
     import re
 
@@ -158,6 +160,7 @@ def test_the_empty_ranking_row_spans_every_column(client, host, league):
     assert f'colspan="{columns}"' in html
 
 
+@pytest.mark.sweep
 def test_incomplete_and_zero_teams_get_no_rank_and_sit_last(league, places):
     ranked = TeamFactory(league=league, name="Ranked")
     TeamFactory(league=league, name="Aaa NoPlace")
@@ -176,6 +179,7 @@ def test_incomplete_and_zero_teams_get_no_rank_and_sit_last(league, places):
     ]
 
 
+@pytest.mark.sweep
 def test_the_leagues_edit_graph_sets_table_1_and_the_hand_score_maxima(league, places, edit_graph):
     near, far = TeamFactory(league=league, name="Near"), TeamFactory(league=league, name="Far")
     places({near.pk: 1, far.pk: 3})
@@ -232,6 +236,7 @@ def facet_a_stored_graph_that_cannot_be_read_gives_an_undefined_ranking_not_an_e
     assert [(r.team, r.total, r.rank) for r in ranking.rows] == [(team, None, None)]
 
 
+@pytest.mark.sweep
 def test_a_gameplay_override_with_a_graph_that_cannot_be_worked_out_gives_the_undefined_ranking(
     league, monkeypatch
 ):

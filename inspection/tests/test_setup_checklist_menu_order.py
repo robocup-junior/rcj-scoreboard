@@ -48,6 +48,7 @@ def _menu(page: str, list_id: str) -> list[tuple[str, list[str]]]:
 # clause: INS-13.2
 # clause: IN-02.2
 # clause: INS-2.3
+@pytest.mark.sweep
 def test_the_leagues_own_kind_comes_first_then_its_sport_then_the_other_sports(
     host_client, tournament
 ):
@@ -103,6 +104,7 @@ def test_a_league_of_another_kind_gets_its_own_first(host_client, tournament):
     ]
 
 
+@pytest.mark.sweep
 def test_the_other_sports_follow_by_name(host_client, tournament):
     LeagueFactory(tournament=tournament, abbrev="RL", name="Rescue Line", league_type="rescue")
     ChecklistTemplateFactory(tournament=tournament, name="Soccer rules", sport="soccer")
@@ -116,6 +118,7 @@ def test_the_other_sports_follow_by_name(host_client, tournament):
     ]
 
 
+@pytest.mark.sweep
 def test_the_menu_is_the_standard_pick_list_choosing_one(host_client, tournament):
     sir = LeagueFactory(
         tournament=tournament, abbrev="SIR", name="Soccer Infrared", league_type="soccer"

@@ -81,6 +81,7 @@ def line(html):
     return re.search(r"<div [^>]*data-status-line.*?</div>", html, re.S).group(0)
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     "state, words, tone",
     [
@@ -94,10 +95,12 @@ def test_one_pill_says_the_state_of_a_match_or_calendar_item_in_sentence_case(st
     assert pill(state) == f'<span class="pill {tone}" data-publish-state="{state}">{words}</span>'
 
 
+@pytest.mark.sweep
 def test_the_pill_takes_a_tooltip():
     assert 'title="Differs: start time"' in pill("changed", title="Differs: start time")
 
 
+@pytest.mark.sweep
 def test_matches_show_the_one_pill_and_the_publish_status_line(
     host_client, tournament, soccer, match
 ):

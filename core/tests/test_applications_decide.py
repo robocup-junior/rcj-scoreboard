@@ -290,6 +290,7 @@ class TestHostSection:
             reverse("tournament:applications", kwargs={"slug": tournament.slug})
         ).content.decode()
 
+    @pytest.mark.sweep
     def test_hosts_see_pending_requests(self, client_for, tournament):
         ir = LeagueFactory(tournament=tournament, abbrev="IR")
         pending = make_applicant(
@@ -372,6 +373,7 @@ class TestApprovingMakesAVolunteer:
         ]
         assert not staff_snapshot(pending.user, tournament).caps(None, "soccer")
 
+    @pytest.mark.sweep
     def test_approving_makes_a_volunteer(self, host_client, pending):
         with facet("a volunteer row and a referee with the default roles", pending):
             self._case_a_volunteer_row_and_a_referee_with_the_default_roles(
@@ -522,6 +524,7 @@ class TestWhoMayDecide:
         host_client.post(_decide_url(pending), decide_data(pending, "approve"))
         assert held_keys(tournament, pending.user)
 
+    @pytest.mark.sweep
     def test_who_may_decide(self, tournament, pending, host_client):
         with facet(
             "only the committee of the sport decides when the volunteers may not",
@@ -647,6 +650,7 @@ class TestVolunteersOfTheSport:
         assert self._granted(client, applicant, committee_role, judge_role) == ("applied", set())
         assert self._granted(client, applicant, judge_role) == ("approved", {judge_role.pk})
 
+    @pytest.mark.sweep
     def test_volunteers_of_the_sport(self, tournament, inspector):
         with facet("they see and decide their sport only", tournament, inspector):
             self._case_they_see_and_decide_their_sport_only(

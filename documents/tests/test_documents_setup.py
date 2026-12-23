@@ -98,6 +98,7 @@ def test_a_malformed_question_is_rejected(question, message):
     assert message in " ".join(errors)
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     "question",
     [
@@ -119,6 +120,7 @@ def test_a_wellformed_new_question_is_accepted(question):
     assert validate_blocks_shape(blocks) == []
 
 
+@pytest.mark.sweep
 def test_the_host_seeds_lists_edits_and_switches_off_a_leagues_documents(
     client, host, tournament, league, hub_url
 ):

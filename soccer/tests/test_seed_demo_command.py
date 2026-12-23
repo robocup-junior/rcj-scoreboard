@@ -87,6 +87,7 @@ class TestOnTheSeededDemo:
             _run(settings, "--reset")
         assert Tournament.objects.filter(slug=SLUG).exists()
 
+    @pytest.mark.sweep
     @pytest.mark.parametrize("args", [(), ("--reset", "--yes")])
     def test_refuses_an_archived_demo_tournament(self, demo, settings, args):
         tournament = Tournament.objects.get(slug=SLUG)

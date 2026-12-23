@@ -70,6 +70,7 @@ def _catalog_league(tournament, abbrev, **fields):
     )
 
 
+@pytest.mark.sweep
 def test_catalog_lists_every_league_and_only_onstage_is_not_selectable():
     assert [(entry.abbrev, entry.selectable) for entry in CATALOG] == [
         ("SIR", True),
@@ -90,6 +91,7 @@ def test_catalog_lists_every_league_and_only_onstage_is_not_selectable():
         League(name=entry.name, abbrev=entry.abbrev).clean_fields(exclude=["tournament", "order"])
 
 
+@pytest.mark.sweep
 def test_ticking_sets_up_soccer_and_rescue_leagues_from_the_catalog(host_client, tournament):
     LeagueFactory(tournament=tournament, abbrev="CUSTOM", order=7)
     page = host_client.get(_url(tournament))
@@ -161,6 +163,7 @@ _USAGES = [
 ]
 
 
+@pytest.mark.sweep
 def test_a_league_in_use_is_locked_and_survives_the_save(host_client, tournament):
     abbrevs = [entry.abbrev for entry in CATALOG[: len(_USAGES)]]
     for abbrev, (make_usage, _reason) in zip(abbrevs, _USAGES, strict=True):

@@ -39,6 +39,7 @@ ACROSS = shape(points=((0, 150), (300, 150)))
 # --- the shapes ---------------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_shapes_are_canonicalized_to_hundredths_and_whole_numbers_and_a_missing_colour_is_black():
     data = [{"kind": "polyline", "width": 12.5, "points": [(10.004, 20.0), (30.456, 40), (50, 60)]}]
     assert drawing.canonical_shapes(data) == [
@@ -81,6 +82,7 @@ def test_bad_shapes_are_refused_with_a_sentence(data, said):
         drawing.canonical_shapes(data)
 
 
+@pytest.mark.sweep
 def test_any_hex_colour_is_kept_in_lowercase_and_only_white_is_not_a_track():
     custom, paint = shape(colour="#7C3AED"), shape(colour="#FFFFFF")
     assert [s["colour"] for s in drawing.canonical_shapes([custom, paint])] == [
@@ -100,6 +102,7 @@ def test_a_design_holds_at_most_sixteen_markers():
         drawing.canonical_shapes([marker] * (drawing.MAX_MARKERS + 1))
 
 
+@pytest.mark.sweep
 def test_an_area_may_have_no_outline_and_a_marker_is_green():
     (box, marker) = drawing.canonical_shapes(
         [
@@ -277,6 +280,7 @@ def test_a_tile_you_edited_is_kept_and_reported_whatever_the_edit(monkeypatch, t
     assert redrawn.shapes == [drawing.canonical_shapes([DOWN])[0]] and redrawn.bundled_version == 1
 
 
+@pytest.mark.sweep
 def test_saving_a_tile_without_changing_it_is_not_an_edit(monkeypatch, tmp_path):
     ship(monkeypatch, tmp_path, ("t-1", 1, "One", [ACROSS]))
     library.load_bundled()
@@ -288,6 +292,7 @@ def test_saving_a_tile_without_changing_it_is_not_an_edit(monkeypatch, tmp_path)
     assert library.load_bundled() == library.Loaded(updated=1)
 
 
+@pytest.mark.sweep
 @pytest.mark.audit_unlogged("site library rows belong to no tournament: nothing is logged")
 def test_a_renamed_shipped_tile_is_found_by_its_id_not_added_again(monkeypatch, tmp_path):
     ship(monkeypatch, tmp_path, ("t-1", 1, "One", [ACROSS]))
@@ -304,6 +309,7 @@ def test_a_new_shipped_tile_never_takes_the_name_of_a_tile_you_made(monkeypatch,
     assert RescueTileDesign.objects.get(bundled_id="t-1").name == "One (2)"
 
 
+@pytest.mark.sweep
 def test_the_shipped_tiles_have_stable_unique_ids_and_versions():
     data = json.loads(library.BUNDLED.read_text(encoding="utf-8"))
     ids = [e["id"] for e in data["tiles"]]
@@ -316,6 +322,7 @@ def test_the_shipped_tiles_have_stable_unique_ids_and_versions():
 BUNDLED_TILES = json.loads(library.BUNDLED.read_text(encoding="utf-8"))["tiles"]
 
 
+@pytest.mark.sweep
 def test_the_bundled_tiles_are_all_drawings_without_the_seesaw_and_the_zone():
     assert all(e["shapes"] for e in BUNDLED_TILES)
     names = {e["name"] for e in BUNDLED_TILES}
@@ -345,6 +352,7 @@ def _check_converted(entries):
         assert connections.design_paths(design) == entry["paths"], name
 
 
+@pytest.mark.sweep
 def test_converted_tiles_meet_the_pictures_edge_points_and_routes_and_have_no_problem():
     """Every eighth of the 82 tiles (the rule is the same per tile: 0.9 s of the default run);
     the sweep checks all of them."""
@@ -356,6 +364,7 @@ def test_every_converted_tile_meets_the_pictures_edge_points_and_routes_and_has_
     _check_converted(BUNDLED_TILES)
 
 
+@pytest.mark.sweep
 def test_where_the_pictures_and_the_committees_paths_disagree_the_picture_wins():
     by_name = {e["name"]: e for e in BUNDLED_TILES}
     sides = lambda e: {p["side"] for p in connections.design_edges({"kind": "drawing", **e})}  # noqa: E731
@@ -382,6 +391,7 @@ def test_copying_a_drawing_keeps_its_shapes_and_the_copy_is_not_builtin():
     assert again.name == "Copy of Copy of tile-0" and again.shapes == copy.shapes
 
 
+@pytest.mark.sweep
 def test_saving_a_drawing_with_a_loose_end_is_refused_with_the_problem():
     row = RescueTileDesign(
         name="loose", kind="drawing", shapes=[shape(points=((0, 150), (130, 150)))]
@@ -390,6 +400,7 @@ def test_saving_a_drawing_with_a_loose_end_is_refused_with_the_problem():
         row.full_clean(exclude=["paths"])
 
 
+@pytest.mark.sweep
 def test_a_valid_drawing_gets_its_edge_points_when_it_is_checked():
     row = RescueTileDesign(name="straight", kind="drawing", shapes=[ACROSS])
     row.full_clean(exclude=["paths"])
@@ -405,6 +416,7 @@ LAYOUT = {
 }
 
 
+@pytest.mark.sweep
 def test_links_to_inputs_the_rule_set_has_are_kept_and_the_others_are_cleared_with_a_note():
     links = [
         {"input": "in_gap", "count": 2},
@@ -448,6 +460,7 @@ def test_links_must_name_an_input_with_a_whole_number_of_zero_to_ninety_nine(lin
         sets.canonical_links(links)
 
 
+@pytest.mark.sweep
 def test_a_link_with_no_count_is_one_and_a_zero_count_is_no_link():
     assert sets.canonical_links([{"input": "a"}, {"input": "b", "count": 0}]) == [
         {"input": "a", "count": 1}
@@ -457,6 +470,7 @@ def test_a_link_with_no_count_is_one_and_a_zero_count_is_no_link():
 # --- the palette --------------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_a_palette_design_carries_shapes_edges_links_and_the_documents_sides():
     row = RescueTileDesign(
         name="Across",
@@ -677,6 +691,7 @@ def test_a_marker_beside_a_slanting_line_lies_parallel_to_it_and_touches_its_edg
     assert across == pytest.approx(15 / 2 + drawing.MARKER_MM / 2, abs=0.05)
 
 
+@pytest.mark.sweep
 def test_a_marker_on_an_arc_faces_along_the_circle_s_tangent_at_that_point():
     arc = shape(
         "arc", [(50, 150), (150, 50), (250, 150)]
@@ -689,6 +704,7 @@ def test_a_marker_on_an_arc_faces_along_the_circle_s_tangent_at_that_point():
         assert abs((spot["angle"] - radial) % 180 - 90) < 2.0
 
 
+@pytest.mark.sweep
 def test_the_route_reads_the_hand_of_a_marker_turned_off_the_axes():
     """A T whose bar slopes: the hand of a snapped marker on the stem is told from the exact heading."""
     bar = shape(points=((0, 150), (300, 150)))
@@ -707,6 +723,7 @@ def test_the_route_reads_the_hand_of_a_marker_turned_off_the_axes():
     } in routes
 
 
+@pytest.mark.sweep
 def test_a_snapped_marker_is_read_by_the_route_as_the_hand_it_names():
     """A marker snapped west of a T's stem, facing down, turns the robot that comes down the stem right."""
     bar = shape(points=((0, 150), (300, 150)))

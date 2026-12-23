@@ -301,6 +301,7 @@ def test_marking_registered_sends_the_saved_text_once(
     assert RegistrationCase.objects.count() == count
 
 
+@pytest.mark.sweep
 def test_only_the_international_side_works_the_cases(tour):
     """The junior execs and the organizer are pinned by the access matrix (registration.py)."""
     for who, allowed in [
@@ -380,6 +381,7 @@ def test_the_checklist_step_shows_for_who_asked_or_was_added(tour, intl):
     assert "cvent" not in _steps(tour, asked.user)
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("mode", [ApprovalMode.INTERNATIONAL, ApprovalMode.REGULAR])
 def test_the_form_asks_only_an_international_tournaments_volunteers(client, volunteer, tour, mode):
     tour.approval_mode = mode

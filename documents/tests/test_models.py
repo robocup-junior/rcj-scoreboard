@@ -10,7 +10,7 @@ from documents.models import Document, DocumentType, Submission, items_for_team
 from documents.tests.factories import DocumentFactory, SubmissionFactory
 from tests.helpers import give_permission
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def test_the_constraints_keep_one_league_one_name_one_hand_in(tournament, league):

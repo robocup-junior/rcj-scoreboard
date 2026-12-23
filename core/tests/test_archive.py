@@ -42,6 +42,7 @@ def _archive(tournament):
 # single behaviours by hand.
 
 
+@pytest.mark.sweep
 def test_a_write_to_an_archived_tournament_is_locked_after_the_role_check(
     client_for, tournament, stage
 ):
@@ -190,6 +191,7 @@ def _submit_result(client, match, raw_token, key="k1"):
 class TestRefereeApi:
     """The token API has no session or mixin: MatchResultAPIView checks the flag itself."""
 
+    @pytest.mark.sweep
     def test_an_archive_refuses_new_submissions_but_answers_a_replay_as_before(
         self, client, tournament, stage, tmp_path, monkeypatch
     ):
@@ -356,6 +358,7 @@ COMMANDS = {
 }
 
 
+@pytest.mark.sweep
 def test_every_management_command_has_an_archive_rule():
     ours = {
         name
@@ -368,6 +371,7 @@ def test_every_management_command_has_an_archive_rule():
 # -- deliberately not locked (open product decisions, see #213) ----------------------
 
 
+@pytest.mark.sweep
 def test_the_django_admin_and_mail_tracking_are_not_locked(
     admin_client, client, tournament, league
 ):
@@ -401,6 +405,7 @@ def test_the_django_admin_and_mail_tracking_are_not_locked(
 class TestRefereeApiArchiveLock:
     """Real row locks: a submission racing an uncommitted archive waits for it, then is refused."""
 
+    @pytest.mark.sweep
     def test_submission_waits_for_an_uncommitted_archive(self, monkeypatch):
         match = MatchFactory()
         tournament = match.stage.league.tournament

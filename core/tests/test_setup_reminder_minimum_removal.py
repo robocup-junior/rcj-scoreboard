@@ -10,6 +10,7 @@ from core.tests.notification_settings_helpers import post_reminders
 pytestmark = pytest.mark.django_db
 
 
+@pytest.mark.sweep
 def test_remove_all_clears_own_floor_and_keeps_other_levels(host_client, tournament):
     """Team, league, then tournament level in one world: each removal leaves the levels above it
     (the tournament floor stays while only a lower level goes)."""
@@ -112,6 +113,7 @@ def test_removing_discipline_floor_keeps_inherited_and_lower_league_floor(tourna
     ).befores == [25, 9, 5]
 
 
+@pytest.mark.sweep
 def test_other_editor_verbs_keep_the_selected_rules_minimum(tournament):
     for verb, expected in [("replace", [40, 3]), ("add", [40, 20, 3])]:
         own, _ = ReminderRule.objects.update_or_create(

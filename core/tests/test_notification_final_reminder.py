@@ -31,6 +31,7 @@ def _delivery_settings(settings):
     settings.MAIL_TEST_MODE = False
 
 
+@pytest.mark.sweep
 def test_delayed_final_reminders_keep_current_details_and_delivery_checks(
     schedule, client, monkeypatch
 ):

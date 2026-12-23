@@ -11,7 +11,7 @@ from core.tests.factories import UserFactory
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
 from tests.helpers import make_caller
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 SCOPE = ", its region admins and site admins."
 TOURNAMENT_ADVICE = "ask an organizer of the tournament"

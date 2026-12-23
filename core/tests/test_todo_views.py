@@ -43,6 +43,7 @@ def _key(soccer, step="teams"):
 # --- the league page ---------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_the_to_do_list_is_for_staff_and_each_role_sees_its_own_rows(
     client_for, host_client, soccer
 ):
@@ -149,6 +150,7 @@ def rescue(public_tournament):
     return league
 
 
+@pytest.mark.sweep
 def test_a_committee_dismisses_only_in_its_own_sport(client_for, host_client, soccer, rescue):
     """Slow: a committee client, a league page, a dashboard and a provisioned Rescue league."""
 
@@ -199,6 +201,7 @@ def _items(ctx, league, done, n, prefix):
     ]
 
 
+@pytest.mark.sweep
 def test_the_dashboard_lists_every_league_in_one_card_and_folds_what_is_done(
     host_client, public_tournament, monkeypatch
 ):
@@ -334,6 +337,7 @@ def _results_url(tournament):
     return reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
 
 
+@pytest.mark.sweep
 def test_enter_results_builds_only_the_to_dos_it_needs(host_client, soccer, monkeypatch):
     """Slow: three results pages for three different roles."""
 

@@ -51,6 +51,7 @@ def test_groups_fill_a_league_first_and_only_the_leftovers_mix_leagues():
     assert sch.chunk(entries[:3], 4) == [["a1", "a2", "a3"]]
 
 
+@pytest.mark.sweep
 def test_a_team_with_a_match_is_placed_clear_of_it_by_its_buffers():
     # The match runs 09:20-09:50. Ending 10 min before it and starting 5 min after it leaves
     # 09:55 (08:55 is before the window opens).
@@ -71,6 +72,7 @@ def test_a_group_of_two_waits_for_the_busier_team_and_other_items_keep_the_trans
     assert placed[0].start == at(9, 55)
 
 
+@pytest.mark.sweep
 def test_groups_run_side_by_side_in_two_rooms_then_one_after_the_other():
     placed, _ = sch.place_groups(
         [group(1), group(2), group(3)],
@@ -80,6 +82,7 @@ def test_groups_run_side_by_side_in_two_rooms_then_one_after_the_other():
     assert [(p.start, p.room) for p in placed] == [(at(9), 7), (at(9), 8), (at(9, 15), 7)]
 
 
+@pytest.mark.sweep
 def test_one_interviewer_cannot_sit_in_two_groups_at_once():
     placed, _ = sch.place_groups(
         [group(1, users=(5,)), group(2, users=(5,))],

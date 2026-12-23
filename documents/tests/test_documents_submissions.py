@@ -76,6 +76,7 @@ def test_one_row_per_team_and_item_including_the_missing(world):
     assert by[("Beta", "poster")] == "missing"
 
 
+@pytest.mark.sweep
 def test_a_row_shows_the_average_of_the_submitted_reviews_out_of_the_maximum(world):
     from decimal import Decimal
 
@@ -144,6 +145,7 @@ def test_filters_and_chip_counts(world, client):
     assert "2 of 9 rows" in html and "Missing 2" not in html
 
 
+@pytest.mark.sweep
 def test_each_filter_bar_saves_restores_and_clears_its_own_choice(world, client):
     tournament, se, ls = world["tournament"], world["se"], world["ls"]
     url = _url(tournament)
@@ -173,6 +175,7 @@ def test_each_filter_bar_saves_restores_and_clears_its_own_choice(world, client)
     assert not tab.get(reviewers).context["state"].restored
 
 
+@pytest.mark.sweep
 def test_pending_reviewers_lists_only_unfinished(world):
     from documents.models import Review, ReviewAssignment, ReviewBlock, Reviewer, ReviewQuestion
     from documents.submissions import pending_reviewers

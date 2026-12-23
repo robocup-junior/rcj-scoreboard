@@ -349,6 +349,7 @@ def facet_the_read_only_page_renders_an_open_cleared_or_match_met_condition(
         assert ">open</span>" not in page
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_scenarios_part_1(request):
     """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 1 of 2.)"""

@@ -24,6 +24,7 @@ from tests.helpers import make_caller
 pytestmark = pytest.mark.django_db
 
 
+@pytest.mark.sweep
 def test_held_change_keeps_its_league_filter_and_action_links(client):
     now = timezone.now()
     tournament = TournamentFactory(
@@ -75,6 +76,7 @@ def test_held_change_keeps_its_league_filter_and_action_links(client):
                 assert email.encode() in confirmation.content
 
 
+@pytest.mark.sweep
 def test_held_referee_only_notice_uses_sport_based_league_filter(client):
     now = timezone.now()
     tournament = TournamentFactory(

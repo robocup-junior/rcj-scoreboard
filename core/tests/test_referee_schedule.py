@@ -145,6 +145,7 @@ def test_the_referee_pages_are_for_linked_people_only(client_for, client, public
     assert b"My schedule" not in client.get(dashboard).content
 
 
+@pytest.mark.sweep
 def test_home_shows_the_soonest_match_of_all_tournaments_and_the_count(client):
     user = UserFactory()
     client.force_login(user)

@@ -12,6 +12,7 @@ def _url(tournament):
     return reverse("tournament:notification_reminders", kwargs={"slug": tournament.slug})
 
 
+@pytest.mark.sweep
 def test_the_background_save_is_answered_with_a_verdict_and_an_ordinary_post_redirects(
     host_client, tournament
 ):

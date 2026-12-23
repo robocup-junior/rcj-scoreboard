@@ -31,6 +31,7 @@ def _at(tournament, step):
 # -- Fields, Teams and Participants -----------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_the_fields_teams_and_participants_steps(host_client, started):
     """Slow: three steps with about 15 requests between them."""
 
@@ -122,6 +123,7 @@ def _row(abbrev, i, **fields):
     return {f"s.{abbrev}.{i}.{k}": v for k, v in fields.items()}
 
 
+@pytest.mark.sweep
 def test_the_stages_page_lists_soccer_leagues_and_add_stage_makes_draft_rows(host_client, started):
     """Slow: the series page and two Add stage posts."""
 

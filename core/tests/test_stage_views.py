@@ -106,6 +106,7 @@ def _swiss_stage(league, *, auto):
     return stage
 
 
+@pytest.mark.sweep
 def test_auto_pairing_box_is_kept_saved_and_switched_off_with_the_type(host_client, league):
     # A page opened before the box existed posts no box: the setting stays on (B-022).
     stage = _swiss_stage(league, auto=True)

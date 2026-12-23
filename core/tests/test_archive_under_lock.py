@@ -118,6 +118,7 @@ def _pks(manager):
     return sorted(manager.values_list("pk", flat=True))
 
 
+@pytest.mark.sweep
 def test_lock_tournament_returns_the_live_row_and_refuses_an_archived_one(tournament):
     assert lock_tournament(tournament.pk) == tournament
     _archive(tournament)
@@ -231,6 +232,7 @@ def test_representative_writers_refuse_an_archive_after_the_check(
     _archived_after_the_check(host_client, stage, REPRESENTATIVE_WRITERS)
 
 
+@pytest.mark.sweep
 def test_representative_writers_still_write_while_the_tournament_is_live(
     host_client, stage, dispatch_sees_live
 ):
@@ -912,6 +914,7 @@ def rescue_map_check_writes(w, name):
 # -- Writers that answer differently, one test each -------------------------------------
 
 
+@pytest.mark.sweep
 def test_league_reorder_answers_json_callers_in_their_shape(host_client, tournament, monkeypatch):
     leagues = [LeagueFactory(tournament=tournament, abbrev=f"O{n}", order=n) for n in (1, 2, 3)]
     monkeypatch.setattr("core.mixins.archive_lock", lambda *args, **kwargs: None)
@@ -966,6 +969,7 @@ def test_a_result_saved_just_before_an_archive_says_the_bracket_was_not_updated(
     assert _result(match)[:3] == (Match.Status.COMPLETED, 2, 1)
 
 
+@pytest.mark.sweep
 def test_autoplace_view_answers_an_archive_after_dispatch_with_423(
     host_client, stage, dispatch_sees_live
 ):

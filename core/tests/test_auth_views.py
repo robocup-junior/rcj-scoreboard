@@ -59,6 +59,7 @@ def _assert_generic(response):
     assert response["Location"] == SENT_URL
 
 
+@pytest.mark.sweep
 def test_login_form_and_sent_page_render(client):
     form = client.get(LOGIN_URL).content
     assert b'name="email"' in form
@@ -66,6 +67,7 @@ def test_login_form_and_sent_page_render(client):
     assert b"a sign-in link has been sent" in client.get(SENT_URL).content
 
 
+@pytest.mark.sweep
 def test_post_mails_a_link_carrying_the_session_challenge(client):
     user = UserFactory(email="mixed@example.test")
     _assert_generic(_post(client, "MIXED@Example.Test"))
@@ -75,6 +77,7 @@ def test_post_mails_a_link_carrying_the_session_challenge(client):
     assert f"challenge={_challenge(client)}" in message.body
 
 
+@pytest.mark.sweep
 def test_post_finds_user_stored_with_unnormalised_casing(client):
     # update() bypasses the lowercasing in save().
     with unlogged_writes("test data: an address stored before save() lowercased it"):
@@ -84,6 +87,7 @@ def test_post_finds_user_stored_with_unnormalised_casing(client):
     assert User.objects.filter(email__iexact="mixedcase@example.test").count() == 1
 
 
+@pytest.mark.sweep
 def test_new_email_creates_passwordless_user_with_same_response(client):
     UserFactory(email="exists@example.test")
     existing = _post(client, "exists@example.test")
@@ -133,6 +137,7 @@ def test_smtp_failure_returns_generic_302_without_challenge(client, monkeypatch)
     assert _challenge(client) is None
 
 
+@pytest.mark.sweep
 def test_verify_logs_in_once_and_rotates_session(client, requested):
     user, challenge = requested
     pre_key = client.session.session_key
@@ -146,6 +151,7 @@ def test_verify_logs_in_once_and_rotates_session(client, requested):
     assert _verify(client, user, challenge).status_code == 400
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     "bad",
     [
@@ -174,6 +180,7 @@ def test_verify_from_another_browser_is_rejected(requested):
     assert "_auth_user_id" not in attacker.session
 
 
+@pytest.mark.sweep
 def test_deactivated_user_gets_the_generic_reply_and_no_mail(client):
     user = UserFactory(email="gone@example.test", is_active=False)
     _assert_generic(_post(client, "gone@example.test"))
@@ -190,6 +197,7 @@ def test_link_sent_before_deactivation_no_longer_signs_in(client, requested):
     assert "_auth_user_id" not in client.session
 
 
+@pytest.mark.sweep
 def test_login_form_carries_a_safe_next(client):
     assert b'name="next" value="/t/x/"' in client.get(f"{LOGIN_URL}?next=/t/x/").content
     assert b'name="next"' not in client.get(f"{LOGIN_URL}?next=https://evil.test/").content
@@ -218,6 +226,7 @@ def test_offsite_next_is_ignored(client, next_url):
     assert _verify(client, user, _challenge(client))["Location"] == settings.LOGIN_REDIRECT_URL
 
 
+@pytest.mark.sweep
 def test_later_request_without_next_clears_a_stale_one(client):
     user = UserFactory()
     client.post(LOGIN_URL, {"email": user.email, "next": "/t/old/"})
@@ -225,6 +234,7 @@ def test_later_request_without_next_clears_a_stale_one(client):
     assert _verify(client, user, _challenge(client))["Location"] == settings.LOGIN_REDIRECT_URL
 
 
+@pytest.mark.sweep
 def test_next_is_not_stored_when_no_link_was_sent(client):
     client.post(LOGIN_URL, {"email": "not-an-email", "next": "/t/x/"})
     assert SESSION_NEXT_KEY not in client.session
@@ -234,6 +244,7 @@ def _post_via_proxy(client, email, forwarded_for):
     return client.post(LOGIN_URL, {"email": email}, HTTP_X_FORWARDED_FOR=forwarded_for)
 
 
+@pytest.mark.sweep
 @pytest.mark.usefixtures("_freeze_ratelimit_window")
 @override_settings(TRUSTED_PROXY_HOPS=1)
 def test_ip_rate_limit_separates_clients_behind_one_proxy(client):
@@ -243,6 +254,7 @@ def test_ip_rate_limit_separates_clients_behind_one_proxy(client):
     assert _post_via_proxy(client, "b0@example.test", "203.0.113.2").status_code == 302
 
 
+@pytest.mark.sweep
 @pytest.mark.usefixtures("_freeze_ratelimit_window")
 @override_settings(TRUSTED_PROXY_HOPS=0)
 def test_spoofed_forwarded_for_cannot_escape_the_ip_bucket(client):
@@ -265,6 +277,7 @@ def test_rate_limit_per_normalised_email(client):
     assert _post(client, "TaRgEt@Example.test").status_code == 429
 
 
+@pytest.mark.sweep
 @pytest.mark.usefixtures("_freeze_ratelimit_window")
 def test_rate_limit_per_email_ignores_plus_tags(client):
     for i in range(5):
@@ -273,6 +286,7 @@ def test_rate_limit_per_email_ignores_plus_tags(client):
     assert _post(client, "victim@example.test").status_code == 429
 
 
+@pytest.mark.sweep
 @pytest.mark.usefixtures("_freeze_ratelimit_window")
 def test_rate_limit_per_email_keeps_dots(client):
     for _ in range(5):
@@ -286,6 +300,7 @@ def _exhaust_new_account_ceiling(n=2):
     assert len(mail.outbox) == n
 
 
+@pytest.mark.sweep
 @pytest.mark.usefixtures("_freeze_ratelimit_window")
 @override_settings(LOGIN_EMAILS_PER_HOUR=2)
 def test_new_account_ceiling_creates_no_account_and_sends_nothing(client):
@@ -296,6 +311,7 @@ def test_new_account_ceiling_creates_no_account_and_sends_nothing(client):
     assert not User.objects.filter(email="ceiling-over@example.test").exists()
 
 
+@pytest.mark.sweep
 @pytest.mark.usefixtures("_freeze_ratelimit_window")
 @override_settings(LOGIN_EMAILS_PER_HOUR=2)
 def test_new_account_ceiling_never_blocks_an_existing_account(client):
@@ -309,6 +325,7 @@ def test_new_account_ceiling_never_blocks_an_existing_account(client):
     assert _verify(client, user, _challenge(client)).status_code == 302
 
 
+@pytest.mark.sweep
 @pytest.mark.usefixtures("_freeze_ratelimit_window")
 @override_settings(LOGIN_EMAILS_PER_HOUR=2)
 def test_ceiling_says_honestly_that_it_could_not_send_without_revealing_accounts():

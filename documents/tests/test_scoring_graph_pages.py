@@ -138,6 +138,7 @@ def test_the_site_library_creates_copies_edits_deletes_and_loads_the_bundle(
     assert "rg-problems-card" in admin_client.get(tab_url(tournament, ir_league)).content.decode()
 
 
+@pytest.mark.sweep
 def test_a_league_gets_its_graph_when_added_or_first_read_and_a_start_replaces_it(
     host_client, tournament, ir_league, row
 ):

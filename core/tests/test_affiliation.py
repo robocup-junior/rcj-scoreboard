@@ -31,6 +31,7 @@ pytestmark = pytest.mark.django_db
 # --- helpers --------------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_organizations_are_stripped_collapsed_and_deduplicated():
     assert split_organizations("  Gymnasium   Nord ; gymnasium nord;; Robo Club \n Zilina ") == [
         "Gymnasium Nord",
@@ -39,6 +40,7 @@ def test_organizations_are_stripped_collapsed_and_deduplicated():
     ]
 
 
+@pytest.mark.sweep
 def test_matching_ignores_case_spaces_and_unicode_form_but_keeps_accents():
     decomposed = "München  Gymnasium"
     assert name_key(decomposed) == name_key("München gymnasium")
@@ -60,11 +62,13 @@ def test_region_is_read_by_name_or_code(text, slug):
     assert parse_region(text) == slug
 
 
+@pytest.mark.sweep
 def test_unknown_region_is_refused():
     with pytest.raises(ValueError):
         parse_region("Atlantis")
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     "text, codes",
     [
@@ -77,6 +81,7 @@ def test_regions_keep_their_order_and_drop_repeats(text, codes):
     assert parse_regions(text) == codes
 
 
+@pytest.mark.sweep
 def test_an_unknown_region_in_a_list_is_refused():
     with pytest.raises(ValueError):
         parse_regions("Germany; Atlantis")
@@ -97,16 +102,19 @@ def test_regions_validator_refuses_bad_lists(value):
         validate_regions(value)
 
 
+@pytest.mark.sweep
 def test_regions_validator_allows_five_and_none():
     validate_regions([])
     validate_regions(["germany", "austria", "japan", "usa", "india"])
 
 
+@pytest.mark.sweep
 def test_home_region_is_the_first_listed():
     assert home_region(["austria", "germany"]) == "austria"
     assert home_region([]) == ""
 
 
+@pytest.mark.sweep
 def test_regions_overlap_on_any_shared_region():
     assert regions_overlap(["germany", "austria"], ["japan", "austria"])
     assert not regions_overlap(["germany"], ["japan"])
@@ -114,6 +122,7 @@ def test_regions_overlap_on_any_shared_region():
     assert not regions_overlap(["germany"], [])
 
 
+@pytest.mark.sweep
 def test_regions_text_lists_names_home_first():
     assert regions_text(["new-zealand", "germany"]) == "New Zealand, Germany"
     assert regions_text([]) == ""
@@ -125,6 +134,7 @@ def test_model_validator_refuses_bad_lists(value):
         validate_organizations(value)
 
 
+@pytest.mark.sweep
 def test_field_round_trips_a_list_through_the_text_box():
     field = OrganizationsField()
     assert field.prepare_value(["A", "B"]) == "A; B"

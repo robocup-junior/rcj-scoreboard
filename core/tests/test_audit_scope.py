@@ -34,6 +34,7 @@ def test_every_registered_model_is_scoped():
     assert not set(scoped_models()) & site_models()
 
 
+@pytest.mark.sweep
 def test_site_scope_is_only_the_allowlist():
     assert (
         {m._meta.label for m in site_models()}
@@ -117,6 +118,7 @@ UNAUDITED_KEYS = (
 )
 
 
+@pytest.mark.sweep
 def test_unaudited_is_the_frozen_list():
     added = sorted(set(UNAUDITED) - set(UNAUDITED_KEYS))
     removed = sorted(set(UNAUDITED_KEYS) - set(UNAUDITED))
@@ -125,6 +127,7 @@ def test_unaudited_is_the_frozen_list():
     assert len(UNAUDITED_KEYS) == len(set(UNAUDITED_KEYS))
 
 
+@pytest.mark.sweep
 def test_every_model_is_audited_or_exempt():
     unlisted = [
         model._meta.label
@@ -142,6 +145,7 @@ def test_every_model_is_audited_or_exempt():
     assert all(reason.strip() for reason in UNAUDITED.values())
 
 
+@pytest.mark.sweep
 def test_every_audited_link_is_logged_or_exempt():
     links = {
         f"{model._meta.label}.{field.name}"
@@ -202,6 +206,7 @@ _STAMPED_PARAMS = [
 ]
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(("factory", "tournament_of", "rename"), _STAMPED_PARAMS)
 def test_create_update_delete_are_stamped(factory, tournament_of, rename):
     obj = factory()
@@ -225,6 +230,7 @@ def test_create_update_delete_are_stamped(factory, tournament_of, rename):
     assert deletion.additional_data["tournament_id"] == tournament_pk
 
 
+@pytest.mark.sweep
 def test_cascade_delete_entries_are_scoped():
     league = factories.LeagueFactory()
     # A placeholder match: team FKs are PROTECT, so a played one would block the cascade.
@@ -320,6 +326,7 @@ def test_an_entry_in_the_wrong_scope_is_refused_and_a_right_one_is_not(tournamen
     team.save()  # moving within its tournament is allowed
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     ("factory", "rename"),
     [
@@ -348,6 +355,7 @@ def test_site_models_are_logged_without_a_tournament(factory, rename):
     assert set(site_entries().filter(content_type__model=model._meta.model_name)) == set(entries)
 
 
+@pytest.mark.sweep
 def test_site_entries_stay_off_every_tournament_activity(tournament):
     with audit_context(additional_data={"operation": "x"}):
         RegionAdmin.objects.create(user=factories.UserFactory(), region=tournament.region)
@@ -360,6 +368,7 @@ def test_site_entries_stay_off_every_tournament_activity(tournament):
     assert not site_entries().filter(additional_data__has_key="tournament_id").exists()
 
 
+@pytest.mark.sweep
 def test_user_password_and_logins_stay_out_of_the_log():
     user = factories.UserFactory()
     last = LogEntry.objects.latest("pk").pk
@@ -374,6 +383,7 @@ def test_user_password_and_logins_stay_out_of_the_log():
     assert user.password not in str(created.changes)
 
 
+@pytest.mark.sweep
 def test_deleting_a_user_logs_the_hosts_it_removes(tournament):
     membership = factories.TournamentMembershipFactory(tournament=tournament)
     user_pk = membership.user_id
@@ -384,6 +394,7 @@ def test_deleting_a_user_logs_the_hosts_it_removes(tournament):
     assert site_entries().filter(object_pk=str(user_pk), action=LogEntry.Action.DELETE).exists()
 
 
+@pytest.mark.sweep
 def test_update_entries_store_the_rest_of_the_record(tournament):
     referee = soccer_factories.RefereeFactory(
         tournament=tournament, experience_level=3, past_events=None
@@ -466,6 +477,7 @@ def _values_under(data, key):
             yield from _values_under(v, key)
 
 
+@pytest.mark.sweep
 def test_volunteer_personal_data_stays_masked(tournament):
     # Fixed names and email: the factory sequences count up over the whole test run, so
     # ``Vol27`` or ``volunteer31@`` would hold a "secret" digit pair by chance.
@@ -545,6 +557,7 @@ def test_volunteer_role_bulk_write_and_assignments_are_logged(tournament):
     )
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_message_templates_and_short_links_write_entries_the_click_counter_does_not():
     """ML-09 b: both are audited. A template belongs to its tournament, a short link is a site

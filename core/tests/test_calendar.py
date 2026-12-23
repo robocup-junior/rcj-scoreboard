@@ -13,7 +13,7 @@ from core.tests.factories import (
 )
 from soccer.tests.scheduling_helpers import at, open_field, scheduled_match
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 T = datetime.time
 

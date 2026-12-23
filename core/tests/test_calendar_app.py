@@ -46,6 +46,7 @@ def _states(client, t, rows, **query):
 # --- the data and the page ------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_the_calendar_data_and_its_event_bands(host_client, w):
     """The page's dataset: matches, tables, slot lengths, disciplines, event scopes and bands."""
     from soccer.models import LeagueScheduleOverrides as LeagueScheduleOverride
@@ -127,6 +128,7 @@ def test_the_calendar_data_and_its_event_bands(host_client, w):
 # --- the filters and the list view ----------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_the_chips_and_filters_set_the_state_of_each_list_row(host_client, w):
     mine = event(w.t, name="Alpha interview", teams=[w.alpha], hour=10)
     league_wide = event(w.t, name="IR briefing", leagues=[w.ir], hour=11)
@@ -268,6 +270,7 @@ def test_the_old_urls_open_the_calendar(host_client, tournament):
 # --- matches that are not on the grid --------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_matches_off_the_grid_wait_in_the_tray_and_the_grid_range_follows_the_playing_times(
     host_client, w, stage
 ):
@@ -365,6 +368,7 @@ def test_days_outside_the_tournament_dates_are_shown_and_marked(host_client, w):
 # --- Q6: drafts are for people who can edit the schedule ------------------------------------
 
 
+@pytest.mark.sweep
 def test_q6_viewers_see_published_matches_and_events_only(
     client_for, schedule_viewer_for, host_client, w, stage
 ):
@@ -460,6 +464,7 @@ def test_the_grid_size_is_kept_for_the_user(host_client, tournament):
     assert data["canPaint"] is True and data["urls"]["paint"]
 
 
+@pytest.mark.sweep
 def test_every_location_column_is_tinted_with_its_effective_hours(host_client, w):
     """A room and a rescue field with no hours of their own show the tournament's hours (the
     rescue field through its league's default), as the soccer fields show theirs."""

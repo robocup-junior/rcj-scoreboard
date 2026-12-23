@@ -103,6 +103,7 @@ def _valid_payload():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_review_rubric_models_enforce_their_uniqueness_constraints():
     document = DocumentFactory()
     ReviewBlockFactory(document=document, client_key="b1")
@@ -166,6 +167,7 @@ def test_review_question_and_assignment_clean_validate_their_scale_and_league():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_validate_payload_accepts_well_formed_tree():
     assert validate_review_blocks_payload(_valid_payload()) == []
 
@@ -249,6 +251,7 @@ def test_validate_payload_rejects_bad_weight(weight):
     assert any("'weight' must be a non-negative number" in e for e in errors)
 
 
+@pytest.mark.sweep
 def test_validate_payload_accepts_the_largest_weight_the_column_holds():
     payload = _valid_payload()
     payload[0]["weight"] = 9999.99
@@ -290,6 +293,7 @@ def test_validate_payload_rejects_fractional_or_non_finite_level_points(points):
     assert any("whole numbers" in e for e in errors)
 
 
+@pytest.mark.sweep
 def test_validate_payload_accepts_whole_level_points_including_json_floats():
     levels = [{"label": "No", "points": 0}, {"label": "Yes", "points": 3.0}]
     assert validate_review_blocks_payload(_rubric(levels)) == []
@@ -300,6 +304,7 @@ def test_validate_payload_accepts_whole_level_points_including_json_floats():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_sync_creates_blocks_and_questions_with_correct_field_values():
     league = LeagueFactory()
     payload = [
@@ -359,6 +364,7 @@ def test_sync_creates_blocks_and_questions_with_correct_field_values():
     assert q2a.required is True  # default, since payload omitted "required"
 
 
+@pytest.mark.sweep
 def test_sync_again_updates_in_place_deletes_dropped_cascades_and_adds_new():
     league = LeagueFactory()
     initial_payload = [
@@ -423,6 +429,7 @@ def _league_scores(league):
     return scores_for_document(first_document(league))
 
 
+@pytest.mark.sweep
 def test_a_document_score_is_absolute_points_of_the_counted_reviews_less_the_penalty():
     league, _block, question = _score_setup()
     team_a, team_b, penalised, revoked, draft, without = (
@@ -448,6 +455,7 @@ def test_a_document_score_is_absolute_points_of_the_counted_reviews_less_the_pen
     assert scores[without.id]["score"] == Decimal(0), "a team without any document, no crash"
 
 
+@pytest.mark.sweep
 def test_document_scores_for_league_returns_zero_row_per_team_with_no_blocks():
     """No ReviewBlock at all for the league -> every team still
     gets a well-formed zero row, never a KeyError/crash."""

@@ -83,6 +83,7 @@ def _pages(team):
     }
 
 
+@pytest.mark.sweep
 def test_an_anonymous_visitor_is_sent_to_the_sign_in_and_cannot_tell_what_exists(client, team):
     for name, url in _pages(team).items():
         resp = client.get(url)

@@ -8,7 +8,7 @@ from core.tests.factories import LeagueFactory, TeamFactory
 from interviews.models import InterviewAssignment
 from interviews.tests.factories import InterviewFactory, interviewer_user, score_by_title
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def test_a_team_result_is_the_average_of_submitted_scores_only_and_a_rubricless_interview_gives_none(

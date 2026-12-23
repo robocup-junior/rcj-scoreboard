@@ -105,6 +105,7 @@ def test_referee_filters_narrow_the_list(client_for, tournament, league, referee
     assert client.get(url, {"league": str(2**63), "q": "", "status": ""}).status_code == 200
 
 
+@pytest.mark.sweep
 def test_saved_filters_come_back_with_chips_and_a_carried_next(
     client_for, tournament, league, referees
 ):

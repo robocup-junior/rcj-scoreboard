@@ -31,6 +31,7 @@ pytestmark = pytest.mark.django_db
 OLD_FORMAT = {"schema": 1, "elements": [], "bonuses": [], "multipliers": [], "deductions": []}
 
 
+@pytest.mark.sweep
 def test_moving_a_node_makes_no_new_version():
     stage = rules_stage()
     run = scored_run(stage)
@@ -43,6 +44,7 @@ def test_moving_a_node_makes_no_new_version():
     assert run.rule_version == before
 
 
+@pytest.mark.sweep
 def test_changing_a_setting_makes_a_new_version():
     stage = rules_stage()
     rule_set = rule_set_for(stage)
@@ -87,6 +89,7 @@ def test_a_rule_set_in_an_old_format_never_500s(client):
         assert editor.status_code == 200 and b"old format" in editor.content
 
 
+@pytest.mark.sweep
 def test_scoring_stores_the_breakdown_by_node_json_safe_with_exact_fractions_as_n_and_d():
     stage = _run_stage()
     b = GraphBuilder("line", "Scaled")
@@ -107,6 +110,7 @@ def test_scoring_stores_the_breakdown_by_node_json_safe_with_exact_fractions_as_
     assert run.judge_log["earned"] == {"score": 68, "time_seconds": None}
 
 
+@pytest.mark.sweep
 def test_a_rule_set_row_inserted_without_a_layout_gets_an_empty_one():
     """The release before this one creates rule sets with no ``layout`` column: the database fills it."""
     from django.db import connection
@@ -124,6 +128,7 @@ def test_a_rule_set_row_inserted_without_a_layout_gets_an_empty_one():
     assert RescueRuleSetVersion._meta.get_field("layout").db_default == {}
 
 
+@pytest.mark.sweep
 def test_a_map_row_inserted_without_a_course_check_gets_an_empty_one():
     """Likewise the release before this one: it knows no ``course_check`` on a map."""
     from django.db import connection
@@ -141,6 +146,7 @@ def test_a_map_row_inserted_without_a_course_check_gets_an_empty_one():
     assert RescueMap.objects.get(name="Old release").course_check == {}
 
 
+@pytest.mark.sweep
 def test_try_it_scores_a_draft_and_stores_nothing():
     stage = rules_stage()
     run = scored_run(stage)
@@ -155,6 +161,7 @@ def test_try_it_scores_a_draft_and_stores_nothing():
     assert preview.try_it(rule_set, draft, "")["score"] >= 0
 
 
+@pytest.mark.sweep
 def test_a_garbled_stored_graph_is_no_rule_set_not_a_crash():
     stage = _run_stage()
     use_definition(stage, {"format": "rcj-rule-graph", "version": 9, "nodes": [], "links": []})
@@ -164,6 +171,7 @@ def test_a_garbled_stored_graph_is_no_rule_set_not_a_crash():
         score_run(RescueRunFactory(stage=stage, map=RescueMapFactory(stage=stage)), {})
 
 
+@pytest.mark.sweep
 def test_a_node_that_fails_on_a_run_is_no_rule_set_not_a_crash():
     stage = _run_stage()
     b = GraphBuilder("line", "Broken")

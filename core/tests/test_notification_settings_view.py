@@ -56,6 +56,7 @@ def test_the_settings_page_shows_defaults_validates_and_enables_after_a_confirma
     ).exists()
 
 
+@pytest.mark.sweep
 @pytest.mark.sending_switch
 def test_a_host_sees_that_sending_is_switched_off_although_the_scheduler_runs(host_client):
     from django.utils import timezone
@@ -71,6 +72,7 @@ def test_a_host_sees_that_sending_is_switched_off_although_the_scheduler_runs(ho
     assert b'id="sending-off"' not in on and b"Running" in on
 
 
+@pytest.mark.sweep
 def test_the_test_mode_strip_shows_to_every_signed_in_user_and_the_settings_stay_host_only(client):
     tournament = TournamentFactory()
     client.force_login(make_caller("referee", tournament))

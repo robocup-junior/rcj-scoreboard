@@ -35,6 +35,7 @@ def test_test_tables_stay_visible_but_do_not_supply_automatic_grid_or_capacity(
     assert _field_window_summary(stage) == (1, 3.0)
 
 
+@pytest.mark.sweep
 def test_calendar_retains_closed_day_keys_without_inventing_unset_hours(tournament, league):
     tournament.end_date = tournament.start_date
     tournament.save()

@@ -13,7 +13,7 @@ from soccer.schedule.warnings import OUTSIDE_WINDOW
 from soccer.tests.calendar_moves_helpers import run_variants
 from soccer.tests.scheduling_helpers import at, open_field, scheduled_match
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def _mixed_league_swap_checks_each_leagues_hours(tournament, reverse, surface):

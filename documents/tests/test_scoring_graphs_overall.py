@@ -101,6 +101,7 @@ def test_a_rubric_question_added_or_taken_out_is_flagged_and_sync_follows(graph_
     assert len(form["settings"]["questions"]) == 1, "a taken-out question keeps its port"
 
 
+@pytest.mark.sweep
 def test_one_evaluation_gives_the_totals_flags_and_each_documents_score_with_the_late_penalty(
     rescue, monkeypatch
 ):
@@ -251,6 +252,7 @@ def test_soccer_scores_and_flags_a_league_whatever_is_typed_in_and_refuses_bad_g
         overall.evaluate(league)
 
 
+@pytest.mark.sweep
 def test_part_status_says_counts_weight_zero_or_missing_and_names_the_node(rescue):
 
     StageFactory(

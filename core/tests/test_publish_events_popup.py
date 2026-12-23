@@ -60,6 +60,7 @@ def _cal_data(client, tournament):
     )
 
 
+@pytest.mark.sweep
 def test_events_publish_through_the_popup_and_notify(host_client, world):
     """Matches and events publish together: one welcome mail, the popup previews and publishes a
     changed event, the notice buttons settle event keys. One world, many publishes."""
@@ -203,6 +204,7 @@ def test_the_plain_publish_page_is_scoped_and_refuses_stale_items(host_client, c
     assert foreign.visibility == "internal"
 
 
+@pytest.mark.sweep
 def test_publish_scope_follows_the_callers_leagues_and_the_audience(client_for, world):
     from core.calendar.feed import FeedContext
     from core.roles import Cap

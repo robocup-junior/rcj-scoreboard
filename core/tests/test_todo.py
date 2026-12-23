@@ -221,6 +221,7 @@ def test_setup_items_dismissal_and_the_held_back_line(soccer):
 # --- soccer stages -------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_a_swiss_stage_is_followed_from_its_fixtures_to_advance(soccer):
     """One 3-round Swiss with a Finals stage after it; it needs the real rounds, so it takes seconds."""
     _setup_done(soccer)
@@ -321,6 +322,7 @@ def test_a_swiss_stage_is_followed_from_its_fixtures_to_advance(soccer):
     assert _by_step(_items(soccer), "advance").done
 
 
+@pytest.mark.sweep
 def test_a_one_round_swiss_reports_untimed_withdrawn_and_misplaced_matches(soccer, host_client):
     """Slow: generates a Swiss round and reports its matches."""
 
@@ -386,6 +388,7 @@ def _finished_knockout(soccer):
     return stage
 
 
+@pytest.mark.sweep
 def test_publishing_the_final_ranking_after_a_knockout(soccer):
     """H-N119 b: "Publish the final ranking" stays; "Check the final ranking" was the same job
     twice and is gone, and the awards are staff only so there is nothing to publish."""
@@ -585,6 +588,7 @@ def _item_due(due, tz="UTC"):
     )  # fmt: skip
 
 
+@pytest.mark.sweep
 def test_due_text_says_overdue_since_when_the_date_has_passed():
     now = datetime.datetime(2026, 11, 5, 12, 0, tzinfo=UTC)
     assert _due_text(_item_due(datetime.datetime(2026, 11, 3, 0, 0, tzinfo=UTC)), now) == (
@@ -601,6 +605,7 @@ def test_due_text_says_overdue_since_when_the_date_has_passed():
     )
 
 
+@pytest.mark.sweep
 def test_due_text_names_the_tournament_zone_with_the_time():
     now = datetime.datetime(2026, 11, 5, 12, 0, tzinfo=UTC)  # 13:00 in Bratislava (CET)
     today = _item_due(datetime.datetime(2026, 11, 5, 14, 0, tzinfo=UTC), "Europe/Bratislava")
@@ -619,6 +624,7 @@ def _row(key, *, required, cap=None, done=False, dismissed=False):
     )  # fmt: skip
 
 
+@pytest.mark.sweep
 def test_a_group_lists_needed_rows_before_optional_ones_and_counts_only_what_you_can_do():
     committee = StaffSnapshot(grants=frozenset({"soccer.committee"}))
     items = [

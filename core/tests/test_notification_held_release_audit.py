@@ -52,6 +52,7 @@ def _released_by(world, actor, delivery, types):
     assert "send_after" in entry.changes
 
 
+@pytest.mark.sweep
 def test_explicit_held_release_records_the_actor_and_normal_planning_stays_unaudited(
     world, monkeypatch, settings
 ):

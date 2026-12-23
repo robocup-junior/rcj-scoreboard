@@ -46,6 +46,7 @@ class _View:
         return League.objects.filter(pk__in=[lg.pk for lg in self._leagues])
 
 
+@pytest.mark.sweep
 def test_remind_reviewers_without_a_league_means_the_callers_own_leagues():
     mine, theirs = LeagueFactory(), LeagueFactory()
     rule = {"reviews": {"leagues": [], "item": ""}}

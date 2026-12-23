@@ -6,7 +6,7 @@ from django.db import IntegrityError, transaction
 from core.models import StageRound
 from core.tests.factories import StageFactory
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def test_index_must_be_positive_and_unique_per_stage():

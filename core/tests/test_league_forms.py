@@ -49,6 +49,7 @@ def test_rescue_league_requires_a_subleague():
     assert "rescue_subleague" in form.errors
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("league_type", [League.Type.RESCUE, League.Type.ONSTAGE])
 @pytest.mark.parametrize("points", [{}, {"points_win": 9, "points_draw": 4, "points_loss": 2}])
 def test_non_soccer_league_clears_soccer_points(league_type, points):
@@ -60,6 +61,7 @@ def test_non_soccer_league_clears_soccer_points(league_type, points):
     assert [form.cleaned_data[f] for f in SCORING[:3]] == [None, None, None]
 
 
+@pytest.mark.sweep
 def test_edit_ignores_a_submitted_league_type_change(league):
     form = LeagueForm(
         instance=league,
@@ -89,6 +91,7 @@ def test_new_league_form_shows_the_tournament_values_filled_in(hours_tournament)
     assert form.initial["grid_anchor"] == datetime.time(9)
 
 
+@pytest.mark.sweep
 def test_an_older_page_cannot_turn_a_changed_default_into_an_override(hours_tournament):
     tournament = hours_tournament
     league = LeagueFactory(tournament=tournament)
@@ -102,6 +105,7 @@ def test_an_older_page_cannot_turn_a_changed_default_into_an_override(hours_tour
     assert form.stale
 
 
+@pytest.mark.sweep
 def test_saving_the_filled_in_values_stores_nothing(hours_tournament):
     tournament = hours_tournament
     data = _soccer(
@@ -165,6 +169,7 @@ def test_one_grid_start_for_every_soccer_league_from_the_league_settings(hours_t
         assert league_grid_anchor(league, [datetime.time(8)]) == datetime.time(10, 30)
 
 
+@pytest.mark.sweep
 def test_saving_untouched_suggested_hours_applies_them(tournament):
     tournament.day_starts_at = tournament.day_ends_at = None
     tournament.save()
@@ -207,6 +212,7 @@ def test_saving_explicit_hours_equal_to_tournament_keeps_them(hours_tournament, 
     assert league.time_window().ends_at == datetime.time(17)
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("explicit", [False, True])
 def test_league_hours_can_keep_or_restore_inheritance(hours_tournament, explicit):
     tournament = hours_tournament
@@ -238,6 +244,7 @@ def test_league_hours_can_keep_or_restore_inheritance(hours_tournament, explicit
 # -- standings defaults (P-S6) ------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_a_new_league_form_starts_with_three_one_nil_and_a_ten_goal_bye():
     form = LeagueForm()
     assert [form.initial[f] for f in ("points_win", "points_draw", "points_loss")] == [3, 1, 0]
@@ -285,6 +292,7 @@ def test_a_new_league_and_a_superteam_league_start_with_a_ten_goal_cap(tournamen
 # -- what the league plays comes first; the code is fixed once used (LF-004, LF-016) -------------
 
 
+@pytest.mark.sweep
 def test_a_new_league_asks_what_it_plays_with_no_answer_picked():
     form = LeagueForm()
     field = form["league_type"]

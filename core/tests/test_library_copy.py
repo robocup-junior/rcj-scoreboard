@@ -222,6 +222,7 @@ def test_the_copy_row_action(admin_client, client_for, tournament, library):
     assert library.model.objects.count() == total
 
 
+@pytest.mark.sweep
 def test_the_name_is_free_whatever_its_case_and_fits_the_column():
     assert library_copy_name(["copy of x"], "x", 120) == "Copy of x (2)"
     long = "y" * 120

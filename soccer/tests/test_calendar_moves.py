@@ -408,6 +408,7 @@ def test_calendar_moves_part_2(host_client, w, tournament, client_for, host):
     )
 
 
+@pytest.mark.sweep
 def test_calendar_moves_part_3(host_client, w, tournament, client_for, host):
     """One world, each case a variant rolled back afterwards: building the world per test costs more than
     most cases spend checking. (Part 3 of 3.)"""

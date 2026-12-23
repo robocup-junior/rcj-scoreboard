@@ -16,7 +16,7 @@ from tests.audit_guard import unlogged_writes
 from tests.facets import cases, facet
 from tests.helpers import make_scorer
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def _scheduled_match(tournament):

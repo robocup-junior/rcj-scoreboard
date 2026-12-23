@@ -122,6 +122,7 @@ def league_link(tournament, league):
 # --- content --------------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_the_feeds(world):
     """One scenario over the event and league feeds: headers, scope, times, caching, what is
     left out, the cap. ``cache.clear()`` stands for the minute after which a feed is rebuilt."""
@@ -226,6 +227,7 @@ def test_special_characters_round_trip():
     assert str(event["LOCATION"]) == "Hall A, Stage; north"
 
 
+@pytest.mark.sweep
 def test_times_correct_for_a_half_hour_zone_and_across_dst():
     """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
     kolkata = dt.datetime(2026, 11, 6, 10, tzinfo=ZoneInfo("Asia/Kolkata"))
@@ -247,6 +249,7 @@ def test_times_correct_for_a_half_hour_zone_and_across_dst():
     ]
 
 
+@pytest.mark.sweep
 def test_etag_ignores_the_build_time():
     assert etag_for(b"x\r\nDTSTAMP:1\r\ny") == etag_for(b"x\r\nDTSTAMP:2\r\ny")
 
@@ -351,6 +354,7 @@ def url(name, tournament, **kwargs):
     return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
 
 
+@pytest.mark.sweep
 def test_host_creates_rotates_and_revokes_event_and_league_links(world, host_client):
     """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
     t = world["tournament"]
@@ -421,6 +425,7 @@ def test_committee_cannot_create_the_event_link_and_sees_the_link_not_the_contro
     )
 
 
+@pytest.mark.sweep
 def test_one_active_link_per_target_and_the_scope_target_pairing_are_database_rules(world):
     t = world["tournament"]
     event_link(t)

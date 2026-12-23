@@ -88,6 +88,7 @@ def test_a_visitor_sees_the_hero_the_team_finder_and_the_public_displays(client,
     assert "target=" not in form
 
 
+@pytest.mark.sweep
 def test_the_sidebar_and_home_below_the_committee_and_a_private_tournament_has_no_displays(
     client_for, public_tournament
 ):

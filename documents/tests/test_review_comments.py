@@ -104,6 +104,7 @@ def _write_comments(client, world):
     client.logout()
 
 
+@pytest.mark.sweep
 def test_a_comment_autosaves_is_the_reviewers_own_and_never_reaches_the_team(client, world):
     client.force_login(world["user"])
     block = world["blocks"][0]

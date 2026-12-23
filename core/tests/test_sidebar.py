@@ -46,6 +46,7 @@ def stage_link(name, stage):
     return reverse(name, kwargs=kwargs)
 
 
+@pytest.mark.sweep
 def test_the_nav_context_names_the_caller_scopes_the_tournament_and_gates_results_entry(
     public_tournament,
 ):
@@ -123,6 +124,7 @@ def test_the_nav_context_names_the_caller_scopes_the_tournament_and_gates_result
         assert (Cap.RESULTS_ENTER in ctx["nav_soccer_caps"]) is expected, role
 
 
+@pytest.mark.sweep
 def test_every_namespace_mounted_under_t_slug_is_registered():
     mounted = {
         pattern.app_name
@@ -167,6 +169,7 @@ def test_the_app_shell_has_a_sidebar_and_drawer_only_when_signed_in(client):
     assert f'href="{reverse("core:catigoal_import")}"' in aside
 
 
+@pytest.mark.sweep
 def test_the_tournament_sidebar_for_a_host_highlights_the_current_page(
     client, tournament, league, stage
 ):
@@ -292,6 +295,7 @@ def topbar_html(client, url):
     return html[html.index('<header class="topbar"') : html.index("</header>")]
 
 
+@pytest.mark.sweep
 def test_the_topbar_enter_results_button_follows_the_role(client_for, public_tournament):
     slug = {"slug": public_tournament.slug}
     grid_url = reverse("soccer:results_entry", kwargs=slug)
@@ -331,6 +335,7 @@ def _committee(tournament, sport="soccer"):
     return user
 
 
+@pytest.mark.sweep
 def test_the_people_group_the_displays_item_and_the_applications_badge_follow_the_role(
     client_for, host, public_tournament
 ):

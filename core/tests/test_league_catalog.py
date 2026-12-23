@@ -17,6 +17,7 @@ from core.tests.factories import LeagueFactory
 pytestmark = pytest.mark.django_db
 
 
+@pytest.mark.sweep
 def test_a_bye_is_ten_to_nothing_except_for_superteam():
     assert {e.key: e.bye_home_goals for e in SOCCER_LEAGUES} == {
         "soccer_infrared": 10,
@@ -27,6 +28,7 @@ def test_a_bye_is_ten_to_nothing_except_for_superteam():
     }
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     "name, key",
     [
@@ -41,11 +43,13 @@ def test_names_and_retired_names_match(name, key):
     assert catalog_entry_by_name(name).key == key
 
 
+@pytest.mark.sweep
 def test_matching_is_exact_not_fuzzy():
     assert catalog_entry_by_name("Soccer Entry") is None
     assert catalog_entry_by_name("Soccer Lightweight 2") is None
 
 
+@pytest.mark.sweep
 def test_aliases_are_unique_across_the_catalog():
     names = [n.casefold() for e in CATALOG for n in (e.name, *e.aliases)]
     assert len(names) == len(set(names))
@@ -72,6 +76,7 @@ def test_a_league_is_matched_by_its_catalog_key_or_a_retired_name(tournament):
     assert League.objects.filter(tournament=tournament).count() == 5
 
 
+@pytest.mark.sweep
 def test_the_inspection_add_row_starts_on_the_leagues_own_checklist(host_client, tournament):
     """The add row of the Inspection page starts on the league's own checklist."""
     from inspection.checklists import seed_checklist
@@ -95,6 +100,7 @@ def test_the_inspection_add_row_starts_on_the_leagues_own_checklist(host_client,
 # -- standings defaults (P-S6) --------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_a_superteam_league_starts_with_a_three_to_nothing_bye_and_the_standard_points(tournament):
     from core.league_catalog import BY_KEY
     from core.setup.leagues import create_catalog_leagues

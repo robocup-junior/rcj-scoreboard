@@ -264,6 +264,7 @@ class TestUpdatePreviewSubmitsEverySeat:
 class TestKnockoutFormatsWithSeatSwaps:
     """Page playoff and final+third go through the same hand-edit layer (#437/#438 + #375)."""
 
+    @pytest.mark.sweep
     def test_page_playoff_and_final_third_swaps_commit(self, host_client, league):
         """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
         stage, teams = _stage(

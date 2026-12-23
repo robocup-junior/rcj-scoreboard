@@ -16,6 +16,7 @@ INSTANT = dt.datetime(2030, 3, 14, 23, 30, tzinfo=dt.UTC)
 ZONES = [("Europe/Bratislava", "2030-03-15", "Fri 15 Mar 00:30")]
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("zone,day,shown", ZONES)
 def test_outgoing_timestamp_matches_tournament_day_filter_at_local_midnight(
     client, zone, day, shown
