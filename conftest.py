@@ -6,12 +6,10 @@ import re
 import pytest
 
 # Fails tests whose bulk writes to audited models go unlogged; see the module docstring.
-# impact_plugin adds --impact / --impact-record (run only the affected tests, tests/impact.py).
 pytest_plugins = [
     "tests.audit_guard",
     "inspection.tests.fixtures",
     "interviews.tests.fixtures",
-    "tests.impact_plugin",
     "tests.world",
 ]
 
