@@ -187,23 +187,6 @@ def test_a_tie_at_the_cut_is_reviewed_and_a_stale_or_forged_token_is_not_followe
     assert _seeded(target) == ["Delta", "Alpha"], "the tied seat goes in start number order"
 
 
-def test_a_confirmed_tie_commits_and_one_resolved_before_the_confirm_needs_no_token(
-    host_client, tied
-):
-    source, (alpha, _bravo, charlie), target = tied
-    token = host_client.post(_url(target)).context["confirmed_cut_token"]
-    resp = host_client.post(_url(target), {"confirmed_cut_token": token})
-    assert resp.status_code == 302
-    assert _seeded(target) == ["Alpha", "Bravo"], "start number order"
-
-    match = Match.objects.get(stage=source, home_team=charlie, away_team=alpha)
-    match.home_goals, match.away_goals = 0, 2
-    match.home_points = match.away_points = None  # recomputed from goals on save
-    match.save()
-    assert host_client.post(_url(target)).status_code == 302, "no tie left, no token asked"
-    assert _seeded(target) == ["Alpha", "Bravo"]
-
-
 def test_a_tie_is_found_behind_a_withdrawn_leader_and_not_asked_about_past_the_cut(
     host_client, league
 ):

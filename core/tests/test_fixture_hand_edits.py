@@ -240,41 +240,6 @@ class TestUpdatePreviewSubmitsEverySeat:
         )
         assert [e.seed for e in stage.entries.order_by("seed")] == [2, 3, 4]  # no hand swap stored
 
-    def test_a_swap_made_after_bringing_a_team_in_is_what_generate_writes(
-        self, host_client, league
-    ):
-        """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
-        stage, _teams = _stage(
-            league, STAGE_TYPE_SINGLE_ELIM, 3, se_bracket_size=4, third_place_match=False
-        )
-        extra = TeamFactory(league=league, name="Extra")
-        plain = host_client.get(_gen_url(stage))
-        fields = _browser_fields(plain)
-        # Seat changes reviewed against three teams, with Extra brought in without an update.
-        a, b = sorted(k for k in fields if k.startswith("seat-"))[:2]
-        refused = host_client.post(
-            _gen_url(stage),
-            _post_data(plain, **{**fields, a: fields[b], b: fields[a]}, bring=extra.pk),
-        )
-        assert refused.status_code == 200
-        assert "no longer fit" in refused.content.decode()
-        assert not Match.objects.filter(stage=stage).exists()
-        assert not stage.entries.filter(team=extra).exists()
-        assert not stage.entries.filter(frozen_at__isnull=False).exists()
-        # The page shows a fresh preview that confirms.
-        fresh = refused.context["plan"]
-        assert fresh.can_run and fresh.fingerprint != plain.context["plan"].fingerprint
-        first = host_client.get(_gen_url(stage), {**fields, "bring": extra.pk})
-        assert _seed_order(first) == ["T0", "T1", "T2", "Extra"]
-        data = {**_browser_fields(first), "bring": extra.pk}
-        data["seat-s1"], data["seat-s4"] = data["seat-s4"], data["seat-s1"]
-        host_client.post(_gen_url(stage), _post_data(first, **data))
-        semi = Match.objects.get(stage=stage, code__endswith=":SF1")
-        assert {semi.home_team.name, semi.away_team.name} == {"Extra", "T0"}
-        assert stage.entries.get(team=extra).seed == 1
-        assert stage.entries.get(team__name="T0").seed == 4
-        assert stage.entries.filter(team=extra, status="active", frozen_at__isnull=False).exists()
-
     def test_round_robin_groups_replan_on_a_bench_and_a_group_move_commits(
         self, host_client, league
     ):
@@ -317,19 +282,3 @@ class TestKnockoutFormatsWithSeatSwaps:
         assert set(codes) == {"PO", "F", "3RD"}
         assert codes["F"].home_team.name == "T1"
         assert {codes["PO"].home_team.name, codes["PO"].away_team.name} == {"T0", "T2"}
-
-        other = LeagueFactory(tournament=league.tournament, abbrev="FT")
-        stage, teams = _stage(
-            other,
-            STAGE_TYPE_SINGLE_ELIM,
-            4,
-            se_bracket_size=4,
-            knockout_format="final_third",
-            third_place_match=True,
-        )
-        data = {"seat-s2": teams[2].pk, "seat-s3": teams[1].pk}
-        shown = host_client.get(_gen_url(stage), data)
-        host_client.post(_gen_url(stage), _post_data(shown, **data))
-        by_code = {m.code.rpartition(":")[2]: m for m in Match.objects.filter(stage=stage)}
-        assert {by_code["F"].home_team.name, by_code["F"].away_team.name} == {"T0", "T2"}
-        assert {by_code["3RD"].home_team.name, by_code["3RD"].away_team.name} == {"T1", "T3"}

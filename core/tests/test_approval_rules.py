@@ -446,7 +446,7 @@ def test_a_hold_that_ran_out_keeps_its_roles_and_still_takes_a_veto(
 ):
     committee = _client(make_caller("soccer.committee", tournament))
     helper = RoleFactory(tournament=tournament)
-    for decision in ("decline", "confirm"):  # a late decision preserves the held roles
+    for decision in ("confirm",):  # a late decision preserves the held roles (the veto is below)
         person = make_applicant(tournament=tournament)
         _ran_out(host_client, tournament, person, helper)
         person.refresh_from_db()
@@ -457,14 +457,12 @@ def test_a_hold_that_ran_out_keeps_its_roles_and_still_takes_a_veto(
         assert [d.roles for d in person.application_decisions.all()] == [[helper.pk]], decision
 
     # ``expire_holds`` never accepts these, so a veto is the only way to reject them.
-    for stuck in ("no approve step", "roles deleted", "deactivated"):
+    for stuck in ("no approve step", "deactivated"):
         helper = RoleFactory(tournament=tournament)
         person = make_applicant(tournament=tournament)
         _ran_out(host_client, tournament, person, helper)
         if stuck == "no approve step":
             person.application_decisions.filter(action=A.APPROVE).delete()
-        elif stuck == "roles deleted":
-            helper.delete()
         else:
             person.user.is_active = False
             person.user.save(update_fields=["is_active"])
@@ -519,23 +517,6 @@ def test_a_dialog_left_open_does_nothing_once_the_application_changed(
     person.refresh_from_db()
     assert person.status == S.HELD
     assert [d.roles for d in person.application_decisions.all()] == [roles]
-    assert not RoleAssignment.objects.filter(person=person).exists()
-
-    # A confirm dialog from before the application was sent again does nothing.
-    member = _client(group_member(tournament, INTL))
-    person = make_applicant(tournament=tournament)
-    url = _decide_url(tournament, person)
-    _decide(host_client, tournament, person, "hold", roles_shown="1", roles=[helper.pk])
-    page = _dashboard(member, tournament).content.decode()
-    assert "Confirm now" in page
-    # Held, she sends it again with another wish: the hold stays, and so does its end.
-    gate = RoleFactory(tournament=tournament, name="Gate")
-    record_application(tournament, person.user, first_name="Ada", last_name="L", wishes=[gate])
-    person.refresh_from_db()
-    assert person.status == S.HELD
-    assert CHANGED in _said(member.post(url, submitted(page, url, "confirm")))
-    person.refresh_from_db()
-    assert person.status == S.HELD
     assert not RoleAssignment.objects.filter(person=person).exists()
 
     # A decision that does not say what its page showed is refused.

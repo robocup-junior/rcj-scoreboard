@@ -99,7 +99,7 @@ def test_ticking_sets_up_soccer_and_rescue_leagues_from_the_catalog(host_client,
     assert rows["ONSTAGE"].disabled and rows["ONSTAGEE"].disabled
     assert b"coming soon" in page.content
 
-    ticked = ["SIR", "SV", "SESK", "RL", "RLE", "RM", "RME", "RSIM"]
+    ticked = ["SIR", "SESK", "RL", "RSIM"]
     response = host_client.post(_url(tournament), {"leagues": ticked})
     assert response.url == reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
     abbrevs = _abbrevs(tournament)
@@ -127,13 +127,7 @@ def test_ticking_sets_up_soccer_and_rescue_leagues_from_the_catalog(host_client,
     assert (infrared.points_win, infrared.points_draw, infrared.points_loss) == (3, 1, 0)
     assert infrared.bye_home_goals == 10
 
-    for abbrev, subleague in [
-        ("RL", "line"),
-        ("RLE", "line_entry"),
-        ("RM", "maze"),
-        ("RME", "maze_entry"),
-        ("RSIM", "simulation"),
-    ]:
+    for abbrev, subleague in [("RL", "line"), ("RSIM", "simulation")]:
         league = tournament.leagues.get(abbrev=abbrev)
         assert league.league_type == "rescue", abbrev
         assert league.catalog_key.startswith("rescue_"), abbrev

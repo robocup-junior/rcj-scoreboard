@@ -52,7 +52,15 @@ def make_object(kind, tournament, label):
 
 
 def test_deleted_object_selection_survives_page_saved_filter_and_csv(host_client, tournament):
-    for kind in ("league", "team", "referee", "field"):
+    """Two kinds (a live-object filter and a person filter) in the default run: each kind costs
+    three page loads and an export; the other two share the code and run in the sweep."""
+    for kind in ("team", "referee"):
+        _deleted_object_selection_survives(host_client, tournament, kind)
+
+
+@pytest.mark.sweep
+def test_deleted_object_selection_survives_for_the_other_kinds(host_client, tournament):
+    for kind in ("league", "field"):
         _deleted_object_selection_survives(host_client, tournament, kind)
 
 
