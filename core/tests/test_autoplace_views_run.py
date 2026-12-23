@@ -271,24 +271,13 @@ class TestNothingLeftToPlace:
         assert not plan.can_reset
         assert plan.blocked_reason.startswith("Resolve the failing preconditions")
 
-    def test_clear_and_rerun_replaces_the_schedule(self, host_client, ready_stage):
+    def test_clear_and_rerun_is_refused_while_matches_are_unplaced(self, host_client, ready_stage):
+        """The confirmed clear and re-run that places is in ``test_short_notice_requires_the_
+        displayed_confirmation`` (its ``reset`` round); this is its refusal."""
         refused = host_client.post(_url(ready_stage), {"action": "reset"})
         assert refused.status_code == 200, "refused while matches are unplaced"
         assert b"Nothing was cleared" in refused.content
         assert Match.objects.get(stage=ready_stage).scheduled_start is None
-        _place_all(ready_stage)
-        match = Match.objects.get(stage=ready_stage)
-        match.scheduled_start += datetime.timedelta(hours=1)  # a hand-made change
-        match.save()
-        resp = host_client.post(_url(ready_stage), {"action": "reset"})
-        assert resp.url == _progress_url(ready_stage)
-        match.refresh_from_db()
-        assert match.scheduled_start.astimezone(
-            zoneinfo.ZoneInfo(ready_stage.league.tournament.timezone)
-        ).time() == datetime.time(9, 0)
-        assert match.match_referees.count() == 1
-        body = host_client.get(resp.url).content.decode()
-        assert "Schedule cleared and re-run:" in body
 
     def test_clear_and_rerun_rechecks_under_the_schedule_lock(
         self, host_client, ready_stage, monkeypatch

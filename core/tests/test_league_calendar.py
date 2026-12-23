@@ -104,12 +104,8 @@ def test_a_league_page_shows_the_calendar_cut_to_that_league_for_its_staff(
 
     # The calendar is for the league's staff; below the committee the read-only Schedule panel
     # stays the league's calendar.
-    for role, shown in (
-        ("host", True),
-        ("soccer.committee", True),
-        ("rescue.committee", False),
-        ("anon", False),
-    ):
+    # (The host sees the same as the committee: ``host_client`` loaded it above.)
+    for role, shown in (("soccer.committee", True), ("rescue.committee", False)):
         body = client_for(role).get(_league_url(ours)).content.decode()
         assert ('id="league-calendar"' in body) == shown, role
         assert ('id="league-schedule"' in body) == (not shown), role

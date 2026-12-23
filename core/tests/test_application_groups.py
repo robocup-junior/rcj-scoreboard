@@ -44,15 +44,15 @@ def applicants(tournament):
     return tournament
 
 
-def test_applications_are_grouped_by_the_league_of_the_first_wish(applicants, host_client):
+def test_applications_are_grouped_by_the_league_of_the_first_wish_and_the_sport_filter_folds(
+    applicants, host_client
+):
     assert _groups(host_client, applicants) == [
         ("Rescue", ["Bell"], False),
         ("Soccer", ["Ada"], False),
         ("General Volunteers", ["Curie", "Dirac"], False),
     ]
-
-
-def test_the_sport_filter_keeps_the_other_groups_folded(applicants, host_client):
+    # The sport filter keeps the other groups folded.
     groups = _groups(host_client, applicants, sport="rescue")
     assert ("Rescue", ["Bell"], False) in groups
     assert all(folded for label, _, folded in groups if label != "Rescue")
@@ -91,14 +91,9 @@ def test_switching_t_shirts_off_takes_the_size_off_the_volunteer_form(
     )
     person = Person.objects.get(tournament=public_tournament, user=volunteer)
     assert person.tshirt_size == ""  # a size posted anyway is not kept
-
-
-def test_the_staff_form_of_a_person_asks_for_a_size_only_when_t_shirts_are_on(
-    host_client, public_tournament
-):
+    # The staff form of a person asks for a size only when T-shirts are on.
     url = reverse("tournament:person_create", kwargs={"slug": public_tournament.slug})
-    for enabled in (True, False):
-        public_tournament.tshirts_enabled = enabled
-        public_tournament.save(update_fields=["tshirts_enabled"])
-        asked = 'name="tshirt_size"' in host_client.get(url).content.decode()
-        assert asked is enabled
+    assert 'name="tshirt_size"' not in host_client.get(url).content.decode()
+    public_tournament.tshirts_enabled = True
+    public_tournament.save(update_fields=["tshirts_enabled"])
+    assert 'name="tshirt_size"' in host_client.get(url).content.decode()

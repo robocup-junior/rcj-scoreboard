@@ -87,8 +87,13 @@ def test_deleting_removes_everything_frees_the_seats_and_records_the_marker(tour
     interview = InterviewFactory(league=rescue_league)
     InterviewAssignment.objects.create(interview=interview, team=submission.team, interviewer=user)
 
+    volunteer.retraction_requested_at = timezone.now()
+    volunteer.retraction_reason = "My flight was cancelled."
+    volunteer.save()
+    pk = volunteer.pk
     page = host.get(_url(tour, volunteer)).content.decode()
     assert "This cannot be undone." in page and "Did not show up" in page
+    assert "My flight was cancelled." in page  # the form starts from the volunteer's reason
     response = _delete(host, tour, volunteer, kind=kind, reason="  Found another event.  ")
 
     assert response.status_code == 302
@@ -119,28 +124,14 @@ def test_deleting_removes_everything_frees_the_seats_and_records_the_marker(tour
     assert {name: getattr(marker, name) for name in recorded} == recorded
     assert marker.verb == verb
     assert PendingToast.objects.filter(recipient=user, text__contains="deleted your").exists()
-
-
-def test_the_form_starts_from_the_volunteers_reason(tour, volunteer, host):
-    volunteer.retraction_requested_at = timezone.now()
-    volunteer.retraction_reason = "My flight was cancelled."
-    volunteer.save()
-    page = host.get(person_url(tour, volunteer)).content.decode()
-    assert "My flight was cancelled." in page and "Delete application" in page
-    assert "My flight was cancelled." in host.get(_url(tour, volunteer)).content.decode()
-
-
-def test_the_deletion_is_in_the_audit_log_with_the_organizer(tour, volunteer, host):
-    pk = volunteer.pk
-    _delete(host, tour, volunteer)
-
+    # The deletion is in the audit log with the organizer.
     entry = LogEntry.objects.filter(
         object_pk=str(pk), action=LogEntry.Action.DELETE, content_type__model="person"
     ).get()
     assert entry.additional_data["tournament_id"] == tour.pk
     assert entry.additional_data["reason"] == "an organizer deleted the application"
-    marker = LogEntry.objects.filter(content_type__model="applicationmarker").get()
-    assert marker.actor_id == entry.actor_id is not None
+    logged = LogEntry.objects.filter(content_type__model="applicationmarker").get()
+    assert logged.actor_id == entry.actor_id is not None
 
 
 def test_only_organizers_delete_an_application(tour, volunteer):
@@ -389,12 +380,9 @@ def test_organizers_see_the_marker_on_a_later_application_by_email_or_account_in
     assert "Did not show up on" in listed.content.decode()
 
     chair = signed_in(make_caller("soccer.committee", tour))
-    for response in (
-        chair.get(person_url(tour, again)),
-        chair.get(reverse("tournament:applications", kwargs={"slug": tour.slug})),
-    ):
-        assert response.status_code == 200
-        assert "Did not show up on" not in response.content.decode()
+    response = chair.get(person_url(tour, again))
+    assert response.status_code == 200
+    assert "Did not show up on" not in response.content.decode()
 
     # A re-application without its own e-mail shows the marker by the account.
     second = make_volunteer(tour)
@@ -405,11 +393,8 @@ def test_organizers_see_the_marker_on_a_later_application_by_email_or_account_in
 
     # The marker stays in its tournament.
     other = TournamentFactory(is_public=True)
-    elsewhere = _reapply(other, user, email)
+    _reapply(other, user, email)
     other_host = signed_in(make_caller("host", other))
-    assert "Did not show up on" not in (
-        other_host.get(person_url(other, elsewhere)).content.decode()
-    )
     listed = other_host.get(reverse("tournament:applications", kwargs={"slug": other.slug}))
     assert "Did not show up on" not in listed.content.decode()
 

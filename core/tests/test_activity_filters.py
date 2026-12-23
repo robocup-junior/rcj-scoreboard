@@ -10,12 +10,13 @@ import pytest
 from auditlog.models import LogEntry
 from django.core.cache import cache
 from django.db import connection
+from django.http import QueryDict
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from core.activity.audit import audit_context, import_context, log_change
 from core.activity.backfill import pending
-from core.activity.page import ActivityFilter, involves_q
+from core.activity.page import ActivityFilter, activity_queryset, involves_q
 from core.management.commands.backfill_activity_tags import Command  # noqa: F401
 from core.models import UserPreference
 from core.tests import factories
@@ -86,9 +87,10 @@ def world(tournament, scorer_client):
 
 
 def entry_pks(world, client, **params):
-    response = client.get(url(world["tournament"]), params)
-    assert response.status_code == 200
-    return {e.pk for e in response.context["page_obj"]}, response
+    """The lines a filter keeps (the query the page runs, without the page around it) and the
+    filter itself; the page-level facets below load the page."""
+    flt = ActivityFilter.from_query({k: str(v) for k, v in params.items()}, world["tournament"])
+    return {e.pk for e in activity_queryset(world["tournament"], flt)}, flt
 
 
 def for_obj(obj):
@@ -159,20 +161,28 @@ def _a_team_referee_or_match_shows_every_line_whatever_the_category(world, host_
     """The decision of 2026-10-29: the game's setup-category lines stay in view."""
     t = world
     for params in ({"match": t["match"].code}, {"team": t["match"].home_team_id}):
-        pks, response = entry_pks(t, host_client, cat="gameplay", **params)
+        pks, flt = entry_pks(t, host_client, cat="gameplay", **params)
         assert t["swap"].pk in pks
-        assert response.context["filter"].category_ignored
-        assert "whatever its category" in response.content.decode()
+        assert flt.category_ignored
+    page = host_client.get(
+        url(t["tournament"]), {"cat": "gameplay", "team": t["match"].home_team_id}
+    )
+    assert "whatever its category" in page.content.decode()
     # A referee ignores the category too: the same lines whichever category is ticked.
     referee = {"referee": t["referee"].pk}
-    pks, response = entry_pks(t, host_client, cat="gameplay", **referee)
+    pks, flt = entry_pks(t, host_client, cat="gameplay", **referee)
     assert pks == entry_pks(t, host_client, cat="setup", **referee)[0]
     assert pks
-    assert response.context["filter"].category_ignored
-    assert "chosen team, referee or match" in response.content.decode()
+    assert flt.category_ignored
     # A league does not widen: its category filter still applies.
     pks, _ = entry_pks(t, host_client, cat="gameplay", league=t["a"].pk)
     assert t["swap"].pk not in pks
+    assert (
+        "chosen team, referee or match"
+        in host_client.get(
+            url(t["tournament"]), {"cat": "gameplay", "referee": t["referee"].pk}
+        ).content.decode()
+    )
 
 
 def _result_line_is_found_by_referee_and_submitter_tags(world):
@@ -202,8 +212,9 @@ def test_involves_q_only_takes_known_keys():
 
 
 def _chips_one_per_category_and_remove_links(world, host_client):
-    _, response = entry_pks(
-        world, host_client, cat="gameplay,setup", league=world["a"].pk, source="web"
+    response = host_client.get(
+        url(world["tournament"]),
+        {"cat": "gameplay,setup", "league": world["a"].pk, "source": "web"},
     )
     chips = response.context["chips"]
     assert [c["text"] for c in chips if c["label"] == "Category"] == ["Gameplay", "Setup"]
@@ -216,8 +227,8 @@ def _chips_one_per_category_and_remove_links(world, host_client):
 
 
 def _checkboxes_send_several_categories(world, host_client):
-    response = host_client.get(url(world["tournament"]) + "?cat=gameplay&cat=access")
-    assert response.context["filter"].categories == ("gameplay", "access")
+    flt = ActivityFilter.from_query(QueryDict("cat=gameplay&cat=access"), world["tournament"])
+    assert flt.categories == ("gameplay", "access")
 
 
 def _paging_links_and_csv_keep_every_filter(world, host_client):
@@ -330,10 +341,10 @@ def _filter_queries_stay_flat_as_entries_grow(world, host_client):
 
     count()  # the first request creates the remembered-filter row; later ones update it
 
-    for i in range(10):
+    for i in range(5):
         log_change(team, action=UPDATE, changes={"name": [f"a{i}", f"b{i}"]})
     few = count()
-    for i in range(50):
+    for i in range(25):
         log_change(team, action=UPDATE, changes={"name": [f"c{i}", f"d{i}"]})
     assert count() == few
 

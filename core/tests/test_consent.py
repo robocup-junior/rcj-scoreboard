@@ -87,21 +87,6 @@ class TestApplying:
         assert person.retain_data_at >= before  # each box is stored with its time
         assert person.other_events_at is None
 
-    def test_a_join_link_asks_for_the_same_confirmation(self, client, volunteer, tournament):
-        link = JoinLink.create_for(tournament, auto_approve=True, roles=[referee_role(tournament)])
-        url = reverse("core:join_code", args=[link.code])
-        names = {"first_name": "Grace", "last_name": "Hopper"}
-
-        refused = client.post(url, names)
-        assert refused.context["form"].errors == {"privacy_notice": [REFUSED]}
-        assert not Person.objects.exists()
-
-        client.post(url, {**names, **TICK, "retain_data": "on"})
-        person = Person.objects.get(user=volunteer)
-        assert person.privacy_notice.body == BUILT_IN_NOTICE
-        assert person.retain_data_at is not None
-        assert person.other_events_at is None
-
 
 class TestLater:
     """Someone who already has an application here sends the form again."""

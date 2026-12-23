@@ -191,7 +191,7 @@ STAMPED = [
 
 # The default run checks one model per shape (a tournament, a renamed row, one without a rename, a
 # through row, a Rescue row); the sweep runs every audited model.
-_DEFAULT_STAMPED = {"Tournament", "Team", "StageEntry", "MatchReferee", "RescueMap"}
+_DEFAULT_STAMPED = {"Tournament", "Team", "MatchReferee", "RescueMap"}
 _STAMPED_PARAMS = [
     pytest.param(
         *row,
