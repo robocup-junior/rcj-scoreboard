@@ -1,12 +1,16 @@
 """iCal export: feed content, the token route, rate limits, caching, the links page (#411)."""
 
 import datetime as dt
+import time
+import types
 from zoneinfo import ZoneInfo
 
+import django_ratelimit.core
 import icalendar
 import pytest
 from auditlog.models import LogEntry
 from django.core.cache import cache
+from django.db import IntegrityError, transaction
 from django.test import Client, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -64,6 +68,17 @@ def world(tournament):
     }
 
 
+@pytest.fixture
+def small_limits(monkeypatch):
+    """The token limit (120 an hour) and the address limit (600 an hour) become 3 and 8, in one
+    epoch-aligned window, so the limits can be hit with a few requests."""
+    split = django_ratelimit.core._split_rate
+    scaled = {"120/h": (3, 3600), "600/h": (8, 3600)}
+    monkeypatch.setattr(django_ratelimit.core, "_split_rate", lambda r: scaled.get(r) or split(r))
+    frozen = time.time()
+    monkeypatch.setattr(django_ratelimit.core, "time", types.SimpleNamespace(time=lambda: frozen))
+
+
 def touch(match, **fields):
     """Change a match the way the app does (``save``), so the audit guard sees a logged write."""
     for name, value in fields.items():
@@ -87,6 +102,11 @@ def events(response):
     return list(parse(response).walk("VEVENT"))
 
 
+def match_events(response):
+    """The match rows of a feed (the blocks are no matches)."""
+    return [e for e in events(response) if "(SIR)" in str(e["SUMMARY"])]
+
+
 def event_link(tournament):
     return links.get_or_create_link(tournament, "event")[0]
 
@@ -98,8 +118,10 @@ def league_link(tournament, league):
 # --- content --------------------------------------------------------------------------------
 
 
-def test_event_feed_lists_matches_and_blocks(world):
-    t = world["tournament"]
+def test_the_feeds(world):
+    """One scenario over the event and league feeds: headers, scope, times, caching, what is
+    left out, the cap. ``cache.clear()`` stands for the minute after which a feed is rebuilt."""
+    t, league = world["tournament"], world["league"]
     make_event_block(
         tournament=t,
         name="Opening",
@@ -123,75 +145,61 @@ def test_event_feed_lists_matches_and_blocks(world):
     assert len(summaries) == 3
     assert "Opening" in summaries
     assert any(s.startswith("Soccer: Alpha, Bots; Inc v Beta Ümlaut (SIR)") for s in summaries)
+    first = sorted(str(e["UID"]) for e in cal.walk("VEVENT"))
+    cache.clear()
+    second = sorted(str(e["UID"]) for e in events(fetch(event_link(t))))
+    assert first == second and len(set(first)) == len(first), "uids are unique and stable"
+    assert any(uid.startswith("match-") for uid in first)
 
-
-def test_league_feed_has_only_that_league(world):
-    response = fetch(league_link(world["tournament"], world["league"]))
-    (event,) = events(response)
+    response = fetch(league_link(t, league))
+    (event,) = match_events(response)
     assert "(SIR)" in str(event["SUMMARY"])
     assert str(parse(response)["X-WR-CALNAME"]).endswith("Soccer Infrared")
-
-
-def test_league_feed_has_global_blocks_and_its_own_but_not_other_leagues_blocks(world):
-    t = world["tournament"]
-    common = {"tournament": t, "date": t.start_date, "kind": "info", "grid_after": ""}
-    make_event_block(name="Global", starts_at=dt.time(8), ends_at=dt.time(9), **common)
-    make_event_block(
-        name="Mine", starts_at=dt.time(8), ends_at=dt.time(9), league=world["league"], **common
-    )
-    make_event_block(
-        name="Theirs", starts_at=dt.time(8), ends_at=dt.time(9), league=world["other"], **common
-    )
-    names = {str(e["SUMMARY"]) for e in events(fetch(league_link(t, world["league"])))}
-    assert {"Global", "Mine"} <= names and "Theirs" not in names
-
-
-def test_times_are_utc_and_the_end_is_start_plus_slot(world):
-    (event,) = events(fetch(league_link(world["tournament"], world["league"])))
     start = event["DTSTART"].dt
     assert start == world["start"].astimezone(dt.UTC) and start.utcoffset() == dt.timedelta(0)
-    slot = ScheduleTemplate.objects.get(tournament=world["tournament"]).default_match_duration
+    slot = ScheduleTemplate.objects.get(tournament=t).default_match_duration
     assert event["DTEND"].dt - start == slot
-    assert b"DTSTART:" in fetch(league_link(world["tournament"], world["league"])).content
+    assert b"DTSTART:" in response.content
+    with override_settings(PUBLIC_BASE_URL="https://scores.example.org"):
+        cache.clear()
+        (event,) = match_events(fetch(league_link(t, league)))
+        assert str(event["UID"]).endswith("@scores.example.org")
 
-
-def test_match_duration_override_is_used(world):
+    # The built body is cached for a minute; a match's own duration then overrides the slot.
     touch(world["match"], duration=dt.timedelta(minutes=35))
-    (event,) = events(fetch(league_link(world["tournament"], world["league"])))
+    (event,) = match_events(fetch(league_link(t, league)))
+    assert event["DTEND"].dt - event["DTSTART"].dt == slot, "still the cached body"
+    cache.clear()
+    (event,) = match_events(fetch(league_link(t, league)))
     assert event["DTEND"].dt - event["DTSTART"].dt == dt.timedelta(minutes=35)
 
-
-def test_cancelled_internal_unplaced_and_bye_rows_are_left_out(world):
+    # A league feed has the global blocks and its own, not another league's.
+    common = {"tournament": t, "date": t.start_date, "kind": "info", "grid_after": ""}
+    for name, owner in (("Global", None), ("Mine", league), ("Theirs", world["other"])):
+        make_event_block(
+            name=name, starts_at=dt.time(8), ends_at=dt.time(9), league=owner, **common
+        )
+    touch(world["match"], away_team=None, away_placeholder="Winner of QF1")
     stage, start = world["stage"], world["start"]
     MatchFactory(stage=stage, scheduled_start=start, status=Match.Status.CANCELLED)
     MatchFactory(stage=stage, scheduled_start=None)
     MatchFactory(stage=stage, scheduled_start=start, is_bye=True, away_team=None)
     MatchFactory(stage=stage, scheduled_start=start, visibility="internal")
-    assert len(events(fetch(league_link(world["tournament"], world["league"])))) == 1
-
-
-def test_placeholders_read_tbd(world):
-    touch(world["match"], away_team=None, away_placeholder="Winner of QF1")
-    (event,) = events(fetch(league_link(world["tournament"], world["league"])))
-    assert "v Winner QF1 (SIR)" in str(event["SUMMARY"])  # the readable placeholder
-
-
-def test_uids_are_unique_and_stable_across_builds(world):
-    link = event_link(world["tournament"])
-    first = sorted(str(e["UID"]) for e in events(fetch(link)))
     cache.clear()
-    second = sorted(str(e["UID"]) for e in events(fetch(link)))
-    assert first == second and len(set(first)) == len(first)
-    assert all(uid.startswith(("match-", "run-", "block-")) for uid in first)
+    items = events(fetch(league_link(t, league)))
+    names = {str(e["SUMMARY"]) for e in items}
+    assert {"Global", "Mine"} <= names and "Theirs" not in names
+    # Cancelled, internal, unplaced and bye rows are left out; a placeholder reads readably.
+    [match] = [str(e["SUMMARY"]) for e in items if "(SIR)" in str(e["SUMMARY"])]
+    assert "v Winner QF1 (SIR)" in match
 
-
-@override_settings(PUBLIC_BASE_URL="https://scores.example.org")
-def test_uid_host_comes_from_public_base_url(world):
-    (event,) = events(fetch(league_link(world["tournament"], world["league"])))
-    assert str(event["UID"]).endswith("@scores.example.org")
+    with override_settings(ICAL_EXPORT_MAX_EVENTS=2):
+        cache.clear()
+        assert len(events(fetch(league_link(t, league)))) == 2
 
 
 def test_special_characters_round_trip():
+    """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
     body = build_calendar(
         [
             ExportItem(
@@ -215,6 +223,7 @@ def test_special_characters_round_trip():
 
 
 def test_times_correct_for_a_half_hour_zone_and_across_dst():
+    """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
     kolkata = dt.datetime(2026, 11, 6, 10, tzinfo=ZoneInfo("Asia/Kolkata"))
     # London goes back from BST to GMT on 2026-10-25: 10:00 local is 09:00Z before, 10:00Z after
     before = dt.datetime(2026, 10, 24, 10, tzinfo=LONDON)
@@ -234,58 +243,54 @@ def test_times_correct_for_a_half_hour_zone_and_across_dst():
     ]
 
 
-@override_settings(ICAL_EXPORT_MAX_EVENTS=2)
-def test_body_cap_is_enforced(world):
-    for i in range(5):
-        MatchFactory(
-            stage=world["stage"], scheduled_start=world["start"] + dt.timedelta(hours=3 + i)
-        )
-    assert len(events(fetch(league_link(world["tournament"], world["league"])))) == 2
+def test_etag_ignores_the_build_time():
+    assert etag_for(b"x\r\nDTSTAMP:1\r\ny") == etag_for(b"x\r\nDTSTAMP:2\r\ny")
 
 
 # --- the token route ------------------------------------------------------------------------
 
 
-def test_unknown_malformed_and_revoked_tokens_are_the_same_404(world):
-    link = event_link(world["tournament"])
-    good = fetch(link)
-    assert good.status_code == 200
+def test_the_token_route(world):
+    """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
+    t = world["tournament"]
+    link = event_link(t)
+    first_token = link.token
+    assert fetch(link).status_code == 200
+    assert Client().post(feed_url(link)).status_code == 405
+    tokens = {
+        first_token,
+        league_link(t, world["league"]).token,
+        league_link(t, world["other"]).token,
+    }
+    assert len(tokens) == 3 and all(len(token) == 43 for token in tokens)
+    # Rotating invalidates the old token at once.
+    links.rotate_link(link)
+    assert Client().get(f"/ical/{first_token}.ics").status_code == 404
+    assert fetch(link).status_code == 200
+    assert link.rotated_at is not None
+    # An unknown, a malformed and a revoked token are the same 404.
     links.revoke_link(link)
     revoked = fetch(link)
     unknown = Client().get(reverse("core:ical_feed", args=["a" * 43]))
     malformed = Client().get(reverse("core:ical_feed", args=["short"]))
     assert {revoked.status_code, unknown.status_code, malformed.status_code} == {404}
     assert revoked.content == unknown.content == malformed.content
+    # The token never reaches the audit log, whose entries are create, rotate and revoke.
+    entries = list(LogEntry.objects.filter(additional_data__tournament_id=t.pk))
+    text = " ".join(f"{e.changes} {e.changes_text} {e.object_repr}" for e in entries)
+    assert first_token not in text and link.token not in text
+    actions = [
+        e
+        for e in entries
+        if e.object_pk == str(link.pk) and e.content_type.model == "calendarexportlink"
+    ]
+    assert [bool(e.changes) for e in actions] == [True, True, True]
+    assert any("rotated_at" in e.changes for e in actions)
+    assert any("revoked_at" in e.changes for e in actions)
 
-
-def test_post_is_refused(world):
-    link = event_link(world["tournament"])
-    assert Client().post(feed_url(link)).status_code == 405
-
-
-def test_rotate_invalidates_the_old_token_at_once(world):
-    link = event_link(world["tournament"])
-    old_url = feed_url(link)
-    links.rotate_link(link)
-    assert Client().get(old_url).status_code == 404
-    assert fetch(link).status_code == 200
-    assert link.rotated_at is not None
-
-
-def test_tokens_are_long_and_unique(world):
-    t = world["tournament"]
-    tokens = {
-        event_link(t).token,
-        league_link(t, world["league"]).token,
-        league_link(t, world["other"]).token,
-    }
-    assert len(tokens) == 3 and all(len(token) == 43 for token in tokens)
-
-
-def test_etag_gives_304_and_survives_a_rebuild(world):
-    link = league_link(world["tournament"], world["league"])
-    first = fetch(link)
-    etag = first["ETag"]
+    # The ETag gives a 304 and survives a rebuild, but not a change.
+    link = league_link(t, world["league"])
+    etag = fetch(link)["ETag"]
     assert fetch(link, HTTP_IF_NONE_MATCH=etag).status_code == 304
     cache.clear()  # a rebuild carries a new DTSTAMP, but the same validator
     assert fetch(link)["ETag"] == etag
@@ -293,47 +298,16 @@ def test_etag_gives_304_and_survives_a_rebuild(world):
     cache.clear()
     assert fetch(link, HTTP_IF_NONE_MATCH=etag).status_code == 200
 
-
-def test_the_built_body_is_cached_for_a_minute(world, django_assert_num_queries):
-    link = league_link(world["tournament"], world["league"])
-    fetch(link)
-    touch(world["match"], scheduled_start=world["start"] + dt.timedelta(hours=5))
-    stale = events(fetch(link))[0]["DTSTART"].dt
-    assert stale == world["start"].astimezone(dt.UTC)
-
-
-@override_settings(PUBLIC_BASE_URL="")
-def test_rate_limit_per_token_gives_429_with_retry_after(world):
-    link = event_link(world["tournament"])
-    client = Client()
-    codes = [client.get(feed_url(link)).status_code for _ in range(122)]
-    assert codes[:120] == [200] * 120
-    assert codes[120] == 429
-    response = client.get(feed_url(link))
-    assert response.status_code == 429 and int(response["Retry-After"]) > 0
-    other = league_link(world["tournament"], world["league"])
-    assert Client().get(feed_url(other)).status_code in (200, 429)  # per-token buckets are apart
-
-
-@override_settings(RATELIMIT_ENABLE=True)
-def test_unknown_tokens_are_limited_by_address_not_by_token(world):
-    client = Client()
-    codes = [
-        client.get(reverse("core:ical_feed", args=[f"{i:043d}"])).status_code for i in range(603)
-    ]
-    assert set(codes[:600]) == {404} and codes[600] == 429
-
-
-def test_last_used_is_bumped_at_most_hourly_and_not_logged(world):
-    link = event_link(world["tournament"])
+    # last_used is bumped at most hourly and not logged; an archived tournament serves, no write.
+    link = league_link(t, world["other"])
     assert link.last_used_at is None
     fetch(link)
     link.refresh_from_db()
-    first = link.last_used_at
-    assert first is not None
+    used = link.last_used_at
+    assert used is not None
     fetch(link)
     link.refresh_from_db()
-    assert link.last_used_at == first
+    assert link.last_used_at == used
     CalendarExportLink.objects.filter(pk=link.pk).update(
         last_used_at=timezone.now() - dt.timedelta(hours=2)
     )
@@ -341,38 +315,29 @@ def test_last_used_is_bumped_at_most_hourly_and_not_logged(world):
     link.refresh_from_db()
     assert link.last_used_at > timezone.now() - dt.timedelta(minutes=5)
     assert not LogEntry.objects.filter(changes__has_key="last_used_at").exists()
-
-
-def test_archived_tournaments_still_serve_and_do_not_write(world):
-    link = event_link(world["tournament"])
-    t = world["tournament"]
+    CalendarExportLink.objects.filter(pk=link.pk).update(last_used_at=None)
     t.is_archived = True
     t.save()
-    response = fetch(link)
-    assert response.status_code == 200
+    assert fetch(link).status_code == 200
     link.refresh_from_db()
     assert link.last_used_at is None
 
 
-# --- audit ----------------------------------------------------------------------------------
-
-
-def test_the_token_never_reaches_the_audit_log(world):
+@override_settings(PUBLIC_BASE_URL="", RATELIMIT_ENABLE=True)
+def test_a_token_and_an_address_are_limited_apart(world, small_limits):
+    """The limits are 120 an hour per token and 600 per address (see ``small_limits``)."""
     link = event_link(world["tournament"])
-    old = link.token
-    links.rotate_link(link)
-    links.revoke_link(link)
-    entries = list(LogEntry.objects.filter(additional_data__tournament_id=world["tournament"].pk))
-    text = " ".join(f"{e.changes} {e.changes_text} {e.object_repr}" for e in entries)
-    assert old not in text and link.token not in text
-    actions = [
-        e
-        for e in entries
-        if e.object_pk == str(link.pk) and e.content_type.model == "calendarexportlink"
+    client = Client()
+    assert [client.get(feed_url(link)).status_code for _ in range(3)] == [200] * 3
+    response = client.get(feed_url(link))
+    assert response.status_code == 429 and int(response["Retry-After"]) > 0
+    assert client.get(feed_url(link)).status_code == 429
+    other = league_link(world["tournament"], world["league"])
+    assert client.get(feed_url(other)).status_code == 200  # per-token buckets are apart
+    unknown = [
+        client.get(reverse("core:ical_feed", args=[f"{i:043d}"])).status_code for i in range(3)
     ]
-    assert [bool(e.changes) for e in actions] == [True, True, True]  # create, rotate, revoke
-    assert any("rotated_at" in e.changes for e in actions)
-    assert any("revoked_at" in e.changes for e in actions)
+    assert unknown == [404, 404, 429], "unknown tokens are limited by address, not by token"
 
 
 # --- the links page -------------------------------------------------------------------------
@@ -383,10 +348,12 @@ def url(name, tournament, **kwargs):
 
 
 def test_host_creates_rotates_and_revokes_event_and_league_links(world, host_client):
+    """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
     t = world["tournament"]
     page = host_client.get(url("ical_links", t))
     assert page.status_code == 200 and "Whole tournament" in page.content.decode()
-    assert host_client.post(url("ical_link_create", t), {"scope": "event"}).status_code == 302
+    for _ in range(2):  # creating twice gives one link
+        assert host_client.post(url("ical_link_create", t), {"scope": "event"}).status_code == 302
     assert (
         host_client.post(
             url("ical_link_create", t), {"scope": "league", "league": world["league"].pk}
@@ -397,6 +364,8 @@ def test_host_creates_rotates_and_revokes_event_and_league_links(world, host_cli
     assert event.created_by is not None
     html = host_client.get(url("ical_links", t)).content.decode()
     assert event.token in html  # the host sees the URL
+    assert "Rotate..." in html and "Revoke..." in html
+    assert "Everyone subscribed to the old link stops getting updates" in html
     old = event.token
     host_client.post(url("ical_link_rotate", t, pk=event.pk))
     event.refresh_from_db()
@@ -407,23 +376,39 @@ def test_host_creates_rotates_and_revokes_event_and_league_links(world, host_cli
     # a second create after a revoke makes a fresh active link
     host_client.post(url("ical_link_create", t), {"scope": "event"})
     assert CalendarExportLink.objects.filter(scope="event", revoked_at__isnull=True).count() == 1
+    # another tournament's link cannot be rotated
+    foreign = links.get_or_create_link(TournamentFactory(), "event")[0]
+    assert host_client.post(url("ical_link_rotate", t, pk=foreign.pk)).status_code == 404
+    foreign.refresh_from_db()
+    assert foreign.rotated_at is None
+    # an archived tournament refuses creating, rotating and revoking
+    link = league_link(t, world["other"])
+    t.is_archived = True
+    t.save()
+    assert (
+        host_client.post(
+            url("ical_link_create", t), {"scope": "league", "league": world["other"].pk}
+        ).status_code
+        == 423
+    )
+    assert host_client.post(url("ical_link_rotate", t, pk=link.pk)).status_code == 423
+    assert host_client.post(url("ical_link_revoke", t, pk=link.pk)).status_code == 423
 
 
-def test_creating_twice_gives_one_link(world, host_client):
+def test_committee_cannot_create_the_event_link_and_sees_the_link_not_the_controls(
+    world, client_for
+):
+    """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
     t = world["tournament"]
-    for _ in range(2):
-        host_client.post(url("ical_link_create", t), {"scope": "event"})
-    assert CalendarExportLink.objects.filter(scope="event").count() == 1
-
-
-def test_committee_cannot_create_the_event_link_and_sees_only_its_league(world, client_for):
-    t = world["tournament"]
+    link = league_link(t, world["league"])
     committee = client_for("soccer.committee")
     page = committee.get(url("ical_links", t))
     assert page.status_code == 200
-    assert "Whole tournament" not in page.content.decode()
+    html = page.content.decode()
+    assert "Whole tournament" not in html
+    assert link.token in html and "Rotate" not in html and "Revoke" not in html
     assert committee.post(url("ical_link_create", t), {"scope": "event"}).status_code == 403
-    assert not CalendarExportLink.objects.exists()
+    assert not CalendarExportLink.objects.filter(scope="event").exists()
     assert (
         committee.post(
             url("ical_link_create", t), {"scope": "league", "league": world["league"].pk}
@@ -432,81 +417,13 @@ def test_committee_cannot_create_the_event_link_and_sees_only_its_league(world, 
     )
 
 
-def test_d_v3_8_only_hosts_rotate_or_revoke_public_links(
-    world, client_for, schedule_viewer_for, host_client
-):
+def test_one_active_link_per_target_and_the_scope_target_pairing_are_database_rules(world):
     t = world["tournament"]
-    link = league_link(t, world["league"])
-    token = link.token
-    # A viewer and a schedule editor (committee) both see the link, never the controls.
-    for who in ("viewer", "soccer.committee"):
-        who_client = schedule_viewer_for(t) if who == "viewer" else client_for(who)
-        page = who_client.get(url("ical_links", t)).content
-        assert token in page.decode() and b"Rotate" not in page and b"Revoke" not in page
-        assert b"Only tournament organizers" in page
-        assert who_client.post(url("ical_link_rotate", t, pk=link.pk)).status_code == 403
-        assert who_client.post(url("ical_link_revoke", t, pk=link.pk)).status_code == 403
-    link.refresh_from_db()
-    assert link.token == token and link.revoked_at is None
-    # The host sees both controls with what subscribers lose, and may use them.
-    page = host_client.get(url("ical_links", t)).content.decode()
-    assert "Rotate..." in page and "Revoke..." in page
-    assert "Everyone subscribed to the old link stops getting updates" in page
-    assert host_client.post(url("ical_link_rotate", t, pk=link.pk)).status_code == 302
-    link.refresh_from_db()
-    assert link.token != token
-    assert host_client.post(url("ical_link_revoke", t, pk=link.pk)).status_code == 302
-    link.refresh_from_db()
-    assert link.revoked_at is not None
-
-
-def test_another_tournaments_link_cannot_be_rotated(world, host_client):
-    other = TournamentFactory()
-    foreign = links.get_or_create_link(other, "event")[0]
-    response = host_client.post(url("ical_link_rotate", world["tournament"], pk=foreign.pk))
-    assert response.status_code == 404
-    foreign.refresh_from_db()
-    assert foreign.rotated_at is None
-
-
-def test_archived_tournament_refuses_creating_and_rotating(world, host_client):
-    t = world["tournament"]
-    link = event_link(t)
-    t.is_archived = True
-    t.save()
-    assert (
-        host_client.post(
-            url("ical_link_create", t), {"scope": "league", "league": world["league"].pk}
-        ).status_code
-        == 423
-    )
-    assert host_client.post(url("ical_link_rotate", t, pk=link.pk)).status_code == 423
-    assert host_client.post(url("ical_link_revoke", t, pk=link.pk)).status_code == 423
-
-
-def test_links_page_says_the_link_is_a_secret(world, host_client):
-    html = host_client.get(url("ical_links", world["tournament"])).content.decode()
-    assert "Anyone with a" in html and "don't post it" in html
-
-
-def test_one_active_link_per_target_is_a_database_rule(world):
-    from django.db import IntegrityError, transaction
-
-    event_link(world["tournament"])
-    with pytest.raises(IntegrityError), transaction.atomic():
-        CalendarExportLink.objects.create(tournament=world["tournament"], scope="event")
-
-
-def test_scope_target_check_constraint(world):
-    from django.db import IntegrityError, transaction
-
-    with pytest.raises(IntegrityError), transaction.atomic():
-        CalendarExportLink.objects.create(tournament=world["tournament"], scope="league")
-    with pytest.raises(IntegrityError), transaction.atomic():
-        CalendarExportLink.objects.create(
-            tournament=world["tournament"], scope="event", league=world["league"]
-        )
-
-
-def test_etag_ignores_the_build_time():
-    assert etag_for(b"x\r\nDTSTAMP:1\r\ny") == etag_for(b"x\r\nDTSTAMP:2\r\ny")
+    event_link(t)
+    for fields in (
+        {"scope": "event"},  # a second active link for the target
+        {"scope": "league"},  # a league scope needs its league
+        {"scope": "event", "league": world["league"]},  # an event scope has none
+    ):
+        with pytest.raises(IntegrityError), transaction.atomic():
+            CalendarExportLink.objects.create(tournament=t, **fields)

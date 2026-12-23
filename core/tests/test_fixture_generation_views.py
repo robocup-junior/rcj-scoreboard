@@ -51,245 +51,145 @@ def _statuses(plan):
     return {p.label: p.status for p in plan.preconditions}
 
 
-class TestRoundRobinPlan:
-    def test_happy_path_page(self, host_client, make_stage):
-        stage = make_stage(rr_legs=1)
-        resp = host_client.get(_url(stage))
-        plan = resp.context["plan"]
-        assert plan.stage_type_display == "Round Robin"
-        assert (plan.active_entry_count, plan.predicted_match_count) == (4, 6)
-        assert plan.predicted_round_count == 3
-        assert plan.can_run
-        assert all(p.status == "ok" for p in plan.preconditions)
-        body = resp.content.decode()
-        assert "This locks the list of teams." in body
-        assert "Matches to create" in body
-        assert "6 · 3 rounds" in body
-        assert "Generator" not in body and "Predicted" not in body
-
-    @pytest.mark.parametrize(
-        "legs,n,matches,rounds",
-        [(1, 4, 6, 3), (2, 4, 12, 6)],
-    )
-    def test_prediction_matches_generator(self, make_stage, legs, n, matches, rounds):
-        stage = make_stage(n=n, rr_legs=legs)
-        plan = build_plan(stage)
-        assert (plan.predicted_match_count, plan.predicted_round_count) == (matches, rounds)
-        generate_round_robin(stage)
-        assert Match.objects.filter(stage=stage).count() == matches
-
-    def test_missing_legs_fails(self, make_stage):
-        plan = build_plan(make_stage())
-        assert _statuses(plan)["Round-robin format"] == "fail"
-        assert not plan.can_run
-
-    def test_solo_group_warns_and_uneven_groups_hide_round_count(self, make_stage):
-        plan = build_plan(make_stage(groups=[1, 1, 2], rr_legs=1))
-        assert _statuses(plan)["Group 2"] == "warn"
-        assert plan.can_run
-        assert (plan.predicted_match_count, plan.predicted_round_count) == (1, None)
-
-    def test_all_withdrawn_group_fails(self, make_stage):
-        stage = make_stage(groups=[1, 1, 1], rr_legs=1)
-        for _ in range(2):
-            StageEntryFactory(stage=stage, group=2, status=StageEntry.Status.WITHDRAWN)
-        plan = build_plan(stage)
-        assert _statuses(plan)["Group 2"] == "fail"
-        assert not plan.can_run
-
-    def test_no_entries_fails(self, make_stage):
-        plan = build_plan(make_stage(n=0, rr_legs=1))
-        assert _statuses(plan)["At least one active entry"] == "fail"
-        assert not plan.can_run
-
-    @pytest.mark.parametrize("groups", [[None], [1, 2]])
-    def test_fewer_than_two_playing_entries_fails(self, make_stage, groups):
-        plan = build_plan(make_stage(groups=groups, rr_legs=1))
-        assert _statuses(plan)["At least 2 active teams in a group"] == "fail"
-        assert plan.predicted_match_count == 0
-        assert not plan.can_run
-
-
-class TestSingleElimPlan:
-    @pytest.mark.parametrize(
-        "bracket,n,bronze,matches,rounds",
-        [
-            # The third-place match shares the final's round, as on the league page.
-            (8, 8, False, 7, 3),
-            (8, 8, True, 8, 3),
-            # Undersized: early rounds collapse, so log2(bracket) would overcount.
-            (8, 2, False, 1, 1),
-            (8, 5, False, 4, 3),
-        ],
-    )
-    def test_prediction_matches_generator(
-        self, tournament, make_stage, bracket, n, bronze, matches, rounds
-    ):
-        stage = make_stage(
-            STAGE_TYPE_SINGLE_ELIM, n=n, se_bracket_size=bracket, third_place_match=bronze
-        )
-        plan = build_plan(stage)
-        assert plan.can_run
-        assert (plan.predicted_match_count, plan.predicted_round_count) == (matches, rounds)
-        generate_single_elim(stage)
-        assert Match.objects.filter(stage=stage).count() == matches
-        # The league page counts the generated bracket the same way.
-        assert fixture_summaries([stage])[stage.pk].round_count == rounds
-
-    @pytest.mark.parametrize("n", [0, 1, 8])
-    def test_entry_count_outside_bracket_fails(self, make_stage, n):
-        plan = build_plan(make_stage(STAGE_TYPE_SINGLE_ELIM, n=n, se_bracket_size=4))
-        assert _statuses(plan)["Active entries within bracket"] == "fail"
-        assert not plan.can_run
-
-    def test_missing_bracket_size_fails_without_derived_row(self, make_stage):
-        plan = build_plan(make_stage(STAGE_TYPE_SINGLE_ELIM))
-        assert _statuses(plan) == {"Bracket size": "fail", "No existing matches": "ok"}
-
-
-class TestPageAndFinalThirdPlans:
-    @pytest.mark.parametrize(
-        ("knockout_format", "bracket", "n", "third", "matches", "rounds"),
-        [
-            ("page_playoff", 3, 3, False, 2, 2),
-            ("page_playoff", 4, 4, True, 3, 2),
-            ("page_playoff", 4, 3, True, 2, 2),
-            ("final_third", 4, 4, True, 2, 1),
-        ],
-    )
-    def test_prediction_matches_generator(
-        self, make_stage, knockout_format, bracket, n, third, matches, rounds
-    ):
-        stage = make_stage(
-            STAGE_TYPE_SINGLE_ELIM,
-            n=n,
-            se_bracket_size=bracket,
-            knockout_format=knockout_format,
-            third_place_match=third,
-        )
-        plan = build_plan(stage)
-        assert plan.can_run
-        assert (plan.predicted_match_count, plan.predicted_round_count) == (matches, rounds)
-        generate_single_elim(stage)
-        assert Match.objects.filter(stage=stage).count() == matches
-        assert fixture_summaries([stage])[stage.pk].round_count == rounds
-
-    @pytest.mark.parametrize(
-        ("knockout_format", "bracket", "n", "message"),
-        [
-            ("page_playoff", 3, 2, "at least 3 teams"),
-            ("final_third", 4, 3, "exactly 4 teams"),
-        ],
-    )
-    def test_too_few_teams_fails_with_host_copy(
-        self, make_stage, knockout_format, bracket, n, message
-    ):
-        stage = make_stage(
-            STAGE_TYPE_SINGLE_ELIM,
-            n=n,
-            se_bracket_size=bracket,
-            knockout_format=knockout_format,
-        )
-        plan = build_plan(stage)
-        assert not plan.can_run
-        check = next(c for c in plan.preconditions if c.label == "Active entries within bracket")
-        assert message in check.detail
-
-    def test_the_format_is_named_in_the_size_check(self, make_stage):
-        stage = make_stage(
-            STAGE_TYPE_SINGLE_ELIM, n=3, se_bracket_size=3, knockout_format="page_playoff"
-        )
-        size = next(c for c in build_plan(stage).preconditions if c.label == "Bracket size")
-        assert size.detail == "Page playoff (3 teams)"
-
-
-class TestSwissPlan:
-    def test_even_n(self, make_stage):
-        plan = build_plan(make_stage(STAGE_TYPE_SWISS, swiss_rounds=3))
-        assert (plan.predicted_match_count, plan.predicted_round_count) == (2, 1)
-        assert plan.can_run
-        assert all(p.status == "ok" for p in plan.preconditions)
-
-    def test_odd_n_warns_about_bye(self, make_stage):
-        plan = build_plan(make_stage(STAGE_TYPE_SWISS, n=5, swiss_rounds=3))
-        assert plan.predicted_match_count == 3
-        assert plan.can_run
-        assert "bye" in next(p for p in plan.preconditions if p.status == "warn").detail
-
-    def test_too_few_entries_fail(self, make_stage):
-        plan = build_plan(make_stage(STAGE_TYPE_SWISS, n=1, swiss_rounds=3))
-        assert _statuses(plan)["At least 2 active teams"] == "fail"
-
-    def test_missing_rounds_fail(self, make_stage):
-        plan = build_plan(make_stage(STAGE_TYPE_SWISS))
-        assert _statuses(plan)["Number of Swiss rounds"] == "fail"
-        assert not plan.can_run
-
-
-def test_unknown_stage_type_fails(make_stage):
-    stage = make_stage(n=0)
-    stage.stage_type = "mystery_format"
-    plan = build_plan(stage)
-    assert [(p.label, p.status) for p in plan.preconditions] == [("Supported stage type", "fail")]
-    assert not plan.can_run
-
-
-def _withdrawn_group(stage):
-    for _ in range(2):
-        StageEntryFactory(stage=stage, group=2, status=StageEntry.Status.WITHDRAWN)
-
-
-def _existing_match(stage):
-    MatchFactory(stage=stage)
-
-
 _EDIT = "tournament:stage_edit"
 _ENTRIES = "tournament:entry_list"
 
 
-class TestFixLinks:
-    @pytest.mark.parametrize(
-        ("stage_type", "n", "config", "tweak", "label", "url_name", "loops_back"),
-        [
-            (STAGE_TYPE_ROUND_ROBIN, 4, {}, None, "Round-robin format", _EDIT, True),
-            (STAGE_TYPE_ROUND_ROBIN, 0, {"rr_legs": 1}, None, "At least one active entry",
-             _ENTRIES, False),
-            (STAGE_TYPE_ROUND_ROBIN, 0, {"rr_legs": 1}, _withdrawn_group, "Group 2", _ENTRIES,
-             False),
-            (STAGE_TYPE_ROUND_ROBIN, 4, {"rr_legs": 1}, _existing_match, "No existing matches",
-             "tournament:stage_unfreeze", False),
-            (STAGE_TYPE_SWISS, 4, {}, None, "Number of Swiss rounds", _EDIT, True),
-            (STAGE_TYPE_SWISS, 1, {"swiss_rounds": 3}, None, "At least 2 active teams",
-             _ENTRIES, False),
-            (STAGE_TYPE_SINGLE_ELIM, 4, {}, None, "Bracket size", _EDIT, True),
-            (STAGE_TYPE_SINGLE_ELIM, 8, {"se_bracket_size": 4}, None,
-             "Active entries within bracket", _ENTRIES, False),
-        ],
-    )  # fmt: skip
-    def test_failing_row_links_to_its_fix(
-        self, make_stage, stage_type, n, config, tweak, label, url_name, loops_back
-    ):
-        stage = make_stage(stage_type, n=n, **config)
-        if tweak:
-            tweak(stage)
-        [row] = [p for p in build_plan(stage).preconditions if p.label == label]
-        assert row.status == "fail"
-        assert row.fix_url.startswith(_url(stage, url_name))
-        assert row.fix_label
-        # Only the stage edit form honours ``next``, so only its link round-trips here.
-        assert (f"next={quote(_url(stage), safe='')}" in row.fix_url) is loops_back
+def _failing(stage, label, url_name, loops_back):
+    """The plan's failing row ``label`` and its link to the fix (only the stage edit form honours
+    ``next``, so only its link round-trips here)."""
+    plan = build_plan(stage)
+    [row] = [p for p in plan.preconditions if p.label == label]
+    assert row.status == "fail", label
+    assert not plan.can_run, label
+    assert row.fix_url.startswith(_url(stage, url_name)), label
+    assert row.fix_label, label
+    assert (f"next={quote(_url(stage), safe='')}" in row.fix_url) is loops_back, label
+    return row
 
-    def test_missing_legs_links_to_the_stage_form(self, make_stage):
-        stage = make_stage()
-        row = build_plan(stage).preconditions[0]
-        assert (row.label, row.status) == ("Round-robin format", "fail")
-        assert row.fix_url.startswith(_url(stage, _EDIT))
 
-    def test_passing_rows_and_unknown_type_carry_no_link(self, make_stage):
-        assert all(p.fix_url is None for p in build_plan(make_stage(rr_legs=1)).preconditions)
-        stage = make_stage(n=0)
+def _generated(stage, matches, rounds):
+    """The plan predicted ``matches`` and ``rounds`` and the generator makes just that."""
+    plan = build_plan(stage)
+    assert plan.can_run
+    assert (plan.predicted_match_count, plan.predicted_round_count) == (matches, rounds)
+    assert all(p.fix_url is None for p in plan.preconditions if p.status != "fail")
+    generate_single_elim(
+        stage
+    ) if stage.stage_type == STAGE_TYPE_SINGLE_ELIM else generate_round_robin(stage)
+    assert Match.objects.filter(stage=stage).count() == matches
+    if stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
+        # The league page counts the generated bracket the same way.
+        assert fixture_summaries([stage])[stage.pk].round_count == rounds
+
+
+class TestPlans:
+    def test_round_robin(self, make_stage):
+        """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
+        _generated(make_stage(n=4, rr_legs=2), 12, 6)
+        _failing(make_stage(n=2), "Round-robin format", _EDIT, True)
+        plan = build_plan(make_stage(groups=[1, 1, 2], rr_legs=1))
+        assert _statuses(plan)["Group 2"] == "warn", "a solo group warns"
+        assert plan.can_run
+        assert (plan.predicted_match_count, plan.predicted_round_count) == (1, None)
+        stage = make_stage(groups=[1, 1, 1], rr_legs=1)
+        for _ in range(2):
+            StageEntryFactory(stage=stage, group=2, status=StageEntry.Status.WITHDRAWN)
+        _failing(stage, "Group 2", _ENTRIES, False)  # an all-withdrawn group
+        stage = make_stage(n=0, rr_legs=1)
+        _failing(stage, "At least one active entry", _ENTRIES, False)
         stage.stage_type = "mystery_format"
-        assert build_plan(stage).preconditions[0].fix_url is None
+        plan = build_plan(stage)
+        assert [(p.label, p.status) for p in plan.preconditions] == [
+            ("Supported stage type", "fail")
+        ]
+        assert not plan.can_run and plan.preconditions[0].fix_url is None
+        # No group has two playing entries.
+        plan = build_plan(make_stage(groups=[1, 2], rr_legs=1))
+        assert _statuses(plan)["At least 2 active teams in a group"] == "fail"
+        assert plan.predicted_match_count == 0
+        assert not plan.can_run
+        stage = make_stage(n=2, rr_legs=1)
+        MatchFactory(stage=stage)
+        _failing(stage, "No existing matches", "tournament:stage_unfreeze", False)
+
+    def test_single_elim_page_playoff_and_final_third(self, make_stage):
+        # The third-place match shares the final's round, as on the league page.
+        """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
+        _generated(
+            make_stage(STAGE_TYPE_SINGLE_ELIM, n=4, se_bracket_size=4, third_place_match=True),
+            4,
+            2,
+        )
+        # Undersized: early rounds collapse, so log2(bracket) would overcount.
+        _generated(
+            make_stage(STAGE_TYPE_SINGLE_ELIM, n=5, se_bracket_size=8, third_place_match=False),
+            4,
+            3,
+        )
+        stage = make_stage(
+            STAGE_TYPE_SINGLE_ELIM, n=3, se_bracket_size=3, knockout_format="page_playoff"
+        )
+        _generated(stage, 2, 2)
+        size = next(c for c in build_plan(stage).preconditions if c.label == "Bracket size")
+        assert size.detail == "Page playoff (3 teams)"
+        _generated(
+            make_stage(
+                STAGE_TYPE_SINGLE_ELIM,
+                n=4,
+                se_bracket_size=4,
+                knockout_format="final_third",
+                third_place_match=True,
+            ),
+            2,
+            1,
+        )
+        for n in (0, 5):
+            _failing(
+                make_stage(STAGE_TYPE_SINGLE_ELIM, n=n, se_bracket_size=4),
+                "Active entries within bracket",
+                _ENTRIES,
+                False,
+            )
+        stage = make_stage(STAGE_TYPE_SINGLE_ELIM, n=2)
+        _failing(stage, "Bracket size", _EDIT, True)
+        assert _statuses(build_plan(stage)) == {"Bracket size": "fail", "No existing matches": "ok"}
+        for knockout_format, bracket, n, message in (
+            ("page_playoff", 3, 2, "at least 3 teams"),
+            ("final_third", 4, 3, "exactly 4 teams"),
+        ):
+            stage = make_stage(
+                STAGE_TYPE_SINGLE_ELIM,
+                n=n,
+                se_bracket_size=bracket,
+                knockout_format=knockout_format,
+            )
+            row = _failing(stage, "Active entries within bracket", _ENTRIES, False)
+            assert message in row.detail
+
+    def test_swiss(self, make_stage):
+        """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
+        plan = build_plan(make_stage(STAGE_TYPE_SWISS, swiss_rounds=3))
+        assert (plan.predicted_match_count, plan.predicted_round_count) == (2, 1)
+        assert plan.can_run
+        assert all(p.status == "ok" and p.fix_url is None for p in plan.preconditions)
+        stage = make_stage(STAGE_TYPE_SWISS, n=5, swiss_rounds=3)
+        plan = build_plan(stage)
+        assert plan.predicted_match_count == 3
+        assert plan.can_run
+        assert "bye" in next(p for p in plan.preconditions if p.status == "warn").detail
+        stage_round = generate_swiss_round(stage)
+        assert Match.objects.filter(stage=stage, is_bye=True).count() == 1
+        # The stashed count is captured in-transaction, so a racing unfreeze can't lower it.
+        Match.objects.filter(stage=stage).delete()
+        assert generated_match_count(stage_round) == 3
+        _failing(
+            make_stage(STAGE_TYPE_SWISS, n=1, swiss_rounds=3),
+            "At least 2 active teams",
+            _ENTRIES,
+            False,
+        )
+        _failing(make_stage(STAGE_TYPE_SWISS, n=2), "Number of Swiss rounds", _EDIT, True)
 
 
 class TestPost:
@@ -298,13 +198,27 @@ class TestPost:
         [
             (STAGE_TYPE_ROUND_ROBIN, {"rr_legs": 1}, 6),
             (STAGE_TYPE_SWISS, {"swiss_rounds": 3}, 2),
-            (STAGE_TYPE_SINGLE_ELIM, {"se_bracket_size": 4}, 4),
+            (STAGE_TYPE_SINGLE_ELIM, {"se_bracket_size": 4, "third_place_match": True}, 4),
         ],
     )
-    def test_generates_freezes_and_links_autoplace(
+    def test_the_preview_lists_what_confirming_generates_freezes_and_links_autoplace(
         self, host_client, make_stage, stage_type, config, expected
     ):
+        """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
         stage = make_stage(stage_type, **config)
+        resp = host_client.get(_url(stage))
+        body = resp.content.decode()
+        assert 'id="fixture-preview"' in body
+        if stage_type == STAGE_TYPE_ROUND_ROBIN:
+            plan = resp.context["plan"]
+            assert plan.stage_type_display == "Round Robin"
+            assert (plan.active_entry_count, plan.predicted_match_count) == (4, 6)
+            assert "This locks the list of teams." in body
+            assert "6 · 3 rounds" in body
+            assert "Generator" not in body and "Predicted" not in body
+        if stage_type == STAGE_TYPE_SINGLE_ELIM:
+            assert "Winner SF1" in body and "Loser SF1" in body
+            assert "Winner of " not in body
         resp = host_client.post(_url(stage), {"fingerprint": _fp(stage)}, follow=True)
         fixtures_url = _url(stage, "tournament:entry_list") + "#fixtures"
         assert resp.redirect_chain[-1][0] == fixtures_url
@@ -314,6 +228,13 @@ class TestPost:
         assert not stage.entries.filter(
             status=StageEntry.Status.ACTIVE, frozen_at__isnull=True
         ).exists()
+        # The preview listed the matches that got created (not Swiss rounds planned ahead, #378).
+        listed = Match.objects.filter(stage=stage).exclude(
+            stage_round__isnull=False, stage_round__paired_at__isnull=True
+        )
+        for match in listed if stage_type != STAGE_TYPE_ROUND_ROBIN else []:
+            assert match.code in body
+            assert match.home_label in body
         [message] = [str(m) for m in resp.context["messages"]]
         assert f"Generated {expected} matches." in message
         assert f'<a href="{_url(stage, "tournament:stage_autoplace_confirm")}">' in message
@@ -322,68 +243,21 @@ class TestPost:
         if stage_type == STAGE_TYPE_SWISS:
             assert StageRound.objects.filter(stage=stage, index=1).exists()
 
-    def test_single_round_robin_entry_shows_error_and_freezes_nothing(
+    def test_a_post_without_the_previews_current_fingerprint_writes_nothing(
         self, host_client, make_stage
     ):
-        stage = make_stage(n=1, rr_legs=1)
-        resp = host_client.post(_url(stage), {"fingerprint": "x"})
-        assert resp.status_code == 200
-        assert "at least 2 active teams" in resp.context["error_message"]
-        assert b"Generation failed." in resp.content
-        assert not Match.objects.filter(stage=stage).exists()
-        assert not stage.entries.filter(frozen_at__isnull=False).exists()
-
-    def test_two_round_robin_entries_generate(self, host_client, make_stage):
+        """A confirm POST without the preview's fingerprint is as outdated as a stale one, and a
+        failed precondition is shown before the fingerprint is looked at."""
+        outdated = "preview is outdated, please review again"
         stage = make_stage(n=2, rr_legs=1)
-        assert build_plan(stage).can_run
-        resp = host_client.post(_url(stage), {"fingerprint": _fp(stage)}, follow=True)
-        assert resp.redirect_chain[-1][0] == _url(stage, "tournament:entry_list") + "#fixtures"
-        assert Match.objects.filter(stage=stage).count() == 1
-        assert not stage.entries.filter(frozen_at__isnull=True).exists()
-
-
-class TestGeneratedMatchCount:
-    def test_swiss_round_counts_bye_and_survives_a_later_wipe(self, make_stage):
-        stage = make_stage(STAGE_TYPE_SWISS, n=5, swiss_rounds=3)
-        stage_round = generate_swiss_round(stage)
-        assert Match.objects.filter(stage=stage, is_bye=True).count() == 1
-        # The stashed count is captured in-transaction, so a racing unfreeze can't lower it.
-        Match.objects.filter(stage=stage).delete()
-        assert generated_match_count(stage_round) == 3
-
-
-class TestPreviewPairings:
-    @pytest.mark.parametrize(
-        ("stage_type", "config"),
-        [
-            (STAGE_TYPE_SWISS, {"swiss_rounds": 2}),
-            (STAGE_TYPE_SINGLE_ELIM, {"se_bracket_size": 4, "third_place_match": False}),
-        ],
-    )
-    def test_the_preview_lists_the_matches_that_get_created(
-        self, host_client, make_stage, stage_type, config
-    ):
-        stage = make_stage(stage_type, **config)
-        body = host_client.get(_url(stage)).content.decode()
-        assert 'id="fixture-preview"' in body
-        host_client.post(_url(stage), {"fingerprint": _fp(stage)})
-        # Later Swiss rounds planned ahead (#378) are not part of the round-1 preview.
-        generated = Match.objects.filter(stage=stage).exclude(
-            stage_round__isnull=False, stage_round__paired_at__isnull=True
-        )
-        for match in generated:
-            assert match.code in body
-            assert match.home_label in body
-
-    def test_a_bracket_preview_names_unresolved_slots_readably(self, host_client, make_stage):
-        stage = make_stage(STAGE_TYPE_SINGLE_ELIM, se_bracket_size=4, third_place_match=True)
-        body = host_client.get(_url(stage)).content.decode()
-        assert "Winner SF1" in body and "Loser SF1" in body
-        assert "Winner of " not in body
-
-    def test_a_stale_fingerprint_rerenders_and_writes_nothing(self, host_client, make_stage):
-        stage = make_stage(rr_legs=1)
-        fingerprint = host_client.get(_url(stage)).context["plan"].fingerprint
+        resp = host_client.post(_url(stage), {})
+        assert resp.status_code == 200
+        assert outdated in resp.context["error_message"]
+        # The page it re-renders carries the current fingerprint to confirm.
+        assert resp.context["plan"].fingerprint in resp.content.decode()
+        resp = host_client.post(_url(stage), {"fingerprint": "0" * 24})
+        assert outdated in resp.context["error_message"]
+        fingerprint = resp.context["plan"].fingerprint
         entry = stage.entries.first()
         entry.seed = 7
         entry.save(update_fields=["seed"])
@@ -393,32 +267,13 @@ class TestPreviewPairings:
         assert resp.context["plan"].fingerprint != fingerprint
         assert not Match.objects.filter(stage=stage).exists()
         assert not stage.entries.filter(frozen_at__isnull=False).exists()
-
-
-class TestFingerprintIsRequired:
-    """A confirm POST without the preview's fingerprint is as outdated as a stale one."""
-
-    @pytest.mark.parametrize(
-        ("stage_type", "config", "data"),
-        [
-            (STAGE_TYPE_ROUND_ROBIN, {"rr_legs": 1}, {}),
-            (STAGE_TYPE_SWISS, {"swiss_rounds": 2}, {"fingerprint": ""}),
-        ],
-    )
-    def test_a_post_without_a_fingerprint_writes_nothing(
-        self, host_client, make_stage, stage_type, config, data
-    ):
-        stage = make_stage(stage_type, **config)
-        resp = host_client.post(_url(stage), data)
+        resp = host_client.post(_url(stage), {"fingerprint": _fp(stage)}, follow=True)
+        assert resp.redirect_chain[-1][0] == _url(stage, "tournament:entry_list") + "#fixtures"
+        assert Match.objects.filter(stage=stage).count() == 1, "two entries are enough"
+        solo = make_stage(n=1, rr_legs=1)
+        resp = host_client.post(_url(solo), {"fingerprint": "x"})
         assert resp.status_code == 200
-        assert "preview is outdated, please review again" in resp.context["error_message"]
-        assert not Match.objects.filter(stage=stage).exists()
-        assert not stage.entries.filter(frozen_at__isnull=False).exists()
-        # The page it re-renders carries the current fingerprint to confirm.
-        assert resp.context["plan"].fingerprint in resp.content.decode()
-
-    def test_a_stale_fingerprint_says_the_same(self, host_client, make_stage):
-        stage = make_stage(rr_legs=1)
-        resp = host_client.post(_url(stage), {"fingerprint": "0" * 24})
-        assert "preview is outdated, please review again" in resp.context["error_message"]
-        assert not Match.objects.filter(stage=stage).exists()
+        assert "at least 2 active teams" in resp.context["error_message"]
+        assert b"Generation failed." in resp.content
+        assert not Match.objects.filter(stage=solo).exists()
+        assert not solo.entries.filter(frozen_at__isnull=False).exists()

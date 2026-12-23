@@ -14,58 +14,55 @@ from core.tests.team_events_publish_helpers import make
 pytestmark = pytest.mark.django_db
 
 
-@pytest.mark.parametrize("edit", ["name", "time", "cancelled"])
-def test_team_venue_feed_waits_for_publication_but_staff_reads_working_values(
-    tournament, league, edit
-):
+def test_a_team_venue_feed_waits_for_publication_but_staff_reads_working_values(tournament, league):
+    """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
     team = TeamFactory(league=league)
-    event = make(tournament, team, kind="lunch", name="Published lunch", public=True)
-    event.teams.clear()
-    event.leagues.set([league])
-    publish_events(tournament, [event])
-    published_start, published_end = event.starts_at, event.ends_at
-    values = {
-        "name": {"name": "Working lunch"},
-        "time": {
-            "starts_at": event.starts_at + datetime.timedelta(hours=1),
-            "ends_at": event.ends_at + datetime.timedelta(hours=1),
-        },
-        "cancelled": {"status": event.Status.CANCELLED},
-    }[edit]
-    change(event, **values)
 
     def feed(scope):
         return export_items(ExportRequest(tournament, scope, team=team))
 
-    (personal,) = feed("team")
-    assert (personal.summary, personal.starts_at, personal.ends_at) == (
-        "Published lunch",
-        published_start,
-        published_end,
+    def personal(name):
+        return [row for row in feed("team") if row.summary == name]
+
+    lunch = make(tournament, team, kind="lunch", name="Published lunch", public=True)
+    lunch.teams.clear()
+    lunch.leagues.set([league])
+    publish_events(tournament, [lunch])
+    published_start, published_end = lunch.starts_at, lunch.ends_at
+    # A new name and time wait for publication in the personal feed; staff read them at once.
+    change(
+        lunch,
+        name="Working lunch",
+        starts_at=lunch.starts_at + datetime.timedelta(hours=1),
+        ends_at=lunch.ends_at + datetime.timedelta(hours=1),
     )
-    staff = feed("event")
-    if edit == "cancelled":
-        assert staff == []
-    else:
-        assert [(row.summary, row.starts_at) for row in staff] == [(event.name, event.starts_at)]
+    (row,) = personal("Published lunch")
+    assert (row.starts_at, row.ends_at) == (published_start, published_end)
+    assert not personal("Working lunch")
+    assert [(r.summary, r.starts_at) for r in feed("event") if "unch" in r.summary] == [
+        ("Working lunch", lunch.starts_at)
+    ]
+    publish_events(tournament, [lunch])
+    assert [(r.summary, r.starts_at) for r in personal("Working lunch")] == [
+        ("Working lunch", lunch.starts_at)
+    ]
+    # A cancellation waits too.
+    change(lunch, status=lunch.Status.CANCELLED)
+    assert personal("Working lunch")
+    assert not [r for r in feed("event") if r.summary == "Working lunch"]
+    publish_events(tournament, [lunch])
+    assert not personal("Working lunch")
 
-    publish_events(tournament, [event])
-    personal = feed("team")
-    if edit == "cancelled":
-        assert personal == []
-    else:
-        assert [(row.summary, row.starts_at) for row in personal] == [(event.name, event.starts_at)]
-
-
-@pytest.mark.parametrize("initial", [False, True])
-def test_info_venue_public_choice_waits_for_publish(tournament, league, initial):
-    team = TeamFactory(league=league)
-    event = make(tournament, team, kind="info", public=initial)
-    event.teams.clear()
-    event.leagues.set([league])
-    publish_events(tournament, [event])
-    change(event, public=not initial)
-    request = ExportRequest(tournament, "team", team=team)
-    assert bool(export_items(request)) is initial
-    publish_events(tournament, [event])
-    assert bool(export_items(request)) is not initial
+    # The public choice of an info venue waits for publish, in both directions.
+    info = make(tournament, team, kind="info", name="Venue info", public=False)
+    info.teams.clear()
+    info.leagues.set([league])
+    publish_events(tournament, [info])
+    change(info, public=True)
+    assert not personal("Venue info")
+    publish_events(tournament, [info])
+    assert personal("Venue info")
+    change(info, public=False)
+    assert personal("Venue info")
+    publish_events(tournament, [info])
+    assert not personal("Venue info")
