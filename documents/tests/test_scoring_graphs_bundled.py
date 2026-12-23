@@ -20,6 +20,7 @@ def test_a_library_graph_loads_and_passes_check_and_dry_run(row):
     assert dryrun.problems(graph) == []
 
 
+@pytest.mark.sweep
 def test_the_library_has_a_row_per_selectable_catalog_league_with_its_sports_graph():
     kinds = {row["league_kind"]: row for row in bundled.LIBRARY}
     assert len(kinds) == 10  # 5 soccer + 5 rescue
@@ -57,6 +58,7 @@ def chain_score(kind, form_value, percent=0):
     return total, outputs[1]["x_norm"]["normalized"]
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     ("kind", "form_value", "percent", "score", "share"),
     [
@@ -82,6 +84,7 @@ def test_a_judged_chain(kind, form_value, percent, score, share):
     assert chain_score(kind, form_value, percent) == (score, share)
 
 
+@pytest.mark.sweep
 def test_an_assessed_node_has_a_port_per_rubric_question_for_a_rule_about_one_question():
     graph = bundled.new_graph("One question")
     questions = [{"key": "a", "label": "A", "top": "10"}, {"key": "b", "label": "B", "top": "10"}]
@@ -131,6 +134,7 @@ def rescue_runs(**over):
     return {**runs, **over}
 
 
+@pytest.mark.sweep
 def test_rescue_total_is_80_percent_run_and_20_percent_documents():
     total = evaluate_scores(library("rescue_line"), {1: rescue_runs()})[1]
     # documents 80%, 70%, 90% -> mean 80; 0.8 * 90 + 0.2 * 80 = 72 + 16. The challenge and the
@@ -138,6 +142,7 @@ def test_rescue_total_is_80_percent_run_and_20_percent_documents():
     assert total == 88
 
 
+@pytest.mark.sweep
 def test_rescue_total_with_other_weights():
     graph = bundled.default_definition("rescue_line")
     weights = next(n for n in graph["nodes"] if n["type"] == "weighted")
@@ -161,6 +166,7 @@ def soccer_runs(place, *, interview=4, typed_interview=None):
     }
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     ("place", "gameplay"),
     [(1, 30), (2, 27), (3, 25), (4, 24), (27, 1), (28, 0), (40, 0), (None, 0)],
@@ -172,6 +178,7 @@ def test_soccer_gameplay_points(place, gameplay):
     assert total == F(gameplay) + F(104, 10) + 4 + 2 + 4
 
 
+@pytest.mark.sweep
 def test_soccer_typed_interview_score_replaces_the_computed_one():
     graph = library("soccer_vision")
     computed = evaluate_scores(graph, {1: soccer_runs(2)})[1]
@@ -180,6 +187,7 @@ def test_soccer_typed_interview_score_replaces_the_computed_one():
     assert (computed, typed) == (F(4740, 100), F(4640, 100))
 
 
+@pytest.mark.sweep
 def test_a_league_without_documents_or_interviews_is_just_its_parts():
     parts = [Part("gameplay", "Gameplay", "gameplay")]
     graph = bundled.soccer_graph(parts)

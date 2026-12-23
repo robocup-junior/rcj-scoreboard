@@ -55,7 +55,7 @@ jobs:
     runs-on: [self-hosted, linux, x64, portainer, docker]
     # One job with every core: xdist balances all tests over all workers, and one red test
     # still lets the rest run, so every failure shows.
-    # A hung job would otherwise hold the runner for 6 h; the suite takes ~12 min alone.
+    # A hung job would otherwise hold the runner for 6 h; the suite takes a few minutes alone.
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0

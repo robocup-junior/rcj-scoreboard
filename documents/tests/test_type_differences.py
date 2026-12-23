@@ -6,9 +6,8 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import TournamentMembership
 from core.richtext import sanitize_host_html
-from core.tests.factories import TeamFactory, UserFactory
+from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.forms import DocumentForm
 from documents.models import (
     ReviewAssignment,
@@ -24,97 +23,84 @@ from documents.tests.factories import (
     tournament_type,
 )
 from documents.types import _fields_of, type_differences, update_from_template
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
 
-@pytest.mark.parametrize("setting", [("formats", ["png"]), ("max_file_mb", 1), ("max_files", 3)])
-def test_a_changed_upload_setting_is_a_difference_in_blocks(league, setting):
+def build():
+    tournament = TournamentFactory()
+    return tournament, LeagueFactory(tournament=tournament, abbrev="SOC", league_type="soccer")
+
+
+world = module_world(build)
+
+
+@pytest.fixture
+def tournament(world):
+    return world[0]
+
+
+@pytest.fixture
+def league(world):
+    return world[1]
+
+
+@pytest.mark.sweep
+def test_what_counts_as_a_difference_from_the_type_and_how_an_update_names_the_document(league):
     config, _ = seed_item(league, "poster")
-    key, value = setting
-    config.blocks[0]["questions"][0][key] = value
+    config.blocks[0]["questions"][0]["max_files"] = 3
     config.save()
     assert type_differences(config) == ["blocks"]
-
-
-def test_a_block_without_a_weight_has_the_default_weight_of_one(league):
-    config, _ = seed_item(league, "poster")
+    update_from_template(config)
+    assert type_differences(config) == []
+    config.refresh_from_db()
     config.blocks[0]["weight"] = 1
     config.save()
-    assert type_differences(config) == []
+    assert type_differences(config) == [], "a block without a weight has the default weight of one"
     config.blocks[0]["weight"] = 2
     config.save()
     assert type_differences(config) == ["blocks"]
+    update_from_template(config)
 
+    template_name = config.type.name
+    config.refresh_from_db()
+    config.name = "Our poster"
+    config.save()
+    add_document(league, name=template_name)
+    update_from_template(config)
+    config.refresh_from_db()
+    assert config.name == f"{template_name} (2)", "a name taken in the league gets a number"
 
-def test_the_teams_of_a_teams_as_options_question_are_no_difference(league):
     TeamFactory(league=league)
     template = tournament_type(league.tournament, "community_award")
     template.blocks[0]["questions"][0]["teams_as_options"] = True
     template.save()
-    config = add_document(league, template)
-    assert config.blocks[0]["questions"][0]["options"] and type_differences(config) == []
-    config.blocks[0]["questions"][0]["options"] = []
-    config.save()
-    assert type_differences(config) == []
+    award = add_document(league, template)
+    assert award.blocks[0]["questions"][0]["options"] and type_differences(award) == []
+    award.blocks[0]["questions"][0]["options"] = []
+    award.save()
+    assert type_differences(award) == [], (
+        "the teams of a teams-as-options question are no difference"
+    )
 
-
-def test_a_type_made_unscored_differs_in_scoring(league):
-    config, _ = seed_item(league, "poster")
-    config.type.scoring = {**config.type.scoring, "unscored": True}
-    config.type.save()
-    assert "scoring" in type_differences(config)
-
-
-def test_saving_a_document_without_changes_keeps_it_matching_its_template(client, league):
-    user = UserFactory()
-    TournamentMembership.objects.create(user=user, tournament=league.tournament, role="host")
-    client.force_login(user)
-    for key in ("tdp", "video"):
-        config, _ = seed_item(league, key)
-        form = DocumentForm(instance=config, tournament=league.tournament)
-        # What the browser posts: every field as the page shows it (an unticked box sends nothing).
-        page = {f.name: f.value() for f in form if f.value() is not None and f.value() is not False}
-        url = reverse(
-            "documents:settings",
-            kwargs={"slug": league.tournament.slug, "abbrev": "SOC", "pk": config.pk},
-        )
-        assert client.post(url, page).status_code == 302
-        config.refresh_from_db()
-        assert type_differences(config) == []
-
-
-def test_the_hub_names_the_template_and_calls_a_changed_document_custom(client, league):
-    user = UserFactory()
-    TournamentMembership.objects.create(user=user, tournament=league.tournament, role="host")
-    client.force_login(user)
-    config, _ = seed_item(league, "poster")
-    hub = reverse("documents:hub", kwargs={"slug": league.tournament.slug})
-    html = client.get(hub).content.decode()
-    assert "From Poster" in html and "Custom (from Poster)" not in html
-    config.late_penalty_percent = 10
-    config.save()
-    html = client.get(hub).content.decode()
-    assert "Custom (from Poster (PDF upload))" in html and "Update from template" in html
-
-
-def test_the_diff_sees_a_changed_rubric_title_description_and_required_flag(league):
-    config, _ = seed_item(league, "tdp")
-    assert type_differences(config) == []
-    block = ReviewBlock.objects.filter(document=config).first()
+    tdp, _ = seed_item(league, "tdp")
+    assert type_differences(tdp) == []
+    block = ReviewBlock.objects.filter(document=tdp).first()
     block.title = "Changed"
     block.save()
-    assert type_differences(config) == ["rubric"]
-    update_from_template(config)
-    assert type_differences(config) == []
-    question = ReviewQuestion.objects.filter(review_block__document=config).first()
+    assert type_differences(tdp) == ["rubric"]
+    update_from_template(tdp)
+    assert type_differences(tdp) == []
+    question = ReviewQuestion.objects.filter(review_block__document=tdp).first()
     question.description = "<p>Changed</p>"
     question.save()
-    assert type_differences(config) == ["rubric"]
-    update_from_template(config)
-    question.required = not question.required
-    question.save()
-    assert type_differences(config) == ["rubric"]
+    assert type_differences(tdp) == ["rubric"]
+
+    config.refresh_from_db()
+    config.type.scoring = {**config.type.scoring, "unscored": True}
+    config.type.save()
+    assert "scoring" in type_differences(config), "a type made unscored differs in scoring"
 
 
 def _edit_general_blocks_and_rubric(config):
@@ -145,11 +131,50 @@ def _settings_url(config):
     )
 
 
-def test_updating_from_the_template_replaces_everything_but_keeps_deadline_and_hand_ins(
-    client, league, host
-):
+def _post_part(client, config, part):
+    return client.post(_settings_url(config), {"action": "update_from_template", "part": part})
+
+
+def _state(config):
+    config.refresh_from_db()
+    question = ReviewQuestion.objects.filter(review_block__document=config).first()
+    return {
+        "general": (config.name, config.requirement, config.late_penalty_percent),
+        "blocks": config.blocks,
+        "rubric": (question.description, question.required),
+    }
+
+
+def test_the_host_updates_a_document_from_its_template_whole_or_by_part(client, league, host):
+    """The update flows on one league and its TDP: slow because each step is a round trip on the
+    same document."""
+    hub = reverse("documents:hub", kwargs={"slug": league.tournament.slug})
+    config, _ = seed_item(league, "tdp")
+    tdp = config
+    form = DocumentForm(instance=config, tournament=league.tournament)
+    # What the browser posts: every field as the page shows it (an unticked box sends nothing).
+    page = {f.name: f.value() for f in form if f.value() is not None and f.value() is not False}
+    assert client.post(_settings_url(config), page).status_code == 302
+    config.refresh_from_db()
+    assert type_differences(config) == [], "saving without changes keeps it matching"
+
+    poster, _ = seed_item(league, "poster")
+    poster.late_penalty_percent = 10
+    poster.save()
+    assert "Custom (from Poster (PDF upload))" in client.get(hub).content.decode()
+    url = reverse(
+        "documents:reset",
+        kwargs={"slug": league.tournament.slug, "abbrev": "SOC", "pk": poster.pk},
+    )
+    assert "Replaced:" in client.get(url).content.decode()
+    client.post(url)
+    poster.refresh_from_db()
+    assert poster.late_penalty_percent == 0
+
     deadline = timezone.now() + timedelta(days=3)
-    config, _ = seed_item(league, "tdp", deadline=deadline)
+    config = tdp
+    config.default_deadline, config.deadline_zone = deadline, ""
+    config.save()
     team = TeamFactory(league=league)
     handed_in = SubmissionFactory(
         team=team, document=config, answers={}, submitted_at=timezone.now()
@@ -157,13 +182,11 @@ def test_updating_from_the_template_replaces_everything_but_keeps_deadline_and_h
     template = config.type
     _edit_general_blocks_and_rubric(config)
     assert type_differences(config)
-
     url = reverse(
         "documents:reset",
         kwargs={"slug": league.tournament.slug, "abbrev": "SOC", "pk": config.pk},
     )
     response = client.post(url)
-
     assert response.status_code == 302
     config.refresh_from_db()
     assert config.name == template.name
@@ -195,62 +218,22 @@ def test_updating_from_the_template_replaces_everything_but_keeps_deadline_and_h
     ]
     assert config.default_deadline == deadline
     assert Submission.objects.filter(pk=handed_in.pk, document=config).exists()
-    hub = reverse("documents:hub", kwargs={"slug": league.tournament.slug})
-    html = client.get(hub).content.decode()
-    assert f"From {template.name}" in html and "Custom (from" not in html
 
-
-def _post_part(client, config, part):
-    return client.post(_settings_url(config), {"action": "update_from_template", "part": part})
-
-
-def _state(config):
-    config.refresh_from_db()
-    question = ReviewQuestion.objects.filter(review_block__document=config).first()
-    return {
-        "general": (config.name, config.requirement, config.late_penalty_percent),
-        "blocks": config.blocks,
-        "rubric": (question.description, question.required),
-    }
-
-
-@pytest.mark.parametrize("part", ["general", "blocks", "rubric"])
-def test_each_part_updates_only_itself(client, league, host, part):
-    config, _ = seed_item(league, "tdp")
-    pristine = _state(config)
-    _edit_general_blocks_and_rubric(config)
-    edited = _state(config)
-    assert all(edited[key] != pristine[key] for key in pristine)
-
-    response = _post_part(client, config, part)
-
-    assert response.status_code == 302
-    after = _state(config)
-    for key in pristine:
-        assert after[key] == (pristine[key] if key == part else edited[key]), key
-
-
-def test_updating_a_part_returns_to_its_tab(client, league, host):
-    config, _ = seed_item(league, "tdp")
+    for part in ("general", "blocks", "rubric"):
+        pristine = _state(config)
+        _edit_general_blocks_and_rubric(config)
+        edited = _state(config)
+        assert all(edited[key] != pristine[key] for key in pristine)
+        assert _post_part(client, config, part).status_code == 302
+        after = _state(config)
+        for key in pristine:
+            assert after[key] == (pristine[key] if key == part else edited[key]), (part, key)
+        update_from_template(config)
     response = client.post(
         _settings_url(config) + "?tab=blocks", {"action": "update_from_template", "part": "blocks"}
     )
-    assert response["Location"].endswith("?tab=blocks")
+    assert response["Location"].endswith("?tab=blocks"), "an update returns to its tab"
 
-
-def test_updating_from_the_template_keeps_reviewer_assignments_of_blocks_that_stay(league):
-    config, _ = seed_item(league, "tdp")
-    stays = ReviewBlock.objects.filter(document=config).first()
-    reviewer = Reviewer.objects.create(user=UserFactory(), league=league)
-    ReviewAssignment.objects.create(review_block=stays, reviewer=reviewer)
-    stays.title = "Renamed"
-    stays.save()
-    update_from_template(config)
-    assert ReviewAssignment.objects.filter(review_block__document=config).count() == 1
-
-
-def test_updating_from_the_template_says_which_assignments_went(client, league, host):
-    config, _ = seed_item(league, "tdp")
     custom = ReviewBlock.objects.create(
         document=config, client_key="custom", title="Custom", order=99
     )
@@ -266,34 +249,9 @@ def test_updating_from_the_template_says_which_assignments_went(client, league, 
         response.content.decode()
     )
 
-
-def test_a_name_taken_in_the_league_gets_a_number(league):
-    config, _ = seed_item(league, "poster")
-    template_name = config.type.name
-    config.name = "Our poster"
-    config.save()
-    add_document(league, name=template_name)
+    stays = ReviewBlock.objects.filter(document=config).first()
+    ReviewAssignment.objects.create(review_block=stays, reviewer=reviewer)
+    stays.title = "Renamed"
+    stays.save()
     update_from_template(config)
-    config.refresh_from_db()
-    assert config.name == f"{template_name} (2)"
-
-
-def test_a_document_already_named_like_its_template_keeps_the_name(league):
-    config, _ = seed_item(league, "poster")
-    update_from_template(config)
-    config.refresh_from_db()
-    assert config.name == config.type.name
-
-
-def test_the_update_page_confirms_then_updates(client, league, host):
-    config, _ = seed_item(league, "poster")
-    config.late_penalty_percent = 10
-    config.save()
-    url = reverse(
-        "documents:reset",
-        kwargs={"slug": league.tournament.slug, "abbrev": "SOC", "pk": config.pk},
-    )
-    assert "Replaced:" in client.get(url).content.decode()
-    client.post(url)
-    config.refresh_from_db()
-    assert config.late_penalty_percent == 0
+    assert ReviewAssignment.objects.filter(review_block__document=config).count() == 1

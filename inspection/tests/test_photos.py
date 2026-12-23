@@ -57,6 +57,7 @@ class TestOriginalAndThumbnail:
 
 
 class TestStripMetadata:
+    @pytest.mark.sweep
     def test_jpeg_loses_gps_and_keeps_pixels(self):
         raw = gps_jpeg()
         assert b"SecretCam" in raw
@@ -114,6 +115,7 @@ class TestStripMetadata:
 
 
 class TestStorageCleanup:
+    @pytest.mark.sweep
     def test_rolled_back_delete_keeps_file(self):
         photo = PhotoFactory()
         pk, stored = photo.pk, pathlib.Path(photo.image.path)

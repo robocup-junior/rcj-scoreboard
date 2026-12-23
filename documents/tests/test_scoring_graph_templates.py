@@ -7,7 +7,7 @@ from core.web.widgets import PickGroup
 from documents.graphs import adopt, bundled, templates
 from documents.graphs.bundled import TEMPLATE_ROLE
 from documents.graphs.parts import DOCUMENT, INTERVIEW, Part
-from documents.models import ScoringGraph
+from documents.models import Document, ScoringGraph
 from documents.tests.factories import DocumentTypeFactory, add_document, site_type, tournament_type
 from documents.types import copy_to_tournament
 from interviews.templates_lib import copy_to_tournament as copy_interview_template
@@ -46,9 +46,11 @@ def labels(choices):
     return out
 
 
-def test_a_template_node_binds_to_the_leagues_document_made_from_it_and_a_position_to_the_rest(
+def test_a_template_node_binds_to_the_leagues_document_made_from_it_or_stays_as_written(
     tournament, league
 ):
+    """Each arrangement of a league's documents against a site graph, one after the other on one
+    league: slow because each builds documents from templates."""
     poster_copy, tdp_copy = (tournament_type(tournament, k) for k in ("poster", "tdp"))
     poster, tdp = add_document(league, poster_copy), add_document(league, tdp_copy)
     graph = site_graph(role(site_type("tdp")), "document#1", prefix="x")
@@ -65,95 +67,67 @@ def test_a_template_node_binds_to_the_leagues_document_made_from_it_and_a_positi
     ]
     assert bound["links"] == graph["links"]
 
+    # Two nodes naming one template are both unlinked, even with its document.
+    twice = site_graph(role(site_type("poster")), role(site_type("poster")), prefix="x")
+    assert adopt.bind(twice, league) == twice
+    assert [p.code for p in templates.unlinked_problems(twice, league)] == ["template-twice"] * 2
 
-def test_a_document_still_traces_to_its_template_when_the_library_template_is_gone(
-    tournament, league
-):
-    site = site_type("poster")
-    document = add_document(league, tournament_type(tournament, "poster"))
-    site.delete()
-
-    bound = adopt.bind(site_graph(role(site)), league)
-
-    assert picks(bound) == [f"document:{document.pk}"]
-
-
-@pytest.mark.parametrize(
-    ("arrangement", "code", "words"),
-    [
+    Document.objects.filter(league=league).delete()
+    copy = poster_copy
+    for arrangement, code, words in (
         ("none", "template-none", "No document of this league"),
         ("several", "template-several", "One, Two"),
         ("several_one_counting", "template-several", "One, Two"),
         ("not_counting", "template-not-counting", "does not count"),
-    ],
-)
-def test_a_template_node_without_a_single_counting_document_stays_as_written_with_an_error(
-    tournament, league, arrangement, code, words
-):
-    copy = tournament_type(tournament, "poster")
-    made = []
-    if arrangement.startswith("several"):
-        made = [add_document(league, copy, "One"), add_document(league, copy, "Two")]
-    if arrangement == "several_one_counting":
-        made[1].counts_toward_ranking = False
-        made[1].save()
-    if arrangement == "not_counting":
-        made = [add_document(league, copy)]
-        made[0].counts_toward_ranking = False
-        made[0].save()
-    graph = site_graph(role(site_type("poster")), prefix="x")
+    ):
+        Document.objects.filter(league=league).delete()
+        made = []
+        if arrangement.startswith("several"):
+            made = [add_document(league, copy, "One"), add_document(league, copy, "Two")]
+        if arrangement == "several_one_counting":
+            made[1].counts_toward_ranking = False
+            made[1].save()
+        if arrangement == "not_counting":
+            made = [add_document(league, copy)]
+            made[0].counts_toward_ranking = False
+            made[0].save()
+        graph = site_graph(role(site_type("poster")), prefix="x")
 
-    bound = adopt.bind(graph, league)
+        bound = adopt.bind(graph, league)
 
-    # The graph stays exactly as written, whatever the league has: no chain is added for the
-    # documents no node names.
-    assert bound == graph
-    [problem] = templates.unlinked_problems(bound, league)
-    assert (problem.code, problem.nodes, problem.level) == (code, ["x0_item"], "error")
-    assert words in problem.message and "0 points" in problem.message
-    assert problem.blocking is False
+        # The graph stays exactly as written, whatever the league has: no chain is added for the
+        # documents no node names.
+        assert bound == graph, arrangement
+        [problem] = templates.unlinked_problems(bound, league)
+        assert (problem.code, problem.nodes, problem.level) == (code, ["x0_item"], "error")
+        assert words in problem.message and "0 points" in problem.message
+        assert problem.blocking is False
 
-
-def test_an_unlinked_node_links_when_the_document_is_made_and_not_before(tournament, league):
+    Document.objects.filter(league=league).delete()
     graph = adopt.bind(site_graph(role(site_type("poster")), prefix="x"), league)
     assert adopt.bind(graph, league) == graph
-
-    document = add_document(league, tournament_type(tournament, "poster"))
+    document = add_document(league, copy)
     linked = adopt.bind(graph, league)
-
-    assert picks(linked) == [f"document:{document.pk}"]
+    assert picks(linked) == [f"document:{document.pk}"], "it links when the document is made"
     assert [n["id"] for n in linked["nodes"]] == [n["id"] for n in graph["nodes"]]
     assert templates.unlinked_problems(linked, league) == []
 
+    # A document still traces to its template when the library template is gone.
+    site = site_type("poster")
+    site.delete()
+    assert picks(adopt.bind(site_graph(role(site)), league)) == [f"document:{document.pk}"]
 
-def test_two_nodes_naming_one_template_are_both_unlinked_even_with_its_document(tournament, league):
-    add_document(league, tournament_type(tournament, "poster"))
-    graph = site_graph(role(site_type("poster")), role(site_type("poster")), prefix="x")
-
-    bound = adopt.bind(graph, league)
-
-    assert bound == graph
-    assert [p.code for p in templates.unlinked_problems(bound, league)] == ["template-twice"] * 2
-
-
-def test_a_position_with_no_part_stays_and_says_so_and_a_node_set_to_none_says_so_too(league):
-    graph = site_graph("document#1", "", prefix="x")
-
-    bound = adopt.bind(graph, league)
-
-    assert bound == graph
-    found = {p.code: p.nodes for p in templates.unlinked_problems(bound, league)}
+    Document.objects.filter(league=league).delete()
+    position = site_graph("document#1", "", prefix="x")
+    assert adopt.bind(position, league) == position
+    found = {p.code: p.nodes for p in templates.unlinked_problems(position, league)}
     assert found == {"unlinked-position": ["x0_item"], "unlinked-none": ["x1_item"]}
 
-
-def test_an_interview_node_takes_the_interview_made_from_its_template(tournament, league):
-    site = InterviewTemplateFactory(tournament=None)
-    [copy] = copy_interview_template(tournament, [site])
-    interview = InterviewFactory(league=league, template=copy)
+    interview_site = InterviewTemplateFactory(tournament=None)
+    [interview_copy] = copy_interview_template(tournament, [interview_site])
+    interview = InterviewFactory(league=league, template=interview_copy)
     InterviewFactory(league=league, name="Other")
-
-    bound = adopt.bind(site_graph(role(site, INTERVIEW)), league)
-
+    bound = adopt.bind(site_graph(role(interview_site, INTERVIEW)), league)
     assert picks(bound) == [f"interview:{interview.pk}"]
 
 

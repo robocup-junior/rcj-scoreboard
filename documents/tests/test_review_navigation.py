@@ -18,12 +18,12 @@ from documents.tests.factories import (
     SubmissionFactory,
     post_review_submit,
 )
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture
-def world():
+def build_world():
     tournament = TournamentFactory()
     league = make_rescue_league(tournament)
     config = DocumentFactory(league=league, name="TDP", requirement="required")
@@ -55,6 +55,9 @@ def world():
     }
 
 
+world = module_world(build_world)
+
+
 def _url(world, page, team):
     return reverse(
         f"documents:review_{page}",
@@ -83,7 +86,10 @@ def _submit(client, world, team):
     return post_review_submit(client, _url(world, "submit", team), submission)
 
 
-def test_prev_next_follow_my_reviews_order(client, world):
+@pytest.mark.sweep
+def test_prev_next_follow_my_reviews_order_and_submit_and_next_finds_the_unfinished_team(
+    client, world
+):
     client.force_login(world["user"])
     a, b, c = world["teams"]
     response = _page(client, world, b)
@@ -91,83 +97,31 @@ def test_prev_next_follow_my_reviews_order(client, world):
     assert response.context["next_url"] == _url(world, "team", c)
     html = response.content.decode()
     assert "Previous team" in html and "Next team" in html
-
-
-def test_prev_next_none_at_ends(client, world):
-    client.force_login(world["user"])
-    a, _b, c = world["teams"]
     first = _page(client, world, a)
     assert first.context["prev_url"] is None
     assert re.search(r"<button[^>]*disabled[^>]*>Previous team", first.content.decode())
     assert _page(client, world, c).context["next_url"] is None
 
-
-def test_submit_and_next_skips_submitted_teams(client, world):
-    client.force_login(world["user"])
-    a, b, c = world["teams"]
-    assert _submit(client, world, a).status_code == 200
-    # B's review is submitted: C is the next unfinished team.
-    response = _submit(client, world, b)
-    assert response.json()["next_url"] == _url(world, "team", c)
-    # C is the last one: nothing unfinished remains, so the My reviews page.
-    last = _submit(client, world, c).json()["next_url"]
-    assert last == reverse("documents:my_reviews", kwargs={"slug": world["tournament"].slug})
-
-
-def test_submit_and_next_button_only_while_an_unfinished_team_remains(client, world):
-    client.force_login(world["user"])
-    a, b, c = world["teams"]
-    assert "Submit and next team" in _page(client, world, a).content.decode()
-    _submit(client, world, b)
-    _submit(client, world, c)
-    assert "Submit and next team" not in _page(client, world, a).content.decode()
-
-
-def test_submit_missing_returns_400_list(client, world):
-    client.force_login(world["user"])
-    response = post_review_submit(
-        client, _url(world, "submit", world["teams"][0]), world["submissions"][0]
-    )
-    assert response.status_code == 400
-    assert response.json()["missing"] == [
+    assert "Submit and next team" in first.content.decode()
+    missing = post_review_submit(client, _url(world, "submit", a), world["submissions"][0])
+    assert missing.status_code == 400
+    assert missing.json()["missing"] == [
         {
             "question_id": str(world["question"].id),
             "title": world["question"].title,
             "block_title": world["question"].review_block.title,
         }
     ]
-
-
-def test_chosen_range_description_in_page_data(client, world):
-    client.force_login(world["user"])
-    html = _page(client, world, world["teams"][0]).content.decode()
-    levels = re.search(
-        rf'data-question="{world["leveled"].id}"[^>]*data-levels="([^"]*)"', html
-    ).group(1)
-    assert json.loads(levels.replace("&quot;", '"')) == [
-        {"first": 1, "last": 2, "description": "Weak"},
-        {"first": 3, "last": 4, "description": "Fine"},
-    ]
-    assert 'data-levels="[]"' in html  # the plain scale question
-    assert "data-score-range" in html and 'aria-live="polite"' in html
-
-
-def test_range_switch_label_and_legend_list_present(client, world):
-    client.force_login(world["user"])
-    html = _page(client, world, world["teams"][0]).content.decode()
-    assert "Show all range descriptions" in html
-    assert "Hide range descriptions" not in html
-    assert 'class="score-legend"' in html
-    assert 'data-range="Weak"' in html and "aria-describedby=" in html
-
-
-def test_submit_and_next_wraps_to_an_earlier_unfinished_team(client, world):
-    client.force_login(world["user"])
-    a, b, c = world["teams"]
-    _submit(client, world, b)
+    assert _submit(client, world, b).json()["next_url"] == _url(world, "team", c)
+    # C is the last one, so it wraps to the earlier unfinished team A.
     assert _submit(client, world, c).json()["next_url"] == _url(world, "team", a)
+    assert "Submit and next team" not in _page(client, world, a).content.decode()
+    # Nothing unfinished remains: the My reviews page.
+    last = _submit(client, world, a).json()["next_url"]
+    assert last == reverse("documents:my_reviews", kwargs={"slug": world["tournament"].slug})
 
 
+@pytest.mark.sweep
 def test_declared_conflict_team_is_absent_from_prev_next_and_submit_next(client, world):
     client.force_login(world["user"])
     a, _b, c = world["teams"]
@@ -180,3 +134,21 @@ def test_declared_conflict_team_is_absent_from_prev_next_and_submit_next(client,
     assert page.context["next_url"] == _url(world, "team", c)
     assert page.context["next_unfinished_url"] == _url(world, "team", c)
     assert _page(client, world, c).context["prev_url"] == _url(world, "team", a)
+
+
+def test_the_page_carries_the_range_descriptions_the_scoring_aids_need(client, world):
+    client.force_login(world["user"])
+    html = _page(client, world, world["teams"][0]).content.decode()
+    levels = re.search(
+        rf'data-question="{world["leveled"].id}"[^>]*data-levels="([^"]*)"', html
+    ).group(1)
+    assert json.loads(levels.replace("&quot;", '"')) == [
+        {"first": 1, "last": 2, "description": "Weak"},
+        {"first": 3, "last": 4, "description": "Fine"},
+    ]
+    assert 'data-levels="[]"' in html  # the plain scale question
+    assert "data-score-range" in html and 'aria-live="polite"' in html
+    assert "Show all range descriptions" in html
+    assert "Hide range descriptions" not in html
+    assert 'class="score-legend"' in html
+    assert 'data-range="Weak"' in html and "aria-describedby=" in html

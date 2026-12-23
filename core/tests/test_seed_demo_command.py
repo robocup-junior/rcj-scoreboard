@@ -24,7 +24,8 @@ def test_refuses_without_debug(settings):
     assert not User.objects.exists()
 
 
-def test_seeds_every_flow(settings):
+def test_seeds_every_flow_and_a_rerun_rebuilds_instead_of_duplicating(settings):
+    """Runs the whole demo seed twice (~1.5 s each)."""
     settings.DEBUG = True
     out = _seed()
 
@@ -47,10 +48,7 @@ def test_seeds_every_flow(settings):
     assert OrganizerRequest.objects.filter(status="pending").count() == 1
     assert User.objects.get(email="test@example.com").check_password("demo-pass-221")
 
-
-def test_rerun_rebuilds_instead_of_duplicating(settings):
-    settings.DEBUG = True
-    _seed()
+    # Running it again rebuilds instead of duplicating.
     _seed()
     assert Tournament.objects.filter(slug="rcj-demo-open-2026").count() == 1
     assert User.objects.filter(email="test@example.com").count() == 1

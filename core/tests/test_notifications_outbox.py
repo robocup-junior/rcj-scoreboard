@@ -11,7 +11,14 @@ from django.test import override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import NotificationOptIn, NotificationSettings, NotifierStatus, OutboundEmail, Team
+from core.models import (
+    NotificationOptIn,
+    NotificationSettings,
+    NotifierStatus,
+    OutboundEmail,
+    Team,
+    TeamFollow,
+)
 from core.notifications import outbox
 from core.notifications.passes import PLANNERS, Planner, run_pass
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
@@ -54,7 +61,13 @@ def queue(tournament, email="a@example.test", consent=True, **kwargs):
     return OutboundEmail.objects.create(tournament=tournament, to_email=email, **merged)
 
 
-def test_a_due_row_is_sent_logged_and_tracked(tourney):
+def reset():
+    """Start the next facet of a scenario from an empty outbox."""
+    OutboundEmail.objects.all().delete()
+    mail.outbox.clear()
+
+
+def test_a_due_row_is_sent_logged_tracked_opened_and_never_sent_twice(tourney, client):
     optin = NotificationOptIn.objects.create(
         tournament=tourney, email="a@example.test", source="self"
     )
@@ -85,148 +98,59 @@ def test_a_due_row_is_sent_logged_and_tracked(tourney):
     assert "whether it was opened" in message.body
     assert sent.click_map[link_key] == f"{BASE}/t/x/teams/1/"
 
-
-def test_opening_the_mail_shows_on_the_delivery(tourney, client):
-    delivery = queue(tourney)
-    outbox.drain()
-    delivery.refresh_from_db()
     client.get(reverse("core:mail_open", args=[delivery.tracking_token]))
     delivery.refresh_from_db()
-    assert delivery.status == "opened" and delivery.sent_at
+    assert delivery.status == "opened" and delivery.sent_at, "opening shows on the delivery"
+    assert outbox.drain().sent == 0 and len(mail.outbox) == 1, "a second drain does not resend"
+
+    waiting = queue(tourney, email="b@example.test")
+    with override_settings(NOTIFY_SEND_PER_MINUTE=1):
+        assert outbox.drain().sent == 0, "a sent, opened mail still counts against the limits"
+    waiting.send_after = timezone.now() + datetime.timedelta(minutes=5)
+    waiting.save(update_fields=["send_after"])
+    assert outbox.drain().sent == 0 and len(mail.outbox) == 1, "a row not yet due waits"
 
 
-def test_not_due_rows_wait(tourney):
-    queue(tourney, send_after=timezone.now() + datetime.timedelta(minutes=5))
-    assert outbox.drain().sent == 0 and not mail.outbox
-
-
-def test_a_second_drain_does_not_resend(tourney):
-    queue(tourney)
-    outbox.drain()
-    assert outbox.drain().sent == 0
-    assert len(mail.outbox) == 1
-
-
-def test_archived_tournament_is_dropped_at_send_time(tourney):
-    delivery = queue(tourney)
-    tourney.is_archived = True
-    tourney.save(update_fields=["is_archived"])
-    result = outbox.drain()
-    delivery.refresh_from_db()
-    assert result.dropped == 1 and delivery.status == "dropped"
-    assert "archived" in delivery.reason and not mail.outbox
-
-
-def test_switched_off_tournament_is_dropped(tourney):
-    delivery = queue(tourney)
+def test_rows_are_sent_or_dropped_by_what_is_true_at_send_time(tourney):
+    archived = TournamentFactory()
+    NotificationSettings.objects.create(tournament=archived, enabled=True)
+    off = TournamentFactory()
+    NotificationSettings.objects.create(tournament=off, enabled=False)
     conf = NotificationSettings.objects.get(tournament=tourney)
-    conf.enabled = False
+    conf.public_follow_enabled = True
     conf.save()
-    outbox.drain()
-    delivery.refresh_from_db()
-    assert delivery.status == "dropped" and "off" in delivery.reason
-
-
-def test_expired_row_is_dropped_as_too_late(tourney):
     past = (timezone.now() - datetime.timedelta(minutes=1)).isoformat()
-    delivery = queue(tourney, payload={"heading": "x", "lines": [], "expires_at": past})
-    outbox.drain()
-    delivery.refresh_from_db()
-    assert delivery.status == "dropped" and "Too late" in delivery.reason
-
-
-def test_a_drain_with_a_limit_claims_at_most_that_many_rows(tourney):
-    for i in range(5):
-        queue(tourney, email=f"p{i}@example.test")
-    assert outbox.drain(limit=2).sent == 2
-    assert OutboundEmail.objects.filter(status="queued").count() == 3
-
-
-@override_settings(NOTIFY_SEND_PER_MINUTE=2)
-def test_per_minute_limit_leaves_the_rest_queued(tourney):
-    for i in range(5):
-        queue(tourney, email=f"p{i}@example.test")
-    assert outbox.drain().sent == 2
-    assert outbox.drain().sent == 0  # the window is rolling: still 2 in the last minute
-    assert OutboundEmail.objects.filter(status="queued").count() == 3
-
-
-@override_settings(NOTIFY_EMAILS_PER_HOUR=1)
-def test_hourly_fuse_stops_reminders_but_not_welcome_mail(tourney):
-    queue(tourney, email="r1@example.test")
-    queue(tourney, email="r2@example.test")
-    queue(tourney, email="w@example.test", kind=OutboundEmail.Kind.WELCOME)
-    result = outbox.drain()
-    assert result.blocked == "hourly fuse"
-    assert sorted(m.to[0] for m in mail.outbox) == ["r1@example.test", "w@example.test"]
-    assert OutboundEmail.objects.get(to_email="r2@example.test").status == "queued"
-
-
-def test_failures_retry_with_backoff_then_fail(tourney, monkeypatch):
-    def boom(self, *a, **k):
-        raise smtplib.SMTPException("down")
-
-    monkeypatch.setattr(EmailMultiAlternatives, "send", boom)
-    delivery = queue(tourney)
-    now = timezone.now()
-    for attempt, wait in enumerate((2, 10, 30), start=1):
-        result = outbox.drain(now)
-        delivery.refresh_from_db()
-        assert result.retried == 1 and delivery.status == "queued" and delivery.attempts == attempt
-        assert delivery.send_after == now + datetime.timedelta(minutes=wait)
-        now = delivery.send_after
-    result = outbox.drain(now)
-    delivery.refresh_from_db()
-    assert result.failed == 1 and delivery.status == "error" and delivery.attempts == 4
-    assert OutboundEmail.objects.filter(kind="reminder").count() == 1  # one row, reused
-
-
-def test_a_stale_claim_is_requeued_not_lost(tourney):
-    delivery = queue(
-        tourney, status="sending", claimed_at=timezone.now() - datetime.timedelta(minutes=30)
+    in_archived = queue(archived, email="arch@example.test")
+    archived.is_archived = True
+    archived.save(update_fields=["is_archived"])
+    switched_off = queue(off, email="off@example.test")
+    expired = queue(
+        tourney,
+        email="late@example.test",
+        payload={"heading": "x", "lines": [], "expires_at": past},
     )
-    outbox.drain()
-    delivery.refresh_from_db()
-    assert delivery.status == "sent"
-
-
-def test_a_fresh_claim_is_left_to_its_owner(tourney):
-    delivery = queue(tourney, status="sending", claimed_at=timezone.now())
-    outbox.drain()
-    delivery.refresh_from_db()
-    assert delivery.status == "sending" and not mail.outbox
-
-
-@override_settings(PUBLIC_BASE_URL="")
-def test_without_a_base_url_nothing_is_sent_and_rows_stay_queued(tourney):
-    delivery = queue(tourney)
-    result = outbox.drain()
-    delivery.refresh_from_db()
-    assert result.blocked == "no PUBLIC_BASE_URL" and delivery.status == "queued"
-    assert delivery.reason == "PUBLIC_BASE_URL is not set."  # marked, so the host sees why
-
-
-def test_dry_run_writes_and_sends_nothing(tourney):
-    delivery = queue(tourney)
-    result = outbox.drain(dry_run=True)
-    delivery.refresh_from_db()
-    assert result.would_send == [delivery.pk]
-    assert delivery.status == "queued" and delivery.attempts == 0 and not mail.outbox
-
-
-def test_payload_text_is_escaped_in_the_html(tourney):
-    queue(tourney, payload={"heading": "<b>x</b>", "lines": ["<script>alert(1)</script>"]})
-    outbox.drain()
-    html = mail.outbox[0].alternatives[0][0]
-    assert "<script>" not in html and "&lt;script&gt;" in html
-
-
-def test_a_review_digest_is_rendered_from_its_payload_and_ignores_the_notification_switch(tourney):
-    conf = NotificationSettings.objects.get(tournament=tourney)
-    conf.enabled = False  # reviewers never opted in: the schedule switches do not apply
-    conf.save()
-    delivery = OutboundEmail.objects.create(
-        tournament=tourney,
+    opted_out = queue(tourney, email="out@example.test")
+    row = NotificationOptIn.objects.get(email="out@example.test")
+    row.opted_out_at = timezone.now()  # V2-4: queued before the opt-out
+    row.save()
+    team = TeamFactory(league=LeagueFactory(tournament=tourney))
+    follow = TeamFollow.objects.create(
+        tournament=tourney, team=team, email="f@example.test", confirmed_at=timezone.now()
+    )
+    follower = queue(
+        tourney,
+        email="f@example.test",
+        consent=False,
+        payload={"heading": "Reminder", "lines": ["Table 3"], "scopes": [["team", team.pk]]},
+    )
+    queue(
+        tourney,
+        email="html@example.test",
+        payload={"heading": "<b>x</b>", "lines": ["<script>alert(1)</script>"]},
+    )
+    # Reviewers never opted in: the schedule switches (off here) do not apply to their digest.
+    digest = OutboundEmail.objects.create(
+        tournament=off,
         to_email="r@example.test",
         kind=OutboundEmail.Kind.REVIEW_DIGEST,
         subject="Changed documents to review",
@@ -240,13 +164,46 @@ def test_a_review_digest_is_rendered_from_its_payload_and_ignores_the_notificati
         },
     )
     assert OutboundEmail.Kind.REVIEW_DIGEST in OutboundEmail.NOTIFICATION_KINDS
+    composed = OutboundEmail.objects.create(
+        tournament=off,
+        to_email="c@example.test",
+        subject="composed",
+        html_body="<p>x</p>",
+        plain_body="x",
+        send_after=timezone.now(),
+    )
+    done = OutboundEmail.objects.create(
+        tournament=off,
+        to_email="done@example.test",
+        subject="composed",
+        status=OutboundEmail.Status.SENT,
+        send_after=timezone.now(),
+    )
 
-    assert outbox.drain().sent == 1
+    result = outbox.drain()
 
-    delivery.refresh_from_db()
-    assert delivery.status == "sent" and delivery.subject == "Changed documents to review"
-    message = mail.outbox[0]
-    assert message.to == ["r@example.test"]
+    assert (result.sent, result.dropped) == (4, 4)
+    for delivery in (in_archived, switched_off, expired, opted_out):
+        delivery.refresh_from_db()
+        assert delivery.status == "dropped" and delivery.sent_at is None, delivery.to_email
+    assert "archived" in in_archived.reason
+    assert "off" in switched_off.reason
+    assert "Too late" in expired.reason
+    by_to = {m.to[0]: m for m in mail.outbox}
+    assert set(by_to) == {
+        "f@example.test",
+        "html@example.test",
+        "r@example.test",
+        "c@example.test",
+    }, "a confirmed follower without an opt-in is still sent"
+    html = by_to["html@example.test"].alternatives[0][0]
+    assert "<script>" not in html and "&lt;script&gt;" in html, "payload text is escaped"
+    follower.refresh_from_db()
+    assert follower.status == "sent"
+
+    digest.refresh_from_db()
+    assert digest.status == "sent" and digest.subject == "Changed documents to review"
+    message = by_to["r@example.test"]
     assert "Newer versions handed in on Sat 14 Mar" in message.body
     assert (
         "Open My reviews:" in message.body
@@ -255,192 +212,15 @@ def test_a_review_digest_is_rendered_from_its_payload_and_ignores_the_notificati
     assert "Open the schedule" not in message.body and "stop these emails" not in message.body
     html = message.alternatives[0][0]
     assert "Alpha &lt;b&gt;· TDP · 14:05" in html and "<b>" not in html
-    (link_key,) = delivery.click_map
-    assert delivery.click_map[link_key] == f"{BASE}/t/x/documents/my-reviews/"
+    (link_key,) = digest.click_map
+    assert digest.click_map[link_key] == f"{BASE}/t/x/documents/my-reviews/"
+    assert by_to["c@example.test"].subject == "composed"
+    assert by_to["c@example.test"].alternatives[0][0] == "<p>x</p>"  # the finished body, as is
+    composed.refresh_from_db()
+    assert composed.status == "sent"
+    done.refresh_from_db()
+    assert done.sent_at is None, "a composed row that was already sent is left alone"
 
-
-def test_sent_opened_mail_still_counts_against_the_send_limits(tourney, client):
-    first = queue(tourney)
-    outbox.drain()
-    client.get(reverse("core:mail_open", args=[first.tracking_token]))
-    queue(tourney, email="b@example.test")
-    with override_settings(NOTIFY_SEND_PER_MINUTE=1):
-        assert outbox.drain().sent == 0
-
-
-def test_a_queued_composed_row_is_sent_when_due_and_needs_no_notification_switch(tourney):
-    conf = NotificationSettings.objects.get(tournament=tourney)
-    conf.enabled = False
-    conf.save()
-    OutboundEmail.objects.create(
-        tournament=tourney,
-        to_email="c@example.test",
-        subject="composed",
-        html_body="<p>x</p>",
-        plain_body="x",
-        send_after=timezone.now(),
-    )
-    assert outbox.drain().sent == 1 and mail.outbox[0].subject == "composed"
-    assert mail.outbox[0].alternatives[0][0] == "<p>x</p>"  # the finished body, not rendered again
-
-
-def test_a_composed_row_that_was_already_sent_is_left_alone(tourney):
-    OutboundEmail.objects.create(
-        tournament=tourney,
-        to_email="c@example.test",
-        subject="composed",
-        status=OutboundEmail.Status.SENT,
-        send_after=timezone.now(),
-    )
-    assert outbox.drain().sent == 0 and not mail.outbox
-
-
-# --- the command ----------------------------------------------------------
-
-
-def test_command_sends_and_records_the_heartbeat(tourney):
-    queue(tourney)
-    call_command("send_due_notifications")
-    status = NotifierStatus.get()
-    assert status.last_pass_at and status.sent_last_pass == 1
-    assert len(mail.outbox) == 1
-
-
-def test_command_dry_run_leaves_no_trace(tourney):
-    queue(tourney)
-    call_command("send_due_notifications", "--dry-run")
-    assert not NotifierStatus.objects.exists() and not mail.outbox
-
-
-def test_check_fails_without_a_recent_pass_and_passes_after_one(tourney):
-    with pytest.raises(SystemExit) as stale:
-        call_command("send_due_notifications", "--check")
-    assert stale.value.code == 1
-    call_command("generate_regular_notifications")  # the healthcheck covers both loops
-    call_command("send_due_notifications")
-    call_command("send_due_notifications", "--check")
-
-
-def test_a_failing_planner_is_recorded_and_the_outbox_still_drains(tourney):
-    def planner(now):
-        raise RuntimeError("planner broke")
-
-    entry = Planner(planner, preview=lambda now: ([], ""))
-    PLANNERS.append(entry)
-    try:
-        queue(tourney)
-        result = run_pass()
-    finally:
-        PLANNERS.remove(entry)
-    assert "planner broke" in result.error
-    assert "planner broke" in NotifierStatus.get().last_error
-    assert len(mail.outbox) == 1
-
-
-def test_two_passes_in_a_row_send_once(tourney):
-    queue(tourney)
-    run_pass()
-    run_pass()
-    assert len(mail.outbox) == 1
-
-
-def test_check_fails_while_the_last_pass_had_a_planner_error(tourney):
-    """V2-13: a green heartbeat is not enough when planning is broken."""
-
-    def planner(now):
-        raise RuntimeError("planner broke")
-
-    entry = Planner(planner, preview=lambda now: ([], ""))
-    PLANNERS.append(entry)
-    call_command("generate_regular_notifications")  # the healthcheck covers both loops
-    try:
-        run_pass()
-    finally:
-        PLANNERS.remove(entry)
-    with pytest.raises(SystemExit):
-        call_command("send_due_notifications", "--check")
-    run_pass()  # healthy pass: the check is green again
-    call_command("send_due_notifications", "--check")
-
-
-@override_settings(NOTIFY_EMAILS_PER_HOUR=1)
-def test_check_stays_green_when_only_the_hourly_fuse_stopped_the_pass(tourney):
-    queue(tourney, email="r1@example.test")
-    queue(tourney, email="r2@example.test")
-    call_command("generate_regular_notifications")  # the healthcheck covers both loops
-    run_pass()
-    assert "Stopped" in NotifierStatus.get().last_error
-    call_command("send_due_notifications", "--check")
-
-
-@override_settings(NOTIFY_EMAILS_PER_HOUR=1, NOTIFY_SEND_PER_MINUTE=1)
-def test_spent_fuse_does_not_starve_welcome_mail_behind_fused_rows(tourney):
-    """V2-10: fused rows older than the welcome row used to fill the whole claim window."""
-    now = timezone.now()
-    queue(tourney, email="sent@example.test", sent_at=now, status="sent")
-    for i in range(60):
-        queue(tourney, email=f"r{i}@example.test", send_after=now - datetime.timedelta(hours=1))
-    queue(tourney, email="w@example.test", kind=OutboundEmail.Kind.WELCOME, send_after=now)
-    later = now + datetime.timedelta(minutes=2)  # the minute window is clear, the hour is not
-    claimed, _blocked = outbox._claim(later, dry_run=True)
-    assert [d.to_email for d in claimed] == ["w@example.test"]
-
-
-def test_a_stale_claim_that_used_up_its_attempts_ends_as_error(tourney):
-    """V2-11: no endless resend every 10 minutes."""
-    delivery = queue(
-        tourney,
-        status="sending",
-        attempts=outbox.MAX_ATTEMPTS,
-        claimed_at=timezone.now() - datetime.timedelta(minutes=30),
-    )
-    result = outbox.drain()
-    delivery.refresh_from_db()
-    assert delivery.status == "error" and not mail.outbox and result.sent == 0
-
-
-def test_an_unexpected_error_on_the_last_attempt_counts_as_failed_not_retried(tourney, monkeypatch):
-    def boom(*a, **k):
-        raise RuntimeError("render broke")
-
-    monkeypatch.setattr(outbox, "render_delivery", boom)
-    delivery = queue(tourney, attempts=outbox.MAX_ATTEMPTS - 1)
-    result = outbox.drain()
-    delivery.refresh_from_db()
-    assert delivery.status == "error" and result.failed == 1 and result.retried == 0
-
-
-def test_mail_queued_before_an_opt_out_is_dropped_at_send_time(tourney):
-    """V2-4."""
-    delivery = queue(tourney)
-    row = NotificationOptIn.objects.get()
-    row.opted_out_at = timezone.now()
-    row.save()
-    result = outbox.drain()
-    delivery.refresh_from_db()
-    assert delivery.status == "dropped" and result.dropped == 1 and not mail.outbox
-
-
-def test_mail_to_a_confirmed_follower_without_an_opt_in_is_still_sent(tourney):
-    from core.models import TeamFollow
-    from core.tests.factories import LeagueFactory, TeamFactory
-
-    conf = NotificationSettings.objects.get(tournament=tourney)
-    conf.public_follow_enabled = True
-    conf.save()
-    team = TeamFactory(league=LeagueFactory(tournament=tourney))
-    follow = TeamFollow.objects.create(
-        tournament=tourney, team=team, email="f@example.test", confirmed_at=timezone.now()
-    )
-    delivery = queue(
-        tourney,
-        email="f@example.test",
-        consent=False,
-        payload={"heading": "Reminder", "lines": ["Table 3"], "scopes": [["team", team.pk]]},
-    )
-    outbox.drain()
-    delivery.refresh_from_db()
-    assert delivery.status == "sent"
     follow.unsubscribed_at = timezone.now()
     follow.save()
     again = queue(tourney, email="f@example.test", consent=False)
@@ -449,34 +229,186 @@ def test_mail_to_a_confirmed_follower_without_an_opt_in_is_still_sent(tourney):
     assert again.status == "dropped"
 
 
-# --- test mode (P-N9) -------------------------------------------------------------------------
+def test_failed_stale_and_unconfigured_rows_are_retried_marked_or_ended(tourney, monkeypatch):
+    def boom(self, *a, **k):
+        raise smtplib.SMTPException("down")
 
-
-@override_settings(MAIL_TEST_MODE=True)
-def test_in_test_mode_nothing_is_delivered_and_the_row_says_so(tourney):
     delivery = queue(tourney)
-    result = outbox.drain()
+    now = timezone.now()
+    with monkeypatch.context() as patch:
+        patch.setattr(EmailMultiAlternatives, "send", boom)
+        for attempt, wait in enumerate((2, 10, 30), start=1):
+            result = outbox.drain(now)
+            delivery.refresh_from_db()
+            assert result.retried == 1 and delivery.status == "queued"
+            assert delivery.attempts == attempt
+            assert delivery.send_after == now + datetime.timedelta(minutes=wait)
+            now = delivery.send_after
+        result = outbox.drain(now)
     delivery.refresh_from_db()
-    assert not mail.outbox  # no SMTP call
-    assert result.sent == 1 and delivery.status == "sent"
-    assert delivery.reason == "would have been sent (test mode)"
-    assert delivery.sent_at is not None
+    assert result.failed == 1 and delivery.status == "error" and delivery.attempts == 4
+    assert OutboundEmail.objects.filter(kind="reminder").count() == 1  # one row, reused
+    reset()
+
+    def render_boom(*a, **k):
+        raise RuntimeError("render broke")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(outbox, "render_delivery", render_boom)
+        delivery = queue(tourney, attempts=outbox.MAX_ATTEMPTS - 1)
+        result = outbox.drain()
+    delivery.refresh_from_db()
+    # an unexpected error on the last attempt counts as failed, not retried
+    assert delivery.status == "error" and result.failed == 1 and result.retried == 0
+    reset()
+
+    stale = queue(
+        tourney,
+        email="stale@example.test",
+        status="sending",
+        claimed_at=timezone.now() - datetime.timedelta(minutes=30),
+    )
+    fresh = queue(tourney, email="fresh@example.test", status="sending", claimed_at=timezone.now())
+    spent = queue(  # V2-11: no endless resend every 10 minutes
+        tourney,
+        email="spent@example.test",
+        status="sending",
+        attempts=outbox.MAX_ATTEMPTS,
+        claimed_at=timezone.now() - datetime.timedelta(minutes=30),
+    )
+    result = outbox.drain()
+    for row, status in ((stale, "sent"), (fresh, "sending"), (spent, "error")):
+        row.refresh_from_db()
+        assert row.status == status, row.to_email
+    assert result.sent == 1 and [m.to[0] for m in mail.outbox] == ["stale@example.test"]
+    reset()
+
+    delivery = queue(tourney)
+    with override_settings(PUBLIC_BASE_URL=""):
+        result = outbox.drain()
+    delivery.refresh_from_db()
+    assert result.blocked == "no PUBLIC_BASE_URL" and delivery.status == "queued"
+    assert delivery.reason == "PUBLIC_BASE_URL is not set."  # marked, so the host sees why
+    result = outbox.drain(dry_run=True)
+    delivery.refresh_from_db()
+    assert result.would_send == [delivery.pk]
+    assert delivery.status == "queued" and delivery.attempts == 0 and not mail.outbox
 
 
-@override_settings(MAIL_TEST_MODE=True, PUBLIC_BASE_URL="")
-def test_in_test_mode_links_fall_back_to_localhost_and_nothing_waits(tourney):
+@pytest.mark.sweep
+def test_send_limits_the_hourly_fuse_and_test_mode(tourney):
+    for i in range(5):
+        queue(tourney, email=f"p{i}@example.test")
+    assert outbox.drain(limit=2).sent == 2, "a drain with a limit claims at most that many"
+    assert OutboundEmail.objects.filter(status="queued").count() == 3
+    reset()
+
+    for i in range(5):
+        queue(tourney, email=f"p{i}@example.test")
+    with override_settings(NOTIFY_SEND_PER_MINUTE=2):
+        assert outbox.drain().sent == 2
+        assert outbox.drain().sent == 0  # the window is rolling: still 2 in the last minute
+    assert OutboundEmail.objects.filter(status="queued").count() == 3
+    reset()
+
+    with override_settings(NOTIFY_EMAILS_PER_HOUR=1):
+        queue(tourney, email="r1@example.test")
+        queue(tourney, email="r2@example.test")
+        queue(tourney, email="w@example.test", kind=OutboundEmail.Kind.WELCOME)
+        result = outbox.drain()
+    assert result.blocked == "hourly fuse"
+    assert sorted(m.to[0] for m in mail.outbox) == ["r1@example.test", "w@example.test"]
+    assert OutboundEmail.objects.get(to_email="r2@example.test").status == "queued"
+    reset()
+
+    # V2-10: fused rows older than the welcome row used to fill the whole claim window.
+    now = timezone.now()
+    queue(tourney, email="sent@example.test", sent_at=now, status="sent")
+    OutboundEmail.objects.bulk_create(
+        OutboundEmail(
+            tournament=tourney,
+            to_email=f"r{i}@example.test",
+            kind=OutboundEmail.Kind.REMINDER,
+            subject="s",
+            send_after=now - datetime.timedelta(hours=1),
+        )
+        for i in range(55)
+    )
+    queue(tourney, email="w@example.test", kind=OutboundEmail.Kind.WELCOME, send_after=now)
+    later = now + datetime.timedelta(minutes=2)  # the minute window is clear, the hour is not
+    with override_settings(NOTIFY_EMAILS_PER_HOUR=1, NOTIFY_SEND_PER_MINUTE=1):
+        claimed, _blocked = outbox._claim(later, dry_run=True)
+    assert [d.to_email for d in claimed] == ["w@example.test"]
+    reset()
+
+    with override_settings(MAIL_TEST_MODE=True):
+        delivery = queue(tourney)
+        result = outbox.drain()
+        delivery.refresh_from_db()
+        assert not mail.outbox  # no SMTP call
+        assert result.sent == 1 and delivery.status == "sent"
+        assert delivery.reason == "would have been sent (test mode)"
+        assert delivery.sent_at is not None
+    reset()
+
     from core.notifications.render import absolute_url
 
-    assert absolute_url("/t/x/") == "http://localhost:8000/t/x/"
-    delivery = queue(tourney)
-    result = outbox.drain()
-    delivery.refresh_from_db()
-    assert result.blocked == "" and delivery.status == "sent"
+    with override_settings(MAIL_TEST_MODE=True, PUBLIC_BASE_URL=""):
+        assert absolute_url("/t/x/") == "http://localhost:8000/t/x/"
+        delivery = queue(tourney)
+        result = outbox.drain()
+        delivery.refresh_from_db()
+        assert result.blocked == "" and delivery.status == "sent", "test mode needs no base URL"
+    reset()
+
+    with override_settings(MAIL_TEST_MODE=False):
+        delivery = queue(tourney)
+        outbox.drain()
+        delivery.refresh_from_db()
+        assert len(mail.outbox) == 1 and delivery.reason == ""
 
 
-@override_settings(MAIL_TEST_MODE=False)
-def test_in_production_the_mail_is_delivered_without_a_reason(tourney):
-    delivery = queue(tourney)
-    outbox.drain()
-    delivery.refresh_from_db()
-    assert len(mail.outbox) == 1 and delivery.reason == ""
+def test_the_command_and_the_pass_record_the_heartbeat_and_survive_a_broken_planner(tourney):
+    queue(tourney)
+    call_command("send_due_notifications", "--dry-run")
+    assert not NotifierStatus.objects.exists() and not mail.outbox, "a dry run leaves no trace"
+    with pytest.raises(SystemExit) as stale:
+        call_command("send_due_notifications", "--check")
+    assert stale.value.code == 1, "no recent pass: the check fails"
+    call_command("generate_regular_notifications")  # the healthcheck covers both loops
+    call_command("send_due_notifications")
+    status = NotifierStatus.get()
+    assert status.last_pass_at and status.sent_last_pass == 1
+    assert len(mail.outbox) == 1
+    call_command("send_due_notifications", "--check")
+
+    queue(tourney, email="two@example.test")
+    run_pass()
+    run_pass()
+    assert len(mail.outbox) == 2, "two passes in a row send once"
+
+    def planner(now):
+        raise RuntimeError("planner broke")
+
+    entry = Planner(planner, preview=lambda now: ([], ""))
+    PLANNERS.append(entry)
+    try:
+        queue(tourney, email="three@example.test")
+        result = run_pass()
+    finally:
+        PLANNERS.remove(entry)
+    assert "planner broke" in result.error
+    assert "planner broke" in NotifierStatus.get().last_error
+    assert len(mail.outbox) == 3, "the outbox still drains"
+    # V2-13: a green heartbeat is not enough when planning is broken.
+    with pytest.raises(SystemExit):
+        call_command("send_due_notifications", "--check")
+    run_pass()  # healthy pass: the check is green again
+    call_command("send_due_notifications", "--check")
+
+    with override_settings(NOTIFY_EMAILS_PER_HOUR=1):
+        queue(tourney, email="r1@example.test")
+        queue(tourney, email="r2@example.test")
+        run_pass()
+        assert "Stopped" in NotifierStatus.get().last_error
+        call_command("send_due_notifications", "--check")

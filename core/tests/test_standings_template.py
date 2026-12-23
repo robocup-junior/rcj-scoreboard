@@ -49,59 +49,36 @@ def template(host_client, league):
     return StandingsTemplate.objects.get(tournament=league.tournament)
 
 
-def test_stage_download_in_another_league_uses_the_same_sheet(host_client, tournament, template):
+def test_the_standings_sheet_downloads_saves_and_refuses_stale_or_bad_uploads(
+    host_client, league, tournament, template
+):
+    box = {"left": 5, "top": 15, "width": 90, "height": 80}
+    # A stage download in another league uses the same sheet, branded or plain.
     other = LeagueFactory(tournament=tournament)
-    stage = StageFactory(league=other)
-    completed(stage, *entered_teams(stage, "Brünn", "Delta"), 3, 0)
-    url = _url(other, stage)
-    with pdfium.PdfDocument(host_client.get(url, {"download": "branded"}).content) as doc:
+    other_stage = StageFactory(league=other)
+    completed(other_stage, *entered_teams(other_stage, "Brünn", "Delta"), 3, 0)
+    other_url = _url(other, other_stage)
+    with pdfium.PdfDocument(host_client.get(other_url, {"download": "branded"}).content) as doc:
         page = doc[0]
         assert page.get_size() == (520, 720)
         assert "Brünn" in page.get_textpage().get_text_bounded()
-    with pdfium.PdfDocument(host_client.get(url, {"download": "plain"}).content) as doc:
+    with pdfium.PdfDocument(host_client.get(other_url, {"download": "plain"}).content) as doc:
         assert doc[0].get_width() == pytest.approx(595, abs=1)
-    host_client.post(url, {"action": "remove"})
-    assert not StandingsTemplate.objects.filter(tournament=tournament).exists()
 
-
-def test_failed_template_download_returns_to_the_export_page(host_client, league, template):
-    stage = StageFactory(league=league)
-    completed(stage, *entered_teams(stage, "Robotics " * 13, "Delta"), 3, 0)
-    url = _url(league, stage)
-    box = {"left": 0, "top": 0, "width": 39, "height": 20}
-    response = host_client.post(url, {"action": "save", "token": _opened(host_client, url), **box})
-    assert response.json() == {"ok": True}
-    response = host_client.get(url, {"download": "branded", "next": "/t/"})
-    assert response.status_code == 302
-    assert response.url == f"{url}?next=%2Ft%2F"
-    page = host_client.get(response.url).content.decode()
-    assert "needs more room" in page
-    assert 'href="/t/"' in page
-    assert "?next=%2Ft%2F&amp;download=branded" in page
-
-
-def test_refused_replacement_keeps_the_saved_sheet(host_client, league, template):
+    # A refused replacement, or one over 10 MB, keeps the saved sheet.
     response = host_client.post(
         _url(league),
         {"action": "save", "artwork": _artwork(), "left": 50, "top": 15, "width": 80, "height": 70},
     )
     assert response.status_code == 400
     assert StandingsTemplate.objects.get(pk=template.pk).box == template.box
-
-
-def test_upload_over_10_mb_is_refused(host_client, league):
     big = SimpleUploadedFile("big.pdf", b"%PDF-" + bytes(10 * 1024 * 1024), "application/pdf")
-    response = host_client.post(
-        _url(league),
-        {"action": "save", "artwork": big, "left": 5, "top": 15, "width": 90, "height": 80},
-    )
+    response = host_client.post(_url(league), {"action": "save", "artwork": big, **box})
     assert response.status_code == 400
     assert response.json() == {"error": "Choose a PDF up to 10 MB."}
-    assert not StandingsTemplate.objects.filter(tournament=league.tournament).exists()
+    assert StandingsTemplate.objects.get(pk=template.pk).digest == template.digest
 
-
-def test_same_name_replacement_shows_in_activity(host_client, league, template):
-    box = {"left": 5, "top": 15, "width": 90, "height": 80}
+    # A same-name replacement shows in the activity.
     response = host_client.post(
         _url(league), {"action": "save", "artwork": _artwork("Summer Cup"), **box}
     )
@@ -111,21 +88,38 @@ def test_same_name_replacement_shows_in_activity(host_client, league, template):
     entry = LogEntry.objects.get_for_object(template).latest("pk")
     assert entry.changes_dict["digest"] == [template.digest, replaced.digest]
 
+    # An editor opened before another save is refused, after a new artwork or a new placement.
+    for change in ("artwork", "placement"):
+        opened = _opened(host_client, _url(league))
+        if change == "artwork":
+            theirs = {"artwork": _artwork("Winter Cup"), **box}
+        else:
+            theirs = {**box, "top": 10}
+        host_client.post(_url(league), {"action": "save", **theirs})
+        replaced = StandingsTemplate.objects.get(pk=template.pk)
+        moved = {**box, "left": 10, "width": 60}
+        response = host_client.post(_url(league), {"action": "save", "token": opened, **moved})
+        assert response.status_code == 409, change
+        assert response.json()["stale"] is True
+        assert StandingsTemplate.objects.get(pk=template.pk).box == replaced.box
 
-@pytest.mark.parametrize("change", ["artwork", "placement"])
-def test_an_editor_opened_before_another_save_is_refused(host_client, league, template, change):
-    opened = _opened(host_client, _url(league))
-    box = {"left": 5, "top": 15, "width": 90, "height": 80}
-    if change == "artwork":
-        theirs = {"artwork": _artwork("Summer Cup"), **box}
-    else:
-        theirs = {**box, "top": 10}
-    host_client.post(_url(league), {"action": "save", **theirs})
-    replaced = StandingsTemplate.objects.get(pk=template.pk)
-    moved = {**box, "left": 10, "width": 60}
+    # A failed template download returns to the export page.
+    stage = StageFactory(league=league)
+    completed(stage, *entered_teams(stage, "Robotics " * 13, "Delta"), 3, 0)
+    url = _url(league, stage)
+    small = {"left": 0, "top": 0, "width": 39, "height": 20}
+    response = host_client.post(
+        url, {"action": "save", "token": _opened(host_client, url), **small}
+    )
+    assert response.json() == {"ok": True}
+    response = host_client.get(url, {"download": "branded", "next": "/t/"})
+    assert response.status_code == 302
+    assert response.url == f"{url}?next=%2Ft%2F"
+    page = host_client.get(response.url).content.decode()
+    assert "needs more room" in page
+    assert 'href="/t/"' in page
+    assert "?next=%2Ft%2F&amp;download=branded" in page
 
-    response = host_client.post(_url(league), {"action": "save", "token": opened, **moved})
-
-    assert response.status_code == 409
-    assert response.json()["stale"] is True
-    assert StandingsTemplate.objects.get(pk=template.pk).box == replaced.box
+    # Removing the sheet from any league's export removes it for the tournament.
+    host_client.post(other_url, {"action": "remove"})
+    assert not StandingsTemplate.objects.filter(tournament=tournament).exists()

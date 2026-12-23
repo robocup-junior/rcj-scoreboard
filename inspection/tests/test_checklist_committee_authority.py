@@ -1,9 +1,11 @@
 """A sport committee's generic setup capability must not edit another sport's live rules."""
 
+import itertools
+
 import pytest
 from django.urls import reverse
 
-from core.tests.factories import LeagueFactory, TournamentFactory
+from core.tests.factories import LeagueFactory
 from inspection.checklists import add_item, seed_checklist
 from inspection.models import ChecklistTemplate, InspectionPoint
 from inspection.tests.editor import editor_data
@@ -12,17 +14,37 @@ from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
 
+_serial = itertools.count()
 
-@pytest.mark.parametrize("own_sport", [True, False], ids=["own", "opposite"])
-def test_committee_changes_only_its_own_sports_live_checklist(client, own_sport):
-    tournament = TournamentFactory()
+
+def _n(name):
+    """``name`` made unique: the cases of a test share one tournament."""
+    return f"{name} {next(_serial)}"
+
+
+@pytest.mark.sweep
+def test_committee_changes_only_its_own_sports_live_checklist(client, tournament):
+    """The opposite sport's live checklist is refused (the own sport's edit is the unused
+    checklist's, below, and the host's, in the shared edit)."""
+    _own_or_opposite(client, tournament, False)
+
+
+@pytest.mark.sweep
+def test_committee_changes_only_its_own_sports_live_checklist_both_ways(client, tournament):
+    for own_sport in (True, False):
+        _own_or_opposite(client, tournament, own_sport)
+
+
+def _own_or_opposite(client, tournament, own_sport):
     leagues = {
         sport: LeagueFactory(tournament=tournament, league_type=sport)
         for sport in ("soccer", "rescue")
     }
     checklists = {
         sport: seed_checklist(
-            tournament, "infrared" if sport == "soccer" else "rescue_line", f"{sport} live rules"
+            tournament,
+            "infrared" if sport == "soccer" else "rescue_line",
+            _n(f"{sport} live rules"),
         )
         for sport in leagues
     }
@@ -54,17 +76,26 @@ def test_committee_changes_only_its_own_sports_live_checklist(client, own_sport)
     assert point.checklist_id == checklist.pk
 
 
-@pytest.mark.parametrize("caller_sport", ["soccer", "rescue"])
+@pytest.mark.sweep
 def test_foreign_type_stays_readable_and_copyable_and_only_own_points_may_use_it(
-    client, caller_sport
+    client, tournament
 ):
-    tournament = TournamentFactory()
+    _foreign_type(client, tournament, "soccer")
+
+
+@pytest.mark.sweep
+def test_foreign_type_for_both_callers(client, tournament):
+    for caller_sport in ("soccer", "rescue"):
+        _foreign_type(client, tournament, caller_sport)
+
+
+def _foreign_type(client, tournament, caller_sport):
     other_sport = "rescue" if caller_sport == "soccer" else "soccer"
     own_league = LeagueFactory(tournament=tournament, league_type=caller_sport)
     other_league = LeagueFactory(tournament=tournament, league_type=other_sport)
-    old = seed_checklist(tournament, "infrared", "Old source")
+    old = seed_checklist(tournament, "infrared", _n("Old source"))
     source = seed_checklist(
-        tournament, "rescue_line" if other_sport == "rescue" else "vision", "Reusable source"
+        tournament, "rescue_line" if other_sport == "rescue" else "vision", _n("Reusable source")
     )
     add_item(source, label="Shared rules to read", kind="bool")
     own_point = InspectionPointFactory(league=own_league, checklist=old)
@@ -81,7 +112,7 @@ def test_foreign_type_stays_readable_and_copyable_and_only_own_points_may_use_it
         {"action": "copy_checklist", "checklist": source.pk},
     )
     assert copied.status_code == 302
-    clone = ChecklistTemplate.objects.get(tournament=tournament, name="Reusable source (copy)")
+    clone = ChecklistTemplate.objects.get(tournament=tournament, name=f"{source.name} (copy)")
     assert clone.content() == source.content()
     assert not clone.points.exists()
     settings = reverse("inspection:setup", kwargs={"slug": tournament.slug})
@@ -96,11 +127,23 @@ def test_foreign_type_stays_readable_and_copyable_and_only_own_points_may_use_it
     assert other_point.checklist_id == old.pk
 
 
-@pytest.mark.parametrize("active", [True, False], ids=["active-point", "inactive-point"])
-@pytest.mark.parametrize("role", ["soccer.committee", "host"])
-def test_shared_edit_needs_every_attached_league_including_inactive(client, active, role):
-    tournament = TournamentFactory()
-    checklist = seed_checklist(tournament, "infrared", "Shared checklist")
+@pytest.mark.sweep
+def test_shared_edit_needs_every_attached_league_including_inactive(client, tournament):
+    """A committee is refused when the other league's point is switched off; the host (who
+    configures both sports) edits a checklist both leagues use."""
+    _shared_edit(client, tournament, False, "soccer.committee")
+    _shared_edit(client, tournament, True, "host")
+
+
+@pytest.mark.sweep
+def test_shared_edit_every_role_and_point_state(client, tournament):
+    for active in (True, False):
+        for role in ("soccer.committee", "host"):
+            _shared_edit(client, tournament, active, role)
+
+
+def _shared_edit(client, tournament, active, role):
+    checklist = seed_checklist(tournament, "infrared", _n("Shared checklist"))
     own = LeagueFactory(tournament=tournament, league_type="soccer")
     other = LeagueFactory(tournament=tournament, league_type="rescue")
     own_point = InspectionPointFactory(league=own, checklist=checklist)
@@ -128,16 +171,31 @@ def test_shared_edit_needs_every_attached_league_including_inactive(client, acti
     assert version.items[0]["label"] == before
 
 
-@pytest.mark.parametrize("role", ["soccer.committee", "rescue.committee"])
-@pytest.mark.parametrize("own_sport", [True, False], ids=["own", "foreign"])
-@pytest.mark.parametrize("operation", ["edit", "archive"])
-def test_an_unused_checklist_needs_the_capability_in_its_own_sport(
-    client, role, own_sport, operation
-):
-    tournament = TournamentFactory()
+@pytest.mark.sweep
+def test_an_unused_checklist_needs_the_capability_in_its_own_sport(client, tournament):
+    """Four of the eight role, sport and operation cases: each role once own and once foreign,
+    each operation once on each side."""
+    for role, own_sport, operation in (
+        ("soccer.committee", True, "edit"),
+        ("soccer.committee", False, "archive"),
+        ("rescue.committee", True, "archive"),
+        ("rescue.committee", False, "edit"),
+    ):
+        _unused_checklist(client, tournament, role, own_sport, operation)
+
+
+@pytest.mark.sweep
+def test_an_unused_checklist_every_role_sport_and_operation(client, tournament):
+    for role in ("soccer.committee", "rescue.committee"):
+        for own_sport in (True, False):
+            for operation in ("edit", "archive"):
+                _unused_checklist(client, tournament, role, own_sport, operation)
+
+
+def _unused_checklist(client, tournament, role, own_sport, operation):
     soccer = role == "soccer.committee"
     template = "infrared" if soccer == own_sport else "rescue_line"
-    checklist = seed_checklist(tournament, template, "Unused checklist")
+    checklist = seed_checklist(tournament, template, _n("Unused checklist"))
     item = add_item(checklist, label="Unused item", kind="bool")
     version = checklist.current_version()
     client.force_login(make_caller(role, tournament))
@@ -162,30 +220,47 @@ def test_an_unused_checklist_needs_the_capability_in_its_own_sport(
     assert any(row["label"] == "Unused item" for row in version.items)
 
 
-@pytest.mark.parametrize("role", ["rescue.committee", "soccer.committee"])
-@pytest.mark.parametrize("action", ["add_point", "set_checklist", "remove_point"])
-def test_only_the_leagues_own_sport_committee_changes_its_inspection_points(client, role, action):
-    tournament = TournamentFactory()
-    league = LeagueFactory(tournament=tournament, league_type="soccer", abbrev="SV")
+@pytest.mark.sweep
+def test_only_the_leagues_own_sport_committee_changes_its_inspection_points(client, tournament):
+    """The rescue committee is refused all three actions on a soccer league; the soccer
+    committee does the one that adds a point."""
+    for role, action in (
+        ("rescue.committee", "add_point"),
+        ("rescue.committee", "set_checklist"),
+        ("rescue.committee", "remove_point"),
+        ("soccer.committee", "add_point"),
+    ):
+        _inspection_points(client, tournament, role, action)
+
+
+@pytest.mark.sweep
+def test_inspection_points_every_role_and_action(client, tournament):
+    for role in ("rescue.committee", "soccer.committee"):
+        for action in ("add_point", "set_checklist", "remove_point"):
+            _inspection_points(client, tournament, role, action)
+
+
+def _inspection_points(client, tournament, role, action):
+    league = LeagueFactory(tournament=tournament, league_type="soccer")
     LeagueInspectionFactory(league=league, mode=None)
-    first = seed_checklist(tournament, "infrared", "First rules")
-    second = seed_checklist(tournament, "vision", "Second rules")
+    first = seed_checklist(tournament, "infrared", _n("First rules"))
+    second = seed_checklist(tournament, "vision", _n("Second rules"))
     point = InspectionPointFactory(league=league, checklist=first, name="Before play")
     data = {
         "add_point": {
             "action": "add_point",
-            "league": "SV",
+            "league": league.abbrev,
             "name": "Extra point",
             "moment": "once",
             "checklist": second.pk,
         },
         "set_checklist": {
             "action": "set_checklist",
-            "league": "SV",
+            "league": league.abbrev,
             "point": point.pk,
             "checklist": second.pk,
         },
-        "remove_point": {"action": "remove_point", "league": "SV", "point": point.pk},
+        "remove_point": {"action": "remove_point", "league": league.abbrev, "point": point.pk},
     }[action]
     client.force_login(make_caller(role, tournament))
     setup = reverse("inspection:setup", kwargs={"slug": tournament.slug})
@@ -211,16 +286,27 @@ def test_only_the_leagues_own_sport_committee_changes_its_inspection_points(clie
         assert not points.exists()
 
 
-@pytest.mark.parametrize("role", ["soccer.committee", "rescue.committee", "host"])
-@pytest.mark.parametrize("operation", ["edit", "delete"])
-def test_a_checklist_another_sport_uses_needs_its_own_sport_and_every_league(
-    client, role, operation
-):
+def test_a_checklist_another_sport_uses_needs_its_own_sport_and_every_league(client, tournament):
     """A Soccer point using a Rescue checklist: Soccer rights alone no longer change it, and
-    Rescue rights alone never did."""
-    tournament = TournamentFactory()
+    Rescue rights alone never did. Three of the six role and operation cases."""
+    for role, operation in (
+        ("soccer.committee", "edit"),
+        ("rescue.committee", "delete"),
+        ("host", "delete"),
+    ):
+        _foreign_use(client, tournament, role, operation)
+
+
+@pytest.mark.sweep
+def test_a_checklist_another_sport_uses_every_role_and_operation(client, tournament):
+    for role in ("soccer.committee", "rescue.committee", "host"):
+        for operation in ("edit", "delete"):
+            _foreign_use(client, tournament, role, operation)
+
+
+def _foreign_use(client, tournament, role, operation):
     soccer = LeagueFactory(tournament=tournament, league_type="soccer")
-    checklist = seed_checklist(tournament, "rescue_line", "Rescue rules")
+    checklist = seed_checklist(tournament, "rescue_line", _n("Rescue rules"))
     item = add_item(checklist, label="Rescue item", kind="bool")
     point = InspectionPointFactory(league=soccer, checklist=checklist)
     client.force_login(make_caller(role, tournament))

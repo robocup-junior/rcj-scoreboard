@@ -18,12 +18,12 @@ from documents.tests.factories import DocumentFactory, SubmissionFactory
 from soccer.models import RefereeLeagueEligibility
 from soccer.tests.factories import RefereeFactory
 from tests.helpers import give_permission
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture
-def world():
+def build_world():
     t = TournamentFactory()
     se = LeagueFactory(tournament=t, abbrev="SE", league_type="soccer")
     sl = LeagueFactory(tournament=t, abbrev="SL", league_type="soccer")
@@ -43,6 +43,9 @@ def world():
     RefereeLeagueEligibility.objects.create(referee=ref, league=se)
     host = UserFactory(email="chris@x.test")
     return dict(t=t, se=se, sl=sl, rl=rl, done=done, gap=gap, other=other, ref=ref, host=host)
+
+
+world = module_world(build_world)
 
 
 def _names(r):
@@ -98,6 +101,7 @@ def test_the_filter_narrows_teams_only(world, audience, handin):
     assert counts["teams"] == len(result.teams)
 
 
+@pytest.mark.sweep
 def test_missing_items_are_named_and_contacts_come_by_kind(world):
     rule = {"audience": AUDIENCES["se_teams"](world), "handin": "any"}
     result = evaluate(rule, tournament=world["t"])
@@ -112,6 +116,7 @@ def test_missing_items_are_named_and_contacts_come_by_kind(world):
     assert mentors_only.counts["members"] == 0 and mentors_only.counts["mentors"] == 2
 
 
+@pytest.mark.sweep
 def test_an_item_list_narrows_what_missing_means(world):
     rule = {
         "audience": AUDIENCES["se_teams"](world),
@@ -128,6 +133,7 @@ def test_excluded_teams_are_left_out(world):
     assert _names(evaluate(rule, tournament=world["t"])) == ["Done"]
 
 
+@pytest.mark.sweep
 def test_other_sections_resolve_and_deduplicate(world):
     t = world["t"]
     se_vol = PersonFactory(tournament=t, email="v1@x.test")

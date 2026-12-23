@@ -17,12 +17,14 @@ def minutes(n):
     return datetime.timedelta(minutes=n)
 
 
+@pytest.mark.sweep
 def test_align_up_to_five_minutes():
     assert ep.align_up(t(9, 1)) == t(9, 5)
     assert ep.align_up(t(9, 5)) == t(9, 5)
     assert ep.align_up(t(9, 56)) == t(10, 0)
 
 
+@pytest.mark.sweep
 def test_once_goes_where_it_was_dragged_else_at_the_first_open_hour():
     assert ep.place_once(t(8), minutes(60)) == [ep.Slot(t(8), t(9))]
     assert ep.place_once(t(8), minutes(30), drag_start=t(14))[0].start == t(14)
@@ -55,6 +57,7 @@ def test_a_team_busy_with_a_match_is_placed_after_it_with_the_transition_clear()
     assert by_team[1].start == t(10, 5)  # slots run back to back across the busy gap
 
 
+@pytest.mark.sweep
 def test_slots_never_overlap_on_one_table_or_an_occupied_one():
     got = ep.place_per_team(
         [0, 1], minutes(10), start=t(9), resources=["T6"], occupied={"T6": [(t(9), t(9, 30))]}
@@ -62,6 +65,7 @@ def test_slots_never_overlap_on_one_table_or_an_occupied_one():
     assert [s.start for s in got] == [t(9, 30), t(9, 40)]
 
 
+@pytest.mark.sweep
 def test_two_tables_run_side_by_side():
     got = ep.place_per_team([0, 1, 2, 3], minutes(10), start=t(9), resources=["T6", "T7"])
     assert [(s.resource, s.start) for s in got] == [
@@ -108,6 +112,7 @@ def test_an_item_starts_when_the_chosen_tables_open_not_at_nine(tournament):
     assert event_plan.place(tournament, plain)[0]["start"].hour == 9  # no table: the old default
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_first_open_follows_the_default_hours_and_the_earliest_table(tournament):
     import datetime as dt

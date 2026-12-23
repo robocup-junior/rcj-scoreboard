@@ -14,6 +14,7 @@ from django.utils.html import escape
 
 from core.ical import links
 from core.models import EventCategory, OutboundEmail, RoleAssignment, TeamEvent
+from core.people.service import event_people, needs_of, staffing
 from core.publish.state import set_published
 from core.team_events.notify import team_event_items
 from core.tests.factories import (
@@ -30,6 +31,13 @@ from soccer.tests.factories import RefereeFactory
 from tests.helpers import give_permission, pick_rows
 
 pytestmark = pytest.mark.django_db
+
+
+def _at_noon(tournament):
+    """Items that do not overlap the 10:00 ones ``_add`` makes."""
+    day = tournament.start_date.isoformat()
+    item = {"start": f"{day}T12:00", "end": f"{day}T12:30", "tables": []}
+    return {"items_json": json.dumps([item])}
 
 
 def _offered(html, role):
@@ -62,23 +70,69 @@ def _item(client, tournament, name="Talk"):
     return next(e for e in data["events"] if e["name"] == name)
 
 
-def test_a_category_needing_two_interviewers_offers_two_seats_of_interviewers(
+def _people(tournament, event):
+    """The item's seats as the calendar's data endpoint states them (one end-to-end read of the
+    endpoint is in each scenario; the others read the service it calls)."""
+    event.refresh_from_db()
+    category = EventCategory.objects.get(tournament=tournament, key=event.kind)
+    return staffing(needs_of(category), event_people(tournament, [event.pk])[event.pk])
+
+
+def test_a_category_needs_seats_and_the_form_offers_them_to_those_holding_the_role(
     host_client, tournament
 ):
+    """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
     ida = _volunteer(tournament, "Ida", "Asker", "Interviewer")
-    _volunteer(tournament, "Uwe", "Usher", "Usher")
+    uwe = _volunteer(tournament, "Uwe", "Usher", "Usher")
+    sam = _volunteer(tournament, "Sam", "Scorer")
+    ria = _volunteer(tournament, "Ria", "Rescuer")
+    give_permission(sam.user, tournament, "soccer.interviewer")
+    give_permission(ria.user, tournament, "rescue.interviewer")
+    category = EventCategory.objects.get(tournament=tournament, key="presentation")
+    # A refused categories post keeps the typed needs; a role without a count needs one.
+    response = host_client.post(
+        _url("event_categories", tournament),
+        {
+            f"label_{category.pk}": category.label,
+            f"need_label_{category.pk}": ["Judge of style", "Judge of style"],
+            f"need_count_{category.pk}": ["", "3"],
+        },
+    )
+    assert response.status_code == 400
+    html = response.content.decode()
+    assert "Judge of style is listed twice" in html
+    assert html.count('value="Judge of style"') == 2
+    category.refresh_from_db()
+    assert category.needs == []
+    host_client.post(
+        _url("event_categories", tournament),
+        {
+            f"label_{category.pk}": category.label,
+            f"need_label_{category.pk}": ["Judge of style"],
+            f"need_count_{category.pk}": [""],
+        },
+    )
+    category.refresh_from_db()
+    assert category.needs == [{"role": "judge_of_style", "label": "Judge of style", "count": 1}]
+
     category = _need_interviewers(host_client, tournament, "presentation", 2)
     category.refresh_from_db()
     assert category.needs == [{"role": "interviewer", "label": "Interviewer", "count": 2}]
     page = host_client.get(_url("event_categories", tournament)).content.decode()
     assert 'value="Interviewer"' in page
 
+    # The pick list offers the holders of the role, and each sport's interviewer role fills the
+    # generic interviewer seat; someone without the role is refused.
     html = host_client.get(_url("team_event_create", tournament) + "?kind=presentation")
     html = html.content.decode()
-    assert _offered(html, "interviewer") == ["Ida Asker"]
+    assert sorted(_offered(html, "interviewer")) == ["Ida Asker", "Ria Rescuer", "Sam Scorer"]
     assert re.search(
         r'id="people-interviewer-label"><span[^>]*>Interviewer</span> <span[^>]*>needs 2<', html
     )
+    response = _add(host_client, tournament, [("interviewer", f"user:{uwe.user_id}")])
+    assert response.status_code == 400
+    assert "Uwe Usher does not hold the role Interviewer" in response.content.decode()
+    assert not TeamEvent.objects.exists()
 
     response = _add(
         host_client, tournament, [("interviewer", f"user:{ida.user_id}"), ("interviewer", "")]
@@ -91,98 +145,71 @@ def test_a_category_needing_two_interviewers_offers_two_seats_of_interviewers(
     event = TeamEvent.objects.get()
     assert list(event.staff_users.all()) == [ida.user]
     assert event.audience["people"] == [ida.user_id]  # it is on her schedule
-
-
-def test_a_sport_interviewer_can_take_the_interviewer_seat(host_client, tournament):
-    """Each sport's interviewer role (soccer, rescue) fills the generic interviewer seat."""
-    sam = _volunteer(tournament, "Sam", "Scorer")
-    ria = _volunteer(tournament, "Ria", "Rescuer")
-    give_permission(sam.user, tournament, "soccer.interviewer")
-    give_permission(ria.user, tournament, "rescue.interviewer")
-    _need_interviewers(host_client, tournament, "presentation", 2)
-    html = host_client.get(_url("team_event_create", tournament) + "?kind=presentation")
-    assert sorted(_offered(html.content.decode(), "interviewer")) == ["Ria Rescuer", "Sam Scorer"]
-
     seats = [("interviewer", f"user:{sam.user_id}"), ("interviewer", f"user:{ria.user_id}")]
-    response = _add(host_client, tournament, seats)
-    assert response.status_code == 302
-    (seat,) = _item(host_client, tournament)["people"]
+    assert (
+        _add(host_client, tournament, seats, name="Sports", **_at_noon(tournament)).status_code
+        == 302
+    )
+    (seat,) = _people(tournament, TeamEvent.objects.get(name="Sports"))
     assert seat["role"] == "interviewer" and seat["missing"] == 0
     assert sorted(seat["names"]) == ["Ria Rescuer", "Sam Scorer"]
 
 
-def test_someone_without_the_role_cannot_take_the_seat(host_client, tournament):
-    usher = _volunteer(tournament, "Uwe", "Usher", "Usher")
-    _need_interviewers(host_client, tournament, "presentation", 1)
-    response = _add(host_client, tournament, [("interviewer", f"user:{usher.user_id}")])
-    assert response.status_code == 400
-    assert "Uwe Usher does not hold the role Interviewer" in response.content.decode()
-    assert not TeamEvent.objects.exists()
-
-
-def test_an_added_person_keeps_their_role_and_an_edit_frees_the_seat(host_client, tournament):
+@pytest.mark.sweep
+def test_seats_on_a_published_item_are_staff_only_and_taken_and_freed_in_the_activity_log(
+    host_client, schedule_viewer_for, tournament
+):
+    """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
     ida = _volunteer(tournament, "Ida", "Asker", "Interviewer")
-    usher = _volunteer(tournament, "Uwe", "Usher", "Usher")
-    assert (
-        _add(
-            host_client,
-            tournament,
-            [("interviewer", f"user:{ida.user_id}"), ("usher", f"user:{usher.user_id}")],
-            key="interview",
-        ).status_code
-        == 302
-    )
+    uwe = _volunteer(tournament, "Uwe", "Usher", "Usher")
+    assert _add(host_client, tournament, [], key="interview").status_code == 302
     event = TeamEvent.objects.get()
-    assert _item(host_client, tournament)["people"] == [
+    set_published([event], "publish")
+    assert event.publish_state == "published"
+    mails = OutboundEmail.objects.count()
+    edit_url = _url("team_event_edit", tournament, pk=event.pk)
+
+    # Seating people on a published item is for staff: nothing for teams to be told.
+    seats = [("interviewer", f"user:{ida.user_id}"), ("usher", f"user:{uwe.user_id}")]
+    assert _edit(host_client, tournament, event, seats).status_code == 302
+    item = _item(host_client, tournament)  # the endpoint, end to end
+    assert item["people"] == [
         {"role": "interviewer", "label": "Interviewer", "names": ["Ida Asker"], "missing": 1},
         {"role": "usher", "label": "Usher", "names": ["Uwe Usher"], "missing": 0},
     ]
-
-    edit_url = _url("team_event_edit", tournament, pk=event.pk)
+    assert item["pub"] == "published"
+    assert OutboundEmail.objects.count() == mails
     html = host_client.get(edit_url).content.decode()
+    assert "who it is for changed" not in html
     assert _ticked(html, "interviewer", f"user:{ida.user_id}")
-    assert _ticked(html, "usher", f"user:{usher.user_id}")
-
-    day = tournament.start_date.isoformat()
-    response = host_client.post(
-        edit_url,
-        {
-            "name": "Talk",
-            "categories": ["interview"],
-            "audience": ["everyone"],
-            "items_json": json.dumps(
-                [{"start": f"{day}T10:00", "end": f"{day}T10:30", "tables": []}]
-            ),
-            "people_present": "1",
-            "person": [f"interviewer|user:{ida.user_id}"],
-        },
-    )
-    assert response.status_code == 302, response.content.decode()[:2000]
-    assert _item(host_client, tournament)["people"] == [
-        {"role": "interviewer", "label": "Interviewer", "names": ["Ida Asker"], "missing": 1},
-    ]
-    assert list(TeamEvent.objects.get().staff_users.all()) == [ida.user]
-
-
-def test_a_published_item_shows_the_missing_seat_to_viewers_without_drafts(
-    host_client, schedule_viewer_for, tournament
-):
-    ida = _volunteer(tournament, "Ida", "Asker", "Interviewer")
-    assert (
-        _add(
-            host_client, tournament, [("interviewer", f"user:{ida.user_id}")], key="interview"
-        ).status_code
-        == 302
-    )
-    set_published(list(TeamEvent.objects.all()), "publish")
+    assert _ticked(html, "usher", f"user:{uwe.user_id}")
+    # Seats taken are in the activity log ...
+    usher_seat = escape(str(event.teameventuser_set.get(user=uwe.user)))
+    assert usher_seat.endswith("(usher)")
+    activity = _url("activity", tournament)
+    assert usher_seat in host_client.get(activity + "?event=created").content.decode()
+    # ... and an edit frees the seat, which the log shows too.
+    seat = [("interviewer", f"user:{ida.user_id}")]
+    assert _edit(host_client, tournament, event, seat).status_code == 302
+    assert list(event.staff_users.all()) == [ida.user]
+    assert usher_seat in host_client.get(activity + "?event=deleted").content.decode()
+    # A published item shows the missing seat to viewers without drafts.
     viewer = schedule_viewer_for(tournament)  # sees the schedule, edits nothing
     assert _item(viewer, tournament)["people"] == [
         {"role": "interviewer", "label": "Interviewer", "names": ["Ida Asker"], "missing": 1}
     ]
     assert viewer.get(_url("team_event_create", tournament)).status_code == 403
+    # A seated volunteer whose role was taken away stays seated.
+    RoleAssignment.objects.filter(person=ida).delete()
+    html = host_client.get(edit_url).content.decode()
+    assert _ticked(html, "interviewer", f"user:{ida.user_id}")
+    # Only the name changes: the posted seat is what the page drew.
+    assert _edit(host_client, tournament, event, seat, name="Talk 2").status_code == 302
+    assert _people(tournament, event)[0]["names"] == ["Ida Asker"]
 
 
 def test_a_run_gets_its_judge_from_the_rescue_judges(host_client, tournament):
+    """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
     judge = _volunteer(tournament, "Jo", "Judge", staff_roles=["rescue.judge"])
     _volunteer(tournament, "Nils", "Nojudge", "Usher")
     stage = _run_stage(tournament)
@@ -226,7 +253,7 @@ def test_a_run_gets_its_judge_from_the_rescue_judges(host_client, tournament):
     ]
 
 
-def _edit(client, tournament, event, people, name="Talk", audience=("everyone",)):
+def _edit(client, tournament, event, people, name="Talk", audience=("everyone",), hour=10):
     day = tournament.start_date.isoformat()
     return client.post(
         _url("team_event_edit", tournament, pk=event.pk),
@@ -235,7 +262,7 @@ def _edit(client, tournament, event, people, name="Talk", audience=("everyone",)
             "categories": [event.kind],
             "audience": list(audience),
             "items_json": json.dumps(
-                [{"start": f"{day}T10:00", "end": f"{day}T10:30", "tables": []}]
+                [{"start": f"{day}T{hour}:00", "end": f"{day}T{hour}:30", "tables": []}]
             ),
             "public_present": "1",
             "public": "1" if event.public else "",
@@ -245,7 +272,10 @@ def _edit(client, tournament, event, people, name="Talk", audience=("everyone",)
     )
 
 
-def test_a_referee_seated_after_publish_has_it_in_their_feed_and_reminders(host_client, tournament):
+def test_someone_seated_after_publish_is_no_change_for_teams_and_a_referee_gets_it_in_the_feed(
+    host_client, tournament
+):
+    """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
     league = LeagueFactory(tournament=tournament)
     team = TeamFactory(league=league)
     rita = RefereeFactory(  # with an account, so she can be told
@@ -254,108 +284,46 @@ def test_a_referee_seated_after_publish_has_it_in_their_feed_and_reminders(host_
         person__last_name="Ref",
         person__user=UserFactory(),
     )
+    ida = _volunteer(tournament, "Ida", "Asker", "Interviewer")
     teams_only = [f"l:teams:{league.pk}"]
-    added = _add(host_client, tournament, [], key="interview", audience=teams_only)
-    assert added.status_code == 302
-    event = TeamEvent.objects.get()
-    set_published([event], "publish")
+    named = ["everyone", f"u:{ida.user_id}"]
+    assert (
+        _add(host_client, tournament, [], key="interview", audience=teams_only).status_code == 302
+    )
+    assert (
+        _add(
+            host_client,
+            tournament,
+            [],
+            key="interview",
+            audience=named,
+            name="Named",
+            **_at_noon(tournament),
+        ).status_code
+        == 302
+    )
+    event = TeamEvent.objects.get(name="Talk")
+    named_event = TeamEvent.objects.get(name="Named")
+    set_published([event, named_event], "publish")
     link = links.get_or_create_link(tournament, "referee", referee=rita)[0]
     assert [str(e["SUMMARY"]) for e in feed(link)[1]] == []
 
     seat = [("referee", f"referee:{rita.pk}")]
     assert _edit(host_client, tournament, event, seat, audience=teams_only).status_code == 302
-    assert _item(host_client, tournament)["pub"] == "published"  # teams are told nothing new
+    assert TeamEvent.objects.get(pk=event.pk).publish_state == "published"  # teams: nothing new
     cache.clear()  # the feed is cached per link
     assert [str(e["SUMMARY"]) for e in feed(link)[1]] == ["Talk"]
     reach = {i.scope for i in team_event_items(tournament) if i.key == f"event:{event.pk}"}
     assert reach == {("team", team.pk), ("referee", rita.pk)}
 
-
-def test_someone_named_at_publish_and_seated_later_is_no_change_for_teams(host_client, tournament):
-    ida = _volunteer(tournament, "Ida", "Asker", "Interviewer")
-    named = ["everyone", f"u:{ida.user_id}"]
-    assert _add(host_client, tournament, [], key="interview", audience=named).status_code == 302
-    event = TeamEvent.objects.get()
-    set_published([event], "publish")
-
+    # Someone named in the audience at publish and seated later is no change for teams either.
     seat = [("interviewer", f"user:{ida.user_id}")]
-    assert _edit(host_client, tournament, event, seat).status_code == 302
-    assert _item(host_client, tournament)["pub"] == "published"
-    page = host_client.get(_url("team_event_edit", tournament, pk=event.pk)).content.decode()
-    assert "who it is for changed" not in page
-
-
-def test_a_seated_volunteer_whose_role_was_taken_away_stays_seated(host_client, tournament):
-    ida = _volunteer(tournament, "Ida", "Asker", "Interviewer")
-    seat = [("interviewer", f"user:{ida.user_id}")]
-    assert _add(host_client, tournament, seat, key="interview").status_code == 302
-    event = TeamEvent.objects.get()
-    RoleAssignment.objects.filter(person=ida).delete()
-
-    html = host_client.get(_url("team_event_edit", tournament, pk=event.pk)).content.decode()
-    assert _ticked(html, "interviewer", f"user:{ida.user_id}")
-    # Only the name changes: the posted seat is what the page drew.
-    assert _edit(host_client, tournament, event, seat, name="Talk 2").status_code == 302
-    assert _item(host_client, tournament, "Talk 2")["people"][0]["names"] == ["Ida Asker"]
-
-
-def test_seating_someone_on_a_published_item_is_staff_only(host_client, tournament):
-    ida = _volunteer(tournament, "Ida", "Asker", "Interviewer")
-    assert _add(host_client, tournament, [], key="interview").status_code == 302
-    event = TeamEvent.objects.get()
-    set_published([event], "publish")
-    assert _item(host_client, tournament)["pub"] == "published"
-    mails = OutboundEmail.objects.count()
-
-    seat = [("interviewer", f"user:{ida.user_id}")]
-    assert _edit(host_client, tournament, event, seat).status_code == 302
-    item = _item(host_client, tournament)
-    assert item["people"][0]["names"] == ["Ida Asker"]
-    assert item["pub"] == "published"  # nothing for teams to be told
-    assert OutboundEmail.objects.count() == mails
-    page = host_client.get(_url("team_event_edit", tournament, pk=event.pk)).content.decode()
-    assert "who it is for changed" not in page
-
-
-def test_seats_taken_and_freed_are_in_the_activity_log(host_client, tournament):
-    ida = _volunteer(tournament, "Ida", "Asker", "Interviewer")
-    seat = [("interviewer", f"user:{ida.user_id}")]
-    assert _add(host_client, tournament, seat, key="interview").status_code == 302
-    event = TeamEvent.objects.get()
-    shown = escape(str(event.teameventuser_set.get()))
-    assert shown.endswith("(interviewer)")
-    activity = _url("activity", tournament)
-    assert shown in host_client.get(activity + "?event=created").content.decode()
-
-    assert _edit(host_client, tournament, event, []).status_code == 302
-    assert not event.staff_users.exists()
-    assert shown in host_client.get(activity + "?event=deleted").content.decode()
-
-
-def test_a_refused_categories_post_keeps_the_typed_needs(host_client, tournament):
-    category = EventCategory.objects.get(tournament=tournament, key="presentation")
-    response = host_client.post(
-        _url("event_categories", tournament),
-        {
-            f"label_{category.pk}": category.label,
-            f"need_label_{category.pk}": ["Judge of style", "Judge of style"],
-            f"need_count_{category.pk}": ["", "3"],
-        },
+    assert (
+        _edit(
+            host_client, tournament, named_event, seat, name="Named", audience=named, hour=12
+        ).status_code
+        == 302
     )
-    assert response.status_code == 400
-    html = response.content.decode()
-    assert "Judge of style is listed twice" in html
-    assert html.count('value="Judge of style"') == 2
-    category.refresh_from_db()
-    assert category.needs == []
-
-    host_client.post(
-        _url("event_categories", tournament),
-        {
-            f"label_{category.pk}": category.label,
-            f"need_label_{category.pk}": ["Judge of style"],
-            f"need_count_{category.pk}": [""],
-        },
-    )
-    category.refresh_from_db()  # a role without a count needs one
-    assert category.needs == [{"role": "judge_of_style", "label": "Judge of style", "count": 1}]
+    assert TeamEvent.objects.get(pk=named_event.pk).publish_state == "published"
+    page = host_client.get(_url("team_event_edit", tournament, pk=named_event.pk)).content.decode()
+    assert "who it is for changed" not in page

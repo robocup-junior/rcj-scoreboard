@@ -73,24 +73,24 @@ def _clean(text):
     assert leaked == []
 
 
-@pytest.mark.parametrize("which", ["team", "rescuers"])
-def test_a_team_contact_sees_the_item_and_run_but_no_staff_name(seated, which):
-    team = getattr(seated, which)
-    client, _user = contact_client(team, email=f"{which}@example.test")
-    base = {"slug": seated.t.slug, "team_pk": team.pk}
-    calendar = client.get(reverse("portal:calendar_data", kwargs=base))
-    assert calendar.status_code == 200
-    data = calendar.json()
-    assert [e["name"] for e in data["events"]] == ["Talk"]
-    runs = [m["home"] for m in data["matches"] if m["kind"] == "run"]
-    assert runs == (["Rescuers"] if which == "rescuers" else [])
-    _clean(calendar.content.decode())
-    home = client.get(reverse("portal:home", kwargs=base))
-    assert home.status_code == 200
-    _clean(home.content.decode())
+def test_no_staff_name_reaches_a_team_contact_the_public_or_a_team_feed(seated):
+    # A team contact sees the item and run, but no staff name.
+    for which in ("team", "rescuers"):
+        team = getattr(seated, which)
+        client, _user = contact_client(team, email=f"{which}@example.test")
+        base = {"slug": seated.t.slug, "team_pk": team.pk}
+        calendar = client.get(reverse("portal:calendar_data", kwargs=base))
+        assert calendar.status_code == 200
+        data = calendar.json()
+        assert [e["name"] for e in data["events"]] == ["Talk"], which
+        runs = [m["home"] for m in data["matches"] if m["kind"] == "run"]
+        assert runs == (["Rescuers"] if which == "rescuers" else []), which
+        _clean(calendar.content.decode())
+        home = client.get(reverse("portal:home", kwargs=base))
+        assert home.status_code == 200
+        _clean(home.content.decode())
 
-
-def test_the_public_calendar_shows_the_item_and_run_but_no_staff_name(seated):
+    # The public calendar shows the item and run, and a run only once its stage is published.
     url = reverse("tournament:public_calendar", kwargs={"slug": seated.t.slug})
     response = Client().get(url)
     assert response.status_code == 200
@@ -99,42 +99,14 @@ def test_the_public_calendar_shows_the_item_and_run_but_no_staff_name(seated):
     assert [m["home"] for m in data["matches"]] == ["Rescuers"]
     assert all(e["people"] == [] for e in data["events"] + data["matches"])
     _clean(response.content.decode())
-    seated.run.stage.status = Stage.Status.DRAFT
-    seated.run.stage.save()
-    assert Client().get(url).json()["matches"] == []
-
-
-@pytest.mark.parametrize(
-    ("which", "abbrev", "shown"), [("team", "SOC", "Talk"), ("rescuers", "RL", "Rescue run")]
-)
-def test_the_public_team_schedule_shows_the_item_but_no_staff_name(seated, which, abbrev, shown):
-    team = getattr(seated, which)
-    url = reverse(
-        "tournament:team_schedule",
-        kwargs={"slug": seated.t.slug, "abbrev": abbrev, "team_pk": team.pk},
-    )
-    page = Client().get(url)
-    assert page.status_code == 200
-    text = page.content.decode()
-    assert shown in text
-    _clean(text)
-
-
-@pytest.mark.parametrize("name", ["tournament:calendar", "tournament:calendar_data"])
-def test_the_calendar_with_its_names_is_not_open_to_the_public(seated, name):
-    """The calendar shows who runs an item to whoever opens it, so it must stay staff-only."""
-    response = Client().get(reverse(name, kwargs={"slug": seated.t.slug}) + "?by=people")
-    assert response.status_code == 302
-    assert "login" in response["Location"]
-
-
-def test_a_judge_feed_carries_a_run_only_once_its_stage_is_published(seated):
-    jude = RunPerson.objects.get(run=seated.run).user
-    referee = RefereeFactory(tournament=seated.t, person__user=jude)
-    link = links.get_or_create_link(seated.t, "referee", referee=referee)[0]
     stage = seated.run.stage
     stage.status = Stage.Status.DRAFT
     stage.save()
+    assert Client().get(url).json()["matches"] == []
+    # A judge's feed carries the run only once its stage is published.
+    jude = RunPerson.objects.get(run=seated.run).user
+    referee = RefereeFactory(tournament=seated.t, person__user=jude)
+    link = links.get_or_create_link(seated.t, "referee", referee=referee)[0]
     response, events = feed(link)
     assert response.status_code == 200
     assert [str(e["SUMMARY"]) for e in events] == []
@@ -144,8 +116,23 @@ def test_a_judge_feed_carries_a_run_only_once_its_stage_is_published(seated):
     _response, events = feed(link)
     assert [str(e["SUMMARY"]) for e in events] == [f"Judge #{seated.run.reference}: Rescuers (RL)"]
 
+    # The public team schedule shows the item but no staff name.
+    for which, abbrev, shown in (("team", "SOC", "Talk"), ("rescuers", "RL", "Rescue run")):
+        schedule = reverse(
+            "tournament:team_schedule",
+            kwargs={"slug": seated.t.slug, "abbrev": abbrev, "team_pk": getattr(seated, which).pk},
+        )
+        page = Client().get(schedule)
+        assert page.status_code == 200
+        assert shown in page.content.decode()
+        _clean(page.content.decode())
 
-def test_team_feeds_carry_no_staff_name_and_the_seated_referee_feed_has_the_item(seated):
+    # The calendar shows who runs an item to whoever opens it, so it stays staff-only.
+    for name in ("tournament:calendar", "tournament:calendar_data"):
+        response = Client().get(reverse(name, kwargs={"slug": seated.t.slug}) + "?by=people")
+        assert response.status_code == 302 and "login" in response["Location"], name
+
+    # Team feeds carry no staff name, and the seated referee's feed has the item.
     for team in (seated.team, seated.rescuers):
         response, events = feed(links.get_or_create_link(seated.t, "team", team=team)[0])
         assert response.status_code == 200 and events

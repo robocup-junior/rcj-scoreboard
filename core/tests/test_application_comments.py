@@ -54,6 +54,7 @@ def international(tournament):
 
 @pytest.mark.django_db
 class TestRegularMode:
+    @pytest.mark.sweep
     def test_a_posted_comment_is_read_by_every_approver(self, tournament, host, host_client):
         applicant = make_applicant(tournament=tournament)
         committee = make_caller("soccer.committee", tournament)
@@ -94,6 +95,7 @@ class TestRegularMode:
 
 @pytest.mark.django_db
 class TestInternationalMode:
+    @pytest.mark.sweep
     def test_a_side_comment_is_read_by_that_side_and_by_the_organizers(self, international, host):
         applicant = make_applicant(tournament=international)
         committee = make_caller("soccer.committee", international)

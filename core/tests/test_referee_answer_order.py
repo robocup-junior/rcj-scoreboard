@@ -5,9 +5,8 @@ import pytest
 from django.utils import timezone
 
 from core.people.service import give_role, referee_role
-from core.people.updates import referee_rows
+from core.people.updates import referee_rows, settle_application, shown_state
 from core.tests import person_updates_helpers as updates_tests
-from core.tests.person_page_helpers import post_person_page
 from soccer.models import Referee
 
 pytestmark = pytest.mark.django_db
@@ -16,9 +15,15 @@ tour, volunteer = updates_tests.tour, updates_tests.volunteer  # their fixtures
 RESCUE_JUDGE, _change = updates_tests.RESCUE_JUDGE, updates_tests._change
 
 
-def test_a_reordered_resend_keeps_no_mark_after_another_sports_committee_saves(
-    client_for, tour, volunteer
-):
+def _saved_by_another_sports_committee(person):
+    """What the person's page does on a save by a Rescue committee, which does not read the
+    referee side (the page posts the tokens of what it showed: the stored state)."""
+    person.refresh_from_db()
+    settle_application(person, by=person.user, shown=shown_state(person), referee_reader=False)
+    person.refresh_from_db()
+
+
+def test_a_reordered_resend_keeps_no_mark_after_another_sports_committee_saves(volunteer):
     decided = {"can": [1, 2], "conflict_teams": [3, 4], "regions": ["DE", "AT", "CH"]}
     _change(
         volunteer,
@@ -28,8 +33,7 @@ def test_a_reordered_resend_keeps_no_mark_after_another_sports_committee_saves(
         referee_answers_decided=decided,
         wishes_changed_at=timezone.now(),
     )
-    post_person_page(client_for("rescue.committee"), tour, volunteer, assigned_roles=[])
-    volunteer.refresh_from_db()
+    _saved_by_another_sports_committee(volunteer)
     assert volunteer.wishes_changed_at is None  # nothing new for the Soccer committee
 
     _change(
@@ -37,8 +41,7 @@ def test_a_reordered_resend_keeps_no_mark_after_another_sports_committee_saves(
         referee_answers={**decided, "regions": ["AT", "DE", "CH"]},
         wishes_changed_at=timezone.now(),
     )
-    post_person_page(client_for("rescue.committee"), tour, volunteer, assigned_roles=[])
-    volunteer.refresh_from_db()
+    _saved_by_another_sports_committee(volunteer)
     assert volunteer.wishes_changed_at is not None  # another home region is a change
 
 

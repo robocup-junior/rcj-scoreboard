@@ -27,6 +27,7 @@ def test_plain_signs_get_one_landscape_sheet_each_in_selection_order():
             assert words == [sign.kind.upper(), *sign.name.split(), "Winter", "Open"]
 
 
+@pytest.mark.sweep
 def test_signs_and_standings_clear_the_same_box_on_artwork():
     sheet = {"background": _artwork((1200, 800), "blue"), "box": (0.15, 0.1, 0.7, 0.6)}
     signs = render_signs("Open", [Sign("Room", "A")], **sheet)
@@ -39,6 +40,7 @@ def test_signs_and_standings_clear_the_same_box_on_artwork():
             assert white.getbbox() == (90, 40, 510, 280)
 
 
+@pytest.mark.sweep
 def test_artwork_surrounds_the_box_and_long_names_fit_without_truncation():
     name = "Robotics" * 15
     data = render_signs(
@@ -60,6 +62,7 @@ def test_artwork_surrounds_the_box_and_long_names_fit_without_truncation():
             assert 260 <= y < top <= 400
 
 
+@pytest.mark.sweep
 def test_a_word_that_fits_does_not_wrap_its_last_letter():
     data = render_signs(
         "Winter Open",

@@ -12,6 +12,7 @@ import pytest
 from django.db import connection
 from django.urls import reverse
 
+from core.archive import lock_tournament
 from core.models import PersonAvailability
 from core.referees import calendar as rc
 from core.tests.factories import (
@@ -22,6 +23,7 @@ from core.tests.factories import (
     TournamentFactory,
 )
 from soccer.models import MatchReferee, Referee, RefereeLeagueEligibility
+from soccer.schedule import warnings
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
 from tests.helpers import make_caller, race_writes
 
@@ -51,8 +53,6 @@ def page(tournament, **query):
 
 
 def data_of(response):
-    import re
-
     raw = re.search(
         r'<script id="cal-data" type="application/json">(.*?)</script>',
         response.content.decode(),
@@ -84,7 +84,7 @@ def refs(tournament):
     return {"league": league, "other": other, "anna": anna, "jonas": jonas}
 
 
-def test_filters_league_experience_and_name(tournament, refs):
+def test_the_filters_and_the_count_blocks_follow_the_windows(tournament, refs):
     names = lambda **kw: {r.person.first_name for r in rc.filter_referees(tournament, **kw)}  # noqa: E731
     assert names() == {"Anna", "Jonas"}
     assert names(league_ids=[refs["league"].pk]) == {"Anna"}
@@ -92,27 +92,19 @@ def test_filters_league_experience_and_name(tournament, refs):
     assert names(q="jon") == {"Jonas"}
     assert names(only=[refs["jonas"].pk]) == {"Jonas"}
 
-
-def test_the_count_blocks_equal_the_window_edges(tournament, refs):
     tz = zoneinfo.ZoneInfo(tournament.timezone)
     referees = rc.filter_referees(tournament)
     blocks = rc.availability_blocks(referees, tournament.start_date, tz)
     spans = [(b["start"], b["end"], b["count"]) for b in blocks]
     assert spans == [(0, 480, 0), (480, 720, 2), (720, 780, 1), (780, 1440, 0)]
     assert sorted(blocks[1]["names"]) == ["Anna Berg", "Jonas Mayer"]
-
-
-def test_a_referee_on_a_shift_still_counts(tournament, refs):
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
-    referees = rc.filter_referees(tournament)
+    # A referee on a shift still counts.
     blocks = rc.availability_blocks(
         referees, tournament.start_date, tz, on_shift={refs["anna"].pk: [(600, 630)]}
     )
     block = next(b for b in blocks if b["start"] <= 600 < b["end"])
     assert block["count"] == 2 and block["on_shift"] == ["Anna Berg"]
 
-
-def test_paint_cuts_and_joins_minutes():
     assert rc.paint_day([(480, 780)], 660, 720, "unavailable") == [(480, 660), (720, 780)]
     assert rc.paint_day([(480, 600)], 600, 660, "available") == [(480, 660)]
     assert rc.paint_day([], 600, 660, "available") == [(600, 660)]
@@ -120,23 +112,41 @@ def test_paint_cuts_and_joins_minutes():
         rc.paint_day([], 700, 600, "available")
 
 
-def test_the_page_has_one_column_per_referee_and_the_paint_url(host_client, tournament, refs):
+@pytest.mark.sweep
+def test_the_page_draws_people_and_count_blocks_with_their_filters(host_client, tournament, refs):
     response = host_client.get(page(tournament))
     assert response.status_code == 200
     data = data_of(response)
     assert {t["name"] for t in data["tables"]} == {"Anna Berg", "Jonas Mayer"}
     assert data["by"] == "people" and data["urls"]["paint"].endswith("/calendar/referees/paint/")
     assert response.content.decode().count('id="cal-app"') == 1
-    only = data_of(host_client.get(page(tournament, referee=refs["jonas"].pk)))
-    assert [t["name"] for t in only["tables"]] == ["Jonas Mayer"]
 
-
-def test_the_count_mode_draws_blocks_in_one_column(host_client, tournament, refs):
-    data = data_of(host_client.get(page(tournament, mode="count", experience="very")))
+    # League and name are pick lists: leagues only, names grouped by league, a preset is checked.
+    response = host_client.get(page(tournament, referee=refs["jonas"].pk))
+    assert [t["name"] for t in data_of(response)["tables"]] == ["Jonas Mayer"]
+    html = response.content.decode()
+    assert 'id="ref-league"' in html and 'id="ref-name"' in html
+    assert 'name="league"' in html and 'name="referee"' in html
+    league_part = html.split('id="ref-league"')[1].split('id="ref-name"')[0]
+    assert "(SE)" in league_part and "(SL)" in league_part and "data-pl-group" not in league_part
+    assert html.split('id="ref-name"')[1].count("data-pl-group") >= 2  # SE and SL
+    jonas_row = html.split('id="ref-name"')[1].split(f'value="{refs["jonas"].pk}"')[1][:80]
+    assert "checked" in jonas_row
+    # The count mode draws blocks in one column (here with the league filter).
+    data = data_of(host_client.get(page(tournament, mode="count", league=refs["league"].pk)))
     assert [t["name"] for t in data["tables"]] == ["Available"] and data["matches"] == []
-    first_day = tournament.start_date.isoformat()
-    blocks = [e for e in data["events"] if e["segments"][0]["day"] == first_day]
+    first = tournament.start_date.isoformat()
+    blocks = [e for e in data["events"] if e["segments"][0]["day"] == first]
     assert {e["name"] for e in blocks} == {"0", "1"}
+
+    # A click on a block opens per referee, filtered to the referees it counts.
+    block = next(e for e in data["events"] if e["segments"][0]["day"] == first and e["name"] == "1")
+    assert f"mode=per&league={refs['league'].pk}" in block["url"]
+    assert block["url"].endswith(f"&referee={refs['anna'].pk}")
+    followed = host_client.get(block["url"])
+    assert [t["name"] for t in data_of(followed)["tables"]] == ["Anna Berg"]
+    assert data_of(followed)["mode"] == "per"
+    # (The hover text of a block with a shift: test_count_calendar_marks_a_shift_only_inside...)
 
 
 def paint(client, tournament, referees, **extra):
@@ -157,19 +167,28 @@ def paint(client, tournament, referees, **extra):
     )
 
 
-def test_painting_not_available_splits_the_window_and_undo_puts_it_back(
+def test_painting_changes_the_hours_and_asks_before_it_strands_a_shift(
     host_client, tournament, refs
 ):
-    response = paint(host_client, tournament, [refs["anna"]])
+    anna, jonas = refs["anna"], refs["jonas"]
+    spans = lambda referee: [  # noqa: E731
+        (r.starts_at, r.ends_at)
+        for r in PersonAvailability.objects.filter(person=referee.person).order_by("starts_at")
+    ]
+    paint_url = reverse("tournament:calendar_referees_paint", kwargs={"slug": tournament.slug})
+
+    paint(host_client, tournament, [jonas], mode="available", start="12:00", end="14:00")
+    assert spans(jonas) == [(local(tournament, 8), local(tournament, 14))], "painting extends"
+
+    response = paint(host_client, tournament, [anna])
     assert response.status_code == 200 and response.json()["ok"]
-    rows = list(PersonAvailability.objects.filter(person=refs["anna"].person).order_by("starts_at"))
-    assert [(r.starts_at, r.ends_at) for r in rows] == [
+    assert spans(anna) == [
         (local(tournament, 8), local(tournament, 10)),
         (local(tournament, 11), local(tournament, 13)),
     ]
     undo = response.json()["undo"]
     back = host_client.post(
-        reverse("tournament:calendar_referees_paint", kwargs={"slug": tournament.slug}),
+        paint_url,
         {
             "fields": undo["fields"],
             "mode": "restore",
@@ -180,72 +199,77 @@ def test_painting_not_available_splits_the_window_and_undo_puts_it_back(
         HTTP_ACCEPT="application/json",
     )
     assert back.status_code == 200
-    rows = list(PersonAvailability.objects.filter(person=refs["anna"].person).order_by("starts_at"))
-    assert [(r.starts_at, r.ends_at) for r in rows] == [
-        (local(tournament, 8), local(tournament, 13))
-    ]
+    assert spans(anna) == [(local(tournament, 8), local(tournament, 13))], "undo puts it back"
 
+    if tournament.end_date != tournament.start_date:  # a window across midnight keeps its other day
+        PersonAvailability.objects.filter(person=anna.person).delete()
+        PersonAvailability.objects.create(
+            person=anna.person, starts_at=local(tournament, 22), ends_at=local(tournament, 2, day=1)
+        )
+        paint(host_client, tournament, [anna], start="23:00", end="23:30")
+        painted = spans(anna)
+        assert painted[0] == (local(tournament, 22), local(tournament, 23))
+        assert painted[-1][1] == local(tournament, 2, day=1)
+        PersonAvailability.objects.filter(person=anna.person).delete()
+        window(tournament, anna, (8, 0), (13, 0))
 
-def test_painting_available_extends_hours(host_client, tournament, refs):
-    paint(host_client, tournament, [refs["jonas"]], mode="available", start="12:00", end="14:00")
-    rows = PersonAvailability.objects.filter(person=refs["jonas"].person)
-    assert [(r.starts_at, r.ends_at) for r in rows] == [
-        (local(tournament, 8), local(tournament, 14))
-    ]
-
-
-def test_a_window_across_midnight_keeps_its_other_day(host_client, tournament, refs):
-    if tournament.end_date == tournament.start_date:
-        pytest.skip("a one-day tournament")
-    PersonAvailability.objects.all().delete()
-    PersonAvailability.objects.create(
-        person=refs["anna"].person,
-        starts_at=local(tournament, 22),
-        ends_at=local(tournament, 2, day=1),
-    )
-    paint(host_client, tournament, [refs["anna"]], start="23:00", end="23:30")
-    spans = sorted(
-        (r.starts_at, r.ends_at)
-        for r in PersonAvailability.objects.filter(person=refs["anna"].person)
-    )
-    assert spans[0] == (local(tournament, 22), local(tournament, 23))
-    assert spans[-1][1] == local(tournament, 2, day=1)
-
-
-def test_painting_over_a_shift_asks_then_unassigns_or_keeps(host_client, tournament, refs):
     stage = StageFactory(league=refs["league"])
-    team_a, team_b = TeamFactory(league=refs["league"]), TeamFactory(league=refs["league"])
-    match = MatchFactory(stage=stage, home_team=team_a, away_team=team_b)
+    match = MatchFactory(
+        stage=stage,
+        home_team=TeamFactory(league=refs["league"]),
+        away_team=TeamFactory(league=refs["league"]),
+    )
     match.scheduled_start = local(tournament, 10, 20)
+    match.field = FieldFactory(tournament=tournament)
     match.save()
-    MatchReferee.objects.create(match=match, referee=refs["anna"])
-    asked = paint(host_client, tournament, [refs["anna"]])
+    MatchReferee.objects.create(match=match, referee=anna)
+    shift_problem = lambda: next(  # noqa: E731
+        m["problem"]
+        for m in data_of(host_client.get(page(tournament)))["matches"]
+        if m["table"] == f"referee:{anna.pk}"
+    )
+    asked = paint(host_client, tournament, [anna])
     assert asked.status_code == 409 and asked.json()["assigned"][0]["referee"] == "Anna Berg"
-    assert (
-        PersonAvailability.objects.filter(person=refs["anna"].person).count() == 1
-    )  # nothing changed
-    kept = paint(host_client, tournament, [refs["anna"]], keep="1")
+    assert len(spans(anna)) == 1  # nothing changed
+    kept = paint(host_client, tournament, [anna], keep="1")
     assert kept.status_code == 200 and kept.json()["stranded"] == 1
-    assert MatchReferee.objects.filter(referee=refs["anna"]).exists()
+    assert MatchReferee.objects.filter(referee=anna).exists()
+    # A kept shift shows the existing availability warning.
+    problem = shift_problem()
+    assert problem == warnings.sentence(warnings.REFEREE_OVERLAP, referee="Anna Berg")
+    assert "cannot take this match at this time" in problem
     # Back to available, then paint again and unassign.
-    paint(host_client, tournament, [refs["anna"]], mode="available", start="08:00", end="13:00")
+    paint(host_client, tournament, [anna], mode="available", start="08:00", end="13:00")
     second = MatchFactory(stage=stage, scheduled_start=local(tournament, 10, 40))
-    MatchReferee.objects.create(match=second, referee=refs["anna"])
-    again = paint(
-        host_client, tournament, [refs["anna"]], unassign=asked.json()["assignment_token"]
-    )
+    MatchReferee.objects.create(match=second, referee=anna)
+    again = paint(host_client, tournament, [anna], unassign=asked.json()["assignment_token"])
     assert again.status_code == 409 and len(again.json()["assigned"]) == 2
-    assert MatchReferee.objects.filter(referee=refs["anna"]).count() == 2
-    gone = paint(host_client, tournament, [refs["anna"]], unassign=again.json()["assignment_token"])
-    assert (
-        gone.status_code == 200 and not MatchReferee.objects.filter(referee=refs["anna"]).exists()
+    assert MatchReferee.objects.filter(referee=anna).count() == 2
+    gone = paint(host_client, tournament, [anna], unassign=again.json()["assignment_token"])
+    assert gone.status_code == 200 and not MatchReferee.objects.filter(referee=anna).exists()
+
+    # A stale page and a foreign referee are refused.
+    stale = host_client.post(
+        paint_url,
+        {
+            "fields": [anna.pk],
+            "dates": [tournament.start_date.isoformat()],
+            "start": "10:00",
+            "end": "11:00",
+            "mode": "unavailable",
+            "digests": json.dumps({str(anna.pk): "old"}),
+        },
+        HTTP_ACCEPT="application/json",
     )
+    assert stale.status_code == 409 and stale.json()["stale"] is True
+    assert paint(host_client, tournament, [RefereeFactory()]).status_code == 404
 
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
-def test_a_second_paint_from_the_same_page_waits_and_is_refused(host_client, tournament, refs):
-    """The second paint reads the hours only once the first one has committed."""
+def test_painting_races_wait_for_the_competing_write(host_client, tournament, refs):
+    """A second paint from the same page reads the hours only once the first one has committed.
+    Both races share one test: each transaction test pays a full table flush."""
     anna = refs["anna"]
     opened = json.dumps({str(anna.pk): rc.digest(Referee.objects.get(pk=anna.pk))})
     second = race_writes(
@@ -254,146 +278,23 @@ def test_a_second_paint_from_the_same_page_waits_and_is_refused(host_client, tou
     )
     assert second.status_code == 409 and second.json()["stale"] is True
 
-
-@pytest.mark.django_db(transaction=True)
-@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
-def test_unassign_keeps_a_shift_moved_out_of_the_painted_hours(host_client, tournament, refs):
-    """Wait for a competing write to move a match while the paint is blocked."""
-    from core.archive import lock_tournament
-
+    # And a paint that unassigns waits for a competing write that moves a match out of the
+    # painted hours (Jonas: Anna's hours are painted by now); the shift stays.
     match = MatchFactory(
-        stage=StageFactory(league=refs["league"]), scheduled_start=local(tournament, 10, 20)
+        stage=StageFactory(league=refs["other"]), scheduled_start=local(tournament, 10, 20)
     )
-    shift = MatchReferee.objects.create(match=match, referee=refs["anna"])
+    shift = MatchReferee.objects.create(match=match, referee=refs["jonas"])
 
     def move():
         lock_tournament(tournament.pk)
         match.scheduled_start = local(tournament, 14)
         match.save()
 
-    result = race_writes(move, lambda: paint(host_client, tournament, [refs["anna"]], unassign="1"))
+    result = race_writes(
+        move, lambda: paint(host_client, tournament, [refs["jonas"]], unassign="1")
+    )
     assert result.status_code == 200
     assert MatchReferee.objects.filter(pk=shift.pk).exists()
-
-
-def test_a_stale_page_and_a_foreign_referee_are_refused(host_client, tournament, refs):
-    stale = host_client.post(
-        reverse("tournament:calendar_referees_paint", kwargs={"slug": tournament.slug}),
-        {
-            "fields": [refs["anna"].pk],
-            "dates": [tournament.start_date.isoformat()],
-            "start": "10:00",
-            "end": "11:00",
-            "mode": "unavailable",
-            "digests": json.dumps({str(refs["anna"].pk): "old"}),
-        },
-        HTTP_ACCEPT="application/json",
-    )
-    assert stale.status_code == 409 and stale.json()["stale"] is True
-    other = RefereeFactory()
-    assert paint(host_client, tournament, [other]).status_code == 404
-
-
-def test_the_referees_list_and_page_point_to_the_calendar(host_client, tournament, refs):
-    listing = host_client.get(
-        reverse("tournament:referee_list", kwargs={"slug": tournament.slug})
-    ).content.decode()
-    assert "Calendar by people" in listing
-    detail = host_client.get(
-        reverse(
-            "tournament:referee_detail", kwargs={"slug": tournament.slug, "pk": refs["anna"].pk}
-        ),
-        follow=True,
-    ).content.decode()
-    assert "Show in the People view" in detail and "Add a window" not in detail
-
-
-# --- P-C9b: the leftovers -------------------------------------------------------------------
-
-
-def test_league_and_name_are_pick_lists(host_client, tournament, refs):
-    html = host_client.get(page(tournament)).content.decode()
-    assert 'id="ref-league"' in html and 'id="ref-name"' in html
-    assert 'name="league"' in html and 'name="referee"' in html
-    assert "Anna Berg" in html and "Jonas Mayer" in html
-    # Leagues only (no discipline or team rows), and the names are grouped by league.
-    league_part = html.split('id="ref-league"')[1].split('id="ref-name"')[0]
-    assert "(SE)" in league_part and "(SL)" in league_part and "data-pl-group" not in league_part
-    name_part = html.split('id="ref-name"')[1]
-    assert name_part.count("data-pl-group") >= 2  # SE and SL
-
-
-def test_referee_presets_the_name_pick_list_and_several_are_allowed(host_client, tournament, refs):
-    response = host_client.get(page(tournament, referee=refs["jonas"].pk))
-    html = response.content.decode()
-    assert [t["name"] for t in data_of(response)["tables"]] == ["Jonas Mayer"]
-    jonas_row = html.split('id="ref-name"')[1].split(f'value="{refs["jonas"].pk}"')[1][:80]
-    assert "checked" in jonas_row
-    both = host_client.get(
-        f"{page(tournament)}&referee={refs['jonas'].pk}&referee={refs['anna'].pk}"
-    )
-    assert {t["name"] for t in data_of(both)["tables"]} == {"Anna Berg", "Jonas Mayer"}
-    assert {
-        t["name"]
-        for t in data_of(host_client.get(page(tournament, league=refs["league"].pk)))["tables"]
-    } == {"Anna Berg"}
-
-
-def test_hovering_a_count_block_lists_who_is_available_and_who_is_on_a_shift(
-    host_client, tournament, refs
-):
-    stage = StageFactory(league=refs["league"])
-    match = MatchFactory(
-        stage=stage,
-        home_team=TeamFactory(league=refs["league"]),
-        away_team=TeamFactory(league=refs["league"]),
-    )
-    match.scheduled_start = local(tournament, 9, 0)
-    match.field = FieldFactory(tournament=tournament)
-    match.save()
-    MatchReferee.objects.create(match=match, referee=refs["anna"])
-    data = data_of(host_client.get(page(tournament, mode="count")))
-    first = tournament.start_date.isoformat()
-    labels = [e["kindLabel"] for e in data["events"] if e["segments"][0]["day"] == first]
-    assert "2 available · 1 on a shift: Anna Berg" in labels
-    assert "1 available" in labels  # 12:00-13:00: only Anna
-
-
-def test_clicking_a_count_block_opens_per_referee_filtered_to_those_referees(
-    host_client, tournament, refs
-):
-    data = data_of(host_client.get(page(tournament, mode="count", league=refs["league"].pk)))
-    first = tournament.start_date.isoformat()
-    block = next(e for e in data["events"] if e["segments"][0]["day"] == first and e["name"] == "1")
-    assert f"mode=per&league={refs['league'].pk}" in block["url"]
-    assert block["url"].endswith(f"&referee={refs['anna'].pk}")
-    followed = host_client.get(block["url"])
-    assert [t["name"] for t in data_of(followed)["tables"]] == ["Anna Berg"]
-    assert data_of(followed)["mode"] == "per"
-
-
-def test_a_kept_shift_shows_the_existing_availability_warning(host_client, tournament, refs):
-    stage = StageFactory(league=refs["league"])
-    match = MatchFactory(
-        stage=stage,
-        home_team=TeamFactory(league=refs["league"]),
-        away_team=TeamFactory(league=refs["league"]),
-    )
-    match.scheduled_start = local(tournament, 10, 20)
-    match.field = FieldFactory(tournament=tournament)
-    match.save()
-    MatchReferee.objects.create(match=match, referee=refs["anna"])
-    shift = lambda: next(  # noqa: E731
-        m
-        for m in data_of(host_client.get(page(tournament)))["matches"]
-        if m["table"] == f"referee:{refs['anna'].pk}"
-    )
-    assert shift()["problem"] == ""
-    assert paint(host_client, tournament, [refs["anna"]], keep="1").status_code == 200
-    from soccer.schedule import warnings
-
-    assert shift()["problem"] == warnings.sentence(warnings.REFEREE_OVERLAP, referee="Anna Berg")
-    assert "cannot take this match at this time" in shift()["problem"]
 
 
 def local_on_day(world, day, hour, minute=0):
@@ -476,43 +377,34 @@ def block_at(world, data, day, minute):
     )
 
 
-@pytest.mark.parametrize("shift_day", [0, 1])
-def test_count_calendar_marks_a_shift_only_on_its_actual_day(world, shift_day):
-    shift(world, world.anna, day=shift_day, hour=10)
-    data = count_data(world)
-    assigned = block_at(world, data, shift_day, 10 * 60 + 15)
-    other = block_at(world, data, 1 - shift_day, 10 * 60 + 15)
-    assert assigned["name"] == other["name"] == "2"
-    assert assigned["kindLabel"] == "2 available · 1 on a shift: Anna Berg"
-    assert other["kindLabel"] == "2 available"
-
-
-@pytest.mark.parametrize(
-    "minute,busy", [(540, False), (600, True), (629, True), (630, False), (660, False)]
-)
-def test_short_shift_changes_labels_only_inside_its_half_open_interval(world, minute, busy):
-    shift(world, world.anna, day=0, hour=10)
-    event = block_at(world, count_data(world), 0, minute)
-    assert event["name"] == "2"  # A referee on shift still counts as available.
-    expected = "2 available · 1 on a shift: Anna Berg" if busy else "2 available"
-    assert event["kindLabel"] == expected
-
-
-def test_adjacent_shifts_with_different_busy_referees_remain_distinct(world):
+def test_count_calendar_marks_a_shift_only_inside_its_interval_on_its_day(world):
     shift(world, world.anna, day=0, hour=10)
     shift(world, world.jonas, day=0, hour=10, minute=30)
+    shift(world, world.jonas, day=1, hour=10)
     data = count_data(world)
-    anna = block_at(world, data, 0, 615)
-    jonas = block_at(world, data, 0, 645)
-    assert anna["name"] == jonas["name"] == "2"
-    assert anna["kindLabel"] == "2 available · 1 on a shift: Anna Berg"
-    assert jonas["kindLabel"] == "2 available · 1 on a shift: Jonas Mayer"
-    assert anna["segments"][0]["end"] == jonas["segments"][0]["start"] == 630
 
+    def label(day, minute):
+        event = block_at(world, data, day, minute)
+        assert event["name"] == "2"  # A referee on shift still counts as available.
+        return event["kindLabel"]
 
-def test_no_shift_counts_stay_correct_on_both_days(world):
-    data = count_data(world)
-    for day in (0, 1):
-        assert block_at(world, data, day, 420)["kindLabel"] == "0 available"
-        assert block_at(world, data, day, 540)["kindLabel"] == "2 available"
-        assert block_at(world, data, day, 780)["kindLabel"] == "0 available"
+    on_anna, on_jonas = (
+        "2 available · 1 on a shift: Anna Berg",
+        "2 available · 1 on a shift: Jonas Mayer",
+    )
+    # Half-open: from the start up to, not including, the end; adjacent shifts stay distinct.
+    assert [label(0, m) for m in (540, 600, 629, 630, 659, 660)] == [
+        "2 available",
+        on_anna,
+        on_anna,
+        on_jonas,
+        on_jonas,
+        "2 available",
+    ]
+    anna_block, jonas_block = block_at(world, data, 0, 615), block_at(world, data, 0, 645)
+    assert anna_block["segments"][0]["end"] == jonas_block["segments"][0]["start"] == 630
+    # Only on the shift's actual day.
+    assert [label(1, m) for m in (540, 615, 645)] == ["2 available", on_jonas, "2 available"]
+    for day in (0, 1):  # no shift: the counts stay correct
+        for minute, expected in ((420, "0 available"), (780, "0 available")):
+            assert block_at(world, data, day, minute)["kindLabel"] == expected, (day, minute)

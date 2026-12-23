@@ -21,6 +21,7 @@ from soccer.tests.factories import FieldAvailabilityFactory, make_soccer_stage
 from soccer.tests.schedule_changes_helpers import change
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, slot_25
 from soccer.tests.swiss_fixtures_helpers import _play
+from tests.facets import run_facets
 
 pytestmark = pytest.mark.django_db
 
@@ -57,16 +58,17 @@ def _planned(host_client, advanceable, tournament, *starts):
 
 
 # clause: B-023.1
+# clause: B-023.2
+# clause: B-023.3
 # clause: B-023.5
-def test_a_planned_row_in_the_past_gets_the_past_start_notice(host_client, advanceable, tournament):
+def facet_a_planned_row_in_the_past_gets_the_past_notice_which_confirming_advances_and_logs(
+    host_client, advanceable, tournament
+):
     now = timezone.now()
-    target, (past, later) = _planned(
-        host_client,
-        advanceable,
-        tournament,
-        now - dt.timedelta(hours=2),
-        now + dt.timedelta(days=1),
+    target, (past, soon) = _planned(
+        host_client, advanceable, tournament, now - dt.timedelta(hours=2), now + 10 * MIN
     )
+    before = past.scheduled_start
 
     resp = _advance(host_client, target)
 
@@ -74,39 +76,14 @@ def test_a_planned_row_in_the_past_gets_the_past_start_notice(host_client, advan
     html = resp.content.decode()
     assert registry.sentence(registry.PAST_START) == PAST
     assert html.count(f"{past.code}: {PAST}") == 1
-    assert html.count(PAST) == 1  # the row far ahead gets nothing
-    assert later.code + ":" not in html
-    assert 'name="confirm_blocked"' in html  # amber, like the short-notice notice
-    past.refresh_from_db()
-    assert past.home_team_id is None  # nothing written before the confirmation
-
-
-# clause: B-023.2
-def test_a_past_start_gets_the_past_notice_instead_of_short_notice(
-    host_client, advanceable, tournament
-):
-    now = timezone.now()
-    target, (past, soon) = _planned(
-        host_client, advanceable, tournament, now - dt.timedelta(minutes=5), now + 10 * MIN
-    )
-
-    html = _advance(host_client, target).content.decode()
-
+    assert html.count(PAST) == 1  # the row about to start gets the short-notice notice instead
     short = registry.sentence(registry.SHORT_NOTICE, minutes=30)
-    assert html.count(f"{past.code}: {PAST}") == 1
     assert f"{past.code}: {short}" not in html
     assert html.count(f"{soon.code}: {short}") == 1
     assert f"{soon.code}: {PAST}" not in html
-
-
-# clause: B-023.3
-def test_confirming_the_past_start_notice_advances_and_logs_it(
-    host_client, advanceable, tournament
-):
-    target, (past,) = _planned(
-        host_client, advanceable, tournament, timezone.now() - dt.timedelta(hours=2)
-    )
-    before = past.scheduled_start
+    assert 'name="confirm_blocked"' in html  # amber, like the short-notice notice
+    past.refresh_from_db()
+    assert past.home_team_id is None  # nothing written before the confirmation
 
     resp = _advance(host_client, target, confirm_blocked="1", confirm_kinds=["short_notice"])
 
@@ -123,15 +100,16 @@ def test_confirming_the_past_start_notice_advances_and_logs_it(
 
 
 # clause: B-023.4
-def test_moving_a_match_to_a_past_start_on_the_schedule_is_unchanged(stage, monkeypatch):
+def facet_moving_a_match_to_a_past_start_on_the_schedule_is_unchanged(stage):
     tournament = stage.league.tournament
     slot_25(tournament)
     field = open_field(tournament, start=dt.time(8), end=dt.time(20))
     now = at(tournament, 12)
-    monkeypatch.setattr(timezone, "now", lambda: now)
     match = pending_match(stage)
 
-    change_schedule([change(match, field, at(tournament, 9))])  # no warning, no confirmation
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(timezone, "now", lambda: now)
+        change_schedule([change(match, field, at(tournament, 9))])  # no warning, no confirmation
 
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 9)
@@ -148,7 +126,7 @@ def _in_the_past(row):
     return row
 
 
-def test_generate_fixtures_shows_the_past_start_notice_and_generates_once_confirmed(
+def facet_generate_fixtures_shows_the_past_start_notice_and_generates_once_confirmed(
     host_client, league
 ):
     stage, _ = make_soccer_stage(
@@ -174,7 +152,7 @@ def test_generate_fixtures_shows_the_past_start_notice_and_generates_once_confir
     assert semi.home_team_id is not None
 
 
-def test_generate_next_swiss_round_shows_the_past_start_notice(host_client, league):
+def facet_generate_next_swiss_round_shows_the_past_start_notice(host_client, league):
     stage, _ = make_soccer_stage(STAGE_TYPE_SWISS, entries=4, league=league, swiss_rounds=3)
     generate_swiss_round(stage)
     _play(StageRound.objects.get(stage=stage, index=1))
@@ -194,3 +172,18 @@ def test_generate_next_swiss_round_shows_the_past_start_notice(host_client, leag
     assert not Match.objects.filter(
         stage=stage, stage_round__index=2, home_team__isnull=False
     ).exists()
+
+
+def test_the_past_start_notice(client, host, host_client, advanceable, tournament, stage, league):
+    """The past-start notice on Advance, Generate and the next Swiss round: one world per facet, each rolled back (run_facets)."""
+    # ``stage`` takes its order from a sequence, which can hit ``advanceable``'s 1 and 2; later
+    # stages of the league never get 0.
+    stage.order = 0
+    stage.save(update_fields=["order"])
+    run_facets(
+        locals(),
+        facet_a_planned_row_in_the_past_gets_the_past_notice_which_confirming_advances_and_logs,
+        facet_moving_a_match_to_a_past_start_on_the_schedule_is_unchanged,
+        facet_generate_fixtures_shows_the_past_start_notice_and_generates_once_confirmed,
+        facet_generate_next_swiss_round_shows_the_past_start_notice,
+    )

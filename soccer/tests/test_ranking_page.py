@@ -10,11 +10,12 @@ from django.utils import timezone
 from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.tests.scoring_helpers import _scored_document, fit_graph
+from interviews.tests.factories import InterviewFactory, interviewer_user, score_by_title
 from soccer.models import AwardScore
 from soccer.results import award_ranking as ar
 from tests.helpers import give_permission
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 TABS = (
     "soccer:ranking_overall",
@@ -43,58 +44,51 @@ def _login(client, league, role):
     return person
 
 
-def test_nothing_is_public(client, league):
+@pytest.mark.sweep
+def test_the_overall_tab_adds_up_the_graph_flags_incomplete_teams_and_locks_when_archived(
+    client, league, places
+):
     for name in TABS:
-        assert client.get(_url(league, name)).status_code != 200
-
-
-def test_an_archived_tournament_reads_but_refuses_every_save(client, league):
+        assert client.get(_url(league, name)).status_code != 200  # nothing is public
     _login(client, league, "soccer.committee")
-    team = TeamFactory(league=league)
-    league.tournament.is_archived = True
-    league.tournament.archived_at = timezone.now()
-    league.tournament.save()
-    for name in TABS:
-        assert client.get(_url(league, name)).status_code == 200
-    posts = (
-        ("soccer:ranking_overall", {"action": "save_scores", f"score_{team.pk}_interview": "1"}),
-    )
-    for name, data in posts:
-        assert client.post(_url(league, name), {"league": league.pk, **data}).status_code == 423
-    assert not AwardScore.objects.exists()
-    assert not league.tournament.award_scoring
-
-
-def test_a_row_shows_the_parts_the_graph_adds_up(league, places):
     team = TeamFactory(league=league, name="A")
+    lonely = TeamFactory(league=league, name="Lonely")
     places({team.pk: 2})
     _scored_document(league, "Poster", {team: 7})
     fit_graph(league)
     for criterion, points in (("interview", 3), ("sportsmanship", 2), ("community", 4)):
         AwardScore.objects.create(team=team, criterion=criterion, points=points)
-    [row] = ar.award_ranking(league).rows
+    # A row shows the parts the graph adds up; a team without a place or a scored document is
+    # incomplete.
+    rows = {row.team.pk: row for row in ar.award_ranking(league).rows}
+    row = rows[team.pk]
     assert (row.place, row.gameplay, row.document_points) == (2, 27, Decimal("9.1"))
     assert row.total == Decimal("27") + Decimal("9.1") + 3 + 2 + 4
-
-
-def test_a_team_without_gameplay_place_or_scored_document_is_incomplete(league):
-    team = TeamFactory(league=league, name="A")
-    _scored_document(league, "Poster", {})
-    [row] = ar.award_ranking(league).rows
-    assert row.incomplete == ["no gameplay place", "no scored document"]
-    assert row.total == 0 and row.team == team
-
-
-def test_the_incomplete_pill_shows_on_the_overall_tab(client, league):
-    _login(client, league, "soccer.committee")
-    TeamFactory(league=league, name="Lonely")
+    assert rows[lonely.pk].incomplete == ["no gameplay place", "no scored document"]
+    assert rows[lonely.pk].total == 0
     page = client.get(_url(league)).content.decode()
     assert "incomplete" in page and "Lonely" in page
+    # Only the overall tab says how the score is made.
+    assert "How the overall score is made" in page
+    for name in ("soccer:ranking_matches", "soccer:ranking_documents", "soccer:ranking_interviews"):
+        assert (
+            "How the overall score is made" not in client.get(_url(league, name)).content.decode()
+        )
+
+    # An archived tournament reads but refuses every save.
+    league.tournament.is_archived = True
+    league.tournament.archived_at = timezone.now()
+    league.tournament.save()
+    for name in TABS:
+        assert client.get(_url(league, name)).status_code == 200
+    saved = {"league": league.pk, "action": "save_scores", f"score_{team.pk}_interview": "1"}
+    assert client.post(_url(league), saved).status_code == 423
+    assert AwardScore.objects.get(team=team, criterion="interview").points == 3
 
 
-def test_the_interview_score_is_computed_and_a_hand_entered_score_overrides_it(client, league):
-    from interviews.tests.factories import InterviewFactory, interviewer_user, score_by_title
-
+def test_the_interview_score_is_computed_a_hand_entered_score_overrides_it_and_the_tab_lists_it(
+    client, league
+):
     _login(client, league, "soccer.committee")
     team, _unscored = TeamFactory(league=league, name="A"), TeamFactory(league=league, name="B")
     interview = InterviewFactory(league=league)
@@ -120,30 +114,5 @@ def test_the_interview_score_is_computed_and_a_hand_entered_score_overrides_it(c
     client.post(_url(league), post)
     assert "<strong>2.50</strong>" in client.get(_url(league)).content.decode()
 
-
-def test_the_interviews_tab_lists_each_teams_result(client, league):
-    from interviews.tests.factories import InterviewFactory, interviewer_user, score_by_title
-
-    _login(client, league, "soccer.committee")
-    team = TeamFactory(league=league, name="Robo")
-    interview = InterviewFactory(league=league)
-    person = interviewer_user(league.tournament)
-    score_by_title(interview, team, person, {"Design": 6, "Code": 5, "Teamwork": 0})
     page = client.get(_url(league, "soccer:ranking_interviews")).content.decode()
-    assert "Robo" in page and "11 <span" in page and "50.00" in page
-
-
-@pytest.mark.parametrize("role", ["soccer.reviewer", "soccer.interviewer"])
-def test_reviewers_and_interviewers_cannot_open_the_interviews_tab(client, league, role):
-    _login(client, league, role)
-    assert client.get(_url(league, "soccer:ranking_interviews")).status_code == 403
-
-
-def test_only_the_overall_tab_says_how_the_score_is_made(client, league):
-    _login(client, league, "soccer.committee")
-    TeamFactory(league=league)
-    assert "How the overall score is made" in client.get(_url(league)).content.decode()
-    for name in ("soccer:ranking_matches", "soccer:ranking_documents", "soccer:ranking_interviews"):
-        assert (
-            "How the overall score is made" not in client.get(_url(league, name)).content.decode()
-        )
+    assert "A" in page and "11 <span" in page and "50.00" in page

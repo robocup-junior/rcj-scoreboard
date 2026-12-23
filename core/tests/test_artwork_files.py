@@ -34,7 +34,7 @@ def _png_upload(colour):
     return SimpleUploadedFile("art.png", data.getvalue(), "image/png")
 
 
-def test_new_names_are_unique_and_belong_to_their_tournament_only():
+def test_new_names_are_unique_and_belong_to_their_tournament_only_and_other_names_are_not():
     kind, template = BadgeKind(tournament_id=7, key="press"), StandingsTemplate(tournament_id=7)
     names = {
         badge_path(kind, "artwork.png"),
@@ -44,25 +44,19 @@ def test_new_names_are_unique_and_belong_to_their_tournament_only():
     }
     assert len(names) == 4
     assert all(owned(name, 7) and not owned(name, 70) for name in names)
-
-
-@pytest.mark.parametrize(
-    "name",
-    [
+    for other in (
         "badges/7/../8/press.png",
         "badges/7/sub/press.png",
         "/badges/7/press.png",
         "uploads/7/press.png",
         "badges/7/press.svg",
         None,
-    ],
-)
-def test_other_names_are_not_the_tournaments_artwork(name):
-    assert not owned(name, 7)
+    ):
+        assert not owned(other, 7), other
 
 
 @pytest.mark.django_db
-def test_a_file_downloads_as_an_attachment_the_browser_does_not_sniff(host_client, tournament):
+def test_a_file_downloads_as_an_attachment_and_only_for_its_own_tournament(host_client, tournament):
     path = badge_path(BadgeKind(tournament=tournament, key="press"), "original.pdf")
     name = default_storage.save(path, ContentFile(b"%PDF-1.7 <script>"))
 
@@ -73,39 +67,36 @@ def test_a_file_downloads_as_an_attachment_the_browser_does_not_sniff(host_clien
     assert response["X-Content-Type-Options"] == "nosniff"
     assert b"".join(response.streaming_content) == b"%PDF-1.7 <script>"
 
-
-@pytest.mark.django_db
-@pytest.mark.parametrize("stored", [True, False], ids=["another-tournaments-file", "missing"])
-def test_a_file_that_is_not_this_tournaments_is_not_found(host_client, tournament, stored):
+    # Another tournament's file and a missing one are both not found.
     other = TournamentFactory()
-    name = f"badges/{other.pk if stored else tournament.pk}/press-gone.png"
-    if stored:
-        default_storage.save(name, ContentFile(b"png"))
-    response = host_client.get(_download_url(tournament, name))
-    assert response.status_code == 404
+    theirs = default_storage.save(f"badges/{other.pk}/press-gone.png", ContentFile(b"png"))
+    assert host_client.get(_download_url(tournament, theirs)).status_code == 404
+    missing = f"badges/{tournament.pk}/press-gone.png"
+    assert host_client.get(_download_url(tournament, missing)).status_code == 404
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("change", ["replace", "remove"])
-def test_changed_artwork_keeps_the_old_file_and_activity_links_it(host_client, tournament, change):
+def test_changed_artwork_keeps_the_old_file_and_activity_links_it(host_client, tournament):
     create = reverse("tournament:badge_kind_create", kwargs={"slug": tournament.slug})
     host_client.post(create, {"name": "Press", "artwork_file": _png_upload("red")})
     kind = tournament.badge_kinds.get(name="Press")
-    old = kind.artwork.name
     edit = reverse("tournament:badge_kind_edit", kwargs={"slug": tournament.slug, "pk": kind.pk})
-    if change == "replace":
-        form = {"name": "Press", "artwork_file": _png_upload("blue")}
-    else:
-        form = {"name": "Press", "remove_artwork": "on"}
+    activity = reverse("tournament:activity", kwargs={"slug": tournament.slug})
+    for form in (
+        {"name": "Press", "artwork_file": _png_upload("blue")},  # replace
+        {"name": "Press", "remove_artwork": "on"},  # remove
+    ):
+        kind.refresh_from_db()
+        old = kind.artwork.name
 
-    host_client.post(edit, form)
+        host_client.post(edit, form)
 
-    kind.refresh_from_db()
-    assert kind.artwork.name != old
-    assert default_storage.exists(old)
-    assert LogEntry.objects.get_for_object(kind).latest("pk").changes_dict["artwork"][0] == old
-    page = host_client.get(reverse("tournament:activity", kwargs={"slug": tournament.slug}))
-    assert f'href="{_download_url(tournament, old)}"' in page.content.decode()
+        kind.refresh_from_db()
+        assert kind.artwork.name != old
+        assert default_storage.exists(old)
+        assert LogEntry.objects.get_for_object(kind).latest("pk").changes_dict["artwork"][0] == old
+        page = host_client.get(activity)
+        assert f'href="{_download_url(tournament, old)}"' in page.content.decode()
 
 
 @pytest.mark.django_db
@@ -130,10 +121,13 @@ def test_deleting_a_tournament_deletes_its_artwork_folders_only(
 
 @pytest.mark.django_db
 @pytest.mark.audit_unlogged("names a file that is not on disk, as a lost media directory leaves")
-def test_a_missing_file_is_named_rather_than_a_server_error(host_client, tournament, league):
-    BadgeKind.objects.filter(tournament=tournament, key="mentor").update(
-        artwork=f"badges/{tournament.pk}/mentor-gone.png"
-    )
+def test_a_missing_file_is_named_and_check_media_lists_each_name_without_a_file(
+    host_client, tournament, league
+):
+    present = default_storage.save(f"badges/{tournament.pk}/committee-x.png", ContentFile(b"x"))
+    kinds = BadgeKind.objects.filter(tournament=tournament)
+    kinds.filter(key="mentor").update(artwork=f"badges/{tournament.pk}/mentor-gone.png")
+    mentor = kinds.get(key="mentor")
     StandingsTemplate.objects.create(
         tournament=tournament,
         filename="sheet.pdf",
@@ -142,6 +136,7 @@ def test_a_missing_file_is_named_rather_than_a_server_error(host_client, tournam
         box=[5, 15, 90, 80],
     )
 
+    # A missing file is named rather than a server error.
     sample = host_client.get(reverse("tournament:badge_sample", kwargs={"slug": tournament.slug}))
     artwork = host_client.get(
         reverse(
@@ -150,22 +145,19 @@ def test_a_missing_file_is_named_rather_than_a_server_error(host_client, tournam
         ),
         {"download": "artwork"},
     )
-
     assert (sample.status_code, sample.content.decode()) == (400, MISSING)
     assert artwork.status_code == 404
 
-
-@pytest.mark.django_db
-@pytest.mark.audit_unlogged("names a file that is not on disk, as a lost media directory leaves")
-def test_check_media_lists_each_name_without_a_file(tournament):
-    present = default_storage.save(f"badges/{tournament.pk}/committee-x.png", ContentFile(b"x"))
-    kinds = BadgeKind.objects.filter(tournament=tournament)
-    kinds.filter(key="committee").update(artwork=present)
-    kinds.filter(key="mentor").update(artwork=f"badges/{tournament.pk}/mentor-gone.png")
-    mentor = kinds.get(key="mentor")
+    kinds.filter(key="committee").update(artwork=present)  # not an image: only check_media reads it
     out = StringIO()
 
-    with pytest.raises(CommandError, match=r"^1 file\(s\) missing\.$"):
+    with pytest.raises(CommandError, match=r"^2 file\(s\) missing\.$"):
         call_command("check_media", stdout=out)
 
-    assert out.getvalue() == f"core.BadgeKind.artwork {mentor.pk}: {mentor.artwork.name}\n"
+    template = StandingsTemplate.objects.get(tournament=tournament)
+    assert sorted(out.getvalue().splitlines()) == sorted(
+        [
+            f"core.BadgeKind.artwork {mentor.pk}: {mentor.artwork.name}",
+            f"core.StandingsTemplate.background {template.pk}: {template.background.name}",
+        ]
+    )

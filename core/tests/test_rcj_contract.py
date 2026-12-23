@@ -21,6 +21,7 @@ def post():
         yield go
 
 
+@pytest.mark.sweep
 def test_ok_carries_message_and_state(post):
     r = post(mode="ok", value=7)
     assert r.status_code == 200

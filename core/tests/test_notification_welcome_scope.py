@@ -13,7 +13,7 @@ from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, 
 from soccer.tests.factories import RefereeFactory
 from tests.helpers import make_caller
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 @pytest.fixture(autouse=True)
@@ -21,92 +21,94 @@ def _public_base(settings):
     settings.PUBLIC_BASE_URL = "https://scoreboard.example.test"
 
 
-def _welcome(case):
+CASES = ("stale", "current", "unlinked", "blank_account", "inactive")
+IS_REFEREE = {
+    "stale": False,
+    "current": True,
+    "unlinked": True,
+    "blank_account": True,
+    "inactive": False,
+}
+
+
+def _welcomes():
+    """One welcome mail per referee address state, all in one tournament."""
     tournament = TournamentFactory()
     NotificationSettings.objects.create(tournament=tournament, enabled=True)
     LeagueFactory(tournament=tournament, league_type="soccer")
     rescue_team = TeamFactory(league=LeagueFactory(tournament=tournament, league_type="rescue"))
-    account = None if case == "unlinked" else UserFactory(email="old@example.test")
-    referee = RefereeFactory(
-        tournament=tournament,
-        person__email="old@example.test",
-        person__user=account,
-        active=case != "inactive",
-    )
-    if case in ("stale", "current", "blank_account"):
-        account.email = "" if case == "blank_account" else "current@example.test"
-        account.save(update_fields=["email"])
-        referee.person.refresh_from_db()
-        assert referee.person.email == "old@example.test"
-    email = "current@example.test" if case == "current" else "old@example.test"
-    rescue_team.contacts.create(email=email, kind="mentor")
-    optin, _ = optins.record_optin(tournament, email, source="host")
-    delivery = optins.queue_welcome(optin, force=True)
-    assert delivery is not None
-    return SimpleNamespace(
-        tournament=tournament,
-        team=rescue_team,
-        referee=referee,
-        email=email,
-        optin=optin,
-        delivery=delivery,
-    )
+    worlds = {}
+    for case in CASES:
+        old = f"old-{case}@example.test"
+        account = None if case == "unlinked" else UserFactory(email=old)
+        referee = RefereeFactory(
+            tournament=tournament,
+            person__email=old,
+            person__user=account,
+            active=case != "inactive",
+        )
+        if case in ("stale", "current", "blank_account"):
+            account.email = "" if case == "blank_account" else f"current-{case}@example.test"
+            account.save(update_fields=["email"])
+            referee.person.refresh_from_db()
+            assert referee.person.email == old
+        email = f"current-{case}@example.test" if case == "current" else old
+        if case == "current":
+            account.email = email
+            account.save(update_fields=["email"])
+        rescue_team.contacts.create(email=email, kind="mentor")
+        optin, _ = optins.record_optin(tournament, email, source="host")
+        delivery = optins.queue_welcome(optin, force=True)
+        assert delivery is not None
+        worlds[case] = SimpleNamespace(
+            tournament=tournament,
+            team=rescue_team,
+            referee=referee,
+            email=email,
+            optin=optin,
+            delivery=delivery,
+        )
+    return worlds
 
 
-@pytest.mark.parametrize(
-    ("case", "is_referee"),
-    [
-        ("stale", False),
-        ("current", True),
-        ("unlinked", True),
-        ("blank_account", True),
-        ("inactive", False),
-    ],
-)
-def test_welcome_referee_grant_matches_the_current_delivery_address(case, is_referee):
-    world = _welcome(case)
-    current = audience(world.tournament)[world.email]
-    assert current.team_ids == {world.team.pk}
-    assert bool(current.referee_ids) is is_referee
+def test_the_welcome_referee_grant_follows_the_current_delivery_address(client):
+    worlds = _welcomes()
+    for case, world in worlds.items():
+        current = audience(world.tournament)[world.email]
+        assert current.team_ids == {world.team.pk}, case
+        assert bool(current.referee_ids) is IS_REFEREE[case], case
+        assert world.delivery.for_referee is IS_REFEREE[case], case
+        assert world.delivery.payload["recipient_sports"] == {"rescue": True}, case
 
-    assert world.delivery.for_referee is is_referee
-    assert world.delivery.payload["recipient_sports"] == {"rescue": True}
-
-
-# The soccer committee is the refused one, on both pages; the allowed roles on one page each.
-@pytest.mark.parametrize(
-    ("role", "surface"),
-    [
+    # A stale referee address does not grant another sport's welcome to its committee.
+    world = worlds["stale"]
+    assert outbox.drain().sent == len(CASES)
+    world.delivery.refresh_from_db()
+    assert world.optin.manage_token in world.delivery.plain_body
+    for role, surface in (
         ("soccer.committee", "outgoing"),
         ("soccer.committee", "detail"),
         ("rescue.committee", "outgoing"),
         ("host", "detail"),
-    ],
-)
-def test_stale_referee_address_does_not_grant_another_sports_welcome(client, role, surface):
-    world = _welcome("stale")
-    assert not audience(world.tournament)[world.email].referee_ids
-    assert outbox.drain().sent == 1
-    world.delivery.refresh_from_db()
-    assert world.optin.manage_token in world.delivery.plain_body
-    client.force_login(make_caller(role, world.tournament))
-    if surface == "detail":
-        url = reverse(
-            "tournament:mail_detail",
-            kwargs={"slug": world.tournament.slug, "pk": world.delivery.pk},
-        )
-        response = client.get(url)
-    else:
-        response = client.get(
-            reverse("tournament:mail_outgoing", kwargs={"slug": world.tournament.slug}),
-            {"type": "welcome"},
-        )
-
-    if role == "soccer.committee":
-        assert response.status_code == (404 if surface == "detail" else 200)
-        assert world.email.encode() not in response.content
-        assert world.optin.manage_token.encode() not in response.content
-    else:
-        assert response.status_code == 200 and world.email.encode() in response.content
+    ):
+        client.force_login(make_caller(role, world.tournament))
         if surface == "detail":
-            assert world.optin.manage_token.encode() in response.content
+            url = reverse(
+                "tournament:mail_detail",
+                kwargs={"slug": world.tournament.slug, "pk": world.delivery.pk},
+            )
+            response = client.get(url)
+        else:
+            response = client.get(
+                reverse("tournament:mail_outgoing", kwargs={"slug": world.tournament.slug}),
+                {"type": "welcome"},
+            )
+        where = (role, surface)
+        if role == "soccer.committee":
+            assert response.status_code == (404 if surface == "detail" else 200), where
+            assert world.email.encode() not in response.content, where
+            assert world.optin.manage_token.encode() not in response.content, where
+        else:
+            assert response.status_code == 200 and world.email.encode() in response.content, where
+            if surface == "detail":
+                assert world.optin.manage_token.encode() in response.content, where

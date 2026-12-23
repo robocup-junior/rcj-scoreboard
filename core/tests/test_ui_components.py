@@ -13,6 +13,7 @@ def render(source, **context):
     return Template("{% load ui %}" + source).render(Context(context))
 
 
+@pytest.mark.sweep
 def test_card_renders_title_count_pills_actions_and_body():
     html = render(
         '{% card title="Hand-ins" subtitle="RL" count=3 id="hand" %}'
@@ -29,6 +30,7 @@ def test_card_renders_title_count_pills_actions_and_body():
     assert "panel-body" in html
 
 
+@pytest.mark.sweep
 def test_card_slots_work_inside_if_and_are_optional():
     html = render(
         '{% card title="T" %}{% if show %}{% card_actions %}<b>A</b>{% endcard_actions %}{% endif %}x{% endcard %}',
@@ -42,6 +44,7 @@ def test_card_slots_work_inside_if_and_are_optional():
     assert "<b>A</b>" in shown
 
 
+@pytest.mark.sweep
 def test_collapsible_card_is_details_open_unless_collapsed():
     open_card = render('{% card title="T" collapsible=True %}x{% endcard %}')
     assert '<details class="panel card-block"' in open_card
@@ -50,6 +53,7 @@ def test_collapsible_card_is_details_open_unless_collapsed():
     assert "<details" in closed and " open" not in closed.split(">")[0]
 
 
+@pytest.mark.sweep
 def test_collapsible_actions_sit_outside_the_summary():
     html = render(
         '{% card title="T" collapsible=True %}{% card_actions %}<b>A</b>{% endcard_actions %}x{% endcard %}'
@@ -57,12 +61,14 @@ def test_collapsible_actions_sit_outside_the_summary():
     assert html.index("</summary>") < html.index("<b>A</b>")
 
 
+@pytest.mark.sweep
 def test_flush_card_has_no_body_padding_and_zero_count_shows():
     padded = render('{% card title="T" count=0 %}x{% endcard %}')
     assert 'class="card-body panel-body"' in padded and ">0<" in padded
     assert 'class="card-body"' in render('{% card title="T" flush=True %}x{% endcard %}')
 
 
+@pytest.mark.sweep
 def test_nested_cards_keep_their_own_slots():
     html = render(
         '{% card title="Outer" %}{% card_pills %}O{% endcard_pills %}'
@@ -71,6 +77,7 @@ def test_nested_cards_keep_their_own_slots():
     assert html.count('class="card-pills"') == 2
 
 
+@pytest.mark.sweep
 def test_card_empty_escapes_its_text():
     html = render("{% card_empty text %}", text="<b>none</b>")
     assert 'class="panel-empty"' in html and "&lt;b&gt;none&lt;/b&gt;" in html
@@ -83,6 +90,7 @@ def test_card_rejects_unknown_arguments_and_stray_slots():
         render("{% card_actions %}x{% endcard_actions %}")
 
 
+@pytest.mark.sweep
 def test_page_tabs_modes():
     tabs = [
         {"key": "a", "label": "A", "url": "/a/", "active": True},
@@ -95,6 +103,7 @@ def test_page_tabs_modes():
     assert 'data-tabs="panels"' in panels and 'data-tab="b"' in panels
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_tab_items_builds_urls_and_keeps_parameters():
     request = RequestFactory().get("/", {"sport": "soccer", "other": "x"})

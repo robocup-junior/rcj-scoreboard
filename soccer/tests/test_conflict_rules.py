@@ -14,6 +14,7 @@ from soccer.referees.conflicts import (
     conflicts_for_tournament,
 )
 from soccer.schedule import autoplace as scheduling
+from soccer.tests.calendar_moves_helpers import run_variants
 from soccer.tests.factories import RefereeFactory, RefereeTeamConflictFactory
 from soccer.tests.scheduling_helpers import (
     eligible_referee,
@@ -49,29 +50,18 @@ def _rules(tournament, **switches):
 # --- the pure rule ----------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("ref_orgs", "team_orgs", "expected"),
-    [
-        (["Alpha School"], ["alpha  school"], True),  # case and spacing
-        (["Café"], ["Café"], True),  # unicode form
-        (["A", "B"], ["C", "b"], True),  # any of several
-        (["A"], ["B"], False),
-        ([], [], False),
-        ([""], [""], False),  # blank never matches
-    ],
-)
-def test_organizations_match_ignoring_case_spacing_and_unicode_form(ref_orgs, team_orgs, expected):
+def _organizations_match_ignoring_case_spacing_and_unicode_form(ref_orgs, team_orgs, expected):
     kinds = affiliation_kinds(ref_orgs, [], team_orgs, [], ALL)
     assert (KIND_ORGANIZATION in kinds) is expected
 
 
-def test_regions_match_on_any_overlap_and_blank_never_matches():
+def _regions_match_on_any_overlap_and_blank_never_matches():
     assert KIND_REGION in affiliation_kinds([], ["germany", "france"], [], ["france"], ALL)
     assert not affiliation_kinds([], ["germany"], [], ["france"], ALL)
     assert not affiliation_kinds([], [], [], [], ALL)
 
 
-def test_a_switched_off_rule_never_trips():
+def _a_switched_off_rule_never_trips():
     off = ConflictRules(organization=False, region=False)
     assert not affiliation_kinds(["A"], ["germany"], ["a"], ["germany"], off)
 
@@ -79,7 +69,7 @@ def test_a_switched_off_rule_never_trips():
 # --- the tournament's data ----------------------------------------------------------------
 
 
-def test_conflict_map_names_each_kind(stage, tournament):
+def _conflict_map_names_each_kind(stage, tournament):
     match = scheduled_match(stage)
     school = eligible_referee(stage.league)
     region = eligible_referee(stage.league)
@@ -101,7 +91,7 @@ def test_conflict_map_names_each_kind(stage, tournament):
     }
 
 
-def test_each_switch_turns_off_only_its_rule(stage, tournament):
+def _each_switch_turns_off_only_its_rule(stage, tournament):
     match = scheduled_match(stage)
     ref = eligible_referee(stage.league)
     _affiliate(match.home_team, organizations=["Alpha"], regions=["germany"])
@@ -120,7 +110,7 @@ def test_each_switch_turns_off_only_its_rule(stage, tournament):
     assert kinds() == set()
 
 
-def test_a_regional_event_can_exclude_only_the_same_school(stage, tournament):
+def _a_regional_event_can_exclude_only_the_same_school(stage, tournament):
     match = scheduled_match(stage)
     schoolmate = eligible_referee(stage.league)
     neighbour = eligible_referee(stage.league)
@@ -139,8 +129,7 @@ def test_a_regional_event_can_exclude_only_the_same_school(stage, tournament):
 # --- auto-place -------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("kind", ["organization", "region"])
-def test_auto_place_skips_a_referee_with_a_shared_affiliation(tournament, league, stage, kind):
+def _auto_place_skips_a_referee_with_a_shared_affiliation(tournament, league, stage, kind):
     open_field(tournament)
     preferred = eligible_referee(league, experience_level=5)
     fallback = eligible_referee(league, experience_level=4)
@@ -156,9 +145,7 @@ def test_auto_place_skips_a_referee_with_a_shared_affiliation(tournament, league
     assert list(MatchReferee.objects.values_list("referee_id", flat=True)) == [fallback.pk]
 
 
-def test_auto_place_ignores_an_affiliation_rule_the_tournament_switched_off(
-    tournament, league, stage
-):
+def _auto_place_ignores_an_affiliation_rule_the_tournament_switched_off(tournament, league, stage):
     open_field(tournament)
     preferred = eligible_referee(league, experience_level=5)
     eligible_referee(league, experience_level=4)
@@ -173,7 +160,7 @@ def test_auto_place_ignores_an_affiliation_rule_the_tournament_switched_off(
     assert list(MatchReferee.objects.values_list("referee_id", flat=True)) == [preferred.pk]
 
 
-def test_the_only_conflicted_referee_leaves_the_match_understaffed_not_unplaced(
+def _the_only_conflicted_referee_leaves_the_match_understaffed_not_unplaced(
     tournament, league, stage
 ):
     open_field(tournament)
@@ -190,7 +177,7 @@ def test_the_only_conflicted_referee_leaves_the_match_understaffed_not_unplaced(
 # --- manual assignment ------------------------------------------------------------------
 
 
-def test_manual_assignment_warns_and_asks_to_confirm_then_logs_the_reason(stage):
+def _manual_assignment_warns_and_asks_to_confirm_then_logs_the_reason(stage):
     match = scheduled_match(stage)
     ref = eligible_referee(stage.league)
     _affiliate(match.away_team, organizations=["Alpha"])
@@ -205,7 +192,7 @@ def test_manual_assignment_warns_and_asks_to_confirm_then_logs_the_reason(stage)
     assert MatchReferee.objects.filter(match=match, referee=ref).exists()
 
 
-def test_manual_assignment_does_not_warn_when_the_rule_is_off(stage, tournament):
+def _manual_assignment_does_not_warn_when_the_rule_is_off(stage, tournament):
     match = scheduled_match(stage)
     ref = eligible_referee(stage.league)
     _affiliate(match.away_team, regions=["germany"])
@@ -215,7 +202,7 @@ def test_manual_assignment_does_not_warn_when_the_rule_is_off(stage, tournament)
     assignments.assign_referee(match, ref)
 
 
-def test_the_model_refuses_an_unconfirmed_affiliation_conflict(stage):
+def _the_model_refuses_an_unconfirmed_affiliation_conflict(stage):
     match = scheduled_match(stage)
     ref = eligible_referee(stage.league)
     _affiliate(match.home_team, organizations=["Alpha"])
@@ -226,7 +213,7 @@ def test_the_model_refuses_an_unconfirmed_affiliation_conflict(stage):
         MatchReferee(match=match, referee=ref).save()
 
 
-def test_the_picker_names_the_kind_but_not_the_reason(stage):
+def _the_picker_names_the_kind_but_not_the_reason(stage):
     match = scheduled_match(stage)
     ref = eligible_referee(stage.league)
     _affiliate(match.home_team, regions=["germany"])
@@ -239,7 +226,57 @@ def test_the_picker_names_the_kind_but_not_the_reason(stage):
     assert "Private" not in choice["conflict"]
 
 
-def test_a_referee_without_affiliation_is_never_flagged(stage):
+def _a_referee_without_affiliation_is_never_flagged(stage):
     match = scheduled_match(stage)
     ref = RefereeFactory(tournament=stage.league.tournament)
     assert assignments.conflict_labels(match, [ref.pk]) == {}
+
+
+def test_conflict_rules(stage, tournament, league):
+    """One world, each case a variant rolled back afterwards: building the world per test costs more than
+    most cases spend checking."""
+    run_variants(
+        [
+            (
+                _organizations_match_ignoring_case_spacing_and_unicode_form,
+                {"ref_orgs": ["Alpha School"], "team_orgs": ["alpha  school"], "expected": True},
+            ),
+            (
+                _organizations_match_ignoring_case_spacing_and_unicode_form,
+                {"ref_orgs": ["Café"], "team_orgs": ["Café"], "expected": True},
+            ),
+            (
+                _organizations_match_ignoring_case_spacing_and_unicode_form,
+                {"ref_orgs": ["A", "B"], "team_orgs": ["C", "b"], "expected": True},
+            ),
+            (
+                _organizations_match_ignoring_case_spacing_and_unicode_form,
+                {"ref_orgs": ["A"], "team_orgs": ["B"], "expected": False},
+            ),
+            (
+                _organizations_match_ignoring_case_spacing_and_unicode_form,
+                {"ref_orgs": [], "team_orgs": [], "expected": False},
+            ),
+            (
+                _organizations_match_ignoring_case_spacing_and_unicode_form,
+                {"ref_orgs": [""], "team_orgs": [""], "expected": False},
+            ),
+            _regions_match_on_any_overlap_and_blank_never_matches,
+            _a_switched_off_rule_never_trips,
+            _conflict_map_names_each_kind,
+            _each_switch_turns_off_only_its_rule,
+            _a_regional_event_can_exclude_only_the_same_school,
+            (_auto_place_skips_a_referee_with_a_shared_affiliation, {"kind": "organization"}),
+            (_auto_place_skips_a_referee_with_a_shared_affiliation, {"kind": "region"}),
+            _auto_place_ignores_an_affiliation_rule_the_tournament_switched_off,
+            _the_only_conflicted_referee_leaves_the_match_understaffed_not_unplaced,
+            _manual_assignment_warns_and_asks_to_confirm_then_logs_the_reason,
+            _manual_assignment_does_not_warn_when_the_rule_is_off,
+            _the_model_refuses_an_unconfirmed_affiliation_conflict,
+            _the_picker_names_the_kind_but_not_the_reason,
+            _a_referee_without_affiliation_is_never_flagged,
+        ],
+        stage=stage,
+        tournament=tournament,
+        league=league,
+    )

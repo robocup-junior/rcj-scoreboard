@@ -26,8 +26,23 @@ from rescue.tests.views_helpers import (
     _run_stage,
     _staff,
 )
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
+
+
+def build_world():
+    """A tournament with a Line stage, a host and a committee member."""
+    tournament = TournamentFactory(is_public=False)
+    return (
+        tournament,
+        _run_stage(tournament),
+        _member(tournament, TournamentMembership.Role.HOST),
+        _staff(tournament, "rescue.committee"),
+    )
+
+
+world = module_world(build_world)
 
 
 # ---------------------------------------------------------------------------
@@ -35,11 +50,10 @@ pytestmark = pytest.mark.django_db
 # ---------------------------------------------------------------------------
 
 
-def test_create_map_redirects_straight_into_editor(client):
+def test_create_map_redirects_straight_into_editor(client, world):
     """Map creation is bound to the editor: there is no separate map form."""
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    tournament, stage, host, _committee = world
+    client.force_login(host)
 
     resp = client.post(_maps_url(tournament, stage.league, stage), {"name": "New Map"})
     assert resp.status_code in (302, 303)
@@ -47,11 +61,11 @@ def test_create_map_redirects_straight_into_editor(client):
     assert resp["Location"] == _map_editor_url(tournament, stage.league, stage, map_)
 
 
-def test_map_delete_removes_row(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
+@pytest.mark.sweep
+def test_map_delete_removes_row(client, world):
+    tournament, stage, _host, committee = world
     map_ = RescueMapFactory(stage=stage)
-    client.force_login(_staff(tournament, "rescue.committee"))
+    client.force_login(committee)
 
     url = reverse(
         "rescue:stage_map_delete",
@@ -67,9 +81,8 @@ def test_map_delete_removes_row(client):
     assert not RescueMap.objects.filter(pk=map_.pk).exists()
 
 
-def test_map_delete_keeps_row_when_related_run_has_started(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
+def test_map_delete_keeps_row_when_related_run_has_started(client, world):
+    tournament, stage, _host, committee = world
     original_definition = {
         "width": 4,
         "length": 5,
@@ -84,7 +97,7 @@ def test_map_delete_keeps_row_when_related_run_has_started(client):
     )
     stored = map_.definition
     RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.RUNNING)
-    client.force_login(_staff(tournament, "rescue.committee"))
+    client.force_login(committee)
 
     url = reverse(
         "rescue:stage_map_delete",
@@ -112,11 +125,11 @@ def test_map_delete_keeps_row_when_related_run_has_started(client):
 # ---------------------------------------------------------------------------
 
 
-def test_map_editor_post_persists_the_document_and_its_columns(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
+@pytest.mark.sweep
+def test_map_editor_post_persists_the_document_and_its_columns(client, world):
+    tournament, stage, host, _committee = world
     map_ = RescueMapFactory(stage=stage, width=4, length=4)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(host)
 
     definition = _line_map_document()
     resp = client.post(
@@ -152,11 +165,11 @@ def test_map_editor_post_persists_the_document_and_its_columns(client):
     assert (speed_bump["tile"], speed_bump["attrs"]) == ([1, 0, 1], {"count": 1})
 
 
-def test_a_stale_map_save_keeps_the_drafted_tiles_on_the_page(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
+@pytest.mark.sweep
+def test_a_stale_map_save_keeps_the_drafted_tiles_on_the_page(client, world):
+    tournament, stage, host, _committee = world
     map_ = RescueMapFactory(stage=stage, width=4, length=4)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(host)
     url = _map_editor_url(tournament, stage.league, stage, map_)
     token = client.get(url).context["form"]["token"].value()
     map_.name = "Saved elsewhere"
@@ -191,9 +204,10 @@ def test_a_stale_map_save_keeps_the_drafted_tiles_on_the_page(client):
     ],
     ids=["running", "scored", "signed"],
 )
-def test_map_editor_post_keeps_the_definition_when_a_related_run_is_locked(client, locked_status):
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
+def test_map_editor_post_keeps_the_definition_when_a_related_run_is_locked(
+    client, world, locked_status
+):
+    tournament, stage, host, _committee = world
     original_definition = _line_map_document(
         name="Locked Original",
         size={"width": 4, "length": 4, "floors": 2},
@@ -213,7 +227,7 @@ def test_map_editor_post_keeps_the_definition_when_a_related_run_is_locked(clien
     )
     stored = map_.definition
     RescueRunFactory(stage=stage, map=map_, status=locked_status)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(host)
 
     replacement_definition = _line_map_document(
         name="Mutated CMS Final",
@@ -246,11 +260,10 @@ def test_map_editor_post_keeps_the_definition_when_a_related_run_is_locked(clien
     assert map_.definition == stored
 
 
-def test_map_export_filename_survives_quotes_line_breaks_and_accents(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
+def test_map_export_filename_survives_quotes_line_breaks_and_accents(client, world):
+    tournament, stage, _host, committee = world
     map_ = RescueMapFactory(stage=stage, name='Žilina "A"\r\nX-Evil: 1', is_finished=True)
-    client.force_login(_staff(tournament, "rescue.committee"))
+    client.force_login(committee)
 
     resp = client.get(_map_export_url(tournament, stage.league, stage, map_))
     assert resp.status_code == 200
@@ -270,9 +283,9 @@ def _upload(document_or_bytes, name="map.json"):
     return upload
 
 
-def test_map_export_is_the_map_document_and_imports_back_unchanged(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
+@pytest.mark.sweep
+def test_map_export_is_the_map_document_and_imports_back_unchanged(client, world):
+    tournament, stage, host, _committee = world
     map_ = RescueMapFactory(
         stage=stage,
         name="CMS Final",
@@ -282,7 +295,7 @@ def test_map_export_is_the_map_document_and_imports_back_unchanged(client):
         is_finished=True,
         definition=_line_map_document(),
     )
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(host)
 
     resp = client.get(_map_export_url(tournament, stage.league, stage, map_))
     assert resp.status_code == 200
@@ -338,13 +351,12 @@ def test_map_export_is_the_map_document_and_imports_back_unchanged(client):
     ids=["not-json", "cms-export", "newer-version", "version-1", "other-league"],
 )
 def test_a_file_that_is_not_a_map_of_this_stage_is_refused_with_the_first_problem(
-    client, raw, problem
+    client, world, raw, problem
 ):
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
+    tournament, stage, host, _committee = world
     map_ = RescueMapFactory(stage=stage, name="Old Map", width=4, length=4)
     before = map_.definition
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(host)
 
     resp = client.post(
         _map_import_url(tournament, stage.league, stage, map_), {"file": _upload(raw)}
@@ -355,8 +367,10 @@ def test_a_file_that_is_not_a_map_of_this_stage_is_refused_with_the_first_proble
     assert (map_.name, map_.definition) == ("Old Map", before)
 
 
-def test_a_stale_import_does_not_replace_an_edited_map(host_client, tournament):
-    stage = _run_stage(tournament)
+def test_a_stale_import_does_not_replace_an_edited_map(client, world):
+    tournament, stage, host, _committee = world
+    client.force_login(host)
+    host_client = client
     map_ = RescueMapFactory(stage=stage)
     url = _map_editor_url(tournament, stage.league, stage, map_)
     token = host_client.get(url).context["import_form"]["token"].value()
@@ -372,14 +386,13 @@ def test_a_stale_import_does_not_replace_an_edited_map(host_client, tournament):
     assert map_.name == "Edited elsewhere"
 
 
-def test_map_import_deduplicates_name_colliding_with_another_map(client):
+def test_map_import_deduplicates_name_colliding_with_another_map(client, world):
     """Importing a file whose ``name`` collides with a *different* map in the same stage must not
     crash with an IntegrityError -- it renames the imported map instead (as "Duplicate" does)."""
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
+    tournament, stage, host, _committee = world
     RescueMapFactory(stage=stage, name="New Map")
     target = RescueMapFactory(stage=stage, name="Blank")
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(host)
 
     resp = client.post(
         _map_import_url(tournament, stage.league, stage, target),
@@ -399,13 +412,13 @@ NUL_RAW = [
 ]
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("raw", NUL_RAW)
-def test_map_import_with_nul_is_refused_and_map_unchanged(client, raw):
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
+def test_map_import_with_nul_is_refused_and_map_unchanged(client, world, raw):
+    tournament, stage, host, _committee = world
     map_ = RescueMapFactory(stage=stage, name="Old Map", width=4, length=4)
     definition = map_.definition
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(host)
 
     resp = client.post(
         _map_import_url(tournament, stage.league, stage, map_), {"file": _upload(raw)}
@@ -429,12 +442,11 @@ def test_map_import_form_reports_nul_as_file_error(raw):
 # ---------------------------------------------------------------------------
 
 
-def test_map_delete_refused_when_pending_run_references_it(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
+def test_map_delete_refused_when_pending_run_references_it(client, world):
+    tournament, stage, _host, committee = world
     map_ = RescueMapFactory(stage=stage)
     RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.PENDING)
-    client.force_login(_staff(tournament, "rescue.committee"))
+    client.force_login(committee)
 
     url = reverse(
         "rescue:stage_map_delete",
@@ -451,12 +463,11 @@ def test_map_delete_refused_when_pending_run_references_it(client):
     assert RescueMap.objects.filter(pk=map_.pk).exists()
 
 
-def test_the_maps_page_lists_maps_in_natural_order(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
+def test_the_maps_page_lists_maps_in_natural_order(client, world):
+    tournament, stage, host, _committee = world
     for name in ("Map 10", "Map 2", "Map 1"):
         RescueMapFactory(stage=stage, name=name)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(host)
 
     resp = client.get(_maps_url(tournament, stage.league, stage))
 

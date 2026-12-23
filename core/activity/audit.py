@@ -150,10 +150,16 @@ def _get_additional_data(self) -> dict:
         **(_MARKERS.get() or {}),
         "tournament_id": tournament_id if tournament_id is not None else tournament_id_for(self),
         # Signal-written: ``self`` holds the saved values. Trimmed to what the entry did not
-        # change (and dropped from creates and deletes) by ``_trim_record`` below.
-        "unchanged": record_state(self),
+        # change by ``_trim_record`` below, which drops it from creates and deletes: not read at all.
+        **_unchanged(self, action is None or action == LogEntry.Action.UPDATE),
         **_involves_data(self, LogEntry.Action.UPDATE if action is None else action),
     }
+
+
+def _unchanged(obj, kept: bool) -> dict:
+    """``{"unchanged": record}`` for an entry that keeps it (an update); ``_trim_record`` would
+    delete it from any other entry, so reading the row is skipped."""
+    return {"unchanged": record_state(obj)} if kept else {}
 
 
 def _involves_data(obj, action: int) -> dict:
@@ -451,6 +457,9 @@ def _log_set_null(sender, instance, **kwargs):
             )
 
 
+_dead_duid = None
+
+
 def _is_live(context) -> bool:
     """Whether auditlog ``context``'s block is still open.
 
@@ -458,8 +467,14 @@ def _is_live(context) -> bool:
     readable afterwards. Its block disconnects its ``pre_save`` receiver on exit, which
     tells a live context from a leftover one.
     """
+    global _dead_duid
     duid = (context or {}).get("signal_duid")
-    return duid is not None and any(key[0] == duid for key, *_ in pre_save.receivers)
+    if duid is None or duid == _dead_duid:
+        return False
+    if any(key[0] == duid for key, *_ in reversed(pre_save.receivers)):
+        return True
+    _dead_duid = duid  # a block that has exited never reopens; the scan would repeat on every entry
+    return False
 
 
 @contextmanager
@@ -541,7 +556,7 @@ def log_change(obj, *, action: int, actor=None, changes: dict, extra: dict | Non
             **scope,
             # ``obj`` may still hold the pre-``update()`` values of the changed fields, which
             # ``_trim_record`` drops; the rest of the row is the same either way.
-            "unchanged": record_state(obj),
+            **_unchanged(obj, action == LogEntry.Action.UPDATE),
             **({} if "scope" in scope else _involves_data(obj, action)),
         },
     )
@@ -576,12 +591,48 @@ def log_bulk(
     objs = list(objs)
     if missing := next((obj for obj in objs if obj.pk is None), None):
         raise ValueError(f"{type(missing).__name__} has no primary key to log against")
-    # The tags' related lists (a match's referees) in one query for the batch, not one per row.
-    with prefetched_tags(objs, action):
-        return [
-            log_change(obj, action=action, actor=actor, changes=changes_for(obj), extra=extra)
-            for obj in objs
-        ]
+    # The entries are built one by one (every ``pre_save`` receiver runs on each) and written by
+    # one INSERT, not one round trip per row.
+    batch: list[LogEntry] = []
+    token = _BATCH.set(batch)
+    try:
+        # The tags' related lists (a match's referees) in one query for the batch, not one per row.
+        with prefetched_tags(objs, action):
+            entries = [
+                log_change(obj, action=action, actor=actor, changes=changes_for(obj), extra=extra)
+                for obj in objs
+            ]
+    finally:
+        _BATCH.reset(token)
+    if batch:
+        LogEntry.objects.bulk_create(batch)
+    return entries
+
+
+#: The entries ``log_bulk`` is collecting; ``None`` outside it.
+_BATCH: ContextVar[list[LogEntry] | None] = ContextVar("audit_batch", default=None)
+
+
+def _collecting(create):
+    """``LogEntry.objects.create`` for the entries of a ``log_bulk`` batch: build the entry and send
+    the ``pre_save`` that ``save()`` would, but leave the INSERT to the batch."""
+
+    @wraps(create)
+    def wrapper(self, **kwargs):
+        batch = _BATCH.get()
+        if batch is None:
+            return create(self, **kwargs)
+        entry = self.model(**kwargs)
+        pre_save.send(
+            sender=self.model, instance=entry, raw=False, using=self.db, update_fields=None
+        )
+        batch.append(entry)
+        return entry
+
+    return wrapper
+
+
+LogEntry.objects.__class__.create = _collecting(LogEntry.objects.__class__.create)
 
 
 def not_yet_logged(queryset) -> list[Model]:

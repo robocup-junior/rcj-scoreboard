@@ -17,6 +17,7 @@ PATTERNS = [
 ]
 
 
+@pytest.mark.sweep
 def test_every_pattern_gives_the_state_its_sum_does_and_the_states_are_counted_as_the_rule_says():
     patterns = PATTERNS
     assert len(patterns) == 5**5
@@ -29,6 +30,7 @@ def test_every_pattern_gives_the_state_its_sum_does_and_the_states_are_counted_a
     }
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     ("rings", "state"),
     [
@@ -58,6 +60,7 @@ def test_a_drawn_pattern_gives_the_wanted_state_and_fake_is_in_none(state):
         assert rings_state(ring_pattern(state, rng, RULE), RULE) == state
 
 
+@pytest.mark.sweep
 def test_the_draw_is_uniform_among_the_patterns_of_a_state_and_avoids_the_one_before():
     patterns = [p for p, s in PATTERNS if s == "harmed"]
     rng = random.Random(1)

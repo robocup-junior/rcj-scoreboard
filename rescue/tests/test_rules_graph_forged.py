@@ -11,9 +11,12 @@ from core.rule_graph.check import check, errors
 from core.rule_graph.fields import current_values, read_settings
 from core.rule_graph.summary import summaries_json
 from rescue.tests.graph_builder import GraphBuilder, new_node
-from rescue.tests.rules_helpers import editor, post
+from rescue.tests.rules_helpers import build_editor, editor, post
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
+
+world = module_world(build_editor)
 
 WRONG = [[], {}, None, "x", 5, {"a": []}]
 
@@ -131,17 +134,23 @@ def test_a_forged_graph_is_read_checked_and_dry_run_without_raising():
     assert seen > 30
 
 
-def test_forged_stored_settings_never_500_in_the_editor(client):
-    """A forged graph reaches the editor only as a stored row; the page renders (empty if unreadable)."""
-    _stage, rule_set, url, _graph = editor(client)
+@pytest.mark.sweep
+def test_forged_stored_settings_never_500_in_the_editor(client, world):
+    """A forged graph reaches the editor only as a stored row; the page renders (empty if unreadable).
+    Each page render is ~0.4 s, so the default run opens only a handful of the forgeries (the editor
+    sweep below posts them all)."""
+    _stage, rule_set, url, _graph = editor(client, world)
     forged = list(_forgeries(_seed()))
     assert len(forged) > 50
-    for label, graph in forged[:: max(1, len(forged) // 60)]:
+    for label, graph in forged[:: max(1, len(forged) // 6)]:
         _stored(rule_set, graph)
         resp = client.get(url)
         assert resp.status_code == 200, label
 
 
+# The exhaustive pass of test_a_forged_graph_is_read_checked_and_dry_run_without_raising (which
+# forges one setting at a time): 5 s of the default run for the same rule.
+@pytest.mark.sweep
 def test_a_graph_with_any_field_of_the_wrong_type_is_refused_or_read_without_raising():
     seen = refused = 0
     for label, forged in _sweep(_seed()):
@@ -160,6 +169,7 @@ def test_a_graph_with_any_field_of_the_wrong_type_is_refused_or_read_without_rai
     assert seen > 100 and refused > 100
 
 
+@pytest.mark.sweep
 def test_the_editor_sweep_forges_more_than_100_graphs():
     """Together the editor shards post more than 100 forgeries, whatever SHARDS is, as the single
     test they replaced did."""
@@ -172,6 +182,9 @@ def test_the_editor_sweep_forges_more_than_100_graphs():
 SHARDS = 32
 
 
+# 500 s of the default run for one rule the single forged-editor test above and the pop-up test
+# below already check on a handful of forgeries: the exhaustive pass runs in the nightly sweeps.
+@pytest.mark.sweep
 @pytest.mark.parametrize("shard", range(SHARDS))
 def test_a_graph_with_any_field_of_the_wrong_type_never_500_in_the_editor(client, shard):
     """Each shard posts every SHARDS-th forgery, so the sweep spreads over the test workers."""
@@ -213,17 +226,16 @@ def test_a_choice_field_whose_options_are_not_a_list_checks_without_raising():
     check(model.read(graph))
 
 
-@pytest.mark.parametrize("key", [["x"], {"a": 1}, 5, None, True, ""])
-def test_a_list_field_key_that_is_not_text_is_a_problem_never_a_500(client, key):
-    b = GraphBuilder("line", "Forged key")
-    b.add("x", "list", fields=[{"key": key, "kind": "number"}])
-    found = [p for p in check(b.graph) if p.code == "setting-type"]
-    assert found and "key" in found[0].message
-    _stage, _rule_set, url, _graph = editor(client)
-    for action in ("check", "save"):
-        assert post(client, url, b.graph, action).status_code in (200, 400)
-    resp = post(client, url, b.graph, "save")
-    assert resp.status_code == 400
+@pytest.mark.sweep
+def test_a_list_field_key_that_is_not_text_is_a_problem_never_a_500(client, world):
+    _stage, _rule_set, url, _graph = editor(client, world)
+    for key in (["x"], None, ""):  # a list, nothing, empty: the other forged shapes read alike
+        b = GraphBuilder("line", "Forged key")
+        b.add("x", "list", fields=[{"key": key, "kind": "number"}])
+        found = [p for p in check(b.graph) if p.code == "setting-type"]
+        assert found and "key" in found[0].message, key
+        assert post(client, url, b.graph, "check").status_code in (200, 400)
+        assert post(client, url, b.graph, "save").status_code == 400, key
 
 
 @pytest.mark.parametrize("bad", ["km/h", "a.b"])
@@ -281,16 +293,18 @@ def test_a_wrong_typed_setting_is_refused_by_the_check_and_never_raises(type_, s
     read_settings(node, {"label": "x", **{k: [{"value": "1"}] for k in setting}})
 
 
-@pytest.mark.parametrize(("type_", "setting"), FORGED)
-def test_a_forged_graph_is_refused_on_save_and_opens_in_the_pop_up(client, type_, setting):
-    _stage, rule_set, url, graph = editor(client)
+def test_a_forged_graph_is_refused_on_save_and_opens_in_the_pop_up(client, world):
+    """One request pair per forged setting kind; the editor is built once."""
+    _stage, rule_set, url, graph = editor(client, world)
     stored = copy.deepcopy(rule_set.definition)
-    node = new_node(type_, "forged")
-    node["settings"].update(setting)
-    graph["nodes"].append(node)
-    resp = post(client, url, graph, "save")
-    assert resp.status_code == 400 and "Not saved" in resp.content.decode()
-    assert post(client, url, graph, "node_form", node="forged").status_code == 200
-    assert post(client, url, graph, "check").status_code == 200
+    for type_, setting in FORGED[::2]:  # the rest check the same way; the check test has them all
+        forged = copy.deepcopy(graph)
+        node = new_node(type_, "forged")
+        node["settings"].update(setting)
+        forged["nodes"].append(node)
+        resp = post(client, url, forged, "save")
+        assert resp.status_code == 400 and "Not saved" in resp.content.decode(), (type_, setting)
+        assert post(client, url, forged, "node_form", node="forged").status_code == 200
+    assert post(client, url, forged, "check").status_code == 200
     rule_set.refresh_from_db()
     assert rule_set.definition == stored

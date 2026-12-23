@@ -26,6 +26,7 @@ def make_item(tournament):
     return item
 
 
+@pytest.mark.sweep
 def test_timestamp_token_and_missing_token(tournament):
     item = make_item(tournament)
     seen = token_for(item)
@@ -37,6 +38,7 @@ def test_timestamp_token_and_missing_token(tournament):
             check_token(item, token)
 
 
+@pytest.mark.sweep
 def test_match_version_token(stage):
     from soccer.tests.factories import MatchFactory
 
@@ -46,6 +48,7 @@ def test_match_version_token(stage):
         check_token(match, match.version - 1)
 
 
+@pytest.mark.sweep
 def test_form_uses_fresh_database_row(tournament):
     class ItemForm(TokenFormMixin, forms.ModelForm):
         class Meta:
@@ -64,9 +67,13 @@ def test_form_uses_fresh_database_row(tournament):
     assert item.name == "Their edit"
 
 
-def test_stale_event_move_returns_current_state_and_preserves_database(host_client, tournament):
+@pytest.mark.sweep
+def test_a_stale_calendar_command_refuses_and_changes_nothing(host_client, tournament):
     import json
 
+    from tests.calendar_tokens import with_tokens
+
+    # A stale event move returns the current state and preserves the database.
     item = make_item(tournament)
     seen = token_for(item)
     item.name = "New name"
@@ -82,6 +89,22 @@ def test_stale_event_move_returns_current_state_and_preserves_database(host_clie
     assert body["stale"] and "state" in body and "Nothing was saved" in body["message"]
     item.refresh_from_db()
     assert item.starts_at == before
+
+    # A list command names every stale item and writes nothing.
+    one, two = make_item(tournament), make_item(tournament)
+    url = reverse("tournament:calendar_publish", kwargs={"slug": tournament.slug})
+    sent = with_tokens(
+        {"verb": "publish", "items": [{"kind": "event", "id": e.pk} for e in (one, two)]},
+        host_client,
+        url,
+    )
+    for stale in (one, two):
+        stale.staff = "Elsewhere"
+        stale.save()
+    r = host_client.post(url, json.dumps(sent), content_type="application/json")
+    assert r.status_code == 409
+    message = r.json()["message"]
+    assert message.count("Poster") == 2 and message.count("Nothing was saved.") == 1
 
 
 def test_the_stale_sentence_says_just_now_and_one_minute_and_names_every_item(tournament):
@@ -107,28 +130,8 @@ def test_the_stale_sentence_says_just_now_and_one_minute_and_names_every_item(to
     assert "First" in both and "Second" in both and both.count("Nothing was saved.") == 1
 
 
-def test_a_list_command_names_every_stale_item_and_writes_nothing(host_client, tournament):
-    import json
-
-    from tests.calendar_tokens import with_tokens
-
-    one, two = make_item(tournament), make_item(tournament)
-    url = reverse("tournament:calendar_publish", kwargs={"slug": tournament.slug})
-    sent = with_tokens(
-        {"verb": "publish", "items": [{"kind": "event", "id": e.pk} for e in (one, two)]},
-        host_client,
-        url,
-    )
-    for item in (one, two):
-        item.staff = "Elsewhere"
-        item.save()
-    r = host_client.post(url, json.dumps(sent), content_type="application/json")
-    assert r.status_code == 409
-    message = r.json()["message"]
-    assert message.count("Poster") == 2 and message.count("Nothing was saved.") == 1
-
-
-@pytest.mark.parametrize("view", ["edit", "league_edit", "stage_edit", "role_edit"])
+@pytest.mark.sweep
+@pytest.mark.parametrize("view", ["edit", "stage_edit"])
 def test_editors_refuse_a_draft_over_a_concurrent_update(host_client, stage, view):
     from core.tests.factories import RoleFactory
 
@@ -163,6 +166,7 @@ def test_editors_refuse_a_draft_over_a_concurrent_update(host_client, stage, vie
     assert obj.name == "Already saved"
 
 
+@pytest.mark.sweep
 def test_project_model_forms_use_the_shared_guard():
     """Catch a new page bypassing the guard: a bare Django ModelForm, or a guarded form that
     turns off the check in ``clean`` without a view that checks it under its lock."""

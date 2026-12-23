@@ -78,7 +78,9 @@ def test_screen_shows_the_published_schedule_and_interview_room_on_one_page(
     assert {link["label"] for link in pinned["panel_links"] if link["current"]} == {"Interviews"}
 
 
-def test_room_link_refreshes_without_exposing_private_interviews(host_client, public_tournament):
+def test_a_room_link_hides_private_interviews_and_the_share_links_use_the_short_link_qr(
+    host_client, public_tournament
+):
     t = public_tournament
     room = FieldFactory(tournament=t, group="room", name="Private studio")
     start = datetime.datetime.combine(t.start_date, datetime.time(10), tzinfo=tournament_tz(t))
@@ -101,9 +103,7 @@ def test_room_link_refreshes_without_exposing_private_interviews(host_client, pu
     )
     assert room.name not in response.content.decode()
 
-
-def test_short_link_qr_if_configured_and_direct_link_otherwise(host_client, public_tournament):
-    t = public_tournament
+    # The share links: a QR for the short link if configured, the direct link otherwise.
     path = reverse("tournament:dashboard", args=[t.slug])
     link = ShortLinkFactory(target_url="http://testserver" + path)
     short_url = "http://testserver" + reverse("core:shortlink_redirect", args=[link.code])
@@ -117,66 +117,34 @@ def _screen(client, t, query):
     return client.get(reverse("tournament:venue_screen", args=[t.slug]) + query)
 
 
-def test_a_link_with_no_league_is_refused_with_a_message(client, public_tournament, league):
-    for query in ("?mode=rotate", "?mode=combined&leagues=", "?leagues=,"):
-        response = _screen(client, public_tournament, query)
-        assert response.status_code == 400, query
-        html = response.content.decode()
-        assert "No league chosen" in html
-        assert 'http-equiv="refresh"' not in html
-        assert "<ol>" not in html
-
-
-def test_a_link_with_no_league_named_keeps_every_league_when_it_refreshes(
-    client, public_tournament
-):
-    t = public_tournament
-    path = reverse("tournament:venue_screen", args=[t.slug])
-    # No league yet: the bare link shows nothing and looks again, never "No league chosen".
-    empty = client.get(path)
-    assert empty.status_code == 200
-    again = client.get(empty.context["next_url"])
-    assert again.status_code == 200
-    assert "No league chosen" not in again.content.decode()
-    # A league added later shows on the next refresh and through the panel links.
-    LeagueFactory(tournament=t, abbrev="IR")
-    later = client.get(again.context["next_url"]).context
-    assert [lg.abbrev for lg in later["setting"].leagues] == ["IR"]
-    for link in later["panel_links"]:
-        assert "leagues" not in link["url"], link["label"]
-
-
-def test_an_unknown_league_is_not_found_and_an_unknown_mode_rotates(
-    client, public_tournament, league
-):
-    assert _screen(client, public_tournament, "?mode=rotate&leagues=IR,XX").status_code == 404
-    sideways = _screen(client, public_tournament, "?mode=sideways&leagues=IR")
-    assert sideways.context["setting"].mode == "rotate"
-    # A digit that is not ASCII (a superscript two) or a number too long for int() takes the
-    # default, as any odd value does.
-    for odd in ("%C2%B2", "1" * 5000):
-        found = _screen(client, public_tournament, f"?leagues=IR&every={odd}")
-        assert (found.status_code, found.context["setting"].seconds) == (200, 15)
-
-
-def test_combined_shows_every_chosen_league_in_one_list_naming_each_row(
+def test_the_screen_link_names_its_leagues_and_mode_and_draws_its_pages(
     client, public_tournament, stage
 ):
     t = public_tournament
     venue_screen_world(t, stage)
-    screen = _screen(client, t, "?mode=combined&leagues=IR,RL").context
-    upcoming, interviews = screen["sections"]
+    path = reverse("tournament:venue_screen", args=[t.slug])
+    # The link holds the leagues and the mode in either form.
+    chooser = _screen(client, t, "?leagues=IR&leagues=rl&mode=combined").context
+    typed = _screen(client, t, "?leagues=IR,RL&mode=combined").context
+    assert chooser["sections"] == typed["sections"]
+    assert (
+        chooser["next_url"]
+        == typed["next_url"]
+        == f"{path}?leagues=IR%2CRL&mode=combined&size=42&orient=landscape"
+    )
+    # Without a mode the leagues rotate.
+    assert _screen(client, t, "?leagues=IR,RL").context["setting"].mode == "rotate"
+
+    # Combined shows every chosen league in one list, naming each row.
+    upcoming, interviews = typed["sections"]
     assert [row["label"] for row in upcoming["rows"]] == ["IR", "RL"]
     assert [row["label"] for row in interviews["rows"]] == ["IR RL"]
-    assert [lg.abbrev for lg in screen["leagues"]] == ["IR", "RL"]
-    assert screen["total"] == 1
+    assert [lg.abbrev for lg in typed["leagues"]] == ["IR", "RL"]
+    assert typed["total"] == 1
 
-
-def test_rotate_shows_one_league_per_page_in_turn(client, public_tournament, stage):
-    t = public_tournament
-    venue_screen_world(t, stage)
+    # Rotate shows one league per page in turn.
     pages = []
-    url = reverse("tournament:venue_screen", args=[t.slug]) + "?mode=rotate&leagues=IR,RL"
+    url = path + "?mode=rotate&leagues=IR,RL"
     for _ in range(2):
         ctx = client.get(url).context
         pages.append((ctx["league"].abbrev, ctx["sections"]))
@@ -190,26 +158,7 @@ def test_rotate_shows_one_league_per_page_in_turn(client, public_tournament, sta
     # After the last page the screen starts again with the first.
     assert client.get(url).context["number"] == 1
 
-
-def test_the_link_holds_the_leagues_and_mode_in_either_form(client, public_tournament, stage):
-    t = public_tournament
-    venue_screen_world(t, stage)
-    path = reverse("tournament:venue_screen", args=[t.slug])
-    chooser = _screen(client, t, "?leagues=IR&leagues=rl&mode=combined").context
-    typed = _screen(client, t, "?leagues=IR,RL&mode=combined").context
-    assert chooser["sections"] == typed["sections"]
-    assert (
-        chooser["next_url"]
-        == typed["next_url"]
-        == f"{path}?leagues=IR%2CRL&mode=combined&size=42&orient=landscape"
-    )
-    # Without a mode the leagues rotate.
-    assert _screen(client, t, "?leagues=IR,RL").context["setting"].mode == "rotate"
-
-
-def test_page_dots_and_the_count_are_one_element(client, public_tournament, stage):
-    t = public_tournament
-    venue_screen_world(t, stage)
+    # The page dots and the count are one element.
     html = _screen(client, t, "?mode=rotate&leagues=IR,RL&every=30&slide=2").content.decode()
     assert 'http-equiv="refresh" content="30;' in html
     start = html.index('class="venue-dots"')
@@ -219,26 +168,58 @@ def test_page_dots_and_the_count_are_one_element(client, public_tournament, stag
     assert dots.index('class="dot on"') > dots.index('class="dot"')
     assert "Page 2 of 2 · Every 30s" in dots
 
-
-def test_portrait_shape_and_no_qr_from_the_link(client, public_tournament, stage):
-    t = public_tournament
-    venue_screen_world(t, stage)
+    # The portrait shape, and no QR from the link.
     html = _screen(client, t, "?leagues=IR&size=27&orient=portrait&qr=0").content.decode()
     assert 'class="venue screen--27 screen--portrait" style="--columns: 1; --rows: 25"' in html
     assert "venue-scan" not in html
     assert "orient=portrait" in html[html.index('http-equiv="refresh"') :]
 
 
-def test_a_private_tournament_shows_only_a_hosts_preview(host_client, tournament, league):
-    path = reverse("tournament:venue_screen", args=[tournament.slug])
+def test_an_odd_screen_link_is_refused_or_falls_back_and_a_private_tournament_shows_a_preview(
+    host_client, public_tournament
+):
+    t = public_tournament
+    path = reverse("tournament:venue_screen", args=[t.slug])
+    # No league yet: the bare link shows nothing and looks again, never "No league chosen".
+    empty = host_client.get(path)
+    assert empty.status_code == 200
+    again = host_client.get(empty.context["next_url"])
+    assert again.status_code == 200
+    assert "No league chosen" not in again.content.decode()
+    # A league added later shows on the next refresh and through the panel links.
+    LeagueFactory(tournament=t, abbrev="IR")
+    later = host_client.get(again.context["next_url"]).context
+    assert [lg.abbrev for lg in later["setting"].leagues] == ["IR"]
+    for link in later["panel_links"]:
+        assert "leagues" not in link["url"], link["label"]
+
+    # A link with no league named is refused with a message.
+    for query in ("?mode=rotate", "?mode=combined&leagues=", "?leagues=,"):
+        response = _screen(host_client, t, query)
+        assert response.status_code == 400, query
+        html = response.content.decode()
+        assert "No league chosen" in html
+        assert 'http-equiv="refresh"' not in html
+        assert "<ol>" not in html
+
+    # An unknown league is not found and an unknown mode rotates.
+    assert _screen(host_client, t, "?mode=rotate&leagues=IR,XX").status_code == 404
+    sideways = _screen(host_client, t, "?mode=sideways&leagues=IR")
+    assert sideways.context["setting"].mode == "rotate"
+    # A digit that is not ASCII (a superscript two) or a number too long for int() takes the
+    # default, as any odd value does.
+    for odd in ("%C2%B2", "1" * 5000):
+        found = _screen(host_client, t, f"?leagues=IR&every={odd}")
+        assert (found.status_code, found.context["setting"].seconds) == (200, 15)
+    # The configurator may frame the screen.
+    assert sideways["X-Frame-Options"] == "SAMEORIGIN"
+
+    # A private tournament shows only a host's preview.
+    t.is_public = False
+    t.save(update_fields=["is_public"])
     assert host_client.get(path, {"leagues": "IR"}).status_code == 404
     preview = host_client.get(path, {"leagues": "IR", "preview": "1"})
     assert preview.status_code == 200
     assert "preview=1" in preview.context["next_url"]
     host_client.logout()
     assert host_client.get(path, {"leagues": "IR", "preview": "1"}).status_code != 200
-
-
-def test_the_configurator_may_frame_the_screen(client, public_tournament, league):
-    response = _screen(client, public_tournament, "?leagues=IR")
-    assert response["X-Frame-Options"] == "SAMEORIGIN"

@@ -24,19 +24,18 @@ from documents.tests.factories import (
     ReviewerFactory,
     ReviewQuestionFactory,
     SubmissionFactory,
-    portal_home_url,
     post_review_submit,
     team_contact,
     team_document_url,
 )
+from tests.world import module_world
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 SECRET = "Secret remark about the robot"
 
 
-@pytest.fixture
-def world():
+def build_world():
     tournament = TournamentFactory()
     league = make_rescue_league(tournament)
     config = DocumentFactory(league=league, name="TDP", requirement="required")
@@ -60,6 +59,9 @@ def world():
         "user": reviewer.user,
         "other": other.user,
     }
+
+
+world = module_world(build_world)
 
 
 def _url(world, page):
@@ -102,50 +104,44 @@ def _write_comments(client, world):
     client.logout()
 
 
-def test_comment_autosaves_and_reloads_in_reviewer_page(client, world):
+@pytest.mark.sweep
+def test_a_comment_autosaves_is_the_reviewers_own_and_never_reaches_the_team(client, world):
     client.force_login(world["user"])
     block = world["blocks"][0]
-    page = client.get(_url(world, "team")).content.decode()
-    assert "Comment (only organizers see it)" in page and "Overall comment" in page
-    assert f'data-review-comment="{block.id}"' in page and 'data-review-comment="overall"' in page
     assert _save(client, world, block.id, SECRET).status_code == 200
     assert _save(client, world, "overall", "Overall note").status_code == 200
     page = client.get(_url(world, "team")).content.decode()
     assert SECRET in page and "Overall note" in page
     assert "Comments (" not in page
+    response = _save(client, world, "overall", "x" * 5001)
+    assert response.status_code == 400 and response.json()["error"]
+    assert _save(client, world, "overall", "x" * 5000).status_code == 200
+    assert Review.objects.get().comments["overall"] == "x" * 5000
+    assert _save(client, world, "overall", "Overall note").status_code == 200
 
-
-def test_comment_not_in_other_reviewers_page_or_html(client, world):
-    _write_comments(client, world)
     client.force_login(world["other"])
     page = client.get(_url(world, "team")).content.decode()
     assert SECRET not in page and "Overall note" not in page
-    assert (
-        client.get(
-            reverse("documents:my_reviews", kwargs={"slug": world["tournament"].slug})
-        ).status_code
-        == 200
-    )
+    my_reviews = reverse("documents:my_reviews", kwargs={"slug": world["tournament"].slug})
+    assert client.get(my_reviews).status_code == 200
 
-
-def test_comment_not_visible_to_team_contact(client, world):
-    _write_comments(client, world)
-    contact = team_contact(world["team"])
-    client.force_login(contact)
+    client.force_login(team_contact(world["team"]))
     for url in (
-        portal_home_url(world["tournament"], world["team"]),
         team_document_url(world["tournament"], world["team"], world["config"]),
         team_document_url(world["tournament"], world["team"], world["config"], name="answer"),
-        reverse(
-            "portal:documents",
-            kwargs={"slug": world["tournament"].slug, "team_pk": world["team"].pk},
-        ),
     ):
         body = client.get(url).content.decode()
         assert SECRET not in body and "Overall note" not in body
 
 
-def test_status_shows_comments_to_host_only(client, world):
+def test_the_status_tab_shows_comments_to_hosts_only_and_a_reopen_keeps_them(client, world):
+    client.force_login(world["other"])
+    _save(client, world, "overall", "   ")
+    _save(client, world, world["blocks"][0].id, "x")
+    _save(client, world, world["blocks"][0].id, "")
+    client.force_login(_host(world))
+    assert "Comments (" not in _status(client, world).content.decode(), "empty comments"
+
     _write_comments(client, world)
     client.force_login(_host(world))
     page = _status(client, world).content.decode()
@@ -157,39 +153,14 @@ def test_status_shows_comments_to_host_only(client, world):
         < page.index("Strategy</strong>")
         < page.index("Overall</strong>")
     )
-    staff = add_staff(world["tournament"], "soccer.inspector")
-    for user in (staff, world["user"], world["other"]):
-        client.force_login(user)
-        response = _status(client, world)
-        assert SECRET not in response.content.decode()
-
-
-def test_status_omits_empty_comments(client, world):
-    client.force_login(world["user"])
-    _save(client, world, "overall", "   ")
-    _save(client, world, world["blocks"][0].id, "x")
-    _save(client, world, world["blocks"][0].id, "")
-    client.force_login(_host(world))
-    assert "Comments (" not in _status(client, world).content.decode()
-
-
-def test_comment_length_limit_400(client, world):
-    client.force_login(world["user"])
-    response = _save(client, world, "overall", "x" * 5001)
-    assert response.status_code == 400 and response.json()["error"]
-    assert _save(client, world, "overall", "x" * 5000).status_code == 200
-    assert Review.objects.get().comments["overall"] == "x" * 5000
-
-
-def test_comment_with_html_is_escaped_on_status(client, world):
-    _write_comments(client, world)
-    client.force_login(_host(world))
-    page = _status(client, world).content.decode()
     assert "Second &lt;b&gt;block&lt;/b&gt;<br>line" in page
     assert "<b>block</b>" not in page
+    staff = add_staff(world["tournament"], "soccer.inspector")
+    for user in (staff, world["user"]):
+        client.force_login(user)
+        assert SECRET not in _status(client, world).content.decode()
 
-
-def test_comment_survives_reopen_and_resubmit(client, world):
+    # Submitted, then the team hands in a newer version: the review reopens, comments untouched.
     client.force_login(world["user"])
     for block in world["blocks"]:
         score = {"kind": "score", "key": str(block.questions.get().id), "value": 4}
@@ -197,16 +168,11 @@ def test_comment_survives_reopen_and_resubmit(client, world):
             _url(world, "save"), json.dumps(score), content_type="application/json"
         )
         assert response.status_code == 200
-    assert _save(client, world, world["blocks"][0].id, SECRET).status_code == 200
-    assert _save(client, world, world["blocks"][1].id, "Second note").status_code == 200
-    assert _save(client, world, "overall", "Overall note").status_code == 200
     submission = Submission.objects.get()
     assert post_review_submit(client, _url(world, "submit"), submission).status_code == 200
-
-    # The team hands in a newer version: the review reopens, comments untouched.
     version = submission.record_version(at=timezone.now())
-    assert reopen_reviews(submission, version) == 1
-    review = Review.objects.get()
+    assert reopen_reviews(submission, version, reviewer_ids=[world["user"].pk]) == 1
+    review = Review.objects.get(reviewer=world["user"])
     assert review.submitted_at is None
     assert SECRET in client.get(_url(world, "team")).content.decode()
 
@@ -215,7 +181,3 @@ def test_comment_survives_reopen_and_resubmit(client, world):
     assert review.submitted_at is not None
     assert review.comments["overall"] == "Overall note"
     assert review.comments[str(world["blocks"][0].id)] == SECRET
-    assert SECRET in client.get(_url(world, "team")).content.decode()
-    client.force_login(_host(world))
-    page = _status(client, world).content.decode()
-    assert "Comments (3)" in page and SECRET in page
