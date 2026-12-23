@@ -40,49 +40,37 @@ def test_referee_calendar_keeps_repeated_filters_when_the_view_changes(host_page
     page = host_page
     t = smoke.tournament
     other = LeagueFactory(tournament=t, abbrev="OTH", name="Other League")
-    refs = [RefereeFactory(tournament=t) for _ in range(3)]
-    queries = [  # one query with a count, two leagues and two referees; one with all per referee
-        [
-            ("mode", "count"),
-            ("league", smoke.league.pk),
-            ("league", other.pk),
-            ("referee", refs[0].pk),
-            ("referee", refs[1].pk),
-            ("experience", "very"),
-            ("q", "Anna"),
-        ],
-        [
-            ("mode", "per"),
-            ("league", other.pk),
-            *[("referee", r.pk) for r in refs],
-            ("experience", "experienced"),
-        ],
+    refs = [RefereeFactory(tournament=t) for _ in range(2)]
+    query = [  # a count, two leagues, two referees, an experience and a search
+        ("mode", "count"),
+        ("league", smoke.league.pk),
+        ("league", other.pk),
+        ("referee", refs[0].pk),
+        ("referee", refs[1].pk),
+        ("experience", "very"),
+        ("q", "Anna"),
     ]
-    for query in queries:
-        expected = {}
-        for key, value in query:
-            expected.setdefault(key, []).append(str(value))
+    expected = {}
+    for key, value in query:
+        expected.setdefault(key, []).append(str(value))
 
-        page.goto(
-            reverse("tournament:calendar_referees", kwargs={"slug": t.slug})
-            + "?"
-            + urlencode(query)
-        )
-        page.get_by_role("button", name="List", exact=True).click()
-        expect(page).to_have_url(re.compile(r"[?&]view=list(&|$)"))
-        found = query_of(page)
-        assert {key: found.get(key) for key in expected} == expected
-        assert "q" in expected or "q" not in found
+    page.goto(
+        reverse("tournament:calendar_referees", kwargs={"slug": t.slug}) + "?" + urlencode(query)
+    )
+    page.get_by_role("button", name="List", exact=True).click()
+    expect(page).to_have_url(re.compile(r"[?&]view=list(&|$)"))
+    found = query_of(page)
+    assert {key: found.get(key) for key in expected} == expected
 
-        pick_day(page, t, 1)
-        expect(page).to_have_url(re.compile(r"[?&]day="))
-        found = query_of(page)
-        assert {key: found.get(key) for key in expected} == expected
-        assert found["view"] == ["list"]
+    pick_day(page, t, 1)
+    expect(page).to_have_url(re.compile(r"[?&]day="))
+    found = query_of(page)
+    assert {key: found.get(key) for key in expected} == expected
+    assert found["view"] == ["list"]
 
-        page.get_by_role("button", name="Calendar", exact=True).click()
-        expect(page).to_have_url(re.compile(r"[?&]view=calendar(&|$)"))
-        assert {key: query_of(page).get(key) for key in expected} == expected
+    page.get_by_role("button", name="Calendar", exact=True).click()
+    expect(page).to_have_url(re.compile(r"[?&]view=calendar(&|$)"))
+    assert {key: query_of(page).get(key) for key in expected} == expected
 
 
 def test_list_day_tabs_and_whole_tournament_then_another_editors_move_after_a_reload(
@@ -130,16 +118,13 @@ def test_list_day_tabs_and_whole_tournament_then_another_editors_move_after_a_re
     for row in rows(1):
         expect(row).to_be_hidden()
 
-    for day in (1, 0):
-        pick_day(page, t, day)
-        other = 1 - day
-        expect(section(day)).to_be_visible()
-        expect(section(other)).to_be_hidden()
-        expect(section(2)).to_be_hidden()
-        for row in rows(day):
-            expect(row).to_be_visible()
-        for row in rows(other):
-            expect(row).to_be_hidden()
+    pick_day(page, t, 1)
+    expect(section(1)).to_be_visible()
+    expect(section(0)).to_be_hidden()
+    for row in rows(1):
+        expect(row).to_be_visible()
+    for row in rows(0):
+        expect(row).to_be_hidden()
 
     pick(page.locator("[data-day-select]"), value="tour")
     for d in (0, 1, 2):

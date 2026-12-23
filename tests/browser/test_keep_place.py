@@ -9,7 +9,7 @@ from soccer.stages import series
 pytestmark = pytest.mark.ledger("FE-02", "CA-09", "DW7-L10", "SET-1")
 
 
-def test_ck_keepplace_01_02_04_stage_save_keeps_other_drafts_and_scroll_and_can_ask_first(
+def test_ck_keepplace_01_02_03_04_stage_save_keeps_drafts_and_scroll_asks_first_and_a_delete_stays(
     host_page, smoke, screenshot
 ):
     other = LeagueFactory(tournament=smoke.tournament, abbrev="OTH", name="Other league")
@@ -67,14 +67,12 @@ def test_ck_keepplace_01_02_04_stage_save_keeps_other_drafts_and_scroll_and_can_
     assert posts[1]["confirm"] == '{"replace":true}'
     assert {k: v for k, v in posts[1].items() if k != "confirm"} == posts[0]
 
-
-def test_ck_keepplace_03_category_delete_stays_on_page(host_page, smoke):
+    # CK-KEEPPLACE-03: deleting a category stays on its page.
     from core.team_events.models import EventCategory
 
     category = EventCategory.objects.create(
         tournament=smoke.tournament, key="custom", label="Custom"
     )
-    page = host_page
     page.goto(f"/t/{smoke.tournament.slug}/event-categories/")
     page.locator(f"#category-{category.key}").get_by_role("link", name="Delete").click()
     expect(page.locator(".rcj-dialog")).to_be_visible()

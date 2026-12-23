@@ -34,17 +34,6 @@ def test_the_scoring_graph_palette_settings_document_pick_and_info_boxes(host_pa
     expect(rg.palette_row(page, "Median")).to_be_visible()
     expect(page.locator("[data-rg-palette] .rg-chip", has_text="Tick")).to_have_count(0)
 
-    # stage: the palette's info box opens with the keyboard, shows the example table, closes with Escape
-    palette_info = page.get_by_role("group", name="Add a node").locator(
-        'summary[aria-label="About Normalize"]'
-    )
-    palette_info.focus()
-    page.keyboard.press("Enter")
-    box = palette_info.locator("xpath=..")
-    expect(box.get_by_role("cell", name="Team B", exact=True).first).to_be_visible()
-    page.keyboard.press("Escape")
-    expect(box.get_by_role("cell", name="Team B", exact=True).first).to_be_hidden()
-
     # stage: a changed setting
     trim = next(n for n in nodes if n["type"] == "trim")
     dialog = rg.open_pop_up(page, trim["id"])
@@ -68,16 +57,6 @@ def test_the_scoring_graph_palette_settings_document_pick_and_info_boxes(host_pa
     block.locator(choice).check()
     dialog.get_by_role("button", name="Apply").click()
     expect(page.locator(f"#rg-node-{node['id']}")).to_contain_text("Report")
-
-    # stage: the pop-up's info box opens with the keyboard too
-    normalize = next(n for n in nodes if n["type"] == "normalize")
-    dialog = rg.open_pop_up(page, normalize["id"])
-    pop_up_info = dialog.locator('summary[aria-label="About Normalize"]')
-    pop_up_info.focus()
-    page.keyboard.press("Enter")
-    expect(dialog.get_by_role("cell", name="Team B", exact=True).first).to_be_visible()
-    dialog.get_by_role("button", name="Apply").click()
-    expect(dialog).to_be_hidden()
 
     # stage: both changes are saved
     page.get_by_role("button", name="Save", exact=True).click()

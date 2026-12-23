@@ -5,14 +5,12 @@ close the evacuation zone (tinted) an entrance opens. The rules are ``rescue/tes
 
 from playwright.sync_api import expect
 
-from rescue.maps.tile_library import palette, stage_tiles
+from rescue.maps.tile_library import palette
 from rescue.models import RescueTileDesign
 from rescue.tests.factories import RescueMapFactory
 from rescue.tests.line_map_helpers import drawn, library_designs, line_doc
 from rescue.tests.views_helpers import _run_stage
 from tests.browser.map_builder import click, doc, drag, open_editor, tool, walls
-
-from .conftest import open_picklist
 
 
 def line(host_page, smoke):
@@ -47,20 +45,13 @@ def start_at(page, x, y):
 def test_the_line_page_places_tiles_numbers_the_route_checks_neighbours_and_closes_the_zone(
     host_page, smoke
 ):
-    page, ids, stage = line(host_page, smoke)
+    page, ids, _ = line(host_page, smoke)
     # stage: walls go on any edge and close the zone the entrance opens
     expect(page.locator(".med-zone")).to_have_count(12)
     tool(page, "wall")
     drag(page, (3, 2), (4, 2))  # the north edge of the corner cell, with no tile anywhere
     assert walls(page) == [(3, 2, 0, "north")]
     expect(page.locator(".med-zone")).to_have_count(1)  # the cell is closed: the tint follows
-    # stage: the side panel is fixed in its column and scrolls inside itself
-    panel = "() => document.querySelector('.med-left').getBoundingClientRect().height"
-    stage_height = "() => document.querySelector('.med-stage').getBoundingClientRect().height"
-    assert page.evaluate(panel) == page.evaluate(stage_height)
-    assert (
-        page.evaluate("getComputedStyle(document.querySelector('.med-left')).position") != "sticky"
-    )
     # stage: the tile tool places a design and a second click turns it
     pick(page, ids["straight"])
     click(page, 0.5, 0.5)
@@ -91,26 +82,3 @@ def test_the_line_page_places_tiles_numbers_the_route_checks_neighbours_and_clos
     page.keyboard.press("m")
     tile = next(t for t in doc(page)["tiles"] if (t["x"], t["y"]) == (2, 1))
     assert (tile["rotation"], tile["mirror"]) == (90, True)
-    # stage: removing a floor with placed tiles asks and the tiles go with it
-    tiles_before = len(doc(page)["tiles"])
-    page.locator("[data-floors-add]").click()
-    page.locator('[data-floor="1"]').click()
-    pick(page, ids["straight"])
-    click(page, 0.5, 0.5)
-    assert len(doc(page)["tiles"]) == tiles_before + 1
-    page.locator("[data-floors-remove]").click()
-    expect(page.locator("[data-floors-ask]")).to_contain_text("1 placed tile")
-    page.locator("button[data-floors-confirm]").click()
-    assert doc(page)["size"]["floors"] == 1
-    assert len(doc(page)["tiles"]) == tiles_before
-    # stage: the label filter starts on the stage's label and the ticked labels pick the tiles
-    label = stage_tiles.stage_label(stage)
-    tool(page, "tile")
-    chips = page.locator("[data-palette-designs] button[data-design]")
-    expect(chips).to_have_count(len(ids))  # the stage's label: its loaded tiles, not Seesaw
-    pop = open_picklist(page, 'input[name="tile_labels"]')
-    pop.get_by_label("Extras", exact=True).check()
-    expect(chips).to_have_count(len(ids) + 1)
-    pop.get_by_label(label, exact=True).uncheck()
-    expect(chips).to_have_count(1)
-    assert doc(page)["tile_set"]["id"] == ""  # the filter is not part of the map

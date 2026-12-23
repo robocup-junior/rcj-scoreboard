@@ -1,4 +1,10 @@
-"""CI browser coverage of the real wizard and API editor, without DOM transport doubles."""
+"""CI browser coverage of the real wizard and API editor, without DOM transport doubles: one flow
+(Stay, a failed save, Continue and Finish).
+
+Dropped in round 2, restated by view and script tests: the slug save's move and return destination
+(core/tests/test_wizard_navigation_save.py::test_real_basics_slug_save_supplies_move_url_and_moves_under_new_slug)
+and Continue saving the reminders before the enable confirmation
+(core/tests/test_wizard_confirmation_save.py::test_continue_saves_reminder_rows_before_settings_confirmation_replaces_document)."""
 
 import json
 
@@ -90,52 +96,3 @@ def test_stay_and_a_failed_save_keep_the_dirty_reminders_and_continue_then_finis
     )
     assert rule.reminders == [{"before": 23}, {"before": 10}, {"before": 5}]
     assert smoke.tournament.notification_settings.reply_to == "wizard@example.test"
-
-
-def test_slug_save_uses_the_updated_move_and_return_destination(host_page, smoke):
-    slug = smoke.tournament.slug
-    for close in (False, True):
-        wizard.enable(smoke.tournament)
-        old_slug, slug = slug, f"renamed-wizard-smoke-{int(close)}"
-        host_page.goto(reverse("tournament:edit", kwargs={"slug": old_slug}))
-        host_page.locator("#id_slug").fill(slug)
-        host_page.get_by_role(
-            "button", name="Close" if close else "Continue to Leagues", exact=close
-        ).click()
-        expect(host_page.locator("[data-wizard-dialog]")).to_be_visible()
-        host_page.locator("[data-wizard-save]").click()
-        destination = "edit" if close else "league_select"
-        host_page.wait_for_url("**" + reverse(f"tournament:{destination}", kwargs={"slug": slug}))
-        smoke.tournament.refresh_from_db()
-        assert smoke.tournament.slug == slug
-        assert smoke.tournament.setup_wizard.get("closed", False) is close
-
-
-def test_continue_saves_reminders_before_required_enable_confirmation(host_page, smoke):
-    from core.models import NotificationSettings
-
-    config = NotificationSettings.objects.create(tournament=smoke.tournament, enabled=False)
-    page = reminders_page(host_page, smoke)
-    page.locator("#id_enabled").check()
-    edit_reminders(page)
-    page.locator("[data-wizard-save]").click()
-    expect(page.get_by_role("heading", name="Switch on notifications?", exact=True)).to_be_visible()
-    config.refresh_from_db()
-    assert not config.enabled
-    rule = ReminderRule.objects.get(
-        tournament=smoke.tournament, category="match", league=None, team=None, discipline=""
-    )
-    assert rule.reminders == [{"before": 23}, {"before": 10}, {"before": 5}]
-    smoke.tournament.refresh_from_db()
-    assert wizard.status(smoke.tournament, "remind") != wizard.DONE
-    page.get_by_role("button", name="Switch on and send welcome emails").click()
-    page.wait_for_url(
-        "**" + reverse("tournament:notification_settings", kwargs={"slug": smoke.tournament.slug})
-    )
-    expect(page.locator("[data-rem-now]")).to_contain_text("Now in effect")
-    config.refresh_from_db()
-    assert config.enabled
-    page.locator("form[data-wizard-continue] button").click()
-    finish_modules(page, smoke)
-    rule.refresh_from_db()
-    assert rule.reminders == [{"before": 23}, {"before": 10}, {"before": 5}]

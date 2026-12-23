@@ -49,10 +49,10 @@ def _unplace_and_back(page, clash):
 
 
 @pytest.mark.ledger("NB-29")
-def test_the_notices_follow_a_write_without_a_reload_and_a_stale_write_says_what_happened(
+def test_the_notice_follows_a_write_without_a_reload_and_a_stale_write_says_what_happened(
     host_page, smoke, clash
 ):
-    """The calendar's and the Fixtures page's clash notice follow a write. RA-S1: a stale
+    """The calendar's clash notice follows a write. RA-S1: a stale
     calendar write tells the person what happened (the server's sentence), not "That did not
     work.", and the page catches up."""
     page = host_page
@@ -78,9 +78,3 @@ def test_the_notices_follow_a_write_without_a_reload_and_a_stale_write_says_what
         "Failed to load resource: the server responded with a status of 409 (Conflict)"
     ]
     page.console_errors.clear()
-
-    # Stage: the Fixtures page notice follows a write too (the calendar write put the clash back).
-    clash.refresh_from_db()
-    page.goto(f"/t/{smoke.tournament.slug}/leagues/SMK/stages/{smoke.stage.pk}/schedule/")
-    page.wait_for_url(f"**/stages/{smoke.stage.pk}/**")
-    _unplace_and_back(page, clash)

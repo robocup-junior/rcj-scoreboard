@@ -1,7 +1,6 @@
 """Browser flow of the team portal: a contact fills two sections (autosave), uploads a PDF, adds
 and removes files of a two-file question, hits Submit with required answers missing, completes
-them, submits and shares; a second browser context
-of the same contact edits another section meanwhile; staff see the team layout with View as team."""
+them, submits and shares."""
 
 import re
 
@@ -12,9 +11,8 @@ from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_league
-from documents.models import Document, Submission
+from documents.models import Submission
 from documents.tests.factories import DocumentFactory, team_contact
-from tests.helpers import make_caller
 
 PDF = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
 
@@ -108,24 +106,17 @@ def test_contact_fills_uploads_submits_and_shares(browser, live_server, portal, 
     tournament, team, document, contact = portal
     url = document_url(tournament, team, document)
     first = sign_in(browser, live_server, contact)
-    second = sign_in(browser, live_server, contact)
-    page1, page2 = first.new_page(), second.new_page()
+    page1 = first.new_page()
     errors = []
-    for p in (page1, page2):
-        p.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
-        p.on("pageerror", lambda e: errors.append(f"uncaught: {e}"))
+    page1.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    page1.on("pageerror", lambda e: errors.append(f"uncaught: {e}"))
 
     page1.goto(url)
-    page2.goto(url)
     expect(page1.get_by_role("heading", name="Wolves")).to_be_visible()
 
     # Section 1: the category, saved by itself.
     page1.get_by_role("button", name="Senior").click()
     expect(page1.locator("[data-save-status]")).to_contain_text("Saved")
-    # The second context edits another section at the same time.
-    page2.get_by_label("Extra link").fill("https://example.org/extra")
-    page2.get_by_label("Extra link").blur()
-    expect(page2.locator("[data-save-status]")).to_contain_text("Saved")
 
     # Section 2, then Submit with the PDF still missing: the dialog lists it and blocks Submit.
     page1.get_by_label("Video link").fill("https://youtu.be/abc")
@@ -162,10 +153,9 @@ def test_contact_fills_uploads_submits_and_shares(browser, live_server, portal, 
     expect(page1.get_by_role("link", name="two.pdf")).to_be_visible()
     expect(papers.locator("[data-file-picker]")).to_be_visible()
 
-    # Both contexts' answers are in the draft; nothing was dropped by the other save.
+    # Every answer is in the draft (two contexts saving at once: documents/tests/test_portal_drafts.py).
     submission = Submission.objects.get(document=document, team=team)
     assert submission.answers["q_kind"] == ["senior"]
-    assert submission.answers["q_extra"] == "https://example.org/extra"
     assert submission.answers["q_video"] == "https://youtu.be/abc"
     assert submission.submitted_at is None
     assert sorted(f.original_name for f in submission.files.all()) == ["team.pdf", "two.pdf"]
@@ -190,34 +180,10 @@ def test_contact_fills_uploads_submits_and_shares(browser, live_server, portal, 
     assert submission.versions.count() == 1
 
     # A later edit shows as unsubmitted changes, not a new version.
-    page2.reload()
-    page2.get_by_label("Extra link").fill("https://example.org/other")
-    page2.get_by_label("Extra link").blur()
-    expect(page2.locator("[data-save-status]")).to_contain_text("Saved")
+    page1.get_by_label("Extra link").fill("https://example.org/other")
+    page1.get_by_label("Extra link").blur()
+    expect(page1.locator("[data-save-status]")).to_contain_text("Saved")
     submission.refresh_from_db()
     assert submission.versions.count() == 1
     assert errors == [], f"browser console errors: {errors}"
     first.close()
-    second.close()
-
-
-def test_staff_view_as_team_sees_the_team_layout(browser, live_server, portal):
-    tournament, team, document, _contact = portal
-    host = make_caller("host", tournament)
-    context = sign_in(browser, live_server, host)
-    staff = context.new_page()
-    staff.goto(f"/t/{tournament.slug}/team/{team.pk}/documents/{document.pk}/")
-    expect(staff.get_by_text("You are viewing as Wolves")).to_be_visible()
-    expect(staff.get_by_role("navigation", name="Team portal")).to_be_visible()
-    expect(staff.get_by_role("heading", name="Wolves")).to_be_visible()
-    # The staff sidebar is not part of the team layout.
-    assert (
-        staff.locator(".sidebar").count() == 0 or not staff.locator(".sidebar").first.is_visible()
-    )
-    # The organiser's Answers tab loads too.
-    staff.goto(f"/t/{tournament.slug}/documents/answers/")
-    expect(
-        staff.get_by_text("Wolves").first.or_(staff.get_by_text("Answers").first)
-    ).to_be_visible()
-    context.close()
-    assert Document.objects.filter(pk=document.pk).exists()

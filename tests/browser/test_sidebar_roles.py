@@ -8,16 +8,18 @@ from django.urls import reverse
 from django.utils import timezone
 from playwright.sync_api import expect
 
-from core.models import tournament_tz
-from core.tests.factories import UserFactory, make_applicant
+from core.models import UserPreference, tournament_tz
+from core.tests.factories import LeagueFactory, UserFactory, make_applicant
+from core.web.saved_filters import PINS
 
 
 @pytest.mark.ledger("VA-01", "DW7-L28")
-def test_ck_vol_51_sidebar_for_each_role_and_live_setup_folds_by_choice(
+def test_ck_vol_51_sidebar_for_each_role_live_setup_folds_and_pinned_links(
     host_page, live_server, smoke
 ):
     """An applicant sees only the Dashboard (the other roles are in test_volunteer_accounts_e1);
-    for the host the browser remembers section choices and reveals the current nested link."""
+    for the host the browser remembers section choices, reveals the current nested link and builds the
+    pinned links."""
     tournament = smoke.tournament
     tournament.is_public = True
     tournament.start_date = tournament.end_date = timezone.localdate(
@@ -65,3 +67,34 @@ def test_ck_vol_51_sidebar_for_each_role_and_live_setup_folds_by_choice(
     host_page.goto(reverse("tournament:mail_outgoing", kwargs=slug))
     expect(host_page.locator("#side-mail-group a.active")).to_be_visible()
     expect(setup).to_be_hidden()
+
+    # Pinned links: JS builds shortcuts from the current navigation and skips unavailable
+    # destinations; the saved sport tool survives a change to its league query string.
+    page = host_page
+    UserPreference.objects.create(
+        user=smoke.host, tournament=tournament, key=PINS, value=["stage-999999"]
+    )
+    page.goto(reverse("tournament:dashboard", kwargs=slug))
+    pins = page.locator("#nav-pinned")
+    page.locator(f'[aria-controls="nav-league-{smoke.league.pk}"]').click()
+    label = f"{smoke.league.abbrev} · {smoke.stage.name}"
+    stage = page.locator(f'#nav-leagues [data-pin-key="stage-{smoke.stage.pk}"]')
+    stage.hover()
+    page.get_by_role("button", name=f"Pin {label}", exact=True).click()
+    expect(pins.get_by_role("link")).to_have_attribute("href", stage.get_attribute("href"))
+    page.reload()
+    pins.get_by_role("button", name=f"Unpin {label}").click()
+    expect(pins).to_be_hidden()
+
+    # The pinned Teams tool follows the current leagues.
+    button = page.get_by_role("button", name="Pin Soccer · Teams", exact=True)
+    button.hover()
+    button.click()
+    shortcut = page.locator("#nav-pinned a")
+    expect(shortcut).to_be_visible()
+    original = shortcut.get_attribute("href")
+    LeagueFactory(tournament=tournament, abbrev="NEW")
+    page.reload()
+    updated = page.locator('.side-tool[data-pin-key="tool-soccer-Teams"]').get_attribute("href")
+    assert updated != original
+    expect(shortcut).to_have_attribute("href", updated)

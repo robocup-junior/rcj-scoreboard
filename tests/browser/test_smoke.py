@@ -1,4 +1,5 @@
-"""Browser smoke tests: the pages and the one JS-heavy flow a unit test cannot see."""
+"""Browser smoke tests: the sign-in form and the one JS-heavy flow a unit test cannot see. The
+stage fixtures page-renders stage was dropped (round 2: no page-renders tests)."""
 
 import re
 
@@ -8,7 +9,7 @@ from playwright.sync_api import expect
 from tests.browser.conftest import assert_no_console_errors
 
 
-def test_magic_link_login_then_enter_results_and_the_stage_fixtures_page(page, live_server, smoke):
+def test_magic_link_login_then_enter_results(page, live_server, smoke):
     page.goto("/accounts/login/")
     page.get_by_label("Email").fill(smoke.host.email)
     page.get_by_role("button", name="Send me a sign-in link").click()
@@ -45,9 +46,4 @@ def test_magic_link_login_then_enter_results_and_the_stage_fixtures_page(page, l
     expect(page.locator(".mre-error")).to_have_count(0)
     first.refresh_from_db()
     assert (first.status, first.home_goals, first.away_goals) == ("completed", 2, 1)
-    # The stage's fixtures page (where its old schedule URL lands) loads stage_fixtures.js clean.
-    page.goto(f"/t/{smoke.tournament.slug}/leagues/SMK/stages/{smoke.stage.pk}/schedule/")
-    page.wait_for_url(f"**/stages/{smoke.stage.pk}/**")
-    expect(page.get_by_role("heading", level=1)).to_be_visible()
-    expect(page.locator("body")).to_contain_text(smoke.matches[0].code)
     assert_no_console_errors(page)

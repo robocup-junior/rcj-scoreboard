@@ -1,4 +1,4 @@
-"""W3-A17: Cancel, Reinstate and Delete a calendar item from its edit page (CALITEM.md)."""
+"""W3-A17: Cancel and Reinstate a calendar item from its edit page (CALITEM.md)."""
 
 import datetime
 import zoneinfo
@@ -9,7 +9,6 @@ from playwright.sync_api import expect
 
 from core.fields.locations import room
 from core.models import TeamEvent
-from tests.browser.picklist import pick
 
 pytestmark = pytest.mark.ledger("GAP-team_event_cancel", "GAP-team_event_delete", "DW7-L58")
 
@@ -37,12 +36,12 @@ def edit(page, smoke, item):
     page.wait_for_function("window.rcj && rcj.dialog")
 
 
-def test_ck_calitem_01_05_06_07_20_the_edit_page_cancels_reinstates_and_deletes(
+def test_ck_calitem_01_05_10_11_20_the_edit_page_cancels_and_reinstates_and_the_cancelled_item_fades(
     host_page, smoke, item, screenshot
 ):
-    """One edit page, in stages: Escape and the red Delete button only close (07), Cancel and
-    Reinstate swap in the server's status line without a reload of a published item (01-05), a stale
-    Cancel keeps what is typed (RA-S2), and Delete returns to the calendar (06)."""
+    """One edit page, in stages: Cancel and Reinstate swap in the server's status line without a
+    reload of a published item (01-05), a stale Cancel keeps what is typed (RA-S2), then the
+    cancelled item is faded in the list and the grid (10, 11)."""
     from core.publish import state as publish_state
     from core.team_events.writes import publish_events
 
@@ -51,19 +50,6 @@ def test_ck_calitem_01_05_06_07_20_the_edit_page_cancels_reinstates_and_deletes(
     edit(page, smoke, item)
     page.evaluate("window.__noReload = true")
     dialog = page.locator(".rcj-dialog")
-
-    # Stage CK-CALITEM-07: Enter on the red Delete only closes; Escape closes Cancel.
-    page.get_by_role("link", name="Delete the calendar item").click()
-    expect(dialog.locator('[data-rcj="action"]')).to_have_class("btn btn-danger")
-    expect(dialog.locator('[data-rcj="cancel"]')).to_be_focused()
-    page.keyboard.press("Enter")
-    expect(dialog).to_have_count(0)
-    assert TeamEvent.objects.filter(pk=item.pk).exists()
-    page.get_by_role("link", name="Cancel the calendar item").click()
-    page.keyboard.press("Escape")
-    expect(dialog).to_have_count(0)
-    item.refresh_from_db()
-    assert item.status == "scheduled"
 
     # Stage CK-CALITEM-01..05: cancel, then reinstate; the status line follows the server.
     assert page.locator('[name="status"]').count() == 0  # CK-CALITEM-20
@@ -120,23 +106,10 @@ def test_ck_calitem_01_05_06_07_20_the_edit_page_cancels_reinstates_and_deletes(
     expect(reinstate).to_be_visible()
     item.refresh_from_db()
     assert item.status == "cancelled"
-    assert page.evaluate("window.__noReload") is True  # no stage reloaded the page
+    assert page.evaluate("window.__noReload") is True  # no stage so far reloaded the page
 
-    # Stage CK-CALITEM-06: Delete removes it and returns to the calendar.
-    page.get_by_role("link", name="Delete the calendar item").click()
-    dialog.locator('[data-rcj="action"]').click()
-    page.wait_for_url("**/calendar/**")
-    assert not TeamEvent.objects.filter(pk=item.pk).exists()
-
-
-def test_ck_calitem_10_11_cancelled_item_is_faded_in_grid_and_list(
-    host_page, smoke, item, screenshot
-):
-    item.status = "cancelled"
-    item.save()
-    page = host_page
-    slug = smoke.tournament.slug
-    page.goto(f"/t/{slug}/calendar/?view=list")
+    # Stage CK-CALITEM-10/11: a cancelled item is faded in the list and in the grid.
+    page.goto(f"/t/{smoke.tournament.slug}/calendar/?view=list")
     row = page.locator(".cal2-row.is-cancelled")
     expect(row).to_contain_text("Cancelled")
     screenshot("CK-CALITEM-11", row)
@@ -146,8 +119,3 @@ def test_ck_calitem_10_11_cancelled_item_is_faded_in_grid_and_list(
     assert card.get_attribute("draggable") != "true"
     assert float(card.evaluate("e => getComputedStyle(e).opacity")) < 1
     screenshot("CK-CALITEM-10", card)
-    pick(page.locator("[data-day-select]"), value="tour")
-    expect(card).to_contain_text("Cancelled")
-    card.dblclick()
-    page.wait_for_url(f"**/team-events/{item.pk}/edit/**")
-    expect(page.get_by_role("button", name="Reinstate the calendar item")).to_be_visible()

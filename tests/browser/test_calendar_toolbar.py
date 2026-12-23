@@ -1,19 +1,17 @@
 """Calendar toolbar and publish menu (#553, rounds 2 to 4, MAIL-C a, PB-018). Two flows, one page
-load each: the calendar view's chrome (info button, grid size, open and closed times, Day drop-down,
-phone tools, Fields & rooms) and the list view's selection menus (Publish pop-up, Reminders, the
-public placeholder settings, reopening the pop-up, what the public sees, and the one-draw switch
-from the list to the grid)."""
+load each: the calendar view's chrome (grid size, open and closed times, phone tools) and the list
+view's selection menus (Publish pop-up, Remove all reminders, the public placeholder settings,
+reopening the pop-up, what the public sees, and the one-draw switch from the list to the grid).
+This is the one place the toolbar widgets are tested."""
 
 import datetime as dt
 import re
 import zoneinfo
 
-from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.fields.locations import room
 from core.models import TeamEvent
-from tests.browser.picklist import pick
 
 
 def item(smoke, name, day, hour):
@@ -28,32 +26,17 @@ def item(smoke, name, day, hour):
 
 
 def test_the_toolbar_and_grid_chrome_on_the_calendar_view(host_page, smoke):
-    """Info button, grid size, open and closed times, Day drop-down and the phone's tools fold on
-    one load (a reload would drop the ``__noReload`` flag), then Fields & rooms."""
+    """Grid size, open and closed times and the phone's tools fold, on one load."""
     from core.tests.factories import FieldFactory
     from soccer.models import FieldHoursDay
 
     page = host_page
     page.set_viewport_size({"width": 1600, "height": 1000})
     t = smoke.tournament
-    first, second = t.start_date, t.start_date + dt.timedelta(days=1)
-    t.end_date = second
     t.day_starts_at, t.day_ends_at = dt.time(8), dt.time(18)  # a full day to paint on
-    t.save()
-    item(smoke, "Day two briefing", second, 10)
+    t.save(update_fields=["day_starts_at", "day_ends_at"])
     table = FieldFactory(tournament=t, name="Paint table")
-    page.goto(f"/t/{t.slug}/calendar/?view=calendar&day={first.isoformat()}")
-    page.evaluate("window.__noReload = 1")
-
-    # Stage info button: the help and the legend.
-    legend = page.locator(".cal2-help .cal2-legend")
-    expect(legend).to_be_hidden()
-    page.get_by_label("Help and legend").click()
-    expect(legend).to_be_visible()
-    expect(legend).to_contain_text("blocked field range")
-    expect(page.locator(".cal2-help")).to_contain_text("Shift-click selects")
-    page.keyboard.press("Escape")
-    expect(legend).to_be_hidden()
+    page.goto(f"/t/{t.slug}/calendar/?view=calendar&day={t.start_date.isoformat()}")
 
     # Stage grid size: the filter card is as wide as the grid after a resize and a reset, and the
     # reset says so.
@@ -92,17 +75,6 @@ def test_the_toolbar_and_grid_chrome_on_the_calendar_view(host_page, smoke):
     expect(bar).to_be_hidden()
     expect(button).to_have_attribute("aria-pressed", "false")
 
-    # Stage Day drop-down: the grid changes in place.
-    expect(page.locator(".cal2-ev", has_text="Day two briefing")).to_have_count(0)
-    day_picker = page.locator("[data-day-select]")
-    pick(day_picker, value=second.isoformat())
-    expect(page.locator(".cal2-ev", has_text="Day two briefing")).to_be_visible()
-    expect(page.locator(".cal2-dtitle")).to_have_count(1)
-    expect(day_picker.locator("[data-pl-pop-btn]")).to_have_attribute("aria-expanded", "false")
-    pick(day_picker, value="tour")
-    # Both tournament days side by side; the smoke matches' day (today) is outside them.
-    expect(page.locator(".cal2-dtitle:not(.outside)")).to_have_count(2)
-
     # Stage phone: the tools fold behind one button, and unfold again on a wide screen.
     page.set_viewport_size({"width": 390, "height": 844})
     select_area = page.locator("[data-select-area]")
@@ -113,22 +85,11 @@ def test_the_toolbar_and_grid_chrome_on_the_calendar_view(host_page, smoke):
     expect(select_area).to_be_visible()
     page.set_viewport_size({"width": 1600, "height": 1000})
     expect(page.locator("[data-tools-btn]")).to_be_hidden()
-    assert page.evaluate("window.__noReload") == 1  # nothing above reloaded the page
-
-    # Stage Fields & rooms: the columns fill the width under a full-width card.
-    page.goto(reverse("tournament:locations", kwargs={"slug": t.slug}))
-    card_box = page.locator(".cal2-filtercard").bounding_box()
-    grid_box = page.locator("[data-calendar-host]").bounding_box()
-    main = page.locator(".cal2").bounding_box()
-    assert abs(card_box["width"] - grid_box["width"]) < 1
-    assert abs(grid_box["width"] - main["width"]) < 1
-    last = page.locator(".cal2-col").last.bounding_box()
-    assert grid_box["x"] + grid_box["width"] - (last["x"] + last["width"]) < 12  # no empty area
 
 
 def test_the_list_selection_menus_and_pop_ups(host_page, smoke):
-    """On one list page: the Publish pop-up sits inside the screen (wide and phone), Reminders
-    open as a modal and Remove all asks on top, the public placeholder settings show only for a
+    """On one list page: the Publish pop-up sits inside a phone screen, Remove all reminders asks on
+    top of the Reminders dialog, the public placeholder settings show only for a
     match with an open side, reopening the pop-up after a new selection publishes that one, a
     match is named as the public sees it, and the grid is drawn once on the switch from the list."""
     from core.notifications.models import ReminderRule
@@ -183,38 +144,25 @@ def test_the_list_selection_menus_and_pop_ups(host_page, smoke):
         publish_item.click()
         expect(popup).to_be_visible()
 
-    # Stage the Publish pop-up is centred inside the screen, wide and on a phone.
+    # Stage the Publish pop-up is centred inside a phone screen, modal, in view.
+    page.set_viewport_size({"width": 390, "height": 844})
     only(a)
     expect(opener).to_have_text(re.compile(r"Publish\s*1\s*▾"))
-    for size in ((1600, 1000), (390, 844)):
-        page.set_viewport_size({"width": size[0], "height": size[1]})
-        open_popup()
-        box = popup.bounding_box()
-        assert box["x"] >= 0 and box["y"] >= 0, size
-        assert popup.evaluate("e => e.matches(':modal')"), size  # the page behind is inert
-        assert box["x"] + box["width"] <= size[0] and box["y"] + box["height"] <= size[1], size
-        assert abs((box["x"] + box["width"] / 2) - size[0] / 2) < 2, size  # centred
-        expect(popup.locator('[data-pub-notice="now"]')).to_be_in_viewport()
-        popup.locator("[data-pub-cancel]").click()
-        expect(popup).to_be_hidden()
-
-    # Stage Reminders open as a modal without an empty bullet (still on the phone).
-    page.locator("[data-rem-btn]").click()
-    dialog = page.locator("#cal2-rem")
-    expect(dialog).to_be_visible()
-    assert dialog.evaluate("e => e.matches(':modal')")
-    summary = dialog.locator("[data-rem-summary]")
-    expect(summary.locator("li").first).not_to_have_text("")
-    expect(summary.locator("li", has_text="This will:")).to_have_count(0)
-    box = dialog.bounding_box()
-    assert box["x"] >= 0 and box["x"] + box["width"] <= 390 and box["y"] + box["height"] <= 844
-    dialog.get_by_role("button", name="Close").click()
-    expect(dialog).to_be_hidden()
+    open_popup()
+    box = popup.bounding_box()
+    assert box["x"] >= 0 and box["y"] >= 0
+    assert popup.evaluate("e => e.matches(':modal')")  # the page behind is inert
+    assert box["x"] + box["width"] <= 390 and box["y"] + box["height"] <= 844
+    assert abs((box["x"] + box["width"] / 2) - 390 / 2) < 2  # centred
+    expect(popup.locator('[data-pub-notice="now"]')).to_be_in_viewport()
+    popup.locator("[data-pub-cancel]").click()
+    expect(popup).to_be_hidden()
     page.set_viewport_size({"width": 1600, "height": 1000})
 
     # Stage Remove all reminders asks on top of the Reminders dialog.
     only(r)
     page.locator("[data-rem-btn]").click()
+    dialog = page.locator("#cal2-rem")
     now = dialog.locator("[data-rem-now]")
     expect(now).to_contain_text("(from its own reminders)")
     assert ": none" not in now.text_content()

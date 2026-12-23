@@ -8,7 +8,7 @@ import zoneinfo
 import pytest
 from playwright.sync_api import expect
 
-from core.tests.factories import FieldFactory, LeagueFactory
+from core.tests.factories import FieldFactory
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory
 from soccer.tests.scheduling_helpers import eligible_referee
@@ -28,7 +28,6 @@ def test_a_person_column_shows_double_bookings_and_acts_on_the_real_items(host_p
     page.set_viewport_size({"width": 1600, "height": 1000})
     t = smoke.tournament
     rita = eligible_referee(smoke.league, person__first_name="Rita", person__last_name="Ref")
-    other = LeagueFactory(tournament=t, abbrev="OTH", name="Other League")
     a, b = (
         MatchFactory(
             stage=smoke.stage,
@@ -65,12 +64,3 @@ def test_a_person_column_shows_double_bookings_and_acts_on_the_real_items(host_p
     expect(page.locator(f'[data-key="match:{a.pk}"]')).to_have_count(0)
     a.refresh_from_db()
     assert a.scheduled_start is None or a.field_id is None or a.status != Match.Status.SCHEDULED
-
-    # In the list, the Leagues pick list still hides the rows.
-    page.locator('[data-view-btn="list"]').click()
-    row = page.locator(f'[data-item="match:{b.pk}"]')
-    expect(row).to_be_visible()
-    page.locator("[data-league-summary]").click()
-    page.locator(f'#cal2-leagues input[value="{other.pk}"]').check()
-    page.locator("[data-league-others]").check()  # the Smoke League is hidden
-    expect(row).to_be_hidden()

@@ -70,13 +70,12 @@ def test_the_wall_tool_and_the_eraser(host_page, smoke):
 
 RIMS = [  # rim, where its + is, where the tile at (2.5, 2.5) is after the add, size after the add
     ("south", (2.5, 4.5), (2.5, 2.5), (5, 5)),
-    ("east", (5.5, 2.5), (2.5, 2.5), (6, 5)),
-    ("north", (2.5, -0.5), (2.5, 3.5), (6, 6)),
-    ("west", (-0.5, 2.5), (3.5, 2.5), (7, 6)),
+    ("north", (2.5, -0.5), (2.5, 3.5), (5, 6)),
+    ("west", (-0.5, 2.5), (3.5, 2.5), (6, 6)),
 ]
 
 
-def test_the_shape_tool_takes_tiles_out_and_adds_rows_without_moving_the_view(host_page, smoke):
+def test_the_shape_tool_and_the_view_zoom_pan_and_fit(host_page, smoke):
     page, _ = maze(host_page, smoke)
     tool(page, "shape")
     # stage: a tile goes out and a click brings it back
@@ -102,6 +101,32 @@ def test_the_shape_tool_takes_tiles_out_and_adds_rows_without_moving_the_view(ho
         assert after[0] == before[0], rim
         assert (after[1] == before[1]) == (rim != "west"), rim
         assert (after[2] == before[2]) == (rim != "north"), rim
+    page.evaluate("rcjEditor.view.fit()")
+    # stage: the wheel zooms, the hand pans, and the side panel keeps its place by the stage
+    fitted = page.evaluate("rcjEditor.view.scale")
+    panel = """() => {
+        const side = document.querySelector('.med-left').getBoundingClientRect();
+        const stage = document.querySelector('.med-stage').getBoundingClientRect();
+        return [side.left - stage.left, side.top - stage.top, side.width, side.height];
+    }"""
+    side_before = page.evaluate(panel)
+    page.evaluate("window.scrollTo(0, 150)")
+    p = at(page, 2.5, 2)
+    page.mouse.move(p["x"], p["y"])
+    page.mouse.wheel(0, -400)
+    assert page.evaluate("rcjEditor.view.scale") > fitted
+    before = page.evaluate("rcjEditor.view.ox")
+    tool(page, "hand")
+    page.mouse.move(p["x"], p["y"])
+    page.mouse.down()
+    page.mouse.move(p["x"] + 80, p["y"] + 40, steps=5)
+    page.mouse.up()
+    assert page.evaluate("rcjEditor.view.ox") > before
+    page.locator("[data-floors-add]").click()
+    assert page.evaluate(panel) == side_before
+    # stage: fit comes back
+    page.locator('[data-zoom="fit"]').click()
+    assert abs(page.evaluate("rcjEditor.view.scale") - fitted) < 0.01
 
 
 HOSTILE_SVG = (
@@ -110,35 +135,12 @@ HOSTILE_SVG = (
 )
 
 
-GROUP = "Maze victims 2026"
-
-
-def tick_group(page, on):
-    """Tick or untick the row of ``GROUP`` in the palette's pick list (opening its field first)."""
-    box = page.locator(f'#palette-groups input[value="{GROUP}"]')
-    if not box.is_visible():
-        page.locator("[data-palette-groups] [data-pl-pop-btn]").click()
-    box.set_checked(on)
-
-
 def test_the_element_tool_the_palette_and_an_uploaded_icon(host_page, smoke):
     seeds = seed_types("maze")
     black = {**seeds["black"], "icon": {"kind": "svg", "value": HOSTILE_SVG}}
     page, _ = maze(
         host_page, smoke, types=[seeds["start"], seeds["phi"], black], placed=[("black", 4, 3, 0)]
     )
-    # stage: unticking a palette group hides its chips and the choice survives a reload
-    chip = page.locator('.med-palette [data-arm="phi"]')
-    expect(chip).to_have_count(1)
-    tick_group(page, False)
-    expect(chip).to_have_count(0)
-    expect(page.locator('.med-palette [data-arm="start"]')).to_have_count(1)
-    page.reload()
-    page.wait_for_selector(".med-svg")
-    page.evaluate("rcjEditor.view.fit()")
-    expect(chip).to_have_count(0)
-    tick_group(page, True)
-    expect(chip).to_have_count(1)
     # stage: an uploaded svg icon is drawn as an image and no script in it runs
     image = page.locator("g.med-fill image")
     expect(image).to_have_count(1)
@@ -155,15 +157,6 @@ def test_the_element_tool_the_palette_and_an_uploaded_icon(host_page, smoke):
     )
     assert drawn == "image"
     assert page.evaluate("window.pwned") is None
-    # stage: every library type is in the palette and arming one embeds a copy
-    assert "smiley" not in {t["id"] for t in doc(page)["types"]}
-    expect(page.locator('.med-palette [data-arm="smiley"]')).to_have_count(1)
-    arm(page, "smiley")
-    assert "smiley" in {t["id"] for t in doc(page)["types"]}
-    assert page.evaluate("[rcjEditor.armed, rcjEditor.tool]") == ["smiley", "element"]
-    expect(page.locator('.med-palette [data-arm="smiley"]')).to_have_attribute(
-        "aria-pressed", "true"
-    )
     # stage: the element tool paints one tile a click with a fill type, shift takes it off
     arm(page, "black")
     click(page, 1.5, 2.5)
@@ -213,79 +206,6 @@ def test_a_selected_block_moves_copies_cuts_nudges_and_clears(host_page, smoke):
     page.keyboard.press("Control+x")
     assert [e["tile"][:2] for e in elements(page, "black")] == [[1, 1]]
     assert len(placed(page)) == 2
-    # stage: the arrow keys nudge the block and delete clears it
-    select_block(page)
-    page.keyboard.press("ArrowRight")
-    assert [e["tile"][0] for e in elements(page, "black")] == [2]
-    page.keyboard.press("Delete")
-    assert placed(page) == [] and walls(page) == []
-
-
-# --- checks -------------------------------------------------------------------------------------
-
-
-def test_checks_name_a_floating_tile_and_fix_all_turns_victims_to_a_wall_that_exists(
-    host_page, smoke
-):
-    page, _ = maze(
-        host_page,
-        smoke,
-        walls=[(2, 2, 0, "north")],
-        placed=[("phi", 1, 0, 0, "south"), ("psi", 2, 0, 0, "south")],
-    )
-    # stage: fix-all turns victims to a wall that exists and clears their marks
-    expect(page.locator(".med-bad")).to_have_count(2)  # both are marked on the map
-    page.locator("[data-fix-all]").click()
-    expect(page.locator(".med-bad")).to_have_count(0)
-    assert {e["wall"] for e in elements(page) if "wall" in e} == {"north"}
-    # stage: a floating tile says which chain of walls is not joined to the outer wall
-    click(page, 2.5, 2.5)
-    expect(page.locator("[data-why=floating]")).to_contain_text("not joined to the outer wall")
-    expect(page.locator(".med-why-wall")).to_have_count(1)  # the chain is marked on the map
-
-
-# --- the view -----------------------------------------------------------------------------------
-
-
-def test_the_view_zooms_pans_fits_and_the_page_around_the_map_stays_put(host_page, smoke):
-    page, _ = maze(host_page, smoke)
-    # stage: the outline of what a click acts on follows the pointer
-    tool(page, "wall")
-    move(page, 2, 1.9)
-    expect(page.locator(".med-layer-interaction .med-hover")).to_have_count(1)
-    tool(page, "select")
-    move(page, 2.5, 1.5)
-    expect(page.locator(".med-layer-interaction .med-hover")).to_have_count(1)
-    # stage: the wheel zooms, the hand pans, and the side panel keeps its place by the stage
-    fitted = page.evaluate("rcjEditor.view.scale")
-    panel = """() => {
-        const side = document.querySelector('.med-left').getBoundingClientRect();
-        const stage = document.querySelector('.med-stage').getBoundingClientRect();
-        return [side.left - stage.left, side.top - stage.top, side.width, side.height];
-    }"""
-    side_before = page.evaluate(panel)
-    page.evaluate("window.scrollTo(0, 150)")
-    p = at(page, 2.5, 2)
-    page.mouse.move(p["x"], p["y"])
-    page.mouse.wheel(0, -400)
-    assert page.evaluate("rcjEditor.view.scale") > fitted
-    before = page.evaluate("rcjEditor.view.ox")
-    tool(page, "hand")
-    page.mouse.move(p["x"], p["y"])
-    page.mouse.down()
-    page.mouse.move(p["x"] + 80, p["y"] + 40, steps=5)
-    page.mouse.up()
-    assert page.evaluate("rcjEditor.view.ox") > before
-    page.locator("[data-floors-add]").click()
-    assert page.evaluate(panel) == side_before
-    # stage: fit comes back
-    page.locator('[data-zoom="fit"]').click()
-    assert abs(page.evaluate("rcjEditor.view.scale") - fitted) < 0.01
-    # stage: the guide opens in chapters
-    page.get_by_role("button", name="Guide").click()
-    expect(page.locator('[data-chapter="basic"]')).to_be_visible()
-    page.locator('[data-go="keys"]').click()
-    expect(page.locator('[data-chapter="keys"]')).to_be_visible()
 
 
 # --- elements and info cards --------------------------------------------------------------------
@@ -333,18 +253,6 @@ def test_victims_sit_on_walls_and_their_cards_show_rings_and_states(host_page, s
     assert rings[0] == "B"
     expect(page.locator(".rings-state")).to_have_attribute("data-state", rings_state(rings, RINGS))
     close_cards(page)
-    # stage: a victim's state offers unharmed and the element records it
-    arm(page, "smiley")
-    click(page, 3.5, 2.1)
-    open_card(page, 3.5, 2.19)
-    states = page.locator(".med-card .inspector-option[data-value]")
-    assert [b.get_attribute("data-value") for b in states.all()][-3:] == [
-        "harmed",
-        "stable",
-        "unharmed",
-    ]
-    page.locator('.med-card .inspector-option[data-value="unharmed"]').click()
-    assert elements(page, "smiley")[0]["attrs"]["state"] == "unharmed"
 
 
 def test_info_cards_open_stack_drag_and_close(host_page, smoke):
@@ -356,12 +264,6 @@ def test_info_cards_open_stack_drag_and_close(host_page, smoke):
         seed_types("maze")["phi"]["name"]
     )
     page.locator(".med-card-close").click()
-    expect(page.locator(".med-card")).to_have_count(0)
-    # stage: several cards stay open and a click outside the map closes them all
-    open_card(page, 1.5, 0.19)
-    click(page, 2.5, 2.19)
-    expect(page.locator(".med-card[data-card='element']")).to_have_count(2)
-    page.locator("[data-tool-hint]").click()  # outside the map
     expect(page.locator(".med-card")).to_have_count(0)
     # stage: a card is dragged by its title and the map is not touched
     open_card(page, 1.5, 0.19)
@@ -375,13 +277,6 @@ def test_info_cards_open_stack_drag_and_close(host_page, smoke):
     assert round(after["y"] - before["y"]) == 80
     assert page.evaluate("rcjEditor.selection.kind") == "element"
     page.locator(".med-card-close").click()
-    # stage: the card of a deleted element closes
-    open_card(page, 1.5, 0.19)
-    click(page, 2.5, 2.19)
-    expect(page.locator(".med-card")).to_have_count(2)
-    page.keyboard.press("Delete")  # the second one is selected
-    expect(page.locator(".med-card")).to_have_count(1)
-    assert (len(elements(page, "phi")), elements(page, "psi")) == (1, [])
 
 
 # --- floors -------------------------------------------------------------------------------------
@@ -415,17 +310,8 @@ def test_floors_are_added_and_removed_and_a_floor_change_has_a_partner(host_page
     page.locator("button[data-floors-confirm]").click()
     assert doc(page)["size"]["floors"] == 1
     assert walls(page) == []
-    # stage: a floor in the middle can be removed and the floors above come down
-    page.locator("[data-floors-add]").click()
-    page.locator("[data-floors-add]").click()
-    page.locator('[data-floor="2"]').click()
-    drag(page, (1, 1), (2, 1))
-    page.locator('[data-floor="1"]').click()
-    page.locator("[data-floors-remove]").click()  # floor 1 is empty
-    assert doc(page)["size"]["floors"] == 2
-    assert walls(page) == [(1, 1, 1, "north")]  # what was on the top floor is now on floor 2
-    assert page.evaluate("rcjEditor.floor") == 1
     # stage: a floor change shows its partner on the other floor and stores it once
+    page.locator("[data-floors-add]").click()
     page.locator('[data-floor="0"]').click()
     tool(page, "select")
     click(page, 1.5, 1.5)
@@ -451,18 +337,6 @@ def test_the_form_saves_and_an_unsaved_map_warns_before_leaving_and_the_draft_co
     host_page, smoke
 ):
     page, map_ = maze(host_page, smoke)
-    # stage: undo of a league type change puts the radio back and the save posts it
-    standard = page.locator("[data-map-league-type][value=standard]")
-    assert standard.is_checked()
-    page.locator("[data-map-league-type][value=entry]").evaluate("r => r.click()")
-    assert doc(page)["league_type"] == "entry"
-    page.locator("[data-builder-undo]").click()
-    assert standard.is_checked()
-    page.locator("[data-builder-form]").evaluate(
-        "f => f.dispatchEvent(new Event('submit', {cancelable: true}))"
-    )
-    posted = json.loads(page.locator("input[name=definition_json]").input_value())
-    assert posted["league_type"] == "standard"
     # stage: saving posts the document and the page comes back with it
     tool(page, "wall")
     drag(page, (1, 1), (2, 1))

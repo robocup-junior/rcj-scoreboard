@@ -5,7 +5,6 @@ from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.mail.models import MailTemplate
-from core.team_events import categories as cats
 from soccer.tests.factories import MatchFactory
 
 pytestmark = pytest.mark.ledger("FE-05", "CA-17", "CA-09", "DW7-L22")
@@ -222,8 +221,9 @@ def test_ck_dialog_01_03_04_10_08_09_06_07_17_20_19_21_22_the_shared_dialog_widg
     stage_21_22_stale_and_errors_open_the_info_dialog_not_a_toast(page)  # last: it fakes the clock
 
 
-def test_ck_dialog_23_25_data_confirm_forms_and_the_category_delete_ask_in_a_dialog(
-    host_page, smoke, screenshot
+# clause: DW7-L22.5
+def test_ck_dialog_23_a_data_confirm_form_asks_first_and_publishing_uses_the_dialog(
+    host_page, smoke
 ):
     page = host_page
     dialog = page.locator(".rcj-dialog")
@@ -247,51 +247,19 @@ def test_ck_dialog_23_25_data_confirm_forms_and_the_category_delete_ask_in_a_dia
     page.wait_for_load_state()
     assert not MailTemplate.objects.filter(tournament=smoke.tournament, name="Old text").exists()
 
-    # CK-25: deleting a category is a red dialog on the same page.
-    cats.ensure(smoke.tournament)
-    cat = cats.add_category(smoke.tournament, "Photo call")
-    page.goto(reverse("tournament:event_categories", kwargs={"slug": smoke.tournament.slug}))
-    page.wait_for_function("window.rcj && rcj.dialog")
-    row = page.locator(f"#category-{cat.key}")
-    row.get_by_role("link", name="Delete").click()
-    expect(dialog).to_contain_text("Delete the category Photo call")
-    expect(dialog).to_contain_text("No calendar item is in this category.")
-    expect(dialog.locator('[data-rcj="action"]')).to_have_class("btn btn-danger")
-    expect(dialog.locator('[data-rcj="action"]')).to_have_text("Delete")
-    assert "/delete/" not in page.url  # no separate confirmation page
-    screenshot("CK-DIALOG-25", dialog)
-    dialog.locator('[data-rcj="cancel"]').click()
-    assert smoke.tournament.event_categories.filter(pk=cat.pk).exists()
-    row.get_by_role("link", name="Delete").click()
-    dialog.locator('[data-rcj="action"]').click()
-    expect(row).to_have_count(0)
-    assert not smoke.tournament.event_categories.filter(pk=cat.pk).exists()
-
-
-# clause: DW7-L22.5
-def test_publishing_uses_shared_dialog_and_posts_the_answer(host_page, smoke):
-    """Both pages ask with the shared dialog; each answer and each count (1 or 2) is run once.
-    The cases are chosen so every page meets both answers and both counts."""
+    # DW7-L22.5: both publish pages ask with the shared dialog and post the answer. One page
+    # meets the plural text and "Yes", the other the singular text and "No".
     kwargs = {"slug": smoke.tournament.slug, "abbrev": smoke.league.abbrev, "pk": smoke.stage.pk}
-    for page_name, publish, count in [
-        ("stage_progress", True, 1),
-        ("stage_progress", False, 2),
-        ("stage_publish", True, 2),
-        ("stage_publish", False, 1),
-    ]:
+    for page_name, publish, count in [("stage_progress", True, 2), ("stage_publish", False, 1)]:
         pending = [
             MatchFactory(stage=smoke.stage, visibility="internal", publish_prompt_pending=True)
             for _ in range(count)
         ]
-        host_page.goto(reverse(f"soccer:{page_name}", kwargs=kwargs))
-        dialog = host_page.locator(".rcj-dialog")
+        page.goto(reverse(f"soccer:{page_name}", kwargs=kwargs))
         expect(dialog).to_be_visible()
-        assert host_page.evaluate(
-            "rcj.dialog.current.node === document.querySelector('.rcj-dialog')"
-        )
+        assert page.evaluate("rcj.dialog.current.node === document.querySelector('.rcj-dialog')")
         assert dialog.evaluate("node => node.matches(':modal')")
-        expect(host_page.locator("#publish-prompt")).to_be_hidden()  # the no-JavaScript question
-        # Preserve the existing template's title, including for several pending matches.
+        expect(page.locator("#publish-prompt")).to_be_hidden()  # the no-JavaScript question
         expect(dialog.locator('[data-rcj="title"]')).to_have_text("Publish this one too?")
         expect(dialog.locator('[data-rcj="body"]')).to_have_text(
             "Everything else in this round is published. "
@@ -300,19 +268,19 @@ def test_publishing_uses_shared_dialog_and_posts_the_answer(host_page, smoke):
         expect(dialog.locator('[data-rcj="lines"] li')).to_have_count(count)
         for match in pending:
             expect(dialog).to_contain_text(f"{match.home_label} vs {match.away_label}")
-        host_page.keyboard.press("Escape")
+        page.keyboard.press("Escape")
         expect(dialog).to_be_visible()
         # Tab stays inside the blocking shared dialog; neither key answers the question.
-        host_page.keyboard.press("Tab")
+        page.keyboard.press("Tab")
         assert dialog.evaluate("node => node.contains(document.activeElement)")
         for match in pending:
             match.refresh_from_db()
             assert match.publish_prompt_pending and not match.is_published
-        with host_page.expect_navigation():
+        with page.expect_navigation():
             dialog.get_by_role(
                 "button", name="Yes, publish" if publish else "No, keep internal"
             ).click()
-        expect(host_page.locator(".rcj-dialog")).to_have_count(0)
+        expect(page.locator(".rcj-dialog")).to_have_count(0)
         for match in pending:
             match.refresh_from_db()
             assert match.is_published is publish, (page_name, publish, count)

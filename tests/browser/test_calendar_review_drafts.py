@@ -1,7 +1,7 @@
 """Reviewing what waits for Publish (CA-031, PB-031, PB-033, PB-034, PB-024): the bar's "Review on
 the calendar" switches on the published chips and opens the calendar with the waiting items
-selected, blinking and in view; the chips filter the grid and the list; Publish sits beside
-Select all and is there without a selection."""
+selected, blinking and in view; a chip filters the list; Publish's "Select what waits" selects
+them again."""
 
 import datetime as dt
 import re
@@ -89,7 +89,22 @@ def test_review_on_the_calendar_selects_highlights_and_shows_the_waiting_items(h
     assert "pub=" in back and "review=" not in back and "focus=" not in back
     page.locator('[data-view-btn="list"]').click()
     expect(page.locator(f'[data-item="event:{draft.pk}"] [data-row-select]')).to_be_checked()
-    expect(page.locator(f'[data-item="event:{live.pk}"]')).to_have_class(re.compile(r"is-grey"))
+    live_row = page.locator(f'[data-item="event:{live.pk}"]')
+    expect(live_row).to_have_class(re.compile(r"is-grey"))
+    # Stage: a chip filters the list (the published item shows with its chip on), and the Publish
+    # menu's "Select what waits" selects the waiting items, not the published one.
+    chip(page, "Published").click()
+    expect(chip(page, "Published")).to_have_attribute("aria-pressed", "true")
+    expect(live_row).to_have_attribute("data-state", "show")
+    chip(page, "Published").click()
+    expect(live_row).to_have_attribute("data-state", "grey")
+    page.locator("[data-select-all]").click()  # selected all: this unselects them
+    expect(page.locator("[data-sel-count]")).to_have_text("Nothing selected")
+    page.locator(".cal2-tools [data-pub-open]").click()
+    expect(page.get_by_role("menuitem", name="Publish the selected", exact=True)).to_be_disabled()
+    page.get_by_role("menuitem", name="Select what waits to be published").click()
+    expect(page.locator("[data-sel-count]")).to_have_text("3 selected")
+    expect(live_row.locator("[data-row-select]")).not_to_be_checked()
 
 
 def test_review_scrolls_the_list_to_the_first_waiting_item(host_page, smoke):
@@ -112,40 +127,3 @@ def test_review_scrolls_the_list_to_the_first_waiting_item(host_page, smoke):
     )
     # The address keeps the chips, not the one-off review.
     assert "review=" not in page.url and "pub=" in page.url
-
-
-def test_the_chips_filter_the_list_and_publish_sits_beside_select_all(host_page, smoke):
-    page = host_page
-    page.set_viewport_size({"width": 1600, "height": 1000})
-    t = smoke.tournament
-    m = changed_match(smoke, t.start_date, 10)
-    draft = item(smoke, "Draft briefing", t.start_date, 11)
-    live = item(smoke, "Live briefing", t.start_date, 12)
-    publish_events(t, [live])
-    page.goto(calendar(smoke, view="list", day=t.start_date.isoformat()))
-
-    def state(key):
-        return page.locator(f'[data-item="{key}"]')
-
-    for key in (f"match:{m.pk}", f"event:{draft.pk}", f"event:{live.pk}"):
-        expect(state(key)).to_have_attribute("data-state", "show")
-    chip(page, "Published").click()
-    expect(chip(page, "Published")).to_have_attribute("aria-pressed", "true")
-    expect(state(f"event:{live.pk}")).to_have_attribute("data-state", "show")
-    expect(state(f"event:{draft.pk}")).to_have_attribute("data-state", "grey")
-    expect(state(f"match:{m.pk}")).to_have_attribute("data-state", "grey")
-    assert "pub=published" in page.url
-    chip(page, "Published").click()
-    expect(state(f"event:{draft.pk}")).to_have_attribute("data-state", "show")
-
-    # Publish: in the tools, there with nothing selected (its place: test_calendar_app.py).
-    expect(page.locator("[data-selbar]")).to_be_hidden()
-    opener = page.locator(".cal2-tools [data-pub-open]")
-    expect(opener).to_be_visible()
-    opener.click()
-    expect(page.get_by_role("menuitem", name="Publish the selected", exact=True)).to_be_disabled()
-    page.get_by_role("menuitem", name="Select what waits to be published").click()
-    expect(page.locator("[data-sel-count]")).to_have_text("2 selected")
-    expect(state(f"match:{m.pk}").locator("[data-row-select]")).to_be_checked()
-    expect(state(f"event:{draft.pk}").locator("[data-row-select]")).to_be_checked()
-    expect(state(f"event:{live.pk}").locator("[data-row-select]")).not_to_be_checked()

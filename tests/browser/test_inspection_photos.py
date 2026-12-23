@@ -78,27 +78,9 @@ def _upload_photo(page, tmp_path):
     assert Photo.objects.count() == 1
 
 
-@pytest.mark.parametrize("browser", ["chromium"], indirect=True)
-# clause: IN-109
-def test_upload_a_chosen_photo_in_place_and_with_reduced_motion_the_highlight_still_goes(
-    host_page, context, robot_url, tmp_path
-):
-    host_page.emulate_media(reduced_motion="reduce")
-    _open(host_page, context, robot_url)
-    assert host_page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches")
-    _upload_photo(host_page, tmp_path)
-    link = host_page.locator("[data-photo-newest] a.just-saved")
-    # Played out (or run to its end now): no outline is left behind.
-    shadow = link.evaluate(
-        "el => { el.getAnimations().forEach((a) => a.finish());"
-        " return getComputedStyle(el).boxShadow; }"
-    )
-    assert shadow == "none"
-
-
 # clause: IN-102, IN-103, IN-109
-def test_take_photo_opens_the_camera_and_the_scanner_reads_a_qr_that_encodes_a_mac(
-    host_page, context, robot_url
+def test_take_photo_through_the_camera_and_the_capture_input_when_no_camera_opens(
+    host_page, context, robot_url, tmp_path
 ):
     # Take photo through the camera view highlights the saved photo.
     _open(host_page, context, robot_url)
@@ -115,13 +97,34 @@ def test_take_photo_opens_the_camera_and_the_scanner_reads_a_qr_that_encodes_a_m
     expect(thumb).not_to_have_js_property("naturalWidth", 0)
     assert Photo.objects.count() == 1
 
-    # The MAC scanner reads a QR code from a canvas stream, on a fresh page.
+    # getUserMedia refuses: the overlay says so, then the capture input takes the file.
     page = context.new_page()
+    page.add_init_script(
+        "navigator.mediaDevices.getUserMedia = () =>"
+        " Promise.reject(new DOMException('blocked', 'NotAllowedError'));"
+    )
+    page.goto(robot_url)
+    block = page.locator("[data-photo-block]").first
+    block.locator("[data-photo-camera]").click()
+    overlay = page.locator(".camera-overlay")
+    expect(overlay).to_contain_text("Camera unavailable")
+    overlay.get_by_role("button", name="Close").click()
+    with page.expect_file_chooser() as chooser:
+        block.locator("[data-photo-camera]").click()
+    chooser.value.set_files(str(_png(tmp_path)))
+    expect(block.locator("[data-photo-status]")).to_have_text("Photo 2 saved.")
+    expect(page.locator(".camera-overlay")).to_have_count(0)
+    thumb = block.locator("[data-photo-newest] img")
+    expect(thumb).to_have_js_property("complete", True)
+    expect(thumb).not_to_have_js_property("naturalWidth", 0)
+    assert Photo.objects.count() == 2
+
+
+def _qr_camera_script():
     buffer = io.BytesIO()
     segno.make(MAC, error="h").save(buffer, kind="png", scale=10, border=4)
     data_uri = "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode()
-    page.add_init_script(
-        """
+    return """
         (() => {
           const src = CAMERA_DATA_URI;
           navigator.mediaDevices.getUserMedia = () => new Promise((resolve) => {
@@ -139,41 +142,67 @@ def test_take_photo_opens_the_camera_and_the_scanner_reads_a_qr_that_encodes_a_m
           });
         })();
         """.replace("CAMERA_DATA_URI", json.dumps(data_uri))
-    )
-    page.goto(robot_url)
-    page.get_by_role("button", name="Scan QR").first.click()
-    # A ready QR frame may decode and close the overlay before the click returns.
-    expect(page.locator('input[name="mac_address"]').first).to_have_value(MAC, timeout=15000)
-    expect(page.locator(".camera-overlay")).to_have_count(0)
 
 
-# clause: IN-102
-def test_without_a_usable_camera_take_photo_uses_the_capture_input_and_the_scan_says_why(
-    host_page, context, robot_url, tmp_path
+@pytest.mark.parametrize("browser", ["chromium"], indirect=True)
+# clause: IN-102, IN-109
+def test_on_a_phone_upload_scan_a_qr_and_a_blocked_camera_uses_the_capture_input(
+    browser, live_server, smoke, robot_url, tmp_path
 ):
-    # getUserMedia refuses: the overlay says so, then the capture input takes the file.
-    host_page.add_init_script(
-        "navigator.mediaDevices.getUserMedia = () =>"
-        " Promise.reject(new DOMException('blocked', 'NotAllowedError'));"
+    from django.conf import settings
+    from django.test import Client
+
+    client = Client()
+    client.force_login(smoke.host)
+    phone = browser.new_context(
+        base_url=live_server.url,
+        viewport={"width": 390, "height": 800},
+        is_mobile=True,
+        has_touch=True,
+        reduced_motion="reduce",
+        permissions=["camera"],
     )
-    _open(host_page, context, robot_url)
-    block = host_page.locator("[data-photo-block]").first
-    block.locator("[data-photo-camera]").click()
-    overlay = host_page.locator(".camera-overlay")
-    expect(overlay).to_contain_text("Camera unavailable")
-    overlay.get_by_role("button", name="Close").click()
-    with host_page.expect_file_chooser() as chooser:
-        block.locator("[data-photo-camera]").click()
-    chooser.value.set_files(str(_png(tmp_path)))
-    expect(block.locator("[data-photo-status]")).to_have_text("Photo 1 saved.")
-    expect(host_page.locator(".camera-overlay")).to_have_count(0)
-    thumb = block.locator("[data-photo-newest] img")
-    expect(thumb).to_have_js_property("complete", True)
-    expect(thumb).not_to_have_js_property("naturalWidth", 0)
-    assert Photo.objects.count() == 1
+    phone.add_cookies(
+        [
+            {
+                "name": settings.SESSION_COOKIE_NAME,
+                "value": client.cookies[settings.SESSION_COOKIE_NAME].value,
+                "url": live_server.url,
+            }
+        ]
+    )
+    page = phone.new_page()
+    page.goto(robot_url)
+    assert page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches")
+    # An in-place upload of a chosen file; with reduced motion the highlight still goes.
+    _upload_photo(page, tmp_path)
+    link = page.locator("[data-photo-newest] a.just-saved")
+    # Played out (or run to its end now): no outline is left behind.
+    shadow = link.evaluate(
+        "el => { el.getAnimations().forEach((a) => a.finish());"
+        " return getComputedStyle(el).boxShadow; }"
+    )
+    assert shadow == "none"
+
+    # The MAC scanner reads a QR code from a canvas stream.
+    scan = phone.new_page()
+    scan.add_init_script(_qr_camera_script())
+    scan.goto(robot_url)
+    scan.get_by_role("button", name="Scan QR").first.click()
+    # A ready QR frame may decode and close the overlay before the click returns.
+    expect(scan.locator('input[name="mac_address"]').first).to_have_value(MAC, timeout=15000)
+    expect(scan.locator(".camera-overlay")).to_have_count(0)
+
+    # No camera API at all: the scan button explains why.
+    none = phone.new_page()
+    none.add_init_script(
+        "Object.defineProperty(navigator, 'mediaDevices', {value: undefined, configurable: true});"
+    )
+    none.goto(robot_url)
+    expect(none.locator(".mac-scan-reason").first).to_contain_text("Scanning is not available")
 
     # The permission is denied: no overlay, the capture input opens at once.
-    blocked = context.new_page()
+    blocked = phone.new_page()
     blocked.add_init_script(
         "navigator.permissions.query = () =>"
         " Promise.resolve({state: 'denied', addEventListener() {}});"
@@ -188,41 +217,4 @@ def test_without_a_usable_camera_take_photo_uses_the_capture_input_and_the_scan_
     thumb = block.locator("[data-photo-newest] img")
     expect(thumb).to_have_js_property("complete", True)
     expect(thumb).not_to_have_js_property("naturalWidth", 0)
-
-    # No camera API at all: the scan button explains why.
-    none = context.new_page()
-    none.add_init_script(
-        "Object.defineProperty(navigator, 'mediaDevices', {value: undefined, configurable: true});"
-    )
-    none.goto(robot_url)
-    expect(none.locator(".mac-scan-reason").first).to_contain_text("Scanning is not available")
-
-
-@pytest.mark.parametrize("browser", ["chromium"], indirect=True)
-def test_upload_a_chosen_photo_in_place_on_a_phone(
-    browser, live_server, smoke, robot_url, tmp_path
-):
-    from django.conf import settings
-    from django.test import Client
-
-    client = Client()
-    client.force_login(smoke.host)
-    phone = browser.new_context(
-        base_url=live_server.url,
-        viewport={"width": 390, "height": 800},
-        is_mobile=browser.browser_type.name == "chromium",
-        has_touch=True,
-    )
-    phone.add_cookies(
-        [
-            {
-                "name": settings.SESSION_COOKIE_NAME,
-                "value": client.cookies[settings.SESSION_COOKIE_NAME].value,
-                "url": live_server.url,
-            }
-        ]
-    )
-    page = phone.new_page()
-    page.goto(robot_url)
-    _upload_photo(page, tmp_path)
     phone.close()

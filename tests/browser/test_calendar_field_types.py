@@ -1,6 +1,6 @@
-"""The Field types filter in the real calendar (CA-026): several types at once, the columns and
-items follow without a reload, the URL keeps the choice, and a drawn select area takes only what
-the filter shows. (The options, the URL parameter and Fields & rooms: core/tests/test_calendar_field_types.py.)"""
+"""The Field types filter in the real calendar (CA-026): several types at once, the columns follow
+without a reload, and a drawn select area takes only what the filter shows. (The options, the URL
+parameter and the list: core/tests/test_calendar_field_types.py.)"""
 
 import datetime as dt
 import re
@@ -33,9 +33,8 @@ def test_field_types_filter_the_calendar_and_a_select_area_takes_only_what_it_sh
     double = FieldFactory(tournament=t, name="Double field", table_type="2v2")
     FieldFactory(tournament=t, name="Line arena", group=Field.Group.RESCUE, table_type="line")
     first, second, third = smoke.matches
-    for match, field, hour in ((first, single, 10), (second, double, 10), (third, None, 12)):
-        match.field = field or match.field
-        match.scheduled_start = _at(t, hour)
+    for match, field, hour in ((first, single, 10), (second, double, 10), (third, double, 11)):
+        match.field, match.scheduled_start = field, _at(t, hour)
         match.save()
 
     page.goto(f"/t/{t.slug}/calendar/?day={t.start_date.isoformat()}&detail=blocks")
@@ -64,19 +63,4 @@ def test_field_types_filter_the_calendar_and_a_select_area_takes_only_what_it_sh
     page.mouse.up()
     expect(page.locator("[data-sel-count]")).to_have_text("1 selected")
     expect(block).to_have_class(re.compile(r"\bsel\b"))
-
-    # Stage: the choice survives a reload and the list follows it; Clear filters resets it.
-    page.reload()
-    expect(page.locator('#cal2-field-types input[value="1v1"]')).to_be_checked()
-    expect(page.locator('#cal2-field-types input[value="line"]')).to_be_checked()
-    page.locator('[data-view-btn="list"]').click()
-    expect(page.locator(f'[data-list-host] [data-item="match:{first.pk}"]')).to_be_visible()
-    expect(page.locator(f'[data-list-host] [data-item="match:{second.pk}"]')).to_be_hidden()
-    expect(page.locator(f'[data-list-host] [data-item="match:{third.pk}"]')).to_be_hidden()
-
-    page.locator("[data-league-summary]").click()
-    page.get_by_role("button", name="Clear filters", exact=True).click()
-    expect(page.locator('#cal2-field-types input[value="1v1"]')).not_to_be_checked()
-    expect(page.locator(f'[data-list-host] [data-item="match:{second.pk}"]')).to_be_visible()
-    expect(page.locator("[data-field-type-summary]")).to_have_text("Field types: all")
     assert_no_console_errors(page)

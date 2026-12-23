@@ -1,4 +1,5 @@
-"""Pointer drawing and alignment with the scaled artwork need a real layout engine."""
+"""Pointer drawing and alignment with the scaled artwork need a real layout engine. The font and
+colour previews of the sign form were cosmetic and are dropped (round 2)."""
 
 from io import BytesIO
 
@@ -10,7 +11,6 @@ from reportlab.pdfgen.canvas import Canvas
 
 from core.models import StandingsTemplate
 from core.standings_pdf.render import template_png
-from tests.browser.picklist import pick
 
 
 def _sheet():
@@ -64,12 +64,8 @@ def test_sign_download_keeps_the_upload_and_an_invalid_replacement_disables_it(h
     page = host_page
     page.goto(reverse("tournament:locations", kwargs={"slug": smoke.tournament.slug}))
     page.get_by_role("link", name="Print signs").click()
-    pick(page.locator("#sign-font"), "Times")
-    expect(page.locator("[data-pdf-hint] strong")).to_have_css("font-family", "Times, serif")
-    page.get_by_label("Name color").fill("#103653")
-    expect(page.locator("[data-pdf-hint] strong")).to_have_css("color", "rgb(16, 54, 83)")
     _upload_sheet(page)
-    expect(page.locator("[data-pdf-box] strong")).to_have_css("color", "rgb(16, 54, 83)")
+    expect(page.locator("[data-pdf-sheet] img")).to_be_visible()
     # The browser downloads a blob without navigating away or losing the selected file.
     with page.expect_download() as download:
         page.get_by_role("button", name="Download with artwork").click()

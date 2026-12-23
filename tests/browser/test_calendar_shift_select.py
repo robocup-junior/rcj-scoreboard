@@ -1,7 +1,8 @@
-"""Selecting on the calendar grid. P-C21: a click then a Shift-click selects every item in the
-rectangle between the two: the tables between them, the times between them. CA-034..036: a click
-selects one (or unselects the only one), Ctrl-click adds or removes, one Select all toggle, and the
-Ctrl/Cmd note by the tools in every view."""
+"""Selecting on the calendar grid and shifting the selection. P-C21: a click then a Shift-click
+selects every item in the rectangle between the two: the tables between them, the times between
+them. CA-034..036: a click selects one (or unselects the only one), Ctrl-click adds or removes, one
+Select all toggle. Then the Shift dialog previews on the grid (also across midnight and by Team),
+Cancel leaves everything and Apply moves the matches."""
 
 import datetime as dt
 import re
@@ -39,6 +40,17 @@ def place(smoke, table, day, hour, minute=0):
     )
 
 
+def _select_and_preview(page, a, b, minutes):
+    card(page, a).first.click()
+    card(page, b).first.click(modifiers=["Control"])
+    expect(page.locator("[data-sel-count]")).to_have_text("2 selected")
+    page.locator("[data-shift-btn]").click()
+    expect(page.locator("#cal2-shift")).to_be_visible()
+    page.locator("[data-shift-minutes]").fill(str(minutes))
+    page.locator("[data-shift-go]").click()
+    expect(page.locator("[data-shift-bar]")).to_be_visible()
+
+
 def card(page, item):
     kind = "event" if isinstance(item, TeamEvent) else "match"
     return page.locator(f'[data-key="{kind}:{item.pk}"]')
@@ -48,11 +60,14 @@ def selected(page):
     return set(page.locator(".cal2-m.sel").evaluate_all("els => els.map((e) => e.dataset.key)"))
 
 
-def test_selecting_on_the_grid_by_shift_ctrl_and_the_select_all_toggle(host_page, smoke, tables):
-    """One day of the grid, four stages: the Shift rectangle (from either corner), click and Ctrl
-    click, the one Select all toggle (also when the filters hide what was selected), and the
-    Ctrl/Cmd note in the list view too."""
+@pytest.mark.console_errors_ok("the shift of published matches asks first: the question is a 409")
+def test_selecting_on_the_grid_by_shift_ctrl_and_the_select_all_toggle_then_shifting_it(
+    host_page, smoke, tables
+):
+    """One day of the grid, in stages: the Shift rectangle, click and Ctrl click, the one Select
+    all toggle (also when the filters hide what was selected), then the Shift dialog."""
     page = host_page
+    page.set_viewport_size({"width": 1600, "height": 1000})
     t = smoke.tournament
     a = place(smoke, tables["A"], 0, 9)  # one corner
     b = place(smoke, tables["B"], 0, 10)  # inside
@@ -67,15 +82,14 @@ def test_selecting_on_the_grid_by_shift_ctrl_and_the_select_all_toggle(host_page
     page.goto(f"/t/{t.slug}/calendar/?day={t.start_date.isoformat()}")
     count = page.locator("[data-sel-count]")
 
-    # Stage P-C21: Shift-click selects the tables and times between two matches, from either corner.
-    for first, second in ((a, d), (d, a)):
-        card(page, first).click()
-        expect(count).to_have_text("1 selected")
-        card(page, second).click(modifiers=["Shift"])
-        expect(count).to_have_text("4 selected")
-        assert selected(page) == {f"match:{m.pk}" for m in (a, b, c, d)}
-        for outside in (late, early, lane):
-            expect(card(page, outside)).not_to_have_class(SELECTED)
+    # Stage P-C21: Shift-click selects the tables and times between two matches.
+    card(page, a).click()
+    expect(count).to_have_text("1 selected")
+    card(page, d).click(modifiers=["Shift"])
+    expect(count).to_have_text("4 selected")
+    assert selected(page) == {f"match:{m.pk}" for m in (a, b, c, d)}
+    for outside in (late, early, lane):
+        expect(card(page, outside)).not_to_have_class(SELECTED)
 
     # Stage CA-034/035: a click selects one (or unselects the only one), Ctrl-click adds or removes.
     card(page, a).click()
@@ -120,14 +134,61 @@ def test_selecting_on_the_grid_by_shift_ctrl_and_the_select_all_toggle(host_page
     expect(toggle).to_have_text("Select all")
     chip.click()
 
-    # Stage: the Ctrl/Cmd note shows by the tools in every view.
-    note = page.locator(".cal2-tools").get_by_text(
-        "Hold Ctrl or Cmd and click to select or unselect calendar items."
+    # Stage: the Shift dialog previews on the grid; Cancel leaves everything.
+    ghosts = page.locator(".cal2-shiftghost")
+    _select_and_preview(page, a, b, 30)
+    expect(ghosts).to_have_count(2)
+    assert {g[:5] for g in ghosts.all_text_contents()} == {"09:30", "10:30"}
+    page.locator("[data-shift-cancel]").click()
+    expect(ghosts).to_have_count(0)
+    expect(page.locator("[data-shift-bar]")).to_be_hidden()
+    for match in (a, b):
+        match.refresh_from_db()
+        assert match.scheduled_start == at(t, 0, 9 if match is a else 10)
+
+    # Stage: Apply sends the same request as a drag of the selection and moves the matches.
+    _select_and_preview(page, a, b, 30)
+    page.locator("[data-shift-apply]").click()
+    dialog = page.locator(".rcj-dialog")  # published matches ask first
+    expect(dialog).to_contain_text("Move 2 matches")
+    dialog.get_by_role("checkbox").check()
+    with page.expect_response(lambda r: r.request.method == "POST" and r.status == 200):
+        dialog.locator('[data-rcj="action"]').click()
+    for match in (a, b):
+        match.refresh_from_db()
+        assert match.scheduled_start == at(t, 0, 9, 30) + dt.timedelta(
+            minutes=0 if match is a else 60
+        )
+    # The calendar re-reads after Apply. A shift previewed on the old data is stale (409, no bar).
+    page.wait_for_function(
+        "(ids) => ids.every((id) => RCJCalendar.data().matches.some("
+        "(m) => m.id === id && m.version >= 1))",
+        arg=[a.pk, b.pk],
     )
-    expect(note).to_be_visible()
-    page.locator('[data-view-btn="list"]').click()
-    expect(page.locator("[data-list-host]")).to_be_visible()
-    expect(note).to_be_visible()
+
+    # Stage: a shift across midnight previews on the next day, where Apply saves the match: a day
+    # later, at the same time.
+    pick(page.locator("[data-day-select]"), value="tour")
+    _select_and_preview(page, a, b, 24 * 60)
+    next_day = (t.start_date + dt.timedelta(days=1)).isoformat()
+    next_ghosts = page.locator(f'.cal2-dbody[data-day="{next_day}"] .cal2-shiftghost')
+    expect(next_ghosts).to_have_count(2)
+    assert {g[:5] for g in next_ghosts.all_text_contents()} == {"09:30", "10:30"}
+    first_day = page.locator(f'.cal2-dbody[data-day="{t.start_date.isoformat()}"] .cal2-shiftghost')
+    expect(first_day).to_have_count(0)
+    page.locator("[data-shift-cancel]").click()
+
+    # Stage: in Show by Team each team's copy of a match gets its outline.
+    pick(page.locator("[data-by-select]"), value="team")
+    expect(page).to_have_url(re.compile(r"by=team"))
+    _select_and_preview(page, a, b, 30)
+    cards = page.locator(
+        f'.cal2-card[data-key="match:{a.pk}"], .cal2-card[data-key="match:{b.pk}"]'
+    )
+    expect(ghosts).to_have_count(cards.count())
+    assert cards.count() >= 2
+    assert {"10:00", "11:00"} <= {g[:5] for g in ghosts.all_text_contents()}
+    page.locator("[data-shift-cancel]").click()
 
 
 def test_shift_click_across_two_days_in_the_whole_tournament_view(host_page, smoke, tables):
@@ -140,10 +201,9 @@ def test_shift_click_across_two_days_in_the_whole_tournament_view(host_page, smo
     page.goto(f"/t/{t.slug}/calendar/")
     pick(page.locator("[data-day-select]"), value="tour")
 
-    for first, second in ((x, y), (y, x)):
-        card(page, first).click()
-        card(page, second).click(modifiers=["Shift"])
-        expect(page.locator("[data-sel-count]")).to_have_text("2 selected")
-        assert selected(page) == {f"match:{x.pk}", f"match:{y.pk}"}
-        for outside in (right, left):
-            expect(card(page, outside)).not_to_have_class(SELECTED)
+    card(page, x).click()
+    card(page, y).click(modifiers=["Shift"])
+    expect(page.locator("[data-sel-count]")).to_have_text("2 selected")
+    assert selected(page) == {f"match:{x.pk}", f"match:{y.pk}"}
+    for outside in (right, left):
+        expect(card(page, outside)).not_to_have_class(SELECTED)

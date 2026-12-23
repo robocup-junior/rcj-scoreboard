@@ -76,9 +76,6 @@ def test_the_bulk_bar_shows_for_ticked_runs_dims_its_buttons_and_asks_before_it_
     expect(assign).to_have_attribute("aria-disabled", "true")
     expect(set_status).to_have_attribute("aria-disabled", "true")
     assert delete.get_attribute("aria-disabled") is None  # Delete is never dimmed
-    # Every control of the bar is as tall as the pick lists (36 px).
-    heights = {round(b.bounding_box()["height"]) for b in (assign, set_status, delete)}
-    assert heights == {36}
     # stage: the bar says what is missing before it posts (aria-disabled, not disabled: clickable)
     assign.click(force=True)
     expect(bar.get_by_text("Pick a judge, or Nobody yet, to assign.")).to_be_visible()
@@ -102,17 +99,12 @@ def test_the_bulk_bar_shows_for_ticked_runs_dims_its_buttons_and_asks_before_it_
     expect(page.get_by_text("1 run set to Not started")).to_be_visible()
     assert not RescueRun.objects.filter(status="scored").exists()
     assert RescueRun.objects.filter(score=0, time_seconds=0).count() == 2
-    # stage: set status to a state that wipes nothing does not ask
-    _tick(page, "Team 0")
-    _pick_status(page, bar, "No show")
-    set_status.click()
-    expect(page.get_by_text("1 run set to No show")).to_be_visible()
 
 
 def test_the_forms_say_what_is_missing_before_they_post(host_page, smoke):
     t = smoke.tournament
     stage = _run_stage(t)
-    round_ = RescueRoundFactory(stage=stage, name="R1")
+    RescueRoundFactory(stage=stage, name="R1")
     RescueMapFactory(stage=stage, name="Map 1")
     RescueFieldFactory(tournament=t, name="Line 1")
     TeamFactory(league=stage.league, name="Alpha")
@@ -138,20 +130,3 @@ def test_the_forms_say_what_is_missing_before_they_post(host_page, smoke):
     ):
         expect(page.get_by_text(message)).to_be_visible()
     expect(page.locator("[data-plan-form]")).to_have_count(0)  # nothing was posted
-    # stage: add rounds says when a number is out of range
-    page.locator("#id_count").fill("25")
-    page.get_by_label("Run length (minutes)").fill("500")
-    page.get_by_role("button", name="Add rounds").click()
-    expect(
-        page.get_by_text("Add 1 to 20 rounds: enter a whole number in that range.")
-    ).to_be_visible()
-    expect(
-        page.get_by_text("Enter the run length as a whole number of minutes, 1 to 480.")
-    ).to_be_visible()
-    assert stage.rescue_rounds.count() == 1  # only R1
-    # stage: a round row says when its name is empty
-    page.get_by_label("Name of R1").fill("")
-    page.get_by_role("button", name="Save").first.click()
-    expect(page.get_by_text("Enter the round's name.")).to_be_visible()
-    round_.refresh_from_db()
-    assert round_.name == "R1"

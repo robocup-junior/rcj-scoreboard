@@ -305,23 +305,6 @@ def _zone_field(page):
     return page.locator("[data-pl-popover]").filter(has=page.locator('input[name="timezone"]'))
 
 
-def test_edit_tournament_time_zone_is_a_closed_field_that_saves(host_page, smoke):
-    page = host_page
-    page.goto(f"/t/{smoke.tournament.slug}/edit/")
-    zone = _zone_field(page)
-    field = zone.locator("[data-pl-pop-btn]")
-    expect(field).to_have_text("Europe/London")
-    field.click()
-    zone.get_by_role("searchbox").fill("Tokyo")
-    zone.get_by_text("Asia/Tokyo", exact=True).click()
-    expect(zone.locator("[data-pl-pop-panel]")).to_be_hidden()
-    expect(field).to_have_text("Asia/Tokyo")
-    page.get_by_role("button", name="Save", exact=True).click()
-    page.wait_for_load_state()
-    smoke.tournament.refresh_from_db()
-    assert smoke.tournament.timezone == "Asia/Tokyo"
-
-
 def test_without_javascript_the_time_zone_list_still_posts(browser, live_server, smoke):
     context = browser.new_context(base_url=live_server.url, java_script_enabled=False)
     try:

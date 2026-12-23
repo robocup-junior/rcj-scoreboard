@@ -1,4 +1,5 @@
-"""Layout of the public venue screen on a 16:9 TV and a phone."""
+"""Layout of the public venue screen on a 16:9 TV and a phone. The large field-name and league-tag
+labels (a font-size ratio) were cosmetic and are dropped (round 2)."""
 
 import datetime
 
@@ -8,7 +9,6 @@ from playwright.sync_api import expect
 
 from core.models import Screen, ScreenConfig, TeamEvent, tournament_tz
 from core.tests.factories import FieldFactory, TeamFactory
-from tests.helpers import venue_screen_world
 
 
 def _screen(t, query):
@@ -174,21 +174,3 @@ def test_the_page_bar_fills_along_the_bottom_edge_from_where_the_page_is(
     assert abs(filled - shown / length) < 0.01
     left, bottom, height = edge
     assert left == 0 and bottom == height
-
-
-def test_field_names_and_league_tags_read_large_on_a_tv(page, public_tournament, stage):
-    """A TV opens a shared link signed out; both chosen leagues' rows render with large labels."""
-    t = public_tournament
-    venue_screen_world(t, stage)
-    page.set_viewport_size({"width": 1920, "height": 1080})
-    page.goto(_screen(t, "?leagues=IR,RL&mode=combined&show=next"))
-    page.locator("ol li").first.wait_for()
-    ratios = page.evaluate(
-        """() => {
-            const px = (el) => parseFloat(getComputedStyle(el).fontSize);
-            const base = px(document.querySelector('.venue li'));
-            return [...document.querySelectorAll('.venue-label, .venue-place')].map((el) => px(el) / base);
-        }"""
-    )
-    assert len(ratios) == 4
-    assert round(min(ratios), 3) >= 1.1

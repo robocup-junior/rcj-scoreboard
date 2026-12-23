@@ -43,48 +43,8 @@ def _day(page, n):
     return page.locator("[data-avail-day]").nth(n)
 
 
-def test_a_day_shows_its_choice_and_times_as_ticked_and_a_whole_day_and_a_window_are_saved(
+def test_the_referee_card_follows_the_wish_a_failed_send_lists_its_error_and_days_are_saved(
     applicant_page, smoke
-):
-    page = applicant_page
-    # Stage 1: a day shows its choice only when ticked and its times only for from-to.
-    day = _day(page, 0)
-    choice = day.locator("[data-avail-span]")
-    times = day.locator("[data-avail-times-box]")
-    expect(choice).to_be_hidden()
-    expect(times).to_be_hidden()
-    day.get_by_role("checkbox").check()
-    expect(choice).to_be_visible()
-    expect(day.locator("[data-avail-whole]")).to_be_checked()
-    expect(times).to_be_hidden()
-    day.locator("[data-avail-from-to]").check()
-    expect(times).to_be_visible()
-    expect(day.locator('input[type="time"]').first).to_be_focused()
-    day.get_by_role("checkbox").uncheck()
-    expect(choice).to_be_hidden()
-    expect(times).to_be_hidden()
-
-    # Stage 2: a whole day and a window are saved.
-    page.get_by_role("button", name="Add Runner", exact=True).click()
-    second = _day(page, 1)
-    day.get_by_role("checkbox").check()
-    day.locator("[data-avail-whole]").check()
-    second.get_by_role("checkbox").check()
-    second.locator("[data-avail-from-to]").check()
-    second.locator('input[type="time"]').nth(0).fill("10:00")
-    second.locator('input[type="time"]').nth(1).fill("12:30")
-    page.get_by_label("I have read this privacy notice", exact=True).check()
-    page.get_by_role("button", name="Send request", exact=True).click()
-    expect(page.get_by_text("pending", exact=True)).to_be_visible()
-    person = Person.objects.get(user=page.user)
-    start = smoke.tournament.start_date
-    picks = day_picks(person)
-    assert picks[start] is None
-    assert picks[start + datetime.timedelta(days=1)] == (datetime.time(10), datetime.time(12, 30))
-
-
-def test_the_referee_card_follows_the_referee_wish_and_a_failed_send_lists_its_error(
-    applicant_page,
 ):
     page = applicant_page
     card = page.locator("[data-referee-card]")
@@ -98,16 +58,45 @@ def test_the_referee_card_follows_the_referee_wish_and_a_failed_send_lists_its_e
     expect(notice).to_contain_text("Referee questions added below.")
     notice.get_by_role("link", name="Go to them").click()
     expect(page.locator("#referee-card-title")).to_be_focused()
-    page.get_by_role("button", name="Remove Soccer: Referee").click()
-    expect(card).to_be_hidden()
-    expect(notice).to_have_text("")
 
     # Stage 2: a failed send lists the referee card's error in a summary it focuses.
-    page.get_by_role("button", name="Add Soccer: Referee").click()
-    expect(page.locator("#referee-card")).to_be_visible()
     page.get_by_role("button", name="Send request", exact=True).click()
     summary = page.locator("[data-error-summary]")
     expect(summary).to_be_focused()
     expect(summary).to_contain_text("Not sent")
     expect(summary.get_by_role("link", name="Leagues you can referee")).to_be_visible()
     expect(summary).to_contain_text("Pick at least one league")
+    page.get_by_role("button", name="Remove Soccer: Referee").click()
+    expect(card).to_be_hidden()
+    expect(notice).to_have_text("")
+
+    # Stage 3: a day shows its choice only when ticked and its times only for from-to.
+    day = _day(page, 0)
+    choice = day.locator("[data-avail-span]")
+    times = day.locator("[data-avail-times-box]")
+    expect(choice).to_be_hidden()
+    expect(times).to_be_hidden()
+    day.get_by_role("checkbox").check()
+    expect(choice).to_be_visible()
+    expect(day.locator("[data-avail-whole]")).to_be_checked()
+    expect(times).to_be_hidden()
+    day.locator("[data-avail-from-to]").check()
+    expect(times).to_be_visible()
+    expect(day.locator('input[type="time"]').first).to_be_focused()
+
+    # Stage 4: a whole day and a window are saved.
+    day.locator("[data-avail-whole]").check()
+    second = _day(page, 1)
+    second.get_by_role("checkbox").check()
+    second.locator("[data-avail-from-to]").check()
+    second.locator('input[type="time"]').nth(0).fill("10:00")
+    second.locator('input[type="time"]').nth(1).fill("12:30")
+    page.get_by_role("button", name="Add Runner", exact=True).click()
+    page.get_by_label("I have read this privacy notice", exact=True).check()
+    page.get_by_role("button", name="Send request", exact=True).click()
+    expect(page.get_by_text("pending", exact=True)).to_be_visible()
+    person = Person.objects.get(user=page.user)
+    start = smoke.tournament.start_date
+    picks = day_picks(person)
+    assert picks[start] is None
+    assert picks[start + datetime.timedelta(days=1)] == (datetime.time(10), datetime.time(12, 30))

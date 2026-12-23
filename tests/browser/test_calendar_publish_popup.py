@@ -1,6 +1,5 @@
-"""The ways into the calendar's publish pop-up besides the list's menu (MAIL-C a): a ``?publish=``
-link opens it, also for a cancelled item; an item without a location warns first; the calendar item
-page publishes one item in it and takes it back. (Reopening it after a new selection and the names
+"""The ways into the calendar's publish pop-up besides the list's menu (MAIL-C a): an item without
+a location warns first; the calendar item page publishes one item in it and takes it back. (Reopening it after a new selection and the names
 the public will see: test_calendar_toolbar.py.)"""
 
 import datetime as dt
@@ -11,7 +10,6 @@ from playwright.sync_api import expect
 
 from core.fields.locations import room
 from core.models import TeamEvent
-from core.team_events.writes import publish_events, set_cancelled
 
 
 def item(smoke, name, hour):
@@ -30,19 +28,13 @@ def calendar(smoke, **query):
     return base + "?" + "&".join(f"{k}={v}" for k, v in query.items())
 
 
-def test_a_publish_link_the_item_page_and_a_missing_location_each_reach_the_popup(host_page, smoke):
+def test_a_missing_location_warns_before_the_popup_and_the_item_page_publishes_and_takes_back(
+    host_page, smoke
+):
     page = host_page
     page.set_viewport_size({"width": 1600, "height": 1000})
     day = smoke.tournament.start_date.isoformat()
     popup = page.locator("#cal2-publish")
-
-    # Stage: a publish link opens the pop-up for a cancelled item.
-    cancelled = item(smoke, "Cancelled walk", 10)
-    publish_events(smoke.tournament, [cancelled])
-    set_cancelled(smoke.tournament, cancelled, cancelled=True)
-    page.goto(calendar(smoke, publish=f"event:{cancelled.pk}", day=day))
-    expect(popup).to_be_visible()
-    expect(popup).to_contain_text("Cancelled walk")
 
     # Stage PB-01: an item without a location warns in the shared dialog, not a refusal; the
     # pop-up follows and the item is published without a location.

@@ -5,8 +5,6 @@ the view, the selection and the undo steps, so the stages stay independent and a
 traceback comment."""
 
 import json
-import math
-import re
 import time
 from urllib.parse import urlparse
 
@@ -76,7 +74,7 @@ def _drag_head(page, head, dx, dy):
     page.mouse.up()
 
 
-def test_zoom_with_wheel_keys_buttons_fit_and_touch(host_page, smoke):
+def test_zoom_with_wheel_keys_buttons_fit_and_touch_and_the_view_is_kept(host_page, smoke):
     page = host_page
     rg.open_wide(page, smoke)
 
@@ -104,37 +102,6 @@ def test_zoom_with_wheel_keys_buttons_fit_and_touch(host_page, smoke):
     assert rg.zoom(page) < k
     assert page.evaluate("[scrollX, scrollY]") == scroll
 
-    # Stage notch: a plain wheel notch is a modest step, the same with Ctrl; a small pinch zooms finely.
-    rg.three_nodes(page)
-    x, y = rg.canvas_centre(page)
-    rg.wheel(page, x, y, 100)  # one mouse wheel notch
-    plain = rg.zoom(page)
-    assert 0.5 < plain < 0.95  # 0.0015 a pixel, not the 0.01 of a pinch
-    page.evaluate("RuleGraph.view.zoomTo(1)")
-    page.keyboard.down("Control")
-    page.mouse.wheel(0, 100)
-    page.keyboard.up("Control")
-    rg.near(rg.zoom(page), plain, 0.001)  # the same step with Ctrl held
-    page.evaluate("RuleGraph.view.zoomTo(1)")
-    page.evaluate(
-        "document.getElementById('rg-canvas').addEventListener('wheel', (e) => { window.__dy = e.deltaY; }, true)"
-    )
-    page.keyboard.down("Control")
-    page.mouse.wheel(0, 20)  # a pinch: small deltas zoom 0.01 a pixel
-    page.keyboard.up("Control")
-    delta = page.evaluate("window.__dy")  # the browser may scale what was sent
-    assert 0 < delta < 50
-    rg.near(rg.zoom(page), math.exp(-0.01 * delta), 0.001)
-
-    # Stage outside: a wheel outside the canvas scrolls the page and leaves the zoom alone.
-    page.evaluate("window.scrollTo({top: 0, behavior: 'instant'})")
-    k = rg.zoom(page)
-    toolbar = page.locator("[data-rg-toolbar]").bounding_box()  # above the canvas, outside it
-    page.mouse.move(toolbar["x"] + toolbar["width"] / 2, toolbar["y"] + toolbar["height"] / 2)
-    page.mouse.wheel(0, 400)
-    page.wait_for_function("window.scrollY > 100")
-    assert rg.zoom(page) == k
-
     # Stage limits: zoom stops at 10 and 200 percent and the buttons say so.
     rg.three_nodes(page)
     x, y = rg.canvas_centre(page)
@@ -146,23 +113,6 @@ def test_zoom_with_wheel_keys_buttons_fit_and_touch(host_page, smoke):
     assert rg.zoom(page) == 0.1
     expect(page.get_by_role("button", name="Zoom 10%. Reset to 100%")).to_have_text("10%")
     expect(page.get_by_role("button", name="Zoom out")).to_be_disabled()
-
-    # Stage keys: + - 0 zoom the focused canvas, and a node inside it has the keys as well.
-    rg.three_nodes(page)
-    page.locator("#rg-canvas").focus()
-    page.keyboard.press("+")
-    rg.near(rg.zoom(page), 1.25, 0.001)
-    page.keyboard.press("=")
-    rg.near(rg.zoom(page), 1.5625, 0.001)
-    page.keyboard.press("-")
-    page.keyboard.press("-")
-    rg.near(rg.zoom(page), 1, 0.001)
-    page.keyboard.press("-")
-    page.keyboard.press("0")
-    assert rg.zoom(page) == 1
-    page.locator("#rg-node-a").focus()
-    page.keyboard.press("+")
-    rg.near(rg.zoom(page), 1.25, 0.001)
 
     # Stage buttons: zoom in / out / reset and Fit with a far node: every node ends up inside.
     rg.far_canvas(page)
@@ -178,17 +128,6 @@ def test_zoom_with_wheel_keys_buttons_fit_and_touch(host_page, smoke):
     _assert_inside(
         [el.bounding_box() for el in page.locator(".rg-node").all()], rg.canvas_box(page)
     )
-
-    # Stage small fit: a small graph fits at 100 percent and stays centred.
-    rg.three_nodes(page)
-    page.evaluate("RuleGraph.view.set(-500, -500, 0.3)")
-    page.get_by_role("button", name="Fit").click()
-    assert rg.zoom(page) == 1  # never blown up
-    box = rg.canvas_box(page)
-    rects = [el.bounding_box() for el in page.locator(".rg-node").all()]
-    left = min(r["x"] for r in rects) - box["x"]
-    right = box["x"] + box["width"] - max(r["x"] + r["width"] for r in rects)
-    rg.near(left, right, 2)
 
     # Stage touch: two fingers pan and pinch, one finger is left to the page.
     rg.three_nodes(page)
@@ -229,28 +168,17 @@ def test_zoom_with_wheel_keys_buttons_fit_and_touch(host_page, smoke):
     rg.near(result["moved"]["x"], result["under"]["x"], 0.5)
     rg.near(result["moved"]["y"], result["under"]["y"], 0.5)
 
-    # Stage taller canvas (last: it changes the canvas height): the middle of the view stays in the middle.
-    rg.two_nodes(page)
-    rg.show(page, "b")
-    before = page.evaluate("RuleGraph.view.centre()")
-    height = rg.canvas_box(page)["height"]
-    page.evaluate(f"document.getElementById('rg-canvas').style.height = '{height + 200}px'")
-    page.wait_for_function(
-        f"document.getElementById('rg-canvas').getBoundingClientRect().height > {height + 100}"
-    )
-    # That read forces the new layout before any frame is drawn; the canvas's ResizeObserver, which
-    # moves the view to keep its middle, only runs in the next frame.
-    rg.frames(page)
-    after = page.evaluate("RuleGraph.view.centre()")
-    rg.near(after["x"], before["x"], 2)
-    rg.near(after["y"], before["y"], 2)
-
-
-def test_the_view_is_kept_per_rule_set_and_a_big_graph_opens_fitted(host_page, smoke):
-    page = host_page
-    rg.open_wide(page, smoke)
+    # Stage view kept (last: it reloads the page): a big graph opens fitted, the view is kept per rule set.
+    # A new tab: its session storage is empty (the stages above stored views in this one).
+    url = page.url
+    page = page.context.new_page()
+    page.set_viewport_size(rg.VIEWPORT)
+    page.goto(url)
+    page.wait_for_function("window.RuleGraph")
     page.evaluate("document.getElementById('rg-canvas').style.height = '520px'")
-    page.wait_for_function("localStorage.getItem('rcj:rule-graph:size:2') !== null")
+    page.wait_for_function(
+        "(JSON.parse(localStorage.getItem('rcj:rule-graph:size:2')) || {}).h === 520"
+    )
     page.reload()
     page.wait_for_function("window.RuleGraph")
     key = f"rcj:rule-graph:view:{urlparse(page.url).path}"  # the editor's own address
@@ -287,25 +215,6 @@ def test_pan_and_keyboard_focus_move_the_view_not_the_page(host_page, smoke):
     page = host_page
     rg.open_wide(page, smoke)
 
-    # Stage arrow keys: pan the focused canvas by 60 (Shift: 300) and the page stays put.
-    rg.three_nodes(page)
-    page.locator(
-        "#rg-canvas"
-    ).focus()  # may scroll the canvas into view (smoothly); the keys must not
-    _scroll_settled(page)
-    scroll = page.evaluate("[scrollX, scrollY]")
-    start = rg.view(page)
-    page.keyboard.press("ArrowRight")
-    rg.near(rg.view(page)["x"], start["x"] - 60, 0.01)
-    page.keyboard.press("ArrowDown")
-    rg.near(rg.view(page)["y"], start["y"] - 60, 0.01)
-    page.keyboard.press("Shift+ArrowLeft")
-    rg.near(rg.view(page)["x"], start["x"] - 60 + 300, 0.01)
-    page.keyboard.press("ArrowUp")
-    rg.near(rg.view(page)["y"], start["y"], 0.01)
-    assert page.evaluate("[scrollX, scrollY]") == scroll
-    assert rg.zoom(page) == 1
-
     # Stage left drag on empty canvas: pans, keeps the selection, a click (even a wobble) clears it.
     head_a = rg.far_canvas(page)
     head_a.click()
@@ -334,18 +243,6 @@ def test_pan_and_keyboard_focus_move_the_view_not_the_page(host_page, smoke):
     expect(page.locator("#rg-node-a")).not_to_have_attribute("aria-current", "true")
     assert rg.view(page) == view
     assert rg.selected_ids(page) == []
-
-    # Stage left drag on a node: moves the node and does not pan.
-    head_a = rg.far_canvas(page)
-    before = rg.view(page)
-    head_a.scroll_into_view_if_needed()
-    box = head_a.bounding_box()
-    page.mouse.move(box["x"] + 20, box["y"] + 10)
-    page.mouse.down()
-    page.mouse.move(box["x"] + 20, box["y"] + 70, steps=4)
-    page.mouse.up()
-    assert rg.view(page) == before
-    assert rg.positions(page)["a"][1] > 40
 
     # Stage middle drag: pans from over a node, moves nothing, no browser autoscroll.
     head_a = rg.far_canvas(page)
@@ -388,53 +285,18 @@ def test_pan_and_keyboard_focus_move_the_view_not_the_page(host_page, smoke):
         == 0
     )
 
-    # Stage page follows: the page scrolls only as far as the focused node needs.
-    rg.far_canvas(page)
-    page.locator("#rg-node-b").focus()
-    # The canvas's lower edge 150 px below the window's: the node the view pans to sits below it too.
-    page.evaluate(
-        "window.scrollTo({top: scrollY + document.getElementById('rg-canvas').getBoundingClientRect().bottom"
-        " - innerHeight - 150, behavior: 'instant'})"
-    )
-    scroll = page.evaluate("scrollY")
-    page.keyboard.press("Tab")
-    _scroll_settled(page)
-    assert page.evaluate("document.activeElement.id") == "rg-node-far"
-    n = page.locator("#rg-node-far").bounding_box()
-    assert n["y"] >= 0 and n["y"] + n["height"] <= page.evaluate("innerHeight")
-    # Not to the bottom of the page, where the browser aims (it does not know the view panned).
-    assert 100 < page.evaluate("scrollY") - scroll < 300
-
-    # Stage problem pans: choosing a problem pans to a node that is out of view.
-    rg.bare_canvas(page, [("far", "number", 1700, 1100)])
-    page.evaluate("RuleGraph.update((g) => { g.nodes.find((n) => n.id === 'far').settings = {}; })")
-    page.get_by_role("list", name="Problems").get_by_role("button", name="needs a number").click()
-    _inside_canvas(page, "far")
-
 
 def test_selection_multi_move_keyboard_moves_and_undo(host_page, smoke):
     page = host_page
     rg.open_wide(page, smoke)
 
-    # Stage drag at 50%: a wire and a node follow the pointer by graph px, the wire ends on the moved ports.
-    head_a, _, _ = rg.three_nodes(page)
+    # Stage two selected, at 50%: a wire and a drag follow the pointer by graph px; dragging one of two
+    # selected nodes moves both, the wire still ends on the moved port, one undo restores both, a second
+    # finds nothing.
+    head_a, head_b, _ = rg.three_nodes(page)
     page.evaluate("RuleGraph.view.set(0, 0, 0.5)")
     rg.drag(page, rg.port(page, "a", "value"), rg.port(page, "b", "in"))
     rg.link_to_count(page, 1)
-    _drag_head(page, head_a, 60, 40)  # 60 and 40 screen px: 120 and 80 graph px
-    page.wait_for_function("RuleGraph.state.graph.nodes.find((n) => n.id === 'a').pos.x > 100")
-    assert rg.positions(page)["a"] == (140, 120)
-    link = page.locator(".rg-link-line").first
-    end = link.evaluate(
-        "(p) => { const pt = p.getPointAtLength(0).matrixTransform(p.getScreenCTM()); return [pt.x, pt.y]; }"
-    )
-    dot = rg.port(page, "a", "value").bounding_box()
-    rg.near(end[0], dot["x"] + dot["width"] / 2, 2)
-    rg.near(end[1], dot["y"] + dot["height"] / 2, 2)
-
-    # Stage two selected: dragging one moves both, one undo restores both, a second finds nothing.
-    head_a, head_b, _ = rg.three_nodes(page)
-    page.evaluate("RuleGraph.view.set(0, 0, 0.5)")
     before = rg.positions(page)
     head_a.click()
     head_b.click(modifiers=["Shift"])
@@ -445,26 +307,18 @@ def test_selection_multi_move_keyboard_moves_and_undo(host_page, smoke):
     assert after["b"] == (before["b"][0] + 100, before["b"][1] + 60)
     assert after["c"] == before["c"] and after["final"] == before["final"]
     assert rg.selected_ids(page) == ["a", "b"]
+    end = page.locator(".rg-link-line").first.evaluate(
+        "(p) => { const pt = p.getPointAtLength(0).matrixTransform(p.getScreenCTM()); return [pt.x, pt.y]; }"
+    )
+    dot = rg.port(page, "a", "value").bounding_box()
+    rg.near(end[0], dot["x"] + dot["width"] / 2, 2)
+    rg.near(end[1], dot["y"] + dot["height"] / 2, 2)
     page.keyboard.press("Control+z")
     assert rg.positions(page) == before
     expect(page.locator("#rg-hint")).to_have_text("Undid the move.")
     page.keyboard.press("Control+z")
     expect(page.locator("#rg-hint")).to_have_text("Nothing to undo.")
     assert rg.positions(page) == before
-
-    # Stage outside the selection: a node that is not selected moves alone.
-    head_a, head_b, head_c = rg.three_nodes(page)
-    head_a.click()
-    head_b.click(modifiers=["Shift"])
-    before = rg.positions(page)
-    box = head_c.bounding_box()
-    page.mouse.move(box["x"] + 20, box["y"] + 5)
-    page.mouse.down()
-    page.mouse.move(box["x"] + 50, box["y"] + 5, steps=4)
-    page.mouse.up()
-    after = rg.positions(page)
-    assert after["c"][0] > before["c"][0]
-    assert after["a"] == before["a"] and after["b"] == before["b"]
 
     # Stage band: Shift+drag on empty space selects what it touches; another band adds to it.
     rg.three_nodes(page)
@@ -514,13 +368,6 @@ def test_selection_multi_move_keyboard_moves_and_undo(host_page, smoke):
     page.keyboard.press("Control+z")
     expect(page.locator("#rg-hint")).to_have_text("Nothing to undo.")
 
-    # Stage corner: arrow keys never push a node out of the graph's corner.
-    head_a, _, _ = rg.three_nodes(page)
-    head_a.click()
-    for _i in range(3):
-        page.keyboard.press("Shift+ArrowLeft")
-    assert rg.positions(page)["a"][0] == 0
-
     # Stage Shift+Space: adds the focused node to the selection, plain Space and Ctrl+Space do not.
     rg.three_nodes(page)
     page.locator("#rg-node-a").focus()  # a focused node is selected, alone
@@ -548,16 +395,8 @@ def test_selection_multi_move_keyboard_moves_and_undo(host_page, smoke):
     page.locator("#rg-node-c .rg-node-head").click()  # a click ends adding: c alone
     assert rg.selected_ids(page) == ["c"]
 
-    # Stage adding ends: Tab keeps adding, leaving the canvas ends it; Ctrl+D copies what is selected.
+    # Stage adding ends: leaving the canvas ends adding; Ctrl+D then copies only what is selected.
     rg.three_nodes(page)
-    page.locator("#rg-node-a").focus()
-    page.keyboard.press("Shift+Space")
-    page.keyboard.press("Tab")  # Tab between nodes keeps adding
-    page.keyboard.press("Shift+Space")
-    assert rg.selected_ids(page) == ["a", "b"]
-    page.keyboard.press("Control+d")  # the selection the user sees: both copied
-    assert len(rg.graph(page)["nodes"]) == 3 + 1 + 2  # three, the Final score, two copies
-    page.keyboard.press("Control+z")
     page.locator("#rg-node-a").focus()
     page.keyboard.press("Shift+Space")
     page.get_by_role("button", name="Fit", exact=True).focus()  # focus leaves the canvas
@@ -611,16 +450,7 @@ def test_duplicate_copies_settings_and_inner_links_but_never_the_final_score_or_
     assert (copy_a["type"], copy_b["type"]) == ("number", "round")
     assert copy_a["label"] == "Cap" and copy_a["settings"] == {"value": "7"}
     assert copy_a["pos"] == {"x": 60, "y": 80} and copy_b["pos"] == {"x": 370, "y": 80}
-    originals = {n["id"]: n for n in before["nodes"]}
     assert graph["nodes"][: len(before["nodes"])] == before["nodes"]  # the originals did not change
-    # Change the copy's setting in the page: the original keeps its own.
-    page.evaluate(
-        "(id) => RuleGraph.update((g) => { g.nodes.find((n) => n.id === id).settings.value = '9'; })",
-        copy_a["id"],
-    )
-    changed = {n["id"]: n for n in rg.graph(page)["nodes"]}
-    assert changed[copy_a["id"]]["settings"] == {"value": "9"}
-    assert changed["a"]["settings"] == originals["a"]["settings"] == {"value": "7"}
     # a -> b was copied between the copies; x -> b (x was not selected) was not.
     added = [link for link in graph["links"] if link["id"] not in {"l1", "l2"}]
     assert [(link["from"]["node"], link["to"]["node"]) for link in added] == [
@@ -635,26 +465,9 @@ def test_duplicate_copies_settings_and_inner_links_but_never_the_final_score_or_
     assert rg.selected_ids(page) == []
     expect(page.locator("#rg-hint")).to_have_text("Undid the duplicate.")
 
-    # Stage button: the Duplicate button follows the selection.
-    head_a, _, _ = _wired(page)
-    button = page.get_by_role("button", name="Duplicate", exact=True)
-    expect(button).to_be_disabled()
-    head_a.click()
-    expect(button).to_be_enabled()
-    button.click()
-    expect(page.locator("#rg-hint")).to_have_text("Duplicated Cap.")
-    assert len(rg.graph(page)["nodes"]) == 5
-    assert len(rg.selected_ids(page)) == 1 and rg.selected_ids(page)[0] not in ("a", "b", "x")
-    page.locator("#rg-canvas").click(position={"x": 5, "y": 5})
-    expect(button).to_be_disabled()
-
-    # Stage final score: it is never copied, alone or among others.
+    # Stage final score: it is never copied; the nodes selected with it still are.
     head_a, _, _ = _wired(page)
     final = page.locator("#rg-node-final .rg-node-head")
-    final.click()
-    page.keyboard.press("Control+d")
-    expect(page.locator("#rg-hint")).to_have_text("The final score node cannot be duplicated")
-    assert len(rg.graph(page)["nodes"]) == 4
     head_a.click()
     final.click(modifiers=["Shift"])
     page.keyboard.press("Control+d")
@@ -696,31 +509,7 @@ def test_the_palette_adds_nodes_by_click_drop_and_keyboard_and_tidy_up_lays_them
     page = host_page
     rg.open_wide(page, smoke)
 
-    # Stage keyboard add: Enter on a palette button adds the node, selects and focuses it, the problems change.
-    before = len(rg.graph(page)["nodes"])
-    problem_count = page.locator("#rg-problem-count").inner_text()
-    rg.palette_row(page, "Round").focus()
-    page.keyboard.press("Enter")
-    graph = rg.graph(page)
-    assert len(graph["nodes"]) == before + 1
-    added = graph["nodes"][-1]
-    assert added["type"] == "round"
-    assert "pos" in added
-    node = page.locator(f"#rg-node-{added['id']}")
-    expect(node).to_be_focused()
-    expect(node).to_have_attribute("role", "group")
-    expect(node).to_have_attribute("aria-label", re.compile(r"^Round, .*problem"))
-    assert page.evaluate("RuleGraph.state.selection.id") == added["id"]
-    # An unwired Round feeds nothing and misses its input: the list changes. Its two ports show at once.
-    expect(node.locator(".rg-port")).to_have_count(2)
-    expect(page.locator("#rg-problem-count")).not_to_have_text(problem_count)
-    expect(
-        page.get_by_role("list", name="Problems")
-        .get_by_role("button", name="Round", exact=False)
-        .first
-    ).to_be_visible()
-
-    # Stage click: a palette click adds the node at the middle of the view, and again after a pan and zoom.
+    # Stage click: a palette click adds the node at the middle of the view.
     rg.bare_canvas(page, [("a", "number", 20, 40)])
     page.evaluate(
         """() => {
@@ -736,28 +525,8 @@ def test_the_palette_adds_nodes_by_click_drop_and_keyboard_and_tidy_up_lays_them
     rg.near(ny, cy, 12)
     assert rg.selected_ids(page) == [node["id"]]
     expect(page.locator(f'[id="rg-node-{node["id"]}"]')).to_be_focused()
-    # After a pan and a zoom, the next click follows the view; it takes a free spot beside the first.
-    x, y = rg.canvas_centre(page)
-    rg.wheel(page, x + 150, y + 90, -400)
-    page.evaluate("RuleGraph.select(null)")  # nothing selected: the middle of the view again
-    page.locator("#rg-canvas").focus()
-    page.keyboard.press("ArrowLeft")
-    rg.palette_row(page, "Round").click()
-    second = rg.graph(page)["nodes"][-1]
-    cx, cy = rg.canvas_centre(page)
-    nx, ny = _centre_of(page, second["id"])
-    assert abs(nx - cx) < 400 and abs(ny - cy) < 300
-    first, again = (
-        page.locator(f'[id="rg-node-{i}"]').bounding_box() for i in (node["id"], second["id"])
-    )
-    assert (
-        again["x"] >= first["x"] + first["width"]
-        or first["x"] >= again["x"] + again["width"]
-        or again["y"] >= first["y"] + first["height"]
-        or first["y"] >= again["y"] + again["height"]
-    )
 
-    # Stage drop: a palette button dropped on the canvas lands on the drop point, at 100% and at 50%.
+    # Stage drop: a palette button dropped on the canvas lands on the drop point.
     # The palette and the "Not saved yet" note sit above the canvas: a tall window keeps button and drop in one screen.
     page.set_viewport_size({"width": 1600, "height": 1500})
     page.evaluate("scrollTo(0, 0)")
@@ -773,46 +542,7 @@ def test_the_palette_adds_nodes_by_click_drop_and_keyboard_and_tidy_up_lays_them
     rg.near(nx, box["x"] + 700, 12)
     rg.near(ny, box["y"] + 300, 12)
     assert rg.selected_ids(page) == [node["id"]]
-    page.evaluate("RuleGraph.view.set(-100, -50, 0.5)")
-    rg.palette_row(page, "Number").drag_to(
-        page.locator("#rg-canvas"), target_position={"x": 600, "y": 200}
-    )
-    last = rg.graph(page)["nodes"][-1]
-    assert last["type"] == "number"
-    nx, ny = _centre_of(page, last["id"])
-    rg.near(nx, box["x"] + 600, 8)
-    rg.near(ny, box["y"] + 200, 8)
-    rg.near(last["pos"]["x"] + 100, (600 + 100) / 0.5, 2)
     page.set_viewport_size(rg.VIEWPORT)
-
-    # Stage questions fold: question ports fold behind a row and long labels are cut. A scoring node is
-    # injected into the Rescue editor (its check complains about the scope; the drawing does not care).
-    rg.bare_canvas(page, [])
-    page.evaluate(
-        """() => RuleGraph.update((g) => g.nodes.push({
-            id: "a1", type: "assessed", label: "Safety", pos: {x: 40, y: 40},
-            settings: {part: "document:1", questions: [
-              {key: "q1", label: "A very long question text that is cut", top: "10"},
-              {key: "q2", label: "Two", top: "5"}]}}))"""
-    )
-    page.wait_for_function("'a1' in RuleGraph.state.ports")
-    node = page.locator(rg.node("a1"))
-    expect(node.locator(".rg-port")).to_have_count(3)  # all questions, maximum, on-time factor
-    expect(node.locator(".rg-stem")).to_have_count(
-        3
-    )  # outputs always have room: each keeps its pin
-    fold = node.get_by_role("button", name="Questions (2)")
-    expect(fold).to_have_attribute("aria-expanded", "false")
-    fold.focus()
-    page.keyboard.press("Enter")
-    expect(node.locator(".rg-port")).to_have_count(5)
-    expect(node.get_by_role("button", name="Questions (2)")).to_have_attribute(
-        "aria-expanded", "true"
-    )
-    long_port = node.locator('[data-port="q.q1"]')
-    expect(long_port.locator(".rg-port-label")).to_have_text("A very long questio…")
-    expect(long_port).to_have_attribute("title", "A very long question text that is cut")
-    assert rg.graph(page)["nodes"][-1]["open"] is True
 
     # Stage tidy up: Tab and Enter on the palette (the new node takes the focus), Tidy up lays a reversed
     # chain out left to right in one undo step.

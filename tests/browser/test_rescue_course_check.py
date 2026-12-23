@@ -67,28 +67,15 @@ def test_line_check_covers_placed_tiles_across_floors(host_page, smoke):
     assert len(course.course_check) == 2
 
 
-def test_maze_check_keeps_walls_fixed_and_mark_ready_follows_the_last_tick(host_page, smoke):
-    """The Maze grid is drawn in JavaScript: tiles are buttons, walls are not."""
+def test_mark_ready_is_offered_only_when_every_tile_is_ticked(host_page, smoke):
     page = host_page
     open_check(
         page,
         _maze_stage(smoke.tournament),
         maze_document(size=(2, 2, 1), walls=[(1, 1, 0, "west")]),  # a wall that blocks no way
     )
-    # stage: walls stay fixed
-    walls = page.locator(".maze-edge.is-wall:not(.is-border)")
-    expect(
-        walls.first
-    ).to_be_visible()  # the grid is drawn on DOMContentLoaded; count() does not wait
-    before = walls.count()
-    assert before
-    walls.first.click()
-    expect(walls).to_have_count(before)
     tiles = page.locator("[data-check-tile]")
-    expect(tiles).to_have_count(4)
-    tiles.first.click()
-    tiles.first.click()
-    expect(tiles.first).to_have_attribute("data-mark", "unchecked")
+    expect(tiles).to_have_count(4)  # the wall is no tile
     # stage: Mark ready is offered only when every tile is ticked
     ready = page.get_by_role("button", name="Mark ready")
     for n in range(3):

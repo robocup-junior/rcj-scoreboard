@@ -3,10 +3,11 @@ and a rename saved there shows in the header."""
 
 from playwright.sync_api import expect
 
-from core.tests.factories import FieldFactory
+from core.models import Field, League
+from core.tests.factories import FieldFactory, LeagueFactory
 
 
-def test_renaming_a_field_and_leaving_an_edited_card_asks_first(host_page, smoke):
+def test_the_fields_page_edit_card_the_sports_entry_and_the_add_page(host_page, smoke):
     page = host_page
     page.set_viewport_size({"width": 1600, "height": 1000})
     field = FieldFactory(tournament=smoke.tournament, name="Field 7", short_name="F7")
@@ -69,13 +70,7 @@ def test_renaming_a_field_and_leaving_an_edited_card_asks_first(host_page, smoke
     expect(title).to_have_text("Pitch 7")
     expect(page.locator(".rcj-dialog")).to_have_count(0)
 
-
-def test_a_sports_entry_hides_other_sports_and_the_add_page_previews_then_saves(host_page, smoke):
-    from core.models import Field, League
-    from core.tests.factories import LeagueFactory
-
-    page = host_page
-    page.set_viewport_size({"width": 1600, "height": 1000})
+    # Stage 3, a sports entry hides the other sports' fields and keeps the rooms.
     tournament = smoke.tournament
     LeagueFactory(tournament=tournament, abbrev="RL", league_type=League.Type.RESCUE)
     FieldFactory(tournament=tournament, name="Pitch 9", short_name="P9").leagues.set([smoke.league])
@@ -97,10 +92,6 @@ def test_a_sports_entry_hides_other_sports_and_the_add_page_previews_then_saves(
     expect(heads.filter(has_text="Pitch 9")).to_have_count(1)
     expect(heads.filter(has_text="Hall 9")).to_have_count(0)
     expect(page.locator("[data-show-summary]")).to_have_text(f"Show: {smoke.league.abbrev}")
-    # Row 2: Field types, then + Add fields to its right.
-    types = page.get_by_role("link", name="Field types").bounding_box()
-    add = page.get_by_role("link", name="+ Add fields").bounding_box()
-    assert types["x"] < add["x"]
 
     # The add page previews the new columns, then saves them.
     FieldFactory(tournament=tournament, name="Arena 1", short_name="A1").leagues.set([smoke.league])

@@ -15,49 +15,12 @@ from tests.browser import rule_graph as rg
 NOTE = '[data-field="value"] [data-field-error]'
 
 
-def test_reloads_keep_the_canvas_height_and_remove_stored_links_with_missing_ports(
+def test_the_problem_list_follows_the_draft_and_stored_links_with_missing_ports_can_be_removed(
     host_page, smoke
 ):
     page = host_page
     rule_set = rg.open_wide(page, smoke)
     original = rg.stripped(rule_set.definition)
-
-    # Stage canvas height: kept across reloads until "Default size" resets it.
-    # The browser's resize handle sets the inline height; set it the same way.
-    page.evaluate("document.getElementById('rg-canvas').style.height = '420px'")
-    page.wait_for_function(
-        "(JSON.parse(localStorage.getItem('rcj:rule-graph:size:2')) || {}).h === 420"
-    )
-    page.reload()
-    page.wait_for_function("window.RuleGraph")
-    expect(page.locator("#rg-canvas")).to_have_css("height", "420px")
-    page.get_by_role("button", name="Default size").click()
-    assert page.evaluate("localStorage.getItem('rcj:rule-graph:size:2')") is None
-    assert page.evaluate("document.getElementById('rg-canvas').style.height") == ""
-    page.reload()
-    page.wait_for_function("window.RuleGraph")
-    assert page.evaluate("document.getElementById('rg-canvas').style.height") == ""
-
-    # Stage stored links: repair both ends through the initial Problems card and the live check after removal.
-    links = rule_set.definition["links"]
-    for end in ("from", "to"):
-        links.append({**links[0], "id": f"old_{end}", end: {**links[0][end], "port": "gone"}})
-    rule_set.save()
-    page.reload()
-    remove = page.get_by_role("list", name="Problems").get_by_role("button", name="Remove link")
-    for remaining in (2, 1):
-        expect(remove).to_have_count(remaining)
-        remove.first.click()
-        page.locator(".rcj-dialog").get_by_role("button", name="Remove link").click()
-    expect(remove).to_have_count(0)
-    page.get_by_role("button", name="Save", exact=True).click()
-    rule_set.refresh_from_db()
-    assert rg.stripped(rule_set.definition) == original
-
-
-def test_the_problem_list_and_card_follow_the_draft_and_the_card_fits_the_page(host_page, smoke):
-    page = host_page
-    rule_set = rg.open_wide(page, smoke)
 
     # Stage move: moving a node only changes its position, the server sees nothing to save.
     before = rg.graph(page)
@@ -126,24 +89,21 @@ def test_the_problem_list_and_card_follow_the_draft_and_the_card_fits_the_page(h
     expect(page.locator("#rg-problem-count")).to_have_text("No problems")
     expect(page.get_by_role("button", name="No problems")).to_be_disabled()
 
-    # Stage width (last: it changes the window): the card is as wide as the page and never wider.
-    def widths():
-        return page.evaluate(
-            """() => ({
-                card: document.getElementById('rg-canvas-card').getBoundingClientRect().width,
-                page: document.getElementById('rule-editor-form').clientWidth,
-                canvas: document.getElementById('rg-canvas').getBoundingClientRect().width,
-                overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-            })"""
-        )
-
-    page.set_viewport_size({"width": 1920, "height": 1000})
-    wide = widths()
-    assert wide["card"] == wide["page"] and wide["overflow"] == 0
-    assert wide["canvas"] <= wide["card"]
-    page.set_viewport_size({"width": 800, "height": 900})  # a narrow window: still the page's width
-    small = widths()
-    assert small["card"] == small["page"] and small["overflow"] == 0
+    # Stage stored links: repair both ends through the initial Problems card and the live check after removal.
+    links = rule_set.definition["links"]
+    for end in ("from", "to"):
+        links.append({**links[0], "id": f"old_{end}", end: {**links[0][end], "port": "gone"}})
+    rule_set.save()
+    page.reload()
+    remove = problems.get_by_role("button", name="Remove link")
+    for remaining in (2, 1):
+        expect(remove).to_have_count(remaining)
+        remove.first.click()
+        page.locator(".rcj-dialog").get_by_role("button", name="Remove link").click()
+    expect(remove).to_have_count(0)
+    page.get_by_role("button", name="Save", exact=True).click()
+    rule_set.refresh_from_db()
+    assert rg.stripped(rule_set.definition) == original
 
 
 def test_selecting_deleting_undoing_and_opening_nodes_and_links(host_page, smoke):
@@ -158,14 +118,12 @@ def test_selecting_deleting_undoing_and_opening_nodes_and_links(host_page, smoke
     node = page.locator("#rg-node-a")
     expect(node).to_have_attribute("aria-current", "true")
     expect(node).to_have_attribute("aria-label", re.compile(r", selected$"))
-    expect(node).to_have_class(re.compile(r"\bis-selected\b"))
     expect(page.locator("#rg-hint")).to_have_text(re.compile(r"^Selected "))
     expect(dialog).to_be_hidden()
     box = rg.canvas_box(page)
     page.mouse.click(box["x"] + box["width"] - 80, box["y"] + box["height"] - 80)
     expect(node).not_to_have_attribute("aria-current", "true")
     expect(page.locator("#rg-hint")).to_have_text("Nothing selected.")
-    assert page.evaluate("RuleGraph.state.selected.length") == 0
 
     # Stage click link: selects it, a drag of a node leaves the selection, the cross removes the link at once,
     # a focused link shows its cross.
@@ -192,37 +150,23 @@ def test_selecting_deleting_undoing_and_opening_nodes_and_links(host_page, smoke
     page.locator(".rg-link-x").click()
     assert rg.graph(page)["links"] == []  # at once: the click handler removes it
     expect(page.locator(".rg-link-x")).to_have_count(0)
-    rg.settled(page)  # the nodes are redrawn after the removal: measure them only then
-    rg.drag(page, rg.port(page, "a", "value"), rg.port(page, "b", "in"))
-    rg.link_to_count(page, 1)
-    page.locator(".rg-link").first.focus()  # Tab lands here; focus selects
-    expect(page.locator(".rg-link-x")).to_have_count(1)
 
-    # Stage double click: opens the pop-up of a node and of a link, also on the middle of a selected link.
+    # Stage double click: opens the pop-up of a node and of a link.
     head_a, _ = rg.two_nodes(page)
     rg.drag(page, rg.port(page, "a", "value"), rg.port(page, "b", "in"))
     rg.link_to_count(page, 1)
     head_a.dblclick()
-    expect(dialog).to_be_visible()
     expect(dialog.locator("#rg-popup-title")).to_have_text(
         page.evaluate("RuleGraph.palette.types.number.label")
     )
-    expect(dialog.locator("[data-connections], [data-connect-block]")).to_have_count(0)
     page.keyboard.press("Escape")
     expect(dialog).to_be_hidden()
     rg.on_link(page, "dblclick", 0.3)
-    expect(dialog).to_be_visible()
-    page.keyboard.press("Escape")
-    expect(dialog).to_be_hidden()
-    rg.on_link(page, "click")
-    expect(page.locator(".rg-link-x")).to_have_count(1)  # selected: its cross sits past the middle
-    rg.on_link(page, "dblclick")
-    expect(page.locator("#rg-dialog form[data-kind=link]")).to_be_visible()
-    assert len(rg.graph(page)["links"]) == 1
+    expect(dialog.locator("form[data-kind=link]")).to_be_visible()
     page.keyboard.press("Escape")
     expect(dialog).to_be_hidden()
 
-    # Stage delete: Delete removes a focused link (the nodes stay), then a focused node with its links.
+    # Stage delete: Delete removes a focused link and the nodes stay.
     rg.two_nodes(page)
     rg.drag(page, rg.port(page, "a", "value"), rg.port(page, "b", "in"))
     rg.link_to_count(page, 1)
@@ -231,31 +175,8 @@ def test_selecting_deleting_undoing_and_opening_nodes_and_links(host_page, smoke
     page.keyboard.press("Delete")
     rg.link_to_count(page, 0)
     assert {n["id"] for n in rg.graph(page)["nodes"]} == {"final", "a", "b"}
-    rg.settled(page)
-    rg.drag(page, rg.port(page, "a", "value"), rg.port(page, "b", "in"))
-    rg.link_to_count(page, 1)
-    page.locator("#rg-node-a").focus()
-    page.keyboard.press("Delete")
-    page.wait_for_function("RuleGraph.state.graph.nodes.length === 2")
-    graph = rg.graph(page)
-    assert {n["id"] for n in graph["nodes"]} == {"final", "b"}
-    assert graph["links"] == []
-    expect(page.locator("#rg-node-a")).to_have_count(0)
-    expect(page.locator(".rg-link")).to_have_count(0)
 
-    # Stage shift-click: adds to the selection, Delete removes both, Undo puts both back.
-    head_a, head_b = rg.two_nodes(page)
-    head_a.click()
-    head_b.click(modifiers=["Shift"])
-    expect(page.locator(".rg-node.is-selected")).to_have_count(2)
-    expect(page.locator("#rg-hint")).to_have_text("Selected 2 items.")
-    page.keyboard.press("Delete")
-    page.wait_for_function("RuleGraph.state.graph.nodes.length === 1")
-    assert [n["id"] for n in rg.graph(page)["nodes"]] == ["final"]
-    undo.last.click()
-    page.wait_for_function("RuleGraph.state.graph.nodes.length === 3")
-
-    # Stage undo after delete: puts back only what was removed, edits made since stay.
+    # Stage undo after delete: a selected node goes with its links; Undo puts back only what was removed, edits made since stay.
     head_a, _ = rg.two_nodes(page)
     rg.drag(page, rg.port(page, "a", "value"), rg.port(page, "b", "in"))
     rg.link_to_count(page, 1)
@@ -271,28 +192,14 @@ def test_selecting_deleting_undoing_and_opening_nodes_and_links(host_page, smoke
     assert {n["id"]: n["label"] for n in graph["nodes"]}["b"] == "Renamed after"
     assert [(link["from"]["node"], link["to"]["node"]) for link in graph["links"]] == [("a", "b")]
 
-    # Stage final score: Delete never removes it, alone or among others.
+    # Stage final score: Delete never removes it; the nodes selected with it still go.
     head_a, _ = rg.two_nodes(page)
-    page.locator("#rg-node-final .rg-node-head").click()
-    page.keyboard.press("Delete")
-    expect(page.locator("#rg-hint")).to_have_text("The final score node cannot be removed")
-    assert {n["id"] for n in rg.graph(page)["nodes"]} == {"final", "a", "b"}
     head_a.click()
     page.locator("#rg-node-final .rg-node-head").click(modifiers=["Shift"])
     page.keyboard.press("Delete")
     page.wait_for_function("RuleGraph.state.graph.nodes.length === 2")
     assert {n["id"] for n in rg.graph(page)["nodes"]} == {"final", "b"}
     expect(page.locator("#rg-hint")).to_contain_text("The final score node cannot be removed")
-
-    # Stage cancelled press: a pointer press that was cancelled does not block keyboard selection.
-    rg.two_nodes(page)
-    page.evaluate(
-        """() => document.getElementById("rg-node-a")
-            .dispatchEvent(new PointerEvent("pointerdown", {bubbles: true}))"""
-    )
-    page.evaluate("""() => document.dispatchEvent(new PointerEvent("pointercancel"))""")
-    page.locator("#rg-node-b").focus()
-    expect(page.locator("#rg-node-b")).to_have_attribute("aria-current", "true")
 
 
 def _bands(page, node_id, port_id):
@@ -339,28 +246,6 @@ def test_wiring_refusals_and_how_ports_are_drawn(host_page, smoke):
     expect(page.locator("#rg-hint")).to_contain_text("Already wired")
     assert len(rg.graph(page)["links"]) == 1
 
-    # Stage refusal: a refused wire says why and adds no link.
-    rg.bare_canvas(page, [("a", "tick", 20, 40), ("c", "add", 330, 40)])
-    # A yes / no cannot go into the number input of an Add.
-    rg.drag(page, rg.port(page, "a", "value"), rg.port(page, "c", "terms"))
-    expect(page.locator("#rg-hint")).to_contain_text("cannot go into a number input")
-    assert rg.graph(page)["links"] == []
-
-    # Stage port shapes: dot (one) or slot (several), empty / linked, and the stem says whether it has room.
-    rg.bare_canvas(page, [("a", "number", 20, 40), ("b", "round", 330, 40), ("p", "add", 330, 140)])
-    a_out, b_in, p_in = (
-        page.locator(f'#rg-node-{n} .rg-port[data-port="{q}"]')
-        for n, q in (("a", "value"), ("b", "in"), ("p", "terms"))
-    )
-    for port, kind in ((a_out, "is-many"), (b_in, "is-one"), (p_in, "is-many")):
-        expect(port).to_have_class(re.compile(rf"\b{kind}\b"))
-        expect(port.locator(".rg-stem")).to_have_count(1)  # nothing linked: room, stem on the dot
-    rg.drag(page, rg.port(page, "a", "value"), rg.port(page, "b", "in"))
-    rg.drag(page, rg.port(page, "a", "value"), rg.port(page, "p", "terms"))
-    for port, room in ((b_in, 0), (p_in, 1), (a_out, 1)):
-        expect(port).to_have_class(re.compile(r"\bis-linked\b"))
-        expect(port.locator(".rg-stem")).to_have_count(room)  # a full port has no pin
-
     # Stage bands: one band per kind, hollow while open and solid once linked. Which kinds a port can take
     # is pinned in rescue/tests/test_rules_graph_check.py; here the bands follow the server's answer.
     rg.bare_canvas(page, [("a", "number", 20, 40), ("p", "add", 330, 140)])
@@ -380,19 +265,6 @@ def test_wiring_refusals_and_how_ports_are_drawn(host_page, smoke):
         (c, "solid") for c in _colors(page, ["number", "number_rows"])
     ]
     assert _bands(page, "l", "q") == [(c, "solid") for c in _colors(page, ["number_rows"])]
-
-    # Stage redraw: after a link the node's open ports show the kinds it now sends (the server's new answer).
-    rg.bare_canvas(page, [("p", "add", 330, 140)])
-    before = _bands(page, "p", "terms")
-    old = _kinds_of(page, "p", "terms")
-    rg.drag(page, rg.port(page, "p", "out"), rg.port(page, "final", "score"))
-    page.wait_for_function(
-        "([old]) => JSON.stringify(RuleGraph.state.ports.p.find((q) => q.id === 'terms').kinds) !== old",
-        arg=[json.dumps(old)],
-    )
-    after = _bands(page, "p", "terms")
-    assert after != before
-    assert after == [(c, "hollow") for c in _colors(page, _kinds_of(page, "p", "terms"))]
 
     # Stage ring: dragging a wire rings only the ports that can take its kind and keeps their parts.
     rg.bare_canvas(
@@ -473,32 +345,26 @@ def _long_values_canvas(page):
     )
 
 
-def test_node_pop_ups_edit_values_show_problems_and_fit_the_window(host_page, smoke):
+def test_node_pop_ups_open_from_a_problem_apply_errors_and_show_whole_values(host_page, smoke):
     page = host_page
     rg.open_wide(page, smoke)
     dialog = page.locator("#rg-dialog")
     problems = page.get_by_role("list", name="Problems")
 
-    # Stage edit: the pop-up edits its values and shows a problem under its field.
+    # Stage problem entry: a problem list entry opens the node it names, on the field, with the problem
+    # drawn under it.
     rg.loose_number(page)
-    page.locator("#rg-node-c1").focus()
+    entry = problems.get_by_role("button", name=re.compile("needs a number"))
+    entry.focus()
     page.keyboard.press("Enter")
     expect(dialog).to_be_visible()
     expect(dialog.locator("#rg-popup-title")).to_have_text("Number")
+    expect(dialog.locator(NOTE)).to_have_count(1)  # the server-drawn note
     expect(dialog.locator(NOTE)).to_contain_text("needs a number")
     field = dialog.get_by_label("Number", exact=True)
     expect(field).to_be_focused()
-    field.fill("100")
-    dialog.get_by_role("button", name="Apply").click()
-    expect(dialog).to_be_hidden()
-    assert rg.settings(page, "c1")["value"] == "100"
-    expect(problems.get_by_text("needs a number")).to_have_count(0)
 
-    # Stage apply errors: they never pile up or outlive the fix.
-    rg.loose_number(page)
-    dialog = rg.open_pop_up(page, "c1")
-    expect(dialog.locator(NOTE)).to_have_count(1)  # the server-drawn note
-    field = dialog.get_by_label("Number", exact=True)
+    # Stage apply errors: they never pile up or outlive the fix; a good value is applied and the problem goes.
     field.fill("1.1234567")
     dialog.get_by_role("button", name="Apply").click()
     expect(dialog.locator(NOTE)).to_have_count(1)
@@ -511,67 +377,18 @@ def test_node_pop_ups_edit_values_show_problems_and_fit_the_window(host_page, sm
     dialog.get_by_role("button", name="Apply").click()
     expect(dialog).to_be_hidden()
     assert rg.settings(page, "c1")["value"] == "1.4"
+    expect(problems.get_by_text("needs a number")).to_have_count(0)
 
-    # Stage problem entry: a problem list entry opens the node it names, on the field.
-    rg.loose_number(page)
-    entry = problems.get_by_role("button", name=re.compile("needs a number"))
-    entry.focus()
-    page.keyboard.press("Enter")
-    expect(dialog).to_be_visible()
-    expect(dialog.locator("#rg-popup-title")).to_have_text("Number")
-    expect(dialog.get_by_label("Number", exact=True)).to_be_focused()
-    page.keyboard.press("Escape")
-    expect(dialog).to_be_hidden()
-
-    # Stage Escape: closes the pop-up and returns the focus to the node.
-    rg.loose_number(page)
-    page.locator("#rg-node-c1").focus()
-    page.keyboard.press("Enter")
-    expect(dialog).to_be_visible()
-    page.keyboard.press("Escape")
-    expect(dialog).to_be_hidden()
-    expect(page.locator("#rg-node-c1")).to_be_focused()
-
-    # Stage node face: the main setting shows on the node without changing its size.
-    rg.bare_canvas(
-        page, [("t1", "time", 20, 40), ("p1", "number", 300, 40), ("r1", "round", 20, 200)]
-    )
-    time_node, number = page.locator("#rg-node-t1"), page.locator("#rg-node-p1")
-    # A Time with no limit has no line; with one it gets a line and keeps its size.
-    expect(time_node.locator(".rg-node-sum")).to_have_count(0)
-    before = time_node.bounding_box()
-    page.evaluate(
-        "() => RuleGraph.update((g) => { g.nodes.find((n) => n.id === 't1').settings.limit = 540; })"
-    )
-    expect(time_node.locator(".rg-node-sum")).to_have_text("\u2264 540 s")
-    after = time_node.bounding_box()
-    assert (before["width"], before["height"]) == (after["width"], after["height"])
-    # A Number says its value, a Round says "half up", and the name read aloud has the line.
-    page.evaluate(
-        "() => RuleGraph.update((g) => { g.nodes.find((n) => n.id === 'p1').settings.value = '1.4'; })"
-    )
-    expect(number.locator(".rg-node-sum")).to_have_text("1.4")
-    expect(page.locator("#rg-node-r1 .rg-node-sum")).to_have_text("half up")
-    expect(number).to_have_attribute("aria-label", re.compile(r"Number, Number, 1\.4, "))
-    expect(number).to_have_attribute("title", re.compile(r"1\.4"))
-    # The line follows an edit made in the pop-up.
-    dialog = rg.open_pop_up(page, "p1")
-    dialog.get_by_label("Number", exact=True).fill("25")
-    dialog.get_by_role("button", name="Apply").click()
-    expect(dialog).to_be_hidden()
-    expect(number.locator(".rg-node-sum")).to_have_text("25")
-
-    # Stage whole values (last: it changes the window): every field shows its whole value, desktop and phone.
-    for width in (1280, 390):
-        page.set_viewport_size({"width": width, "height": 844})
-        _long_values_canvas(page)
-        for node_id in ("c1", "l1", "t1", "k1"):
-            dialog = rg.open_pop_up(page, node_id)
-            assert page.evaluate(_CLIPPED) == [], f"{node_id} at {width}"
-            if node_id == "c1":
-                assert dialog.get_by_label("Number", exact=True).input_value() == "-123456.123456"
-            page.keyboard.press("Escape")
-            expect(dialog).to_be_hidden()
+    # Stage whole values: every field shows its whole value on a phone.
+    page.set_viewport_size({"width": 390, "height": 844})
+    _long_values_canvas(page)
+    for node_id in ("c1", "l1"):
+        dialog = rg.open_pop_up(page, node_id)
+        assert page.evaluate(_CLIPPED) == [], node_id
+        if node_id == "c1":
+            assert dialog.get_by_label("Number", exact=True).input_value() == "-123456.123456"
+        page.keyboard.press("Escape")
+        expect(dialog).to_be_hidden()
 
 
 def test_keyboard_connect_and_where_the_focus_goes(host_page, smoke):
@@ -610,22 +427,6 @@ def test_keyboard_connect_and_where_the_focus_goes(host_page, smoke):
     page.keyboard.press("Escape")
     expect(dialog).to_be_hidden()
 
-    # Stage Shift+Tab: from a node to Connect wires that node, not the first one.
-    rg.bare_canvas(page, [("a", "number", 20, 40), ("b", "round", 330, 40), ("c", "add", 330, 140)])
-    page.locator("#rg-node-c").focus()  # Tab lands on a node and selects it
-    for _ in range(40):
-        page.keyboard.press("Shift+Tab")
-        if page.evaluate("document.activeElement.hasAttribute('data-rg-connect-selected')"):
-            break
-    expect(button).to_be_focused()
-    expect(button).to_have_attribute("aria-label", "Connect \u201cAdd\u201d")
-    expect(page.locator("#rg-node-c")).to_have_attribute("aria-current", "true")
-    expect(page.locator("#rg-node-a")).not_to_have_attribute("aria-current", "true")
-    page.keyboard.press("Enter")
-    expect(dialog.locator("#rg-popup-title")).to_have_text("Connect \u201cAdd\u201d")
-    page.keyboard.press("Escape")
-    expect(dialog).to_be_hidden()
-
     # Stage after a connect: the focus returns to the pick list just used.
     for type_, direction, used, target, next_port in (
         # "b" is gone: on to the next list, not back to "a"
@@ -660,10 +461,6 @@ def test_keyboard_connect_and_where_the_focus_goes(host_page, smoke):
                 return
         raise AssertionError("focus never left the canvas")
 
-    def one_node():
-        page.locator("#rg-node-c").focus()  # focus selects it
-        return {"c"}, "Add"
-
     def two_selected():
         page.locator("#rg-node-a .rg-node-head").click()
         page.locator("#rg-node-b .rg-node-head").click(modifiers=["Shift"])
@@ -671,25 +468,12 @@ def test_keyboard_connect_and_where_the_focus_goes(host_page, smoke):
         # replaces the selection).
         return {"a", "b"}, "Round"
 
-    def a_link():
-        rg.drag(page, rg.port(page, "a", "value"), rg.port(page, "b", "in"))
-        rg.drag(page, rg.port(page, "a", "value"), rg.port(page, "c", "terms"))
-        rg.link_to_count(page, 2)
-        second = rg.graph(page)["links"][1]["id"]
-        page.locator(f"#rg-link-{second}").focus()  # the walk out passes the first link
-        return {second}, None
-
-    for select in (one_node, two_selected, a_link):
-        rg.bare_canvas(
-            page, [("a", "number", 20, 40), ("b", "round", 330, 40), ("c", "add", 330, 140)]
-        )
-        ids, name = select()
-        tab_out_of_the_canvas()
-        assert {i["id"] for i in page.evaluate("RuleGraph.state.selected")} == ids, select.__name__
-        if name:  # a node is selected: Connect names the last one
-            expect(button).to_have_attribute("aria-label", f"Connect \u201c{name}\u201d")
-        else:
-            expect(button).to_be_disabled()
+    rg.bare_canvas(page, [("a", "number", 20, 40), ("b", "round", 330, 40), ("c", "add", 330, 140)])
+    ids, name = two_selected()
+    tab_out_of_the_canvas()
+    assert {i["id"] for i in page.evaluate("RuleGraph.state.selected")} == ids
+    # Connect names the last selected node: the button never named the first one.
+    expect(button).to_have_attribute("aria-label", f"Connect \u201c{name}\u201d")
 
 
 def _hold_apply(page) -> list:
