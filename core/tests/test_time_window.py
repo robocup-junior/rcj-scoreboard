@@ -74,6 +74,7 @@ def _create_payload(region, **overrides):
 def test_the_tournament_forms_save_validate_and_show_the_window(
     client, host_client, region_admin, tournament
 ):
+    """Create, edit and dashboard through the real forms: a dozen requests."""
     # Create: with a window, without one, and with half of one (refused).
     admin = Client()
     admin.force_login(region_admin)

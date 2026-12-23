@@ -38,6 +38,7 @@ def _show(client, screen, **query):
 def test_host_creates_edits_and_deletes_displays_tv_groups_and_tvs(
     host_client, public_tournament, league
 ):
+    """The whole host flow through the forms, ~25 requests."""
     t = public_tournament
     url = lambda name, *args: reverse(f"tournament:{name}", args=[t.slug, *args])  # noqa: E731
     config_data = {
@@ -160,6 +161,7 @@ def test_host_creates_edits_and_deletes_displays_tv_groups_and_tvs(
 def test_screens_are_managed_by_committees_of_their_own_leagues_only(
     client_for, tournament, league
 ):
+    """A committee and a judge against one world of configs, groups and TVs: many requests."""
     t = tournament
     url = lambda name, *args: reverse(f"tournament:{name}", args=[t.slug, *args])  # noqa: E731
     rescue = LeagueFactory(tournament=t, league_type="rescue", abbrev="RL", name="Rescue Line")

@@ -195,6 +195,7 @@ def _delete_link(page, url_name, **kwargs) -> str:
 
 
 def test_edit_and_delete_from_an_overview_return_to_it(soccer):
+    """Walks the editors and deletes of one world: each return target needs its own request."""
     tournament, a, _b = soccer
     client = _client("host", tournament)
     # Cancel on the league editor goes back to the league overview.
@@ -270,6 +271,7 @@ def _stage_pick(client, league) -> tuple[str, dict]:
 
 
 def test_rescue_overview_league_creation_and_technical_challenge_picks():
+    """Creates leagues and stages through the real forms, a dozen requests on one world."""
     tournament, league = _rescue_tournament()
     client = _client("host", tournament)
     # A sport overview offers only that sport's league type; a sport without leagues has no Teams square.
@@ -332,6 +334,7 @@ def test_rescue_overview_league_creation_and_technical_challenge_picks():
 
 
 def test_onstage_has_an_overview_with_its_squares_and_league_actions():
+    """One OnStage world, about ten page loads."""
     tournament = TournamentFactory()
     league = LeagueFactory(
         tournament=tournament,

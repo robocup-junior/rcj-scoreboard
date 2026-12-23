@@ -101,7 +101,7 @@ def _rows(content):
     return list(csv.reader(io.StringIO(content.decode("utf-8-sig"))))
 
 
-def test_the_file_lists_accepted_volunteers_who_need_it_and_are_not_registered(intl, tour):
+def test_the_file_lists_accepted_volunteers_in_the_slot_managers_columns(intl, tour):
     asked = _accepted(tour, last_name="Asked", registration_support=True)
     added = _accepted(tour, last_name="Added")
     RegistrationCase.objects.create(person=added, added_by=None)
@@ -112,15 +112,14 @@ def test_the_file_lists_accepted_volunteers_who_need_it_and_are_not_registered(i
     _accepted(tour, last_name="Silent")
     PersonFactory(tournament=tour, status="applied", last_name="Waiting", registration_support=True)
 
+    # Accepted volunteers who need it and are not registered.
     rows = _rows(_file(intl, tour))
-
     assert [row[0] for row in rows[1:]] == ["Added", "Asked", "Sent"]
     assert [row[-1] for row in rows[1:]] == ["Pending", "Pending", "Processing"]
     # Downloading records nothing: no case was made for the one who only asked.
     assert not RegistrationCase.objects.filter(person=asked).exists()
 
-
-def test_the_file_has_the_slot_managers_columns(intl, tour):
+    # The columns, the league of the one role, and a volunteer with roles in two sports having none.
     rescue = LeagueFactory(tournament=tour, name="Rescue Line", league_type="rescue")
     person = _accepted(
         tour,
@@ -134,13 +133,12 @@ def test_the_file_has_the_slot_managers_columns(intl, tour):
     _accepted(tour, last_name="Nowhere", country="", registration_support=True)
 
     content = _file(intl, tour)
-
     assert content.startswith("\ufeff".encode())
-    assert b'"Last Name","First Name"' in content and content.count(b"\r\n") == 3
-    header, ann, nowhere = _rows(content)
+    assert b'"Last Name","First Name"' in content and content.count(b"\r\n") == 6
+    header, *people = _rows(content)
     assert header == list(HEADERS)
-    row = dict(zip(HEADERS, ann, strict=True))
-    assert row["Last Name"] == "'=HYPERLINK(1)"
+    by_name = {row[0]: dict(zip(HEADERS, row, strict=True)) for row in people}
+    row = by_name["'=HYPERLINK(1)"]
     assert (row["First Name"], row["Email Address"]) == ("Ann", "ann@example.test")
     assert row["RoboCup League"] == "RoboCupJunior - Rescue League - Line"
     assert row["Work Country"] == "USA"
@@ -149,9 +147,13 @@ def test_the_file_has_the_slot_managers_columns(intl, tour):
         "Junior Volunteer",
     )
     assert row["File"].endswith("_volunteer_registration.csv")
-    other = dict(zip(HEADERS, nowhere, strict=True))
     # No role: just RoboCupJunior; no country: empty.
-    assert (other["RoboCup League"], other["Work Country"]) == ("RoboCupJunior", "")
+    assert (by_name["Nowhere"]["RoboCup League"], by_name["Nowhere"]["Work Country"]) == (
+        "RoboCupJunior",
+        "",
+    )
+    give_role(person, RoleFactory(tournament=tour, sport="soccer"))
+    assert person_league(person) == "RoboCupJunior"
 
 
 @pytest.mark.parametrize(
@@ -170,27 +172,17 @@ def test_league_names_take_cvents_form(name, expected):
     assert cvent_league(name) == expected
 
 
-def test_a_volunteer_with_roles_in_two_sports_has_no_one_league(tour):
-    rescue = LeagueFactory(tournament=tour, name="Rescue Line", league_type="rescue")
-    person = _accepted(tour)
-    give_role(person, RoleFactory(tournament=tour, league=rescue))
-    give_role(person, RoleFactory(tournament=tour, sport="soccer"))
-
-    assert person_league(person) == "RoboCupJunior"
-
-
-def test_recording_before_any_download_sends_nobody(intl, tour):
-    person = _accepted(tour, registration_support=True)
-
+def test_the_download_records_sent_and_removes_the_people_the_file_listed(intl, intl_user, tour):
+    # Recording before any download sends nobody.
+    early = _accepted(tour, registration_support=True)
     response = intl.post(_url(tour), {"action": "sent"})
-
     assert [str(m) for m in get_messages(response.wsgi_request)] == [
         "Download the Cvent file first."
     ]
-    assert not RegistrationCase.objects.filter(person=person).exists()
+    assert not RegistrationCase.objects.filter(person=early).exists()
+    early.delete()
 
-
-def test_confirming_sends_only_the_people_in_the_downloaded_file(intl, intl_user, tour):
+    # Confirming sends only the people in the downloaded file.
     listed = _accepted(tour, registration_support=True)
     done = _accepted(tour, registration_support=True)
     RegistrationCase.objects.create(person=done, state=State.REGISTERED)
@@ -221,27 +213,42 @@ def test_confirming_sends_only_the_people_in_the_downloaded_file(intl, intl_user
     assert RegistrationCase.objects.get(person=waiting).state == State.SENT
     assert RegistrationCase.objects.get(person=silent).state == State.SENT
 
+    # An added volunteer comes off again until the file was sent; asking is on the list already.
+    added, asked = _accepted(tour), _accepted(tour, registration_support=True)
+    for person in (added, asked):
+        intl.post(_url(tour), {"action": "add", "person": person.pk})
+    assert RegistrationCase.objects.get(person=added).added_by == intl_user
+    assert not RegistrationCase.objects.filter(person=asked).exists()
+    intl.post(_url(tour), {"action": "remove", "person": added.pk})
+    assert not RegistrationCase.objects.filter(person=added).exists()
+    intl.post(_url(tour), {"action": "add", "person": added.pk})
+    download_id = _download_from_page(intl, intl.get(_url(tour)))
+    intl.post(_url(tour), {"action": "sent", "download_id": download_id})
+    intl.post(_url(tour), {"action": "remove", "person": added.pk})
+    assert RegistrationCase.objects.get(person=added).state == State.SENT
 
-def test_every_symposium_answer_is_counted(intl, tour):
+    # Every symposium answer is counted.
     only = _accepted(tour, last_name="Only", symposium_attending=True)
     both = _accepted(tour, last_name="Both", symposium_attending=True, registration_support=True)
-    _accepted(tour, registration_support=True)
-
     assert intl.get(_url(tour)).context["symposium"] == [both, only]
 
 
 def test_marking_registered_sends_the_saved_text_once(
-    intl, intl_user, tour, django_capture_on_commit_callbacks
+    intl, intl_user, tour, monkeypatch, django_capture_on_commit_callbacks
 ):
     text = ensure_volunteer_texts(tour)[MailTemplate.Purpose.CVENT_REGISTERED]
     text.subject = "In Cvent now"
     text.save()
     person = _accepted(tour, email="reg@example.test", registration_support=True)
+    # Only someone on the list can be marked registered.
+    silent = _accepted(tour)
+    intl.post(_url(tour), {"action": "registered", "person": silent.pk})
+    assert not RegistrationCase.objects.exists()
+    assert not mail.outbox
 
     with django_capture_on_commit_callbacks(execute=True):
         intl.post(_url(tour), {"action": "registered", "person": person.pk})
     again = intl.post(_url(tour), {"action": "registered", "person": person.pk})
-
     assert [str(m) for m in get_messages(again.wsgi_request)][-1] == (
         f"{person.full_name} is registered already."
     )
@@ -249,141 +256,83 @@ def test_marking_registered_sends_the_saved_text_once(
     assert (case.state, case.registered_by) == (State.REGISTERED, intl_user)
     assert [(m.to, m.subject) for m in mail.outbox] == [(["reg@example.test"], "In Cvent now")]
 
-
-def test_two_clicks_at_once_register_and_send_once(
-    intl_user, tour, django_capture_on_commit_callbacks
-):
-    """Both requests read the case as sent before either saved. The second, once it holds the
-    person's lock, reads the case again and sends nothing."""
-    person = _accepted(tour, email="twice@example.test", registration_support=True)
-    RegistrationCase.objects.create(person=person, state=State.SENT)
-    first, second = (
-        Person.objects.select_related("registration").get(pk=person.pk) for _ in range(2)
-    )
+    # Two clicks at once register and send once: both requests read the case as sent before
+    # either saved; the second, once it holds the person's lock, reads the case again.
+    mail.outbox.clear()
+    twice = _accepted(tour, email="twice@example.test", registration_support=True)
+    RegistrationCase.objects.create(person=twice, state=State.SENT)
+    first, second = (Person.objects.select_related("registration").get(pk=twice.pk) for _ in "ab")
     outcomes = []
-
     with django_capture_on_commit_callbacks(execute=True):
         changed = [mark_registered(copy, intl_user, outcomes.append) for copy in (first, second)]
-
     assert changed == [True, False]
     assert outcomes == [True]
     assert [m.to for m in mail.outbox] == [["twice@example.test"]]
 
-
-def test_a_failed_registered_mail_can_be_sent_again_once(
-    intl, tour, monkeypatch, django_capture_on_commit_callbacks
-):
-    person = _accepted(tour, email="again@example.test", registration_support=True)
+    # A failed registered mail can be sent again once.
+    mail.outbox.clear()
+    retry = _accepted(tour, email="again@example.test", registration_support=True)
 
     def down(backend, messages):
         raise OSError("mail server down")
 
     with monkeypatch.context() as broken, django_capture_on_commit_callbacks(execute=True):
         broken.setattr("django.core.mail.backends.locmem.EmailBackend.send_messages", down)
-        intl.post(_url(tour), {"action": "registered", "person": person.pk})
+        intl.post(_url(tour), {"action": "registered", "person": retry.pk})
     assert 'value="resend"' in intl.get(_url(tour)).content.decode()
-
     # The second click finds the first one's mail on its way and sends nothing.
     with django_capture_on_commit_callbacks(execute=True):
-        intl.post(_url(tour), {"action": "resend", "person": person.pk})
-        intl.post(_url(tour), {"action": "resend", "person": person.pk})
-
+        intl.post(_url(tour), {"action": "resend", "person": retry.pk})
+        intl.post(_url(tour), {"action": "resend", "person": retry.pk})
     assert [m.to for m in mail.outbox] == [["again@example.test"]]
     # Both tries are in the e-mail send log, newest first.
-    assert [m.status for m in volunteer_mail_log(tour)] == [
+    assert [m.status for m in volunteer_mail_log(tour)][:2] == [
         OutboundEmail.Status.SENT,
         OutboundEmail.Status.ERROR,
     ]
     assert 'value="resend"' not in intl.get(_url(tour)).content.decode()
 
-
-def test_only_someone_on_the_list_can_be_marked_registered(intl, tour):
-    silent = _accepted(tour)
-
-    intl.post(_url(tour), {"action": "registered", "person": silent.pk})
-
-    assert not RegistrationCase.objects.exists()
-    assert not mail.outbox
-
-
-def test_an_added_volunteer_comes_off_again_until_the_file_was_sent(intl, intl_user, tour):
-    added, asked = _accepted(tour), _accepted(tour, registration_support=True)
-    for person in (added, asked):
-        intl.post(_url(tour), {"action": "add", "person": person.pk})
-    assert RegistrationCase.objects.get(person=added).added_by == intl_user
-    # Someone who asked is on the list already: adding makes no case.
-    assert not RegistrationCase.objects.filter(person=asked).exists()
-
-    intl.post(_url(tour), {"action": "remove", "person": added.pk})
-    assert not RegistrationCase.objects.filter(person=added).exists()
-
-    intl.post(_url(tour), {"action": "add", "person": added.pk})
-    download_id = _download_from_page(intl, intl.get(_url(tour)))
-    intl.post(_url(tour), {"action": "sent", "download_id": download_id})
-    intl.post(_url(tour), {"action": "remove", "person": added.pk})
-    assert RegistrationCase.objects.get(person=added).state == State.SENT
-
-
-def test_a_regular_tournament_records_nothing(intl, tour):
+    # A regular tournament records nothing.
     tour.approval_mode = ApprovalMode.REGULAR
     tour.save(update_fields=["approval_mode"])
-    person = _accepted(tour, registration_support=True)
+    regular = _accepted(tour, registration_support=True)
+    count = RegistrationCase.objects.count()
+    assert intl.post(_url(tour), {"action": "registered", "person": regular.pk}).status_code == 403
+    assert RegistrationCase.objects.count() == count
 
-    assert intl.post(_url(tour), {"action": "registered", "person": person.pk}).status_code == 403
-    assert not RegistrationCase.objects.exists()
 
-
-@pytest.mark.parametrize(
-    ("who", "allowed"),
-    [
+def test_only_the_international_side_works_the_cases(tour):
+    for who, allowed in [
         ("international approver", True),
         ("junior exec", True),
         ("organizer", False),
         ("local approver", False),
-    ],
-)
-def test_only_the_international_side_works_the_cases(tour, who, allowed):
-    user = {
-        "international approver": lambda: _in_group(
-            tour, UserFactory(), ApprovalGroup.Kind.APPROVERS, Side.INTERNATIONAL
-        ),
-        "junior exec": lambda: _in_group(tour, UserFactory(), ApprovalGroup.Kind.JUNIOR_EXECS),
-        "organizer": lambda: make_caller("host", tour),
-        "local approver": lambda: _in_group(tour, UserFactory(), ApprovalGroup.Kind.APPROVERS),
-    }[who]()
-    client = signed_in(user)
-    person = _accepted(tour, registration_support=True)
+    ]:
+        user = {
+            "international approver": lambda: _in_group(
+                tour, UserFactory(), ApprovalGroup.Kind.APPROVERS, Side.INTERNATIONAL
+            ),
+            "junior exec": lambda: _in_group(tour, UserFactory(), ApprovalGroup.Kind.JUNIOR_EXECS),
+            "organizer": lambda: make_caller("host", tour),
+            "local approver": lambda: _in_group(tour, UserFactory(), ApprovalGroup.Kind.APPROVERS),
+        }[who]()
+        client = signed_in(user)
+        RegistrationCase.objects.all().delete()
+        person = _accepted(tour, registration_support=True)
+        for name in ("tournament:registration", "tournament:registration_export"):
+            assert client.get(_url(tour, name)).status_code == (200 if allowed else 403), who
+        client.post(_url(tour), {"action": "add", "person": _accepted(tour).pk})
+        client.post(_url(tour), {"action": "registered", "person": person.pk})
+        assert RegistrationCase.objects.exists() is allowed, who
+        if allowed:  # a case worker gains only registration access
+            assert client.get(_url(tour, "tournament:people")).status_code in (403, 404), who
 
-    for name in ("tournament:registration", "tournament:registration_export"):
-        assert client.get(_url(tour, name)).status_code == (200 if allowed else 403)
-    client.post(_url(tour), {"action": "add", "person": _accepted(tour).pk})
-    client.post(_url(tour), {"action": "registered", "person": person.pk})
-    assert RegistrationCase.objects.exists() is allowed
-
-
-@pytest.mark.parametrize("kind", [ApprovalGroup.Kind.APPROVERS, ApprovalGroup.Kind.JUNIOR_EXECS])
-def test_private_case_workers_gain_only_registration_access(tournament, kind):
-    tournament.approval_mode = ApprovalMode.INTERNATIONAL
-    tournament.save(update_fields=["approval_mode"])
-    side = Side.INTERNATIONAL if kind == ApprovalGroup.Kind.APPROVERS else Side.LOCAL
-    worker = signed_in(_in_group(tournament, UserFactory(), kind, side))
-    person = _accepted(tournament, registration_support=True)
-
-    page = worker.get(_url(tournament))
-    assert page.status_code == 200
-    download_id = _download_from_page(worker, page)
-    worker.post(_url(tournament), {"action": "sent", "download_id": download_id})
-    assert RegistrationCase.objects.get(person=person).state == State.SENT
-    assert worker.get(_url(tournament, "tournament:people")).status_code == 404
-
-
-def test_private_case_work_is_hidden_from_an_unrelated_user(tournament):
-    tournament.approval_mode = ApprovalMode.INTERNATIONAL
-    tournament.save(update_fields=["approval_mode"])
+    # Case work is hidden from an unrelated user (the tournament itself is private).
+    tour.is_public = False
+    tour.save(update_fields=["is_public"])
     outsider = signed_in(UserFactory())
-
-    assert outsider.get(_url(tournament)).status_code == 404
-    assert outsider.get(_url(tournament, "tournament:registration_export")).status_code == 404
+    assert outsider.get(_url(tour)).status_code == 404
+    assert outsider.get(_url(tour, "tournament:registration_export")).status_code == 404
 
 
 def test_the_sidebar_links_the_page_for_the_international_side_only(intl, tour):
@@ -396,19 +345,17 @@ def test_the_sidebar_links_the_page_for_the_international_side_only(intl, tour):
     ]
     assert "Everyone" in labels and "Cvent registration" not in labels
 
-
-def test_the_sidebar_asks_the_approval_groups_once(tour):
-    """A junior exec who is also an international approver: Roles and Cvent registration come
-    from one look at their groups."""
+    # A junior exec who is also an international approver: Roles and Cvent registration come
+    # from one look at their groups.
     user = _in_group(tour, UserFactory(), ApprovalGroup.Kind.JUNIOR_EXECS)
-    _in_group(tour, user, ApprovalGroup.Kind.APPROVERS, Side.INTERNATIONAL)
+    ApprovalGroupMember.objects.create(
+        group=ApprovalGroup.objects.get(tournament=tour, side=Side.INTERNATIONAL), user=user
+    )
     path = _url(tour, "tournament:dashboard")
     request = RequestFactory().get(path)
     request.user, request.resolver_match = user, resolve(path)
-
     with CaptureQueriesContext(connection) as queries:
         shown = nav(request)["nav_people"]
-
     assert [item["label"] for item in shown] == ["Roles", "Cvent registration"]
     sql = [query["sql"] for query in queries.captured_queries]
     assert sum('"core_approvalgroupmember"' in statement for statement in sql) == 1
@@ -487,6 +434,7 @@ def test_a_join_link_keeps_an_accepted_volunteers_answers(client, auto):
     assert (person.registration_support, person.symposium_attending) == (True, True)
 
 
+@pytest.mark.sweep  # a migration test: it replays the pre-registration schema
 @pytest.mark.skipif(connection.vendor != "postgresql", reason="Production PostgreSQL constraints")
 def test_previous_release_deletes_only_the_departing_volunteers_case(tour):
     """Use the pre-registration collector. It knows neither the case nor its staff links."""

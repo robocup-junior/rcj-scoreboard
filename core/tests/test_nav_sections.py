@@ -89,6 +89,7 @@ def _trail(client, url) -> list[str]:
 
 
 def test_the_crumbs_name_the_section_and_the_sidebar_follows_it(host_client, tournament, league):
+    """Crumbs on a dozen pages of one tournament."""
     from tests.helpers import give_permission
 
     slug = {"slug": tournament.slug}

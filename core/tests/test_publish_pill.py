@@ -162,6 +162,7 @@ def take_back_token(client, tournament, event):
 def test_the_item_page_offers_publish_take_back_and_the_change_buttons_by_state(
     host_client, client_for, tournament, soccer
 ):
+    """One item walked through its states (page load per state, stale and real take back, committee scope)."""
     event = item(tournament, soccer, "Walk-in")
     page = reverse("tournament:team_event_edit", kwargs={"slug": tournament.slug, "pk": event.pk})
     take_back = reverse(

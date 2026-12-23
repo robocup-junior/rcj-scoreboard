@@ -25,6 +25,7 @@ def test_refuses_without_debug(settings):
 
 
 def test_seeds_every_flow_and_a_rerun_rebuilds_instead_of_duplicating(settings):
+    """Runs the whole demo seed twice (~1.5 s each)."""
     settings.DEBUG = True
     out = _seed()
 

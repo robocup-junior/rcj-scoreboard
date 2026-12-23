@@ -224,6 +224,7 @@ def _sport_groups(client, url):
 def test_sports_group_the_leagues_follow_the_roles_and_keep_the_users_order(
     host_client, host, tournament
 ):
+    """Sport groups and tools per role, then the dragged order, on one world."""
     LeagueFactory(tournament=tournament, abbrev="SO", order=1)
     LeagueFactory(tournament=tournament, abbrev="RL", order=2, league_type="rescue")
     LeagueFactory(tournament=tournament, abbrev="RM", order=3, league_type="rescue")
@@ -329,6 +330,7 @@ def _committee(tournament, sport="soccer"):
 def test_the_people_group_the_displays_item_and_the_applications_badge_follow_the_role(
     client_for, host, public_tournament
 ):
+    """One world read as host, committee, inspector and referee: a sidebar load each, plus the people/mail/roles pages."""
     tournament = public_tournament
     # Only the committee rule: no peer may decide here.
     tournament.volunteers_may_decide_requests = False
