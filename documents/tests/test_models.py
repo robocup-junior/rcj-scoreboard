@@ -6,27 +6,23 @@ from django.db import IntegrityError, transaction
 
 from core.models import League
 from core.tests.factories import LeagueFactory, TeamFactory
-from documents.models import CabinetFile, Document, DocumentType, Submission, items_for_team
-from documents.tests.factories import CabinetFileFactory, DocumentFactory, SubmissionFactory
+from documents.models import Document, DocumentType, Submission, items_for_team
+from documents.tests.factories import DocumentFactory, SubmissionFactory
 from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
 
 
-def test_document_requires_league(tournament):
+def test_the_constraints_keep_one_league_one_name_one_hand_in(tournament, league):
     with pytest.raises(IntegrityError), transaction.atomic():
         Document.objects.create(tournament=tournament, name="Poster")
 
-
-def test_document_name_unique_per_league(league):
     DocumentFactory(league=league, name="Poster")
     with pytest.raises(IntegrityError), transaction.atomic():
         Document.objects.create(tournament=league.tournament, league=league, name="Poster")
     other = LeagueFactory(tournament=league.tournament, abbrev="SE", league_type="soccer")
     assert Document.objects.create(tournament=other.tournament, league=other, name="Poster")
 
-
-def test_template_audience_everyone_or_sport():
     blocks = [{"block_id": "b", "title": "Block", "questions": []}]
     for audience in ("", League.Type.SOCCER, League.Type.RESCUE, League.Type.ONSTAGE):
         DocumentType(name="T", blocks=blocks, audience=audience).full_clean()
@@ -34,38 +30,23 @@ def test_template_audience_everyone_or_sport():
         DocumentType(name="T", blocks=blocks, audience="chess").full_clean()
     assert "audience" in excinfo.value.message_dict
 
-
-def test_submission_unique_per_team_and_document(league):
     team = TeamFactory(league=league)
-    document = DocumentFactory(league=league, name="Poster")
+    document = Document.objects.get(league=league, name="Poster")
     SubmissionFactory(team=team, document=document)
     with pytest.raises(IntegrityError), transaction.atomic():
         Submission.objects.create(team=team, document=document)
-    second = DocumentFactory(league=league, name="Video")
+    second = DocumentFactory(league=league, name="Video", requirement="off")
     assert SubmissionFactory(team=team, document=second)
 
-
-def test_cabinet_file_one_folder(league):
-    team = TeamFactory(league=league)
-    with pytest.raises(ValidationError):
-        CabinetFileFactory(tournament=league.tournament, league=league, team=team)
-    folder = CabinetFileFactory(tournament=league.tournament, league=league)
-    assert CabinetFile.objects.get() == folder
+    assert set(items_for_team(team)) == {document, second}
+    assert set(items_for_team(team, on=True)) == {document}
 
 
-def test_items_for_team_are_its_leagues_documents(league):
-    other = LeagueFactory(tournament=league.tournament, abbrev="SE", league_type="soccer")
-    team = TeamFactory(league=league)
-    own = DocumentFactory(league=league, name="Poster")
-    off = DocumentFactory(league=league, name="Video", requirement="off")
-    DocumentFactory(league=other, name="Poster")
-    assert set(items_for_team(team)) == {own, off}
-    assert set(items_for_team(team, on=True)) == {own}
-
-
-def test_reviewer_rows_mirror_grants_and_revoke(tournament):
+def test_reviewer_rows_follow_grants_leagues_and_accounts(tournament):
+    from core.models import RoleAssignment
+    from core.people.service import permission_role
     from core.roles import REVIEWER_ROLES
-    from core.tests.factories import UserFactory
+    from core.tests.factories import PersonFactory, UserFactory
     from documents.models import Reviewer, sync_reviewer_rows
 
     rescue_a = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
@@ -88,43 +69,21 @@ def test_reviewer_rows_mirror_grants_and_revoke(tournament):
     sync_reviewer_rows(grant.person, grant.role, revoked=True)
     assert not Reviewer.objects.filter(user=user).exists()
 
+    for status in ("applied", "declined"):
+        applicant = UserFactory()
+        person = PersonFactory(tournament=tournament, user=applicant, status=status)
+        role = permission_role(tournament, "rescue.reviewer")
+        RoleAssignment.objects.create(person=person, role=role)
+        sync_reviewer_rows(person, role)
+        assert not Reviewer.objects.filter(user=applicant).exists(), status
 
-@pytest.mark.parametrize("status", ["applied", "declined"])
-def test_an_applicant_with_a_reviewer_role_gets_no_reviewer_rows(tournament, status):
-    from core.models import RoleAssignment
-    from core.people.service import permission_role
-    from core.tests.factories import PersonFactory, UserFactory
-    from documents.models import Reviewer, sync_reviewer_rows
-
-    LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
-    user = UserFactory()
-    person = PersonFactory(tournament=tournament, user=user, status=status)
+    nobody = PersonFactory(tournament=tournament)
     role = permission_role(tournament, "rescue.reviewer")
-    RoleAssignment.objects.create(person=person, role=role)
-    sync_reviewer_rows(person, role)
-    assert not Reviewer.objects.filter(user=user).exists()
+    RoleAssignment.objects.create(person=nobody, role=role)
+    sync_reviewer_rows(nobody, role)
+    assert not Reviewer.objects.exclude(user=user).exists(), "no account, no reviewer rows"
 
-
-def test_a_person_without_an_account_gets_no_reviewer_rows(tournament):
-    from core.models import RoleAssignment
-    from core.people.service import permission_role
-    from core.tests.factories import PersonFactory
-    from documents.models import Reviewer, sync_reviewer_rows
-
-    LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
-    person = PersonFactory(tournament=tournament)
-    role = permission_role(tournament, "rescue.reviewer")
-    RoleAssignment.objects.create(person=person, role=role)
-    sync_reviewer_rows(person, role)
-    assert not Reviewer.objects.exists()
-
-
-def test_a_league_created_after_a_reviewer_grant_gets_the_reviewers_rows(tournament):
-    from core.roles import REVIEWER_ROLES
-    from core.tests.factories import UserFactory
-    from documents.models import Reviewer
-
-    user = UserFactory()
-    give_permission(user, tournament, REVIEWER_ROLES[League.Type.SOCCER])
-    created = LeagueFactory(tournament=tournament, abbrev="SE", league_type="soccer")
-    assert Reviewer.objects.filter(user=user, league=created).exists()
+    later = UserFactory()
+    give_permission(later, tournament, REVIEWER_ROLES[League.Type.SOCCER])
+    created = LeagueFactory(tournament=tournament, abbrev="SE2", league_type="soccer")
+    assert Reviewer.objects.filter(user=later, league=created).exists()

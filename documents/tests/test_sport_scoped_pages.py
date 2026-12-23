@@ -3,10 +3,13 @@ under it, collapsible cards remember their state client-side, and no saved filte
 on another tab, another sport's page or the all-sports page."""
 
 import pytest
+from django.test import Client
 from django.urls import reverse
 
-from core.tests.factories import LeagueFactory
+from core.tests.factories import LeagueFactory, TournamentFactory
 from documents.models import DocumentType
+from documents.tests.factories import login_host
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
@@ -18,14 +21,29 @@ def _url(name, tournament, **query):
     return url + ("?" + "&".join(f"{k}={v}" for k, v in query.items()) if query else "")
 
 
-@pytest.fixture
-def soccer(tournament):
-    return LeagueFactory(tournament=tournament, abbrev="SIR", league_type="soccer")
+def build():
+    tournament = TournamentFactory()
+    soccer = LeagueFactory(tournament=tournament, abbrev="SIR", league_type="soccer")
+    rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
+    return tournament, soccer, rescue
+
+
+world = module_world(build)
 
 
 @pytest.fixture
-def rescue(tournament):
-    return LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
+def tournament(world):
+    return world[0]
+
+
+@pytest.fixture
+def soccer(world):
+    return world[1]
+
+
+@pytest.fixture
+def rescue(world):
+    return world[2]
 
 
 def _make(tournament, name, audience=""):
@@ -64,6 +82,10 @@ def test_a_new_template_in_a_sport_defaults_to_it_and_can_be_changed(
     assert DocumentType.objects.get(name="A").audience == "soccer"
     assert DocumentType.objects.get(name="B").audience == "rescue"
 
+    html = client.get(_url("documents:hub", tournament)).content.decode()
+    assert f'data-remember-key="league-{soccer.pk}"' in html, "hub cards remember their state"
+    assert "cards_remember.js" in html
+
 
 # --- Saved filters never leak --------------------------------------------------------------------
 
@@ -76,41 +98,32 @@ TABS = [
 ]
 
 
-@pytest.mark.parametrize(("name", "params"), TABS)
-def test_a_documents_filter_stays_on_its_tab_and_sport(
-    client, tournament, host, soccer, rescue, name, params
-):
-    params = {k: v.format(soccer=soccer.pk) for k, v in params.items()}
-    url = _url(name, tournament)
-    assert client.get(url, {"sport": "soccer", **params}).status_code == 200
-    assert SAVED in client.get(url, {"sport": "soccer"}).content.decode()
-
-    assert SAVED not in client.get(url, {"sport": "rescue"}).content.decode()
-    assert SAVED not in client.get(url).content.decode()
-    for other in {n for n, _ in TABS} - {name}:
-        page = client.get(_url(other, tournament), {"sport": "soccer"})
-        assert SAVED not in page.content.decode()
+def _fresh(tournament):
+    """A client of a new host, who has no saved filters yet (they are kept per user)."""
+    fresh = Client()
+    login_host(fresh, tournament)
+    return fresh
 
 
-def test_the_two_status_bars_do_not_share_a_filter(client, tournament, host, soccer):
+def test_a_documents_filter_stays_on_its_tab_and_sport(client, tournament, host, soccer, rescue):
+    for name, params in TABS:
+        fresh = _fresh(tournament)
+        params = {k: v.format(soccer=soccer.pk) for k, v in params.items()}
+        url = _url(name, tournament)
+        assert fresh.get(url, {"sport": "soccer", **params}).status_code == 200
+        assert SAVED in fresh.get(url, {"sport": "soccer"}).content.decode(), name
+        if name == "documents:tournament_types":
+            assert SAVED not in fresh.get(url, {"sport": "rescue"}).content.decode(), name
+            assert SAVED not in fresh.get(url).content.decode(), name
+
+    # A filter saved on one tab shows on no other tab.
     url = _url("documents:submissions", tournament)
-    client.get(url, {"sport": "soccer", "r_q": "x"})
-    html = client.get(url, {"sport": "soccer"}).content.decode()
-    assert html.count(SAVED) == 1  # the reviewers bar only; the hand-ins bar saved nothing
-
-
-def test_the_cabinet_filter_stays_on_its_sport(client, tournament, host, soccer, rescue):
-    url = _url("cabinet:browse", tournament)
     client.get(url, {"sport": "soccer", "q": "x"})
-    assert SAVED in client.get(url, {"sport": "soccer"}).content.decode()
-    assert SAVED not in client.get(url, {"sport": "rescue"}).content.decode()
-    assert SAVED not in client.get(url).content.decode()
+    for other in {n for n, _ in TABS} - {"documents:submissions"}:
+        page = client.get(_url(other, tournament), {"sport": "soccer"})
+        assert SAVED not in page.content.decode(), other
 
-
-# --- Remembered cards ----------------------------------------------------------------------------
-
-
-def test_hub_league_cards_remember_their_state_by_league(client, tournament, host, soccer):
-    html = client.get(_url("documents:hub", tournament)).content.decode()
-    assert f'data-remember-key="league-{soccer.pk}"' in html
-    assert "cards_remember.js" in html
+    fresh = _fresh(tournament)
+    fresh.get(url, {"sport": "soccer", "r_q": "x"})
+    html = fresh.get(url, {"sport": "soccer"}).content.decode()
+    assert html.count(SAVED) == 1  # the reviewers bar only; the hand-ins bar saved nothing

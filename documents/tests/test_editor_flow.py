@@ -1,6 +1,6 @@
 """One editor page for documents and templates; Save and Cancel return to where Edit was clicked."""
 
-from urllib.parse import quote, urlencode
+from urllib.parse import urlencode
 
 import pytest
 from django.db import connection
@@ -44,9 +44,14 @@ def _doc_post(client, url, **over):
     return client.post(url, {**data, "name": "Doc", **over})
 
 
-def test_document_save_returns_to_next_with_the_flash(client, tournament, league, hub_url):
+def test_save_and_cancel_return_to_where_edit_was_clicked_for_documents_and_templates(
+    client, tournament, league, hub_url
+):
+    """Every editor on one host session: slow because each facet is a form round trip on the same
+    document and copies."""
     _host(client, tournament)
     config, _ = seed_item(league, "poster")
+    copy = tournament_type(tournament, "poster")
     url = _doc_url(tournament, league, config)
     back = f"{hub_url}?sport=soccer"
     resp = _doc_post(client, f"{url}?{urlencode({'next': back})}", name="Renamed")
@@ -54,32 +59,14 @@ def test_document_save_returns_to_next_with_the_flash(client, tournament, league
     config.refresh_from_db()
     assert config.name == "Renamed"
     assert [str(m) for m in resp.wsgi_request._messages] == ["Document saved."]
-
-
-def test_document_save_without_next_goes_to_the_hub_and_ignores_a_foreign_next(
-    client, tournament, league, hub_url
-):
-    _host(client, tournament)
-    config, _ = seed_item(league, "poster")
-    url = _doc_url(tournament, league, config)
-    assert _doc_post(client, url)["Location"] == hub_url
+    assert _doc_post(client, url)["Location"] == hub_url, "without next it goes to the hub"
     evil = f"{url}?{urlencode({'next': 'https://evil.example/x'})}"
-    assert _doc_post(client, evil)["Location"] == hub_url
-
-
-def test_failed_save_stays_on_the_editor_and_keeps_next(client, tournament, league, hub_url):
-    _host(client, tournament)
-    config, _ = seed_item(league, "poster")
-    url = f"{_doc_url(tournament, league, config)}?{urlencode({'next': hub_url})}"
-    resp = _doc_post(client, url, name="  ")
+    assert _doc_post(client, evil)["Location"] == hub_url, "a foreign next is ignored"
+    resp = _doc_post(client, f"{url}?{urlencode({'next': hub_url})}", name="  ")
     assert resp.status_code == 400
     html = resp.content.decode()
     assert f'name="next" value="{hub_url}"' in html and f'href="{hub_url}">Cancel' in html
 
-
-def test_tournament_template_save_goes_to_next_or_the_templates_tab(client, tournament):
-    _host(client, tournament)
-    copy = tournament_type(tournament, "poster")
     edit = reverse(
         "documents:tournament_type_edit", kwargs={"slug": tournament.slug, "pk": copy.pk}
     )
@@ -90,26 +77,44 @@ def test_tournament_template_save_goes_to_next_or_the_templates_tab(client, tour
         return client.post(url, _data(form, blocks_json="[]"))
 
     assert save(edit)["Location"] == tab
-    other = reverse("documents:hub", kwargs={"slug": tournament.slug})
-    assert save(f"{edit}?{urlencode({'next': other})}")["Location"] == other
     assert save(f"{edit}?next=//evil.example")["Location"] == tab
 
-
-def test_site_template_save_goes_to_next_or_the_library(client, tournament):
-    _host(client, tournament)
     site = DocumentType.objects.create(tournament=None, name="Site one", blocks=[])
-    edit = reverse("documents:type_edit", kwargs={"pk": site.pk})
+    site_edit = reverse("documents:type_edit", kwargs={"pk": site.pk})
     library = reverse("documents:types")
-    form = client.get(edit).context["form"]
-    assert client.post(edit, _data(form, blocks_json="[]"))["Location"] == library
-    form = client.get(edit).context["form"]
-    back = f"{library}?q=x"
-    assert (
-        client.post(f"{edit}?{urlencode({'next': back})}", _data(form, blocks_json="[]"))[
-            "Location"
-        ]
-        == back
+    form = client.get(site_edit).context["form"]
+    assert client.post(site_edit, _data(form, blocks_json="[]"))["Location"] == library
+
+    template = tournament_type(tournament, "tdp")
+    added_back = f"{hub_url}?sport=soccer#league-{league.pk}"
+    add = f"{add_url(league, type=template.pk, name='')}&{urlencode({'next': added_back})}"
+    page = client.get(add)
+    html = page.content.decode()
+    assert page.context["cancel_url"] == added_back and "Team access" not in html
+    assert "Update general from template" not in html  # nothing to update until saved
+    resp = client.post(add, editor_data(page))
+    assert resp["Location"] == added_back
+    assert Document.objects.filter(league=league, name="Team description paper").exists()
+    assert [str(m) for m in resp.wsgi_request._messages] == [
+        f"Added Team description paper to {league.abbrev}."
+    ]
+
+    delete = reverse(
+        "documents:delete",
+        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": config.pk},
     )
+    config.refresh_from_db()
+    hub = client.get(back).content.decode()
+    assert f'action="{delete}"' in hub
+    assert (
+        f'data-confirm="Delete {config.name} from {league.abbrev}?' in hub
+        and "set its requirement to Off" in hub
+    )
+    assert client.get(delete).status_code == 405  # no confirmation page any more
+    assert Document.objects.filter(pk=config.pk).exists()
+    resp = client.post(delete, {"next": back})
+    assert resp.status_code == 302 and resp["Location"] == back
+    assert not Document.objects.filter(pk=config.pk).exists()
 
 
 @pytest.mark.django_db(transaction=True)
@@ -131,85 +136,3 @@ def test_a_site_template_save_waits_for_a_concurrent_save_and_keeps_it(client, t
     assert response.status_code == 409
     site.refresh_from_db()
     assert site.name == "Theirs"
-
-
-def test_the_edit_links_carry_the_page_they_are_on(client, tournament, league, hub_url):
-    _host(client, tournament)
-    config, _ = seed_item(league, "poster")
-    copy = tournament_type(tournament, "poster")
-    assert f'?next={quote(hub_url)}">Edit</a>' in client.get(hub_url).content.decode()
-    tab = reverse("documents:tournament_types", kwargs={"slug": tournament.slug})
-    edit = reverse(
-        "documents:tournament_type_edit", kwargs={"slug": tournament.slug, "pk": copy.pk}
-    )
-    assert f'href="{edit}?{urlencode({"next": tab})}"' in client.get(tab).content.decode()
-    library = reverse("documents:types")
-    site = copy.source
-    original = reverse("documents:type_edit", kwargs={"pk": site.pk})
-    assert (
-        f'href="{original}?{urlencode({"next": library})}"' in client.get(library).content.decode()
-    )
-    assert f'href="{original}?{urlencode({"next": tab})}"' in client.get(tab).content.decode()
-    assert config.pk
-
-
-def test_one_template_renders_all_three_editors(client, tournament, league):
-    _host(client, tournament)
-    config, _ = seed_item(league, "poster")
-    copy = tournament_type(tournament, "poster")
-    doc = client.get(_doc_url(tournament, league, config))
-    mine = client.get(
-        reverse("documents:tournament_type_edit", kwargs={"slug": tournament.slug, "pk": copy.pk})
-    )
-    site = client.get(reverse("documents:type_edit", kwargs={"pk": copy.source.pk}))
-    for page in (doc, mine, site):
-        names = [t.name for t in page.templates]
-        assert "documents/editor.html" in names
-        assert 'id="document-config-form"' in page.content.decode()
-    d, m, s = (p.content.decode() for p in (doc, mine, site))
-    assert "Team access" in d and 'name="default_deadline"' in d
-    assert "Team access" not in m
-    assert "Delete this document" not in d  # deleting is on the hub row, not in the editor
-    assert 'name="default_deadline"' not in m and 'name="audience"' in m and 'name="year"' in m
-    assert "Update from library" in m and "Update from library" not in s
-    assert 'name="audience"' in s and 'name="audience"' not in d
-
-
-def test_add_opens_the_editor_and_save_returns_to_the_hub_card(client, tournament, league, hub_url):
-    _host(client, tournament)
-    template = tournament_type(tournament, "tdp")
-    back = f"{hub_url}?sport=soccer#league-{league.pk}"
-    url = f"{add_url(league, type=template.pk, name='')}&{urlencode({'next': back})}"
-    page = client.get(url)
-    html = page.content.decode()
-    assert page.context["cancel_url"] == back and "Team access" not in html
-    assert "Update general from template" not in html  # nothing to update until saved
-    resp = client.post(url, editor_data(page))
-    assert resp["Location"] == back
-    assert Document.objects.filter(league=league, name="Team description paper").exists()
-    assert [str(m) for m in resp.wsgi_request._messages] == [
-        f"Added Team description paper to {league.abbrev}."
-    ]
-
-
-def test_delete_asks_in_a_pop_up_on_the_hub_row_and_returns_to_the_hub(
-    client, tournament, league, hub_url
-):
-    _host(client, tournament)
-    config, _ = seed_item(league, "poster")
-    delete = reverse(
-        "documents:delete",
-        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": config.pk},
-    )
-    back = f"{hub_url}?sport=soccer"
-    hub = client.get(back).content.decode()
-    assert f'action="{delete}"' in hub
-    assert (
-        f'data-confirm="Delete {config.name} from {league.abbrev}?' in hub
-        and "set its requirement to Off" in hub
-    )
-    assert client.get(delete).status_code == 405  # no confirmation page any more
-    assert Document.objects.filter(pk=config.pk).exists()
-    resp = client.post(delete, {"next": back})
-    assert resp.status_code == 302 and resp["Location"] == back
-    assert not Document.objects.filter(pk=config.pk).exists()

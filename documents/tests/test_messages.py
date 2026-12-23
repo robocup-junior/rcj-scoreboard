@@ -20,12 +20,12 @@ from documents.models import (
 )
 from documents.tests.factories import seed_standard
 from tests.helpers import give_permission
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture
-def world(client):
+def build():
     tournament = TournamentFactory()
     se = LeagueFactory(tournament=tournament, abbrev="SE", league_type="soccer")
     rl = LeagueFactory(tournament=tournament, abbrev="RL", league_type="soccer")
@@ -36,8 +36,16 @@ def world(client):
     r = TeamFactory(league=rl, name="Rescuers")
     host = UserFactory()
     TournamentMembership.objects.create(user=host, tournament=tournament, role="host")
-    client.force_login(host)
     return {"t": tournament, "se": se, "rl": rl, "a": a, "b": b, "r": r, "host": host}
+
+
+_world = module_world(build)
+
+
+@pytest.fixture
+def world(client, _world):
+    client.force_login(_world["host"])
+    return _world
 
 
 def _compose(world):
@@ -61,7 +69,7 @@ def _hand_in(team, name="Team description paper"):
     )
 
 
-def test_send_reminder_prefills_missing_teams(client, world):
+def test_hand_in_reminders_prefill_the_compose_page_with_who_is_missing_or_ticked(client, world):
     for document in world["se"].documents.all():
         _hand_in(world["b"], document.name)
     html = client.get(_hub(world)).content.decode()
@@ -78,8 +86,6 @@ def test_send_reminder_prefills_missing_teams(client, world):
     ).content.decode()
     assert "Alpha" in recipients and "Beta" not in recipients
 
-
-def test_message_selected_teams_prefills_ticked(client, world):
     html = client.get(_status(world)).content.decode()
     assert "Message the selected teams" in html
     assert f'action="{_compose(world)}"' in html
@@ -92,6 +98,18 @@ def test_message_selected_teams_prefills_ticked(client, world):
     assert ticked == sorted([world["a"].pk, world["r"].pk])
     assert rule["handin"] == "any"
     assert page.context["form"].initial["purpose"] == "handin_reminder"
+
+    stranger = UserFactory()
+    TournamentMembership.objects.create(user=stranger, tournament=world["t"], role="host")
+    page = client.get(_compose(world), {"reviewers": str(stranger.pk)})
+    assert json.loads(page.context["rule_json"])["audience"]["people"] == [], (
+        "remind reviewers ignores people who owe nothing"
+    )
+
+    from core.mail.texts import ensure_mail_texts
+
+    text = ensure_mail_texts(world["t"])["handin_reminder"]
+    assert "${portal_url}" in text.html_body and "private" not in text.html_body.lower()
 
 
 def _assign(world, league, user, team_name, *, done=False):
@@ -111,7 +129,9 @@ def _assign(world, league, user, team_name, *, done=False):
     )
 
 
-def test_remind_reviewers_follows_status_filter(client, world):
+def test_reminders_reach_the_reviewers_and_contacts_who_owe_something(client, world):
+    from core.mail.recipients import open_reviews
+
     se_user, rl_user = UserFactory(), UserFactory()
     for user in (se_user, rl_user):
         give_permission(user, world["t"], "soccer.reviewer")
@@ -144,22 +164,12 @@ def test_remind_reviewers_follows_status_filter(client, world):
     assert "Team description paper (Rescuers)" in mail.outbox[0].body
     assert "Alpha" not in mail.outbox[0].body
 
+    named = open_reviews({"reviews": {"leagues": [world["se"].pk], "item": None}}, world["t"])
+    assert "Alpha" in named[se_user.email.lower()]
+    # A sender whose requested leagues are all outside their scope keeps an empty list:
+    # that names no review, never the whole tournament's.
+    assert open_reviews({"reviews": {"leagues": [], "item": None}}, world["t"]) == {}
 
-def test_remind_reviewers_ignores_people_who_owe_nothing(client, world):
-    stranger = UserFactory()
-    TournamentMembership.objects.create(user=stranger, tournament=world["t"], role="host")
-    page = client.get(_compose(world), {"reviewers": str(stranger.pk)})
-    assert json.loads(page.context["rule_json"])["audience"]["people"] == []
-
-
-def test_reminder_text_names_the_plain_portal_url(world):
-    from core.mail.texts import ensure_mail_texts
-
-    text = ensure_mail_texts(world["t"])["handin_reminder"]
-    assert "${portal_url}" in text.html_body and "private" not in text.html_body.lower()
-
-
-def test_contact_reminder_carries_the_portal_url(client, world):
     TeamContact.objects.create(team=world["a"], email="m@x.test", kind="mentor")
     audience = {
         "sections": [
@@ -185,19 +195,5 @@ def test_contact_reminder_carries_the_portal_url(client, world):
     if confirm.status_code == 200:
         data["confirm_recipients"] = confirm.context["recipient_count"]
         client.post(_compose(world), data)
-    assert len(mail.outbox) == 1
-    assert "/mail/click/" in mail.outbox[0].alternatives[0][0] or "http" in mail.outbox[0].body
-
-
-def test_open_reviews_with_every_league_taken_away_names_none(world):
-    from core.mail.recipients import open_reviews
-
-    user = UserFactory()
-    give_permission(user, world["t"], "soccer.reviewer")
-    _assign(world, world["se"], user, "Alpha")
-
-    named = open_reviews({"reviews": {"leagues": [world["se"].pk], "item": None}}, world["t"])
-    assert "Alpha" in named[user.email.lower()]
-    # A sender whose requested leagues are all outside their scope keeps an empty list:
-    # that names no review, never the whole tournament's.
-    assert open_reviews({"reviews": {"leagues": [], "item": None}}, world["t"]) == {}
+    assert len(mail.outbox) == 2
+    assert "/mail/click/" in mail.outbox[1].alternatives[0][0] or "http" in mail.outbox[1].body

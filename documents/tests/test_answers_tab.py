@@ -66,24 +66,18 @@ def _sections(page):
     ]
 
 
-def test_the_votes_are_counted_and_the_whys_listed(client, tournament, host, soccer, award):
-    _submit(TeamFactory(league=soccer, name="One"), award, {"pick": ["a"], "why": "<p>Kind</p>"})
-    _submit(TeamFactory(league=soccer, name="Two"), award, {"pick": ["a"]})
-    _submit(TeamFactory(league=soccer, name="Three"), award, {"pick": ["b"]})
-    TeamFactory(league=soccer, name="Silent")
-    page = client.get(_url(tournament))
-    assert page.status_code == 200
-    card = page.context["cards"][0]
-    first = card["sections"][0]
-    assert [(r["label"], r["votes"]) for r in first["rows"]] == [("Alpha", 2), ("Beta", 1)]
-    assert [v["team"].name for v in first["voters"]] == ["One", "Three", "Two"]
-    assert card["voted"] == 3 and card["reached"] == 4
-    html = page.content.decode()
-    assert "<p>Kind</p>" in html and "Voting" in html and "Whom do you vote for?" in html
-    assert 'data-sortable id="answers-' in html and 'data-sort-value="2"' in html
+def _bare(client, tournament):
+    """A visit with no filter (a saved one would otherwise come back)."""
+    return client.get(_url(tournament, clear=1))
 
 
-def test_only_submitted_versions_count(client, tournament, host, soccer, award):
+def _names(page):
+    return [c["config"].name for c in page.context["cards"]]
+
+
+def test_the_votes_are_counted_from_submitted_versions_and_the_filters_narrow_the_cards(
+    client, tournament, host, soccer, award
+):
     # Never submitted: a draft is not a vote.
     Submission.objects.create(
         team=TeamFactory(league=soccer, name="Draft"), document=award, answers={"pick": ["a"]}
@@ -94,75 +88,84 @@ def test_only_submitted_versions_count(client, tournament, host, soccer, award):
     changed.save()
     card = client.get(_url(tournament)).context["cards"][0]
     assert [(r["label"], r["votes"]) for r in card["sections"][0]["rows"]] == [("Alpha", 1)]
-    assert card["voted"] == 1
+    assert card["voted"] == 1, "only submitted versions count"
 
-
-def test_multiple_picks_and_a_removed_option_are_tallied(client, tournament, host, soccer):
-    document = DocumentFactory(
-        league=soccer,
-        name="Many",
-        blocks=[_block("b", "Block", _choice("q", "Pick some", max_choices=2))],
-    )
-    _submit(TeamFactory(league=soccer), document, {"q": ["a", "b"]})
-    _submit(TeamFactory(league=soccer), document, {"q": ["a", "gone"]})
-    rows = client.get(_url(tournament)).context["cards"][0]["sections"][0]["rows"]
-    assert [(r["label"], r["votes"]) for r in rows] == [
-        ("Alpha", 2),
-        ("Beta", 1),
-        ("(an option that was removed)", 1),
-    ]
-
-
-def test_documents_without_a_choice_question_do_not_appear(client, tournament, host, soccer, award):
-    DocumentFactory(
-        league=soccer,
-        name="Plain",
-        blocks=[_block("b", "Notes", {"question_id": "n", "type": "input", "title": "Notes"})],
-    )
-    DocumentFactory(league=soccer, name="Empty", blocks=[])
+    _submit(TeamFactory(league=soccer, name="One"), award, {"pick": ["a"], "why": "<p>Kind</p>"})
+    _submit(TeamFactory(league=soccer, name="Two"), award, {"pick": ["a"]})
+    _submit(TeamFactory(league=soccer, name="Three"), award, {"pick": ["b"]})
+    TeamFactory(league=soccer, name="Silent")
     page = client.get(_url(tournament))
-    assert [c["config"].name for c in page.context["cards"]] == ["Award vote"]
+    assert page.status_code == 200
+    card = page.context["cards"][0]
+    first = card["sections"][0]
+    assert [(r["label"], r["votes"]) for r in first["rows"]] == [("Alpha", 3), ("Beta", 1)]
+    assert [v["team"].name for v in first["voters"]] == ["Changed", "One", "Three", "Two"]
+    assert card["voted"] == 4 and card["reached"] == 6
+    html = page.content.decode()
+    assert "<p>Kind</p>" in html and "Voting" in html and "Whom do you vote for?" in html
+    assert 'data-sortable id="answers-' in html and 'data-sort-value="3"' in html
 
-
-def test_an_empty_state_when_no_document_has_a_choice_question(client, tournament, host, soccer):
-    DocumentFactory(league=soccer, name="Plain", blocks=[])
-    page = client.get(_url(tournament))
-    assert page.context["cards"] == []
-    assert "No document has a choice question yet" in page.content.decode()
-
-
-def test_the_block_filter_hides_the_other_blocks(client, tournament, host, soccer, award):
     page = client.get(_url(tournament, block="Feedback"))
     assert _sections(page) == [("Award vote", "Feedback", "How was it?")]
     assert "Whom do you vote for?" not in page.content.decode()
 
-
-def test_a_document_with_no_matching_block_disappears(client, tournament, host, soccer, award):
     DocumentFactory(
         league=soccer, name="Other", blocks=[_block("o", "Elsewhere", _choice("z", "Pick"))]
     )
     page = client.get(_url(tournament, block="Feedback"))
     assert [c["config"].pk for c in page.context["cards"]] == [award.pk]
     assert "1 of 2 documents" in page.content.decode()
-
-
-def test_the_question_search_and_the_document_filter(client, tournament, host, soccer, award):
-    DocumentFactory(
-        league=soccer, name="Other", blocks=[_block("o", "Elsewhere", _choice("z", "Pick"))]
-    )
     assert _sections(client.get(_url(tournament, q="whom"))) == [
         ("Award vote", "Voting", "Whom do you vote for?")
     ]
     page = client.get(_url(tournament, document="Other"))
-    assert [c["config"].name for c in page.context["cards"]] == ["Other"]
+    assert _names(page) == ["Other"]
     nothing = client.get(_url(tournament, q="zzz"))
     assert nothing.context["cards"] == []
     assert "No choice questions match these filters" in nothing.content.decode()
 
+    DocumentFactory(
+        league=soccer,
+        name="Plain",
+        blocks=[_block("b", "Notes", {"question_id": "n", "type": "input", "title": "Notes"})],
+    )
+    DocumentFactory(league=soccer, name="Empty", blocks=[])
+    assert sorted(_names(_bare(client, tournament))) == ["Award vote", "Other"]
 
-def test_cards_are_ordered_by_league_then_document_and_the_league_filter_works(
+    many = DocumentFactory(
+        league=soccer,
+        name="Many",
+        blocks=[_block("b", "Block", _choice("q", "Pick some", max_choices=2))],
+    )
+    _submit(TeamFactory(league=soccer), many, {"q": ["a", "b"]})
+    _submit(TeamFactory(league=soccer), many, {"q": ["a", "gone"]})
+    card = next(c for c in _bare(client, tournament).context["cards"] if c["config"] == many)
+    assert [(r["label"], r["votes"]) for r in card["sections"][0]["rows"]] == [
+        ("Alpha", 2),
+        ("Beta", 1),
+        ("(an option that was removed)", 1),
+    ]
+
+    award.requirement = "off"
+    award.save()
+    assert "Award vote" not in _names(_bare(client, tournament)), "an off document is left out"
+
+    rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
+    DocumentFactory(league=rescue, name="Rescue vote", blocks=[_block("b", "B", _choice("q", "Q"))])
+    client.force_login(add_staff(tournament, "soccer.committee"))
+    page = _bare(client, tournament)
+    assert "Rescue vote" not in _names(page), "a league committee sees only its own leagues"
+    assert "Other" in _names(page)
+
+
+def test_cards_are_ordered_by_league_then_document_and_an_empty_state_says_so(
     client, tournament, host, soccer
 ):
+    DocumentFactory(league=soccer, name="Plain", blocks=[])
+    page = client.get(_url(tournament))
+    assert page.context["cards"] == []
+    assert "No document has a choice question yet" in page.content.decode()
+
     # Move soccer off its sequence `order` first: it may be 0, which rescue takes.
     soccer.order = 1
     soccer.save()
@@ -177,19 +180,3 @@ def test_cards_are_ordered_by_league_then_document_and_the_league_filter_works(
     ]
     only = client.get(_url(tournament, league=soccer.pk)).context["cards"]
     assert {c["config"].league.abbrev for c in only} == {"SE"}
-
-
-def test_a_league_committee_sees_only_its_own_leagues(client, tournament, soccer, award):
-    rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
-    DocumentFactory(league=rescue, name="Rescue vote", blocks=[_block("b", "B", _choice("q", "Q"))])
-    client.force_login(add_staff(tournament, "soccer.committee"))
-    page = client.get(_url(tournament))
-    assert [c["config"].name for c in page.context["cards"]] == ["Award vote"]
-
-
-def test_an_off_document_is_left_out(client, tournament, host, soccer, award):
-    _submit(TeamFactory(league=soccer, name="One"), award, {"pick": ["a"]})
-    assert len(client.get(_url(tournament)).context["cards"]) == 1
-    award.requirement = "off"
-    award.save()
-    assert client.get(_url(tournament)).context["cards"] == []

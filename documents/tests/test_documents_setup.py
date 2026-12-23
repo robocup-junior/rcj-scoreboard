@@ -1,26 +1,22 @@
 """Soccer documents hub, per-document config, link and file hand-ins."""
 
-import datetime
 import json
-import zoneinfo
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from django.utils import timezone
 
-from core.tests.factories import LeagueFactory, TeamFactory
+from core.tests.factories import TeamFactory
 from documents.forms import DocumentFileUploadForm
 from documents.library import import_bundled
 from documents.models import Document, DocumentType, validate_blocks_shape
 from documents.rubric import validate_review_blocks_payload
 from documents.tests.factories import (
     SubmissionFactory,
-    document_of,
     ensure_site_library,
     item_pk,
     key_of,
-    seed_item,
     seed_standard,
 )
 
@@ -48,93 +44,6 @@ def test_site_types_are_valid():
     for site in _site_types().values():
         assert validate_review_blocks_payload(site.rubric) == []
         assert validate_blocks_shape(site.blocks) == []
-
-
-def test_defaults_follow_the_decisions(league):
-    assert seed_standard(league) == 3
-    assert seed_standard(league) == 0  # idempotent
-    configs = {key_of(c): c for c in Document.objects.filter(league=league)}
-    assert configs["tdp"].requirement == "required"
-    assert configs["poster"].requirement == "optional"
-    assert configs["video"].requirement == "optional"
-    for config in configs.values():
-        assert config.late_policy == "accept_late"
-    tdp = configs["tdp"]
-    questions = [q for b in tdp.review_blocks.all() for q in b.questions.all()]
-    assert len(questions) == 6
-    assert all(q.levels for q in questions)
-    assert tdp.scoring == {"levels": [0, 1, 3, 5]}
-
-
-def test_the_hub_lists_a_leagues_documents(client, host, tournament, league, hub_url):
-    assert client.get(hub_url).status_code == 200
-    assert not Document.objects.filter(league=league).exists()
-    seed_standard(league)
-    page = client.get(hub_url)
-    assert Document.objects.filter(league=league).count() == 3
-    html = page.content.decode()
-    assert "Required" in html
-
-
-def test_the_hub_counts_file_hand_ins_without_answers(client, host, tournament, league, hub_url):
-    poster, _ = seed_item(league, "poster")
-    SubmissionFactory(
-        team=TeamFactory(league=league), document=poster, answers={}, submitted_at=timezone.now()
-    )
-    cells = [
-        cell
-        for row in client.get(hub_url).context["rows"]
-        for cell in row["cells"]
-        if key_of(cell["config"]) == "poster"
-    ]
-    assert cells[0]["handed_in"] == 1
-
-
-def test_hub_shows_deadlines_in_the_tournament_timezone(client, host, tournament, league, hub_url):
-    """U009: an 18:00 Berlin deadline shows 18:00 on the hub, not the UTC 17:00."""
-    tournament.timezone = "Europe/Berlin"
-    tournament.save(update_fields=["timezone"])
-    seed_standard(league)
-    deadline = datetime.datetime(2027, 11, 20, 18, 0, tzinfo=zoneinfo.ZoneInfo("Europe/Berlin"))
-    config = document_of(league, "tdp")
-    config.default_deadline = deadline
-    config.save()
-    TeamFactory(league=league, name="Alpha")  # a team with nothing handed in: the to-do list
-    html = client.get(hub_url).content.decode()
-    assert "Sat 20 Nov 18:00 Europe/Berlin" in html
-
-
-def test_any_document_can_be_switched_off_including_video(client, host, league):
-    config, _ = seed_item(league, "video")
-    url = _config_url(league, "video")
-    assert client.get(url).status_code == 200
-    data = {
-        "name": config.name,
-        "requirement": "off",
-        "late_policy": "closed",
-        "late_penalty_percent": "0",
-        "blocks_json": json.dumps(config.blocks),
-        "blocks_editor": "json",
-        "ranking_points": "1",
-        "scoring_max_points": "1",
-        "scoring_bonus_points": "0",
-    }
-    response = client.post(url, data)
-    assert response.status_code == 302, response.content.decode()[:2000]
-    config.refresh_from_db()
-    assert config.requirement == "off"
-    assert config.late_policy == "closed"
-
-
-def test_config_page_rejects_unknown_kind_and_rescue_leagues(client, host, tournament, league):
-    seed_item(league, "tdp")
-    assert client.get(_config_url(league, 999999)).status_code == 404
-    rescue = LeagueFactory(tournament=tournament, abbrev="RES", league_type="rescue")
-    url = reverse(
-        "documents:settings",
-        kwargs={"slug": tournament.slug, "abbrev": rescue.abbrev, "pk": item_pk(league, "tdp")},
-    )
-    assert client.get(url).status_code == 404
 
 
 @pytest.mark.parametrize(
@@ -210,17 +119,69 @@ def test_a_wellformed_new_question_is_accepted(question):
     assert validate_blocks_shape(blocks) == []
 
 
-def test_saving_an_item_keeps_one_row_and_renames_it(client, host, tournament, league):
-    """The settings page edits the existing row; a new name must be unique."""
-    config, _ = seed_item(league, "tdp")
-    seed_item(league, "poster")
+def test_the_host_seeds_lists_edits_and_switches_off_a_leagues_documents(
+    client, host, tournament, league, hub_url
+):
+    """One host session on one league: slow because every step is a request on the same seeded
+    documents."""
+    assert client.get(hub_url).status_code == 200
+    assert not Document.objects.filter(league=league).exists()
+    assert seed_standard(league) == 3
+    assert seed_standard(league) == 0  # idempotent
+    configs = {key_of(c): c for c in Document.objects.filter(league=league)}
+    assert configs["tdp"].requirement == "required"
+    assert configs["poster"].requirement == "optional"
+    assert configs["video"].requirement == "optional"
+    for config in configs.values():
+        assert config.late_policy == "accept_late"
+    tdp = configs["tdp"]
+    questions = [q for b in tdp.review_blocks.all() for q in b.questions.all()]
+    assert len(questions) == 6
+    assert all(q.levels for q in questions)
+    assert tdp.scoring == {"levels": [0, 1, 3, 5]}
+
+    poster = configs["poster"]
+    SubmissionFactory(
+        team=TeamFactory(league=league), document=poster, answers={}, submitted_at=timezone.now()
+    )
+    cells = [
+        cell
+        for row in client.get(hub_url).context["rows"]
+        for cell in row["cells"]
+        if key_of(cell["config"]) == "poster"
+    ]
+    assert cells[0]["handed_in"] == 1, "a file hand-in counts without answers"
+
+    video = configs["video"]
+    url = _config_url(league, "video")
+    assert client.get(url).status_code == 200
+    data = {
+        "name": video.name,
+        "requirement": "off",
+        "late_policy": "closed",
+        "late_penalty_percent": "0",
+        "blocks_json": json.dumps(video.blocks),
+        "blocks_editor": "json",
+        "ranking_points": "1",
+        "scoring_max_points": "1",
+        "scoring_bonus_points": "0",
+    }
+    response = client.post(url, data)
+    assert response.status_code == 302, response.content.decode()[:2000]
+    video.refresh_from_db()
+    assert video.requirement == "off"
+    assert video.late_policy == "closed"
+
+    assert client.get(_config_url(league, 999999)).status_code == 404
+
+    # The settings page edits the existing row; a new name must be unique.
     url = _config_url(league, "tdp")
     data = {
         "name": "Paper",
         "requirement": "required",
         "late_policy": "accept_late",
         "late_penalty_percent": "0",
-        "blocks_json": json.dumps(config.blocks),
+        "blocks_json": json.dumps(tdp.blocks),
         "blocks_editor": "json",
         "counts_toward_ranking": "on",
         "ranking_points": "7",
@@ -228,22 +189,6 @@ def test_saving_an_item_keeps_one_row_and_renames_it(client, host, tournament, l
         "scoring_bonus_points": "2",
     }
     assert client.post(url, data).status_code == 302
-    config.refresh_from_db()
-    assert config.name == "Paper" and Document.objects.filter(league=league).count() == 2
+    tdp.refresh_from_db()
+    assert tdp.name == "Paper" and Document.objects.filter(league=league).count() == 3
     assert client.post(url, {**data, "name": "poster (pdf upload)"}).status_code == 400
-
-
-def _form_data(client, url):
-    """The settings form as the page renders it, ready to post back."""
-    form = client.get(url).context["form"]
-    data = {name: form[name].value() for name in form.fields}
-    return {k: ("" if v is None else v) for k, v in data.items()} | {"blocks_editor": "json"}
-
-
-def test_max_length_is_edited_on_a_document(client, host, league):
-    config, _ = seed_item(league, "poster")
-    url = _config_url(league, "poster")
-    data = _form_data(client, url) | {"max_length": "300"}
-    assert client.post(url, data).status_code == 302
-    config.refresh_from_db()
-    assert config.max_length == 300

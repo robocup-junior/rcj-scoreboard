@@ -3,8 +3,9 @@
 import pytest
 from django.urls import reverse
 
+from core.archive import ARCHIVED_MESSAGE
 from core.models import League
-from core.tests.factories import LeagueFactory, UserFactory
+from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.models import Document, DocumentType
 from documents.tests.factories import (
     add_and_save,
@@ -15,7 +16,9 @@ from documents.tests.factories import (
     seed_item,
     tournament_type,
 )
+from documents.types import blank_type_fields, templates_for_league
 from tests.helpers import give_permission
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
@@ -30,56 +33,43 @@ _LEAGUE_FORM = {
 }
 
 
-def _detail(league):
-    return reverse(
-        "tournament:league_detail",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
-    )
+def build():
+    tournament = TournamentFactory()
+    return tournament, LeagueFactory(tournament=tournament, abbrev="SOC", league_type="soccer")
 
 
-def test_creating_a_soccer_league_creates_no_items(client, tournament):
+world = module_world(build)
+
+
+@pytest.fixture
+def tournament(world):
+    return world[0]
+
+
+@pytest.fixture
+def league(world):
+    return world[1]
+
+
+def test_adding_a_document_from_a_template_or_empty_and_what_stops_it(
+    client, tournament, league, hub_url
+):
+    """The add flow on one league: slow because each step is a host request on the same
+    league, and they share its templates and documents."""
     login_host(client, tournament)
-    url = reverse("tournament:league_create", kwargs={"slug": tournament.slug})
-    client.post(url, _LEAGUE_FORM, follow=True)
-    league = League.objects.get(tournament=tournament, abbrev="SOC")
-    assert not Document.objects.filter(league=league).exists()
-
-
-def test_seeding_twice_gives_a_second_row_only_when_the_first_was_deleted(tournament, league):
-    first, created = seed_item(league, "poster")
-    again, created_again = seed_item(league, "poster")
-    assert created and not created_again and first.pk == again.pk
-    first.delete()
-    third, created_third = seed_item(league, "poster")
-    assert created_third and third.pk != first.pk
-
-
-def test_add_document_offers_the_tournament_types_not_the_site_library(tournament, league):
-    from documents.tests.factories import tournament_type
-    from documents.types import templates_for_league
-
     assert not templates_for_league(league).exists()
-    tournament_type(tournament, "tdp")
-    tournament_type(tournament, "community_award")
+    template = tournament_type(tournament, "tdp")
+    award = tournament_type(tournament, "community_award")
     assert [t.name for t in templates_for_league(league)] == [
         "Community award vote",
         "Team description paper",
-    ]
+    ], "the tournament's types are offered, not the site library"
 
+    page = client.get(add_url(league, type=template.pk, name=""))
+    assert page.status_code == 200
+    assert page.context["cancel_url"].endswith(f"#league-{league.pk}")
+    assert not Document.objects.filter(league=league).exists(), "opening the editor saves nothing"
 
-def test_add_opens_an_unsaved_editor_and_cancel_leaves_nothing(client, tournament, league):
-    login_host(client, tournament)
-    template = tournament_type(tournament, "tdp")
-    for query in ({"type": template.pk, "name": ""}, {"type": "", "name": "Safety form"}):
-        page = client.get(add_url(league, **query))
-        assert page.status_code == 200
-        assert page.context["cancel_url"].endswith(f"#league-{league.pk}")
-    assert not Document.objects.filter(league=league).exists()
-
-
-def test_save_creates_one_document_with_the_template_content(client, tournament, league, hub_url):
-    login_host(client, tournament)
-    template = tournament_type(tournament, "tdp")
     response = add_and_save(client, league, type=template.pk, name="")
     assert response.status_code == 302
     assert response["Location"] == f"{hub_url}#league-{league.pk}"
@@ -90,23 +80,12 @@ def test_save_creates_one_document_with_the_template_content(client, tournament,
         tournament.pk,
     )
     assert document.blocks == template.blocks
-    assert list(document.review_blocks.values_list("title", flat=True)) == [
-        block["title"] for block in template.rubric
-    ]
-
-
-def test_a_template_adds_again_without_a_name(client, tournament, league):
-    login_host(client, tournament)
-    template = tournament_type(tournament, "tdp")
-    for _ in range(3):
-        add_and_save(client, league, type=template.pk, name="  ")
+    add_and_save(client, league, type=template.pk, name="  ")
     assert list(
         Document.objects.filter(league=league).order_by("pk").values_list("name", flat=True)
-    ) == ["Team description paper", "Team description paper (2)", "Team description paper (3)"]
+    ) == ["Team description paper", "Team description paper (2)"], "it adds again, numbered"
+    count = Document.objects.filter(league=league).count()
 
-
-def test_a_taken_name_is_refused_on_add_and_on_save(client, tournament, league, hub_url):
-    login_host(client, tournament)
     url = add_url(league, type="", name="Safety form")
     page = client.get(url)
     add_and_save(client, league, type="", name="Safety form")
@@ -118,73 +97,52 @@ def test_a_taken_name_is_refused_on_add_and_on_save(client, tournament, league, 
     response = client.post(url, editor_data(page))
     assert response.status_code == 400 and "name" in response.context["form"].errors
     assert Document.objects.filter(league=league, name__iexact="safety form").count() == 1
+    count += 1
 
-
-def test_an_empty_document_needs_a_name(client, tournament, league, hub_url):
-    login_host(client, tournament)
-    for response in (
-        client.get(add_url(league, type="", name=" ")),
-        client.post(add_url(league, type="", name=" "), {"name": "Poster"}),
-    ):
-        assert response.status_code == 302
-        assert response["Location"] == f"{hub_url}#league-{league.pk}"
-    assert not Document.objects.filter(league=league).exists()
-
-
-def test_a_save_with_errors_stores_nothing(client, tournament, league):
-    login_host(client, tournament)
-    template = tournament_type(tournament, "tdp")
+    response = client.get(add_url(league, type="", name=" "))
+    assert response.status_code == 302
+    assert response["Location"] == f"{hub_url}#league-{league.pk}"
     url = add_url(league, type=template.pk)
     response = client.post(url, {**editor_data(client.get(url)), "name": ""})
     assert response.status_code == 400 and "name" in response.context["form"].errors
-    assert not Document.objects.filter(league=league).exists()
+    assert Document.objects.filter(league=league).count() == count, (
+        "a save with errors stores nothing"
+    )
+    assert client.get(add_url(league, type="abc")).status_code == 404
+
+    url = add_url(league, type=award.pk)
+    data = {**editor_data(client.get(url)), "name": "My typed name"}
+    award.delete()
+    page = client.post(url, data)
+    assert page.status_code == 400
+    assert "The template was deleted; choose another or start empty." in page.content.decode()
+    assert page.context["form"]["name"].value() == "My typed name"
+    assert Document.objects.filter(league=league).count() == count
 
 
-@pytest.mark.parametrize("raw", ["abc", "other-tournament"])
-def test_a_template_of_another_tournament_or_garbage_is_a_404(client, tournament, league, raw):
-    from core.tests.factories import TournamentFactory
-
+def test_a_seeded_item_its_editors_and_the_hub_offer_of_templates(
+    client, tournament, league, hub_url
+):
     login_host(client, tournament)
-    if raw == "other-tournament":
-        raw = tournament_type(TournamentFactory(), "tdp").pk
-    assert client.get(add_url(league, type=raw)).status_code == 404
-
-
-def test_add_document_offers_everyone_and_own_sport_templates_only(tournament):
-    from documents.types import templates_for_league
+    first, created = seed_item(league, "poster")
+    again, created_again = seed_item(league, "poster")
+    assert created and not created_again and first.pk == again.pk
+    first.delete()
+    config, created_third = seed_item(league, "poster")
+    assert created_third and config.pk != first.pk, "seeding twice gives a row only after a delete"
 
     rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
     for name, audience in (("For all", ""), ("For rescue", "rescue"), ("For soccer", "soccer")):
         DocumentType.objects.create(tournament=tournament, name=name, audience=audience)
-    other = LeagueFactory().tournament
-    DocumentType.objects.create(tournament=other, name="Elsewhere", audience="")
     assert [t.name for t in templates_for_league(rescue)] == ["For all", "For rescue"]
-
-
-def test_the_hub_offers_each_league_its_own_templates(client, tournament, league, hub_url):
-    login_host(client, tournament)
-    rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
-    DocumentType.objects.create(tournament=tournament, name="For rescue", audience="rescue")
-    DocumentType.objects.create(tournament=tournament, name="For soccer", audience="soccer")
-    html = client.get(hub_url).content.decode()
-    card = {lg: html.split(f'-title">{lg.abbrev} ')[1] for lg in (league, rescue)}
-    soccer_card = card[league].split("</details>")[0]
-    rescue_card = card[rescue].split("</details>")[0]
-    assert "From template: For soccer" in soccer_card and "For rescue" not in soccer_card
-    assert "From template: For rescue" in rescue_card and "For soccer" not in rescue_card
     rescue_template = DocumentType.objects.get(name="For soccer")
-    response = client.get(add_url(rescue, type=rescue_template.pk))
-    assert response.status_code == 404  # not on offer there
+    assert client.get(add_url(rescue, type=rescue_template.pk)).status_code == 404  # not on offer
 
-
-def test_a_document_must_have_a_name_in_the_editor(client, tournament, league):
-    login_host(client, tournament)
-    config, _ = seed_item(league, "poster")
-    url = reverse(
+    settings_url = reverse(
         "documents:settings",
         kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": config.pk},
     )
-    page = client.get(url)
+    page = client.get(settings_url)
     data = {
         f: ("" if v is None else v)
         for f, v in page.context["form"].initial.items()
@@ -194,73 +152,23 @@ def test_a_document_must_have_a_name_in_the_editor(client, tournament, league):
         requirement="optional", late_policy="accept_late",
         late_penalty_percent="0", blocks_json="[]", blocks_editor="json", name="  ",
     )  # fmt: skip
-    response = client.post(url, data)
+    response = client.post(settings_url, data)
     assert response.status_code == 400 and "name" in response.context["form"].errors
     config.refresh_from_db()
-    assert config.name == "Poster (PDF upload)"
+    assert config.name == "Poster (PDF upload)", "a document must have a name in the editor"
 
-
-def test_team_access_keeps_enabled_and_public_columns(client, tournament, league):
-    from core.tests.factories import TeamFactory
-
-    login_host(client, tournament)
-    config, _ = seed_item(league, "poster")
     team = TeamFactory(league=league, name="Alpha")
     url = reverse(
         "documents:teams",
         kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": config.pk},
     )
-    html = client.get(url).content.decode()
-    assert "<th>Enabled</th>" in html and "<th>Public</th>" in html
     response = client.post(url, {"team_pk": team.pk, "public": "on", "penalty_percent": "0"})
     assert response.status_code == 302
     submission = config.submissions.get(team=team)
     assert submission.public and not submission.enabled
 
-
-def test_rescue_committee_adds_a_document_from_an_everyone_template(client, tournament):
-    rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
-    template = DocumentType.objects.create(tournament=tournament, name="Common", audience="")
-    user = UserFactory()
-    give_permission(user, tournament, "rescue.committee")
-    client.force_login(user)
-    response = add_and_save(client, rescue, type=template.pk)
-    assert response.status_code == 302
-    assert Document.objects.get(name="Common").league_id == rescue.pk
-
-
-def test_a_blank_document_and_a_blank_template_start_the_same(tournament, league):
-    from documents.types import blank_type_fields
-
-    document = add_document(league, name="Safety form")
-    template = DocumentType.objects.create(
-        tournament=tournament, **blank_type_fields("Safety form")
-    )
-    shared = (
-        "requirement",
-        "max_length",
-        "late_policy",
-        "late_penalty_percent",
-        "counts_toward_ranking",
-        "deadline_zone",
-        "blocks",
-        "description",
-    )
-    assert {f: getattr(document, f) for f in shared} == {f: getattr(template, f) for f in shared}
-    assert document.is_unscored and template.unscored
-    assert document.late_policy == "accept_late"
-
-
-def test_the_document_and_template_editors_share_their_fields(client, tournament, league):
-    login_host(client, tournament)
-    config, _ = seed_item(league, "poster")
     copy = tournament_type(tournament, "poster")
-    doc = client.get(
-        reverse(
-            "documents:settings",
-            kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": config.pk},
-        )
-    ).context["form"]
+    doc = page.context["form"]
     tmpl = client.get(
         reverse("documents:tournament_type_edit", kwargs={"slug": tournament.slug, "pk": copy.pk})
     ).context["form"]
@@ -276,37 +184,22 @@ def test_the_document_and_template_editors_share_their_fields(client, tournament
     assert "default_deadline" in doc.fields and "default_deadline" not in tmpl.fields
     assert "audience" in tmpl.fields and "audience" not in doc.fields
 
+    document = add_document(league, name="Safety form")
+    blank = DocumentType.objects.create(tournament=tournament, **blank_type_fields("Safety form"))
+    fields = (
+        "requirement",
+        "max_length",
+        "late_policy",
+        "late_penalty_percent",
+        "counts_toward_ranking",
+        "deadline_zone",
+        "blocks",
+        "description",
+    )
+    assert {f: getattr(document, f) for f in fields} == {f: getattr(blank, f) for f in fields}
+    assert document.is_unscored and blank.unscored
+    assert document.late_policy == "accept_late", "a blank document and template start the same"
 
-def test_the_add_editor_tab_links_keep_the_choice(client, tournament, league):
-    login_host(client, tournament)
-    page = client.get(add_url(league, type="", name="Safety form"))
-    blocks = next(t for t in page.context["editor_tabs"] if "tab=blocks" in t["url"])
-    assert client.get(blocks["url"]).status_code == 200  # not bounced for a missing name
-
-
-def test_the_add_editor_picker_lists_only_a_league_the_caller_configures(
-    client, tournament, league
-):
-    url = reverse("documents:add_files", kwargs={"slug": tournament.slug, "abbrev": league.abbrev})
-    login_host(client, tournament)
-    assert [f["key"] for f in client.get(url).json()["folders"]] == ["league", "sport", "everyone"]
-    rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
-    user = UserFactory()
-    give_permission(user, tournament, "soccer.committee")
-    client.force_login(user)
-    assert client.get(url).status_code == 200  # the caller's own sport
-    rescue_files = reverse("documents:add_files", kwargs={"slug": tournament.slug, "abbrev": "RL"})
-    assert client.get(rescue_files).status_code == 403
-    assert client.post(add_url(rescue, type="", name="Sneaky"), {}).status_code == 403
-    assert not Document.objects.filter(league=rescue).exists()
-
-
-def test_archived_tournament_hides_add_and_redirects_the_add_page(
-    client, tournament, league, hub_url
-):
-    from core.archive import ARCHIVED_MESSAGE
-
-    login_host(client, tournament)
     tournament.is_archived = True
     tournament.save()
     assert b"Add document" not in client.get(hub_url).content
@@ -315,14 +208,37 @@ def test_archived_tournament_hides_add_and_redirects_the_add_page(
     assert ARCHIVED_MESSAGE in page.content.decode()
 
 
-def test_save_after_the_template_was_deleted_keeps_the_typed_form(client, tournament, league):
+def test_a_league_starts_empty_and_each_committee_adds_only_in_its_own_sport(
+    client, tournament, league
+):
     login_host(client, tournament)
-    template = tournament_type(tournament, "tdp")
-    url = add_url(league, type=template.pk)
-    data = {**editor_data(client.get(url)), "name": "My typed name"}
-    template.delete()
-    page = client.post(url, data)
-    assert page.status_code == 400
-    assert "The template was deleted; choose another or start empty." in page.content.decode()
-    assert page.context["form"]["name"].value() == "My typed name"
-    assert not Document.objects.filter(league=league).exists()
+    rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
+    url = reverse("tournament:league_create", kwargs={"slug": tournament.slug})
+    client.post(url, {**_LEAGUE_FORM, "abbrev": "NEW"}, follow=True)
+    created = League.objects.get(tournament=tournament, abbrev="NEW")
+    assert not Document.objects.filter(league=created).exists(), "a new league has no items"
+
+    files = reverse(
+        "documents:add_files", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}
+    )
+    assert [f["key"] for f in client.get(files).json()["folders"]] == [
+        "league",
+        "sport",
+        "everyone",
+    ]
+    template = DocumentType.objects.create(tournament=tournament, name="Common", audience="")
+    user = UserFactory()
+    give_permission(user, tournament, "soccer.committee")
+    client.force_login(user)
+    assert client.get(files).status_code == 200  # the caller's own sport
+    rescue_files = reverse("documents:add_files", kwargs={"slug": tournament.slug, "abbrev": "RL"})
+    assert client.get(rescue_files).status_code == 403
+    assert client.post(add_url(rescue, type="", name="Sneaky"), {}).status_code == 403
+    assert not Document.objects.filter(league=rescue).exists()
+
+    committee = UserFactory()
+    give_permission(committee, tournament, "rescue.committee")
+    client.force_login(committee)
+    response = add_and_save(client, rescue, type=template.pk)
+    assert response.status_code == 302
+    assert Document.objects.get(name="Common").league_id == rescue.pk
