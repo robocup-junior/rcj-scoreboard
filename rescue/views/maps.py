@@ -7,7 +7,7 @@ from contextlib import suppress
 from itertools import groupby
 
 from django.contrib import messages
-from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Count, ProtectedError
 from django.http import Http404, HttpResponse
@@ -448,26 +448,18 @@ class RescueMapSaveAsView(CapabilityRequiredMixin, StageScopedMixin, View):
         if not new_name:
             messages.error(request, "Enter a name for the new map.")
             return back_to_editor
+        # Looked up among the tournaments the caller can edit, independent of
+        # eligibility (which would also reject a locked/wrong-type stage the
+        # caller *can* edit): a stage of any other tournament gets the answer
+        # a missing one gets, so the caller never learns whether it exists.
         try:
             target_stage = Stage.objects.select_related("league", "league__tournament").get(
-                pk=request.POST.get("target_stage")
+                pk=request.POST.get("target_stage"),
+                league__tournament__in=tournaments_editable_by(request.user),
             )
         except Stage.DoesNotExist, ValueError, TypeError:
             messages.error(request, "Choose a target tournament/league/stage.")
             return back_to_editor
-        # Permission check first (403), independent of eligibility (which
-        # would also reject a locked/wrong-type stage the caller *can*
-        # edit) -- callers without any edit right on the target tournament
-        # must never learn whether that stage exists or is eligible.
-        if (
-            not tournaments_editable_by(request.user)
-            .filter(pk=target_stage.league.tournament_id)
-            .exists()
-        ):
-            raise PermissionDenied(
-                "Only hosts of the target tournament, its region admins "
-                "and site admins can save maps there."
-            )
         if (
             not _eligible_save_as_stages(request.user, stage.stage_type)
             .filter(pk=target_stage.pk)

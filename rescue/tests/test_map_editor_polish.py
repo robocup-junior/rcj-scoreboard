@@ -9,7 +9,7 @@ import pypdfium2 as pdfium
 import pytest
 from django.urls import reverse
 
-from core.models import TournamentMembership
+from core.models import Stage, TournamentMembership
 from core.tests.factories import (
     RegionAdminFactory,
     TournamentFactory,
@@ -87,12 +87,20 @@ def test_save_as_copies_into_a_target_stage_of_an_editable_tournament_and_refuse
     client.force_login(user)
     url = _save_as_url(source, line.league, line, map_)
 
-    # a host of the source only: no membership at all on the target
-    resp = client.post(url, {"name": "Should not land", "target_stage": target_stage.pk})
-    assert resp.status_code == 403
+    # a host of the source only, with no membership at all on the target, gets the answer a
+    # stage that does not exist gets: the reply does not say which stage ids are taken
+    def refusal(target_pk):
+        resp = client.post(url, {"name": "Should not land", "target_stage": target_pk}, follow=True)
+        return resp.redirect_chain, [str(m) for m in resp.context["messages"]]
+
     assert (
-        "Only hosts of the target tournament, its region admins and site admins can save maps there."
-    ) in resp.content.decode()
+        refusal(target_stage.pk)
+        == refusal(Stage.objects.order_by("-pk").first().pk + 1)
+        == (
+            [(_map_editor_url(source, line.league, line, map_), 302)],
+            ["Choose a target tournament/league/stage."],
+        )
+    )
     assert not RescueMap.objects.filter(stage=target_stage).exists()
 
     # a region admin of the target (with no membership there) gets through
