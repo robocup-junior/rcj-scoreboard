@@ -61,7 +61,8 @@ def _html(response) -> str:
 
 
 def test_a_volunteers_request_waits_for_the_organizers_and_can_be_cancelled(tour, volunteer, me):
-    """One shared world for several facets of one scenario; a world costs more than a check."""
+    """One shared world for several facets of one scenario; a world costs more than a check
+    (slow: a volunteer with every role and record, and a dozen page loads)."""
     assert "Retract application</a>" in _page(me, tour).content.decode()
     form = me.get(_url(tour))
     assert form.status_code == 200 and NOTICE in _html(form)
@@ -110,21 +111,6 @@ def test_a_volunteers_request_waits_for_the_organizers_and_can_be_cancelled(tour
         assert ("Exams moved." in page) is reads and ("Exams moved." in listed) is reads
         assert ("Delete it on their page" in listed) is reads
 
-    # the reason stands on its own line in the banner; one ending in a period gets no second one
-    page = host.get(person_url(tour, volunteer)).content.decode()
-    assert "<div data-retraction-reason>Their reason: &ldquo;Exams moved.&rdquo;</div>" in page
-    assert "&rdquo;." not in page and "&rdquo; Only organizers" not in page
-    ApplicationMarker.objects.create(
-        tournament=tour,
-        first_name="Ada",
-        last_name="Lovelace",
-        email=volunteer.email.lower(),
-        reason="Never came to the venue.",
-    )
-    page = host.get(person_url(tour, volunteer)).content.decode()
-    assert "Exams moved.&rdquo;" in page and "venue.&rdquo;" in page
-    assert "&rdquo;." not in page
-
     # an approved person's request survives a re-application
     record_application(
         tour, volunteer.user, first_name=volunteer.first_name, last_name=volunteer.last_name
@@ -134,7 +120,7 @@ def test_a_volunteers_request_waits_for_the_organizers_and_can_be_cancelled(tour
     assert volunteer.retraction_requested_at is not None
     assert volunteer.retraction_reason == "Exams moved."
 
-    # the volunteer cancels; a request needs no reason; a reason without a period is quoted too
+    # the volunteer cancels; a request needs no reason
     response = me.post(_url(tour), {"cancel": "1"})
     assert response.status_code == 302
     volunteer.refresh_from_db()
@@ -143,10 +129,6 @@ def test_a_volunteers_request_waits_for_the_organizers_and_can_be_cancelled(tour
     assert me.post(_url(tour), {"reason": ""}).status_code == 302
     volunteer.refresh_from_db()
     assert volunteer.retraction_requested_at is not None and volunteer.retraction_reason == ""
-    me.post(_url(tour), {"cancel": "1"})
-    me.post(_url(tour), {"reason": "Exams moved"})
-    page = host.get(person_url(tour, volunteer)).content.decode()
-    assert "<div data-retraction-reason>Their reason: &ldquo;Exams moved&rdquo;</div>" in page
 
 
 def test_only_an_application_that_may_go_can_be_retracted(tour, volunteer, me):

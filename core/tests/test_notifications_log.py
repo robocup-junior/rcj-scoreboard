@@ -131,7 +131,7 @@ def test_the_log_lists_by_role_and_scope_and_opens_what_it_lists(client, world):
     detail = reverse(
         "tournament:mail_detail", kwargs={"slug": world.tournament.slug, "pk": mixed.pk}
     )
-    for kind in ("soccer.committee", "rescue.committee", "host"):
+    for kind in ("soccer.committee", "rescue.committee"):  # the host sees all, as above
         login(client, kind, world)
         assert "both@example.test" in client.get(world.log).content.decode()
         response = client.get(detail)
@@ -222,24 +222,20 @@ def test_lookup_stays_inside_the_committees_scope(client, world):
         reminders=False,
         changes=True,
     )
-    for active in (True, False):
-        if not active:
-            optins.opt_out(optin)
-        for role in ("host", "soccer.committee", "rescue.committee"):
-            login(client, role, world)
-            response = lookup("r@example.test")
-            assert response.status_code == 200
-            html = response.content.decode()
-            where = (role, active)
-            if role == "soccer.committee":
-                assert response.context["optin"] is None, where
-                assert note not in html and recorder.email not in html, where
-                assert "They opted out" not in html and "They have not opted in" not in html, where
-                assert "Wants:" not in html, where
-            else:
-                assert response.context["optin"].pk == optin.pk, where
-                assert note in html and recorder.email in html, where
-                assert "Wants:" in html, where
+    for role in ("host", "soccer.committee", "rescue.committee"):
+        login(client, role, world)
+        response = lookup("r@example.test")
+        assert response.status_code == 200
+        html = response.content.decode()
+        if role == "soccer.committee":
+            assert response.context["optin"] is None, role
+            assert note not in html and recorder.email not in html, role
+            assert "They opted out" not in html and "They have not opted in" not in html, role
+            assert "Wants:" not in html, role
+        else:
+            assert response.context["optin"].pk == optin.pk, role
+            assert note in html and recorder.email in html, role
+            assert "Wants:" in html, role
 
     # Items are listed only for the viewer's sport.
     both = "both@example.test"

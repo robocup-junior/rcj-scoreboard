@@ -42,7 +42,8 @@ def test_reorder_assigns_ranks_in_submitted_order_and_refuses_bad_bodies(
 ):
     """Access is declared in the access matrix; this is the endpoint's own contract."""
     url, rows, foreign = _setup(kind, tournament)
-    for permutation in [(2, 1, 0), (0, 1, 2)]:
+    # The league endpoint shares the stage one's body handling: one reorder and the foreign id.
+    for permutation in [(2, 1, 0), (0, 1, 2)][: 1 if kind == "league" else 2]:
         ordered = [rows[i] for i in permutation]
         response = _post(host_client, url, {"ordered_ids": [row.pk for row in ordered]})
         assert response.status_code == 204, permutation
@@ -52,7 +53,7 @@ def test_reorder_assigns_ranks_in_submitted_order_and_refuses_bad_bodies(
         ("not json", "invalid_json"),
         ({"foo": "bar"}, "malformed_body"),
         ({"ordered_ids": ["a", "b"]}, "malformed_body"),
-    ]:
+    ][: 1 if kind == "league" else 3]:
         response = _post(host_client, url, body)
         assert response.status_code == 400, body
         assert response.json()["error"] == error, body

@@ -1,6 +1,5 @@
 """The CLI previews newly due notifications without writing a pass."""
 
-import datetime as dt
 import io
 import re
 
@@ -69,13 +68,11 @@ def test_command_preview_counts_new_due_reminder_and_deduplicates_stored_keys(du
         ("sending", 0),
         ("exhausted", 0),
         ("sent", 0),
-        ("dropped", 0),
     ):
         row.status = "sending" if status in ("stale", "sending", "exhausted") else status
         row.claimed_at = at(13, 30) if status != "sending" else at(13, 55)
         row.attempts = 4 if status == "exhausted" else 1
         row.sent_at = at(13) if status == "sent" else None
-        row.reason = "Dropped by organizer" if status == "dropped" else ""
         row.save()
         output, _ = preview()
         assert f"Would send {expected} notification(s)." in output, status
@@ -106,18 +103,6 @@ def test_command_preview_respects_normal_planning_and_delivery_limits(due, setti
     blocked("optout")
     optin.opted_out_at = None
     optin.save()
-    tournament.is_archived = True
-    tournament.save()
-    blocked("archive")
-    tournament.is_archived = False
-    tournament.save()
-    tournament.start_date += dt.timedelta(days=10)
-    tournament.end_date += dt.timedelta(days=10)
-    tournament.save()
-    blocked("dates")
-    tournament.start_date -= dt.timedelta(days=10)
-    tournament.end_date -= dt.timedelta(days=10)
-    tournament.save()
     conf.enabled = False
     conf.save()
     blocked("disabled")

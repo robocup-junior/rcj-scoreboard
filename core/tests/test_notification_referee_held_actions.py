@@ -48,7 +48,7 @@ def _follower(world, email):
 
 
 def test_held_actions_follow_the_current_roles_of_the_recipient(world):
-    """One held change per recipient in one world, then each role acts on it (slow: ten recipients)."""
+    """One held change per recipient in one world, then each role acts on it (slow: nine recipients)."""
     cache.clear()
     conf = NotificationSettings.objects.get(tournament=world.tournament)
     conf.public_follow_enabled = True
@@ -56,9 +56,8 @@ def test_held_actions_follow_the_current_roles_of_the_recipient(world):
     LeagueFactory(tournament=world.tournament, league_type="rescue")
     managers = {  # (role, action) -> the referee's address
         ("host", "send_now"): "ref-host-send@example.test",
-        ("soccer.committee", "send_now"): "ref-soccer-send@example.test",
+        ("soccer.committee", "dont_send"): "ref-soccer-dont@example.test",
         ("rescue.committee", "send_now"): "ref-rescue-send@example.test",
-        ("host", "dont_send"): "ref-host-dont@example.test",
     }
     for email in managers.values():
         _referee(world, email)

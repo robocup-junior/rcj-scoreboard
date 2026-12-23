@@ -268,8 +268,8 @@ def _public_follow_match(world):
     )
 
 
-def _confirmation_is_private(client, world, delivery, email):
-    for role in ("soccer.committee", "host"):
+def _confirmation_is_private(client, world, delivery, email, roles=("soccer.committee", "host")):
+    for role in roles:
         client.force_login(make_caller(role, world.tournament))
         for surface in ("outgoing", "detail"):
             response = _mail_surface(client, world, delivery, surface)
@@ -310,7 +310,13 @@ def test_real_follower_mail_is_private_without_hiding_contact_mail(client, world
             client, world, emails[scope], confirm=True
         )
     for scope in ("none", "same_sport"):
-        _confirmation_is_private(client, world, confirmations[scope], emails[scope])
+        _confirmation_is_private(
+            client,
+            world,
+            confirmations[scope],
+            emails[scope],
+            ("soccer.committee", "host") if scope == "none" else ("soccer.committee",),
+        )
     add_contact("former_contact")
     add_contact("other_sport")
 
@@ -367,6 +373,8 @@ def test_real_follower_mail_is_private_without_hiding_contact_mail(client, world
                 assert delivery.payload["manage_path"].startswith("/notify/")
                 assert not delivery.payload["manage_path"].startswith("/notify/follow/")
                 assert subscriptions[scope].token not in delivery.plain_body
+            if kind == "change" or scope == "none":
+                continue  # one rule for both kinds; the plain follower's was checked above
             for role in ("soccer.committee", "host"):
                 client.force_login(make_caller(role, world.tournament))
                 for surface in ("outgoing", "detail"):

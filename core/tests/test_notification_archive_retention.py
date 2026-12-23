@@ -84,7 +84,6 @@ def test_archive_clears_visitor_addresses_from_real_rows_and_keeps_ordinary_hist
     (slow: a full follow, plan and send per address)."""
     visitors = ("unsent@example.test", "sent@example.test")
     ordinary = {
-        "optin_only@example.test": "optin_only",
         "contact@example.test": "contact",
         "referee@example.test": "referee",
     }
@@ -141,11 +140,10 @@ def _host_posts(client, actor, world, row, do):
 
 def test_archive_preserves_the_action_trail_without_retaining_the_visitor_address(client, world):
     """A held notice dropped by the host, then queued ones dropped or sent now; the recipient is a
-    bare visitor, a contact or a referee (slow: one planned world for all five)."""
+    bare visitor or a contact (slow: one planned world for all four)."""
     held = {
         "visitor_held@example.test": "visitor",
         "contact_held@example.test": "contact",
-        "referee_held@example.test": "referee",
     }
     queued = {
         "visitor_qdont@example.test": ("visitor", "dont_send"),

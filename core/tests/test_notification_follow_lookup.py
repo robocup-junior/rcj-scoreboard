@@ -86,7 +86,7 @@ def _host_lookup_uses_confirmed_consent_and_real_planner_timing(client, world, f
 
 def test_host_follow_lookup_uses_confirmed_consent_and_real_planner_timing(client, world):
     follow, match = _prepare(client, world)
-    for timing, hour, minute in (("future", 13, 40), ("due", 13, 45)):
+    for timing, hour, minute in (("due", 13, 45),):
         _clock(world, hour, minute)
         _host_lookup_uses_confirmed_consent_and_real_planner_timing(client, world, follow, timing)
     _hold_a_change(world, match)

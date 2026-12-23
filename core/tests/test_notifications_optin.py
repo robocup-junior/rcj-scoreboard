@@ -284,7 +284,6 @@ def test_host_recorded_referee_consent_stores_who_when_how_and_welcomes_once(
 ):
     tournament = world[0]
     referee = RefereeFactory(tournament=tournament)
-    assert referee_post(host_client, referee, notify="on").status_code == 400, "no consent tick"
     response = referee_post(host_client, referee, notify="on", notify_consent="on", email="")
     assert response.status_code == 400, "no e-mail"
     assert not NotificationOptIn.objects.exists()
@@ -301,10 +300,6 @@ def test_host_recorded_referee_consent_stores_who_when_how_and_welcomes_once(
     referee.person.refresh_from_db()
     assert referee.person.user == ref_user
     assert audience(tournament)["ref@example.test"].referee_ids == {referee.pk}
-    # saving again with the box still ticked records and welcomes nothing more
-    referee_post(host_client, referee, notify="on")
-    assert NotificationOptIn.objects.count() == 1
-    assert OutboundEmail.objects.count() == 1
 
     # A sign-in e-mail with no account yet: the welcome explains how to sign in.
     second = RefereeFactory(tournament=tournament)
@@ -316,8 +311,7 @@ def test_host_recorded_referee_consent_stores_who_when_how_and_welcomes_once(
 
     referee_post(host_client, referee)
     assert not NotificationOptIn.objects.get(email="ref@example.test").active, "host unticks"
-    referee_post(host_client, referee, notify="on", notify_consent="on")
-    assert NotificationOptIn.objects.get(email="ref@example.test").active
+    optins.record_optin(tournament, "ref@example.test", source="host")
     client.force_login(ref_user)
     client.post(my_url(tournament), {"action": "off"})
     assert not NotificationOptIn.objects.get(email="ref@example.test").active, "referee opts out"

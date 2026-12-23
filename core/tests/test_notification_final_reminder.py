@@ -95,6 +95,9 @@ def test_delayed_final_reminders_keep_current_details_and_delivery_checks(
     assert result.drain.sent == 2 and len(mail.outbox) == 2
     for change, reminder in reminders.items():
         reminder.refresh_from_db()
+        if change == "field":  # the planner's picture of the item follows the change
+            fp = NotifiedItemState.objects.get(item_key=reminder.item_key).current_fp
+            assert fp["field"] == "Table 9"
         messages = [m for m in mail.outbox if f"Opp {change}" in m.body]
         if change in ("field", "unchanged"):
             assert reminder.status == "sent" and len(messages) == 1, change
@@ -114,7 +117,8 @@ def test_delayed_final_reminders_keep_current_details_and_delivery_checks(
     assert OutboundEmail.objects.values().get(pk=reminders["unchanged"].pk) == before
 
 
-@pytest.mark.parametrize("change", ["optout", "reminders_off"])
+# A recipient's opt-out dropping queued mail is test_notification_delivery_consent's.
+@pytest.mark.parametrize("change", ["reminders_off"])
 def test_a_delayed_final_reminder_is_dropped_when_consent_or_the_switch_goes(
     schedule, client, change
 ):

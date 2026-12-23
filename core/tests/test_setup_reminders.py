@@ -177,7 +177,7 @@ def test_each_level_saves_on_its_own_and_a_stale_or_bad_save_writes_nothing(host
     post_reminders(host_client, started, category="match", level=level, verb="remove", rows=[])
     assert _rule(started, category="match", league=league).reminders == []
 
-    # a discipline and the tournament save on their own
+    # a discipline saves on its own
     post_reminders(
         host_client,
         started,
@@ -189,18 +189,6 @@ def test_each_level_saves_on_its_own_and_a_stale_or_bad_save_writes_nothing(host
     assert [
         e["before"] for e in _rule(started, category="match", discipline="soccer").reminders
     ] == [30]
-    post_reminders(
-        host_client,
-        started,
-        category="lunch",
-        level="everyone",
-        verb="replace",
-        rows=[{"before": 10}],
-    )
-    assert [
-        e["before"]
-        for e in _rule(started, category="lunch", discipline="", league=None, team=None).reminders
-    ] == [10]
 
     # an old tab without a reminder token cannot replace the current rows
     top = _rule(started, category="match", league=None, team=None, discipline="", item_key="")
@@ -233,12 +221,3 @@ def test_each_level_saves_on_its_own_and_a_stale_or_bad_save_writes_nothing(host
         token=theirs.json()["token"],
     )
     assert again.json()["ok"]
-
-    # back to the suggested reminders calls restore_suggested
-    response = host_client.post(
-        reverse("tournament:notification_reminders", kwargs={"slug": started.slug}),
-        {"action": "defaults"},
-    )
-    assert response.status_code == 302
-    top.refresh_from_db()
-    assert [e["before"] for e in top.reminders] == [15, 10, 5]

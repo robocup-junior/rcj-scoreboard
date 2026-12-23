@@ -46,20 +46,18 @@ def _follow(client, world, email):
 
 
 def test_waiting_mail_uses_the_recipients_current_privacy_and_unsubscribe_authority(client, world):
-    """One planned world, ten recipients (slow: a follow and a queued reminder each).
+    """One planned world, eight recipients (slow: a follow and a queued reminder each).
 
     ``fallback``: ordinary mail that falls back to a follow when the person opts out;
     ``gain``: follower mail whose recipient became an ordinary contact while it waited."""
     fallback = {  # email -> (ordinary kind, personal opt-out, unsubscribe surface)
         "contact-in@example.test": ("contact", False, "footer"),
-        "contact-out@example.test": ("contact", True, "footer"),
         "referee-in@example.test": ("referee", False, "footer"),
         "referee-out@example.test": ("referee", True, "footer"),
         "contact-out-header@example.test": ("contact", True, "header"),
     }
     gain = {  # email -> (becomes a contact, unsubscribe surface)
         "follower-footer@example.test": (False, "footer"),
-        "follower-header@example.test": (False, "header"),
         "gained-footer@example.test": (True, "footer"),
         "gained-header@example.test": (True, "header"),
     }

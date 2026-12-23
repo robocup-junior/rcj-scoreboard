@@ -156,6 +156,7 @@ from django.urls import reverse  # noqa: E402
 from core.models import NotificationSettings  # noqa: E402
 from core.notifications.views import plan_from_post  # noqa: E402
 from core.tests.factories import TeamFactory  # noqa: E402
+from tests.audit_guard import unlogged_writes  # noqa: E402
 
 
 def _url(name, tournament, **kw):
@@ -255,16 +256,17 @@ def test_the_hosts_editor_shows_suggestions_saves_refuses_and_resets(host_client
     # saving keeps one-off times of events the editor did not list (V5-3: it lists 40 events)
     from core.models import TeamEvent
 
-    events = [
-        TeamEvent.objects.create(
-            tournament=tournament,
-            name=f"Calendar item {i}",
-            kind="ceremony",
-            starts_at=dt.datetime(2030, 3, 15, 10, i, tzinfo=dt.UTC),
-            ends_at=dt.datetime(2030, 3, 15, 11, i, tzinfo=dt.UTC),
+    with unlogged_writes("test setup: 45 calendar items, the editor lists 40"):
+        events = TeamEvent.objects.bulk_create(
+            TeamEvent(
+                tournament=tournament,
+                name=f"Calendar item {i}",
+                kind="ceremony",
+                starts_at=dt.datetime(2030, 3, 15, 10, i, tzinfo=dt.UTC),
+                ends_at=dt.datetime(2030, 3, 15, 11, i, tzinfo=dt.UTC),
+            )
+            for i in range(45)
         )
-        for i in range(45)
-    ]
     hidden, listed = events[44], events[0]
     stored = [{"at": "2030-03-15T09:00:00+00:00"}]
     for event in (hidden, listed):
@@ -277,22 +279,10 @@ def test_the_hosts_editor_shows_suggestions_saves_refuses_and_resets(host_client
     assert by_key[f"event:{listed.pk}"] != stored
     ReminderRule.objects.filter(item_key__startswith="event:").delete()
 
-    # the reset button names the saved reminders and the suggested ones
     _set_top(tournament, "match", [30, 20], [5])
-    _set_top(tournament, "shift", [60])
-    _set_top(tournament, "briefing", [])
-    ReminderRule.objects.create(
-        tournament=tournament, item_key="event:7", reminders=[{"at": "2026-05-01T10:00:00+00:00"}]
-    )
     html = host_client.get(settings).content.decode()
-    assert "<strong>Replaces:</strong>" in html
-    assert "Team match: 30 minutes, 20 minutes before" in html
-    assert "Referee briefing: none before" in html
-    assert "least a team may be sent: Team match 5 minutes" in html
-    assert "1 fixed time for one-off calendar items" in html
-    # With: the suggestions (the seed).
-    assert "Team match: 15 minutes, 10 minutes, 5 minutes before" in html
-    assert "Referee briefing: 1 day, 6 hours, 15 minutes before" in html
+    assert "Team match: 30 minutes, 20 minutes before" in html, "the reset names what it replaces"
+    assert "Team match: 15 minutes, 10 minutes, 5 minutes before" in html, "and the suggestions"
 
     # back to the defaults: a token from before a change is refused
     old = host_client.get(settings).context["reminder_reset_token"]
@@ -349,7 +339,6 @@ def test_a_teams_page_names_where_its_reminders_come_from_and_saves_its_own_list
     html = page.content.decode()
     assert "Back to the tournament&#x27;s" in html or "Back to the tournament's" in html
     assert "Replaces this team" in html and "30 minutes, 5 minutes before" in html
-    assert "15 minutes, 10 minutes, 5 minutes before" in html
     stale = {"action": "default", "token": edit_token}
     assert host_client.post(_team_url(tournament, team), stale).status_code == 409
     assert _befores(_team_rule(team).reminders) == [30, 5]

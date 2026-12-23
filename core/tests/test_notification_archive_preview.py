@@ -23,8 +23,8 @@ from tests.helpers import make_caller
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture(params=[False, True], ids=["live", "archived"])
-def world(request, client, settings):
+@pytest.fixture
+def world(client, settings):
     settings.PUBLIC_BASE_URL = "https://scoreboard.example.test"
     now = timezone.now()
     tournament = TournamentFactory(
@@ -50,14 +50,13 @@ def world(request, client, settings):
     plan_tournament(tournament, now)
     assert NotifiedItemState.objects.filter(tournament=tournament).count() == 1
     client.force_login(make_caller("host", tournament))
-    if request.param:
-        response = client.post(
-            reverse("tournament:archive", kwargs={"slug": tournament.slug}), {"archive": "1"}
-        )
-        assert response.status_code == 302
+    response = client.post(
+        reverse("tournament:archive", kwargs={"slug": tournament.slug}), {"archive": "1"}
+    )
+    assert response.status_code == 302
     tournament.refresh_from_db()
     conf.refresh_from_db()
-    assert tournament.is_archived == request.param
+    assert tournament.is_archived
     assert conf.enabled and NotificationOptIn.objects.get(pk=consent.pk).active
     assert OutboundEmail.objects.filter(pk=history.pk).values().get() == history_before
     # The site switch archive_deletes_data is off: archiving keeps the planner bookkeeping.
@@ -69,13 +68,14 @@ def world(request, client, settings):
         match=match,
         history=history,
         history_before=history_before,
-        archived=request.param,
         client=client,
     )
 
 
 def test_archive_blocks_forecasts_and_keeps_sent_history_on_every_surface(world):
-    """The same tournament live and archived: dry-run plans, the outgoing page and the lookup."""
+    """An archived tournament: dry-run plans, the outgoing page and the lookup show only what was
+    sent (slow: a sent welcome, a planned pass and the archive itself); the live forecasts are
+    test_outgoing_mails' and test_notification_command_preview's."""
     for imminent in (False, True):
         when = world.match.scheduled_start - dt.timedelta(minutes=12) if imminent else world.now
         states_before = list(NotifiedItemState.objects.filter(tournament=world.tournament).values())
@@ -90,36 +90,24 @@ def test_archive_blocks_forecasts_and_keeps_sent_history_on_every_surface(world)
             OutboundEmail.objects.filter(pk=world.history.pk).values().get() == world.history_before
         )
         assert OutboundEmail.objects.count() == 1
-        if world.archived:
-            assert not due and not future, (
-                f"archived preview has {len(due)} due and {len(future)} upcoming"
-            )
-            assert plans == []
-        else:
-            assert future
-            assert len(due) == int(imminent)
+        assert not due and not future, (
+            f"archived preview has {len(due)} due and {len(future)} upcoming"
+        )
+        assert plans == []
 
     url = reverse("tournament:mail_outgoing", kwargs={"slug": world.tournament.slug})
     response = world.client.get(url, {"earlier": "1"})
     assert response.status_code == 200
     assert [row.pk for row in response.context["past"]] == [world.history.pk]
     assert world.history.subject.encode() in response.content
-    if world.archived:
-        assert response.context["future"] == []
-        assert b"reminder 15 min before" not in response.content
-    else:
-        assert len(response.context["future"]) == 3
-        assert b"reminder 15 min before" in response.content
+    assert response.context["future"] == []
+    assert b"reminder 15 min before" not in response.content
 
     url = reverse("tournament:notification_lookup", kwargs={"slug": world.tournament.slug})
     response = world.client.get(url, {"email": "mentor@example.test"})
     assert response.status_code == 200
     assert [message.pk for message in response.context["deliveries"]] == [world.history.pk]
     assert world.history.subject.encode() in response.content
-    if world.archived:
-        assert response.context["rows"] == []
-        assert b"reminder due at" not in response.content
-    else:
-        assert len(response.context["rows"]) == 1
-        assert b"reminder due at" in response.content
+    assert response.context["rows"] == []
+    assert b"reminder due at" not in response.content
     assert OutboundEmail.objects.filter(pk=world.history.pk).values().get() == world.history_before

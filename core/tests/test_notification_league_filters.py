@@ -63,14 +63,16 @@ def test_held_change_keeps_its_league_filter_and_action_links(client):
         assert len(held) == 1, league_filter
         row = held[0]
         assert row.to == [email] and row.team_ids == {home.pk} and row.actions, league_filter
-        if league_filter == "matching":
+        if (
+            league_filter == "matching"
+        ):  # the action links and their pages once, on the filtered view
             assert row.league_ids == {league.pk}
-        for action in ("send_now", "dont_send"):
-            link = f"{action_url}?row={quote(row.key, safe='')}&amp;do={action}"
-            assert link.encode() in response.content, (league_filter, action)
-            confirmation = client.get(action_url, {"row": row.key, "do": action})
-            assert confirmation.status_code == 200
-            assert email.encode() in confirmation.content
+            for action in ("send_now", "dont_send"):
+                link = f"{action_url}?row={quote(row.key, safe='')}&amp;do={action}"
+                assert link.encode() in response.content, (league_filter, action)
+                confirmation = client.get(action_url, {"row": row.key, "do": action})
+                assert confirmation.status_code == 200
+                assert email.encode() in confirmation.content
 
 
 def test_held_referee_only_notice_uses_sport_based_league_filter(client):
@@ -103,7 +105,7 @@ def test_held_referee_only_notice_uses_sport_based_league_filter(client):
     plan_tournament(tournament, now - dt.timedelta(minutes=5))
     client.force_login(make_caller("host", tournament))
     url = reverse("tournament:mail_outgoing", kwargs={"slug": tournament.slug})
-    leagues = {"assigned_soccer": soccer, "other_soccer": other_soccer, "rescue": rescue}
+    leagues = {"other_soccer": other_soccer, "rescue": rescue}  # the sport matches, not the league
     for selected in ("none", *leagues):
         params = {"type": "change"}
         if selected != "none":
@@ -156,11 +158,11 @@ def test_scheduled_fixed_team_mailing_matches_league_and_keeps_actions(client):
         assert row.key == f"mailing-{mailing.pk}" and row.team_ids == {team.pk} and row.actions
         if selected == "matching":
             assert row.league_ids == {league.pk}
-        for action in ("send_now", "dont_send"):
-            link = f"{action_url}?row={quote(row.key, safe='')}&amp;do={action}"
-            assert link.encode() in response.content, (selected, action)
-            confirmation = client.get(action_url, {"row": row.key, "do": action})
-            assert confirmation.status_code == 200
-            assert mailing.subject.encode() in confirmation.content
+            for action in ("send_now", "dont_send"):
+                link = f"{action_url}?row={quote(row.key, safe='')}&amp;do={action}"
+                assert link.encode() in response.content, (selected, action)
+                confirmation = client.get(action_url, {"row": row.key, "do": action})
+                assert confirmation.status_code == 200
+                assert mailing.subject.encode() in confirmation.content
     assert Mailing.objects.filter(pk=mailing.pk).values().get() == before
     assert not OutboundEmail.objects.filter(tournament=tournament).exists()

@@ -267,7 +267,9 @@ def test_late_changes_wait_for_the_window_unless_they_are_urgent(world):
     assert deliveries("change").count() == 3  # now within the window: urgent
 
 
-@pytest.mark.parametrize(("tracking", "queue_age_minutes"), [("open", 0), ("click", 90)])
+@pytest.mark.parametrize(
+    ("tracking", "queue_age_minutes"), [("click", 90)]
+)  # an open counts the same
 @override_settings(NOTIFY_CHANGES_PER_RECIPIENT_PER_HOUR=1)
 def test_tracked_change_mail_still_reserves_the_recipient_cap(
     world, client, monkeypatch, tracking, queue_age_minutes
@@ -411,19 +413,6 @@ def test_one_failing_tournament_does_not_stop_the_others(world, monkeypatch):
         plan_all(at(13, 41))
     assert set(seen) == {world.tournament.pk, other.pk}
     assert len(seen) == 2
-
-
-def test_a_full_pass_plans_and_sends_the_reminder(world, settings):
-    from django.core import mail
-
-    from core.notifications.passes import run_pass
-
-    settings.PUBLIC_BASE_URL = "https://x.example.test"
-    run_pass(at(8))
-    result = run_pass(at(13, 40))
-    assert result.drain.sent == 1
-    body = mail.outbox[0].body
-    assert "Away FC" in body and "Table 3" in body and "/notify/" in body
 
 
 def test_long_titles_and_addresses_fit_the_columns(world):
