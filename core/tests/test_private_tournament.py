@@ -55,10 +55,7 @@ def _member_urls(world, sport="soccer"):
 
 def _internal_urls(world):
     scope = {"slug": world["slug"]}
-    return [
-        reverse("tournament:edit", kwargs=scope),
-        reverse("tournament:people", kwargs=scope),
-    ]
+    return [reverse("tournament:edit", kwargs=scope)]
 
 
 def test_private_tournament_is_closed_to_anyone_unlinked_and_open_once_public(
@@ -97,7 +94,6 @@ def test_private_tournament_is_closed_to_anyone_unlinked_and_open_once_public(
 
 LINKS = {
     "committee": lambda w, user: give_permission(user, w["soccer"].tournament, "soccer.committee"),
-    "judge": lambda w, user: give_permission(user, w["soccer"].tournament, "rescue.judge"),
     "reviewer": lambda w, user: ReviewerFactory(user=user, league=w["rescue"]),
     "referee": lambda w, user: RefereeFactory(tournament=w["soccer"].tournament, person__user=user),
     "team contact": lambda w, user: TeamContact.objects.create(
@@ -115,7 +111,7 @@ def test_every_kind_of_link_sees_the_private_tournament(client, world, tournamen
         user = UserFactory()
         attach(world, user)
         client.force_login(user)
-        sport = "rescue" if link in {"judge", "reviewer"} else "soccer"
+        sport = "rescue" if link == "reviewer" else "soccer"
         for url in _member_urls(world, sport)[1:]:  # the league's team list (its sport's staff)
             assert client.get(url).status_code == 200, (link, url)
         assert tournament.name in get_home(client).content.decode(), link

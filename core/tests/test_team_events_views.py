@@ -89,15 +89,8 @@ def test_host_creates_edits_cancels_reinstates_and_deletes(host_client, tourname
     """One world for the whole host flow: the form's checks, every kind of save, then the
     event's life (edit, cancel, reinstate, delete) and its audit trail."""
     create = url("team_event_create", tournament)
-    bad = payload(tournament, ends_at=local(tournament, 9), teams=[team.pk])
-    response = host_client.post(create, as_add_events(bad))
-    assert response.status_code == 400 and b"must end after it starts" in response.content
-    foreign = RefereeFactory()
-    response = host_client.post(
-        create, as_add_events(payload(tournament, teams=[team.pk], staff_referees=[foreign.pk]))
-    )
-    assert response.status_code == 400, "a referee of another tournament is not a choice"
-    assert not TeamEvent.objects.exists()
+    # (An end before the start and another tournament's referee are refused by the writer:
+    # test_events.py::test_save_creates_audits_and_refuses_bad_input.)
 
     event(tournament, teams=[team], name="Presentation", room="Room C")
     referee = RefereeFactory(tournament=tournament)
@@ -167,7 +160,6 @@ def test_host_creates_edits_cancels_reinstates_and_deletes(host_client, tourname
     assert TeamEvent.objects.get(name="Photo").scheduling == "avoid", "avoid category ticks itself"
 
     edit = url("team_event_edit", tournament, pk=created.pk)
-    assert host_client.get(edit).status_code == 200
     response = host_client.post(
         edit,
         as_edit_event(
@@ -186,7 +178,6 @@ def test_host_creates_edits_cancels_reinstates_and_deletes(host_client, tourname
     assert created.is_draft and not created.public, "an unticked public box saves as not public"
 
     cancel = url("team_event_cancel", tournament, pk=created.pk)
-    assert host_client.get(cancel).status_code == 200
     host_client.post(cancel)
     created.refresh_from_db()
     assert created.status == "cancelled"
@@ -324,7 +315,6 @@ def test_committee_scope_over_events_and_leagues(
     theirs = event(tournament, leagues=[rescue_league], name="Rescue's")
     both = event(tournament, leagues=[soccer_league, rescue_league], name="Both")
     everyone = event(tournament, name="Everyone")
-    assert committee.get(url("team_event_edit", tournament, pk=everyone.pk)).status_code == 403
     assert committee.post(url("team_event_delete", tournament, pk=everyone.pk)).status_code == 403
     assert committee.post(url("team_event_cancel", tournament, pk=everyone.pk)).status_code == 403
     assert committee.post(url("team_event_delete", tournament, pk=mine.pk)).status_code == 302
@@ -402,11 +392,6 @@ def test_item_commands_answer_with_state_refuse_stale_tokens_and_ask_confirmatio
         "token": event.updated_at.isoformat(),
     }
     assert event.status == "cancelled" and _audit(event).count() == before + 1
-    # A cancelled item stays in the calendar data, faded and not draggable.
-    data = host_client.get(url("calendar_data", tournament)).json()
-    (item,) = [e for e in data["events"] if e["id"] == event.pk]
-    assert item["cancelled"] is True and item["edit"] is False and item["held"] == []
-    assert item["url"]  # double-click still opens the edit page
     r = _command(host_client, "team_event_reinstate", tournament, event)
     assert r.status_code == 200 and r.json()["state"]["item"]["cancelled"] is False
     event.refresh_from_db()
@@ -415,7 +400,6 @@ def test_item_commands_answer_with_state_refuse_stale_tokens_and_ask_confirmatio
     # Stale or missing tokens are refused without writing.
     for command, missing in (
         ("team_event_cancel", False),
-        ("team_event_reinstate", False),
         ("team_event_delete", False),
         ("team_event_cancel", True),
     ):

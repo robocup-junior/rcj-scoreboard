@@ -49,19 +49,19 @@ def test_db_constraints_and_uniqueness_scoped_to_the_parent(tournament, league, 
         with pytest.raises(IntegrityError), transaction.atomic():
             make()
 
-    league = LeagueFactory()
     TeamFactory(league=league, name="a")
     TeamFactory(league=league, name="b")  # NULL start numbers never collide
-    for other_league in LeagueFactory.create_batch(2):
+    for other_league in LeagueFactory.create_batch(2, tournament=tournament):
         TeamFactory(league=other_league, name="a", start_number=7)
-    for tournament in TournamentFactory.create_batch(2):
-        FieldFactory(tournament=tournament, name="Field 01")
+    for scope in (tournament, TournamentFactory()):
+        FieldFactory(tournament=scope, name="Field 01")
 
 
-def test_stageentry_clean_delete_semantics_and_field_league_links():
+def test_stageentry_clean_delete_semantics_and_field_league_links(tournament, league):
+    other = LeagueFactory(tournament=tournament)
     for build in ("create", "build"):
-        stage = getattr(StageFactory, build)(league=LeagueFactory())
-        team = getattr(TeamFactory, build)(league=LeagueFactory())
+        stage = getattr(StageFactory, build)(league=league)
+        team = getattr(TeamFactory, build)(league=other)
         with pytest.raises(ValidationError) as exc:
             StageEntry(stage=stage, team=team).clean()
         assert "team" in exc.value.message_dict, build
@@ -79,9 +79,7 @@ def test_stageentry_clean_delete_semantics_and_field_league_links():
     assert not Field.objects.filter(pk=field.pk).exists()
 
     # A field and a league of different tournaments cannot be linked, either way round.
-    tournament = TournamentFactory()
     field = FieldFactory(tournament=tournament)
-    league = LeagueFactory(tournament=tournament)
     foreign_field, foreign_league = FieldFactory(), LeagueFactory()
     for op in ("add", "set"):
         for reverse in (False, True):
@@ -96,13 +94,12 @@ def test_stageentry_clean_delete_semantics_and_field_league_links():
                     manager.set([same, foreign])
             assert manager.count() == 0, (op, reverse)
     # A link written past the signal is caught by full_clean.
-    Field.leagues.through.objects.create(field=field, league=LeagueFactory())
+    Field.leagues.through.objects.create(field=field, league=foreign_league)
     with pytest.raises(ValidationError, match="Wrong tournament"):
         field.full_clean()
 
 
-def test_field_usable_by_is_own_and_shared_fields_of_the_tournament():
-    league = LeagueFactory()
+def test_field_usable_by_is_own_and_shared_fields_of_the_tournament(league):
     sibling = LeagueFactory(tournament=league.tournament)
     shared, pinned, multi, other = FieldFactory.create_batch(4, tournament=league.tournament)
     pinned.leagues.set([league])

@@ -43,7 +43,9 @@ def test_the_tick_copy_from_league_and_save_league(host_client, two_leagues):
     mine, other = two_leagues
     tournament = mine.tournament
     url = _url(tournament)
+    rescue = _league(tournament, "RL", 12, league_type="rescue")
     html = host_client.get(url).content.decode()
+    assert 'value="RL"' not in html  # a league of another type is not offered as a copy source
     # SE has a Final: its tick is shown (checked) and enabled; SR has no row with a knockout.
     assert 'name="s.SE.1.third" value="1" checked' in html
     assert 'name="s.SE.0.third" value="1" checked disabled' in html  # hidden and not posted
@@ -75,9 +77,7 @@ def test_the_tick_copy_from_league_and_save_league(host_client, two_leagues):
     assert 'class="alert alert-danger" role="alert" data-copy-preview' in page
     assert "deleted with their stages" in page
 
-    # A league of another type is neither offered nor accepted as a source.
-    rescue = _league(tournament, "RL", 12, league_type="rescue")
-    assert 'value="RL"' not in host_client.get(url).content.decode()
+    # A league of another type is not accepted as a source either.
     response = host_client.post(url, {"copy_source.FX": rescue.abbrev, "copy_confirm": "FX"})
     assert response.status_code == 302
     assert [s.name for s in fixtures.stages.all()] == ["Swiss"]
@@ -159,6 +159,8 @@ def test_the_form_is_marked_unsaved_only_when_the_host_changed_it(host_client, t
         assert marked(page) is typed, ("copy preview", typed)
         assert not mine.stages.exists()
 
+        if typed:  # (the add-then-remove path is the same check once a row has been typed)
+            continue
         added = host_client.post(url, {**data, "add_stage": "SR"}).content.decode()
         data = _posted_by(added, mine)
         page = host_client.post(url, {**data, "remove_row": "SR.1"}).content.decode()
@@ -168,11 +170,11 @@ def test_the_form_is_marked_unsaved_only_when_the_host_changed_it(host_client, t
 
 
 def test_add_stage_follows_the_entries_of_a_populated_first_stage(host_client, tournament):
-    # 16 league teams, but the saved Swiss plays with 4 entries: "Add stage" suggests the Final
-    # (up to 5 teams), not the bracket of 4 for 16.
+    # 8 league teams, but the saved Swiss plays with 4 entries: "Add stage" suggests the Final
+    # (up to 5 teams), not the bracket of 4 for 8.
     wizard.enable(tournament)
     league = LeagueFactory(tournament=tournament, abbrev="SR", name="Soccer Rest", order=1)
-    teams = [TeamFactory(league=league, seed=i) for i in range(1, 17)]
+    teams = [TeamFactory(league=league, seed=i) for i in range(1, 9)]
     series.apply_series(
         league, [series.Row(name="Swiss", kind=series.SWISS, rounds=3)], with_teams=False
     )

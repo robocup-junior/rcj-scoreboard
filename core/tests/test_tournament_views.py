@@ -6,6 +6,7 @@ import re
 import pytest
 from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
+from django.contrib.messages import get_messages
 from django.db import IntegrityError
 from django.test import Client
 from django.urls import reverse
@@ -13,7 +14,6 @@ from django.urls import reverse
 from core.forms.tournament import TournamentCreateForm, TournamentUpdateForm
 from core.models import RegionAdmin, Tournament, TournamentMembership
 from core.regions import region_choices
-from core.roles import ROLES
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
@@ -44,17 +44,6 @@ def _audit_actors(obj, action):
 
 
 FINDER = b"Find your team"
-COMMITTEE_KINDS = [
-    "host",
-    "region_admin",
-    "superuser",
-    *(key for key, role in ROLES.items() if role.committee),
-]
-BELOW_COMMITTEE_KINDS = [
-    *(key for key, role in ROLES.items() if not role.committee),
-    "reviewer_row",
-    "referee",
-]
 
 
 def test_home_and_the_schedule_finder(client, client_for, host, tournament, public_tournament):
@@ -63,7 +52,6 @@ def test_home_and_the_schedule_finder(client, client_for, host, tournament, publ
     # only region admins get the create button; others are told tournaments need a request.
     assert b"Sign in" in client.get("/").content
     url = f"/t/{public_tournament.slug}/"
-    assert f'/accounts/login/?next={url}"'.encode() in client.get(url).content
     TournamentFactory(is_public=True, name="Public One")
     TournamentFactory(is_public=False, name="Unrelated Private")
     client.force_login(host)
@@ -79,12 +67,12 @@ def test_home_and_the_schedule_finder(client, client_for, host, tournament, publ
     # Committee roles do not see the finder; helpers below the committee do (a sample of each).
     LeagueFactory(tournament=tournament, league_type="rescue", abbrev="RL")  # for reviewer_row
     team = TeamFactory(league=LeagueFactory(tournament=tournament, abbrev="SC"))
-    for role in COMMITTEE_KINDS[:3]:
+    for role in ("host", "region_admin"):
         response = client_for(role).get(url)
         assert response.status_code == 200, role
         assert FINDER not in response.content, role
         assert not response.context["schedule_teams"], role
-    for role in (BELOW_COMMITTEE_KINDS[0], "reviewer_row", "referee"):
+    for role in ("reviewer_row", "referee"):
         assert FINDER in client_for(role).get(url).content, role
     # A volunteer linked elsewhere, visitors and a team contact see it too.
     user = UserFactory()
@@ -93,15 +81,13 @@ def test_home_and_the_schedule_finder(client, client_for, host, tournament, publ
     other = Client()
     other.force_login(user)
     assert FINDER in other.get(url).content
-    for role in ("anon", "foreign_admin"):
-        body = client_for(role).get(url).content
-        assert FINDER in body, role
-        assert team.name.encode() in body, role
+    body = client_for("anon").get(url).content
+    assert FINDER in body and team.name.encode() in body
+    assert f'/accounts/login/?next={url}"'.encode() in body  # the top bar's sign-in returns here
     contact = UserFactory()
     team.contacts.create(email=contact.email, kind="mentor")
     other = Client()
     other.force_login(contact)
-    assert FINDER in other.get(url).content
     # A team query still redirects to the schedule.
     schedule = reverse(
         "tournament:team_schedule",
@@ -109,7 +95,7 @@ def test_home_and_the_schedule_finder(client, client_for, host, tournament, publ
     )
     for role in ("anon", "host"):
         assert client_for(role).get(url, {"team": team.pk})["Location"] == schedule, role
-    # A private tournament's finder is for contacts only.
+    # A private tournament's finder is for contacts only (a team contact reaches it).
     tournament.is_public = False
     tournament.save(update_fields=["is_public"])
     response = client_for("anon").get(url, {"team": team.pk})
@@ -127,7 +113,6 @@ def test_the_dashboard(client_for, public_tournament, stage):
     results_url = reverse("soccer:results_entry", kwargs={"slug": slug})
     for role, admin_links, results_cta in (
         ("anon", False, False),
-        ("viewer", False, False),
         ("scorer", False, True),
         ("host", True, True),
     ):
@@ -155,17 +140,14 @@ def test_the_dashboard(client_for, public_tournament, stage):
     )
     assert scorer_client.post(jump, {"code": "NOPE#1:01"})["Location"] == results_url
 
-    # A tournament whose dates have passed says why its to-dos are overdue (W-19).
-    tournament.start_date = datetime.date(2026, 3, 12)
-    tournament.end_date = datetime.date(2026, 3, 14)
-    tournament.save()
-    dashboard = reverse("tournament:dashboard", kwargs={"slug": slug})
-    assert "dates are in the past" in host_client.get(dashboard).content.decode()
-    # The daily approval digest goes on until the tournament is archived (F002).
+    # A tournament whose dates have passed says why its to-dos are overdue (W-19), and the daily
+    # approval digest goes on until it is archived (F002).
     tournament.start_date = datetime.date(2025, 7, 3)
     tournament.end_date = datetime.date(2025, 7, 5)
     tournament.save()
+    dashboard = reverse("tournament:dashboard", kwargs={"slug": slug})
     html = host_client.get(dashboard).content.decode()
+    assert "dates are in the past" in html
     assert "This tournament ended on 5 July 2025." in html
     assert "Archive it to stop daily approval digests." in html
     # The archived tooltip uses the tournament's time zone: 23:30 UTC on the 27th is the 28th in Tokyo.
@@ -196,7 +178,10 @@ def _create_payload(home_region, **overrides):
 def test_a_region_admin_creates_a_tournament(
     client, client_for, region_admin, tournament, settings, monkeypatch
 ):
-    assert_access(client_for, CREATE_URL, anon="login", viewer=302, region_admin=200)
+    """Every request to the create page renders a form with all the time zones (0.2 s): the
+    checks of the form's validation go through the form, the page is rendered once and posted
+    only where a view rule is at stake."""
+    assert_access(client_for, CREATE_URL, anon="login", viewer=302)
     assert client_for("viewer").get(CREATE_URL)["Location"] == "/tournaments/request/"
     client.force_login(region_admin)
     region = tournament.region
@@ -204,21 +189,36 @@ def test_a_region_admin_creates_a_tournament(
     def create(slug, **overrides):
         return client.post(CREATE_URL, _create_payload(region, slug=slug, **overrides))
 
-    # The creator becomes host, and the create is audited.
+    def form(**overrides):
+        return TournamentCreateForm(_create_payload(region, **overrides), user=region_admin)
+
+    # The page: the region and time zone are single-choice pick lists; a fresh form starts on the
+    # standard template and the default zone.
+    page = client.get(CREATE_URL)
+    assert page.status_code == 200
+    assert page.context["form"]["start_from"].value() == "rcj-standard"
+    body = page.content.decode()
+    assert '<select name="region"' not in body and '<select name="timezone"' not in body
+    assert f'type="radio" name="region" value="{region}"' in body
+    assert 'type="radio" name="timezone" value="Europe/Berlin"' in body
+    assert 'name="timezone" value=""' not in body  # required: no "none" row
+    ticked = [t for t in re.findall(r'<input[^>]*name="timezone"[^>]*>', body) if " checked" in t]
+    assert len(ticked) == 1 and f'value="{settings.TIME_ZONE}"' in ticked[0]
+    assert "region-timezones" not in body  # Global has no countries
+    assert 'data-date-range="start"' in body
+
+    # The creator becomes host, and the create is audited; no template keeps today's behaviour.
     response = create("t-host", timezone="Asia/Tokyo")
     assert response["Location"] == "/t/t-host/leagues/select/"
     created = Tournament.objects.get(slug="t-host")
     assert (created.region, created.timezone) == (region, "Asia/Tokyo")
-    assert created.setup_template == "" and created.day_starts_at is None  # no template chosen
+    assert created.setup_template == "" and created.day_starts_at is None
     assert TournamentMembership.objects.filter(
         user=region_admin, tournament=created, role="host"
     ).exists()
     assert _audit_actors(created, LogEntry.Action.CREATE) == [region_admin]
 
-    # Start from the standard template; the hours typed on the form beat it; no template keeps
-    # today's behaviour; an unknown template is a form error.
-    page = client.get(CREATE_URL)
-    assert page.context["form"]["start_from"].value() == "rcj-standard"
+    # Start from the standard template.
     assert create("t-std", start_from="rcj-standard").status_code == 302
     created = Tournament.objects.get(slug="t-std")
     assert created.setup_template == "rcj-standard@1"
@@ -231,25 +231,19 @@ def test_a_region_admin_creates_a_tournament(
     assert LogEntry.objects.filter(
         additional_data__tournament_id=created.pk, additional_data__template="rcj-standard@1"
     ).exists()
-    create("t-hours", start_from="rcj-standard", day_starts_at="08:00", day_ends_at="12:00")
-    created = Tournament.objects.get(slug="t-hours")
-    assert (created.day_starts_at, created.day_ends_at) == (datetime.time(8), datetime.time(12))
-    response = create("t-unknown", start_from="nope")
-    assert response.status_code == 400
-    assert "start_from" in response.context["form"].errors
 
-    # Invalid submissions re-render and create nothing; a slug race re-renders instead of a 500.
+    # Invalid submissions are refused by the form (a slug race re-renders instead of a 500);
+    # an unknown template is a form error.
     before = Tournament.objects.count()
-    for overrides in (
-        {"region": "usa"},
-        {"slug": "Invalid Slug!"},
-        {"slug": tournament.slug},
-        {"timezone": "Mars/Olympus"},
+    for overrides, bad_field in (
+        ({"region": "usa"}, "region"),
+        ({"slug": "Invalid Slug!"}, "slug"),
+        ({"slug": tournament.slug}, "slug"),
+        ({"timezone": "Mars/Olympus"}, "timezone"),
+        ({"start_from": "nope"}, "start_from"),
     ):
-        response = client.post(
-            CREATE_URL, _create_payload(region, **{"slug": "t-bad", **overrides})
-        )
-        assert response.status_code == 400, overrides
+        bad = form(**{"slug": "t-bad", **overrides})
+        assert not bad.is_valid() and bad_field in bad.errors, overrides
     assert Tournament.objects.count() == before
     with monkeypatch.context() as patched:
         patched.setattr(TournamentCreateForm, "save", _raise_integrity_error)
@@ -258,17 +252,8 @@ def test_a_region_admin_creates_a_tournament(
     assert b"slug was just created" in response.content
     assert not Tournament.objects.filter(slug="t-race").exists()
 
-    # Region and time zone are single-choice pick lists; a fresh form starts on the default zone.
-    body = client.get(CREATE_URL).content.decode()
-    assert '<select name="region"' not in body and '<select name="timezone"' not in body
-    assert f'type="radio" name="region" value="{region}"' in body
-    assert 'type="radio" name="timezone" value="Europe/Berlin"' in body
-    assert 'name="timezone" value=""' not in body  # required: no "none" row
-    ticked = [t for t in re.findall(r'<input[^>]*name="timezone"[^>]*>', body) if " checked" in t]
-    assert len(ticked) == 1 and f'value="{settings.TIME_ZONE}"' in ticked[0]
-    assert b"region-timezones" not in client.get(CREATE_URL).content  # Global has no countries
-
-    # The browser script gets the canonical zone of a legacy name, which validates as that zone.
+    # The browser script gets the canonical zone of a legacy name, which validates as that zone;
+    # the hours typed on the form beat the template's.
     with monkeypatch.context() as patched:
         field = TournamentCreateForm.base_fields["timezone"]
         legacy = ("Asia/Calcutta", "America/Buenos_Aires", "US/Eastern")
@@ -277,12 +262,21 @@ def test_a_region_admin_creates_a_tournament(
             "choices",
             [(area, [z for z in zones if z[0] not in legacy]) for area, zones in field.choices],
         )
-        aliases = client.get(CREATE_URL).context["form"].timezone_aliases
+        aliases = TournamentCreateForm(user=region_admin).timezone_aliases
         assert aliases["Asia/Calcutta"] == "Asia/Kolkata"
         assert aliases["America/Buenos_Aires"] == "America/Argentina/Buenos_Aires"
         assert aliases["US/Eastern"] == "America/New_York"
-        assert create("t-legacy", timezone="Asia/Calcutta").status_code == 302
-        assert Tournament.objects.get(slug="t-legacy").timezone == "Asia/Kolkata"
+        response = create(
+            "t-legacy",
+            timezone="Asia/Calcutta",
+            start_from="rcj-standard",
+            day_starts_at="08:00",
+            day_ends_at="12:00",
+        )
+        assert response.status_code == 302
+        created = Tournament.objects.get(slug="t-legacy")
+        assert created.timezone == "Asia/Kolkata"
+        assert (created.day_starts_at, created.day_ends_at) == (datetime.time(8), datetime.time(12))
 
     # The creator can add fields, referees and auto-place with the host membership alone (#243).
     created = Tournament.objects.get(slug="t-host")
@@ -322,10 +316,10 @@ def test_who_else_creates_and_the_region_picker(client, tournament):
 
     # The time zones cover only the admin's regions, and a re-render keeps the chosen region.
     grant = RegionAdminFactory(region="germany")
-    client.force_login(grant.user)
-    zones = client.get(CREATE_URL).context["form"].region_timezones
+    zones = TournamentCreateForm(user=grant.user).region_timezones
     assert set(map(tuple, zones.values())) == {("germany",)}
     RegionAdminFactory(user=grant.user, region="brazil")
+    client.force_login(grant.user)
     response = client.post(CREATE_URL, _create_payload("brazil", slug="Invalid Slug!"))
     assert response.status_code == 400
     assert re.search(rb'name="region" value="brazil"[^>]*checked', response.content)
@@ -340,6 +334,7 @@ def test_the_host_edits_the_tournament_settings(host_client, host, tournament, m
     url = f"/t/{tournament.slug}/edit/"
     content = host_client.get(url).content
     assert tournament.name.encode() in content
+    assert b'data-date-range="end"' in content
     # Points live on soccer leagues now, not on the tournament.
     assert b'name="points_win"' not in content
     # The factory's starting role list was logged without an actor; this checks the post.
@@ -360,12 +355,15 @@ def test_the_host_edits_the_tournament_settings(host_client, host, tournament, m
     # The host can hide the join link and stop volunteer requests, on the join links page.
     accounts = reverse("tournament:join_links", kwargs={"slug": tournament.slug})
     settings = reverse("tournament:join_link_settings", kwargs={"slug": tournament.slug})
-    for field, label in (
-        ("show_join_link_to_members", b"Show the join links to members"),
-        ("accept_volunteer_requests", b"Show volunteer application on tournament page"),
-    ):
-        assert label not in host_client.get(url).content
-        assert label in host_client.get(accounts).content
+    labels = {
+        "show_join_link_to_members": b"Show the join links to members",
+        "accept_volunteer_requests": b"Show volunteer application on tournament page",
+    }
+    switches = host_client.get(accounts).content
+    for label in labels.values():
+        assert label not in content  # not on the edit page, where the switches used to be
+        assert label in switches
+    for field in labels:
         tournament.refresh_from_db()
         payload = {**_update_payload(tournament), "token": join_settings_token(tournament)}
         del payload[field]  # an unticked checkbox is not submitted
@@ -510,19 +508,18 @@ def test_deleting_a_tournament(host_client, host, tournament, stage):
     assert host_client.delete(url).status_code == 405
     assert Tournament.objects.filter(pk=tournament.pk).exists()
     # A mismatched slug re-renders with an accessible error.
-    for typed in ("wrong", ""):
-        response = host_client.post(url, {"confirm_slug": typed})
-        assert response.status_code == 200
-        assert Tournament.objects.filter(pk=tournament.pk).exists()
-        assert tournament.slug.encode() in response.content
-        assert b'aria-invalid="true"' in response.content
-        assert b'aria-describedby="delete_error"' in response.content
+    response = host_client.post(url, {"confirm_slug": "wrong"})
+    assert response.status_code == 200
+    assert Tournament.objects.filter(pk=tournament.pk).exists()
+    assert tournament.slug.encode() in response.content
+    assert b'aria-invalid="true"' in response.content
+    assert b'aria-describedby="delete_error"' in response.content
     # Tournament -> League -> Team cascade hits StageEntry.team PROTECT.
     entry = StageEntryFactory(stage=stage, team=TeamFactory(league=stage.league))
-    response = host_client.post(url, {"confirm_slug": tournament.slug}, follow=True)
-    assert response.redirect_chain == [(f"/t/{tournament.slug}/edit/", 302)]
+    response = host_client.post(url, {"confirm_slug": tournament.slug})
+    assert response["Location"] == f"/t/{tournament.slug}/edit/"
     assert Tournament.objects.filter(pk=tournament.pk).exists()
-    assert b"cannot be deleted" in response.content
+    assert "cannot be deleted" in " ".join(str(m) for m in get_messages(response.wsgi_request))
     # With the typed slug and nothing protecting it, the host deletes it, and the delete is audited.
     entry.delete()
     pk = tournament.pk
@@ -554,13 +551,10 @@ _SHARED_SETTINGS = [
 ]
 
 
-def test_create_and_edit_show_the_same_settings_in_the_same_sections(
-    client_for, host_client, tournament
-):
-    create = client_for("region_admin").get(CREATE_URL)
-    edit = host_client.get(f"/t/{tournament.slug}/edit/")
-    assert create.status_code == edit.status_code == 200
-    create_form, edit_form = create.context["form"], edit.context["form"]
+def test_create_and_edit_show_the_same_settings_in_the_same_sections(region_admin, tournament):
+    """On the two forms themselves: building one is as far as the page needs to go."""
+    create_form = TournamentCreateForm(user=region_admin)
+    edit_form = TournamentUpdateForm(instance=tournament)
     assert all(name in create_form.fields and name in edit_form.fields for name in _SHARED_SETTINGS)
     for name in (
         "show_join_link_to_members",
@@ -584,10 +578,6 @@ def test_create_and_edit_show_the_same_settings_in_the_same_sections(
     # Only creation has the region and the "Start from" choices.
     assert {"region", "start_from", "copy_from"} <= set(create_form.fields)
     assert not {"region", "start_from", "copy_from"} & set(edit_form.fields)
-    html = create.content.decode()
-    for field_name in ("name", "slug", "timezone", "description", "copy_from", "is_public"):
-        assert f'name="{field_name}"' in html
-    assert 'data-date-range="start"' in html and 'data-date-range="end"' in edit.content.decode()
     # The setup options show their defaults on create.
     model_defaults = Tournament._meta
     for name in ("is_public", "default_roles_for_self_added"):

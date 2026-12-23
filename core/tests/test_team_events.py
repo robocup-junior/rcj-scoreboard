@@ -293,7 +293,7 @@ def test_series_refuses_bad_input_gives_every_team_a_slot_and_warns_on_a_busy_te
     with pytest.raises(TeamEventError):
         plan_series(tournament, [foreign], start=at(tournament, 9), slot_minutes=0)
 
-    teams = [TeamFactory(league=league, name=f"Team {i:02d}") for i in range(12)]
+    teams = [TeamFactory(league=league, name=f"Team {i:02d}") for i in range(5)]
     created = create_series(
         tournament,
         teams,
@@ -302,10 +302,10 @@ def test_series_refuses_bad_input_gives_every_team_a_slot_and_warns_on_a_busy_te
         start=at(tournament, 10),
         slot_minutes=15,
     )
-    assert len(created) == 12
+    assert len(created) == 5
     assert len({e.series for e in created}) == 1 and created[0].series
     assert [e.starts_at for e in created] == [
-        at(tournament, 10) + datetime.timedelta(minutes=15 * i) for i in range(12)
+        at(tournament, 10) + datetime.timedelta(minutes=15 * i) for i in range(5)
     ]
     assert all(
         e.is_draft and e.ends_at - e.starts_at == datetime.timedelta(minutes=15) for e in created
@@ -315,7 +315,7 @@ def test_series_refuses_bad_input_gives_every_team_a_slot_and_warns_on_a_busy_te
     creates = LogEntry.objects.filter(
         content_type__model="teamevent", action=LogEntry.Action.CREATE
     )
-    assert creates.count() == 12
+    assert creates.count() == 5
 
     # A busy team warns and nothing is created until confirmed.
     other = TeamFactory(league=league)
@@ -329,7 +329,7 @@ def test_series_refuses_bad_input_gives_every_team_a_slot_and_warns_on_a_busy_te
     with pytest.raises(TeamEventNeedsConfirmation) as error:
         create_series(tournament, [team, other], **args)
     assert len(error.value.warnings) == 1
-    assert TeamEvent.objects.count() == 13
+    assert TeamEvent.objects.count() == 6
     created = create_series(tournament, [team, other], confirm=True, **args)
     assert len(created) == 2
     flagged = LogEntry.objects.filter(

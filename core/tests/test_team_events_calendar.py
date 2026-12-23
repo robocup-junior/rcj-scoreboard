@@ -94,6 +94,8 @@ def test_calendar_items_sit_in_their_locations_with_their_state_and_edit_rights(
     # Draft and cancelled items are marked.
     assert shown["Plan"]["draft"] and not shown["Plan"]["cancelled"]
     assert shown["Gone"]["cancelled"] and shown["Gone"]["held"] == []
+    # A cancelled item stays in the data, faded and not draggable; double-click still edits it.
+    assert shown["Gone"]["edit"] is False and shown["Gone"]["url"]
     # The editor link follows edit rights; a committee does not see other sports' items.
     edit = reverse("tournament:team_event_edit", kwargs={"slug": tournament.slug, "pk": row.pk})
     assert shown["Jury talk"]["url"] == edit
@@ -110,10 +112,11 @@ def test_calendar_items_sit_in_their_locations_with_their_state_and_edit_rights(
     # A league link hides the items of other leagues; a mixed item shows in each of its leagues.
     html = host_client.get(url(tournament, view="list", league=league.pk)).content.decode()
     assert (row_state(html, mine), row_state(html, theirs)) == ("show", "hide")
-    for league_shown in (league, rescue, third):
+    assert row_state(html, joint) == "show"
+    for league_shown in (rescue, third):
         html = host_client.get(url(tournament, view="list", league=league_shown.pk))
         assert row_state(html.content.decode(), joint) == "show", league_shown.abbrev
 
     # The staff note stays out of the data and the page.
     assert SECRET not in response.content.decode()
-    assert SECRET not in host_client.get(url(tournament)).content.decode()
+    assert SECRET not in html.content.decode()

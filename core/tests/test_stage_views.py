@@ -39,9 +39,8 @@ def test_edit_changes_type_swaps_config_and_goes_back_to_a_safe_next(host_client
     # A stage of another league, or a Rescue stage, is not reachable through these views.
     foreign = StageFactory(league=_other_league(league, "VIS"))
     rescue_stage = StageFactory(league=league, league_app="rescue", stage_type="line")
-    for name in ("stage_edit", "stage_delete"):
-        assert host_client.get(_url(name, league, foreign)).status_code == 404, name
-        assert host_client.get(_url(name, league, rescue_stage)).status_code == 404, name
+    assert host_client.get(_url("stage_edit", league, foreign)).status_code == 404
+    assert host_client.get(_url("stage_delete", league, rescue_stage)).status_code == 404
 
     SoccerStageConfig.objects.create(stage=stage, rr_legs=1)
     url = _url("stage_edit", stage.league, stage)

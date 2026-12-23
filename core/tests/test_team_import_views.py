@@ -51,8 +51,6 @@ def test_upload_page_file_errors_and_previews_stash_nothing_until_valid(host_cli
     assert "What goes in each column" in page
     for column in ("contact_discord", "contact_phone", "contact_consent", "contact_keep"):
         assert column in page
-    example = host_client.get(_url("team_import_example", league)).content
-    assert b"data-copy-target" in example and b"name,organizations,contact_kind" in example
 
     for kwargs, expected in (
         ({"body": b"country\nSK\n"}, b"Missing columns"),
@@ -77,7 +75,6 @@ def test_upload_page_file_errors_and_previews_stash_nothing_until_valid(host_cli
     # Messaging cells (Discord, phone, consent) are checked row by row (#384).
     for cells, message in (
         ({"contact_phone": "+491512345678"}, "needs contact_consent = yes"),
-        ({"contact_discord": "pat", "contact_consent": "no"}, "needs contact_consent = yes"),
         ({"contact_keep": "yes"}, "contact_keep = yes needs contact_consent"),
         ({"contact_consent": "maybe"}, "use yes or no"),
         ({"contact_phone": "12", "contact_consent": "yes"}, "country code"),

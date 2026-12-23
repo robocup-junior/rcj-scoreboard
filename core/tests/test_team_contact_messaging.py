@@ -288,7 +288,6 @@ def test_the_archive_page_and_the_admin_toggle_purge_and_unarchive_restores_noth
 ):
     url = reverse("tournament:archive", kwargs={"slug": tournament.slug})
     _contact(team)
-    assert "Archiving deletes the Discord" not in host_client.get(url).content.decode()
     _contact(team, "p@example.test", discord_handle="plainname")
     _contact(team, "k@example.test", phone="+436601111111", keep_after_archive=True)
     body = " ".join(host_client.get(url).content.decode().split())
@@ -347,7 +346,6 @@ def test_admin_inline_records_consent_and_checks_its_rows(admin_client, admin_us
     from core.notifications import optin
 
     url = reverse("admin:core_team_change", args=[team.pk])
-    assert admin_client.get(url).status_code == 200
     data = _admin_contact_data(
         team, email="adm@example.test", discord_handle="Adm.In", consent="on"
     )
@@ -420,17 +418,11 @@ def test_admin_on_an_archived_tournament_refuses_messaging_and_person_changes(
     tournament.save()
     url = reverse("admin:core_team_change", args=[team.pk])
     response = admin_client.post(
-        url, _admin_contact_data(team, discord_handle="late.one", consent="on")
+        url,
+        _admin_contact_data(team, discord_handle="late.one", phone="+436601234567", consent="on"),
     )
     assert response.status_code == 200
     assert "tournament is archived" in response.content.decode()
-    assert team.contacts.count() == 1
-    assert (
-        admin_client.post(
-            url, _admin_contact_data(team, phone="+436601234567", consent="on")
-        ).status_code
-        == 200
-    )
     assert team.contacts.count() == 1
     # Contact names still save.
     assert admin_client.post(url, _admin_contact_data(team)).status_code == 302

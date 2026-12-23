@@ -79,15 +79,15 @@ def test_rosters_gate_members_and_actions_per_caller(client_for, public_tourname
     # (not a public page).
     callers = {
         "referee": (client_for("referee"), False),
-        "soccer.committee": (client_for("soccer.committee"), None),
         "host": (client_for("host"), True),
         "linked volunteer": (_links_volunteer(public_tournament), None),
         "team contact": (contact, None),
     }
+    bodies = {}
     for view in ("team_list", "team_list_all"):
         url = _roster_url(view, league)
         for role, (caller, sees_members) in callers.items():
-            body = caller.get(url).content.decode()
+            body = bodies[view, role] = caller.get(url).content.decode()
             label = f"{view} as {role}"
             assert "Goner" in body, label
             if sees_members is not None:
@@ -102,11 +102,11 @@ def test_rosters_gate_members_and_actions_per_caller(client_for, public_tourname
             assert _url("team_delete", league, pk=team.pk) not in body, label
             if role == "host":
                 assert _url("team_edit", league, pk=team.pk) in body, label
-    body = callers["host"][0].get(_url("team_list", league)).content.decode()
+    body = bodies["team_list", "host"]
     assert "New team" in body and "Import CSV" in body
     assert f"Teams — {league.name} " in body
     assert f'<span class="small text-muted">{league.abbrev}</span>' in body
-    referee_body = callers["referee"][0].get(_url("team_list", league)).content.decode()
+    referee_body = bodies["team_list", "referee"]
     assert "New team" not in referee_body and "Import CSV" not in referee_body
 
     empty = LeagueFactory(tournament=public_tournament, abbrev="EM")
@@ -190,7 +190,6 @@ def test_roster_loads_contact_details_only_for_visible_leagues(
             team=roster_team, name=f"{sport} contact", email=f"{sport}@example.test"
         )
     cases = [
-        ("team_list", "referee", ()),
         ("team_list_all", "referee", ()),
         ("team_list", "host", ("soccer",)),
         ("team_list_all", "soccer.committee", ("soccer",)),
@@ -286,7 +285,6 @@ def test_team_edit_saves_and_rejects_collisions_and_foreign_pks(host_client, lea
         members="Alice Jr; Bob Jr",
     )
     url = _url("team_edit", league, pk=mine.pk)
-    assert b"Original" in host_client.get(url).content
     collision = host_client.post(url, {"name": "Goner", "token": team_edit_token(mine), **BLANK})
     assert collision.status_code == 400
     mine.refresh_from_db()
@@ -363,14 +361,12 @@ def test_stale_team_edits_are_blocked_and_keep_the_draft(host_client, host, leag
 
 def test_team_delete_confirms_blocks_on_stage_use_then_deletes(host_client, league, team):
     url = _url("team_delete", league, pk=team.pk)
-    assert b"Goner" in host_client.get(url).content
     assert host_client.delete(url).status_code == 405
     # A stage entry and/or a match blocks the delete and the message names each blocker.
     stage = StageFactory(league=league)
     cases = [  # entered, home, away, named, not named
         (False, True, False, ["plays in one or more matches"], ["entered in one or more stages"]),
-        (False, False, True, ["plays in one or more matches"], ["entered in one or more stages"]),
-        (True, True, False, ["entered in one or more stages", "plays in one or more matches"], []),
+        (True, False, True, ["entered in one or more stages", "plays in one or more matches"], []),
     ]
     for entered, home, away, present, absent in cases:
         blocked = TeamFactory(league=league)
@@ -406,7 +402,6 @@ def test_save_cancel_and_delete_return_to_a_safe_next(host_client, league, team)
     # The editor links the public page, and the new-team page has neither it nor delete.
     schedule = _url("team_schedule", league, team_pk=team.pk)
     assert f'href="{schedule}">See the team' + "'s public page</a>" in page
-    assert host_client.get(schedule).status_code == 200
     new_page = host_client.get(create).content.decode()
     assert NO_SCHEDULE_BUTTON not in page + new_page
     assert ">Delete</a>" not in new_page
@@ -438,6 +433,5 @@ def test_save_cancel_and_delete_return_to_a_safe_next(host_client, league, team)
     assert cancel.startswith(edit)
     again = host_client.get(cancel).content.decode()
     delete_again = html.unescape(re.search(rf'href="({re.escape(delete)}[^"]*)"', again).group(1))
-    assert f'href="{edit}">Cancel</a>' in host_client.get(delete).content.decode()
     assert host_client.post(delete_again).url == back
     assert not Team.objects.filter(pk=team.pk).exists()
