@@ -5,6 +5,7 @@ stacked and the page scrolls."""
 import re
 
 import pytest
+from django.template.loader import render_to_string
 from playwright.sync_api import expect
 
 from tests.browser.judge_pages import (
@@ -113,6 +114,17 @@ def test_a_tablets_tiles_keep_their_place_and_hold_their_content_in_one_window(
         assert found["down"] <= 0, found
     if size == ROOMY:
         assert found["small"] == [], found
+
+
+def test_a_judge_page_leaves_out_the_bar_of_changes_that_wait_to_be_published(page, judged):
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    laid_out(page)
+    bar = render_to_string("tournament/_publish_bar.html", {"bar": {"parts": ["1 change"]}})
+    page.evaluate(
+        "bar => document.querySelector('.main').insertAdjacentHTML('afterbegin', bar)", bar
+    )
+    expect(page.locator("[data-publish-bar]")).to_be_hidden()
 
 
 def narrow_run_controls(bundle):

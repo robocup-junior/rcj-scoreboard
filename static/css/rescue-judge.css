@@ -292,7 +292,8 @@
 .app:has(.judge-app) .sidebar { display: none; }
 .app:has(.judge-app) .main { grid-column: 1; }
 .app:has(.judge-app) .site-footer { display: none; }
-.app:has(.judge-app) .main > .alert { display: none; } /* a staff account's "changes not published" bar takes room judging needs */
+/* a staff account's "changes not published" bar takes room judging needs (!important: the bar is a d-flex) */
+.app:has(.judge-app) .main > [data-publish-bar] { display: none !important; }
 .app:has(.judge-app) .page { padding: 8px 0; max-width: none; } /* the screen is fitted to what is left of the window */
 
 /* flows: the stretch dots only show where the judge is; a closed stretch is told in a strip; a switched tile has its way back */
