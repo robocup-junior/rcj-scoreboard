@@ -139,7 +139,11 @@ def test_schedule_automatically_asks_in_the_notice_which_goes_with_a_change_or_s
     expect(notice).to_be_hidden()
     match.refresh_from_db()
     assert match.scheduled_start is None and asked == [set()]
-    page.wait_for_load_state("networkidle")  # the calendar re-read the match: its token is fresh
+    # the calendar re-read the match after the change: its token is fresh
+    page.wait_for_function(
+        "(id) => RCJCalendar.data().unplaced.some((m) => m.id === id && m.version >= 1)",
+        arg=match.pk,
+    )
 
     # Stage: the notice proposes, and Schedule it anyway inside it schedules.
     schedule.click()

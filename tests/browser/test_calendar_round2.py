@@ -77,7 +77,12 @@ def test_shift_previews_on_the_grid_and_the_filters_and_show_by_change_the_page_
     for match in (a, b):
         match.refresh_from_db()
         assert match.scheduled_start == at(t, 10, 30)
-    page.wait_for_load_state("networkidle")  # the calendar re-read the matches at their new time
+    # The calendar re-reads after Apply. A shift previewed on the old data is stale (409, no bar).
+    page.wait_for_function(
+        "(ids) => ids.every((id) => RCJCalendar.data().matches.some("
+        "(m) => m.id === id && m.start === 10 * 60 + 30))",
+        arg=[a.pk, b.pk],
+    )
 
     # Stage: a shift across midnight previews on the next day, where Apply saves the match: a day
     # later, at the same time.
