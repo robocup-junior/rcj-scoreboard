@@ -26,22 +26,8 @@ from rescue.tests.line_map_helpers import line_doc
 from rescue.tests.rules_helpers import host_client, stage_url
 from rescue.tests.views_helpers import _run_stage
 from tests.helpers import emptied_filter_bar
-from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
-
-
-def build_stages():
-    """A Line stage with its copy of the library's types, a sibling stage of the same league, and a
-    Maze stage."""
-    stage = _run_stage()
-    tournament, league = stage.league.tournament, stage.league
-    other = _run_stage(tournament, league=league)
-    maze = _run_stage(tournament, stage_type=RESCUE_STAGE_TYPE_MAZE, league=league)
-    return stage, other, maze
-
-
-world = module_world(build_stages)
 
 
 def site(**changes):
@@ -131,8 +117,8 @@ def test_a_new_stage_gets_a_copy_of_every_group_of_its_league_once_and_keeps_its
     assert mine(sibling).filter(name="Seesaw").exists()
 
 
-def test_copying_a_group_copies_only_what_is_missing_and_never_clashes_names_or_ids(world):
-    stage = world[0]
+def test_copying_a_group_copies_only_what_is_missing_and_never_clashes_names_or_ids():
+    stage = _run_stage()
     row = mine(stage).get(name="Ramp")
     row.delete()
     # the library gained a type of the same id; the host has a type of the same name
@@ -147,8 +133,8 @@ def test_copying_a_group_copies_only_what_is_missing_and_never_clashes_names_or_
     assert other.pk in {r.source_id for r in mine(stage)}
 
 
-def test_update_from_library_replaces_the_copy_keeps_its_id_and_changes_no_map(world):
-    stage = world[0]
+def test_update_from_library_replaces_the_copy_keeps_its_id_and_changes_no_map():
+    stage = _run_stage()
     copy = mine(stage).get(name="Ramp")
     doc = embed.embed(line_doc(["h* h"]), [embed.embedded(copy)])
     source = copy.source
@@ -176,10 +162,9 @@ def test_the_migration_hash_is_the_schemas_content_hash():
             assert migration.content_hash(doc) == content_hash(doc)
 
 
-def test_the_update_adds_missing_types_and_updates_unchanged_copies_but_keeps_those_changed_here(
-    world,
-):
-    stage, other, _maze = world
+def test_the_update_adds_missing_types_and_updates_unchanged_copies_but_keeps_those_changed_here():
+    stage = _run_stage()
+    other = _run_stage(stage.league.tournament, league=stage.league)
     ramp, seesaw = (mine(stage).get(name=n) for n in ("Ramp", "Seesaw"))
     site()  # the library gained a Gate this stage has no copy of
     assert not (copies.changed_here(ramp) or copies.library_newer(ramp))
@@ -208,8 +193,8 @@ def test_the_update_adds_missing_types_and_updates_unchanged_copies_but_keeps_th
     assert mine(other).get(name="Ramp").document["colour"] != "#222222"  # other stages keep theirs
 
 
-def test_the_picker_offers_the_stages_types_by_group_as_a_map_embeds_them(world):
-    stage = world[0]
+def test_the_picker_offers_the_stages_types_by_group_as_a_map_embeds_them():
+    stage = _run_stage()
     offered = library.types_for_stage(stage)
     assert {t["id"] for t in offered["embedded_defaults"]} == {"floor_change"}
     (group,) = offered["library"]
@@ -266,8 +251,9 @@ def test_a_map_lists_the_types_whose_source_changed_and_takes_them_unless_it_is_
         embed.update_embedded(doc, "nope", new)
 
 
-def test_a_file_cannot_make_a_map_read_another_stages_types(world):
-    mine_, theirs, _maze = world
+def test_a_file_cannot_make_a_map_read_another_stages_types():
+    mine_ = _run_stage()
+    theirs = _run_stage(mine_.league.tournament, league=mine_.league)
     secret = mine(theirs).get(name="Ramp")
     doc = embed.embed(
         line_doc(["h* h"]), [{**embed.embedded(secret), "source": f"stage:{secret.pk}"}]
@@ -496,10 +482,11 @@ def test_the_site_page_loads_the_bundled_types_makes_a_new_one_copies_and_delete
 
 
 def test_a_host_copies_edits_updates_and_deletes_a_stages_types_and_other_stages_keep_theirs(
-    client, world
+    client,
 ):
-    stage, other, _maze = world
+    stage = _run_stage()
     tournament = stage.league.tournament
+    other = _run_stage(tournament, league=stage.league)
     host_client(client, tournament)
     map_ = RescueMapFactory(stage=stage)
     page = stage_url("rescue:stage_map_element_types", stage, map_pk=map_.pk)
@@ -560,10 +547,8 @@ def test_a_host_copies_edits_updates_and_deletes_a_stages_types_and_other_stages
     assert list(mine(stage).values_list("pk", "document")) == before
 
 
-def test_the_sync_posted_for_a_group_adds_and_refreshes_there_and_the_page_says_so_first(
-    client, world
-):
-    stage, other_stage, _maze = world
+def test_the_sync_posted_for_a_group_adds_and_refreshes_there_and_the_page_says_so_first(client):
+    stage = _run_stage()
     host_client(client, stage.league.tournament)
     map_ = RescueMapFactory(stage=stage)
     page = stage_url("rescue:stage_map_element_types", stage, map_pk=map_.pk)
@@ -574,6 +559,7 @@ def test_the_sync_posted_for_a_group_adds_and_refreshes_there_and_the_page_says_
     assert "1 new type" in text and "newer version" not in text
     text = client.get(page).context["plan_text"]  # a plain visit keeps the saved filter: Mine
     assert "1 new type" in text
+    other_stage = _run_stage(stage.league.tournament, league=stage.league)
     other_map = RescueMapFactory(stage=other_stage)
     seen = client.get(stage_url("rescue:stage_map_element_types", other_stage, map_pk=other_map.pk))
     assert "every group" in seen.context["plan_text"]  # a pick is the stage's own
@@ -611,8 +597,8 @@ def test_the_sync_posted_for_a_group_adds_and_refreshes_there_and_the_page_says_
     assert text == "Ramp was changed here and keeps the edits."
 
 
-def test_a_maze_builder_has_a_map_and_an_element_types_tab_only(client, world):
-    stage = world[2]
+def test_a_maze_builder_has_a_map_and_an_element_types_tab_only(client):
+    stage = _run_stage(stage_type=RESCUE_STAGE_TYPE_MAZE)
     host_client(client, stage.league.tournament)
     map_ = RescueMapFactory(stage=stage)
     for name in ("rescue:stage_map_element_types", "rescue:stage_map_editor"):
@@ -646,8 +632,8 @@ def _locked_map_with_a_gate_that_does_not_end_a_stretch(stage):
     return gate, map_, run
 
 
-def test_a_locked_maps_types_change_only_through_the_rescore_step_which_is_audited(client, world):
-    stage = world[0]
+def test_a_locked_maps_types_change_only_through_the_rescore_step_which_is_audited(client):
+    stage = _run_stage()
     host_client(client, stage.league.tournament)
     gate, map_, run = _locked_map_with_a_gate_that_does_not_end_a_stretch(stage)
     assert embed.rescore_candidates(stage) == []
@@ -683,8 +669,8 @@ def test_a_locked_maps_types_change_only_through_the_rescore_step_which_is_audit
     assert entry.actor is not None and embed.rescore_candidates(stage) == []
 
 
-def test_ticking_no_map_leaves_its_types_alone_and_scores_the_run_on_the_stored_map(world):
-    stage = world[0]
+def test_ticking_no_map_leaves_its_types_alone_and_scores_the_run_on_the_stored_map():
+    stage = _run_stage()
     gate, map_, _run = _locked_map_with_a_gate_that_does_not_end_a_stretch(stage)
     changed(gate, effects={"ends_stretch": True})
     assert rescore.apply(stage, user=UserFactory(), reason="r", judged=True) == 0

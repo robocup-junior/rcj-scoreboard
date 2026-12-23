@@ -79,6 +79,11 @@ def test_the_run_filters_take_rounds_statuses_teams_and_offer_only_this_leagues_
             f"{r.round.name} {r.team.name}" for r in client.get(url, query).context["runs"]
         )
 
+    monkeypatch.setattr("rescue.views.schedule.PAGE_SIZE", 2)  # the list is paged (before any
+    resp = client.get(url)  # filter is saved: a plain visit would apply it)
+    assert resp.context["page"].paginator.num_pages == 2
+    assert len(resp.context["runs"]) == 2
+    monkeypatch.undo()
     ctx = client.get(url).context
     assert [name for _, name in ctx["field_choices"]] == ["Line 1"]
     assert [name for _, name in ctx["team_choices"]] == ["Alpha", "Beta"]
@@ -90,11 +95,6 @@ def test_the_run_filters_take_rounds_statuses_teams_and_offer_only_this_leagues_
     assert listed(status=["scored", "pending"]) == ["R1 Alpha", "R2 Beta", "R3 Alpha"]
     assert listed(round=[r1.pk, r2.pk], status="pending") == ["R1 Alpha"]
     assert listed(round=[r1.pk, 99999]) == ["R1 Alpha"]  # a round of another stage drops out
-
-    monkeypatch.setattr("rescue.views.schedule.PAGE_SIZE", 2)  # the list is paged
-    resp = client.get(url)
-    assert resp.context["page"].paginator.num_pages == 2
-    assert len(resp.context["runs"]) == 2
 
 
 def test_the_bulk_delete_removes_unplayed_runs_and_reports_the_played_ones_it_skipped(

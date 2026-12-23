@@ -38,11 +38,12 @@ def build_tournament():
 world = module_world(build_tournament)
 
 
-def _league(world, subleague=Subleague.LINE, *, challenge=True, abbrev="RL"):
-    """A provisioned Rescue league of ``subleague`` in the module's tournament with teams A and B
-    and, when asked, a Technical Challenge stage."""
+def _league(world=None, subleague=Subleague.LINE, *, challenge=True, abbrev="RL"):
+    """A provisioned Rescue league of ``subleague`` with teams A and B and, when asked, a Technical
+    Challenge stage. It goes into the module's tournament ``world``, or into one of its own (a
+    tournament holds one league per catalog key)."""
     league = LeagueFactory(
-        tournament=world,
+        tournament=world or TournamentFactory(),
         league_type="rescue",
         abbrev=abbrev,
         catalog_key=f"rescue_{subleague}",
@@ -113,10 +114,12 @@ def test_the_default_overall_weights_follow_the_league_and_its_challenges(world)
     for n, (subleague, challenge) in enumerate(
         [(Subleague.LINE, False), (Subleague.SIMULATION, True)]
     ):
-        league, *_ = _league(world, subleague, challenge=challenge, abbrev=f"B{n}")
+        # (a tournament holds one league per catalog key: Line twice needs a second tournament)
+        shared = world if subleague == Subleague.SIMULATION else None
+        league, *_ = _league(shared, subleague, challenge=challenge, abbrev=f"B{n}")
         assert _weights(league) == {"run_1": 80, "documents": 20}, subleague
 
-    league, _main, tc, _a, _b = _league(world, abbrev="C0")  # only the first challenge gets 20
+    league, _main, tc, _a, _b = _league(abbrev="C0")  # only the first challenge gets 20
     StageFactory(
         league=league,
         name="Technical Challenge 2",
@@ -130,7 +133,7 @@ def test_the_default_overall_weights_follow_the_league_and_its_challenges(world)
     assert _weights(league)["challenge_1"] == 20
 
     # a custom weighting stays when a challenge is bound
-    league, *_ = _league(world, abbrev="C1")
+    league, *_ = _league(abbrev="C1")
     graph = RankingSettings.objects.get(league=league).scoring_graph
     weights = next(n for n in graph.definition["nodes"] if n["type"] == "weighted")
     for entry in weights["settings"]["entries"]:
@@ -151,16 +154,6 @@ def test_the_default_overall_counts_each_part_with_its_default_weight(world):
     # A: 0.6 * 100 + 0.2 * 50 + 0.2 * 50; B: 0.6 * 50 + 0.2 * 100 + 0.2 * 100.
     assert rows["A"].total == Decimal(80)
     assert rows["B"].total == Decimal(70)
-
-
-def test_binding_a_new_challenge_preserves_custom_graph_weights():
-    league, *_ = _league()
-    graph = RankingSettings.objects.get(league=league).scoring_graph
-    weights = next(n for n in graph.definition["nodes"] if n["type"] == "weighted")
-    for entry in weights["settings"]["entries"]:
-        entry["weight"] = {"run_1": "70", "documents": "30"}.get(entry["key"], "0")
-    graph.save()
-    assert _weights(league) == {"run_1": 70, "documents": 30}
 
 
 def _challenge(league):
@@ -184,7 +177,7 @@ def test_a_stock_graph_gives_the_challenge_its_20_once_both_stages_exist(world):
 
     # stored with only the challenge: it gets 20 once the run stage exists
     league = LeagueFactory(
-        tournament=world, league_type="rescue", abbrev="D1", catalog_key="rescue_line"
+        tournament=TournamentFactory(), league_type="rescue", abbrev="D1", catalog_key="rescue_line"
     )
     _challenge(league)
     library.update_from_library(league)
@@ -195,7 +188,7 @@ def test_a_stock_graph_gives_the_challenge_its_20_once_both_stages_exist(world):
     assert _weights(league) == {"run_1": 60, "challenge_1": 20, "documents": 20}
 
     # rewired around its weights: the graph keeps them when the challenge is added
-    league, *_ = _league(world, challenge=False, abbrev="D2")
+    league, *_ = _league(challenge=False, abbrev="D2")
     graph = library.update_from_library(league)
     weights = next(n for n in graph.definition["nodes"] if n["type"] == "weighted")["id"]
     graph.definition["links"] = [

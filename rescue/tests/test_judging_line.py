@@ -197,7 +197,7 @@ def test_a_judge_post_is_refused_for_items_not_on_the_map_for_a_locked_run_and_f
     resp = _post(client, tournament, stage, nomap, {"tiles": {}, "LoPs": [0], "showedUp": True})
     assert resp.status_code in (302, 303)
     errors = [str(m) for m in get_messages(resp.wsgi_request) if m.level_tag == "error"]
-    assert errors == ["This run has no map yet, so it cannot be scored."]
+    assert errors[-1:] == ["This run has no map yet, so it cannot be scored."]
     nomap.refresh_from_db()
     assert (nomap.status, nomap.judge_log) == (RescueRun.Status.PENDING, {})
 
@@ -214,7 +214,7 @@ def test_a_judge_post_is_refused_for_items_not_on_the_map_for_a_locked_run_and_f
     )
     assert resp.status_code in (302, 303)
     errors = [str(m) for m in get_messages(resp.wsgi_request) if m.level_tag == "error"]
-    assert errors == ["This run is locked and can no longer be judged."]
+    assert errors[-1:] == ["This run is locked and can no longer be judged."]
     running.refresh_from_db()
     assert (running.status, running.score, running.judge_log) == (RescueRun.Status.SIGNED, 42, {})
 

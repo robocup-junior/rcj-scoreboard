@@ -209,7 +209,9 @@ def test_saving_the_page_checks_the_move_judge_and_played_run_and_asks_before_it
     r = save(host_client, w.run, w.f2, "13:00")
     assert r.status_code == 400
     assert "not a rescue field" in r.content.decode()
-    assert save(host_client, w.run, w.f2, "").status_code == 400
+    elsewhere = RescueFieldFactory(tournament=w.t, name="Maze 1")
+    elsewhere.leagues.add(maze)
+    assert save(host_client, w.run, elsewhere, "").status_code == 400
     w.run.refresh_from_db()
     assert (w.run.field, w.run.start_time) == (w.f2, at(w.t, 11, 5))
 
