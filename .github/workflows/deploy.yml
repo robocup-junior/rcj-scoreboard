@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   deploy:
-    runs-on: [self-hosted, linux, x64, portainer, docker]
+    runs-on: [self-hosted, linux, x64, sandbox]
     # PORTAINER_WEBHOOK_URL is a secret of this environment, which only main may deploy to, so a
     # workflow pushed on another branch cannot read it.
     environment: production

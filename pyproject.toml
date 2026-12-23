@@ -48,8 +48,8 @@ dev = [
 ]
 # Browser smoke tests (tests/browser). Kept out of the default groups so `uv sync` and
 # `uv run pytest` are unchanged; scripts/browser-tests.sh syncs it explicitly. The version must
-# equal the tag of the Playwright image in scripts/browser-tests.sh and ci.yml (the image ships
-# the matching browsers).
+# equal the tag of the Playwright image in scripts/browser-tests.sh (the image ships the matching
+# browsers). CI downloads the browser for this version.
 browser = [
     "playwright==1.64.1",
 ]

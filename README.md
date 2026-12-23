@@ -238,14 +238,15 @@ How it works: the script creates a container from
 `docker cp`, installs the dependencies with `uv sync --group browser`, and runs pytest. The
 tests use pytest-django's `live_server` and the factories in the same process as the browser,
 so the server, the browser and the seed data share one container and `localhost`; only Postgres
-is a second container, reached by IP on a shared network. The checkout is copied rather than
-bind-mounted because the CI runner is itself a container, so a bind-mount path would be
-resolved on the Portainer host. To bump Playwright, change `PLAYWRIGHT_VERSION` in the script
-and `playwright==` in the `browser` group of `pyproject.toml` together, then `uv lock`.
+is a second container, reached by IP on a shared network. To bump Playwright, change
+`PLAYWRIGHT_VERSION` in the script and `playwright==` in the `browser` group of
+`pyproject.toml` together, then `uv lock`.
 
 The nightly CI run on `main` runs this as the `browser-smoke` job in
 `.github/workflows/ci.yml`, with `continue-on-error: true` for now: a failure shows in the
-run but does not turn it red.
+run but does not turn it red. The CI runner has no Docker, so the job runs pytest directly and
+downloads Chromium and Firefox. The runner image has the system libraries they need, so a Playwright bump may
+also need a new `install-deps` version in robocup-junior/portainer-github-runner.
 
 ## Production deployment
 
