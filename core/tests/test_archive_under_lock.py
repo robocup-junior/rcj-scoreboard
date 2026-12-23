@@ -181,10 +181,18 @@ def _exercise(table, world):
     return failures
 
 
-def test_every_writer_refuses_an_archive_after_the_check(host_client, stage, dispatch_sees_live):
-    failures = _exercise(WRITERS, World(host_client, stage, archived=True))
-    assert not failures, "\n".join(failures)
-
+# The default run keeps one writer per kind of refusal (a page, a JSON answer, a service error, a
+# rescue writer, an import confirm, a delete); the sweep runs every writer in the table.
+REPRESENTATIVE_WRITERS = (
+    "stage_delete",
+    "volunteer_import_confirm",
+    "rescue_run_edit",
+    "result_propagation",
+    "results_grid",
+    "service_auto_seed",
+    "entry_withdraw",
+    "service_assign_and_remove_referee",
+)
 
 # Writers with a live counterpart: the same request still writes while the tournament is live.
 LIVE_WRITERS = (
@@ -200,12 +208,42 @@ LIVE_WRITERS = (
 )
 
 
+def _archived_after_the_check(host_client, stage, names):
+    failures = _exercise(
+        {name: WRITERS[name] for name in names}, World(host_client, stage, archived=True)
+    )
+    assert not failures, "\n".join(failures)
+
+
+def _live(host_client, stage, names):
+    failures = _exercise(
+        {name: WRITERS[name] for name in names}, World(host_client, stage, archived=False)
+    )
+    assert not failures, "\n".join(failures)
+
+
+def test_representative_writers_refuse_an_archive_after_the_check(
+    host_client, stage, dispatch_sees_live
+):
+    _archived_after_the_check(host_client, stage, REPRESENTATIVE_WRITERS)
+
+
+def test_representative_writers_still_write_while_the_tournament_is_live(
+    host_client, stage, dispatch_sees_live
+):
+    _live(host_client, stage, [n for n in REPRESENTATIVE_WRITERS if n in LIVE_WRITERS])
+
+
+@pytest.mark.sweep
+def test_every_writer_refuses_an_archive_after_the_check(host_client, stage, dispatch_sees_live):
+    _archived_after_the_check(host_client, stage, WRITERS)
+
+
+@pytest.mark.sweep
 def test_the_same_writers_still_write_while_the_tournament_is_live(
     host_client, stage, dispatch_sees_live
 ):
-    live = {name: WRITERS[name] for name in LIVE_WRITERS}
-    failures = _exercise(live, World(host_client, stage, archived=False))
-    assert not failures, "\n".join(failures)
+    _live(host_client, stage, LIVE_WRITERS)
 
 
 # -- Fields & rooms panel and leagues: the "Changes are locked" page --------------------
@@ -936,23 +974,19 @@ def test_autoplace_view_answers_an_archive_after_dispatch_with_423(
     assert match.scheduled_start is None
 
 
-@pytest.mark.parametrize("archived", [True, False], ids=["archived", "live"])
-def test_stage_reorder_rechecks_the_archive_under_the_lock(
-    host_client, league, dispatch_sees_live, archived
-):
+def test_stage_reorder_rechecks_the_archive_under_the_lock(host_client, league, dispatch_sees_live):
     stages = [StageFactory(league=league, order=n) for n in (1, 2)]
     url = reverse(
         "tournament:stage_reorder",
         kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
     )
-    if archived:
-        _archive(league.tournament)
-    body = json.dumps({"ordered_ids": [s.pk for s in reversed(stages)]})
-    response = host_client.post(url, data=body, content_type="application/json")
-    orders = [Stage.objects.get(pk=s.pk).order for s in stages]
-    if archived:
-        _assert_locked_json(response)
-        assert orders == [1, 2]
-    else:
-        assert response.status_code == 204
-        assert orders == [2, 1]
+
+    def reorder(ordered):
+        body = json.dumps({"ordered_ids": [s.pk for s in ordered]})
+        return host_client.post(url, data=body, content_type="application/json")
+
+    assert reorder(reversed(stages)).status_code == 204
+    assert [Stage.objects.get(pk=s.pk).order for s in stages] == [2, 1]
+    _archive(league.tournament)
+    _assert_locked_json(reorder(stages))  # would put them back as they were
+    assert [Stage.objects.get(pk=s.pk).order for s in stages] == [2, 1]

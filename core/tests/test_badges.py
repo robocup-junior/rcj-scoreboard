@@ -206,7 +206,9 @@ def test_the_preview_starts_from_the_saved_size(host_client, tournament):
 # -- the PDF ------------------------------------------------------------------------------
 
 
-def test_the_pdf_has_only_the_picked_badges(host_client, tournament, league):
+def test_the_pdf_has_only_the_picked_badges_and_asks_for_a_pick_a_size_that_fits_and_access(
+    host_client, client_for, tournament, league
+):
     team = TeamFactory(league=league, name="Comets")
     eva = team.contacts.create(name="Eva Example", email="eva@example.test")
     team.contacts.create(name="Jo Sample", email="jo@example.test")
@@ -223,12 +225,10 @@ def test_the_pdf_has_only_the_picked_badges(host_client, tournament, league):
     assert "Jo Sample" not in text
     assert "Comets · IR" in text
     assert "eva@example.test" not in text
+    assert client_for("referee").post(url, {"picks": f"c{eva.pk}", **SIZE}).status_code == 403
 
-
-def test_the_pdf_needs_a_pick_and_a_size_that_fits(host_client, tournament):
     person = PersonFactory(tournament=tournament, first_name="Lee")
     url = reverse("tournament:people_badges_pdf", kwargs={"slug": tournament.slug})
-
     nothing = host_client.post(url, {"picks": "", **SIZE})
     too_big = host_client.post(url, {"picks": f"p{person.pk}", **SIZE, "badge_width": "300"})
     zero = host_client.post(url, {"picks": f"p{person.pk}", **SIZE, "badge_width": "0"})
@@ -246,39 +246,20 @@ def test_the_pdf_needs_a_pick_and_a_size_that_fits(host_client, tournament):
     [page] = pdf_pages(one_per_page.content)
     assert page.get_size() == pytest.approx((300 * MM, 55 * MM), abs=0.01)
 
-
-def test_a_sport_committee_prints_only_its_own_sports_people(client_for, tournament):
+    # A sport committee prints only its own sport's people.
     soccer = PersonFactory(tournament=tournament, first_name="Sam", league_type="soccer")
     rescue = PersonFactory(tournament=tournament, first_name="Rae", league_type="rescue")
-    url = reverse("tournament:people_badges_pdf", kwargs={"slug": tournament.slug})
-
     response = client_for("soccer.committee").post(
         f"{url}?sport=soccer", {"picks": f"p{soccer.pk},p{rescue.pk}", **SIZE}
     )
-
     text = page_text(pdf_pages(response.content)[0])
     assert soccer.full_name in text
     assert rescue.full_name not in text
 
-
-def test_the_teams_pdf_needs_contact_access(client_for, tournament, league):
-    team = TeamFactory(league=league, name="Comets")
-    eva = team.contacts.create(name="Eva", email="eva@example.test")
-    url = reverse("tournament:team_badges_pdf", kwargs={"slug": tournament.slug})
-
-    response = client_for("referee").post(url, {"picks": f"c{eva.pk}", **SIZE})
-
-    assert response.status_code == 403
-
-
-def test_an_archived_tournament_still_prints(host_client, tournament):
-    person = PersonFactory(tournament=tournament, first_name="Lee")
+    # An archived tournament still prints.
     tournament.is_archived = True
     tournament.save()
-    url = reverse("tournament:people_badges_pdf", kwargs={"slug": tournament.slug})
-
     response = host_client.post(url, {"picks": f"p{person.pk}", **SIZE})
-
     assert response.status_code == 200
     assert person.full_name in page_text(pdf_pages(response.content)[0])
 
@@ -333,7 +314,7 @@ def test_artwork_covers_the_badge_without_a_band(db, settings, tmp_path):
     assert "VIP" in page_text(plain)
 
 
-def test_crop_marks_on_shared_pages_only():
+def test_crop_marks_on_shared_pages_only_and_a_custom_paper_size():
     badges = [Badge(f"Name {i}", "", "", "x", str(i)) for i in range(3)]
     shared = Sheet(90, 55, 210, 297, 10)
     # Two columns from 15 mm to 195 mm, rows from 10 mm: marks 1.5 to 6.5 mm outside the grid.
@@ -357,19 +338,14 @@ def test_crop_marks_on_shared_pages_only():
     assert not dark(15, 1)  # not past the mark
     assert not dark(15, 30)  # never inside the grid
     assert [p.get_size() for p in alone] == [pytest.approx((90 * MM, 55 * MM), abs=0.01)] * 3
-
-
-def test_custom_paper_size():
+    # A custom paper size: 2 columns x 2 rows a page.
     sheet = Sheet(101.6, 63.5, 300, 200, 5)
-
     pages = pdf_pages(render([Badge("A", "", "", "x", str(i)) for i in range(13)], {}, sheet, "E"))
-
-    # 2 columns x 2 rows a page
     assert len(pages) == 4
     assert pages[0].get_size() == pytest.approx((300 * MM, 200 * MM), abs=0.01)
 
 
-def test_a_blank_name_gets_a_line_to_write_on_and_the_role_shows_once():
+def test_a_blank_name_gets_a_line_to_write_on_and_a_two_line_name_keeps_both_detail_lines():
     badges = [Badge("", "Mentor", "Comets · IR", "mentor", "1")]
     kinds = {"mentor": kind("mentor", "Mentor", "#2e7d32")}
 
@@ -379,8 +355,6 @@ def test_a_blank_name_gets_a_line_to_write_on_and_the_role_shows_once():
     # the write-in rule, under the event name
     assert min(at(pixels(page), 45, 20)) < 160 or min(at(pixels(page), 45, 21)) < 160
 
-
-def test_a_two_line_name_keeps_both_detail_lines():
     badges = [Badge("山田太郎一 山田太郎二", "Head judge", "Field crew", "other", "1")]
     kinds = {"other": kind("other", "Volunteer", "#1f6fb2")}
 
@@ -394,30 +368,28 @@ def test_a_two_line_name_keeps_both_detail_lines():
 # -- setup ----------------------------------------------------------------------------------
 
 
-def test_a_new_tournament_has_the_four_built_in_kinds(tournament):
+def test_the_badge_setup_walks_kinds_artwork_other_badges_the_sample_and_the_layout(
+    host_client, tournament, settings, tmp_path
+):
+    settings.MEDIA_ROOT = tmp_path
+    slug = {"slug": tournament.slug}
     assert [(k.key, k.built_in) for k in tournament.badge_kinds.order_by("order")] == [
         ("committee", True),
         ("participant", True),
         ("mentor", True),
         ("volunteer", True),
-    ]
-
-
-def test_hosts_add_a_kind_with_artwork_and_an_other_badge(
-    host_client, tournament, settings, tmp_path
-):
-    settings.MEDIA_ROOT = tmp_path
-    setup = reverse("tournament:badge_setup", kwargs={"slug": tournament.slug})
+    ], "a new tournament has the four built-in kinds"
+    setup = reverse("tournament:badge_setup", kwargs=slug)
     upload = BytesIO(one_page_pdf())
     upload.name = "press.pdf"
 
     created = host_client.post(
-        reverse("tournament:badge_kind_create", kwargs={"slug": tournament.slug}),
+        reverse("tournament:badge_kind_create", kwargs=slug),
         {"name": "Press", "colour": "#FF00FF", "artwork_file": upload},
     )
     press = tournament.badge_kinds.get(name="Press")
     other = host_client.post(
-        reverse("tournament:custom_badge_create", kwargs={"slug": tournament.slug}),
+        reverse("tournament:custom_badge_create", kwargs=slug),
         {"name": "Robin", "line1": "Daily News", "line2": "", "kind": press.key},
     )
 
@@ -436,31 +408,40 @@ def test_hosts_add_a_kind_with_artwork_and_an_other_badge(
     page = host_client.get(setup)
     assert b"Robin" in page.content and b"press.pdf" in page.content
 
+    # The sample shows one badge per kind.
+    sample = host_client.get(reverse("tournament:badge_sample", kwargs=slug))
+    text = "".join(page_text(p) for p in pdf_pages(sample.content))
+    for name in ("Committee member", "Participant", "Mentor", "Volunteer", "Press"):
+        assert name in text
 
-def test_artwork_must_be_one_page_or_an_image(host_client, tournament):
-    url = reverse("tournament:badge_kind_create", kwargs={"slug": tournament.slug})
+    # Artwork must be one page or an image.
+    url = reverse("tournament:badge_kind_create", kwargs=slug)
     two = BytesIO(one_page_pdf(pages=2))
     two.name = "two.pdf"
-    text = BytesIO(b"hello")
-    text.name = "notes.txt"
-
+    notes = BytesIO(b"hello")
+    notes.name = "notes.txt"
     first = host_client.post(url, {"name": "A", "artwork_file": two})
-    second = host_client.post(url, {"name": "B", "artwork_file": text})
-
+    second = host_client.post(url, {"name": "B", "artwork_file": notes})
     assert "Choose a PDF with just one page." in first.context["form"].errors["artwork_file"]
     assert "Choose a PNG, JPEG or PDF file." in second.context["form"].errors["artwork_file"]
     assert not tournament.badge_kinds.filter(name__in=["A", "B"]).exists()
 
-
-def test_built_in_kinds_and_kinds_in_use_stay(host_client, tournament):
+    # A built-in kind can be renamed and recoloured.
     mentor = tournament.badge_kinds.get(key="mentor")
-    press = BadgeKind.objects.create(tournament=tournament, key="press", name="Press", order=9)
-    CustomBadge.objects.create(tournament=tournament, name="Robin", kind="press")
+    edit = reverse("tournament:badge_kind_edit", kwargs={**slug, "pk": mentor.pk})
+    bad = host_client.post(edit, {"name": "Volunteer", "colour": "green"})
+    good = host_client.post(edit, {"name": "Coach", "colour": "#123456"})
+    assert set(bad.context["form"].errors) == {"name", "colour"}
+    assert good.status_code == 302
+    mentor.refresh_from_db()
+    assert (mentor.key, mentor.name, mentor.colour) == ("mentor", "Coach", "#123456")
+
+    # Built-in kinds and kinds in use stay.
     spare = BadgeKind.objects.create(tournament=tournament, key="spare", name="Spare", order=10)
 
     def delete(k):
         return host_client.post(
-            reverse("tournament:badge_kind_delete", kwargs={"slug": tournament.slug, "pk": k.pk})
+            reverse("tournament:badge_kind_delete", kwargs={**slug, "pk": k.pk})
         )
 
     assert "built in" in delete(mentor).context["delete_error"]
@@ -474,27 +455,12 @@ def test_built_in_kinds_and_kinds_in_use_stay(host_client, tournament):
         "press",
     }
 
-
-def test_a_built_in_kind_can_be_renamed_and_recoloured(host_client, tournament):
-    mentor = tournament.badge_kinds.get(key="mentor")
-    url = reverse("tournament:badge_kind_edit", kwargs={"slug": tournament.slug, "pk": mentor.pk})
-
-    bad = host_client.post(url, {"name": "Volunteer", "colour": "green"})
-    good = host_client.post(url, {"name": "Coach", "colour": "#123456"})
-
-    assert set(bad.context["form"].errors) == {"name", "colour"}
-    assert good.status_code == 302
-    mentor.refresh_from_db()
-    assert (mentor.key, mentor.name, mentor.colour) == ("mentor", "Coach", "#123456")
-
-
-def test_other_badges_are_edited_and_deleted(host_client, tournament):
-    badge = CustomBadge.objects.create(tournament=tournament, name="Robin", kind="volunteer")
-    kwargs = {"slug": tournament.slug, "pk": badge.pk}
-
+    # Other badges are edited and deleted.
+    badge = tournament.custom_badges.get()
+    kwargs = {**slug, "pk": badge.pk}
     empty = host_client.post(
         reverse("tournament:custom_badge_edit", kwargs=kwargs),
-        {"name": "", "line1": "", "line2": "", "kind": "volunteer"},
+        {"name": "", "line1": "", "line2": "", "kind": "press"},
     )
     edited = host_client.post(
         reverse("tournament:custom_badge_edit", kwargs=kwargs),
@@ -504,45 +470,24 @@ def test_other_badges_are_edited_and_deleted(host_client, tournament):
     assert empty.status_code == 400
     assert edited.status_code == 302
     assert (badge.name, badge.line1, badge.kind) == ("Robin R", "Mayor", "committee")
-
     deleted = host_client.post(reverse("tournament:custom_badge_delete", kwargs=kwargs))
-
     assert deleted.status_code == 302
     assert not CustomBadge.objects.filter(pk=badge.pk).exists()
 
-
-def test_the_saved_size_must_fit(host_client, tournament):
-    url = reverse("tournament:badge_setup", kwargs={"slug": tournament.slug})
-
-    refused = host_client.post(url, {**SIZE, "paper_width": "100"})
-    zero = host_client.post(url, {**SIZE, "badge_height": "0"})
-    saved = host_client.post(url, {**SIZE, "paper_width": "100", "one_per_page": "on"})
-
+    # The saved size must fit.
+    refused = host_client.post(setup, {**SIZE, "paper_width": "100"})
+    zero = host_client.post(setup, {**SIZE, "badge_height": "0"})
+    saved = host_client.post(setup, {**SIZE, "paper_width": "100", "one_per_page": "on"})
     assert refused.status_code == zero.status_code == 400
     assert saved.status_code == 302
     layout = BadgeLayout.objects.get(tournament=tournament)
     assert (layout.paper_width, layout.one_per_page) == (100, True)
 
-
-def test_a_new_kind_cannot_take_a_built_in_name_before_the_seed_is_stored(host_client, tournament):
+    # A new kind cannot take a built-in name before the seed is stored.
     tournament.badge_kinds.all().delete()
-
     refused = host_client.post(
-        reverse("tournament:badge_kind_create", kwargs={"slug": tournament.slug}),
-        {"name": "mentor", "colour": ""},
+        reverse("tournament:badge_kind_create", kwargs=slug), {"name": "mentor", "colour": ""}
     )
-
     assert refused.status_code == 400
     assert b"Another kind already has this name." in refused.content
     assert not tournament.badge_kinds.exists()
-
-
-def test_the_sample_shows_one_badge_per_kind(host_client, tournament):
-    BadgeKind.objects.create(tournament=tournament, key="press", name="Press", order=9)
-
-    response = host_client.get(reverse("tournament:badge_sample", kwargs={"slug": tournament.slug}))
-
-    pages = pdf_pages(response.content)
-    text = "".join(page_text(p) for p in pages)
-    for name in ("Committee member", "Participant", "Mentor", "Volunteer", "Press"):
-        assert name in text

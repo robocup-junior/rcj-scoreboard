@@ -1,4 +1,8 @@
-"""Bulk writes (``update()``, ``bulk_create()``) leave one change-log entry per affected row."""
+"""Bulk writes (``update()``, ``bulk_create()``) leave one change-log entry per affected row.
+
+The default run checks the league reorder, the bulk copy, an explicit actor, the CatiGoal import and
+the referee assignments; the other write paths (``@pytest.mark.sweep``) run nightly, and the
+runtime audit guard (``tests/audit_guard.py``) fails any test that makes an unlogged bulk write."""
 
 import datetime
 import io
@@ -80,7 +84,7 @@ def test_reorder_leagues_logs_order_change(host_client, tournament, host):
     assert {e.actor for e in entries} == {host}
 
 
-def test_bulk_copy_entries_logs_create_per_entry(host_client, stage, host):
+def test_bulk_copy_entries_logs_create_per_entry_and_a_racing_entry_once(host_client, stage, host):
     teams = [TeamFactory(league=stage.league) for _ in range(3)]
     before = snapshot()
     url = reverse(
@@ -104,7 +108,24 @@ def test_bulk_copy_entries_logs_create_per_entry(host_client, stage, host):
     host_client.post(url)
     assert new_entries(before, StageEntry, LogEntry.Action.CREATE).count() == 3
 
+    # A concurrent manual add of a team the copy also reaches is not logged twice.
+    racer, other = TeamFactory(league=stage.league), TeamFactory(league=stage.league)
+    real_bulk_create = StageEntry.objects.bulk_create
 
+    def racing_bulk_create(objs, *args, **kwargs):
+        StageEntry.objects.create(stage=stage, team=racer)
+        return real_bulk_create(objs, *args, **kwargs)
+
+    with patch.object(StageEntry.objects, "bulk_create", side_effect=racing_bulk_create):
+        host_client.post(url)
+
+    for team in (racer, other):
+        entry = stage.entries.get(team=team)
+        creates = LogEntry.objects.get_for_object(entry).filter(action=LogEntry.Action.CREATE)
+        assert creates.count() == 1
+
+
+@pytest.mark.sweep
 def test_first_stage_logs_create_per_entered_team(host_client, league, host):
     teams = TeamFactory.create_batch(3, league=league)
     before = snapshot()
@@ -130,31 +151,7 @@ def test_first_stage_logs_create_per_entered_team(host_client, league, host):
     assert {e.actor for e in created} == {host}
 
 
-def test_bulk_copy_does_not_log_a_racing_entry_twice(host_client, stage):
-    racer, other = TeamFactory(league=stage.league), TeamFactory(league=stage.league)
-    real_bulk_create = StageEntry.objects.bulk_create
-
-    def racing_bulk_create(objs, *args, **kwargs):
-        StageEntry.objects.create(stage=stage, team=racer)  # a concurrent manual add
-        return real_bulk_create(objs, *args, **kwargs)
-
-    url = reverse(
-        "tournament:entry_populate_from_source",
-        kwargs={
-            "slug": stage.league.tournament.slug,
-            "abbrev": stage.league.abbrev,
-            "pk": stage.pk,
-        },
-    )
-    with patch.object(StageEntry.objects, "bulk_create", side_effect=racing_bulk_create):
-        host_client.post(url)
-
-    for team in (racer, other):
-        entry = stage.entries.get(team=team)
-        creates = LogEntry.objects.get_for_object(entry).filter(action=LogEntry.Action.CREATE)
-        assert creates.count() == 1
-
-
+@pytest.mark.sweep
 def test_autoplace_reset_logs_cleared_schedule(tournament, stage):
     field = open_field(tournament)
     match = scheduled_match(stage, field=field)
@@ -205,6 +202,7 @@ def test_explicit_actor_email_outlives_the_account(tournament):
         assert who_label(entry) == "gone@example.test"
 
 
+@pytest.mark.sweep
 def test_freeze_logs_frozen_at(league):
     stage, entries = make_soccer_stage(entries=2, league=league, rr_legs=1)
     before = snapshot()
@@ -222,6 +220,7 @@ def test_freeze_logs_frozen_at(league):
         assert entry.actor == actor
 
 
+@pytest.mark.sweep
 def test_auto_seed_logs_entries(host_client, league, host):
     source, _teams = _ranked_source(league, 6)
     target = _target(league, source)
@@ -240,11 +239,11 @@ def test_auto_seed_logs_entries(host_client, league, host):
     assert {e.actor for e in created} == {host}
 
 
-def test_catigoal_new_matches_logged():
+def test_catigoal_import_logs_new_matches_republishes_and_referee_changes():
     actor = UserFactory()
     before = snapshot()
 
-    result = _import(actor, "RCJE26")
+    result = _import(actor, "RCJI25")
 
     created = new_entries(before, Match, LogEntry.Action.CREATE)
     assert created.count() == result.created["matches"] == Match.objects.count()
@@ -253,15 +252,10 @@ def test_catigoal_new_matches_logged():
     assert {e.additional_data["tournament_id"] for e in created} == {tournament_id}
     assert {e.actor for e in created} == {actor}
 
-
-def test_catigoal_external_ref_only_change_is_logged():
-    actor = UserFactory()
-    _import(actor, "RCJE26")
-    match = Match.objects.get(sequence=1, stage__league__tournament__slug="rcje26")
+    match = Match.objects.get(sequence=1, stage__league__tournament__slug="rcji25")
     before = snapshot()
-
     # Republished without a fixture change: only ``external_ref`` moves, via ``update()``.
-    _import(actor, "RCJE26", feed("RCJE26", edit_matches=_republish(1)))
+    _import(actor, "RCJI25", feed("RCJI25", edit_matches=_republish(1)))
 
     (entry,) = new_entries(before, Match, LogEntry.Action.UPDATE).filter(object_pk=str(match.pk))
     assert set(entry.changes_dict) == {"external_ref"}
@@ -269,9 +263,36 @@ def test_catigoal_external_ref_only_change_is_logged():
     assert json.loads(old) == match.external_ref
     assert json.loads(new)["catigoal"]["last_published"] == "2099-01-01T10:00:00"
     assert entry.actor == actor
-    assert entry.additional_data["tournament_id"] == match.stage.league.tournament_id
+    assert entry.additional_data["tournament_id"] == tournament_id
+
+    # Republished with a new referee: a MatchReferee create, and the old one's role change.
+    assistant = MatchReferee.objects.get(match=match, referee__person__last_name="057")
+    assert assistant.role == MatchReferee.Role.ASSISTANT
+    before = snapshot()
+    officials = [
+        {"first_name": "Referee", "last_name": "057"},
+        {"first_name": "Nora", "last_name": "Newby"},
+    ]
+
+    _import(
+        actor,
+        "RCJI25",
+        feed("RCJI25", edit_matches=_republish(1, stamp="2099-01-01T11:00:00", referees=officials)),
+    )
+
+    (created,) = _match_referee_entries(before, LogEntry.Action.CREATE)
+    nora = MatchReferee.objects.get(match=match, referee__person__first_name="Nora")
+    assert created.object_pk == str(nora.pk)
+    assert created.changes_dict["role"] == ["None", "assistant"]
+    (updated,) = _match_referee_entries(before, LogEntry.Action.UPDATE)
+    assert updated.object_pk == str(assistant.pk)
+    assert updated.changes_dict == {"role": ["assistant", "main"]}
+    for entry in (created, updated):
+        assert entry.additional_data["tournament_id"] == tournament_id
+        assert entry.actor == actor
 
 
+@pytest.mark.sweep
 def test_rescue_run_import_logs_create_per_run(host_client, tournament, host):
     stage = _run_stage(tournament)
     teams = [TeamFactory(league=stage.league, name=f"Team{i}") for i in range(2)]
@@ -309,6 +330,7 @@ def test_rescue_run_import_logs_create_per_run(host_client, tournament, host):
     assert {e.actor for e in created} == {host}
 
 
+@pytest.mark.sweep
 def test_reopen_entry_is_scoped(stage):
     match = MatchFactory(stage=stage)
     actor = UserFactory()
@@ -334,7 +356,7 @@ def _match_referee_entries(before, action):
     return new_entries(before, MatchReferee, action)
 
 
-def test_manual_referee_assignment_logs_create(host_client, stage, tournament, host):
+def test_manual_referee_assignment_and_m2m_add_log_create(host_client, stage, tournament, host):
     match = MatchFactory(stage=stage)
     referee = RefereeFactory(tournament=tournament)
     before = snapshot()
@@ -353,7 +375,18 @@ def test_manual_referee_assignment_logs_create(host_client, stage, tournament, h
     assert entry.additional_data["tournament_id"] == tournament.pk
     assert entry.actor == host
 
+    # The m2m add writes its through rows through the same log.
+    second = scheduled_match(stage)
+    other = eligible_referee(stage.league)
+    before = snapshot()
+    second.referees.add(other, through_defaults={"role": MatchReferee.Role.MAIN})
+    row = MatchReferee.objects.get(match=second, referee=other)
+    (entry,) = _match_referee_entries(before, LogEntry.Action.CREATE)
+    assert entry.object_pk == str(row.pk)
+    assert entry.changes_dict["role"] == ["None", "main"]
 
+
+@pytest.mark.sweep
 def test_autoplace_placement_logs_referee_create(tournament, league, stage):
     open_field(tournament)
     ref = eligible_referee(league)
@@ -371,46 +404,7 @@ def test_autoplace_placement_logs_referee_create(tournament, league, stage):
     assert entry.actor == actor
 
 
-def test_catigoal_referee_sync_logs_create_and_role_change():
-    actor = UserFactory()
-    _import(actor, "RCJI25")
-    match = Match.objects.get(sequence=1, stage__league__tournament__slug="rcji25")
-    assistant = MatchReferee.objects.get(match=match, referee__person__last_name="057")
-    assert assistant.role == MatchReferee.Role.ASSISTANT
-    before = snapshot()
-    officials = [
-        {"first_name": "Referee", "last_name": "057"},
-        {"first_name": "Nora", "last_name": "Newby"},
-    ]
-
-    _import(actor, "RCJI25", feed("RCJI25", edit_matches=_republish(1, referees=officials)))
-
-    tournament_id = match.stage.league.tournament_id
-    (created,) = _match_referee_entries(before, LogEntry.Action.CREATE)
-    nora = MatchReferee.objects.get(match=match, referee__person__first_name="Nora")
-    assert created.object_pk == str(nora.pk)
-    assert created.changes_dict["role"] == ["None", "assistant"]
-    (updated,) = _match_referee_entries(before, LogEntry.Action.UPDATE)
-    assert updated.object_pk == str(assistant.pk)
-    assert updated.changes_dict == {"role": ["assistant", "main"]}
-    for entry in (created, updated):
-        assert entry.additional_data["tournament_id"] == tournament_id
-        assert entry.actor == actor
-
-
-def test_m2m_add_logs_the_new_referee_rows(stage, league):
-    match = scheduled_match(stage)
-    referee = eligible_referee(league)
-    before = snapshot()
-
-    match.referees.add(referee, through_defaults={"role": MatchReferee.Role.MAIN})
-
-    row = MatchReferee.objects.get(match=match, referee=referee)
-    (entry,) = _match_referee_entries(before, LogEntry.Action.CREATE)
-    assert entry.object_pk == str(row.pk)
-    assert entry.changes_dict["role"] == ["None", "main"]
-
-
+@pytest.mark.sweep
 def test_tournament_delete_logs_no_cleared_field_noise(host_client, tournament, stage, host):
     field = open_field(tournament)
     field.leagues.add(stage.league)

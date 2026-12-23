@@ -59,9 +59,8 @@ def _another_transaction_waits_on_this_one(timeout=10.0):
 
 
 class TestPost:
-    @pytest.mark.parametrize("reset", [False, True])
     def test_short_notice_requires_the_displayed_confirmation(
-        self, host_client, ready_stage, monkeypatch, reset
+        self, host_client, ready_stage, monkeypatch
     ):
         from soccer.schedule import changes as schedule_changes
 
@@ -78,59 +77,66 @@ class TestPost:
             SimpleNamespace(now=lambda: start - datetime.timedelta(minutes=10)),
         )
         match = Match.objects.get(stage=ready_stage)
-        if reset:
-            match.scheduled_start = start + datetime.timedelta(hours=2)
-            match.field = tournament.fields.get()
-            match.save()
-            MatchRefereeFactory(match=match, referee=Referee.objects.get())
-        before = (match.scheduled_start, match.field_id, match.version)
-        assignments = list(match.match_referees.values_list("pk", flat=True))
-        audit_count = LogEntry.objects.get_for_object(match).count()
-        data = {"action": "reset"} if reset else {}
+        # A plain run first, then a clear and re-run of what it placed (with a referee on it).
+        for reset in (False, True):
+            if reset:
+                match.refresh_from_db()
+                match.scheduled_start = start + datetime.timedelta(hours=2)
+                match.save()
+                MatchRefereeFactory(match=match, referee=Referee.objects.get())
+            match.refresh_from_db()
+            before = (match.scheduled_start, match.field_id, match.version)
+            assignments = list(match.match_referees.values_list("pk", flat=True))
+            audit_count = LogEntry.objects.get_for_object(match).count()
+            data = {"action": "reset"} if reset else {}
 
-        refused = host_client.post(_url(ready_stage), data)
+            refused = host_client.post(_url(ready_stage), data)
 
-        assert refused.status_code == 200
-        confirm = refused.context["autoplace_confirm"]
-        assert confirm["kinds"] == [registry.SHORT_NOTICE]
-        assert confirm["level"] == registry.AMBER
-        html = refused.content.decode()
-        assert "less than 30 minutes from now" in html
-        assert 'data-confirm-level="amber"' in html and "Schedule anyway" in html
-        assert f'name="confirm_kinds" value="{registry.SHORT_NOTICE}"' in html
-        assert refused.context["plan"].proposed_placed[0].start_iso == start.isoformat(
-            timespec="minutes"
-        )
-        match.refresh_from_db()
-        assert (match.scheduled_start, match.field_id, match.version) == before
-        assert list(match.match_referees.values_list("pk", flat=True)) == assignments
-        assert LogEntry.objects.get_for_object(match).count() == audit_count
-        assert f"autoplace_report_{ready_stage.pk}" not in host_client.session
-        # A bare amber button without the displayed kinds accepts nothing.
-        unconfirmed = host_client.post(_url(ready_stage), {**data, "confirm_blocked": "1"})
-        assert unconfirmed.status_code == 200
-        match.refresh_from_db()
-        assert (match.scheduled_start, match.field_id, match.version) == before
+            assert refused.status_code == 200, reset
+            confirm = refused.context["autoplace_confirm"]
+            assert confirm["kinds"] == [registry.SHORT_NOTICE]
+            assert confirm["level"] == registry.AMBER
+            html = refused.content.decode()
+            assert "less than 30 minutes from now" in html
+            assert 'data-confirm-level="amber"' in html and "Schedule anyway" in html
+            assert f'name="confirm_kinds" value="{registry.SHORT_NOTICE}"' in html
+            assert refused.context["plan"].proposed_placed[0].start_iso == start.isoformat(
+                timespec="minutes"
+            )
+            match.refresh_from_db()
+            assert (match.scheduled_start, match.field_id, match.version) == before
+            assert list(match.match_referees.values_list("pk", flat=True)) == assignments
+            assert LogEntry.objects.get_for_object(match).count() == audit_count
+            assert f"autoplace_report_{ready_stage.pk}" not in host_client.session
+            # A bare amber button without the displayed kinds accepts nothing.
+            unconfirmed = host_client.post(_url(ready_stage), {**data, "confirm_blocked": "1"})
+            assert unconfirmed.status_code == 200
+            match.refresh_from_db()
+            assert (match.scheduled_start, match.field_id, match.version) == before
 
-        accepted = host_client.post(
-            _url(ready_stage),
-            {**data, "confirm_blocked": "1", "confirm_kinds": confirm["kinds"]},
-        )
+            accepted = host_client.post(
+                _url(ready_stage),
+                {**data, "confirm_blocked": "1", "confirm_kinds": confirm["kinds"]},
+            )
 
-        assert accepted.status_code == 302 and accepted.url == _progress_url(ready_stage)
-        match.refresh_from_db()
-        assert match.scheduled_start == start
-        assert match.field_id == tournament.fields.get().pk
-        assert not match.match_referees.exists()
-        assert host_client.session[f"autoplace_report_{ready_stage.pk}"]["reset"] is reset
-        assert any(
-            entry.changes.get("confirmed_short_notice") == ["", str(start)]
-            for entry in LogEntry.objects.get_for_object(match)
-        )
+            assert accepted.status_code == 302 and accepted.url == _progress_url(ready_stage)
+            match.refresh_from_db()
+            assert match.scheduled_start == start
+            assert match.field_id == tournament.fields.get().pk
+            assert not match.match_referees.exists()
+            assert host_client.session[f"autoplace_report_{ready_stage.pk}"]["reset"] is reset
+            assert any(
+                entry.changes.get("confirmed_short_notice") == ["", str(start)]
+                for entry in LogEntry.objects.get_for_object(match)
+            )
+            session = host_client.session
+            session.pop(f"autoplace_report_{ready_stage.pk}", None)
+            session.save()
 
     def test_places_and_lands_on_progress_with_times(self, host_client, ready_stage):
         resp = host_client.post(_url(ready_stage))
         assert resp.url == _progress_url(ready_stage)
+        assert host_client.head(resp.url).status_code == 200  # a HEAD does not consume the report
         match = Match.objects.get(stage=ready_stage)
         assert match.scheduled_start is not None and match.field is not None
         report = host_client.session[f"autoplace_report_{ready_stage.pk}"]
@@ -162,8 +168,21 @@ class TestPost:
         # The report is shown once; the table below keeps the times.
         assert "Schedule automatically:" not in host_client.get(resp.url).content.decode()
 
-    def test_partial_run_lists_the_unplaced_with_reasons_and_fixes(self, host_client, ready_stage):
+    def test_partial_run_lists_the_unplaced_with_reasons_and_fixes(
+        self, host_client, ready_stage, monkeypatch
+    ):
         placeholder = _no_fit_match(ready_stage, 2)
+        with monkeypatch.context() as patched:  # a ValueError re-renders the confirm page
+
+            def boom(*args, **kwargs):
+                raise ValueError("boom")
+
+            patched.setattr("soccer.views.autoplace.autoplace_stage", boom)
+            resp = host_client.post(_url(ready_stage))
+            assert resp.status_code == 200
+            assert b"Automatic scheduling failed." in resp.content
+            assert b"boom" in resp.content
+            assert Match.objects.get(stage=ready_stage, sequence=1).scheduled_start is None
         resp = host_client.post(_url(ready_stage))
         [row] = host_client.session[f"autoplace_report_{ready_stage.pk}"]["unplaced"]
         assert row["match_code"] == placeholder.code
@@ -207,20 +226,12 @@ class TestPost:
         )
         assert f'href="{assign}">Assign referees</a>' in body
 
-    def test_value_error_rerenders_confirm(self, host_client, ready_stage, monkeypatch):
-        def boom(*args, **kwargs):
-            raise ValueError("boom")
-
-        monkeypatch.setattr("soccer.views.autoplace.autoplace_stage", boom)
-        resp = host_client.post(_url(ready_stage))
-        assert resp.status_code == 200
-        assert b"Automatic scheduling failed." in resp.content
-        assert b"boom" in resp.content
-        assert Match.objects.get(stage=ready_stage).scheduled_start is None
-
 
 class TestNothingLeftToPlace:
-    def test_confirm_page_says_why_and_offers_clear_and_rerun(self, host_client, ready_stage):
+    def test_the_confirm_page_and_the_plan_say_why_nothing_can_be_placed(
+        self, host_client, ready_stage
+    ):
+        only = Match.objects.get(stage=ready_stage)
         _place_all(ready_stage)
         resp = host_client.get(_url(ready_stage))
         plan = resp.context["plan"]
@@ -233,30 +244,21 @@ class TestNothingLeftToPlace:
         assert "the time and field of 1 match (" in body
         assert "0 referee assignments on them, including anything set by hand" in body
 
-    def test_blocked_reason_mentions_cancelled_matches(self, ready_stage):
-        _place_all(ready_stage)
-        with unlogged_writes("test data: match status and slot"):
-            Match.objects.filter(stage=ready_stage).update(
-                status=Match.Status.CANCELLED, scheduled_start=None, field=None
-            )
+        def update(*matches, **fields):
+            with unlogged_writes("test data: match status and slot"):
+                Match.objects.filter(pk__in=[m.pk for m in matches]).update(**fields)
+
+        update(only, status=Match.Status.CANCELLED, scheduled_start=None, field=None)
         assert build_plan(ready_stage).blocked_reason == "The stage's only match is cancelled."
         extra = _unplaced_match(
             ready_stage, 2, *(TeamFactory(league=ready_stage.league) for _ in "ab")
         )
-        with unlogged_writes("test data: match status and slot"):
-            Match.objects.filter(pk=extra.pk).update(status=Match.Status.CANCELLED)
+        update(extra, status=Match.Status.CANCELLED)
         assert build_plan(ready_stage).blocked_reason == "All 2 matches are cancelled."
-
-    def test_blocked_reason_mixes_timed_and_cancelled(self, host_client, ready_stage):
-        extra = _unplaced_match(
-            ready_stage, 2, *(TeamFactory(league=ready_stage.league) for _ in "ab")
-        )
+        update(only, extra, status=Match.Status.SCHEDULED)
         _place_all(ready_stage)
         assert build_plan(ready_stage).blocked_reason == "All 2 matches already have a time."
-        with unlogged_writes("test data: match status and slot"):
-            Match.objects.filter(pk=extra.pk).update(
-                status=Match.Status.CANCELLED, scheduled_start=None, field=None
-            )
+        update(extra, status=Match.Status.CANCELLED, scheduled_start=None, field=None)
         assert build_plan(ready_stage).blocked_reason == (
             "All 2 matches already have a time or a result, or are cancelled."
         )
@@ -264,14 +266,16 @@ class TestNothingLeftToPlace:
         body = host_client.get(resp.url).content.decode()
         assert "Nothing was left to schedule: the remaining 1 match is cancelled." in body
 
-    def test_failing_checks_keep_the_precondition_text(self, ready_stage):
-        _place_all(ready_stage)
         _drop_fields(ready_stage)
         plan = build_plan(ready_stage)
         assert not plan.can_reset
         assert plan.blocked_reason.startswith("Resolve the failing preconditions")
 
     def test_clear_and_rerun_replaces_the_schedule(self, host_client, ready_stage):
+        refused = host_client.post(_url(ready_stage), {"action": "reset"})
+        assert refused.status_code == 200, "refused while matches are unplaced"
+        assert b"Nothing was cleared" in refused.content
+        assert Match.objects.get(stage=ready_stage).scheduled_start is None
         _place_all(ready_stage)
         match = Match.objects.get(stage=ready_stage)
         match.scheduled_start += datetime.timedelta(hours=1)  # a hand-made change
@@ -285,12 +289,6 @@ class TestNothingLeftToPlace:
         assert match.match_referees.count() == 1
         body = host_client.get(resp.url).content.decode()
         assert "Schedule cleared and re-run:" in body
-
-    def test_clear_and_rerun_refused_while_matches_are_unplaced(self, host_client, ready_stage):
-        resp = host_client.post(_url(ready_stage), {"action": "reset"})
-        assert resp.status_code == 200
-        assert b"Nothing was cleared" in resp.content
-        assert Match.objects.get(stage=ready_stage).scheduled_start is None
 
     def test_clear_and_rerun_rechecks_under_the_schedule_lock(
         self, host_client, ready_stage, monkeypatch
@@ -349,6 +347,7 @@ class TestNothingLeftToPlace:
         assert b"Nothing was cleared" in resp.content
         assert Match.objects.get(stage=ready_stage).scheduled_start == before
 
+    @pytest.mark.sweep  # the monkeypatched recheck above keeps the rule in the default run
     @pytest.mark.django_db(transaction=True)
     @pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
     def test_clear_and_rerun_waits_for_an_uncommitted_settings_save(self, host_client, ready_stage):
@@ -401,6 +400,7 @@ class TestNothingLeftToPlace:
         assert Match.objects.get(stage=ready_stage).scheduled_start is None
         assert f"autoplace_report_{ready_stage.pk}" not in host_client.session
 
+    @pytest.mark.sweep
     @pytest.mark.django_db(transaction=True)
     @pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
     def test_plain_post_waits_for_an_uncommitted_field_window_removal(
@@ -436,6 +436,7 @@ class TestNothingLeftToPlace:
         assert b"Nothing was scheduled" in resp.content
         assert Match.objects.get(stage=ready_stage).scheduled_start is None
 
+    @pytest.mark.sweep
     @pytest.mark.django_db(transaction=True)
     @pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
     def test_clear_and_rerun_waits_for_an_uncommitted_referee_deactivation(
@@ -487,21 +488,12 @@ class TestNothingLeftToPlace:
 
 
 class TestOldReportUrl:
-    def test_head_does_not_consume_the_report(self, host_client, ready_stage):
-        host_client.post(_url(ready_stage))
-        assert host_client.head(_progress_url(ready_stage)).status_code == 200
-        body = host_client.get(_progress_url(ready_stage)).content.decode()
-        assert "1 match scheduled" in body
-        assert (
-            "1 match scheduled" not in host_client.get(_progress_url(ready_stage)).content.decode()
-        )
-
-    def test_redirects_to_progress(self, host_client, frozen_stage):
+    def test_redirects_to_progress_which_renders_a_stashed_report_once(
+        self, host_client, frozen_stage
+    ):
         resp = host_client.get(_url(frozen_stage, "tournament:stage_autoplace_report"))
         assert resp.status_code == 302
         assert resp.url == _progress_url(frozen_stage)
-
-    def test_progress_renders_a_stashed_report_once(self, host_client, frozen_stage):
         session = host_client.session
         session[f"autoplace_report_{frozen_stage.pk}"] = {
             "placed_count": 3,

@@ -17,17 +17,23 @@ from core.team_events.display import events_for_staff
 from core.team_events.notify import team_event_items
 from core.team_events.service import audiences, staff_event_spans
 from core.team_events.writes import save_team_event
-from core.tests import audience_helpers
+from core.tests.audience_helpers import build_world
 from core.tests.factories import (
     LeagueFactory,
     TeamFactory,
 )
 from soccer.tests.factories import MatchFactory, RefereeFactory, RefereeLeagueEligibilityFactory
 from tests.helpers import legacy_audience
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
-world = audience_helpers.world  # the same fixture: a tournament with leagues, teams, people
+world = module_world(build_world)  # a tournament with leagues, teams, people
+
+
+@pytest.fixture
+def tournament(world):
+    return world["tournament"]
 
 
 def at(tournament, hour, minute=0):

@@ -32,7 +32,8 @@ def _receivers():
     return len(pre_save._live_receivers(LogEntry)[0])
 
 
-def test_signal_entry_gets_the_markers_and_its_tournament():
+def _signal_entry_gets_the_markers_and_its_tournament():
+    auditlog_value.set(None)  # the cases run one after another in a test
     with audit_context(additional_data={"operation": "x"}):
         team = TeamFactory()
     assert entry_markers(_latest_entry()) == {
@@ -41,7 +42,8 @@ def test_signal_entry_gets_the_markers_and_its_tournament():
     }
 
 
-def test_log_change_entry_gets_the_markers_and_its_tournament():
+def _log_change_entry_gets_the_markers_and_its_tournament():
+    auditlog_value.set(None)  # the cases run one after another in a test
     match = MatchFactory()
     with audit_context(additional_data={"operation": "x", "via": "outer"}):
         entry = log_change(match, action=LogEntry.Action.UPDATE, changes={}, extra={"via": "own"})
@@ -53,12 +55,14 @@ def test_log_change_entry_gets_the_markers_and_its_tournament():
     }
 
 
-def test_a_context_cannot_supply_the_tournament():
+def _a_context_cannot_supply_the_tournament():
+    auditlog_value.set(None)  # the cases run one after another in a test
     with pytest.raises(AuditScopeError), audit_context(additional_data={"tournament_id": 1}):
         pass
 
 
-def test_auditlogs_own_additional_data_context_is_refused():
+def _auditlogs_own_additional_data_context_is_refused():
+    auditlog_value.set(None)  # the cases run one after another in a test
     # Its receiver runs after the stamp and would overwrite the whole additional_data.
     before = LogEntry.objects.count()
     with (
@@ -70,7 +74,8 @@ def test_auditlogs_own_additional_data_context_is_refused():
     assert LogEntry.objects.count() == before
 
 
-def test_nested_context_inherits_and_then_restores_the_request_context():
+def _nested_context_inherits_and_then_restores_the_request_context():
+    auditlog_value.set(None)  # the cases run one after another in a test
     user = UserFactory()
     receivers_before = _receivers()
     # Stands in for AuditlogMiddleware, which wraps every request the same way.
@@ -95,7 +100,8 @@ def test_nested_context_inherits_and_then_restores_the_request_context():
     assert _receivers() == receivers_before
 
 
-def test_actor_context_without_an_outer_context():
+def _actor_context_without_an_outer_context():
+    auditlog_value.set(None)  # the cases run one after another in a test
     user = UserFactory()
     with actor_context(user):
         TeamFactory()
@@ -105,7 +111,8 @@ def test_actor_context_without_an_outer_context():
     assert _latest_entry().actor_id is None
 
 
-def test_an_exited_context_is_not_inherited():
+def _an_exited_context_is_not_inherited():
+    auditlog_value.set(None)  # the cases run one after another in a test
     # A finished request leaves its value in auditlog's ContextVar.
     with set_extra_data({"remote_addr": "10.0.0.1", "actor": UserFactory()}):
         pass
@@ -115,7 +122,8 @@ def test_an_exited_context_is_not_inherited():
     assert (_latest_entry().actor_id, _latest_entry().remote_addr) == (user.pk, None)
 
 
-def test_nested_additional_data_merges_with_the_outer_one_and_is_restored():
+def _nested_additional_data_merges_with_the_outer_one_and_is_restored():
+    auditlog_value.set(None)  # the cases run one after another in a test
     with audit_context(additional_data={"via": "app"}):
         with audit_context(additional_data={"operation": "x"}):
             team = TeamFactory()
@@ -130,7 +138,8 @@ def test_nested_additional_data_merges_with_the_outer_one_and_is_restored():
     assert entry_markers(_latest_entry()) == {"tournament_id": tournament_id}
 
 
-def test_explicit_result_marker_survives_an_active_context():
+def _explicit_result_marker_survives_an_active_context():
+    auditlog_value.set(None)  # the cases run one after another in a test
     match = MatchFactory()
     before = snapshot(match)
     match.home_goals = (match.home_goals or 0) + 1
@@ -143,7 +152,8 @@ def test_explicit_result_marker_survives_an_active_context():
     }
 
 
-def test_result_entries_read_like_signal_written_ones():
+def _result_entries_read_like_signal_written_ones():
+    auditlog_value.set(None)  # the cases run one after another in a test
     match = MatchFactory(home_goals=None, away_goals=None)
     reporter = UserFactory()
     before = snapshot(match)
@@ -154,3 +164,19 @@ def test_result_entries_read_like_signal_written_ones():
     assert changes["home_goals"] == ["None", "2"]
     assert changes["reported_by"] == ["None", str(reporter.pk)]
     assert "reported_by_id" not in changes
+
+
+def test_audit_context_stamps_the_markers_and_the_tournament():
+    _signal_entry_gets_the_markers_and_its_tournament()
+    _log_change_entry_gets_the_markers_and_its_tournament()
+    _a_context_cannot_supply_the_tournament()
+    _auditlogs_own_additional_data_context_is_refused()
+    _nested_additional_data_merges_with_the_outer_one_and_is_restored()
+    _explicit_result_marker_survives_an_active_context()
+    _result_entries_read_like_signal_written_ones()
+
+
+def test_actor_context_layers_on_the_request_context_and_restores_it():
+    _nested_context_inherits_and_then_restores_the_request_context()
+    _actor_context_without_an_outer_context()
+    _an_exited_context_is_not_inherited()

@@ -6,7 +6,7 @@ import pytest
 
 from core import audience as aud
 from core.models import TeamEvent
-from core.tests.audience_helpers import world as world
+from core.tests.audience_helpers import build_world
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
@@ -14,8 +14,16 @@ from core.tests.factories import (
     RoleFactory,
     TeamFactory,
 )
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
+
+world = module_world(build_world)
+
+
+@pytest.fixture
+def tournament(world):
+    return world["tournament"]
 
 
 def test_nothing_selected_is_nobody_and_everyone_is_everybody(tournament, world):
