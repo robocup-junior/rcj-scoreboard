@@ -250,12 +250,30 @@
 .rj-dev-phone { width: calc(var(--rj-screen-phone) + 2 * var(--rj-frame-pad)); border-radius: 34px; }
 /* the edit view's frame is one fixed size per device and page (--gh, the tile area's height, plus the head and padding) */
 .rj-design .rj-dev .rj-scr { background: var(--bg); border-radius: 14px; padding: 14px var(--rj-screen-side) 16px; overflow: hidden; height: calc(var(--gh) + var(--rj-chrome)); }
-/* Try it: a window of its own size (renderer.js sets it inline) that never scrolls: what does not fit is cut off (the frame says so, data-overflow) */
+/* Try it: a window of its own size (renderer.js sets it inline) */
 .rj-viewport { position: relative; display: flex; flex-direction: column; overflow: clip; background: var(--bg); border-radius: 14px; }
 .rj-viewport > * { flex-shrink: 0; }
 .rj-try .rj-zone-score { flex: 1 0 auto; }
 .rj-try .rj-zone-sign { display: none; }
 .rj-try .rj-mapscroll { overflow: hidden; }
+.rj-try:not([data-fit]) .rj-viewport { overflow-y: auto; scrollbar-width: none; } /* a phone scrolls; no bar in the preview */
+
+/* a tablet's page is one window (renderer.js puts data-fit): the grid takes what the head and banners leave, and each
+   tile keeps its share of it */
+.rj[data-fit] .rj-scr { display: flex; flex-direction: column; box-sizing: border-box; }
+.rj[data-fit] .rj-scr > .rj-grid { flex: 1 1 0; min-height: 0; }
+.rj-judge[data-fit] .rj-scr:is(.rj-page-start, .rj-page-scoring) { height: calc(100dvh - var(--rj-top) - var(--rj-bottom)); }
+.rj-judge[data-fit] .rj-zone-score { height: calc(100dvh - var(--rj-top)); min-height: 0; }
+.rj[data-fit] .rj-zone-score > .rj-scr { flex: 1 1 0; min-height: 0; }
+.rj-try[data-fit] .rj-viewport > :is(.rj-scr, .rj-zone-score) { flex: 1 1 0; min-height: 0; }
+/* the map is fitted into its tile: it takes the room the floor buttons and the legend leave */
+.rj-grid[data-fit] .rj-mapwrap { flex: 1 1 0; min-height: 160px; container-type: size; }
+.rj-grid[data-fit] .rj-map { max-width: calc((100cqh - 18px) * var(--ar, 1.6)); }
+.rj-grid[data-fit] .rj-mapscroll { overflow: visible; }
+.rj-grid[data-fit] .rj-tilepop { max-height: min(480px, 100cqh); }
+/* a tile shown smaller keeps its controls at touch size while it can (fitTile) */
+.rj .rj-grid[data-fit] .rj-tile-body[data-held] :is(.rj-btn, .rj-icon, .rj-sq, .rj-dot, .rj-x, .rj-maptile) { min-height: var(--rj-target); }
+.rj .rj-grid[data-fit] .rj-tile-body[data-held] :is(.rj-icon, .rj-sq, .rj-dot, .rj-x, .rj-maptile) { min-width: var(--rj-target); }
 /* design: the bodies are inert (the designer's overlay takes the pointer) */
 .rj-design .rj-tile-body { pointer-events: none; overflow: hidden; user-select: none; }
 .rj-design .rj-tile-card > .rj-tile-body { justify-content: flex-start; }
@@ -281,9 +299,9 @@ span.rj-dot { display: inline-flex; align-items: center; justify-content: center
 .rj-ghost { opacity: 0.55; border: 1px dashed var(--line-2); border-radius: 8px; padding: 6px; }
 .rj-tilegroup { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
 
-/* review zones (D134): the scoring zone aims at one device screen and ends in Next: sign (taller tiles make the page scroll); the signing section is under its fold and is not a tile */
+/* review zones (D134): the scoring zone is one device screen and ends in Next: sign (a phone's taller tiles make the page scroll); the signing section is under its fold and is not a tile */
 .rj-zone-score { display: flex; flex-direction: column; outline: none; }
-.rj-judge .rj-zone-score { min-height: calc(100dvh - var(--rj-top)); } /* --rj-top is measured by fillZone(); until it is, the zone is as tall as its content */
+.rj-judge .rj-zone-score { min-height: calc(100dvh - var(--rj-top)); } /* --rj-top is measured by renderer.js; until it is, the zone is as tall as its content */
 .rj .rj-zone-score:focus-visible { outline: none; }
 .rj-next { position: sticky; bottom: 0; z-index: 15; margin-top: auto; padding: 8px 0; display: flex; justify-content: flex-end; background: linear-gradient(to bottom, transparent, var(--bg) 30%); }
 :is(.rj-judge, .rj-try) .rj-next { padding-inline: max(var(--rj-screen-side), calc((100% - var(--rj-max-w)) / 2 + var(--rj-screen-side))); }

@@ -125,7 +125,7 @@ def _what(facts: dict, routes: bool) -> str:
 def checks(layout: dict, targets, facts_list: list[dict]) -> list[dict]:
     """The Review page's one-screen findings for ``facts_list`` (a stage's maps: ``{"name",
     "stretches", "map_rows"}``; none: the sample): per tablet, a Note when the list tile is shorter
-    than the worst map needs. One screen is a goal, not a rule: the tile grows and the page scrolls (D144)."""
+    than the worst map needs. One screen is a goal, not a rule: a tablet shows the list smaller to fit its tile (D146)."""
     facts_list = facts_list or [SAMPLE]
     routes = bool(targets.rounds())
     found = []
@@ -152,7 +152,7 @@ def checks(layout: dict, targets, facts_list: list[dict]) -> list[dict]:
                 "text": (
                     f"{what[0].upper()}{what[1:]}{more} has more than fits one screen on the Review page, "
                     f"{tiles.DEVICE_NAMES[device]}: the list needs about {need} px and its tile has {tile['h']} px, "
-                    "so the tile grows and the page scrolls. Make the tile taller or wider to keep the scoring on one screen."
+                    "so the list is shown smaller. Make the tile taller or wider to keep it easy to read."
                 ),
                 "sel": f"tile:f:rv_list@{device}",
             }

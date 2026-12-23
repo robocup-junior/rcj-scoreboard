@@ -1,5 +1,5 @@
 """The Review page's scoring zone aims at one screen on a tablet (D134, D144): Next: sign scrolls to the signing
-section under the fold, and a map that holds more than the list tile makes the tile grow."""
+section under the fold, and a map that holds more than the list tile shows the list smaller (D146)."""
 
 import re
 
@@ -84,38 +84,33 @@ def with_map(page, stretches, gaps):
 
 
 def list_tile(page):
-    """The list tile's height on screen, what it was designed at scaled to the screen, and what its body holds."""
+    """The list tile's height on screen, its share of the tile area, what its body has to scroll and how small it shows."""
     return page.evaluate(
         """() => {
           const tile = document.querySelector('.rj-t-rv_list');
           const body = tile.firstElementChild;
-          const k = document.querySelector('.rj-grid').clientWidth / Number(document.querySelector('.rj-grid').dataset.flow);
-          return { height: tile.getBoundingClientRect().height, designed: Number(tile.dataset.h) * k,
-                   inside: body.scrollHeight - body.clientHeight };
+          const area = document.querySelector('.rj-grid').getBoundingClientRect().height;
+          return { height: tile.getBoundingClientRect().height, share: tile.getBoundingClientRect().height / area,
+                   inside: body.scrollHeight - body.clientHeight,
+                   scale: new DOMMatrix(getComputedStyle(body).transform).a };
         }"""
     )
 
 
-def test_the_template_sample_fits_one_screen_and_a_bigger_map_makes_the_list_tile_grow(
-    page, judged
-):
+def test_a_bigger_map_shows_the_list_smaller_and_the_scoring_zone_stays_one_screen(page, judged):
     with_map(page, stretches=4, gaps=10)  # the sample the designer measures a template against
     open_review(page, judged)
     sample = list_tile(page)
-    assert (
-        sample["height"] <= sample["designed"] + 1
-    )  # the tile keeps the height it was designed at
     assert bottom(page, ".rj-next .rj-btn") <= TABLET["height"]
 
     page.unroute_all()
     with_map(page, stretches=8, gaps=20)  # no tile was designed for this
     open_review(page, judged)
     bigger = list_tile(page)
-    assert bigger["height"] > bigger["designed"] + 20  # the tile grew to hold its list
-    assert bigger["inside"] <= 1  # nothing scrolls inside it
-    assert (
-        bottom(page, ".rj-next .rj-btn") <= TABLET["height"]
-    )  # Next: sign stays in reach while the page scrolls
+    assert abs(bigger["share"] - sample["share"]) < 0.005  # the tile keeps its share
+    assert bigger["scale"] < sample["scale"] - 0.05  # its content is what gives
+    assert bigger["inside"] <= 0  # nothing scrolls inside it
+    assert bottom(page, ".rj-next .rj-btn") <= TABLET["height"]
 
 
 def test_on_a_locked_run_the_button_still_scrolls_to_the_signatures(page, judged):

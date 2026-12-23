@@ -237,3 +237,13 @@ Added after "Round 19"; where they disagree, this section wins (it replaces the 
 - **Used inputs.** `screen.used_inputs` adds every `on_map` input, so a map input is no "input not used" To do.
 - **New To do.** `screen.unlinked_types(docs)` and `screen.todos(layout, targets, docs)`: an element type placed on a map that has no `link`, `role`, effect and is not built in. `designer_state.checks(layout, targets, league, docs, type_urls)` gives it as `{level: "todo", sel: None, href}`; the Checks card draws a Check with an `href` as a link to the element type's edit page (`stage_map_element_type_edit` under the stage's first map). `screen.todos_for` loads the stage's maps for the tile and the Rules strip.
 - **Tests.** Deleted: the chip link tests (label too long, chips linked by id, the chips To do, the chips of a copied stage, the template-clear count of a chip link) and the Map chips case of the parametrized checks test. Changed: the "template changed" tests edit a block label instead of `chips`. New: a placed element and a tile graphic are tapped through their type's and design's link with no screen config (`test_judge_designer.py`), the unlinked-type To do with its page link (`test_judge_designer.py`, `test_judge_screen.py`) and its browser click (`test_rescue_judge_checks.py`, a test of its own: the parametrized one asserts an in-page jump).
+
+## Round 21: a tablet's page is one window
+
+Added after "Round 20"; where they disagree, this section wins (it replaces Round 19's "Judge page" on tablets and its Try-it overflow To do). Spec: D146.
+
+- **Layout.** `renderer.js`: a tablet's grid has `data-fit` (percentages of both axes, set in `tileHtml`), a phone's keeps `data-flow` (`flowGrid`, grow and push). `rescue-judge.css` sizes the screen to the window (`.rj[data-fit]`; `--rj-top` and `--rj-bottom` are measured by `frame()`, which replaces `renderer_review.fillZone`). `fitTile` shrinks a tile's content: a `transform` on `.rj-tile-body` at the largest scale at which `scrollHeight`/`scrollWidth` fit, controls held at 44 px (`--rj-target`, `[data-held]`) while that works at 60 % or more.
+- **Map.** In a fitted grid the map takes the room the floor buttons and legend leave (a size container) and `fitMap` sets no 44 px-per-cell minimum width; the open list stays inside the map's box.
+- **Gone.** `designer_fit.js` and its Check, `Renderer.overflows` / `frameOverflow`, `data-overflow`.
+- **Numbers.** With a 1280 x 800 window the tile area is about 594 px for the 760 px of the landscape reference, so the bundled templates' tiles show their content at about 75 % with 44 px controls. A staff account also sees the publishing warning above the page, which leaves about 54 px less.
+

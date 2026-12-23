@@ -1,6 +1,6 @@
-"""The judge's Start, Scoring and Review pages are drawn as proportions of the window (D144): the tiles keep their
-arrangement, what is inside a tile is normal CSS at its normal size, and a tile that needs more room grows and
-pushes the tiles under it down. Nothing overlaps, nothing is clipped, every control keeps its touch size."""
+"""A tablet's judge page is one window (D146): every tile keeps its share of the tile area in both directions, and a
+tile whose content needs more room shows it smaller. Nothing overlaps, scrolls or is cut off. A phone's tiles are
+stacked and the page scrolls."""
 
 import re
 
@@ -21,27 +21,45 @@ SIZES = [
     {"width": 1180, "height": 820},
     {"width": 1280, "height": 800},
     {"width": 820, "height": 1180},
+    {"width": 1024, "height": 600},  # short: the content of its tiles is shown smaller
 ]
+# the size whose controls keep their touch size; a smaller tablet shows a full tile's content smaller
+ROOMY = {"width": 1280, "height": 800}
 
-FRAME_CHECK = """() => {
+FRAME_CHECK = """(root) => {
   const rect = (n) => n.getBoundingClientRect();
-  const tiles = [...document.querySelectorAll('#judge-app .rj-grid > .rj-tile')];
+  const grid = document.querySelector(`${root} .rj-grid`);
+  const tiles = [...grid.querySelectorAll(':scope > .rj-tile')];
   const label = (n) => n.dataset.ref;
   const overlaps = [];
   tiles.forEach((a, i) => tiles.slice(i + 1).forEach((b) => {
     const p = rect(a), q = rect(b);
     if (p.left < q.right - 0.5 && q.left < p.right - 0.5 && p.top < q.bottom - 0.5 && q.top < p.bottom - 0.5) overlaps.push([label(a), label(b)]);
   }));
-  // a tile's body holds its whole content: nothing is cut off, at the side or at the bottom
+  // everything a tile shows is inside the tile, and the tile has nothing to scroll (an open list is not part of it)
   const clipped = tiles.filter((n) => {
-    const body = n.firstElementChild;
-    return body.scrollHeight > body.clientHeight + 1 || body.scrollWidth > body.clientWidth + 1;
+    const body = n.firstElementChild, box = rect(n);
+    const out = [...body.querySelectorAll('*')].filter((c) => !c.closest('.rj-tilepop, .sr-only, .visually-hidden')).some((c) => {
+      const r = rect(c);
+      return r.width && r.height && (r.left < box.left - 1 || r.top < box.top - 1 || r.right > box.right + 1 || r.bottom > box.bottom + 1);
+    });
+    return out || body.scrollHeight > body.clientHeight + 1 || body.scrollWidth > body.clientWidth + 1;
   }).map(label);
+  const scrollers = tiles.flatMap((n) => [n, ...n.querySelectorAll('*')])
+    .filter((n) => /auto|scroll/.test(getComputedStyle(n).overflowX + getComputedStyle(n).overflowY))
+    .filter((n) => n.scrollHeight > n.clientHeight + 1 || n.scrollWidth > n.clientWidth + 1)
+    .map((n) => String(n.className));
+  // the designed arrangement: tiles of one left edge keep it, and a tile designed under or beside another stays so
   const byX = {};
   tiles.forEach((n) => (byX[n.dataset.x] = byX[n.dataset.x] || []).push(rect(n).left));
   const columns = Object.values(byX).filter((lefts) => lefts.length > 1);
   const misaligned = columns.filter((lefts) => Math.max(...lefts) - Math.min(...lefts) > 0.5);
-  const small = [...document.querySelectorAll('#judge-app button, #judge-app a.rj-btn')]
+  const reordered = [];
+  tiles.forEach((a) => tiles.forEach((b) => {
+    if (+a.dataset.y + +a.dataset.h <= +b.dataset.y && rect(a).bottom > rect(b).top + 0.5) reordered.push([label(a), label(b)]);
+    if (+a.dataset.x + +a.dataset.w <= +b.dataset.x && rect(a).right > rect(b).left + 0.5) reordered.push([label(a), label(b)]);
+  }));
+  const small = [...document.querySelectorAll(`${root} button, ${root} a.rj-btn`)]
     .filter((n) => n.offsetParent !== null)
     .map((n) => {
       const r = rect(n);
@@ -50,18 +68,29 @@ FRAME_CHECK = """() => {
       return [(n.getAttribute('aria-label') || n.textContent).trim().slice(0, 30), r.width, r.height, floor, icon];
     })
     .filter(([, w, h, floor, icon]) => h < floor - 0.5 || (icon && w < floor - 0.5) || (!icon && w < 24));
-  // the clock tile is never narrower than its play button: the button's right edge is inside the tile's inner padding (4 px)
+  // the clock tile is never narrower than its play button
   const clock = tiles.find((n) => n.dataset.ref === 'f:sc_clock');
   const play = clock && clock.querySelector('.rj-icon');
-  const playCut = play && rect(play).right > rect(clock).right - 4 + 0.5 ? [rect(play).right, rect(clock).right] : null;
+  const playCut = play && rect(play).right > rect(clock).right + 0.5 ? [rect(play).right, rect(clock).right] : null;
+  const shrunk = tiles.filter((n) => n.firstElementChild.style.transform).map(label);
   const doc = document.documentElement;
-  return { tiles: tiles.length, columns: columns.length, overlaps, clipped, misaligned, small, playCut, sideways: doc.scrollWidth - doc.clientWidth };
+  return { tiles: tiles.length, columns: columns.length, overlaps, clipped, scrollers, misaligned, reordered, small, playCut, shrunk,
+    sideways: doc.scrollWidth - doc.clientWidth, down: doc.scrollHeight - doc.clientHeight, bottom: rect(grid).bottom - innerHeight };
 }"""
+
+
+def check_frame(found):
+    assert found["overlaps"] == [], found
+    assert found["clipped"] == [], found
+    assert found["scrollers"] == [], found
+    assert found["misaligned"] == [] and found["reordered"] == [], found
+    assert not found["playCut"], found
+    assert found["sideways"] <= 0, found
 
 
 @pytest.mark.parametrize("size", SIZES, ids=lambda s: f"{s['width']}x{s['height']}")
 @pytest.mark.parametrize("name", ["start", "scoring", "review"])
-def test_the_tiles_keep_their_arrangement_and_their_content_at_every_tablet_size(
+def test_a_tablets_tiles_keep_their_place_and_hold_their_content_in_one_window(
     page, judged, size, name
 ):
     judged.started(FRESH)
@@ -70,27 +99,16 @@ def test_the_tiles_keep_their_arrangement_and_their_content_at_every_tablet_size
     if name == "review":
         settled(page)
     laid_out(page)
-    found = page.evaluate(FRAME_CHECK)
+    found = page.evaluate(FRAME_CHECK, "#judge-app")
     assert found["tiles"] >= 2, found
     if name == "scoring":
         assert found["columns"] >= 1, found  # there is an alignment to keep
-    assert found["overlaps"] == [], found
-    assert found["clipped"] == [], found
-    assert found["misaligned"] == [], found
-    assert found["small"] == [], found
-    assert not found["playCut"], found
-    assert found["sideways"] <= 0, found
-
-
-def test_a_phone_in_portrait_keeps_the_clocks_play_button_and_every_tiles_content(page, judged):
-    judged.started(FRESH)
-    page.set_viewport_size({"width": 390, "height": 844})
-    open_page(page, judged, "scoring")
-    laid_out(page)
-    found = page.evaluate(FRAME_CHECK)
-    assert not found["playCut"], found
-    assert found["overlaps"] == [] and found["clipped"] == [], found
-    assert found["sideways"] <= 0, found
+    check_frame(found)
+    assert found["bottom"] <= 0.5, found  # the tiles end inside the window
+    if name != "review":  # Review's signing is under its fold
+        assert found["down"] <= 0, found
+    if size == ROOMY:
+        assert found["small"] == [], found
 
 
 def narrow_run_controls(bundle):
@@ -98,51 +116,45 @@ def narrow_run_controls(bundle):
     tile = next(
         t for t in bundle["screen"]["layouts"]["scoring"]["land"] if t["ref"] == "f:sc_runctl"
     )
-    tile["w"] = 220
+    tile["w"] = 160
 
 
-def test_a_tile_that_needs_more_height_grows_and_the_tiles_under_it_move_down(page, judged):
+def test_a_tile_that_needs_more_room_shows_its_content_smaller_and_nothing_moves(page, judged):
     judged.started(FRESH)
-    page.set_viewport_size(SIZES[2])
-    open_page(page, judged, "scoring")
-    laid_out(page)
-    ref = "f:sc_runctl"
-
-    def geometry(locator_page):
-        return locator_page.evaluate(
-            """(ref) => {
-              const tiles = [...document.querySelectorAll('#judge-app .rj-grid > .rj-tile')].map((n) => ({ n, r: n.getBoundingClientRect(), d: n.dataset }));
-              const me = tiles.find((t) => t.d.ref === ref);
-              // the tiles below it that share a column with it, in the designed arrangement
-              const below = tiles.filter((t) => t !== me && +t.d.y >= +me.d.y + +me.d.h && +t.d.x < +me.d.x + +me.d.w && +me.d.x < +t.d.x + +t.d.w);
-              return { height: me.r.height, designed: +me.d.h, bottom: me.r.bottom, belowTops: below.map((t) => t.r.top) };
-            }""",
-            ref,
-        )
-
-    before = geometry(page)
-    page.unroute_all()
+    page.set_viewport_size(SIZES[-1])
     with_flows(page, narrow_run_controls)
     open_page(page, judged, "scoring")
     laid_out(page)
-    after = geometry(page)
-    assert after["height"] > before["height"] + 8, (before, after)  # it grew to hold its content
-    assert after["belowTops"], after  # the arrangement has tiles under it
-    assert all(top >= after["bottom"] - 0.5 for top in after["belowTops"]), after
-    expect(page.locator("#judge-app .rj-grid")).to_be_visible()
+    found = page.evaluate(FRAME_CHECK, "#judge-app")
+    assert "f:sc_runctl" in found["shrunk"], found
+    check_frame(found)
+    # every tile is where the arrangement says, as a share of the tile area
+    off = page.evaluate(
+        """() => {
+          const grid = document.querySelector('#judge-app .rj-grid');
+          const g = grid.getBoundingClientRect();
+          return [...grid.children].map((n) => {
+            const r = n.getBoundingClientRect();
+            return Math.max(Math.abs((r.top - g.top) / g.height - n.dataset.y / 760), Math.abs(r.height / g.height - n.dataset.h / 760),
+              Math.abs((r.left - g.left) / g.width - n.dataset.x / 1016), Math.abs(r.width / g.width - n.dataset.w / 1016));
+          });
+        }"""
+    )
+    assert max(off) < 0.002, off
 
 
-NO_SCROLLBARS = """() => {
-  const frame = document.querySelector('.jd-try .rj-viewport');
-  const scrolls = (n) => /auto|scroll/.test(getComputedStyle(n).overflowY + getComputedStyle(n).overflowX);
-  const tiles = [...frame.querySelectorAll('.rj-grid > .rj-tile')].map((t) => t.firstElementChild);
-  return {
-    fits: !RCJJudge.Renderer.frameOverflow(frame.closest('.jd-try-host')),
-    flagged: frame.hasAttribute('data-overflow'),
-    scrollers: [frame, ...tiles].filter(scrolls).length,
-    tilesHold: tiles.every((b) => b.scrollHeight <= b.clientHeight + 1),
-  };
-}"""
+def test_a_phone_in_portrait_keeps_the_clocks_play_button_and_every_tiles_content(page, judged):
+    judged.started(FRESH)
+    page.set_viewport_size({"width": 390, "height": 844})
+    open_page(page, judged, "scoring")
+    laid_out(page)
+    found = page.evaluate(FRAME_CHECK, "#judge-app")
+    assert not found["playCut"], found
+    assert found["overlaps"] == [] and found["clipped"] == [], found
+    assert found["sideways"] <= 0, found
+    assert found["shrunk"] == [] and found["down"] > 0, (
+        found
+    )  # a phone's tiles grow and the page scrolls
 
 
 def test_try_it_shows_the_page_in_a_picked_tablet_size_that_turns_is_kept_and_never_scrolls(
@@ -153,8 +165,8 @@ def test_try_it_shows_the_page_in_a_picked_tablet_size_that_turns_is_kept_and_ne
     overlay = page.get_by_role("dialog")
     frame = overlay.locator(".rj-viewport")
     expect(frame).to_have_css("width", "1048px")  # the device being designed
-    found = page.evaluate(NO_SCROLLBARS)
-    assert found == {"fits": True, "flagged": False, "scrollers": 0, "tilesHold": True}
+    laid_out(page)
+    check_frame(page.evaluate(FRAME_CHECK, ".jd-try"))
 
     map_tile = overlay.locator('.rj-tile[data-ref="f:sc_map"]')
     designed = map_tile.evaluate("t => t.offsetWidth")
@@ -166,11 +178,8 @@ def test_try_it_shows_the_page_in_a_picked_tablet_size_that_turns_is_kept_and_ne
     wider = map_tile.evaluate("t => t.offsetWidth")
     assert wider > designed * 1.08, (designed, wider)
     expect(frame).to_have_css("height", "820px")
-    found = page.evaluate(NO_SCROLLBARS)
-    assert found["scrollers"] == 0 and found["tilesHold"]
-    assert (
-        found["fits"] is not found["flagged"]
-    )  # what does not fit is cut off and the frame says so
+    laid_out(page)
+    check_frame(page.evaluate(FRAME_CHECK, ".jd-try"))
 
     overlay.get_by_role("button", name="Rotate").click()
     expect(frame).to_have_css("width", "820px")
@@ -227,15 +236,16 @@ def test_a_fixed_tile_is_measured_by_its_real_content_and_the_map_leaves_no_empt
 
 OFFENDERS = """() => {
   const view = document.querySelector('.jd-try');
-  const dev = document.querySelector('.jd-try .rj-dev').getBoundingClientRect();
+  const dev = view.querySelector('.rj-dev').getBoundingClientRect();
   const frame = view.querySelector('.rj-viewport');
-  // the frame itself holds a page taller than its window when the screen does not fit it: cut off, and it says so
-  const cut = frame.scrollHeight > frame.clientHeight + 1 || frame.scrollWidth > frame.clientWidth + 1;
+  const phone = !!frame.querySelector('.rj-grid[data-device="phone"]');
+  // nothing in Try it scrolls, but the frame of a phone, which scrolls as the phone would
   const cuts = [view, ...view.querySelectorAll('*')]
-    .filter((n) => n !== frame)
-    .filter((n) => (n.clientHeight > 0 && n.scrollHeight > n.clientHeight) || (n.clientWidth > 0 && n.scrollWidth > n.clientWidth))
+    .filter((n) => !(phone && n === frame))
+    .filter((n) => !n.closest('.rj-tile-body'))
+    .filter((n) => (n.clientHeight > 0 && n.scrollHeight > n.clientHeight + 1) || (n.clientWidth > 0 && n.scrollWidth > n.clientWidth + 1))
     .map((n) => n.tagName.toLowerCase() + '.' + String(n.className).slice(0, 30));
-  return { cuts, cut, flagged: frame.hasAttribute('data-overflow'), inside: [dev.left, dev.top, dev.right, dev.bottom].map(Math.round), room: [innerWidth, innerHeight] };
+  return { cuts, inside: [dev.left, dev.top, dev.right, dev.bottom].map(Math.round), room: [innerWidth, innerHeight] };
 }"""
 
 
@@ -257,7 +267,6 @@ def test_try_it_scales_the_whole_frame_to_fit_the_screen_so_nothing_in_it_scroll
     laid_out(page)
     found = page.evaluate(OFFENDERS)
     assert found["cuts"] == [], found
-    assert found["cut"] == found["flagged"], found
     left, top, right, bottom = found["inside"]
     assert left >= 0 and top >= 0 and right <= window["width"] and bottom <= window["height"], found
 

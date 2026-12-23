@@ -3,7 +3,7 @@
  * the judge, and the same pages as the designer's live preview. One renderer, three modes. A page is
  * tiles with a free place and size in reference pixels of the device screen, from bundle.screen.layouts[page][device]:
  *
- *   <div class="rj-grid" data-page data-device [data-stacked] [data-flow=refWidth] style="...">   (position: relative)
+ *   <div class="rj-grid" data-page data-device [data-stacked] [data-fit | data-flow=refWidth] style="...">   (position: relative)
  *     <div class="rj-tile" data-ref data-x data-y data-w data-h style="left:..;top:..;width:..;height|min-height:..">
  *       <div class="rj-tile-body">…</div></div> …</div>
  *
@@ -33,13 +33,14 @@
  *   view.setDevice(d); view.setMode("design" | "try");
  *   view.setZoom("fit" | "full"); view.refit(); view.gridEl(); view.destroy();
  *
- * Try it: view.setSize({ w, h }) shows the page in a window of that size (none: the device's designed size); the frame is
- * scaled to fit the host. It never scrolls: what does not fit is cut off and the frame has data-overflow="1"
- * (Renderer.frameOverflow(rootEl); Renderer.overflows(bundle, page, device, size) draws a hidden frame to ask).
+ * Try it: view.setSize({ w, h }) shows the page in a window of that size (none: the device's designed size), laid out as
+ * the judge's page is, and the whole frame is scaled to fit the host.
  *
- * judge: the device screen as wide as the window (at most 1.25 x its reference width, centred) and as tall as its
- * tiles; the page scrolls down when they need it. The device comes from the window (width < 600 phone, else land when
- * it is as wide as it is high, else port); taps go to onAction. design: inside a device frame at the designed size,
+ * judge: the device screen as wide as the window (at most 1.25 x its reference width, centred). The device comes from the
+ * window (width < 600 phone, else land when it is as wide as it is high, else port); taps go to onAction.
+ * A tablet's page is one window: every tile keeps its share of the tile area in both directions, nothing grows or moves,
+ * and a tile whose content needs more room shows it smaller. A phone's tiles are stacked: a tile grows to hold its
+ * content, pushes the ones below down, and the page scrolls. design: inside a device frame at the designed size,
  * the tile bodies show their real content with sample values and are inert (the designer's overlay takes every
  * pointer and key). try: the frame like design (a fixed frame at the reference width, so the flow is at scale 1), the
  * page like the judge's, taps change a private sample state (renderer_try.js).
@@ -109,31 +110,35 @@
     return M.groupShown(ctx.b, ctx.s, g) && J.Flow.repeatOf(ctx.b, g) !== "tile";
   }
 
-  function tileHtml(ctx, t) {
+  function tileHtml(ctx, t, high) {
     const kind = t.ref.slice(0, 1);
     if (kind === "g" && !ctx.design && !onGrid(ctx, t.ref)) return ""; // its cells stay free
     const meta = tileMeta(ctx.b, t.ref);
     const cls = kind === "f" ? `rj-tile-fixed rj-t-${t.ref.slice(2)}` : "rj-tile-card";
-    // the edit view keeps the stored px; the judge page and Try it give x and w as proportions and flowGrid sets the top and the least height
+    // the edit view keeps the stored px; a tablet's page gives all four as proportions of the tile area (`high` px in the
+    // reference screen); a phone's gives x and w so, and flowGrid sets the top and the least height
     const ref = ctx.b.tiles.grid.width[ctx.device];
     const place = ctx.design
       ? `left:${t.x}px;top:${t.y}px;width:${t.w}px;height:${t.h}px`
-      : `left:${pct(t.x / ref)}%;top:${t.y}px;width:${pct(t.w / ref)}%;min-height:${t.h}px`;
+      : ctx.device === "phone"
+        ? `left:${pct(t.x / ref)}%;top:${t.y}px;width:${pct(t.w / ref)}%;min-height:${t.h}px`
+        : `left:${pct(t.x / ref)}%;top:${pct(t.y / high)}%;width:${pct(t.w / ref)}%;height:${pct(t.h / high)}%`;
     return `<div class="rj-tile ${cls}" data-ref="${esc(t.ref)}" data-x="${t.x}" data-y="${t.y}" data-w="${t.w}" data-h="${t.h}" data-name="${esc(meta.name)}" style="${place};--th:${t.h}px"><div class="rj-tile-body">${tileBody(ctx, t.ref)}</div></div>`;
   }
 
-  // The designed height of a device screen's tile area, px (the designer's frame); the flowing grids are as tall as their lowest tile.
-  function gridHeight(ctx, tiles) {
-    const grid = ctx.b.tiles.grid;
-    if (ctx.design) return (ctx.page === "review" ? grid.review_height : grid.height)[ctx.device];
-    return tiles.reduce((n, t) => Math.max(n, t.y + t.h), 0);
-  }
+  // The designed height of a device screen's tile area, px.
+  const areaHeight = (b, page, device) => (page === "review" ? b.tiles.grid.review_height : b.tiles.grid.height)[device];
 
   function gridHtml(ctx) {
     const { stacked, tiles: all } = M.arrangement(ctx.b, ctx.page, ctx.device);
     const tiles = ctx.design ? all : all.filter((t) => onGrid(ctx, t.ref)); // a tile the judge does not see leaves its place free
     const ref = ctx.b.tiles.grid.width[ctx.device];
-    return `<div class="rj-grid" data-page="${ctx.page}" data-device="${ctx.device}"${stacked ? ` data-stacked="1"` : ""}${ctx.design ? "" : ` data-flow="${ref}"`} style="${ctx.design ? `width:${ref}px;` : ""}height:${gridHeight(ctx, tiles)}px">${tiles.map((t) => tileHtml(ctx, t)).join("")}</div>`;
+    const lowest = tiles.reduce((n, t) => Math.max(n, t.y + t.h), 0);
+    // a tablet with no arrangement of its own stacks the landscape tiles, which can end below the designed area
+    const high = Math.max(areaHeight(ctx.b, ctx.page, ctx.device), lowest);
+    const how = ctx.design ? "" : ctx.device === "phone" ? ` data-flow="${ref}"` : ` data-fit="1"`;
+    const size = ctx.design ? `width:${ref}px;height:${areaHeight(ctx.b, ctx.page, ctx.device)}px` : ctx.device === "phone" ? `height:${lowest}px` : "";
+    return `<div class="rj-grid" data-page="${ctx.page}" data-device="${ctx.device}"${stacked ? ` data-stacked="1"` : ""}${how} style="${size}">${tiles.map((t) => tileHtml(ctx, t, high)).join("")}</div>`;
   }
 
   // The judge's screen: its own box (as wide as the window up to the cap, see rescue-judge.css), above the Review page's signing.
@@ -145,21 +150,33 @@
   // The window Try it shows a device's page in unless another size is picked: the device's screen width, and as tall as
   // the tile area plus what the page keeps besides its tiles.
   function designedSize(bundle, page, device) {
-    const grid = bundle.tiles.grid;
-    const h = (page === "review" ? grid.review_height : grid.height)[device] + metric(bundle, "chrome") + (PAGE_EXTRA[page] || 0);
+    const h = areaHeight(bundle, page, device) + metric(bundle, "chrome") + (PAGE_EXTRA[page] || 0);
     return { w: metric(bundle, `screen-${device}`), h };
   }
 
-  // Does what Try it's frame holds not fit the frame (a page taller or wider than the window it shows)? Nothing in the frame
-  // scrolls, so the overflow is cut off; the frame carries data-overflow="1" while that is so.
-  function frameOverflow(rootEl) {
-    const v = rootEl.querySelector(".rj-viewport");
-    // the frame clips (overflow: clip), so its own scroll size says nothing: ask what it holds
-    return !!v && [...v.children].some((n) => n.offsetTop + n.offsetHeight > v.clientHeight + 1 || n.scrollWidth > v.clientWidth + 1);
-  }
-  function markOverflow(rootEl) {
-    const v = rootEl.querySelector(".rj-viewport");
-    if (v) v.toggleAttribute("data-overflow", frameOverflow(rootEl));
+  // A tablet's tile keeps its rectangle. Content that needs more room than that is laid out in a bigger box and scaled
+  // back down into the tile, at the largest scale at which it all fits (it reflows at each, so found by halving). First
+  // the controls keep their touch size (--rj-target, the stylesheet's) while the rest shrinks; only a tile that cannot
+  // hold them so at HOLD or more scales everything alike.
+  const HOLD = 0.6;
+  function fitTile(tile) {
+    const body = tile.firstElementChild;
+    const size = (s, held) => {
+      body.style.cssText = s < 1 ? `flex:none;width:${100 / s}%;height:${100 / s}%;transform:scale(${s});transform-origin:0 0;--rj-target:${44 / s}px` : "";
+      body.toggleAttribute("data-held", held && s < 1);
+    };
+    const fits = () => body.scrollHeight <= body.clientHeight && body.scrollWidth <= body.clientWidth;
+    size(1, false);
+    if (fits()) return;
+    size(HOLD, true);
+    const held = fits();
+    let low = held ? HOLD : 0, high = 1;
+    for (let i = 0; i < 7; i++) {
+      const mid = (low + high) / 2;
+      size(mid, held);
+      if (fits()) low = mid; else high = mid;
+    }
+    size(low || high, held);
   }
 
   // Lays out a flowing grid at its width: x and w are already proportions of it; y, h and the content's room scale by
@@ -263,7 +280,7 @@
       if (mode === "try") {
         const v = viewport();
         const cap = Math.round(MAX_SCALE * bundle.tiles.grid.width[v.device] + 2 * metric(bundle, "screen-side"));
-        rootEl.innerHTML = `<div class="rj rj-try" style="${cssVars(bundle)};--rj-max-w:${cap}px"><div class="rj-stage"><div class="rj-dev rj-dev-${v.device}" style="width:${v.w + 2 * metric(bundle, "frame-pad")}px"><div class="rj-viewport" style="width:${v.w}px;height:${v.h}px">${html}</div></div></div></div>`;
+        rootEl.innerHTML = `<div class="rj rj-try"${v.device === "phone" ? "" : ` data-fit="1"`} style="${cssVars(bundle)};--rj-max-w:${cap}px"><div class="rj-stage"><div class="rj-dev rj-dev-${v.device}" style="width:${v.w + 2 * metric(bundle, "frame-pad")}px"><div class="rj-viewport" style="width:${v.w}px;height:${v.h}px">${html}</div></div></div></div>`;
         fit();
       } else if (framed()) {
         const height = (page === "review" ? bundle.tiles.grid.review_height : bundle.tiles.grid.height)[device];
@@ -271,7 +288,7 @@
         fit();
       } else {
         const cap = Math.round(MAX_SCALE * bundle.tiles.grid.width[windowDevice()] + 2 * metric(bundle, "screen-side"));
-        rootEl.innerHTML = `<div class="rj rj-judge" style="${cssVars(bundle)};--rj-max-w:${cap}px">${html}</div>`;
+        rootEl.innerHTML = `<div class="rj rj-judge"${windowDevice() === "phone" ? "" : ` data-fit="1"`} style="${cssVars(bundle)};--rj-max-w:${cap}px">${html}</div>`;
       }
       layout();
       const fresh = rootEl.querySelector(".rj-img");
@@ -315,19 +332,32 @@
       stage.style.height = `${dev.offsetHeight * z + 28}px`;
     }
 
-    // Lays out every flowing grid now, and again (a frame later) whenever a tile's content changes size: the window
-    // resized, a font arrived, a text wrapped. The grid's flow only writes what changed, so the second pass is a no-op.
-    function layout() {
+    // Where the judge's screen starts in the page, and what the page keeps under it: the CSS sizes a tablet's screen to the
+    // rest of the window, and Review's scoring zone to what is under its top.
+    function frame() {
+      const screen = mode === "judge" && rootEl.querySelector(".rj-judge");
+      if (!screen) return;
+      const around = rootEl.closest(".page");
+      screen.style.setProperty("--rj-top", `${Math.round(screen.getBoundingClientRect().top + root.scrollY)}px`);
+      screen.style.setProperty("--rj-bottom", around ? getComputedStyle(around).paddingBottom : "0px");
+    }
+    function place() {
+      frame();
       rootEl.querySelectorAll(".rj-grid[data-flow]").forEach(flowGrid);
-      markOverflow(rootEl);
+      rootEl.querySelectorAll(".rj-grid[data-fit] > .rj-tile").forEach(fitTile);
+    }
+    // Lays out every grid now, and again (a frame later) whenever its size or a stacked tile's content changes: the window
+    // resized, a font or a picture arrived, a text wrapped. Only what changed is written, so the second pass is a no-op.
+    function layout() {
+      place();
       if (!root.ResizeObserver) return;
       if (!tileObserver) tileObserver = new ResizeObserver(relayout);
       tileObserver.disconnect();
-      rootEl.querySelectorAll(".rj-grid[data-flow] > .rj-tile > .rj-tile-body").forEach((n) => tileObserver.observe(n));
+      rootEl.querySelectorAll(".rj-grid[data-fit], .rj-grid[data-flow] > .rj-tile > .rj-tile-body").forEach((n) => tileObserver.observe(n));
     }
     function relayout() {
       if (queued) return;
-      queued = requestAnimationFrame(() => { queued = 0; rootEl.querySelectorAll(".rj-grid[data-flow]").forEach(flowGrid); markOverflow(rootEl); });
+      queued = requestAnimationFrame(() => { queued = 0; place(); });
     }
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(relayout);
 
@@ -371,6 +401,7 @@
     rootEl.addEventListener("keydown", onKey);
     rootEl.addEventListener("input", onInput);
     rootEl.addEventListener("change", onInput);
+    rootEl.addEventListener("load", relayout, true); // a photo changes the room its tile needs
     function watch() {
       if (observer) observer.disconnect();
       observer = null;
@@ -384,7 +415,6 @@
       if (framed()) { fit(); return; }
       if (windowDevice() !== sizeWatch) { sizeWatch = windowDevice(); render(); return; }
       relayout();
-      if (page === "review" && J.fillZone) J.fillZone(rootEl);
     }
     root.addEventListener("resize", onResize);
     sizeWatch = windowDevice();
@@ -409,6 +439,7 @@
         rootEl.removeEventListener("keydown", onKey);
         rootEl.removeEventListener("input", onInput);
         rootEl.removeEventListener("change", onInput);
+        rootEl.removeEventListener("load", relayout, true);
         root.removeEventListener("resize", onResize);
         if (observer) observer.disconnect();
         if (tileObserver) tileObserver.disconnect();
@@ -468,21 +499,5 @@
     return width;
   }
 
-  // Does the page `page` of the screen in `bundle` overflow Try it's frame at `size` ({ w, h }; none: the device's designed
-  // size)? Drawn in a hidden Try it frame, so the answer is what the organizer would see.
-  function overflows(bundle, page, device, size) {
-    const host = document.createElement("div");
-    host.style.cssText = "position:absolute;left:-10000px;top:0;width:2400px;visibility:hidden;pointer-events:none";
-    document.body.appendChild(host);
-    try {
-      const view = create(host, { bundle: { ...bundle, page }, mode: "try", device, size });
-      const out = frameOverflow(host);
-      view.destroy();
-      return out;
-    } finally {
-      host.remove();
-    }
-  }
-
-  J.Renderer = { create, tileBody, measureGroup, measureMinWidth, frameOverflow, overflows, designedSize };
+  J.Renderer = { create, tileBody, measureGroup, measureMinWidth, designedSize };
 })(window);

@@ -40,11 +40,6 @@ NODE_WITHOUT_INPUT = """
 LIST_AT_ITS_LEAST = """
   Object.assign(doc.layouts.review.land.find((t) => t.ref === "f:rv_list"), { w: 328, h: 312 });"""
 
-# the renderer's own answer is tested with the renderer; here it says the Scoring page does not fit on a portrait tablet
-DOES_NOT_FIT = """
-  window.RCJJudge.Renderer.overflows = (bundle, page, device) => page === "scoring" && device === "port";
-  add("zz_ok", "text", "A change, so the page measures again");"""
-
 ROW = '[data-row="{}"]'
 
 # name: (what the draft gets, the Check's `sel`, the tab it lands on, what is flashed, what is focused or None)
@@ -104,13 +99,6 @@ KINDS = {
         "flow",
         '.fw-sub-bar [aria-pressed="true"]',
         None,
-    ),
-    "a page that does not fit Try it's frame": (
-        DOES_NOT_FIT,
-        "$@port/scoring",
-        "screen",
-        "#jd-preview .jd-ot.is-selected",
-        "#jd-preview .jd-ot.is-selected",
     ),
     "a Review list too short for the map": (
         LIST_AT_ITS_LEAST,

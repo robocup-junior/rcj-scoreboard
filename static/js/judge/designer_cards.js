@@ -19,7 +19,7 @@
   function isSel(sel, text) { return !!sel && sel.t + ":" + sel.id === text.replace(/[#@].*$/, ""); }
 
   function checks(S) {
-    var list = S.data.checks.concat(D.Layouts.sizeChecks(S.doc, S.data.bundle.tiles), D.Fit.checks(S)); // the server's, and the ones the page measures (designer_fit.js)
+    var list = S.data.checks.concat(D.Layouts.sizeChecks(S.doc, S.data.bundle.tiles)); // the server's, and the one the page measures
     if (S.problem) list.unshift({ level: "must", text: S.problem, sel: null });
     var counts = { must: 0, todo: 0, note: 0 };
     list.forEach(function (c) { counts[c.level] += 1; });

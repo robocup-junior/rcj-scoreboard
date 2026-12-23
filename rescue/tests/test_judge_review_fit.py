@@ -30,7 +30,7 @@ def test_a_review_list_too_short_for_a_map_is_a_note_that_names_the_map_and_does
     body, found = _review_checks(client, stage, w=328, h=312)  # the least a list tile may be
     assert [c["level"] for c in found] == ["note"]
     assert "Map “CMS Final” (3 stretches) has more than fits one screen" in found[0]["text"]
-    assert "the tile grows" in found[0]["text"]
+    assert "shown smaller" in found[0]["text"]
     assert post_json(client, stage, body).status_code == 200  # one screen is a goal, not a rule
 
 

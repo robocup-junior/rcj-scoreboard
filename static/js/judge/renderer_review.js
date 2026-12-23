@@ -267,20 +267,10 @@
     return `<div class="rj-zone rj-zone-score" role="region" tabindex="-1" aria-label="Scoring">${ctx.screen(`${ctx.head(ctx, "Review and sign", `${run.team_name} · ${ctx.runSub(run)}`, ctx.syncPill(ctx), back)}${ctx.lockedBanner(ctx)}${cap}${ctx.grid(ctx)}`)}${next}</div><section class="rj-zone rj-zone-sign${ctx.design ? " is-locked" : ""}" id="rj-sign" tabindex="-1" aria-label="Signing">${prev}${signCard(ctx)}</section>${open ? captainView(ctx) : ""}`;
   }
 
-  // The scoring zone fills what is left of the window under the page's top, so Next: sign sits at the bottom edge
-  // when the tiles fit one screen (the CSS reads --rj-top); taller, the page scrolls and Next: sign sticks to the bottom.
-  function fillZone(rootEl) {
-    const zone = rootEl.querySelector(".rj-zone-score");
-    if (zone) zone.style.setProperty("--rj-top", `${Math.round(zone.getBoundingClientRect().top + root.scrollY)}px`);
-  }
-
-  J.fillZone = fillZone; // the window changed size without changing device: measure again
-
   // Signature pads are canvases: mounted after every draw, strokes live in RCJJudge.pads.
   const previous = J.afterRender;
   J.afterRender = (rootEl, ctx) => {
     if (previous) previous(rootEl, ctx);
-    if (ctx.page === "review" && !ctx.frame) fillZone(rootEl);
     if (!J.pads || !J.SignaturePad) return;
     rootEl.querySelectorAll("canvas[data-pad]").forEach((canvas) => {
       const role = canvas.dataset.pad;

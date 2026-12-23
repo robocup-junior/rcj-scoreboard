@@ -427,7 +427,6 @@
       var summary = e.target.closest("summary"), card = summary && summary.parentElement;
       if (card && card.dataset.card) D.Cards.remember(card.dataset.card, !card.open);
     });
-    D.Fit.onChange(renderCards);
     $("jd-undo").addEventListener("click", function () { undoRedo(false); });
     $("jd-redo").addEventListener("click", function () { undoRedo(true); });
     saveLabel = $("jd-save").textContent;

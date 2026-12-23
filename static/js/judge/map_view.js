@@ -138,14 +138,15 @@
 
   // --- after a draw -------------------------------------------------------------------------------
 
-  // A tile stays at least 44 px wide: the map scrolls sideways before it shrinks below that. When the stretch on show
+  // On a phone a tile stays at least 44 px wide: the map scrolls sideways before it shrinks below that (a tablet's map
+  // is fitted into its tile). When the stretch on show
   // changes, a map that scrolls pans to put its frame in the middle.
   let framed = null;
   function fitMap(rootEl, ctx) {
     const on = (M.viewRound(ctx.b, ctx.s) || {}).id;
     rootEl.querySelectorAll(".rj-mapscroll").forEach((scroll) => {
       const frac = Number(scroll.dataset.tile) || 0.1;
-      scroll.firstElementChild.style.minWidth = `${Math.ceil(44 / frac)}px`;
+      scroll.firstElementChild.style.minWidth = scroll.closest(".rj-grid[data-fit]") ? "" : `${Math.ceil(44 / frac)}px`;
       const frame = scroll.querySelector(".rj-frame-tile");
       if (frame && on !== framed && scroll.scrollWidth > scroll.clientWidth) {
         const f = frame.getBoundingClientRect(), r = scroll.getBoundingClientRect();
@@ -170,7 +171,9 @@
     const above = (tr.top - wr.top) / k - pop.offsetHeight - 6;
     const fits = below + pop.offsetHeight <= wrap.offsetHeight || above < 0;
     pop.style.left = `${left}px`;
-    pop.style.top = `${fits ? below : above}px`;
+    const top = fits ? below : above;
+    // a tablet's page does not scroll, so the list stays inside the map's box
+    pop.style.top = `${pop.closest(".rj-grid[data-fit]") ? Math.max(0, Math.min(top, wrap.offsetHeight - pop.offsetHeight)) : top}px`;
   }
 
   const previous = J.afterRender;

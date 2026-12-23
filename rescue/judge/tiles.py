@@ -127,7 +127,7 @@ _FIXED_CELLS = {
     "rv_list": {
         "page": "review",
         "name": "What was scored",
-        "why": "Lists what was entered, in the order of the Scoring page, each group with an Edit button. It lists in columns where it is wide; when a map holds more than fits, the tile grows and the page scrolls.",
+        "why": "Lists what was entered, in the order of the Scoring page, each group with an Edit button. It lists in columns where it is wide; when a map holds more than fits, a tablet shows the list smaller and a phone's tile grows.",
         "min": [4, 5],
         "max": [12, 12],
         "def": [8, 9],
