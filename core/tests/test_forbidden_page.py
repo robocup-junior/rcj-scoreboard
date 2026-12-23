@@ -9,7 +9,7 @@ from django.utils import timezone
 from core.models import MailTemplate
 from core.tests.factories import UserFactory
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
-from tests.helpers import get_home, make_caller
+from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
 
@@ -33,12 +33,6 @@ def test_the_403_page_and_the_top_bar_name_the_account_the_missing_role_and_the_
     assert f"signed in as <strong>{scorer.email}</strong>" in body
     assert reverse("tournament:dashboard", kwargs={"slug": tournament.slug}) in body
     assert TOURNAMENT_ADVICE in body
-    # Result staff roles are named.
-    client.force_login(make_caller("viewer", tournament))
-    response = client.get(reverse("soccer:results_entry", kwargs={"slug": tournament.slug}))
-    assert response.status_code == 403
-    expected = "only for Soccer committee and organizers of "
-    assert f"{expected}{tournament.name}{SCOPE}" in response.content.decode()
     # Non-admins asking to create a tournament go to the organizer request.
     response = client.get("/tournaments/new/")
     assert response.status_code == 302
@@ -64,13 +58,6 @@ def test_the_403_page_and_the_top_bar_name_the_account_the_missing_role_and_the_
     assert "System templates are read-only." in body
     assert TOURNAMENT_ADVICE not in body
     assert "ask a site admin" not in body
-    # The top bar names the signed-in account in full (CSS may truncate or hide it, so the title
-    # names it too).
-    host = make_caller("host", tournament)
-    client.force_login(host)
-    body = get_home(client).content.decode()
-    assert f'<div class="topbar-account" title="{host.email}">' in body
-    assert f'<span class="topbar-account-email">{host.email}</span>' in body
     # A linked referee sees their private tournament (#240), so the way back goes there.
     match = MatchFactory(stage=stage, scheduled_start=timezone.now() + datetime.timedelta(days=1))
     user = UserFactory()

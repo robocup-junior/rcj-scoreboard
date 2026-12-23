@@ -324,8 +324,8 @@ def test_an_entry_in_the_wrong_scope_is_refused_and_a_right_one_is_not(tournamen
     ("factory", "rename"),
     [
         (factories.UserFactory, "first_name"),
-        (factories.RegionAdminFactory, None),
-        (factories.OrganizerRequestFactory, "message"),
+        pytest.param(factories.RegionAdminFactory, None, marks=pytest.mark.sweep),
+        pytest.param(factories.OrganizerRequestFactory, "message", marks=pytest.mark.sweep),
     ],
     ids=["User", "RegionAdmin", "OrganizerRequest"],
 )
@@ -348,16 +348,15 @@ def test_site_models_are_logged_without_a_tournament(factory, rename):
     assert set(site_entries().filter(content_type__model=model._meta.model_name)) == set(entries)
 
 
-def test_site_entries_stay_off_every_tournament_activity(host_client, tournament):
-    from django.urls import reverse
-
+def test_site_entries_stay_off_every_tournament_activity(tournament):
     with audit_context(additional_data={"operation": "x"}):
         RegionAdmin.objects.create(user=factories.UserFactory(), region=tournament.region)
     entry = site_entries().get(content_type__model="regionadmin")
     assert entry.additional_data["operation"] == "x"  # markers still apply
-    # The Activity page and its CSV read one tournament's entries only.
-    response = host_client.get(reverse("tournament:activity", kwargs={"slug": tournament.slug}))
-    assert entry not in [row["entry"] for row in response.context["rows"]]
+    # The Activity page and its CSV read one tournament's entries only (``activity_queryset``).
+    from core.activity.page import ActivityFilter, activity_queryset
+
+    assert entry not in activity_queryset(tournament, ActivityFilter())
     assert not site_entries().filter(additional_data__has_key="tournament_id").exists()
 
 

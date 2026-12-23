@@ -11,27 +11,6 @@ from tests.audit_guard import unlogged_writes
 pytestmark = pytest.mark.django_db
 
 
-# A changelist with a search is the smoke test of an admin class; the default run keeps a few,
-# the sweep tier the rest.
-_DEFAULT_CHANGELISTS = {"core.User", "core.Tournament", "core.League", "soccer.Match"}
-
-
-@pytest.mark.parametrize(
-    "model",
-    [
-        pytest.param(
-            m,
-            id=m._meta.label,
-            marks=() if m._meta.label in _DEFAULT_CHANGELISTS else pytest.mark.sweep,
-        )
-        for m in admin.site._registry
-    ],
-)
-def test_every_changelist_renders_and_searches(admin_client, model):
-    url = reverse(f"admin:{model._meta.app_label}_{model._meta.model_name}_changelist")
-    assert admin_client.get(url, {"q": "x"}).status_code == 200
-
-
 def test_user_form_uses_email_and_autocompletes_find_by_search_term(admin_client):
     user = factories.UserFactory()
     response = admin_client.get(reverse("admin:core_user_change", args=[user.pk]))

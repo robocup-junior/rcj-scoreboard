@@ -14,6 +14,7 @@ from django.utils.html import escape
 
 from core.ical import links
 from core.models import EventCategory, OutboundEmail, RoleAssignment, TeamEvent
+from core.people.service import event_people, needs_of, staffing
 from core.publish.state import set_published
 from core.team_events.notify import team_event_items
 from core.tests.factories import (
@@ -67,6 +68,14 @@ def _need_interviewers(client, tournament, key, count):
 def _item(client, tournament, name="Talk"):
     data = client.get(_url("calendar_data", tournament)).json()
     return next(e for e in data["events"] if e["name"] == name)
+
+
+def _people(tournament, event):
+    """The item's seats as the calendar's data endpoint states them (one end-to-end read of the
+    endpoint is in each scenario; the others read the service it calls)."""
+    event.refresh_from_db()
+    category = EventCategory.objects.get(tournament=tournament, key=event.kind)
+    return staffing(needs_of(category), event_people(tournament, [event.pk])[event.pk])
 
 
 def test_a_category_needs_seats_and_the_form_offers_them_to_those_holding_the_role(
@@ -141,7 +150,7 @@ def test_a_category_needs_seats_and_the_form_offers_them_to_those_holding_the_ro
         _add(host_client, tournament, seats, name="Sports", **_at_noon(tournament)).status_code
         == 302
     )
-    (seat,) = _item(host_client, tournament, "Sports")["people"]
+    (seat,) = _people(tournament, TeamEvent.objects.get(name="Sports"))
     assert seat["role"] == "interviewer" and seat["missing"] == 0
     assert sorted(seat["names"]) == ["Ria Rescuer", "Sam Scorer"]
 
@@ -155,14 +164,14 @@ def test_seats_on_a_published_item_are_staff_only_and_taken_and_freed_in_the_act
     assert _add(host_client, tournament, [], key="interview").status_code == 302
     event = TeamEvent.objects.get()
     set_published([event], "publish")
-    assert _item(host_client, tournament)["pub"] == "published"
+    assert event.publish_state == "published"
     mails = OutboundEmail.objects.count()
     edit_url = _url("team_event_edit", tournament, pk=event.pk)
 
     # Seating people on a published item is for staff: nothing for teams to be told.
     seats = [("interviewer", f"user:{ida.user_id}"), ("usher", f"user:{uwe.user_id}")]
     assert _edit(host_client, tournament, event, seats).status_code == 302
-    item = _item(host_client, tournament)
+    item = _item(host_client, tournament)  # the endpoint, end to end
     assert item["people"] == [
         {"role": "interviewer", "label": "Interviewer", "names": ["Ida Asker"], "missing": 1},
         {"role": "usher", "label": "Usher", "names": ["Uwe Usher"], "missing": 0},
@@ -195,7 +204,7 @@ def test_seats_on_a_published_item_are_staff_only_and_taken_and_freed_in_the_act
     assert _ticked(html, "interviewer", f"user:{ida.user_id}")
     # Only the name changes: the posted seat is what the page drew.
     assert _edit(host_client, tournament, event, seat, name="Talk 2").status_code == 302
-    assert _item(host_client, tournament, "Talk 2")["people"][0]["names"] == ["Ida Asker"]
+    assert _people(tournament, event)[0]["names"] == ["Ida Asker"]
 
 
 def test_a_run_gets_its_judge_from_the_rescue_judges(host_client, tournament):
@@ -300,7 +309,7 @@ def test_someone_seated_after_publish_is_no_change_for_teams_and_a_referee_gets_
 
     seat = [("referee", f"referee:{rita.pk}")]
     assert _edit(host_client, tournament, event, seat, audience=teams_only).status_code == 302
-    assert _item(host_client, tournament)["pub"] == "published"  # teams are told nothing new
+    assert TeamEvent.objects.get(pk=event.pk).publish_state == "published"  # teams: nothing new
     cache.clear()  # the feed is cached per link
     assert [str(e["SUMMARY"]) for e in feed(link)[1]] == ["Talk"]
     reach = {i.scope for i in team_event_items(tournament) if i.key == f"event:{event.pk}"}
@@ -314,6 +323,6 @@ def test_someone_seated_after_publish_is_no_change_for_teams_and_a_referee_gets_
         ).status_code
         == 302
     )
-    assert _item(host_client, tournament, "Named")["pub"] == "published"
+    assert TeamEvent.objects.get(pk=named_event.pk).publish_state == "published"
     page = host_client.get(_url("team_event_edit", tournament, pk=named_event.pk)).content.decode()
     assert "who it is for changed" not in page

@@ -33,7 +33,7 @@ from soccer.tests.factories import (
     RefereeFactory,
     RefereeLeagueEligibilityFactory,
 )
-from soccer.views.autoplace import build_plan
+from soccer.views.autoplace import AutoplacePlan, build_plan
 from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
@@ -228,10 +228,42 @@ class TestPost:
 
 
 class TestNothingLeftToPlace:
-    def test_the_confirm_page_and_the_plan_say_why_nothing_can_be_placed(
+    @pytest.mark.parametrize(
+        ("counts", "reason"),
+        [
+            ({"total": 1, "cancelled": 1}, "The stage's only match is cancelled."),
+            ({"total": 2, "cancelled": 2}, "All 2 matches are cancelled."),
+            ({"total": 2, "timed": 2}, "All 2 matches already have a time."),
+            (
+                {"total": 2, "timed": 1, "cancelled": 1},
+                "All 2 matches already have a time or a result, or are cancelled.",
+            ),
+            ({"total": 1, "timed": 1}, "The stage's only match already has a time."),
+            ({"total": 0}, "There are no matches to schedule."),
+        ],
+    )
+    def test_the_plan_says_why_nothing_can_be_placed(self, counts, reason):
+        """The words, from the plan alone (no database): the page and run tests below use them."""
+        plan = AutoplacePlan(
+            stage_type_display="Round Robin",
+            pending_match_count=0,
+            total_match_count=counts["total"],
+            timed_match_count=counts.get("timed", 0),
+            cancelled_match_count=counts.get("cancelled", 0),
+            clearable_match_count=counts.get("timed", 0),
+            field_window_count=1,
+            field_window_hours=3,
+            eligible_referee_count=1,
+        )
+        assert plan.blocked_reason == reason
+        assert plan.can_reset is (counts.get("timed", 0) > 0 and plan.nothing_to_place)
+        plan.preconditions.fail("Field hours", "none")
+        assert plan.blocked_reason.startswith("Resolve the failing preconditions")
+        assert not plan.can_reset
+
+    def test_the_confirm_page_offers_the_reset_and_a_plain_run_says_what_was_left(
         self, host_client, ready_stage
     ):
-        only = Match.objects.get(stage=ready_stage)
         _place_all(ready_stage)
         resp = host_client.get(_url(ready_stage))
         plan = resp.context["plan"]
@@ -243,29 +275,16 @@ class TestNothingLeftToPlace:
         assert "<strong>Replaces:</strong>" in body
         assert "the time and field of 1 match (" in body
         assert "0 referee assignments on them, including anything set by hand" in body
-
-        def update(*matches, **fields):
-            with unlogged_writes("test data: match status and slot"):
-                Match.objects.filter(pk__in=[m.pk for m in matches]).update(**fields)
-
-        update(only, status=Match.Status.CANCELLED, scheduled_start=None, field=None)
-        assert build_plan(ready_stage).blocked_reason == "The stage's only match is cancelled."
+        # A cancelled match without a time is not left to schedule.
         extra = _unplaced_match(
             ready_stage, 2, *(TeamFactory(league=ready_stage.league) for _ in "ab")
         )
-        update(extra, status=Match.Status.CANCELLED)
-        assert build_plan(ready_stage).blocked_reason == "All 2 matches are cancelled."
-        update(only, extra, status=Match.Status.SCHEDULED)
-        _place_all(ready_stage)
-        assert build_plan(ready_stage).blocked_reason == "All 2 matches already have a time."
-        update(extra, status=Match.Status.CANCELLED, scheduled_start=None, field=None)
-        assert build_plan(ready_stage).blocked_reason == (
-            "All 2 matches already have a time or a result, or are cancelled."
-        )
+        with unlogged_writes("test data: match status"):
+            Match.objects.filter(pk=extra.pk).update(status=Match.Status.CANCELLED)
         resp = host_client.post(_url(ready_stage))  # a plain run with nothing left to place
         body = host_client.get(resp.url).content.decode()
         assert "Nothing was left to schedule: the remaining 1 match is cancelled." in body
-
+        # With the field windows gone the plan fails its preconditions and cannot reset.
         _drop_fields(ready_stage)
         plan = build_plan(ready_stage)
         assert not plan.can_reset

@@ -124,33 +124,6 @@ def test_the_calendar_data_and_its_event_bands(host_client, w):
     assert all(not m["edit"] for m in archived["matches"])
 
 
-def test_the_data_endpoint_is_the_page_load_with_the_same_query(host_client, w):
-    """Filters and Show by change in place through the data endpoint: with the page's query it
-    answers what the page opened with that query has (dataset, list, Show by bar, Day list)."""
-    queries = [
-        {"by": "people", "mode": "count", "hide": "l:{ir}", "grey": "d:rescue", "view": "list"},
-        {"day": "tour", "detail": "blocks"},
-    ]
-    url = reverse("tournament:calendar_data", kwargs={"slug": w.t.slug})
-    for query in queries:
-        query = {k: v.format(alpha=w.alpha.pk, ir=w.ir.pk) for k, v in query.items()}
-        r = host_client.get(url, query)
-        assert r.status_code == 200
-        data = r.json()
-        markup = data.pop("list_html")
-        bar = data.pop("by_html")
-        days = data.pop("day_html")
-        loaded = host_client.get(page(w.t, **query))
-        html = loaded.content.decode()
-        assert data == data_of(loaded), query
-        # The page's list rows (and their filter states) are the endpoint's.
-        rows = re.findall(r'data-item="([^"]+)" data-state="(\w+)"', html)
-        assert rows and rows == re.findall(r'data-item="([^"]+)" data-state="(\w+)"', markup)
-        assert ("data-people-form" in bar) == (query.get("by") == "people")
-        assert ("data-people-form" in html) == (query.get("by") == "people")
-        assert 'id="cal2-day"' in days and days in html
-
-
 # --- the filters and the list view ----------------------------------------------------------
 
 

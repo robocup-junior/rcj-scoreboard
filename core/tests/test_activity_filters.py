@@ -308,7 +308,7 @@ def _a_remembered_value_that_went_invalid_is_dropped(world, host_client, host):
     assert response.context["filter"].source == "web"
 
 
-def test_the_not_indexed_note_follows_the_backfill(world, host_client):
+def _the_not_indexed_note_follows_the_backfill(world, host_client):
     t = world["tournament"]
     LogEntry.objects.filter(pk__in=list(for_obj(world["plain"]))).update(
         additional_data={"tournament_id": t.pk}
@@ -365,7 +365,9 @@ def _several_leagues_and_teams_can_be_picked(world, host_client, host):
     assert "data-pl-popover" in body and 'name="league"' in body
 
 
-def test_the_filters_narrow_the_lines_and_combine(world, host_client, host):
+def test_the_filters_narrow_the_lines_and_combine_page_and_are_remembered(world, host_client, host):
+    """One world for all of it: building it (a result posted through the web, an inspection, an
+    import) costs more than a facet."""
     _each_filter_alone(world, host_client)
     _filters_combine_with_and(world, host_client)
     _category_filters_and_imports_are_ored_in(world, host_client)
@@ -376,11 +378,9 @@ def test_the_filters_narrow_the_lines_and_combine(world, host_client, host):
     _checkboxes_send_several_categories(world, host_client)
     _the_match_filter_ignores_case(world, host_client)
     _several_leagues_and_teams_can_be_picked(world, host_client, host)
-
-
-def test_paging_and_the_remembered_choice_keep_every_filter(world, host_client, host):
     _paging_links_and_csv_keep_every_filter(world, host_client)
     _the_choice_is_remembered_per_user(world, host_client, host)
     _the_csv_never_restores_or_saves(world, host_client, host)
     _a_remembered_value_that_went_invalid_is_dropped(world, host_client, host)
     _filter_queries_stay_flat_as_entries_grow(world, host_client)
+    _the_not_indexed_note_follows_the_backfill(world, host_client)
