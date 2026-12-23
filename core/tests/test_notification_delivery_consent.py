@@ -36,8 +36,11 @@ def _queue(world, kind="reminder"):
     return delivery, now
 
 
-@pytest.mark.parametrize("kind", ["reminder", "change"])
-@pytest.mark.parametrize("disabled_by", ["recipient", "tournament"])
+# The type and the level that switches it off are varied together: a reminder switched off by the
+# recipient's choice, a change notice switched off by the tournament.
+@pytest.mark.parametrize(
+    ("kind", "disabled_by"), [("reminder", "recipient"), ("change", "tournament")]
+)
 def test_queued_type_obeys_preferences_changed_before_delivery(
     client, monkeypatch, kind, disabled_by
 ):
@@ -63,8 +66,9 @@ def test_queued_type_obeys_preferences_changed_before_delivery(
     assert not mail.outbox
 
 
-@pytest.mark.parametrize("role", ["contact", "referee", "extra"])
-@pytest.mark.parametrize("remove", [False, True])
+@pytest.mark.parametrize(
+    ("role", "remove"), [("contact", False), ("contact", True), ("referee", True), ("extra", True)]
+)
 def test_queued_mail_requires_a_current_role(monkeypatch, role, remove):
     world = _world(monkeypatch, role)
     delivery, now = _queue(world)

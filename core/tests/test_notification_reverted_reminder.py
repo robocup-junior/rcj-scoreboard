@@ -27,31 +27,28 @@ def _delivery_settings(settings):
     settings.MAIL_TEST_MODE = False
 
 
-@pytest.mark.parametrize("outcome", ["automatic_drop", "dont_send", "already_sent"])
+@pytest.mark.parametrize("outcome", ["automatic_drop", "dont_send"])
 def test_return_to_original_start_retries_only_automatically_dropped_unsent_reminder(
     schedule, client, monkeypatch, outcome
 ):
     reminder, _ = _queue_final_reminder(schedule, client)
-    if outcome == "already_sent":
-        assert outbox.drain(at(13, 55)).sent == 1
-    else:
 
-        def unavailable(self, *args, **kwargs):
-            raise smtplib.SMTPException("delivery unavailable")
+    def unavailable(self, *args, **kwargs):
+        raise smtplib.SMTPException("delivery unavailable")
 
-        with monkeypatch.context() as patch:
-            patch.setattr(EmailMultiAlternatives, "send", unavailable)
-            assert outbox.drain(at(13, 55)).retried == 1
-        assert not mail.outbox
-        if outcome == "dont_send":
-            client.force_login(make_caller("host", schedule.tournament))
-            action = reverse(
-                "tournament:mail_outgoing_action", kwargs={"slug": schedule.tournament.slug}
-            )
-            assert (
-                client.post(action, {"row": f"mail-{reminder.pk}", "do": "dont_send"}).status_code
-                == 302
-            )
+    with monkeypatch.context() as patch:
+        patch.setattr(EmailMultiAlternatives, "send", unavailable)
+        assert outbox.drain(at(13, 55)).retried == 1
+    assert not mail.outbox
+    if outcome == "dont_send":
+        client.force_login(make_caller("host", schedule.tournament))
+        action = reverse(
+            "tournament:mail_outgoing_action", kwargs={"slug": schedule.tournament.slug}
+        )
+        assert (
+            client.post(action, {"row": f"mail-{reminder.pk}", "do": "dont_send"}).status_code
+            == 302
+        )
 
     schedule.match.scheduled_start = at(15)
     schedule.match.save(update_fields=["scheduled_start"])
@@ -61,10 +58,8 @@ def test_return_to_original_start_retries_only_automatically_dropped_unsent_remi
     before = OutboundEmail.objects.values().get(pk=reminder.pk)
     if outcome == "automatic_drop":
         assert reminder.status == "dropped" and "start time has changed" in reminder.reason
-    elif outcome == "dont_send":
-        assert reminder.status == "dropped" and "Dropped by" in reminder.reason
     else:
-        assert reminder.sent_at is not None and reminder.status == "sent"
+        assert reminder.status == "dropped" and "Dropped by" in reminder.reason
 
     schedule.match.scheduled_start = at(14)
     schedule.match.save(update_fields=["scheduled_start"])

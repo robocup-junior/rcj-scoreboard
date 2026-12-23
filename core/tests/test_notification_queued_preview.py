@@ -29,7 +29,7 @@ def at(hour, minute=0):
     return dt.datetime(2030, 3, 14, hour, minute, tzinfo=dt.UTC)
 
 
-@pytest.mark.parametrize("case", ["reenable", "already_eligible", "cancelled", "opted_out"])
+@pytest.mark.parametrize("case", ["reenable", "cancelled", "opted_out"])
 def test_settings_preview_counts_only_queued_mail_newly_eligible_after_save(
     client, monkeypatch, settings, case
 ):

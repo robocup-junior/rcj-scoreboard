@@ -67,45 +67,13 @@ def _pending_change(world):
 
 
 @override_settings(PUBLIC_BASE_URL="https://x.example.test")
-def test_a_shorter_batching_window_that_makes_a_notice_due_asks_first(world):
-    _pending_change(world)
-    response = world.post(world.url, {**FORM, "batch_minutes": "3"})
-    assert response.status_code == 200
-    body = response.content.decode()
-    assert 'id="due-now"' in body and "alert-danger" in body
-    assert "1 message will go out now" in body and "Schedule change for" in body
-    assert NotificationSettings.objects.get().batch_minutes == 30  # nothing saved, nothing sent
-    assert not OutboundEmail.objects.exists()
-    confirmed = world.post(world.url, {**FORM, "batch_minutes": "3", "confirm_due": "1"})
-    assert confirmed.status_code == 302
-    assert NotificationSettings.objects.get().batch_minutes == 3
-
-
-@override_settings(PUBLIC_BASE_URL="https://x.example.test")
-def test_a_stale_confirmation_is_shown_again(world):
-    _pending_change(world)
-    response = world.post(world.url, {**FORM, "batch_minutes": "3", "confirm_due": "7"})
-    assert response.status_code == 200 and b'id="due-now"' in response.content
-
-
-@override_settings(PUBLIC_BASE_URL="https://x.example.test")
-def test_a_save_that_makes_nothing_due_goes_straight_through(world):
-    response = world.post(world.url, {**FORM, "batch_minutes": "20"})
-    assert response.status_code == 302
-
-
-@override_settings(PUBLIC_BASE_URL="https://x.example.test")
-def test_enabling_lists_what_will_be_queued_at_all(world):
-    raw(NotificationSettings.objects.filter(pk=world.world.conf.pk)).update(enabled=False)
-    response = world.post(world.url, FORM)
-    body = response.content.decode()
-    assert response.status_code == 200 and "Switch on notifications?" in body
-    assert 'id="queued-at-all"' in body
-    assert "1 reminder will be queued;" in body and "the first leaves" in body
-
-
-def test_the_preview_compares_with_the_saved_settings(world):
+def test_saving_settings_that_make_mail_due_asks_first_naming_the_mails(world):
     tournament = world.world.tournament
+    candidate = NotificationSettings.objects.get(pk=world.world.conf.pk)
+    candidate.enabled = False
+    found = preview(tournament, candidate)
+    assert not found and found.queued_count == 0, "a preview of switched off settings is empty"
+
     _pending_change(world)
     candidate = NotificationSettings.objects.get(pk=world.world.conf.pk)
     assert not preview(tournament, candidate)  # unchanged: the next pass would do the same
@@ -114,10 +82,24 @@ def test_the_preview_compares_with_the_saved_settings(world):
     assert len(found.due_now) == 1 and found.subjects[0].startswith("Schedule change")
     assert found.queued_count == 1 and found.first_label
 
+    response = world.post(world.url, {**FORM, "batch_minutes": "3"})
+    assert response.status_code == 200
+    body = response.content.decode()
+    assert 'id="due-now"' in body and "alert-danger" in body
+    assert "1 message will go out now" in body and "Schedule change for" in body
+    assert NotificationSettings.objects.get().batch_minutes == 30  # nothing saved, nothing sent
+    assert not OutboundEmail.objects.exists()
+    stale = world.post(world.url, {**FORM, "batch_minutes": "3", "confirm_due": "7"})
+    assert stale.status_code == 200 and b'id="due-now"' in stale.content, "a stale confirmation"
+    confirmed = world.post(world.url, {**FORM, "batch_minutes": "3", "confirm_due": "1"})
+    assert confirmed.status_code == 302
+    assert NotificationSettings.objects.get().batch_minutes == 3
+    straight = world.post(world.url, {**FORM, "batch_minutes": "20"})
+    assert straight.status_code == 302, "a save that makes nothing due goes straight through"
 
-def test_a_preview_of_switched_off_settings_is_empty(world):
-    tournament = world.world.tournament
-    candidate = NotificationSettings.objects.get(pk=world.world.conf.pk)
-    candidate.enabled = False
-    found = preview(tournament, candidate)
-    assert not found and found.queued_count == 0
+    raw(NotificationSettings.objects.filter(pk=world.world.conf.pk)).update(enabled=False)
+    response = world.post(world.url, FORM)
+    body = response.content.decode()
+    assert response.status_code == 200 and "Switch on notifications?" in body
+    assert 'id="queued-at-all"' in body
+    assert "1 reminder will be queued;" in body and "the first leaves" in body

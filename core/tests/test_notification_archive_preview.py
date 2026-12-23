@@ -74,30 +74,31 @@ def world(request, client, settings):
     )
 
 
-@pytest.mark.parametrize("imminent", [False, True], ids=["future", "due"])
-def test_archive_blocks_dry_run_deliveries_and_upcoming_without_changing_history(world, imminent):
-    when = world.match.scheduled_start - dt.timedelta(minutes=12) if imminent else world.now
-    states_before = list(NotifiedItemState.objects.filter(tournament=world.tournament).values())
-    plans = plan_tournament(world.tournament, when, dry_run=True, conf=world.conf)
-    due = [message for plan in plans for message in plan.deliveries]
-    future = [entry for plan in plans for entry in plan.upcoming]
-    assert (
-        list(NotifiedItemState.objects.filter(tournament=world.tournament).values())
-        == states_before
-    )
-    assert OutboundEmail.objects.filter(pk=world.history.pk).values().get() == world.history_before
-    assert OutboundEmail.objects.count() == 1
-    if world.archived:
-        assert not due and not future, (
-            f"archived preview has {len(due)} due and {len(future)} upcoming"
+def test_archive_blocks_forecasts_and_keeps_sent_history_on_every_surface(world):
+    """The same tournament live and archived: dry-run plans, the outgoing page and the lookup."""
+    for imminent in (False, True):
+        when = world.match.scheduled_start - dt.timedelta(minutes=12) if imminent else world.now
+        states_before = list(NotifiedItemState.objects.filter(tournament=world.tournament).values())
+        plans = plan_tournament(world.tournament, when, dry_run=True, conf=world.conf)
+        due = [message for plan in plans for message in plan.deliveries]
+        future = [entry for plan in plans for entry in plan.upcoming]
+        assert (
+            list(NotifiedItemState.objects.filter(tournament=world.tournament).values())
+            == states_before
         )
-        assert plans == []
-    else:
-        assert future
-        assert len(due) == int(imminent)
+        assert (
+            OutboundEmail.objects.filter(pk=world.history.pk).values().get() == world.history_before
+        )
+        assert OutboundEmail.objects.count() == 1
+        if world.archived:
+            assert not due and not future, (
+                f"archived preview has {len(due)} due and {len(future)} upcoming"
+            )
+            assert plans == []
+        else:
+            assert future
+            assert len(due) == int(imminent)
 
-
-def test_archived_outgoing_page_keeps_sent_history_without_future_reminders(world):
     url = reverse("tournament:mail_outgoing", kwargs={"slug": world.tournament.slug})
     response = world.client.get(url, {"earlier": "1"})
     assert response.status_code == 200
@@ -109,10 +110,7 @@ def test_archived_outgoing_page_keeps_sent_history_without_future_reminders(worl
     else:
         assert len(response.context["future"]) == 3
         assert b"reminder 15 min before" in response.content
-    assert OutboundEmail.objects.filter(pk=world.history.pk).values().get() == world.history_before
 
-
-def test_archived_lookup_keeps_sent_history_without_due_reminder_notes(world):
     url = reverse("tournament:notification_lookup", kwargs={"slug": world.tournament.slug})
     response = world.client.get(url, {"email": "mentor@example.test"})
     assert response.status_code == 200

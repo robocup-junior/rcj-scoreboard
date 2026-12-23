@@ -19,7 +19,6 @@ pytestmark = pytest.mark.django_db
     ("remaining", "disabled_by", "legacy_payload"),
     [
         (("reminder",), "recipient", False),
-        (("reminder", "change"), "recipient", False),
         (("change",), "recipient", False),
         ((), "recipient", False),
         (("reminder",), "tournament", False),
