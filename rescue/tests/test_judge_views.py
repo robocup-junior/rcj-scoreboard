@@ -304,3 +304,12 @@ def test_a_photo_check_left_not_correct_no_longer_stops_advance_once_its_tile_is
         arr[:] = [t for t in arr if t["ref"] != "f:st_robot_photo"]
     row.save()
     assert world.advance().status_code == 200
+
+
+def test_advance_reads_a_screen_stored_in_an_older_format(client):
+    world = JudgedRun(client)
+    world.put(LOG)
+    row = screen.for_stage(world.stage)
+    row.layout = {"format": "rcj-judge-screen", "version": 1, "pages": {}}
+    row.save()
+    assert world.advance().status_code == 200

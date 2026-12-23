@@ -120,10 +120,11 @@ class JudgeAdvanceView(JudgeJsonView):
     def post(self, request, *args, **kwargs):
         run = self.locked_run()
         flow.require_map(run)
-        row = screen.for_stage(self.judge_stage)
-        flow.advance(
-            run, bundle.flow_inputs(self.judge_stage), layouts.removed_checks(row.layout["layouts"])
-        )
+        stage = self.judge_stage
+        drawn = screen.resolved(
+            screen.for_stage(stage), screen.targets_for(stage)
+        )  # as the page is
+        flow.advance(run, bundle.flow_inputs(stage), layouts.removed_checks(drawn["layouts"]))
         return self.ok(next=self.url(run, "scoring"))
 
 

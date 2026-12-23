@@ -254,9 +254,7 @@ def _split(r: dict) -> list[dict]:
 
 def removed_checks(layouts: dict) -> set[str]:
     """The start checks (``team``, ``robot``) whose photo tile the screen no longer has: nobody is asked."""
-    refs = {t["ref"] for arr in layouts.get("start", {}).values() for t in arr}
-    if OLD_CHECKS in refs:
-        return set()
+    refs = {t["ref"] for arr in layouts["start"].values() for t in arr}
     return {key for key in ("team", "robot") if f"f:st_{key}_photo" not in refs}
 
 
