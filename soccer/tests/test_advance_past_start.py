@@ -176,8 +176,9 @@ def facet_generate_next_swiss_round_shows_the_past_start_notice(host_client, lea
 
 def test_the_past_start_notice(client, host, host_client, advanceable, tournament, stage, league):
     """The past-start notice on Advance, Generate and the next Swiss round: one world per facet, each rolled back (run_facets)."""
-    # ``stage`` takes its order from a sequence, which can hit ``advanceable``'s 1 and 2.
-    stage.order = 9
+    # ``stage`` takes its order from a sequence, which can hit ``advanceable``'s 1 and 2; later
+    # stages of the league never get 0.
+    stage.order = 0
     stage.save(update_fields=["order"])
     run_facets(
         locals(),
