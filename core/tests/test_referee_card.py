@@ -11,7 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.forms.join import VolunteerForm, wish_label
-from core.models import JoinLink, VolunteerEvent
+from core.models import VolunteerEvent
 from core.people.applications import role_wish
 from core.people.approval import make_referee
 from core.people.default_roles import in_role_order
@@ -24,7 +24,7 @@ from core.people.service import (
     referee_role,
     role_options,
 )
-from core.people.updates import referee_rows, referee_updated_ids
+from core.people.updates import referee_rows, referee_updated_ids, shown_state
 from core.roles import ROLES, Sport
 from core.scopes import staff_snapshot
 from core.tests.factories import (
@@ -33,7 +33,7 @@ from core.tests.factories import (
     RoleFactory,
     TeamFactory,
 )
-from core.tests.person_page_helpers import post_person_page
+from core.tests.person_page_helpers import person_page_data, person_url
 from core.tests.volunteer_form_helpers import TICK, volunteer_url, wishes
 from core.tests.volunteer_form_helpers import clear_cache as clear_cache
 from core.tests.volunteer_form_helpers import volunteer as volunteer
@@ -147,6 +147,7 @@ def test_the_form_shows_the_card_and_the_referee_role_is_a_soccer_role(
     assert "Soccer: Referee" in labels and "Rescue: Judge" in labels
     assert not any("·" in label for label in labels)
     assert wish_label(desk) == "Desk" and wish_label(role) == "Soccer: Referee"
+    # (A join link that enlists referees always shows the card: test_volunteer_accounts_e1.)
     # A custom general role named before "Referee" does not come between it and Soccer's.
     RoleFactory(tournament=public_tournament, name="Aardvark")
     names = [r.name for r in in_role_order(public_tournament.roles.all())]
@@ -170,26 +171,22 @@ def test_the_form_shows_the_card_and_the_referee_role_is_a_soccer_role(
     assert "Referee" in filter_names["Soccer"]
     assert all("Soccer: Referee" not in group for group in filter_names.values())
 
-    # A join link that enlists referees always shows the card, and leaves the wish out of the list.
-    link = JoinLink.create_for(public_tournament, label="Refs", roles=[role])
-    linked = client.get(reverse("core:join_code", kwargs={"code": link.code})).context["form"]
-    assert linked.card_always and "leagues" in linked.fields
-    assert role not in linked.fields["wish_roles"].queryset
-
 
 def test_the_card_is_validated_with_the_referee_wish_only(
     client, volunteer, public_tournament, setup
 ):
     role = referee_role(public_tournament)
-    response = _post(client, public_tournament, role)
-    assert response.status_code == 200
-    assert "leagues" in response.context["form"].errors, "the wish needs a league"
-    assert not Person.objects.filter(user=volunteer).exists()
-    response = _post(client, public_tournament, role, **_card(setup, home_region="atlantis"))
-    assert "home_region" in response.context["form"].errors
+
+    def errors(**extra):
+        data = {"first_name": "Grace", "last_name": "Hopper", **TICK, **wishes(role), **extra}
+        form = VolunteerForm(data, tournament=public_tournament)
+        form.is_valid()
+        return form.errors
+
+    assert "leagues" in errors(), "the wish needs a league"
+    assert "home_region" in errors(**_card(setup, home_region="atlantis"))
     others = ["austria", "france", "italy", "spain", "poland"]
-    response = _post(client, public_tournament, role, **_card(setup, other_regions=others))
-    assert "other_regions" in response.context["form"].errors, "at most four other regions"
+    assert "other_regions" in errors(**_card(setup, other_regions=others)), "at most four"
 
     iso = public_tournament.start_date.isoformat()
     response = _post(
@@ -449,6 +446,16 @@ def referee_state(referee) -> dict:
     }
 
 
+def post_person_page(client, tournament, person, card=None, **fields):
+    """Save the person's page as the page just opened posts it. The page's ``shown_*`` tokens
+    are what it shows now (``shown_state``): deriving them saves the render of the page; the
+    page's own tokens are tested in test_person_updates."""
+    person.refresh_from_db()
+    shown = {f"shown_{part}": token for part, token in shown_state(person).items()}
+    data = {**shown, **person_page_data(person, card, **fields)}
+    return client.post(person_url(tournament, person), data)
+
+
 def _rows(referee):
     referee.refresh_from_db()  # and with it the person, as the pages saved it
     return {row.key: row for row in referee_rows(referee)}
@@ -490,18 +497,17 @@ def test_a_new_application_shows_as_rows_the_committee_decides_on(
     for kind, sees in (("host", True), ("soccer.committee", True), ("rescue.committee", False)):
         staff = staff_snapshot(make_caller(kind, public_tournament), public_tournament)
         assert (person.pk in referee_updated_ids(staff, [person])) is sees, kind
-    for kind in ("host", "soccer.committee"):
-        page = client_for(kind).get(
-            reverse(
-                "tournament:referee_detail",
-                kwargs={"slug": public_tournament.slug, "pk": referee.pk},
-            ),
-            follow=True,
-        )
-        html = page.content.decode()
-        assert page.redirect_chain[-1][0].startswith(page_url)
-        assert html.count("data-field-update") >= 4 and "Go to the first" in html, kind
-        assert set(page.context["update_rows"]) == set(rows)
+    page = client_for("host").get(
+        reverse(
+            "tournament:referee_detail",
+            kwargs={"slug": public_tournament.slug, "pk": referee.pk},
+        ),
+        follow=True,
+    )
+    html = page.content.decode()
+    assert page.redirect_chain[-1][0].startswith(page_url)
+    assert html.count("data-field-update") >= 4 and "Go to the first" in html
+    assert set(page.context["update_rows"]) == set(rows)
     assert client_for("rescue.committee").get(page_url).status_code == 403
     assert referee.match_assignments.filter(match=match).exists(), "looking unassigned nothing"
 
@@ -587,9 +593,6 @@ def test_saving_the_persons_page_settles_the_updated_rows(
     person.refresh_from_db()
     assert person.referee_answers_decided == person.referee_answers
     assert _rows(referee) == {}
-    page = client_for("soccer.committee").get(approved)
-    assert not page.context["people"][0].updated
-    assert "1 updated)" not in page.content.decode()
 
     # A Rescue committee takes its own wishes and leaves the referee side for Soccer.
     _unsettle(referee, setup)

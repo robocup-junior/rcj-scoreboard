@@ -11,6 +11,7 @@ from django.contrib.messages import get_messages
 from core.models import PersonAvailability
 from core.tests.person_page_helpers import assigned as assigned
 from core.tests.person_page_helpers import person_page_data, person_url
+from core.tests.referee_import_commit import _commit
 from core.tests.referee_import_views_helpers import _confirm, _day, _stash_key, _upload
 from soccer.models import Match, MatchReferee
 from soccer.tests.factories import (
@@ -127,24 +128,12 @@ def test_a_csv_team_conflict_is_listed_and_needs_the_unassign_tick(
 ):
     mia, match, row = csv_conflict
 
-    # Closing hours under an assigned match is refused.
-    closing = f'Mia,Schulz,yes,,{match.stage.league.abbrev},"{_day(tournament)} 13:00-15:00",'
-    refused = _upload(host_client, tournament, closing)
-    assert refused.context["has_errors"]
-    assert f"Mia Schulz is assigned to {match.code}" in refused.content.decode()
-    assert _stash_key(tournament) not in host_client.session
-    assert match.match_referees.filter(referee=mia).exists()
-
+    # (Closing hours under an assigned match is refused: test_referee_import_parser_assignments.)
     preview = _upload(host_client, tournament, row).content.decode()
 
     assert "1 assigned referee would conflict with a team" in preview
     assert f"in {match.code}: can't referee {match.home_team.name}" in preview
     assert 'name="confirm_unassign"' in preview
-
-    # The overwrite reminder keeps the unassign list.
-    page = _confirm(host_client, tournament).content.decode()
-    assert "Please confirm the overwrite before importing." in page
-    assert f"in {match.code}: can't referee" in page
 
     response = _confirm(host_client, tournament, confirm_overwrite="on")
 
@@ -154,7 +143,7 @@ def test_a_csv_team_conflict_is_listed_and_needs_the_unassign_tick(
     assert match.match_referees.filter(referee=mia).exists()
     assert _stash_key(tournament) in host_client.session  # ticking and retrying works
 
-    _confirm(host_client, tournament, confirm_overwrite="on", confirm_unassign="on")
+    _commit(host_client, tournament, confirm_overwrite="on", confirm_unassign="on")
 
     assert list(mia.conflicts.values_list("team_id", flat=True)) == [match.home_team_id]
     assert not match.match_referees.exists()

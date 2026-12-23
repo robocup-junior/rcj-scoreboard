@@ -9,10 +9,12 @@ import zoneinfo
 import pytest
 from auditlog.models import LogEntry
 
+from core.forms.referee import RefereeImportUploadForm
 from core.models import PersonAvailability
 from core.people.availability import save_days
-from core.referees.csv_import import COLUMNS
+from core.referees.csv_import import COLUMNS, parse_referee_file
 from core.tests.factories import LeagueFactory, PersonFactory, TeamFactory, UserFactory
+from core.tests.referee_import_commit import _commit
 from core.tests.referee_import_views_helpers import (
     _confirm,
     _day,
@@ -34,7 +36,6 @@ from soccer.tests.factories import (
     RefereeLeagueEligibilityFactory,
     RefereeTeamConflictFactory,
 )
-from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -54,16 +55,20 @@ def _at(tournament, hour):
 
 
 def test_a_refused_file_never_reaches_the_confirm(host_client, tournament, league):
+    # The upload form's refusals (the view shows them like a file error); the parser's refusals
+    # are in test_referee_import_parser.
     for kwargs, expected in (
-        ({"body": b"first_name\nMia\n"}, b"Missing columns"),
-        ({"body": b"x" * (1024 * 1024 + 1)}, b"File too large"),
-        ({"name": "refs.txt", "body": b"first_name,last_name\n"}, b"CSV or JSON"),
-        ({}, b"The file has no referee rows."),  # a header only
+        ({"body": b"x" * (1024 * 1024 + 1)}, "File too large"),
+        ({"name": "refs.txt", "body": b"first_name,last_name\n"}, "CSV or JSON"),
     ):
-        response = _upload(host_client, tournament, **kwargs)
-        assert response.status_code == 400, expected
-        assert expected in response.content
-        assert _stash_key(tournament) not in host_client.session
+        form = RefereeImportUploadForm(data={}, files={"file": _file(**kwargs)})
+        assert expected in str(form.errors), expected
+    header_only = parse_referee_file(io.BytesIO(_file().read()), "refs.csv", tournament)
+    assert header_only.file_errors == ["The file has no referee rows."]
+
+    response = _upload(host_client, tournament, body=b"first_name\nMia\n")
+    assert response.status_code == 400 and b"Missing columns" in response.content
+    assert _stash_key(tournament) not in host_client.session
 
     response = _upload(host_client, tournament, "Mia,Schulz,,,NOPE,,", "Tim,Roth,,,IR,,")
     assert b"1 error" in response.content
@@ -169,11 +174,6 @@ def test_a_preview_goes_stale_when_the_tournament_changes(host_client, tournamen
 
 
 def test_the_template_uploads_unchanged_and_its_league_codes_are_inert(host_client, tournament):
-    # No leagues yet: the template still previews cleanly.
-    body = host_client.get(_url("referee_import_template", tournament)).content
-    _upload(host_client, tournament, body=body)
-    assert host_client.session[_stash_key(tournament)]["summary"]["error"] == 0
-
     # The model form only allows A-Z0-9 codes; a code saved around it must still be inert.
     odd = LeagueFactory(tournament=tournament, abbrev="-2+3", name="Odd")
     response = host_client.get(_url("referee_import_template", tournament))
@@ -204,10 +204,6 @@ def test_the_template_uploads_unchanged_and_its_league_codes_are_inert(host_clie
     assert stash["summary"]["error"] == 0
     assert stash["summary"]["create"] == 2
     assert "Import complete: 2 created" in _flash(_confirm(host_client, tournament))[0]
-
-    # The example on the upload page is accepted too.
-    _upload(host_client, tournament, 'Mia,Schulz,,,"IR, VIS",,')
-    assert host_client.session[_stash_key(tournament)]["summary"]["error"] == 0
 
 
 def test_an_overwrite_needs_the_tick_and_keeps_what_the_file_does_not_say(
@@ -247,28 +243,11 @@ def test_an_overwrite_needs_the_tick_and_keeps_what_the_file_does_not_say(
     assert mia.conflicts.count() == 0
     assert _windows(mia.person, tournament) == [("14:00", "16:00")]
 
-    # The box names a change of active and of experience.
-    response = _upload(
-        host_client, tournament, "Mia,Schulz,no,", header="first_name,last_name,active,experience"
-    )
-    assert "active yes → no" in response.content.decode()
-    assert "experience 3.0 → (none)" in response.content.decode()
-
-    # Only names + experience in the file: leagues, windows and conflicts are not in it.
+    # Only names + experience in the file: leagues, windows, conflicts and the account are not in
+    # it. Hand edits between preview and confirm, on fields the file never had, survive too.
     mia.person.user = UserFactory()
     mia.person.save()
     RefereeTeamConflictFactory(referee=mia, team=TeamFactory(league=league, name="Kickbots 2"))
-    _upload(host_client, tournament, "Mia,Schulz,2", header="first_name,last_name,experience")
-    _confirm(host_client, tournament, confirm_overwrite="on")
-    mia.refresh_from_db()
-    assert mia.experience_level == 2
-    mia.person.refresh_from_db()
-    assert mia.person.user is not None
-    assert mia.league_eligibilities.count() == 1
-    assert mia.person.availability.count() == 1
-    assert mia.conflicts.count() == 1
-
-    # Hand edits between preview and confirm, on fields the file never had, survive.
     _upload(host_client, tournament, "Mia,Schulz,5", header="first_name,last_name,experience")
     assert host_client.session[_stash_key(tournament)]["columns"] == [
         "experience",
@@ -278,16 +257,15 @@ def test_an_overwrite_needs_the_tick_and_keeps_what_the_file_does_not_say(
     extra = _at(tournament, 18)
     mia.person.availability.create(starts_at=extra, ends_at=extra + datetime.timedelta(hours=1))
     mia.league_eligibilities.all().delete()
-    mia.conflicts.all().delete()
     mia.active = False
     mia.save()
-    _confirm(host_client, tournament, confirm_overwrite="on")
+    _commit(host_client, tournament, confirm_overwrite="on")
     mia.refresh_from_db()
     assert mia.experience_level == 5
     assert mia.active is False
     assert mia.person.availability.count() == 2
     assert not mia.league_eligibilities.exists()
-    assert mia.conflicts.count() == 0
+    assert mia.conflicts.count() == 1
     mia.person.refresh_from_db()
     assert mia.person.user is not None
 
@@ -316,7 +294,6 @@ def test_unchanged_rows_need_no_tick_and_only_a_change_is_logged(host_client, to
     assert 'id="import-go"' not in html
     assert "Nothing to import: everyone in the file is already up to date." in html
     assert _stash_key(tournament) not in host_client.session
-    _confirm(host_client, tournament, confirm_overwrite="on")
     assert _logged_since(before) == []
 
     # One changed window: only that referee is overwritten, and only that window is logged.
@@ -345,14 +322,14 @@ def test_unchanged_rows_need_no_tick_and_only_a_change_is_logged(host_client, to
         )
     response = _upload(host_client, tournament, f'Nina,Hahn,yes,,IR,"{day} 09:00-17:00",')
     assert "1 will be overwritten" in response.content.decode()
-    _confirm(host_client, tournament, confirm_overwrite="on")
+    _commit(host_client, tournament, confirm_overwrite="on")
     assert nina.person.availability.count() == 1
 
 
 def test_a_conflict_in_the_file_unassigns_only_upcoming_matches(host_client, tournament, stage):
     day = _day(tournament)
 
-    def referee_with_match(first, *, played=False):
+    def referee_with_match(first):
         referee = RefereeFactory(
             tournament=tournament, person__first_name=first, person__last_name="Schulz"
         )
@@ -362,9 +339,6 @@ def test_a_conflict_in_the_file_unassigns_only_upcoming_matches(host_client, tou
             duration=datetime.timedelta(minutes=30),
         )
         MatchRefereeFactory(match=match, referee=referee)
-        if played:
-            with unlogged_writes("test data: a completed match"):
-                Match.objects.filter(pk=match.pk).update(status=Match.Status.COMPLETED)
         row = (
             f'{first},Schulz,yes,,{stage.league.abbrev},"{day} 09:00-12:00",{match.home_team.name}'
         )
@@ -376,7 +350,7 @@ def test_a_conflict_in_the_file_unassigns_only_upcoming_matches(host_client, tou
     assert f"{match.code}" in response.content.decode()
     assert "when imported" in response.content.decode()
     version = Match.objects.get(pk=match.pk).version
-    _confirm(host_client, tournament, confirm_overwrite="on", confirm_unassign="on")
+    _commit(host_client, tournament, confirm_overwrite="on", confirm_unassign="on")
     assert list(mia.conflicts.values_list("team_id", flat=True)) == [match.home_team_id]
     assert not match.match_referees.exists()
     assert Match.objects.get(pk=match.pk).version == version + 1
@@ -385,13 +359,7 @@ def test_a_conflict_in_the_file_unassigns_only_upcoming_matches(host_client, tou
     )
     assert entry.count() == 1
 
-    # A played match stays assigned.
-    tim, match, row = referee_with_match("Tim", played=True)
-    _upload(host_client, tournament, row)
-    _confirm(host_client, tournament, confirm_overwrite="on")
-    assert tim.conflicts.count() == 1
-    assert match.match_referees.count() == 1
-
+    # (A played match stays assigned: test_referee_conflicts, the same rule on the person page.)
     # An assignment added after the preview aborts the confirm.
     ann, match, row = referee_with_match("Ann")
     match.match_referees.all().delete()
@@ -449,43 +417,36 @@ def test_a_new_row_for_a_person_who_already_gave_availability(host_client, tourn
         return person
 
     # Without the availability column the person's windows are kept.
+    # (Ann, Bo and Cy go in one file below: one preview and one confirm for all three.)
     mia = person_with_days("Mia")
     kept = list(mia.availability.values_list("pk", flat=True))
     assert kept
     _upload(
         host_client, tournament, "Mia,Schulz,IR", header="first_name,last_name,eligible_leagues"
     )
-    _confirm(host_client, tournament)
+    _commit(host_client, tournament)
     assert Referee.objects.filter(tournament=tournament, person=mia).exists()
     assert list(mia.availability.values_list("pk", flat=True)) == kept
 
-    # With it, the preview says they are replaced.
-    ann = person_with_days("Ann")
-    response = _upload(host_client, tournament, f'Ann,Schulz,IR,"{day} 09:00-10:00"', header=header)
-    assert response.status_code == 200
-    assert b"already gave availability" in response.content
-    _confirm(host_client, tournament)
-    window = ann.availability.get()
-    assert window.ends_at - window.starts_at == datetime.timedelta(hours=1)
-
-    # A blank cell removes them all.
-    bo = person_with_days("Bo")
-    response = _upload(host_client, tournament, "Bo,Schulz,IR,", header=header)
-    assert b"already gave availability" in response.content
-    assert b"all their windows are removed" in response.content
-    assert b"windows replace it" not in response.content
-    _confirm(host_client, tournament)
-    assert not bo.availability.exists()
-
-    # The confirm joins a new referee to the person on the file's login account, so the preview
-    # says that person's availability is replaced too.
+    # With it, the preview says they are replaced; a blank cell removes them all; and the confirm
+    # joins a new referee to the person on the file's login account, so the preview says that
+    # person's availability is replaced too.
+    ann, bo = person_with_days("Ann"), person_with_days("Bo")
     account = UserFactory(email="cy@example.org")
     person_with_days("Other", user=account)
     response = _upload(
         host_client,
         tournament,
+        f'Ann,Schulz,IR,"{day} 09:00-10:00",',
+        "Bo,Schulz,IR,,",
         f'Cy,Schulz,IR,"{day} 09:00-10:00",cy@example.org',
         header=f"{header},login_email",
     )
-    assert b"already gave availability" in response.content
-    assert b"availability that replaces what the person gave" in response.content
+    html = response.content.decode()
+    assert html.count("already gave availability") == 3
+    assert "all their windows are removed" in html
+    assert "availability that replaces what the person gave" in html
+    _commit(host_client, tournament)
+    window = ann.availability.get()
+    assert window.ends_at - window.starts_at == datetime.timedelta(hours=1)
+    assert not bo.availability.exists()

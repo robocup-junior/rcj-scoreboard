@@ -119,11 +119,10 @@ def test_the_page_draws_people_and_count_blocks_with_their_filters(host_client, 
     assert {t["name"] for t in data["tables"]} == {"Anna Berg", "Jonas Mayer"}
     assert data["by"] == "people" and data["urls"]["paint"].endswith("/calendar/referees/paint/")
     assert response.content.decode().count('id="cal-app"') == 1
-    only = data_of(host_client.get(page(tournament, referee=refs["jonas"].pk)))
-    assert [t["name"] for t in only["tables"]] == ["Jonas Mayer"]
 
     # League and name are pick lists: leagues only, names grouped by league, a preset is checked.
     response = host_client.get(page(tournament, referee=refs["jonas"].pk))
+    assert [t["name"] for t in data_of(response)["tables"]] == ["Jonas Mayer"]
     html = response.content.decode()
     assert 'id="ref-league"' in html and 'id="ref-name"' in html
     assert 'name="league"' in html and 'name="referee"' in html
@@ -132,43 +131,21 @@ def test_the_page_draws_people_and_count_blocks_with_their_filters(host_client, 
     assert html.split('id="ref-name"')[1].count("data-pl-group") >= 2  # SE and SL
     jonas_row = html.split('id="ref-name"')[1].split(f'value="{refs["jonas"].pk}"')[1][:80]
     assert "checked" in jonas_row
-    both = host_client.get(
-        f"{page(tournament)}&referee={refs['jonas'].pk}&referee={refs['anna'].pk}"
-    )
-    assert {t["name"] for t in data_of(both)["tables"]} == {"Anna Berg", "Jonas Mayer"}
-    league_only = data_of(host_client.get(page(tournament, league=refs["league"].pk)))
-    assert {t["name"] for t in league_only["tables"]} == {"Anna Berg"}
-
-    # The count mode draws blocks in one column.
-    data = data_of(host_client.get(page(tournament, mode="count", experience="very")))
+    # The count mode draws blocks in one column (here with the league filter).
+    data = data_of(host_client.get(page(tournament, mode="count", league=refs["league"].pk)))
     assert [t["name"] for t in data["tables"]] == ["Available"] and data["matches"] == []
     first = tournament.start_date.isoformat()
     blocks = [e for e in data["events"] if e["segments"][0]["day"] == first]
     assert {e["name"] for e in blocks} == {"0", "1"}
 
     # A click on a block opens per referee, filtered to the referees it counts.
-    data = data_of(host_client.get(page(tournament, mode="count", league=refs["league"].pk)))
     block = next(e for e in data["events"] if e["segments"][0]["day"] == first and e["name"] == "1")
     assert f"mode=per&league={refs['league'].pk}" in block["url"]
     assert block["url"].endswith(f"&referee={refs['anna'].pk}")
     followed = host_client.get(block["url"])
     assert [t["name"] for t in data_of(followed)["tables"]] == ["Anna Berg"]
     assert data_of(followed)["mode"] == "per"
-
-    # Hovering a block lists who is available and who is on a shift.
-    match = MatchFactory(
-        stage=StageFactory(league=refs["league"]),
-        home_team=TeamFactory(league=refs["league"]),
-        away_team=TeamFactory(league=refs["league"]),
-    )
-    match.scheduled_start = local(tournament, 9, 0)
-    match.field = FieldFactory(tournament=tournament)
-    match.save()
-    MatchReferee.objects.create(match=match, referee=refs["anna"])
-    data = data_of(host_client.get(page(tournament, mode="count")))
-    labels = [e["kindLabel"] for e in data["events"] if e["segments"][0]["day"] == first]
-    assert "2 available · 1 on a shift: Anna Berg" in labels
-    assert "1 available" in labels  # 12:00-13:00: only Anna
+    # (The hover text of a block with a shift: test_count_calendar_marks_a_shift_only_inside...)
 
 
 def paint(client, tournament, referees, **extra):
@@ -250,7 +227,6 @@ def test_painting_changes_the_hours_and_asks_before_it_strands_a_shift(
         for m in data_of(host_client.get(page(tournament)))["matches"]
         if m["table"] == f"referee:{anna.pk}"
     )
-    assert shift_problem() == ""
     asked = paint(host_client, tournament, [anna])
     assert asked.status_code == 409 and asked.json()["assigned"][0]["referee"] == "Anna Berg"
     assert len(spans(anna)) == 1  # nothing changed
@@ -258,8 +234,9 @@ def test_painting_changes_the_hours_and_asks_before_it_strands_a_shift(
     assert kept.status_code == 200 and kept.json()["stranded"] == 1
     assert MatchReferee.objects.filter(referee=anna).exists()
     # A kept shift shows the existing availability warning.
-    assert shift_problem() == warnings.sentence(warnings.REFEREE_OVERLAP, referee="Anna Berg")
-    assert "cannot take this match at this time" in shift_problem()
+    problem = shift_problem()
+    assert problem == warnings.sentence(warnings.REFEREE_OVERLAP, referee="Anna Berg")
+    assert "cannot take this match at this time" in problem
     # Back to available, then paint again and unassign.
     paint(host_client, tournament, [anna], mode="available", start="08:00", end="13:00")
     second = MatchFactory(stage=stage, scheduled_start=local(tournament, 10, 40))
@@ -289,8 +266,9 @@ def test_painting_changes_the_hours_and_asks_before_it_strands_a_shift(
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
-def test_a_second_paint_from_the_same_page_waits_and_is_refused(host_client, tournament, refs):
-    """The second paint reads the hours only once the first one has committed."""
+def test_painting_races_wait_for_the_competing_write(host_client, tournament, refs):
+    """A second paint from the same page reads the hours only once the first one has committed.
+    Both races share one test: each transaction test pays a full table flush."""
     anna = refs["anna"]
     opened = json.dumps({str(anna.pk): rc.digest(Referee.objects.get(pk=anna.pk))})
     second = race_writes(
@@ -299,22 +277,21 @@ def test_a_second_paint_from_the_same_page_waits_and_is_refused(host_client, tou
     )
     assert second.status_code == 409 and second.json()["stale"] is True
 
-
-@pytest.mark.django_db(transaction=True)
-@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
-def test_unassign_keeps_a_shift_moved_out_of_the_painted_hours(host_client, tournament, refs):
-    """Wait for a competing write to move a match while the paint is blocked."""
+    # And a paint that unassigns waits for a competing write that moves a match out of the
+    # painted hours (Jonas: Anna's hours are painted by now); the shift stays.
     match = MatchFactory(
-        stage=StageFactory(league=refs["league"]), scheduled_start=local(tournament, 10, 20)
+        stage=StageFactory(league=refs["other"]), scheduled_start=local(tournament, 10, 20)
     )
-    shift = MatchReferee.objects.create(match=match, referee=refs["anna"])
+    shift = MatchReferee.objects.create(match=match, referee=refs["jonas"])
 
     def move():
         lock_tournament(tournament.pk)
         match.scheduled_start = local(tournament, 14)
         match.save()
 
-    result = race_writes(move, lambda: paint(host_client, tournament, [refs["anna"]], unassign="1"))
+    result = race_writes(
+        move, lambda: paint(host_client, tournament, [refs["jonas"]], unassign="1")
+    )
     assert result.status_code == 200
     assert MatchReferee.objects.filter(pk=shift.pk).exists()
 

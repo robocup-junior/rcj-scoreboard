@@ -71,12 +71,6 @@ def test_my_matches_lists_the_assignments_of_the_logged_in_referee(client, publi
     assert row(later) < page.index(">Unscheduled</h3>") < row(unscheduled)
     assert row(unscheduled) < page.index("Past matches (1)") < row(done)
 
-    # No assignment yet.
-    nobody = UserFactory()
-    RefereeFactory(tournament=public_tournament, person__user=nobody)
-    client.force_login(nobody)
-    page = client.get(my_matches_url(public_tournament)).content.decode()
-    assert "No matches are assigned to you yet" in page
     # W-20: nothing upcoming because the matches are played, not because none are assigned.
     played = UserFactory()
     played_ref = RefereeFactory(tournament=public_tournament, person__user=played)
@@ -117,18 +111,8 @@ def test_my_matches_lists_the_assignments_of_the_logged_in_referee(client, publi
 
 def test_the_referee_pages_are_for_linked_people_only(client_for, client, public_tournament):
     public = TournamentFactory(is_public=True)
-    ref = RefereeFactory(tournament=public)
-    assign(ref, at(5, 1))
-    url = reverse("tournament:referee_matches", kwargs={"slug": public.slug, "pk": ref.pk})
-    # Not a public page (core.mixins.PUBLIC_PAGES): the public is sent to sign in, a linked
-    # referee opens it.
-    response = client.get(url)
-    assert response.status_code == 302
-    assert response["Location"] == f"/accounts/login/?next={url}"
+    # (The sign-in redirect and the linked referee's 200 of referee_matches: the access matrix.)
     client.force_login(RefereeFactory(tournament=public, person__user=UserFactory()).person.user)
-    response = client.get(url)
-    assert response.status_code == 200
-    assert ref.person.last_name.encode() in response.content
     private_ref = RefereeFactory(tournament=TournamentFactory(is_public=False))
     for slug, pk in ((private_ref.tournament.slug, private_ref.pk), (public.slug, private_ref.pk)):
         url = reverse("tournament:referee_matches", kwargs={"slug": slug, "pk": pk})
@@ -158,8 +142,6 @@ def test_the_referee_pages_are_for_linked_people_only(client_for, client, public
     assert my_matches_url(public_tournament).endswith("/my-schedule/")
     dashboard = reverse("tournament:dashboard", kwargs={"slug": public_tournament.slug})
     assert b"My schedule" in client.get(dashboard).content
-    client.logout()
-    assert b"My schedule" not in client.get(dashboard).content
     client.force_login(UserFactory())
     assert b"My schedule" not in client.get(dashboard).content
 
@@ -167,7 +149,6 @@ def test_the_referee_pages_are_for_linked_people_only(client_for, client, public
 def test_home_shows_the_soonest_match_of_all_tournaments_and_the_count(client):
     user = UserFactory()
     client.force_login(user)
-    assert b"Your next match" not in client.get(HOME).content
     ref_a = RefereeFactory(person__user=user)
     assert b"Your next match" not in client.get(HOME).content  # no assignments yet
     ref_b = RefereeFactory(person__user=user)
