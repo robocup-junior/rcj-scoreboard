@@ -195,9 +195,10 @@ def test_reimport_syncs_republished_fixtures(rcje26):
     assert match.scheduled_start.year == 2099, "scalar"
     # P-5: an import updates the working values; the match reads published with changes.
     assert match.published_snapshot == snapshot and match.publish_state == "changed"
-    match = sync(_republish(1, "2099-01-03T10:00:00", pitch="Field 5 (1vs1 Standard Kit)"))
+    swap = _swap_teams(1, "2099-01-03T10:00:00")
+    pitch = _republish(1, "2099-01-03T10:00:00", pitch="Field 5 (1vs1 Standard Kit)")
+    match = sync(lambda payload: (swap(payload), pitch(payload)))  # an FK-only and a field edit
     assert match.field.name == "Field 5 (1vs1 Standard Kit)", "field"
-    match = sync(_swap_teams(1, "2099-01-04T10:00:00"))
     assert match.home_team.name == "Team 080", "teams"
 
     # V8-8: the import writes the columns it changed, not the whole row, so a publish or

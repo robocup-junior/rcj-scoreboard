@@ -34,11 +34,11 @@ def run(**edits):
     return commit_plan(plan, params, actor=UserFactory())
 
 
-def republish(number, **fields):
+def republish(number, stamp="2099-01-01T10:00:00", **fields):
     def edit(payload):
         for row in payload["matches"]:
             if row["number"] == number:
-                row.update(fields, last_published="2099-01-01T10:00:00")
+                row.update(fields, last_published=stamp)
 
     return edit
 
@@ -123,7 +123,7 @@ def test_import_creates_team_less_or_linked_drafts_in_a_room_and_a_reimport_chan
     assert {e.action for e in plan.events} == {Action.SKIP}
 
 
-def test_a_republished_entry_updates_an_unchanged_event_and_keeps_attached_teams(imported):
+def test_a_republished_entry_updates_an_unchanged_event_and_a_hand_edited_one_is_listed(imported):
     event = TeamEvent.objects.get(external_ref__catigoal__number=216)
     team = Team.objects.exclude(name="TEAM002").first()
     event.teams.add(team)
@@ -132,12 +132,10 @@ def test_a_republished_entry_updates_an_unchanged_event_and_keeps_attached_teams
     assert result.updated["events"] == 1
     event.refresh_from_db()
     assert list(event.fields.all()) == [pitch]
-    assert {t.name for t in event.teams.all()} == {team.name, "TEAM002"}
+    assert {t.name for t in event.teams.all()} == {team.name, "TEAM002"}, "attached teams kept"
 
-
-def test_a_hand_edited_event_is_never_overwritten_and_is_listed(imported):
+    # Now hand-edited, an event is never overwritten and is listed.
     rooms = set(Field.objects.filter(group=Field.Group.ROOM).values_list("pk", flat=True))
-    event = TeamEvent.objects.get(external_ref__catigoal__number=216)
     event.fields.set([room(event.tournament, "Room Z")])
     event.save()
     rooms.add(event.fields.get().pk)
@@ -147,9 +145,11 @@ def test_a_hand_edited_event_is_never_overwritten_and_is_listed(imported):
     renamed.name = "Hand edited"
     renamed.save()
 
+    stamp = "2099-01-02T10:00:00"
+
     def republish_both(payload):
-        republish(216, pitch="Room 9")(payload)
-        republish(other_number, pitch="Room 42")(payload)
+        republish(216, stamp, pitch="Room 9")(payload)
+        republish(other_number, stamp, pitch="Room 42")(payload)
 
     result = run(edit_matches=republish_both)
     event.refresh_from_db()

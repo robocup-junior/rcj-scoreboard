@@ -231,22 +231,22 @@ def _typed_target(source, stage_type, order=None, **config):
 
 @pytest.mark.django_db
 def test_any_target_type_takes_the_ranked_source_teams():
-    source, teams = _source(8)
+    source, teams = _source(6)
 
     def names(target):
         return _seeded(auto_seed_from_source(target))
 
     assert names(_typed_target(source, STAGE_TYPE_SWISS, swiss_rounds=2)) == [
-        (f"T{i}", i) for i in range(1, 9)
+        (f"T{i}", i) for i in range(1, 7)
     ], "every source team ranked"
     capped = _typed_target(source, STAGE_TYPE_SWISS, 3, swiss_rounds=2, takes_to_place=3)
     assert [name for name, _ in names(capped)] == ["T1", "T2", "T3"], "capped by its last place"
     own_places = _typed_target(
-        source, STAGE_TYPE_SWISS, 4, swiss_rounds=2, takes_from_place=5, takes_to_place=8
+        source, STAGE_TYPE_SWISS, 4, swiss_rounds=2, takes_from_place=4, takes_to_place=6
     )
-    assert names(own_places) == [("T5", 1), ("T6", 2), ("T7", 3), ("T8", 4)]
-    above = _typed_target(source, STAGE_TYPE_SWISS, 5, swiss_rounds=1, takes_to_place=10)
-    assert len(names(above)) == 8, "a last place above the supply seeds the fewer teams"
+    assert names(own_places) == [("T4", 1), ("T5", 2), ("T6", 3)]
+    above = _typed_target(source, STAGE_TYPE_SWISS, 5, swiss_rounds=1, takes_to_place=9)
+    assert len(names(above)) == 6, "a last place above the supply seeds the fewer teams"
 
     single_round = _typed_target(
         source,
@@ -256,14 +256,14 @@ def test_any_target_type_takes_the_ranked_source_teams():
         knockout_format="single_round",
         third_place_match=False,
     )
-    assert target_capacity(single_round, source, [None] * 8) == 4
+    assert target_capacity(single_round, source, [None] * 6) == 4
     assert [name for name, _ in names(single_round)] == ["T1", "T2", "T3", "T4"]
 
     entry = source.entries.get(team=teams[0])
     entry.status = StageEntry.Status.WITHDRAWN
     entry.save()
     withdrawn = _typed_target(source, STAGE_TYPE_SWISS, 7, swiss_rounds=1)
-    assert [name for name, _ in names(withdrawn)] == [f"T{i}" for i in range(2, 9)], "withdrawn"
+    assert [name for name, _ in names(withdrawn)] == [f"T{i}" for i in range(2, 7)], "withdrawn"
 
 
 @pytest.mark.django_db
