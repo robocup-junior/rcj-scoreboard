@@ -69,8 +69,8 @@ def facet_the_full_page_says_nothing_is_published_then_shows_every_stage_table_a
     client, linked, public_tournament, league, stage
 ):
     assert b"Nothing published yet" in client.get(leaf_url(league)).content
-    done = StageFactory(league=league, order=0, name="Groups")
-    live = StageFactory(league=league, order=1, name="Knockout")
+    done = StageFactory(league=league, order=100, name="Groups")
+    live = StageFactory(league=league, order=101, name="Knockout")
     completed(done, *entered_teams(done, "Alfa", "Bravo"), 1, 0)
     completed(live, *entered_teams(live, "Cee", "Dee"), 1, 0)
     MatchFactory(stage=live)
@@ -280,10 +280,20 @@ def facet_a_knockout_ranking_is_internal_until_published_and_final_only_when_las
         assert "once it is published" not in html
 
 
-def test_the_stage_standings(
+def test_the_stage_standings_part_1(
     client, client_for, public_tournament, stage, linked, league, schedule_viewer_for
 ):
-    """The stage standings pages: one stage per facet, each rolled back (run_facets)."""
+    """The stage standings pages: one stage per facet, each rolled back (run_facets). (Part 1 of 2.)"""
+    run_facets(
+        locals(),
+        facet_a_knockout_ranking_is_internal_until_published_and_final_only_when_last,
+    )
+
+
+def test_the_stage_standings_part_2(
+    client, client_for, public_tournament, stage, linked, league, schedule_viewer_for
+):
+    """The stage standings pages: one stage per facet, each rolled back (run_facets). (Part 2 of 2.)"""
     run_facets(
         locals(),
         facet_unknown_slug_signs_in_foreign_stage_404s_and_a_rescue_stage_is_refused,
@@ -292,5 +302,4 @@ def test_the_stage_standings(
         facet_groups_the_final_ranking_label_and_the_abbreviations_on_one_stage,
         facet_the_empty_standings_explain_themselves_for_each_state_of_the_stage,
         facet_knockout_without_results_keeps_the_empty_state,
-        facet_a_knockout_ranking_is_internal_until_published_and_final_only_when_last,
     )

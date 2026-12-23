@@ -369,27 +369,55 @@ def _event_moves_follow_who_may_edit_the_event(client_for, host_client, w, tourn
     assert post(host_client, api("calendar_event_move", w.t), body).status_code == 423
 
 
-def test_calendar_moves(host_client, w, tournament, client_for, host):
+def test_calendar_moves_part_1(host_client, w, tournament, client_for, host):
     """One world, each case a variant rolled back afterwards: building the world per test costs more than
-    most cases spend checking."""
+    most cases spend checking. (Part 1 of 3.)"""
+    run_variants(
+        [
+            _q3_a_table_that_does_not_take_the_league_is_a_red_confirmation,
+            _q3_a_time_outside_the_tournament_dates_is_a_red_confirmation,
+            _q3_two_matches_on_one_table_at_one_time_stay_refused_as_a_swap,
+            _an_unplaced_match_can_be_dropped_on_the_grid,
+            _a_swap_that_cannot_go_ahead_changes_nothing_and_a_faded_one_explains_why,
+            _swap_match_slots_service_swaps_and_refuses_unplaced,
+        ],
+        host_client=host_client,
+        host=host,
+        w=w,
+        tournament=tournament,
+        client_for=client_for,
+    )
+
+
+def test_calendar_moves_part_2(host_client, w, tournament, client_for, host):
+    """One world, each case a variant rolled back afterwards: building the world per test costs more than
+    most cases spend checking. (Part 2 of 3.)"""
+    run_variants(
+        [
+            _a_faded_match_needs_its_own_confirmation,
+            _a_stale_version_is_a_conflict_and_a_bad_body_a_400,
+            _a_swap_always_asks_and_is_one_audited_operation,
+            _moving_an_event_keeps_its_length_and_asks_about_overlaps,
+            _event_moves_follow_who_may_edit_the_event,
+        ],
+        host_client=host_client,
+        host=host,
+        w=w,
+        tournament=tournament,
+        client_for=client_for,
+    )
+
+
+def test_calendar_moves_part_3(host_client, w, tournament, client_for, host):
+    """One world, each case a variant rolled back afterwards: building the world per test costs more than
+    most cases spend checking. (Part 3 of 3.)"""
     run_variants(
         [
             _marks_follow_the_leagues_slot_grid_and_name_swap_amber_and_red,
             _dropping_on_a_lunch_band_warns_amber_and_never_blocks,
             _an_amber_slot_asks_then_saves_and_logs_the_confirmation,
             _v3_17_the_red_confirmation_covers_only_the_clashes_that_were_shown,
-            _a_faded_match_needs_its_own_confirmation,
-            _q3_a_table_that_does_not_take_the_league_is_a_red_confirmation,
-            _q3_a_time_outside_the_tournament_dates_is_a_red_confirmation,
-            _q3_two_matches_on_one_table_at_one_time_stay_refused_as_a_swap,
-            _a_stale_version_is_a_conflict_and_a_bad_body_a_400,
-            _an_unplaced_match_can_be_dropped_on_the_grid,
-            _a_swap_always_asks_and_is_one_audited_operation,
-            _a_swap_that_cannot_go_ahead_changes_nothing_and_a_faded_one_explains_why,
-            _swap_match_slots_service_swaps_and_refuses_unplaced,
             _v3_10_a_save_that_does_not_move_the_match_does_not_ask_about_its_event_again,
-            _moving_an_event_keeps_its_length_and_asks_about_overlaps,
-            _event_moves_follow_who_may_edit_the_event,
         ],
         host_client=host_client,
         host=host,

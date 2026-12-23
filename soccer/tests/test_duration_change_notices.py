@@ -283,14 +283,11 @@ def _republish_now_still_bundles_other_pending_changes(host_client, world, host,
         assert state.pending_since is None
 
 
-def test_duration_change_notices(world, host_client, monkeypatch, host):
+def test_duration_change_notices_part_1(world, host_client, monkeypatch, host):
     """One world, each case a variant rolled back afterwards: building the world per test costs more than
-    most cases spend checking."""
+    most cases spend checking. (Part 1 of 2.)"""
     run_variants(
         [
-            _duration_only_change_notifies_team_and_referee,
-            _existing_states_are_seeded_silently_before_later_change,
-            _first_duration_republish_preserves_legacy_baseline,
             _first_duration_republish_keeps_older_pending_move,
             _invalid_event_rolls_back_match_and_welcome,
             (
@@ -302,12 +299,28 @@ def test_duration_change_notices(world, host_client, monkeypatch, host):
                 {"reason": "reminder", "notice": "now"},
             ),
             _dont_notify_does_not_silence_unchanged_selected_match,
-            (_valid_selection_publishes_and_queues_welcome, {"selection": "event"}),
-            (_valid_selection_publishes_and_queues_welcome, {"selection": "mixed"}),
             (
                 _republish_does_not_silence_unchanged_match_pending_notice,
                 {"include_changed": False},
             ),
+        ],
+        world=world,
+        host_client=host_client,
+        monkeypatch=monkeypatch,
+        host=host,
+    )
+
+
+def test_duration_change_notices_part_2(world, host_client, monkeypatch, host):
+    """One world, each case a variant rolled back afterwards: building the world per test costs more than
+    most cases spend checking. (Part 2 of 2.)"""
+    run_variants(
+        [
+            _duration_only_change_notifies_team_and_referee,
+            _existing_states_are_seeded_silently_before_later_change,
+            _first_duration_republish_preserves_legacy_baseline,
+            (_valid_selection_publishes_and_queues_welcome, {"selection": "event"}),
+            (_valid_selection_publishes_and_queues_welcome, {"selection": "mixed"}),
             (_republish_does_not_silence_unchanged_match_pending_notice, {"include_changed": True}),
             _republish_now_still_bundles_other_pending_changes,
         ],

@@ -433,41 +433,55 @@ def _a_pairing_pending_match_can_be_scheduled_and_given_a_referee(stage):
     assert row.referee == ref
 
 
-def test_schedule_changes(stage, tournament, league, host, host_client):
+def test_schedule_changes_part_1(stage, tournament, league, host, host_client):
     """One world, each case a variant rolled back afterwards: building the world per test costs more than
-    most cases spend checking."""
+    most cases spend checking. (Part 1 of 2.)"""
     run_variants(
         [
-            _league_and_match_overrides_share_timing_and_validation,
             _shared_field_allows_back_to_back_slots_of_different_leagues,
-            _slot_ending_exactly_at_the_next_start_does_not_collide,
-            _tournament_zero_ref_setting_places_without_referee_setup,
-            _equal_workload_goes_to_the_less_experienced_for_an_ordinary_match,
             _equal_workload_goes_to_the_more_experienced_for_a_knockout_match,
             _a_hand_set_importance_decides_who_gets_the_experienced_referee,
             _a_league_match_that_can_decide_who_qualifies_gets_the_experienced,
+            (_manual_rejects_conflicts_without_writing, {"problem": "field"}),
+            (_manual_rejects_conflicts_without_writing, {"problem": "window"}),
+            (_manual_rejects_conflicts_without_writing, {"problem": "league"}),
+            _batch_shift_ignores_selected_old_slots_and_preserves_spacing,
+            _batch_shift_rejects_every_row_when_one_clashes,
+            _stale_version_rejects_including_referee_assignment_changes,
+            _resolve_changes_only_requested_match_and_obeys_setting,
+            (_league_form_preserves_short_stored_slots, {"seconds": 90}),
+            _field_deleted_after_the_form_is_refused_under_the_lock,
+            _a_pairing_pending_match_can_be_scheduled_and_given_a_referee,
+        ],
+        stage=stage,
+        tournament=tournament,
+        league=league,
+        host=host,
+        host_client=host_client,
+    )
+
+
+def test_schedule_changes_part_2(stage, tournament, league, host, host_client):
+    """One world, each case a variant rolled back afterwards: building the world per test costs more than
+    most cases spend checking. (Part 2 of 2.)"""
+    run_variants(
+        [
+            _league_and_match_overrides_share_timing_and_validation,
+            _slot_ending_exactly_at_the_next_start_does_not_collide,
+            _tournament_zero_ref_setting_places_without_referee_setup,
+            _equal_workload_goes_to_the_less_experienced_for_an_ordinary_match,
             _match_counts_even_out_and_the_report_shows_them,
             _autoplace_tries_a_later_referee_availability_boundary,
             _manual_schedules_without_field_availability_and_bumps_version,
             _schedule_change_audit_entry_is_displayable,
-            (_manual_rejects_conflicts_without_writing, {"problem": "field"}),
             (_manual_rejects_conflicts_without_writing, {"problem": "referee"}),
-            (_manual_rejects_conflicts_without_writing, {"problem": "window"}),
             (_manual_rejects_conflicts_without_writing, {"problem": "foreign"}),
-            (_manual_rejects_conflicts_without_writing, {"problem": "league"}),
             _manual_names_a_conflict_of_interest_and_writes_nothing,
             _a_confirmed_conflicted_referee_moves_with_the_match,
             _existing_referee_is_checked_on_kickoff_change,
-            _batch_shift_ignores_selected_old_slots_and_preserves_spacing,
-            _batch_shift_rejects_every_row_when_one_clashes,
-            _stale_version_rejects_including_referee_assignment_changes,
             _match_code_is_scoped_to_tournament,
-            _resolve_changes_only_requested_match_and_obeys_setting,
             _league_form_roundtrip_null_and_override,
             (_league_form_preserves_short_stored_slots, {"seconds": 20}),
-            (_league_form_preserves_short_stored_slots, {"seconds": 90}),
-            _field_deleted_after_the_form_is_refused_under_the_lock,
-            _a_pairing_pending_match_can_be_scheduled_and_given_a_referee,
         ],
         stage=stage,
         tournament=tournament,

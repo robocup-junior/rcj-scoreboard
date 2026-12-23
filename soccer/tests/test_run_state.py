@@ -325,26 +325,8 @@ def facet_only_single_elim_stages_carry_a_final_ranking():
 
 
 @pytest.mark.django_db
-def test_scenarios(request):
-    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-    for p0 in cases(
-        "stages, expected",
-        [
-            ([(Stage.Status.OPEN, [S.SCHEDULED]), (Stage.Status.OPEN, [S.SCHEDULED])], 0),
-            ([(Stage.Status.COMPLETE, [S.COMPLETED]), (Stage.Status.COMPLETE, [S.COMPLETED])], 1),
-            ([(Stage.Status.OPEN, [S.COMPLETED])], 0),
-        ],
-    ):
-        with facet(request) as get:  # current_stage_for_league
-            facet_current_stage_for_league(**p0)
-    for p0 in cases("kinds, total, byes, blocking", [(["bye"], 0, 1, 0)]):
-        with facet(request) as get:  # match_counts
-            facet_match_counts(stage=get("stage"), **p0)
-    with facet(request) as get:  # round_robin_multi_group_standings
-        facet_round_robin_multi_group_standings()
-    for p0 in cases("group", [1]):
-        with facet(request) as get:  # swiss_standings_never_grouped
-            facet_swiss_standings_never_grouped(**p0)
+def test_scenarios_part_1(request):
+    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 1 of 3.)"""
     for p0 in cases(
         "gate, reason",
         [
@@ -361,16 +343,20 @@ def test_scenarios(request):
         ],
     ):
         with (
-            facet(request) as get,
+            facet(request),
             patched() as p,
         ):  # ineligible_reason_matches_auto_seed_refusal
             facet_ineligible_reason_matches_auto_seed_refusal(monkeypatch=p.monkeypatch, **p0)
+
+
+@pytest.mark.django_db
+def test_scenarios_part_2(request):
+    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 2 of 3.)"""
+    for p0 in cases("kinds, total, byes, blocking", [(["bye"], 0, 1, 0)]):
+        with facet(request) as get:  # match_counts
+            facet_match_counts(stage=get("stage"), **p0)
     with facet(request) as get:  # under_supply_never_blocks_and_carries_a_hint
         facet_under_supply_never_blocks_and_carries_a_hint()
-    with facet(request) as get:  # a_full_supply_has_no_hint
-        facet_a_full_supply_has_no_hint()
-    with facet(request) as get:  # eligible_source_is_accepted_by_auto_seed
-        facet_eligible_source_is_accepted_by_auto_seed()
     for p0 in cases(
         ("stage_type", "config"), [("swiss", {"swiss_rounds": 2}), ("round_robin", {"rr_legs": 1})]
     ):
@@ -383,13 +369,37 @@ def test_scenarios(request):
     ):
         with facet(request) as get:  # cut_splits_standings_at_bracket_size
             facet_cut_splits_standings_at_bracket_size(**p0)
+    with facet(request) as get:  # tie_at_cut_reported_when_fallback_separates_teams
+        facet_tie_at_cut_reported_when_fallback_separates_teams()
+
+
+@pytest.mark.django_db
+def test_scenarios_part_3(request):
+    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 3 of 3.)"""
+    for p0 in cases(
+        "stages, expected",
+        [
+            ([(Stage.Status.OPEN, [S.SCHEDULED]), (Stage.Status.OPEN, [S.SCHEDULED])], 0),
+            ([(Stage.Status.COMPLETE, [S.COMPLETED]), (Stage.Status.COMPLETE, [S.COMPLETED])], 1),
+            ([(Stage.Status.OPEN, [S.COMPLETED])], 0),
+        ],
+    ):
+        with facet(request):  # current_stage_for_league
+            facet_current_stage_for_league(**p0)
+    with facet(request):  # round_robin_multi_group_standings
+        facet_round_robin_multi_group_standings()
+    for p0 in cases("group", [1]):
+        with facet(request):  # swiss_standings_never_grouped
+            facet_swiss_standings_never_grouped(**p0)
+    with facet(request):  # a_full_supply_has_no_hint
+        facet_a_full_supply_has_no_hint()
+    with facet(request):  # eligible_source_is_accepted_by_auto_seed
+        facet_eligible_source_is_accepted_by_auto_seed()
     for p0 in cases("gate", [_gate_no_config, _gate_other_seed_source]):
         with (
-            facet(request) as get,
+            facet(request),
             patched() as p,
         ):  # cut_is_none_without_a_seed_linked_se_target
             facet_cut_is_none_without_a_seed_linked_se_target(monkeypatch=p.monkeypatch, **p0)
-    with facet(request) as get:  # tie_at_cut_reported_when_fallback_separates_teams
-        facet_tie_at_cut_reported_when_fallback_separates_teams()
-    with facet(request) as get:  # only_single_elim_stages_carry_a_final_ranking
+    with facet(request):  # only_single_elim_stages_carry_a_final_ranking
         facet_only_single_elim_stages_carry_a_final_ranking()

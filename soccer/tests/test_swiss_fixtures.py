@@ -195,13 +195,21 @@ def facet_every_team_already_had_a_bye():
 
 
 @pytest.mark.django_db
-def test_the_swiss_generator():
-    """The Swiss generator: one stage per facet, each rolled back (run_facets), so the per-test cost is paid once."""
+def test_the_swiss_generator_part_1():
+    """The Swiss generator: one stage per facet, each rolled back (run_facets), so the per-test cost is paid once. (Part 1 of 2.)"""
+    run_facets(
+        locals(),
+        facet_round_one_of_five_gives_one_bye_and_a_full_swiss_never_repeats_a_pair_or_a_bye,
+        facet_a_withdrawn_team_is_not_paired_and_parity_flips,
+        facet_every_team_already_had_a_bye,
+    )
+
+
+@pytest.mark.django_db
+def test_the_swiss_generator_part_2():
+    """The Swiss generator: one stage per facet, each rolled back (run_facets), so the per-test cost is paid once. (Part 2 of 2.)"""
     run_facets(
         locals(),
         facet_the_guards_refuse_what_cannot_be_paired,
         facet_a_four_team_swiss_pairs_by_seed_keeps_failures_rolled_back_and_runs_out_of_pairings,
-        facet_round_one_of_five_gives_one_bye_and_a_full_swiss_never_repeats_a_pair_or_a_bye,
-        facet_a_withdrawn_team_is_not_paired_and_parity_flips,
-        facet_every_team_already_had_a_bye,
     )

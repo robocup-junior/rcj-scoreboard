@@ -529,8 +529,8 @@ def facet_commit_cas_takes_stage_lock(scorer, match, monkeypatch):
 
 
 @pytest.mark.django_db
-def test_scenarios(request, tournament):
-    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
+def test_scenarios_part_1(request, tournament):
+    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 1 of 3.)"""
     with facet(request, tournament) as get:  # grid_lists_every_playable_match
         facet_grid_lists_every_playable_match(
             scorer_client=get("scorer_client"),
@@ -538,6 +538,90 @@ def test_scenarios(request, tournament):
             stage=get("stage"),
             match=get("match"),
         )
+    with facet(request, tournament) as get:  # grid_filters
+        facet_grid_filters(
+            scorer_client=get("scorer_client"),
+            tournament=tournament,
+            filter_rows=get("filter_rows"),
+        )
+    with facet(request, tournament) as get:  # invalid_tournament_timezone_falls_back_to_utc
+        facet_invalid_tournament_timezone_falls_back_to_utc(
+            scorer_client=get("scorer_client"), tournament=tournament, stage=get("stage")
+        )
+    with facet(request, tournament) as get:  # json_completes_match
+        facet_json_completes_match(
+            scorer_client=get("scorer_client"), scorer=get("scorer"), match=get("match")
+        )
+    with (
+        facet(request, tournament) as get,
+        patched() as p,
+    ):  # json_propagation_failure_still_commits
+        facet_json_propagation_failure_still_commits(
+            scorer_client=get("scorer_client"), match=get("match"), monkeypatch=p.monkeypatch
+        )
+    with facet(
+        request, tournament
+    ) as get:  # json_draw_in_round_robin_reports_no_propagation_failure
+        facet_json_draw_in_round_robin_reports_no_propagation_failure(
+            scorer_client=get("scorer_client"), match=get("match"), caplog=get("caplog")
+        )
+    with facet(request, tournament) as get:  # grid_steppers_are_out_of_the_tab_order
+        facet_grid_steppers_are_out_of_the_tab_order(
+            scorer_client=get("scorer_client"), tournament=tournament, match=get("match")
+        )
+    with (
+        facet(request, tournament) as get,
+        patched() as p,
+    ):  # commit_cas_takes_stage_lock
+        facet_commit_cas_takes_stage_lock(
+            scorer=get("scorer"), match=get("match"), monkeypatch=p.monkeypatch
+        )
+
+
+@pytest.mark.django_db
+def test_scenarios_part_2(request, tournament):
+    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 2 of 3.)"""
+    with facet(request, tournament) as get:  # grid_next_match_day_looks_at_scored_matches_too
+        facet_grid_next_match_day_looks_at_scored_matches_too(
+            scorer_client=get("scorer_client"), tournament=tournament, stage=get("stage")
+        )
+    with facet(request, tournament) as get:  # grid_order_is_stable_across_a_save
+        facet_grid_order_is_stable_across_a_save(
+            scorer_client=get("scorer_client"), tournament=tournament, stage=get("stage")
+        )
+    with facet(request, tournament) as get:  # date_filter_uses_tournament_timezone
+        facet_date_filter_uses_tournament_timezone(
+            scorer_client=get("scorer_client"), tournament=tournament, stage=get("stage")
+        )
+    with facet(request, tournament) as get:  # json_unresolved_placeholder_is_422
+        facet_json_unresolved_placeholder_is_422(
+            scorer_client=get("scorer_client"), match=get("match")
+        )
+    with facet(request, tournament) as get:  # json_save_over_a_newer_one_names_who_saved_it
+        facet_json_save_over_a_newer_one_names_who_saved_it(
+            client_for=get("client_for"), tournament=tournament, match=get("match")
+        )
+    with facet(request, tournament) as get:  # json_requires_csrf
+        facet_json_requires_csrf(scorer=get("scorer"), match=get("match"))
+    with facet(request, tournament) as get:  # sequential_submits_keep_their_rows_listed
+        facet_sequential_submits_keep_their_rows_listed(
+            scorer_client=get("scorer_client"), tournament=tournament, stage=get("stage")
+        )
+    with facet(request, tournament) as get:  # grid_counter_carries_the_counts_the_js_decrements
+        facet_grid_counter_carries_the_counts_the_js_decrements(
+            scorer_client=get("scorer_client"), tournament=tournament, stage=get("stage")
+        )
+    with facet(
+        request, tournament
+    ) as get:  # grid_counter_reads_all_scored_with_only_placeholder_rows
+        facet_grid_counter_reads_all_scored_with_only_placeholder_rows(
+            scorer_client=get("scorer_client"), tournament=tournament, match=get("match")
+        )
+
+
+@pytest.mark.django_db
+def test_scenarios_part_3(request, tournament):
+    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 3 of 3.)"""
     with facet(request, tournament) as get:  # grid_rows_have_their_state_in_text
         facet_grid_rows_have_their_state_in_text(
             scorer_client=get("scorer_client"),
@@ -562,40 +646,10 @@ def test_scenarios(request, tournament):
         facet_grid_with_nothing_in_the_filter_says_so(
             scorer_client=get("scorer_client"), tournament=tournament, match=get("match")
         )
-    with facet(request, tournament) as get:  # grid_next_match_day_looks_at_scored_matches_too
-        facet_grid_next_match_day_looks_at_scored_matches_too(
-            scorer_client=get("scorer_client"), tournament=tournament, stage=get("stage")
-        )
-    with facet(request, tournament) as get:  # grid_order_is_stable_across_a_save
-        facet_grid_order_is_stable_across_a_save(
-            scorer_client=get("scorer_client"), tournament=tournament, stage=get("stage")
-        )
-    with facet(request, tournament) as get:  # grid_filters
-        facet_grid_filters(
-            scorer_client=get("scorer_client"),
-            tournament=tournament,
-            filter_rows=get("filter_rows"),
-        )
-    with facet(request, tournament) as get:  # date_filter_uses_tournament_timezone
-        facet_date_filter_uses_tournament_timezone(
-            scorer_client=get("scorer_client"), tournament=tournament, stage=get("stage")
-        )
-    with facet(request, tournament) as get:  # invalid_tournament_timezone_falls_back_to_utc
-        facet_invalid_tournament_timezone_falls_back_to_utc(
-            scorer_client=get("scorer_client"), tournament=tournament, stage=get("stage")
-        )
-    with facet(request, tournament) as get:  # json_completes_match
-        facet_json_completes_match(
-            scorer_client=get("scorer_client"), scorer=get("scorer"), match=get("match")
-        )
     with facet(request, tournament) as get:  # json_invalid_input_is_422
         facet_json_invalid_input_is_422(scorer_client=get("scorer_client"), match=get("match"))
     with facet(request, tournament) as get:  # json_malformed_body_is_422
         facet_json_malformed_body_is_422(scorer_client=get("scorer_client"), match=get("match"))
-    with facet(request, tournament) as get:  # json_unresolved_placeholder_is_422
-        facet_json_unresolved_placeholder_is_422(
-            scorer_client=get("scorer_client"), match=get("match")
-        )
     for p0 in cases(("stale", "status", "reason"), [(False, 422, "invalid"), (True, 409, "stale")]):
         with facet(
             request, tournament
@@ -603,26 +657,9 @@ def test_scenarios(request, tournament):
             facet_json_single_elim_tie_is_checked_only_for_the_current_version(
                 scorer_client=get("scorer_client"), league=get("league"), **p0
             )
-    with facet(request, tournament) as get:  # json_save_over_a_newer_one_names_who_saved_it
-        facet_json_save_over_a_newer_one_names_who_saved_it(
-            client_for=get("client_for"), tournament=tournament, match=get("match")
-        )
     with facet(request, tournament) as get:  # json_non_scheduled_at_the_same_version_is_stale
         facet_json_non_scheduled_at_the_same_version_is_stale(
             scorer_client=get("scorer_client"), match=get("match")
-        )
-    with (
-        facet(request, tournament) as get,
-        patched() as p,
-    ):  # json_propagation_failure_still_commits
-        facet_json_propagation_failure_still_commits(
-            scorer_client=get("scorer_client"), match=get("match"), monkeypatch=p.monkeypatch
-        )
-    with facet(
-        request, tournament
-    ) as get:  # json_draw_in_round_robin_reports_no_propagation_failure
-        facet_json_draw_in_round_robin_reports_no_propagation_failure(
-            scorer_client=get("scorer_client"), match=get("match"), caplog=get("caplog")
         )
     with facet(
         request, tournament
@@ -630,34 +667,7 @@ def test_scenarios(request, tournament):
         facet_draw_that_feeds_a_placeholder_still_fails_with_a_specific_reason(
             scorer=get("scorer"), match=get("match"), caplog=get("caplog")
         )
-    with facet(request, tournament) as get:  # json_requires_csrf
-        facet_json_requires_csrf(scorer=get("scorer"), match=get("match"))
-    with facet(request, tournament) as get:  # sequential_submits_keep_their_rows_listed
-        facet_sequential_submits_keep_their_rows_listed(
-            scorer_client=get("scorer_client"), tournament=tournament, stage=get("stage")
-        )
-    with facet(request, tournament) as get:  # grid_steppers_are_out_of_the_tab_order
-        facet_grid_steppers_are_out_of_the_tab_order(
-            scorer_client=get("scorer_client"), tournament=tournament, match=get("match")
-        )
-    with facet(request, tournament) as get:  # grid_counter_carries_the_counts_the_js_decrements
-        facet_grid_counter_carries_the_counts_the_js_decrements(
-            scorer_client=get("scorer_client"), tournament=tournament, stage=get("stage")
-        )
-    with facet(
-        request, tournament
-    ) as get:  # grid_counter_reads_all_scored_with_only_placeholder_rows
-        facet_grid_counter_reads_all_scored_with_only_placeholder_rows(
-            scorer_client=get("scorer_client"), tournament=tournament, match=get("match")
-        )
     with facet(request, tournament) as get:  # grid_without_rows_has_no_counter
         facet_grid_without_rows_has_no_counter(
             scorer_client=get("scorer_client"), tournament=tournament
-        )
-    with (
-        facet(request, tournament) as get,
-        patched() as p,
-    ):  # commit_cas_takes_stage_lock
-        facet_commit_cas_takes_stage_lock(
-            scorer=get("scorer"), match=get("match"), monkeypatch=p.monkeypatch
         )

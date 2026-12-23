@@ -520,22 +520,27 @@ def facet_device_time(scorer_client, scorer, match):
 
 
 @pytest.mark.django_db
-def test_scenarios(request, scorer, tournament, match):
-    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-    with facet(request, scorer, tournament, match) as get:  # the_edit_page
-        facet_the_edit_page(
-            scorer_client=get("scorer_client"),
-            client_for=get("client_for"),
-            scorer=scorer,
-            tournament=tournament,
-            match=match,
-        )
+def test_scenarios_part_1(request, scorer, tournament, match):
+    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 1 of 2.)"""
     with facet(request, scorer, tournament, match) as get:  # saving_a_result
         facet_saving_a_result(
             client=get("client"),
             scorer=scorer,
             tournament=tournament,
             stage=get("stage"),
+            match=match,
+        )
+
+
+@pytest.mark.django_db
+def test_scenarios_part_2(request, scorer, tournament, match):
+    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 2 of 2.)"""
+    with facet(request, scorer, tournament, match) as get:  # the_edit_page
+        facet_the_edit_page(
+            scorer_client=get("scorer_client"),
+            client_for=get("client_for"),
+            scorer=scorer,
+            tournament=tournament,
             match=match,
         )
     with (

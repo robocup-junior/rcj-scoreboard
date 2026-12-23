@@ -305,9 +305,39 @@ def _a_rest_confirmation_does_not_cover_a_blocked_period_it_never_showed(stage):
     assert match.scheduled_start == at(tournament, 15)
 
 
-def test_event_block_scheduling(tournament, league, stage, host):
+def test_event_block_scheduling_part_1(tournament, league, stage, host):
     """One world, each case a variant rolled back afterwards: building the world per test costs more than
-    most cases spend checking."""
+    most cases spend checking. (Part 1 of 2.)"""
+    run_variants(
+        [
+            (
+                _restart_keep_and_custom_give_the_expected_grid,
+                {
+                    "grid_after": "keep",
+                    "custom": None,
+                    "expected": [(9, 0), (9, 40), (11, 0), (11, 40), (12, 20)],
+                },
+            ),
+            _global_blocks_apply_to_every_league_and_league_blocks_only_to_theirs,
+            _a_global_block_applies_to_every_league,
+            _a_lunch_block_is_avoided_but_never_stops_placement,
+            _a_block_with_no_room_left_leaves_the_match_unplaced,
+            _manual_move_into_a_blocked_period_needs_confirmation,
+            _restaffing_a_match_already_in_a_blocked_period_needs_no_confirmation,
+            _confirmed_move_is_saved_and_logged,
+            (_blocks_that_do_not_apply_do_not_ask, {"scope": "info"}),
+            _a_rest_confirmation_does_not_cover_a_blocked_period_it_never_showed,
+        ],
+        tournament=tournament,
+        league=league,
+        stage=stage,
+        host=host,
+    )
+
+
+def test_event_block_scheduling_part_2(tournament, league, stage, host):
+    """One world, each case a variant rolled back afterwards: building the world per test costs more than
+    most cases spend checking. (Part 2 of 2.)"""
     run_variants(
         [
             _grid_after_a_block,
@@ -322,35 +352,18 @@ def test_event_block_scheduling(tournament, league, stage, host):
             (
                 _restart_keep_and_custom_give_the_expected_grid,
                 {
-                    "grid_after": "keep",
-                    "custom": None,
-                    "expected": [(9, 0), (9, 40), (11, 0), (11, 40), (12, 20)],
-                },
-            ),
-            (
-                _restart_keep_and_custom_give_the_expected_grid,
-                {
                     "grid_after": "custom",
                     "custom": (11, 15),
                     "expected": [(9, 0), (9, 40), (11, 15), (11, 55), (12, 35)],
                 },
             ),
             _auto_place_never_overlaps_a_blocked_period,
-            _global_blocks_apply_to_every_league_and_league_blocks_only_to_theirs,
-            _a_global_block_applies_to_every_league,
             _an_info_block_does_not_stop_placement,
-            _a_lunch_block_is_avoided_but_never_stops_placement,
             _a_lunch_block_does_not_move_a_match_that_cannot_avoid_it,
             _changing_grid_after_later_moves_nothing,
-            _a_block_with_no_room_left_leaves_the_match_unplaced,
-            _manual_move_into_a_blocked_period_needs_confirmation,
-            _restaffing_a_match_already_in_a_blocked_period_needs_no_confirmation,
             _a_changed_slot_length_in_a_blocked_period_still_asks,
-            _confirmed_move_is_saved_and_logged,
             _other_conflicts_are_not_waved_through_by_the_confirmation,
-            (_blocks_that_do_not_apply_do_not_ask, {"scope": "info"}),
             (_blocks_that_do_not_apply_do_not_ask, {"scope": "other-league"}),
-            _a_rest_confirmation_does_not_cover_a_blocked_period_it_never_showed,
         ],
         tournament=tournament,
         league=league,

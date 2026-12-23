@@ -305,8 +305,47 @@ def facet_completed_match_uses_the_league_points_override():
 
 
 @pytest.mark.django_db
-def test_scenarios(request):
-    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
+def test_scenarios_part_1(request):
+    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 1 of 2.)"""
+    for p0 in cases(
+        ("status", "overrides"),
+        [
+            (S.SCHEDULED, {"home_goals": 1}),
+            (S.COMPLETED, {"away_goals": None}),
+            (S.COMPLETED, {"home_points": 3}),  # half-set points
+            (S.FORFEITED, {"home_points": None, "away_points": None}),
+            (S.WITHDRAWN_FORFEIT, {"home_points": 7, "away_points": 2}),
+        ],
+    ):
+        with facet(request):  # invalid_status_shapes_are_rejected
+            facet_invalid_status_shapes_are_rejected(**p0)
+    for p0 in cases(
+        ("goals", "points", "stored"),
+        [
+            ((2, 2), (None, None), (1, 1)),
+            ((3, 1), (99, 42), (99, 42)),  # host adjudication wins over auto points
+        ],
+    ):
+        with facet(request):  # completed_points_are_auto_filled_only_when_both_are_null
+            facet_completed_points_are_auto_filled_only_when_both_are_null(**p0)
+    for p0 in cases(
+        ("league_type", "league_app"),
+        [("rescue", "soccer"), ("soccer", "rescue")],
+    ):
+        with facet(request):  # a_match_cannot_be_saved_off_a_soccer_stage_or_league
+            facet_a_match_cannot_be_saved_off_a_soccer_stage_or_league(**p0)
+    for p0 in cases("problem", ["same_team", "home_league", "field"]):
+        with facet(request):  # cross_table_invariants
+            facet_cross_table_invariants(**p0)
+    with facet(request):  # league_scoring_rejects_non_soccer_leagues
+        facet_league_scoring_rejects_non_soccer_leagues()
+    with facet(request):  # completed_match_uses_the_league_points_override
+        facet_completed_match_uses_the_league_points_override()
+
+
+@pytest.mark.django_db
+def test_scenarios_part_2(request):
+    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 2 of 2.)"""
     with facet(request):  # status_check_constraint_lists_every_enum_value
         facet_status_check_constraint_lists_every_enum_value()
     for p0 in cases(
@@ -330,40 +369,10 @@ def test_scenarios(request):
     ):
         with facet(request):  # transition_matrix
             facet_transition_matrix(**p0)
-    for p0 in cases(
-        ("status", "overrides"),
-        [
-            (S.SCHEDULED, {"home_goals": 1}),
-            (S.COMPLETED, {"away_goals": None}),
-            (S.COMPLETED, {"home_points": 3}),  # half-set points
-            (S.FORFEITED, {"home_points": None, "away_points": None}),
-            (S.WITHDRAWN_FORFEIT, {"home_points": 7, "away_points": 2}),
-        ],
-    ):
-        with facet(request):  # invalid_status_shapes_are_rejected
-            facet_invalid_status_shapes_are_rejected(**p0)
-    for p0 in cases(
-        ("goals", "points", "stored"),
-        [
-            ((2, 2), (None, None), (1, 1)),
-            ((3, 1), (99, 42), (99, 42)),  # host adjudication wins over auto points
-        ],
-    ):
-        with facet(request):  # completed_points_are_auto_filled_only_when_both_are_null
-            facet_completed_points_are_auto_filled_only_when_both_are_null(**p0)
     with facet(request):  # team_delete_is_protected_while_a_match_references_it
         facet_team_delete_is_protected_while_a_match_references_it()
     with facet(request):  # clean_on_a_row_without_stage_raises_nothing_but_validation_errors
         facet_clean_on_a_row_without_stage_raises_nothing_but_validation_errors()
-    for p0 in cases(
-        ("league_type", "league_app"),
-        [("rescue", "soccer"), ("soccer", "rescue")],
-    ):
-        with facet(request):  # a_match_cannot_be_saved_off_a_soccer_stage_or_league
-            facet_a_match_cannot_be_saved_off_a_soccer_stage_or_league(**p0)
-    for p0 in cases("problem", ["same_team", "home_league", "field"]):
-        with facet(request):  # cross_table_invariants
-            facet_cross_table_invariants(**p0)
     for p0 in cases(
         ("stage_type", "round_stage", "valid"),
         [
@@ -375,7 +384,3 @@ def test_scenarios(request):
             facet_stage_round_invariants(**p0)
     with facet(request):  # league_scoring_uses_its_own_values_and_falls_back_to_soccer_defaults
         facet_league_scoring_uses_its_own_values_and_falls_back_to_soccer_defaults()
-    with facet(request):  # league_scoring_rejects_non_soccer_leagues
-        facet_league_scoring_rejects_non_soccer_leagues()
-    with facet(request):  # completed_match_uses_the_league_points_override
-        facet_completed_match_uses_the_league_points_override()

@@ -702,20 +702,49 @@ def facet_v1_27_a_refused_reset_does_not_leave_the_implied_source_link(host_clie
     assert SoccerStageConfig.objects.get(stage=target).seed_source_stage_id is None
 
 
-def test_the_advance_wizard_steps(client, host_client, tournament, advanceable, league, host):
-    """The wizard's steps (Teams, Seeding, Pairings, Generate, Placement) and their guards: one world, each facet rolled back (run_facets), so the fixtures are paid for once."""
+def test_the_advance_wizard_steps_part_1(
+    client, host_client, tournament, advanceable, league, host
+):
+    """The wizard's steps (Teams, Seeding, Pairings, Generate, Placement) and their guards: one world, each facet rolled back (run_facets), so the fixtures are paid for once. (Part 1 of 4.)"""
+    run_facets(
+        locals(),
+        facet_the_teams_and_seeding_steps_keep_hand_seeds_and_refuse_stale_forms,
+        facet_v1_2_expected_team_ids_follow_the_receiving_stages_place_range,
+        facet_v1_4_reset_to_source_ignores_rows_planned_ahead,
+    )
+
+
+def test_the_advance_wizard_steps_part_2(
+    client, host_client, tournament, advanceable, league, host
+):
+    """The wizard's steps (Teams, Seeding, Pairings, Generate, Placement) and their guards: one world, each facet rolled back (run_facets), so the fixtures are paid for once. (Part 2 of 4.)"""
+    run_facets(
+        locals(),
+        facet_the_teams_step_slots_new_teams_by_rank_and_skip_names_who_goes,
+        facet_a_tie_at_the_cut_is_shown_decided_by_the_host_and_skip_needs_the_tick,
+    )
+
+
+def test_the_advance_wizard_steps_part_3(
+    client, host_client, tournament, advanceable, league, host
+):
+    """The wizard's steps (Teams, Seeding, Pairings, Generate, Placement) and their guards: one world, each facet rolled back (run_facets), so the fixtures are paid for once. (Part 3 of 4.)"""
+    run_facets(
+        locals(),
+        facet_a_manual_add_a_seed_override_and_a_swap_survive_generate_and_placement_follows,
+        facet_a_source_without_results_is_refused_at_every_step_and_the_league_page_says_why,
+        facet_v1_3_unpaired_planned_swiss_rows_do_not_block_an_early_end,
+    )
+
+
+def test_the_advance_wizard_steps_part_4(
+    client, host_client, tournament, advanceable, league, host
+):
+    """The wizard's steps (Teams, Seeding, Pairings, Generate, Placement) and their guards: one world, each facet rolled back (run_facets), so the fixtures are paid for once. (Part 4 of 4.)"""
     run_facets(
         locals(),
         facet_skipping_every_step_gives_what_one_click_advance_gives,
-        facet_the_teams_and_seeding_steps_keep_hand_seeds_and_refuse_stale_forms,
-        facet_the_teams_step_slots_new_teams_by_rank_and_skip_names_who_goes,
-        facet_a_manual_add_a_seed_override_and_a_swap_survive_generate_and_placement_follows,
         facet_planned_times_are_kept_and_the_rest_can_be_placed,
-        facet_a_tie_at_the_cut_is_shown_decided_by_the_host_and_skip_needs_the_tick,
-        facet_a_source_without_results_is_refused_at_every_step_and_the_league_page_says_why,
         facet_a_second_advance_post_keeps_the_first_report_and_hands_over_to_placement,
-        facet_v1_2_expected_team_ids_follow_the_receiving_stages_place_range,
-        facet_v1_3_unpaired_planned_swiss_rows_do_not_block_an_early_end,
-        facet_v1_4_reset_to_source_ignores_rows_planned_ahead,
         facet_v1_27_a_refused_reset_does_not_leave_the_implied_source_link,
     )

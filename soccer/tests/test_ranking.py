@@ -256,21 +256,28 @@ def facet_teams_that_the_earlier_stage_could_not_separate_share_a_place():
     assert all(r.shared for r in rows)
 
 
-def test_the_final_ranking():
-    """Final ranking: one bracket per facet, each rolled back (run_facets), so the per-test cost is paid once."""
+def test_the_final_ranking_part_1():
+    """Final ranking: one bracket per facet, each rolled back (run_facets), so the per-test cost is paid once. (Part 1 of 2.)"""
     run_facets(
         locals(),
         facet_a_four_team_bracket_ranks_from_still_playing_to_final_and_third_place,
         facet_forfeit_winners_follow_the_points_and_a_cancelled_final_is_ordered_by_seed,
-        facet_eight_teams_rank_quarter_final_losers_fifth_to_eighth_even_while_the_semis_are_open,
         facet_a_team_with_a_bye_ranks_by_the_round_it_lost_in,
+        facet_a_page_playoff_of_three_decides_first_to_third,
+        facet_a_single_round_ranks_winners_above_losers_each_half_in_the_prior_order,
+        facet_teams_that_the_earlier_stage_could_not_separate_share_a_place,
+    )
+
+
+def test_the_final_ranking_part_2():
+    """Final ranking: one bracket per facet, each rolled back (run_facets), so the per-test cost is paid once. (Part 2 of 2.)"""
+    run_facets(
+        locals(),
+        facet_eight_teams_rank_quarter_final_losers_fifth_to_eighth_even_while_the_semis_are_open,
         facet_no_matches_gives_an_empty_ranking,
         facet_teams_that_did_not_qualify_follow_in_source_order_and_losers_follow_the_source_ranking,
         facet_a_round_robin_source_uses_the_overall_rank,
         facet_stage_ranking_shares_a_place_when_the_standings_cannot_separate_teams,
-        facet_a_page_playoff_of_three_decides_first_to_third,
         facet_a_page_playoff_of_four_adds_a_third_place_match_and_stays_open_until_played,
         facet_final_and_third_place_mirrors_the_german_open_finals_and_a_cancelled_third_place,
-        facet_a_single_round_ranks_winners_above_losers_each_half_in_the_prior_order,
-        facet_teams_that_the_earlier_stage_could_not_separate_share_a_place,
     )

@@ -416,21 +416,46 @@ def _hidden_placeholders_read_opponent_to_be_decided(client_for, public_tourname
     assert "SF1" not in html
 
 
-def test_schedule_views(client, tournament, stage, client_for, monkeypatch):
+def test_schedule_views_part_1(client, tournament, stage, client_for, monkeypatch):
     """One world, each case a variant rolled back afterwards: building the world per test costs more than
-    most cases spend checking."""
+    most cases spend checking. (Part 1 of 2.)"""
+    run_variants(
+        [
+            _referees_are_listed_main_then_assistant_then_reserve,
+            _placeholders_and_missing_fields,
+            _groups_by_tournament_local_day_with_unscheduled_last,
+            _empty_tournament,
+            (_match_code_links_to_edit_only_for_scorers, {"role": "anon", "linked": False}),
+            (_match_code_links_to_edit_only_for_scorers, {"role": "scorer", "linked": True}),
+            (
+                _schedule_settings_button_only_for_tournament_settings,
+                {"role": "scorer", "shown": False},
+            ),
+            _the_dashboard_shows_the_calendar_instead_of_the_schedule_link,
+            _soccer_tools_link_to_schedule_and_mark_it_active,
+            _league_up_next_links_to_its_filtered_schedule,
+            _heading_names_the_active_filters_for_print,
+            _internal_matches_are_for_schedule_editors_only,
+            _unpublished_move_does_not_leak_into_rows_or_filters,
+        ],
+        client=client,
+        tournament=tournament,
+        stage=stage,
+        lazy={"public_tournament": _public_tournament, "auckland": _auckland},
+        client_for=client_for,
+        monkeypatch=monkeypatch,
+    )
+
+
+def test_schedule_views_part_2(client, tournament, stage, client_for, monkeypatch):
+    """One world, each case a variant rolled back afterwards: building the world per test costs more than
+    most cases spend checking. (Part 2 of 2.)"""
     run_variants(
         [
             _private_tournament_signs_in_anonymous_and_leaks_nothing,
-            _referees_are_listed_main_then_assistant_then_reserve,
-            _placeholders_and_missing_fields,
             _byes_and_other_tournaments_are_left_out,
-            _groups_by_tournament_local_day_with_unscheduled_last,
-            _empty_tournament,
             _never_renders_member_pii_or_referee_private_fields,
-            (_match_code_links_to_edit_only_for_scorers, {"role": "anon", "linked": False}),
             (_match_code_links_to_edit_only_for_scorers, {"role": "viewer", "linked": False}),
-            (_match_code_links_to_edit_only_for_scorers, {"role": "scorer", "linked": True}),
             (_match_code_links_to_edit_only_for_scorers, {"role": "host", "linked": True}),
             (
                 _schedule_settings_button_only_for_tournament_settings,
@@ -442,20 +467,10 @@ def test_schedule_views(client, tournament, stage, client_for, monkeypatch):
             ),
             (
                 _schedule_settings_button_only_for_tournament_settings,
-                {"role": "scorer", "shown": False},
-            ),
-            (
-                _schedule_settings_button_only_for_tournament_settings,
                 {"role": "host", "shown": True},
             ),
             _query_count_does_not_grow_per_match,
-            _the_dashboard_shows_the_calendar_instead_of_the_schedule_link,
-            _soccer_tools_link_to_schedule_and_mark_it_active,
-            _league_up_next_links_to_its_filtered_schedule,
             _offers_only_soccer_leagues_and_names_the_page_once,
-            _heading_names_the_active_filters_for_print,
-            _internal_matches_are_for_schedule_editors_only,
-            _unpublished_move_does_not_leak_into_rows_or_filters,
             _unpublished_referee_swap_does_not_leak,
             _hidden_placeholders_read_opponent_to_be_decided,
         ],

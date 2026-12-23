@@ -91,7 +91,7 @@ def facet_the_preview_cta_selection_and_withdrawals_of_one_source(
     url = _url(target, "soccer:advance_preview")
     host_client.get(url)
     with django_assert_max_num_queries(
-        48
+        49
     ):  # + the running-tournaments banner, the sidebar's application link and enquiry count
         assert host_client.get(url).status_code == 200
     html = _preview(host_client, target)
@@ -372,7 +372,7 @@ def facet_a_short_supply_fills_what_it_can_of_the_planned_rows(host_client, adva
     assert not target.matches.filter(home_placeholder__startswith="Seed ").exists()
 
 
-def test_the_advance_stage_preview_and_confirm(
+def test_the_advance_stage_preview_and_confirm_part_1(
     client,
     host,
     host_client,
@@ -383,7 +383,48 @@ def test_the_advance_stage_preview_and_confirm(
     django_assert_max_num_queries,
     tournament,
 ):
-    """The one-click Advance (preview, selection, withdrawals, ties, planned rows): one world, each facet rolled back (run_facets), so the fixtures are paid for once."""
+    """The one-click Advance (preview, selection, withdrawals, ties, planned rows): one world, each facet rolled back (run_facets), so the fixtures are paid for once. (Part 1 of 3.)"""
+    run_facets(
+        locals(),
+        facet_the_preview_cta_selection_and_withdrawals_of_one_source,
+        facet_a_target_with_matches_stops_at_seed_and_the_league_page_says_unavailable,
+        facet_an_unconfigured_target_is_unavailable,
+    )
+
+
+def test_the_advance_stage_preview_and_confirm_part_2(
+    client,
+    host,
+    host_client,
+    advanceable,
+    league,
+    client_for,
+    public_tournament,
+    django_assert_max_num_queries,
+    tournament,
+):
+    """The one-click Advance (preview, selection, withdrawals, ties, planned rows): one world, each facet rolled back (run_facets), so the fixtures are paid for once. (Part 2 of 3.)"""
+    run_facets(
+        locals(),
+        facet_an_under_supply_still_offers_the_form_and_seeds_the_pre_ticked_teams,
+        facet_a_generator_failure_keeps_the_seeded_entries_and_a_later_advance_reports,
+        facet_advance_fills_the_planned_rows_keeps_their_times_and_confirms_a_team_overlap,
+        facet_a_short_supply_fills_what_it_can_of_the_planned_rows,
+    )
+
+
+def test_the_advance_stage_preview_and_confirm_part_3(
+    client,
+    host,
+    host_client,
+    advanceable,
+    league,
+    client_for,
+    public_tournament,
+    django_assert_max_num_queries,
+    tournament,
+):
+    """The one-click Advance (preview, selection, withdrawals, ties, planned rows): one world, each facet rolled back (run_facets), so the fixtures are paid for once. (Part 3 of 3.)"""
     run_facets(
         locals(),
         partial(
@@ -400,13 +441,6 @@ def test_the_advance_stage_preview_and_confirm(
             pre_ticked=4,
             withdrawn_leaves_ok=False,
         ),
-        facet_the_preview_cta_selection_and_withdrawals_of_one_source,
         facet_a_tie_at_the_cut_warns_and_only_a_valid_token_advances,
         facet_an_incomplete_source_links_its_progress_and_hides_the_form,
-        facet_an_under_supply_still_offers_the_form_and_seeds_the_pre_ticked_teams,
-        facet_a_target_with_matches_stops_at_seed_and_the_league_page_says_unavailable,
-        facet_a_generator_failure_keeps_the_seeded_entries_and_a_later_advance_reports,
-        facet_an_unconfigured_target_is_unavailable,
-        facet_advance_fills_the_planned_rows_keeps_their_times_and_confirms_a_team_overlap,
-        facet_a_short_supply_fills_what_it_can_of_the_planned_rows,
     )

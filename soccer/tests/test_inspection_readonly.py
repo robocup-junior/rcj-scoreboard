@@ -350,8 +350,8 @@ def facet_the_read_only_page_renders_an_open_cleared_or_match_met_condition(
 
 
 @pytest.mark.django_db
-def test_scenarios(request):
-    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
+def test_scenarios_part_1(request):
+    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 1 of 2.)"""
     with facet(request) as get:  # a_recorded_inspection_is_shown_read_only_to_everyone
         facet_a_recorded_inspection_is_shown_read_only_to_everyone(
             anyone=get("anyone"), team=get("team"), profile=get("profile")
@@ -373,10 +373,6 @@ def test_scenarios(request):
         facet_a_new_inspection_for_the_same_match(
             inspector=get("inspector"), team=get("team"), stage=get("stage")
         )
-    with facet(request) as get:  # a_condition_replaced_on_a_later_day_keeps_its_own_date
-        facet_a_condition_replaced_on_a_later_day_keeps_its_own_date(
-            inspector=get("inspector"), team=get("team"), stage=get("stage")
-        )
     with facet(request) as get:  # a_match_record_of_an_earlier_day_is_shown_read_only
         facet_a_match_record_of_an_earlier_day_is_shown_read_only(
             inspector=get("inspector"),
@@ -387,6 +383,15 @@ def test_scenarios(request):
     with facet(request) as get:  # an_identical_new_inspection_is_still_in_the_audit_log
         facet_an_identical_new_inspection_is_still_in_the_audit_log(
             inspector=get("inspector"), team=get("team"), league=get("league")
+        )
+
+
+@pytest.mark.django_db
+def test_scenarios_part_2(request):
+    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 2 of 2.)"""
+    with facet(request) as get:  # a_condition_replaced_on_a_later_day_keeps_its_own_date
+        facet_a_condition_replaced_on_a_later_day_keeps_its_own_date(
+            inspector=get("inspector"), team=get("team"), stage=get("stage")
         )
     with facet(request) as get:  # only_the_current_record_counts
         facet_only_the_current_record_counts(

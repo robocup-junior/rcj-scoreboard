@@ -675,16 +675,8 @@ def facet_rows_of_a_replaced_inspection_are_not_titled_with_the_new_result(world
 
 
 @pytest.mark.django_db
-def test_scenarios(request):
-    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-    with facet(request) as get:  # resaving_the_same_day_leaves_the_first_save_fully_in_the_log
-        facet_resaving_the_same_day_leaves_the_first_save_fully_in_the_log(world=get("world"))
-    with facet(
-        request
-    ) as get:  # the_first_saves_checklist_version_is_recoverable_when_the_second_pins_a_newer_one
-        facet_the_first_saves_checklist_version_is_recoverable_when_the_second_pins_a_newer_one(
-            world=get("world")
-        )
+def test_scenarios_part_1(request):
+    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 1 of 2.)"""
     with facet(
         request
     ) as get:  # the_version_row_keeps_the_criteria_through_every_edit_and_the_delete_flow
@@ -707,6 +699,21 @@ def test_scenarios(request):
         facet_removing_a_match_keeps_its_pregame_inspection_in_the_log(
             tournament=get("tournament"), league=get("league"), stage=get("stage")
         )
+    with facet(request) as get:  # an_archived_tournament_keeps_the_inspection_entries_readable
+        facet_an_archived_tournament_keeps_the_inspection_entries_readable(world=get("world"))
+
+
+@pytest.mark.django_db
+def test_scenarios_part_2(request):
+    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 2 of 2.)"""
+    with facet(request) as get:  # resaving_the_same_day_leaves_the_first_save_fully_in_the_log
+        facet_resaving_the_same_day_leaves_the_first_save_fully_in_the_log(world=get("world"))
+    with facet(
+        request
+    ) as get:  # the_first_saves_checklist_version_is_recoverable_when_the_second_pins_a_newer_one
+        facet_the_first_saves_checklist_version_is_recoverable_when_the_second_pins_a_newer_one(
+            world=get("world")
+        )
     with facet(
         request
     ) as get:  # discarding_a_swiss_round_keeps_its_matches_pregame_inspection_in_the_log
@@ -717,8 +724,6 @@ def test_scenarios(request):
         request
     ) as get:  # answer_and_condition_lines_still_name_the_team_after_it_is_removed
         facet_answer_and_condition_lines_still_name_the_team_after_it_is_removed(world=get("world"))
-    with facet(request) as get:  # an_archived_tournament_keeps_the_inspection_entries_readable
-        facet_an_archived_tournament_keeps_the_inspection_entries_readable(world=get("world"))
     with facet(request) as get:  # rows_of_a_replaced_inspection_are_not_titled_with_the_new_result
         facet_rows_of_a_replaced_inspection_are_not_titled_with_the_new_result(
             world=get("world"), tournament=get("tournament")

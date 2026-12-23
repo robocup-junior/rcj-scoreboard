@@ -331,8 +331,15 @@ def facet_scenarios_2(admin_client):
 
 
 @pytest.mark.django_db
-def test_scenarios(request):
-    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
+def test_scenarios_part_1(request):
+    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 1 of 2.)"""
+    with facet(request) as get:  # scenarios_2
+        facet_scenarios_2(admin_client=get("admin_client"))
+
+
+@pytest.mark.django_db
+def test_scenarios_part_2(request):
+    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 2 of 2.)"""
     with facet(request) as get:  # scenarios
         facet_scenarios()
     for p0 in cases(
@@ -342,5 +349,3 @@ def test_scenarios(request):
             facet_match_admin_reads_the_posted_stage_id_as_the_form_does(
                 rf=get("rf"), stage=get("stage"), **p0
             )
-    with facet(request) as get:  # scenarios_2
-        facet_scenarios_2(admin_client=get("admin_client"))

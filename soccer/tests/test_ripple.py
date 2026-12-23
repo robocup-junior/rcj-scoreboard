@@ -441,22 +441,37 @@ def _a_changed_shift_asks_again_with_the_new_plan(host_client, stage, chain):
     assert _starts(*chain) == [at(tournament, 9) + step * (i + 1) for i in range(3)]
 
 
-def test_ripple(stage, host_client, tournament, monkeypatch, host):
+def test_ripple_part_1(stage, host_client, tournament, monkeypatch, host):
     """One world, each case a variant rolled back afterwards: building the world per test costs more than
-    most cases spend checking."""
+    most cases spend checking. (Part 1 of 2.)"""
     run_variants(
         [
             _apply_moves_everything_and_logs_one_entry_per_moved_match,
-            _leave_flagged_applies_and_shows_in_the_schedule_scan,
             _a_moved_match_that_changed_since_the_preview_refuses_the_shift,
-            _the_preview_page_lists_moves_and_collisions_and_changes_nothing,
-            _an_off_grid_shift_is_previewed_and_confirmed_when_applied,
-            _a_ripple_into_lunch_warns_amber_and_confirming_applies_it,
-            _an_info_only_event_gives_no_warning,
             _a_team_event_only_warns_for_that_team,
             _a_shift_to_under_the_threshold_from_now_is_previewed_and_can_be_applied,
             _applying_a_shift_of_a_played_match_needs_the_red_button,
             _the_calendar_shift_moves_the_chosen_matches_and_leaves_the_rest_flagged,
+        ],
+        stage=stage,
+        host_client=host_client,
+        host=host,
+        tournament=tournament,
+        monkeypatch=monkeypatch,
+        lazy={"crowd": crowd, "chain": _chain},
+    )
+
+
+def test_ripple_part_2(stage, host_client, tournament, monkeypatch, host):
+    """One world, each case a variant rolled back afterwards: building the world per test costs more than
+    most cases spend checking. (Part 2 of 2.)"""
+    run_variants(
+        [
+            _leave_flagged_applies_and_shows_in_the_schedule_scan,
+            _the_preview_page_lists_moves_and_collisions_and_changes_nothing,
+            _an_off_grid_shift_is_previewed_and_confirmed_when_applied,
+            _a_ripple_into_lunch_warns_amber_and_confirming_applies_it,
+            _an_info_only_event_gives_no_warning,
             (
                 _apply_anyway_applies_the_held_plan_only_while_it_is_under_ten_minutes_old,
                 {"age_minutes": 11, "applies": False},

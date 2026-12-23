@@ -452,13 +452,20 @@ def test_a_new_tournament_has_notifications_and_follow_on(client, region_admin, 
     assert conf.enabled and conf.public_follow_enabled and conf.enabled_at is not None
 
 
-def test_publishing_and_visibility(public_tournament, world, host, host_client, client):
-    """Publishing and visibility: one world per facet, each rolled back (run_facets)."""
+def test_publishing_and_visibility_part_1(public_tournament, world, host, host_client, client):
+    """Publishing and visibility: one world per facet, each rolled back (run_facets). (Part 1 of 2.)"""
+    run_facets(
+        locals(),
+        facet_the_host_table_publishes_the_selection_and_shows_local_time_and_placeholders,
+        facet_the_fixture_writer_flags_a_new_row_of_a_published_planned_round,
+    )
+
+
+def test_publishing_and_visibility_part_2(public_tournament, world, host, host_client, client):
+    """Publishing and visibility: one world per facet, each rolled back (run_facets). (Part 2 of 2.)"""
     run_facets(
         locals(),
         facet_visibility_is_internal_by_default_and_bulk_actions_skip_what_cannot_publish,
-        facet_the_host_table_publishes_the_selection_and_shows_local_time_and_placeholders,
         facet_teams_and_the_public_do_not_see_internal_matches_but_staff_do,
         facet_a_match_added_to_a_fully_published_round_asks_and_the_answer_is_kept,
-        facet_the_fixture_writer_flags_a_new_row_of_a_published_planned_round,
     )

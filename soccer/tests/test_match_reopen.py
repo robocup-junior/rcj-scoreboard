@@ -263,43 +263,18 @@ def facet_reopen_refused_when_the_field_no_longer_serves_the_league(
 
 
 @pytest.mark.django_db
-def test_scenarios(request):
-    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-    for p0 in cases("status", [Match.Status.COMPLETED, Match.Status.FORFEITED]):
-        with facet(request) as get:  # reopen_clears_result
-            facet_reopen_clears_result(stage=get("stage"), actor=get("actor"), **p0)
-    for p0 in cases("status", [Match.Status.SCHEDULED, Match.Status.WITHDRAWN_FORFEIT]):
-        with facet(request) as get:  # non_reopenable_status_is_terminal_mismatch
-            facet_non_reopenable_status_is_terminal_mismatch(
-                match=get("match"), actor=get("actor"), **p0
-            )
+def test_scenarios_part_1(request):
+    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 1 of 2.)"""
     with facet(request) as get:  # stale_version_is_version_mismatch
         facet_stale_version_is_version_mismatch(match=get("match"), actor=get("actor"))
     with facet(request) as get:  # nested_atomic_caller_is_refused
         facet_nested_atomic_caller_is_refused(match=get("match"), actor=get("actor"))
-    with facet(request) as get:  # toast_queued_for_original_reporter
-        facet_toast_queued_for_original_reporter(
-            match=get("match"), actor=get("actor"), reporter=get("reporter")
-        )
-    with facet(request) as get:  # no_toast_when_actor_is_reporter
-        facet_no_toast_when_actor_is_reporter(match=get("match"), reporter=get("reporter"))
-    with facet(request) as get:  # null_reporter_logs_and_skips_toast
-        facet_null_reporter_logs_and_skips_toast(
-            match=get("match"), actor=get("actor"), caplog=get("caplog")
-        )
-    with facet(request) as get:  # reopen_audit_entry_is_tagged
-        facet_reopen_audit_entry_is_tagged(match=get("match"), actor=get("actor"))
     with facet(request) as get:  # stale_feeder_skips_propagation
         facet_stale_feeder_skips_propagation(
             match=get("match"), actor=get("actor"), caplog=get("caplog")
         )
     with facet(request) as get:  # confirm_page_carries_version
         facet_confirm_page_carries_version(host_client=get("host_client"), match=get("match"))
-    for p0 in cases("reporter_is_host", [False, True]):
-        with facet(request) as get:  # confirm_page_notify_line
-            facet_confirm_page_notify_line(
-                host_client=get("host_client"), host=get("host"), stage=get("stage"), **p0
-            )
     for p0 in cases("method", ["get", "post"]):
         with facet(request) as get:  # scheduled_match_redirects_to_dashboard
             facet_scheduled_match_redirects_to_dashboard(
@@ -315,6 +290,44 @@ def test_scenarios(request):
         facet_propagation_failure_does_not_fail_reopen(
             host_client=get("host_client"), match=get("match"), monkeypatch=p.monkeypatch
         )
+    with facet(request) as get:  # reporter_sees_toast_once_and_row_is_back
+        facet_reporter_sees_toast_once_and_row_is_back(
+            client=get("client"),
+            host=get("host"),
+            tournament=get("tournament"),
+            match=get("match"),
+            reporter=get("reporter"),
+        )
+
+
+@pytest.mark.django_db
+def test_scenarios_part_2(request):
+    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 2 of 2.)"""
+    for p0 in cases("status", [Match.Status.COMPLETED, Match.Status.FORFEITED]):
+        with facet(request) as get:  # reopen_clears_result
+            facet_reopen_clears_result(stage=get("stage"), actor=get("actor"), **p0)
+    for p0 in cases("status", [Match.Status.SCHEDULED, Match.Status.WITHDRAWN_FORFEIT]):
+        with facet(request) as get:  # non_reopenable_status_is_terminal_mismatch
+            facet_non_reopenable_status_is_terminal_mismatch(
+                match=get("match"), actor=get("actor"), **p0
+            )
+    with facet(request) as get:  # toast_queued_for_original_reporter
+        facet_toast_queued_for_original_reporter(
+            match=get("match"), actor=get("actor"), reporter=get("reporter")
+        )
+    with facet(request) as get:  # no_toast_when_actor_is_reporter
+        facet_no_toast_when_actor_is_reporter(match=get("match"), reporter=get("reporter"))
+    with facet(request) as get:  # null_reporter_logs_and_skips_toast
+        facet_null_reporter_logs_and_skips_toast(
+            match=get("match"), actor=get("actor"), caplog=get("caplog")
+        )
+    with facet(request) as get:  # reopen_audit_entry_is_tagged
+        facet_reopen_audit_entry_is_tagged(match=get("match"), actor=get("actor"))
+    for p0 in cases("reporter_is_host", [False, True]):
+        with facet(request) as get:  # confirm_page_notify_line
+            facet_confirm_page_notify_line(
+                host_client=get("host_client"), host=get("host"), stage=get("stage"), **p0
+            )
     for p0 in cases(
         "role,status,visible",
         [
@@ -325,14 +338,6 @@ def test_scenarios(request):
     ):
         with facet(request) as get:  # reopen_button_on_edit_page
             facet_reopen_button_on_edit_page(client_for=get("client_for"), match=get("match"), **p0)
-    with facet(request) as get:  # reporter_sees_toast_once_and_row_is_back
-        facet_reporter_sees_toast_once_and_row_is_back(
-            client=get("client"),
-            host=get("host"),
-            tournament=get("tournament"),
-            match=get("match"),
-            reporter=get("reporter"),
-        )
     with facet(request) as get:  # reopen_refused_when_the_field_no_longer_serves_the_league
         facet_reopen_refused_when_the_field_no_longer_serves_the_league(
             host_client=get("host_client"),

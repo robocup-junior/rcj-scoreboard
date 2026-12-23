@@ -639,59 +639,32 @@ def facet_a_can_only_referee_fills_in_when_nobody_wants_the_league(world):
 
 
 @pytest.mark.django_db
-def test_scenarios(request, world):
-    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
+def test_scenarios_part_1(request, world):
+    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 1 of 2.)"""
     with facet(request, world) as get:  # a_plan_is_a_draft_that_applies_audited_once
         facet_a_plan_is_a_draft_that_applies_audited_once(world=world, host=get("host"))
-    with facet(request, world) as get:  # fill_never_touches_assigned_referees
-        facet_fill_never_touches_assigned_referees(world=world)
     with facet(request, world) as get:  # replan_moves_unpinned_but_keeps_pinned_assignments
         facet_replan_moves_unpinned_but_keeps_pinned_assignments(world=world, host=get("host"))
-    with facet(
-        request, world
-    ) as get:  # a_match_changed_since_the_plan_is_refused_and_the_rest_applies
-        facet_a_match_changed_since_the_plan_is_refused_and_the_rest_applies(
-            world=world, host=get("host")
-        )
     with facet(request, world) as get:  # a_referee_who_became_unavailable_is_rechecked_and_refused
         facet_a_referee_who_became_unavailable_is_rechecked_and_refused(
             world=world, host=get("host")
         )
-    for p0 in cases("reverse_order", [False]):
-        with facet(
-            request, world
-        ) as get:  # refused_replacement_keeps_its_referee_busy_for_other_moves
-            facet_refused_replacement_keeps_its_referee_busy_for_other_moves(
-                world=world, host=get("host"), **p0
-            )
     with facet(
         request, world
     ) as get:  # an_archived_tournament_refuses_the_apply_and_writes_nothing
         facet_an_archived_tournament_refuses_the_apply_and_writes_nothing(
             world=world, host=get("host")
         )
-    with facet(request, world) as get:  # conflicted_referees_are_never_proposed
-        facet_conflicted_referees_are_never_proposed(world=world)
     with facet(request, world) as get:  # the_conflict_switch_is_respected
         facet_the_conflict_switch_is_respected(world=world)
-    with facet(request, world) as get:  # an_understaffed_match_is_planned_short_with_a_warning
-        facet_an_understaffed_match_is_planned_short_with_a_warning(world=world)
     with facet(request, world) as get:  # unrated_referees_are_called_out
         facet_unrated_referees_are_called_out(world=world)
-    with facet(request, world) as get:  # the_snapshot_reads_lunch_windows_and_the_staffing_limits
-        facet_the_snapshot_reads_lunch_windows_and_the_staffing_limits(world=world)
     with facet(request, world) as get:  # only_the_last_five_drafts_are_kept
         facet_only_the_last_five_drafts_are_kept(world=world)
-    with facet(request, world) as get:  # a_host_runs_previews_and_applies_a_plan
-        facet_a_host_runs_previews_and_applies_a_plan(host_client=get("host_client"), world=world)
     with facet(
         request, world
     ) as get:  # the_plan_preview_shows_match_times_in_the_tournament_timezone
         facet_the_plan_preview_shows_match_times_in_the_tournament_timezone(
-            host_client=get("host_client"), world=world
-        )
-    with facet(request, world) as get:  # the_replan_page_asks_before_moving_referees
-        facet_the_replan_page_asks_before_moving_referees(
             host_client=get("host_client"), world=world
         )
     with (
@@ -701,12 +674,50 @@ def test_scenarios(request, world):
         facet_the_page_says_so_when_the_solver_is_switched_off(
             host_client=get("host_client"), world=world, settings=p.settings
         )
-    with facet(request, world) as get:  # the_plan_preview_shows_each_matchs_importance_and_why
-        facet_the_plan_preview_shows_each_matchs_importance_and_why(
-            host_client=get("host_client"), world=world
-        )
     with facet(request, world) as get:  # the_page_offers_a_day_or_a_stage_not_the_whole_event
         facet_the_page_offers_a_day_or_a_stage_not_the_whole_event(
+            host_client=get("host_client"), world=world
+        )
+    with facet(request, world) as get:  # matches_outside_the_chosen_scope_keep_their_referees_busy
+        facet_matches_outside_the_chosen_scope_keep_their_referees_busy(world=world)
+    with facet(
+        request, world
+    ) as get:  # the_planner_prefers_a_referee_who_wants_the_league_to_one_who_only_can
+        facet_the_planner_prefers_a_referee_who_wants_the_league_to_one_who_only_can(world=world)
+
+
+@pytest.mark.django_db
+def test_scenarios_part_2(request, world):
+    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 2 of 2.)"""
+    with facet(request, world) as get:  # fill_never_touches_assigned_referees
+        facet_fill_never_touches_assigned_referees(world=world)
+    with facet(
+        request, world
+    ) as get:  # a_match_changed_since_the_plan_is_refused_and_the_rest_applies
+        facet_a_match_changed_since_the_plan_is_refused_and_the_rest_applies(
+            world=world, host=get("host")
+        )
+    for p0 in cases("reverse_order", [False]):
+        with facet(
+            request, world
+        ) as get:  # refused_replacement_keeps_its_referee_busy_for_other_moves
+            facet_refused_replacement_keeps_its_referee_busy_for_other_moves(
+                world=world, host=get("host"), **p0
+            )
+    with facet(request, world) as get:  # conflicted_referees_are_never_proposed
+        facet_conflicted_referees_are_never_proposed(world=world)
+    with facet(request, world) as get:  # an_understaffed_match_is_planned_short_with_a_warning
+        facet_an_understaffed_match_is_planned_short_with_a_warning(world=world)
+    with facet(request, world) as get:  # the_snapshot_reads_lunch_windows_and_the_staffing_limits
+        facet_the_snapshot_reads_lunch_windows_and_the_staffing_limits(world=world)
+    with facet(request, world) as get:  # a_host_runs_previews_and_applies_a_plan
+        facet_a_host_runs_previews_and_applies_a_plan(host_client=get("host_client"), world=world)
+    with facet(request, world) as get:  # the_replan_page_asks_before_moving_referees
+        facet_the_replan_page_asks_before_moving_referees(
+            host_client=get("host_client"), world=world
+        )
+    with facet(request, world) as get:  # the_plan_preview_shows_each_matchs_importance_and_why
+        facet_the_plan_preview_shows_each_matchs_importance_and_why(
             host_client=get("host_client"), world=world
         )
     with (
@@ -716,8 +727,6 @@ def test_scenarios(request, world):
         facet_the_day_defaults_to_the_first_day_with_matches_from_today(
             world=world, monkeypatch=p.monkeypatch
         )
-    with facet(request, world) as get:  # matches_outside_the_chosen_scope_keep_their_referees_busy
-        facet_matches_outside_the_chosen_scope_keep_their_referees_busy(world=world)
     with (
         facet(request, world) as get,
         patched() as p,
@@ -725,10 +734,6 @@ def test_scenarios(request, world):
         facet_a_scope_with_too_many_matches_is_refused_with_advice(
             world=world, monkeypatch=p.monkeypatch, host_client=get("host_client")
         )
-    with facet(
-        request, world
-    ) as get:  # the_planner_prefers_a_referee_who_wants_the_league_to_one_who_only_can
-        facet_the_planner_prefers_a_referee_who_wants_the_league_to_one_who_only_can(world=world)
     with facet(request, world) as get:  # a_can_only_referee_fills_in_when_nobody_wants_the_league
         facet_a_can_only_referee_fills_in_when_nobody_wants_the_league(world=world)
 

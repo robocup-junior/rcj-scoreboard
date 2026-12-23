@@ -366,27 +366,41 @@ def _a_shift_beyond_two_weeks_is_refused_and_nothing_moves(host_client, w):
         assert w.m.scheduled_start == before
 
 
-def test_calendar_moves_shift(host_client, w, schedule_viewer_for, monkeypatch, host):
+def test_calendar_moves_shift_part_1(host_client, w, schedule_viewer_for, monkeypatch, host):
     """One world, each case a variant rolled back afterwards: building the world per test costs more than
-    most cases spend checking."""
+    most cases spend checking. (Part 1 of 2.)"""
     run_variants(
         [
             _dragging_a_played_match_asks_the_red_question_then_moves_it,
-            _swapping_with_a_played_match_is_a_red_confirmation,
-            _a_played_match_taken_off_the_calendar_is_a_red_confirmation,
             _the_calendar_page_marks_a_played_match_as_editable,
-            _a_selection_drag_asks_with_the_head_line_then_moves_every_match,
             _a_selection_drag_marks_each_match_before_the_drop,
             _a_selection_drag_with_a_stale_version_is_a_conflict_with_the_state,
             _a_red_selection_drag_needs_the_stronger_confirmation,
-            _a_selection_drag_is_for_one_stage_in_steps_of_five_and_needs_edit_rights,
             _moving_published_matches_asks_for_the_tick_and_only_marks_them_changed,
-            _moving_unpublished_matches_needs_no_tick,
             _the_shift_preview_offers_the_colliding_matches_and_pulls_them_in,
-            _the_shift_preview_never_pulls_a_match_of_another_stage,
             _an_old_token_is_refused_with_the_state_and_nothing_is_written,
-            _a_shift_beyond_two_weeks_is_refused_and_nothing_moves,
             _a_race_under_the_lock_answers_in_the_one_stale_shape_with_the_state,
+        ],
+        host_client=host_client,
+        host=host,
+        w=w,
+        schedule_viewer_for=schedule_viewer_for,
+        monkeypatch=monkeypatch,
+    )
+
+
+def test_calendar_moves_shift_part_2(host_client, w, schedule_viewer_for, monkeypatch, host):
+    """One world, each case a variant rolled back afterwards: building the world per test costs more than
+    most cases spend checking. (Part 2 of 2.)"""
+    run_variants(
+        [
+            _swapping_with_a_played_match_is_a_red_confirmation,
+            _a_played_match_taken_off_the_calendar_is_a_red_confirmation,
+            _a_selection_drag_asks_with_the_head_line_then_moves_every_match,
+            _a_selection_drag_is_for_one_stage_in_steps_of_five_and_needs_edit_rights,
+            _moving_unpublished_matches_needs_no_tick,
+            _the_shift_preview_never_pulls_a_match_of_another_stage,
+            _a_shift_beyond_two_weeks_is_refused_and_nothing_moves,
         ],
         host_client=host_client,
         host=host,

@@ -264,19 +264,26 @@ def facet_reported_points_drive_the_fold():
             _reported_points(*case)
 
 
-def test_the_standings():
-    """Standings: one stage per facet, each rolled back (run_facets), so the per-test cost is paid once."""
+def test_the_standings_part_1():
+    """Standings: one stage per facet, each rolled back (run_facets), so the per-test cost is paid once. (Part 1 of 2.)"""
+    run_facets(
+        locals(),
+        facet_bye_counts_as_a_ten_nil_win,
+        facet_group_filter_isolates_entries_and_matches,
+        facet_tiebreak_ladder,
+        facet_forfeit_with_null_points_is_skipped_entirely,
+    )
+
+
+def test_the_standings_part_2():
+    """Standings: one stage per facet, each rolled back (run_facets), so the per-test cost is paid once. (Part 2 of 2.)"""
     run_facets(
         locals(),
         facet_row_defaults_and_slots,
-        facet_bye_counts_as_a_ten_nil_win,
         facet_withdrawn_team_stays_in_the_table,
-        facet_group_filter_isolates_entries_and_matches,
         facet_qualifies_follows_the_places_the_next_stage_takes,
         facet_goals_decide_wdl_when_the_scheme_awards_no_points,
-        facet_tiebreak_ladder,
         facet_reported_points_drive_the_fold,
         facet_completed_row_with_null_points_derives_them_from_goals,
-        facet_forfeit_with_null_points_is_skipped_entirely,
         facet_scored_row_with_a_null_team_is_skipped,
     )

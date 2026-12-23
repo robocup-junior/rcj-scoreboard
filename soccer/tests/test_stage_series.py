@@ -623,36 +623,50 @@ def facet_group_source_preview_seeding_and_order_follow_receiving_intake(
     assert not stage_source.source_status(target).notice
 
 
-def test_the_stage_series(league):
-    """The stage series of the setup wizard, one league per facet, each rolled back (run_facets), so the fixtures are paid for once."""
+def test_the_stage_series_part_1(league):
+    """The stage series of the setup wizard, one league per facet, each rolled back (run_facets), so the fixtures are paid for once. (Part 1 of 3.)"""
     run_facets(
         locals(),
-        partial(facet_existing_consolation_keeps_its_source_and_full_place_range, left_out=False),
-        partial(facet_existing_consolation_keeps_its_source_and_full_place_range, left_out=True),
+        facet_a_series_creates_edits_and_refuses_stages_with_their_intake,
+        facet_the_third_place_tick_makes_a_final_and_a_small_final_only_on_a_final,
+        facet_three_groups_into_a_knockout_of_four_cut_tier_by_tier,
+        facet_a_locked_stage_keeps_its_stored_intake_and_says_so,
+    )
+
+
+def test_the_stage_series_part_2(league):
+    """The stage series of the setup wizard, one league per facet, each rolled back (run_facets), so the fixtures are paid for once. (Part 2 of 3.)"""
+    run_facets(
+        locals(),
         partial(
             facet_group_source_preview_seeding_and_order_follow_receiving_intake,
             kind=series.KNOCKOUT,
             intake=series.GROUP_TOP,
             tiered=True,
         ),
+        facet_two_groups_into_a_knockout_deal_rank_and_flag_the_cut,
+        facet_copy_from_a_league_lists_sources_replaces_stages_and_never_refuses,
+        facet_a_source_chosen_on_the_stage_page_survives_adding_a_stage,
+    )
+
+
+def test_the_stage_series_part_3(league):
+    """The stage series of the setup wizard, one league per facet, each rolled back (run_facets), so the fixtures are paid for once. (Part 3 of 3.)"""
+    run_facets(
+        locals(),
+        partial(facet_existing_consolation_keeps_its_source_and_full_place_range, left_out=False),
+        partial(facet_existing_consolation_keeps_its_source_and_full_place_range, left_out=True),
         partial(
             facet_group_source_preview_seeding_and_order_follow_receiving_intake,
             kind=series.ROUND_ROBIN,
             intake=series.BEST_N,
             tiered=False,
         ),
-        facet_a_series_creates_edits_and_refuses_stages_with_their_intake,
-        facet_the_third_place_tick_makes_a_final_and_a_small_final_only_on_a_final,
         facet_a_series_with_teams_deals_generates_and_enters,
-        facet_two_groups_into_a_knockout_deal_rank_and_flag_the_cut,
-        facet_three_groups_into_a_knockout_of_four_cut_tier_by_tier,
-        facet_a_locked_stage_keeps_its_stored_intake_and_says_so,
         facet_add_stage_suggests_the_matching_next_stage_and_nothing_after_a_final,
         facet_a_blank_type_row_is_kept_and_save_asks_for_the_type,
         facet_a_knockout_reads_no_intake_or_count_from_the_page,
         facet_the_tick_belongs_to_the_rows_that_play_a_final,
         facet_the_posted_tick_is_read_only_from_a_row_that_carried_it,
-        facet_copy_from_a_league_lists_sources_replaces_stages_and_never_refuses,
-        facet_a_source_chosen_on_the_stage_page_survives_adding_a_stage,
         facet_advancing_to_groups_deals_receiving_entries_before_generating_fixtures,
     )
