@@ -244,7 +244,7 @@ def test_an_inspector_sees_only_their_sport_and_a_committee_keeps_the_inspection
 
 # clause: IN-101
 def test_the_match_filter_keeps_the_two_teams_of_a_match_of_the_day(
-    host_client, tournament, soccer
+    host_client, client_for, tournament, soccer, rescue
 ):
     import datetime
 
@@ -280,6 +280,13 @@ def test_the_match_filter_keeps_the_two_teams_of_a_match_of_the_day(
     foreign = host_client.get(f"{hub}&occasion=match:{other.pk}")
     assert "occasion" not in foreign.context["state"].values
     assert len(foreign.context["rows"]) == 4
+
+    # A match of a league the caller does not inspect is not a filter either (nor named).
+    LeagueInspectionFactory(league=rescue, robots_per_team=1, mode="every_game")
+    rescue_hub = url("inspection:hub", tournament, "rescue")
+    other_sport = client_for("rescue.committee").get(f"{rescue_hub}&occasion=match:{first.pk}")
+    assert "occasion" not in other_sport.context["state"].values
+    assert other_sport.context["occasion_choices"] == []
 
 
 def test_a_rescue_committee_is_kept_to_its_sports_checklists(
