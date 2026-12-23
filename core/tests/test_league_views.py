@@ -84,8 +84,8 @@ def test_dashboard_lists_leagues_in_order_and_offers_controls_to_hosts(
     )
 
     TeamFactory(league=league)
-    free = LeagueFactory(tournament=tournament, abbrev="SV", name="Vision")
-    for abbrev, name, order in [("Z", "Zed", 103), ("A", "Alpha", 101), ("M", "Mid", 102)]:
+    free = LeagueFactory(tournament=tournament, abbrev="SV", name="Vision", order=1000)
+    for abbrev, name, order in [("Z", "Zed", 1003), ("A", "Alpha", 1001), ("M", "Mid", 1002)]:
         LeagueFactory(tournament=tournament, abbrev=abbrev, name=name, order=order)
 
     for role, manage in (("soccer.committee", False), ("host", True)):
