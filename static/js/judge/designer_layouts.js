@@ -25,12 +25,14 @@
     return { w: grid.width[device], h: (page === "review" ? grid.review_height : grid.height)[device] };
   }
 
-  // Does the rectangle `c` leave the tile area or sit on a tile other than `ignore`? `gap` keeps that much air around it.
+  // Does the rectangle `c` leave the tile area or sit on a tile other than `ignore` (or one the flows never show
+  // together with it, D.Layouts.alternatives)? `gap` keeps that much air around it.
   function blocked(arr, c, box, ignore, gap) {
     var g = gap || 0;
     if (c.x < 0 || c.y < 0 || c.w < 1 || c.h < 1 || c.x + c.w > box.w || c.y + c.h > box.h) return true;
     return arr.some(function (t) {
-      return t.ref !== ignore && overlap({ x: t.x - g, y: t.y - g, w: t.w + 2 * g, h: t.h + 2 * g }, c);
+      return t.ref !== ignore && overlap({ x: t.x - g, y: t.y - g, w: t.w + 2 * g, h: t.h + 2 * g }, c)
+        && !(ignore && D.Layouts.alternatives && D.Layouts.alternatives(ignore, t.ref));
     });
   }
 
@@ -87,7 +89,7 @@
   // at the default width. The clock's least width is the
   // width at which its ▶ still fits inside the tile (measured, rounded up to 8 px); its least height is exact. The other
   // two are snapped up to 8 px.
-  var MEASURED = { "f:sc_clock": "exact", "f:sc_stretches": "snap", "f:sc_map": "snap" };
+  var MEASURED = { "f:st_name": "snap", "f:st_team_photo": "snap", "f:st_robot_photo": "snap", "f:st_inspection": "snap", "f:sc_clock": "exact", "f:sc_stretches": "snap", "f:sc_map": "snap" };
   function measuredFixed(doc, info, ref, w, device) {
     var lim = info.fixed[ref.slice(2)], exact = MEASURED[ref] === "exact";
     if (!lim) return null;
@@ -238,7 +240,7 @@
   }
 
   D.Layouts = {
-    measure: null, measureMinWidth: null, sizeChecks: sizeChecks,
+    measure: null, measureMinWidth: null, alternatives: null, sizeChecks: sizeChecks,
     SNAP: SNAP, DEVICES: DEVICES, PAGES: PAGES, clamp: clamp, snap: snap, area: area, edges: edges, magnet: magnet,
     overlap: overlap, find: find, blocked: blocked, arrangement: arrangement,
     limits: limits, removeRef: removeRef, fitRef: fitRef, refitGroups: refitGroups, spot: spot, reflow: reflow,

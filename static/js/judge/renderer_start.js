@@ -1,7 +1,7 @@
 /*
- * The Start page: its header and the three fixed tiles, "f:st_checks" (team name, the two photos,
- * the inspection), "f:st_clock" (the run clock with Start clock) and "f:st_actions" (No show and
- * Advance). Registers RCJJudge.pages.start, RCJJudge.tiles["f:st_*"] and RCJJudge.start (the check
+ * The Start page: its header and its fixed tiles, "f:st_name" (the team name), "f:st_team_photo" and
+ * "f:st_robot_photo" (both removable), "f:st_inspection", "f:st_clock" (the run clock with Start clock)
+ * and "f:st_actions" (No show and Advance). Registers RCJJudge.pages.start, RCJJudge.tiles["f:st_*"] and RCJJudge.start (the check
  * names and reasons app.js needs).
  */
 (function (root) {
@@ -17,9 +17,16 @@
     robot: ["The robot is not the one in the photo", "The photo is missing or unreadable"],
   };
   const CHECKS = [["name", "Team name"], ["team", "Team photo"], ["robot", "Robot photo"]];
-  // The photo checks are asked only where the league inspects; a photo that does not exist cannot be confirmed.
-  const checksFor = (run) => CHECKS.filter(([k]) => k === "name" || (run.inspection || {}).state !== "none");
+  // The photo checks are asked only where the league inspects and the screen on this device has the photo's tile;
+  // a photo that does not exist cannot be confirmed.
+  const checksFor = (ctx) => {
+    const placed = new Set(J.Model.arrangement(ctx.b, "start", ctx.device).tiles.map((t) => t.ref));
+    const inspects = (ctx.run.inspection || {}).state !== "none";
+    return CHECKS.filter(([k]) => k === "name" || (inspects && placed.has(`f:st_${k}_photo`)));
+  };
   const photoMissing = (run, k) => (k === "team" && !run.team_photo) || (k === "robot" && !run.robot_photo);
+
+  const listed = (names) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0]);
 
   function photo(url, what) {
     return url ? `<img class="rj-photo" src="${esc(url)}" alt="${esc(what)}">` : `<div class="rj-photo rj-photo-none">No ${esc(what.toLowerCase())} yet</div>`;
@@ -70,20 +77,24 @@
   function advanceBlock(ctx) {
     const checks = ctx.s.start.checks || {};
     const i = ctx.run.inspection || {};
-    const mine = checksFor(ctx.run);
+    const mine = checksFor(ctx);
     if (mine.some(([k]) => checks[k] === "bad" || photoMissing(ctx.run, k)) || i.blocked) return "Blocked: fix the red items first.";
-    if (!mine.every(([k]) => checks[k] === "ok")) return mine.length > 1 ? "Confirm the team name, the team photo and the robot photo first." : "Confirm the team name first.";
+    if (!mine.every(([k]) => checks[k] === "ok")) return `Confirm ${listed(mine.map(([, t]) => `the ${t.toLowerCase()}`))} first.`;
     return "";
   }
 
-  J.tiles["f:st_checks"] = (ctx) => {
+  J.tiles["f:st_name"] = (ctx) => {
     const checks = ctx.s.start.checks || {};
-    const mine = checksFor(ctx.run);
-    const cards = mine.map(([k, t]) => checkCard(ctx, k, t)).join("");
-    const confirmAll = mine.some(([k]) => checks[k] !== "ok" && checks[k] !== "bad" && !photoMissing(ctx.run, k))
-      ? btn(ctx, "Confirm all", { a: "check-all" }, "") : "";
-    return `<div class="rj-row rj-between"><h2>Check the team</h2>${confirmAll}</div><div class="rj-checks">${cards}${inspectionCard(ctx)}</div>`;
+    const open = checksFor(ctx).map(([k]) => k).filter((k) => checks[k] !== "ok" && checks[k] !== "bad" && !photoMissing(ctx.run, k));
+    const confirmAll = open.length ? btn(ctx, "Confirm all", { a: "check-all", k: open.join(",") }, "") : "";
+    return `<div class="rj-row rj-between"><h2>Check the team</h2>${confirmAll}</div>${checkCard(ctx, "name", "Team name")}`;
   };
+
+  // A photo's tile: empty (the judge's grid then leaves it out) where the league does not inspect.
+  const photoTile = (key, title) => (ctx) => ((ctx.run.inspection || {}).state === "none" ? "" : checkCard(ctx, key, title));
+  J.tiles["f:st_team_photo"] = photoTile("team", "Team photo");
+  J.tiles["f:st_robot_photo"] = photoTile("robot", "Robot photo");
+  J.tiles["f:st_inspection"] = inspectionCard;
 
   J.tiles["f:st_clock"] = (ctx) => {
     const { run, b, s } = ctx;
@@ -112,5 +123,5 @@
     return ctx.screen(`${U.head(ctx, run.team_name, U.runSub(run) + (run.scheduled_label ? ` · scheduled ${run.scheduled_label}` : ""), U.syncPill(ctx), back)}${U.lockedBanner(ctx)}${ctx.grid(ctx)}`);
   };
 
-  J.start = { REASONS, checksFor, photoMissing };
+  J.start = { REASONS, photoMissing };
 })(window);

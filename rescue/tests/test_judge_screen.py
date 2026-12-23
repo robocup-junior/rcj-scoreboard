@@ -744,3 +744,80 @@ def test_a_version_3_screen_reads_into_the_pixels_its_cells_covered():
     assert (phone["x"], phone["w"]) == (0, 382)  # a phone's cells are as wide as its own screen
     for arrangement in (a for devices in read["layouts"].values() for a in devices.values()):
         assert not any(tiles.overlap(a, b) for a in arrangement for b in arrangement if a is not b)
+
+
+TEAM_TILES = ("f:st_name", "f:st_inspection", "f:st_team_photo", "f:st_robot_photo")
+
+
+@pytest.mark.parametrize(
+    "old",
+    [
+        {"land": (0, 0, 672, 696), "port": (0, 320, 760, 696), "phone": (0, 512, 382, 696)},
+        {"land": (0, 0, 336, 248), "port": (0, 320, 336, 248), "phone": (0, 512, 336, 248)},
+    ],
+)
+def test_the_old_check_tile_reads_as_four_tiles_inside_its_rectangle(old):
+    layout = line_screen()
+    for device, (x, y, w, h) in old.items():
+        arr = layout["layouts"]["start"][device]
+        arr[:] = [t for t in arr if t["ref"] not in TEAM_TILES]
+        arr.append({"ref": "f:st_checks", "x": x, "y": y, "w": w, "h": h})
+    read = screen.read(layout)  # reading checks overlap and limits
+    for device, (x, y, w, h) in old.items():
+        new = [t for t in read["layouts"]["start"][device] if t["ref"] in TEAM_TILES]
+        assert sorted(t["ref"] for t in new) == sorted(TEAM_TILES)
+        assert all(
+            x <= t["x"] and t["x"] + t["w"] <= x + w and y <= t["y"] and t["y"] + t["h"] <= y + h
+            for t in new
+        )
+    assert screen.read(read) == read
+
+
+@pytest.mark.parametrize(
+    ("ref", "kept"),
+    [
+        ("f:st_name", False),
+        ("f:st_inspection", False),
+        ("f:st_team_photo", True),
+        ("f:st_robot_photo", True),
+    ],
+)
+def test_the_team_name_and_inspection_tiles_cannot_be_removed_the_photos_can(ref, kept):
+    layout = line_screen()
+    for arr in layout["layouts"]["start"].values():
+        arr[:] = [t for t in arr if t["ref"] != ref]
+    if not kept:
+        with pytest.raises(screen.ScreenFormatError, match="cannot be removed"):
+            screen.read(layout)
+        return
+    assert ref not in [t["ref"] for t in screen.read(layout)["layouts"]["start"]["land"]]
+
+
+def _zone_screen(evac_value):
+    """The Line screen with both groups shown by "the stretch holds the evacuation zone" and stacked."""
+    layout = line_screen()
+    run = layout["flows"]["run"]
+    node = {"x": 0, "y": 0}
+    run["nodes"] = [
+        {**node, "id": "z", "type": "src", "key": "m_zone"},
+        {**node, "id": "no", "type": "cond", "val": "no"},
+        {**node, "id": "yes", "type": "cond", "val": evac_value},
+        {**node, "id": "a", "type": "act", "do": "show", "tgt": "g:sc_stretch"},
+        {**node, "id": "b", "type": "act", "do": "show", "tgt": "g:sc_last"},
+    ]
+    run["links"] = [
+        {"from": "z", "to": "no"},
+        {"from": "z", "to": "yes"},
+        {"from": "no", "to": "a"},
+        {"from": "yes", "to": "b"},
+    ]
+    for device in layout["layouts"]["scoring"]:
+        slot = tile(layout, "g:sc_stretch", device)
+        tile(layout, "g:sc_last", device).update({k: slot[k] for k in ("x", "y", "w", "h")})
+    return layout
+
+
+def test_two_groups_the_run_flow_never_shows_together_may_lie_on_each_other():
+    screen.read(_zone_screen("yes"))
+    with pytest.raises(screen.ScreenFormatError, match="overlap"):
+        screen.read(_zone_screen("no"))  # both show on the same stretches

@@ -21,7 +21,7 @@
   function mount(el, api) {
     var page = "scoring", device = window.innerWidth < 700 ? "phone" : "land", zoom = "fit", tryer = null;
     var view = null, lastBundle = null, lastDoc = null, lastRev = -1, shown = {};
-    var alts = {}, pendingAlt = null; // {slot group id: the group sharing its tile that is on show}
+    var alts = {}, pendingAlt = null, fronts = []; // fronts: tiles picked in a stack, latest last // {slot group id: the group sharing its tile that is on show}
     var lastPicked = null, drag = null, pdrag = null, deferred = false, pendingFocus = null, error = "", swallow = false;
     var preview, pal, insp, tools, stageWatch = null;
 
@@ -75,12 +75,58 @@
       Object.keys(alts).forEach(function (slot) { out[slot] = shownAlt(slot); });
       return out;
     }
-    // The group tile under `at` whose place the group tile `ref` may share, as a group id.
+    // The group tile under `at` whose place the group tile `ref` may take: {slot, share} (share: the flow switches
+    // to it there; else the flows never show the two together and the tiles stack).
     function shareAt(ref, at) {
       var a = arr();
       if (ref[0] !== "g" || !at || !a) return null;
-      var t = a.filter(function (t) { return t.ref !== ref && t.ref[0] === "g" && at.x >= t.x && at.x < t.x + t.w && at.y >= t.y && at.y < t.y + t.h; })[0];
-      return t && may(t.ref.slice(2)).indexOf(ref.slice(2)) >= 0 ? t.ref.slice(2) : null;
+      var found = null;
+      a.forEach(function (t) {
+        if (found || t.ref === ref || t.ref[0] !== "g" || at.x < t.x || at.x >= t.x + t.w || at.y < t.y || at.y >= t.y + t.h) return;
+        var share = may(t.ref.slice(2)).indexOf(ref.slice(2)) >= 0;
+        if (share || L.alternatives(ref, t.ref)) found = { slot: t.ref.slice(2), share: share };
+      });
+      return found;
+    }
+
+    // The rectangle of `slot`'s tile for `ref`, inside the limits of `ref`.
+    function stackRect(ref, slot) {
+      var t = L.find(arr(), "g:" + slot), lim = limitsOf(ref, t.w), w = clamp(t.w, lim.min[0], lim.max[0]);
+      var h = clamp(t.h, limitsOf(ref, w).min[1], lim.max[1]);
+      return { x: Math.min(t.x, box().w - w), y: Math.min(t.y, box().h - h), w: w, h: h };
+    }
+
+    // --- groups the flows never show together -----------------------------------------------------
+    // Their tiles may lie on each other. The edit view draws one of a stack and a tab for each.
+
+    L.alternatives = function (a, b) {
+      return a[0] === "g" && b[0] === "g" && window.RCJJudge.Flow.exclusive(flowNow(), a.slice(2), b.slice(2));
+    };
+
+    // The refs stacked with `ref` on the arrangement on show (itself first).
+    function stackOf(ref) {
+      var a = arr() || [], out = [ref];
+      for (var i = 0; i < out.length; i++) {
+        var t = L.find(a, out[i]);
+        if (!t) continue;
+        a.forEach(function (o) { if (out.indexOf(o.ref) < 0 && L.overlap(t, o) && L.alternatives(out[i], o.ref)) out.push(o.ref); });
+      }
+      return out;
+    }
+
+    function frontOf(stack) {
+      var s = api.sel();
+      if (s && s.t === "tile" && stack.indexOf(s.id) >= 0) { fronts = fronts.filter(function (r) { return r !== s.id; }).concat(s.id); return s.id; }
+      for (var i = fronts.length - 1; i >= 0; i--) if (stack.indexOf(fronts[i]) >= 0) return fronts[i];
+      return stack[0];
+    }
+
+    // Hides all but the front tile of every stack, in the drawn page and its handles.
+    function showFronts() {
+      (arr() || []).forEach(function (t) {
+        var stack = stackOf(t.ref), behind = stack.length > 1 && frontOf(stack) !== t.ref, sel = '[data-ref="' + CSS.escape(t.ref) + '"]';
+        preview.querySelectorAll(".rj-grid > .rj-tile" + sel + ", .jd-ot" + sel).forEach(function (n) { n.classList.toggle("jd-behind", behind); });
+      });
     }
 
     function showAlt(slot, gid) {
@@ -146,6 +192,20 @@
       if (again) again.focus({ preventScroll: true });
     }
 
+    // A fixed tile that may be removed (a Start photo).
+    function optional(ref) { var f = ref[0] === "f" && info().fixed[ref.slice(2)]; return !!(f && f.optional); }
+    function fixedLocked(ref) { return ref[0] === "f" && !optional(ref); }
+
+    // The removable fixed tiles of the page on show: the way to put a removed one back.
+    function fixedChips() {
+      var list = Object.keys(info().fixed).filter(function (id) { return info().fixed[id].optional && info().fixed[id].page === page; });
+      if (!list.length) return "";
+      return '<span class="form-label jd-pal-t">Photos</span>' + list.map(function (id) {
+        var ref = "f:" + id, here = placedHere(ref);
+        return '<button type="button" class="btn btn-sm btn-outline-secondary jd-pchip' + (here ? " is-placed" : "") + '" data-pal="' + ref + '" aria-label="' + esc(nameOf(ref)) + (here ? ", on this arrangement already" : ", place it") + '">' + esc(nameOf(ref)) + "</button>";
+      }).join("");
+    }
+
     function chip(ref) {
       var g = ref[0] === "g", x = item(ref), host = g ? hostOf(ref.slice(2)) : null, here = placedHere(ref) || !!host, warn = !g && D.BlocksUI.unlinked(x, api.library());
       var from = x.origin === "stage" ? "Added in this stage" : "From template";
@@ -159,7 +219,7 @@
       var doc = api.doc(), blocks = doc.blocks.filter(function (b) { return !grouped(b.id); });
       var ae = document.activeElement, keep = ae && ae.dataset && ae.dataset.pal && pal.contains(ae) ? ae.dataset.pal : null;
       pal.innerHTML = '<span class="form-label jd-pal-t">Blocks</span>' + (blocks.map(function (b) { return chip("b:" + b.id); }).join("") || '<span class="jd-hint">' + (doc.blocks.length ? "All blocks are in groups: they are placed with their group." : "None yet: make one in the Blocks tab.") + "</span>")
-        + '<span class="form-label jd-pal-t">Groups</span>' + (doc.groups.map(function (g) { return chip("g:" + g.id); }).join("") || '<span class="jd-hint">None yet.</span>');
+        + fixedChips() + '<span class="form-label jd-pal-t">Groups</span>' + (doc.groups.map(function (g) { return chip("g:" + g.id); }).join("") || '<span class="jd-hint">None yet.</span>');
       if (keep) { var n = pal.querySelector('[data-pal="' + CSS.escape(keep) + '"]'); if (n) n.focus({ preventScroll: true }); }
     }
 
@@ -169,7 +229,7 @@
       var ref = s.id, kind = ref[0], fixedInfo = kind === "f" ? info().fixed[ref.slice(2)] : null;
       var on = kind === "g" ? "g:" + shownAlt(ref.slice(2)) : ref; // the group of a shared tile that is on show
       body = D.Inspector.html({
-        name: nameOf(on), shares: on === ref ? "" : nameOf(ref), why: fixedInfo ? fixedInfo.why : "", locked: kind === "f", kind: kind, item: kind === "f" ? null : item(on),
+        name: nameOf(on), shares: on === ref ? "" : nameOf(ref), why: fixedInfo ? fixedInfo.why : "", locked: fixedLocked(ref), optional: optional(ref), kind: kind, item: kind === "f" ? null : item(on),
         template: el.closest("[data-jd]").dataset.template, tile: t, lim: limitsOf(ref, t.w), area: box(),
         pageName: PAGES[page], deviceName: DEVICES[device], error: error,
         library: api.library(),
@@ -329,7 +389,7 @@
       grid.appendChild(ov);
       markSelection();
       if (pendingAlt) {
-        var tab = ov.querySelector('[data-alt="' + CSS.escape(pendingAlt) + '"]');
+        var tab = ov.querySelector('.jd-ot:not(.jd-behind) [data-alt="' + CSS.escape(pendingAlt) + '"]');
         if (tab) tab.focus({ preventScroll: true });
         pendingAlt = pendingFocus = null;
       }
@@ -343,7 +403,7 @@
     function place(t) { return "left:" + t.x + "px;top:" + t.y + "px;width:" + t.w + "px;height:" + t.h + "px"; }
 
     function otHtml(t) {
-      var lock = t.ref[0] === "f", name = tileName(t.ref), b = t.ref[0] === "b" ? item(t.ref) : null, warn = b && D.BlocksUI.unlinked(b, api.library());
+      var lock = fixedLocked(t.ref), name = tileName(t.ref), b = t.ref[0] === "b" ? item(t.ref) : null, warn = b && D.BlocksUI.unlinked(b, api.library());
       return '<div class="jd-ot' + (lock ? " lock" : "") + (warn ? " warn" : "") + '" data-ref="' + esc(t.ref) + '" style="' + place(t) + '" tabindex="0" role="group" aria-label="'
         + esc(name) + (lock ? ", locked" : "") + ", " + t.x + " px from the left, " + t.y + " px from the top, " + t.w + " by " + t.h + ' px. Arrows move, Shift and arrows resize.">'
         + '<span class="jd-ttag">' + (lock ? "🔒 " : "") + esc(name) + (warn ? " · Not linked" : "") + "</span>"
@@ -352,10 +412,12 @@
     }
 
     function altsHtml(ref) {
-      var slot = ref.slice(2), others = ref[0] === "g" ? sharing(slot) : [], on;
-      if (!others.length) return "";
+      var slot = ref.slice(2), others = ref[0] === "g" ? sharing(slot) : [], stack = ref[0] === "g" ? stackOf(ref) : [ref], on;
+      if (!others.length && stack.length < 2) return "";
       on = shownAlt(slot);
-      return '<div class="jd-alts" role="group" aria-label="Groups that share this place">' + [slot].concat(others).map(function (id) {
+      // the tiles of the stack in the arrangement's order, so the tabs keep their places whichever is in front
+      var ids = arr().filter(function (t) { return stack.indexOf(t.ref) >= 0; }).map(function (t) { return t.ref.slice(2); }).concat(others);
+      return '<div class="jd-alts" role="group" aria-label="Groups that share this place">' + ids.map(function (id) {
         return '<button type="button" data-alt="' + esc(id) + '" aria-pressed="' + (id === on) + '">' + esc(nameOf("g:" + id)) + "</button>";
       }).join("") + "</div>";
     }
@@ -363,6 +425,7 @@
     function markSelection() {
       var s = api.sel();
       preview.querySelectorAll(".jd-ot").forEach(function (n) { n.classList.toggle("is-selected", !!s && s.t === "tile" && s.id === n.dataset.ref); });
+      showFronts();
     }
 
     // The frame's scale on screen (the renderer scales it) and where its tile area starts: read off the grid box.
@@ -432,15 +495,16 @@
 
     function removeTile(ref) {
       if (readonly()) return refuse("This tournament is archived: nothing can be changed.");
-      if (ref[0] === "f") return refuse("This tile is locked. It can be moved and resized, not removed.");
+      if (fixedLocked(ref)) return refuse("This tile is locked. It can be moved and resized, not removed.");
       var name = tileName(ref), plain = nameOf(ref);
       error = "";
       api.commit("Remove " + plain, function () {
+        if (ref[0] === "f") return L.removeRef(api.doc(), ref); // a photo leaves every device: no judge is asked about it
         var a = arr();
         a.splice(a.indexOf(L.find(a, ref)), 1);
       });
       api.select(null);
-      api.say(name + " is no longer on this screen. " + (ref[0] === "g" ? "Its blocks are still in the group." : "It is still a block."));
+      api.say(name + (ref[0] === "f" ? " is no longer on this screen, on any device." : " is no longer on this screen. " + (ref[0] === "g" ? "Its blocks are still in the group." : "It is still a block.")));
     }
 
     // A new tile of `ref` on the arrangement on show: at `at` ({x, y} in px) or in the first free spot.
@@ -451,27 +515,38 @@
       var slot = shareAt(ref, at), host = ref[0] === "g" ? hostOf(ref.slice(2)) : null;
       if (host) {
         if (!L.find(a, "g:" + host)) return refuse(nameOf(ref) + " shares the place of " + nameOf("g:" + host) + ": place that group on this arrangement.");
-        if (at && slot !== host) return refuse(nameOf(ref) + " takes the place of " + nameOf("g:" + host) + " when the flow switches to it: it needs no tile of its own.");
+        if (at && (!slot || slot.slot !== host)) return refuse(nameOf(ref) + " takes the place of " + nameOf("g:" + host) + " when the flow switches to it: it needs no tile of its own.");
         showAlt(host, ref.slice(2));
         return api.say(nameOf(ref) + " shares the place of " + nameOf("g:" + host) + ".");
       }
-      if (slot) return share(ref.slice(2), slot);
+      if (slot && slot.share) return share(ref.slice(2), slot.slot);
       if (L.find(a, ref)) return refuse(nameOf(ref) + " is on this arrangement already. Remove its tile to place it again.");
-      c = at ? dropRect(a, lim, at) : L.spot(a, lim, box());
+      c = slot ? stackRect(ref, slot.slot) : at ? dropRect(ref, a, lim, at) : L.spot(a, lim, box());
       if (!c || c.bad) return refuse(at ? "That spot is taken. Drop it on free space." : "There is no free room on this page. Remove or shrink a tile first.");
       error = "";
-      api.commit("Place " + nameOf(ref), function () { arr().push({ ref: ref, x: c.x, y: c.y, w: c.w, h: c.h }); });
+      api.commit("Place " + nameOf(ref), function () {
+        arr().push({ ref: ref, x: c.x, y: c.y, w: c.w, h: c.h });
+        if (ref[0] !== "f") return;
+        // a photo comes back on the other devices too, where there is room
+        L.DEVICES.forEach(function (d) {
+          var other = L.arrangement(api.doc(), page, d), l, spot;
+          if (!other || L.find(other, ref)) return;
+          l = limitsOf(ref);
+          spot = L.spot(other, l, L.area(info().grid, page, d));
+          if (spot) other.push({ ref: ref, x: spot.x, y: spot.y, w: spot.w, h: spot.h });
+        });
+      });
       pendingFocus = ref;
       api.select({ t: "tile", id: ref });
       api.say(tileName(ref) + " placed on " + PAGES[page] + ", " + DEVICES[device] + ".");
     }
 
     // Where a dropped palette chip goes: its default size at the point (snapped to 8 px), else its smallest.
-    function dropRect(a, lim, at) {
+    function dropRect(ref, a, lim, at) {
       var b = box(), x = L.snap(at.x), y = L.snap(at.y), c = { x: clamp(x, 0, b.w - lim.def[0]), y: clamp(y, 0, b.h - lim.def[1]), w: lim.def[0], h: lim.def[1] };
-      if (!L.blocked(a, c, b)) return c;
+      if (!L.blocked(a, c, b, ref)) return c;
       c = { x: clamp(x, 0, b.w - lim.least[0]), y: clamp(y, 0, b.h - lim.least[1]), w: lim.least[0], h: lim.least[1] };
-      if (!L.blocked(a, c, b)) return c;
+      if (!L.blocked(a, c, b, ref)) return c;
       c.bad = true;
       return c;
     }
@@ -539,7 +614,8 @@
       guides(null);
       d.el.classList.remove("drag", "bad");
       if (d.onto && e.type === "pointerup") {
-        share(d.ref.slice(2), d.onto);
+        if (d.onto.share) share(d.ref.slice(2), d.onto.slot);
+        else setRect(d.ref, stackRect(d.ref, d.onto.slot), "Stack");
       } else if (d.moved && d.cand && !d.bad && (d.cand.x !== o.x || d.cand.y !== o.y || d.cand.w !== o.w || d.cand.h !== o.h) && e.type === "pointerup") {
         setRect(d.ref, d.cand, d.rh ? "Resize" : "Move");
       } else {
@@ -585,9 +661,9 @@
       lines(true);
       var g = geometry(), at = g && pointAt(g, e.clientX, e.clientY), a = arr();
       pdrag.at = at;
-      pdrag.rect = at && a ? dropRect(a, limitsOf(pdrag.ref), at) : null;
+      pdrag.rect = at && a ? dropRect(pdrag.ref, a, limitsOf(pdrag.ref), at) : null;
       var onto = shareAt(pdrag.ref, at), host = pdrag.ref[0] === "g" ? hostOf(pdrag.ref.slice(2)) : null;
-      if (onto) pdrag.rect = L.find(a, "g:" + onto);
+      if (onto) pdrag.rect = L.find(a, "g:" + onto.slot);
       else if (at && a && (host || L.find(a, pdrag.ref))) pdrag.rect = Object.assign({}, pdrag.rect, { bad: true });
       ghostTile(pdrag.rect);
     }
@@ -626,6 +702,8 @@
       var alt = e.target.closest("[data-alt]");
       if (!alt) return;
       pendingAlt = alt.dataset.alt;
+      var own = "g:" + alt.dataset.alt;
+      if (placedHere(own) && alt.closest(".jd-ot").dataset.ref !== own) return api.select({ t: "tile", id: own }); // a stacked tile comes to the front
       showAlt(alt.closest(".jd-ot").dataset.ref.slice(2), alt.dataset.alt);
     }
 

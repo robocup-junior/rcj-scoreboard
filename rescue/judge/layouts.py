@@ -19,12 +19,29 @@ from rescue.judge import tiles
 #: the free space start under them.
 ANCHORS = {
     "start": {
-        "land": [("st_clock", 8, 0, 4, 3), ("st_checks", 0, 0, 8, 8), ("st_actions", 8, 3, 4, 3)],
-        "port": [("st_clock", 0, 0, 6, 3), ("st_actions", 6, 0, 6, 3), ("st_checks", 0, 3, 12, 8)],
+        "land": [
+            ("st_name", 0, 0, 4, 4),
+            ("st_inspection", 4, 0, 4, 4),
+            ("st_team_photo", 0, 4, 4, 4),
+            ("st_robot_photo", 4, 4, 4, 4),
+            ("st_clock", 8, 0, 4, 3),
+            ("st_actions", 8, 3, 4, 3),
+        ],
+        "port": [
+            ("st_clock", 0, 0, 6, 3),
+            ("st_actions", 6, 0, 6, 3),
+            ("st_name", 0, 3, 6, 4),
+            ("st_inspection", 6, 3, 6, 4),
+            ("st_team_photo", 0, 7, 6, 4),
+            ("st_robot_photo", 6, 7, 6, 4),
+        ],
         "phone": [
             ("st_clock", 0, 0, 12, 3),
             ("st_actions", 0, 3, 12, 3),
-            ("st_checks", 0, 6, 12, 10),
+            ("st_name", 0, 6, 12, 4),
+            ("st_inspection", 0, 10, 12, 3),
+            ("st_team_photo", 0, 13, 12, 4),
+            ("st_robot_photo", 0, 17, 12, 4),
         ],
     },
     "scoring": {
@@ -206,6 +223,44 @@ def repair_review(layouts: dict) -> dict:
             kept = _default_px("review", device)
         fixed[device] = kept
     return {**layouts, "review": fixed}
+
+
+#: The tile that held the whole team check before it was split.
+OLD_CHECKS = "f:st_checks"
+
+
+def _split(r: dict) -> list[dict]:
+    """The four team check tiles inside the rectangle ``r`` of the old one: name and inspection over the two
+    photos where it is wide enough for two, else one under the other."""
+    x, y, w, h = (r[k] for k in ("x", "y", "w", "h"))
+    gap, snap = GAP, tiles.SNAP
+    if w >= 504:
+        left, top = (w - gap) // 2 // snap * snap, max(56, h * 35 // 100 // snap * snap)
+        right, low = w - left - gap, h - top - gap
+        rects = [
+            ("st_name", x, y, left, top),
+            ("st_inspection", x + left + gap, y, right, top),
+            ("st_team_photo", x, y + top + gap, left, low),
+            ("st_robot_photo", x + left + gap, y + top + gap, right, low),
+        ]
+    else:
+        each = (h - 3 * gap) // 4
+        ids = ("st_name", "st_inspection", "st_team_photo", "st_robot_photo")
+        rects = [(ident, x, y + i * (each + gap), w, each) for i, ident in enumerate(ids)]
+    return [{"ref": f"f:{i}", "x": a, "y": b, "w": c, "h": d} for i, a, b, c, d in rects]
+
+
+def split_checks(layouts: dict) -> dict:
+    """``layouts`` with the old combined check tile of the Start page replaced, on every device, by the four
+    tiles inside its rectangle. Works on a copy; anything else (also a malformed one) is left as it is."""
+    start = layouts.get("start")
+    if not isinstance(start, dict) or not _well_formed({"start": start}):
+        return layouts
+    fixed = {
+        device: [n for t in arr for n in (_split(t) if t.get("ref") == OLD_CHECKS else [t])]
+        for device, arr in start.items()
+    }
+    return {**layouts, "start": fixed}
 
 
 def repair_stretches(layouts: dict, stretches: bool) -> dict:

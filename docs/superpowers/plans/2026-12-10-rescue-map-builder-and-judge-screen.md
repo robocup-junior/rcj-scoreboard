@@ -251,3 +251,7 @@ Added after "Round 20"; where they disagree, this section wins (it replaces Roun
 ## Round 22: the Map tile takes any shape
 
 Spec: D147. The cause was client side: `designer_layouts.js` `measuredFixed` took the Map tile's least height from the measured map, so a tile could not be wider than the map's shape. Now only its default height is measured; `designer_grid.js` `live` updates `--th` so the edit view refits the map during a resize. The server's limits had no aspect coupling (only the tile's "why" text). Browser test: wide and tall tile, map centred and in proportion in the edit view and Try it.
+
+## Round 23: hidden blocks, shared places, the Start page's tiles
+
+Spec: D148-D150. Code: `renderer_review.js` `entries`, `flow_eval.js` `tileSlots`/`sharers`/`exclusive`, `designer_grid.js` (`sharing`, `stackOf`, tabs), `tiles.problem(exclusive=...)`, `layouts.split_checks`, `renderer_start.js`. Known limits: a switch action in the Run flow does nothing (it has no slot); a hidden block's ghost counts in a group tile's least height; "Copy from tablet landscape" places stacked groups side by side.

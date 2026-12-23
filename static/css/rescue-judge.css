@@ -98,8 +98,10 @@
 .rj-kv { display: flex; justify-content: space-between; gap: 10px; padding: 2px 0; border-bottom: 1px solid var(--line); }
 
 /* start */
-.rj-checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px; margin-top: 8px; align-items: start; }
-.rj-photo { display: block; width: 100%; max-width: 260px; height: 110px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); background: var(--surface-2); margin: 0 0 8px; }
+.rj-photo { display: block; width: 100%; height: 160px; object-fit: contain; border-radius: 8px; border: 1px solid var(--line); background: var(--surface-2); margin: 0 0 8px; }
+/* A photo's tile: the picture takes the room the tile leaves, its shape kept, centred (as the map, D147). */
+.rj-t-st_team_photo .rj-tile-body > .rj-card, .rj-t-st_robot_photo .rj-tile-body > .rj-card { display: flex; flex-direction: column; min-height: 100%; }
+.rj-t-st_team_photo .rj-photo, .rj-t-st_robot_photo .rj-photo { flex: 1 1 0; height: auto; min-height: 80px; }
 .rj-photo-none { display: flex; align-items: center; justify-content: center; color: var(--ink-2); font-size: 14px; }
 .rj-bigname { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; margin: 0 0 8px; overflow-wrap: anywhere; }
 .rj-clock { padding: 0; }
@@ -226,7 +228,6 @@
 .rj-toast { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 2000; background: var(--ink); color: #fff; padding: 12px 18px; border-radius: 10px; max-width: 92vw; font-weight: 500; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3); }
 
 /* by device: what the grid's width asks for */
-.rj-grid[data-device="port"] .rj-checks, .rj-grid[data-device="land"] .rj-checks { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
 .rj-grid[data-device="phone"] .rj-yn { flex-wrap: wrap; }
 .rj-grid[data-device="phone"] .rj-then { display: none; }
 .rj-grid[data-device="phone"] .rj-time { font-size: 30px; }

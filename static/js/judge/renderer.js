@@ -105,6 +105,7 @@
   // Does the judge's grid draw the tile `ref`? A group the Run flow does not show now stays out, and so does a group
   // repeated per tile: its blocks are in the list of the map tile.
   function onGrid(ctx, ref) {
+    if (ref.startsWith("f:st_")) return !!tileBody(ctx, ref); // a photo or inspection this league has not
     if (!ref.startsWith("g:")) return true;
     const g = M.group(ctx.b, ref.slice(2));
     if (!g) return true;

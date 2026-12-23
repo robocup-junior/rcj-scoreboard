@@ -98,19 +98,28 @@
         "layouts": {
           "start": {
             "land": [
-              {"ref": "f:st_checks", "x": 0, "y": 0, "w": 672, "h": 696},
+              {"ref": "f:st_name", "x": 0, "y": 0, "w": 328, "h": 240},
+              {"ref": "f:st_inspection", "x": 336, "y": 0, "w": 336, "h": 240},
+              {"ref": "f:st_team_photo", "x": 0, "y": 248, "w": 328, "h": 448},
+              {"ref": "f:st_robot_photo", "x": 336, "y": 248, "w": 336, "h": 448},
               {"ref": "f:st_clock", "x": 680, "y": 0, "w": 336, "h": 312},
               {"ref": "f:st_actions", "x": 680, "y": 320, "w": 336, "h": 184}
             ],
             "port": [
               {"ref": "f:st_clock", "x": 0, "y": 0, "w": 376, "h": 312},
               {"ref": "f:st_actions", "x": 384, "y": 0, "w": 376, "h": 184},
-              {"ref": "f:st_checks", "x": 0, "y": 320, "w": 760, "h": 696}
+              {"ref": "f:st_name", "x": 0, "y": 320, "w": 376, "h": 240},
+              {"ref": "f:st_inspection", "x": 384, "y": 320, "w": 376, "h": 240},
+              {"ref": "f:st_team_photo", "x": 0, "y": 568, "w": 376, "h": 448},
+              {"ref": "f:st_robot_photo", "x": 384, "y": 568, "w": 376, "h": 448}
             ],
             "phone": [
               {"ref": "f:st_clock", "x": 0, "y": 0, "w": 382, "h": 312},
               {"ref": "f:st_actions", "x": 0, "y": 320, "w": 382, "h": 184},
-              {"ref": "f:st_checks", "x": 0, "y": 512, "w": 382, "h": 696}
+              {"ref": "f:st_name", "x": 0, "y": 512, "w": 382, "h": 168},
+              {"ref": "f:st_inspection", "x": 0, "y": 688, "w": 382, "h": 120},
+              {"ref": "f:st_team_photo", "x": 0, "y": 816, "w": 382, "h": 280},
+              {"ref": "f:st_robot_photo", "x": 0, "y": 1104, "w": 382, "h": 280}
             ]
           },
           "scoring": {
@@ -252,19 +261,28 @@
         "layouts": {
           "start": {
             "land": [
-              {"ref": "f:st_checks", "x": 0, "y": 0, "w": 672, "h": 696},
+              {"ref": "f:st_name", "x": 0, "y": 0, "w": 328, "h": 240},
+              {"ref": "f:st_inspection", "x": 336, "y": 0, "w": 336, "h": 240},
+              {"ref": "f:st_team_photo", "x": 0, "y": 248, "w": 328, "h": 448},
+              {"ref": "f:st_robot_photo", "x": 336, "y": 248, "w": 336, "h": 448},
               {"ref": "f:st_clock", "x": 680, "y": 0, "w": 336, "h": 312},
               {"ref": "f:st_actions", "x": 680, "y": 320, "w": 336, "h": 184}
             ],
             "port": [
               {"ref": "f:st_clock", "x": 0, "y": 0, "w": 376, "h": 312},
               {"ref": "f:st_actions", "x": 384, "y": 0, "w": 376, "h": 184},
-              {"ref": "f:st_checks", "x": 0, "y": 320, "w": 760, "h": 696}
+              {"ref": "f:st_name", "x": 0, "y": 320, "w": 376, "h": 240},
+              {"ref": "f:st_inspection", "x": 384, "y": 320, "w": 376, "h": 240},
+              {"ref": "f:st_team_photo", "x": 0, "y": 568, "w": 376, "h": 448},
+              {"ref": "f:st_robot_photo", "x": 384, "y": 568, "w": 376, "h": 448}
             ],
             "phone": [
               {"ref": "f:st_clock", "x": 0, "y": 0, "w": 382, "h": 312},
               {"ref": "f:st_actions", "x": 0, "y": 320, "w": 382, "h": 184},
-              {"ref": "f:st_checks", "x": 0, "y": 512, "w": 382, "h": 696}
+              {"ref": "f:st_name", "x": 0, "y": 512, "w": 382, "h": 168},
+              {"ref": "f:st_inspection", "x": 0, "y": 688, "w": 382, "h": 120},
+              {"ref": "f:st_team_photo", "x": 0, "y": 816, "w": 382, "h": 280},
+              {"ref": "f:st_robot_photo", "x": 0, "y": 1104, "w": 382, "h": 280}
             ]
           },
           "scoring": {
@@ -400,19 +418,28 @@
         "layouts": {
           "start": {
             "land": [
-              {"ref": "f:st_checks", "x": 0, "y": 0, "w": 672, "h": 696},
+              {"ref": "f:st_name", "x": 0, "y": 0, "w": 328, "h": 240},
+              {"ref": "f:st_inspection", "x": 336, "y": 0, "w": 336, "h": 240},
+              {"ref": "f:st_team_photo", "x": 0, "y": 248, "w": 328, "h": 448},
+              {"ref": "f:st_robot_photo", "x": 336, "y": 248, "w": 336, "h": 448},
               {"ref": "f:st_clock", "x": 680, "y": 0, "w": 336, "h": 312},
               {"ref": "f:st_actions", "x": 680, "y": 320, "w": 336, "h": 184}
             ],
             "port": [
               {"ref": "f:st_clock", "x": 0, "y": 0, "w": 376, "h": 312},
               {"ref": "f:st_actions", "x": 384, "y": 0, "w": 376, "h": 184},
-              {"ref": "f:st_checks", "x": 0, "y": 320, "w": 760, "h": 696}
+              {"ref": "f:st_name", "x": 0, "y": 320, "w": 376, "h": 240},
+              {"ref": "f:st_inspection", "x": 384, "y": 320, "w": 376, "h": 240},
+              {"ref": "f:st_team_photo", "x": 0, "y": 568, "w": 376, "h": 448},
+              {"ref": "f:st_robot_photo", "x": 384, "y": 568, "w": 376, "h": 448}
             ],
             "phone": [
               {"ref": "f:st_clock", "x": 0, "y": 0, "w": 382, "h": 312},
               {"ref": "f:st_actions", "x": 0, "y": 320, "w": 382, "h": 184},
-              {"ref": "f:st_checks", "x": 0, "y": 512, "w": 382, "h": 696}
+              {"ref": "f:st_name", "x": 0, "y": 512, "w": 382, "h": 168},
+              {"ref": "f:st_inspection", "x": 0, "y": 688, "w": 382, "h": 120},
+              {"ref": "f:st_team_photo", "x": 0, "y": 816, "w": 382, "h": 280},
+              {"ref": "f:st_robot_photo", "x": 0, "y": 1104, "w": 382, "h": 280}
             ]
           },
           "scoring": {
@@ -545,19 +572,28 @@
         "layouts": {
           "start": {
             "land": [
-              {"ref": "f:st_checks", "x": 0, "y": 0, "w": 672, "h": 696},
+              {"ref": "f:st_name", "x": 0, "y": 0, "w": 328, "h": 240},
+              {"ref": "f:st_inspection", "x": 336, "y": 0, "w": 336, "h": 240},
+              {"ref": "f:st_team_photo", "x": 0, "y": 248, "w": 328, "h": 448},
+              {"ref": "f:st_robot_photo", "x": 336, "y": 248, "w": 336, "h": 448},
               {"ref": "f:st_clock", "x": 680, "y": 0, "w": 336, "h": 312},
               {"ref": "f:st_actions", "x": 680, "y": 320, "w": 336, "h": 184}
             ],
             "port": [
               {"ref": "f:st_clock", "x": 0, "y": 0, "w": 376, "h": 312},
               {"ref": "f:st_actions", "x": 384, "y": 0, "w": 376, "h": 184},
-              {"ref": "f:st_checks", "x": 0, "y": 320, "w": 760, "h": 696}
+              {"ref": "f:st_name", "x": 0, "y": 320, "w": 376, "h": 240},
+              {"ref": "f:st_inspection", "x": 384, "y": 320, "w": 376, "h": 240},
+              {"ref": "f:st_team_photo", "x": 0, "y": 568, "w": 376, "h": 448},
+              {"ref": "f:st_robot_photo", "x": 384, "y": 568, "w": 376, "h": 448}
             ],
             "phone": [
               {"ref": "f:st_clock", "x": 0, "y": 0, "w": 382, "h": 312},
               {"ref": "f:st_actions", "x": 0, "y": 320, "w": 382, "h": 184},
-              {"ref": "f:st_checks", "x": 0, "y": 512, "w": 382, "h": 696}
+              {"ref": "f:st_name", "x": 0, "y": 512, "w": 382, "h": 168},
+              {"ref": "f:st_inspection", "x": 0, "y": 688, "w": 382, "h": 120},
+              {"ref": "f:st_team_photo", "x": 0, "y": 816, "w": 382, "h": 280},
+              {"ref": "f:st_robot_photo", "x": 0, "y": 1104, "w": 382, "h": 280}
             ]
           },
           "scoring": {

@@ -891,3 +891,65 @@ def test_a_group_a_flow_switches_in_is_dropped_onto_its_place_and_try_it_shows_o
     overlay.get_by_role("button", name="No, not reached").click()
     expect(overlay.get_by_text("Penalty stretch")).to_be_visible()
     expect(overlay.get_by_role("button", name="No, not reached")).to_have_count(0)
+
+
+def test_the_team_check_tiles_of_the_start_page_move_on_their_own_and_a_photo_can_go_and_come_back(
+    designer,
+):
+    page = designer
+    page.get_by_role("button", name="Start", exact=True).click()
+    refs = ("f:st_name", "f:st_inspection", "f:st_team_photo", "f:st_robot_photo")
+    for ref in refs:
+        expect(tile(page, ref)).to_have_count(1)
+    for ref in ("f:st_name", "f:st_inspection"):
+        expect(tile(page, ref).locator("[data-rm]")).to_have_count(0)
+    for ref in ("f:st_robot_photo", "f:st_team_photo"):
+        tile(page, ref).focus()
+        page.keyboard.press("Delete")
+        expect(tile(page, ref)).to_have_count(0)
+        page.locator(f'#jd-pal [data-pal="{ref}"]').click()
+        expect(tile(page, ref)).to_have_count(1)
+    # each moves by itself: clear one, then move the next into the room it leaves
+    tile(page, "f:st_team_photo").focus()
+    page.keyboard.press("Delete")
+    before = arrangement(page)
+    y = before["f:st_robot_photo"][1]
+    x = before["f:st_robot_photo"][0]
+    tile(page, "f:st_robot_photo").focus()
+    page.keyboard.press("ArrowLeft")
+    settled(page, "f:st_robot_photo", x=x - 8, y=y)
+    after = arrangement(page)
+    assert {r: v for r, v in after.items() if r != "f:st_robot_photo"} == {
+        r: v for r, v in before.items() if r != "f:st_robot_photo"
+    }
+    assert problems(page) == []
+
+
+def test_groups_shown_on_opposite_answers_can_be_stacked_and_the_judge_sees_one(designer):
+    page = designer
+    page.evaluate(
+        """() => RCJDesigner.App.api.commit("one or the other", () => {
+          const doc = RCJDesigner.App.api.doc(), run = doc.flows.run, at = { x: 0, y: 0 };
+          run.nodes = [{ ...at, id: "z", type: "src", key: "m_zone" }, { ...at, id: "no", type: "cond", val: "no" },
+            { ...at, id: "yes", type: "cond", val: "yes" }, { ...at, id: "a", type: "act", do: "show", tgt: "g:sc_stretch" },
+            { ...at, id: "b", type: "act", do: "show", tgt: "g:sc_last" }];
+          run.links = [["z", "no"], ["z", "yes"], ["no", "a"], ["yes", "b"]].map(([from, to]) => ({ from, to }));
+        })"""
+    )
+    before = arrangement(page)
+    grab(page, tile(page, "g:sc_last"))
+    host = box_of(tile(page, "g:sc_stretch"))
+    page.mouse.move(host["x"] + host["width"] / 2, host["y"] + host["height"] / 2, steps=8)
+    page.mouse.up()
+    settled(page, "g:sc_last", x=before["g:sc_stretch"][0], y=before["g:sc_stretch"][1])
+    assert arrangement(page)["g:sc_stretch"] == before["g:sc_stretch"]
+    expect(tile(page, "g:sc_stretch")).to_be_hidden()  # behind the one just dropped
+    tabs = tile(page, "g:sc_last").get_by_role("group", name="Groups that share this place")
+    tabs.get_by_role("button", name="Stretch").press("Enter")
+    expect(tile(page, "g:sc_stretch")).to_be_visible()
+    expect(tile(page, "g:sc_last")).to_be_hidden()
+
+    page.get_by_role("button", name="Try it").click()
+    overlay = page.get_by_role("dialog")
+    shown = overlay.locator('.rj-tile[data-ref^="g:"]')
+    expect(shown).to_have_count(1)

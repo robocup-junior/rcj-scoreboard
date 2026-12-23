@@ -248,7 +248,7 @@ def read(data, controls: dict | None = None, league: str | None = None) -> dict:
         None if league is None else league == "line"
     )  # None: the league is not known here, the tile stays as it is
     if isinstance(data.get("layouts"), dict):
-        review = layouts.repair_review(data["layouts"])
+        review = layouts.repair_review(layouts.split_checks(data["layouts"]))
         data = {
             **data,
             "layouts": review if line is None else layouts.repair_stretches(review, line),
@@ -257,7 +257,12 @@ def read(data, controls: dict | None = None, league: str | None = None) -> dict:
         raise ScreenFormatError(found)
     doc = canonical(data)
     if found := tiles.problem(
-        doc["layouts"], doc["blocks"], doc["groups"], flows.repeats(doc), stretches=line
+        doc["layouts"],
+        doc["blocks"],
+        doc["groups"],
+        flows.repeats(doc),
+        stretches=line,
+        exclusive=lambda a, b: flows.exclusive(doc, a, b),
     ):
         raise ScreenFormatError(found)
     return doc

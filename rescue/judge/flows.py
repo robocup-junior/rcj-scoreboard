@@ -348,6 +348,29 @@ def run_shows(doc: dict, group_id: str, ix: dict | None = None) -> list[dict]:
     return [a for a in acts(run, "show", f"g:{group_id}") if ins(run, a["id"], ix)]
 
 
+def exclusive(doc: dict, a: str, b: str) -> bool:
+    """Whether the Run flow can never show the groups ``a`` and ``b`` together, as read off the graph: each
+    of their show actions hangs only on "is" conditions, all on one source, and the two groups' values
+    differ. The browser's twin: flow_eval.js ``exclusive``."""
+    run = doc["flows"][RUN]
+    ix = in_index(run)
+    seen: list[tuple] = []
+    for group in (a, b):
+        conds = [c for act in run_shows(doc, group, ix) for c in ins(run, act["id"], ix)]
+        guards = [
+            (src.get("key"), src.get("block"), str(c.get("val")))
+            for c in conds
+            if c["type"] == "cond"
+            for src in ins(run, c["id"], ix)[:1]
+            if src["type"] == "src"
+        ]
+        if not guards or len(guards) != len(conds):
+            return False
+        seen.append(({g[:2] for g in guards}, {g[2] for g in guards}))
+    (src_a, vals_a), (src_b, vals_b) = seen
+    return len(src_a | src_b) == 1 and not vals_a & vals_b
+
+
 def repeat_of(
     doc: dict, group_id: str, *, ix: dict | None = None, placed: set | None = None
 ) -> str | None:

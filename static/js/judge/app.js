@@ -356,7 +356,7 @@
         return;
       }
       case "check-all": {
-        const edits = J.start.checksFor(run).map(([k]) => k).filter((k) => state.start.checks[k] !== "bad" && state.start.checks[k] !== "ok" && !J.start.photoMissing(run, k)).flatMap((k) => checkEdits(k, "ok"));
+        const edits = a.k.split(",").flatMap((k) => checkEdits(k, "ok")); // the open checks the screen asks
         if (edits.length) setChecks(edits, "All checks: correct");
         return;
       }

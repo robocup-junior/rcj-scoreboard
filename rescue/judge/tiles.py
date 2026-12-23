@@ -11,6 +11,8 @@ and :func:`rescue.judge.layouts.cells_to_px` converts such an arrangement.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 #: The width of each device's tile area, px (the screen's width less its padding: ``review_fit.SCREEN``).
 WIDTH = {"land": 1016, "port": 760, "phone": 382}
 #: The height of the tile area of the Start and Scoring pages, px.
@@ -63,7 +65,8 @@ def height_of(page: str, device: str) -> int:
     return (REVIEW_HEIGHT if page == "review" else HEIGHT)[device]
 
 
-#: The tiles every arrangement of a page holds exactly once; they can move and resize, never go. Limits
+#: The fixed tiles of each page. Every arrangement holds each exactly once (``optional`` ones: at most once);
+#: they move and resize, only an optional one can be removed. Limits
 #: are written in cells (a width of 3 is 3 columns, a height of 2 is 2 rows of the version 3 grid) and
 #: turned into px below.
 _FIXED_CELLS = {
@@ -75,13 +78,39 @@ _FIXED_CELLS = {
         "max": [12, 6],
         "def": [4, 5],
     },
-    "st_checks": {
+    "st_name": {
         "page": "start",
-        "name": "Checks before the run",
-        "why": "Inspection, team name, robot photo and team photo follow the tournament's setup. A check that is not correct blocks the run for everybody.",
-        "min": [4, 4],
+        "name": "Team name",
+        "why": "The judge confirms the name before the run. A check that is not correct blocks the run for everybody.",
+        "min": [2, 1],
         "max": [12, 12],
-        "def": [8, 11],
+        "def": [4, 4],
+    },
+    "st_team_photo": {
+        "page": "start",
+        "name": "Team photo",
+        "why": "The judge confirms the team is the one in the photo. Remove it and no judge is asked about this photo; it comes back from the list above the preview.",
+        "min": [2, 1],
+        "max": [12, 12],
+        "def": [4, 4],
+        "optional": True,
+    },
+    "st_robot_photo": {
+        "page": "start",
+        "name": "Robot photo",
+        "why": "The judge confirms the robot is the one in the photo. Remove it and no judge is asked about this photo; it comes back from the list above the preview.",
+        "min": [2, 1],
+        "max": [12, 12],
+        "def": [4, 4],
+        "optional": True,
+    },
+    "st_inspection": {
+        "page": "start",
+        "name": "Inspection",
+        "why": "The inspection desk's result, as the tournament set it up. A blocking result stops the run for everybody.",
+        "min": [2, 1],
+        "max": [12, 12],
+        "def": [4, 4],
     },
     "st_actions": {
         "page": "start",
@@ -166,12 +195,12 @@ KINDS = {kind: _px(lim) for kind, lim in _KINDS_CELLS.items()}
 
 
 def fixed_of(page: str, stretches: bool = False) -> list[str]:
-    """The fixed tile ids of ``page``, in the order the table lists them. The Stretches tile (``"line"``)
+    """The fixed tile ids ``page`` must hold, in the order the table lists them. The Stretches tile (``"line"``)
     belongs to the screens of Line stages and templates, and only to them."""
     return [
         ident
         for ident, f in FIXED.items()
-        if f["page"] == page and (stretches or not f.get("line"))
+        if f["page"] == page and not f.get("optional") and (stretches or not f.get("line"))
     ]
 
 
@@ -264,9 +293,11 @@ def problem(
     repeats: dict | None = None,
     sizes: bool = True,
     stretches: bool | None = None,
+    exclusive: Callable[[str, str], bool] | None = None,
 ) -> str | None:
     """Why ``layouts`` is not a usable arrangement of the screen (a plain sentence), or None. The
-    blocks and groups are already checked."""
+    blocks and groups are already checked. ``exclusive(a, b)``: the groups ``a`` and ``b`` never show
+    together, so their tiles may overlap."""
     if not isinstance(layouts, dict) or not layouts.keys() <= set(PAGES):
         return "The arrangements of the judge screen are malformed."
     grouped = {m for g in groups for m in g.get("members", [])}
@@ -291,6 +322,7 @@ def problem(
                 repeats,
                 sizes,
                 stretches,
+                exclusive,
             )
             if found:
                 return found
@@ -298,7 +330,7 @@ def problem(
 
 
 def _check_arrangement(
-    tiles, page, device, where, by_id, grouped, blocks, groups, repeats, sizes, stretches
+    tiles, page, device, where, by_id, grouped, blocks, groups, repeats, sizes, stretches, exclusive
 ):
     if not isinstance(tiles, list):
         return f"The arrangement of the {where} is malformed."
@@ -332,6 +364,14 @@ def _check_arrangement(
             return f"The tile “{ref}” of the {where} is outside the screen."
         if t["x"] + t["w"] > WIDTH[device] or t["y"] + t["h"] > height_of(page, device):
             return f"The tile “{ref}” of the {where} is outside the screen."
+        for other in placed if sizes else []:
+            if overlap(t, other) and not (
+                exclusive
+                and ref.startswith("g:")
+                and other["ref"].startswith("g:")
+                and exclusive(ref[2:], other["ref"][2:])
+            ):
+                return f"The tiles “{ref}” and “{other['ref']}” overlap on the {where}."
         lim = limits(ref, blocks, groups, repeats)
         if not sizes:  # the shape only: what a tile may measure depends on the Run flow
             placed.append(t)
@@ -345,9 +385,6 @@ def _check_arrangement(
                 f"{lim['min'][0]} to {lim['max'][0]} px wide and "
                 f"{lim['min'][1]} to {lim['max'][1]} px tall."
             )
-        for other in placed:
-            if overlap(t, other):
-                return f"The tiles “{ref}” and “{other['ref']}” overlap on the {where}."
         placed.append(t)
     for ident in fixed_of(page, stretches is True):
         if f"f:{ident}" not in seen:

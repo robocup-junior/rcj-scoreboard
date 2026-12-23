@@ -28,6 +28,7 @@
     if (ctx.kind === "b" && D.BlocksUI.unlinked(ctx.item, ctx.library)) pills += pill("To do · Not linked", "warn");
     out = '<h3 class="jd-h">' + esc(ctx.name) + '</h3><div class="jd-pills">' + pills + "</div>";
     if (ctx.shares) out += '<p class="jd-hint">Shares the place of ' + esc(ctx.shares) + ": the judge sees it when the flow switches to it. Size and place are that tile's.</p>";
+    if (ctx.optional) out += "<p>" + esc(ctx.why) + "</p>";
     if (ctx.locked) {
       out += "<p>" + esc(ctx.why) + '</p><p class="jd-hint">Locked: it cannot be removed. It can be moved and resized within the limits below.</p>';
     }
@@ -40,7 +41,8 @@
       + num("Left (px)", "x", t.x, 0, ctx.area.w - t.w) + num("Top (px)", "y", t.y, 0, ctx.area.h - t.h) + "</div>"
       + (ctx.error ? '<div class="jd-err" role="alert">' + esc(ctx.error) + "</div>" : "")
       + '<p class="jd-hint">Keyboard: <kbd>←↑↓→</kbd> move the tile, <kbd>Shift</kbd> + arrows resize it' + (ctx.locked ? "" : ", <kbd>Delete</kbd> removes it") + ".</p>";
-    if (!ctx.locked) {
+    if (ctx.optional) out += '<div class="jd-actions"><button type="button" class="btn btn-sm btn-outline-danger" data-act="remove">Remove from this screen</button></div>';
+    else if (!ctx.locked) {
       out += '<div class="jd-actions"><button type="button" class="btn btn-sm btn-outline-secondary" data-act="open">Edit ' + (ctx.kind === "g" ? "the group" : "the block") + " →</button>"
         + '<button type="button" class="btn btn-sm btn-outline-danger" data-act="remove">Remove from this screen</button></div>'
         + (ctx.kind === "g" ? '<p class="jd-hint">Its blocks stay in the group and in the ' + (ctx.library ? "template" : "stage") + '.</p>' : '<p class="jd-hint">It stays a block of the ' + (ctx.library ? "template" : "stage") + '.</p>');
