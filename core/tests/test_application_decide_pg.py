@@ -13,10 +13,10 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.mail.models import OutboundEmail
-from core.mail.volunteer_texts import send_rejection_notice
 from core.models import Tournament
 from core.people.approval import plan, record
 from core.people.approval_models import ApplicationDecision, ApprovalGroupMember, Side
+from core.people.rejection_notice import send_rejection_notice
 from core.teams.contact_retention import archive_tournament
 from core.tests.factories import group_member, make_applicant
 from tests.helpers import decide_data, make_caller, race, race_writes

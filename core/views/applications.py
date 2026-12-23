@@ -28,14 +28,10 @@ from core.forms.application_rules import ApplicationRulesForm
 from core.forms.join import JoinSettingsForm
 from core.forms.response_times import ResponseTimesForm
 from core.mail.volunteer_texts import (
-    NoticeNotSent,
     acceptance_mails,
     address,
-    open_rejection_notices,
     rejection_text,
     send_now,
-    send_rejection_notice,
-    skip_rejection_notice,
 )
 from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin, archived_response
 from core.models import League
@@ -79,6 +75,12 @@ from core.people.models import REFEREE_WISH, VOLUNTEER_WISH, Person
 from core.people.nav import APPLICATION_TABS, APPLICATIONS_LIST
 from core.people.notice_mail import notice_mail_recipients
 from core.people.referee_answers import answer_names, describe, may_see_answers
+from core.people.rejection_notice import (
+    NoticeNotSent,
+    open_rejection_notices,
+    send_rejection_notice,
+    skip_rejection_notice,
+)
 from core.people.retract import application_email, markers_by_email
 from core.people.service import GENERAL_GROUP_LABEL
 from core.people.slot_manager import SlotManagerNoticeMixin

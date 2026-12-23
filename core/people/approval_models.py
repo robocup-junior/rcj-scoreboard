@@ -71,18 +71,6 @@ class ApplicationDecision(models.Model):
     def __str__(self) -> str:
         return f"{self.action} on person {self.person_id}"
 
-    @classmethod
-    def cancel_open_notices(cls, person) -> None:
-        """Cancel the rejection notices of ``person`` nobody has sent yet, as they are no longer
-        rejected. Saved one by one, so the change log records each. Row-locked: a notice being
-        sent (``core.mail.volunteer_texts.send_rejection_notice``) is waited for, and once its
-        mail went out it is no longer open and stays sent."""
-        open_states = [cls.NoticeState.PENDING, cls.NoticeState.SKIPPED]
-        notices = person.application_decisions.select_for_update()
-        for decision in notices.filter(notice_state__in=open_states):
-            decision.notice_state = cls.NoticeState.CANCELLED
-            decision.save(update_fields=["notice_state"])
-
 
 class PersonComment(models.Model):
     """A comment on an application, seen by the approvers of its visibility."""
