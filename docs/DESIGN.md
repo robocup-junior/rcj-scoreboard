@@ -600,7 +600,9 @@ No icon library is loaded. Use unicode characters for semantic icons:
   `%Z` in Python) or once in the panel note (`All times Europe/Berlin`).
   `core.notifications.planner.fmt_when(value, tz)` prints
   `Sat 14 Mar 14:20 CET`, and a bare `{{ value }}` prints
-  `23 Oct 2026 14:20 CET`. For browser-local times, use
+  `23 Oct 2026 14:20 CET`; `{{ value|time }}` prints `14:20 CET`. A daily
+  hour (a `datetime.time`) has no zone: write `|time:"H:i"`. For
+  browser-local times, use
   `RCJLocalTime.whenText(value)`, or `clockText(value)` without the day.
 - Show a hand-in deadline in the zone the host set it in, which may be
   AoE (Anywhere on Earth, UTC-12). Use `{% deadline_label %}`

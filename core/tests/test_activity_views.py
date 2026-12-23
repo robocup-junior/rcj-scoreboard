@@ -304,6 +304,7 @@ def _datetime_diffs_render_in_tournament_time_zone(host_client, tournament, team
     match.scheduled_start = datetime.datetime(2027, 3, 20, 16, 0, tzinfo=datetime.UTC)
     match.save()  # EDT is UTC-4
     log_team(team, at=datetime.datetime(2027, 3, 20, 15, 30, tzinfo=datetime.UTC))
+    log_change(team.league, action=UPDATE, changes={"day_starts_at": ["09:00:00", "10:00:00"]})
 
     html = host_client.get(activity_url(tournament)).content.decode()
     assert "Sat 20 Mar 11:30" in html and "Sat 20 Mar 15:30" not in html, "the when column"
@@ -312,6 +313,7 @@ def _datetime_diffs_render_in_tournament_time_zone(host_client, tournament, team
 
     rows = _csv_rows(host_client.get(activity_url(tournament, "activity_csv")))
     assert any("Sat 20 Mar 11:00 EDT → Sat 20 Mar 12:00 EDT" in row[5] for row in rows[1:])
+    assert any(row[5].endswith("09:00 → 10:00") for row in rows[1:]), "a daily hour has no zone"
 
 
 def _blank_values_show_as_dashes(host_client, tournament, team):
