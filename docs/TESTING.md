@@ -73,9 +73,7 @@ keep a test that alone checks a rule, and keep the view tests that browser tests
    per second first. Stop when a move costs coverage for only a few seconds.
 9. Remove tooling the shorter run no longer needs (the impact test selection).
 
-### Browser tests: what #807 does, in order
-
-None of this is in the code until #807 merges.
+### Browser tests: what #807 did, in order
 
 1. Lower the fixed cost of each test: build the database from the models (`--no-migrations`),
    delete the written rows instead of flushing, wait for the page's own requests instead of

@@ -58,9 +58,14 @@ def test_the_checklist_list_creates_copies_edits_assigns_and_deletes(
     # An unused checklist is deleted from the list; one in use waits (the red box has its own
     # test in test_checklist_delete_in_use).
     unused = seed_checklist(tournament, "vision", "Unused")
+    used = seed_checklist(tournament, "infrared", "Used")
+    InspectionPointFactory(league=league, checklist=used, name="Uses the Used checklist")
+    assert 'data-confirm="Delete Unused? ' in host_client.get(url).content.decode()
+    host_client.post(url, {"action": "delete", "checklist": used.pk})
     host_client.post(url, {"action": "delete", "checklist": unused.pk})
+    used.refresh_from_db()
     unused.refresh_from_db()
-    assert unused.archived
+    assert unused.archived and not used.archived
     guarded = seed_checklist(tournament, "infrared", "Guarded")
     response = client_for("referee").post(url, {"action": "delete", "checklist": guarded.pk})
     guarded.refresh_from_db()

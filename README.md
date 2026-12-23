@@ -185,9 +185,15 @@ Playwright image through one script, with Docker or Podman and nothing installed
 ```sh
 scripts/browser-tests.sh                    # starts a throwaway Postgres, runs all four
 scripts/browser-tests.sh -k enter_results   # extra arguments go to pytest
+BROWSER_WORKERS=2 scripts/browser-tests.sh  # default 4 pytest-xdist workers; -n 0 for one process
 ```
 
-On failure, screenshots and Playwright traces land in `test-results/browser/`
+Each worker has its own database, live server and browser, so tests must not share state.
+The test database is built from the models (`--no-migrations`), so data that migrations seed
+is not there, nor are the triggers that migrations add; migrations are tested by the main suite.
+
+On failure, a screenshot and the HTML of every page land in `test-results/browser/`. Run with
+`BROWSER_TRACE=1` to record a Playwright trace as well
 (`npx playwright show-trace <file>.trace.zip`, or trace.playwright.dev).
 
 How it works: the script creates a container from

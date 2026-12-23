@@ -196,10 +196,11 @@ jobs:
 
       # Runs pytest inside mcr.microsoft.com/playwright/python (pinned in the script), with
       # the checkout copied in rather than bind-mounted. Nothing is installed on the runner.
+      # Four pytest-xdist workers, the script's default (BROWSER_WORKERS overrides it).
       - name: Browser tests
         run: scripts/browser-tests.sh
 
-      - name: Upload screenshots and traces
+      - name: Upload screenshots and page HTML
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
