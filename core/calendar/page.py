@@ -43,15 +43,18 @@ def event_days(tournament) -> list[datetime.date]:
     return [first + datetime.timedelta(days=n) for n in range((last - first).days + 1)]
 
 
-def day_list(days, outside=frozenset()) -> list[dict]:
+def day_list(days, tz_name: str, outside=frozenset()) -> list[dict]:
     """The days as the calendar's script reads them (``data["days"]``). A day in ``outside`` is
-    not a tournament day but holds a placed item: it is listed and marked ``outside``."""
+    not a tournament day but holds a placed item: it is listed and marked ``outside``. ``zone``
+    is the zone's name at noon, because summer time starts and ends at night."""
+    noon = datetime.time(12, tzinfo=zoneinfo.ZoneInfo(tz_name))
     out = []
     for d in days:
         row = {
             "date": d.isoformat(),
             "short": f"{d:%a} {d.day} {d:%b}",
             "full": f"{d:%A} {d.day} {d:%B}",
+            "zone": f"{datetime.datetime.combine(d, noon):%Z}",
         }
         if d in outside:
             row["outside"] = True
@@ -324,7 +327,7 @@ class CalendarData:
         return {
             "tz": self.tournament.timezone,
             "archived": self.tournament.is_archived,
-            "days": day_list(sorted({*self.days, *outside}), outside),
+            "days": day_list(sorted({*self.days, *outside}), self.tournament.timezone, outside),
             "from": first,
             "to": last,
             "disciplines": [
