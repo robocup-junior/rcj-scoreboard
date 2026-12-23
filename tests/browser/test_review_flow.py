@@ -105,6 +105,7 @@ def world(db):
         "teams": teams,
         "questions": (q_design, q_code, q_ten),
         "reviewer": make_caller("rescue.reviewer", tournament),
+        "host": make_caller("host", tournament),
     }
 
 
@@ -145,7 +146,14 @@ def test_reviewer_scores_on_desktop_a_refused_score_turns_red_and_phones_get_tab
     page.on("pageerror", lambda e: errors.append(str(e)))
     q_design, q_code, q_ten = world["questions"]
 
-    page.goto(review_url(world, world["teams"][0]))
+    # The home page says how many reviews wait and links to My reviews (the post-login redirect to
+    # it is covered by core's landing tests); "Next to review" opens the first team. From a page
+    # of the site, so `/` stays Home instead of landing in the reviewer's one tournament.
+    page.goto("/", referer=f"{live_server.url}/")
+    page.get_by_role("link", name=re.compile(r"You have 2 reviews to do")).click()
+    expect(page).to_have_url(re.compile(r"/documents/my-reviews/"))
+    expect(page.get_by_text("Not started").first).to_be_visible()
+    page.get_by_role("link", name="Next to review").click()
     expect(page.get_by_role("heading", name=re.compile("Alpha"))).to_be_visible()
 
     # Both panes scroll on their own; the page does not move.
@@ -156,6 +164,18 @@ def test_reviewer_scores_on_desktop_a_refused_score_turns_red_and_phones_get_tab
     assert doc.evaluate("el => el.scrollTop") > 100
     assert scores.evaluate("el => el.scrollTop") == 0
     assert page.evaluate("window.scrollY") == 0
+
+    # Hover shows the range description; the switch hides the legend and is remembered.
+    first = page.locator(f'.review-question[data-question="{q_design.pk}"] .score-opt').first
+    first.hover()
+    assert "Weak" in first.get_attribute("data-range")
+    legend = page.locator(f'.review-question[data-question="{q_design.pk}"] .score-legend')
+    expect(legend).to_be_visible()
+    page.get_by_label("Show all range descriptions").uncheck()
+    expect(legend).to_be_hidden()
+    page.reload()
+    expect(page.get_by_label("Show all range descriptions")).not_to_be_checked()
+    page.get_by_label("Show all range descriptions").check()
 
     # Drag the divider; the position is kept over a reload.
     divider = page.locator("[data-divider]")
@@ -203,6 +223,11 @@ def test_reviewer_scores_on_desktop_a_refused_score_turns_red_and_phones_get_tab
     assert review.scores[str(q_ten.pk)] == 10
     assert review.comments[str(q_design.review_block_id)] == "Clear diagrams, thin tests."
 
+    overall = page.locator("[data-review-comment='overall']")
+    overall.fill("Solid work.")
+    overall.blur()
+    expect(status(page)).to_have_text("Saved")
+
     # Submit with a required question missing: the pop-up lists it with a jump link.
     page.locator(f'.review-question[data-question="{q_code.pk}"] [data-score-reset]').click()
     expect(status(page)).to_have_text("Saved")
@@ -221,6 +246,13 @@ def test_reviewer_scores_on_desktop_a_refused_score_turns_red_and_phones_get_tab
     assert Review.objects.get(
         reviewer=world["reviewer"], submission__team=world["teams"][0]
     ).submitted_at
+
+    # The conflict button opens its dialog on the review page (declaring it is a view test).
+    page.get_by_role("button", name="I have a conflict with this team").click()
+    expect(page.get_by_label(re.compile("Why"))).to_be_visible()
+    expect(page.get_by_role("button", name="Declare conflict")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.get_by_label(re.compile("Why"))).to_be_hidden()
 
     # A refused score is marked red until it changes (on Beta, same page). An organizer narrows
     # the scale while the page is open: 6 is no longer a valid score.
@@ -251,4 +283,16 @@ def test_reviewer_scores_on_desktop_a_refused_score_turns_red_and_phones_get_tab
     assert page.evaluate("window.scrollY") > 300
     # The page is never wider than the screen, with the test-mode strip in the top bar too.
     assert page.evaluate("document.documentElement.scrollWidth") <= 600
+    # My reviews fits a small phone.
+    page.set_viewport_size({"width": 390, "height": 800})
+    page.goto("/t/" + world["tournament"].slug + "/documents/my-reviews/")
+    assert page.evaluate("document.documentElement.scrollWidth") <= 390
     assert errors == []
+
+    # The host opens Alpha from Status: the submitted review is read only and shows the
+    # reviewer's comment.
+    host = sign_in(browser, live_server, world["host"]).new_page()
+    host.goto(f"/t/{world['tournament'].slug}/documents/status/")
+    host.get_by_role("link", name=re.compile("Open Alpha")).click()
+    expect(host.get_by_text("Solid work.")).to_be_visible()
+    expect(host.get_by_text("Read only")).to_be_visible()

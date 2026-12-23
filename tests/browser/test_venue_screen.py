@@ -1,5 +1,4 @@
-"""Layout of the public venue screen on a 16:9 TV and a phone. The large field-name and league-tag
-labels (a font-size ratio) were cosmetic and are dropped (round 2)."""
+"""Layout of the public venue screen on a 16:9 TV and a phone."""
 
 import datetime
 
@@ -9,6 +8,7 @@ from playwright.sync_api import expect
 
 from core.models import Screen, ScreenConfig, TeamEvent, tournament_tz
 from core.tests.factories import FieldFactory, TeamFactory
+from tests.helpers import venue_screen_world
 
 
 def _screen(t, query):
@@ -30,7 +30,7 @@ def _interview(t, league, name, room, start, **field):
 
 
 def test_long_lines_slide_keep_every_row_and_the_qr_in_view_and_door_names_fit(
-    page, public_tournament, league
+    page, public_tournament, league, stage
 ):
     """A real browser measures the lines of each shape at its own viewport, a phone, and the door
     slots after a rotation. One tournament serves the three screens."""
@@ -134,6 +134,21 @@ def test_long_lines_slide_keep_every_row_and_the_qr_in_view_and_door_names_fit(
                     && slot.getBoundingClientRect().bottom <= innerHeight);
             }"""
         )
+
+    # A TV opens a shared link signed out; both chosen leagues' rows render with large labels.
+    venue_screen_world(t, stage)
+    page.set_viewport_size({"width": 1920, "height": 1080})
+    page.goto(_screen(t, "?leagues=IR,RL&mode=combined&show=next"))
+    page.locator("ol li").first.wait_for()
+    ratios = page.evaluate(
+        """() => {
+            const px = (el) => parseFloat(getComputedStyle(el).fontSize);
+            const base = px(document.querySelector('.venue li'));
+            return [...document.querySelectorAll('.venue-label, .venue-place')].map((el) => px(el) / base);
+        }"""
+    )
+    assert len(ratios) == 4
+    assert round(min(ratios), 3) >= 1.1
 
 
 def test_the_page_bar_fills_along_the_bottom_edge_from_where_the_page_is(

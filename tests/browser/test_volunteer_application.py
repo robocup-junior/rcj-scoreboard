@@ -83,6 +83,12 @@ def test_the_referee_card_follows_the_wish_a_failed_send_lists_its_error_and_day
     day.locator("[data-avail-from-to]").check()
     expect(times).to_be_visible()
     expect(day.locator('input[type="time"]').first).to_be_focused()
+    day.get_by_role("checkbox").uncheck()  # unticking the day hides its choice and times again
+    expect(choice).to_be_hidden()
+    expect(times).to_be_hidden()
+    day.get_by_role("checkbox").check()
+    day.locator("[data-avail-from-to]").check()
+    expect(times).to_be_visible()
 
     # Stage 4: a whole day and a window are saved.
     day.locator("[data-avail-whole]").check()

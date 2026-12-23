@@ -114,6 +114,32 @@ def test_zoom_with_wheel_keys_buttons_fit_and_touch_and_the_view_is_kept(host_pa
     expect(page.get_by_role("button", name="Zoom 10%. Reset to 100%")).to_have_text("10%")
     expect(page.get_by_role("button", name="Zoom out")).to_be_disabled()
 
+    # Stage outside: a wheel outside the canvas scrolls the page and leaves the zoom alone.
+    page.evaluate("window.scrollTo({top: 0, behavior: 'instant'})")
+    k = rg.zoom(page)
+    toolbar = page.locator("[data-rg-toolbar]").bounding_box()  # above the canvas, outside it
+    page.mouse.move(toolbar["x"] + toolbar["width"] / 2, toolbar["y"] + toolbar["height"] / 2)
+    page.mouse.wheel(0, 400)
+    page.wait_for_function("window.scrollY > 100")
+    assert rg.zoom(page) == k
+
+    # Stage keys: + - 0 zoom the focused canvas, and a node inside it has the keys as well.
+    rg.three_nodes(page)
+    page.locator("#rg-canvas").focus()
+    page.keyboard.press("+")
+    rg.near(rg.zoom(page), 1.25, 0.001)
+    page.keyboard.press("=")
+    rg.near(rg.zoom(page), 1.5625, 0.001)
+    page.keyboard.press("-")
+    page.keyboard.press("-")
+    rg.near(rg.zoom(page), 1, 0.001)
+    page.keyboard.press("-")
+    page.keyboard.press("0")
+    assert rg.zoom(page) == 1
+    page.locator("#rg-node-a").focus()
+    page.keyboard.press("+")
+    rg.near(rg.zoom(page), 1.25, 0.001)
+
     # Stage buttons: zoom in / out / reset and Fit with a far node: every node ends up inside.
     rg.far_canvas(page)
     page.get_by_role("button", name="Zoom in").click()
@@ -368,6 +394,13 @@ def test_selection_multi_move_keyboard_moves_and_undo(host_page, smoke):
     page.keyboard.press("Control+z")
     expect(page.locator("#rg-hint")).to_have_text("Nothing to undo.")
 
+    # Stage corner: arrow keys never push a node out of the graph's corner.
+    head_a, _, _ = rg.three_nodes(page)
+    head_a.click()
+    for _i in range(3):
+        page.keyboard.press("Shift+ArrowLeft")
+    assert rg.positions(page)["a"][0] == 0
+
     # Stage Shift+Space: adds the focused node to the selection, plain Space and Ctrl+Space do not.
     rg.three_nodes(page)
     page.locator("#rg-node-a").focus()  # a focused node is selected, alone
@@ -465,6 +498,19 @@ def test_duplicate_copies_settings_and_inner_links_but_never_the_final_score_or_
     assert rg.selected_ids(page) == []
     expect(page.locator("#rg-hint")).to_have_text("Undid the duplicate.")
 
+    # Stage button: the Duplicate button follows the selection.
+    head_a, _, _ = _wired(page)
+    button = page.get_by_role("button", name="Duplicate", exact=True)
+    expect(button).to_be_disabled()
+    head_a.click()
+    expect(button).to_be_enabled()
+    button.click()
+    expect(page.locator("#rg-hint")).to_have_text("Duplicated Cap.")
+    assert len(rg.graph(page)["nodes"]) == 5
+    assert len(rg.selected_ids(page)) == 1 and rg.selected_ids(page)[0] not in ("a", "b", "x")
+    page.locator("#rg-canvas").click(position={"x": 5, "y": 5})
+    expect(button).to_be_disabled()
+
     # Stage final score: it is never copied; the nodes selected with it still are.
     head_a, _, _ = _wired(page)
     final = page.locator("#rg-node-final .rg-node-head")
@@ -543,6 +589,32 @@ def test_the_palette_adds_nodes_by_click_drop_and_keyboard_and_tidy_up_lays_them
     rg.near(ny, box["y"] + 300, 12)
     assert rg.selected_ids(page) == [node["id"]]
     page.set_viewport_size(rg.VIEWPORT)
+
+    # Stage questions fold: question ports fold behind a row, by keyboard. A scoring node is
+    # injected into the Rescue editor (its check complains about the scope; the drawing does not care).
+    rg.bare_canvas(page, [])
+    page.evaluate(
+        """() => RuleGraph.update((g) => g.nodes.push({
+            id: "a1", type: "assessed", label: "Safety", pos: {x: 40, y: 40},
+            settings: {part: "document:1", questions: [
+              {key: "q1", label: "A very long question text that is cut", top: "10"},
+              {key: "q2", label: "Two", top: "5"}]}}))"""
+    )
+    page.wait_for_function("'a1' in RuleGraph.state.ports")
+    node = page.locator(rg.node("a1"))
+    expect(node.locator(".rg-port")).to_have_count(3)  # all questions, maximum, on-time factor
+    expect(node.locator(".rg-stem")).to_have_count(
+        3
+    )  # outputs always have room: each keeps its pin
+    fold = node.get_by_role("button", name="Questions (2)")
+    expect(fold).to_have_attribute("aria-expanded", "false")
+    fold.focus()
+    page.keyboard.press("Enter")
+    expect(node.locator(".rg-port")).to_have_count(5)
+    expect(node.get_by_role("button", name="Questions (2)")).to_have_attribute(
+        "aria-expanded", "true"
+    )
+    assert rg.graph(page)["nodes"][-1]["open"] is True
 
     # Stage tidy up: Tab and Enter on the palette (the new node takes the focus), Tidy up lays a reversed
     # chain out left to right in one undo step.

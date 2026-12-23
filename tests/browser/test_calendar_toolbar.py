@@ -1,5 +1,5 @@
 """Calendar toolbar and publish menu (#553, rounds 2 to 4, MAIL-C a, PB-018). Two flows, one page
-load each: the calendar view's chrome (grid size, open and closed times, phone tools) and the list
+load each: the calendar view's chrome (grid size, open and closed times, phone tools, Fields & rooms) and the list
 view's selection menus (Publish pop-up, Remove all reminders, the public placeholder settings,
 reopening the pop-up, what the public sees, and the one-draw switch from the list to the grid).
 This is the one place the toolbar widgets are tested."""
@@ -8,6 +8,7 @@ import datetime as dt
 import re
 import zoneinfo
 
+from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.fields.locations import room
@@ -86,10 +87,20 @@ def test_the_toolbar_and_grid_chrome_on_the_calendar_view(host_page, smoke):
     page.set_viewport_size({"width": 1600, "height": 1000})
     expect(page.locator("[data-tools-btn]")).to_be_hidden()
 
+    # Stage Fields & rooms: the columns fill the width under a full-width card.
+    page.goto(reverse("tournament:locations", kwargs={"slug": t.slug}))
+    card_box = page.locator(".cal2-filtercard").bounding_box()
+    grid_box = page.locator("[data-calendar-host]").bounding_box()
+    main = page.locator(".cal2").bounding_box()
+    assert abs(card_box["width"] - grid_box["width"]) < 1
+    assert abs(grid_box["width"] - main["width"]) < 1
+    last = page.locator(".cal2-col").last.bounding_box()
+    assert grid_box["x"] + grid_box["width"] - (last["x"] + last["width"]) < 12  # no empty area
+
 
 def test_the_list_selection_menus_and_pop_ups(host_page, smoke):
-    """On one list page: the Publish pop-up sits inside a phone screen, Remove all reminders asks on
-    top of the Reminders dialog, the public placeholder settings show only for a
+    """On one list page: the Publish pop-up sits inside a phone screen, Reminders open as a modal, Remove all reminders asks on
+    top of it, the public placeholder settings show only for a
     match with an open side, reopening the pop-up after a new selection publishes that one, a
     match is named as the public sees it, and the grid is drawn once on the switch from the list."""
     from core.notifications.models import ReminderRule
@@ -157,12 +168,24 @@ def test_the_list_selection_menus_and_pop_ups(host_page, smoke):
     expect(popup.locator('[data-pub-notice="now"]')).to_be_in_viewport()
     popup.locator("[data-pub-cancel]").click()
     expect(popup).to_be_hidden()
+
+    # Stage Reminders open as a modal without an empty bullet, inside the phone screen.
+    page.locator("[data-rem-btn]").click()
+    dialog = page.locator("#cal2-rem")
+    expect(dialog).to_be_visible()
+    assert dialog.evaluate("e => e.matches(':modal')")
+    summary = dialog.locator("[data-rem-summary]")
+    expect(summary.locator("li").first).not_to_have_text("")
+    expect(summary.locator("li", has_text="This will:")).to_have_count(0)
+    box = dialog.bounding_box()
+    assert box["x"] >= 0 and box["x"] + box["width"] <= 390 and box["y"] + box["height"] <= 844
+    dialog.get_by_role("button", name="Close").click()
+    expect(dialog).to_be_hidden()
     page.set_viewport_size({"width": 1600, "height": 1000})
 
     # Stage Remove all reminders asks on top of the Reminders dialog.
     only(r)
     page.locator("[data-rem-btn]").click()
-    dialog = page.locator("#cal2-rem")
     now = dialog.locator("[data-rem-now]")
     expect(now).to_contain_text("(from its own reminders)")
     assert ": none" not in now.text_content()

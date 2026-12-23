@@ -196,10 +196,20 @@ def test_the_live_warning_distinguishes_limited_and_hidden_join_links(host_page,
     show = page.get_by_label("Show the join links to members", exact=True)
     show.uncheck()
     expect(warning_text).to_contain_text("Both sports) but is not shown to members")
-    # The line "who sees the links" is the script's own text after a change.
-    expect(page.locator("[data-join-lines] li").last).to_have_text(SENTENCES["shown_off"])
     show.check()
     expect(warning_text).to_have_text(limited)
+
+    # Stage 2 (the live summary): with volunteers not deciding applications, the line "who sees
+    # the links" after a switch is changed is the script's own text, not the server's.
+    tournament.volunteers_may_decide_requests = False
+    tournament.save()
+    page.reload()
+    shown = page.locator("[data-join-lines] li").last
+    expect(shown).to_have_text(SENTENCES["shown_on_staff"])  # the server's, before any change
+    page.get_by_label("Show the join links to members", exact=True).uncheck()
+    expect(shown).to_have_text(SENTENCES["shown_off"])
+    page.get_by_label("Show the join links to members", exact=True).check()
+    expect(shown).to_have_text(SENTENCES["shown_on_staff"])  # the script's, after a change
 
 
 def test_confirm_now_on_a_held_card_sits_beside_the_name_and_opens_the_hold_s_roles(

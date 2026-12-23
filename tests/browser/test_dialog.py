@@ -5,6 +5,7 @@ from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.mail.models import MailTemplate
+from core.team_events import categories as cats
 from soccer.tests.factories import MatchFactory
 
 pytestmark = pytest.mark.ledger("FE-05", "CA-17", "CA-09", "DW7-L22")
@@ -222,8 +223,8 @@ def test_ck_dialog_01_03_04_10_08_09_06_07_17_20_19_21_22_the_shared_dialog_widg
 
 
 # clause: DW7-L22.5
-def test_ck_dialog_23_a_data_confirm_form_asks_first_and_publishing_uses_the_dialog(
-    host_page, smoke
+def test_ck_dialog_23_25_a_data_confirm_form_and_a_category_delete_ask_and_publishing_uses_the_dialog(
+    host_page, smoke, screenshot
 ):
     page = host_page
     dialog = page.locator(".rcj-dialog")
@@ -246,6 +247,26 @@ def test_ck_dialog_23_a_data_confirm_form_asks_first_and_publishing_uses_the_dia
     dialog.locator('[data-rcj="action"]').click()
     page.wait_for_load_state()
     assert not MailTemplate.objects.filter(tournament=smoke.tournament, name="Old text").exists()
+
+    # CK-25: deleting a category is a red dialog on the same page.
+    cats.ensure(smoke.tournament)
+    cat = cats.add_category(smoke.tournament, "Photo call")
+    page.goto(reverse("tournament:event_categories", kwargs={"slug": smoke.tournament.slug}))
+    page.wait_for_function("window.rcj && rcj.dialog")
+    row = page.locator(f"#category-{cat.key}")
+    row.get_by_role("link", name="Delete").click()
+    expect(dialog).to_contain_text("Delete the category Photo call")
+    expect(dialog).to_contain_text("No calendar item is in this category.")
+    expect(dialog.locator('[data-rcj="action"]')).to_have_class("btn btn-danger")
+    expect(dialog.locator('[data-rcj="action"]')).to_have_text("Delete")
+    assert "/delete/" not in page.url  # no separate confirmation page
+    screenshot("CK-DIALOG-25", dialog)
+    dialog.locator('[data-rcj="cancel"]').click()
+    assert smoke.tournament.event_categories.filter(pk=cat.pk).exists()
+    row.get_by_role("link", name="Delete").click()
+    dialog.locator('[data-rcj="action"]').click()
+    expect(row).to_have_count(0)
+    assert not smoke.tournament.event_categories.filter(pk=cat.pk).exists()
 
     # DW7-L22.5: both publish pages ask with the shared dialog and post the answer. One page
     # meets the plural text and "Yes", the other the singular text and "No".

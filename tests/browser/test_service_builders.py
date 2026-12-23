@@ -52,8 +52,12 @@ def test_anyone_draws_walls_places_a_library_type_and_makes_a_type_of_their_own(
     assert [e["tile"] for e in elements(page, "black")] == [[1, 1, 0]]
     assert page.evaluate("rcjEditor.env.ruleSet") is False
     expect(page.locator("[data-checks-summary]")).to_contain_text("Checks:")
-    # stage: a type made in the page goes into the map and can be placed
+    # stage: the name of a new type is asked for
     new_type_form(page)
+    page.locator("[data-nt-create]").click()
+    expect(page.locator("[data-nt-error]")).to_contain_text("Give the type a name.")
+    assert not [t for t in doc(page)["types"] if t.get("group") == "My types"]
+    # stage: a type made in the page goes into the map and can be placed
     page.locator("[data-nt-name]").fill("Traffic cone")
     page.locator('[data-nt-placement] [data-value="fill"]').click()
     page.locator('[data-nt-effect="no_entry"]').check()
@@ -71,6 +75,17 @@ def test_anyone_draws_walls_places_a_library_type_and_makes_a_type_of_their_own(
     assert page.evaluate("rcjEditor.armed") == "traffic-cone"
     click(page, 2.5, 2.5)
     assert [e["tile"] for e in elements(page, "traffic-cone")] == [[2, 2, 0]]
+    # stage: a new type can carry the start role only on a whole tile
+    new_type_form(page)
+    page.locator("[data-nt-name]").fill("Home")
+    page.locator('[data-nt-role] [data-value="start"]').click()
+    page.locator('[data-nt-placement] [data-value="wall"]').click()  # not a whole tile: no role
+    expect(page.locator('[data-nt-role] [data-value="start"]')).to_be_disabled()
+    page.locator('[data-nt-placement] [data-value="fill"]').click()
+    page.locator('[data-nt-role] [data-value="start"]').click()
+    page.locator("[data-nt-create]").click()
+    made = next(t for t in doc(page)["types"] if t["id"] == "home")
+    assert (made["placement"], made["role"]) == ("fill", "start")
 
 
 def test_the_map_is_kept_in_the_browser_and_exported_imported_and_started_anew(page, live_server):
@@ -97,10 +112,15 @@ def test_the_map_is_kept_in_the_browser_and_exported_imported_and_started_anew(p
     page.evaluate("rcjEditor.view.fit()")
     assert walls(page) == [(1, 1, 0, "north")]
     expect(page.locator("[name=name]")).to_have_value("Practice maze")
-    # stage: an exported file opens again as the same map
+    # stage: an exported file opens again as the same map; leaving after an export does not warn
     with page.expect_download() as download:
         page.locator("[data-public-export]").click()
     text = Path(download.value.path()).read_text(encoding="utf-8")
+    page.reload()
+    page.wait_for_selector(".med-svg")
+    page.evaluate("rcjEditor.view.fit()")
+    assert kinds == ["beforeunload"]  # no second warning
+    assert walls(page) == [(1, 1, 0, "north")]
     # stage: a new map asks first and clears what the browser kept
     draft_stored(page)
     page.locator("[data-public-new]").click()
@@ -121,3 +141,22 @@ def test_the_map_is_kept_in_the_browser_and_exported_imported_and_started_anew(p
         before["size"],
     )
     assert [t["id"] for t in after["types"]] == [t["id"] for t in before["types"]]
+
+
+def test_the_line_builder_opens_for_anyone_and_offers_only_what_applies_to_a_new_type(
+    page, live_server
+):
+    open_public(page, live_server, "line")
+    expect(page.locator('[data-tool="tile"]')).to_be_visible()
+    assert page.evaluate("[rcjEditor.env.public, rcjEditor.doc.league]") == [True, "line"]
+    new_type_form(page)
+    assert page.locator('[data-nt-effect="no_entry"]').count() == 0
+    assert page.locator("[data-nt-role]").count() == 0
+    entrance = page.locator('[data-nt-effect="zone_entrance"]')
+    expect(entrance).to_be_disabled()  # not on a tile edge yet
+    page.locator('[data-nt-placement] [data-value="wall"]').click()
+    expect(entrance).to_be_enabled()
+    entrance.check()
+    page.locator('[data-nt-placement] [data-value="icon"]').click()
+    expect(entrance).to_be_disabled()
+    assert not entrance.is_checked()

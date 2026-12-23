@@ -133,7 +133,11 @@ def test_the_new_item_page_drag_multiple_times_and_save(host_page, smoke):
     moving = page.locator(".item-card .cal2-mini .cal2-prop")
     expect(moving).to_have_count(1)
     expect(page.locator("[data-place-status]")).to_have_text("1 calendar item scheduled")
-    assert_one_column(page, "When and where", ["People", "Who it is for", "Checks"])
+    below = ["People", "Who it is for", "Checks"]
+    assert_one_column(page, "When and where", below)
+    page.set_viewport_size({"width": 390, "height": 900})  # a phone, on the same page
+    assert_one_column(page, "When and where", below)
+    page.set_viewport_size({"width": 1600, "height": 900})
     start = page.locator("[data-item-from]").input_value()
     h, m = (int(x) for x in start.split(":"))
     later = f"{h + (m + 30) // 60:02d}:{(m + 30) % 60:02d}"
@@ -191,6 +195,39 @@ def test_the_new_item_page_drag_multiple_times_and_save(host_page, smoke):
     page.wait_for_url(re.compile(r"/calendar/"))
     names = TeamEvent.objects.filter(tournament=smoke.tournament).values_list("name", flat=True)
     assert sorted(names) == ["Quiz 1/2", "Quiz 2/2"]
+
+    # Stage 5, the run page is one column too, on desktop and on a phone.
+    from core.tests.factories import TeamFactory
+    from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
+    from rescue.tests.views_helpers import _run_stage
+
+    stage = _run_stage(smoke.tournament)
+    team = TeamFactory(league=stage.league, name="Line Bot")
+    tz = zoneinfo.ZoneInfo(smoke.tournament.timezone)
+    run = RescueRunFactory(
+        stage=stage,
+        team=team,
+        field=RescueFieldFactory(tournament=smoke.tournament, name="Line A"),
+        start_time=datetime.datetime.combine(
+            smoke.tournament.start_date, datetime.time(10), tzinfo=tz
+        ),
+    )
+    page.set_viewport_size({"width": 1600, "height": 900})
+    page.goto(
+        reverse(
+            "rescue:stage_run",
+            kwargs={
+                "slug": smoke.tournament.slug,
+                "abbrev": stage.league.abbrev,
+                "pk": stage.pk,
+                "run_pk": run.pk,
+            },
+        )
+    )
+    expect(page.locator(".cal2-mini .cal2-prop")).to_have_count(1)
+    assert_one_column(page, f"Run {run.reference}", ["Line Bot that day"])
+    page.set_viewport_size({"width": 390, "height": 900})
+    assert_one_column(page, f"Run {run.reference}", ["Line Bot that day"])
 
 
 def test_a_proposed_item_beside_a_match_and_team_slots_in_their_rooms(host_page, smoke):

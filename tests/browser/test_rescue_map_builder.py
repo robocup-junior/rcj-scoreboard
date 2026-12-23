@@ -64,6 +64,11 @@ def test_the_wall_tool_and_the_eraser(host_page, smoke):
     tool(page, "wall")
     drag(page, (1, 1), (3, 1.8), shift=True)  # a slanted drag becomes a straight run
     assert walls(page) == [(1, 1, 0, "north"), (2, 1, 0, "north")]
+    # stage: a floating tile says which chain of walls is not joined to the outer wall
+    tool(page, "select")
+    click(page, 1.5, 1.5)
+    expect(page.locator("[data-why=floating]")).to_contain_text("not joined to the outer wall")
+    expect(page.locator(".med-why-wall")).to_have_count(2)  # both walls of the chain are marked
     # stage: fix-all turns victims to a wall that exists and clears their marks
     arm(page, "phi")
     click(page, 1.5, 1.9)  # the south edge of tile (1, 1): no wall there
@@ -136,6 +141,11 @@ def test_the_shape_tool_and_the_view_zoom_pan_and_fit(host_page, smoke):
     # stage: fit comes back
     page.locator('[data-zoom="fit"]').click()
     assert abs(page.evaluate("rcjEditor.view.scale") - fitted) < 0.01
+    # stage: the guide opens in chapters
+    page.get_by_role("button", name="Guide").click()
+    expect(page.locator('[data-chapter="basic"]')).to_be_visible()
+    page.locator('[data-go="keys"]').click()
+    expect(page.locator('[data-chapter="keys"]')).to_be_visible()
 
 
 HOSTILE_SVG = (
@@ -144,12 +154,35 @@ HOSTILE_SVG = (
 )
 
 
+GROUP = "Maze victims 2026"
+
+
+def tick_group(page, on):
+    """Tick or untick the row of ``GROUP`` in the palette's pick list (opening its field first)."""
+    box = page.locator(f'#palette-groups input[value="{GROUP}"]')
+    if not box.is_visible():
+        page.locator("[data-palette-groups] [data-pl-pop-btn]").click()
+    box.set_checked(on)
+
+
 def test_the_element_tool_the_palette_and_an_uploaded_icon(host_page, smoke):
     seeds = seed_types("maze")
     black = {**seeds["black"], "icon": {"kind": "svg", "value": HOSTILE_SVG}}
     page, _ = maze(
         host_page, smoke, types=[seeds["start"], seeds["phi"], black], placed=[("black", 4, 3, 0)]
     )
+    # stage: unticking a palette group hides its chips and the choice survives a reload
+    chip = page.locator('.med-palette [data-arm="phi"]')
+    expect(chip).to_have_count(1)
+    tick_group(page, False)
+    expect(chip).to_have_count(0)
+    expect(page.locator('.med-palette [data-arm="start"]')).to_have_count(1)
+    page.reload()
+    page.wait_for_selector(".med-svg")
+    page.evaluate("rcjEditor.view.fit()")
+    expect(chip).to_have_count(0)
+    tick_group(page, True)
+    expect(chip).to_have_count(1)
     # stage: an uploaded svg icon is drawn as an image and no script in it runs
     image = page.locator("g.med-fill image")
     expect(image).to_have_count(1)
@@ -215,6 +248,12 @@ def test_a_selected_block_moves_copies_cuts_nudges_and_clears(host_page, smoke):
     page.keyboard.press("Control+x")
     assert [e["tile"][:2] for e in elements(page, "black")] == [[1, 1]]
     assert len(placed(page)) == 2
+    # stage: the arrow keys nudge the block and delete clears it
+    select_block(page)
+    page.keyboard.press("ArrowRight")
+    assert [e["tile"][0] for e in elements(page, "black")] == [2]
+    page.keyboard.press("Delete")
+    assert placed(page) == [] and walls(page) == []
 
 
 # --- elements and info cards --------------------------------------------------------------------
@@ -262,6 +301,18 @@ def test_victims_sit_on_walls_and_their_cards_show_rings_and_states(host_page, s
     assert rings[0] == "B"
     expect(page.locator(".rings-state")).to_have_attribute("data-state", rings_state(rings, RINGS))
     close_cards(page)
+    # stage: a victim's state offers unharmed and the element records it
+    arm(page, "smiley")
+    click(page, 3.5, 2.1)
+    open_card(page, 3.5, 2.19)
+    states = page.locator(".med-card .inspector-option[data-value]")
+    assert [b.get_attribute("data-value") for b in states.all()][-3:] == [
+        "harmed",
+        "stable",
+        "unharmed",
+    ]
+    page.locator('.med-card .inspector-option[data-value="unharmed"]').click()
+    assert elements(page, "smiley")[0]["attrs"]["state"] == "unharmed"
 
 
 def test_info_cards_open_stack_drag_and_close(host_page, smoke):
@@ -286,6 +337,13 @@ def test_info_cards_open_stack_drag_and_close(host_page, smoke):
     assert round(after["y"] - before["y"]) == 80
     assert page.evaluate("rcjEditor.selection.kind") == "element"
     page.locator(".med-card-close").click()
+    # stage: the card of a deleted element closes
+    open_card(page, 1.5, 0.19)
+    click(page, 2.5, 2.19)
+    expect(page.locator(".med-card")).to_have_count(2)
+    page.keyboard.press("Delete")  # the second one is selected
+    expect(page.locator(".med-card")).to_have_count(1)
+    assert (len(elements(page, "phi")), elements(page, "psi")) == (1, [])
 
 
 # --- floors -------------------------------------------------------------------------------------

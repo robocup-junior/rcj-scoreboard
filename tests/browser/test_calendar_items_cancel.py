@@ -9,6 +9,7 @@ from playwright.sync_api import expect
 
 from core.fields.locations import room
 from core.models import TeamEvent
+from tests.browser.picklist import pick
 
 pytestmark = pytest.mark.ledger("GAP-team_event_cancel", "GAP-team_event_delete", "DW7-L58")
 
@@ -36,12 +37,13 @@ def edit(page, smoke, item):
     page.wait_for_function("window.rcj && rcj.dialog")
 
 
-def test_ck_calitem_01_05_10_11_20_the_edit_page_cancels_and_reinstates_and_the_cancelled_item_fades(
+def test_ck_calitem_01_05_06_10_11_20_the_edit_page_cancels_reinstates_fades_and_deletes(
     host_page, smoke, item, screenshot
 ):
     """One edit page, in stages: Cancel and Reinstate swap in the server's status line without a
     reload of a published item (01-05), a stale Cancel keeps what is typed (RA-S2), then the
-    cancelled item is faded in the list and the grid (10, 11)."""
+    cancelled item is faded in the list and the grid and opens on a double click (10, 11), and
+    Delete returns to the calendar (06)."""
     from core.publish import state as publish_state
     from core.team_events.writes import publish_events
 
@@ -119,3 +121,15 @@ def test_ck_calitem_01_05_10_11_20_the_edit_page_cancels_and_reinstates_and_the_
     assert card.get_attribute("draggable") != "true"
     assert float(card.evaluate("e => getComputedStyle(e).opacity")) < 1
     screenshot("CK-CALITEM-10", card)
+    pick(page.locator("[data-day-select]"), value="tour")
+    expect(card).to_contain_text("Cancelled")
+    card.dblclick()
+    page.wait_for_url(f"**/team-events/{item.pk}/edit/**")
+    expect(page.get_by_role("button", name="Reinstate the calendar item")).to_be_visible()
+
+    # Stage CK-CALITEM-06: Delete removes it and returns to the calendar.
+    page.wait_for_function("window.rcj && rcj.dialog")
+    page.get_by_role("link", name="Delete the calendar item").click()
+    page.locator('.rcj-dialog [data-rcj="action"]').click()
+    page.wait_for_url("**/calendar/**")
+    assert not TeamEvent.objects.filter(pk=item.pk).exists()

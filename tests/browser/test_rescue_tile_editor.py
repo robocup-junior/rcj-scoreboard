@@ -88,12 +88,32 @@ def test_lines_snap_undo_and_save(page, context, live_server):
     click(298, 120)
     assert _shapes(page)[0]["points"] == [[0, 120], [300, 120]]
     expect(page.locator("[data-edge]")).to_have_count(2)
+    # stage: the snap size is a field that the next points follow and the browser keeps
+    _clear(page)
+    page.get_by_role("checkbox", name="Snap to").check()
+    size = page.get_by_label("Snap size in mm")
+    expect(size).to_have_value("10")
+    size.fill("25")
+    click(33, 152)
+    click(97, 148)
+    assert _shapes(page)[0]["points"] == [[25, 150], [100, 150]]
+    page.reload()
+    expect(page.get_by_label("Snap size in mm")).to_have_value("25")
+    # stage: the problems list follows the role of the tile
+    page.get_by_role("button", name="Line", exact=True).click()
+    click(0, 150)
+    click(300, 150)
+    expect(page.locator("[data-problems] li")).to_have_count(0)
+    page.get_by_role("button", name="Start", exact=True).click()
+    expect(page.locator("[data-problems]")).to_contain_text("exactly one connection")
+    page.get_by_role("button", name="Normal", exact=True).click()
+    expect(page.locator("[data-problems] li")).to_have_count(0)
     # stage: the tile is saved with its edge points
     page.get_by_label("Name", exact=True).fill("straight")
     page.get_by_role("button", name="Save").click()
     page.wait_for_url("**/rescue-line-tiles/")
     tile = RescueTileDesign.objects.get(name="straight")
-    assert tile.edges == [{"side": "east", "at": 120}, {"side": "west", "at": 120}]
+    assert tile.edges == [{"side": "east", "at": 150}, {"side": "west", "at": 150}]
 
 
 def _two_bars(page, click):

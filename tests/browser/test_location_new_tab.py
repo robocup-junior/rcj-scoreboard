@@ -47,11 +47,17 @@ def test_a_room_set_up_in_another_tab_is_ticked_kept_and_slots_are_planned_again
     # Stage 1, a room set up in another tab is ticked on the item; the plan for it is still on
     # its way when the item is submitted, and the item keeps both rooms.
     first = room(t, "Room A")
+    Field.objects.create(tournament=t, group=Field.Group.ROOM, name="Room  D", short_name="RD")
     page.goto(
         f"/t/{t.slug}/team-events/new/?name=Quiz&kind=lunch&start=10:00&end=11:00&date={day}"
         f"&tables={first.pk}&leagues={smoke.league.pk}"
     )
     expect(page.locator(".cal2-mini .cal2-prop")).to_be_visible()
+    # The search finds a stored name with more spaces.
+    page.locator("[data-loc-chips]").get_by_role("button", name="+ add location").click()
+    page.locator("[data-loc-pick] .pl-search").fill("Room D")
+    expect(page.locator("[data-loc-pick] [data-pl-row]").filter(has_text="Room D")).to_be_visible()
+    expect(page.locator("[data-loc-missing]")).to_be_hidden()
     tab = set_up(page, context, "Room B")
     held = []
     page.route(PLAN, lambda route: held.append(route))
@@ -77,6 +83,19 @@ def test_a_room_set_up_in_another_tab_is_ticked_kept_and_slots_are_planned_again
         f"&start=17:00&end=18:00&tables={first.pk}&leagues={smoke.league.pk}"
     )
     expect(page.locator(".cal2-mini .cal2-prop").first).to_be_visible()
+    # With the item page loaded again, the setup tab stays on "saved": the answer that would
+    # have ticked the room must not close it.
+    stay = set_up(page, context, "Room E")
+    page.reload()
+    expect(page.locator(".cal2-mini .cal2-prop").first).to_be_visible()
+    stay.locator("[data-loc-save]").click()
+    expect(stay.get_by_role("heading", name="Room E is added")).to_be_visible()
+    expect(stay.locator("[data-loc-back]")).to_be_visible()
+    # A tab that must NOT close raises no event to wait on: 300 ms is time enough for an
+    # answer that would close it.
+    page.wait_for_timeout(300)
+    assert not stay.is_closed()
+    assert Field.objects.filter(tournament=t, name="Room E").exists()
     page.route(PLAN, lambda route: route.abort(), times=1)
     save(set_up(page, context, "Room C"))
     expect(page.locator("[data-check-error]")).to_be_visible()
@@ -89,3 +108,15 @@ def test_a_room_set_up_in_another_tab_is_ticked_kept_and_slots_are_planned_again
     page.wait_for_url(re.compile(r"/calendar/"))
     items = TeamEvent.objects.filter(tournament=t).exclude(pk__in=known)
     assert set(items.values_list("fields__name", flat=True)) == {"Room A", "Room C"}
+
+    # Stage 3, with the items tab gone the saved page links back to the item.
+    back = f"/t/{t.slug}/team-events/new/"
+    page.goto(f"/t/{t.slug}/fields/add/?sport=rooms&from=item&name=Room+G&next={back}")
+    page.locator("[data-loc-save]").click()
+    expect(page.get_by_role("heading", name="Room G is added")).to_be_visible()
+    link = page.locator("[data-loc-back]")
+    expect(link).to_have_text("Back to the calendar item")
+    expect(link).to_have_attribute("href", back)
+    assert Field.objects.filter(tournament=t, name="Room G").exists()
+    link.click()
+    expect(page).to_have_url(f"{page.url.split('/t/')[0]}{back}")

@@ -100,3 +100,23 @@ def test_the_type_form_previews_the_colour_and_icon_and_saves_a_group_colour_and
     assert (doc["group"], doc["colour"]) == ("Mine", "#12ab9f")
     assert doc["icon"]["kind"] == "svg" and "<circle" in doc["icon"]["value"]
     assert "script" not in doc["icon"]["value"] and "onload" not in doc["icon"]["value"]
+
+
+def test_a_maze_type_may_take_the_start_role_and_the_form_keeps_it(page, context, live_server):
+    new_type_form(page, context, live_server, league="maze")
+    page.get_by_label("Name", exact=True).fill("Home")
+    page.get_by_text("Fills the whole tile", exact=True).click()
+    page.get_by_text("Start", exact=True).click()
+    page.get_by_text(
+        "On a tile edge", exact=True
+    ).click()  # not a whole tile: the role is off and falls back
+    assert page.get_by_label("Start", exact=True).is_disabled()
+    assert page.get_by_label("No role").is_checked()
+    page.get_by_text("Fills the whole tile", exact=True).click()
+    page.get_by_text("Start", exact=True).click()
+    page.get_by_role("button", name="Save", exact=True).click()
+    page.wait_for_url("**/rescue-element-types/")
+    row = RescueElementType.objects.get(league="maze", name="Home")
+    assert row.document["role"] == "start"
+    page.goto(reverse("rescue_elements:library_edit", kwargs={"pk": row.pk}))
+    assert page.get_by_label("Start", exact=True).is_checked()

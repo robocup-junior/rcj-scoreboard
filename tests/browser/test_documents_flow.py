@@ -15,9 +15,10 @@ from playwright.sync_api import expect
 
 from documents.library import import_bundled
 from documents.models import Document, DocumentType
-from documents.tests.factories import add_document, seed_standard
+from documents.tests.factories import add_document, seed_standard, tournament_type
 from documents.types import copy_to_tournament, type_differences
 from tests.browser.conftest import assert_no_console_errors
+from tests.browser.picklist import pick
 
 
 def _no_two_overlap(boxes):
@@ -94,6 +95,7 @@ def test_the_deadline_bar_counts_the_ticks_and_the_date_picker_keeps_keyboard_fo
 ):
     page = host_page
     seed_standard(smoke.league)
+    template = tournament_type(smoke.tournament, "video")
     page.goto(f"/t/{smoke.tournament.slug}/documents/")
     apply = page.get_by_role("button", name=re.compile("Set deadline"))
     expect(apply).to_be_disabled()
@@ -110,6 +112,12 @@ def test_the_deadline_bar_counts_the_ticks_and_the_date_picker_keeps_keyboard_fo
     page.wait_for_url("**/documents/")
     assert Document.objects.filter(league=smoke.league, default_deadline__isnull=False).count() == 3
     expect(page.get_by_text(re.compile("AoE")).first).to_be_visible()
+
+    # The hub's add form leads to the add editor (unsaved until Save; saving is a view test).
+    form = page.get_by_role("form", name="Add a document to SMK")
+    pick(form, f"From template: {template.name}")
+    form.get_by_role("button", name="Add document", exact=True).click()
+    page.wait_for_url(re.compile(r"/leagues/SMK/documents/add/"))
 
     # The date picker keeps keyboard focus after a press (another page, same session).
     page.goto(f"/t/{smoke.tournament.slug}/edit/")

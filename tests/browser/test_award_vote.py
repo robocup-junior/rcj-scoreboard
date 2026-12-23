@@ -38,9 +38,12 @@ def _world(smoke):
     return config
 
 
-def test_the_import_dialog_counts_by_league_and_fills_the_list(host_page, smoke):
+def test_the_import_dialog_counts_by_league_fills_the_list_and_remove_all_asks_first(
+    host_page, smoke
+):
     """The filters' own rules (region, organization, name) and the hint are in
-    rescue/tests/test_team_import_js.py; this checks the dialog's counts and what it saves."""
+    rescue/tests/test_team_import_js.py; this checks the dialog's counts, what it saves and
+    Remove all."""
     page = host_page
     config = _world(smoke)
     page.goto(_settings(smoke, config))
@@ -65,6 +68,19 @@ def test_the_import_dialog_counts_by_league_and_fills_the_list(host_page, smoke)
     assert len(labels) == 10 and "Team Kiel" not in labels
     assert {"Team Porto", "Team Silesia", "Team Lisbon", "Team Tuscany"} <= labels
     assert question["import"]["leagues"] == ["SMK", "SL"] and question["import"]["added"] == 10
+
+    # Stage 2: a team that came since shows the Re-import button; Remove all asks first.
+    TeamFactory(league=smoke.league, name="Team New", regions=["New"])
+    page.goto(_settings(smoke, config))
+    expect(page.get_by_role("button", name="Re-import")).to_be_visible()
+    page.get_by_role("button", name="Remove all options").click()
+    dialog = page.locator("dialog[open]")
+    expect(dialog.get_by_text("Remove all 10 options?")).to_be_visible()
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(page.get_by_text("10 teams imported from")).to_be_visible()
+    page.get_by_role("button", name="Remove all options").click()
+    page.locator("dialog[open]").get_by_role("button", name="Remove all 10 options").click()
+    expect(page.get_by_text('No options yet. Use "Import teams…".')).to_be_visible()
 
 
 def test_the_team_page_leaves_out_the_voters_own_team_and_the_vote_is_picked_by_keyboard_and_autosaves(

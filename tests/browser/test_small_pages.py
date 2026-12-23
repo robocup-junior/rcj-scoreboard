@@ -5,7 +5,8 @@ Stages of ``test_the_dashboard_the_match_edit_form_and_the_stage_fixtures_work_i
 (a native change), the top-bar jump box (popup for soccer, navigation for rescue), the dashboard
 alert (earliest review first), the forfeit side's reveal, the withdraw pop-up.
 
-Dropped in round 2: robot_timer_preview (a docs mockup page, no app code)."""
+Also: the match panel's importance list and the referee planner's stage list draw their rows as
+narrow boxes (round 3, restored)."""
 
 from datetime import timedelta
 
@@ -31,6 +32,18 @@ from tests.browser.conftest import open_picklist
 from tests.browser.picklist import mount, pick
 
 STATUS = [("", "Any"), ("a", "Alpha"), ("b", "Beta")]
+
+
+def _draw(field):
+    """A pick list draws as a closed field with rows, and the form's CSS does not style the rows'
+    boxes as text boxes."""
+    button = field.locator("[data-pl-pop-btn]")
+    expect(button).to_be_visible()
+    button.click()
+    rows = field.locator("[data-pl-row] label")
+    expect(rows.first).to_be_visible()
+    assert field.locator("[data-pl-row] input").first.bounding_box()["width"] < 30
+    button.click()
 
 
 def test_the_dashboard_the_match_edit_form_and_the_stage_fixtures_work_in_a_browser(
@@ -127,6 +140,13 @@ def test_the_dashboard_the_match_edit_form_and_the_stage_fixtures_work_in_a_brow
     expect(page.locator(f'a[data-withdraw-popup][href="{withdraw}"]')).to_have_count(0)
     entry.refresh_from_db()
     assert entry.status == StageEntry.Status.WITHDRAWN
+
+    # The calendar's match panel and the referee planner draw their pick lists as closed fields.
+    calendar = reverse("tournament:calendar", kwargs={"slug": slug})
+    page.goto(f"{calendar}?select=match:{smoke.matches[2].pk}")
+    _draw(page.locator("[data-mp-importance] [data-pl-popover]"))
+    page.goto(reverse("soccer:referee_plan", kwargs={"slug": slug}))
+    _draw(page.locator("[data-pl-popover]").filter(has=page.locator('input[name="stage"]')))
 
     # Clear on a single pick list fires a native change for scripts that save on it (bare page).
     html = PickList(choices=STATUS, single=True, label="Status").render("status", "a", {"id": "st"})

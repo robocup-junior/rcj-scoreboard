@@ -12,7 +12,7 @@ import pytest
 from playwright.sync_api import expect
 
 from core.models import TeamEvent
-from core.tests.factories import FieldFactory
+from core.tests.factories import FieldFactory, LeagueFactory
 from soccer.tests.factories import MatchFactory
 from tests.browser.picklist import pick
 
@@ -79,7 +79,9 @@ def test_selecting_on_the_grid_by_shift_ctrl_and_the_select_all_toggle_then_shif
         tournament=t, name="Coffee", starts_at=at(t, 0, 10), ends_at=at(t, 0, 10, 30)
     )
     lane.leagues.set([smoke.league])
+    other = LeagueFactory(tournament=t, abbrev="OTH", name="Other League")
     page.goto(f"/t/{t.slug}/calendar/?day={t.start_date.isoformat()}")
+    page.evaluate("window.__noReload = 1")
     count = page.locator("[data-sel-count]")
 
     # Stage P-C21: Shift-click selects the tables and times between two matches.
@@ -94,6 +96,32 @@ def test_selecting_on_the_grid_by_shift_ctrl_and_the_select_all_toggle_then_shif
     # Stage CA-034/035: a click selects one (or unselects the only one), Ctrl-click adds or removes.
     card(page, a).click()
     expect(count).to_have_text("1 selected")
+    # The match panel names the match's time and field.
+    where = page.locator("[data-match-panel] [data-mp-where]")
+    expect(where).to_contain_text("09:00")
+    expect(where).to_contain_text("Table A")
+    # The panel's length box: Enter saves 60, an empty box goes back to the league's length.
+    box = page.locator("[data-match-panel] [data-mp-length]")
+    expect(box).to_have_value("30")
+    box.fill("60")
+    box.press("Enter")
+    expect(page.locator("[data-toast]")).to_contain_text("takes 60 min")
+    a.refresh_from_db()
+    assert a.duration == dt.timedelta(minutes=60)
+    # The calendar reloads after the save; the box shows the match's own length once it has.
+    page.wait_for_function(
+        f"RCJCalendar.data().matches.some((m) => m.id === {a.pk} && m.dur === 60)"
+    )
+    expect(box).to_have_value("60")
+    box.fill("")
+    box.press("Enter")
+    expect(page.locator("[data-toast]")).to_contain_text("league slot length")
+    a.refresh_from_db()
+    assert a.duration is None
+    page.wait_for_function(
+        f"RCJCalendar.data().matches.some((m) => m.id === {a.pk} && !m.ownLength)"
+    )
+    expect(box).to_have_value("")  # follows the league's slot length
     card(page, b).click(modifiers=["Control"])
     expect(count).to_have_text("2 selected")
     card(page, b).click(modifiers=["Control"])
@@ -133,6 +161,19 @@ def test_selecting_on_the_grid_by_shift_ctrl_and_the_select_all_toggle_then_shif
     expect(count).to_have_text("Nothing selected")
     expect(toggle).to_have_text("Select all")
     chip.click()
+
+    # Stage: ticking another league and hiding the rest hides the grid's cards in place.
+    summary = page.locator("[data-league-summary]")
+    summary.click()
+    page.locator(f'#cal2-leagues input[value="{other.pk}"]').check()
+    page.locator("[data-league-others]").check()
+    expect(card(page, b)).to_be_hidden()
+    expect(summary).to_have_text("Leagues: OTH")
+    expect(page).to_have_url(re.compile(rf"hide=l%3A{smoke.league.pk}"))
+    assert page.evaluate("window.__noReload") == 1
+    page.locator("[data-clear-filters]").click()
+    expect(card(page, b)).to_be_visible()
+    summary.click()  # close the drop-down
 
     # Stage: the Shift dialog previews on the grid; Cancel leaves everything.
     ghosts = page.locator(".cal2-shiftghost")
@@ -189,6 +230,9 @@ def test_selecting_on_the_grid_by_shift_ctrl_and_the_select_all_toggle_then_shif
     assert cards.count() >= 2
     assert {"10:00", "11:00"} <= {g[:5] for g in ghosts.all_text_contents()}
     page.locator("[data-shift-cancel]").click()
+    # By Team the columns are teams; the panel still names the match's field.
+    card(page, a).first.click()
+    expect(page.locator("[data-match-panel] [data-mp-where]")).to_contain_text("Table A")
 
 
 def test_shift_click_across_two_days_in_the_whole_tournament_view(host_page, smoke, tables):

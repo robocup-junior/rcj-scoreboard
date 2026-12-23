@@ -1,5 +1,6 @@
-"""The calendar's day grid (#553 layout A): cards that name their people (an empty seat is an
-amber "?"), and the selection's actions only once something is selected. Then the day drop-down walks the days: with
+"""The calendar's day grid (#553 layout A): the filters in one row above the grid, column headers
+grouped by location kind, cards that name their people (an empty seat is an amber "?"), and the
+selection's actions only once something is selected. Then the day drop-down walks the days: with
 Grid start empty, a day with no field open for the league draws its plain 15-minute lines instead of
 guessing a start; a table marked closed on one day is shaded closed on that day only."""
 
@@ -53,6 +54,21 @@ def test_the_day_grid_layout_and_what_each_day_draws(host_page, smoke):
     FieldHoursDay.objects.create(field=table, date=closed_day)
 
     page.goto(f"/t/{t.slug}/calendar/?day={open_day.isoformat()}")
+
+    # Stage: the filters in one row of the filter card, above the grid.
+    toolbar = page.locator('[role="toolbar"][aria-label="Calendar filters"]')
+    tops = toolbar.locator(":scope > *").evaluate_all(
+        "els => els.filter((e) => e.offsetParent).map((e) => Math.round(e.getBoundingClientRect().top))"
+    )
+    assert max(tops) - min(tops) <= 6, tops
+    grid = page.locator("[data-calendar-host]")
+    assert (
+        toolbar.bounding_box()["y"] + toolbar.bounding_box()["height"] <= grid.bounding_box()["y"]
+    )
+
+    # Stage: the column headers are grouped: soccer fields, then rooms.
+    expect(page.locator(".cal2-gh", has_text="Soccer fields")).to_be_visible()
+    expect(page.locator(".cal2-gh", has_text="Rooms")).to_be_visible()
 
     # Stage: the interview sits in its room with an amber "?" for the missing interviewer.
     card = page.locator(f'.cal2-ev[data-key="event:{interview.pk}"]')

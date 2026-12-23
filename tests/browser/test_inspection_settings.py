@@ -89,11 +89,24 @@ def test_the_page_as_drawn_and_its_operations_save_add_change_checklist_and_remo
     expect(page.get_by_text("Saved SE.")).to_be_visible()
     assert LeagueInspection.objects.get(league=world.se).robots_per_team == 3
 
-    # Add a point inline: an empty name keeps the row open, a new point becomes the last row.
+    # Missing inspection saves on change.
+    with _saved(page):
+        block(page, "SE").locator('input[name="on_missing__SE"][value="warn"]').check()
+    assert LeagueInspection.objects.get(league=world.se).on_missing == "warn"
+
+    # Add a point inline: an empty name or a taken one keeps the row open, a new point becomes
+    # the last row.
     se = block(page, "SE")
     se.locator("summary").click()
     se.locator("form[data-add-point]").get_by_role("button", name="Add").click()
     expect(block(page, "SE").locator("[data-add-error]")).to_have_text("Give the point a name.")
+    expect(block(page, "SE").locator("details")).to_have_attribute("open", "")
+    se = block(page, "SE")
+    se.locator('input[name="name"]').fill("Check-in")
+    se.get_by_role("button", name="Add").click()
+    expect(block(page, "SE").locator("[data-add-error]")).to_have_text(
+        "SE already has a point called Check-in."
+    )
     expect(block(page, "SE").locator("details")).to_have_attribute("open", "")
     se = block(page, "SE")
     se.locator('input[name="name"]').fill("After repairs")

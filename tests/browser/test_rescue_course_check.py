@@ -74,8 +74,18 @@ def test_mark_ready_is_offered_only_when_every_tile_is_ticked(host_page, smoke):
         _maze_stage(smoke.tournament),
         maze_document(size=(2, 2, 1), walls=[(1, 1, 0, "west")]),  # a wall that blocks no way
     )
+    # stage: walls stay fixed
+    walls = page.locator(".maze-edge.is-wall:not(.is-border)")
+    expect(walls.first).to_be_visible()  # the grid is drawn on DOMContentLoaded
+    before = walls.count()
+    assert before
+    walls.first.click()
+    expect(walls).to_have_count(before)
     tiles = page.locator("[data-check-tile]")
     expect(tiles).to_have_count(4)  # the wall is no tile
+    tiles.first.click()
+    tiles.first.click()
+    expect(tiles.first).to_have_attribute("data-mark", "unchecked")
     # stage: Mark ready is offered only when every tile is ticked
     ready = page.get_by_role("button", name="Mark ready")
     for n in range(3):

@@ -83,3 +83,8 @@ def test_the_tray_headings_the_round_filter_and_the_stage_page_count(host_page, 
     page.goto(f"/t/{t.slug}/leagues/SMK/stages/{smoke.stage.pk}/schedule/")
     # Two of the stage's matches are played without a time; only the two that wait are counted.
     expect(page.locator(".fx2-step:nth-child(3) .fx2-st")).to_have_text("0 of 2 scheduled")
+    # With every match played without a time there is nothing left to schedule.
+    report_match(waiting, 3, 0, scheduled_start=None, field=None)
+    report_match(group, 4, 0, scheduled_start=None, field=None)
+    page.goto(f"/t/{t.slug}/leagues/SMK/stages/{smoke.stage.pk}/schedule/")
+    expect(page.locator(".fx2-step:nth-child(3) .fx2-st")).to_have_text("Nothing to schedule")
