@@ -22,6 +22,7 @@ def match_rule(w, before, minimum=(), **selectors):
 
 
 def test_the_rules_the_seed_the_wildcard_and_a_shift_rule_resolve_as_decided(world):
+    """One shared world for several facets of one scenario; a world costs more than a check."""
     from core.notifications.items import all_items
 
     fresh = TournamentFactory()
@@ -84,6 +85,7 @@ def test_the_rules_the_seed_the_wildcard_and_a_shift_rule_resolve_as_decided(wor
 def test_a_single_rule_reminds_once_names_its_item_and_a_one_off_event_reminds_at_a_fixed_time(
     world,
 ):
+    """One shared world for several facets of one scenario; a world costs more than a check."""
     from core.models import TeamEvent
 
     event = TeamEvent.objects.create(
@@ -116,6 +118,7 @@ def test_a_single_rule_reminds_once_names_its_item_and_a_one_off_event_reminds_a
 
 
 def test_a_match_gets_three_reminders_and_the_dry_run_lists_the_upcoming_ones(world):
+    """One shared world for several facets of one scenario; a world costs more than a check."""
     match_rule(world, [15, 10, 5])
     plan(world, at(8))
     (recipient,) = plan_tournament(world.tournament, at(9), dry_run=True)
@@ -150,6 +153,7 @@ def test_a_match_gets_three_reminders_and_the_dry_run_lists_the_upcoming_ones(wo
 
 def test_a_reminder_already_past_due_is_sent_once_and_reminders_due_together_go_out_once(world):
     # A reminder 4 hours before the match, and the first pass that sees it runs 3 hours before.
+    """One shared world for several facets of one scenario; a world costs more than a check."""
     match_rule(world, [240])
     plan(world, at(8))
     plan(world, at(11, 0))
@@ -166,6 +170,7 @@ def test_a_reminder_already_past_due_is_sent_once_and_reminders_due_together_go_
 
 
 def test_a_team_rule_replaces_the_tournaments_and_the_minimum_is_added_to_its_own_list(world):
+    """One shared world for several facets of one scenario; a world costs more than a check."""
     match_rule(world, [15, 10, 5])
     match_rule(world, [60], team=world.home)
     plan(world, at(8))
@@ -180,6 +185,7 @@ def test_a_team_rule_replaces_the_tournaments_and_the_minimum_is_added_to_its_ow
 
 
 def test_a_held_change_says_until_when(world):
+    """One shared world for several facets of one scenario; a world costs more than a check."""
     from soccer.models import Match
 
     raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(18, 0))

@@ -69,6 +69,7 @@ def _desk(client, tour, **data):
 
 
 def test_check_in_at_a_point_warnings_the_points_page_and_the_delete_guard(tour, volunteer, host):
+    """One shared world for several facets of one scenario; a world costs more than a check."""
     arrival = CheckinPoint.objects.create(tournament=tour, name="Arrival")
     daily = CheckinPoint.objects.create(tournament=tour, name="Each day", daily=True)
 
@@ -130,6 +131,7 @@ def test_check_in_at_a_point_warnings_the_points_page_and_the_delete_guard(tour,
 
 def test_vouchers_one_a_day_after_the_registration_desk_and_off_when_off(tour, volunteer, host):
     # check-in on, no registration point: no voucher
+    """One shared world for several facets of one scenario; a world costs more than a check."""
     shown = host.get(_everyone(tour), {"view": "onsite"})
     _desk(host, tour, action="voucher", person=volunteer.pk)
     assert not VoucherIssue.objects.filter(person=volunteer).exists()
@@ -193,6 +195,7 @@ def test_vouchers_one_a_day_after_the_registration_desk_and_off_when_off(tour, v
 def test_on_site_is_a_layout_of_everyone_and_the_filters_and_no_show_follow_the_day(
     tour, volunteer, host, django_assert_max_num_queries
 ):
+    """One shared world for several facets of one scenario; a world costs more than a check."""
     arrival = CheckinPoint.objects.create(tournament=tour, name="Arrival")
     lunch = CheckinPoint.objects.create(tournament=tour, name="Lunch", daily=True)
     other = PersonFactory(tournament=tour, status=Person.Status.APPROVED, applied_at=None)
@@ -248,6 +251,7 @@ def test_on_site_is_a_layout_of_everyone_and_the_filters_and_no_show_follow_the_
 
 
 def test_dietary_requirements_for_the_caterer_organizers_and_the_volunteer(tour, volunteer, client):
+    """One shared world for several facets of one scenario; a world costs more than a check."""
     volunteer.dietary = ["vegan"]
     volunteer.save(update_fields=["dietary"])
     committee = signed_in(make_caller("rescue.committee", tour))
@@ -333,6 +337,7 @@ def test_dietary_requirements_for_the_caterer_organizers_and_the_volunteer(tour,
 def test_the_sites_points_are_copied_once_and_a_copied_setup_has_nobody_checked_in(
     public_tournament,
 ):
+    """One shared world for several facets of one scenario; a world costs more than a check."""
     host = signed_in(make_caller("host", public_tournament))
     kwargs = {"slug": public_tournament.slug}
     shown = shown_rules(host.get(reverse("tournament:applications_settings", kwargs=kwargs)))
@@ -382,6 +387,7 @@ def test_the_sites_points_are_copied_once_and_a_copied_setup_has_nobody_checked_
 
 
 def test_a_default_another_request_added_meanwhile_is_skipped(monkeypatch):
+    """One shared world for several facets of one scenario; a world costs more than a check."""
     CheckinPoint.objects.create(name="Arrival")  # added after this request read the list
     monkeypatch.setattr(onsite, "site_points", CheckinPoint.objects.none)
 

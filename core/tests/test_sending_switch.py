@@ -98,6 +98,7 @@ def test_sending_waits_while_off_then_leaves_only_in_production_and_reports_prob
 def test_run_now_says_when_the_scheduler_itself_ran_and_sends_what_is_due(
     admin_client, admin_user, client
 ):
+    """One shared world for several facets of one scenario; a world costs more than a check."""
     scheduler_ran = timezone.now() - timedelta(hours=2)
     NotifierStatus.objects.create(pk=1, last_pass_at=scheduler_ran, scheduler_pass_at=scheduler_ran)
 

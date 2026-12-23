@@ -37,6 +37,7 @@ def _rule(t, **sel):
 
 
 def test_the_panel_names_the_level_and_counts_what_it_covers(host_client, started):
+    """One shared world for several facets of one scenario; a world costs more than a check."""
     from soccer.tests.factories import FieldFactory, MatchFactory, StageFactory
 
     league = LeagueFactory(
@@ -92,6 +93,7 @@ def test_the_panel_names_the_level_and_counts_what_it_covers(host_client, starte
 
 def test_each_level_saves_on_its_own_and_a_stale_or_bad_save_writes_nothing(host_client, started):
     # bad input is refused with nothing written
+    """One shared world for several facets of one scenario; a world costs more than a check."""
     before = ReminderRule.objects.count()
     token = _get(host_client, started, category="match", level="everyone")["token"]
     for body in (

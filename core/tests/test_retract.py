@@ -61,6 +61,7 @@ def _html(response) -> str:
 
 
 def test_a_volunteers_request_waits_for_the_organizers_and_can_be_cancelled(tour, volunteer, me):
+    """One shared world for several facets of one scenario; a world costs more than a check."""
     assert "Retract application</a>" in _page(me, tour).content.decode()
     form = me.get(_url(tour))
     assert form.status_code == 200 and NOTICE in _html(form)
@@ -150,6 +151,7 @@ def test_a_volunteers_request_waits_for_the_organizers_and_can_be_cancelled(tour
 
 def test_only_an_application_that_may_go_can_be_retracted(tour, volunteer, me):
     # a decline drops a pending request
+    """One shared world for several facets of one scenario; a world costs more than a check."""
     person = make_applicant(tournament=tour, user=UserFactory(), league_type="soccer")
     person.retraction_requested_at, person.retraction_reason = timezone.now(), "Exams."
     person.save()

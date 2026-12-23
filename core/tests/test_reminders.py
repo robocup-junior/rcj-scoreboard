@@ -207,6 +207,7 @@ def _team_page(host_client, tournament, team):
 @pytest.mark.django_db
 def test_the_hosts_editor_shows_suggestions_saves_refuses_and_resets(host_client, tournament):
     # until saved the page shows the suggested reminders, and the reset button says nothing is saved
+    """One shared world for several facets of one scenario; a world costs more than a check."""
     settings = _url("notification_settings", tournament)
     response = host_client.get(settings)
     html = response.content.decode()
@@ -309,6 +310,7 @@ def test_a_teams_page_names_where_its_reminders_come_from_and_saves_its_own_list
     host_client, tournament, team
 ):
     # the form has the tournament's list and its minimum
+    """One shared world for several facets of one scenario; a world costs more than a check."""
     _set_top(tournament, "match", [15, 10, 5], [5])
     page = _team_page(host_client, tournament, team)
     assert b"Match reminders" in page.content
