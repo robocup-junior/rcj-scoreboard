@@ -9,7 +9,6 @@ from core.forms.volunteer import VolunteerForm
 from core.models import Person, RoleAssignment, TournamentMembership
 from core.people.csv_import import COLUMN_ORDER
 from core.people.service import give_role, permission_role, referee_by_name, referee_role
-from core.tests.facet_runner import run_facets
 from core.tests.factories import (
     PersonFactory,
     RegionAdminFactory,
@@ -22,6 +21,7 @@ from core.tests.people_views_helpers import _committee, _grid_save, _url
 from core.tests.people_views_helpers import tour as tour
 from core.tests.people_views_helpers import vocabulary as vocabulary
 from core.tests.volunteer_import_helpers import post_confirm
+from tests.facets import run_facets
 from tests.helpers import (
     give_permission,
     held_keys,

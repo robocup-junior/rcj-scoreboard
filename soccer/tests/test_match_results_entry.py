@@ -18,7 +18,6 @@ from soccer.services.match_writes import (
     completion_payload,
     resolve_downstream_placeholders_best_effort,
 )
-from soccer.tests.facets import cases, facet, patched
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from soccer.tests.match_results_entry_helpers import (
     _edit_url,
@@ -30,6 +29,7 @@ from soccer.tests.match_results_entry_helpers import (
 )
 from soccer.tests.match_results_entry_helpers import match as match
 from tests.audit_guard import unlogged_writes
+from tests.facets import cases, facet, patched
 from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db

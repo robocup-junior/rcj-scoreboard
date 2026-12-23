@@ -5,7 +5,6 @@ import pytest
 from core.forms.volunteer import VolunteerForm, VolunteerRoleCreateForm, VolunteerRoleForm
 from core.models import TournamentMembership, User
 from core.roles import ROLES
-from core.tests.facet_runner import rolled_back, run_facets
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
@@ -14,6 +13,7 @@ from core.tests.factories import (
     TournamentFactory,
     UserFactory,
 )
+from tests.facets import facet, run_facets
 from tests.helpers import held_keys
 
 pytestmark = pytest.mark.django_db
@@ -161,7 +161,7 @@ def facet_link_account_without_an_email_is_an_error(tournament):
 
 def facet_link_account_reuses_or_creates_the_account_case_insensitively(tournament):
     for exists in [True, False]:
-        with rolled_back((exists,)):
+        with facet((exists,)):
             existing = UserFactory(email="ada@example.org") if exists else None
             form = VolunteerForm(
                 _payload(email="ADA@example.ORG", link_account="on"), tournament=tournament
@@ -248,7 +248,7 @@ def facet_role_form_offers_the_tournament_leagues_and_allows_a_general_role(tour
 
 def facet_role_form_rejects_a_name_that_clashes(tournament, vocabulary):
     for name in ["Maze Judge", "Referee"]:
-        with rolled_back((name,)):
+        with facet((name,)):
             form = VolunteerRoleForm(
                 {"league": vocabulary["rescue"].pk, "name": name, "position": 0},
                 tournament=tournament,
@@ -261,7 +261,7 @@ def facet_role_create_makes_one_role_per_ticked_league_or_a_general_one(tourname
         ("Judge", ["rescue", "soccer"], ["RES Judge", "SOC Judge"]),
         ("  Desk  ", [], ["Desk"]),
     ]:
-        with rolled_back(
+        with facet(
             (
                 name,
                 leagues,
@@ -283,7 +283,7 @@ def facet_role_create_rejects_bad_input(tournament, vocabulary):
         ("Judge", ["foreign"], "leagues"),
         ("rescue judge", [], "name"),
     ]:
-        with rolled_back(
+        with facet(
             (
                 name,
                 leagues,

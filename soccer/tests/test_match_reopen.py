@@ -13,9 +13,9 @@ from core.tests.factories import UserFactory
 from soccer.models import Match
 from soccer.services.match_reopen import reopen_match
 from soccer.services.match_writes import resolve_downstream_placeholders_best_effort
-from soccer.tests.facets import cases, facet, patched
 from soccer.tests.factories import MatchFactory
 from tests.audit_guard import unlogged_writes
+from tests.facets import cases, facet, patched
 from tests.helpers import entry_markers, make_scorer
 
 pytestmark = pytest.mark.django_db

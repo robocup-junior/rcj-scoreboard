@@ -9,7 +9,6 @@ from soccer.models import Match
 from soccer.services.match_writes import (
     resolve_downstream_placeholders_best_effort,
 )
-from soccer.tests.facets import facet, patched
 from soccer.tests.factories import MatchFactory
 from soccer.tests.match_results_entry_helpers import (
     _edit_url,
@@ -20,6 +19,7 @@ from soccer.tests.match_results_entry_helpers import (
     _update,
 )
 from soccer.tests.match_results_entry_helpers import match as match
+from tests.facets import facet, patched
 
 pytestmark = pytest.mark.django_db
 

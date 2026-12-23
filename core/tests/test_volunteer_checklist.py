@@ -12,9 +12,9 @@ from django.urls import reverse
 
 from core.models import Tournament
 from core.people.drafts import save_draft
-from core.tests.facet_runner import rolled_back, run_facets
 from core.tests.factories import make_applicant
 from core.tests.volunteer_form_helpers import volunteer as volunteer
+from tests.facets import facet, run_facets
 
 pytestmark = pytest.mark.django_db
 
@@ -47,7 +47,7 @@ def facet_each_step_shows_where_the_volunteer_stands(client, volunteer, public_t
             1,
         ),
     ]:
-        with rolled_back(
+        with facet(
             (
                 applied,
                 expected,

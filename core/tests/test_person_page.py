@@ -9,11 +9,11 @@ from django.core import mail
 
 from core.people.models import RoleAssignment
 from core.people.service import give_role, permission_role, referee_role
-from core.tests.facet_runner import run_facets
 from core.tests.factories import LeagueFactory, PersonFactory, RoleFactory, UserFactory
 from core.tests.person_page_helpers import person_page_data, person_url, post_person_page
 from soccer.models import Referee
 from soccer.tests.factories import RefereeFactory, RefereeLeagueEligibilityFactory
+from tests.facets import run_facets
 
 pytestmark = pytest.mark.django_db
 

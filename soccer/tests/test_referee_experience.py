@@ -11,9 +11,9 @@ from django.db import IntegrityError, transaction
 from soccer.models import MatchReferee, Referee
 from soccer.models.referee import EXPERIENCED_LEVEL
 from soccer.schedule import autoplace as scheduling
-from soccer.tests.facets import cases, facet
 from soccer.tests.factories import RefereeFactory
 from soccer.tests.scheduling_helpers import eligible_referee, open_field, pending_match
+from tests.facets import cases, facet
 from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db

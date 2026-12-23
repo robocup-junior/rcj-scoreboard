@@ -10,9 +10,9 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from inspection.models import Inspection, InspectionCondition, InspectionResult
-from soccer.tests.facets import cases, facet
 from soccer.tests.test_inspection_admin_delete import PARENTS, _admin_delete, _world
 from tests.audit_guard import unlogged_writes
+from tests.facets import cases, facet
 
 pytestmark = pytest.mark.django_db
 DELETE = LogEntry.Action.DELETE

@@ -4,13 +4,13 @@ import pytest
 from django.urls import reverse
 
 from core.people.peers import peer_rows, viewer_columns
-from core.tests.facet_runner import run_facets
 from core.tests.factories import (
     PersonFactory,
     TournamentFactory,
     TournamentMembershipFactory,
     UserFactory,
 )
+from tests.facets import run_facets
 from tests.helpers import give_permission, held_keys, permission_assignments
 
 pytestmark = pytest.mark.django_db

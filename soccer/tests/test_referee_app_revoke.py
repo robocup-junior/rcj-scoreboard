@@ -9,9 +9,9 @@ from django.urls import reverse
 from django.utils import timezone
 
 from soccer.models import Match, MatchCapabilityToken
-from soccer.tests.facets import cases, facet
 from soccer.tests.factories import MatchFactory
 from soccer.tests.referee_api_helpers import mint_scorer_token
+from tests.facets import cases, facet
 
 pytestmark = pytest.mark.django_db
 

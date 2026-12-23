@@ -19,7 +19,7 @@ from soccer.refplan.model import (
     Weights,
     plan,
 )
-from soccer.tests.facets import isolated
+from tests.facets import facet
 
 DAY = datetime.datetime(2026, 5, 1, 9, 0, tzinfo=datetime.UTC)
 MIN = datetime.timedelta(minutes=1)
@@ -350,53 +350,53 @@ def facet_wishes_do_not_outweigh_staffing_a_match():
 @pytest.mark.django_db
 def test_scenarios():
     """Facets of one world: each block runs in a rolled-back savepoint, so setup is built once."""
-    with isolated():  # every_match_gets_its_minimum_when_enough_referees_exist
+    with facet():  # every_match_gets_its_minimum_when_enough_referees_exist
         facet_every_match_gets_its_minimum_when_enough_referees_exist()
-    with isolated():  # exactly_the_minimum_available_still_staffs_every_match
+    with facet():  # exactly_the_minimum_available_still_staffs_every_match
         facet_exactly_the_minimum_available_still_staffs_every_match()
-    with isolated():  # a_match_that_cannot_be_staffed_is_placed_short_and_reported
+    with facet():  # a_match_that_cannot_be_staffed_is_placed_short_and_reported
         facet_a_match_that_cannot_be_staffed_is_placed_short_and_reported()
-    with isolated():  # a_match_nobody_can_take_is_reported_empty_and_the_rest_is_planned
+    with facet():  # a_match_nobody_can_take_is_reported_empty_and_the_rest_is_planned
         facet_a_match_nobody_can_take_is_reported_empty_and_the_rest_is_planned()
-    with isolated():  # a_referee_is_never_on_two_overlapping_matches
+    with facet():  # a_referee_is_never_on_two_overlapping_matches
         facet_a_referee_is_never_on_two_overlapping_matches()
-    with isolated():  # a_referee_busy_elsewhere_is_not_double_booked
+    with facet():  # a_referee_busy_elsewhere_is_not_double_booked
         facet_a_referee_busy_elsewhere_is_not_double_booked()
-    with isolated():  # only_allowed_pairs_are_used_so_a_conflicted_referee_never_gets_the_match
+    with facet():  # only_allowed_pairs_are_used_so_a_conflicted_referee_never_gets_the_match
         facet_only_allowed_pairs_are_used_so_a_conflicted_referee_never_gets_the_match()
-    with isolated():  # kept_rows_stay_whatever_the_rules_and_keep_their_role
+    with facet():  # kept_rows_stay_whatever_the_rules_and_keep_their_role
         facet_kept_rows_stay_whatever_the_rules_and_keep_their_role()
-    with isolated():  # no_match_gets_more_than_its_maximum_and_never_more_than_5
+    with facet():  # no_match_gets_more_than_its_maximum_and_never_more_than_5
         facet_no_match_gets_more_than_its_maximum_and_never_more_than_5()
-    with isolated():  # every_match_gets_an_experienced_referee_when_enough_exist
+    with facet():  # every_match_gets_an_experienced_referee_when_enough_exist
         facet_every_match_gets_an_experienced_referee_when_enough_exist()
-    with isolated():  # the_best_composition_goes_to_the_most_important_match
+    with facet():  # the_best_composition_goes_to_the_most_important_match
         facet_the_best_composition_goes_to_the_most_important_match()
     with (
-        isolated()
+        facet()
     ):  # the_composition_ranking_prefers_two_experienced_and_a_newcomer_over_one_and_three
         facet_the_composition_ranking_prefers_two_experienced_and_a_newcomer_over_one_and_three()
-    with isolated():  # match_counts_stay_within_one_of_each_other
+    with facet():  # match_counts_stay_within_one_of_each_other
         facet_match_counts_stay_within_one_of_each_other()
-    with isolated():  # a_referee_who_can_take_fewer_matches_gets_a_smaller_share
+    with facet():  # a_referee_who_can_take_fewer_matches_gets_a_smaller_share
         facet_a_referee_who_can_take_fewer_matches_gets_a_smaller_share()
-    with isolated():  # a_lunch_slot_is_kept_free_when_the_referees_allow_it
+    with facet():  # a_lunch_slot_is_kept_free_when_the_referees_allow_it
         facet_a_lunch_slot_is_kept_free_when_the_referees_allow_it()
-    with isolated():  # no_long_run_of_back_to_back_matches_when_it_can_be_avoided
+    with facet():  # no_long_run_of_back_to_back_matches_when_it_can_be_avoided
         facet_no_long_run_of_back_to_back_matches_when_it_can_be_avoided()
-    with isolated():  # replanning_keeps_an_unpinned_assignment_when_moving_it_gains_nothing
+    with facet():  # replanning_keeps_an_unpinned_assignment_when_moving_it_gains_nothing
         facet_replanning_keeps_an_unpinned_assignment_when_moving_it_gains_nothing()
-    with isolated():  # the_main_referee_is_the_highest_grade
+    with facet():  # the_main_referee_is_the_highest_grade
         facet_the_main_referee_is_the_highest_grade()
-    with isolated():  # a_work_limit_returns_the_best_plan_found_and_the_same_one_every_time
+    with facet():  # a_work_limit_returns_the_best_plan_found_and_the_same_one_every_time
         facet_a_work_limit_returns_the_best_plan_found_and_the_same_one_every_time()
-    with isolated():  # the_time_budget_includes_building_the_model
+    with facet():  # the_time_budget_includes_building_the_model
         facet_the_time_budget_includes_building_the_model()
-    with isolated():  # a_referee_who_wants_the_league_is_preferred_over_one_who_only_can
+    with facet():  # a_referee_who_wants_the_league_is_preferred_over_one_who_only_can
         facet_a_referee_who_wants_the_league_is_preferred_over_one_who_only_can()
-    with isolated():  # a_can_only_referee_is_still_used_when_nobody_else_can_take_the_match
+    with facet():  # a_can_only_referee_is_still_used_when_nobody_else_can_take_the_match
         facet_a_can_only_referee_is_still_used_when_nobody_else_can_take_the_match()
-    with isolated():  # wishes_do_not_outweigh_staffing_a_match
+    with facet():  # wishes_do_not_outweigh_staffing_a_match
         facet_wishes_do_not_outweigh_staffing_a_match()
 
 

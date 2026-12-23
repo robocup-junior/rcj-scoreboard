@@ -9,9 +9,9 @@ from django.test import override_settings
 from django.urls import reverse
 
 from soccer.models import Match, MatchCapabilityToken, Referee
-from soccer.tests.facets import cases, facet
 from soccer.tests.factories import MatchFactory
 from tests.audit_guard import unlogged_writes
+from tests.facets import cases, facet
 
 pytestmark = pytest.mark.django_db
 

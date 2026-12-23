@@ -25,9 +25,9 @@ from inspection.tests.factories import (
 )
 from soccer.inspection_gate import KIND
 from soccer.models import Match
-from soccer.tests.facets import cases, facet
 from soccer.tests.factories import MatchFactory
 from tests.audit_guard import unlogged_writes
+from tests.facets import cases, facet
 from tests.helpers import give_permission, pick_rows, picked
 
 pytestmark = pytest.mark.django_db

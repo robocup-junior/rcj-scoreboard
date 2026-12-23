@@ -2,8 +2,8 @@ import pytest
 from django.db import IntegrityError, transaction
 
 from core.models import Person
-from core.tests.facet_runner import run_facets
 from core.tests.factories import PersonFactory, TournamentFactory
+from tests.facets import run_facets
 
 pytestmark = pytest.mark.django_db
 

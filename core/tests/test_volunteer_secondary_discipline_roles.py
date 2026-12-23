@@ -3,8 +3,8 @@
 import pytest
 from django.urls import reverse
 
-from core.tests.facet_runner import rolled_back, run_facets
 from core.tests.factories import LeagueFactory, PersonFactory, UserFactory
+from tests.facets import facet, run_facets
 from tests.helpers import give_permission, held_keys
 
 pytestmark = pytest.mark.django_db
@@ -35,7 +35,7 @@ def save(client, tournament, sport, volunteer, target):
 
 def facet_secondary_committee_can_save_roles_from_the_rendered_page(client, tournament):
     for primary, secondary, layout in [("soccer", "rescue", "table"), ("rescue", "soccer", "grid")]:
-        with rolled_back(
+        with facet(
             (
                 primary,
                 secondary,
@@ -73,7 +73,7 @@ def facet_secondary_committee_can_save_roles_from_the_rendered_page(client, tour
 
 def facet_secondary_committee_cannot_change_even_to_its_own_primary_type(client, tournament):
     for target in ["rescue", ""]:
-        with rolled_back((target,)):
+        with facet((target,)):
             volunteer = PersonFactory(
                 tournament=tournament, league_type="soccer", disciplines="soccer,rescue"
             )

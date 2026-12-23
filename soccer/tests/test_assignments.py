@@ -3,10 +3,10 @@ from auditlog.models import LogEntry
 
 from soccer.models import Match, MatchReferee, RefereeTeamConflict
 from soccer.referees import assignments
-from soccer.tests.facets import cases, facet
 from soccer.tests.factories import RefereeFactory, RefereeTeamConflictFactory
 from soccer.tests.scheduling_helpers import at, eligible_referee, scheduled_match
 from tests.audit_guard import unlogged_writes
+from tests.facets import cases, facet
 
 pytestmark = pytest.mark.django_db
 

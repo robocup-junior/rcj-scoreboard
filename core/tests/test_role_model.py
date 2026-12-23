@@ -4,7 +4,6 @@ import pytest
 from django.core.exceptions import ValidationError
 
 from core.models import League
-from core.tests.facet_runner import run_facets
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
@@ -12,6 +11,7 @@ from core.tests.factories import (
     RoleFactory,
     TournamentFactory,
 )
+from tests.facets import run_facets
 
 pytestmark = pytest.mark.django_db
 

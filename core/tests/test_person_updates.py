@@ -27,7 +27,6 @@ from core.people.updates import (
     referee_rows,
     shown_state,
 )
-from core.tests.facet_runner import run_facets
 from core.tests.factories import LeagueFactory, PersonFactory, UserFactory
 from core.tests.person_page_helpers import (
     opened_page,
@@ -46,6 +45,7 @@ from soccer.tests.factories import (
     RefereeFactory,
     StageFactory,
 )
+from tests.facets import run_facets
 from tests.helpers import decide_data, make_caller
 
 pytestmark = pytest.mark.django_db

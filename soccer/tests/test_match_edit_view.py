@@ -20,7 +20,6 @@ from core.tests.factories import (
 from soccer.fixtures import FixtureGenerationError, generate_single_elim
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.publish import matches as publishing
-from soccer.tests.facets import facet, isolated, patched
 from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
@@ -30,6 +29,7 @@ from soccer.tests.factories import (
 from soccer.tests.match_edit_view_helpers import _post, _url, _write_elsewhere
 from soccer.tests.match_edit_view_helpers import match as match
 from tests.audit_guard import unlogged_writes
+from tests.facets import facet, patched
 from tests.helpers import assert_access, make_scorer
 
 pytestmark = pytest.mark.django_db
@@ -48,7 +48,7 @@ def _cancel_elsewhere(match):
 
 def facet_the_edit_page(scorer_client, client_for, scorer, tournament, match):
     """The form, its read-only variants and who may open it. Facets share one world."""
-    with isolated(
+    with facet(
         scorer_client, match
     ):  # a scheduled match offers the allowed statuses, no confirmation
         content = scorer_client.get(_url(match)).content
@@ -59,7 +59,7 @@ def facet_the_edit_page(scorer_client, client_for, scorer, tournament, match):
         assert b'value="withdrawn_forfeit"' not in content
         assert b"data-confirmation" not in content
 
-    with isolated(scorer_client, match):  # a terminal match renders read-only
+    with facet(scorer_client, match):  # a terminal match renders read-only
         with unlogged_writes("test data: a cancelled match"):
             Match.objects.filter(pk=match.pk).update(status=Match.Status.CANCELLED)
         response = scorer_client.get(_url(match))
@@ -67,7 +67,7 @@ def facet_the_edit_page(scorer_client, client_for, scorer, tournament, match):
         assert b"terminal" in response.content.lower()
         assert b'name="version"' not in response.content
 
-    with isolated(
+    with facet(
         scorer_client, match, tournament
     ):  # the scheduled start shows in the tournament's timezone
         tournament.timezone = "Asia/Tokyo"
@@ -81,7 +81,7 @@ def facet_the_edit_page(scorer_client, client_for, scorer, tournament, match):
             Match.objects.filter(pk=match.pk).update(status=Match.Status.CANCELLED)
         assert b"Scheduled: Sun 28 Jun 08:30 JST" in scorer_client.get(_url(match)).content
 
-    with isolated(scorer_client, match):  # a completed match shows each team's confirmation
+    with facet(scorer_client, match):  # a completed match shows each team's confirmation
         _write_elsewhere(match, scorer, home_confirmed=True, away_confirmed=False)
         content = scorer_client.get(_url(match)).content
         assert b'data-confirmation="home"' in content
@@ -92,7 +92,7 @@ def facet_the_edit_page(scorer_client, client_for, scorer, tournament, match):
     # Signed-out callers are sent to sign in; signed-in unlinked callers get a 404.
     assert_access(client_for, _url(match), anon="login", viewer=404, scorer=200, host=200)
 
-    with isolated(scorer_client):  # the match is scoped to the tournament in the URL
+    with facet(scorer_client):  # the match is scoped to the tournament in the URL
         other = TournamentFactory(is_public=True)
         scorer_client.force_login(make_scorer(other))
         url = reverse("soccer:match_edit", kwargs={"slug": other.slug, "number": match.number})
@@ -104,7 +104,7 @@ def facet_saving_a_result(client, scorer, tournament, stage, match):
     login = lambda user: client.force_login(user)  # noqa: E731
     login(scorer)
 
-    with isolated(client, match):  # a comment marks its team (or none when blank)
+    with facet(client, match):  # a comment marks its team (or none when blank)
         for comment, expected in [("Home bumper is loose", (True, False)), ("  ", (False, False))]:
             _post(client, match, comment=comment, comment_teams=[match.home_team_id])
             match.refresh_from_db()
@@ -113,7 +113,7 @@ def facet_saving_a_result(client, scorer, tournament, stage, match):
                 Match.objects.filter(pk=match.pk).update(status=Match.Status.SCHEDULED, version=0)
             match.refresh_from_db()
 
-    with isolated(client, match):  # a completed submit stores the result and audits
+    with facet(client, match):  # a completed submit stores the result and audits
         before = match.updated_at
         response = _post(client, match, home_goals=3, away_goals=1)
         assert response.status_code == 302
@@ -142,7 +142,7 @@ def facet_saving_a_result(client, scorer, tournament, stage, match):
         assert {"updated_at", "status"} <= set(entry.changes_dict)
         assert "version" not in entry.changes_dict
 
-    with isolated(client, match):  # an amend clears the referees' confirmations
+    with facet(client, match):  # an amend clears the referees' confirmations
         _write_elsewhere(match, scorer, home_confirmed=True, away_confirmed=True)
         match.refresh_from_db()
         assert _post(client, match, home_goals=3, away_goals=1).status_code == 302
@@ -151,7 +151,7 @@ def facet_saving_a_result(client, scorer, tournament, stage, match):
         assert match.home_confirmed is False
         assert match.away_confirmed is False
 
-    with isolated(client, match):  # cancelling clears the result fields
+    with facet(client, match):  # cancelling clears the result fields
         response = _post(client, match, status="cancelled", home_goals="", away_goals="")
         assert response.status_code == 302
         match.refresh_from_db()
@@ -160,7 +160,7 @@ def facet_saving_a_result(client, scorer, tournament, stage, match):
         assert match.home_points is match.away_points is None
 
     for side, home_wins in [("home", False), ("away", True)]:
-        with isolated(client, match):  # a forfeit awards the points to the other side
+        with facet(client, match):  # a forfeit awards the points to the other side
             response = _post(
                 client,
                 match,
@@ -176,7 +176,7 @@ def facet_saving_a_result(client, scorer, tournament, stage, match):
             assert (match.home_points, match.away_points) == ((win, 0) if home_wins else (0, win))
 
     for error in [FixtureGenerationError("downstream corruption"), ValidationError("must differ")]:
-        with isolated(client, match):  # a failing propagation keeps the feeder's result
+        with facet(client, match):  # a failing propagation keeps the feeder's result
             with patch(
                 "soccer.services.match_writes.resolve_downstream_placeholders", side_effect=error
             ):
@@ -187,7 +187,7 @@ def facet_saving_a_result(client, scorer, tournament, stage, match):
             assert match.home_goals == 3
             assert match.version == 1
 
-    with isolated(client):  # a completed semi-final fills the real final
+    with facet(client):  # a completed semi-final fills the real final
         elim = StageFactory(
             league=LeagueFactory(tournament=tournament), stage_type=STAGE_TYPE_SINGLE_ELIM
         )
@@ -201,7 +201,7 @@ def facet_saving_a_result(client, scorer, tournament, stage, match):
         final.refresh_from_db()
         assert final.home_team_id == semi.home_team_id
 
-    with isolated(client):  # cancelling a published match reminds the host, once, in the page
+    with facet(client):  # cancelling a published match reminds the host, once, in the page
         published = MatchFactory(stage=stage, visibility="internal", scheduled_start=timezone.now())
         publishing.publish_quietly(Match.objects.filter(pk=published.pk))  # with its snapshot
         published.refresh_from_db()
@@ -222,14 +222,14 @@ def facet_saving_a_result(client, scorer, tournament, stage, match):
         assert published.status == Match.Status.CANCELLED
         login(scorer)
 
-    with isolated(client):  # an internal match shows no reminder
+    with facet(client):  # an internal match shows no reminder
         internal = MatchFactory(stage=stage, visibility="internal")
         response = _post(client, internal, status="cancelled", home_goals="", away_goals="")
         assert "Remember to publish" not in client.get(response["Location"]).content.decode()
 
 
 def facet_validation_errors(scorer_client, scorer, league, match, monkeypatch):
-    with isolated(scorer_client, match):  # completed without goals
+    with facet(scorer_client, match):  # completed without goals
         response = _post(scorer_client, match, home_goals="", away_goals="")
         assert response.status_code == 400
         assert b"Required for this status." in response.content
@@ -240,14 +240,14 @@ def facet_validation_errors(scorer_client, scorer, league, match, monkeypatch):
         assert match.status == Match.Status.SCHEDULED
         assert match.version == 0
 
-    with isolated(scorer_client, match):  # a forged status outside the allowed choices
+    with facet(scorer_client, match):  # a forged status outside the allowed choices
         _write_elsewhere(match, scorer, version=0)
         match.refresh_from_db()
         assert _post(scorer_client, match, status="scheduled").status_code == 400
         match.refresh_from_db()
         assert match.status == Match.Status.COMPLETED
 
-    with isolated(scorer_client):  # a single-elimination tie is refused by the model invariant
+    with facet(scorer_client):  # a single-elimination tie is refused by the model invariant
         elim = MatchFactory(stage=StageFactory(league=league, stage_type="single_elim"))
         response = _post(scorer_client, elim, home_goals="3", away_goals="3")
         assert response.status_code == 400
@@ -255,7 +255,7 @@ def facet_validation_errors(scorer_client, scorer, league, match, monkeypatch):
         elim.refresh_from_db()
         assert elim.status == Match.Status.SCHEDULED
 
-    with isolated(
+    with facet(
         scorer_client, match
     ):  # a model error on a field the form does not show is a non-field error
         with monkeypatch.context() as patched:
@@ -273,9 +273,7 @@ def facet_conflicting_edits(client, scorer, tournament, league, match, caplog):
     """Stale submits: the 409 page, the three resolutions and the terminal guard."""
     client.force_login(scorer)
 
-    with isolated(
-        client, match
-    ):  # the second scorer on the same version gets a 409 with both values
+    with facet(client, match):  # the second scorer on the same version gets a 409 with both values
         alice = UserFactory(email="alice@example.test")
         bob = UserFactory(email="bob@example.test")
         for user in (alice, bob):
@@ -293,7 +291,7 @@ def facet_conflicting_edits(client, scorer, tournament, league, match, caplog):
         assert (match.home_goals, match.away_goals) == (5, 2)
         client.force_login(scorer)
 
-    with isolated(client, match):  # the banner never names the viewer
+    with facet(client, match):  # the banner never names the viewer
         _write_elsewhere(match, scorer)
         LogEntry.objects.filter(
             content_type=ContentType.objects.get_for_model(Match), object_pk=str(match.pk)
@@ -307,7 +305,7 @@ def facet_conflicting_edits(client, scorer, tournament, league, match, caplog):
         assert "updated by <strong>" + scorer.email not in content
 
     for resolution in ["manual", "keep_mine"]:
-        with isolated(client, match):  # a resubmit at the current version saves
+        with facet(client, match):  # a resubmit at the current version saves
             _write_elsewhere(match, scorer)
             match.refresh_from_db()
             response = _post(
@@ -318,7 +316,7 @@ def facet_conflicting_edits(client, scorer, tournament, league, match, caplog):
             assert (match.home_goals, match.away_goals, match.comment) == (9, 0, "mine")
             assert match.version == 2
 
-    with isolated(client, match):  # a save that loses the race offers the current version
+    with facet(client, match):  # a save that loses the race offers the current version
         from soccer.views import match_edit
 
         real = match_edit.commit_match_result_cas
@@ -339,7 +337,7 @@ def facet_conflicting_edits(client, scorer, tournament, league, match, caplog):
         match.refresh_from_db()
         assert (match.home_goals, match.version) == (9, 2)
 
-    with isolated(client, match):  # use_theirs writes nothing
+    with facet(client, match):  # use_theirs writes nothing
         _write_elsewhere(match, scorer)
         match.refresh_from_db()
         response = _post(client, match, home_goals="9", resolution="use_theirs")
@@ -348,13 +346,13 @@ def facet_conflicting_edits(client, scorer, tournament, league, match, caplog):
         assert match.version == 1
         assert match.home_goals == 4
 
-    with isolated(client, match):  # an unknown resolution is treated as manual
+    with facet(client, match):  # an unknown resolution is treated as manual
         assert _post(client, match, resolution="bogus").status_code == 302
         match.refresh_from_db()
         assert match.status == Match.Status.COMPLETED
         assert any("Unknown resolution" in record.message for record in caplog.records)
 
-    with isolated(client):  # keep_mine still runs the shadow validation
+    with facet(client):  # keep_mine still runs the shadow validation
         elim = MatchFactory(stage=StageFactory(league=league, stage_type="single_elim"))
         _write_elsewhere(elim, scorer, home_goals=1, away_goals=0)
         elim.refresh_from_db()
@@ -364,9 +362,7 @@ def facet_conflicting_edits(client, scorer, tournament, league, match, caplog):
         elim.refresh_from_db()
         assert (elim.home_goals, elim.away_goals) == (1, 0)
 
-    with isolated(
-        client, match
-    ):  # keep_mine into an illegal transition shows the state machine error
+    with facet(client, match):  # keep_mine into an illegal transition shows the state machine error
         _write_elsewhere(match, scorer)
         match.refresh_from_db()
         response = _post(
@@ -383,7 +379,7 @@ def facet_conflicting_edits(client, scorer, tournament, league, match, caplog):
         assert "transition" in content or "reopen" in content
         assert "select a valid choice" not in content
 
-    with isolated(client, match):  # a stale submit whose status is now illegal is a conflict
+    with facet(client, match):  # a stale submit whose status is now illegal is a conflict
         _write_elsewhere(match, scorer)
         response = _post(
             client,
@@ -396,7 +392,7 @@ def facet_conflicting_edits(client, scorer, tournament, league, match, caplog):
         assert response.status_code == 409
         assert b"wanted to cancel" in response.content
 
-    with isolated(client, match):  # a stale submit to a now cancelled match is a conflict
+    with facet(client, match):  # a stale submit to a now cancelled match is a conflict
         _cancel_elsewhere(match)
         response = _post(client, match, home_goals="4", comment="I wanted to complete this!")
         assert response.status_code == 409
@@ -404,9 +400,7 @@ def facet_conflicting_edits(client, scorer, tournament, league, match, caplog):
         assert b"cancelled" in response.content.lower()
 
     for resolution in ["manual", "keep_mine"]:
-        with isolated(
-            match
-        ):  # a terminal match is never written (a forged keep_mine bumps nothing)
+        with facet(match):  # a terminal match is never written (a forged keep_mine bumps nothing)
             _cancel_elsewhere(match)
             match.refresh_from_db()
             response = _post(
@@ -425,7 +419,7 @@ def facet_conflicting_edits(client, scorer, tournament, league, match, caplog):
             assert match.version == 1
             assert match.comment == ""
 
-    with isolated(
+    with facet(
         client, match
     ):  # my awarded points are shown on the conflict page and kept by keep_mine
         _write_elsewhere(match, scorer, home_points=7, away_points=1)
@@ -457,14 +451,14 @@ def facet_conflicting_edits(client, scorer, tournament, league, match, caplog):
 
 def facet_device_time(scorer_client, scorer, match):
     """The scorer's device clock is stored, carried through a conflict and ignored when bad."""
-    with isolated(scorer_client, match):
+    with facet(scorer_client, match):
         _post(scorer_client, match, device_submitted_at="2026-11-03T13:05:09.123Z")
         match.refresh_from_db()
         assert match.device_submitted_at is not None
         assert match.device_submitted_at.year == 2026
         assert "data-device-time" in scorer_client.get(_url(match)).content.decode()
 
-    with isolated(scorer_client, match):  # the conflict page carries it through keep_mine
+    with facet(scorer_client, match):  # the conflict page carries it through keep_mine
         _write_elsewhere(match, scorer)
         stale = _post(
             scorer_client,
@@ -495,7 +489,7 @@ def facet_device_time(scorer_client, scorer, match):
             "2026-11-03T12:05:09+00:00",
         )
 
-    with isolated(scorer_client, match):  # use_theirs keeps their device time
+    with facet(scorer_client, match):  # use_theirs keeps their device time
         _write_elsewhere(
             match, scorer, device_submitted_at=datetime(2026, 11, 3, 11, 0, tzinfo=UTC)
         )
@@ -512,13 +506,13 @@ def facet_device_time(scorer_client, scorer, match):
         match.refresh_from_db()
         assert match.device_submitted_at.isoformat() == "2026-11-03T11:00:00+00:00"
 
-    with isolated(
+    with facet(
         scorer_client, match
     ):  # a bad device time is dropped on the conflict page and by the form
         _write_elsewhere(match, scorer)
         page = _post(scorer_client, match, device_submitted_at="junk").content.decode()
         assert 'name="my_device_submitted_at" value=""' in page
-    with isolated(scorer_client, match):
+    with facet(scorer_client, match):
         response = _post(scorer_client, match, device_submitted_at="not a time")
         assert response.status_code == 302
         match.refresh_from_db()

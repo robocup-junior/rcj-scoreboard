@@ -10,7 +10,6 @@ from core.models import League, TournamentMembership
 from core.people.service import grantable_keys, take_role
 from core.roles import ROLES, TOURNAMENT_CAPS, Cap
 from core.scopes import can, leagues_for
-from core.tests.facet_runner import rolled_back, run_facets
 from core.tests.factories import (
     LeagueFactory,
     StageFactory,
@@ -18,6 +17,7 @@ from core.tests.factories import (
     TournamentMembershipFactory,
     UserFactory,
 )
+from tests.facets import facet, run_facets
 from tests.helpers import give_permission, held_keys, make_scorer
 
 pytestmark = pytest.mark.django_db
@@ -172,7 +172,7 @@ def facet_role_holder_reaches_the_leagues_from_the_dashboard_not_the_sidebar(
     client, tournament, rl, so
 ):
     for role in ["rescue.judge", "rescue.reviewer", "soccer.inspector"]:
-        with rolled_back((role,)):
+        with facet((role,)):
             StageFactory(league=rl, league_app="rescue", stage_type="line")
             holder = give_permission(UserFactory(), tournament, role).person.user
             client.force_login(holder)

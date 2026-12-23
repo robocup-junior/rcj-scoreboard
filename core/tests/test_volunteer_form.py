@@ -20,7 +20,6 @@ from core.people.applications import record_application
 from core.people.availability import day_picks, save_days
 from core.people.models import Person, RoleAssignment
 from core.people.service import permission_role, referee_role
-from core.tests.facet_runner import rolled_back, run_facets
 from core.tests.factories import (
     LeagueFactory,
     RoleFactory,
@@ -35,6 +34,7 @@ from core.views import volunteer_form as volunteer_views
 from core.views.auth import SESSION_CHALLENGE_KEY, SESSION_NEXT_KEY
 from core.views.volunteer_form import VolunteerFormView
 from soccer.tests.factories import RefereeFactory
+from tests.facets import facet, run_facets
 from tests.helpers import (
     get_home,
     give_permission,
@@ -90,7 +90,7 @@ def facet_a_closed_tournament_refuses_a_post_and_says_so_before_signing_in(
     """A stale printed QR code says so without a sign-in round trip through the inbox."""
     url = volunteer_url(public_tournament)
     for state in ("setting_off", "archived"):
-        with rolled_back(state, public_tournament):
+        with facet(state, public_tournament):
             public_tournament.accept_volunteer_requests = state != "setting_off"
             public_tournament.is_archived = state == "archived"
             public_tournament.save()
@@ -382,7 +382,7 @@ def facet_a_declined_person_sees_that_it_was_not_accepted_and_no_form(
     client, volunteer, public_tournament
 ):
     for accepting, status in [(True, 200), (False, 404)]:
-        with rolled_back((accepting, status), public_tournament):
+        with facet((accepting, status), public_tournament):
             make_applicant(tournament=public_tournament, user=volunteer, status="declined")
             public_tournament.accept_volunteer_requests = accepting
             public_tournament.save(update_fields=["accept_volunteer_requests"])
@@ -425,7 +425,7 @@ def facet_an_approved_volunteer_gets_the_closed_404_on_a_private_or_archived_tou
     """M01: someone who already has a role on a private or archived tournament gets the
     closed 404 like every other signed-in caller, and the sidebar does not link to it."""
     for field, closed in [("is_public", False), ("is_archived", True)]:
-        with rolled_back((field, closed), public_tournament):
+        with facet((field, closed), public_tournament):
             person = make_applicant(
                 tournament=public_tournament, user=volunteer, status="approved", referee=False
             )
@@ -502,7 +502,7 @@ def facet_only_a_note_waits_for_a_reader_among_an_approved_volunteers_details(
         ({"tshirt_size": "xl"}, False),
         ({"available_days": [0]}, False),
     ]:
-        with rolled_back(
+        with facet(
             (
                 extra,
                 note_waits,
@@ -766,7 +766,7 @@ def facet_an_approved_person_keeps_the_details_they_leave_blank(
 
 def facet_the_sidebar_links_a_person_to_their_application(public_tournament, volunteer):
     for status in ["applied", "approved", "declined"]:
-        with rolled_back((status,)):
+        with facet((status,)):
             from django.test import RequestFactory
             from django.urls import resolve
 

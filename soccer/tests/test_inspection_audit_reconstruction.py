@@ -34,8 +34,8 @@ from inspection.tests.editor import editor_data
 from inspection.tests.factories import LeagueInspectionFactory, RobotFactory, robot_url
 from soccer.inspection_gate import KIND
 from soccer.models import Match
-from soccer.tests.facets import facet
 from soccer.tests.factories import MatchFactory
+from tests.facets import facet
 from tests.helpers import give_permission, make_caller
 
 pytestmark = pytest.mark.django_db

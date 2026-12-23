@@ -10,7 +10,6 @@ from core.calendar.hours import tournament_days
 from core.people.availability import day_picks
 from core.people.service import give_role, referee_role
 from core.tests import person_updates_helpers as updates_tests
-from core.tests.facet_runner import rolled_back, run_facets
 from core.tests.person_page_helpers import (
     opened_page,
     person_page_data,
@@ -18,6 +17,7 @@ from core.tests.person_page_helpers import (
     shown_inputs,
 )
 from soccer.models import Referee
+from tests.facets import facet, run_facets
 
 pytestmark = pytest.mark.django_db
 
@@ -126,7 +126,7 @@ def facet_a_concurrent_edit_to_either_half_refuses_the_whole_person_page(
     host_client, tour, volunteer
 ):
     for card in [False, True]:
-        with rolled_back((card,)):
+        with facet((card,)):
             give_role(volunteer, referee_role(tour))
             volunteer.refresh_from_db()
             page = opened_page(host_client, tour, volunteer, first_name="My draft")
@@ -158,7 +158,7 @@ def facet_a_page_opened_while_t_shirts_were_off_keeps_the_stored_size(host_clien
     size, also when T-shirts were switched on before the save (the field is back then, and the
     post has no value for it) and when the page came back with an error first."""
     for switched_on_meanwhile, after_an_error in [(False, False), (True, False), (False, True)]:
-        with rolled_back(
+        with facet(
             (
                 switched_on_meanwhile,
                 after_an_error,

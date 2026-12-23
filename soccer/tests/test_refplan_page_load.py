@@ -12,7 +12,6 @@ from django.urls import reverse
 
 from core.tests.factories import TeamFactory
 from soccer.models import RefereePlanDraft
-from soccer.tests.facets import facet, patched
 from soccer.tests.factories import (
     MatchFactory,
     PersonAvailabilityFactory,
@@ -20,6 +19,7 @@ from soccer.tests.factories import (
     RefereeLeagueEligibilityFactory,
     SoccerStageConfigFactory,
 )
+from tests.facets import facet, patched
 
 pytestmark = pytest.mark.django_db
 

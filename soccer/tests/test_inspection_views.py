@@ -29,9 +29,9 @@ from inspection.tests.factories import (
     staff_client,
 )
 from soccer.models import Module
-from soccer.tests.facets import facet, isolated
 from soccer.tests.factories import ModuleFactory
 from tests.audit_guard import unlogged_writes
+from tests.facets import facet
 
 pytestmark = pytest.mark.django_db
 
@@ -98,14 +98,14 @@ def facet_module_qr_filter_gives_one_team_or_the_reason(inspector_client, profil
 
     reason("not a mac", "That is not a valid module MAC address.")
     reason("AA:BB:CC:DD:EE:FF", "No registered module with MAC AA:BB:CC:DD:EE:FF.")
-    with isolated(inspector_client):
+    with facet(inspector_client):
         Module.objects.update(updated_at=timezone.now(), robot=None)
         reason(MAC, f"Module {MAC} is registered but not assigned to a robot.")
-    with isolated(inspector_client):
+    with facet(inspector_client):
         RobotFactory(team=other, number=2)
         Module.objects.update(updated_at=timezone.now(), robot=other.robots.get(number=2))
         reason(MAC, f"Module {MAC} belongs to a robot outside this league's inspection profile.")
-    with isolated(inspector_client):
+    with facet(inspector_client):
         elsewhere = LeagueFactory(tournament=tournament, abbrev="OTHER")
         Module.objects.update(
             updated_at=timezone.now(),
@@ -121,7 +121,7 @@ def facet_recording_a_checklist(inspector_client, profile, team, media_root):
     yesterday = today - datetime.timedelta(days=1)
     post = inspector_client.post
 
-    with isolated(
+    with facet(
         inspector_client
     ):  # records today with measurements; a second post edits the same record
         page = html(inspector_client.get(robot_url(team, new=1)))
@@ -147,7 +147,7 @@ def facet_recording_a_checklist(inspector_client, profile, team, media_root):
         ("weight_g", "2000", PASS, False),
         ("dimensions_ok", "false", PASS, False),
     ]:
-        with isolated(inspector_client):
+        with facet(inspector_client):
             resp = post(
                 robot_url(team),
                 {f"crit_{crit}": value, "result": result, "conditions": "Fix it before play"},
@@ -162,7 +162,7 @@ def facet_recording_a_checklist(inspector_client, profile, team, media_root):
                 assert "contradicts the failing measurement" in html(resp)
                 assert inspection is None
 
-    with isolated(inspector_client):  # a missing result re-renders with the error summary
+    with facet(inspector_client):  # a missing result re-renders with the error summary
         resp = post(robot_url(team), {"crit_weight_g": "1400"})
         assert resp.status_code == 400
         page = html(resp)
@@ -170,7 +170,7 @@ def facet_recording_a_checklist(inspector_client, profile, team, media_root):
         assert '<a href="#id_result" class="alert-link jump-link">' in page
         assert not Inspection.objects.exists()
 
-    with isolated(inspector_client):  # foreign, out-of-profile and unfielded robots are 404
+    with facet(inspector_client):  # foreign, out-of-profile and unfielded robots are 404
         slug = tournament.slug
         assert inspector_client.get(team_url(slug, TeamFactory(), 1)).status_code == 404
         for number in (0, 2, 999):
@@ -179,7 +179,7 @@ def facet_recording_a_checklist(inspector_client, profile, team, media_root):
         unprofiled = TeamFactory(league=LeagueFactory(tournament=tournament))
         assert inspector_client.get(robot_url(unprofiled)).status_code == 404
 
-    with isolated(inspector_client):  # a past day is read-only: no post, and its photos show
+    with facet(inspector_client):  # a past day is read-only: no post, and its photos show
         robot = RobotFactory(team=team, number=1)
         past = InspectionFactory(robot=robot, inspection_date=yesterday, notes="looked good")
         InspectionResult.objects.create(
@@ -203,7 +203,7 @@ def facet_recording_a_checklist(inspector_client, profile, team, media_root):
         )
         assert photo_url in page
 
-    with isolated(inspector_client):  # a save adopts today's untagged photos, with an audit entry
+    with facet(inspector_client):  # a save adopts today's untagged photos, with an audit entry
         robot = RobotFactory(team=team, number=1)
         photo = PhotoFactory(robot=robot)
         stale = PhotoFactory(robot=robot)
@@ -221,7 +221,7 @@ def facet_recording_a_checklist(inspector_client, profile, team, media_root):
         assert entries.count() == logged + 1
 
     # clause: IN-064
-    with isolated(inspector_client, profile):  # a save lands on the saved record, read-only
+    with facet(inspector_client, profile):  # a save lands on the saved record, read-only
         profile.robots_per_team = 2
         profile.save()
         resp = post(robot_url(team), FULL_PASS, follow=True)
@@ -230,7 +230,7 @@ def facet_recording_a_checklist(inspector_client, profile, team, media_root):
         assert resp.templates[0].name == "inspection/team_record.html"
         assert "Checklist saved for robot 1 (Pass)." in html(resp)
 
-    with isolated(
+    with facet(
         inspector_client
     ):  # the checklist version is kept on the record; an edit reaches the next one
         checklist = InspectionPoint.objects.get(league=profile.league).checklist
@@ -263,7 +263,7 @@ def facet_conditions_and_kicker(inspector_client, profile, team):
     def conditional(**extra):
         return post(robot_url(team), {**cond, **extra})
 
-    with isolated(inspector_client):  # a conditional result needs a condition
+    with facet(inspector_client):  # a conditional result needs a condition
         resp = conditional(conditions="  \n ")
         assert resp.status_code == 400
         assert "needs at least one condition" in html(resp)
@@ -271,7 +271,7 @@ def facet_conditions_and_kicker(inspector_client, profile, team):
 
     # clause: IN-04.ro-4
     # clause: IN-092
-    with isolated(inspector_client):  # saved open; a new inspection carries no condition over
+    with facet(inspector_client):  # saved open; a new inspection carries no condition over
         resp = conditional(conditions="Tape the handle\nCover the gears\n", notes="")
         assert resp.status_code == 302
         inspection = Inspection.objects.get()
@@ -303,7 +303,7 @@ def facet_conditions_and_kicker(inspector_client, profile, team):
         assert inspection.result == PASS and not inspection.is_open_conditional
         assert not inspection.current_conditions().exists()
 
-    with isolated(inspector_client):  # no kicker passes
+    with facet(inspector_client):  # no kicker passes
         resp = post(robot_url(team), {**FULL_PASS, "crit_kicker_compliant": "none"})
         assert resp.status_code == 302
         kicker = InspectionResult.objects.get(criterion_key="kicker_compliant")
@@ -312,12 +312,12 @@ def facet_conditions_and_kicker(inspector_client, profile, team):
         page = html(inspector_client.get(robot_url(team, inspection=inspection.pk)))
         assert "No kicker" in page and 'name="crit_kicker_compliant"' not in page
 
-    with isolated(inspector_client):  # a failing kicker contradicts pass
+    with facet(inspector_client):  # a failing kicker contradicts pass
         resp = post(robot_url(team), {**FULL_PASS, "crit_kicker_compliant": "no"})
         assert resp.status_code == 400
         assert "contradicts the failing measurement" in html(resp)
 
-    with isolated(inspector_client):  # read-only history shows conditions and kicker
+    with facet(inspector_client):  # read-only history shows conditions and kicker
         yesterday = tournament_today(profile.league.tournament) - datetime.timedelta(days=1)
         inspection = InspectionFactory(
             robot=RobotFactory(team=team, number=1), inspection_date=yesterday, result=CONDITIONAL
@@ -340,7 +340,7 @@ def facet_module_registry(client, host, tournament, profile, team):
     committee = lambda: staff_client(client, tournament, "soccer.committee")  # noqa: E731
     committee()
 
-    with isolated(client):  # an unassigned module; a duplicate MAC is refused
+    with facet(client):  # an unassigned module; a duplicate MAC is refused
         resp = client.post(
             modules_url(tournament), {"mac_address": "a1b2c3d4e5f6", "label": "comm-1"}
         )
@@ -354,7 +354,7 @@ def facet_module_registry(client, host, tournament, profile, team):
         assert 'href="#id_mac_address"' in html(resp)
         assert Module.objects.count() == 1
 
-    with isolated(client):  # a module can name a team of its tournament, not another one's
+    with facet(client):  # a module can name a team of its tournament, not another one's
         resp = client.post(
             modules_url(tournament), {"mac_address": MAC, "team": team.pk, "label": ""}
         )
@@ -369,7 +369,7 @@ def facet_module_registry(client, host, tournament, profile, team):
         assert resp.status_code == 400
         assert Module.objects.count() == 1
 
-    with isolated(client):  # register, attach and detach on a robot
+    with facet(client):  # register, attach and detach on a robot
         robot = RobotFactory(team=team, number=1)
         register = module_url(team, "soccer:robot_module_register")
         client.post(register, {"mac_address": "a1b2c3d4e5f6"})
@@ -393,7 +393,7 @@ def facet_module_registry(client, host, tournament, profile, team):
         assert response.status_code == 200 and "Pick a module to assign" in html(response)
         assert client.post(attach, {"module_pk": "999999"}).status_code == 404
 
-    with isolated(client):  # the module routes of a rescue league are 404
+    with facet(client):  # the module routes of a rescue league are 404
         rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
         LeagueInspectionFactory(league=rescue, category="rescue_line", robots_per_team=1)
         rteam = TeamFactory(league=rescue)
@@ -413,7 +413,7 @@ def facet_module_registry(client, host, tournament, profile, team):
         assert spare.robot is None and robot.modules.count() == 0
         assert Module.objects.filter(tournament=tournament).count() == 1
 
-    with isolated(client):  # edit refuses a duplicate MAC and ignores an off-site next
+    with facet(client):  # edit refuses a duplicate MAC and ignores an off-site next
         robot = RobotFactory(team=team, number=1)
         module = ModuleFactory(tournament=tournament, mac_address=MAC, robot=robot)
         ModuleFactory(tournament=tournament, mac_address="AA:AA:AA:AA:AA:AA", label="spare")
@@ -454,7 +454,7 @@ def facet_module_registry(client, host, tournament, profile, team):
         )
         assert not Module.objects.filter(pk=spare.pk).exists()
 
-    with isolated(client):  # inspectors read the registry but do not register or edit
+    with facet(client):  # inspectors read the registry but do not register or edit
         RobotFactory(team=team, number=1)
         ModuleFactory(tournament=tournament, mac_address=MAC)
         staff_client(client, tournament, "soccer.inspector")

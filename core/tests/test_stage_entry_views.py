@@ -9,7 +9,6 @@ from django.contrib.contenttypes.models import ContentType
 from django.urls import reverse
 
 from core.models import League, StageEntry, StageRound
-from core.tests.facet_runner import rolled_back, run_facets
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
@@ -24,6 +23,7 @@ from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match, Socce
 from soccer.publish import matches as publishing
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from tests.audit_guard import unlogged_writes
+from tests.facets import facet, run_facets
 from tests.helpers import give_permission, stage_entry_tokens
 
 pytestmark = pytest.mark.django_db
@@ -86,7 +86,7 @@ def facet_stage_actions_are_offered_only_on_soccer_stages(client, tournament):
     give_permission(committee, tournament, "rescue.committee")
     client.force_login(committee)
     for app in ("soccer", "rescue"):
-        with rolled_back(app):
+        with facet(app):
             league_type = League.Type.SOCCER if app == "soccer" else League.Type.RESCUE
             league = LeagueFactory(
                 tournament=tournament, abbrev=app[:2].upper(), league_type=league_type

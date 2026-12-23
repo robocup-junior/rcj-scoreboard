@@ -5,10 +5,10 @@ from django.contrib.messages import get_messages
 from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, StageFactory
-from soccer.tests.facets import cases, facet
 from soccer.tests.factories import MatchFactory
 from soccer.tests.match_results_entry_helpers import _edit_url, _entry_row_url, _grid_url
 from soccer.tests.match_results_entry_helpers import match as match
+from tests.facets import cases, facet
 from tests.helpers import get_home
 
 pytestmark = pytest.mark.django_db

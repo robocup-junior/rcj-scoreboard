@@ -11,9 +11,9 @@ from core.tests.factories import (
 )
 from soccer.fixtures import generate_fixtures
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SWISS, Match
-from soccer.tests.facets import cases, facet
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
 from tests.audit_guard import unlogged_writes
+from tests.facets import cases, facet
 
 pytestmark = pytest.mark.django_db
 

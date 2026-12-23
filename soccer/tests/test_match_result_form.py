@@ -3,8 +3,8 @@ from django import forms
 
 from soccer.forms import MatchResultForm, _NumericStepperWidget
 from soccer.models import Match
-from soccer.tests.facets import cases, facet
 from soccer.tests.factories import MatchFactory
+from tests.facets import cases, facet
 
 pytestmark = pytest.mark.django_db
 

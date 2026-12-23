@@ -23,9 +23,9 @@ from inspection.tests.factories import (
 )
 from soccer.inspection_gate import KIND
 from soccer.models import Match
-from soccer.tests.facets import cases, facet
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
 from soccer.tests.referee_api_helpers import mint_scorer_token
+from tests.facets import cases, facet
 
 pytestmark = pytest.mark.django_db
 

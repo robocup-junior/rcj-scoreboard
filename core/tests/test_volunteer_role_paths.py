@@ -15,7 +15,6 @@ from core.forms.volunteer import VolunteerForm
 from core.models import League, Person, Role, RoleAssignment, TournamentMembership
 from core.people.csv_import import COLUMN_ORDER, parse_volunteers_csv
 from core.people.service import assign_roles, grantable_keys
-from core.tests.facet_runner import run_facets
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
@@ -25,6 +24,7 @@ from core.tests.factories import (
 )
 from core.tests.volunteer_import_helpers import post_confirm
 from core.views.people import _session_key_for
+from tests.facets import run_facets
 from tests.helpers import give_permission, held_keys, permission_assignments
 
 pytestmark = pytest.mark.django_db

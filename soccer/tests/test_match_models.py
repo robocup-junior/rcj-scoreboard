@@ -20,8 +20,8 @@ from core.tests.factories import (
     UserFactory,
 )
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SWISS, Match
-from soccer.tests.facets import cases, facet
 from soccer.tests.factories import MatchFactory, report_match
+from tests.facets import cases, facet
 
 S = Match.Status
 WIN = 3  # default Tournament.points_win

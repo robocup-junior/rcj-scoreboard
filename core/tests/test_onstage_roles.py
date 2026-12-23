@@ -4,8 +4,8 @@ import pytest
 
 from core.roles import REVIEWER_ROLES, ROLES, SPORTS_ORDERED, Cap, Sport
 from core.scopes import StaffSnapshot
-from core.tests.facet_runner import run_facets
 from core.tests.factories import LeagueFactory
+from tests.facets import run_facets
 
 pytestmark = pytest.mark.django_db
 

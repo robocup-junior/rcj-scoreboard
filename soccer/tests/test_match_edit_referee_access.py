@@ -10,10 +10,10 @@ from core.tests.factories import LeagueFactory, StageFactory, TournamentFactory,
 from soccer.api.auth import authenticate_capability_token
 from soccer.models import MatchCapabilityToken, MatchReferee, Referee
 from soccer.permissions import can_edit_match
-from soccer.tests.facets import cases, isolated
 from soccer.tests.factories import MatchRefereeFactory, RefereeFactory
 from soccer.tests.scheduling_helpers import scheduled_match
 from tests.audit_guard import unlogged_writes
+from tests.facets import cases, facet
 from tests.helpers import make_scorer
 
 pytestmark = pytest.mark.django_db
@@ -112,16 +112,16 @@ def test_scenarios(match):
             ("plain", False),
         ],
     ):
-        with isolated(match):  # can_edit_match
+        with facet(match):  # can_edit_match
             facet_can_edit_match(match, **p0)
     for p0 in cases("role", ["main", "assistant", "reserve"]):
-        with isolated(match):  # any_assigned_role_can_edit
+        with facet(match):  # any_assigned_role_can_edit
             facet_any_assigned_role_can_edit(match, **p0)
-    with isolated(match):  # anonymous_cannot_edit
+    with facet(match):  # anonymous_cannot_edit
         facet_anonymous_cannot_edit(match)
     for p0 in cases("revoke", [_deactivate]):
-        with isolated(match):  # revoked_assigned_referee_cannot_edit
+        with facet(match):  # revoked_assigned_referee_cannot_edit
             facet_revoked_assigned_referee_cannot_edit(match, **p0)
     for p0 in cases("revoke", [None, _delete_assignment, _deactivate, _withdraw]):
-        with isolated(match):  # referee_minted_token_auth_tracks_assignment
+        with facet(match):  # referee_minted_token_auth_tracks_assignment
             facet_referee_minted_token_auth_tracks_assignment(match, **p0)

@@ -3,8 +3,8 @@ from django.contrib.auth import authenticate
 from django.db import IntegrityError
 
 from core.models import User
-from core.tests.facet_runner import rolled_back, run_facets
 from core.tests.factories import UserFactory
+from tests.facets import facet, run_facets
 
 pytestmark = pytest.mark.django_db
 
@@ -31,13 +31,13 @@ def facet_create_superuser_sets_flags():
 
 def facet_create_superuser_rejects_cleared_flag():
     for flag in ["is_staff", "is_superuser"]:
-        with rolled_back((flag,)), pytest.raises(ValueError, match=flag):
+        with facet((flag,)), pytest.raises(ValueError, match=flag):
             User.objects.create_superuser(email="su@example.test", password="x", **{flag: False})
 
 
 def facet_email_is_unique_case_insensitively_at_db_level():
     for duplicate in ["alice@example.test", "ALICE@example.test"]:
-        with rolled_back((duplicate,)):
+        with facet((duplicate,)):
             User.objects.create_user(email="alice@example.test")
             with pytest.raises(IntegrityError):
                 User.objects.bulk_create([User(email=duplicate)])  # bypasses save() normalization
@@ -53,7 +53,7 @@ def facet_save_normalizes_email_and_coerces_null_external_ref():
 
 def facet_authenticate_by_email_ignores_case():
     for login in ["login@example.test", "Login@Example.TEST"]:
-        with rolled_back((login,)):
+        with facet((login,)):
             created = User.objects.create_user(email="login@example.test", password="secret")
             assert authenticate(email=login, password="secret") == created
 

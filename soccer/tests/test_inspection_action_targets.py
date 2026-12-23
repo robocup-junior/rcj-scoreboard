@@ -16,8 +16,8 @@ from inspection.tests.factories import (
     robot_url,
 )
 from soccer.inspection_gate import KIND
-from soccer.tests.facets import cases, facet
 from soccer.tests.factories import MatchFactory
+from tests.facets import cases, facet
 
 
 def clear_url(team):

@@ -12,7 +12,6 @@ from core.models import PersonAvailability
 from core.people.availability import crossing_days, day_picks, save_days, whole_day_hours
 from core.people.models import Person
 from core.people.service import give_role, referee_role
-from core.tests.facet_runner import rolled_back, run_facets
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
@@ -29,6 +28,7 @@ from core.tests.volunteer_form_helpers import volunteer as volunteer
 from soccer.models import MatchReferee
 from soccer.models.referee import has_covering_availability
 from soccer.tests.factories import MatchFactory, RefereeFactory, RefereeLeagueEligibilityFactory
+from tests.facets import facet, run_facets
 
 pytestmark = pytest.mark.django_db
 
@@ -176,7 +176,7 @@ def facet_a_ticked_day_needs_both_times_in_order_or_none(client, volunteer, publ
         ({"to": "10:00"}, "from"),
         ({"from": "12:00", "to": "10:00"}, "to"),
     ]:
-        with rolled_back(
+        with facet(
             (
                 times,
                 field,
@@ -208,7 +208,7 @@ def facet_a_time_in_the_hour_the_clocks_skip_is_refused(client, volunteer, publi
         ({"from": "02:30", "to": "03:00"}, {"from"}),
         ({"from": "01:00", "to": "02:15"}, {"to"}),
     ]:
-        with rolled_back(
+        with facet(
             (
                 times,
                 fields,
@@ -477,7 +477,7 @@ def facet_the_person_page_rewrites_only_the_edited_side_of_an_overnight_window(
         (0, [(0, "09:00-10:00"), (1, "00:00-02:00")]),
         (1, [(0, "20:00-00:00"), (1, "09:00-10:00")]),
     ]:
-        with rolled_back(
+        with facet(
             (
                 changed_day,
                 expected,
@@ -496,7 +496,7 @@ def facet_the_person_page_rewrites_only_the_edited_side_of_an_overnight_window(
 
 def facet_editing_the_tournament_edge_discards_the_outside_fragment(host_client, public_tournament):
     for at_start in [True, False]:
-        with rolled_back((at_start,)):
+        with facet((at_start,)):
             t = public_tournament
             person = PersonFactory(tournament=t, email="")
             day = t.start_date if at_start else t.end_date
@@ -542,7 +542,7 @@ def facet_extending_overnight_hours_keeps_an_assigned_match_covered(host_client,
         ([(1, "00:00", "03:00")], (0, "20:00"), (1, "03:00")),
         ([(0, "", ""), (1, "", "")], (0, "00:00"), (2, "00:00")),
     ]:
-        with rolled_back(
+        with facet(
             (
                 edits,
                 start,

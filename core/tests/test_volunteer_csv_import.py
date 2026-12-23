@@ -9,7 +9,6 @@ from core.people.csv_import import (
     csv_template,
     parse_volunteers_csv,
 )
-from core.tests.facet_runner import rolled_back, run_facets
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
@@ -18,6 +17,7 @@ from core.tests.factories import (
     VolunteerEventFactory,
     volunteer_csv,
 )
+from tests.facets import facet, run_facets
 
 pytestmark = pytest.mark.django_db
 
@@ -54,7 +54,7 @@ def facet_a_row_updates_the_volunteer_it_matches(tournament):
             {"id": "ab", "first_name": "Augusta", "last_name": "King", "email": "new@example.org"},
         ),
     ]:
-        with rolled_back((_id,)):
+        with facet((_id,)):
             volunteer = PersonFactory(tournament=tournament, **existing)
             parsed_row = _parse(tournament, {**PERSON, **row}).rows[0]
             assert (parsed_row.action, parsed_row.existing_pk) == ("update", volunteer.pk)
@@ -82,7 +82,7 @@ def facet_an_unresolvable_match_is_a_row_error(tournament):
             "add an id or email",
         ),
     ]:
-        with rolled_back((_id,)):
+        with facet((_id,)):
             for kwargs in existing:
                 PersonFactory(tournament=tournament, **kwargs)
             parsed_row = _parse(tournament, {**PERSON, **row}).rows[0]
@@ -119,7 +119,7 @@ def facet_rows_for_one_person_in_the_same_file_are_all_flagged(tournament):
             ["row(s) 3", ""],
         ),
     ]:
-        with rolled_back((_id,)):
+        with facet((_id,)):
             if existing:
                 PersonFactory(tournament=tournament, **existing)
             parsed = _parse(tournament, *({**PERSON, **row} for row in rows))
@@ -146,7 +146,7 @@ def facet_a_new_volunteers_staff_role_needs_a_usable_account(tournament, more_ro
         ("custom only", {"is_active": False}, False, "ada@example.org", "Desk", "create", ""),
         ("linked", {}, True, "ada@example.org", "Rescue judge", "error", "already linked"),
     ]:
-        with rolled_back((_id,)):
+        with facet((_id,)):
             if account is not None:
                 user = UserFactory(email="ada@example.org", **account)
                 if linked:
@@ -172,7 +172,7 @@ def facet_builtin_labels_resolve_to_builtin_tokens_case_insensitively(tournament
 def facet_referee_imports_as_the_referee_role_with_or_without_an_email(tournament, vocabulary):
     for email in ["a@example.org", ""]:
         for name in ["REFEREE", "Soccer: Referee"]:
-            with rolled_back(
+            with facet(
                 (
                     email,
                     name,
@@ -237,7 +237,7 @@ def facet_an_exact_general_role_name_is_never_split_or_read_as_a_league_label(
     tournament, vocabulary
 ):
     for name in ["Set-up crew", "RES Maze Judge"]:
-        with rolled_back((name,)):
+        with facet((name,)):
             general = RoleFactory(tournament=tournament, league=None, name=name)
             _, row = _roles_cell(tournament, name)
             assert [s["pk"] for s in row.data["assigned_role_specs"]] == [general.pk]
@@ -307,7 +307,7 @@ def facet_choice_labels_are_accepted_as_well_as_values(tournament):
 
 def facet_the_downloadable_template_parses_against_its_own_tournament(request, tournament):
     for configured in [True, False]:
-        with rolled_back((configured,)):
+        with facet((configured,)):
             if configured:
                 maze = request.getfixturevalue("vocabulary")["maze"]
             template = csv_template(tournament)

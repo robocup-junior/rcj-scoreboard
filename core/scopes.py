@@ -97,9 +97,17 @@ def _own_sources(user: User) -> list[tuple[QuerySet, str | None]]:
 
 
 def _own_q(user: User) -> Q:
+    # The Q only describes subqueries (nothing runs until a query uses it), and it takes seven
+    # querysets to build; a page asks for it two or three times. Kept on the user object, keyed
+    # by what it is built from.
+    key = (user.pk, user.email)
+    memo = user.__dict__.get("_own_q_memo")
+    if memo is not None and memo[0] == key:
+        return memo[1]
     own = Q()
     for rows, _label in _own_sources(user):
         own |= Q(pk__in=rows.values("tid"))
+    user.__dict__["_own_q_memo"] = (key, own)
     return own
 
 

@@ -13,7 +13,6 @@ from django.utils import timezone
 from core.forms.schedule_template import ScheduleTemplateForm
 from soccer.models import MatchReferee, RefereePlanSettings, SoccerStageConfig
 from soccer.schedule.timing import referee_staffing_for
-from soccer.tests.facets import facet
 from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
@@ -21,6 +20,7 @@ from soccer.tests.factories import (
     SoccerStageConfigFactory,
     make_soccer_stage,
 )
+from tests.facets import facet
 
 pytestmark = pytest.mark.django_db
 

@@ -19,9 +19,9 @@ from soccer.fixtures import generate_single_elim
 from soccer.fixtures.single_elim import plan_single_elim
 from soccer.match_codes import rename_league
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, Match
-from soccer.tests.facets import facet
 from soccer.tests.factories import MatchFactory, make_soccer_stage, report_match
 from tests.audit_guard import unlogged_writes
+from tests.facets import facet
 
 pytestmark = pytest.mark.django_db
 

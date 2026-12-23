@@ -6,8 +6,8 @@ import pytest
 
 from core.forms.stage import StageEntryForm
 from core.models import StageEntry
-from core.tests.facet_runner import run_facets
 from core.tests.factories import StageEntryFactory, TeamFactory
+from tests.facets import run_facets
 
 pytestmark = pytest.mark.django_db
 

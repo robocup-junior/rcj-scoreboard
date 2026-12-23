@@ -19,7 +19,7 @@ from inspection.tests.factories import (
     plain_checklist,
     robot_url,
 )
-from soccer.tests.facets import cases, facet
+from tests.facets import cases, facet
 from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db

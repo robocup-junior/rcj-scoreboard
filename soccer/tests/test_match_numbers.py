@@ -11,8 +11,8 @@ from django.urls import reverse
 from core.tests.factories import StageFactory, TournamentFactory
 from soccer.match_numbers import assign_numbers, find_match, parse_number
 from soccer.models import ScheduleTemplate
-from soccer.tests.facets import cases, facet
 from soccer.tests.factories import MatchFactory
+from tests.facets import cases, facet
 
 pytestmark = pytest.mark.django_db
 

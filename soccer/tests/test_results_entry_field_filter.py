@@ -4,7 +4,7 @@ import pytest
 from django.urls import reverse
 
 from core.tests.factories import FieldFactory
-from soccer.tests.facets import facet
+from tests.facets import facet
 
 pytestmark = pytest.mark.django_db
 

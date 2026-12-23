@@ -5,10 +5,10 @@ import pytest
 from django.core.exceptions import ValidationError
 
 from core.people.models import validate_preferred_roles
-from core.tests.facet_runner import rolled_back, run_facets
 from core.tests.factories import PersonFactory
 from documents.models import ReviewOffer
 from documents.tests.factories import DocumentFactory
+from tests.facets import facet, run_facets
 
 pytestmark = pytest.mark.django_db
 
@@ -34,7 +34,7 @@ def facet_preferred_roles_unknown_value_is_refused():
         [{"rank": 1, "role_name": "Judge", "league": 3}],
         [{"rank": 1, "role_name": "Judge", "league": None, "extra": 1}],
     ]:
-        with rolled_back((bad,)), pytest.raises(ValidationError):
+        with facet((bad,)), pytest.raises(ValidationError):
             validate_preferred_roles(bad)
 
 

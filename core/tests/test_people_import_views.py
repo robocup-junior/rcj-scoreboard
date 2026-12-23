@@ -6,12 +6,12 @@ import pytest
 from core.models import Person, Role
 from core.people.csv_import import COLUMN_ORDER
 from core.people.service import permission_role
-from core.tests.facet_runner import run_facets
 from core.tests.factories import PersonFactory, RoleAssignmentFactory, volunteer_csv
 from core.tests.people_views_helpers import _url
 from core.tests.people_views_helpers import tour as tour
 from core.tests.people_views_helpers import vocabulary as vocabulary
 from core.tests.volunteer_import_helpers import post_confirm
+from tests.facets import run_facets
 
 pytestmark = pytest.mark.django_db
 

@@ -19,7 +19,7 @@ from inspection.tests.factories import (
     league_url,
     robot_url,
 )
-from soccer.tests.facets import facet
+from tests.facets import facet
 
 pytestmark = pytest.mark.django_db
 

@@ -13,9 +13,9 @@ from core.scopes import staff_snapshot
 from core.tests.factories import PersonFactory, UserFactory, make_applicant
 from soccer.models import Match
 from soccer.permissions import can_edit_match
-from soccer.tests.facets import facet
 from soccer.tests.factories import MatchRefereeFactory, RefereeFactory
 from soccer.tests.scheduling_helpers import scheduled_match
+from tests.facets import facet
 from tests.helpers import decide_data, make_caller
 
 pytestmark = pytest.mark.django_db

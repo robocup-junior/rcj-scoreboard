@@ -17,12 +17,12 @@ from soccer.models import (
     RefereeLeagueEligibility,
     RefereeTeamConflict,
 )
-from soccer.tests.facets import cases, facet
 from soccer.tests.factories import (
     MatchRefereeFactory,
     RefereeFactory,
     RefereeTeamConflictFactory,
 )
+from tests.facets import cases, facet
 
 pytestmark = pytest.mark.django_db
 

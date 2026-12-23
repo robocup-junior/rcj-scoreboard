@@ -9,8 +9,8 @@ from inspection.models import Inspection
 from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
 from soccer.inspection_gate import KIND
 from soccer.models import Match
-from soccer.tests.facets import facet
 from soccer.tests.factories import MatchFactory
+from tests.facets import facet
 
 pytestmark = pytest.mark.django_db
 

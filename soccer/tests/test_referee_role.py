@@ -11,7 +11,6 @@ from core.people.service import assign_role, referee_role, unassign_role
 from core.tests.factories import LeagueFactory, PersonFactory, StageFactory, UserFactory
 from core.tests.person_page_helpers import person_page_data
 from soccer.models import Referee, RefereeLeagueEligibility, RefereeTeamConflict
-from soccer.tests.facets import cases, facet
 from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
@@ -20,6 +19,7 @@ from soccer.tests.factories import (
     RefereeTeamConflictFactory,
     report_match,
 )
+from tests.facets import cases, facet
 from tests.helpers import decide_data, give_permission, make_caller
 
 pytestmark = pytest.mark.django_db

@@ -8,7 +8,6 @@ from django.utils import timezone
 from core.tests.factories import UserFactory
 from soccer.models import Match, MatchReferee, SoccerStageConfig
 from soccer.referees import assignments
-from soccer.tests.facets import cases, facet
 from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
@@ -16,6 +15,7 @@ from soccer.tests.factories import (
     RefereeTeamConflictFactory,
 )
 from tests.audit_guard import unlogged_writes
+from tests.facets import cases, facet
 from tests.helpers import pick_rows
 
 pytestmark = pytest.mark.django_db

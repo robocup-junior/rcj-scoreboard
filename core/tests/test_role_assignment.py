@@ -24,7 +24,6 @@ from core.people.service import (
 )
 from core.roles import ROLES, Sport
 from core.scopes import staff_snapshot
-from core.tests.facet_runner import rolled_back, run_facets
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
@@ -36,6 +35,7 @@ from core.tests.factories import (
 )
 from documents.models import Reviewer, sync_reviewer_rows
 from soccer.models import Referee
+from tests.facets import facet, run_facets
 from tests.helpers import give_permission, unchanged_post
 
 pytestmark = pytest.mark.django_db
@@ -281,7 +281,7 @@ def facet_approving_gives_reviewer_rows_and_declining_takes_them(tournament, hos
 
 def facet_giving_a_permission_approves_the_person_and_their_reviewer_rows_follow(tournament, host):
     for status in [Person.Status.APPLIED, Person.Status.DECLINED]:
-        with rolled_back((status,)):
+        with facet((status,)):
             league = LeagueFactory(tournament=tournament, league_type=League.Type.RESCUE)
             person = PersonFactory(tournament=tournament, status=status)
 
@@ -351,7 +351,7 @@ def facet_a_new_general_role_may_have_a_sport(tournament):
 
 def facet_a_role_may_not_take_a_built_in_roles_label(tournament):
     for name in ["Soccer: Robot inspector", "referee"]:
-        with rolled_back((name,)):
+        with facet((name,)):
             role = RoleFactory(tournament=tournament, name="Helper")
 
             form = VolunteerRoleForm(_role_post(name=name), instance=role, tournament=tournament)

@@ -16,11 +16,11 @@ from soccer.models import Match, MatchReferee
 from soccer.publish import matches as publishing
 from soccer.publish.snapshot import published_view
 from soccer.services.match_teams import TeamChangeError, TeamChangeNeedsConfirmation, change_teams
-from soccer.tests.facets import cases, facet
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory, report_match
 from soccer.tests.publish_changes_helpers import _fresh_cache as _fresh_cache
 from soccer.tests.publish_changes_helpers import at, publish
 from soccer.tests.publish_changes_helpers import world as world
+from tests.facets import cases, facet
 
 pytestmark = pytest.mark.django_db
 

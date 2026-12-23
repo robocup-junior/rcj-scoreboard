@@ -11,10 +11,10 @@ from core.people.default_roles import assignable_keys, chosen_roles, role_ticks,
 from core.people.models import Role
 from core.people.service import give_role, link_people, permission_role, referee_role
 from core.roles import ROLES
-from core.tests.facet_runner import run_facets
 from core.tests.factories import TournamentFactory, UserFactory, make_applicant
 from core.tests.volunteer_form_helpers import TICK
 from soccer.tests.factories import RefereeFactory
+from tests.facets import run_facets
 from tests.helpers import decide_data, give_permission, held_keys, permission_assignments
 
 pytestmark = pytest.mark.django_db

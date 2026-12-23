@@ -29,7 +29,6 @@ from core.people.models import EnglishLevel, Person
 from core.people.qualifications import YES
 from core.people.role_rules import warnings_for
 from core.people.service import assign_role, assigned_tokens
-from core.tests.facet_runner import run_facets
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
@@ -42,6 +41,7 @@ from core.tests.factories import (
 from core.tests.people_views_helpers import _url
 from core.tests.qualification_helpers import level_rows
 from core.tests.volunteer_form_helpers import TICK
+from tests.facets import run_facets
 from tests.helpers import decide_data, give_permission
 
 pytestmark = pytest.mark.django_db

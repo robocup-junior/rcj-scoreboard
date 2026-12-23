@@ -24,12 +24,12 @@ from core.people.models import Person
 from core.people.updates import keep_application, referee_rows, settle_application, shown_state
 from core.scopes import StaffSnapshot, staff_snapshot
 from core.setup.todo import TodoItem, Urgency, build_panel, tournament_todo
-from core.tests.facet_runner import run_facets
 from core.tests.factories import LeagueFactory, UserFactory, group_member, make_applicant
 from core.tests.person_updates_helpers import _apply
 from core.tests.person_updates_helpers import tour as tour
 from core.tests.person_updates_helpers import volunteer as volunteer
 from soccer.tests.factories import RefereeFactory
+from tests.facets import run_facets
 from tests.helpers import decide_data, make_caller
 
 pytestmark = pytest.mark.django_db

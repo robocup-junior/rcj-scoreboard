@@ -22,8 +22,8 @@ from soccer.models import (
     RefereeTeamConflict,
 )
 from soccer.tests import factories
-from soccer.tests.facets import cases, facet, isolated
 from tests.audit_guard import unlogged_writes
+from tests.facets import cases, facet
 from tests.helpers import make_scorer
 
 pytestmark = pytest.mark.django_db
@@ -185,14 +185,14 @@ def facet_scenarios():
                 ("foreign_host", False, True),  # the add form has no tournament to check yet
             ],
         ):
-            with isolated():  # host_only_field_visibility
+            with facet():  # host_only_field_visibility
                 facet_host_only_field_visibility(**p0, **p1)
     for p0 in cases("field", HOST_ONLY):
         for p1 in cases(
             "who, change, kept",
             [("foreign_host", False, False), ("host", False, True), ("scorer", True, True)],
         ):
-            with isolated():  # save_model_rechecks_host_only_field
+            with facet():  # save_model_rechecks_host_only_field
                 facet_save_model_rechecks_host_only_field(**p0, **p1)
 
 
@@ -307,26 +307,26 @@ def facet_match_admin_add_reports_a_taken_code_on_the_sequence(admin_client):
 def facet_scenarios_2(admin_client):
     """Facets of one world: each block runs in a rolled-back savepoint, so setup is built once."""
     for p0 in cases("model", ["soccerstageconfig"]):
-        with isolated(admin_client):  # change_form_post_cannot_swap_one_to_one_target
+        with facet(admin_client):  # change_form_post_cannot_swap_one_to_one_target
             facet_change_form_post_cannot_swap_one_to_one_target(admin_client, **p0)
     for p0 in cases("field_name", ["stage"]):
-        with isolated(admin_client):  # stage_autocomplete_filters_by_term_and_league_app
+        with facet(admin_client):  # stage_autocomplete_filters_by_term_and_league_app
             facet_stage_autocomplete_filters_by_term_and_league_app(admin_client, **p0)
-    with isolated(admin_client):  # a_match_admin_save_needs_the_tick
+    with facet(admin_client):  # a_match_admin_save_needs_the_tick
         facet_a_match_admin_save_needs_the_tick(admin_client)
     for p0 in cases(
         ("model", "factory"),
         [(Match, factories.MatchFactory)],
     ):
-        with isolated(admin_client):  # an_admin_delete_needs_the_tick_and_there_is_no_bulk_delete
+        with facet(admin_client):  # an_admin_delete_needs_the_tick_and_there_is_no_bulk_delete
             facet_an_admin_delete_needs_the_tick_and_there_is_no_bulk_delete(admin_client, **p0)
-    with isolated(admin_client):  # conflict_changelist_does_not_expose_reason
+    with facet(admin_client):  # conflict_changelist_does_not_expose_reason
         facet_conflict_changelist_does_not_expose_reason(admin_client)
-    with isolated(admin_client):  # admin_refuses_conflict_with_upcoming_assigned_match
+    with facet(admin_client):  # admin_refuses_conflict_with_upcoming_assigned_match
         facet_admin_refuses_conflict_with_upcoming_assigned_match(admin_client)
-    with isolated(admin_client):  # conflict_admin_add_uses_single_picklists_and_saves
+    with facet(admin_client):  # conflict_admin_add_uses_single_picklists_and_saves
         facet_conflict_admin_add_uses_single_picklists_and_saves(admin_client)
-    with isolated(admin_client):  # match_admin_add_reports_a_taken_code_on_the_sequence
+    with facet(admin_client):  # match_admin_add_reports_a_taken_code_on_the_sequence
         facet_match_admin_add_reports_a_taken_code_on_the_sequence(admin_client)
 
 

@@ -8,7 +8,6 @@ from django.core import mail
 from core.models import Person, Role
 from core.people.service import permission_role, referee_role
 from core.roles import ROLES
-from core.tests.facet_runner import run_facets
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
@@ -19,6 +18,7 @@ from core.tests.factories import (
 from core.tests.people_views_helpers import FETCH, _committee, _grid_save, _url
 from core.tests.people_views_helpers import tour as tour
 from core.tests.people_views_helpers import vocabulary as vocabulary
+from tests.facets import run_facets
 from tests.helpers import give_permission, held_keys, permission_assignments
 
 pytestmark = pytest.mark.django_db

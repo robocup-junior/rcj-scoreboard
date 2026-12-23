@@ -10,9 +10,9 @@ from django.urls import reverse
 from core.models import JoinLink, TeamContact
 from core.people.join_links import ensure_default_join_links
 from core.people.models import Person
-from core.tests.facet_runner import run_facets
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory, make_applicant
 from core.tests.volunteer_form_helpers import TICK
+from tests.facets import run_facets
 from tests.helpers import decide_data, make_caller
 
 pytestmark = pytest.mark.django_db

@@ -17,7 +17,6 @@ from core.tests.factories import (
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
 from soccer.stages.run_state import get_stage_run_state
 from soccer.stages.sections import _se_round_label
-from soccer.tests.facets import cases, facet
 from soccer.tests.factories import (
     FieldAvailabilityFactory,
     MatchFactory,
@@ -30,6 +29,7 @@ from soccer.tests.factories import (
 )
 from soccer.views.progress import SCORE_SEPARATOR
 from tests.audit_guard import unlogged_writes
+from tests.facets import cases, facet
 
 pytestmark = pytest.mark.django_db
 

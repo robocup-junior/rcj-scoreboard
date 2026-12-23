@@ -6,11 +6,11 @@ from django.contrib.contenttypes.models import ContentType
 from django.urls import reverse
 
 from core.models import StageEntry
-from core.tests.facet_runner import run_facets
 from core.tests.factories import TeamFactory
 from soccer.fixtures import generate_swiss_round
 from soccer.models import STAGE_TYPE_SWISS, Match
 from soccer.tests.factories import make_soccer_stage, report_match
+from tests.facets import run_facets
 
 pytestmark = pytest.mark.django_db
 

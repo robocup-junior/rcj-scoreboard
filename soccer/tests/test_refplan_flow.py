@@ -20,7 +20,6 @@ from soccer.refplan.apply import MovesNeedConfirmation, apply_draft
 from soccer.refplan.snapshot import build_snapshot, default_plan_day
 from soccer.refplan.solve import PlanBusy, PlanTooBig, one_solve_at_a_time, run_plan
 from soccer.schedule.autoplace import autoplace_stage
-from soccer.tests.facets import cases, facet, patched
 from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
@@ -29,6 +28,7 @@ from soccer.tests.factories import (
     RefereeLeagueEligibilityFactory,
     SoccerStageConfigFactory,
 )
+from tests.facets import cases, facet, patched
 from tests.helpers import race
 
 pytestmark = pytest.mark.django_db

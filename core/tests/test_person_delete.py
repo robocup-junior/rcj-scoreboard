@@ -3,9 +3,9 @@ referee role."""
 
 from core.models import Person
 from core.people.service import referee_role
-from core.tests.facet_runner import run_facets
 from core.tests.factories import RoleAssignmentFactory
 from core.tests.people_views_helpers import _url
+from tests.facets import run_facets
 
 
 def _delete_url(tournament, person):

@@ -11,7 +11,7 @@ from core.models import League
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from inspection.models import InspectionPoint, LeagueInspection
 from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
-from soccer.tests.facets import facet
+from tests.facets import facet
 
 pytestmark = pytest.mark.django_db
 

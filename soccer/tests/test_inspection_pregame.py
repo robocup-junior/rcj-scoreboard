@@ -20,9 +20,9 @@ from inspection.tests.factories import (
 )
 from soccer.inspection_gate import KIND, pregame_matches_today
 from soccer.models import Match
-from soccer.tests.facets import cases, facet
 from soccer.tests.factories import MatchFactory
 from tests.audit_guard import unlogged_writes
+from tests.facets import cases, facet
 
 pytestmark = pytest.mark.django_db
 

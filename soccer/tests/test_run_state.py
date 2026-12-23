@@ -22,9 +22,9 @@ from soccer.results import standings
 from soccer.services.auto_seed import AutoSeedError, auto_seed_from_source
 from soccer.stages import run_state
 from soccer.stages.run_state import IneligibilityReason as Reason
-from soccer.tests.facets import cases, facet, patched
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from tests.audit_guard import unlogged_writes
+from tests.facets import cases, facet, patched
 
 pytestmark = pytest.mark.django_db
 S = Match.Status
