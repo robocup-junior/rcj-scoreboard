@@ -90,6 +90,11 @@
 
   function refit(ctx, ref) {
     D.Layouts.fitRef(ctx.doc, ref, ctx.data.bundle.tiles);
+    if (ref.slice(0, 2) !== "g:") return;
+    // a switched-in group has no tile: the tiles it is drawn in are sized for it
+    ctx.doc.groups.forEach(function (g) {
+      if (D.Layouts.sharing(ctx.doc, g.id).indexOf(ref.slice(2)) >= 0) D.Layouts.fitRef(ctx.doc, "g:" + g.id, ctx.data.bundle.tiles);
+    });
   }
 
   // Tiles of a block's kind or of a group's members changed their limits.

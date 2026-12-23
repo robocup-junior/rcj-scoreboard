@@ -76,7 +76,9 @@
       var a = arr();
       if (ref[0] !== "g" || !at || !a) return null;
       var t = a.filter(function (t) { return t.ref !== ref && t.ref[0] === "g" && at.x >= t.x && at.x < t.x + t.w && at.y >= t.y && at.y < t.y + t.h; })[0];
-      return t && may(t.ref.slice(2)).indexOf(ref.slice(2)) >= 0 ? t.ref.slice(2) : null;
+      // a group the Run flow shows keeps its own tile: without it that step would be ignored
+      var own = window.RCJJudge.Flow.showActs(flowNow(), ref.slice(2)).length;
+      return t && !own && may(t.ref.slice(2)).indexOf(ref.slice(2)) >= 0 ? t.ref.slice(2) : null;
     }
 
     function showAlt(slot, gid) {
@@ -93,12 +95,18 @@
       var name = nameOf("g:" + gid), host = nameOf("g:" + slot);
       alts[slot] = gid;
       error = "";
+      var had = [], lost = [];
+      L.PAGES.forEach(function (p) {
+        L.DEVICES.forEach(function (d) { var a = L.arrangement(api.doc(), p, d); if (a && L.find(a, "g:" + slot)) had.push([p, d]); });
+      });
       api.commit("Put " + name + " in the place of " + host, function () {
         L.removeRef(api.doc(), "g:" + gid);
         L.fitRef(api.doc(), "g:" + slot, info()); // the tile grows to the larger of the two
       });
       api.select({ t: "tile", id: "g:" + slot });
-      api.say(name + " now shares the place of " + host + ": the judge sees it there when the flow switches to it.");
+      had.forEach(function (x) { if (!L.find(L.arrangement(api.doc(), x[0], x[1]), "g:" + slot)) lost.push(PAGES[x[0]] + ", " + DEVICES[x[1]]); });
+      api.say(name + " now shares the place of " + host + ": the judge sees it there when the flow switches to it."
+        + (lost.length ? " No room for the larger tile on " + lost.join("; ") + ": " + host + " was taken off there." : ""));
     }
 
     // The page a locked tile ("f:rv_list") is on, from its name's prefix; "" for a block's or group's tile.

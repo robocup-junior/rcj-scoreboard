@@ -133,6 +133,7 @@
     const placed = ["land", "port", "phone"].flatMap((d) => (all[d] || []).slice().sort((p, q) => p.y - q.y || p.x - q.x))
       .filter((t) => !seen.has(t.ref) && seen.add(t.ref));
     const out = [];
+    const listed = new Set(); // switched-in groups: one card, whichever places they can take
     placed.forEach((t) => {
       const [kind, id] = [t.ref.slice(0, 1), t.ref.slice(2)];
       if (kind === "g") {
@@ -146,7 +147,8 @@
         // the groups a switch draws in this one's place: their entries score too
         const drawn = Object.values((ctx.s.flow || {}).switched || {});
         const unplaced = J.Flow.placedGroups(b);
-        J.Flow.sharers(b, id).filter((other) => !unplaced.has(other)).forEach((other) => {
+        J.Flow.sharers(b, id).filter((other) => repeat !== "never" && repeat !== "tile" && !unplaced.has(other) && !listed.has(other)).forEach((other) => {
+          listed.add(other);
           const alt = M.group(b, other);
           const inside = alt.members.map((m) => M.block(b, m)).filter((e) => e && e.kind !== "text" && e.kind !== "button");
           const gone = !drawn.includes(other);

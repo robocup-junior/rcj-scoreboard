@@ -471,3 +471,36 @@ def test_a_placed_group_that_a_switch_also_draws_is_a_to_do_naming_both():
     [found] = checks_of(doc, targets)
     assert (found["level"], found["sel"]) == ("todo", "tile:g:sc_last@land/scoring")
     assert "Evacuation zone is placed and also replaces Stretch" in found["text"]
+
+
+def test_two_placed_groups_that_switch_to_each_other_get_one_to_do():
+    doc, targets = line()
+    add_node(doc, "sc_stretch", id="s1", type="act", do="switch", tgt="g:sc_last", scope="run")
+    wire(doc, "sc_stretch", "n3", "s1")
+    doc["flows"]["sc_last"]["nodes"] = [
+        {"id": "b1", "type": "src", "x": 0, "y": 0, "key": "answer", "block": "in_exit"},
+        {"id": "b2", "type": "cond", "x": 0, "y": 0, "val": "yes"},
+        {
+            "id": "b3",
+            "type": "act",
+            "x": 0,
+            "y": 0,
+            "do": "switch",
+            "tgt": "g:sc_stretch",
+            "scope": "run",
+        },
+    ]
+    doc["flows"]["sc_last"]["links"] = [{"from": "b1", "to": "b2"}, {"from": "b2", "to": "b3"}]
+    [found] = checks_of(screen.read(doc), targets)
+    assert "Remove the switch" in found["text"]
+
+
+def test_a_group_the_map_switches_in_counts_its_blocks_as_reached():
+    doc, _ = _switched_zone(placed=False)
+    add_node(doc, "sc_stretch", id="z", type="src", key="m_zone")
+    add_node(doc, "sc_stretch", id="zy", type="cond", val="yes")
+    wire(doc, "sc_stretch", "z", "zy")
+    flow = doc["flows"]["sc_stretch"]
+    flow["links"] = [link for link in flow["links"] if link["to"] != "s1"]
+    wire(doc, "sc_stretch", "zy", "s1")
+    assert {"in_order", "in_exit"} <= screen.placed_blocks(screen.read(doc))

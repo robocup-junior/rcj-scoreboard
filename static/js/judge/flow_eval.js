@@ -213,15 +213,15 @@
     return sw[switchKey(slot, tile)] || sw[slot] || slot;
   }
 
-  // The groups that may take `slot`'s place on screen: reached from it by switch actions and not shown by the Run
-  // flow themselves. Without a tile of their own they are drawn in the slot's tile (slotOf).
+  // The groups a switch may draw in `slot`'s place: reached from it by switch actions. Those without a tile of
+  // their own are drawn in the slot's tile (slotOf).
   function sharers(b, slot) {
     if (!placedGroups(b).has(slot)) return [];
     const seen = new Set([slot]), queue = [slot];
     for (let i = 0; i < queue.length; i++) {
       (flowOf(b, queue[i]).nodes || []).forEach((n) => {
         const to = n.type === "act" && n.do === "switch" && (n.tgt || "").startsWith("g:") ? n.tgt.slice(2) : null;
-        if (to && !seen.has(to) && M().group(b, to) && !showActs(b, to).length) { seen.add(to); queue.push(to); }
+        if (to && !seen.has(to) && M().group(b, to)) { seen.add(to); queue.push(to); }
       });
     }
     return queue.slice(1);
@@ -518,7 +518,7 @@
 
   J.Flow = {
     flowOf, flowsOf, ins, ev, active, cursor, facts, answer, rowOf,
-    repeatOf, runShows, slotOf, placedGroups, sharers, drawnGroup, switchKey, blockState, tileGroups, roundsShown,
+    repeatOf, runShows, showActs, slotOf, placedGroups, sharers, drawnGroup, switchKey, blockState, tileGroups, roundsShown,
     reaction, withReaction, unswitch, restore, expr, ruleEffects, scoreEffect, effectOn, closedBy, tileFields,
   };
 })(window);

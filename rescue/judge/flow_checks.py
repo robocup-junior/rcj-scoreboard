@@ -310,13 +310,10 @@ def _placed_switch_checks(d: _Doc) -> list[dict]:
         for act in flows.acts(d.doc["flows"][source], "switch"):
             target = (act["tgt"] or "")[2:]
             host = flows.root_slot(d.doc, source, placed)
-            if target not in placed or target == host or not flows.run_shows(d.doc, host):
+            if target not in placed or target == host or host in found:  # a pair: one is enough
                 continue
-            effect = (
-                "the judge can see it twice"
-                if flows.run_shows(d.doc, target)
-                else "its own tile never shows, and its answers are kept once per run"
-            )
+            if not flows.run_shows(d.doc, host):
+                continue
             page, device = next(
                 (page, device)
                 for page, devices in d.doc["layouts"].items()
@@ -325,10 +322,14 @@ def _placed_switch_checks(d: _Doc) -> list[dict]:
             )
             name = d.groups[target]["label"] or target
             host_name = d.groups[host]["label"] or host
+            advice = (
+                "the judge can see it twice. Remove the switch, or both its tile and its Run flow step."
+                if flows.run_shows(d.doc, target)
+                else "its own tile never shows, and its answers are kept once per run. Remove its tile."
+            )
             found[target] = {
                 "level": LEVEL_TODO,
-                "text": f"{name} is placed and also replaces {host_name} via a switch: {effect}. "
-                "Remove its tile.",
+                "text": f"{name} is placed and also replaces {host_name} via a switch: {advice}",
                 "sel": f"tile:g:{target}@{device}/{page}",
             }
     return list(found.values())
