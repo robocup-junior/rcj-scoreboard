@@ -390,7 +390,7 @@ def test_bulk_match_updates_read_their_referees_in_one_query(stage):
     rows = list(Match.objects.filter(stage=stage).select_related("stage__league").order_by("pk"))
     with CaptureQueriesContext(connection) as ctx:
         entries = log_bulk(rows, action=UPDATE, changes_for=lambda m: {"comment": ["", "x"]})
-    assert len(ctx) == len(rows) + 1  # one insert per entry, one read of the referees
+    assert len(ctx) == 2  # one read of the referees, one insert for all the entries
     assert [e.additional_data["involves"]["referee_ids"] for e in entries] == [
         [r] for r in referees
     ]

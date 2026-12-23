@@ -591,12 +591,48 @@ def log_bulk(
     objs = list(objs)
     if missing := next((obj for obj in objs if obj.pk is None), None):
         raise ValueError(f"{type(missing).__name__} has no primary key to log against")
-    # The tags' related lists (a match's referees) in one query for the batch, not one per row.
-    with prefetched_tags(objs, action):
-        return [
-            log_change(obj, action=action, actor=actor, changes=changes_for(obj), extra=extra)
-            for obj in objs
-        ]
+    # The entries are built one by one (every ``pre_save`` receiver runs on each) and written by
+    # one INSERT, not one round trip per row.
+    batch: list[LogEntry] = []
+    token = _BATCH.set(batch)
+    try:
+        # The tags' related lists (a match's referees) in one query for the batch, not one per row.
+        with prefetched_tags(objs, action):
+            entries = [
+                log_change(obj, action=action, actor=actor, changes=changes_for(obj), extra=extra)
+                for obj in objs
+            ]
+    finally:
+        _BATCH.reset(token)
+    if batch:
+        LogEntry.objects.bulk_create(batch)
+    return entries
+
+
+#: The entries ``log_bulk`` is collecting; ``None`` outside it.
+_BATCH: ContextVar[list[LogEntry] | None] = ContextVar("audit_batch", default=None)
+
+
+def _collecting(create):
+    """``LogEntry.objects.create`` for the entries of a ``log_bulk`` batch: build the entry and send
+    the ``pre_save`` that ``save()`` would, but leave the INSERT to the batch."""
+
+    @wraps(create)
+    def wrapper(self, **kwargs):
+        batch = _BATCH.get()
+        if batch is None:
+            return create(self, **kwargs)
+        entry = self.model(**kwargs)
+        pre_save.send(
+            sender=self.model, instance=entry, raw=False, using=self.db, update_fields=None
+        )
+        batch.append(entry)
+        return entry
+
+    return wrapper
+
+
+LogEntry.objects.__class__.create = _collecting(LogEntry.objects.__class__.create)
 
 
 def not_yet_logged(queryset) -> list[Model]:
