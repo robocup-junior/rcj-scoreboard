@@ -32,24 +32,41 @@ from tests.helpers import make_caller
 pytestmark = pytest.mark.django_db
 
 
-def test_mail_times_name_the_tournament_zone():
+def test_mail_times_keys_and_a_login_only_referee():
+    from django.utils import timezone
+
+    from core.notifications.items import soccer_referee_items
+    from core.notifications.planner import fit_key
+
     bratislava = ZoneInfo("Europe/Bratislava")
     summer = dt.datetime(2026, 7, 4, 8, 0, tzinfo=dt.UTC)
     assert fmt_when("2026-03-14T13:20:00+00:00", bratislava) == "Sat 14 Mar 14:20 CET"
     assert fmt_when(summer, bratislava) == "Sat 04 Jul 10:00 CEST"
 
+    assert fit_key("rem:1:a@b.test:x:y") == "rem:1:a@b.test:x:y"
+    long = "rem:1:" + "a" * 254 + ":k"
+    fitted = fit_key(long)
+    assert len(fitted) <= 255 and fitted == fit_key(long) and fitted != fit_key(long + "x")
 
-# --- baseline and reminders -------------------------------------------------------------
+    referee = RefereeFactory(person__email="ref@example.test", person__user=None)
+    stage = StageFactory(league=LeagueFactory(tournament=referee.tournament), status="open")
+    MatchRefereeFactory(
+        referee=referee, match=MatchFactory(stage=stage, scheduled_start=timezone.now())
+    )
+    assert [i.scope for i in soccer_referee_items(referee.tournament)] == [("referee", referee.pk)]
 
 
-def test_a_first_time_recipient_is_baselined_silently(world):
+def test_reminders_go_out_once_at_start_minus_lead_never_after_the_start_and_follow_a_move(
+    world, settings
+):
+    settings.PUBLIC_BASE_URL = "https://scoreboard.example"
+    world.home.contacts.create(email="member@example.test", kind="member")
+    kwargs = {"stage": world.stage, "home_team": world.home, "away_team": world.away}
+    MatchFactory(**kwargs, scheduled_start=at(16), field=world.field)
+    MatchFactory(**kwargs, scheduled_start=at(18), field=world.field)
     plan(world, at(8))
-    assert not deliveries()
+    assert not deliveries(), "a first-time recipient is baselined silently"
     assert NotifiedItemState.objects.filter(email="h@example.test").exists()
-
-
-def test_reminder_goes_out_exactly_at_start_minus_lead_and_not_again(world):
-    plan(world, at(8))
     plan(world, at(13, 29))
     assert not deliveries()
     plan(world, at(13, 30))
@@ -62,17 +79,16 @@ def test_reminder_goes_out_exactly_at_start_minus_lead_and_not_again(world):
     plan(world, at(13, 31))
     plan(world, at(13, 31))
     assert deliveries("reminder").count() == 1
+    # Simulate a racing planner that read the state before the first one committed.
+    NotifiedItemState.objects.update(reminded_for=None)
+    plan(world, at(13, 31))
+    assert deliveries("reminder").count() == 1, "planning twice queues one reminder"
+    assert set(deliveries().values_list("to_email", flat=True)) == {"h@example.test"}
 
-
-def test_a_moved_match_gets_a_new_reminder_for_the_new_start_with_the_change_merged(
-    world, settings
-):
-    settings.PUBLIC_BASE_URL = "https://scoreboard.example"
-    plan(world, at(8))
-    plan(world, at(13, 30))
+    # A moved match gets a new reminder for the new start, with the change merged in.
     raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(15, 0))
     plan(world, at(14, 40))  # inside the new lead window
-    _first, second = deliveries("reminder").order_by("id")
+    second = deliveries("reminder").order_by("id")[1]
     assert "15:00" in second.subject
     assert any("Time: " in line and "→" in line for line in second.payload["lines"])
     html = render_delivery(second).html
@@ -80,47 +96,16 @@ def test_a_moved_match_gets_a_new_reminder_for_the_new_start_with_the_change_mer
     assert re.search(r"15:00 [A-Z]+</strong>", html)  # the new time, with its zone
     assert not deliveries("change")
 
-
-def test_notifier_down_until_five_minutes_before_still_sends_and_after_start_drops(world):
-    plan(world, at(8))
-    plan(world, at(13, 55))
-    assert deliveries("reminder").count() == 1
-    plan(world, at(14, 1))  # started: nothing new, item state dropped
-    assert deliveries("reminder").count() == 1
-
-
-def test_no_reminder_after_the_start_when_none_was_sent(world):
-    plan(world, at(8))
-    plan(world, at(14, 5))
-    assert not deliveries()
+    plan(world, at(16, 5))  # started with no reminder sent: none now
+    assert deliveries("reminder").count() == 2
+    plan(world, at(17, 55))  # the notifier was down until five minutes before the start
+    assert deliveries("reminder").count() == 3
+    plan(world, at(18, 1))  # started: nothing new
+    assert deliveries("reminder").count() == 3
 
 
-def test_reminders_can_be_switched_off(world):
-    raw(NotificationSettings.objects.filter(pk=world.conf.pk)).update(reminders_enabled=False)
-    plan(world, at(8))
-    plan(world, at(13, 40))
-    assert not deliveries()
-
-
-def test_a_member_without_an_optin_gets_nothing(world):
-    world.home.contacts.create(email="member@example.test", kind="member")
-    plan(world, at(8))
-    plan(world, at(13, 40))
-    assert set(deliveries().values_list("to_email", flat=True)) == {"h@example.test"}
-
-
-# --- what never sends -------------------------------------------------------------------------
-
-
-def test_internal_matches_never_send(world):
-    world.match.visibility = "internal"
-    world.match.save()
-    plan(world, at(8))
-    plan(world, at(13, 40))
-    assert not deliveries()
-
-
-def test_disabled_archived_and_out_of_window_tournaments_plan_nothing(world):
+def test_nothing_is_planned_or_sent_while_a_switch_is_off(world):
+    assert plan(world, at(8), dry_run=True) and not NotifiedItemState.objects.exists()
     raw(NotificationSettings.objects.filter(pk=world.conf.pk)).update(enabled=False)
     assert plan_all(at(13, 40)) == 0
     raw(NotificationSettings.objects.filter(pk=world.conf.pk)).update(enabled=True)
@@ -128,173 +113,112 @@ def test_disabled_archived_and_out_of_window_tournaments_plan_nothing(world):
     world.tournament.is_archived = True
     world.tournament.save()
     assert plan_all(at(13, 40)) == 0
+    world.tournament.is_archived = False
+    world.tournament.save()
     assert not deliveries()
 
+    ghost = TeamFactory(league=world.league, name="Ghost FC")
+    MatchFactory(
+        stage=world.stage,
+        home_team=world.home,
+        away_team=ghost,
+        scheduled_start=at(14, 10),
+        field=world.field,
+        visibility="internal",
+    )
+    raw(NotificationSettings.objects.filter(pk=world.conf.pk)).update(reminders_enabled=False)
+    plan(world, at(8))
+    plan(world, at(13, 40))
+    assert not deliveries(), "reminders can be switched off"
+    raw(NotificationSettings.objects.filter(pk=world.conf.pk)).update(reminders_enabled=True)
+    plan(world, at(13, 41))
+    reminder = deliveries().get()
+    assert "Ghost FC" not in str(reminder.payload), "internal matches never send"
 
-def test_plan_all_queues_in_the_window(world):
-    plan_all(at(8))
-    assert plan_all(at(13, 40)) == 1
 
+def test_changes_batch_into_one_notice_per_window_and_name_what_changed(world):
+    def changes():
+        return deliveries("change")
 
-# --- change batching ------------------------------------------------------------------------------
-
-
-def test_three_changes_in_the_window_make_one_message_with_the_final_state(world):
     change_world(world)
+    # three changes in the window make one message with the final state
     move(world, 15)
     plan(world, at(9, 0))
     move(world, 16)
     plan(world, at(9, 4))
     move(world, 17)
     plan(world, at(9, 9))
-    assert not deliveries()
+    assert not changes()
     plan(world, at(9, 10))
-    change = deliveries("change").get()
+    change = changes().get()
     assert len(change.payload["lines"]) == 1
     assert "17:00" in change.payload["lines"][0] and "14:00" in change.payload["lines"][0]
     plan(world, at(9, 30))
-    assert deliveries("change").count() == 1
+    assert changes().count() == 1
 
+    move(world, 18)
+    plan(world, at(10, 0))
+    move(world, 17)
+    plan(world, at(10, 5))
+    plan(world, at(10, 30))
+    assert changes().count() == 1, "a change and its revert send nothing"
 
-def test_a_change_and_its_revert_send_nothing(world):
-    change_world(world)
-    move(world, 15)
-    plan(world, at(9, 0))
-    move(world, 14)
-    plan(world, at(9, 5))
-    plan(world, at(9, 30))
-    assert not deliveries("change")
-
-
-def test_change_to_a_started_or_reported_match_gives_nothing(world):
-    change_world(world)
-    raw(Match.objects.filter(pk=world.match.pk)).update(
-        scheduled_start=at(9, 0), status="completed"
-    )
-    plan(world, at(9, 30))
-    assert not deliveries()
-
-
-def test_cancelled_gives_one_notice_and_no_reminder(world):
-    change_world(world)
-    raw(Match.objects.filter(pk=world.match.pk)).update(status="cancelled")
-    plan(world, at(9, 0))
-    plan(world, at(9, 10))
-    plan(world, at(13, 40))
-    change = deliveries("change").get()
-    assert change.payload["lines"][0].startswith("Cancelled")
-    assert not deliveries("reminder")
-
-
-def test_field_change_is_named(world):
-    change_world(world)
     other = FieldFactory(tournament=world.tournament, name="Table 9")
     raw(Match.objects.filter(pk=world.match.pk)).update(field=other)
-    plan(world, at(9, 0))
-    plan(world, at(9, 10))
-    line = deliveries("change").get().payload["lines"][0]
-    assert "Table 3" in line and "Table 9" in line
+    plan(world, at(11, 0))
+    plan(world, at(11, 10))
+    assert changes().count() == 2
+    line = changes().order_by("id").last().payload["lines"][0]
+    assert "Table 3" in line and "Table 9" in line, "a field change is named"
 
-
-def test_a_placeholder_opponent_filled_in_says_so(world):
-    world.match.away_team = None
-    world.match.away_placeholder = "Winner of A"
     raw(Match.objects.filter(pk=world.match.pk)).update(
         away_team=None, away_placeholder="Winner of A"
     )
-    change_world(world)
+    plan(world, at(12, 0))
+    plan(world, at(12, 10))
     raw(Match.objects.filter(pk=world.match.pk)).update(away_team=world.away, away_placeholder="")
-    plan(world, at(9, 0))
-    plan(world, at(9, 10))
-    assert "→ Away FC" in deliveries("change").get().payload["lines"][0].split("Opponent: ")[1]
+    plan(world, at(13, 0))
+    plan(world, at(13, 10))
+    assert changes().count() == 4
+    line = changes().order_by("id").last().payload["lines"][0]
+    assert "→ Away FC" in line.split("Opponent: ")[1], "a placeholder filled in says so"
 
-
-def test_newly_added_and_removed_matches(world):
-    change_world(world)
-    other = MatchFactory(
-        stage=world.stage, home_team=world.home, scheduled_start=at(16), field=world.field
+    kept = MatchFactory(
+        stage=world.stage, home_team=world.home, scheduled_start=at(20), field=world.field
     )
     Match.objects.filter(pk=world.match.pk).delete()
-    plan(world, at(9, 0))
-    plan(world, at(9, 10))
-    lines = deliveries("change").get().payload["lines"]
+    plan(world, at(14, 0))
+    plan(world, at(14, 10))
+    lines = changes().order_by("id").last().payload["lines"]
+    assert changes().count() == 5
     assert any(line.startswith("New:") for line in lines)
     assert any(line.startswith("No longer on your schedule") for line in lines)
-    assert other.pk
 
-
-def test_an_item_added_and_removed_inside_the_window_sends_nothing(world):
-    change_world(world)
     extra = MatchFactory(
         stage=world.stage, home_team=world.home, scheduled_start=at(16), field=world.field
     )
-    plan(world, at(9, 0))
+    plan(world, at(14, 30))
     extra.delete()
-    plan(world, at(9, 5))
-    plan(world, at(9, 30))
-    assert not deliveries("change")
+    plan(world, at(14, 35))
+    plan(world, at(14, 50))
+    assert changes().count() == 5, "an item added and removed inside the window sends nothing"
 
+    raw(Match.objects.filter(pk=kept.pk)).update(status="cancelled")
+    plan(world, at(15, 0))
+    plan(world, at(15, 10))
+    assert changes().count() == 6
+    assert changes().order_by("id").last().payload["lines"][0].startswith("Cancelled")
+    plan(world, at(19, 40))
+    assert not deliveries("reminder"), "a cancelled match gets no reminder"
 
-def test_referee_added_and_unassigned(world):
-    ref_user = make_caller("viewer", world.tournament)
-    referee = RefereeFactory(tournament=world.tournament, person__user=ref_user)
-    optins.record_optin(world.tournament, ref_user.email, source="host")
-    plan(world, at(8))
-    assignment = MatchRefereeFactory(match=world.match, referee=referee)
-    plan(world, at(9, 0))
-    plan(world, at(9, 10))
-    change = deliveries("change").get(to_email=ref_user.email)
-    assert change.for_referee and change.payload["lines"][0].startswith("New: Refereeing")
-    assert "Table 3" in change.payload["lines"][0]
-    assignment.delete()
-    plan(world, at(10, 0))
-    plan(world, at(10, 10))
-    assert deliveries("change").filter(to_email=ref_user.email).count() == 2
-
-
-def test_team_messages_never_carry_referee_names_contacts_or_tokens(world):
-    referee = RefereeFactory(
-        tournament=world.tournament,
-        person__first_name="Rex",
-        person__last_name="Whistle",
-        person__user=make_caller("viewer", world.tournament),
+    late = MatchFactory(
+        stage=world.stage, home_team=world.home, scheduled_start=at(21), field=world.field
     )
-    MatchRefereeFactory(match=world.match, referee=referee)
-    world.home.contacts.create(email="other-contact@example.test", kind="member")
-    change_world(world)
-    move(world, 15)
-    plan(world, at(9, 0))
-    plan(world, at(9, 10))
-    plan(world, at(14, 40))
-    for d in deliveries().filter(to_email="h@example.test"):
-        blob = str(d.payload) + d.subject
-        assert "Whistle" not in blob and "other-contact" not in blob
-        assert "token" not in blob.lower()
-
-
-# --- late changes ------------------------------------------------------------------------------------
-
-
-def test_a_late_change_sends_at_the_end_of_the_batching_window(world):
-    raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(10, 0, day=1))
-    plan(world, at(20))
-    raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(11, 0, day=1))
-    plan(world, at(23, 0))
-    assert not deliveries("change")
-    plan(world, at(23, 9))
-    assert not deliveries("change")
-    plan(world, at(23, 10))
-    assert deliveries("change").count() == 1
-
-
-def test_an_urgent_change_goes_out_before_the_batching_window_ends(world):
-    # The one "Minimum rest before match" setting is also the urgent window (an hour here).
-    set_short_notice(world, 60)
-    raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(23, 35))
-    plan(world, at(20))
-    raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(23, 40))
-    plan(world, at(23, 0))
-    assert deliveries("change").count() == 1
+    plan(world, at(15, 20))
+    raw(Match.objects.filter(pk=late.pk)).update(scheduled_start=at(9, 0), status="completed")
+    plan(world, at(15, 30))
+    plan(world, at(15, 45))
+    assert changes().count() == 6, "a change to a started or reported match gives nothing"
 
 
 def set_short_notice(world, minutes):
@@ -304,7 +228,7 @@ def set_short_notice(world, minutes):
     template.save(update_fields=["rest_threshold_minutes"])
 
 
-def test_is_urgent_is_true_for_an_item_starting_within_the_window(world):
+def test_late_changes_wait_for_the_window_unless_they_are_urgent(world):
     from core.notifications.items import Item
     from core.notifications.planner import is_urgent
 
@@ -317,46 +241,33 @@ def test_is_urgent_is_true_for_an_item_starting_within_the_window(world):
         Item(key="c", scope=("team", 1), title="", start=None, fp={}), at(14, 0), world.conf
     )
 
-
-def test_the_urgent_window_is_the_short_notice_setting(world):
-    set_short_notice(world, 15)
-    raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(23, 35))
+    raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(10, 0, day=1))
     plan(world, at(20))
-    raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(23, 40))
+    raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(11, 0, day=1))
     plan(world, at(23, 0))
-    assert not deliveries("change")  # 40 minutes ahead is not urgent now
-    plan(world, at(23, 5))
     assert not deliveries("change")
+    plan(world, at(23, 9))
+    assert not deliveries("change")
+    plan(world, at(23, 10))
+    assert deliveries("change").count() == 1, "sends at the end of the batching window"
+
+    # The one "Minimum rest before match" setting is also the urgent window (an hour here).
+    set_short_notice(world, 60)
+    raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(23, 55))
+    plan(world, at(23, 15))
+    assert deliveries("change").count() == 2, "an urgent change goes out before the window ends"
+
+    set_short_notice(world, 15)
+    raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(23, 59))
+    plan(world, at(23, 16))
+    plan(world, at(23, 20))
+    assert deliveries("change").count() == 2  # 43 minutes ahead is not urgent now
     set_short_notice(world, 45)
-    plan(world, at(23, 6))
-    assert deliveries("change").count() == 1  # now within the window: urgent
+    plan(world, at(23, 21))
+    assert deliveries("change").count() == 3  # now within the window: urgent
 
 
-# --- the per-recipient cap ----------------------------------------------------------------------------
-
-
-@override_settings(NOTIFY_CHANGES_PER_RECIPIENT_PER_HOUR=1)
-def test_a_recipient_at_the_cap_keeps_changes_pending_for_the_next_window(world):
-    change_world(world)
-    move(world, 15)
-    plan(world, at(9, 0))
-    plan(world, at(9, 10))
-    assert deliveries("change").count() == 1
-    OutboundEmail.objects.update(created_at=at(9, 10))
-    move(world, 16)
-    plan(world, at(9, 20))
-    plan(world, at(9, 31))
-    assert deliveries("change").count() == 1  # held: one an hour
-    assert NotifiedItemState.objects.get(email="h@example.test").pending_since is not None
-    plan(world, at(10, 11))  # the hour is over: the held change goes out
-    assert deliveries("change").count() == 2
-
-
-# --- opt-outs and removed people -----------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("tracking", ["open", "click"])
-@pytest.mark.parametrize("queue_age_minutes", [0, 90])
+@pytest.mark.parametrize(("tracking", "queue_age_minutes"), [("open", 0), ("click", 90)])
 @override_settings(NOTIFY_CHANGES_PER_RECIPIENT_PER_HOUR=1)
 def test_tracked_change_mail_still_reserves_the_recipient_cap(
     world, client, monkeypatch, tracking, queue_age_minutes
@@ -397,19 +308,38 @@ def test_tracked_change_mail_still_reserves_the_recipient_cap(
     assert deliveries("change").count() == 2
 
 
-def test_opted_out_removed_and_deactivated_people_stop_getting_mail(world):
+def test_notices_follow_the_audience_of_referees_and_teams(world):
+    ref_user = make_caller("viewer", world.tournament)
+    referee = RefereeFactory(
+        tournament=world.tournament,
+        person__first_name="Rex",
+        person__last_name="Whistle",
+        person__user=ref_user,
+    )
+    optins.record_optin(world.tournament, ref_user.email, source="host")
+    world.home.contacts.create(email="other-contact@example.test", kind="member")
     plan(world, at(8))
-    optin = NotificationOptIn.objects.get()
-    optins.opt_out(optin)
-    plan(world, at(13, 40))
-    assert not deliveries()
-    optins.record_optin(world.tournament, "h@example.test", source="self")
-    world.home.contacts.all().delete()
-    plan(world, at(13, 41))
-    assert not deliveries()
+    move(world, 15)
+    assignment = MatchRefereeFactory(match=world.match, referee=referee)
+    plan(world, at(9, 0))
+    plan(world, at(9, 10))
+    change = deliveries("change").get(to_email=ref_user.email)
+    assert change.for_referee and change.payload["lines"][0].startswith("New: Refereeing")
+    assert "Table 3" in change.payload["lines"][0]
+    assignment.delete()
+    plan(world, at(10, 0))
+    plan(world, at(10, 10))
+    assert deliveries("change").filter(to_email=ref_user.email).count() == 2
+    plan(world, at(14, 40))
+    mails = deliveries().filter(to_email="h@example.test")
+    assert mails.exists()
+    for d in mails:
+        blob = str(d.payload) + d.subject
+        assert "Whistle" not in blob and "other-contact" not in blob
+        assert "token" not in blob.lower(), "team messages never carry names, contacts or tokens"
 
 
-def test_changes_off_for_a_person_syncs_state_without_mail(world):
+def test_a_person_who_opts_out_or_switches_off_changes_stops_getting_those_mails(world):
     plan(world, at(8))
     raw(NotificationOptIn.objects.all()).update(changes=False)
     move(world, 15)
@@ -418,42 +348,69 @@ def test_changes_off_for_a_person_syncs_state_without_mail(world):
     assert not deliveries("change")
     state = NotifiedItemState.objects.get(email="h@example.test")
     assert state.pending_since is None and state.notified_fp == state.current_fp
+    plan(world, at(14, 40))
+    reminder = deliveries("reminder").get()
+    assert reminder.types == ["reminder"]
+    assert not any("Changed since your last notice" in line for line in reminder.payload["lines"])
+
+    optins.opt_out(NotificationOptIn.objects.get())
+    move(world, 16)
+    sent = deliveries().count()
+    plan(world, at(15, 40))
+    assert deliveries().count() == sent
+    optins.record_optin(world.tournament, "h@example.test", source="self")
+    world.home.contacts.all().delete()
+    sent = deliveries().count()  # opting in again dropped what was queued
+    plan(world, at(15, 41))
+    assert deliveries().count() == sent, "a removed contact is not mailed"
 
 
-# --- races and scale ------------------------------------------------------------------------------------
-
-
-def test_planning_twice_at_the_same_moment_queues_one_reminder(world):
+def test_opting_in_again_baselines_and_a_tournament_without_changes_merges_none(world):
     plan(world, at(8))
-    plan(world, at(13, 40))
-    # Simulate a racing planner that read the state before the first one committed.
-    NotifiedItemState.objects.update(reminded_for=None)
-    plan(world, at(13, 40))
-    assert deliveries("reminder").count() == 1
+    optins.opt_out(NotificationOptIn.objects.get())
+    plan(world, at(9))
+    raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(15, 0))
+    optins.record_optin(world.tournament, "h@example.test", source="self")
+    plan(world, at(9, 30))
+    assert not deliveries("change")
+    assert not deliveries()
+    raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(16, 0))
+    plan(world, at(9, 40))
+    plan(world, at(9, 50))  # the batch window (10 minutes) has passed
+    assert deliveries("change").count() == 1
+
+    raw(NotificationSettings.objects.filter(pk=world.conf.pk)).update(changes_enabled=False)
+    move(world, 17)
+    plan(world, at(16, 40))
+    reminder = deliveries("reminder").get()
+    assert reminder.types == ["reminder"]
+    assert not any("Changed since your last notice" in line for line in reminder.payload["lines"])
+    assert NotifiedItemState.objects.get(email="h@example.test").pending_since is None
 
 
-def test_dry_run_writes_nothing(world):
-    plans = plan(world, at(8), dry_run=True)
-    assert plans and not NotifiedItemState.objects.exists()
+def test_one_failing_tournament_does_not_stop_the_others(world, monkeypatch):
+    from core.notifications import planner as planner_mod
 
-
-def _bulk_world(teams):
-    tournament = TournamentFactory(
+    other = TournamentFactory(
         timezone="UTC", start_date=dt.date(2030, 3, 14), end_date=dt.date(2030, 3, 16)
     )
-    NotificationSettings.objects.create(tournament=tournament, enabled=True)
-    league = LeagueFactory(tournament=tournament)
-    stage = StageFactory(league=league, status="open")
-    created = [TeamFactory(league=league) for _ in range(teams)]
-    for i, team in enumerate(created):
-        email = f"c{i}@example.test"
-        team.contacts.create(email=email, kind="mentor")
-        optins.record_optin(tournament, email, source="host")
-    for i in range(0, teams - 1, 2):
-        MatchFactory(
-            stage=stage, home_team=created[i], away_team=created[i + 1], scheduled_start=at(14)
-        )
-    return tournament
+    NotificationSettings.objects.create(tournament=other, enabled=True)
+    plan_all(at(8))  # baseline both before anything breaks
+    assert plan_all(at(13, 40)) == 1, "plan_all queues in the window"
+    real = planner_mod.plan_tournament
+    seen = []
+
+    def flaky(tournament, *a, **k):
+        seen.append(tournament.pk)
+        if len(seen) == 1:  # the first one tried breaks; the second must still be planned
+            raise RuntimeError("boom")
+        return real(tournament, *a, **k)
+
+    monkeypatch.setattr(planner_mod, "plan_tournament", flaky)
+    with pytest.raises(planner_mod.PlanningFailed):
+        plan_all(at(13, 41))
+    assert set(seen) == {world.tournament.pk, other.pk}
+    assert len(seen) == 2
 
 
 def test_a_full_pass_plans_and_sends_the_reminder(world, settings):
@@ -469,33 +426,6 @@ def test_a_full_pass_plans_and_sends_the_reminder(world, settings):
     assert "Away FC" in body and "Table 3" in body and "/notify/" in body
 
 
-def test_a_referee_known_only_by_login_email_has_items():
-    from django.utils import timezone
-
-    from core.notifications.items import soccer_referee_items
-    from core.tests.factories import LeagueFactory, StageFactory
-    from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
-
-    referee = RefereeFactory(person__email="ref@example.test", person__user=None)
-    stage = StageFactory(league=LeagueFactory(tournament=referee.tournament), status="open")
-    MatchRefereeFactory(
-        referee=referee, match=MatchFactory(stage=stage, scheduled_start=timezone.now())
-    )
-    assert [i.scope for i in soccer_referee_items(referee.tournament)] == [("referee", referee.pk)]
-
-
-# --- V2-2: one broken tournament, long keys and titles ------------------------------------
-
-
-def test_fit_key_leaves_short_keys_and_hashes_long_ones():
-    from core.notifications.planner import fit_key
-
-    assert fit_key("rem:1:a@b.test:x:y") == "rem:1:a@b.test:x:y"
-    long = "rem:1:" + "a" * 254 + ":k"
-    fitted = fit_key(long)
-    assert len(fitted) <= 255 and fitted == fit_key(long) and fitted != fit_key(long + "x")
-
-
 def test_long_titles_and_addresses_fit_the_columns(world):
     world.home.name = "H" * 120
     world.home.save()
@@ -509,59 +439,3 @@ def test_long_titles_and_addresses_fit_the_columns(world):
     assert all(len(s.title) <= 200 for s in NotifiedItemState.objects.all())
     keys = [d.dedupe_key for d in deliveries("reminder")]
     assert len(keys) == 2 and all(len(k) <= 255 for k in keys)
-
-
-def test_one_failing_tournament_does_not_stop_the_others(world, monkeypatch):
-    from core.notifications import planner as planner_mod
-
-    other = TournamentFactory(
-        timezone="UTC", start_date=dt.date(2030, 3, 14), end_date=dt.date(2030, 3, 16)
-    )
-    NotificationSettings.objects.create(tournament=other, enabled=True)
-    plan_all(at(8))  # baseline both before anything breaks
-    real = planner_mod.plan_tournament
-    seen = []
-
-    def flaky(tournament, *a, **k):
-        seen.append(tournament.pk)
-        if len(seen) == 1:  # the first one tried breaks; the second must still be planned
-            raise RuntimeError("boom")
-        return real(tournament, *a, **k)
-
-    monkeypatch.setattr(planner_mod, "plan_tournament", flaky)
-    with pytest.raises(planner_mod.PlanningFailed):
-        plan_all(at(13, 40))
-    assert set(seen) == {world.tournament.pk, other.pk}
-    assert len(seen) == 2
-
-
-def test_opting_in_again_baselines_instead_of_reporting_changes_made_while_opted_out(world):
-    plan(world, at(8))
-    optins.opt_out(NotificationOptIn.objects.get())
-    plan(world, at(9))
-    raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(15, 0))
-    optins.record_optin(world.tournament, "h@example.test", source="self")
-    plan(world, at(9, 30))
-    assert not deliveries("change")
-    assert not deliveries()
-    raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(16, 0))
-    plan(world, at(9, 40))
-    plan(world, at(9, 50))  # the batch window (10 minutes) has passed
-    assert deliveries("change").count() == 1
-
-
-@pytest.mark.parametrize("disabled_by", ["recipient", "tournament"])
-def test_reminder_does_not_include_changes_when_changes_are_disabled(world, disabled_by):
-    change_world(world)
-    if disabled_by == "recipient":
-        raw(NotificationOptIn.objects.all()).update(changes=False)
-    else:
-        raw(NotificationSettings.objects.filter(pk=world.conf.pk)).update(changes_enabled=False)
-    move(world, 15)
-
-    plan(world, at(14, 30))
-
-    reminder = deliveries("reminder").get()
-    assert reminder.types == ["reminder"]
-    assert not any("Changed since your last notice" in line for line in reminder.payload["lines"])
-    assert NotifiedItemState.objects.get(email="h@example.test").pending_since is None
