@@ -253,7 +253,9 @@ def test_a_move_that_needs_confirming_saves_when_it_is_confirmed(host_client, w)
     w.run.refresh_from_db()
     assert w.run.start_time == at(w.t, 11)
     assert "no show" in PLAYED_SENTENCE
-    RescueRun.objects.filter(pk=w.run.pk).update(status=RescueRun.Status.PENDING)
+    w.run.refresh_from_db()
+    w.run.status = RescueRun.Status.PENDING
+    w.run.save()
 
     # outside the field's hours (here 09:00-12:00 on day one): ask first, then it goes
     FieldAvailabilityFactory(field=w.f1, starts_at=datetime.time(9), ends_at=datetime.time(12))
@@ -377,7 +379,9 @@ def test_a_runs_length_is_its_rounds_slot_or_the_rules_time_limit_for_the_calend
             set_time_limit(w.run.stage, 15 * 60)
         w.run.save()
         w.run.refresh_from_db()
-        RescueRun.objects.filter(pk=w.run.pk).update(start_time=at(w.t, 9), field=w.f1)
+        w.run.refresh_from_db()
+        w.run.start_time, w.run.field = at(w.t, 9), w.f1
+        w.run.save()
         interview = _item(w, "Interview", at(w.t, 10, 12), at(w.t, 10, 30))
         interview.teams.add(w.ann)
         # Moving the run to 10:00 on its field: Ann is still running at 10:12.

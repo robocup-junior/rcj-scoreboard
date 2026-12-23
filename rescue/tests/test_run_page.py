@@ -268,8 +268,9 @@ def test_saving_the_page_checks_the_move_judge_and_played_run_and_asks_before_it
     # a new time and field move the run (the time is the tournament's, here Tokyo's)
     w.t.timezone = "Asia/Tokyo"
     w.t.save()
-    RescueRun.objects.filter(pk=w.run.pk).update(status=RescueRun.Status.PENDING)
     w.run.refresh_from_db()
+    w.run.status = RescueRun.Status.PENDING
+    w.run.save()
     w.f2.leagues.clear()
     r = save(host_client, w.run, w.f2, "13:00")
     assert r.status_code == 302, r.content.decode()

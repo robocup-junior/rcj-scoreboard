@@ -214,7 +214,7 @@ def test_the_maze_judge_page_says_a_run_has_no_map_and_is_a_404_on_a_line_stage(
     assert resp.status_code == 200
     assert b"This run has no map yet" in resp.content
 
-    line_stage = _run_stage(tournament)
+    line_stage = _run_stage(tournament, league=stage.league)
     line_run = RescueRunFactory(stage=line_stage, map=RescueMapFactory(stage=line_stage))
     resp = client.get(_judge_url(tournament, line_stage.league, line_stage, line_run))
     assert resp.status_code == 404

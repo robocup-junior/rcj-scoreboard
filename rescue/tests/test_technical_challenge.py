@@ -11,7 +11,6 @@ from decimal import Decimal
 import pytest
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
-from django.test import Client
 from django.urls import reverse
 
 from core.tests.factories import StageFactory, TeamFactory, TournamentFactory, UserFactory
@@ -130,77 +129,36 @@ def test_scores_all_zero_normalizes_everyone_to_one():
 # ---------------------------------------------------------------------------
 
 
-def test_score_view_renders_team_rows_for_committee(client):
-    stage = _tc_stage()
-    league = stage.league
-    TeamFactory(league=league, name="Alpha")
-    user = _staff(league.tournament, "rescue.committee")
-    client.force_login(user)
-
-    resp = client.get(_stage_technical_challenge_url(league.tournament, league, stage))
-    assert resp.status_code == 200
-    assert b"Alpha" in resp.content
-
-
-def test_score_view_404s_for_non_technical_challenge_stage():
-    stage = _run_stage()
-    user = _staff(stage.league.tournament, "rescue.committee")
-    client = Client()
-    client.force_login(user)
-
-    resp = client.get(_stage_technical_challenge_url(stage.league.tournament, stage.league, stage))
-    assert resp.status_code == 404
-
-
-def test_score_view_saves_all_team_scores_in_one_post(client):
-    stage = _tc_stage()
-    league = stage.league
-    team_a = TeamFactory(league=league, name="A")
-    team_b = TeamFactory(league=league, name="B")
-    user = _staff(league.tournament, "rescue.committee")
-    client.force_login(user)
-
-    resp = client.post(
-        _stage_technical_challenge_url(league.tournament, league, stage),
-        data={f"score_{team_a.id}": "30", f"score_{team_b.id}": "45.5"},
-    )
-    assert resp.status_code == 302
-    assert RescueTechnicalChallengeScore.objects.get(stage=stage, team=team_a).score == Decimal(
-        "30"
-    )
-    assert RescueTechnicalChallengeScore.objects.get(stage=stage, team=team_b).score == Decimal(
-        "45.5"
-    )
-
-
-def test_score_view_update_overwrites_existing_score(client):
-    stage = _tc_stage()
-    league = stage.league
-    team = TeamFactory(league=league)
-    RescueTechnicalChallengeScore.objects.create(stage=stage, team=team, score=Decimal(10))
-    user = _staff(league.tournament, "rescue.committee")
-    client.force_login(user)
-
-    client.post(
-        _stage_technical_challenge_url(league.tournament, league, stage),
-        data={f"score_{team.id}": "99"},
-    )
-    assert RescueTechnicalChallengeScore.objects.get(stage=stage, team=team).score == Decimal(99)
-
-
-def test_score_view_non_judge_cannot_post(client):
+def test_the_score_view_lists_the_teams_saves_all_scores_in_one_post_and_is_the_committees(client):
     tournament = TournamentFactory(is_public=True)
     stage = _tc_stage(tournament)
     league = stage.league
-    team = TeamFactory(league=league)
+    url = _stage_technical_challenge_url(tournament, league, stage)
+    team_a, team_b, team_c = (
+        TeamFactory(league=league, name=n) for n in ("Alpha", "Beta", "Gamma")
+    )
+    client.force_login(_staff(tournament, "rescue.committee"))
+
+    resp = client.get(url)
+    assert resp.status_code == 200
+    assert b"Alpha" in resp.content
+
+    resp = client.post(url, data={f"score_{team_a.id}": "30", f"score_{team_b.id}": "45.5"})
+    assert resp.status_code == 302
+    score = RescueTechnicalChallengeScore.objects
+    assert score.get(stage=stage, team=team_a).score == Decimal("30")
+    assert score.get(stage=stage, team=team_b).score == Decimal("45.5")
+    client.post(url, data={f"score_{team_a.id}": "99"})  # a new post overwrites the old score
+    assert score.get(stage=stage, team=team_a).score == Decimal(99)
+
+    # another stage type has no such page
+    line = _run_stage(tournament, league=league)
+    resp = client.get(_stage_technical_challenge_url(tournament, league, line))
+    assert resp.status_code == 404
+
     # Logged in but no TournamentMembership role -> exercises the role
     # check (403), not the visibility (404) or login-redirect (302) gates.
-    user = UserFactory()
-    client.force_login(user)
-
-    resp = client.post(
-        _stage_technical_challenge_url(league.tournament, league, stage),
-        data={f"score_{team.id}": "50"},
-    )
+    client.force_login(UserFactory())
+    resp = client.post(url, data={f"score_{team_c.id}": "50"})
     assert resp.status_code == 403
-    assert not RescueTechnicalChallengeScore.objects.filter(stage=stage, team=team).exists()
+    assert not score.filter(stage=stage, team=team_c).exists()

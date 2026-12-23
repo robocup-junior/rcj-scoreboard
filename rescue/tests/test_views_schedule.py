@@ -141,6 +141,13 @@ def _csv(*rows):
 
 def test_the_generator_form_takes_its_start_from_the_tournament_and_flags_the_night(client, world):
     w = world.login(client)
+    # a run in the night on a field without hours is flagged, not clipped
+    items = _items(w.generate(start_time=f"{DAY}T23:00"))
+    assert any(it["start"].startswith(f"{DAY}T23:") for it in items)
+    assert any("is in the night" in r for it in items for r in it["reasons"])
+    morning = _items(w.generate(start_time=f"{DAY}T09:00"))
+    assert not any("is in the night" in r for it in morning for r in it["reasons"])
+
     w.t.day_starts_at, w.t.day_ends_at = time(8, 30), time(18)
     w.t.save()
     form = client.get(w.url).context["generator_form"]
@@ -150,12 +157,6 @@ def test_the_generator_form_takes_its_start_from_the_tournament_and_flags_the_ni
     response = w.generate(start_time=f"{DAY}T10:30")
     assert min(it["start"] for it in _items(response)).startswith(f"{DAY}T10:30")
     assert response.context["generator_form"]["start_time"].value() == f"{DAY}T10:30"
-    # a run in the night on a field without hours is flagged, not clipped
-    items = _items(w.generate(start_time=f"{DAY}T23:00"))
-    assert any(it["start"].startswith(f"{DAY}T23:") for it in items)
-    assert any("is in the night" in r for it in items for r in it["reasons"])
-    morning = _items(w.generate(start_time=f"{DAY}T09:00"))
-    assert not any("is in the night" in r for it in morning for r in it["reasons"])
 
 
 BAD_FORMS = [
