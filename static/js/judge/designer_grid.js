@@ -659,7 +659,8 @@
 
     function onFocusIn(e) {
       var ot = e.target.closest && e.target.closest(".jd-ot"), s = api.sel();
-      if (ot && !(s && s.t === "tile" && s.id === ot.dataset.ref)) api.select({ t: "tile", id: ot.dataset.ref });
+      // a group tab selects on its click: selecting on the focus would redraw it away under the pointer
+      if (ot && !e.target.closest("[data-alt]") && !(s && s.t === "tile" && s.id === ot.dataset.ref)) api.select({ t: "tile", id: ot.dataset.ref });
     }
 
     function onToolsClick(e) {

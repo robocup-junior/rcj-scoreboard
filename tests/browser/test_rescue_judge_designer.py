@@ -883,6 +883,9 @@ def test_a_group_a_flow_switches_in_is_dropped_onto_its_place_and_try_it_shows_o
     tabs.get_by_role("button", name="Stretch").press("Enter")
     expect(slot).to_contain_text("Checkpoint reached")
     expect(slot).not_to_contain_text("Penalty stretch")
+    page.keyboard.press("Escape")
+    tabs.get_by_role("button", name="Penalty").click()  # by pointer, with nothing selected
+    expect(slot).to_contain_text("Penalty stretch")
 
     page.get_by_role("button", name="Try it").click()
     overlay = page.get_by_role("dialog")
