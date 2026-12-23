@@ -20,6 +20,7 @@ from inspection.tests.factories import (
     RobotFactory,
     staff_client,
 )
+from tests.facets import run_facets
 
 pytestmark = pytest.mark.django_db
 
@@ -59,7 +60,7 @@ def _post(client, team, point, key):
     )
 
 
-def test_a_once_and_a_daily_point_record_separately_with_their_own_checklists(
+def _a_once_and_a_daily_point_record_separately_with_their_own_checklists(
     client, tournament, world
 ):
     _league, team, robot, once, daily = world
@@ -86,7 +87,7 @@ def test_a_once_and_a_daily_point_record_separately_with_their_own_checklists(
     assert {r.criterion_key for r in records[daily.pk].results.all()} == {"battery_ok"}
 
 
-def test_with_several_points_the_form_needs_the_point_chosen(client, tournament, world):
+def _with_several_points_the_form_needs_the_point_chosen(client, tournament, world):
     _league, team, _robot, _once, _daily = world
     inspector = staff_client(client, tournament, "soccer.inspector")
     no_point = inspector.get(team_url(tournament.slug, team, 1, new=1))
@@ -108,7 +109,7 @@ def test_a_league_with_one_standing_point_needs_no_choice(client, tournament):
     assert inspector.get(team_url(tournament.slug, team, 1, new=1)).status_code == 200
 
 
-def test_the_tab_has_a_row_per_team_and_point_with_the_points_name(tournament, world):
+def _the_tab_has_a_row_per_team_and_point_with_the_points_name(tournament, world):
     league, _team, robot, once, _daily = world
     now = timezone.now()
     day = now.astimezone(tournament_tz(tournament)).date()
@@ -123,7 +124,7 @@ def test_the_tab_has_a_row_per_team_and_point_with_the_points_name(tournament, w
     assert [r.point.name for r in status.select(rows, status="passed")] == ["Check-in"]
 
 
-def test_the_gate_blocks_only_for_the_missing_point(tournament, world):
+def _the_gate_blocks_only_for_the_missing_point(tournament, world):
     league, team, robot, once, daily = world
     day = datetime.datetime.now(tournament_tz(tournament)).date()
 
@@ -140,7 +141,7 @@ def test_the_gate_blocks_only_for_the_missing_point(tournament, world):
     assert needs() == ((Need.INSPECTION,), False)
 
 
-def test_a_photo_taken_for_a_point_joins_that_points_inspection(world, client, settings, tmp_path):
+def _a_photo_taken_for_a_point_joins_that_points_inspection(world, client, settings, tmp_path):
     """With one point recorded today, a photo taken on another point's form is that point's,
     not the recorded one's."""
     import io
@@ -170,3 +171,16 @@ def test_a_photo_taken_for_a_point_joins_that_points_inspection(world, client, s
     assert _post(inspector, team, daily, "crit_battery_ok").status_code == 302
     photo.refresh_from_db()
     assert photo.inspection == Inspection.objects.get(point=daily)
+
+
+def test_the_points_of_a_league_record_separately(client, tournament, world, settings, tmp_path):
+    """Slow on purpose: the league with two points and their checklists is the cost, so every
+    scenario shares it, each rolled back after."""
+    run_facets(
+        locals(),
+        _a_once_and_a_daily_point_record_separately_with_their_own_checklists,
+        _with_several_points_the_form_needs_the_point_chosen,
+        _the_tab_has_a_row_per_team_and_point_with_the_points_name,
+        _the_gate_blocks_only_for_the_missing_point,
+        _a_photo_taken_for_a_point_joins_that_points_inspection,
+    )

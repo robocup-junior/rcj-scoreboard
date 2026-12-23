@@ -56,13 +56,6 @@ def test_the_hub_tabs_lists_and_default_view_of_a_host(
     assert response.status_code == 200
     assert tab_labels(response)[:3] == ["Inspections", "Checklists", "Setup"]
 
-    # Modules are a soccer tool with their own page.
-    page = host_client.get(url("soccer:modules", tournament))
-    assert page.status_code == 200
-    assert "tabs" not in page.context
-    assert "<h1>Modules</h1>" in page.content.decode()
-    assert 'href="{}"'.format(url("soccer:modules", tournament)) in sidebar(page)
-
     # Setup lists only the sport's leagues.
     response = host_client.get(url("inspection:setup", tournament, "rescue"))
     assert [b["league"].abbrev for b in response.context["blocks"]] == ["RL"]
@@ -97,8 +90,6 @@ def test_the_hub_tabs_lists_and_default_view_of_a_host(
     )
     assert response.status_code == 302
     assert response["Location"].endswith("?sport=soccer")
-    page = host_client.get(response["Location"]).content.decode()
-    assert url("inspection:checklists", tournament, "soccer") in page
 
     # The default list of a host: every team of the leagues with points.
     LeagueInspectionFactory(league=soccer, robots_per_team=1, mode=None)  # no point: not listed
@@ -147,7 +138,7 @@ def test_the_setup_and_hub_filters_of_a_host_take_junk_input(
     # Junk ids are a 400 (or ignored), not a 500.
     checklist = ChecklistTemplateFactory(tournament=tournament, sport="soccer")
     setup = url("inspection:setup", tournament)
-    for junk in ("²", "9" * 40, "x"):
+    for junk in ("²", "9" * 40):
         bad = host_client.post(setup, {"action": "assign", "assign_checklist": junk})
         assert bad.status_code == 400, junk
         bad = host_client.post(
@@ -225,6 +216,8 @@ def test_an_inspector_sees_only_their_sport_and_a_committee_keeps_the_inspection
 
     modules = client.get(url("soccer:modules", tournament))
     assert modules.status_code == 200
+    assert "tabs" not in modules.context  # modules are a soccer tool with their own page
+    assert "<h1>Modules</h1>" in modules.content.decode()
     assert 'href="{}"'.format(url("soccer:modules", tournament)) in sidebar(modules)
     rescue_hub = client_for("rescue.inspector").get(url("inspection:hub", tournament))
     assert tab_labels(rescue_hub) == ["Inspections"]

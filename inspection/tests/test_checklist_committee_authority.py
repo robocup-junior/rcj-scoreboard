@@ -23,7 +23,13 @@ def _n(name):
 
 
 def test_committee_changes_only_its_own_sports_live_checklist(client, tournament):
-    """Slow on purpose: the cases (own sport, opposite sport) share one tournament and login."""
+    """The opposite sport's live checklist is refused (the own sport's edit is the unused
+    checklist's, below, and the host's, in the shared edit)."""
+    _own_or_opposite(client, tournament, False)
+
+
+@pytest.mark.sweep
+def test_committee_changes_only_its_own_sports_live_checklist_both_ways(client, tournament):
     for own_sport in (True, False):
         _own_or_opposite(client, tournament, own_sport)
 
@@ -72,7 +78,11 @@ def _own_or_opposite(client, tournament, own_sport):
 def test_foreign_type_stays_readable_and_copyable_and_only_own_points_may_use_it(
     client, tournament
 ):
-    """Slow on purpose: both callers' sports share one tournament."""
+    _foreign_type(client, tournament, "soccer")
+
+
+@pytest.mark.sweep
+def test_foreign_type_for_both_callers(client, tournament):
     for caller_sport in ("soccer", "rescue"):
         _foreign_type(client, tournament, caller_sport)
 
@@ -116,7 +126,14 @@ def _foreign_type(client, tournament, caller_sport):
 
 
 def test_shared_edit_needs_every_attached_league_including_inactive(client, tournament):
-    """Slow on purpose: the four role and point-state cases share one tournament."""
+    """A committee is refused when the other league's point is switched off; the host (who
+    configures both sports) edits a checklist both leagues use."""
+    _shared_edit(client, tournament, False, "soccer.committee")
+    _shared_edit(client, tournament, True, "host")
+
+
+@pytest.mark.sweep
+def test_shared_edit_every_role_and_point_state(client, tournament):
     for active in (True, False):
         for role in ("soccer.committee", "host"):
             _shared_edit(client, tournament, active, role)
@@ -152,7 +169,19 @@ def _shared_edit(client, tournament, active, role):
 
 
 def test_an_unused_checklist_needs_the_capability_in_its_own_sport(client, tournament):
-    """Slow on purpose: the eight role, sport and operation cases share one tournament."""
+    """Four of the eight role, sport and operation cases: each role once own and once foreign,
+    each operation once on each side."""
+    for role, own_sport, operation in (
+        ("soccer.committee", True, "edit"),
+        ("soccer.committee", False, "archive"),
+        ("rescue.committee", True, "archive"),
+        ("rescue.committee", False, "edit"),
+    ):
+        _unused_checklist(client, tournament, role, own_sport, operation)
+
+
+@pytest.mark.sweep
+def test_an_unused_checklist_every_role_sport_and_operation(client, tournament):
     for role in ("soccer.committee", "rescue.committee"):
         for own_sport in (True, False):
             for operation in ("edit", "archive"):
@@ -188,7 +217,19 @@ def _unused_checklist(client, tournament, role, own_sport, operation):
 
 
 def test_only_the_leagues_own_sport_committee_changes_its_inspection_points(client, tournament):
-    """Slow on purpose: the six role and action cases share one tournament."""
+    """The rescue committee is refused all three actions on a soccer league; the soccer
+    committee does the one that adds a point."""
+    for role, action in (
+        ("rescue.committee", "add_point"),
+        ("rescue.committee", "set_checklist"),
+        ("rescue.committee", "remove_point"),
+        ("soccer.committee", "add_point"),
+    ):
+        _inspection_points(client, tournament, role, action)
+
+
+@pytest.mark.sweep
+def test_inspection_points_every_role_and_action(client, tournament):
     for role in ("rescue.committee", "soccer.committee"):
         for action in ("add_point", "set_checklist", "remove_point"):
             _inspection_points(client, tournament, role, action)
@@ -242,7 +283,17 @@ def _inspection_points(client, tournament, role, action):
 
 def test_a_checklist_another_sport_uses_needs_its_own_sport_and_every_league(client, tournament):
     """A Soccer point using a Rescue checklist: Soccer rights alone no longer change it, and
-    Rescue rights alone never did. Slow on purpose: the six cases share one tournament."""
+    Rescue rights alone never did. Three of the six role and operation cases."""
+    for role, operation in (
+        ("soccer.committee", "edit"),
+        ("rescue.committee", "delete"),
+        ("host", "delete"),
+    ):
+        _foreign_use(client, tournament, role, operation)
+
+
+@pytest.mark.sweep
+def test_a_checklist_another_sport_uses_every_role_and_operation(client, tournament):
     for role in ("soccer.committee", "rescue.committee", "host"):
         for operation in ("edit", "delete"):
             _foreign_use(client, tournament, role, operation)

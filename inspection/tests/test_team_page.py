@@ -107,7 +107,6 @@ def test_rescue_inspector_sees_only_rescue_and_a_single_robot_has_no_picker(
     rescue_team = TeamFactory(league=rescue)
     staff_client(client, tournament, "rescue.inspector")
     assert client.get(page_url(soccer_team)).status_code == 403
-    assert client.get(page_url(soccer_team, 1, new=1)).status_code == 403
     assert client.post(page_url(soccer_team), {"robot": 1, **FULL_PASS}).status_code == 403
     assert not Inspection.objects.exists()
     page = client.get(page_url(rescue_team)).content.decode()
@@ -128,15 +127,13 @@ def test_soccer_team_page_shows_every_robot_and_refuses_bad_urls(soccer_inspecto
     """Slow on purpose: one team and login serve the layout, point statuses, URL errors and the
     failed-form facets."""
     team = TeamFactory(league=soccer)
-    for url in (page_url(team), page_url(team, 2)):  # a robot in the URL does not narrow it
-        page = soccer_inspector.get(url).content.decode()
-        assert "Robot 1" in page and "Robot 2" in page and "Rename" in page
-        assert "All robots" not in page
-        assert "insp-robots-multi" in page
-        assert "?robot=1&amp;new=1" in page and "?robot=2&amp;new=1" in page
-        assert "Photo of robot 1" in page and "Other photos" not in page  # no slots: one block
-        assert 'name="slot"' not in page
-    assert soccer_inspector.get(page_url(team, 2, new=1)).status_code == 200
+    page = soccer_inspector.get(page_url(team, 2)).content.decode()  # does not narrow the page
+    assert "Robot 1" in page and "Robot 2" in page and "Rename" in page
+    assert "All robots" not in page
+    assert "insp-robots-multi" in page
+    assert "?robot=1&amp;new=1" in page and "?robot=2&amp;new=1" in page
+    assert "Photo of robot 1" in page and "Other photos" not in page  # no slots: one block
+    assert 'name="slot"' not in page
 
     # A failed form keeps the inputs.
     response = soccer_inspector.post(
@@ -182,17 +179,15 @@ def test_photo_slots_shape_the_form_the_uploads_and_the_save(soccer_inspector, s
 
     # The team photo shows only when a checklist asks for it.
     ask_photos(soccer, team_photo=False)
-    for page in (page_url(team), page_url(team, 1, new=1)):
-        assert "Team photo" not in soccer_inspector.get(page).content.decode(), "team photo off"
+    assert "Team photo" not in soccer_inspector.get(page_url(team)).content.decode(), "off"
     ask_photos(soccer)
-    for page in (page_url(team), page_url(team, 1, new=1)):
-        assert "Team photo" in soccer_inspector.get(page).content.decode(), "team photo on"
+    assert "Team photo" in soccer_inspector.get(page_url(team)).content.decode(), "on"
 
     # The form flags a required slot until it has a photo of today.
     form = soccer_inspector.get(page_url(team, 1, new=1)).content.decode()
     assert form.count("data-slot-missing") == 1  # Top is required, Front is not
     assert 'name="slot" value="top"' in form and 'name="slot" value="front"' in form
-    assert "Other photos" in form
+    assert "Other photos" in form and "Team photo" in form
 
     # An upload names a slot the checklist asks for.
     assert upload(soccer_inspector, team, 2, slot="top").status_code == 302

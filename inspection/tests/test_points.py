@@ -14,74 +14,58 @@ from inspection.models import LeagueInspection
 from inspection.tests.factories import InspectionPointFactory, LeagueInspectionFactory
 
 
+def _league(league, abbrev):
+    return LeagueFactory(tournament=league.tournament, abbrev=abbrev)
+
+
 @pytest.mark.django_db
-class TestPointsFor:
-    def test_a_league_without_points_has_none(self, league):
-        assert points_for(league) == []
-        assert point_for_recording(league) is None
-        assert checklist_for(league) is None
+def test_a_leagues_points_the_recording_point_and_its_checklist(league):
+    """Slow on purpose: the cases need a league each, built once in one tournament."""
+    # A league without points has none; a profile alone makes none.
+    empty = _league(league, "E1")
+    assert points_for(empty) == []
+    assert point_for_recording(empty) is None
+    assert checklist_for(empty) is None
+    LeagueInspectionFactory(league=empty, mode=None)
+    assert points_for(empty) == []
+    assert LeagueInspection.objects.get(league=empty).mode is None
 
-    def test_a_profile_alone_makes_no_point(self, league):
-        LeagueInspectionFactory(league=league, mode=None)
-        assert points_for(league) == []
-        assert LeagueInspection.objects.get(league=league).mode is None
+    # Stored active points keep their order; other leagues' points are not mixed in.
+    late = InspectionPointFactory(league=league, name="Late", order=2)
+    early = InspectionPointFactory(league=league, name="Early", order=1)
+    InspectionPointFactory(league=league, name="Off", order=0, active=False)
+    InspectionPointFactory(league=_league(league, "X"))
+    assert points_for(league) == [early, late]
 
-    def test_stored_active_points_keep_their_order(self, league):
-        late = InspectionPointFactory(league=league, name="Late", order=2)
-        early = InspectionPointFactory(league=league, name="Early", order=1)
-        InspectionPointFactory(league=league, name="Off", order=0, active=False)
-        assert points_for(league) == [early, late]
-
-    def test_other_leagues_points_are_not_mixed_in(self, league):
-        mine = InspectionPointFactory(league=league)
-        InspectionPointFactory(league=LeagueFactory(tournament=league.tournament, abbrev="X"))
-        assert points_for(league) == [mine]
-
-    @pytest.mark.parametrize(
-        "moments, mode",
+    # The profile mode is the strictest active moment.
+    for i, (moments, mode) in enumerate(
         [
             (("once",), "once"),
-            (("daily",), "daily"),
-            (("before_each",), "every_game"),
             (("once", "daily"), "daily"),
             (("once", "before_each"), "every_game"),
             ((), None),
-        ],
+        ]
+    ):
+        other = _league(league, f"M{i}")
+        profile = LeagueInspectionFactory(league=other, mode=None)
+        for j, moment in enumerate(moments):
+            InspectionPointFactory(league=other, name=f"P{j}", moment=moment)
+        InspectionPointFactory(league=other, name="Off", moment="before_each", active=False)
+        assert profile.mode == mode, moments
+
+    # A match uses the per-match point, else the others; a per-match point alone serves a plain
+    # inspection too; the checklist follows the point.
+    plain = _league(league, "R1")
+    a = seed_checklist(league.tournament, "vision", "A")
+    b = seed_checklist(league.tournament, "infrared", "B")
+    check_in = InspectionPointFactory(league=plain, name="In", moment="once", order=0, checklist=a)
+    per_match = InspectionPointFactory(
+        league=plain, name="Match", moment="before_each", order=1, checklist=b
     )
-    def test_the_profile_mode_is_the_strictest_active_moment(self, league, moments, mode):
-        profile = LeagueInspectionFactory(league=league, mode=None)
-        for i, moment in enumerate(moments):
-            InspectionPointFactory(league=league, name=f"P{i}", moment=moment)
-        InspectionPointFactory(league=league, name="Off", moment="before_each", active=False)
-        assert profile.mode == mode
-
-
-@pytest.mark.django_db
-class TestPointForRecording:
-    def test_a_match_uses_the_per_match_point_else_the_others(self, league):
-        check_in = InspectionPointFactory(league=league, name="In", moment="once", order=0)
-        per_match = InspectionPointFactory(
-            league=league, name="Match", moment="before_each", order=1
-        )
-        assert point_for_recording(league, occasion="match:1") == per_match
-        assert point_for_recording(league) == check_in
-
-    def test_only_a_per_match_point_serves_a_plain_inspection_too(self, league):
-        per_match = InspectionPointFactory(league=league, name="M", moment="before_each")
-        assert point_for_recording(league) == per_match
-
-
-@pytest.mark.django_db
-class TestChecklistFor:
-    def test_the_recording_points_checklist(self, league):
-        chosen = seed_checklist(league.tournament, "vision", "Chosen")
-        InspectionPointFactory(league=league, checklist=chosen)
-        assert checklist_for(league) == chosen
-
-    def test_the_per_match_points_checklist_serves_a_match(self, league):
-        a = seed_checklist(league.tournament, "vision", "A")
-        b = seed_checklist(league.tournament, "infrared", "B")
-        InspectionPointFactory(league=league, name="In", moment="once", checklist=a)
-        InspectionPointFactory(league=league, name="M", moment="before_each", checklist=b)
-        assert checklist_for(league) == a
-        assert checklist_for(league, occasion="match:1") == b
+    assert point_for_recording(plain, occasion="match:1") == per_match
+    assert point_for_recording(plain) == check_in
+    assert checklist_for(plain) == a
+    assert checklist_for(plain, occasion="match:1") == b
+    only = _league(league, "R2")
+    solo = InspectionPointFactory(league=only, name="M", moment="before_each")
+    assert point_for_recording(only) == solo

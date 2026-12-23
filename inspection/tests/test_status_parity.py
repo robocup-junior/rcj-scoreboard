@@ -99,27 +99,40 @@ def _gate(clearance):
     return "missing" if state == "pregame" else state
 
 
-# Slow on purpose: the cases are many and cheap, so each test builds one league and gives every
-# case its own team, instead of one world and login per case.
+# The cases are many and cheap, so each test builds one league and gives every case its own
+# team. The default run takes a representative few per mode (a pass, a fail and an open
+# conditional, today and before, and records made in both orders); the sweep takes them all.
+DEFAULT_DAY = {
+    "once": ["nothing", "pass before", "fail today", "cond then pass today"],
+    "daily": [
+        "nothing",
+        "pass today",
+        "pass before",
+        "fail then pass today",
+        "pass before then cond today",
+    ],
+}
+DEFAULT_OCCASION = {
+    False: ["nothing", "pass for a later one, cond for it", "older cond, then pass for it"],
+    True: ["pass for it", "fail for a later one", "cond for it, then older cond"],
+}
 
 
-@pytest.mark.parametrize("mode", ["once", "daily"])
-def test_once_and_daily_agree(tournament, stage, mode):
+def _check_day(tournament, stage, mode, names):
     league = _league(stage, mode)
     day = NOW.astimezone(tournament_tz(tournament)).date()
-    for name, specs in DAY_CASES.items():
+    for name in names:
         team, robot = _new_team(league)
-        for spec in specs:
+        for spec in DAY_CASES[name]:
             _record(robot, spec, day, {})
         gate = day_clearances([team], league.inspection_setup, day)[team.pk]
         assert _hub(tournament, league, team) == _gate(gate), name
 
 
-@pytest.mark.parametrize("first_played", [False, True], ids=["asked: first", "asked: second"])
-def test_before_each_agrees_with_the_gate(tournament, stage, first_played):
+def _check_before_each(tournament, stage, first_played, names):
     league = _league(stage, "every_game")
     day = NOW.astimezone(tournament_tz(tournament)).date()
-    for name, specs in OCCASION_CASES.items():
+    for name in names:
         team, robot = _new_team(league)
         a = MatchFactory(
             stage=stage, home_team=team, scheduled_start=NOW + datetime.timedelta(hours=1)
@@ -133,10 +146,32 @@ def test_before_each_agrees_with_the_gate(tournament, stage, first_played):
         asked, other = (b, a) if first_played else (a, b)
         # "A" is always the asked occasion, "B" the other one
         matches = {"A": asked, "B": other}
-        for spec in specs:
+        for spec in OCCASION_CASES[name]:
             _record(robot, spec, day, matches)
         gate = KIND.clearances([asked], today=day)[(asked.pk, "home")]
         assert _hub(tournament, league, team) == _gate(gate), name
+
+
+@pytest.mark.parametrize("mode", ["once", "daily"])
+def test_once_and_daily_agree(tournament, stage, mode):
+    _check_day(tournament, stage, mode, DEFAULT_DAY[mode])
+
+
+@pytest.mark.sweep
+@pytest.mark.parametrize("mode", ["once", "daily"])
+def test_once_and_daily_agree_in_every_case(tournament, stage, mode):
+    _check_day(tournament, stage, mode, DAY_CASES)
+
+
+@pytest.mark.parametrize("first_played", [False, True], ids=["asked: first", "asked: second"])
+def test_before_each_agrees_with_the_gate(tournament, stage, first_played):
+    _check_before_each(tournament, stage, first_played, DEFAULT_OCCASION[first_played])
+
+
+@pytest.mark.sweep
+@pytest.mark.parametrize("first_played", [False, True], ids=["asked: first", "asked: second"])
+def test_before_each_agrees_with_the_gate_in_every_case(tournament, stage, first_played):
+    _check_before_each(tournament, stage, first_played, OCCASION_CASES)
 
 
 def test_a_chosen_match_left_from_yesterday_and_inspected_today_agrees(tournament, stage):

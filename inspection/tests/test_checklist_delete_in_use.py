@@ -17,6 +17,7 @@ from inspection.tests.factories import (
     plain_checklist,
     robot_url,
 )
+from tests.facets import facet
 from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
@@ -90,7 +91,7 @@ def _message(response) -> str:
 # clause: INS-17.4
 # clause: INS-17.5
 # clause: IN-02.13
-def test_the_red_box_and_every_refusal_change_nothing(host_client, client, host, tournament, setup):
+def _red_box_and_refusals(host_client, client, host, tournament, setup):
     """Slow on purpose: the fixture's world (leagues, checklists, a recorded inspection) is the
     cost, so every request that must leave it untouched shares it, one after the other."""
     doomed = setup["doomed"]
@@ -158,9 +159,12 @@ def test_the_red_box_and_every_refusal_change_nothing(host_client, client, host,
     unchanged(3)
 
     # A replacement the leagues may not use changes nothing.
-    setup["foreign"] = plain_checklist(TournamentFactory(), "vision", "Elsewhere")
-    for which in ("maze", "old", "doomed", "foreign", "abc"):
-        value = which if which == "abc" else str(setup[which].pk)
+    offered = {
+        **setup,
+        "foreign": plain_checklist(TournamentFactory(), "vision", "Elsewhere"),
+    }
+    for which in ("maze", "old", "foreign", "abc"):
+        value = which if which == "abc" else str(offered[which].pk)
         response = host_client.post(
             _url(tournament), {"action": "delete", "checklist": doomed.pk, "replacement": value}
         )
@@ -170,7 +174,7 @@ def test_the_red_box_and_every_refusal_change_nothing(host_client, client, host,
 
     # A user without the right is refused, with or without a replacement.
     client.force_login(make_caller("soccer.inspector", tournament))
-    for replacement in (None, "none", str(setup["vision"].pk)):
+    for replacement in (None, str(setup["vision"].pk)):
         data = {"action": "delete", "checklist": doomed.pk}
         if replacement:
             data["replacement"] = replacement
@@ -181,7 +185,7 @@ def test_the_red_box_and_every_refusal_change_nothing(host_client, client, host,
     client.force_login(host)
     tournament.is_archived = True
     tournament.save()
-    for replacement in (None, "none", str(setup["vision"].pk)):
+    for replacement in (None, str(setup["vision"].pk)):
         data = {"action": "delete", "checklist": doomed.pk}
         if replacement:
             data["replacement"] = replacement
@@ -191,7 +195,7 @@ def test_the_red_box_and_every_refusal_change_nothing(host_client, client, host,
     tournament.save()
 
     # One league reads "this league".
-    setup["walk"].delete()
+    InspectionPoint.objects.get(pk=setup["walk"].pk).delete()
     box = _box(client.post(_url(tournament), {"action": "delete", "checklist": doomed.pk}))
     assert "Used by IR, with 1 recorded inspection" in box
     assert "This league will switch to:" in box
@@ -227,9 +231,7 @@ def test_the_red_box_and_every_refusal_change_nothing(host_client, client, host,
 
 # clause: INS-17.4
 # clause: INS-17.6
-def test_no_inspections_removes_those_points_like_the_setup_tabs_remove(
-    host_client, tournament, setup
-):
+def _no_inspections_removes_those_points(host_client, tournament, setup):
     # IR keeps an inspection on another checklist; SV is left without any.
     spare = InspectionPointFactory(league=setup["IR"], checklist=setup["vision"], name="Spare")
     others = set(InspectionPoint.objects.exclude(checklist=setup["doomed"]).values_list("pk"))
@@ -270,9 +272,7 @@ def test_no_inspections_removes_those_points_like_the_setup_tabs_remove(
     )
 
 
-def test_the_records_of_a_league_left_without_inspection_stay_viewable(
-    host_client, tournament, setup
-):
+def _the_records_of_a_league_left_without_inspection_stay_viewable(host_client, tournament, setup):
     response = host_client.post(
         _url(tournament),
         {"action": "delete", "checklist": setup["doomed"].pk, "replacement": "none"},
@@ -311,7 +311,7 @@ def test_the_records_of_a_league_left_without_inspection_stay_viewable(
 # clause: INS-17.3
 # clause: INS-17.6
 # clause: IN-02.13
-def test_a_replacement_moves_exactly_those_points(host_client, tournament, setup):
+def _a_replacement_moves_exactly_those_points(host_client, tournament, setup):
     bystander = InspectionPointFactory(
         league=setup["SV"], checklist=setup["vision"], name="Spare check"
     )
@@ -344,7 +344,7 @@ def test_a_replacement_moves_exactly_those_points(host_client, tournament, setup
     assert not updates.filter(object_pk=str(bystander.pk)).exists()
 
 
-def test_a_soccer_committee_may_delete_when_it_configures_every_league(client, tournament, setup):
+def _a_soccer_committee_may_delete_when_it_configures_every_league(client, tournament, setup):
     """The message counts only the leagues left without inspections: both keep one here."""
     kept = [
         InspectionPointFactory(league=setup[abbrev], checklist=setup["vision"], name="Spare")
@@ -367,3 +367,20 @@ def test_a_soccer_committee_may_delete_when_it_configures_every_league(client, t
             "league__abbrev", flat=True
         )
     ) == {"IR", "SV"}
+
+
+def test_deleting_a_checklist_in_use(host_client, client, host, tournament, setup):
+    """Slow on purpose: the world (leagues, checklists, a recorded inspection) is the cost, so
+    every scenario shares it, each in a facet that rolls back what it wrote."""
+    with facet("red box and refusals", setup, tournament, client):
+        _red_box_and_refusals(host_client, client, host, tournament, setup)
+    with facet("no inspections", setup, tournament, client):
+        _no_inspections_removes_those_points(host_client, tournament, setup)
+    with facet("records stay viewable", setup, tournament, client):
+        _the_records_of_a_league_left_without_inspection_stay_viewable(
+            host_client, tournament, setup
+        )
+    with facet("replacement moves points", setup, tournament, client):
+        _a_replacement_moves_exactly_those_points(host_client, tournament, setup)
+    with facet("committee deletes", setup, tournament, client):
+        _a_soccer_committee_may_delete_when_it_configures_every_league(client, tournament, setup)

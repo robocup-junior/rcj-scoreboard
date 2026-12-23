@@ -63,6 +63,11 @@ def _url(team, name, **extra):
     return reverse(f"inspection:{name}", kwargs={**kwargs, **extra})
 
 
+def _flashed(response) -> str:
+    """The message the redirect's page will show (the client keeps the earlier ones too)."""
+    return str([str(m) for m in response.wsgi_request._messages][-1])
+
+
 def _post(client, team, upload=None, robot=1, follow=False, **extra):
     """Add a photo of robot ``robot``; ``robot=None`` adds a team photo."""
     data = {"image": upload or png(), **extra}
@@ -175,52 +180,45 @@ class TestUploadAndServe:
         assert _post(inspector_client, team, filler=filler).status_code == 400
         with monkeypatch.context() as patch:
             patch.setattr(photos, "ROBOT_PHOTO_MAX_BYTES", 10)
-            resp = _post(inspector_client, team, follow=True)
-            assert "too large" in resp.content.decode()
+            resp = _post(inspector_client, team)
+            assert "too large" in _flashed(resp)
         junk = SimpleUploadedFile("robot.jpg", b"not an image", "image/jpeg")
         assert _post(inspector_client, team, junk).status_code == 302
         gif = make_upload(Image.new("RGB", (10, 10)), "robot.gif", "GIF")
-        resp = _post(inspector_client, team, gif, follow=True)
-        assert "JPEG, PNG or WebP" in resp.content.decode()
+        resp = _post(inspector_client, team, gif)
+        assert "JPEG, PNG or WebP" in _flashed(resp)
         # A truncated JPEG passes the header checks but fails the full decode.
         full = make_upload(Image.new("RGB", (400, 400), "red"), fmt="JPEG").read()
         upload = SimpleUploadedFile("robot.jpg", full[: len(full) // 2], "image/jpeg")
-        resp = _post(inspector_client, team, upload, follow=True)
-        assert "Upload a valid image file." in resp.content.decode()
+        resp = _post(inspector_client, team, upload)
+        assert "Upload a valid image file." in _flashed(resp)
         assert Photo.objects.count() == stored_count
 
     # clause: IN-109
     def test_photo_messages_numbers_and_the_page_show_each_photo(self, inspector_client, team):
-        """Slow on purpose: each case takes a team of its own in one league and login."""
+        """Slow on purpose: one team takes the photos in turn, so the numbers carry on."""
         _ask_slots(team)
-        cases = [
-            (1, "front", "Front photo saved.", 2),
+        _post(inspector_client, team, slot="top")  # photo 1
+        for robot, slot, message, number in [
             (1, "", "Photo 2 saved.", 2),
+            (1, "front", "Front photo saved.", 3),
             (None, "", "Team photo saved.", None),
-        ]
-        for robot, slot, message, number in cases:
-            fresh = TeamFactory(league=team.league)
-            _post(inspector_client, fresh, slot="top")
+        ]:
             extra = {"slot": slot} if slot else {}
             body = inspector_client.post(
-                _url(fresh, "photo_upload"),
+                _url(team, "photo_upload"),
                 {"image": png(), **({"robot": robot} if robot else {}), **extra},
                 headers={"X-Requested-With": "fetch"},
             ).json()
             assert (body["message"], body["number"]) == (message, number)
-            page = _post(inspector_client, fresh, robot=robot, follow=True, **extra)
-            assert message.replace(" 2 ", " 3 ") in page.content.decode()
+        resp = _post(inspector_client, team)  # the message waits for the redirect's page
+        assert _flashed(resp) == "Photo 4 saved."
 
         # Every robot photo shows its number.
-        fresh = TeamFactory(league=team.league)
-        _post(inspector_client, fresh, slot="top")
-        _post(inspector_client, fresh)
-        _post(inspector_client, fresh)
+        fresh = team
         page = inspector_client.get(robot_url(fresh)).content.decode()
-        assert sorted(re.findall(r"data-photo-number>(\d+)<", page)) == ["1", "2", "3"]
+        assert sorted(re.findall(r"data-photo-number>(\d+)<", page)) == ["1", "2", "3", "4"]
         # The page shows the newest thumbnail and older ones behind it.
-        _post(inspector_client, fresh, robot=None)
-        page = inspector_client.get(robot_url(fresh)).content.decode()
         *_, older, newest = Photo.objects.filter(robot__team=fresh).order_by("pk")
         assert _url(fresh, "photo_image", photo_pk=newest.pk) + "?variant=thumb" in page
         assert page.index("data-photo-newest") < page.index("data-photo-older-box")
@@ -280,9 +278,9 @@ class TestUploadAndServe:
         # Delete redirects back with a message.
         _post(inspector_client, team)
         photo = Photo.objects.get()
-        resp = inspector_client.post(_url(team, "photo_delete", photo_pk=photo.pk), follow=True)
-        assert resp.redirect_chain[-1][0] == robot_url(team)
-        assert "Photo deleted." in resp.content.decode()
+        resp = inspector_client.post(_url(team, "photo_delete", photo_pk=photo.pk))
+        assert resp["Location"] == robot_url(team)
+        assert _flashed(resp) == "Photo deleted."
         assert not Photo.objects.exists()
 
         # A photo of another team is a 404.

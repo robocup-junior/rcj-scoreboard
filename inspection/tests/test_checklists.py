@@ -12,7 +12,9 @@ from inspection.tests.factories import criteria_for
 pytestmark = pytest.mark.django_db
 
 
-@pytest.mark.parametrize("template_key", ["entry_ir", "rescue_line"])
+@pytest.mark.parametrize(
+    "template_key", ["entry_ir", pytest.param("rescue_line", marks=pytest.mark.sweep)]
+)
 def test_seeding_a_template_keeps_the_library_criterion_keys(tournament, template_key):
     checklist = seed_checklist(tournament, template_key)
     items = list(checklist.items.all())
