@@ -53,8 +53,9 @@ House style matches `rcj-slot-manager`.
      pull request with one approving review (the repository's rulesets).
    - The self-hosted jobs run in the organization's `rcj-scoreboard-runners`
      runner group (`runner-5` and `runner-6` of the
-     robocup-junior/portainer-github-runner stack). Only this repository can
-     use it, and under *Workflow access* only its `ci.yml`, `sweeps.yml` and
+     robocup-junior/portainer-github-runner stack). The jobs ask for the
+     `sandbox` label, which only runners without Docker access have. Those
+     start clean for every job. Only this repository can use the group, and under *Workflow access* only its `ci.yml`, `sweeps.yml` and
      `deploy.yml` on `refs/heads/main`, so a workflow file pushed on another
      branch never gets a runner. A new workflow that needs the runner has to
      be added there after it reaches `main`.
