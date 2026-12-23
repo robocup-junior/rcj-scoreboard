@@ -18,12 +18,12 @@ from documents.tests.factories import DocumentFactory, SubmissionFactory
 from soccer.models import RefereeLeagueEligibility
 from soccer.tests.factories import RefereeFactory
 from tests.helpers import give_permission
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture
-def world():
+def build_world():
     t = TournamentFactory()
     se = LeagueFactory(tournament=t, abbrev="SE", league_type="soccer")
     sl = LeagueFactory(tournament=t, abbrev="SL", league_type="soccer")
@@ -43,6 +43,9 @@ def world():
     RefereeLeagueEligibility.objects.create(referee=ref, league=se)
     host = UserFactory(email="chris@x.test")
     return dict(t=t, se=se, sl=sl, rl=rl, done=done, gap=gap, other=other, ref=ref, host=host)
+
+
+world = module_world(build_world)
 
 
 def _names(r):

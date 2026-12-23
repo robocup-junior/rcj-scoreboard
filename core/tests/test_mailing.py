@@ -10,7 +10,7 @@ from django.utils import timezone
 
 from core.mail.models import Mailing, OutboundEmail
 from core.notifications import outbox
-from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
+from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -24,8 +24,8 @@ def _base_url():
 
 
 @pytest.fixture
-def tourney():
-    return TournamentFactory()
+def tourney(tournament):
+    return tournament
 
 
 def scheduled(tournament, *, send_at, recipients=None, **kwargs):
