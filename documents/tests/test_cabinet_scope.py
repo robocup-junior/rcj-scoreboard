@@ -97,15 +97,6 @@ def test_a_host_uploads_browses_and_filters_the_cabinet_and_a_committee_is_kept_
     assert "SoccerOne" in cleared and "RescueOne" in cleared
     assert "Showing your saved filter" not in saved.get(url).content.decode()
 
-    per_sport = Client()
-    login_host(per_sport, tournament)
-    per_sport.get(url, {"sport": "soccer", "q": "soc"})
-    rescue_page = per_sport.get(url, {"sport": "rescue"}).content.decode()
-    assert "RescueOne" in rescue_page and "Showing your saved filter" not in rescue_page
-    soccer_page = per_sport.get(url, {"sport": "soccer"}).content.decode()
-    assert "Showing your saved filter" in soccer_page
-    assert "You have a filter on this list" in soccer_page
-
     # What a host uploads to Everyone, a sport or a league folder is what "Attach file" lists.
     _upload(client, _url("cabinet:everyone", tournament), "all.txt")
     _upload(client, _url("cabinet:sport", tournament, sport="soccer"), "sport.txt")

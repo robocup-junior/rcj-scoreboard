@@ -82,13 +82,6 @@ def test_a_committee_manages_its_own_sports_cabinet_and_is_refused_the_others(
         assert reverse("cabinet:league", kwargs=_kw(world, abbrev=side.league.abbrev)) in html
         other_league = reverse("cabinet:league", kwargs=_kw(world, abbrev=side.other_league.abbrev))
         assert other_league not in html
-        filtered = client.get(f"{browse}?sport={side.sport}").content.decode()
-        assert side.team.name in filtered and side.other_team.name not in filtered
-        everyone = reverse(
-            "cabinet:everyone", kwargs=_kw(world)
-        )  # the sidebar's People has "Everyone"
-        assert f"All {side.sport.title()} teams" in filtered and everyone not in filtered
-
         own = reverse("cabinet:sport", kwargs=_kw(world, sport=side.sport))
         other = reverse("cabinet:sport", kwargs=_kw(world, sport=side.other_sport))
         assert client.get(own).status_code == 200

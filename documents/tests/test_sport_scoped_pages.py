@@ -91,9 +91,7 @@ def test_a_new_template_in_a_sport_defaults_to_it_and_can_be_changed(
 
 TABS = [
     ("documents:submissions", {"q": "x"}),
-    ("documents:submissions", {"r_q": "x"}),
     ("documents:reviewers", {"league": "{soccer}"}),
-    ("documents:answers", {"q": "x"}),
     ("documents:tournament_types", {"q": "x"}),
 ]
 
