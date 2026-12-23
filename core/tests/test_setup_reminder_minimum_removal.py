@@ -10,47 +10,45 @@ from core.tests.notification_settings_helpers import post_reminders
 pytestmark = pytest.mark.django_db
 
 
-@pytest.mark.parametrize("level", ["tournament", "league", "team"])
-def test_remove_all_clears_own_floor_and_keeps_other_levels(host_client, tournament, level):
+def test_remove_all_clears_own_floor_and_keeps_other_levels(host_client, tournament):
+    """Team, league, then tournament level in one world: each removal leaves the levels above it
+    (the tournament floor stays while only a lower level goes)."""
     league = LeagueFactory(tournament=tournament, league_type="soccer")
     team = TeamFactory(league=league)
-    reminders.seed(tournament)
-    selectors = {"tournament": tournament, "category": "match"}
-    if level == "league":
-        selectors["league"] = league
-    elif level == "team":
-        selectors["team"] = team
-    ReminderRule.objects.update_or_create(
-        **selectors,
-        defaults={"reminders": reminders.as_entries([40]), "minimum": reminders.as_entries([3])},
-    )
     other = TeamFactory(league=league)
+    reminders.seed(tournament)
     ReminderRule.objects.create(
         tournament=tournament, category="match", team=other, reminders=reminders.as_entries([25])
     )
-    response = post_reminders(
-        host_client,
-        tournament,
-        category="match",
-        level={
-            "tournament": "everyone",
-            "league": f"l:teams:{league.pk}",
-            "team": f"t:{team.pk}",
-        }[level],
-        verb="remove",
-        rows=[],
-    )
-    assert response.status_code == 200
-    rules = reminders.load_rules(tournament)
-    target = reminders.Target("match", "soccer", league.pk, team.pk)
-    # The tournament floor is retained when only a lower level is removed.
-    assert reminders.effective_with_source(rules, target).befores == (
-        [] if level == "tournament" else [5]
-    )
-    other_target = reminders.Target("match", "soccer", league.pk, other.pk)
-    assert reminders.effective_with_source(rules, other_target).befores == (
-        [25] if level == "tournament" else [25, 5]
-    )
+    levels = {
+        "team": ({"team": team}, f"t:{team.pk}"),
+        "league": ({"league": league}, f"l:teams:{league.pk}"),
+        "tournament": ({}, "everyone"),
+    }
+    for level, (selectors, picked_level) in levels.items():
+        ReminderRule.objects.update_or_create(
+            tournament=tournament,
+            category="match",
+            **{"team": None, "league": None, "discipline": "", "item_key": "", **selectors},
+            defaults={
+                "reminders": reminders.as_entries([40]),
+                "minimum": reminders.as_entries([3]),
+            },
+        )
+        response = post_reminders(
+            host_client, tournament, category="match", level=picked_level, verb="remove", rows=[]
+        )
+        assert response.status_code == 200, level
+        rules = reminders.load_rules(tournament)
+        target = reminders.Target("match", "soccer", league.pk, team.pk)
+        # The tournament floor is retained when only a lower level is removed.
+        assert reminders.effective_with_source(rules, target).befores == (
+            [] if level == "tournament" else [5]
+        ), level
+        other_target = reminders.Target("match", "soccer", league.pk, other.pk)
+        assert reminders.effective_with_source(rules, other_target).befores == (
+            [25] if level == "tournament" else [25, 5]
+        ), level
 
 
 def test_removing_item_rule_clears_only_its_own_minimum(tournament):
@@ -114,19 +112,24 @@ def test_removing_discipline_floor_keeps_inherited_and_lower_league_floor(tourna
     ).befores == [25, 9, 5]
 
 
-@pytest.mark.parametrize("verb", ["replace", "add"])
-def test_other_editor_verbs_keep_the_selected_rules_minimum(tournament, verb):
-    own = ReminderRule.objects.create(
-        tournament=tournament,
-        category="match",
-        reminders=reminders.as_entries([20]),
-        minimum=reminders.as_entries([3]),
-    )
-    reminders_describe.apply(
-        tournament, {"type": "tournament"}, reminders_describe.category_sel("match"), verb, [40]
-    )
-    own.refresh_from_db()
-    assert own.minimum == reminders.as_entries([3])
-    assert reminders.effective_with_source(
-        reminders.load_rules(tournament), reminders.Target("match")
-    ).befores == ([40, 3] if verb == "replace" else [40, 20, 3])
+def test_other_editor_verbs_keep_the_selected_rules_minimum(tournament):
+    for verb, expected in [("replace", [40, 3]), ("add", [40, 20, 3])]:
+        own, _ = ReminderRule.objects.update_or_create(
+            tournament=tournament,
+            category="match",
+            defaults={
+                "reminders": reminders.as_entries([20]),
+                "minimum": reminders.as_entries([3]),
+            },
+        )
+        reminders_describe.apply(
+            tournament, {"type": "tournament"}, reminders_describe.category_sel("match"), verb, [40]
+        )
+        own.refresh_from_db()
+        assert own.minimum == reminders.as_entries([3]), verb
+        assert (
+            reminders.effective_with_source(
+                reminders.load_rules(tournament), reminders.Target("match")
+            ).befores
+            == expected
+        ), verb
