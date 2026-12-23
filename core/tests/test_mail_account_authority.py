@@ -16,31 +16,31 @@ from tests.helpers import give_permission, make_caller
 pytestmark = pytest.mark.django_db
 
 
-@pytest.mark.parametrize("named", [False, True])
-def test_raw_json_recipient_preview_does_not_reveal_an_unrelated_account(client, tournament, named):
-    outsider = UserFactory(
-        first_name="Private" if named else "", last_name="Person" if named else ""
-    )
+def test_raw_json_recipient_preview_does_not_reveal_an_unrelated_account(client, tournament):
     client.force_login(make_caller("host", tournament))
     path = reverse("tournament:mail_recipients", kwargs={"slug": tournament.slug})
-    response = client.post(path, {"audience": json.dumps({"people": [outsider.pk]})})
-    assert response.status_code == 200
-    assert response.context["other"] == []
-    assert outsider.email not in response.content.decode()
-    assert "Private Person" not in response.content.decode()
+    for named in (False, True):
+        outsider = UserFactory(
+            first_name="Private" if named else "", last_name="Person" if named else ""
+        )
+        response = client.post(path, {"audience": json.dumps({"people": [outsider.pk]})})
+        assert response.status_code == 200
+        assert response.context["other"] == []
+        assert outsider.email not in response.content.decode()
+        assert "Private Person" not in response.content.decode()
 
 
-@pytest.mark.parametrize("seat", ["membership", "grant", "volunteer"])
-def test_current_tournament_accounts_remain_valid_named_mail_recipients(tournament, seat):
-    user = UserFactory()
-    if seat == "membership":
-        TournamentMembershipFactory(tournament=tournament, user=user)
-    elif seat == "grant":
-        give_permission(user, tournament, "soccer.inspector")
-    else:
-        PersonFactory(tournament=tournament, user=user)
-    result = evaluate({"audience": {"people": [user.pk]}}, tournament=tournament)
-    assert result.addresses() == [{"email": user.email, "team_id": None}]
+def test_current_tournament_accounts_remain_valid_named_mail_recipients(tournament):
+    for seat in ("membership", "grant", "volunteer"):
+        user = UserFactory()
+        if seat == "membership":
+            TournamentMembershipFactory(tournament=tournament, user=user)
+        elif seat == "grant":
+            give_permission(user, tournament, "soccer.inspector")
+        else:
+            PersonFactory(tournament=tournament, user=user)
+        result = evaluate({"audience": {"people": [user.pk]}}, tournament=tournament)
+        assert result.addresses() == [{"email": user.email, "team_id": None}], seat
 
 
 def test_live_named_mail_stops_after_the_accounts_last_tournament_role_is_removed(tournament):
