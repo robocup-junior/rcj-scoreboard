@@ -16,6 +16,7 @@ from core.tests.factories import TeamFactory
 from inspection.models import LeagueInspection, Photo
 from inspection.nav import team_url
 from inspection.tests.factories import InspectionPointFactory
+from tests.browser.conftest import sign_in
 
 MAC = "A1:B2:C3:D4:E5:F6"
 
@@ -149,11 +150,6 @@ def _qr_camera_script():
 def test_on_a_phone_upload_scan_a_qr_and_a_blocked_camera_uses_the_capture_input(
     browser, live_server, smoke, robot_url, tmp_path
 ):
-    from django.conf import settings
-    from django.test import Client
-
-    client = Client()
-    client.force_login(smoke.host)
     phone = browser.new_context(
         base_url=live_server.url,
         viewport={"width": 390, "height": 800},
@@ -162,15 +158,7 @@ def test_on_a_phone_upload_scan_a_qr_and_a_blocked_camera_uses_the_capture_input
         reduced_motion="reduce",
         permissions=["camera"],
     )
-    phone.add_cookies(
-        [
-            {
-                "name": settings.SESSION_COOKIE_NAME,
-                "value": client.cookies[settings.SESSION_COOKIE_NAME].value,
-                "url": live_server.url,
-            }
-        ]
-    )
+    sign_in(phone, live_server, smoke.host)
     page = phone.new_page()
     page.goto(robot_url)
     assert page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches")

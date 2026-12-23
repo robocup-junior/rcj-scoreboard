@@ -5,8 +5,6 @@ tabs, and a host opens a team from Status and sees the reviewer's comment, read 
 import re
 
 import pytest
-from django.conf import settings
-from django.test import Client
 from playwright.sync_api import expect
 
 from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_league
@@ -18,6 +16,7 @@ from documents.tests.factories import (
     ReviewQuestionFactory,
     SubmissionFileFactory,
 )
+from tests.browser.conftest import sign_in
 from tests.helpers import make_caller
 
 PDF = (
@@ -50,22 +49,12 @@ LEVELS = [
 TEAMS = ["Alpha", "Beta"]
 
 
-def sign_in(browser, live_server, user, **options):
+def signed_in_context(browser, live_server, user, **options):
     context = browser.new_context(
         base_url=live_server.url, viewport={"width": 1280, "height": 900}, **options
     )
     context.set_default_timeout(10_000)
-    client = Client()
-    client.force_login(user)
-    context.add_cookies(
-        [
-            {
-                "name": settings.SESSION_COOKIE_NAME,
-                "value": client.cookies[settings.SESSION_COOKIE_NAME].value,
-                "url": live_server.url,
-            }
-        ]
-    )
+    sign_in(context, live_server, user)
     return context
 
 
@@ -139,7 +128,7 @@ def test_reviewer_scores_on_desktop_a_refused_score_turns_red_and_phones_get_tab
 ):
     """One world serves the whole review UI: the resubmission, conflict and host stages are view
     tests (documents/tests/test_review_resubmit.py, test_review_organiser.py)."""
-    context = sign_in(browser, live_server, world["reviewer"])
+    context = signed_in_context(browser, live_server, world["reviewer"])
     page = context.new_page()
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
@@ -292,7 +281,7 @@ def test_reviewer_scores_on_desktop_a_refused_score_turns_red_and_phones_get_tab
 
     # The host opens Alpha from Status: the submitted review is read only and shows the
     # reviewer's comment.
-    host = sign_in(browser, live_server, world["host"]).new_page()
+    host = signed_in_context(browser, live_server, world["host"]).new_page()
     host.goto(f"/t/{world['tournament'].slug}/documents/status/")
     host.get_by_role("link", name=re.compile("Open Alpha")).click()
     expect(host.get_by_text("Solid work.")).to_be_visible()

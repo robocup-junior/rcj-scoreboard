@@ -5,14 +5,13 @@ them, submits and shares."""
 import re
 
 import pytest
-from django.conf import settings
-from django.test import Client
 from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_league
 from documents.models import Submission
 from documents.tests.factories import DocumentFactory, team_contact
+from tests.browser.conftest import sign_in
 
 PDF = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
 
@@ -70,20 +69,10 @@ BLOCKS = [
 ]
 
 
-def sign_in(browser, live_server, user):
+def signed_in_context(browser, live_server, user):
     context = browser.new_context(base_url=live_server.url, viewport={"width": 1280, "height": 900})
     context.set_default_timeout(10_000)
-    client = Client()
-    client.force_login(user)
-    context.add_cookies(
-        [
-            {
-                "name": settings.SESSION_COOKIE_NAME,
-                "value": client.cookies[settings.SESSION_COOKIE_NAME].value,
-                "url": live_server.url,
-            }
-        ]
-    )
+    sign_in(context, live_server, user)
     return context
 
 
@@ -105,7 +94,7 @@ def document_url(tournament, team, document):
 def test_contact_fills_uploads_submits_and_shares(browser, live_server, portal, tmp_path):
     tournament, team, document, contact = portal
     url = document_url(tournament, team, document)
-    first = sign_in(browser, live_server, contact)
+    first = signed_in_context(browser, live_server, contact)
     page1 = first.new_page()
     errors = []
     page1.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)

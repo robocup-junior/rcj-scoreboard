@@ -1,10 +1,5 @@
 """CI browser coverage of the real wizard and API editor, without DOM transport doubles: one flow
-(Stay, a failed save, Continue and Finish).
-
-Dropped in round 2, restated by view and script tests: the slug save's move and return destination
-(core/tests/test_wizard_navigation_save.py::test_real_basics_slug_save_supplies_move_url_and_moves_under_new_slug)
-and Continue saving the reminders before the enable confirmation
-(core/tests/test_wizard_confirmation_save.py::test_continue_saves_reminder_rows_before_settings_confirmation_replaces_document)."""
+(Stay, a failed save, Continue and Finish)."""
 
 import json
 

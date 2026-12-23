@@ -235,17 +235,22 @@ def smoke(db):
 
 @pytest.fixture
 def host_page(page, context, live_server, smoke):
-    """``page`` already signed in as the tournament host (session cookie, no email round trip)."""
+    """``page`` already signed in as the tournament host."""
+    sign_in(context, live_server, smoke.host)
+    return page
+
+
+def sign_in(context, live_server, user):
+    """Give the browser ``context`` ``user``'s session cookie (no e-mail round trip)."""
     from django.conf import settings
     from django.test import Client
 
     client = Client()
-    client.force_login(smoke.host)
+    client.force_login(user)
     cookie = client.cookies[settings.SESSION_COOKIE_NAME].value
     context.add_cookies(
         [{"name": settings.SESSION_COOKIE_NAME, "value": cookie, "url": live_server.url}]
     )
-    return page
 
 
 def assert_no_console_errors(page):

@@ -2,7 +2,6 @@
 links, Roles and the standalone / slot manager setting; plus the W3-E1 checks."""
 
 import pytest
-from django.conf import settings
 from django.test import Client
 from django.urls import reverse
 from playwright.sync_api import expect
@@ -19,24 +18,14 @@ from core.tests.factories import (
     make_applicant,
 )
 from soccer.tests.factories import RefereeFactory
-from tests.browser.conftest import open_picklist
+from tests.browser.conftest import open_picklist, sign_in
 from tests.helpers import decide_data
 
 
 def _sign_in(context, live_server, user):
-    """Swap the browser's session for ``user``'s (no e-mail round trip)."""
-    client = Client()
-    client.force_login(user)
+    """Swap the browser's session for ``user``'s."""
     context.clear_cookies()
-    context.add_cookies(
-        [
-            {
-                "name": settings.SESSION_COOKIE_NAME,
-                "value": client.cookies[settings.SESSION_COOKIE_NAME].value,
-                "url": live_server.url,
-            }
-        ]
-    )
+    sign_in(context, live_server, user)
 
 
 def _url(name, tournament, **kwargs):

@@ -2,12 +2,7 @@
 cannot see: default / changed markers on the setup options (SW3-1, WZ-06), the volunteer switches
 and the setup checklist that are not there (WZ-08, VA-05, SETUP-6, WZ-05), the days between the
 dates fading (WZ-06), the tie-break layout (LF-04), the add-league form that asks what it plays,
-and the breaks panel (WZ-01, WZ-02, TP-13): one stage each, on shared pages.
-
-Dropped in round 2 (a view test has the rule): the paused bar and Finish setup leading to #todo
-(core/tests/test_setup_wizard.py), Grid start next to Hours
-(core/tests/test_setup_options_d1.py::test_grid_start_sits_in_the_hours_block_of_the_league_form),
-the pre-filled hours (same file, create form)."""
+and the breaks panel (WZ-01, WZ-02, TP-13): one stage each, on shared pages."""
 
 import pytest
 from playwright.sync_api import expect

@@ -1,5 +1,4 @@
-"""Browser smoke tests: the sign-in form and the one JS-heavy flow a unit test cannot see. The
-stage fixtures page-renders stage was dropped (round 2: no page-renders tests)."""
+"""Browser smoke tests: the sign-in form and the one JS-heavy flow a unit test cannot see."""
 
 import re
 

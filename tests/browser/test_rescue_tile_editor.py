@@ -8,24 +8,16 @@ server gives back is read.
 
 import json
 
-from django.conf import settings
-from django.test import Client
 from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.tests.factories import UserFactory
 from rescue.models import RescueTileDesign
-
-
-def _sign_in(context, live_server):
-    client = Client()
-    client.force_login(UserFactory(is_superuser=True, is_staff=True))
-    cookie = client.cookies[settings.SESSION_COOKIE_NAME]
-    context.add_cookies([{"name": cookie.key, "value": cookie.value, "url": live_server.url}])
+from tests.browser.conftest import sign_in
 
 
 def _editor(page, context, live_server):
-    _sign_in(context, live_server)
+    sign_in(context, live_server, UserFactory(is_superuser=True, is_staff=True))
     page.set_viewport_size({"width": 1280, "height": 1400})  # the whole tile in view: no scrolling
     page.goto(reverse("rescue_tiles:library_new"))
     canvas = page.locator("[data-canvas]")

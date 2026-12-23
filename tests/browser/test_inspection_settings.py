@@ -128,7 +128,7 @@ def test_the_page_as_drawn_and_its_operations_save_add_change_checklist_and_remo
     assert Inspection.objects.filter(point=world.point).count() == 2
 
     # Remove asks first; a point with records is switched off and keeps them.
-    page.wait_for_function("window.rcjConfirm")
+    page.wait_for_function("!!window.rcjConfirm")
     row = block(page, "SIR").locator(f'tr[data-point="{world.point.pk}"]')
     row.get_by_role("button", name="Remove").click()
     dialog = page.locator(".rcj-dialog")

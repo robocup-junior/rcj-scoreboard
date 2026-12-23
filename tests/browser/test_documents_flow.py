@@ -1,13 +1,5 @@
 """Browser checks of the documents editor and hub: the block builder's layout, a plain save, the
-deadline bar and the date picker's focus (JS and layout a view test cannot see).
-
-Dropped in round 2: add a document from a template, hand it in via View as team, the status page
-and the Open view. They are view tests: documents/tests/test_add_document.py::test_add_opens_an_unsaved_editor_and_cancel_leaves_nothing,
-::test_save_creates_one_document_with_the_template_content,
-documents/tests/test_editor_flow.py::test_add_opens_the_editor_and_save_returns_to_the_hub_card,
-documents/tests/test_view_as_team.py::test_host_sees_banner_with_exact_copy,
-documents/tests/test_documents_submissions.py (status rows). The plain-save case of the Team
-description paper repeated the Bill of materials case."""
+deadline bar and the date picker's focus (JS and layout a view test cannot see)."""
 
 import re
 

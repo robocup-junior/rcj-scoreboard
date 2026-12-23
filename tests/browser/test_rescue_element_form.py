@@ -3,12 +3,11 @@ picker (the last swatch) and an uploaded icon, the live colour preview, the role
 placement turns off. What the form builds from a post is ``rescue/tests/test_element_library.py``'s
 and what the sanitiser keeps ``rescue/tests/test_icons_upload.py``'s."""
 
-from django.conf import settings
-from django.test import Client
 from django.urls import reverse
 
 from core.tests.factories import UserFactory
 from rescue.models import RescueElementType
+from tests.browser.conftest import sign_in
 from tests.browser.picklist import pick
 
 ICON = (
@@ -17,15 +16,8 @@ ICON = (
 )
 
 
-def sign_in(context, live_server):
-    client = Client()
-    client.force_login(UserFactory(is_superuser=True, is_staff=True))
-    cookie = client.cookies[settings.SESSION_COOKIE_NAME]
-    context.add_cookies([{"name": cookie.key, "value": cookie.value, "url": live_server.url}])
-
-
 def new_type_form(page, context, live_server, league="line"):
-    sign_in(context, live_server)
+    sign_in(context, live_server, UserFactory(is_superuser=True, is_staff=True))
     page.goto(reverse("rescue_elements:library_new", kwargs={"league": league}))
 
 

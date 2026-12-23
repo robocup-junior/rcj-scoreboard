@@ -2,8 +2,6 @@
 sidebar keeps only the Dashboard (own entries)."""
 
 import pytest
-from django.conf import settings
-from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 from playwright.sync_api import expect
@@ -11,6 +9,7 @@ from playwright.sync_api import expect
 from core.models import UserPreference, tournament_tz
 from core.tests.factories import LeagueFactory, UserFactory, make_applicant
 from core.web.saved_filters import PINS
+from tests.browser.conftest import sign_in
 
 
 @pytest.mark.ledger("VA-01", "DW7-L28")
@@ -31,18 +30,8 @@ def test_ck_vol_51_sidebar_for_each_role_live_setup_folds_and_pinned_links(
     make_applicant(tournament=tournament, leagues=[smoke.league])
 
     # Applicant: only the Dashboard, in a context of their own.
-    client = Client()
-    client.force_login(user)
     applicant = host_page.context.browser.new_context(base_url=live_server.url)
-    applicant.add_cookies(
-        [
-            {
-                "name": settings.SESSION_COOKIE_NAME,
-                "value": client.cookies[settings.SESSION_COOKIE_NAME].value,
-                "url": live_server.url,
-            }
-        ]
-    )
+    sign_in(applicant, live_server, user)
     other = applicant.new_page()
     other.goto(f"/t/{tournament.slug}/")
     sidebar = other.get_by_role("complementary", name="Primary navigation")

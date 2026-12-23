@@ -6,12 +6,10 @@ Stages of ``test_the_dashboard_the_match_edit_form_and_the_stage_fixtures_work_i
 alert (earliest review first), the forfeit side's reveal, the withdraw pop-up.
 
 Also: the match panel's importance list and the referee planner's stage list draw their rows as
-narrow boxes (round 3, restored)."""
+narrow boxes."""
 
 from datetime import timedelta
 
-from django.conf import settings
-from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 from playwright.sync_api import expect
@@ -28,7 +26,7 @@ from core.web.widgets import PickList
 from rescue.tests.factories import RescueRunFactory
 from rescue.tests.views_helpers import _judge_url, _run_stage
 from soccer.tests.factories import MatchFactory, make_soccer_stage, report_match
-from tests.browser.conftest import open_picklist
+from tests.browser.conftest import open_picklist, sign_in
 from tests.browser.picklist import mount, pick
 
 STATUS = [("", "Any"), ("a", "Alpha"), ("b", "Beta")]
@@ -163,10 +161,7 @@ def test_the_dashboard_the_match_edit_form_and_the_stage_fixtures_work_in_a_brow
 
 def _open_short_links(page, context, live_server):
     link = ShortLinkFactory(code="rules")
-    client = Client()
-    client.force_login(UserFactory(is_superuser=True, is_staff=True))
-    cookie = client.cookies[settings.SESSION_COOKIE_NAME]
-    context.add_cookies([{"name": cookie.key, "value": cookie.value, "url": live_server.url}])
+    sign_in(context, live_server, UserFactory(is_superuser=True, is_staff=True))
     page.goto(reverse("core:shortlink_list"))
     return page.get_by_role("row", name=link.name, exact=False).locator("button[data-copy-text]")
 
@@ -223,17 +218,7 @@ URL = "/tournaments/new/"
 def _page(browser, live_server, user, zone):
     context = browser.new_context(base_url=live_server.url, timezone_id=zone)
     context.set_default_timeout(10_000)
-    client = Client()
-    client.force_login(user)
-    context.add_cookies(
-        [
-            {
-                "name": settings.SESSION_COOKIE_NAME,
-                "value": client.cookies[settings.SESSION_COOKIE_NAME].value,
-                "url": live_server.url,
-            }
-        ]
-    )
+    sign_in(context, live_server, user)
     return context, context.new_page()
 
 

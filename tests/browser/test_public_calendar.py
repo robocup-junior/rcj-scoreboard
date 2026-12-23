@@ -11,6 +11,7 @@ from core.fields.locations import room
 from core.models import TeamEvent
 from core.publish.state import set_published
 from core.tests.factories import TeamFactory
+from tests.browser.conftest import sign_in
 from tests.browser.picklist import pick
 
 
@@ -67,9 +68,6 @@ def test_a_visitor_opens_an_item_s_pop_up_nothing_moves_and_the_team_finder_open
 
 
 def test_a_team_sees_its_cancelled_match_marked_on_the_grid(page, context, live_server, smoke):
-    from django.conf import settings
-    from django.test import Client
-
     from documents.tests.factories import team_contact
     from soccer.models import Match
     from soccer.tests.factories import report_match
@@ -80,12 +78,7 @@ def test_a_team_sees_its_cancelled_match_marked_on_the_grid(page, context, live_
         t.start_date, datetime.time(10), tzinfo=zoneinfo.ZoneInfo(t.timezone)
     )
     report_match(match, status=Match.Status.CANCELLED, scheduled_start=start)
-    client = Client()
-    client.force_login(team_contact(match.home_team))
-    cookie = client.cookies[settings.SESSION_COOKIE_NAME].value
-    context.add_cookies(
-        [{"name": settings.SESSION_COOKIE_NAME, "value": cookie, "url": live_server.url}]
-    )
+    sign_in(context, live_server, team_contact(match.home_team))
 
     page.goto(reverse("portal:home", kwargs={"slug": t.slug, "team_pk": match.home_team.pk}))
     pick(page.locator("[data-day-select]"), value="tour")

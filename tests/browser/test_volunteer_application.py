@@ -4,13 +4,12 @@ error summary after a failed send, and the notice when the referee card appears.
 import datetime
 
 import pytest
-from django.conf import settings
-from django.test import Client
 from playwright.sync_api import expect
 
 from core.models import Person
 from core.people.availability import day_picks
 from core.tests.factories import RoleFactory, UserFactory
+from tests.browser.conftest import sign_in
 
 
 @pytest.fixture
@@ -23,17 +22,7 @@ def applicant_page(page, context, live_server, smoke):
     tournament.default_roles.clear()
     RoleFactory(tournament=tournament, league=None, name="Runner")
     user = UserFactory(first_name="Grace", last_name="Hopper")
-    client = Client()
-    client.force_login(user)
-    context.add_cookies(
-        [
-            {
-                "name": settings.SESSION_COOKIE_NAME,
-                "value": client.cookies[settings.SESSION_COOKIE_NAME].value,
-                "url": live_server.url,
-            }
-        ]
-    )
+    sign_in(context, live_server, user)
     page.goto(f"/t/{tournament.slug}/volunteer/")
     page.user = user
     return page

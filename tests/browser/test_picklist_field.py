@@ -4,11 +4,10 @@ rows; and without JavaScript the plain list still posts."""
 
 import re
 
-from django.conf import settings
-from django.test import Client
 from playwright.sync_api import expect
 
 from core.web.widgets import PickList
+from tests.browser.conftest import sign_in
 from tests.browser.picklist import mount
 
 ZONES = [(z, z) for z in ("Africa/Cairo", "America/Lima", "Asia/Tokyo", "Europe/Berlin", "UTC")]
@@ -287,20 +286,6 @@ def test_an_open_list_floats_over_clipping_cards_and_tables_and_flips_up_near_th
     )
 
 
-def _signed_in(context, live_server, user):
-    client = Client()
-    client.force_login(user)
-    context.add_cookies(
-        [
-            {
-                "name": settings.SESSION_COOKIE_NAME,
-                "value": client.cookies[settings.SESSION_COOKIE_NAME].value,
-                "url": live_server.url,
-            }
-        ]
-    )
-
-
 def _zone_field(page):
     return page.locator("[data-pl-popover]").filter(has=page.locator('input[name="timezone"]'))
 
@@ -308,7 +293,7 @@ def _zone_field(page):
 def test_without_javascript_the_time_zone_list_still_posts(browser, live_server, smoke):
     context = browser.new_context(base_url=live_server.url, java_script_enabled=False)
     try:
-        _signed_in(context, live_server, smoke.host)
+        sign_in(context, live_server, smoke.host)
         page = context.new_page()
         page.goto(f"/t/{smoke.tournament.slug}/edit/")
         zone = _zone_field(page)
