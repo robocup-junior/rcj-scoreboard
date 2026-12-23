@@ -192,10 +192,7 @@ def facet_another_sports_committee_leaves_a_new_referee_wish_for_the_soccer_comm
     volunteer.refresh_from_db()
     assert volunteer.wishes_changed_at is not None  # still marked: a wish waits for Soccer
     assert [w["role_name"] for w in volunteer.application_decided["wishes"]] == ["Rescue: Judge"]
-
-    post_person_page(client_for("host"), tour, volunteer)
-    volunteer.refresh_from_db()
-    assert volunteer.wishes_changed_at is None and len(volunteer.application_decided["wishes"]) == 2
+    # The host's save then clears it: facet_saving_the_page_clears_the_wishes_part_and_takes_the_copy.
 
 
 def facet_another_sports_committee_keeps_unseen_referee_changes_marked_without_a_record(
