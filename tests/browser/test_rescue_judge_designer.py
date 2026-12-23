@@ -28,7 +28,7 @@ from tests.browser.designer_pages import (
     settled,
     tile,
 )
-from tests.browser.judge_pages import open_designer
+from tests.browser.judge_pages import laid_out, open_designer
 
 # The tile a test grabs: a locked one that always exists on the Scoring page.
 
@@ -253,11 +253,59 @@ def test_the_inspector_sets_the_size_and_place_in_px(designer):
     assert problems(page) == []
 
 
+# The map drawing against its tile: what sticks out, how far it is off centre, its shape, and the free room left
+MAP_DRAWN = """(root) => {
+  const tile = document.querySelector(`${root} .rj-tile[data-ref="f:sc_map"]`);
+  const t = tile.getBoundingClientRect();
+  const map = tile.querySelector('.rj-map');
+  const m = map.getBoundingClientRect();
+  const box = tile.querySelector('.rj-mapwrap').getBoundingClientRect();
+  const [w, h] = map.style.aspectRatio.split('/').map(Number);
+  const k = m.width / map.offsetWidth;
+  return {
+    out: Math.max(t.left - m.left, t.top - m.top, m.right - t.right, m.bottom - t.bottom),
+    off: Math.max(Math.abs((m.left - box.left) - (box.right - m.right)), Math.abs((m.top - box.top) - (box.bottom - m.bottom))),
+    shape: Math.abs(m.width / m.height / (w / h) - 1),
+    room: Math.min(box.width - m.width, box.height - m.height) / k,
+  };
+}"""
+
+
+@pytest.mark.parametrize("to", [(960, 280), (336, 640)], ids=["wide", "tall"])
+def test_the_map_tile_takes_any_shape_and_the_map_keeps_its_proportions_centred_in_it(designer, to):
+    page = designer
+    # no block tiles, and the other locked tiles in the corner neither shape reaches: room both ways
+    page.evaluate(
+        """() => {
+          const at = (ref, x, y, w, h) => ({ ref: "f:" + ref, x, y, w, h });
+          RCJDesigner.App.state().doc.layouts.scoring.land = [at("sc_map", 0, 0, 640, 424),
+            at("sc_clock", 680, 300, 336, 80), at("sc_stretches", 680, 388, 336, 112), at("sc_runctl", 680, 508, 336, 120)];
+        }"""
+    )
+    page.locator('#jd-preview .jd-ot[data-ref="f:sc_map"]').focus()
+    page.keyboard.press("Shift+ArrowLeft")  # the change redraws the preview
+    expect(page.locator('#jd-preview .rj-tile[data-ref^="g:"]')).to_have_count(0)
+    handle = tile(page, MAP).locator("[data-rh]")
+    *_, w, h = arrangement(page)[MAP]
+    drag(page, handle, to[0] - w, to[1] - h)
+    settled(page, MAP, w=to[0], h=to[1])
+
+    def check(root):
+        laid_out(page)
+        found = page.evaluate(MAP_DRAWN, root)
+        assert found["out"] <= 0.5 and found["off"] <= 2 and found["shape"] < 0.01, found
+        assert found["room"] <= 20, found  # as large as fits: it meets the frame in one direction
+
+    check("#jd-preview")
+    page.get_by_role("button", name="Try it").click()
+    check(".jd-try")
+
+
 @pytest.mark.parametrize("stage_type", ["line", "maze"])
-def test_a_bundled_screen_is_valid_and_its_map_tile_is_as_tall_as_the_sample_map(
+def test_a_bundled_screen_is_valid_and_its_map_tile_starts_at_the_sample_maps_height(
     db, context, live_server, page, stage_type
 ):
-    """A stage with no map draws the template's sample: its tiles hold their measured least, the Map tile exactly."""
+    """A stage with no map draws the template's sample: its Map tile starts at the sample map's height at its width."""
     stage = _run_stage(stage_type=stage_type)
     client = Client()
     client.force_login(_member(stage.league.tournament, TournamentMembership.Role.HOST))
@@ -273,7 +321,7 @@ def test_a_bundled_screen_is_valid_and_its_map_tile_is_as_tall_as_the_sample_map
           const D = window.RCJDesigner, S = D.App.state(), info = S.data.bundle.tiles;
           return Object.entries(S.doc.layouts.scoring).map(([dev, arr]) => {
             const t = arr.find(x => x.ref === "f:sc_map");
-            return [dev, t.h, D.Layouts.limits(S.doc, info, t.ref, t.w).min[1]];
+            return [dev, t.h, Math.ceil(window.RCJDesigner.Layouts.measure(S.doc, t.ref, t.w, dev) / 8) * 8];
           }).filter(([, have, least]) => have !== least);
         }"""
     )

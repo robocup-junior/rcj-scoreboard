@@ -247,3 +247,7 @@ Added after "Round 20"; where they disagree, this section wins (it replaces Roun
 - **Gone.** `designer_fit.js` and its Check, `Renderer.overflows` / `frameOverflow`, `data-overflow`.
 - **Numbers.** With a 1280 x 800 window the tile area is about 594 px for the 760 px of the landscape reference, so the bundled templates' tiles show their content at about 75 % with 44 px controls. The staff "changes not published" bar is hidden on judge pages (it left 54 px less). A window under 500 px high is a phone (`deviceFor`), so a phone held sideways stacks its tiles.
 
+
+## Round 22: the Map tile takes any shape
+
+Spec: D147. The cause was client side: `designer_layouts.js` `measuredFixed` took the Map tile's least height from the measured map, so a tile could not be wider than the map's shape. Now only its default height is measured; `designer_grid.js` `live` updates `--th` so the edit view refits the map during a resize. The server's limits had no aspect coupling (only the tile's "why" text). Browser test: wide and tall tile, map centred and in proportion in the edit view and Try it.

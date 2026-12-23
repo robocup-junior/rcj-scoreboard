@@ -82,8 +82,9 @@
   }
 
   // The Run clock, Stretches and Map tiles draw their real content, so their least height is what it measures at the
-  // tile's width and no less than the server's: they shrink to the content and no further. The Map tile's height is the
-  // map's shape at its width, so its default (and least) is exactly that: no unused strip. The clock's least width is the
+  // tile's width and no less than the server's: they shrink to the content and no further. The Map tile is free in both
+  // directions down to the server's floor (the map is fitted into it); only its default height follows the map's shape
+  // at the default width. The clock's least width is the
   // width at which its ▶ still fits inside the tile (measured, rounded up to 8 px); its least height is exact. The other
   // two are snapped up to 8 px.
   var MEASURED = { "f:sc_clock": "exact", "f:sc_stretches": "snap", "f:sc_map": "snap" };
@@ -97,10 +98,11 @@
       return Math.min(Math.max(lim.min[1], h), lim.max[1]);
     };
     w = Math.max(w || lim.def[0], least);
+    var free = ref === "f:sc_map", low = function (at) { return free ? lim.min[1] : high(at); };
     return {
-      min: [least, high(w)], max: lim.max,
-      def: [Math.max(lim.def[0], least), ref === "f:sc_map" ? high(lim.def[0]) : Math.max(lim.def[1], high(lim.def[0]))],
-      least: [least, high(least)],
+      min: [least, low(w)], max: lim.max,
+      def: [Math.max(lim.def[0], least), free ? high(lim.def[0]) : Math.max(lim.def[1], high(lim.def[0]))],
+      least: [least, low(least)],
     };
   }
 

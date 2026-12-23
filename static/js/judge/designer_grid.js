@@ -339,7 +339,7 @@
     // Draw tile `ref` at rectangle `c` now (a group's blocks re-flow at once), before the change is committed.
     function live(ref, c) {
       var n = tileEl(ref);
-      if (n) { n.style.left = c.x + "px"; n.style.top = c.y + "px"; n.style.width = c.w + "px"; n.style.height = c.h + "px"; }
+      if (n) { n.style.left = c.x + "px"; n.style.top = c.y + "px"; n.style.width = c.w + "px"; n.style.height = c.h + "px"; n.style.setProperty("--th", c.h + "px"); }
     }
 
     // Try a new rectangle for the tile `ref`; true when it was applied.

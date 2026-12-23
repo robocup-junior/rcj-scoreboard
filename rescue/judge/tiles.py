@@ -111,7 +111,7 @@ _FIXED_CELLS = {
     "sc_map": {
         "page": "scoring",
         "name": "Map",
-        "why": "The judge taps what the robot passed right on the map, so those elements are never repeated as blocks. The map viewer is part of every Line and Maze scoring screen. Its height follows the map's shape at the tile's width.",
+        "why": "The judge taps what the robot passed right on the map, so those elements are never repeated as blocks. The map viewer is part of every Line and Maze scoring screen. Resize it freely: the map is drawn as large as fits, keeping its shape.",
         "min": [4, 1],
         "max": [12, 12],
         "def": [8, 7],
