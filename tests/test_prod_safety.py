@@ -83,21 +83,23 @@ def test_default_cache_refuses_to_boot_with_debug_false():
     assert "not shared across worker processes" in result.stderr
 
 
-def test_a_shared_cache_behind_a_proxy_with_trusted_hops_or_an_explicit_allowance_boots():
-    """Two boots (a second each): the accepted shapes of the cache and proxy tripwires."""
+def test_a_shared_cache_behind_a_proxy_with_trusted_hops_boots():
+    """One boot (over a second): the accepted shape of the cache and proxy tripwires."""
     result = _boot_settings(
         CACHE_URL="dbcache://rcj_cache_table", USE_X_FORWARDED_PROTO="1", TRUSTED_PROXY_HOPS="1"
     )
     assert result.returncode == 0, result.stderr
-    assert _boot_settings(ALLOW_PER_PROCESS_CACHE="1").returncode == 0
 
 
 @pytest.mark.parametrize(
     "override",
     [
         {"DJANGO_SECRET_KEY": "change-me"},
-        {"DATABASE_URL": "postgres://rcj:change-me@db:5432/rcj_scoreboard"},
-        {"EMAIL_HOST_PASSWORD": "Change-Me"},
+        pytest.param(
+            {"DATABASE_URL": "postgres://rcj:change-me@db:5432/rcj_scoreboard"},
+            marks=pytest.mark.sweep,
+        ),
+        pytest.param({"EMAIL_HOST_PASSWORD": "Change-Me"}, marks=pytest.mark.sweep),
     ],
     ids=["secret-key", "database-password", "email-password"],
 )
@@ -105,6 +107,11 @@ def test_placeholder_secret_refuses_to_boot(override):
     result = _boot_settings(CACHE_URL="dbcache://rcj_cache_table", **override)
     assert result.returncode != 0
     assert "'change-me' placeholder" in result.stderr
+
+
+@pytest.mark.sweep
+def test_a_per_process_cache_boots_when_allowed_explicitly():
+    assert _boot_settings(ALLOW_PER_PROCESS_CACHE="1").returncode == 0
 
 
 def test_proxy_without_trusted_hops_refuses_to_boot():

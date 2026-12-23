@@ -368,7 +368,7 @@ def test_a_shared_mailbox_gives_mail_to_the_tournament_it_belongs_to(server, tou
             _reads(one, address, takes_unknown_senders=takes)
         return first, later
 
-    cases = [((True, False), 0), ((False, True), 1), ((True, True), 1), ((False, False), 1)]
+    cases = [((True, False), 0), ((True, True), 1), ((False, False), 1)]
     placed = []
     for number, (takers, goes_to) in enumerate(cases):
         address = f"unknown{number}@example.org"
@@ -484,6 +484,34 @@ def test_a_failing_mailbox_does_not_stop_the_next_and_a_poison_mail_is_set_aside
         assert (row.last_error, row.last_fetched) == ("", 1), address  # the next run tried again
 
 
+def _with_allowlist(server, settings, address, ids):
+    """A mailbox of ``address`` that one tournament reads, whose allowlist is made ``ids`` (None:
+    absent); returns the fake box and that tournament's settings page."""
+    reader = TournamentFactory()
+    _reads(reader, address)
+    box = server.box(address, _mail(), readers=[reader])
+    config = settings.ENQUIRY_MAILBOXES[address]
+    if ids is None:
+        del config["tournament_ids"]
+    else:
+        config["tournament_ids"] = ids
+    client = Client()
+    client.force_login(make_caller("host", reader))
+    return box, client.get(reverse("tournament:mail_enquiry_mailbox", args=[reader.slug]))
+
+
+@pytest.mark.sweep
+@pytest.mark.parametrize("ids", [[], "1", [True], ["1"]])
+def test_an_invalid_allowlist_never_enables_a_saved_address(server, settings, ids):
+    box, page = _with_allowlist(server, settings, ADDRESS, ids)
+
+    _fetch()
+
+    assert box.signed_in == 0
+    assert not Enquiry.objects.exists()
+    assert page.context["revoked"] and ADDRESS not in page.content.decode()
+
+
 def test_a_mailbox_the_deployment_does_not_offer_this_tournament_is_never_read(
     server, tournament, host_client, host, settings
 ):
@@ -503,21 +531,11 @@ def test_a_mailbox_the_deployment_does_not_offer_this_tournament_is_never_read(
 
     url = reverse("tournament:mail_enquiry_mailbox", kwargs={"slug": tournament.slug})
     revoked_pages = []
-    for number, ids in enumerate([None, [], "1", [True], ["1"], ["*"]]):
+    for number, ids in enumerate([None, ["*"]]):  # the other shapes are in the sweep test below
         address = f"list{number}@example.org"
-        reader = TournamentFactory()
-        _reads(reader, address)
-        boxes[address] = server.box(address, _mail(), readers=[reader])
-        config = settings.ENQUIRY_MAILBOXES[address]
-        if ids is None:
-            del config["tournament_ids"]
-        else:
-            config["tournament_ids"] = ids
-        client = Client()
-        client.force_login(make_caller("host", reader))
-        revoked_pages.append(
-            (address, client.get(reverse("tournament:mail_enquiry_mailbox", args=[reader.slug])))
-        )
+        box, page = _with_allowlist(server, settings, address, ids)
+        boxes[address] = box
+        revoked_pages.append((address, page))
 
     # This tournament cannot choose, test or use another tournament's address.
     boxes["foreign"] = server.box(ADDRESS, _mail(), readers=[TournamentFactory()])

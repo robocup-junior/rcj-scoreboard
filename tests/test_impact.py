@@ -673,6 +673,7 @@ def test_recording_credits_a_module_scoped_fixture_to_every_test_that_uses_it(tm
     assert loaded.tests_for_template("notice.html") == users
 
 
+@pytest.mark.sweep
 def test_test_skipped_while_recording_stays_unknown_and_runs(tmp_path):
     # Skipped on SQLite, it may run on PostgreSQL: the map knows nothing of its code.
     loaded = record(
@@ -796,9 +797,10 @@ def wait_for(condition, timeout=30):
 TEST_X = {"test_x.py": "def test_x():\n    pass\n"}
 
 # Each script test below starts a nested pytest (2-3 s); they check the dev-side tool, not the app, so
-# only the happy path (records_a_base_that_predates_the_plugin) and the cheap refusals run per push.
+# only the cheap refusals run per push.
 
 
+@pytest.mark.sweep
 def test_script_records_a_base_that_predates_the_plugin(tmp_path):
     # The checkout has the plugin (in conftest.py), the base it records at does not: the
     # recording needs `-p impact_plugin` all the same.

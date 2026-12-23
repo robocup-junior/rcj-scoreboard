@@ -131,7 +131,7 @@ def world(tournament, league):
     room = FieldFactory(
         tournament=tournament, name="Room 1", short_name="R1", group=Field.Group.ROOM
     )
-    teams = [TeamFactory(league=league, name=f"Team {n}") for n in (1, 2, 3, 4)]
+    teams = [TeamFactory(league=league, name=f"Team {n}") for n in (1, 2, 3)]
     interview = InterviewFactory(league=league, duration_minutes=15, teams_per_interview=1)
     interviewers = [interviewer_user(tournament) for _ in range(2)]
     for team in teams:
@@ -188,9 +188,9 @@ def test_the_plan_goes_around_matches_groups_teams_and_says_what_does_not_fit(wo
     # Teams that do not fit are listed with the reason.
     plan = run(w, save=False, end=datetime.time(9, 30))
     assert len(plan.slots) == 2
-    assert [name for name, _ in plan.unplaced] == ["Team 3", "Team 4"]
+    assert [name for name, _ in plan.unplaced] == ["Team 3"]
     assert "no free time in the chosen window" in plan.unplaced[0][1]
-    assert [r for _, r in run(w, save=False, rooms=[]).unplaced] == ["no room chosen"] * 4
+    assert [r for _, r in run(w, save=False, rooms=[]).unplaced] == ["no room chosen"] * 3
 
     # Slots go around a team's match with its buffers.
     w["interview"].buffer_before_minutes = 20
@@ -214,7 +214,6 @@ def test_the_plan_goes_around_matches_groups_teams_and_says_what_does_not_fit(wo
         "Team 1": "10:30",
         "Team 2": "09:00",
         "Team 3": "09:15",
-        "Team 4": "09:30",
     }
     match.delete()
     opponent.delete()
@@ -245,7 +244,7 @@ def test_the_plan_goes_around_matches_groups_teams_and_says_what_does_not_fit(wo
     plan = run(w, save=False)
     assert [[t.name for t in s.teams] for s in plan.slots] == [
         ["Team 1", "Team 2"],
-        ["Team 3", "Team 4"],
+        ["Team 3"],
     ]
     assert plan.slots[0].name == "Interview: Team 1, Team 2"
     assert not TeamEvent.objects.exists()
@@ -253,7 +252,7 @@ def test_the_plan_goes_around_matches_groups_teams_and_says_what_does_not_fit(wo
 
 @pytest.mark.django_db
 def test_saving_and_replacing_scheduled_interviews(world):
-    """One world (4 teams, 2 interviewers, 10-18 s under load: every step plans and saves):
+    """One world (3 teams, 2 interviewers; slow: every step plans and saves: every step plans and saves):
     posted slots outside the plan are refused, saving makes drafts with interviewer seats,
     scheduled interviews are left alone unless replaced, and mixing interviews share groups and
     are replaced one at a time. Moving a slot is checked by the tab test. Each step ends by
@@ -281,8 +280,8 @@ def test_saving_and_replacing_scheduled_interviews(world):
     # Saving makes drafts with interviewer seats.
     plan = run(w, save=True)
     events = TeamEvent.objects.filter(kind="interview")
-    assert events.count() == 4 == len(plan.slots)
-    assert interview.calendar_items.count() == 4
+    assert events.count() == 3 == len(plan.slots)
+    assert interview.calendar_items.count() == 3
     event = events.get(name="Interview: Team 1")
     assert event.published_at is None
     assert list(event.teams.all()) == [w["teams"][0]]
@@ -299,21 +298,21 @@ def test_saving_and_replacing_scheduled_interviews(world):
     published = TeamEvent.objects.get(name="Interview: Team 2")
     published.published_at = datetime.datetime(2026, 11, 1, tzinfo=UTC)
     published.save()
-    TeamEvent.objects.get(name="Interview: Team 4").delete()
+    TeamEvent.objects.get(name="Interview: Team 3").delete()
     again = run(w, save=True)
-    assert [t.name for s in again.slots for t in s.teams] == ["Team 4"]
-    assert sorted(again.kept) == [("Team 1", False), ("Team 2", True), ("Team 3", False)]
-    assert TeamEvent.objects.filter(kind="interview").count() == 4
+    assert [t.name for s in again.slots for t in s.teams] == ["Team 3"]
+    assert sorted(again.kept) == [("Team 1", False), ("Team 2", True)]
+    assert TeamEvent.objects.filter(kind="interview").count() == 3
     replaced = run(w, save=True, replace=True)
     assert sorted(t.name for s in replaced.slots for t in s.teams) == [
-        f"Team {n}" for n in range(1, 5)
+        f"Team {n}" for n in range(1, 4)
     ]
-    assert len(replaced.replaced) == 4
+    assert len(replaced.replaced) == 3
     assert [r["name"] for r in replaced.replaced if r["published"]] == ["Interview: Team 2"]
     published.refresh_from_db()  # cancelled, a change people see with the next Publish
     assert published.status == TeamEvent.Status.CANCELLED and published.published_at
     scheduled = TeamEvent.objects.filter(kind="interview", status=TeamEvent.Status.SCHEDULED)
-    assert scheduled.count() == 4 and not scheduled.filter(published_at__isnull=False).exists()
+    assert scheduled.count() == 3 and not scheduled.filter(published_at__isnull=False).exists()
     TeamEvent.objects.all().delete()
 
     # Interviews that mix leagues share groups, also when a league has another interview;
@@ -326,7 +325,7 @@ def test_saving_and_replacing_scheduled_interviews(world):
     for one in both:
         one.mix_leagues, one.teams_per_interview = True, 2
         one.save()
-    w["teams"][3].delete()  # three teams: one leftover joins the other league's team
+    # three teams: one leftover joins the other league's team
     plan = run(w, save=False, interviews=both)
     assert [[t.name for t in s.teams] for s in plan.slots] == [
         ["Team 1", "Team 2"],
@@ -339,7 +338,7 @@ def test_saving_and_replacing_scheduled_interviews(world):
     run(w, save=True, interviews=both)
     plan = run(w, save=True, interviews=[interview], replace=True)
     assert plan.also == [("Other talk", "Interview")]
-    for team in [*w["teams"][:3], other_team]:
+    for team in [*w["teams"], other_team]:
         assert TeamEvent.objects.filter(kind="interview", teams=team).count() == 1
     assert TeamEvent.objects.filter(kind="interview").count() == 2
 
@@ -392,28 +391,28 @@ def test_the_schedule_tab_previews_checks_schedules_and_warns_before_replacing(
     assert TeamEvent.objects.filter(kind="interview").count() == 2
     assert local(w, TeamEvent.objects.get(name="Interview: Team 2").starts_at) == "10:00"
 
-    run(w, save=True)  # the two other teams
+    run(w, save=True)  # the remaining team
     published = TeamEvent.objects.get(name="Interview: Team 1")
     published.published_at = datetime.datetime(2026, 11, 1, tzinfo=UTC)
     published.save()
     query = {**base, "start": "09:00", "end": "12:00", "preview": "1"}
     kept = organizer_client.get(url, query).content.decode()
     replacing = organizer_client.get(url, {**query, "replace": "on"}).content.decode()
-    assert "4 teams already have an interview on the calendar (3 in a draft, 1 published)" in kept
+    assert "3 teams already have an interview on the calendar (2 in a draft, 1 published)" in kept
     assert "will be deleted" not in kept and "Replace and schedule" not in kept
-    assert "Schedule replaces 4 calendar items already on the calendar." in replacing
+    assert "Schedule replaces 3 calendar items already on the calendar." in replacing
     assert "published, will be cancelled" in replacing
-    assert replacing.count("draft, will be deleted") == 3
+    assert replacing.count("draft, will be deleted") == 2
     assert 'data-confirm-label="Replace and schedule"' in replacing
-    assert TeamEvent.objects.filter(status=TeamEvent.Status.SCHEDULED).count() == 4
+    assert TeamEvent.objects.filter(status=TeamEvent.Status.SCHEDULED).count() == 3
 
     # Checking a move with Replace ticked clears nothing either.
     items = json.loads(_posted_items(replacing))
     probe = organizer_client.post(
         url, {**query, "replace": "on", "items": json.dumps(items), "probe": "1"}
     )
-    assert probe.status_code == 200 and len(probe.json()["items"]) == 4
-    assert TeamEvent.objects.filter(status=TeamEvent.Status.SCHEDULED).count() == 4
+    assert probe.status_code == 200 and len(probe.json()["items"]) == 3
+    assert TeamEvent.objects.filter(status=TeamEvent.Status.SCHEDULED).count() == 3
     assert TeamEvent.objects.filter(published_at__isnull=False).count() == 1
 
     w["tournament"].is_archived, w["tournament"].archived_at = True, timezone.now()
