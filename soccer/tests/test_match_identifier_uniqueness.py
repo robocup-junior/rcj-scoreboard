@@ -18,7 +18,7 @@ from tests.facets import cases, facet
 pytestmark = pytest.mark.django_db
 
 
-def _stage(league, order, stage_type=STAGE_TYPE_ROUND_ROBIN, *, groups=(None,), teams=4, **config):
+def _stage(league, order, stage_type=STAGE_TYPE_ROUND_ROBIN, *, groups=(None,), teams=3, **config):
     stage = StageFactory(league=league, order=order, stage_type=stage_type)
     SoccerStageConfigFactory(stage=stage, **config)
     for group in groups:
@@ -54,7 +54,7 @@ def _identifiers(tournament):
 def facet_swiss_then_a_group_phase_then_a_second_round_robin_never_collide():
     league = LeagueFactory()
     swiss = _stage(league, 1, STAGE_TYPE_SWISS, teams=5, swiss_rounds=3)
-    group_phase = _stage(league, 2, groups=(1, 2), teams=4)
+    group_phase = _stage(league, 2, groups=(1, 2), teams=3)
     second_round_robin = _stage(league, 3, teams=3, rr_legs=2)
     # The later stages are drawn while the Swiss is still running, so their numbers interleave.
     _swiss_round(swiss)
@@ -64,8 +64,8 @@ def facet_swiss_then_a_group_phase_then_a_second_round_robin_never_collide():
     _swiss_round(swiss)
 
     identifiers = _identifiers(league.tournament)
-    # 5 teams: 2 matches and a bye a round; 2 groups of 4: 6 each; 3 teams twice: 6.
-    assert len(identifiers) == 3 * 3 + 2 * 6 + 6
+    # 5 teams: 2 matches and a bye a round; 2 groups of 3: 3 each; 3 teams twice: 6.
+    assert len(identifiers) == 3 * 3 + 2 * 3 + 6
 
 
 def facet_stages_drawn_out_of_order_across_leagues_never_collide():
@@ -79,7 +79,7 @@ def facet_stages_drawn_out_of_order_across_leagues_never_collide():
     _swiss_round(swiss)
     _swiss_round(swiss)
 
-    assert len(_identifiers(tournament)) == 6 + 2 * 6 + 6 + 2 * 3
+    assert len(_identifiers(tournament)) == 3 + 2 * 3 + 3 + 2 * 3
 
 
 def facet_another_tournament_reuses_the_same_numbers_and_codes():

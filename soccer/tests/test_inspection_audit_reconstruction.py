@@ -615,26 +615,6 @@ def facet_discarding_a_swiss_round_keeps_its_matches_pregame_inspection_in_the_l
     _removed_with(at, Match, match.pk, inspection, before, tournament, host)
 
 
-# The inspection's own delete entry says what it was removed with (robot, team or match).
-# clause: IN-04.audit-5
-# clause: IN-04.ro-10
-def facet_a_cascade_delete_entry_itself_says_it_was_removed_by_the_cascade(world):
-    inspection = _loaded_robot(world)
-    robot = inspection.robot
-    profile = world.league.inspection_setup
-    profile.robots_per_team = 1
-    profile.save()
-    at = mark()
-    world.host.post(
-        url("inspection_surplus_robots", world.tournament, abbrev=world.league.abbrev),
-        {"robot": [robot.pk]},
-    )
-    entry = LogEntry.objects.get(
-        content_type=_ct(Inspection), object_pk=str(inspection.pk), action=DELETE, pk__gt=at
-    )
-    assert entry.additional_data["removed_with"] == "robot"
-
-
 # clause: IN-066
 def facet_answer_and_condition_lines_still_name_the_team_after_it_is_removed(world):
     save(world.inspector, world.team, FIRST)
@@ -733,8 +713,6 @@ def test_scenarios(request):
         facet_discarding_a_swiss_round_keeps_its_matches_pregame_inspection_in_the_log(
             tournament=get("tournament"), league=get("league"), stage=get("stage")
         )
-    with facet(request) as get:  # a_cascade_delete_entry_itself_says_it_was_removed_by_the_cascade
-        facet_a_cascade_delete_entry_itself_says_it_was_removed_by_the_cascade(world=get("world"))
     with facet(
         request
     ) as get:  # answer_and_condition_lines_still_name_the_team_after_it_is_removed

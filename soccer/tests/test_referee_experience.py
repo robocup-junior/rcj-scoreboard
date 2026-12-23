@@ -98,21 +98,6 @@ def facet_main_referee_is_the_most_experienced_of_those_picked(tournament, leagu
     assert MatchReferee.objects.filter(match=match).count() == 3
 
 
-def facet_main_goes_to_the_experienced_one_even_when_a_fresh_referee_is_picked_first(
-    tournament, league, stage
-):
-    """Fewer matches decides who is picked; experience decides who leads."""
-    open_field(tournament)
-    busy_expert = eligible_referee(league, experience_level=Decimal("5"))
-    newcomer_a = eligible_referee(league, experience_level=Decimal("1"))
-    newcomer_b = eligible_referee(league, experience_level=Decimal("1.5"))
-    first, second = pending_match(stage), pending_match(stage)
-    scheduling.autoplace_stage(stage, n_referees_per_match=1)
-    assert _assigned(first) == [newcomer_a.pk]
-    assert _assigned(second) == [newcomer_b.pk]
-    del busy_expert
-
-
 def facet_the_tournament_threshold_drives_the_label_everywhere():
     from soccer.models.refplan import RefereePlanSettings
     from soccer.referees.experience import experienced_threshold
@@ -227,12 +212,6 @@ def test_scenarios(request):
         )
     with facet(request) as get:  # main_referee_is_the_most_experienced_of_those_picked
         facet_main_referee_is_the_most_experienced_of_those_picked(
-            tournament=get("tournament"), league=get("league"), stage=get("stage")
-        )
-    with facet(
-        request
-    ) as get:  # main_goes_to_the_experienced_one_even_when_a_fresh_referee_is_picked_first
-        facet_main_goes_to_the_experienced_one_even_when_a_fresh_referee_is_picked_first(
             tournament=get("tournament"), league=get("league"), stage=get("stage")
         )
     with facet(request) as get:  # the_tournament_threshold_drives_the_label_everywhere

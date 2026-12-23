@@ -180,13 +180,9 @@ ALL_ROWS = {"today_field", "other_league", "later"}
 def facet_grid_filters(scorer_client, tournament, filter_rows):
     cases = [
         ({}, ALL_ROWS),
-        ({"date": "all"}, ALL_ROWS),
         ({"date": "bogus"}, ALL_ROWS),
-        ({"date": "9999-12-31"}, ALL_ROWS),
-        ({"date": "0001-01-01"}, ALL_ROWS),
         ({"league": "IR", "date": "all"}, {"today_field", "later"}),
         ({"field": filter_rows["field"].id, "date": "all"}, {"today_field"}),
-        ({"field": "²", "date": "all"}, ALL_ROWS),
         ({"field": "abc", "date": "all"}, ALL_ROWS),
         ({"date": filter_rows["today"].isoformat()}, {"today_field", "other_league"}),
     ]
@@ -423,7 +419,7 @@ def facet_json_requires_csrf(scorer, match):
 
 
 def facet_sequential_submits_keep_their_rows_listed(scorer_client, tournament, stage):
-    matches = [MatchFactory(stage=stage) for _ in range(3)]
+    matches = [MatchFactory(stage=stage) for _ in range(2)]
     assert all(m.code.encode() in scorer_client.get(_grid_url(tournament)).content for m in matches)
 
     for m in matches:

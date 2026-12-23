@@ -351,6 +351,7 @@ def _two_overlapping_matches_planned(world):
     return first, second, draft, planned
 
 
+@pytest.mark.sweep  # a lock race on a flushed database: 2 s each; the default run keeps two
 @PG_ONLY
 @pytest.mark.django_db(transaction=True)
 def test_apply_refuses_a_referee_assigned_elsewhere_while_it_waited(world):
@@ -367,6 +368,7 @@ def test_apply_refuses_a_referee_assigned_elsewhere_while_it_waited(world):
     assert MatchReferee.objects.filter(match=second, referee=busy_now).count() == 1
 
 
+@pytest.mark.sweep  # a lock race on a flushed database: 2 s each; the default run keeps two
 @PG_ONLY
 @pytest.mark.django_db(transaction=True)
 def test_assign_referee_waits_for_a_running_apply_and_nothing_is_lost(world):
@@ -384,6 +386,7 @@ def test_assign_referee_waits_for_a_running_apply_and_nothing_is_lost(world):
     assert set(_rows(second)) == {other.pk}
 
 
+@pytest.mark.sweep  # a lock race on a flushed database: 2 s each; the default run keeps two
 @PG_ONLY
 @pytest.mark.django_db(transaction=True)
 def test_apply_refuses_a_match_that_auto_place_reset_while_it_waited(world):

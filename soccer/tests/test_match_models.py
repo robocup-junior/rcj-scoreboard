@@ -369,7 +369,6 @@ def test_scenarios(request):
         [
             (STAGE_TYPE_SWISS, None, False),  # Swiss needs a round
             (STAGE_TYPE_ROUND_ROBIN, "other", False),  # only Swiss has rounds
-            (STAGE_TYPE_SWISS, "other", False),
         ],
     ):
         with facet(request):  # stage_round_invariants

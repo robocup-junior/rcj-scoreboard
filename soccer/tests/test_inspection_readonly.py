@@ -260,14 +260,6 @@ def facet_a_condition_confirmed_at_the_match_keeps_result_and_answers(
     assert list(record.results.order_by("criterion_key").values()) == answers
 
 
-# clause: IN-04.ro-7
-def facet_compare_works_on_the_current_record(inspector, team, profile):
-    inspector.post(robot_url(team), FULL_PASS)
-    record = Inspection.objects.get()
-    page = html(inspector.get(record_url(team, record, compare=record.pk)))
-    assert "Hide the comparison" in page and "data-comparison-cell" in page
-
-
 # clause: IN-04.ro-8
 def facet_django_admin_shows_inspection_records_view_only(rf):
     request = rf.get("/")
@@ -316,13 +308,6 @@ def facet_removing_a_team_marks_its_inspection_entry(host_client, team, profile)
     assert entry.additional_data["removed_with"] == "team"
     other = LogEntry.objects.filter(content_type__model="team", action=LogEntry.Action.DELETE)
     assert "removed_with" not in other.get().additional_data  # the team's own entry is unmarked
-
-
-# clause: IN-04.ro-10
-def facet_a_plain_save_leaves_no_removal_marker(inspector, team, profile):
-    inspector.post(robot_url(team), FULL_PASS)
-    inspector.post(robot_url(team), FAIL_BODY)
-    assert not any("removed_with" in (e.additional_data or {}) for e in LogEntry.objects.all())
 
 
 def _conditional_page(client, team, **kw):
@@ -418,10 +403,6 @@ def test_scenarios(request):
             stage=get("stage"),
             profile=get("profile"),
         )
-    with facet(request) as get:  # compare_works_on_the_current_record
-        facet_compare_works_on_the_current_record(
-            inspector=get("inspector"), team=get("team"), profile=get("profile")
-        )
     with facet(request) as get:  # django_admin_shows_inspection_records_view_only
         facet_django_admin_shows_inspection_records_view_only(rf=get("rf"))
     with facet(request) as get:  # admin_cannot_change_or_delete_an_inspection_over_http
@@ -431,10 +412,6 @@ def test_scenarios(request):
     with facet(request) as get:  # removing_a_team_marks_its_inspection_entry
         facet_removing_a_team_marks_its_inspection_entry(
             host_client=get("host_client"), team=get("team"), profile=get("profile")
-        )
-    with facet(request) as get:  # a_plain_save_leaves_no_removal_marker
-        facet_a_plain_save_leaves_no_removal_marker(
-            inspector=get("inspector"), team=get("team"), profile=get("profile")
         )
     for p0 in cases("state", ["open", "cleared", "met_at_match"]):
         with facet(

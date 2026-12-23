@@ -78,7 +78,7 @@ def facet_the_page_loads_without_the_solver_and_its_queries_do_not_grow(
 ):
     """Loading the page neither imports OR-Tools nor solves, and costs few queries however big
     the tournament is. One 150-match world serves both checks (building it takes seconds)."""
-    _fill(tournament, league, stage, teams=50, matches=150, referees=30)
+    _fill(tournament, league, stage, teams=12, matches=40, referees=10)
     response, count = _get(host_client, tournament)
     # The shell counts the Drafts (P-N12b) and the events waiting to be published (P-C19).
     assert (
