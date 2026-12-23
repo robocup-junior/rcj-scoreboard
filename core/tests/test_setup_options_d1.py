@@ -4,16 +4,17 @@ Join links, the one default playing time, the league form's Grid start and Hours
 import datetime
 
 import pytest
+from django.urls import reverse
 
 from core.calendar.default_hours import DEFAULT_DAY_END, DEFAULT_DAY_START
 from core.forms.league import LeagueForm
 from core.forms.tournament import TournamentCreateForm
-from core.tests.factories import UserFactory
+from core.tests.factories import LeagueFactory, UserFactory
 
 pytestmark = pytest.mark.django_db
 
 
-def test_the_league_form_and_the_create_form_suggest_the_default_hours(tournament):
+def test_the_league_form_and_the_create_form_suggest_the_default_hours(host_client, tournament):
     form = TournamentCreateForm(user=UserFactory(is_superuser=True))
     assert form.initial["day_starts_at"] == DEFAULT_DAY_START == datetime.time(9, 0)
     assert form.initial["day_ends_at"] == DEFAULT_DAY_END == datetime.time(17, 0)
@@ -31,3 +32,13 @@ def test_the_league_form_and_the_create_form_suggest_the_default_hours(tournamen
     form = LeagueForm(tournament=tournament)
     assert form.initial["day_starts_at"] == datetime.time(8, 0)
     assert form.suggested_window is None
+    # The rendered league form puts Grid start in the Hours block, before Match timing.
+    league = LeagueFactory(tournament=tournament, league_type="soccer")
+    url = reverse(
+        "tournament:league_edit", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}
+    )
+    html = host_client.get(url).content.decode()
+    hours = html.index("<legend>Hours</legend>")
+    timing = html.index("<legend>Match timing</legend>")
+    assert hours < html.index('name="grid_anchor"') < timing, "Grid start sits in the Hours block"
+    assert 'name="match_duration_minutes"' in html[timing:], "Match length sits under timing"

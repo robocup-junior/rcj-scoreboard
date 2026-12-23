@@ -115,10 +115,8 @@ def test_a_tournament_without_a_wizard_has_no_bar_banner_or_badge_until_it_is_op
     """Slow: opens, closes and reopens the wizard with a page load at each state."""
 
     assert "data-wizard-bar" not in host_client.get(_url("edit", tournament)).content.decode()
-    assert (
-        "Setup wizard incomplete"
-        not in host_client.get(_url("dashboard", tournament)).content.decode()
-    )
+    html = host_client.get(_url("dashboard", tournament)).content.decode()
+    assert "Setup wizard incomplete" not in html and "Get set up" not in html
     html = host_client.get(_url("team_list_all", tournament)).content.decode()
     assert "side-badge" not in html and "Setup wizard" in html
 
