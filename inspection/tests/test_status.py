@@ -4,8 +4,8 @@ import datetime
 
 import pytest
 
-from core.models import League, tournament_tz
-from core.tests.factories import LeagueFactory, TeamFactory
+from core.models import tournament_tz
+from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
 from inspection import status
 from inspection.models import Inspection, InspectionPoint
 from inspection.tests.factories import (
@@ -27,19 +27,16 @@ def today(tournament):
     return NOW.astimezone(tournament_tz(tournament)).date()
 
 
-def due_today(tournament, sports):
-    """The rows of ``sports`` with a point due today, as the hub lists them."""
-    leagues = League.objects.filter(tournament=tournament, league_type__in=sports)
-    return status.select(
-        status.rows(tournament, list(leagues.order_by("order", "name")), now=NOW), due=True
-    )
+def due_today(tournament, leagues):
+    """The rows of ``leagues`` with a point due today, as the hub lists them."""
+    return status.select(status.rows(tournament, list(leagues), now=NOW), due=True)
 
 
 def names(rows):
     return [row.team.name for row in rows]
 
 
-def test_due_today_lists_once_never_passed_daily_not_done_and_next_occasion(tournament, stage):
+def _scenario_due_today_lists_once_never_passed_daily_not_done_and_next_occasion(tournament, stage):
     league = stage.league
     LeagueInspectionFactory(league=league, mode="once", robots_per_team=1)
     morning = InspectionPointFactory(league=league, name="Morning", moment="daily")
@@ -57,7 +54,7 @@ def test_due_today_lists_once_never_passed_daily_not_done_and_next_occasion(tour
     old = RobotFactory(team=yesterday, number=1)
     InspectionFactory(robot=old, point=once, inspection_date=day - datetime.timedelta(days=1))
 
-    rows = due_today(tournament, ["soccer"])
+    rows = due_today(tournament, [league])
 
     assert {(row.team.name, row.point.name) for row in rows} == {
         (never.name, "Check-in"),
@@ -72,7 +69,7 @@ def test_due_today_lists_once_never_passed_daily_not_done_and_next_occasion(tour
     assert "at" in never_row.next_occasion.label
 
 
-def test_before_each_is_due_only_when_the_next_occasion_is_today(tournament, stage):
+def _scenario_before_each_is_due_only_when_the_next_occasion_is_today(tournament, stage):
     league = stage.league
     LeagueInspectionFactory(league=league, mode="every_game", robots_per_team=1)
     MatchFactory(
@@ -80,10 +77,10 @@ def test_before_each_is_due_only_when_the_next_occasion_is_today(tournament, sta
         home_team=TeamFactory(league=league, name="Tomorrow"),
         scheduled_start=NOW + datetime.timedelta(days=2),
     )
-    assert names(due_today(tournament, ["soccer"])) == []
+    assert names(due_today(tournament, [league])) == []
 
 
-def test_a_next_match_on_a_later_day_shows_its_day(tournament, stage):
+def _scenario_a_next_match_on_a_later_day_shows_its_day(tournament, stage):
     league = stage.league
     LeagueInspectionFactory(league=league, mode="every_game", robots_per_team=1)
     match = MatchFactory(stage=stage, scheduled_start=NOW + datetime.timedelta(days=2))
@@ -96,7 +93,7 @@ def test_a_next_match_on_a_later_day_shows_its_day(tournament, stage):
 
 # clause: IN-072
 # clause: IN-100
-def test_a_before_each_row_not_passed_needs_and_links_the_form_for_its_next_match(
+def _scenario_a_before_each_row_not_passed_needs_and_links_the_form_for_its_next_match(
     tournament, stage
 ):
     league = stage.league
@@ -118,7 +115,7 @@ def test_a_before_each_row_not_passed_needs_and_links_the_form_for_its_next_matc
 
 
 # clause: IN-100
-def test_open_conditions_for_the_next_match_are_no_missing_inspection(tournament, stage):
+def _scenario_open_conditions_for_the_next_match_are_no_missing_inspection(tournament, stage):
     league = stage.league
     LeagueInspectionFactory(league=league, mode="every_game", robots_per_team=1)
     pre = InspectionPoint.objects.get(league=league, moment="before_each")
@@ -136,7 +133,7 @@ def test_open_conditions_for_the_next_match_are_no_missing_inspection(tournament
     assert row.robots[0].url.endswith("&new=1&occasion=match%3A" + str(match.pk))
 
 
-def test_a_played_match_asks_for_no_inspection(tournament, stage):
+def _scenario_a_played_match_asks_for_no_inspection(tournament, stage):
     league = stage.league
     LeagueInspectionFactory(league=league, mode="every_game", robots_per_team=1)
     played = MatchFactory(stage=stage, scheduled_start=NOW - datetime.timedelta(days=1))
@@ -155,7 +152,7 @@ def test_a_played_match_asks_for_no_inspection(tournament, stage):
 
 
 # clause: IN-101
-def test_a_chosen_match_keeps_its_teams_judged_for_it(tournament, stage):
+def _scenario_a_chosen_match_keeps_its_teams_judged_for_it(tournament, stage):
     league = stage.league
     LeagueInspectionFactory(league=league, mode="every_game", robots_per_team=1)
     pre = InspectionPoint.objects.get(league=league, moment="before_each")
@@ -189,7 +186,7 @@ def test_a_chosen_match_keeps_its_teams_judged_for_it(tournament, stage):
 
 
 # clause: IN-101
-def test_a_chosen_match_on_another_day_is_judged_on_its_own_day(tournament, stage):
+def _scenario_a_chosen_match_on_another_day_is_judged_on_its_own_day(tournament, stage):
     league = stage.league
     LeagueInspectionFactory(league=league, mode="every_game", robots_per_team=1)
     morning = InspectionPointFactory(league=league, name="Morning", moment="daily")
@@ -209,7 +206,7 @@ def test_a_chosen_match_on_another_day_is_judged_on_its_own_day(tournament, stag
 
 
 # clause: IN-101
-def test_due_today_for_a_chosen_earlier_match_lists_what_can_still_change(tournament, stage):
+def _scenario_due_today_for_a_chosen_earlier_match_lists_what_can_still_change(tournament, stage):
     league = stage.league
     LeagueInspectionFactory(league=league, mode="every_game", robots_per_team=2)
     InspectionPointFactory(league=league, name="Arrival", moment="once")
@@ -241,7 +238,7 @@ def test_due_today_for_a_chosen_earlier_match_lists_what_can_still_change(tourna
     assert morning_row.inspect_url == morning_row.robots[1].url != morning_row.robots[0].url
 
 
-def test_an_open_conditional_is_due_and_a_cleared_one_is_not(tournament, stage):
+def _scenario_an_open_conditional_is_due_and_a_cleared_one_is_not(tournament, stage):
     league = stage.league
     LeagueInspectionFactory(league=league, mode="once", robots_per_team=1)
     point = InspectionPoint.objects.get(league=league)
@@ -262,12 +259,12 @@ def test_an_open_conditional_is_due_and_a_cleared_one_is_not(tournament, stage):
         cleared_at=NOW,
         cleared_how="committee",
     )
-    rows = due_today(tournament, ["soccer"])
+    rows = due_today(tournament, [league])
     assert names(rows) == ["Open"]
     assert rows[0].status == "conditional"
 
 
-def test_due_today_sorted_by_next_occasion_then_team(tournament, stage):
+def _scenario_due_today_sorted_by_next_occasion_then_team(tournament, stage):
     league = stage.league
     LeagueInspectionFactory(league=league, mode="daily", robots_per_team=1)
     late = TeamFactory(league=league, name="Alpha")
@@ -294,26 +291,26 @@ def test_due_today_sorted_by_next_occasion_then_team(tournament, stage):
         away_team=TeamFactory(league=league, name="X2"),
         scheduled_start=soon,
     )
-    rows = due_today(tournament, ["soccer"])
+    rows = due_today(tournament, [league])
     ordered = [n for n in names(rows) if n in {"Alpha", "Bravo", "Charlie", "Aardvark"}]
     assert ordered == ["Bravo", "Charlie", "Alpha", "Aardvark"]
     assert none.name in names(rows)
 
 
-def test_league_without_points_not_listed(tournament, stage):
+def _scenario_league_without_points_not_listed(tournament, stage):
     LeagueInspectionFactory(league=stage.league, mode=None)
     TeamFactory(league=stage.league)
     other = LeagueFactory(tournament=tournament, abbrev="NP", name="No points")
     TeamFactory(league=other)
-    assert due_today(tournament, ["soccer"]) == []
+    assert due_today(tournament, [stage.league, other]) == []
     assert status.rows(tournament, [stage.league, other], now=NOW) == []
 
 
-def test_rescue_has_no_next_occasion_but_daily_still_works(tournament):
+def _scenario_rescue_has_no_next_occasion_but_daily_still_works(tournament):
     rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
     LeagueInspectionFactory(league=rescue, mode="daily", robots_per_team=1)
     team = TeamFactory(league=rescue, name="Robo")
-    rows = due_today(tournament, ["rescue"])
+    rows = due_today(tournament, [rescue])
     assert names(rows) == ["Robo"]
     assert rows[0].next_occasion is None and rows[0].single_robot
     InspectionFactory(
@@ -321,4 +318,36 @@ def test_rescue_has_no_next_occasion_but_daily_still_works(tournament):
         point=InspectionPoint.objects.get(league=rescue),
         inspection_date=today(tournament),
     )
-    assert due_today(tournament, ["rescue"]) == []
+    assert due_today(tournament, [rescue]) == []
+
+
+def _fresh_stage(tournament):
+    return StageFactory(league=LeagueFactory(tournament=tournament))
+
+
+def test_due_today_lists_what_can_still_change(tournament):
+    """Slow on purpose: each scenario takes a league of its own in one tournament, so the
+    world is built once."""
+    for scenario in (
+        _scenario_due_today_lists_once_never_passed_daily_not_done_and_next_occasion,
+        _scenario_before_each_is_due_only_when_the_next_occasion_is_today,
+        _scenario_an_open_conditional_is_due_and_a_cleared_one_is_not,
+        _scenario_due_today_sorted_by_next_occasion_then_team,
+        _scenario_due_today_for_a_chosen_earlier_match_lists_what_can_still_change,
+    ):
+        scenario(tournament, _fresh_stage(tournament))
+    _scenario_league_without_points_not_listed(tournament, _fresh_stage(tournament))
+    _scenario_rescue_has_no_next_occasion_but_daily_still_works(tournament)
+
+
+def test_rows_judge_a_team_for_its_next_or_chosen_match(tournament):
+    """Slow on purpose: each scenario takes a league of its own in one tournament."""
+    for scenario in (
+        _scenario_a_next_match_on_a_later_day_shows_its_day,
+        _scenario_a_before_each_row_not_passed_needs_and_links_the_form_for_its_next_match,
+        _scenario_open_conditions_for_the_next_match_are_no_missing_inspection,
+        _scenario_a_played_match_asks_for_no_inspection,
+        _scenario_a_chosen_match_keeps_its_teams_judged_for_it,
+        _scenario_a_chosen_match_on_another_day_is_judged_on_its_own_day,
+    ):
+        scenario(tournament, _fresh_stage(tournament))

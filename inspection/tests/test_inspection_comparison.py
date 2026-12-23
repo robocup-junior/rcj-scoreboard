@@ -78,15 +78,12 @@ def test_compare_definitions_preserves_record(inspector_client, team, profile):
     assert version.items == snapshot
     assert checklist.versions.count() == 1  # comparison must not create today's version
 
-
-def test_comparison_can_be_hidden_without_losing_history(inspector_client, team, profile):
-    inspector_client.post(robot_url(team), FULL_PASS)
-    record = Inspection.objects.get(robot__team=team)
+    # Without a comparison to hide, an earlier day's record shows as recorded.
     record.inspection_date -= datetime.timedelta(days=1)
     record.save(update_fields=["inspection_date"])
-    response = inspector_client.get(robot_url(team, inspection=record.pk))
-    assert "Showing the record as recorded." in response.content.decode()
-    assert "Hide the comparison" not in response.content.decode()
+    page = inspector_client.get(robot_url(team, inspection=record.pk)).content.decode()
+    assert "Showing the record as recorded." in page
+    assert "Hide the comparison" not in page
 
 
 def _recorded(client, team):
@@ -118,9 +115,14 @@ def _compare(client, team, record, checklist=None):
 
 
 # clause: IN-04.q36-2
-def test_the_dropdown_offers_only_the_tournaments_live_checklists(
-    inspector_client, team, profile, league
-):
+# clause: IN-04.q36-3
+# clause: IN-04.q36-4
+# clause: IN-04.q36-5
+# clause: IN-04.q36-6
+# clause: IN-04.q36-7
+def test_comparing_with_another_checklist(inspector_client, team, profile, league):
+    """Slow on purpose: one recorded inspection and one spare checklist serve every facet of the
+    comparison dropdown and columns."""
     record = _recorded(inspector_client, team)
     own = record.checklist_version.checklist
     spare = _spare(league)
@@ -132,6 +134,8 @@ def test_the_dropdown_offers_only_the_tournaments_live_checklists(
     )
     response = _compare(inspector_client, team, record)
     page = response.content.decode()
+
+    # The dropdown offers only the tournament's live checklists.
     assert [c.pk for c in response.context["compare_choices"]] == list(
         ChecklistTemplate.objects.filter(tournament=league.tournament, archived=False)
         .order_by("sport", "name")
@@ -146,35 +150,7 @@ def test_the_dropdown_offers_only_the_tournaments_live_checklists(
     entry = _compare(inspector_client, team, record, foreign).context["entry"]
     assert entry["compare_checklist"] == own
 
-
-# clause: IN-04.q36-3
-def test_each_entry_names_the_leagues_and_when_they_use_it(inspector_client, team, profile, league):
-    record = _recorded(inspector_client, team)
-    own = record.checklist_version.checklist
-    second = LeagueFactory(tournament=league.tournament, name="Second", order=league.order + 1)
-    InspectionPoint.objects.create(
-        league=second, name="Before each match", moment="before_each", checklist=own
-    )
-    InspectionPoint.objects.create(
-        league=second, name="Check-in", moment="once", checklist=own, order=1
-    )
-    _spare(league)
-    page = _compare(inspector_client, team, record).content.decode()
-    labels = [label for _v, label, _c in pick_rows(page, "checklist")]
-    assert (
-        f"{own.name} · used in Infrared (every tournament day), Second (before each match, once)"
-        in labels
-    )
-    assert "Spare list · not used" in labels
-
-
-# clause: IN-04.q36-4
-def test_the_records_own_checklist_is_preselected(inspector_client, team, profile, league):
-    record = _recorded(inspector_client, team)
-    own = record.checklist_version.checklist
-    spare = _spare(league)
-    response = _compare(inspector_client, team, record)
-    page = response.content.decode()
+    # The record's own checklist is preselected.
     assert picked(page, "checklist") == str(own.pk) != str(spare.pk)
     entry = response.context["entry"]
     assert entry["compare_checklist"] == own and not entry["compare_foreign"]
@@ -183,22 +159,25 @@ def test_the_records_own_checklist_is_preselected(inspector_client, team, profil
         r["comparison"] for r in entry["crit_rows"]
     ]
 
+    # The column names a chosen other checklist.
+    other_page = _compare(inspector_client, team, record, spare).content.decode()
+    assert '<th scope="col" data-comparison-cell>In Spare list v1</th>' in other_page
+    assert "In v1 today" not in other_page
+    assert '<th scope="col" data-comparison-cell>In v1 today</th>' in page
 
-# clause: IN-04.q36-5
-def test_the_column_names_a_chosen_other_checklist(inspector_client, team, profile, league):
-    record = _recorded(inspector_client, team)
-    spare = _spare(league)
-    page = _compare(inspector_client, team, record, spare).content.decode()
-    assert '<th scope="col" data-comparison-cell>In Spare list v1</th>' in page
-    assert "In v1 today" not in page
-    own = _compare(inspector_client, team, record).content.decode()
-    assert '<th scope="col" data-comparison-cell>In v1 today</th>' in own
+    # Rows match by key between the record and the other checklist.
+    rows = {
+        getattr(r["crit"], "key", None) or r["crit"]["key"]: r
+        for r in _compare(inspector_client, team, record, spare).context["entry"]["crit_rows"]
+    }
+    assert "limit 1500.0 → 900" in rows["weight_g"]["comparison"]  # same key: compared
+    assert rows["weight_g"]["result"] is not None
+    assert rows["battery_label"]["comparison"] == "added in v1, Battery label readable"
+    assert rows["battery_label"]["not_recorded"] and rows["battery_label"]["comparison_only"]
+    recorded = {m.criterion_key for m in record.results.all()} - {"weight_g"}
+    assert recorded and all(rows[key]["comparison"] == "removed in v1" for key in recorded)
 
-
-# clause: IN-04.q36-6
-def test_comparing_with_another_checklist_changes_nothing(inspector_client, team, profile, league):
-    record = _recorded(inspector_client, team)
-    spare = _spare(league)
+    # Comparing changes nothing and never mints a version.
     original = Inspection.objects.values().get(pk=record.pk)
     measurements = list(record.results.values())
     versions = list(ChecklistVersion.objects.values())
@@ -206,20 +185,24 @@ def test_comparing_with_another_checklist_changes_nothing(inspector_client, team
     assert Inspection.objects.values().get(pk=record.pk) == original
     assert list(record.results.values()) == measurements
     assert list(ChecklistVersion.objects.values()) == versions
-    assert not spare.versions.exists()  # comparing never mints a version
+    assert not spare.versions.exists()
 
-
-# clause: IN-04.q36-7
-def test_rows_match_by_key_between_the_record_and_another_checklist(
-    inspector_client, team, profile, league
-):
-    record = _recorded(inspector_client, team)
-    spare = _spare(league)
-    entry = _compare(inspector_client, team, record, spare).context["entry"]
-    rows = {getattr(r["crit"], "key", None) or r["crit"]["key"]: r for r in entry["crit_rows"]}
-    assert "limit 1500.0 → 900" in rows["weight_g"]["comparison"]  # same key: compared
-    assert rows["weight_g"]["result"] is not None
-    assert rows["battery_label"]["comparison"] == "added in v1, Battery label readable"
-    assert rows["battery_label"]["not_recorded"] and rows["battery_label"]["comparison_only"]
-    recorded = {m.criterion_key for m in record.results.all()} - {"weight_g"}
-    assert recorded and all(rows[key]["comparison"] == "removed in v1" for key in recorded)
+    # Each entry names the leagues and when they use it.
+    second = LeagueFactory(tournament=league.tournament, name="Second", order=league.order + 1)
+    InspectionPoint.objects.create(
+        league=second, name="Before each match", moment="before_each", checklist=own
+    )
+    InspectionPoint.objects.create(
+        league=second, name="Check-in", moment="once", checklist=own, order=1
+    )
+    labels = [
+        label
+        for _v, label, _c in pick_rows(
+            _compare(inspector_client, team, record).content.decode(), "checklist"
+        )
+    ]
+    assert (
+        f"{own.name} · used in Infrared (every tournament day), Second (before each match, once)"
+        in labels
+    )
+    assert "Spare list · not used" in labels

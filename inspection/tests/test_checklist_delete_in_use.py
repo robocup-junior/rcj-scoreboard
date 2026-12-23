@@ -86,16 +86,33 @@ def _message(response) -> str:
 
 # clause: INS-17.1
 # clause: INS-17.2
-def test_deleting_a_checklist_in_use_opens_the_red_box_naming_leagues_and_points(
-    host_client, tournament, setup
-):
-    response = host_client.post(
-        _url(tournament), {"action": "delete", "checklist": setup["doomed"].pk}
-    )
+# clause: INS-17.3
+# clause: INS-17.4
+# clause: INS-17.5
+# clause: IN-02.13
+def test_the_red_box_and_every_refusal_change_nothing(host_client, client, host, tournament, setup):
+    """Slow on purpose: the fixture's world (leagues, checklists, a recorded inspection) is the
+    cost, so every request that must leave it untouched shares it, one after the other."""
+    doomed = setup["doomed"]
+
+    def unchanged(active):
+        doomed.refresh_from_db()
+        assert not doomed.archived
+        assert InspectionPoint.objects.filter(checklist=doomed, active=True).count() == active
+
+    # The list offers Delete for a checklist in use.
+    page = host_client.get(_url(tournament)).content.decode()
+    row = page[page.index(f'data-checklist="{doomed.pk}"') :]
+    row = row[: row.index("</tr>")]
+    assert '<button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>' in row
+    assert "disabled" not in row and "Setup tab" not in row
+
+    # Deleting opens the red box naming leagues and points.
+    response = host_client.post(_url(tournament), {"action": "delete", "checklist": doomed.pk})
     assert response.status_code == 200
     page = response.content.decode()
     # The box is a row directly under the checklist's row, styled like the Setup tab's red box.
-    row = page.index(f'data-checklist="{setup["doomed"].pk}"')
+    row = page.index(f'data-checklist="{doomed.pk}"')
     after = page[page.index("</tr>", row) + len("</tr>") :].lstrip()
     assert after.startswith('<tr id="delete-checklist" data-delete-row><td colspan="6">')
     assert after.index('<div class="alert alert-danger" role="alert" data-delete-dialog>') < 100
@@ -118,24 +135,8 @@ def test_deleting_a_checklist_in_use_opens_the_red_box_naming_leagues_and_points
     assert (
         f'<a class="btn btn-outline-secondary btn-sm" href="{_url(tournament)}">Cancel</a>' in box
     )
-    # Only the box was shown: nothing changed.
-    setup["doomed"].refresh_from_db()
-    assert not setup["doomed"].archived
-    assert InspectionPoint.objects.filter(checklist=setup["doomed"], active=True).count() == 3
-
-
-# clause: INS-17.3
-# clause: INS-17.4
-# clause: INS-17.5
-# clause: IN-02.13
-def test_the_box_starts_at_no_inspections_and_offers_the_checklists_the_leagues_may_use(
-    host_client, tournament, setup
-):
-    response = host_client.post(
-        _url(tournament), {"action": "delete", "checklist": setup["doomed"].pk}
-    )
-    # Not the rescue one, not the archived one, not the deleted one itself.
-    box = _box(response)
+    # The box starts at No inspections and offers the checklists the leagues may use: not the
+    # rescue one, not the archived one, not the deleted one itself.
     assert _options(box) == [
         ("none", True, "No inspections"),
         (str(setup["vision"].pk), False, "Vision rules"),
@@ -143,16 +144,85 @@ def test_the_box_starts_at_no_inspections_and_offers_the_checklists_the_leagues_
     # The standard pick list, one choice: radio rows, no <select>.
     assert 'role="radiogroup" aria-label="Replacement checklist"' in box
     assert "<select" not in box
+    unchanged(3)  # only the box was shown
 
-
-def test_one_league_reads_this_league(host_client, tournament, setup):
-    setup["walk"].delete()
-    box = _box(
-        host_client.post(_url(tournament), {"action": "delete", "checklist": setup["doomed"].pk})
+    # An unused checklist is deleted at once.
+    spare = plain_checklist(tournament, "vision", "Spare")
+    response = host_client.post(
+        _url(tournament), {"action": "delete", "checklist": spare.pk, "replacement": "none"}
     )
+    assert response.status_code == 302
+    assert _message(response) == "Deleted Spare."
+    spare.refresh_from_db()
+    assert spare.archived
+    unchanged(3)
+
+    # A replacement the leagues may not use changes nothing.
+    setup["foreign"] = plain_checklist(TournamentFactory(), "vision", "Elsewhere")
+    for which in ("maze", "old", "doomed", "foreign", "abc"):
+        value = which if which == "abc" else str(setup[which].pk)
+        response = host_client.post(
+            _url(tournament), {"action": "delete", "checklist": doomed.pk, "replacement": value}
+        )
+        assert response.status_code == 400, which
+        assert "Pick a checklist." in _box(response), which
+        unchanged(3)
+
+    # A user without the right is refused, with or without a replacement.
+    client.force_login(make_caller("soccer.inspector", tournament))
+    for replacement in (None, "none", str(setup["vision"].pk)):
+        data = {"action": "delete", "checklist": doomed.pk}
+        if replacement:
+            data["replacement"] = replacement
+        assert client.post(_url(tournament), data).status_code == 403, replacement
+        unchanged(3)
+
+    # An archived tournament refuses.
+    client.force_login(host)
+    tournament.is_archived = True
+    tournament.save()
+    for replacement in (None, "none", str(setup["vision"].pk)):
+        data = {"action": "delete", "checklist": doomed.pk}
+        if replacement:
+            data["replacement"] = replacement
+        assert client.post(_url(tournament), data).status_code == 423, replacement
+        unchanged(3)
+    tournament.is_archived = False
+    tournament.save()
+
+    # One league reads "this league".
+    setup["walk"].delete()
+    box = _box(client.post(_url(tournament), {"action": "delete", "checklist": doomed.pk}))
     assert "Used by IR, with 1 recorded inspection" in box
     assert "This league will switch to:" in box
     assert "Delete and switch 1 league</button>" in box
+
+    # A committee that configures only some of the leagues is refused (a rescue league's point on
+    # the soccer checklist, made directly: the soccer committee configures IR and SV, not RL).
+    rl = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
+    InspectionPointFactory(league=rl, checklist=doomed, name="Rescue check")
+    client.force_login(make_caller("soccer.committee", tournament))
+    for value in ("none", str(setup["vision"].pk)):
+        response = client.post(
+            _url(tournament), {"action": "delete", "checklist": doomed.pk, "replacement": value}
+        )
+        assert response.status_code == 403, value
+        unchanged(3)
+
+    # A point that refuses the change (a stored point without a name: the Setup tab's checks
+    # refuse to save it) ends as a refused replacement.
+    nameless = InspectionPointFactory(league=setup["SV"], checklist=doomed, name="")
+    client.force_login(host)
+    response = client.post(
+        _url(tournament),
+        {"action": "delete", "checklist": doomed.pk, "replacement": str(setup["vision"].pk)},
+    )
+    assert response.status_code == 400
+    assert "Pick a checklist." in _box(response)
+    unchanged(4)
+    for point in (setup["checkin"], setup["morning"], nameless):
+        point.refresh_from_db()
+        assert point.checklist == doomed
 
 
 # clause: INS-17.4
@@ -208,6 +278,7 @@ def test_the_records_of_a_league_left_without_inspection_stay_viewable(
         {"action": "delete", "checklist": setup["doomed"].pk, "replacement": "none"},
     )
     assert response.status_code == 302
+    assert _message(response) == "Deleted Doomed. 2 leagues now have No inspections."
     assert not LeagueInspection.objects.filter(league=setup["IR"]).exists()
     record = setup["record"]
     team = record.robot.team
@@ -235,39 +306,6 @@ def test_the_records_of_a_league_left_without_inspection_stay_viewable(
     # A team of that league without records has no page, as before.
     other = TeamFactory(league=setup["IR"])
     assert host_client.get(robot_url(other, number=None)).status_code == 404
-
-
-@pytest.mark.parametrize(
-    ("keeps", "message"),
-    [
-        ((), "Deleted Doomed. 2 leagues now have No inspections."),
-        (("SV",), "Deleted Doomed. 1 league now has No inspections."),
-        (("IR", "SV"), "Deleted Doomed."),
-    ],
-    ids=["none-keep-one", "one-keeps-one", "both-keep-one"],
-)
-def test_the_message_counts_only_the_leagues_left_without_inspections(
-    host_client, tournament, setup, keeps, message
-):
-    kept = [
-        InspectionPointFactory(league=setup[abbrev], checklist=setup["vision"], name="Spare")
-        for abbrev in keeps
-    ]
-    response = host_client.post(
-        _url(tournament),
-        {"action": "delete", "checklist": setup["doomed"].pk, "replacement": "none"},
-    )
-    assert _message(response) == message
-    for point in kept:
-        point.refresh_from_db()
-        assert point.active and point.checklist == setup["vision"]
-    left = {"IR", "SV"} - set(keeps)
-    assert set(
-        LeagueInspection.objects.filter(league__tournament=tournament).values_list(
-            "league__abbrev", flat=True
-        )
-    ) == set(keeps)
-    assert not InspectionPoint.objects.filter(league__abbrev__in=left, active=True)
 
 
 # clause: INS-17.3
@@ -306,127 +344,26 @@ def test_a_replacement_moves_exactly_those_points(host_client, tournament, setup
     assert not updates.filter(object_pk=str(bystander.pk)).exists()
 
 
-@pytest.mark.parametrize("which", ["maze", "old", "doomed", "nonsense", "foreign"])
-def test_a_replacement_the_leagues_may_not_use_changes_nothing(
-    host_client, tournament, setup, which
-):
-    if which == "foreign":
-        setup["foreign"] = plain_checklist(TournamentFactory(), "vision", "Elsewhere")
-    value = "abc" if which == "nonsense" else str(setup[which].pk)
-    response = host_client.post(
-        _url(tournament),
-        {"action": "delete", "checklist": setup["doomed"].pk, "replacement": value},
-    )
-    assert response.status_code == 400
-    assert "Pick a checklist." in _box(response)
-    setup["doomed"].refresh_from_db()
-    assert not setup["doomed"].archived
-    assert InspectionPoint.objects.filter(checklist=setup["doomed"], active=True).count() == 3
-
-
-def test_an_unused_checklist_is_deleted_at_once(host_client, tournament, setup):
-    spare = plain_checklist(tournament, "vision", "Spare")
-    response = host_client.post(
-        _url(tournament), {"action": "delete", "checklist": spare.pk, "replacement": "none"}
-    )
-    assert response.status_code == 302
-    assert _message(response) == "Deleted Spare."
-    spare.refresh_from_db()
-    assert spare.archived
-    assert InspectionPoint.objects.filter(checklist=setup["doomed"], active=True).count() == 3
-
-
-def test_the_list_offers_delete_for_a_checklist_in_use(host_client, tournament, setup):
-    page = host_client.get(_url(tournament)).content.decode()
-    row = page[page.index(f'data-checklist="{setup["doomed"].pk}"') :]
-    row = row[: row.index("</tr>")]
-    assert '<button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>' in row
-    assert "disabled" not in row and "Setup tab" not in row
-
-
-@pytest.mark.parametrize("replacement", ["", "none", "vision"])
-def test_a_user_without_the_right_is_refused(client, tournament, setup, replacement):
-    # the fixture recorded as the host on the same client
-    client.force_login(make_caller("soccer.inspector", tournament))
-    data = {"action": "delete", "checklist": setup["doomed"].pk}
-    if replacement:
-        data["replacement"] = str(setup["vision"].pk) if replacement == "vision" else replacement
-    response = client.post(_url(tournament), data)
-    assert response.status_code == 403
-    setup["doomed"].refresh_from_db()
-    assert not setup["doomed"].archived
-    assert InspectionPoint.objects.filter(checklist=setup["doomed"], active=True).count() == 3
-
-
-def _unchanged(setup):
-    setup["doomed"].refresh_from_db()
-    assert not setup["doomed"].archived
-    assert InspectionPoint.objects.filter(checklist=setup["doomed"], active=True).count() == 3
-
-
-@pytest.mark.parametrize("replacement", ["none", "vision"])
-def test_a_committee_that_configures_only_some_of_the_leagues_is_refused(
-    client, tournament, setup, replacement
-):
-    # A rescue league's point on the soccer checklist, made directly: the soccer committee
-    # configures IR and SV but not RL.
-    rl = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
-    InspectionPointFactory(league=rl, checklist=setup["doomed"], name="Rescue check")
-    client.force_login(make_caller("soccer.committee", tournament))
-    value = str(setup["vision"].pk) if replacement == "vision" else replacement
-    response = client.post(
-        _url(tournament),
-        {"action": "delete", "checklist": setup["doomed"].pk, "replacement": value},
-    )
-    assert response.status_code == 403
-    setup["doomed"].refresh_from_db()
-    assert not setup["doomed"].archived
-    assert InspectionPoint.objects.filter(checklist=setup["doomed"], active=True).count() == 4
-
-
 def test_a_soccer_committee_may_delete_when_it_configures_every_league(client, tournament, setup):
+    """The message counts only the leagues left without inspections: both keep one here."""
+    kept = [
+        InspectionPointFactory(league=setup[abbrev], checklist=setup["vision"], name="Spare")
+        for abbrev in ("IR", "SV")
+    ]
     client.force_login(make_caller("soccer.committee", tournament))
     response = client.post(
         _url(tournament),
         {"action": "delete", "checklist": setup["doomed"].pk, "replacement": "none"},
     )
     assert response.status_code == 302
+    assert _message(response) == "Deleted Doomed."
     setup["doomed"].refresh_from_db()
     assert setup["doomed"].archived
-
-
-@pytest.mark.parametrize("replacement", [None, "none", "vision"])
-def test_an_archived_tournament_refuses_and_changes_nothing(
-    host_client, tournament, setup, replacement
-):
-    tournament.is_archived = True
-    tournament.save()
-    data = {"action": "delete", "checklist": setup["doomed"].pk}
-    if replacement:
-        data["replacement"] = str(setup["vision"].pk) if replacement == "vision" else replacement
-    assert host_client.post(_url(tournament), data).status_code == 423
-    _unchanged(setup)
-
-
-def test_a_point_that_refuses_the_change_ends_as_a_refused_replacement(
-    host_client, tournament, setup
-):
-    # A stored point without a name: the Setup tab's checks refuse to save it.
-    nameless = InspectionPointFactory(league=setup["SV"], checklist=setup["doomed"], name="")
-    response = host_client.post(
-        _url(tournament),
-        {
-            "action": "delete",
-            "checklist": setup["doomed"].pk,
-            "replacement": str(setup["vision"].pk),
-        },
-    )
-    assert response.status_code == 400
-    assert "Pick a checklist." in _box(response)
-    setup["doomed"].refresh_from_db()
-    assert not setup["doomed"].archived
-    assert InspectionPoint.objects.filter(checklist=setup["doomed"], active=True).count() == 4
-    setup["nameless"] = nameless
-    for key in ("checkin", "morning", "walk", "nameless"):
-        setup[key].refresh_from_db()
-        assert setup[key].checklist == setup["doomed"]
+    for point in kept:
+        point.refresh_from_db()
+        assert point.active and point.checklist == setup["vision"]
+    assert set(
+        LeagueInspection.objects.filter(league__tournament=tournament).values_list(
+            "league__abbrev", flat=True
+        )
+    ) == {"IR", "SV"}
