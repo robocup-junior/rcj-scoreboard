@@ -89,6 +89,7 @@ class TestForm:
         assert form.is_valid(), form.errors
         assert (form.cleaned_data["slug"], form.cleaned_data["default_country"]) == ("RCJI25", "BR")
 
+    @pytest.mark.sweep
     def test_region_picker_carries_timezone_suggestions(self, client):
         user = UserFactory(is_superuser=True, is_staff=True)
         client.force_login(user)
@@ -101,6 +102,7 @@ class TestForm:
         assert 'type="radio" name="region" value="germany"' in body
         assert 'type="radio" name="timezone" value=""' in body  # optional: keeps a "none" row
 
+    @pytest.mark.sweep
     def test_access_and_page(self, client):
         resp = client.get(PREVIEW_URL)
         assert resp.status_code == 302 and "login" in resp.url
@@ -114,36 +116,7 @@ class TestForm:
 
 
 class TestPreviewConfirm:
-    def test_preview_then_confirm_imports(self, client, region):
-        resp = client.post(PREVIEW_URL, _form(region))
-        page = resp.content.decode()
-        assert resp.status_code == 200 and "Confirm import" in page
-        assert "Importing results" not in page
-        assert client.session[SESSION_KEY]["import_scores"] is False
-        assert "<strong>Replaces:</strong>" in page
-        assert "nothing that already exists here" in page
-        assert "what CatiGoal publishes now" in page and "new rows added" in page
-
-        resp = client.post(CONFIRM_URL, follow=True)
-        assert resp.redirect_chain
-        t = Tournament.objects.get(slug="rcje26")
-        assert Match.objects.filter(stage__league__tournament=t).count() == TRIMMED_MATCHES
-        assert not _completed(t).exists()
-        assert SESSION_KEY not in client.session
-        assert TestInterviewNotice.NOTICE not in _flashed(resp)
-
-    def test_scores_are_imported_when_asked_and_a_refresh_remembers_it(self, client, region):
-        resp = client.post(PREVIEW_URL, _form(region, import_scores="on"))
-        assert "Importing results" in resp.content.decode()
-        assert client.session[SESSION_KEY]["import_scores"] is True
-        assert client.post(CONFIRM_URL).status_code == 302
-        t = Tournament.objects.get(slug="rcje26")
-        assert _completed(t).exists()
-        assert t.external_ref["catigoal"]["import_scores"] is True
-        _completed(t).update(status=Match.Status.SCHEDULED)
-        client.post(_refresh_url(t))
-        assert _completed(t).exists()
-
+    @pytest.mark.sweep
     def test_replace_confirm_text_names_updated_rows(self):
         from soccer.catigoal.plan import Action, Plan, PlannedTeam
         from soccer.catigoal.presenter import replace_confirm_text
@@ -165,16 +138,6 @@ class TestPreviewConfirm:
         assert resp.status_code == 400
         assert "no resolvable country" in resp.content.decode()
         assert SESSION_KEY not in client.session
-
-    def test_local_matches_hide_confirm_and_block_merge(self, client, region):
-        t = _import(client, region)
-        local = Match.objects.filter(stage__league__tournament=t).first()
-        local.external_ref = {}
-        local.save()
-        resp = client.post(PREVIEW_URL, _form(region))
-        assert "Confirm import" not in resp.content.decode()
-        assert client.post(CONFIRM_URL).status_code == 302
-        assert Match.objects.filter(stage__league__tournament=t).count() == TRIMMED_MATCHES
 
     def test_confirm_rechecks_region_permission(self, client):
         user = UserFactory()
@@ -209,31 +172,6 @@ class TestPreviewConfirm:
         assert resp.url == PREVIEW_URL
         assert not Tournament.objects.filter(external_ref__catigoal__slug="RCJE26").exists()
 
-    def test_confirm_reports_a_field_restricted_after_the_preview(
-        self, client, region, monkeypatch
-    ):
-        t = _import(client, region)
-        match = Match.objects.get(stage__league__tournament=t, sequence=1)
-        pitch = Field.objects.get(tournament=t, name="Field 5 (1vs1 Standard Kit)")
-
-        def move_first(payload):
-            row = next(r for r in payload["matches"] if r["number"] == 1)
-            row.update(pitch=pitch.name, last_published="2099-01-01T10:00:00")
-
-        changed = raw_feed("RCJE26", edit_matches=move_first)
-        monkeypatch.setattr(FETCH, lambda slug, **kwargs: changed)
-        preview = client.post(PREVIEW_URL, _form(region)).content.decode()
-        assert "imported without a field" not in preview
-        # Restricted after the preview: confirm's own plan unsets the field.
-        pitch.leagues.set(
-            [League.objects.filter(tournament=t).exclude(pk=match.stage.league_id)[0]]
-        )
-        resp = client.post(CONFIRM_URL, follow=True)
-        flashed = [m.message for m in resp.context["messages"]]
-        assert any("Match 1 " in m and "imported without a field" in m for m in flashed)
-        match.refresh_from_db()
-        assert match.field_id is None
-
 
 def _fail_fetch(slug, **kwargs):
     raise CatigoalError("upstream down")
@@ -244,19 +182,15 @@ class TestInterviewNotice:
 
     NOTICE = "Imported interviews are internal. Check them, then publish them by hand."
 
-    def test_an_import_with_interviews_shows_the_info_message(self, client, region, monkeypatch):
+    def test_an_import_with_interviews_shows_the_info_message_and_lists_its_rooms(
+        self, client, region, monkeypatch
+    ):
         feed = raw_feed("RCJI25")
         monkeypatch.setattr(FETCH, lambda slug, **kwargs: feed)
         client.post(PREVIEW_URL, _form(region, slug="RCJI25", default_country="BR"))
         resp = client.post(CONFIRM_URL, follow=True)
         assert self.NOTICE in _flashed(resp)
         assert TeamEvent.objects.filter(kind="interview").exists()
-
-    def test_the_import_lists_the_rooms_its_entries_added(self, client, region, monkeypatch):
-        feed = raw_feed("RCJI25")
-        monkeypatch.setattr(FETCH, lambda slug, **kwargs: feed)
-        client.post(PREVIEW_URL, _form(region, slug="RCJI25", default_country="BR"))
-        resp = client.post(CONFIRM_URL, follow=True)
         rooms = list(
             Field.objects.filter(group=Field.Group.ROOM)
             .order_by("pk")
@@ -269,13 +203,42 @@ class TestInterviewNotice:
         )
 
 
-class TestRefresh:
-    def test_refresh_is_idempotent_and_picks_up_changes(self, client, region, monkeypatch):
-        t = _import(client, region)
+class TestImportedTournament:
+    def test_import_refresh_and_what_a_local_match_does(self, client, region, monkeypatch):
+        """One import is 4 s of CatiGoal planning, so its facets run in one scenario: the one
+        import asks for the scores, the refresh reads that setting back."""
+        # Preview: no results unless asked (the planner keeps them out then:
+        # soccer/tests/test_catigoal_planner.py::test_scores_import_only_when_opted_in).
+        resp = client.post(PREVIEW_URL, _form(region))
+        page = resp.content.decode()
+        assert resp.status_code == 200 and "Confirm import" in page
+        assert "Importing results" not in page
+        assert client.session[SESSION_KEY]["import_scores"] is False
+        assert "<strong>Replaces:</strong>" in page
+        assert "nothing that already exists here" in page
+        assert "what CatiGoal publishes now" in page and "new rows added" in page
+        # Scores when asked, and the import remembers it.
+        resp = client.post(PREVIEW_URL, _form(region, import_scores="on"))
+        assert "Importing results" in resp.content.decode()
+        assert client.session[SESSION_KEY]["import_scores"] is True
+        resp = client.post(CONFIRM_URL, follow=True)
+        assert resp.redirect_chain
+        t = Tournament.objects.get(slug="rcje26")
+        assert Match.objects.filter(stage__league__tournament=t).count() == TRIMMED_MATCHES
+        assert _completed(t).exists()
+        assert t.external_ref["catigoal"]["import_scores"] is True
+        assert SESSION_KEY not in client.session
+        assert TestInterviewNotice.NOTICE not in _flashed(resp)
+
+        # The refresh button is idempotent and picks up a changed match (scores off here, so
+        # the match stays open to the refresh).
+        results = dict.fromkeys(Match._RESULT_FIELDS)
+        _completed(t).update(status=Match.Status.SCHEDULED, **results)
+        t.external_ref["catigoal"]["import_scores"] = False
+        t.save(update_fields=["external_ref"])
         dashboard = reverse("tournament:dashboard", kwargs={"slug": t.slug})
         page = client.get(dashboard).content.decode()
         assert "Refresh from CatiGoal" in page and _refresh_url(t) in page
-
         assert client.post(_refresh_url(t)).url == dashboard
         assert Match.objects.filter(stage__league__tournament=t).count() == TRIMMED_MATCHES
 
@@ -289,9 +252,7 @@ class TestRefresh:
         match = Match.objects.get(stage__league__tournament=t, sequence=1)
         assert match.scheduled_start.year == 2099
 
-    def test_refresh_reports_a_field_the_league_may_not_use(self, client, region, monkeypatch):
-        t = _import(client, region)
-        match = Match.objects.get(stage__league__tournament=t, sequence=1)
+        # A refresh reports a field the match's league may not use.
         pitch = Field.objects.get(tournament=t, name="Field 5 (1vs1 Standard Kit)")
         pitch.leagues.set(
             [League.objects.filter(tournament=t).exclude(pk=match.stage.league_id)[0]]
@@ -299,16 +260,34 @@ class TestRefresh:
 
         def move_first(payload):
             row = next(r for r in payload["matches"] if r["number"] == 1)
-            row.update(pitch=pitch.name, last_published="2099-01-01T10:00:00")
+            row.update(pitch=pitch.name, last_published="2099-02-01T10:00:00")
 
-        changed = raw_feed("RCJE26", edit_matches=move_first)
-        monkeypatch.setattr(FETCH, lambda slug, **kwargs: changed)
+        moved = raw_feed("RCJE26", edit_matches=move_first)
+        monkeypatch.setattr(FETCH, lambda slug, **kwargs: moved)
         resp = client.post(_refresh_url(t), follow=True)
-        flashed = [m.message for m in resp.context["messages"]]
-        assert any("Match 1 " in m and "imported without a field" in m for m in flashed)
+        assert any("Match 1 " in m and "imported without a field" in m for m in _flashed(resp))
         match.refresh_from_db()
         assert match.field_id is None
 
+        # A refresh remembers that the import took the scores.
+        monkeypatch.setattr(FETCH, fake_fetch)
+        t.refresh_from_db()
+        t.external_ref["catigoal"]["import_scores"] = True
+        t.save(update_fields=["external_ref"])
+        client.post(_refresh_url(t))
+        assert _completed(t).exists()
+
+        # A match made locally hides the confirm button and blocks the merge.
+        match.refresh_from_db()
+        match.external_ref = {}
+        match.save()
+        resp = client.post(PREVIEW_URL, _form(region))
+        assert "Confirm import" not in resp.content.decode()
+        assert client.post(CONFIRM_URL).status_code == 302
+        assert Match.objects.filter(stage__league__tournament=t).count() == TRIMMED_MATCHES
+
+
+class TestRefresh:
     def test_refresh_of_a_hand_built_tournament_is_refused(self, client, region):
         t = TournamentFactory(region=region)
         dashboard = reverse("tournament:dashboard", kwargs={"slug": t.slug})

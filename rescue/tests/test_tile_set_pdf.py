@@ -41,6 +41,7 @@ def test_a_format_prints_its_page_size_and_the_page_count_the_dialog_gives(key, 
     )  # an empty set prints a page
 
 
+@pytest.mark.sweep
 def test_a_full_size_tile_fills_a_square_page_and_the_a3_page_cuts_1_5_mm_off_each_side():
     full = text(pdf.parse("full", None), designs(1))
     assert re.search(r"q 1 1 1 rg 0 0 850\.3937 850\.3937 re f", full)
@@ -50,6 +51,7 @@ def test_a_full_size_tile_fills_a_square_page_and_the_a3_page_cuts_1_5_mm_off_ea
     assert float(width) == pytest.approx(300 * pdf.MM_PT, abs=0.001)  # wider than the 297 mm page
 
 
+@pytest.mark.sweep
 def test_the_a3_page_has_a_100_mm_ruler_cut_marks_and_the_tiles_name_and_role():
     body = text(pdf.parse("a3", None), designs(1, role="start"))
     strokes = [
@@ -63,6 +65,7 @@ def test_the_a3_page_has_a_100_mm_ruler_cut_marks_and_the_tiles_name_and_role():
     assert "(Tile 0) Tj" in body and "(Start) Tj" in body and "100 mm, scale 1:1" in body
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(("scale", "per_page"), [(2, 1), (5, 12), (10, 35), (30, 238)])
 def test_the_overviews_grid_follows_its_scale_which_is_printed_on_every_page(scale, per_page):
     layout = pdf.parse("sheet", str(scale))
@@ -72,6 +75,7 @@ def test_the_overviews_grid_follows_its_scale_which_is_printed_on_every_page(sca
     assert f"scale 1:{scale} " in body and "Page 2 of 2" in body
 
 
+@pytest.mark.sweep
 def test_a_long_name_is_cut_to_fit_under_its_tile_and_an_empty_drawing_keeps_its_name():
     layout = pdf.parse("sheet", "30")
     long = RescueTileDesign(name="A very long tile name that cannot fit", shapes=[])
@@ -93,11 +97,13 @@ def test_a_request_for_something_that_is_not_printed_is_refused(key, scale):
         pdf.parse(key, scale)
 
 
+@pytest.mark.sweep
 def test_the_defaults_are_the_overview_at_1_to_5_and_a_full_size_format_ignores_the_scale():
     assert pdf.parse(None, "") == pdf.Layout(pdf.SHEET, 5)
     assert pdf.parse("a3", "9").scale == 1
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     ("key", "scale", "name"),
     [

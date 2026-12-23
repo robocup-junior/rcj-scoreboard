@@ -14,11 +14,35 @@ pytestmark = pytest.mark.django_db
 
 
 def test_real_reminder_scope_save_then_continue_and_finish_retains_rule(
-    host_client, tournament, league
+    host_client, scorer, tournament, league
 ):
+    """Slow: the save, Continue and Finish moves of the wizard with real pages."""
+
+    from django.test import Client
+
     from core.models import ReminderRule
 
+    # An unauthorized API and background save cannot advance.
+    client = Client()
+    client.force_login(scorer)
     wizard.enable(tournament)
+    response = client.post(
+        reverse("tournament:setup_reminders", kwargs={"slug": tournament.slug}),
+        json.dumps({"category": "match", "level": "everyone", "verb": "replace", "rows": []}),
+        content_type="application/json",
+    )
+    assert response.status_code == 403
+    response = client.post(
+        reverse("tournament:edit", kwargs={"slug": tournament.slug}),
+        _update_payload(tournament, slug="not-authorized"),
+        HTTP_X_REQUESTED_WITH="wizard",
+    )
+    assert response.status_code == 403
+    assert "X-Wizard-Move" not in response
+    tournament.refresh_from_db()
+    assert tournament.slug != "not-authorized"
+    assert wizard.position(tournament).step == "basics"
+
     wizard.go(tournament, wizard.Position("remind"))
     response = post_reminders(
         host_client,
@@ -55,24 +79,3 @@ def test_real_reminder_scope_save_then_continue_and_finish_retains_rule(
     assert ReminderRule.objects.get(
         tournament=tournament, league=league, category="match"
     ).reminders == [{"before": 23}]
-
-
-def test_real_unauthorized_api_and_background_save_cannot_advance(client, scorer, tournament):
-    client.force_login(scorer)
-    wizard.enable(tournament)
-    response = client.post(
-        reverse("tournament:setup_reminders", kwargs={"slug": tournament.slug}),
-        json.dumps({"category": "match", "level": "everyone", "verb": "replace", "rows": []}),
-        content_type="application/json",
-    )
-    assert response.status_code == 403
-    response = client.post(
-        reverse("tournament:edit", kwargs={"slug": tournament.slug}),
-        _update_payload(tournament, slug="not-authorized"),
-        HTTP_X_REQUESTED_WITH="wizard",
-    )
-    assert response.status_code == 403
-    assert "X-Wizard-Move" not in response
-    tournament.refresh_from_db()
-    assert tournament.slug != "not-authorized"
-    assert wizard.position(tournament).step == "basics"

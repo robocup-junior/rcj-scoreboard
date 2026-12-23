@@ -86,7 +86,7 @@ from soccer.tests.factories import (
     ModuleFactory,
 )
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 # ---------------------------------------------------------------------------
 # Tests

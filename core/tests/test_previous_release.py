@@ -12,6 +12,8 @@ from core.models import Tournament
 from core.people.models import Person
 from core.tests.factories import make_applicant
 
+pytestmark = pytest.mark.sweep  # migration tests: they replay the schema before a migration
+
 MIGRATIONS = {
     "0007_application_flow": {},
     "0010_onsite": {"dietary": ["vegan"], "dietary_note": "No nuts"},

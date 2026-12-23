@@ -4,11 +4,13 @@ from io import StringIO
 from unittest.mock import patch
 
 import pytest
+from auditlog.models import LogEntry
 from django.core.management import call_command
 from django.db import connection, transaction
 
 from core.models import Tournament
 from core.tests.factories import TournamentFactory
+from soccer.management.commands import audit_schedule_templates as audit_command
 from soccer.models import ScheduleTemplate
 
 pytestmark = pytest.mark.django_db
@@ -26,27 +28,45 @@ def _audit(*args):
     return out.getvalue()
 
 
-@pytest.mark.parametrize("args", [()])
-def test_reports_clean_when_no_orphans(args):
+def test_report_lists_orphans_archived_too_and_truncates_long_lists(monkeypatch):
     TournamentFactory.create_batch(2)
-    assert "No orphans" in _audit(*args)
-
-
-def test_report_truncates_long_orphan_lists():
-    _orphans(25)
+    assert "No orphans" in _audit()
+    _live, archived = _orphans(2)
+    archived.is_archived = True
+    archived.save()
+    assert "Found 2 tournament(s)" in _audit(), "a plain report still lists archived orphans"
+    monkeypatch.setattr(audit_command, "_PREVIEW", 2)
+    _orphans(1)
     output = _audit()
-    assert "Found 25 tournament(s)" in output
-    assert "showing first 20" in output
+    assert "Found 3 tournament(s)" in output
+    assert "showing first 2" in output
 
 
-def test_repair_creates_missing_templates_only():
+@pytest.mark.sweep
+def test_repair_creates_missing_templates_only_and_skips_archived_unless_forced():
     healthy = TournamentFactory()
     healthy_pk = healthy.schedule_template.pk
-    orphans = _orphans(2)
+    [archived] = _orphans(1)
+    archived.is_archived = True
+    archived.save()
     output = _audit("--repair")
-    assert "Attempted 2 insert(s); 2 tournament(s) now have a template." in output
-    assert ScheduleTemplate.objects.filter(tournament__in=orphans).count() == 2
+    assert "Skipped 1 archived tournament(s)" in output and archived.slug in output
+    assert not ScheduleTemplate.objects.filter(tournament=archived).exists()
+
+    [live] = _orphans(1)
+    output = _audit("--repair")
+    assert "Attempted 1 insert(s); 1 tournament(s) now have a template." in output
+    assert "Skipped 1 archived tournament(s)" in output
+    assert not ScheduleTemplate.objects.filter(tournament=archived).exists()
     assert ScheduleTemplate.objects.get(tournament=healthy).pk == healthy_pk
+    template = ScheduleTemplate.objects.get(tournament=live)
+    [entry] = LogEntry.objects.get_for_object(template).filter(action=LogEntry.Action.CREATE)
+    assert entry.additional_data["tournament_id"] == live.pk
+    assert entry.additional_data["source"] == "cli"
+
+    output = _audit("--repair", "--force")
+    assert "Skipped" not in output
+    assert ScheduleTemplate.objects.filter(tournament=archived).exists()
 
 
 def test_repair_tolerates_concurrent_insert_race():
@@ -60,60 +80,9 @@ def test_repair_tolerates_concurrent_insert_race():
     with patch.object(ScheduleTemplate.objects, "bulk_create", side_effect=racing_bulk_create):
         _audit("--repair")
     assert ScheduleTemplate.objects.filter(tournament=orphan).count() == 1
-    from auditlog.models import LogEntry
-
     template = ScheduleTemplate.objects.get(tournament=orphan)
     creates = LogEntry.objects.get_for_object(template).filter(action=LogEntry.Action.CREATE)
     assert creates.count() == 1  # the racing save logged it; the repair must not again
-
-
-def test_repair_records_each_created_template_in_the_audit_log():
-    from auditlog.models import LogEntry
-
-    [orphan] = _orphans(1)
-    _audit("--repair")
-    template = ScheduleTemplate.objects.get(tournament=orphan)
-    [entry] = LogEntry.objects.get_for_object(template).filter(action=LogEntry.Action.CREATE)
-    assert entry.additional_data["tournament_id"] == orphan.pk
-    assert entry.additional_data["source"] == "cli"
-
-
-def _archived_orphan():
-    live, archived = _orphans(2)
-    archived.is_archived = True
-    archived.save()
-    return live, archived
-
-
-def test_repair_skips_archived_tournaments_and_reports_them():
-    live, archived = _archived_orphan()
-    output = _audit("--repair")
-    assert "Attempted 1 insert(s); 1 tournament(s) now have a template." in output
-    assert "Skipped 1 archived tournament(s)" in output
-    assert archived.slug in output
-    assert ScheduleTemplate.objects.filter(tournament=live).exists()
-    assert not ScheduleTemplate.objects.filter(tournament=archived).exists()
-
-
-def test_repair_with_only_archived_orphans_writes_nothing():
-    (archived,) = _orphans(1)
-    archived.is_archived = True
-    archived.save()
-    output = _audit("--repair")
-    assert not ScheduleTemplate.objects.filter(tournament=archived).exists()
-    assert "Skipped 1 archived tournament(s)" in output
-
-
-def test_repair_force_writes_to_archived_tournaments():
-    _live, archived = _archived_orphan()
-    output = _audit("--repair", "--force")
-    assert "Skipped" not in output
-    assert ScheduleTemplate.objects.filter(tournament=archived).exists()
-
-
-def test_a_plain_report_still_lists_archived_orphans():
-    _archived_orphan()
-    assert "Found 2 tournament(s)" in _audit()
 
 
 @pytest.mark.skipif(connection.vendor != "postgresql", reason="needs PostgreSQL row locks")

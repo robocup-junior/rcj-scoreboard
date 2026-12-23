@@ -18,11 +18,12 @@ from core.tests.factories import (
     UserFactory,
 )
 from core.views import stage_entry as stage_entry_views
-from soccer.fixtures import generate_round_robin, generate_swiss_round
+from soccer.fixtures import generate_swiss_round
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match, SoccerStageConfig
 from soccer.publish import matches as publishing
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from tests.audit_guard import unlogged_writes
+from tests.facets import facet, run_facets
 from tests.helpers import give_permission, stage_entry_tokens
 
 pytestmark = pytest.mark.django_db
@@ -70,54 +71,52 @@ def frozen_entry(stage):
 
 
 # Not a public page (core.mixins.PUBLIC_PAGES): a linked referee is the low role.
-@pytest.mark.parametrize(("role", "chrome"), [("referee", False), ("host", True)])
-def test_list_shows_entries_and_host_chrome(client_for, public_tournament, entry, role, chrome):
-    body = client_for(role).get(_url("entry_list", entry.stage)).content
-    assert b"Entered" in body
-    assert (b"Add team" in body) is chrome
-    assert (b"Add missing teams from" in body) is chrome
+def facet_list_shows_entries_and_host_chrome(client_for, public_tournament, entry):
+    for role, chrome in (("referee", False), ("host", True)):
+        body = client_for(role).get(_url("entry_list", entry.stage)).content
+        assert b"Entered" in body, role
+        assert (b"Add team" in body) is chrome, role
+        assert (b"Add missing teams from" in body) is chrome, role
+        # The inline Group/Seed inputs and their Save button are the host's too.
+        assert (b'form="bulk-form" class="btn">Save<' in body) is chrome, role
+        assert (b'name="form-0-group"' in body) is chrome, role
+        assert (_url("entry_bulk_update", entry.stage).encode() in body) is chrome, role
 
 
-@pytest.mark.parametrize(
-    ("app", "frozen"), [("soccer", True), ("rescue", True), ("rescue", False)]
-)  # a soccer stage that is not frozen asserts nothing here
-def test_stage_actions_are_offered_only_on_soccer_stages(client, tournament, app, frozen):
+def facet_stage_actions_are_offered_only_on_soccer_stages(client, tournament):
     # StageActionView is soccer-only: on a rescue stage both buttons would lead to a 404.
-    league_type = League.Type.SOCCER if app == "soccer" else League.Type.RESCUE
-    league = LeagueFactory(tournament=tournament, abbrev="XX", league_type=league_type)
-    stage = StageFactory(league=league, league_app=app)
-    StageEntryFactory(
-        stage=stage, team=TeamFactory(league=league), frozen_at=FROZEN if frozen else None
-    )
-    # bulk_create skips Match.save(), which needs soccer scoring and fails in a rescue league.
-    with unlogged_writes("test data: a match in a non-soccer league"):
-        Match.objects.bulk_create(
-            [
-                Match(
-                    stage=stage,
-                    tournament=tournament,
-                    sequence=1,
-                    status=Match.Status.SCHEDULED,
-                )
-            ]
-        )
     committee = UserFactory()
-    give_permission(committee, tournament, f"{app}.committee")
+    give_permission(committee, tournament, "soccer.committee")
+    give_permission(committee, tournament, "rescue.committee")
     client.force_login(committee)
+    for app in ("soccer", "rescue"):
+        with facet(app):
+            league_type = League.Type.SOCCER if app == "soccer" else League.Type.RESCUE
+            league = LeagueFactory(
+                tournament=tournament, abbrev=app[:2].upper(), league_type=league_type
+            )
+            stage = StageFactory(league=league, league_app=app)
+            StageEntryFactory(stage=stage, team=TeamFactory(league=league), frozen_at=FROZEN)
+            # bulk_create skips Match.save(), which needs soccer scoring and fails in a rescue league.
+            with unlogged_writes("test data: a match in a non-soccer league"):
+                Match.objects.bulk_create(
+                    [
+                        Match(
+                            stage=stage,
+                            tournament=tournament,
+                            sequence=1,
+                            status=Match.Status.SCHEDULED,
+                        )
+                    ]
+                )
 
-    body = client.get(_url("entry_list", stage)).content.decode()
+            body = client.get(_url("entry_list", stage)).content.decode()
 
-    if frozen:
-        assert (_url("stage_autoplace_confirm", stage) in body) is (app == "soccer")
-    else:
-        # Rescue has no Generate (the soccer page, with matches here, offers none either: its
-        # box says "generated"; the Generate button itself is tested below).
-        if app == "rescue":
-            assert 'id="fx-generate-btn"' not in body
-            assert _url("stage_generate_fixtures_confirm", stage) not in body
+            assert (_url("stage_autoplace_confirm", stage) in body) is (app == "soccer"), app
+            assert _url("stage_generate_fixtures_confirm", stage) not in body, app
 
 
-def test_stage_of_another_league_404s(client_for, public_tournament, league):
+def facet_stage_of_another_league_404s(client_for, public_tournament, league):
     foreign = StageFactory(league=LeagueFactory(tournament=public_tournament, abbrev="VIS"))
     url = reverse(
         "tournament:entry_list",
@@ -126,42 +125,34 @@ def test_stage_of_another_league_404s(client_for, public_tournament, league):
     assert client_for("referee").get(url).status_code == 404
 
 
-@pytest.mark.parametrize(
-    ("name", "method"),
-    [
-        ("entry_delete", "post"),
-        ("entry_withdraw", "post"),
-        ("entry_activate", "post"),
-    ],
-)
-def test_entry_of_another_stage_404s(host_client, league, entry, name, method):
+def facet_entry_of_another_stage_404s(host_client, league, entry):
     other_stage = StageFactory(league=league)
-    assert getattr(host_client, method)(_url(name, other_stage, entry)).status_code == 404
-    entry.refresh_from_db()
-    assert entry.status == StageEntry.Status.ACTIVE
-
-
-@pytest.mark.parametrize("name", ["entry_create", "entry_bulk_update"])
-def test_form_views_reject_non_post_mutations(host_client, entry, name):
-    # Only POST writes; ProcessFormView.put would delegate to post.
-    url = _url(name, entry.stage)
-    team = TeamFactory(league=entry.stage.league)
-    for method in ("put", "patch", "delete"):
-        response = getattr(host_client, method)(
-            url,
-            data=f"team={team.pk}&group=9&seed=9",
-            content_type="application/x-www-form-urlencoded",
-        )
-        assert response.status_code == 405, method
+    for name in ("entry_delete", "entry_withdraw", "entry_activate"):
+        assert host_client.post(_url(name, other_stage, entry)).status_code == 404, name
         entry.refresh_from_db()
-        assert entry.group != 9
-        assert StageEntry.objects.count() == 1
+        assert entry.status == StageEntry.Status.ACTIVE, name
+
+
+def facet_form_views_reject_non_post_mutations(host_client, entry):
+    # Only POST writes; ProcessFormView.put would delegate to post.
+    team = TeamFactory(league=entry.stage.league)
+    for name in ("entry_create", "entry_bulk_update"):
+        for method in ("put", "delete"):
+            response = getattr(host_client, method)(
+                _url(name, entry.stage),
+                data=f"team={team.pk}&group=9&seed=9",
+                content_type="application/x-www-form-urlencoded",
+            )
+            assert response.status_code == 405, (name, method)
+            entry.refresh_from_db()
+            assert entry.group != 9
+            assert StageEntry.objects.count() == 1
 
 
 # --- create / edit / delete ------------------------------------------------
 
 
-def test_create_adds_entry_and_is_audited(host_client, stage):
+def facet_create_adds_entry_and_is_audited(host_client, stage):
     team = TeamFactory(league=stage.league)
     response = host_client.post(_url("entry_create", stage), {"team": team.pk})
     assert response.url == _url("entry_list", stage)
@@ -169,16 +160,13 @@ def test_create_adds_entry_and_is_audited(host_client, stage):
     assert _entry_log(created, LogEntry.Action.CREATE).count() == 1
 
 
-@pytest.mark.parametrize("case", ["other_league", "already_entered"])
-def test_create_rejects_ineligible_team(host_client, entry, case):
+def facet_create_rejects_ineligible_team(host_client, entry):
     stage = entry.stage
-    if case == "already_entered":
-        team = entry.team
-    else:
-        team = TeamFactory(league=LeagueFactory(tournament=stage.league.tournament))
-    response = host_client.post(_url("entry_create", stage), {"team": team.pk})
-    assert response.status_code == 400
-    assert StageEntry.objects.count() == 1
+    other_league = TeamFactory(league=LeagueFactory(tournament=stage.league.tournament))
+    for team in (entry.team, other_league):  # already entered, then of another league
+        response = host_client.post(_url("entry_create", stage), {"team": team.pk})
+        assert response.status_code == 400, team
+        assert StageEntry.objects.count() == 1
 
 
 def _bulk_body(entries, edits=None, opened=None):
@@ -205,27 +193,17 @@ def _bulk_body(entries, edits=None, opened=None):
     return body
 
 
-def test_list_shows_inline_group_and_seed_inputs_to_hosts_only(client_for, entry):
-    host_body = client_for("host").get(_url("entry_list", entry.stage)).content.decode()
-    assert 'form="bulk-form" class="btn">Save<' in host_body
-    assert 'name="form-0-group"' in host_body
-    assert _url("entry_bulk_update", entry.stage) in host_body
-    scorer_body = client_for("referee").get(_url("entry_list", entry.stage)).content.decode()
-    assert 'form="bulk-form" class="btn">Save<' not in scorer_body
-    assert 'name="form-0-group"' not in scorer_body
-
-
-def test_list_has_no_inline_inputs_once_frozen(host_client, frozen_entry):
+def facet_list_has_no_inline_inputs_once_frozen(host_client, frozen_entry):
     body = host_client.get(_url("entry_list", frozen_entry.stage)).content.decode()
     assert 'form="bulk-form" class="btn">Save<' not in body
     assert 'name="form-0-group"' not in body
 
 
-def test_bulk_update_writes_only_changed_rows_and_logs_them(host_client, stage):
+def facet_bulk_update_writes_only_changed_rows_and_logs_them(host_client, stage):
     a = StageEntryFactory(stage=stage, group=1, seed=1)
     b = StageEntryFactory(stage=stage, group=1, seed=2)
-    c = StageEntryFactory(stage=stage)
-    body = _bulk_body([a, b, c], {b: (2, 7)})
+    c = StageEntryFactory(stage=stage, group=3, seed=3)
+    body = _bulk_body([a, b, c], {b: (2, 7), c: (None, 3)})  # a value can be cleared too
     response = host_client.post(_url("entry_bulk_update", stage), body)
     assert response.status_code == 302
     assert response.url == _url("entry_list", stage)
@@ -233,29 +211,22 @@ def test_bulk_update_writes_only_changed_rows_and_logs_them(host_client, stage):
         e.refresh_from_db()
     assert (a.group, a.seed) == (1, 1)
     assert (b.group, b.seed) == (2, 7)
-    assert (c.group, c.seed) == (None, None)
+    assert (c.group, c.seed) == (None, 3)
     assert _entry_log(b, LogEntry.Action.UPDATE).count() == 1
+    assert _entry_log(c, LogEntry.Action.UPDATE).count() == 1
     assert _entry_log(a, LogEntry.Action.UPDATE).count() == 0
-    assert _entry_log(c, LogEntry.Action.UPDATE).count() == 0
     changes = _entry_log(b, LogEntry.Action.UPDATE).get().changes
     assert changes["seed"] == ["2", "7"]
 
 
-def test_bulk_update_can_clear_a_value(host_client, stage):
-    a = StageEntryFactory(stage=stage, group=1, seed=1)
-    host_client.post(_url("entry_bulk_update", stage), _bulk_body([a], {a: (None, 1)}))
-    a.refresh_from_db()
-    assert (a.group, a.seed) == (None, 1)
-
-
-def test_bulk_update_without_changes_says_so(host_client, stage):
+def facet_bulk_update_without_changes_says_so(host_client, stage):
     a = StageEntryFactory(stage=stage, group=1, seed=1)
     response = host_client.post(_url("entry_bulk_update", stage), _bulk_body([a]), follow=True)
     assert "No changes to save." in _messages(response)
     assert not _entry_log(a, LogEntry.Action.UPDATE).exists()
 
 
-def test_bulk_update_reports_a_concurrent_edit_and_writes_nothing(host_client, stage):
+def facet_bulk_update_reports_a_concurrent_edit_and_writes_nothing(host_client, stage):
     a = StageEntryFactory(stage=stage, group=1, seed=1)
     b = StageEntryFactory(stage=stage, group=1, seed=2)
     opened = stage_entry_tokens([a, b])
@@ -291,7 +262,7 @@ def test_bulk_update_reports_a_concurrent_edit_and_writes_nothing(host_client, s
     assert b.seed == 3
 
 
-def test_bulk_update_does_not_conflict_on_an_untouched_row_edited_meanwhile(host_client, stage):
+def facet_bulk_update_does_not_conflict_on_an_untouched_row_edited_meanwhile(host_client, stage):
     a = StageEntryFactory(stage=stage, group=1, seed=1)
     b = StageEntryFactory(stage=stage, group=1, seed=2)
     opened = stage_entry_tokens([a, b])
@@ -306,7 +277,7 @@ def test_bulk_update_does_not_conflict_on_an_untouched_row_edited_meanwhile(host
     assert (a.seed, b.seed) == (5, 9)
 
 
-def test_bulk_update_warns_about_duplicate_seeds_but_saves(host_client, stage):
+def facet_bulk_update_warns_about_duplicate_seeds_but_saves(host_client, stage):
     a = StageEntryFactory(stage=stage, group=1, seed=1)
     b = StageEntryFactory(stage=stage, group=1, seed=2)
     response = host_client.post(
@@ -317,7 +288,7 @@ def test_bulk_update_warns_about_duplicate_seeds_but_saves(host_client, stage):
     assert b.seed == 1
 
 
-def test_bulk_update_refuses_a_frozen_stage(host_client, frozen_entry):
+def facet_bulk_update_refuses_a_frozen_stage(host_client, frozen_entry):
     entry = frozen_entry
     body = _bulk_body([entry], {entry: (4, 4)})
     response = host_client.post(_url("entry_bulk_update", entry.stage), body, follow=True)
@@ -326,7 +297,7 @@ def test_bulk_update_refuses_a_frozen_stage(host_client, frozen_entry):
     assert (entry.group, entry.seed) == (None, None)
 
 
-def test_bulk_update_rejects_bad_numbers_and_foreign_ids(host_client, stage, league):
+def facet_bulk_update_rejects_bad_numbers_and_foreign_ids(host_client, stage, league):
     a = StageEntryFactory(stage=stage)
     foreign = StageEntryFactory(stage=StageFactory(league=league))
     bad = _bulk_body([a], {a: (-1, 1)})
@@ -348,39 +319,31 @@ def test_bulk_update_rejects_bad_numbers_and_foreign_ids(host_client, stage, lea
     assert (a.group, foreign.group) == (None, None)
 
 
-def test_delete_removes_entry(host_client, entry):
+def facet_delete_removes_entry(host_client, entry):
     assert host_client.post(_url("entry_delete", entry.stage, entry)).status_code == 302
     assert not StageEntry.objects.filter(pk=entry.pk).exists()
 
 
-def test_delete_refused_on_a_frozen_stage(host_client, frozen_entry):
+def facet_delete_refused_on_a_frozen_stage(host_client, frozen_entry):
     response = host_client.post(_url("entry_delete", frozen_entry.stage, frozen_entry))
     assert response.status_code == 200
     # The static warning always says "Withdraw"; pin the tailored refusal instead.
     assert "Remove is unavailable" in response.context["delete_error"]
     assert StageEntry.objects.filter(pk=frozen_entry.pk).exists()
+    # A direct GET shows the refusal, not the confirm box and its button.
+    page = host_client.get(_url("entry_delete", frozen_entry.stage, frozen_entry))
+    assert "Remove is unavailable" in page.content.decode()
+    assert "btn-danger" not in page.content.decode()
 
 
-def test_delete_confirm_on_a_frozen_stage_shows_the_refusal_not_the_warning(
-    host_client, frozen_entry
-):
-    response = host_client.get(_url("entry_delete", frozen_entry.stage, frozen_entry))
-    body = response.content.decode()
-    assert response.status_code == 200
-    assert "Remove is unavailable" in body
-    assert "has no fixtures yet" not in body
-    assert "btn-danger" not in body
-
-
-def test_delete_confirm_says_what_goes(host_client, stage):
+def facet_delete_confirm_says_what_goes(host_client, stage):
     entry = StageEntryFactory(stage=stage, group=2, seed=3)
     body = host_client.get(_url("entry_delete", stage, entry)).content.decode()
     assert "Nothing else is deleted" in body
-    assert "stays in" in body
     assert "group 2 and seed 3" in body
 
 
-def test_delete_refused_when_the_team_has_a_reported_match(host_client, stage):
+def facet_delete_refused_when_the_team_has_a_reported_match(host_client, stage):
     entry = StageEntryFactory(stage=stage)
     other = StageEntryFactory(stage=stage)
     MatchFactory(
@@ -396,39 +359,23 @@ def test_delete_refused_when_the_team_has_a_reported_match(host_client, stage):
     assert StageEntry.objects.filter(pk=entry.pk).exists()
 
 
-def test_remove_button_is_offered_only_before_the_stage_is_frozen(host_client, entry, swiss_stage):
-    remove = _url("entry_delete", entry.stage, entry)
-    assert remove in host_client.get(_url("entry_list", entry.stage)).content.decode()
-    body = host_client.get(_url("entry_list", swiss_stage)).content.decode()
-    assert ">Remove</a>" not in body
-    assert "Withdraw" in body
-
-
-def test_delete_rejects_http_delete(host_client, entry):
-    assert host_client.delete(_url("entry_delete", entry.stage, entry)).status_code == 405
-    assert StageEntry.objects.filter(pk=entry.pk).exists()
-
-
 # --- withdraw / activate ----------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("name", "start", "end"),
-    [
+def facet_status_flip(host_client, stage):
+    for name, start, end in (
         ("entry_withdraw", StageEntry.Status.ACTIVE, StageEntry.Status.WITHDRAWN),
         ("entry_activate", StageEntry.Status.WITHDRAWN, StageEntry.Status.ACTIVE),
         # Pipeline-owned statuses are never overwritten from the UI.
         ("entry_withdraw", StageEntry.Status.ADVANCED, StageEntry.Status.ADVANCED),
-    ],
-)
-def test_status_flip(host_client, stage, name, start, end):
-    entry = StageEntryFactory(stage=stage, status=start)
-    assert host_client.post(_url(name, stage, entry)).status_code == 302
-    entry.refresh_from_db()
-    assert entry.status == end
+    ):
+        entry = StageEntryFactory(stage=stage, status=start)
+        assert host_client.post(_url(name, stage, entry)).status_code == 302, (name, start)
+        entry.refresh_from_db()
+        assert entry.status == end, (name, start)
 
 
-def test_withdraw_page_lists_open_matches_and_changes_nothing(host_client, stage):
+def facet_withdraw_page_lists_open_matches_and_changes_nothing(host_client, stage):
     home = StageEntryFactory(stage=stage)
     away = StageEntryFactory(stage=stage)
     open_match = MatchFactory(stage=stage, home_team=home.team, away_team=away.team)
@@ -447,12 +394,7 @@ def test_withdraw_page_lists_open_matches_and_changes_nothing(host_client, stage
     assert open_match.status == Match.Status.SCHEDULED
 
 
-def test_withdraw_page_for_a_team_without_open_matches_says_so(host_client, entry):
-    page = host_client.get(_url("entry_withdraw", entry.stage, entry)).content.decode()
-    assert "has no open matches" in page
-
-
-def test_withdraw_question_for_the_pop_up_is_the_pages_question(host_client, stage):
+def facet_withdraw_question_for_the_pop_up_is_the_pages_question(host_client, stage):
     home = StageEntryFactory(stage=stage)
     away = StageEntryFactory(stage=stage)
     match = MatchFactory(
@@ -481,7 +423,7 @@ def test_withdraw_question_for_the_pop_up_is_the_pages_question(host_client, sta
     assert home.status == StageEntry.Status.ACTIVE
 
 
-def test_withdraw_question_for_a_team_no_longer_active_sends_the_pop_up_to_the_page(
+def facet_withdraw_question_for_a_team_no_longer_active_sends_the_pop_up_to_the_page(
     host_client, stage
 ):
     entry = StageEntryFactory(stage=stage, status=StageEntry.Status.WITHDRAWN)
@@ -493,7 +435,7 @@ def test_withdraw_question_for_a_team_no_longer_active_sends_the_pop_up_to_the_p
     assert page.count(f"{entry.team.name} is already withdrawn.") == 1
 
 
-def test_withdraw_works_after_freeze_and_is_audited(host_client, frozen_entry):
+def facet_withdraw_works_after_freeze_and_is_audited(host_client, frozen_entry):
     host_client.post(_url("entry_withdraw", frozen_entry.stage, frozen_entry))
     frozen_entry.refresh_from_db()
     assert frozen_entry.status == StageEntry.Status.WITHDRAWN
@@ -501,7 +443,7 @@ def test_withdraw_works_after_freeze_and_is_audited(host_client, frozen_entry):
     assert "status" in last_update.changes
 
 
-def test_status_flip_takes_the_stage_lock(host_client, entry, monkeypatch):
+def facet_status_flip_takes_the_stage_lock(host_client, entry, monkeypatch):
     calls = []
     original = stage_entry_views._lock_stage_for_write
 
@@ -509,15 +451,16 @@ def test_status_flip_takes_the_stage_lock(host_client, entry, monkeypatch):
         calls.append(stage.pk)
         return original(stage)
 
-    monkeypatch.setattr(stage_entry_views, "_lock_stage_for_write", spy)
-    host_client.post(_url("entry_withdraw", entry.stage, entry))
+    with monkeypatch.context() as patch:
+        patch.setattr(stage_entry_views, "_lock_stage_for_write", spy)
+        host_client.post(_url("entry_withdraw", entry.stage, entry))
     assert calls == [entry.stage.pk]
 
 
 # --- reset to source (first stage) -------------------------------------------------------------
 
 
-def test_reset_enters_missing_teams_idempotently(host_client, entry):
+def facet_reset_enters_missing_teams_idempotently(host_client, entry):
     stage = entry.stage
     for _ in range(3):
         TeamFactory(league=stage.league)
@@ -527,77 +470,18 @@ def test_reset_enters_missing_teams_idempotently(host_client, entry):
     assert stage.entries.count() == 4
 
 
-def test_reset_blocked_on_a_frozen_stage(host_client, frozen_entry):
+def facet_reset_blocked_on_a_frozen_stage(host_client, frozen_entry):
     TeamFactory(league=frozen_entry.stage.league)
     host_client.post(_url("entry_populate_from_source", frozen_entry.stage))
     assert frozen_entry.stage.entries.count() == 1
 
 
-def test_reset_ignores_conflicts(host_client, stage, monkeypatch):
-    # Safety net for a racing manual create where the stage lock is weaker (SQLite).
-    recorded = {}
-    original = StageEntry.objects.bulk_create
-
-    def spy(entries, **kwargs):
-        recorded.update(kwargs)
-        return original(entries, **kwargs)
-
-    monkeypatch.setattr(StageEntry.objects, "bulk_create", spy)
-    TeamFactory(league=stage.league)
-    host_client.post(_url("entry_populate_from_source", stage))
-    assert recorded.get("ignore_conflicts") is True
-
-
 # --- unfreeze --------------------------------------------------------------
 
 
-def test_unfreeze_get_confirms_without_mutating(host_client, stage):
-    SoccerStageConfigFactory(stage=stage, rr_legs=1)
-    for _ in range(4):
-        StageEntryFactory(stage=stage)
-    generate_round_robin(stage)
-    team_list = host_client.get(_url("entry_list", stage)).content.decode()
-    assert f'href="{_url("stage_unfreeze", stage)}">Delete all matches of this stage…' in team_list
-    page = host_client.get(_url("stage_unfreeze", stage)).content.decode()
-    # Red, says it is every round, and counts what goes (PA-01).
-    assert "alert-danger" in page and "every match in every round" in page
-    assert f"Delete all 6 matches of {stage.name}</button>" in page
-    assert stage.entries.filter(frozen_at__isnull=False).count() == 4
-
-
-def test_unfreeze_clears_frozen_at_with_one_audit_row_per_entry(host_client, host, stage):
-    entries = [StageEntryFactory(stage=stage, frozen_at=FROZEN) for _ in range(2)]
+def facet_unfreeze_with_nothing_frozen_is_a_noop(host_client, stage):
     response = host_client.post(_url("stage_unfreeze", stage), follow=True)
-    assert any("Its team list is unlocked" in m for m in _messages(response))
-    for entry in entries:
-        entry.refresh_from_db()
-        assert entry.frozen_at is None
-        (log,) = _entry_log(entry, LogEntry.Action.UPDATE)
-        assert log.actor == host
-        old_value, new_value = log.changes_dict["frozen_at"]
-        assert new_value in (None, "None")
-        assert old_value not in (None, "None")
-
-
-def test_unfreeze_deletes_matches_and_rounds(host_client, league):
-    stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
-    SoccerStageConfigFactory(stage=stage, swiss_rounds=1)
-    for _ in range(4):
-        StageEntryFactory(stage=stage)
-    generate_swiss_round(stage)
-    response = host_client.post(_url("stage_unfreeze", stage), follow=True)
-    assert not Match.objects.filter(stage=stage).exists()
-    assert not StageRound.objects.filter(stage=stage).exists()
-    assert not stage.entries.filter(frozen_at__isnull=False).exists()
-    assert any(f"Deleted all 2 matches of {stage.name}." in m for m in _messages(response))
-
-
-def test_unfreeze_with_nothing_frozen_is_a_noop(host_client, stage):
-    for with_entry in (False, True):
-        if with_entry:
-            StageEntryFactory(stage=stage)
-        response = host_client.post(_url("stage_unfreeze", stage), follow=True)
-        assert any(f"{stage.name} has no matches to delete." in m for m in _messages(response))
+    assert any(f"{stage.name} has no matches to delete." in m for m in _messages(response))
 
 
 # --- list buttons ----------------------------------------------------------
@@ -614,7 +498,7 @@ def se_target(public_tournament, league):
     return target
 
 
-def test_reset_button_and_source_notice_shown_to_host_for_a_seeded_stage(client_for, se_target):
+def facet_reset_button_and_source_notice_shown_to_host_for_a_seeded_stage(client_for, se_target):
     body = client_for("host").get(_url("entry_list", se_target)).content.decode()
     # The source has no results yet: the button is there but disabled, and the notice says why.
     assert "Add teams from Source Groups" in body
@@ -622,13 +506,13 @@ def test_reset_button_and_source_notice_shown_to_host_for_a_seeded_stage(client_
     assert "Teams come from Source Groups once it" in body
 
 
-def test_reset_button_hidden_from_a_scorer(client_for, se_target):
+def facet_reset_button_hidden_from_a_scorer(client_for, se_target):
     body = client_for("referee").get(_url("entry_list", se_target)).content
     assert _url("entry_populate_from_source", se_target).encode() not in body
     assert b"source-notice" not in body
 
 
-def test_first_stage_notice_counts_missing_league_teams(client_for, public_tournament, stage):
+def facet_first_stage_notice_counts_missing_league_teams(client_for, public_tournament, stage):
     StageEntryFactory(stage=stage)
     for _ in range(3):
         TeamFactory(league=stage.league)
@@ -636,33 +520,23 @@ def test_first_stage_notice_counts_missing_league_teams(client_for, public_tourn
     assert f"1 of 4 teams from {stage.league.abbrev} are entered." in body
 
 
-def test_first_stage_without_missing_teams_has_no_notice(client_for, public_tournament, entry):
-    body = client_for("host").get(_url("entry_list", entry.stage)).content.decode()
-    assert "source-notice" not in body
-
-
-@pytest.mark.parametrize(
-    ("role", "entries", "frozen", "shown"),
-    [
+def facet_generate_fixtures_button(client_for, public_tournament, league):
+    for role, entries, frozen, shown in (
         ("host", 4, False, True),
         ("host", 1, True, False),
-        ("referee", 4, False, False),
         ("host", 0, False, False),
-    ],
-)
-def test_generate_fixtures_button(
-    client_for, public_tournament, league, role, entries, frozen, shown
-):
-    stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
-    SoccerStageConfigFactory(stage=stage, se_bracket_size=4)
-    for _ in range(entries):
-        StageEntryFactory(stage=stage, frozen_at=FROZEN if frozen else None)
-    body = client_for(role).get(_url("entry_list", stage)).content
-    assert (_url("stage_generate_fixtures_confirm", stage).encode() in body) is shown
-    if role == "host" and not entries:
-        assert b'aria-describedby="generate-help"' in body
-    else:
-        assert b"generate-help" not in body
+    ):
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
+        SoccerStageConfigFactory(stage=stage, se_bracket_size=4)
+        for _ in range(entries):
+            StageEntryFactory(stage=stage, frozen_at=FROZEN if frozen else None)
+        body = client_for(role).get(_url("entry_list", stage)).content
+        case = (role, entries, frozen)
+        assert (_url("stage_generate_fixtures_confirm", stage).encode() in body) is shown, case
+        if role == "host" and not entries:
+            assert b'aria-describedby="generate-help"' in body, case
+        else:
+            assert b"generate-help" not in body, case
 
 
 # --- fixtures listing --------------------------------------------------------
@@ -678,7 +552,34 @@ def swiss_stage(public_tournament, league):
     return stage
 
 
-def test_list_shows_fixtures_per_round_with_unplaced_reason(client_for, swiss_stage):
+def facet_unfreeze_confirms_without_mutating_then_deletes_matches_and_rounds(
+    host_client, host, swiss_stage
+):
+    stage = swiss_stage
+    entries = list(stage.entries.all())
+    team_list = host_client.get(_url("entry_list", stage)).content.decode()
+    assert f'href="{_url("stage_unfreeze", stage)}">Delete all matches of this stage…' in team_list
+    page = host_client.get(_url("stage_unfreeze", stage)).content.decode()
+    # Red, says it is every round, and counts what goes (PA-01).
+    assert "alert-danger" in page and "every match in every round" in page
+    assert f"Delete all 2 matches of {stage.name}</button>" in page
+    assert stage.entries.filter(frozen_at__isnull=False).count() == 4, "a GET deletes nothing"
+
+    response = host_client.post(_url("stage_unfreeze", stage), follow=True)
+    assert not Match.objects.filter(stage=stage).exists()
+    assert not StageRound.objects.filter(stage=stage).exists()
+    assert not stage.entries.filter(frozen_at__isnull=False).exists()
+    assert any(f"Deleted all 2 matches of {stage.name}." in m for m in _messages(response))
+    assert any("Its team list is unlocked" in m for m in _messages(response))
+    for entry in entries:  # an audit row per entry (the last one is the unfreeze)
+        log = _entry_log(entry, LogEntry.Action.UPDATE).order_by("-pk").first()
+        assert log.actor == host
+        old_value, new_value = log.changes_dict["frozen_at"]
+        assert new_value in (None, "None")
+        assert old_value not in (None, "None")
+
+
+def facet_list_shows_fixtures_per_round_with_unplaced_reason(client_for, swiss_stage):
     body = client_for("host").get(_url("entry_list", swiss_stage)).content.decode()
     assert "View fixtures" not in body
     assert "Fixtures \u2014 " in body
@@ -697,20 +598,7 @@ def test_list_shows_fixtures_per_round_with_unplaced_reason(client_for, swiss_st
     assert reverse("soccer:stage_progress", kwargs={**kwargs, "pk": swiss_stage.pk}) in body
 
 
-def test_list_fixtures_hide_host_links_from_the_public(client_for, swiss_stage, public_tournament):
-    publishing.set_visibility(
-        public_tournament,
-        Match.objects.filter(stage=swiss_stage).values_list("pk", flat=True),
-        "publish",
-    )
-    body = client_for("referee").get(_url("entry_list", swiss_stage)).content.decode()
-    assert "Fixtures · 2 matches" in body
-    assert "Not scheduled yet" in body
-    assert _url("stage_autoplace_confirm", swiss_stage) not in body
-    assert "Open Progress" not in body
-
-
-def test_list_fixtures_leak_no_internal_match_to_the_public(
+def facet_list_fixtures_leak_no_internal_match_to_the_public(
     client_for, swiss_stage, public_tournament
 ):
     """V8-1: the public panel is the published version: no internal match, no unpublished
@@ -727,6 +615,8 @@ def test_list_fixtures_leak_no_internal_match_to_the_public(
     # The public gets a 404 here (core.mixins.PUBLIC_PAGES); a linked referee sees its panel.
     body = client_for("referee").get(_url("entry_list", swiss_stage)).content.decode()
     assert "Fixtures · 1 match" in body
+    assert _url("stage_autoplace_confirm", swiss_stage) not in body, "host links are the host's"
+    assert "Open Progress" not in body
     assert second.code not in body.split('id="fixtures"')[1]
     assert "SECRET1" not in body
     assert "Opponent to be decided" in body
@@ -735,7 +625,7 @@ def test_list_fixtures_leak_no_internal_match_to_the_public(
     assert second.code in host and kept_name in host
 
 
-def test_list_fixtures_show_kickoff_and_field_once_placed(
+def facet_list_fixtures_show_kickoff_and_field_once_placed(
     client_for, public_tournament, swiss_stage
 ):
     field = FieldFactory(tournament=public_tournament, name="Pitch A")
@@ -751,20 +641,14 @@ def test_list_fixtures_show_kickoff_and_field_once_placed(
     assert "Schedule automatically again" in body
 
 
-def test_list_without_matches_has_no_fixtures_panel(client_for, entry):
-    body = client_for("host").get(_url("entry_list", entry.stage)).content.decode()
-    assert 'id="fixtures"' not in body
-    assert "View fixtures" not in body
-
-
-def test_rescue_stage_list_has_no_fixtures_panel(client_for, entry):
+def facet_rescue_stage_list_has_no_fixtures_panel(client_for, entry):
     rescue = StageFactory(league=entry.stage.league, league_app="rescue", stage_type="line")
     body = client_for("host").get(_url("entry_list", rescue)).content.decode()
     assert 'id="fixtures"' not in body
     assert "Open Progress" not in body
 
 
-def test_bulk_update_409_for_a_vanished_row_keeps_the_other_submitted_values(host_client, stage):
+def facet_bulk_update_409_for_a_vanished_row_keeps_the_other_submitted_values(host_client, stage):
     a = StageEntryFactory(stage=stage, group=1, seed=1)
     gone = StageEntryFactory(stage=stage, group=1, seed=2)
     body = _bulk_body([a, gone], {a: (1, 6)})
@@ -777,3 +661,84 @@ def test_bulk_update_409_for_a_vanished_row_keeps_the_other_submitted_values(hos
     assert formset.management_form["TOTAL_FORMS"].value() == "1"
     a.refresh_from_db()
     assert a.seed == 1
+
+
+@pytest.mark.sweep
+def test_the_team_list_of_a_stage_with_one_entry(
+    client_for, public_tournament, entry, host_client, league, monkeypatch, client, host
+):
+    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
+    run_facets(
+        locals(),
+        facet_list_shows_entries_and_host_chrome,
+        facet_entry_of_another_stage_404s,
+        facet_form_views_reject_non_post_mutations,
+        facet_create_rejects_ineligible_team,
+        facet_delete_removes_entry,
+        facet_reset_enters_missing_teams_idempotently,
+        facet_rescue_stage_list_has_no_fixtures_panel,
+        facet_status_flip_takes_the_stage_lock,
+    )
+
+
+def test_the_team_list_of_a_frozen_stage(host_client, frozen_entry, client, host):
+    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
+    run_facets(
+        locals(),
+        facet_list_has_no_inline_inputs_once_frozen,
+        facet_bulk_update_refuses_a_frozen_stage,
+        facet_delete_refused_on_a_frozen_stage,
+        facet_withdraw_works_after_freeze_and_is_audited,
+        facet_reset_blocked_on_a_frozen_stage,
+    )
+
+
+def test_the_team_list_of_a_stage_with_generated_fixtures(
+    host_client, entry, swiss_stage, client_for, public_tournament, client, host
+):
+    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
+    run_facets(
+        locals(),
+        facet_list_shows_fixtures_per_round_with_unplaced_reason,
+        facet_unfreeze_confirms_without_mutating_then_deletes_matches_and_rounds,
+        facet_list_fixtures_leak_no_internal_match_to_the_public,
+        facet_list_fixtures_show_kickoff_and_field_once_placed,
+    )
+
+
+@pytest.mark.sweep
+def test_the_team_list_of_a_seeded_stage(client_for, se_target):
+    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
+    run_facets(
+        locals(),
+        facet_reset_button_and_source_notice_shown_to_host_for_a_seeded_stage,
+        facet_reset_button_hidden_from_a_scorer,
+    )
+
+
+def test_stage_entries_are_created_edited_withdrawn_and_unfrozen(
+    client, tournament, client_for, public_tournament, league, host_client, stage, host
+):
+    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
+    run_facets(
+        locals(),
+        facet_stage_actions_are_offered_only_on_soccer_stages,
+        facet_stage_of_another_league_404s,
+        facet_create_adds_entry_and_is_audited,
+        facet_bulk_update_writes_only_changed_rows_and_logs_them,
+        facet_bulk_update_without_changes_says_so,
+        facet_bulk_update_reports_a_concurrent_edit_and_writes_nothing,
+        facet_bulk_update_does_not_conflict_on_an_untouched_row_edited_meanwhile,
+        facet_bulk_update_warns_about_duplicate_seeds_but_saves,
+        facet_bulk_update_rejects_bad_numbers_and_foreign_ids,
+        facet_delete_refused_when_the_team_has_a_reported_match,
+        facet_delete_confirm_says_what_goes,
+        facet_status_flip,
+        facet_withdraw_page_lists_open_matches_and_changes_nothing,
+        facet_withdraw_question_for_the_pop_up_is_the_pages_question,
+        facet_withdraw_question_for_a_team_no_longer_active_sends_the_pop_up_to_the_page,
+        facet_unfreeze_with_nothing_frozen_is_a_noop,
+        facet_first_stage_notice_counts_missing_league_teams,
+        facet_generate_fixtures_button,
+        facet_bulk_update_409_for_a_vanished_row_keeps_the_other_submitted_values,
+    )

@@ -43,20 +43,8 @@ def _held(world, monkeypatch, combined=False):
     return clock
 
 
-@pytest.mark.parametrize("role", ["host", "soccer.committee"])
-@pytest.mark.parametrize("combined", [False, True])
-def test_explicit_held_release_records_actor_on_actual_change_mail(
-    world, monkeypatch, role, combined
-):
-    _held(world, monkeypatch, combined)
-    actor = make_caller(role, world.tournament)
-    world.client.force_login(actor)
-
-    response = world.client.post(world.act, {"row": f"held-{EMAIL}", "do": "send_now"})
-
-    assert response.status_code == 302
-    delivery = OutboundEmail.objects.get(to_email=EMAIL, types__has_tag="change")
-    assert delivery.types == (["reminder", "change"] if combined else ["change"])
+def _released_by(world, actor, delivery, types):
+    assert delivery.types == types
     assert delivery.status == "queued"
     entry = LogEntry.objects.get_for_object(delivery).get()
     assert entry.actor_id == actor.pk and entry.actor_email == actor.email
@@ -64,50 +52,59 @@ def test_explicit_held_release_records_actor_on_actual_change_mail(
     assert "send_after" in entry.changes
 
 
-def test_a_pure_reminder_created_during_held_release_is_not_an_early_change_audit(
-    world, monkeypatch
-):
-    _held(world, monkeypatch, combined=True)
-    personal = NotificationOptIn.objects.get(tournament=world.tournament, email=EMAIL)
-    personal.changes = False
-    personal.save(update_fields=["changes"])
-
-    response = world.client.post(world.act, {"row": f"held-{EMAIL}", "do": "send_now"})
-
-    assert response.status_code == 302
-    delivery = OutboundEmail.objects.get(to_email=EMAIL, kind="reminder")
-    assert delivery.types == ["reminder"]
-    assert not LogEntry.objects.get_for_object(delivery).exists()
-
-
-def test_a_capped_release_without_created_mail_does_not_invent_an_action_audit(
+@pytest.mark.sweep
+def test_explicit_held_release_records_the_actor_and_normal_planning_stays_unaudited(
     world, monkeypatch, settings
 ):
-    _held(world, monkeypatch)
+    clock = _held(world, monkeypatch)
+    actor = make_caller("host", world.tournament)
+    world.client.force_login(actor)
     settings.NOTIFY_CHANGES_PER_RECIPIENT_PER_HOUR = 0
-    before = LogEntry.objects.filter(
+    mail_audits = LogEntry.objects.filter(
         content_type__app_label="core", content_type__model="outboundemail"
-    ).count()
+    )
+    before = mail_audits.count()
 
     response = world.client.post(world.act, {"row": f"held-{EMAIL}", "do": "send_now"})
 
     assert response.status_code == 302
     assert not OutboundEmail.objects.filter(to_email=EMAIL).exists()
-    assert (
-        LogEntry.objects.filter(
-            content_type__app_label="core", content_type__model="outboundemail"
-        ).count()
-        == before
-    )
+    assert mail_audits.count() == before, "a capped release invents no action audit"
 
+    settings.NOTIFY_CHANGES_PER_RECIPIENT_PER_HOUR = 6
+    response = world.client.post(world.act, {"row": f"held-{EMAIL}", "do": "send_now"})
 
-def test_ordinary_planner_release_stays_unaudited(world, monkeypatch):
-    clock = _held(world, monkeypatch)
+    assert response.status_code == 302
+    _released_by(world, actor, OutboundEmail.objects.get(to_email=EMAIL, kind="change"), ["change"])
+
     clock.now += dt.timedelta(minutes=31)
+    plan_tournament(world.tournament, clock.now, only_email="h2@example.test")
+    delivery = OutboundEmail.objects.get(to_email="h2@example.test", kind="change")
+    assert not LogEntry.objects.get_for_object(delivery).exists(), "the planner's release"
 
-    plan_tournament(world.tournament, clock.now, only_email=EMAIL)
 
-    delivery = OutboundEmail.objects.get(to_email=EMAIL, kind="change")
+def test_a_committee_release_of_a_mixed_notice_is_audited_but_a_pure_reminder_is_not(
+    world, monkeypatch
+):
+    _held(world, monkeypatch, combined=True)
+    actor = make_caller("soccer.committee", world.tournament)
+    world.client.force_login(actor)
+
+    response = world.client.post(world.act, {"row": f"held-{EMAIL}", "do": "send_now"})
+
+    assert response.status_code == 302
+    delivery = OutboundEmail.objects.get(to_email=EMAIL, types__has_tag="change")
+    _released_by(world, actor, delivery, ["reminder", "change"])
+
+    other = "h2@example.test"
+    personal = NotificationOptIn.objects.get(tournament=world.tournament, email=other)
+    personal.changes = False
+    personal.save(update_fields=["changes"])
+    response = world.client.post(world.act, {"row": f"held-{other}", "do": "send_now"})
+
+    assert response.status_code == 302
+    delivery = OutboundEmail.objects.get(to_email=other, kind="reminder")
+    assert delivery.types == ["reminder"]
     assert not LogEntry.objects.get_for_object(delivery).exists()
 
 

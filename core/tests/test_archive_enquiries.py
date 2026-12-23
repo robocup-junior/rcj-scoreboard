@@ -126,8 +126,37 @@ def scene(tournament, host):
     )
 
 
-def test_the_archive_page_lists_what_it_deletes_and_marks_who_waits(host_client, tournament, scene):
-    page = host_client.get(_archive_url(tournament)).content.decode()
+@pytest.mark.sweep
+def test_an_archive_deletes_what_its_page_lists_and_only_while_the_switch_is_on(
+    host_client, host, tournament, scene
+):
+    """One scene walked in order: switch off (counts, keeps), on (lists, deletes, again later)."""
+    url = _archive_url(tournament)
+    SiteSettings(archive_deletes_data=False).save()
+    keeps = (
+        '2 enquiries from volunteers without "Retain my data" and 3 e-mails sent to volunteers'
+        ' without "Retain my data".'
+    )
+    page = host_client.get(url)
+    assert "archiving deletes nothing. It keeps " in _text(page)
+    assert keeps in _text(page)
+    assert 'id="archive-enquiry-list"' not in page.content.decode()
+    every_mail = set(OutboundEmail.objects.all())
+    host_client.post(url, {"archive": "1"})
+    assert Enquiry.objects.count() == 5
+    assert set(OutboundEmail.objects.all()) == every_mail
+    asked = LogEntry.objects.filter(content_type__model="enquiry", object_id=scene.waiting.pk)
+    assert {e.object_repr for e in asked} == {"Parking at the venue"}
+    SiteSettings(archive_deletes_data=True).save()
+    page = host_client.get(url)
+    assert 'id="archive-delete-kept"' in page.content.decode()
+    assert keeps in _text(page)
+    box = page.content.decode().split('id="archive-enquiry-list"', 1)[1].split("</table>", 1)[0]
+    assert box.count("<tr data-enquiry=") == 2
+    host_client.post(url, {"archive": "0"})
+
+    # Switch on: the page lists what the archive deletes and marks who waits.
+    page = host_client.get(url).content.decode()
     text = " ".join(page.split())
     assert (
         "Archiving deletes 2 enquiries from volunteers who didn't tick "
@@ -136,7 +165,6 @@ def test_the_archive_page_lists_what_it_deletes_and_marks_who_waits(host_client,
     assert (
         'Archiving deletes 3 e-mails sent to volunteers who didn\'t tick "Retain my data".' in text
     )
-
     box = page.split('id="archive-enquiry-list"', 1)[1].split("</table>", 1)[0]
     for subject in ("Parking at the venue", "Where is the hotel"):
         assert subject in box
@@ -150,11 +178,14 @@ def test_the_archive_page_lists_what_it_deletes_and_marks_who_waits(host_client,
     )
     assert f'href="{detail}"' in box
 
-
-def test_archiving_deletes_them_their_messages_and_the_mail_sent_to_the_volunteer(
-    host_client, tournament, scene
-):
-    response = host_client.post(_archive_url(tournament), {"archive": "1"}, follow=True)
+    # How dropping a mail by hand logs it (core/views/outgoing_mails.py).
+    log_change(
+        scene.ada_mail,
+        action=LogEntry.Action.UPDATE,
+        actor=host,
+        changes={"status": ["None", "dropped"], "to_email": ["None", "ada@home.test"]},
+    )
+    response = host_client.post(url, {"archive": "1"}, follow=True)
 
     said = " ".join(m.message for m in response.context["messages"])
     assert 'Deleted 2 enquiries from volunteers who did not tick "Retain my data".' in said
@@ -163,23 +194,8 @@ def test_archiving_deletes_them_their_messages_and_the_mail_sent_to_the_voluntee
     gone = [scene.waiting.pk, scene.answered.pk]
     assert not EnquiryMessage.objects.filter(enquiry_id__in=gone).exists()
     assert set(OutboundEmail.objects.all()) == set(scene.staying_mails)
-
-
-def test_the_log_keeps_its_entries_without_the_subject_or_the_address(
-    host_client, host, tournament, scene
-):
-    # How dropping a mail by hand logs it (core/views/outgoing_mails.py).
-    log_change(
-        scene.ada_mail,
-        action=LogEntry.Action.UPDATE,
-        actor=host,
-        changes={"status": ["None", "dropped"], "to_email": ["None", "ada@home.test"]},
-    )
-    host_client.post(_archive_url(tournament), {"archive": "1"})
-
-    asked = LogEntry.objects.filter(
-        content_type__model="enquiry", object_id__in=[scene.waiting.pk, scene.answered.pk]
-    )
+    # The log keeps its entries without the subject or the address.
+    asked = LogEntry.objects.filter(content_type__model="enquiry", object_id__in=gone)
     assert {e.action for e in asked} >= {LogEntry.Action.CREATE, LogEntry.Action.DELETE}
     mailed = LogEntry.objects.filter(content_type__model="outboundemail")
     messages = LogEntry.objects.filter(content_type__model="enquirymessage")
@@ -191,132 +207,103 @@ def test_the_log_keeps_its_entries_without_the_subject_or_the_address(
     kept = LogEntry.objects.filter(content_type__model="enquiry", object_id=scene.kept.pk)
     assert {e.object_repr for e in kept} == {"Bring my own whistle"}
 
-
-@pytest.mark.parametrize("switched_on", [False, True], ids=["switch off", "switch on"])
-def test_a_deleted_enquiry_leaves_its_subject_out_of_the_log(tournament, switched_on):
-    SiteSettings(archive_deletes_data=switched_on).save()
-    enquiry = service.open_enquiry(
-        tournament,
-        source=Enquiry.Source.FORM,
-        from_email="finder@example.test",
-        subject="Lost and found",
-        body="I left my robot.",
-    )
-    entries = LogEntry.objects.filter(content_type__model="enquiry", object_id=enquiry.pk)
-    assert [e.object_repr for e in entries.all()] == ["Lost and found"]
-
-    enquiry.delete()
-    assert [e.object_repr for e in entries.all()] == ["[redacted]", "[redacted]"]
-
-
-def test_with_deleting_switched_off_archiving_keeps_them_and_the_page_counts_them(
-    host_client, tournament, scene
-):
-    SiteSettings(archive_deletes_data=False).save()
-    url = _archive_url(tournament)
-    keeps = (
-        '2 enquiries from volunteers without "Retain my data" and 3 e-mails sent to volunteers'
-        ' without "Retain my data".'
-    )
-    page = host_client.get(url)
-    assert "archiving deletes nothing. It keeps " in _text(page)
-    assert keeps in _text(page)
-    assert 'id="archive-enquiry-list"' not in page.content.decode()
-
-    every_mail = set(OutboundEmail.objects.all())
-    host_client.post(url, {"archive": "1"})
-    assert Enquiry.objects.count() == 5
-    assert set(OutboundEmail.objects.all()) == every_mail
-    asked = LogEntry.objects.filter(content_type__model="enquiry", object_id=scene.waiting.pk)
-    assert {e.object_repr for e in asked} == {"Parking at the venue"}
-
-    SiteSettings(archive_deletes_data=True).save()
-    page = host_client.get(url)
-    assert 'id="archive-delete-kept"' in page.content.decode()
-    assert keeps in _text(page)
-    box = page.content.decode().split('id="archive-enquiry-list"', 1)[1].split("</table>", 1)[0]
-    assert box.count("<tr data-enquiry=") == 2
-
-
-def test_a_volunteer_blanked_before_loses_a_later_enquiry_on_the_next_archive(
-    host_client, tournament, scene
-):
-    url = _archive_url(tournament)
-    host_client.post(url, {"archive": "1"})
+    # A volunteer blanked before loses a later enquiry on the next archive.
     host_client.post(url, {"archive": "0"})
     scene.ada.refresh_from_db()
     assert scene.ada.email == ""
     later = _ask(tournament, scene.ada, "Coming back next year")
     again = _volunteer_mail(tournament, "ada@work.test", Purpose.ROLE_ASSIGNED)
-
     host_client.post(url, {"archive": "1"})
     assert not Enquiry.objects.filter(pk=later.pk).exists()
     assert not OutboundEmail.objects.filter(pk=again.pk).exists()
 
 
+@pytest.mark.sweep
+def test_a_deleted_enquiry_leaves_its_subject_out_of_the_log(tournament):
+    for switched_on in (False, True):
+        SiteSettings(archive_deletes_data=switched_on).save()
+        enquiry = service.open_enquiry(
+            tournament,
+            source=Enquiry.Source.FORM,
+            from_email="finder@example.test",
+            subject="Lost and found",
+            body="I left my robot.",
+        )
+        entries = LogEntry.objects.filter(content_type__model="enquiry", object_id=enquiry.pk)
+        assert [e.object_repr for e in entries.all()] == ["Lost and found"]
+
+        enquiry.delete()
+        assert [e.object_repr for e in entries.all()] == ["[redacted]", "[redacted]"], switched_on
+
+
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.parametrize("accepted", [True, False])
-def test_an_archive_while_the_reply_goes_out_is_no_error(
-    host_client, tournament, monkeypatch, accepted
-):
+def test_an_archive_while_the_reply_goes_out_is_no_error(monkeypatch):
     # The reply is sent outside the tournament lock, so an archive can delete its enquiry and
     # its e-mail row while the e-mail server takes it.
-    ada = PersonFactory(tournament=tournament, user=UserFactory())
-    enquiry = _ask(tournament, ada, "Parking at the venue")
+    from django.test import Client
+
+    from tests.helpers import make_caller
+
     deliver = EmailBackend.send_messages
+    for accepted in (True, False):
+        mail.outbox.clear()
+        tournament = TournamentFactory()
+        host_client = Client()
+        host_client.force_login(make_caller("host", tournament))
+        ada = PersonFactory(tournament=tournament, user=UserFactory())
+        enquiry = _ask(tournament, ada, "Parking at the venue")
 
-    def archive_meanwhile(backend, messages):
-        with transaction.atomic():
-            archive_tournament(tournament.pk)
-        if not accepted:
-            raise OSError("Mail server unavailable")
-        return deliver(backend, messages)
+        def archive_meanwhile(backend, messages, tournament=tournament, accepted=accepted):
+            with transaction.atomic():
+                archive_tournament(tournament.pk)
+            if not accepted:
+                raise OSError("Mail server unavailable")
+            return deliver(backend, messages)
 
-    monkeypatch.setattr(EmailBackend, "send_messages", archive_meanwhile)
-    url = reverse(
-        "tournament:mail_enquiry_detail", kwargs={"slug": tournament.slug, "pk": enquiry.pk}
-    )
-    response = host_client.post(url, {"action": "reply", "reply-body": "Behind the hall."})
+        monkeypatch.setattr(EmailBackend, "send_messages", archive_meanwhile)
+        url = reverse(
+            "tournament:mail_enquiry_detail", kwargs={"slug": tournament.slug, "pk": enquiry.pk}
+        )
+        response = host_client.post(url, {"action": "reply", "reply-body": "Behind the hall."})
 
-    assert response.status_code == 302
-    assert len(mail.outbox) == int(accepted)
-    assert not Enquiry.objects.exists()
-    assert not OutboundEmail.objects.exists()
+        assert response.status_code == 302, accepted
+        assert len(mail.outbox) == int(accepted)
+        assert not Enquiry.objects.exists()
+        assert not OutboundEmail.objects.exists()
 
 
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.parametrize("accepted", [True, False])
-def test_an_archive_while_volunteer_mail_goes_out_is_no_error(tournament, monkeypatch, accepted):
-    PersonFactory(tournament=tournament, email="ada@example.test")
-    row = _volunteer_mail(tournament, "ada@example.test")
-    row.status = OutboundEmail.Status.SENDING
-    row.save(update_fields=["status"])
+def test_an_archive_while_volunteer_mail_goes_out_is_no_error(settings, monkeypatch):
     deliver = EmailBackend.send_messages
+    for accepted in (True, False):
+        tournament = TournamentFactory()
+        PersonFactory(tournament=tournament, email="ada@example.test")
+        row = _volunteer_mail(tournament, "ada@example.test")
+        row.status = OutboundEmail.Status.SENDING
+        row.save(update_fields=["status"])
 
-    def archive_meanwhile(backend, messages):
-        with transaction.atomic():
-            archive_tournament(tournament.pk)
-        if not accepted:
-            raise OSError("Mail server unavailable")
-        return deliver(backend, messages)
+        def archive_meanwhile(backend, messages, tournament=tournament, accepted=accepted):
+            with transaction.atomic():
+                archive_tournament(tournament.pk)
+            if not accepted:
+                raise OSError("Mail server unavailable")
+            return deliver(backend, messages)
 
-    monkeypatch.setattr(EmailBackend, "send_messages", archive_meanwhile)
+        monkeypatch.setattr(EmailBackend, "send_messages", archive_meanwhile)
 
-    assert send_claimed(row) is accepted
-    assert not OutboundEmail.objects.exists()
+        assert send_claimed(row) is accepted
+        assert not OutboundEmail.objects.exists()
 
-
-@pytest.mark.django_db(transaction=True)
-def test_mail_an_archive_deleted_before_the_send_is_no_error(tournament, settings):
+    # A mail the archive deleted before the send is no error either.
     settings.MAIL_TEST_MODE = True
-    row = _volunteer_mail(tournament, "ada@example.test")
+    row = _volunteer_mail(TournamentFactory(), "ada@example.test")
     row.status = OutboundEmail.Status.SENDING
     OutboundEmail.objects.filter(pk=row.pk).delete()
-
     assert send_claimed(row) is False
     assert not OutboundEmail.objects.exists()
 
 
+@pytest.mark.sweep
 def test_mail_sent_before_a_change_of_address_is_deleted_too(tournament):
     ada = PersonFactory(tournament=tournament, email="ada@old.test")
     accepted = volunteer_mail(tournament, Purpose.ACCEPTED, to=address(ada), applicant=ada)
@@ -332,6 +319,7 @@ def test_mail_sent_before_a_change_of_address_is_deleted_too(tournament):
     assert list(mails_to_delete(tournament)) == [accepted]
 
 
+@pytest.mark.sweep
 def test_the_migration_links_earlier_mail_to_its_one_volunteer(tournament):
     ada = PersonFactory(tournament=tournament, email="ada@home.test")
     PersonFactory(tournament=tournament, email="shared@example.test")
@@ -363,6 +351,7 @@ def test_the_migration_links_earlier_mail_to_its_one_volunteer(tournament):
     }
 
 
+@pytest.mark.sweep
 def test_role_mail_to_a_volunteers_account_and_earlier_draft_reminders_name_them(tournament):
     ada = PersonFactory(tournament=tournament, email="ada@home.test", user=UserFactory())
     reminder = volunteer_mail(

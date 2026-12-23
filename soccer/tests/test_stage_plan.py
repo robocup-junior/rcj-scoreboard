@@ -28,6 +28,7 @@ def test_the_standard_plan_is_swiss_then_a_top_four_bracket_with_a_third_place_m
     assert finals.third_place_match is True
 
 
+@pytest.mark.sweep
 def test_creating_a_plan_makes_linked_stages_with_their_configs():
     league = LeagueFactory()
     stages = create_stage_plan(league, _standard(rounds=4))

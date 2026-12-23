@@ -65,7 +65,8 @@ class TournamentScopedMixin:
 
     def ensure_visible(self, request) -> None:
         # By slug, not ``self.tournament``: a missing slug must answer like a private one.
-        if not tournaments_visible_to(request.user).filter(slug=self.kwargs.get("slug")).exists():
+        visible = tournaments_visible_to(request.user, request)
+        if not visible.filter(slug=self.kwargs.get("slug")).exists():
             raise not_shown(request)
 
     @cached_property
@@ -335,7 +336,9 @@ class OwnRecordVisibleMixin(LoginRequiredVisibleMixin):
         # page links them (checklist, contact form) only when ``sees_tournament``.
         ctx = super().get_context_data(**kwargs)
         ctx["sees_tournament"] = (
-            tournaments_visible_to(self.request.user).filter(pk=self.tournament.pk).exists()
+            tournaments_visible_to(self.request.user, self.request)
+            .filter(pk=self.tournament.pk)
+            .exists()
         )
         return ctx
 

@@ -47,12 +47,14 @@ def test_a_plain_drawing_is_rebuilt_canonically_and_sanitises_to_itself():
     assert all(sanitize_svg(v) == v for v in icons.ICONS.values())
 
 
+@pytest.mark.sweep
 def test_a_rect_keeps_its_size_so_the_square_icon_draws_something():
     clean = sanitize_svg(svg('<rect x="1" y="1" width="8" height="6"/>'))
     assert 'height="6"' in clean and 'width="8"' in clean
     assert 'width="16"' in icons.ICONS["square"] and 'height="16"' in icons.ICONS["square"]
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     ("body", "gone"),
     [

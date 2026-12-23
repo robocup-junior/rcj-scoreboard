@@ -15,7 +15,7 @@ from core.web.saved_filters import (
 )
 from tests.helpers import give_permission
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def clean_league(tournament):
@@ -43,85 +43,66 @@ def get(user, tournament, spec, **params):
     return resolve_filters(request, tournament, spec)
 
 
-def test_choice_is_saved_and_restored_after_relogin(tournament, league, user):
+def test_saved_filters_are_saved_restored_cleared_and_kept_per_tournament_user_and_key(
+    tournament, league, user
+):
     spec = make_spec(tournament)
+
+    def reset():
+        UserPreference.objects.all().delete()
+
+    # A choice is saved and restored after logging in again (a request with no GET params).
     first = get(user, tournament, spec, league=league.pk, q="ann")
     assert first.values == {"league": league, "q": "ann"}
     assert first.restored is False
-
-    # A fresh request for the same user with no GET params, as after logging in again.
     again = get(user, tournament, spec)
     assert again.restored is True
     assert again.values == first.values
     assert again.saved_at is not None
     assert UserPreference.objects.get(user=user).value == {"league": str(league.pk), "q": "ann"}
 
-
-def test_explicit_choice_overrides_saved(tournament, league, user):
-    spec = make_spec(tournament)
-    get(user, tournament, spec, q="ann")
+    # An explicit choice overrides the saved one.
     state = get(user, tournament, spec, q="bob")
     assert state.values == {"q": "bob"}
     assert state.restored is False
     assert get(user, tournament, spec).values == {"q": "bob"}
 
-
-def test_empty_submission_deletes_row(tournament, user):
-    spec = make_spec(tournament)
-    get(user, tournament, spec, q="ann")
+    # An empty submission deletes the row; so does clear, and the clear URL carries no other params.
     state = get(user, tournament, spec, league="", q="")
     assert state.values == {}
     assert state.restored is False
     assert not UserPreference.objects.filter(user=user).exists()
-
-
-def test_clear_deletes(tournament, league, user):
-    spec = make_spec(tournament)
     get(user, tournament, spec, league=league.pk)
     state = get(user, tournament, spec, clear="1")
     assert state.values == {}
     assert state.restored is False
     assert not UserPreference.objects.filter(user=user).exists()
     assert get(user, tournament, spec).values == {}
+    assert get(user, tournament, spec, q="ann").clear_url == "/t/x/referees/?clear=1"
 
-
-def test_clear_url_clears_without_other_params(tournament, user):
-    state = get(user, tournament, make_spec(tournament), q="ann")
-    assert state.clear_url == "/t/x/referees/?clear=1"
-
-
-def test_deleted_league_dropped_silently(tournament, league, user):
-    spec = make_spec(tournament)
-    get(user, tournament, spec, league=league.pk, q="ann")
-    league.delete()
-
+    # A deleted league is dropped silently, and re-saved without the dead value so it is not
+    # re-checked forever; only dead values leave nothing restored.
+    reset()
+    doomed = LeagueFactory(tournament=tournament, abbrev="DD")
+    get(user, tournament, spec, league=doomed.pk, q="ann")
+    doomed.delete()
     state = get(user, tournament, spec)
     assert state.values == {"q": "ann"}
     assert state.restored is True
-    # Re-saved without the dead value, so it is not re-checked forever.
     assert UserPreference.objects.get(user=user).value == {"q": "ann"}
-
-
-def test_only_dead_values_leave_nothing_restored(tournament, league, user):
-    spec = make_spec(tournament)
-    get(user, tournament, spec, league=league.pk)
-    league.delete()
-
+    reset()
+    doomed = LeagueFactory(tournament=tournament, abbrev="DE")
+    get(user, tournament, spec, league=doomed.pk)
+    doomed.delete()
     state = get(user, tournament, spec)
     assert state.values == {}
     assert state.restored is False
     assert state.saved_at is None
     assert not UserPreference.objects.filter(user=user).exists()
 
-
-def test_invalid_get_value_is_not_saved(tournament, user):
-    state = get(user, tournament, make_spec(tournament), league="999999")
-    assert state.values == {}
+    # An invalid GET value is not saved; a malformed stored value is ignored and removed.
+    assert get(user, tournament, spec, league="999999").values == {}
     assert not UserPreference.objects.filter(user=user).exists()
-
-
-def test_malformed_stored_value_is_ignored(tournament, user):
-    spec = make_spec(tournament)
     UserPreference.objects.create(
         user=user,
         tournament=tournament,
@@ -133,9 +114,7 @@ def test_malformed_stored_value_is_ignored(tournament, user):
     assert state.restored is False
     assert not UserPreference.objects.filter(user=user).exists()
 
-
-def test_anonymous_not_saved(tournament, league):
-    spec = make_spec(tournament)
+    # Anonymous visitors are never saved.
     state = get(AnonymousUser(), tournament, spec, league=league.pk)
     assert state.values == {"league": league}
     assert state.restored is False
@@ -145,24 +124,34 @@ def test_anonymous_not_saved(tournament, league):
     assert again.restored is False
     assert get(AnonymousUser(), tournament, spec, clear="1").values == {}
 
-
-def test_preferences_are_per_tournament(tournament, league, user):
+    # Preferences are per tournament, per user and per key.
     other = TournamentFactory()
     other_league = LeagueFactory(tournament=other)
-    get(user, tournament, make_spec(tournament), league=league.pk)
+    get(user, tournament, spec, league=league.pk)
     get(user, other, make_spec(other), league=other_league.pk)
-
-    assert get(user, tournament, make_spec(tournament)).values == {"league": league}
+    assert get(user, tournament, spec).values == {"league": league}
     assert get(user, other, make_spec(other)).values == {"league": other_league}
     get(user, other, make_spec(other), clear="1")
-    assert get(user, tournament, make_spec(tournament)).values == {"league": league}
-
-
-def test_preferences_are_per_user_and_key(tournament, user):
-    other_user = UserFactory()
-    get(user, tournament, make_spec(tournament), q="ann")
-    assert get(other_user, tournament, make_spec(tournament)).values == {}
+    assert get(user, tournament, spec).values == {"league": league}
+    assert get(UserFactory(), tournament, spec).values == {}
     assert get(user, tournament, make_spec(tournament, key="teams")).values == {}
+
+    # Carry and clear param stay on the page.
+    carried = FilterSpec("docs", {"q": clean_text}, carry=("sport",), clear_param="clear_a")
+    request = RequestFactory().get("/t/x/s/", {"sport": "rescue", "q": "ann"})
+    request.user = user
+    state = resolve_filters(request, tournament, carried)
+    assert state.carry == {"sport": "rescue"} and state.raw == {"q": "ann"}
+    assert "clear_a=1" in state.clear_url and "sport=rescue" in state.clear_url
+
+    # The leagues cleaner limits to the tournament's leagues, and to those within.
+    first = LeagueFactory(tournament=tournament, order=1, abbrev="AA")
+    second = LeagueFactory(tournament=tournament, order=2, abbrev="BB")
+    foreign = LeagueFactory(order=3, abbrev="CC")  # another tournament
+    raw = f"{first.pk},{second.pk},{foreign.pk}"
+    assert leagues_cleaner(tournament)(raw) == [first, second]
+    assert leagues_cleaner(tournament, within=[second.pk])(raw) == [second]
+    assert leagues_cleaner(tournament, within=[foreign.pk])(raw) is None
 
 
 def nav_lists(user, tournament):
@@ -173,26 +162,21 @@ def nav_lists(user, tournament):
     return nav(request)["nav_filtered_lists"]
 
 
-def test_nav_filtered_lists(tournament, user):
+def test_the_nav_and_sidebar_mark_the_lists_that_have_a_saved_filter(client, tournament, user):
     other = TournamentFactory()
     assert nav_lists(user, tournament) == set()
+    UserPreference.objects.create(user=user, tournament=tournament, key="matches", value={})
+    assert nav_lists(user, tournament) == set(), "an empty stored value is ignored"
+    UserPreference.objects.all().delete()
 
     get(user, tournament, make_spec(tournament), q="ann")
     get(user, tournament, make_spec(tournament, key="teams"), q="x")
     get(user, other, make_spec(other, key="rescue"), q="y")
     get(UserFactory(), tournament, make_spec(tournament, key="matches"), q="z")
     assert nav_lists(user, tournament) == {"referees", "teams"}
-
     get(user, tournament, make_spec(tournament), clear="1")
     assert nav_lists(user, tournament) == {"teams"}
-
-
-def test_nav_ignores_empty_stored_value(tournament, user):
-    UserPreference.objects.create(user=user, tournament=tournament, key="referees", value={})
-    assert nav_lists(user, tournament) == set()
-
-
-def test_nav_filtered_lists_defaults_empty_outside_tournament(user):
+    # Outside a tournament the lists default to empty.
     request = RequestFactory().get("/")
     request.user = user
     request.resolver_match = resolve("/")
@@ -200,8 +184,8 @@ def test_nav_filtered_lists_defaults_empty_outside_tournament(user):
     request.user = AnonymousUser()
     assert nav(request)["nav_filtered_lists"] == frozenset()
 
-
-def test_sport_tree_referees_tool_shows_saved_filter_dot(client, tournament, user):
+    # The sport tree's Referees tool shows the saved filter dot.
+    UserPreference.objects.all().delete()
     LeagueFactory(tournament=tournament, league_type=League.Type.SOCCER)
     client.force_login(user)
     dashboard = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
@@ -231,22 +215,3 @@ def test_count_label_shows_filtered_share():
     assert count_label(12, 30, "team", filtered=True) == "12 of 30 teams"
     assert count_label(30, 30, "team", filtered=False) == "30 teams"
     assert count_label(1, 1, "team", filtered=True) == "1 of 1 team"
-
-
-def test_carry_and_clear_param_stay_on_the_page(tournament, user):
-    spec = FilterSpec("docs", {"q": clean_text}, carry=("sport",), clear_param="clear_a")
-    request = RequestFactory().get("/t/x/s/", {"sport": "rescue", "q": "ann"})
-    request.user = user
-    state = resolve_filters(request, tournament, spec)
-    assert state.carry == {"sport": "rescue"} and state.raw == {"q": "ann"}
-    assert "clear_a=1" in state.clear_url and "sport=rescue" in state.clear_url
-
-
-def test_leagues_cleaner_within_limits_the_leagues(tournament):
-    first = LeagueFactory(tournament=tournament, order=1, abbrev="AA")
-    second = LeagueFactory(tournament=tournament, order=2, abbrev="BB")
-    other = LeagueFactory(order=3, abbrev="CC")  # another tournament
-    raw = f"{first.pk},{second.pk},{other.pk}"
-    assert leagues_cleaner(tournament)(raw) == [first, second]
-    assert leagues_cleaner(tournament, within=[second.pk])(raw) == [second]
-    assert leagues_cleaner(tournament, within=[other.pk])(raw) is None

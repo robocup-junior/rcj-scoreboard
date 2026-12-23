@@ -2,6 +2,8 @@ import pytest
 
 from core.ids import parse_pk
 
+pytestmark = pytest.mark.sweep
+
 
 @pytest.mark.parametrize("value", ["²", "٣", "1²", "", None, "-1", "1.5", " ", "9" * 19, "abc"])
 def test_parse_pk_refuses_what_int_or_the_orm_would_reject(value):

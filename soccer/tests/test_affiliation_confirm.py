@@ -8,13 +8,13 @@ from django.urls import reverse
 
 from core.tests.person_page_helpers import person_page_data, person_url
 from soccer.models import MatchReferee
+from soccer.tests.calendar_moves_helpers import run_variants
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
 from tests.helpers import team_edit_token
 
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture
 def assigned(tournament, stage):
     """A scheduled match with a home team and a referee assigned, no conflict yet."""
     start = datetime.datetime.combine(tournament.start_date, datetime.time(9), tzinfo=datetime.UTC)
@@ -54,7 +54,7 @@ def _team_post(match, **extra):
     }
 
 
-def test_a_team_edit_that_creates_a_conflict_asks_before_unassigning(host_client, assigned):
+def _a_team_edit_that_creates_a_conflict_asks_before_unassigning(host_client, assigned):
     match, referee = assigned
     response = host_client.post(_team_url(match), _team_post(match))
     assert response.status_code == 200
@@ -64,7 +64,7 @@ def test_a_team_edit_that_creates_a_conflict_asks_before_unassigning(host_client
     assert MatchReferee.objects.filter(match=match, referee=referee).exists()
 
 
-def test_confirming_saves_and_unassigns_with_an_audit_entry(host_client, assigned, host):
+def _confirming_saves_and_unassigns_with_an_audit_entry(host_client, assigned, host):
     match, _referee = assigned
     version = match.version
     response = host_client.post(
@@ -82,14 +82,14 @@ def test_confirming_saves_and_unassigns_with_an_audit_entry(host_client, assigne
     assert match.version == version + 1
 
 
-def test_an_edit_that_creates_no_conflict_just_saves(host_client, assigned):
+def _an_edit_that_creates_no_conflict_just_saves(host_client, assigned):
     match, referee = assigned
     post = _team_post(match, organizations="Other School")
     assert host_client.post(_team_url(match), post).status_code == 302
     assert MatchReferee.objects.filter(match=match, referee=referee).exists()
 
 
-def test_a_conflict_that_already_existed_is_not_asked_about_again(host_client, assigned):
+def _a_conflict_that_already_existed_is_not_asked_about_again(host_client, assigned):
     match, referee = assigned
     team = match.home_team
     team.organizations = ["Ada School"]
@@ -99,7 +99,7 @@ def test_a_conflict_that_already_existed_is_not_asked_about_again(host_client, a
     assert MatchReferee.objects.filter(match=match, referee=referee).exists()
 
 
-def test_the_switch_off_means_no_question(host_client, assigned, tournament):
+def _the_switch_off_means_no_question(host_client, assigned, tournament):
     match, referee = assigned
     template = tournament.schedule_template
     template.conflict_rule_organization = False
@@ -114,7 +114,7 @@ def _referee_post(referee, **extra):
     return {**person_page_data(referee.person, card), **extra}
 
 
-def test_a_referee_card_edit_that_creates_a_conflict_asks_then_unassigns(
+def _a_referee_card_edit_that_creates_a_conflict_asks_then_unassigns(
     host_client, tournament, stage
 ):
     team_org = "Ada School"
@@ -144,7 +144,7 @@ def test_a_referee_card_edit_that_creates_a_conflict_asks_then_unassigns(
     assert not MatchReferee.objects.filter(match=match).exists()
 
 
-def test_the_referee_page_lists_the_derived_conflicts(host_client, tournament, stage):
+def _the_referee_page_lists_the_derived_conflicts(host_client, tournament, stage):
     team = MatchFactory(stage=stage).home_team
     team.organizations = ["Ada School"]
     team.regions = []
@@ -155,7 +155,7 @@ def test_the_referee_page_lists_the_derived_conflicts(host_client, tournament, s
     assert "data-derived-conflicts" in html and team.name in html and "same organization" in html
 
 
-def test_v1_14_a_team_edit_without_referee_rights_saves_and_does_not_unassign(
+def _v1_14_a_team_edit_without_referee_rights_saves_and_does_not_unassign(
     host_client, assigned, monkeypatch
 ):
     from django.contrib.messages import get_messages
@@ -183,7 +183,7 @@ def test_v1_14_a_team_edit_without_referee_rights_saves_and_does_not_unassign(
     ).exists()
 
 
-def test_v1_19_the_import_preview_only_reads_the_assignments_of_the_rows_in_the_file(assigned):
+def _v1_19_the_import_preview_only_reads_the_assignments_of_the_rows_in_the_file(assigned):
     from soccer.referees.assignments import affiliation_conflicts_if
 
     match, _referee = assigned
@@ -200,3 +200,27 @@ def test_v1_19_the_import_preview_only_reads_the_assignments_of_the_rows_in_the_
 
     assert outside == []
     assert inside == everything and len(inside) == 1
+
+
+def test_affiliation_confirm(host_client, host, tournament, stage, monkeypatch):
+    """One world, each case a variant rolled back afterwards: building the world per test costs more than
+    most cases spend checking."""
+    run_variants(
+        [
+            _a_team_edit_that_creates_a_conflict_asks_before_unassigning,
+            _confirming_saves_and_unassigns_with_an_audit_entry,
+            _an_edit_that_creates_no_conflict_just_saves,
+            _a_conflict_that_already_existed_is_not_asked_about_again,
+            _the_switch_off_means_no_question,
+            _a_referee_card_edit_that_creates_a_conflict_asks_then_unassigns,
+            _the_referee_page_lists_the_derived_conflicts,
+            _v1_14_a_team_edit_without_referee_rights_saves_and_does_not_unassign,
+            _v1_19_the_import_preview_only_reads_the_assignments_of_the_rows_in_the_file,
+        ],
+        host_client=host_client,
+        host=host,
+        tournament=tournament,
+        stage=stage,
+        monkeypatch=monkeypatch,
+        lazy={"assigned": assigned},
+    )

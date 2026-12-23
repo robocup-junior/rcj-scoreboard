@@ -5,9 +5,11 @@ not visible, the list's toggle button (``[data-pl-pop-btn]`` of its ``[data-pl-p
 clicked first.
 """
 
+import contextlib
 import re
 
 from django.conf import settings
+from playwright.sync_api import expect
 
 STATIC = settings.BASE_DIR / "static"
 
@@ -23,13 +25,22 @@ def pick(scope, label=None, *, value=None):
         rows = plist.locator("[data-pl-row]").filter(has=scope.page.locator("label", has_text=text))
         box = rows.locator('input[type="radio"], input[type="checkbox"]')
     box = box.first
-    if not box.is_visible():
-        plist.locator("xpath=ancestor::*[@data-pl-popover][1]").locator("[data-pl-pop-btn]").click()
+    # Ask the toggle, not the row: a panel just closed by an earlier pick is still visible for a
+    # moment, and a click skipped on that sight leaves the row hidden.
+    button = plist.locator("xpath=ancestor::*[@data-pl-popover][1]").locator("[data-pl-pop-btn]")
+    if button.count() and button.get_attribute("aria-expanded") != "true":
+        button.click()
     # A click, not check(): a list that submits on change may re-render the radio unticked (a
     # page that asks first) and hidden, and check() would retry its "is it ticked now" until timeout.
     if box.get_attribute("type") == "radio":
         if not box.is_checked():
             box.click()
+            if button.count():
+                # picklist.js closes a single list in a timeout after the change: let it close,
+                # or the next pick sees the panel still open and then loses it.
+                # (a page that re-renders the list open, a swap, never closes: stop waiting)
+                with contextlib.suppress(AssertionError):
+                    expect(button).to_have_attribute("aria-expanded", "false", timeout=1000)
     else:
         box.check()
 

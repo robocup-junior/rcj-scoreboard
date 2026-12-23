@@ -12,9 +12,17 @@ pytestmark = pytest.mark.django_db
 LONG_LABEL = "The robot has no sharp or dangerous external edges"
 
 
+SWEEP = pytest.mark.sweep
+
+
 @pytest.mark.parametrize(
     ("key_kind", "answered"),
-    [("short", False), ("short", True), ("long", True), ("duplicate", False)],
+    [
+        pytest.param("short", False, marks=SWEEP),
+        pytest.param("short", True, marks=SWEEP),
+        ("long", True),
+        ("duplicate", False),
+    ],
 )
 def test_supported_item_key_records_with_blank_or_answered_value(
     host_client, tournament, league, key_kind, answered

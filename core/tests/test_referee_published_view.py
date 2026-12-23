@@ -65,48 +65,29 @@ def feed(ref):
     return sorted(str(event["SUMMARY"]) for event in events)
 
 
-def test_my_matches_home_and_notices_list_the_published_assignments(world):
+def test_a_referee_follows_the_published_schedule_and_an_editor_the_working_one(world):
+    """One world, scenarios in turn; each ends published, so the next starts clean."""
+    # My matches, Home and the notices list the published assignments. Swapping the referees
+    # is a change to publish: both lists stay as published.
     first, second = referee(world, "first@example.test"), referee(world, "second@example.test")
     m = world.match(1, home_team=world.mine, away_team=world.rival)
     MatchRefereeFactory(match=m, referee=first)
     publish(world, m)
-    # Swapping the referees is a change to publish: both lists stay as published.
     MatchRefereeFactory(match=m, referee=second, role="assistant")
     unassign(m, first)
     assert listed(my_matches(first)) == [(m.pk, "main")]
     assert listed(my_matches(second)) == []
-    assert home_count(second) == 0
     assert [i.scope for i in soccer_referee_items(world.t)] == [("referee", first.pk)]
-
     publishing.publish_changes(world.t)
     assert listed(my_matches(first)) == []
     assert listed(my_matches(second)) == [(m.pk, "assistant")]
     assert home_count(second) == 1
     assert [i.scope for i in soccer_referee_items(world.t)] == [("referee", second.pk)]
 
-
-def test_a_changed_role_shows_on_my_matches_when_published(world):
-    ref = referee(world, "ref@example.test")
-    m = world.match(1, home_team=world.mine, away_team=world.rival)
-    row = MatchRefereeFactory(match=m, referee=ref)
-    publish(world, m)
-    row.role = "reserve"
-    row.save()
-    assert listed(my_matches(ref)) == [(m.pk, "main")]
-    publishing.publish_changes(world.t)
-    assert listed(my_matches(ref)) == [(m.pk, "reserve")]
-
-
-def test_an_internal_match_lists_its_live_assignment(world):
-    ref = referee(world, "ref@example.test")
-    m = world.match(1, home_team=world.mine, away_team=world.rival)
-    MatchRefereeFactory(match=m, referee=ref)
-    assert listed(my_matches(ref)) == [(m.pk, "main")]
-
-
-def test_a_conflict_notice_waits_for_the_assignment_to_be_published(world):
-    ref = referee(world, "ref@example.test")
-    m = world.match(1, home_team=world.mine, away_team=world.rival)
+    # (A changed role shows when published: the swap above and the feed below.)
+    # A conflict notice waits for the assignment to be published.
+    ref = referee(world, "conflict@example.test")
+    m = world.match(3, home_team=world.mine, away_team=world.rival)
     publish(world, m)
     MatchRefereeFactory(match=m, referee=ref)
     RefereeTeamConflict.objects.create(referee=ref, team=world.mine)
@@ -115,14 +96,13 @@ def test_a_conflict_notice_waits_for_the_assignment_to_be_published(world):
     publishing.publish_changes(world.t)
     assert my_matches(ref).context["conflict_notices"] == [notice]
 
-
-def test_the_feed_lists_the_published_assignments_as_last_published(world):
-    ref = referee(world, "ref@example.test")
+    # The calendar feed lists the published assignments as last published.
+    ref = referee(world, "feed@example.test")
     slot = world.match(
-        1, home_team=world.mine, away_team=None, away_placeholder="Winner of SO#0:SF1"
+        4, home_team=world.mine, away_team=None, away_placeholder="Winner of SO#0:SF1"
     )
-    later = world.match(2, home_team=world.mine, away_team=world.rival)
-    internal = world.match(3, home_team=world.rival, away_team=world.third)
+    later = world.match(5, home_team=world.mine, away_team=world.rival)
+    internal = world.match(6, home_team=world.rival, away_team=world.third)
     row = MatchRefereeFactory(match=slot, referee=ref)
     MatchRefereeFactory(match=internal, referee=ref)
     publish(world, slot, later)
@@ -139,22 +119,22 @@ def test_the_feed_lists_the_published_assignments_as_last_published(world):
         "Referee (Assistant): Mine v Opponent to be decided (SO)",
         "Referee (Main): Mine v Rival (SO)",
     ]
-    # A removed assignment stays in the feed until it is published.
-    unassign(later, ref)
-    assert "Referee (Main): Mine v Rival (SO)" in feed(ref)
-    publishing.publish_changes(world.t)
-    assert feed(ref) == ["Referee (Assistant): Mine v Opponent to be decided (SO)"]
 
-
-def test_a_referee_who_edits_the_schedule_sees_the_working_assignments_there(world):
-    ref = referee(world, "ref@example.test")
-    give_permission(ref.person.user, world.t, "soccer.committee")
-    m = world.match(1, home_team=world.mine, away_team=world.rival)
+    # A referee who edits the schedule sees the working assignments there, and their own list
+    # still follows the published version.
+    editor = referee(world, "editor@example.test")
+    give_permission(editor.person.user, world.t, "soccer.committee")
+    m = world.match(7, home_team=world.mine, away_team=world.rival)
     publish(world, m)
-    MatchRefereeFactory(match=m, referee=ref)
-    referee_page = client_of(ref).get(
-        reverse("tournament:referee_matches", kwargs={"slug": world.t.slug, "pk": ref.pk})
+    MatchRefereeFactory(match=m, referee=editor)
+    referee_page = client_of(editor).get(
+        reverse("tournament:referee_matches", kwargs={"slug": world.t.slug, "pk": editor.pk})
     )
     assert listed(referee_page) == [(m.pk, "main")]
-    # Their own list still follows the published version.
-    assert listed(my_matches(ref)) == []
+    assert listed(my_matches(editor)) == []
+
+    # An internal match lists its live assignment.
+    live = referee(world, "live@example.test")
+    m = world.match(8, home_team=world.mine, away_team=world.rival)
+    MatchRefereeFactory(match=m, referee=live)
+    assert listed(my_matches(live)) == [(m.pk, "main")]

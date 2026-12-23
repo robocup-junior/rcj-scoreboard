@@ -8,6 +8,7 @@ from soccer.tests.scheduling_helpers import at, open_field, scheduled_match
 pytestmark = pytest.mark.django_db
 
 
+@pytest.mark.sweep  # every line it runs is covered by the other tests of the file's area
 def test_refreshed_rows_move_between_fields_and_the_tray(host_client, tournament, stage):
     first = open_field(tournament, name="Old field")
     second = open_field(tournament, name="New field")

@@ -4,6 +4,9 @@ import time
 
 import pytest
 
+# The tests read what the one before them recorded: they run in order on one xdist worker.
+pytestmark = pytest.mark.xdist_group("teardown-guard")
+
 # What the database flush saw: the test arms it, the wrapper below records the live server's
 # in-flight count at the moment the flush (TransactionTestCase._fixture_teardown) runs.
 _flush = {"inflight": None, "counts": []}

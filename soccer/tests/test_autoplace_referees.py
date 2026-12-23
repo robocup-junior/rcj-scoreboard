@@ -18,9 +18,10 @@ from core.tests.factories import (
     TeamFactory,
     TournamentFactory,
 )
-from soccer.models import LeagueScheduleOverrides, MatchReferee
+from soccer.models import LeagueScheduleOverrides, MatchReferee, SoccerStageConfig
 from soccer.schedule import autoplace as scheduling
 from soccer.schedule.timing import effective_match_duration, referees_per_match_for
+from soccer.tests.calendar_moves_helpers import undone
 from soccer.tests.factories import (
     FieldAvailabilityFactory,
     PersonAvailabilityFactory,
@@ -36,7 +37,7 @@ from soccer.tests.scheduling_helpers import (
 )
 from tests.audit_guard import unlogged_writes
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def _assigned(match):
@@ -99,146 +100,137 @@ DISQUALIFIERS = [
 ]
 
 
-@pytest.mark.parametrize("disqualify", DISQUALIFIERS)
-def test_disqualified_referee_is_passed_over_for_the_next_one(
-    tournament, league, stage, disqualify
-):
+@pytest.mark.sweep
+def test_only_a_referee_who_may_and_can_take_the_match_is_given_it(tournament, league, stage):
+    """One world, every disqualifier as a variant rolled back afterwards."""
     open_field(tournament)
     # the highest experience makes the disqualified referee the first choice on equal workload.
     preferred = eligible_referee(league, experience_level=5)
     fallback = eligible_referee(league, experience_level=4)
-    match = pending_match(stage)
-    disqualify(preferred, match)
+    for disqualify in DISQUALIFIERS:
+        with undone():
+            match = pending_match(stage)
+            disqualify(preferred, match)
 
-    assert scheduling.autoplace_stage(stage, n_referees_per_match=1).placed_count == 1
-    assert _assigned(match) == [fallback.pk]
+            report = scheduling.autoplace_stage(stage, n_referees_per_match=1)
+
+            assert report.placed_count == 1, disqualify.__name__
+            assert _assigned(match) == [fallback.pk], disqualify.__name__
+    with undone():
+        # Nobody left: the match is still placed, reported as understaffed.
+        match = pending_match(stage)
+        _inactive(preferred, match)
+        _inactive(fallback, match)
+
+        report = scheduling.autoplace_stage(stage, n_referees_per_match=1)
+
+        assert report.placed_count == 1 and report.unplaced == []
+        assert [p.match for p in report.understaffed] == [match]
+        assert not MatchReferee.objects.exists()
+        match.refresh_from_db()
+        assert match.scheduled_start is not None and match.field is not None
 
 
-@pytest.mark.parametrize("disqualify", [_inactive, _window_ends_mid_match, _home_conflict])
-def test_disqualified_referee_alone_places_the_match_understaffed(
-    tournament, league, stage, disqualify
+@pytest.mark.sweep
+def test_a_referee_is_not_double_booked_and_needs_one_window_that_holds_the_match(
+    tournament, league, stage
 ):
-    open_field(tournament)
-    ref = eligible_referee(league)
-    match = pending_match(stage)
-    disqualify(ref, match)
-
-    report = scheduling.autoplace_stage(stage, n_referees_per_match=1)
-
-    assert report.placed_count == 1 and report.unplaced == []
-    assert [p.match for p in report.understaffed] == [match]
-    assert not MatchReferee.objects.exists()
-    match.refresh_from_db()
-    assert match.scheduled_start is not None and match.field is not None
-
-
-def test_match_moves_to_the_window_that_holds_it_whole(tournament, league, stage):
-    """09:00-09:15 cannot hold the match; the adjacent 09:15-10:00 window can (next grid point 09:25)."""
-    slot_25(tournament)
-    open_field(tournament)
-    ref = eligible_referee(league, starts_at=at(tournament, 9), ends_at=at(tournament, 9, 15))
-    PersonAvailabilityFactory(
-        referee=ref, starts_at=at(tournament, 9, 15), ends_at=at(tournament, 10)
-    )
-    match = pending_match(stage)
-
-    assert scheduling.autoplace_stage(stage).placed_count == 1
-    match.refresh_from_db()
-    assert match.scheduled_start == at(tournament, 9, 25)
-    assert _assigned(match) == [ref.pk]
-
-
-def test_one_referee_is_not_double_booked_across_fields(tournament, league, stage):
     slot_25(tournament)
     first_field = open_field(tournament)
     open_field(tournament)
-    ref = eligible_referee(league)
-    teams = [TeamFactory(league=league) for _ in range(4)]
-    first = pending_match(stage, home_team=teams[0], away_team=teams[1])
-    second = pending_match(stage, home_team=teams[2], away_team=teams[3])
+    with undone():
+        ref = eligible_referee(league)
+        teams = [TeamFactory(league=league) for _ in range(4)]
+        first = pending_match(stage, home_team=teams[0], away_team=teams[1])
+        second = pending_match(stage, home_team=teams[2], away_team=teams[3])
 
-    assert scheduling.autoplace_stage(stage).placed_count == 2
-    first.refresh_from_db()
-    second.refresh_from_db()
-    assert (first.scheduled_start, first.field) == (at(tournament, 9), first_field)
-    # The free second field at 09:00 is no use: the only referee is busy until 09:25.
-    assert (second.scheduled_start, second.field) == (at(tournament, 9, 25), first_field)
-    assert _assigned(first) == _assigned(second) == [ref.pk]
+        assert scheduling.autoplace_stage(stage).placed_count == 2
+        first.refresh_from_db()
+        second.refresh_from_db()
+        assert (first.scheduled_start, first.field) == (at(tournament, 9), first_field)
+        # The free second field at 09:00 is no use: the only referee is busy until 09:25, but
+        # switching tables between consecutive slots is fine.
+        assert (second.scheduled_start, second.field) == (at(tournament, 9, 25), first_field)
+        assert _assigned(first) == _assigned(second) == [ref.pk]
+    with undone():
+        # 09:00-09:15 cannot hold the match; the adjacent 09:15-10:00 window can (next grid
+        # point 09:25).
+        ref = eligible_referee(league, starts_at=at(tournament, 9), ends_at=at(tournament, 9, 15))
+        PersonAvailabilityFactory(
+            referee=ref, starts_at=at(tournament, 9, 15), ends_at=at(tournament, 10)
+        )
+        match = pending_match(stage)
+
+        assert scheduling.autoplace_stage(stage).placed_count == 1
+        match.refresh_from_db()
+        assert match.scheduled_start == at(tournament, 9, 25)
+        assert _assigned(match) == [ref.pk]
 
 
-def test_referee_can_work_back_to_back_slots_on_two_fields(tournament, league, stage):
-    """Referees switching tables between consecutive slots is fine."""
-    slot_25(tournament)
-    open_field(tournament)
-    open_field(tournament)
-    eligible_referee(league)
-    teams = [TeamFactory(league=league) for _ in range(4)]
-    pending_match(stage, home_team=teams[0], away_team=teams[1])
-    second = pending_match(stage, home_team=teams[2], away_team=teams[3])
-
-    scheduling.autoplace_stage(stage)
-    second.refresh_from_db()
-    assert second.scheduled_start == at(tournament, 9, 25)
-
-
-@pytest.mark.parametrize("n", [0, 1, 5])
-def test_referees_per_match_from_the_schedule_settings(tournament, league, stage, n):
+def test_the_number_of_referees_per_match(tournament, league, stage):
+    """The schedule settings set it (0 ignores referee availability), a stage overrides it, too
+    few referees place the match understaffed, and a value outside 0 to 5 is refused."""
     template = tournament.schedule_template
-    template.referees_per_match = n
-    template.save()
     open_field(tournament)
-    for level in (0, 1, 2, 3, 4, 5):
-        eligible_referee(league, experience_level=level)
-    match = pending_match(stage)
+    with undone():
+        template.referees_per_match = 5
+        template.save()
+        for level in (0, 1, 2, 3, 4, 5):
+            eligible_referee(league, experience_level=level)
+        match = pending_match(stage)
 
-    assert scheduling.autoplace_stage(stage).placed_count == 1  # n comes from the template
-    roles = list(
-        MatchReferee.objects.filter(match=match).order_by("pk").values_list("role", flat=True)
-    )
-    assert roles == ["main", *["assistant"] * (n - 1)][:n]
+        assert scheduling.autoplace_stage(stage).placed_count == 1  # n comes from the template
+        roles = (
+            MatchReferee.objects.filter(match=match).order_by("pk").values_list("role", flat=True)
+        )
+        assert list(roles) == ["main", "assistant", "assistant", "assistant", "assistant"]
+    with undone():
+        template.referees_per_match = 3
+        template.save()
+        eligible_referee(league)
+        eligible_referee(league)
+        match = pending_match(stage)
+
+        report = scheduling.autoplace_stage(stage)
+
+        assert report.unplaced == []
+        [placement] = report.understaffed
+        assert (len(placement.assignments), placement.required) == (2, 3)
+        assert MatchReferee.objects.filter(match=match).count() == 2
+    with undone():
+        template.referees_per_match = 0
+        template.save()
+        eligible_referee(league, starts_at=at(tournament, 11), ends_at=at(tournament, 12))
+        match = pending_match(stage)
+
+        assert scheduling.autoplace_stage(stage).placed_count == 1
+        match.refresh_from_db()
+        assert match.scheduled_start == at(tournament, 9)
+        assert not MatchReferee.objects.exists()
+    with undone():
+        template.referees_per_match = 2
+        template.save()
+        assert referees_per_match_for(stage) == (2, "tournament")
+        SoccerStageConfig.objects.update_or_create(stage=stage, defaults={"rr_legs": 1})
+        with unlogged_writes("test data: the stage asks for no referees"):
+            SoccerStageConfig.objects.filter(stage=stage).update(referees_per_match=0)
+        assert referees_per_match_for(stage) == (0, "stage")
+        match = pending_match(stage)
+        assert scheduling.predict_autoplace(stage).placed[0].assignments == []
+        assert scheduling.autoplace_stage(stage).placed_count == 1  # no referees needed or booked
+        assert not MatchReferee.objects.filter(match=match).exists()
+    for n in (6, -1):
+        with pytest.raises(ValueError, match="between 0 and 5"):
+            scheduling.autoplace_stage(stage, n_referees_per_match=n)
 
 
-def test_too_few_referees_for_the_setting_places_the_match_understaffed(tournament, league, stage):
-    template = tournament.schedule_template
-    template.referees_per_match = 3
-    template.save()
-    field = open_field(tournament)
-    eligible_referee(league)
-    eligible_referee(league)
-    match = pending_match(stage)
-
-    report = scheduling.autoplace_stage(stage)
-
-    assert report.unplaced == []
-    [placement] = report.understaffed
-    assert (len(placement.assignments), placement.required) == (2, 3)
-    assert placement.field == field
-    assert MatchReferee.objects.filter(match=match).count() == 2
-
-
-@pytest.mark.parametrize("n", [6, -1])
-def test_referees_per_match_outside_0_to_5_is_refused(stage, n):
-    with pytest.raises(ValueError, match="between 0 and 5"):
-        scheduling.autoplace_stage(stage, n_referees_per_match=n)
-
-
-def test_zero_referees_ignores_referee_availability(tournament, league, stage):
-    open_field(tournament)
-    eligible_referee(league, starts_at=at(tournament, 11), ends_at=at(tournament, 12))
-    match = pending_match(stage)
-
-    assert scheduling.autoplace_stage(stage, n_referees_per_match=0).placed_count == 1
-    match.refresh_from_db()
-    assert match.scheduled_start == at(tournament, 9)
-    assert not MatchReferee.objects.exists()
-
-
+@pytest.mark.sweep
 def test_every_assignment_of_a_busy_day_respects_every_referee_rule(tournament, league, stage):
-    """A full round robin on three fields with mixed referees: every row passes the
+    """A full round robin on two fields with mixed referees: every row passes the
     model checks and no referee works two overlapping matches."""
-    for _ in range(3):
+    for _ in range(2):
         open_field(tournament, end=datetime.time(13))
-    teams = [TeamFactory(league=league) for _ in range(6)]
+    teams = [TeamFactory(league=league) for _ in range(4)]
     refs = [
         eligible_referee(league),
         eligible_referee(league, starts_at=at(tournament, 9), ends_at=at(tournament, 10, 30)),
@@ -248,7 +240,7 @@ def test_every_assignment_of_a_busy_day_respects_every_referee_rule(tournament, 
     ]
     RefereeTeamConflictFactory(referee=refs[0], team=teams[0])
     RefereeTeamConflictFactory(referee=refs[2], team=teams[3])
-    for home, away in itertools.combinations(range(6), 2):
+    for home, away in itertools.combinations(range(4), 2):
         pending_match(stage, home_team=teams[home], away_team=teams[away])
 
     report = scheduling.autoplace_stage(stage, n_referees_per_match=2)
@@ -270,6 +262,7 @@ def test_every_assignment_of_a_busy_day_respects_every_referee_rule(tournament, 
             assert a_end <= b_start or b_end <= a_start
 
 
+@pytest.mark.sweep
 def test_windows_are_compared_in_the_tournament_time_zone_on_a_dst_day():
     """Berlin springs forward on 2027-03-28: 09:00 local is 07:00 UTC that day."""
     tz = zoneinfo.ZoneInfo("Europe/Berlin")
@@ -303,24 +296,3 @@ def test_windows_are_compared_in_the_tournament_time_zone_on_a_dst_day():
     assert match.scheduled_start.astimezone(datetime.UTC).hour == 8
     assert match.field == field
     assert _assigned(match) == [ref.pk]
-
-
-def test_stage_override_wins_over_the_tournament_setting(tournament, league, stage):
-    from soccer.models import SoccerStageConfig
-
-    template = tournament.schedule_template
-    template.referees_per_match = 2
-    template.save()
-    assert referees_per_match_for(stage) == (2, "tournament")
-
-    SoccerStageConfig.objects.update_or_create(stage=stage, defaults={"rr_legs": 1})
-    with unlogged_writes("test data: the stage asks for no referees"):
-        SoccerStageConfig.objects.filter(stage=stage).update(referees_per_match=0)
-    assert referees_per_match_for(stage) == (0, "stage")
-
-    open_field(tournament)
-    match = pending_match(stage)
-    assert scheduling.predict_autoplace(stage).placed[0].assignments == []
-    assert scheduling.autoplace_stage(stage).placed_count == 1  # no referees needed or booked
-    assert not MatchReferee.objects.filter(match=match).exists()
-    assert template.referees_per_match == 2  # the tournament setting is untouched

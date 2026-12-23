@@ -26,6 +26,7 @@ from tests.helpers import decide_data, submitted
 CHANGED = "changed while your page was open, so nothing was done"
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_the_token_is_keyed_with_the_secret_key_and_the_person(tournament):
     """Peers and approver groups get it on the dashboard though they may not read the referee
@@ -98,7 +99,13 @@ RESENT = {
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("part", RESENT)
+@pytest.mark.parametrize(
+    "part",
+    [
+        pytest.param(part, marks=() if part in ("name", "days") else pytest.mark.sweep)
+        for part in RESENT
+    ],
+)
 def test_a_confirm_dialog_from_before_a_held_re_send_does_nothing(part, tournament, host_client):
     tournament.approval_mode = ApprovalMode.INTERNATIONAL
     tournament.save(update_fields=["approval_mode"])
@@ -133,12 +140,17 @@ def _said(response):
     return " ".join(str(message) for message in get_messages(response.wsgi_request))
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 @pytest.mark.parametrize(
-    "decision, status", [("approve", Person.Status.APPROVED), ("decline", Person.Status.DECLINED)]
+    ("decision", "status"),
+    [
+        ("approve", Person.Status.APPROVED),
+        pytest.param("decline", Person.Status.DECLINED, marks=pytest.mark.sweep),  # same path
+    ],
 )
 def test_a_person_page_shown_again_after_a_failed_save_still_decides(
-    decision, status, tournament, host_client
+    tournament, host_client, decision, status
 ):
     """The page shown again carries the posted fields in its form; its decide forms show the
     application as stored, which nothing changed."""
@@ -149,9 +161,9 @@ def test_a_person_page_shown_again_after_a_failed_save_still_decides(
     url = _decide_url(person)
 
     response = host_client.post(url, submitted(again.content.decode(), url, decision))
-    assert CHANGED not in _said(response)
+    assert CHANGED not in _said(response), decision
     person.refresh_from_db()
-    assert (person.status, person.last_name) == (status, "Byron")
+    assert (person.status, person.last_name) == (status, "Byron"), decision
 
 
 #: The roles of the join link the applicant came through before an organizer gives it a Rescue
@@ -161,7 +173,13 @@ LINK_ROLES = {"roles swapped": [("Inspector", "soccer")], "first role on a link 
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("before", LINK_ROLES)
+@pytest.mark.parametrize(
+    "before",
+    [
+        pytest.param(before, marks=() if before == "roles swapped" else pytest.mark.sweep)
+        for before in LINK_ROLES
+    ],
+)
 def test_an_accept_dialog_from_before_its_join_link_was_edited_does_nothing(
     before, tournament, host_client
 ):
@@ -181,10 +199,14 @@ def test_an_accept_dialog_from_before_its_join_link_was_edited_does_nothing(
     assert person.status == Person.Status.APPLIED
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
-@pytest.mark.parametrize("decision", ["approve", "decline"])
+@pytest.mark.parametrize(
+    "decision",
+    ["approve", pytest.param("decline", marks=pytest.mark.sweep)],  # same path
+)
 def test_a_decision_from_before_the_applicant_asked_to_retract_does_nothing(
-    decision, tournament, host_client
+    tournament, host_client, decision
 ):
     person = make_applicant(tournament=tournament)
     page = host_client.get(person_url(tournament, person)).content.decode()
@@ -192,7 +214,7 @@ def test_a_decision_from_before_the_applicant_asked_to_retract_does_nothing(
     url = _decide_url(person)
 
     response = host_client.post(url, submitted(page, url, decision))
-    assert CHANGED in _said(response)
+    assert CHANGED in _said(response), decision
     person.refresh_from_db()
     assert person.status == Person.Status.APPLIED
     assert person.retraction_reason == "I cannot come after all"

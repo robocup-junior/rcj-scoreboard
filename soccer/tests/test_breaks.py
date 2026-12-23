@@ -1,5 +1,7 @@
 import datetime
 
+import pytest
+
 from soccer.schedule.breaks import assess, free_gaps, has_lunch, keeps_lunch
 
 D = datetime.datetime(2026, 11, 28, tzinfo=datetime.UTC)
@@ -18,6 +20,7 @@ def test_free_gaps_clip_and_merge():
     assert free_gaps(busy, WINDOW) == [(t(12, 30), t(12, 50))]
 
 
+@pytest.mark.sweep
 def test_lunch_needs_a_free_slot_inside_the_window():
     assert has_lunch([(t(11), t(12, 30))], WINDOW, SLOT)
     assert not has_lunch([(t(11), t(12, 40))], WINDOW, SLOT)
@@ -38,6 +41,7 @@ def test_keeps_lunch_only_cares_about_a_lunch_that_is_still_there():
     assert keeps_lunch([(t(12), t(13))], (t(12, 15), t(12, 45)), WINDOW, SLOT)
 
 
+@pytest.mark.sweep
 def test_the_night_between_two_days_is_not_a_free_lunch_interval():
     day_two = datetime.timedelta(days=1)
     busy = [(t(9), t(17)), (t(9) + day_two, t(17) + day_two)]
@@ -47,6 +51,7 @@ def test_the_night_between_two_days_is_not_a_free_lunch_interval():
     assert lunch.longest_run == datetime.timedelta(hours=8)
 
 
+@pytest.mark.sweep
 def test_another_days_matches_do_not_count_on_this_day():
     day_two = datetime.timedelta(days=1)
     busy = [(t(12), t(13)), (t(12) + day_two, t(13) + day_two)]

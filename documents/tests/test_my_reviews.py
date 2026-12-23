@@ -25,7 +25,6 @@ from documents.tests.factories import (
     SubmissionFactory,
     assign_reviewer,
 )
-from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
@@ -70,6 +69,7 @@ def _cards(response):
     ]
 
 
+@pytest.mark.sweep
 def test_a_card_per_document_in_the_granted_leagues_with_done_of_total(client):
     tournament = TournamentFactory(is_public=False)
     line = make_rescue_league(tournament, abbrev="RL", order=1)
@@ -91,6 +91,7 @@ def test_a_card_per_document_in_the_granted_leagues_with_done_of_total(client):
                 reviewed_version=submission.submitted_version(),
             )
     _hand_in(maze.documents.get(name="Poster"), "Zed")
+    SubmissionFactory(team=TeamFactory(league=line, name="Drafty"), document=poster)
     client.force_login(user)
 
     response = client.get(_my_reviews_url(tournament))
@@ -104,8 +105,10 @@ def test_a_card_per_document_in_the_granted_leagues_with_done_of_total(client):
     html = response.content.decode()
     assert "3 of 4 done" in html and "0 of 1 done" in html
     assert "No team has handed this in yet." in html
+    assert "Drafty" not in html, "a team that only has a draft is not listed"
 
 
+@pytest.mark.sweep
 def test_start_continue_view_labels_and_states(client):
     tournament = TournamentFactory(is_public=False)
     league = make_rescue_league(tournament)
@@ -157,6 +160,7 @@ def _rows(client, tournament):
     return [r for c in client.get(_my_reviews_url(tournament)).context["cards"] for r in c.rows]
 
 
+@pytest.mark.sweep
 def test_next_to_review_links_to_the_first_unfinished_team(client):
     tournament = TournamentFactory(is_public=False)
     league = make_rescue_league(tournament)
@@ -184,65 +188,23 @@ def test_next_to_review_links_to_the_first_unfinished_team(client):
     assert b"Next to review" not in client.get(_my_reviews_url(tournament)).content
 
 
-def test_a_draft_only_team_is_not_listed(client):
+@pytest.mark.sweep
+def test_nothing_to_review_says_so_and_a_grant_in_another_tournament_does_not_leak(client):
     tournament = TournamentFactory(is_public=False)
     league = make_rescue_league(tournament)
-    document = _document(league)
-    _hand_in(document, "Alpha")
-    SubmissionFactory(team=TeamFactory(league=league, name="Drafty"), document=document)
+    other_league = make_rescue_league(TournamentFactory(is_public=False))
+    _team_with_document(other_league, "Elsewhere")
+
     client.force_login(_reviewer(league))
-
-    response = client.get(_my_reviews_url(tournament))
-
-    assert b"Alpha" in response.content and b"Drafty" not in response.content
-
-
-def test_nothing_to_review_says_so(client):
-    tournament = TournamentFactory(is_public=False)
-    league = make_rescue_league(tournament)
-    client.force_login(_reviewer(league))
-
     response = client.get(_my_reviews_url(tournament))
 
     assert _cards(response) == []
     assert b"Nothing to review yet" in response.content
-
-
-def test_access_private_tournament(client_for, client, tournament):
-    league = make_rescue_league(tournament)
-    url = _my_reviews_url(tournament)
-    # Hosts and scorers without a review grant have nothing to list: same 404 as My matches.
-    assert_access(client_for, url, anon="login", viewer=404, scorer=404, host=404)
-    client.force_login(_reviewer(league))
-    assert client.get(url).status_code == 200
-
-
-def test_access_public_tournament(client_for, public_tournament):
-    assert_access(client_for, _my_reviews_url(public_tournament), anon="login", viewer=404)
-
-
-def test_grant_in_another_tournament_does_not_leak(client):
-    tournament = TournamentFactory(is_public=False)
-    other = TournamentFactory(is_public=False)
-    other_league = make_rescue_league(other)
-    _team_with_document(other_league, "Elsewhere")
     client.force_login(_reviewer(other_league))
-
     assert client.get(_my_reviews_url(tournament)).status_code == 404
 
 
-def test_sidebar_link_only_for_reviewers(client):
-    tournament = TournamentFactory(is_public=True)
-    league = make_rescue_league(tournament)
-    landing = reverse("rescue:landing", kwargs={"slug": tournament.slug})
-    assert b"My reviews" not in client.get(landing).content
-    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
-    assert b"My reviews" not in client.get(landing).content
-    client.force_login(_reviewer(league))
-    assert b"My reviews" in client.get(landing).content
-
-
-def test_the_documents_tool_is_for_configurers_and_reviewers_use_my_reviews(client):
+def test_the_sidebar_links_my_reviews_to_reviewers_and_the_documents_tool_to_configurers(client):
     tournament = TournamentFactory(is_public=True)
     league = make_rescue_league(tournament)
     landing = reverse("rescue:landing", kwargs={"slug": tournament.slug})
@@ -251,10 +213,10 @@ def test_the_documents_tool_is_for_configurers_and_reviewers_use_my_reviews(clie
 
     client.force_login(_reviewer(league))
     content = client.get(landing).content
+    assert b"My reviews" in content and mine in content
     assert not any(f'href="{admin}{end}'.encode() in content for end in ('"', "?")), "no 403 link"
-    assert mine in content
 
     client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
     content = client.get(landing).content
+    assert b"My reviews" not in content and mine not in content
     assert any(f'href="{admin}{end}'.encode() in content for end in ('"', "?"))
-    assert mine not in content

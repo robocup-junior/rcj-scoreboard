@@ -67,7 +67,11 @@ def running_banner(context, tournament):
 
     if tournament.is_archived or not context.get("nav_caps"):
         return {}
-    others = [t for t in live_tournaments(context["request"].user) if t.pk != tournament.pk]
+    others = [
+        t
+        for t in live_tournaments(context["request"].user, context["request"])
+        if t.pk != tournament.pk
+    ]
     today = datetime.now(tournament_tz(tournament)).date()
     here_live = tournament_status(tournament, today)[0] == "live"
     return {"tournament": tournament, "others": others, "here_live": here_live}

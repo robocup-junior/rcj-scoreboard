@@ -13,14 +13,12 @@ pytestmark = pytest.mark.django_db
 Kind = Qualification.Kind
 
 
-def test_creating_a_qualification_with_levels_stores_them_in_their_order(host_client, tournament):
+def test_creating_a_qualification_checks_its_levels_against_its_kind(host_client, tournament):
     rows = level_rows(("", "Bronze", 1), ("", "Gold", 3), ("", "Silver", 2), ("", "", ""))
-
     response = host_client.post(
         _url("qualification_create", tournament),
         {"name": "Licence", "kind": Kind.LEVELS, "position": 0, **rows},
     )
-
     assert response.status_code == 302
     licence = tournament.qualifications.get(name="Licence")
     assert (licence.kind, licence.levels, licence.person_field) == (
@@ -28,26 +26,21 @@ def test_creating_a_qualification_with_levels_stores_them_in_their_order(host_cl
         ["Bronze", "Silver", "Gold"],
         "",
     )
+    licence.delete()
 
-
-@pytest.mark.parametrize(
-    ("kind", "names", "error"),
-    [
+    # Levels that do not fit the kind are refused.
+    for kind, names, error in [
         (Kind.LEVELS, ["", ""], "Give at least one level."),
         (Kind.YES_NO, ["Bronze", ""], "Only a qualification with levels has levels."),
-    ],
-)
-def test_levels_that_do_not_fit_the_kind_are_refused(host_client, tournament, kind, names, error):
-    rows = level_rows(*(("", name, index) for index, name in enumerate(names, 1)))
-
-    response = host_client.post(
-        _url("qualification_create", tournament),
-        {"name": "Licence", "kind": kind, "position": 0, **rows},
-    )
-
-    assert response.status_code == 400
-    assert error in response.context["form"].non_field_errors()
-    assert not tournament.qualifications.filter(name="Licence").exists()
+    ]:
+        rows = level_rows(*(("", name, index) for index, name in enumerate(names, 1)))
+        response = host_client.post(
+            _url("qualification_create", tournament),
+            {"name": "Licence", "kind": kind, "position": 0, **rows},
+        )
+        assert response.status_code == 400
+        assert error in response.context["form"].non_field_errors()
+        assert not tournament.qualifications.filter(name="Licence").exists()
 
 
 @pytest.fixture
@@ -87,11 +80,7 @@ def test_deleting_a_qualification_warns_then_removes_its_values_and_minimums(
     assert list(RoleRequirement.objects.values_list("qualification_id", "minimum")) == [
         (age.pk, "16")
     ]
-
-
-def test_a_builtin_qualification_has_no_delete_page(host_client, tournament):
-    age = tournament.qualifications.get(person_field=Qualification.PersonField.AGE)
-
+    # A builtin qualification has no delete page.
     assert host_client.get(_url("qualification_delete", tournament, pk=age.pk)).status_code == 404
     assert host_client.post(_url("qualification_delete", tournament, pk=age.pk)).status_code == 404
     assert Qualification.objects.filter(pk=age.pk).exists()

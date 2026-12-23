@@ -55,13 +55,14 @@ def two_days(tournament):
     return tournament
 
 
-def test_an_item_with_a_location_shows_its_column_and_the_nearest_rooms(host_client, two_days):
+def test_the_small_calendar_shows_one_day_around_the_item(host_client, two_days):
     tournament = two_days
     rooms = [room(tournament, f"Room {c}") for c in "ABCDE"]
     item = _item(tournament, "Briefing", fields=[rooms[2]])
     same_day = _item(tournament, "Lunch talk", hour=11, fields=[rooms[3]])
     next_day = _item(tournament, "Recap", day=1, fields=[rooms[2]])
 
+    # An item with a location shows its column and the nearest rooms.
     html = _edit_page(host_client, tournament, item)
     state, data = _script(html, "cal-state"), _script(html, "cal-data")
     day = tournament.start_date.isoformat()
@@ -80,31 +81,21 @@ def test_an_item_with_a_location_shows_its_column_and_the_nearest_rooms(host_cli
     assert {t["id"] for t in data["tables"]} >= {r.pk for r in rooms}
     assert f'data-hide-item="event:{item.pk}"' in html
 
-
-def test_an_item_without_a_location_shows_the_calendar_items_lane(host_client, two_days):
-    tournament = two_days
-    room(tournament, "Room A")
-    item = _item(tournament, "Opening", hour=9)
-
-    state = _script(_edit_page(host_client, tournament, item), "cal-state")
+    # An item without a location shows the calendar items lane.
+    opening = _item(tournament, "Opening", hour=9)
+    state = _script(_edit_page(host_client, tournament, opening), "cal-state")
     assert state["window"] == {
-        "day": tournament.start_date.isoformat(),
+        "day": day,
         "from": 7 * 60 + 30,
         "to": 11 * 60,
         "tables": [],
         "lane": True,
     }
 
-
-def test_the_data_endpoint_gives_the_small_calendar_one_day(host_client, two_days):
-    tournament = two_days
-    first = _item(tournament, "Day one")
-    second = _item(tournament, "Day two", day=1)
+    # The data endpoint gives the small calendar one day.
     url = reverse("tournament:calendar_data", kwargs={"slug": tournament.slug})
-    day = (tournament.start_date + datetime.timedelta(days=1)).isoformat()
-
-    data = host_client.get(url, {"window": day}).json()
-    assert data["window"] == day
-    assert [e["id"] for e in data["events"]] == [second.pk]
-    assert first.pk not in {e["id"] for e in data["events"]}
+    second_day = (tournament.start_date + datetime.timedelta(days=1)).isoformat()
+    data = host_client.get(url, {"window": second_day}).json()
+    assert data["window"] == second_day
+    assert [e["id"] for e in data["events"]] == [next_day.pk]
     assert "list_html" not in data and len(data["days"]) == 2

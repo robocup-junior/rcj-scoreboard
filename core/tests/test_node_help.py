@@ -9,6 +9,7 @@ from core.rule_graph.node_help import HELP, run_example
 EXAMPLES = [(type, i, ex) for type, h in HELP.items() for i, ex in enumerate(h.examples)]
 
 
+@pytest.mark.sweep
 def test_every_kind_of_node_has_its_help_and_no_help_is_for_a_kind_that_is_gone():
     assert set(HELP) == set(NODE_TYPES)
     for type, help in HELP.items():

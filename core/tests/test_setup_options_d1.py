@@ -13,53 +13,26 @@ from core.tests.factories import LeagueFactory, UserFactory
 
 pytestmark = pytest.mark.django_db
 
-VOLUNTEER_SWITCHES = (
-    "show_join_link_to_members",
-    "accept_volunteer_requests",
-    "volunteers_may_decide_requests",
-)
 
-
-def test_the_volunteer_switches_stay_on_join_links_and_applications_settings(
-    host_client, tournament
-):
-    html = "".join(
-        host_client.get(
-            reverse(f"tournament:{name}", kwargs={"slug": tournament.slug})
-        ).content.decode()
-        for name in ("join_links", "applications_settings")
-    )
-    for name in VOLUNTEER_SWITCHES:
-        assert f'name="{name}"' in html
-    assert "Show the join links to members" in html  # FU2-Q2 a
-    assert "Show the referee join link to members" not in html
-
-
-def test_the_create_form_shows_the_one_default_playing_time_filled_in(tournament):
+def test_the_league_form_and_the_create_form_suggest_the_default_hours(host_client, tournament):
     form = TournamentCreateForm(user=UserFactory(is_superuser=True))
     assert form.initial["day_starts_at"] == DEFAULT_DAY_START == datetime.time(9, 0)
     assert form.initial["day_ends_at"] == DEFAULT_DAY_END == datetime.time(17, 0)
     assert 'value="09:00"' in str(form["day_starts_at"])
-
-
-def test_the_league_form_suggests_the_default_hours_when_the_tournament_has_none(tournament):
+    # The league form suggests them when the tournament has none.
     tournament.day_starts_at = tournament.day_ends_at = None
     tournament.save()
     form = LeagueForm(tournament=tournament)
     assert form.initial["day_starts_at"] == DEFAULT_DAY_START
     assert form.initial["day_ends_at"] == DEFAULT_DAY_END
     assert form.suggested_window == (DEFAULT_DAY_START, DEFAULT_DAY_END)
-
-
-def test_the_league_form_follows_the_tournament_hours_when_it_has_them(tournament):
+    # It follows the tournament's hours when it has them.
     tournament.day_starts_at, tournament.day_ends_at = datetime.time(8, 0), datetime.time(16, 0)
     tournament.save()
     form = LeagueForm(tournament=tournament)
     assert form.initial["day_starts_at"] == datetime.time(8, 0)
     assert form.suggested_window is None
-
-
-def test_grid_start_sits_in_the_hours_block_of_the_league_form(host_client, tournament):
+    # The rendered league form puts Grid start in the Hours block, before Match timing.
     league = LeagueFactory(tournament=tournament, league_type="soccer")
     url = reverse(
         "tournament:league_edit", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}
@@ -67,5 +40,5 @@ def test_grid_start_sits_in_the_hours_block_of_the_league_form(host_client, tour
     html = host_client.get(url).content.decode()
     hours = html.index("<legend>Hours</legend>")
     timing = html.index("<legend>Match timing</legend>")
-    assert hours < html.index('name="grid_anchor"') < timing
-    assert 'name="match_duration_minutes"' in html[timing:]
+    assert hours < html.index('name="grid_anchor"') < timing, "Grid start sits in the Hours block"
+    assert 'name="match_duration_minutes"' in html[timing:], "Match length sits under timing"

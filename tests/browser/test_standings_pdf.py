@@ -59,29 +59,26 @@ def test_drag_from_bottom_right_sets_relative_coordinates(host_page, smoke):
         assert abs(area[key] - origin - dimension * ratio) <= 2
 
 
-def test_sign_download_keeps_the_upload_for_another_batch(host_page, smoke):
-    """The browser downloads a blob without navigating away or losing the selected file."""
+@pytest.mark.console_errors_ok("The server rejects the unreadable replacement with HTTP 400.")
+def test_sign_download_keeps_the_upload_and_an_invalid_replacement_disables_it(host_page, smoke):
     page = host_page
     page.goto(reverse("tournament:locations", kwargs={"slug": smoke.tournament.slug}))
     page.get_by_role("link", name="Print signs").click()
+    # The sign form previews the chosen font and colour live, on the hint and on the artwork.
     pick(page.locator("#sign-font"), "Times")
     expect(page.locator("[data-pdf-hint] strong")).to_have_css("font-family", "Times, serif")
     page.get_by_label("Name color").fill("#103653")
     expect(page.locator("[data-pdf-hint] strong")).to_have_css("color", "rgb(16, 54, 83)")
     _upload_sheet(page)
     expect(page.locator("[data-pdf-box] strong")).to_have_css("color", "rgb(16, 54, 83)")
+    # The browser downloads a blob without navigating away or losing the selected file.
     with page.expect_download() as download:
         page.get_by_role("button", name="Download with artwork").click()
     assert download.value.failure() is None
     assert page.locator("#artwork").evaluate("input => input.files[0].name") == "sheet.pdf"
 
-
-@pytest.mark.console_errors_ok("The server rejects the unreadable replacement with HTTP 400.")
-def test_invalid_replacement_disables_the_previous_artwork(host_page, smoke):
-    """The preview and download must refer to the same file in the browser."""
-    page = host_page
-    page.goto(reverse("tournament:venue_signs", kwargs={"slug": smoke.tournament.slug}))
-    _upload_sheet(page)
+    # The preview and download must refer to the same file: an unreadable replacement disables
+    # the previous artwork.
     branded = page.get_by_role("button", name="Download with artwork")
     expect(branded).to_be_enabled()
     page.locator("#artwork").set_input_files(

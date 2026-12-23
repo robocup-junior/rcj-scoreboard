@@ -7,7 +7,7 @@ from core.tests.factories import LeagueFactory, TeamFactory
 from documents.models import Submission
 from documents.tests.factories import DocumentFactory, SubmissionFactory
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def test_team_can_hold_one_submission_per_document():

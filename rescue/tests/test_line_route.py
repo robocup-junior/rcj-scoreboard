@@ -23,6 +23,8 @@ from rescue.tests.line_map_helpers import (
     route_of,
 )
 
+pytestmark = pytest.mark.sweep
+
 FIXTURES = fixture_io.load("line_route")
 LINE = next(
     e["definition"]

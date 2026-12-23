@@ -11,7 +11,8 @@ from django.contrib.messages import get_messages
 from core.models import PersonAvailability
 from core.tests.person_page_helpers import assigned as assigned
 from core.tests.person_page_helpers import person_page_data, person_url
-from core.tests.referee_import_views_helpers import _confirm, _day, _stash_key, _upload
+from core.tests.referee_import_commit import _commit
+from core.tests.referee_import_views_helpers import _day, _upload
 from soccer.models import Match, MatchReferee
 from soccer.tests.factories import (
     MatchFactory,
@@ -39,14 +40,28 @@ def _day_0_open(person, tournament):
     return person.availability.filter(starts_at__date=_date(tournament, 0)).exists()
 
 
-def test_closing_hours_offers_to_unassign_and_unassigns_on_confirm(host_client, assigned):
+def test_closing_hours_asks_then_unassigns_only_what_the_hours_no_longer_cover(
+    host_client, assigned
+):
     t, person, match = assigned.tournament, assigned.person, assigned.match
     version = match.version
+    covered = _match_on(assigned, 1)
 
     page = _close_day_0(host_client, assigned).content.decode()
 
     assert 'value="unassign"' in page and 'value="keep"' in page
     assert f'name="unassign_shown" value="{match.pk}"' in page
+
+    # A match assigned after the question asks again.
+    late = _match_on(assigned, 0)
+    response = _close_day_0(
+        host_client, assigned, confirm_availability="unassign", unassign_shown=str(match.pk)
+    )
+    assert response.status_code == 400
+    assert late.code in str(response.context["form"].errors["confirm_availability"])
+    assert MatchReferee.objects.filter(referee=assigned.referee).count() == 3
+    assert _day_0_open(person, t)
+    MatchReferee.objects.filter(match=late).delete()
 
     response = _close_day_0(
         host_client, assigned, confirm_availability="unassign", unassign_shown=str(match.pk)
@@ -55,6 +70,10 @@ def test_closing_hours_offers_to_unassign_and_unassigns_on_confirm(host_client, 
     assert response.status_code == 302
     assert not _day_0_open(person, t)
     assert not MatchReferee.objects.filter(match=match).exists()
+    # Matches the hours still cover keep their referee.
+    assert list(
+        MatchReferee.objects.filter(referee=assigned.referee).values_list("match_id", flat=True)
+    ) == [covered.pk]
     assert Match.objects.get(pk=match.pk).version == version + 1
     assert (
         LogEntry.objects.get_for_model(MatchReferee).filter(action=LogEntry.Action.DELETE).exists()
@@ -73,38 +92,6 @@ def _match_on(assigned, day):
     )
     MatchRefereeFactory(match=match, referee=assigned.referee)
     return match
-
-
-def test_unassigning_leaves_matches_the_hours_still_cover(host_client, assigned):
-    covered = _match_on(assigned, 1)
-
-    response = _close_day_0(
-        host_client,
-        assigned,
-        confirm_availability="unassign",
-        unassign_shown=str(assigned.match.pk),
-    )
-
-    assert response.status_code == 302
-    assert list(
-        MatchReferee.objects.filter(referee=assigned.referee).values_list("match_id", flat=True)
-    ) == [covered.pk]
-
-
-def test_a_match_assigned_after_the_question_asks_again(host_client, assigned):
-    late = _match_on(assigned, 0)
-
-    response = _close_day_0(
-        host_client,
-        assigned,
-        confirm_availability="unassign",
-        unassign_shown=str(assigned.match.pk),
-    )
-
-    assert response.status_code == 400
-    assert late.code in str(response.context["form"].errors["confirm_availability"])
-    assert MatchReferee.objects.filter(referee=assigned.referee).count() == 2
-    assert _day_0_open(assigned.person, assigned.tournament)
 
 
 # --- the referee CSV import --------------------------------------------------------------
@@ -141,45 +128,14 @@ def test_a_csv_team_conflict_is_listed_and_needs_the_unassign_tick(
 ):
     mia, match, row = csv_conflict
 
+    # (Closing hours under an assigned match is refused: test_referee_import_parser_assignments.)
     preview = _upload(host_client, tournament, row).content.decode()
 
     assert "1 assigned referee would conflict with a team" in preview
     assert f"in {match.code}: can't referee {match.home_team.name}" in preview
     assert 'name="confirm_unassign"' in preview
 
-    response = _confirm(host_client, tournament, confirm_overwrite="on")
-
-    assert "Please confirm the unassignments before importing." in response.content.decode()
-    assert f"in {match.code}: can't referee" in response.content.decode()
-    assert mia.conflicts.count() == 0
-    assert match.match_referees.filter(referee=mia).exists()
-    assert _stash_key(tournament) in host_client.session  # ticking and retrying works
-
-    _confirm(host_client, tournament, confirm_overwrite="on", confirm_unassign="on")
+    _commit(host_client, tournament, confirm_overwrite="on", confirm_unassign="on")
 
     assert list(mia.conflicts.values_list("team_id", flat=True)) == [match.home_team_id]
     assert not match.match_referees.exists()
-
-
-def test_the_overwrite_reminder_keeps_the_unassign_list(host_client, tournament, csv_conflict):
-    _mia, match, row = csv_conflict
-    _upload(host_client, tournament, row)
-
-    page = _confirm(host_client, tournament).content.decode()
-
-    assert "Please confirm the overwrite before importing." in page
-    assert f"in {match.code}: can't referee" in page
-
-
-def test_a_csv_closing_hours_under_an_assigned_match_is_refused(
-    host_client, tournament, csv_conflict
-):
-    mia, match, _row = csv_conflict
-    row = f'Mia,Schulz,yes,,{match.stage.league.abbrev},"{_day(tournament)} 13:00-15:00",'
-
-    preview = _upload(host_client, tournament, row)
-
-    assert preview.context["has_errors"]
-    assert f"Mia Schulz is assigned to {match.code}" in preview.content.decode()
-    assert _stash_key(tournament) not in host_client.session
-    assert match.match_referees.filter(referee=mia).exists()

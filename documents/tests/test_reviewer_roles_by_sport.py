@@ -22,6 +22,7 @@ def world():
     return tournament, soccer, rescue
 
 
+@pytest.mark.sweep
 def test_soccer_reviewer_grant_covers_only_soccer_leagues(world):
     tournament, soccer, rescue = world
     user = UserFactory()
@@ -36,6 +37,7 @@ def test_soccer_reviewer_grant_covers_only_soccer_leagues(world):
     assert snapshot.role_labels() == ["Document reviewer"]
 
 
+@pytest.mark.sweep
 def test_rescue_reviewer_grant_does_not_reach_soccer(world):
     tournament, soccer, rescue = world
     user = UserFactory()
@@ -45,6 +47,7 @@ def test_rescue_reviewer_grant_does_not_reach_soccer(world):
     assert not can(user, tournament, Cap.DOCS_REVIEW, league=soccer)
 
 
+@pytest.mark.sweep
 def test_revoking_one_sport_keeps_the_other(world):
     tournament, _soccer, rescue = world
     user = UserFactory()
