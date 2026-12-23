@@ -50,10 +50,11 @@ def member_portal_url(user) -> str | None:
     return portal_url(team, tournament)
 
 
-def live_tournaments(user) -> list:
+def live_tournaments(user, request=None) -> list:
     """The active tournaments ``user`` may see: happening today on their own calendar and not
     archived; public ones, plus private ones the user is linked to (``linked_tournaments``;
-    admin rights alone don't count). Ordered by start date, then name."""
+    admin rights alone don't count). Ordered by start date, then name. ``request``: see
+    ``core.scopes._own_q``."""
     from django.db.models import Q
 
     from core.models import Tournament, tournament_tz
@@ -62,7 +63,7 @@ def live_tournaments(user) -> list:
     utc_today = datetime.now(UTC).date()
     # Every zone's today lies within a day of UTC's; the exact check is per tournament below.
     nearby = Tournament.objects.filter(
-        Q(is_public=True) | Q(pk__in=linked_tournaments(user)),
+        Q(is_public=True) | Q(pk__in=linked_tournaments(user, request)),
         is_archived=False,
         start_date__lte=utc_today + timedelta(days=1),
         end_date__gte=utc_today - timedelta(days=1),
