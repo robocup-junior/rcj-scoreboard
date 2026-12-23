@@ -25,14 +25,12 @@
     return { w: grid.width[device], h: (page === "review" ? grid.review_height : grid.height)[device] };
   }
 
-  // Does the rectangle `c` leave the tile area or sit on a tile other than `ignore` (or one the flows never show
-  // together with it, D.Layouts.alternatives)? `gap` keeps that much air around it.
+  // Does the rectangle `c` leave the tile area or sit on a tile other than `ignore`? `gap` keeps that much air around it.
   function blocked(arr, c, box, ignore, gap) {
     var g = gap || 0;
     if (c.x < 0 || c.y < 0 || c.w < 1 || c.h < 1 || c.x + c.w > box.w || c.y + c.h > box.h) return true;
     return arr.some(function (t) {
-      return t.ref !== ignore && overlap({ x: t.x - g, y: t.y - g, w: t.w + 2 * g, h: t.h + 2 * g }, c)
-        && !(ignore && D.Layouts.alternatives && D.Layouts.alternatives(ignore, t.ref));
+      return t.ref !== ignore && overlap({ x: t.x - g, y: t.y - g, w: t.w + 2 * g, h: t.h + 2 * g }, c);
     });
   }
 
@@ -52,6 +50,12 @@
     return (p && p[device]) || null;
   }
 
+  // The groups without a tile of their own that a switch draws in group `slot`'s tile.
+  function sharing(doc, slot) {
+    var F = window.RCJJudge.Flow, placed = F.placedGroups({ screen: doc });
+    return F.sharers({ screen: doc }, slot).filter(function (id) { return !placed.has(id); });
+  }
+
   // The limits {min, max, def, least} of a tile's ref, as tiles.limits on the server computes them. A group's real
   // minimum height depends on its width (its blocks flow side by side when it is wide): `D.Layouts.measure(doc, id, w, device)`
   // (set by designer.js from the renderer) answers the px the tile needs at width `w` of `device` (default: landscape; the font of a phone is smaller);
@@ -65,13 +69,20 @@
     }
     found = doc.groups.filter(function (g) { return g.id === id; })[0];
     if (!found) return null;
-    found.members.forEach(function (m) {
-      var b = doc.blocks.filter(function (x) { return x.id === m; })[0];
-      if (b) wide = Math.max(wide, info.kinds[b.kind].min[0]);
+    // the tile also draws the groups a switch puts in its place: it is measured for the largest of them
+    var ids = [id].concat(sharing(doc, id));
+    doc.groups.forEach(function (g) {
+      if (ids.indexOf(g.id) < 0) return;
+      g.members.forEach(function (m) {
+        var b = doc.blocks.filter(function (x) { return x.id === m; })[0];
+        if (b) wide = Math.max(wide, info.kinds[b.kind].min[0]);
+      });
     });
     wide = Math.max(wide, 248); // at least 3 columns wide, as the server does
     var most = function (o) { return Math.max.apply(null, Object.keys(o).map(function (k) { return o[k]; })); };
-    var high = function (at) { return Math.max(56, D.Layouts.measure ? Math.ceil(D.Layouts.measure(doc, id, at, device) / SNAP) * SNAP : 0); };
+    var high = function (at) {
+      return Math.max.apply(null, [56].concat(D.Layouts.measure ? ids.map(function (i) { return Math.ceil(D.Layouts.measure(doc, i, at, device) / SNAP) * SNAP; }) : []));
+    };
     var defW = Math.max(wide, 328);
     w = Math.max(w || defW, wide);
     lim = {
@@ -240,9 +251,9 @@
   }
 
   D.Layouts = {
-    measure: null, measureMinWidth: null, alternatives: null, sizeChecks: sizeChecks,
+    measure: null, measureMinWidth: null, sizeChecks: sizeChecks,
     SNAP: SNAP, DEVICES: DEVICES, PAGES: PAGES, clamp: clamp, snap: snap, area: area, edges: edges, magnet: magnet,
     overlap: overlap, find: find, blocked: blocked, arrangement: arrangement,
-    limits: limits, removeRef: removeRef, fitRef: fitRef, refitGroups: refitGroups, spot: spot, reflow: reflow,
+    limits: limits, sharing: sharing, removeRef: removeRef, fitRef: fitRef, refitGroups: refitGroups, spot: spot, reflow: reflow,
   };
 })();

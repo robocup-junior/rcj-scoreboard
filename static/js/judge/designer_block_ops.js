@@ -128,7 +128,6 @@
     var b = block(ctx.doc, id), cid = controlOf(ctx, b);
     ctx.doc.groups.forEach(function (g) { g.members = g.members.filter(function (m) { return m !== id; }); });
     D.Flow.removeBlockRefs(ctx.doc, id); // the nodes that read or change it go with it
-    D.Layouts.refitGroups(ctx.doc, ctx.data.bundle.tiles); // a stack this block's question allowed comes apart
     D.Layouts.removeRef(ctx.doc, "b:" + id);
     ctx.doc.blocks.splice(ctx.doc.blocks.indexOf(b), 1);
     prune(ctx, [cid], id);

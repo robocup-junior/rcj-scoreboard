@@ -791,33 +791,3 @@ def test_the_team_name_and_inspection_tiles_cannot_be_removed_the_photos_can(ref
             screen.read(layout)
         return
     assert ref not in [t["ref"] for t in screen.read(layout)["layouts"]["start"]["land"]]
-
-
-def _zone_screen(evac_value):
-    """The Line screen with both groups shown by "the stretch holds the evacuation zone" and stacked."""
-    layout = line_screen()
-    run = layout["flows"]["run"]
-    node = {"x": 0, "y": 0}
-    run["nodes"] = [
-        {**node, "id": "z", "type": "src", "key": "m_zone"},
-        {**node, "id": "no", "type": "cond", "val": "no"},
-        {**node, "id": "yes", "type": "cond", "val": evac_value},
-        {**node, "id": "a", "type": "act", "do": "show", "tgt": "g:sc_stretch"},
-        {**node, "id": "b", "type": "act", "do": "show", "tgt": "g:sc_last"},
-    ]
-    run["links"] = [
-        {"from": "z", "to": "no"},
-        {"from": "z", "to": "yes"},
-        {"from": "no", "to": "a"},
-        {"from": "yes", "to": "b"},
-    ]
-    for device in layout["layouts"]["scoring"]:
-        slot = tile(layout, "g:sc_stretch", device)
-        tile(layout, "g:sc_last", device).update({k: slot[k] for k in ("x", "y", "w", "h")})
-    return layout
-
-
-def test_two_groups_the_run_flow_never_shows_together_may_lie_on_each_other():
-    screen.read(_zone_screen("yes"))
-    with pytest.raises(screen.ScreenFormatError, match="overlap"):
-        screen.read(_zone_screen("no"))  # both show on the same stretches

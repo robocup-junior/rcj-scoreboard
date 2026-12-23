@@ -262,7 +262,6 @@ def read(data, controls: dict | None = None, league: str | None = None) -> dict:
         doc["groups"],
         flows.repeats(doc),
         stretches=line,
-        exclusive=lambda a, b: flows.exclusive(doc, a, b),
     ):
         raise ScreenFormatError(found)
     return doc
@@ -642,11 +641,12 @@ def placed_refs(layout: dict) -> set[str]:
 
 
 def placed_blocks(layout: dict) -> set[str]:
-    """The ids of the blocks the judge can see somewhere: in a tile of their own or in a placed group."""
-    refs = placed_refs(layout)
+    """The ids of the blocks the judge can see somewhere: in a tile of their own, in a placed group, or in
+    a group a switch draws in a placed group's tile."""
+    refs, placed = placed_refs(layout), flows.placed_groups(layout)
     shown = {r[2:] for r in refs if r.startswith("b:")}
     for g in layout["groups"]:
-        if f"g:{g['id']}" in refs:
+        if f"g:{flows.root_slot(layout, g['id'], placed)}" in refs:
             shown.update(g["members"])
     return shown
 

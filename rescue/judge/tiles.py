@@ -11,8 +11,6 @@ and :func:`rescue.judge.layouts.cells_to_px` converts such an arrangement.
 
 from __future__ import annotations
 
-from collections.abc import Callable
-
 #: The width of each device's tile area, px (the screen's width less its padding: ``review_fit.SCREEN``).
 WIDTH = {"land": 1016, "port": 760, "phone": 382}
 #: The height of the tile area of the Start and Scoring pages, px.
@@ -293,11 +291,9 @@ def problem(
     repeats: dict | None = None,
     sizes: bool = True,
     stretches: bool | None = None,
-    exclusive: Callable[[str, str], bool] | None = None,
 ) -> str | None:
     """Why ``layouts`` is not a usable arrangement of the screen (a plain sentence), or None. The
-    blocks and groups are already checked. ``exclusive(a, b)``: the groups ``a`` and ``b`` never show
-    together, so their tiles may overlap."""
+    blocks and groups are already checked."""
     if not isinstance(layouts, dict) or not layouts.keys() <= set(PAGES):
         return "The arrangements of the judge screen are malformed."
     grouped = {m for g in groups for m in g.get("members", [])}
@@ -322,7 +318,6 @@ def problem(
                 repeats,
                 sizes,
                 stretches,
-                exclusive,
             )
             if found:
                 return found
@@ -330,7 +325,7 @@ def problem(
 
 
 def _check_arrangement(
-    tiles, page, device, where, by_id, grouped, blocks, groups, repeats, sizes, stretches, exclusive
+    tiles, page, device, where, by_id, grouped, blocks, groups, repeats, sizes, stretches
 ):
     if not isinstance(tiles, list):
         return f"The arrangement of the {where} is malformed."
@@ -364,14 +359,6 @@ def _check_arrangement(
             return f"The tile “{ref}” of the {where} is outside the screen."
         if t["x"] + t["w"] > WIDTH[device] or t["y"] + t["h"] > height_of(page, device):
             return f"The tile “{ref}” of the {where} is outside the screen."
-        for other in placed if sizes else []:
-            if overlap(t, other) and not (
-                exclusive
-                and ref.startswith("g:")
-                and other["ref"].startswith("g:")
-                and exclusive(ref[2:], other["ref"][2:])
-            ):
-                return f"The tiles “{ref}” and “{other['ref']}” overlap on the {where}."
         lim = limits(ref, blocks, groups, repeats)
         if not sizes:  # the shape only: what a tile may measure depends on the Run flow
             placed.append(t)
@@ -385,6 +372,9 @@ def _check_arrangement(
                 f"{lim['min'][0]} to {lim['max'][0]} px wide and "
                 f"{lim['min'][1]} to {lim['max'][1]} px tall."
             )
+        for other in placed:
+            if overlap(t, other):
+                return f"The tiles “{ref}” and “{other['ref']}” overlap on the {where}."
         placed.append(t)
     for ident in fixed_of(page, stretches is True):
         if f"f:{ident}" not in seen:

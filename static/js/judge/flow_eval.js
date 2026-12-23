@@ -227,21 +227,6 @@
     return queue.slice(1);
   }
 
-  // Whether the Run flow can never show the groups `a` and `c` together: each of their show actions hangs only on
-  // "is" conditions, all on one source, and the two groups' values differ. Python: flows.exclusive.
-  function exclusive(b, a, c) {
-    const run = flowOf(b, "run");
-    const guards = (gid) => {
-      const conds = showActs(b, gid).flatMap((act) => ins(run, act.id));
-      const out = conds.map((n) => (n.type === "cond" ? { src: ins(run, n.id)[0], val: String(n.val) } : null)).filter((g) => g && g.src && g.src.type === "src");
-      return out.length && out.length === conds.length ? out : null;
-    };
-    const x = guards(a), y = guards(c);
-    if (!x || !y) return false;
-    const source = (g) => `${g.src.key}|${g.src.block || ""}`;
-    return new Set([...x, ...y].map(source)).size === 1 && !x.some((g) => y.some((h) => h.val === g.val));
-  }
-
   // { hidden, disabled } of a block: hidden from the start if the document says so, then what the active show/hide/enable/disable acts say.
   function blockState(b, s, id, c) {
     const el = M().block(b, id);
@@ -533,7 +518,7 @@
 
   J.Flow = {
     flowOf, flowsOf, ins, ev, active, cursor, facts, answer, rowOf,
-    repeatOf, runShows, slotOf, placedGroups, sharers, exclusive, drawnGroup, switchKey, blockState, tileGroups, roundsShown,
+    repeatOf, runShows, slotOf, placedGroups, sharers, drawnGroup, switchKey, blockState, tileGroups, roundsShown,
     reaction, withReaction, unswitch, restore, expr, ruleEffects, scoreEffect, effectOn, closedBy, tileFields,
   };
 })(window);

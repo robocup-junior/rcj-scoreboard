@@ -302,6 +302,38 @@ def _act_checks(d: _Doc, flow: dict, n: dict, key: str, inputs: list, name: str,
                 )
 
 
+def _placed_switch_checks(d: _Doc) -> list[dict]:
+    """A group a switch draws in a shown group's tile needs no tile of its own, and one it has does harm."""
+    placed = flows.placed_groups(d.doc)
+    found: dict[str, dict] = {}
+    for source in d.groups:
+        for act in flows.acts(d.doc["flows"][source], "switch"):
+            target = (act["tgt"] or "")[2:]
+            host = flows.root_slot(d.doc, source, placed)
+            if target not in placed or target == host or not flows.run_shows(d.doc, host):
+                continue
+            effect = (
+                "the judge can see it twice"
+                if flows.run_shows(d.doc, target)
+                else "its own tile never shows, and its answers are kept once per run"
+            )
+            page, device = next(
+                (page, device)
+                for page, devices in d.doc["layouts"].items()
+                for device, arr in devices.items()
+                if any(t["ref"] == f"g:{target}" for t in arr)
+            )
+            name = d.groups[target]["label"] or target
+            host_name = d.groups[host]["label"] or host
+            found[target] = {
+                "level": LEVEL_TODO,
+                "text": f"{name} is placed and also replaces {host_name} via a switch: {effect}. "
+                "Remove its tile.",
+                "sel": f"tile:g:{target}@{device}/{page}",
+            }
+    return list(found.values())
+
+
 def _group_checks(d: _Doc) -> list[dict]:
     found = []
     answers = {
@@ -332,6 +364,7 @@ def _group_checks(d: _Doc) -> list[dict]:
                     "sel": "flow:run",  # the Run flow has no step that shows it
                 }
             )
+    found += _placed_switch_checks(d)
     revealed = set()
     for flow in d.doc["flows"].values():
         ix = flows.in_index(flow)

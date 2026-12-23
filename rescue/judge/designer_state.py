@@ -179,9 +179,10 @@ def label_checks(layout: dict) -> list[dict]:
 
 
 def _place_ref(layout: dict, block_id: str) -> str:
-    """The tile ref that puts block ``block_id`` on a page: its group's, or its own."""
+    """The tile ref that puts block ``block_id`` on a page: its group's (the slot's, for a group a switch
+    draws in another's tile), or its own."""
     group = next((g for g in layout["groups"] if block_id in g["members"]), None)
-    return f"g:{group['id']}" if group else f"b:{block_id}"
+    return f"g:{flows.root_slot(layout, group['id'])}" if group else f"b:{block_id}"
 
 
 def _rule_problems(layout: dict, targets: screen.Targets, league: str) -> list[dict]:

@@ -442,3 +442,32 @@ def test_a_maze_stage_links_the_blue_tile_visits_to_the_visits_of_the_blue_tile_
     assert blocks["in_blue.visits"]["start_hidden"] is True
     found = screen.todos_for(stage)
     assert found.count == 0, found.sentence()
+
+
+def _switched_zone(placed):
+    """The Line screen with the evacuation zone switched into the Stretch tile on a No, shown by no Run
+    flow step of its own; ``placed``: whether it keeps a tile."""
+    doc, targets = line()
+    run = doc["flows"]["run"]
+    run["nodes"] = [n for n in run["nodes"] if n["id"] != "r5"]
+    run["links"] = [link for link in run["links"] if link["to"] != "r5"]
+    add_node(doc, "sc_stretch", id="s1", type="act", do="switch", tgt="g:sc_last", scope="run")
+    wire(doc, "sc_stretch", "n3", "s1")
+    if not placed:
+        for devices in doc["layouts"].values():
+            for arr in devices.values():
+                arr[:] = [t for t in arr if t["ref"] != "g:sc_last"]
+    return screen.read(doc), targets
+
+
+def test_a_group_only_a_switch_reaches_needs_no_tile_and_no_check():
+    doc, targets = _switched_zone(placed=False)
+    assert screen.todos(doc, targets).inputs == []
+    assert checks_of(doc, targets) == []
+
+
+def test_a_placed_group_that_a_switch_also_draws_is_a_to_do_naming_both():
+    doc, targets = _switched_zone(placed=True)
+    [found] = checks_of(doc, targets)
+    assert (found["level"], found["sel"]) == ("todo", "tile:g:sc_last@land/scoring")
+    assert "Evacuation zone is placed and also replaces Stretch" in found["text"]
