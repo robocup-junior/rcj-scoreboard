@@ -525,6 +525,9 @@ ROOT = {
     "accounts:logout": R_NONE,
     # "Run now" runs the scheduler's commands, which pass over live tournaments only.
     "core:mail_sending": R_NONE,
+    # A backup reads the whole database; the only rows written are its own run records.
+    "core:backup_status": R_NONE,
+    "core:backup_start": R_NONE,
     "core:shortlink_list": R_NONE,
     "core:shortlink_create": R_NONE,  # site-wide short links, not tournament rows
     "core:shortlink_edit": R_NONE,
