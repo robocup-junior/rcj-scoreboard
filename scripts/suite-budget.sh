@@ -7,13 +7,12 @@ BUDGET=240
 PLAYBOOK=https://github.com/robocup-junior/rcj-scoreboard/blob/main/docs/TESTING.md
 suite=${1:-} machine=${2:-} log=${3:-}
 
-# factor = reference time / this machine's time (docs/TESTING.md § Machine factors)
+# factor = reference time / this machine's time, one per machine (docs/TESTING.md § Machine factors)
 note=
-case "$machine:$suite" in
-  rcjserver:pytest) factor=0.84 ;;
-  rcjserver:browser) factor=1.02 ;;
-  nightly:pytest | nightly:browser) factor=1.0 note=", factor not calibrated" ;;
-  *) echo "suite-budget: unknown suite or machine: '$suite' '$machine'"; exit 0 ;;
+case "$machine" in
+  rcjserver) factor=0.92 ;;
+  nightly) factor=1.0 note=", factor not calibrated" ;;
+  *) echo "suite-budget: unknown machine: '$machine'"; exit 0 ;;
 esac
 
 secs=$(grep -aE "(passed|failed|errors?).* in [0-9.]+s" "$log" 2>/dev/null | tail -1 |

@@ -14,8 +14,8 @@ SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "suite-budget.sh"
 @pytest.mark.parametrize(
     "args, summary, warns",
     [
-        (["pytest", "rcjserver"], "== 9 passed in 290.00s (0:04:50) ==", True),  # 244 s
-        (["pytest", "rcjserver"], "== 9 passed in 280.00s (0:04:40) ==", False),  # 235 s
+        (["pytest", "rcjserver"], "== 9 passed in 270.00s (0:04:30) ==", True),  # 248 s
+        (["pytest", "rcjserver"], "== 9 passed in 255.00s (0:04:15) ==", False),  # 235 s
         (["browser", "nightly"], "1 failed, 8 passed in 241.00s", True),
         (["pytest", "nightly"], "Interrupted before any summary", False),
         (["pytest", "laptop"], "== 9 passed in 999.00s ==", False),

@@ -11,21 +11,23 @@ warning appears, cut the suite in a pull request of its own.
 
 ## Machine factors
 
-Each shared machine has one factor: reference time divided by its time. The warning compares
-`seconds × factor` with 240. The factors are in `scripts/suite-budget.sh`.
+Each shared machine has one factor for both suites: reference time divided by its time. The
+warning compares `seconds × factor` with 240. The factors are in `scripts/suite-budget.sh`.
 
-| Machine | pytest | Browser tests | Source |
-|---|---|---|---|
-| `rcjserver` (i7-6700K) | 0.84 (146 s at 8 workers) | 1.02 (117 s at 4 workers) | calibrated on 23 December 2026 |
-| `nightly` (GitHub runner) | 1.0 | 1.0 | **not calibrated**: the CPU is not known yet |
+| Machine | Factor | Source |
+|---|---|---|
+| `rcjserver` (i7-6700K) | 0.92 | calibrated on 23 December 2026 |
+| `nightly` (GitHub runner) | 1.0 | **not calibrated**: the CPU is not known yet |
 
-The `rcjserver` times are of each suite running alone. A full `ci-local` run runs both side by
-side, so its times read higher.
+The `rcjserver` factor is the reference time of both suites over its time for both:
+(123 + 119) / (146 + 117). Its pytest run took 146 s at 8 workers and its browser tests 117 s at
+4 workers, each suite running alone. A full `ci-local` run runs both side by side, so its times
+read higher.
 
 To set the nightly factor, open the `tests` job of the first nightly run after this reaches
 `main`. The "CPU model" step names the CPU, and the pytest and browser summary lines give the
-times. Divide the reference times below by them. Do this while the suites are still the ones
-that were calibrated.
+times. Divide the sum of the two reference times below by the sum of the two nightly times. Do
+this while the suites are still the ones that were calibrated.
 
 ## How to measure
 
