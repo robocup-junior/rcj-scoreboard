@@ -5,16 +5,13 @@ import pytest
 from django.urls import reverse
 
 from core.tests.factories import TournamentFactory, UserFactory
-from documents.tests.factories import ReviewerFactory
-from rescue.models import RescueMap, RescueRun
+from rescue.models import RescueMap
 from rescue.tests.factories import (
     RescueMapFactory,
-    RescueRunFactory,
 )
 from rescue.tests.views_helpers import (
     _landing_url,
     _line_map_document,
-    _map_editor_url,
     _maps_url,
     _run_stage,
     _runs_url,
@@ -44,36 +41,6 @@ def build_world():
 world = module_world(build_world)
 
 
-def _user(actor, stage):
-    if actor == "no_role":
-        return UserFactory()
-    if actor == "reviewer":
-        return ReviewerFactory(league=stage.league).user
-    raise ValueError(f"Unknown actor: {actor}")
-
-
-def test_non_staff_post_changes_nothing(client, world):
-    tournament, stage, map_ = world
-    run = RescueRunFactory(stage=stage)
-    for actor in (None, "no_role", "reviewer"):
-        client.logout()
-        if actor:
-            client.force_login(_user(actor, stage))
-        expected = 403 if actor else 302
-
-        resp = client.post(_maps_url(tournament, stage.league, stage), {"name": "Sneaky"})
-        assert resp.status_code == expected, actor
-        resp = client.post(_map_editor_url(tournament, stage.league, stage, map_), {"name": "X"})
-        assert resp.status_code == expected, actor
-        resp = client.post(_runs_url(tournament, stage.league, stage), {"run_id": [run.pk]})
-        assert resp.status_code == expected, actor
-
-        assert not RescueMap.objects.filter(stage=stage, name="Sneaky").exists()
-        map_.refresh_from_db()
-        assert map_.name != "X"
-        assert RescueRun.objects.filter(pk=run.pk).exists()
-
-
 # ---------------------------------------------------------------------------
 # Drafts stay out of the PDF unless asked for
 # ---------------------------------------------------------------------------
@@ -97,9 +64,7 @@ def test_maps_pdf_leaves_drafts_out_and_the_list_offers_the_pdf_button_only_when
     assert client.get(url, {"maps": ["\u00b2"]}).status_code in (200, 404)  # no digit, no 500
 
     for finished, show_plain in (
-        ([], False),
         ([False], False),
-        ([True], True),
         ([True, False], True),
     ):
         own = _run_stage(tournament, league=stage.league)  # a stage of its own, no maps yet

@@ -444,9 +444,10 @@ def same_result(graph, old_values, new_values, scores):
     scores.add(new.score)
 
 
-@pytest.mark.parametrize("name", ["Rescue Line 2026", "Rescue Line Entry 2026"])
-def test_line_values_score_as_the_old_adapter_does(name):
-    """120 random maps and runs, each scored by both paths through the real graph."""
+SEEDS = range(24)  # the default run; the sweep runs 120 (each seed is ~25 ms)
+
+
+def _line_oracle(name, seeds):
     graph = ENTRIES[name]
     entry = "Entry" in name
     oracle = copy.deepcopy(graph)
@@ -457,14 +458,26 @@ def test_line_values_score_as_the_old_adapter_does(name):
             node["binds"] = "line.last_stretch"
     layout = layout_of(graph)
     scores = set()
-    for seed in range(120):
+    for seed in seeds:
         rng = random.Random(seed)
         definition = line_definition(rng, entry)
         payload, inputs = line_run(rng, definition, entry, graph)
         old, _ = line.observe(SimpleNamespace(definition=definition), payload, entry=entry)
         new = build_values(layout, graph, definition, inputs, entry=entry)
         same_result(oracle, inputs_by_binds(oracle, old), new, scores)
-    assert len(scores) > 20  # the runs differ: the comparison is not vacuous
+    assert len(scores) > len(seeds) // 6  # the runs differ: the comparison is not vacuous
+
+
+@pytest.mark.parametrize("name", ["Rescue Line 2026", "Rescue Line Entry 2026"])
+def test_line_values_score_as_the_old_adapter_does(name):
+    """24 random maps and runs, each scored by both paths through the real graph."""
+    _line_oracle(name, SEEDS)
+
+
+@pytest.mark.sweep
+@pytest.mark.parametrize("name", ["Rescue Line 2026", "Rescue Line Entry 2026"])
+def test_line_values_score_as_the_old_adapter_does_on_120_runs(name):
+    _line_oracle(name, range(120))
 
 
 def maze_definition(rng):
@@ -545,18 +558,27 @@ def maze_run(rng, definition):
     return payload, inputs
 
 
-def test_maze_values_score_as_the_old_adapter_does():
-    """120 random mazes and runs, each scored by both paths through the real graph."""
+def _maze_oracle(seeds):
     layout = layout_of(MAZE)
     scores = set()
-    for seed in range(120):
+    for seed in seeds:
         rng = random.Random(seed)
         definition = maze_definition(rng)
         payload, inputs = maze_run(rng, legacy_editor.to_editor(definition))
         old, _ = maze.observe(SimpleNamespace(definition=definition), payload)
         new = build_values(layout, MAZE, definition, inputs)
         same_result(MAZE, inputs_by_binds(MAZE, old), new, scores)
-    assert len(scores) > 20  # the runs differ: the comparison is not vacuous
+    assert len(scores) > len(seeds) // 6  # the runs differ: the comparison is not vacuous
+
+
+def test_maze_values_score_as_the_old_adapter_does():
+    """24 random mazes and runs, each scored by both paths through the real graph."""
+    _maze_oracle(SEEDS)
+
+
+@pytest.mark.sweep
+def test_maze_values_score_as_the_old_adapter_does_on_120_runs():
+    _maze_oracle(range(120))
 
 
 def test_simulation_values_score_as_the_old_adapter_does():

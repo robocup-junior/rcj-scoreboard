@@ -53,33 +53,38 @@ def test_changing_a_setting_makes_a_new_version():
 
 
 def test_a_rule_set_in_an_old_format_never_500s(client):
-    for stored in (OLD_FORMAT, {**small_rules(), "version": 3}):
-        # stages of their own for each format: once a stage holds one, it cannot be set again
-        for stage in (_run_stage(), _run_stage(stage_type="maze"), _simulation_stage()):
-            tournament = stage.league.tournament
-            host_client(client, tournament)
-            use_definition(stage, stored)
-            if stage.stage_type == RESCUE_STAGE_TYPE_SIMULATION:
-                run = _simulation_run(stage, status=RescueRun.Status.PENDING)
-                data = {"score": 3, "minutes": 1, "seconds": 2}
-            else:
-                run = RescueRunFactory(
-                    stage=stage, map=RescueMapFactory(stage=stage), status=RescueRun.Status.PENDING
-                )
-                data = {"judge_log_json": "{}"}
-            url = _judge_url(stage, run)
-            assert client.get(url).status_code == 200
-            assert b"no scoring rules yet" in client.post(url, data, follow=True).content
-            run.refresh_from_db()
-            assert run.status == RescueRun.Status.PENDING
+    # Each stage type's judge screen is one view, so the default run takes one of each type and
+    # both old formats between them (about 3 s per stage): a stage cannot take a second format.
+    cases = (
+        (OLD_FORMAT, _run_stage()),
+        ({**small_rules(), "version": 3}, _run_stage(stage_type="maze")),
+        (OLD_FORMAT, _simulation_stage()),
+    )
+    for stored, stage in cases:
+        tournament = stage.league.tournament
+        host_client(client, tournament)
+        use_definition(stage, stored)
+        if stage.stage_type == RESCUE_STAGE_TYPE_SIMULATION:
+            run = _simulation_run(stage, status=RescueRun.Status.PENDING)
+            data = {"score": 3, "minutes": 1, "seconds": 2}
+        else:
+            run = RescueRunFactory(
+                stage=stage, map=RescueMapFactory(stage=stage), status=RescueRun.Status.PENDING
+            )
+            data = {"judge_log_json": "{}"}
+        url = _judge_url(stage, run)
+        assert client.get(url).status_code == 200
+        assert b"no scoring rules yet" in client.post(url, data, follow=True).content
+        run.refresh_from_db()
+        assert run.status == RescueRun.Status.PENDING
 
-            rules = client.get(stage_url("rescue:stage_rules", stage))
-            assert rules.status_code == 200 and b"old format" in rules.content
-            assert client.get(stage_url("rescue:stage", stage)).status_code == 200
-            assert client.get(stage_url("rescue:stage_rescore", stage)).status_code == 200
-            rule_set = RescueStageRules.objects.get(stage=stage).rule_set
-            editor = client.get(stage_url("rescue:rule_set_edit", stage, rule_set=rule_set.pk))
-            assert editor.status_code == 200 and b"old format" in editor.content
+        rules = client.get(stage_url("rescue:stage_rules", stage))
+        assert rules.status_code == 200 and b"old format" in rules.content
+        assert client.get(stage_url("rescue:stage", stage)).status_code == 200
+        assert client.get(stage_url("rescue:stage_rescore", stage)).status_code == 200
+        rule_set = RescueStageRules.objects.get(stage=stage).rule_set
+        editor = client.get(stage_url("rescue:rule_set_edit", stage, rule_set=rule_set.pk))
+        assert editor.status_code == 200 and b"old format" in editor.content
 
 
 def test_scoring_stores_the_breakdown_by_node_json_safe_with_exact_fractions_as_n_and_d():

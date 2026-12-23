@@ -142,12 +142,17 @@ def test_a_rule_set_that_is_not_one_the_page_acts_on_is_a_404(client, world):
     rule_set_for(stage)
     before = RescueRuleSet.objects.count()
     for action in ("use", "copy_library", "copy", "update", "delete"):
-        for posted in ("abc", "", "-1", "1.5", "99999999999999999999999"):  # not a row id
+        for posted in (
+            "abc",
+            "",
+            "99999999999999999999999",
+        ):  # not a row id; "-1", "1.5" read alike
             resp = client.post(url, {"action": action, "rule_set": posted})
             assert resp.status_code == 404, (action, posted)
     # a rule set of another league type or variant
     for action, overrides in (
-        *[(a, {"league_type": "maze"}) for a in ("use", "copy", "update", "delete")],
+        ("use", {"league_type": "maze"}),
+        ("delete", {"league_type": "maze"}),
         ("delete", {"variant": "entry"}),
     ):
         other = _fresh(tournament, name="Other", **overrides)

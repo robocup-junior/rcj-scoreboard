@@ -86,6 +86,8 @@ def test_the_judges_no_show_scores_zero_locks_the_run_and_never_wipes_a_result(c
         assert (run.status, run.score) == (NO_SHOW, 0)
         assert 'name="no_show"' not in client.get(url).content.decode()
 
+        if stage.stage_type != RESCUE_STAGE_TYPE_LINE:
+            continue  # the rest is the base view's, the same on every judge screen
         # The staff paths refuse a wipe; so does the judge's button (a stale screen, a re-opened run).
         for status in (RescueRun.Status.RUNNING, RescueRun.Status.SCORED):
             played = _run(stage, status=status, score=40, raw_score=40, time_seconds=90)

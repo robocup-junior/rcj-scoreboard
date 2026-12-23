@@ -370,7 +370,9 @@ def test_a_runs_length_is_its_rounds_slot_or_the_rules_time_limit_for_the_calend
     w.run.round = RescueRoundFactory(stage=w.run.stage, slot_minutes=20)
     w.run.save()
     assert shown(w.host, w.t, w.run)["dur"] == 20  # the card is as long as the round slot
-    for length_from in ("round slot", "rules time limit, no round"):
+    # (the round slot's own length is test_run_length's; here only the rules time limit is walked
+    # through the move check, which reads ``RescueRun.length`` either way)
+    for length_from in ("rules time limit, no round",):
         if length_from == "round slot":
             w.run.round.slot_minutes = 15
             w.run.round.save()

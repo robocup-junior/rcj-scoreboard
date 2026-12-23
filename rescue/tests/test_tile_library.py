@@ -330,9 +330,9 @@ def test_the_bundled_tiles_are_all_drawings_without_the_seesaw_and_the_zone():
 PICTURE_WINS = {"tile-41", "tile-55", "exit"}  # organizer's decision, see the conversion report
 
 
-def test_every_converted_tile_meets_the_pictures_edge_points_and_routes_and_has_no_problem():
+def _check_converted(entries):
     """What the conversion script (in git history, commit da71a4ebe) promises for every tile it turns into shapes."""
-    for entry in BUNDLED_TILES:
+    for entry in entries:
         name = entry["name"]
         shapes = drawing.canonical_shapes(entry["shapes"])
         assert shapes == entry["shapes"] and entry["iou"] >= 0.9, name
@@ -345,6 +345,17 @@ def test_every_converted_tile_meets_the_pictures_edge_points_and_routes_and_has_
         assert connections.design_paths(design) == entry["paths"], name
 
 
+def test_converted_tiles_meet_the_pictures_edge_points_and_routes_and_have_no_problem():
+    """Every eighth of the 82 tiles (the rule is the same per tile: 0.9 s of the default run);
+    the sweep checks all of them."""
+    _check_converted(BUNDLED_TILES[::8] + [e for e in BUNDLED_TILES if e["name"] in PICTURE_WINS])
+
+
+@pytest.mark.sweep
+def test_every_converted_tile_meets_the_pictures_edge_points_and_routes_and_has_no_problem():
+    _check_converted(BUNDLED_TILES)
+
+
 def test_where_the_pictures_and_the_committees_paths_disagree_the_picture_wins():
     by_name = {e["name"]: e for e in BUNDLED_TILES}
     sides = lambda e: {p["side"] for p in connections.design_edges({"kind": "drawing", **e})}  # noqa: E731
@@ -354,8 +365,10 @@ def test_where_the_pictures_and_the_committees_paths_disagree_the_picture_wins()
 
 
 def test_copying_a_drawing_keeps_its_shapes_and_the_copy_is_not_builtin():
-    library.load_bundled()
-    drawn = RescueTileDesign.objects.get(name="tile-0")
+    drawn = RescueTileDesign.objects.create(
+        name="tile-0", bundled_id="rcj-line-000", shapes=[ACROSS], labels=[LINE, ENTRY]
+    )
+    assert drawn.builtin
     copy = library.copy_in_library(drawn)
     assert (copy.name, copy.kind, copy.builtin, copy.links) == (
         "Copy of tile-0",
