@@ -89,6 +89,10 @@ def _scoring_graph_library(request):
         return
     from tests.world import seed_scoring_graph_library
 
+    # In the module's open transaction the library is already there, and a test's deletion of it
+    # is rolled back with the test.
+    if "_module_atomic" in names and request.getfixturevalue("_module_atomic"):
+        return
     seed_scoring_graph_library()
 
 

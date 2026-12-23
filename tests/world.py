@@ -39,7 +39,15 @@ def _transactional(item) -> bool:
 
 
 def _module_items(request):
-    return [i for i in request.session.items if getattr(i, "module", None) is request.module]
+    """The collected tests of ``request``'s module (grouped once per session: the list holds them all)."""
+    session = request.session
+    by_module = session.__dict__.get("_ft_by_module")
+    if by_module is None:
+        by_module = {}
+        for item in session.items:
+            by_module.setdefault(getattr(item, "module", None), []).append(item)
+        session._ft_by_module = by_module
+    return by_module.get(request.module, [])
 
 
 def seed_scoring_graph_library():
