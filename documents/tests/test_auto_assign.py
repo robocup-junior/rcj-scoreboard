@@ -8,6 +8,8 @@ import pytest
 
 from documents.auto_assign import Candidate, plan
 
+pytestmark = pytest.mark.sweep
+
 
 def _pool(*caps):
     return [Candidate(key=i, name=f"R{i}", cap=c) for i, c in enumerate(caps)]

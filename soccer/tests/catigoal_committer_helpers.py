@@ -26,12 +26,13 @@ def _import(actor, slug, fixture=None, **params):
     return commit_plan(plan, params, actor=actor)
 
 
-def _republish(number, **fields):
-    """A matches-payload edit that re-publishes feed row ``number`` with ``fields``."""
+def _republish(number, stamp=REPUBLISHED, **fields):
+    """A matches-payload edit that re-publishes feed row ``number`` (stamped ``stamp``) with
+    ``fields``."""
 
     def edit(payload):
         for row in payload["matches"]:
             if row["number"] == number:
-                row.update(fields, last_published=REPUBLISHED)
+                row.update(fields, last_published=stamp)
 
     return edit

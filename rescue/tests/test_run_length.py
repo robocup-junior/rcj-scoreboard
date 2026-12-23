@@ -11,7 +11,7 @@ from rescue.rules.service import time_limit
 from rescue.tests.factories import RescueRoundFactory, RescueRunFactory
 from rescue.tests.views_helpers import _run_stage
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def minutes(run) -> int:

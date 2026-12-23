@@ -2,6 +2,8 @@ import pytest
 from django.contrib.staticfiles import finders
 from django.urls import reverse
 
+pytestmark = pytest.mark.sweep
+
 VENDORED = [
     "vendor/bootstrap/bootstrap.min.css",
     "vendor/bootstrap/bootstrap.bundle.min.js",

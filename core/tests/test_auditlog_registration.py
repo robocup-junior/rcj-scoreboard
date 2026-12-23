@@ -3,7 +3,7 @@ from auditlog.models import LogEntry
 
 from core.tests import factories
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def test_match_diffs_leave_out_the_version_counter():

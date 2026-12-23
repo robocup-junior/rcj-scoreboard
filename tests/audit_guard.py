@@ -6,7 +6,8 @@
 such write to an auditlog-registered model is recorded with the rows it touched and the
 audited fields it changed. When the test body returns, each row must have a newer entry:
 a CREATE for created rows, CREATE/UPDATE entries naming every changed field for updated
-ones. Writes rolled back with their transaction or savepoint are forgotten.
+ones. Writes rolled back with their transaction or savepoint are forgotten, so a helper that
+rolls back on purpose (``facet``, ``undone``) calls ``check_before_rollback()`` first.
 
 Token bump (FRONTEND-ARCHITECTURE section 5, the known gap): the conflict token of a model is its
 ``version`` if it has one, else ``updated_at``, and ``auto_now`` is not applied by
@@ -360,6 +361,43 @@ def unlogged(guard: _Guard) -> list[str]:
     return problems
 
 
+def _failure(guard: _Guard) -> str | None:
+    """Why the guard's writes fail the test, if they do."""
+    if guard.unbumped:
+        return (
+            "Bulk writes to a tokened model without bumping updated_at (see tests/audit_guard.py):"
+            "\n  " + "\n  ".join(guard.unbumped)
+        )
+    if guard.writes and (problems := unlogged(guard)):
+        return (
+            "Bulk writes to audited models without change-log entries (log them with "
+            "core.activity.audit.log_bulk, or opt out with a reason, see tests/audit_guard.py):\n  "
+            + "\n  ".join(problems)
+        )
+    return None
+
+
+def check_before_rollback():
+    """Check the writes of the innermost savepoint, which the caller is about to roll back."""
+    from django.db import connection
+
+    guard = _GUARD.get()
+    if guard is None:
+        return
+    # Only these: an outer write may still be logged later in the test.
+    sid = connection.savepoint_ids[-1] if connection.savepoint_ids else None
+    scope = _Guard(
+        writes=[
+            w
+            for w in guard.writes
+            if w.generation == guard.generation and (sid is None or sid in w.savepoints)
+        ],
+        unbumped=guard.unbumped,
+    )
+    if message := _failure(scope):
+        raise AssertionError(message)  # not pytest.fail: a facet puts its name on it
+
+
 def pytest_configure(config):
     config.addinivalue_line(
         "markers",
@@ -391,19 +429,6 @@ def _audit_guard(request, monkeypatch):
 def pytest_runtest_call(item):
     result = yield  # a failing test raises here and is reported as it is
     guard = getattr(item, "_audit_guard", None)
-    if guard is not None and guard.unbumped:
-        pytest.fail(
-            "Bulk writes to a tokened model without bumping updated_at (see tests/audit_guard.py):"
-            "\n  " + "\n  ".join(guard.unbumped),
-            pytrace=False,
-        )
-    if guard is not None and guard.writes:
-        problems = unlogged(guard)
-        if problems:
-            pytest.fail(
-                "Bulk writes to audited models without change-log entries (log them with "
-                "core.activity.audit.log_bulk, or opt out with a reason, see tests/audit_guard.py):\n  "
-                + "\n  ".join(problems),
-                pytrace=False,
-            )
+    if guard is not None and (message := _failure(guard)):
+        pytest.fail(message, pytrace=False)
     return result

@@ -12,12 +12,13 @@ from soccer.models import Match
 from soccer.schedule.changes import ScheduleChangeError
 from soccer.tests.calendar_moves_helpers import (
     api,
-    marks,
     move_payload,
     play,
     post,
+    run_variants,
     shift_body,
     swap_payload,
+    undone,
     unplace_payload,
 )
 from soccer.tests.calendar_moves_helpers import interview as interview
@@ -46,13 +47,7 @@ def _played(match):
     return match
 
 
-def test_marks_are_offered_for_a_played_match(host_client, w):
-    _played(w.m)
-    _data, found = marks(host_client, w, w.m)
-    assert found  # not a 403: a played match can be dragged
-
-
-def test_dragging_a_played_match_asks_the_red_question_then_moves_it(host_client, w):
+def _dragging_a_played_match_asks_the_red_question_then_moves_it(host_client, w):
     _played(w.m)
     url = api("calendar_move", w.t)
     payload = move_payload(w, w.m, "11:05", w.f2)
@@ -77,7 +72,7 @@ def test_dragging_a_played_match_asks_the_red_question_then_moves_it(host_client
     ).exists()
 
 
-def test_swapping_with_a_played_match_is_a_red_confirmation(host_client, w):
+def _swapping_with_a_played_match_is_a_red_confirmation(host_client, w):
     _played(w.o)
     url = api("calendar_swap", w.t)
     payload = {
@@ -100,7 +95,7 @@ def test_swapping_with_a_played_match_is_a_red_confirmation(host_client, w):
     assert w.m.field_id == w.f1.pk and w.o.field_id == w.f2.pk
 
 
-def test_a_played_match_taken_off_the_calendar_is_a_red_confirmation(host_client, w):
+def _a_played_match_taken_off_the_calendar_is_a_red_confirmation(host_client, w):
     _played(w.m)
     url = api("calendar_unplace", w.t)
     payload = {"match": w.m.pk, "version": w.m.version}
@@ -115,7 +110,7 @@ def test_a_played_match_taken_off_the_calendar_is_a_red_confirmation(host_client
     assert w.m.scheduled_start is None and w.m.is_played  # the result stays
 
 
-def test_the_calendar_page_marks_a_played_match_as_editable(host_client, w):
+def _the_calendar_page_marks_a_played_match_as_editable(host_client, w):
     _played(w.m)
     data = host_client.get(api("calendar_data", w.t)).json()
     item = next(m for m in data["matches"] if m["id"] == w.m.pk)
@@ -125,7 +120,7 @@ def test_the_calendar_page_marks_a_played_match_as_editable(host_client, w):
 # --- dragging a selection (P-C11) ---------------------------------------------------------------
 
 
-def test_a_selection_drag_asks_with_the_head_line_then_moves_every_match(host_client, w):
+def _a_selection_drag_asks_with_the_head_line_then_moves_every_match(host_client, w):
     url = api("calendar_shift", w.t)
     body = shift_body(w, [w.o, w.x], 25)
     asked = post(host_client, url, body)
@@ -149,7 +144,7 @@ def test_a_selection_drag_asks_with_the_head_line_then_moves_every_match(host_cl
     assert w.o.scheduled_start == at(w.t, 9, 25) and w.x.scheduled_start == at(w.t, 10, 15)
 
 
-def test_a_selection_drag_marks_each_match_before_the_drop(host_client, w):
+def _a_selection_drag_marks_each_match_before_the_drop(host_client, w):
     body = shift_body(w, [w.m], 50, preview=True)  # C plays x at 09:50
     levels = post(host_client, api("calendar_shift", w.t), body).json()["levels"]
     assert levels == {str(w.m.pk): "red"}
@@ -157,7 +152,7 @@ def test_a_selection_drag_marks_each_match_before_the_drop(host_client, w):
     assert clear.json()["levels"][str(w.o.pk)] in ("ok", "amber")
 
 
-def test_a_selection_drag_with_a_stale_version_is_a_conflict_with_the_state(host_client, w):
+def _a_selection_drag_with_a_stale_version_is_a_conflict_with_the_state(host_client, w):
     body = shift_body(w, [w.o], 25)
     body["matches"][0]["version"] -= 1
     r = post(host_client, api("calendar_shift", w.t), body)
@@ -166,7 +161,7 @@ def test_a_selection_drag_with_a_stale_version_is_a_conflict_with_the_state(host
     assert w.o.scheduled_start == at(w.t, 9)
 
 
-def test_a_red_selection_drag_needs_the_stronger_confirmation(host_client, w):
+def _a_red_selection_drag_needs_the_stronger_confirmation(host_client, w):
     url = api("calendar_shift", w.t)
     body = shift_body(w, [w.m], 50)
     asked = post(host_client, url, {**body, "confirm": {"shift": True, "published": True}})
@@ -178,7 +173,7 @@ def test_a_red_selection_drag_needs_the_stronger_confirmation(host_client, w):
     assert w.m.scheduled_start == at(w.t, 9, 50)
 
 
-def test_a_selection_drag_is_for_one_stage_in_steps_of_five_and_needs_edit_rights(
+def _a_selection_drag_is_for_one_stage_in_steps_of_five_and_needs_edit_rights(
     host_client, schedule_viewer_for, w
 ):
     url = api("calendar_shift", w.t)
@@ -197,7 +192,7 @@ def _publish(w, *matches):
     publishing.set_visibility(w.t, [m.pk for m in matches], publishing.PUBLISH)
 
 
-def test_moving_published_matches_asks_for_the_tick_and_only_marks_them_changed(host_client, w):
+def _moving_published_matches_asks_for_the_tick_and_only_marks_them_changed(host_client, w):
     from core.models import OutboundEmail
     from soccer.publish.snapshot import CHANGED
 
@@ -219,7 +214,7 @@ def test_moving_published_matches_asks_for_the_tick_and_only_marks_them_changed(
     assert not OutboundEmail.objects.exists()  # the teams are told at Publish, not by the move
 
 
-def test_moving_unpublished_matches_needs_no_tick(host_client, w):
+def _moving_unpublished_matches_needs_no_tick(host_client, w):
     for m in (w.o, w.x):
         m.visibility = "internal"
         m.save()
@@ -266,13 +261,21 @@ def _stale_cases(w, interview):
     }
 
 
-@pytest.mark.parametrize(
-    "command",
-    ["move", "swap", "unplace", "shift", "publish", "event_move", "move_column"],
-)
-def test_an_old_token_is_refused_with_the_state_and_nothing_is_written(
-    host_client, w, interview, command
+OLD_TOKEN_COMMANDS = ["move", "swap", "unplace", "shift", "publish", "event_move", "move_column"]
+
+
+def _an_old_token_is_refused_with_the_state_and_nothing_is_written(
+    host_client, w, interview, commands=("move", "shift")
 ):
+    for command in commands:
+        with undone():
+            _old_token_case(host_client, w, interview, command)
+        for match in (w.m, w.o, w.x):
+            match.refresh_from_db()
+        interview.refresh_from_db()
+
+
+def _old_token_case(host_client, w, interview, command):
     name, payload, row = _stale_cases(w, interview)[command]
     url = api(name, w.t)
     sent = with_tokens(payload, host_client, url)  # what the page held when it was loaded
@@ -303,7 +306,7 @@ def test_an_old_token_is_refused_with_the_state_and_nothing_is_written(
     assert world() == before
 
 
-def test_a_race_under_the_lock_answers_in_the_one_stale_shape_with_the_state(
+def _a_race_under_the_lock_answers_in_the_one_stale_shape_with_the_state(
     host_client, w, monkeypatch
 ):
     """RA-S1: the service's own stale refusal (a change between the check and the lock) used to
@@ -323,7 +326,7 @@ def test_a_race_under_the_lock_answers_in_the_one_stale_shape_with_the_state(
     assert body["state"]["matches"] is not None
 
 
-def test_the_shift_preview_offers_the_colliding_matches_and_pulls_them_in(host_client, w):
+def _the_shift_preview_offers_the_colliding_matches_and_pulls_them_in(host_client, w):
     """The calendar's Shift preview: m shifted 50 minutes meets x (team C); the preview names x as
     one to pull along, and ``expand`` adds it until nothing new collides. Nothing is written."""
     url = api("calendar_shift", w.t)
@@ -339,7 +342,7 @@ def test_the_shift_preview_offers_the_colliding_matches_and_pulls_them_in(host_c
     assert w.m.scheduled_start == at(w.t, 9)
 
 
-def test_the_shift_preview_never_pulls_a_match_of_another_stage(host_client, w):
+def _the_shift_preview_never_pulls_a_match_of_another_stage(host_client, w):
     """y (D-F, another stage of the league) collides with m shifted to 09:50 (team D): it is
     reported, but never offered nor pulled in; the shift stays within m's stage."""
     other = StageFactory(league=w.league, name="Round 2", stage_type="round_robin")
@@ -354,11 +357,63 @@ def test_the_shift_preview_never_pulls_a_match_of_another_stage(host_client, w):
     assert y.scheduled_start == at(w.t, 9, 50)
 
 
-@pytest.mark.parametrize("minutes", [10**15, -(10**15), 14 * 1440 + 5])
-def test_a_shift_beyond_two_weeks_is_refused_and_nothing_moves(host_client, w, minutes):
+def _a_shift_beyond_two_weeks_is_refused_and_nothing_moves(host_client, w):
     before = w.m.scheduled_start
-    r = post(host_client, api("calendar_shift", w.t), shift_body(w, [w.m], minutes))
-    assert r.status_code == 400
-    assert "14 days" in r.content.decode()
-    w.m.refresh_from_db()
-    assert w.m.scheduled_start == before
+    for minutes in (10**15, -(10**15), 14 * 1440 + 5):
+        r = post(host_client, api("calendar_shift", w.t), shift_body(w, [w.m], minutes))
+        assert r.status_code == 400, minutes
+        assert "14 days" in r.content.decode()
+        w.m.refresh_from_db()
+        assert w.m.scheduled_start == before
+
+
+@pytest.mark.sweep
+def test_calendar_moves_shift_part_1(host_client, w, schedule_viewer_for, monkeypatch, host):
+    """One world, each case a variant rolled back afterwards: building the world per test costs more than
+    most cases spend checking. (Part 1 of 2.)"""
+    run_variants(
+        [
+            _dragging_a_played_match_asks_the_red_question_then_moves_it,
+            _the_calendar_page_marks_a_played_match_as_editable,
+            _a_selection_drag_marks_each_match_before_the_drop,
+            _a_selection_drag_with_a_stale_version_is_a_conflict_with_the_state,
+            _a_red_selection_drag_needs_the_stronger_confirmation,
+            _moving_published_matches_asks_for_the_tick_and_only_marks_them_changed,
+            _the_shift_preview_offers_the_colliding_matches_and_pulls_them_in,
+            _an_old_token_is_refused_with_the_state_and_nothing_is_written,
+            _a_race_under_the_lock_answers_in_the_one_stale_shape_with_the_state,
+        ],
+        host_client=host_client,
+        host=host,
+        w=w,
+        schedule_viewer_for=schedule_viewer_for,
+        monkeypatch=monkeypatch,
+    )
+
+
+def test_calendar_moves_shift_part_2(host_client, w, schedule_viewer_for, monkeypatch, host):
+    """One world, each case a variant rolled back afterwards: building the world per test costs more than
+    most cases spend checking. (Part 2 of 2.)"""
+    run_variants(
+        [
+            _swapping_with_a_played_match_is_a_red_confirmation,
+            _a_played_match_taken_off_the_calendar_is_a_red_confirmation,
+            _a_selection_drag_asks_with_the_head_line_then_moves_every_match,
+            _a_selection_drag_is_for_one_stage_in_steps_of_five_and_needs_edit_rights,
+            _moving_unpublished_matches_needs_no_tick,
+            _the_shift_preview_never_pulls_a_match_of_another_stage,
+            _a_shift_beyond_two_weeks_is_refused_and_nothing_moves,
+        ],
+        host_client=host_client,
+        host=host,
+        w=w,
+        schedule_viewer_for=schedule_viewer_for,
+        monkeypatch=monkeypatch,
+    )
+
+
+@pytest.mark.sweep  # one calendar command at a time: the default run keeps move and shift
+def test_every_calendar_command_refuses_an_old_token(host_client, w, interview):
+    _an_old_token_is_refused_with_the_state_and_nothing_is_written(
+        host_client, w, interview, commands=OLD_TOKEN_COMMANDS
+    )

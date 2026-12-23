@@ -36,7 +36,9 @@ def confirmation(host_client, tournament):
     }
 
 
-def test_continue_saves_reminder_rows_before_settings_confirmation_replaces_document(confirmation):
+def test_reminder_rows_are_saved_before_the_settings_confirmation_and_a_failed_save_stops_it(
+    confirmation,
+):
     result = run_js(**confirmation, formDirty=True, reminderDirty=True)
     posts = [r for r in result["requests"] if r["method"] == "POST"]
     assert len(posts) == 2
@@ -52,8 +54,7 @@ def test_continue_saves_reminder_rows_before_settings_confirmation_replaces_docu
     assert result["html"] == confirmation["confirmationHtml"]
     assert result["moves"] == []
 
-
-def test_failed_reminder_save_never_posts_the_settings_form(confirmation):
+    # A failed reminder save never posts the settings form.
     result = run_js(**confirmation, formDirty=True, reminderDirty=True, fail=True)
     posts = [r for r in result["requests"] if r["method"] == "POST"]
     assert len(posts) == 1
@@ -62,15 +63,17 @@ def test_failed_reminder_save_never_posts_the_settings_form(confirmation):
     assert "html" not in result
     assert result["moves"] == []
 
-
-def test_clean_reminders_leave_the_required_settings_confirmation_unchanged(confirmation):
+    # Clean reminders leave the required settings confirmation unchanged.
     result = run_js(**confirmation, formDirty=True)
     assert len([r for r in result["requests"] if r["method"] == "POST"]) == 1
     assert result["html"] == confirmation["confirmationHtml"]
     assert result["moves"] == []
 
 
+@pytest.mark.sweep
 def test_real_saved_reminders_survive_confirmation_without_enabling_early(host_client, tournament):
+    """Slow: four posts through the confirmation of the notification settings."""
+
     settings = NotificationSettings.objects.create(tournament=tournament, enabled=False)
     wizard.enable(tournament)
     wizard.go(tournament, wizard.Position("remind"))

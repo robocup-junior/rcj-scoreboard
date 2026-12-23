@@ -39,6 +39,7 @@ def test_a_garbled_setting_gives_a_line_or_nothing_instead_of_an_error(settings)
     assert summary_of({"id": "n", "type": "nothing"}) == ""
 
 
+@pytest.mark.sweep
 def test_summaries_json_names_the_nodes_that_have_a_line_and_skips_final_tick_and_unknown_types():
     graph = {"nodes": [new_node(t, t) for t in NODE_TYPES] + [{"id": "x", "type": "gone"}]}
     found = summaries_json(graph)

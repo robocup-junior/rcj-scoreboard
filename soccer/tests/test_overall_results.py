@@ -9,6 +9,7 @@ from core.models import TournamentMembership
 from core.tests.factories import StageEntryFactory, TeamFactory, UserFactory
 from soccer.models import Match
 from soccer.tests.overall_results_helpers import _finished_stage, _items, _urls
+from tests.facets import run_facets
 
 pytestmark = pytest.mark.django_db
 
@@ -20,7 +21,7 @@ def host(client, public_tournament):
     return user
 
 
-def test_final_ranking_is_internal_until_a_host_publishes(client, public_tournament, league, host):
+def facet_final_ranking_is_internal_until_a_host_publishes(client, public_tournament, league, host):
     stage = _finished_stage(public_tournament, league)
     page, publish = _urls(stage)
     full = reverse(
@@ -45,7 +46,7 @@ def test_final_ranking_is_internal_until_a_host_publishes(client, public_tournam
     assert league.final_ranking_published_at is None
 
 
-def test_only_schedule_editors_may_publish_the_final_ranking(client, public_tournament, league):
+def facet_only_schedule_editors_may_publish_the_final_ranking(client, public_tournament, league):
     stage = _finished_stage(public_tournament, league)
     _page, publish = _urls(stage)
     assert client.post(publish, {"action": "publish"}).status_code in (302, 403, 404)
@@ -53,7 +54,7 @@ def test_only_schedule_editors_may_publish_the_final_ranking(client, public_tour
     assert league.final_ranking_published_at is None
 
 
-def test_next_url_must_be_local(client, public_tournament, league, host):
+def facet_next_url_must_be_local(client, public_tournament, league, host):
     stage = _finished_stage(public_tournament, league)
     _page, publish = _urls(stage)
     client.force_login(host)
@@ -61,7 +62,7 @@ def test_next_url_must_be_local(client, public_tournament, league, host):
     assert response["Location"].startswith("/t/")
 
 
-def test_todo_items_remind_to_publish_the_final_ranking_only(public_tournament, league):
+def facet_todo_items_remind_to_publish_the_final_ranking_only(public_tournament, league):
     stage = _finished_stage(public_tournament, league)
     steps = _items(league)
     assert steps["publish_final_ranking"].done is False
@@ -73,7 +74,7 @@ def test_todo_items_remind_to_publish_the_final_ranking_only(public_tournament, 
     assert stage.league_id == league.pk
 
 
-def test_unpublish_says_knockout_rankings_stay_hidden(client, public_tournament, league, host):
+def facet_unpublish_says_knockout_rankings_stay_hidden(client, public_tournament, league, host):
     stage = _finished_stage(public_tournament, league)
     _page, publish = _urls(stage)
     client.force_login(host)
@@ -84,7 +85,7 @@ def test_unpublish_says_knockout_rankings_stay_hidden(client, public_tournament,
     assert "the public sees the live standings only" not in texts
 
 
-def test_publish_next_round_todo_is_there_even_without_times(public_tournament, league):
+def facet_publish_next_round_todo_is_there_even_without_times(public_tournament, league):
     """D-W-34: the next round with internal matches, whatever is still unknown."""
     from core.tests.factories import StageFactory
     from soccer.models import STAGE_TYPE_SWISS
@@ -106,3 +107,16 @@ def test_publish_next_round_todo_is_there_even_without_times(public_tournament, 
     publish_quietly(Match.objects.filter(stage=stage))
     item = _items(league)["publish_next_round"]
     assert item.done is True
+
+
+def test_the_overall_results(client, public_tournament, league, host):
+    """The final ranking's publication: one league per facet, each rolled back (run_facets)."""
+    run_facets(
+        locals(),
+        facet_final_ranking_is_internal_until_a_host_publishes,
+        facet_only_schedule_editors_may_publish_the_final_ranking,
+        facet_next_url_must_be_local,
+        facet_todo_items_remind_to_publish_the_final_ranking_only,
+        facet_unpublish_says_knockout_rankings_stay_hidden,
+        facet_publish_next_round_todo_is_there_even_without_times,
+    )

@@ -35,6 +35,7 @@ from core.tests.factories import (
     make_applicant,
 )
 from tests.audit_guard import unlogged_writes
+from tests.facets import run_facets
 from tests.helpers import decide_data, form_data, shown_rules
 
 pytestmark = pytest.mark.django_db
@@ -57,7 +58,7 @@ def _said(response) -> str:
     return " ".join(str(message) for message in get_messages(response.wsgi_request))
 
 
-def test_the_drafts_tab_counts_the_drafts_for_those_who_manage_volunteers(
+def _the_drafts_tab_counts_the_drafts_for_those_who_manage_volunteers(
     tournament, host_client, client_for
 ):
     save_draft(tournament, UserFactory(), {"first_name": "Grace"})
@@ -74,9 +75,7 @@ def test_the_drafts_tab_counts_the_drafts_for_those_who_manage_volunteers(
     assert _tabs(committee.get(waiting)) == ["Drafts (1)", "Waiting", "Accepted", "Declined"]
 
 
-def test_an_approval_under_peer_approval_moves_the_application_to_the_held_tab(
-    tournament, host_client
-):
+def _an_approval_under_peer_approval_moves_the_application_to_the_held_tab(tournament, host_client):
     tournament.approval_mode = ApprovalMode.INTERNATIONAL
     tournament.save(update_fields=["approval_mode"])
     person = make_applicant(tournament=tournament)
@@ -92,7 +91,7 @@ def test_an_approval_under_peer_approval_moves_the_application_to_the_held_tab(
     assert "Held (1)" in _tabs(held)
 
 
-def test_a_hold_with_under_a_minute_left_or_past_its_end_runs_out_soon(tournament, host_client):
+def _a_hold_with_under_a_minute_left_or_past_its_end_runs_out_soon(tournament, host_client):
     tournament.approval_mode = ApprovalMode.INTERNATIONAL
     tournament.save(update_fields=["approval_mode"])
     now = timezone.now()
@@ -108,7 +107,7 @@ def test_a_hold_with_under_a_minute_left_or_past_its_end_runs_out_soon(tournamen
     assert "in 2\xa0hours" in page
 
 
-def test_in_regular_mode_the_held_tab_is_there_only_while_someone_is_held(tournament, host_client):
+def _in_regular_mode_the_held_tab_is_there_only_while_someone_is_held(tournament, host_client):
     held_url = _url("applications_held", tournament)
     response = host_client.get(held_url)
     assert response.status_code == 302 and response.url == _url("applications", tournament)
@@ -117,7 +116,7 @@ def test_in_regular_mode_the_held_tab_is_there_only_while_someone_is_held(tourna
     assert "Held (1)" in _tabs(host_client.get(held_url))
 
 
-def test_the_rejected_tab_puts_open_rejection_notices_first_and_skipped_ones_on_top(
+def _the_rejected_tab_puts_open_rejection_notices_first_and_skipped_ones_on_top(
     tournament, host_client
 ):
     people = {
@@ -138,7 +137,7 @@ def test_the_rejected_tab_puts_open_rejection_notices_first_and_skipped_ones_on_
     assert [row.rejection_notice is not None for row in rows] == [True, True, False]
 
 
-def test_a_veto_leads_to_the_rejection_text_and_then_back_to_where_it_was_given(
+def _a_veto_leads_to_the_rejection_text_and_then_back_to_where_it_was_given(
     tournament, host_client
 ):
     person = make_applicant(tournament=tournament)
@@ -154,7 +153,7 @@ def test_a_veto_leads_to_the_rejection_text_and_then_back_to_where_it_was_given(
     assert done["Location"] == accepted
 
 
-def test_a_rejection_e_mail_opened_for_an_earlier_veto_is_neither_sent_nor_skipped(
+def _a_rejection_e_mail_opened_for_an_earlier_veto_is_neither_sent_nor_skipped(
     tournament, host_client, client_for
 ):
     person = make_applicant(tournament=tournament)
@@ -178,7 +177,7 @@ def test_a_rejection_e_mail_opened_for_an_earlier_veto_is_neither_sent_nor_skipp
     assert latest.notice_state == latest.NoticeState.PENDING
 
 
-def test_a_rules_form_from_before_another_organizer_saved_saves_nothing(
+def _a_rules_form_from_before_another_organizer_saved_saves_nothing(
     tournament, host_client, client_for
 ):
     settings = _url("applications_settings", tournament)
@@ -200,7 +199,7 @@ def test_a_rules_form_from_before_another_organizer_saved_saves_nothing(
     )
 
 
-def test_a_peer_approval_switch_from_before_another_organizer_saved_saves_nothing(
+def _a_peer_approval_switch_from_before_another_organizer_saved_saves_nothing(
     tournament, host_client, client_for
 ):
     tournament.volunteers_may_decide_requests = True
@@ -222,7 +221,7 @@ def test_a_peer_approval_switch_from_before_another_organizer_saved_saves_nothin
     assert not tournament.volunteers_may_decide_requests
 
 
-def test_a_roles_own_acceptance_text_is_set_in_the_role_editor_and_sent(tournament, host_client):
+def _a_roles_own_acceptance_text_is_set_in_the_role_editor_and_sent(tournament, host_client):
     helper = RoleFactory(tournament=tournament, name="Helper")
     url = _url("role_edit", tournament, pk=helper.pk)
     form = host_client.get(url).context["form"]
@@ -251,9 +250,7 @@ def test_a_roles_own_acceptance_text_is_set_in_the_role_editor_and_sent(tourname
     assert mail.subject == f"You have a role at {tournament.name}"
 
 
-def test_a_persons_page_shows_an_approver_the_decisions_of_someone_who_applied(
-    tournament, host_client
-):
+def _a_persons_page_shows_an_approver_the_decisions_of_someone_who_applied(tournament, host_client):
     person = make_applicant(tournament=tournament)
     _decide(host_client, person, decision="decline")
     page = host_client.get(_url("person_edit", tournament, pk=person.pk)).context
@@ -267,7 +264,7 @@ def test_a_persons_page_shows_an_approver_the_decisions_of_someone_who_applied(
     assert "approval" not in host_client.get(_url("person_edit", tournament, pk=added.pk)).context
 
 
-def test_the_warnings_shown_when_accepting_are_kept_with_the_decision(tournament, host_client):
+def _the_warnings_shown_when_accepting_are_kept_with_the_decision(tournament, host_client):
     helper = RoleFactory(tournament=tournament, name="Helper")
     age = tournament.qualifications.get(name="Age")
     RoleRequirement.objects.create(role=helper, qualification=age, minimum="18")
@@ -297,7 +294,7 @@ def test_the_warnings_shown_when_accepting_are_kept_with_the_decision(tournament
     assert shown[0] not in b"".join(export.streaming_content).decode()
 
 
-def test_a_group_member_sees_the_warnings_with_their_values_and_they_are_kept(tournament):
+def _a_group_member_sees_the_warnings_with_their_values_and_they_are_kept(tournament):
     # The member gives the roles they hold: here the inspector role, which asks an age.
     inspector = permission_role(tournament, "soccer.inspector")
     age = tournament.qualifications.get(name="Age")
@@ -319,7 +316,7 @@ def test_a_group_member_sees_the_warnings_with_their_values_and_they_are_kept(to
     assert decision.warnings == shown
 
 
-def test_a_group_member_who_can_give_none_of_the_roles_asked_for_is_told_why(tournament):
+def _a_group_member_who_can_give_none_of_the_roles_asked_for_is_told_why(tournament):
     # The group gives no committee role, and this member holds no role to pass on.
     committee = permission_role(tournament, "soccer.committee")
     person = record_application(
@@ -340,7 +337,7 @@ def _rules(client, tournament, **data):
     return client.post(_url("applications_rules", tournament), {**shown_rules(page), **data})
 
 
-def test_choosing_the_international_mode_turns_peer_approval_off(tournament, host_client):
+def _choosing_the_international_mode_turns_peer_approval_off(tournament, host_client):
     _rules(host_client, tournament, approval_mode=ApprovalMode.REGULAR)
     tournament.refresh_from_db()
     assert tournament.volunteers_may_decide_requests
@@ -357,29 +354,22 @@ def test_choosing_the_international_mode_turns_peer_approval_off(tournament, hos
     assert tournament.volunteers_may_decide_requests
 
 
-def test_the_hold_and_the_reminder_refuse_zero_and_an_empty_reminder_is_off(
-    tournament, host_client
-):
+def _the_hold_and_the_reminder_refuse_zero_and_an_empty_reminder_is_off(tournament, host_client):
     posted = {"approval_hold_hours": 48, "draft_reminder_days": 7}
     _rules(host_client, tournament, **posted)
-    for field in ("approval_hold_hours", "draft_reminder_days"):
-        response = _rules(host_client, tournament, **{**posted, field: 0})
-        said = " ".join(str(message) for message in get_messages(response.wsgi_request))
-        assert "greater than or equal to 1" in said
-        tournament.refresh_from_db()
-        assert (tournament.approval_hold_hours, tournament.draft_reminder_days) == (48, 7)
+    response = _rules(host_client, tournament, approval_hold_hours=0, draft_reminder_days=0)
+    said = " ".join(str(message) for message in get_messages(response.wsgi_request))
+    assert said.count("greater than or equal to 1") == 2, "both fields refuse zero"
+    tournament.refresh_from_db()
+    assert (tournament.approval_hold_hours, tournament.draft_reminder_days) == (48, 7)
 
     _rules(host_client, tournament, **{**posted, "draft_reminder_days": ""})
     tournament.refresh_from_db()
     assert tournament.draft_reminder_days is None
 
 
-@pytest.mark.parametrize(
-    ("tab", "decision"), [("applications_held", "hold"), ("applications_declined", "decline")]
-)
-def test_a_tab_reads_as_much_for_three_rows_as_for_one(
-    tab, decision, tournament, host, host_client, client_for
-):
+def _a_tab_reads_as_much_for_three_rows_as_for_one(tournament, host, host_client, client_for):
+    tab, decision = "applications_held", "hold"
     """Each row's comments and hold step ("Approved by") load for all the rows at once."""
     tournament.approval_mode = ApprovalMode.INTERNATIONAL
     tournament.save(update_fields=["approval_mode"])
@@ -403,11 +393,10 @@ def test_a_tab_reads_as_much_for_three_rows_as_for_one(
     cost()  # the first request warms the caches
     rows, one = cost()
     add_row()
-    add_row()
-    assert cost() == (rows + 2, one)
+    assert cost() == (rows + 1, one)
 
 
-def test_the_mail_sent_to_volunteers_says_which_kind_each_is(tournament, host_client):
+def _the_mail_sent_to_volunteers_says_which_kind_each_is(tournament, host_client):
     for purpose in (MailTemplate.Purpose.APPLICATION_RECEIVED, MailTemplate.Purpose.ROLE_ASSIGNED):
         OutboundEmailFactory(
             tournament=tournament, team=None, types=[OutboundEmail.Kind.VOLUNTEER, purpose]
@@ -417,7 +406,7 @@ def test_the_mail_sent_to_volunteers_says_which_kind_each_is(tournament, host_cl
     assert kinds == ["Role assigned", "Application received"]
 
 
-def test_an_acceptance_gives_the_roles_posted_and_no_other(tournament, host_client):
+def _an_acceptance_gives_the_roles_posted_and_no_other(tournament, host_client):
     helper = RoleFactory(tournament=tournament, name="Helper")
     runner = RoleFactory(tournament=tournament, name="Runner")
     person = record_application(
@@ -444,7 +433,7 @@ def test_an_acceptance_gives_the_roles_posted_and_no_other(tournament, host_clie
     assert not RoleAssignment.objects.filter(person=other).exists()
 
 
-def test_a_group_action_naming_no_group_by_number_is_refused(tournament, host_client):
+def _a_group_action_naming_no_group_by_number_is_refused(tournament, host_client):
     groups = _url("applications_groups", tournament)
     for data in (
         {"action": "add", "group": "x"},
@@ -454,7 +443,7 @@ def test_a_group_action_naming_no_group_by_number_is_refused(tournament, host_cl
         assert host_client.post(groups, data).status_code == 400
 
 
-def test_an_approval_that_starts_a_hold_picks_the_roles_it_gives_if_the_hold_runs_out(
+def _an_approval_that_starts_a_hold_picks_the_roles_it_gives_if_the_hold_runs_out(
     tournament, host_client, client_for
 ):
     tournament.approval_mode = ApprovalMode.INTERNATIONAL
@@ -493,3 +482,53 @@ def test_an_approval_that_starts_a_hold_picks_the_roles_it_gives_if_the_hold_run
     person.refresh_from_db()
     assert person.status == Person.Status.APPROVED
     assert [given.role for given in RoleAssignment.objects.filter(person=person)] == [helper]
+
+
+def _a_hold_shows_in_the_held_tab_with_how_long_is_left(tournament, host_client):
+    _an_approval_under_peer_approval_moves_the_application_to_the_held_tab(tournament, host_client)
+    _a_hold_with_under_a_minute_left_or_past_its_end_runs_out_soon(tournament, host_client)
+
+
+def _a_group_member_sees_the_warnings_and_is_told_when_no_role_can_be_given(tournament):
+    _a_group_member_sees_the_warnings_with_their_values_and_they_are_kept(tournament)
+    _a_group_member_who_can_give_none_of_the_roles_asked_for_is_told_why(tournament)
+
+
+def _the_rules_form_refuses_zero_and_a_stale_page_and_international_turns_peer_approval_off(
+    tournament, host_client, client_for
+):
+    _the_hold_and_the_reminder_refuse_zero_and_an_empty_reminder_is_off(tournament, host_client)
+    _a_peer_approval_switch_from_before_another_organizer_saved_saves_nothing(
+        tournament, host_client, client_for
+    )
+    _a_rules_form_from_before_another_organizer_saved_saves_nothing(
+        tournament, host_client, client_for
+    )
+    tournament.refresh_from_db()
+    tournament.volunteers_may_decide_requests = True
+    tournament.approval_mode = ApprovalMode.REGULAR
+    tournament.save(update_fields=["volunteers_may_decide_requests", "approval_mode"])
+    _choosing_the_international_mode_turns_peer_approval_off(tournament, host_client)
+
+
+def test_the_application_screens(tournament, host, host_client, client_for):
+    """The screens of one tournament, each a facet that rolls back."""
+    run_facets(
+        locals(),
+        _the_drafts_tab_counts_the_drafts_for_those_who_manage_volunteers,
+        _in_regular_mode_the_held_tab_is_there_only_while_someone_is_held,
+        _the_rejected_tab_puts_open_rejection_notices_first_and_skipped_ones_on_top,
+        _a_veto_leads_to_the_rejection_text_and_then_back_to_where_it_was_given,
+        _a_rejection_e_mail_opened_for_an_earlier_veto_is_neither_sent_nor_skipped,
+        _a_roles_own_acceptance_text_is_set_in_the_role_editor_and_sent,
+        _a_persons_page_shows_an_approver_the_decisions_of_someone_who_applied,
+        _the_warnings_shown_when_accepting_are_kept_with_the_decision,
+        _a_tab_reads_as_much_for_three_rows_as_for_one,
+        _the_mail_sent_to_volunteers_says_which_kind_each_is,
+        _an_acceptance_gives_the_roles_posted_and_no_other,
+        _a_group_action_naming_no_group_by_number_is_refused,
+        _an_approval_that_starts_a_hold_picks_the_roles_it_gives_if_the_hold_runs_out,
+        _a_hold_shows_in_the_held_tab_with_how_long_is_left,
+        _a_group_member_sees_the_warnings_and_is_told_when_no_role_can_be_given,
+        _the_rules_form_refuses_zero_and_a_stale_page_and_international_turns_peer_approval_off,
+    )

@@ -40,6 +40,7 @@ def test_judging_with_a_stored_graph_that_fails_the_check_scores_nothing(client)
         score_run(run, {"score": 3, "minutes": 1, "seconds": 2})
 
 
+@pytest.mark.sweep
 def test_re_score_lists_every_run_with_the_reason_and_writes_nothing():
     stage = rules_stage()
     runs = [scored_run(stage), scored_run(stage)]
@@ -67,6 +68,7 @@ def _engine_fault(monkeypatch, error):
     return run
 
 
+@pytest.mark.sweep
 def test_an_engine_fault_is_logged_with_its_traceback_and_the_judge_sees_the_same_sentence(
     monkeypatch, caplog
 ):
@@ -81,6 +83,7 @@ def test_an_engine_fault_is_logged_with_its_traceback_and_the_judge_sees_the_sam
     assert isinstance(record.exc_info[1].__cause__, AttributeError)
 
 
+@pytest.mark.sweep
 def test_a_rule_error_is_not_logged_as_a_fault(monkeypatch, caplog):
     run = _engine_fault(monkeypatch, RuleError("gives nothing"))
     with (

@@ -16,7 +16,7 @@ from core.tests.factories import TournamentFactory
 from rcj_scoreboard.urls import urlpatterns as root_urlpatterns
 from tests.helpers import make_caller
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 METHODS = ["get", "post", "head", "options", "patch", "delete"]
 
@@ -44,30 +44,28 @@ def _call(view_cls, slug, user, method="get", **kwargs):
     return view_cls.as_view()(request, slug=slug, **kwargs)
 
 
-@pytest.mark.parametrize(
-    "probe, public, kind, outcome",
-    [
-        # The probe is not on the public keep-list (PUBLIC_PAGES): only linked people open it.
-        (PublicProbe, True, "anon", "sign in"),
-        (PublicProbe, True, "viewer", 404),
-        (PublicProbe, True, "scorer", 200),
-        (PublicProbe, False, "anon", "sign in"),
-        (PublicProbe, False, "viewer", 404),
-        (PublicProbe, False, "host", 200),
-        (PublicProbe, False, "region_admin", 200),
-        (PublicProbe, False, "superuser", 200),
-        (CapProbe, False, "anon", "sign in"),
-        (CapProbe, False, "viewer", 404),
-        (CapProbe, True, "anon", "sign in"),
-        (CapProbe, True, "viewer", 403),
-        (CapProbe, False, "scorer", 403),
-        (CapProbe, False, "host", 200),
-        (CapProbe, False, "region_admin", 200),
-        (CapProbe, False, "superuser", 200),
-    ],
-)
-def test_access_matrix(probe, public, kind, outcome):
-    tournament = TournamentFactory(is_public=public)
+MATRIX = [
+    # The probe is not on the public keep-list (PUBLIC_PAGES): only linked people open it.
+    (PublicProbe, True, "anon", "sign in"),
+    (PublicProbe, True, "viewer", 404),
+    (PublicProbe, True, "scorer", 200),
+    (PublicProbe, False, "anon", "sign in"),
+    (PublicProbe, False, "viewer", 404),
+    (PublicProbe, False, "host", 200),
+    (PublicProbe, False, "region_admin", 200),
+    (PublicProbe, False, "superuser", 200),
+    (CapProbe, False, "anon", "sign in"),
+    (CapProbe, False, "viewer", 404),
+    (CapProbe, True, "anon", "sign in"),
+    (CapProbe, True, "viewer", 403),
+    (CapProbe, False, "scorer", 403),
+    (CapProbe, False, "host", 200),
+    (CapProbe, False, "region_admin", 200),
+    (CapProbe, False, "superuser", 200),
+]
+
+
+def _check_access(probe, tournament, kind, outcome):
     caller = make_caller(kind, tournament)
     if outcome == "sign in":
         with pytest.raises(SignInRequired):
@@ -92,8 +90,13 @@ urlpatterns = [
 
 
 @pytest.mark.urls(__name__)
-def test_private_slug_is_indistinguishable_from_missing_over_http():
-    private = TournamentFactory(is_public=False)
+def test_the_mixins_decide_access_and_keep_a_private_slug_hidden(django_assert_num_queries):
+    tournaments = {public: TournamentFactory(is_public=public) for public in (True, False)}
+    for probe, public, kind, outcome in MATRIX:
+        _check_access(probe, tournaments[public], kind, outcome)
+
+    # Over HTTP a private slug is indistinguishable from a missing one.
+    private = tournaments[False]
     client = Client()
     private_response = client.get(f"/pm/{private.slug}/")
     missing_response = client.get("/pm/does-not-exist/")
@@ -107,16 +110,10 @@ def test_private_slug_is_indistinguishable_from_missing_over_http():
     assert private_response.status_code == missing_response.status_code == 404
     assert private_response.content == missing_response.content
 
-
-def test_host_dispatch_query_count(django_assert_num_queries):
-    tournament = TournamentFactory(is_public=False)
-    host = make_caller("host", tournament)
-    # Tournament lookup, visibility, region-admin check, membership check.
-    with django_assert_num_queries(4):
-        assert _call(CapProbe, tournament.slug, host).status_code == 200
-
-
-def test_public_anon_dispatch_query_count(django_assert_num_queries):
-    tournament = TournamentFactory(is_public=True)
+    host = make_caller("host", private)
+    # Tournament lookup, the caller's links (read once per GET), visibility, region-admin check,
+    # membership check.
+    with django_assert_num_queries(5):
+        assert _call(CapProbe, private.slug, host).status_code == 200
     with django_assert_num_queries(2), pytest.raises(SignInRequired):
-        _call(PublicProbe, tournament.slug, AnonymousUser())
+        _call(PublicProbe, tournaments[True].slug, AnonymousUser())

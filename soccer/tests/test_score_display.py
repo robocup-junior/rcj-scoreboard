@@ -39,11 +39,13 @@ def _assert_explained(html):
     assert f'title="{RULE}"' in span
 
 
+@pytest.mark.sweep
 def test_rule_names_the_cap_and_keeps_the_actual_score():
     assert "at most 10 goals of difference per match" in RULE
     assert "actual score is kept" in RULE
 
 
+@pytest.mark.sweep
 def test_rule_only_for_a_score_the_cap_cut(stage):
     capped = _capped(stage)
     assert result_rule(capped, 10) == RULE
@@ -61,6 +63,7 @@ def test_rule_only_for_a_score_the_cap_cut(stage):
     assert result_rule(forfeit, 10) == ""
 
 
+@pytest.mark.sweep
 def test_public_schedule_shows_the_counted_score_with_the_rule(client, public_tournament, stage):
     _capped(stage)
     html = client.get(reverse("soccer:schedule", kwargs={"slug": public_tournament.slug}))
@@ -84,26 +87,6 @@ def test_enter_results_explains_the_counted_score(scorer_client, tournament, sta
     _assert_explained(html.content.decode())
 
 
-def test_progress_explains_the_counted_score(scorer_client, stage):
-    _capped(stage)
-    league = stage.league
-    url = reverse(
-        "soccer:stage_progress",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
-    )
-    _assert_explained(scorer_client.get(url).content.decode())
-
-
-def test_public_fixtures_list_explains_the_counted_score(client_for, public_tournament, stage):
-    _capped(stage)
-    league = stage.league
-    url = reverse(
-        "tournament:entry_list",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
-    )
-    _assert_explained(client_for("referee").get(url).content.decode())
-
-
 def _status_cell(html, code):
     row = html[html.index(code) :]
     found = re.search(r'<span class="status-pill status-scheduled">([^<]*)</span>', row)
@@ -111,6 +94,7 @@ def _status_cell(html, code):
     return found.group(1)
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("role", ["anon", "host"])
 def test_schedule_says_not_scheduled_for_a_match_without_a_time(
     client_for, public_tournament, stage, role

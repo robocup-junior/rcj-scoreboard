@@ -11,6 +11,7 @@ from core.models import League
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from inspection.models import InspectionPoint, LeagueInspection
 from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
+from tests.facets import facet
 
 pytestmark = pytest.mark.django_db
 
@@ -21,7 +22,7 @@ def run(*args):
     return out.getvalue()
 
 
-def test_dry_run_changes_nothing():
+def facet_dry_run_changes_nothing():
     league = LeagueFactory(name="Soccer Entry Lightweight", abbrev="E1LW")
     LeagueInspectionFactory(league=league, category="infrared", robots_per_team=1)
     before = LogEntry.objects.count()
@@ -33,7 +34,7 @@ def test_dry_run_changes_nothing():
     assert LogEntry.objects.count() == before
 
 
-def test_apply_renames_sets_the_key_switches_the_category_and_keeps_the_code():
+def facet_apply_renames_sets_the_key_switches_the_category_and_keeps_the_code():
     league = LeagueFactory(name="Soccer Entry Lightweight", abbrev="E1LW")
     profile = LeagueInspectionFactory(
         pk=9001, league=league, category="infrared", robots_per_team=1
@@ -60,7 +61,7 @@ def test_apply_renames_sets_the_key_switches_the_category_and_keeps_the_code():
     ).exists()
 
 
-def test_a_recorded_inspection_keeps_the_profile_category():
+def facet_a_recorded_inspection_keeps_the_profile_category():
     league = LeagueFactory(name="Soccer Entry Lightweight")
     LeagueInspectionFactory(league=league, category="infrared", robots_per_team=1)
     InspectionFactory(robot=RobotFactory(team=TeamFactory(league=league)))
@@ -70,7 +71,7 @@ def test_a_recorded_inspection_keeps_the_profile_category():
     assert league.inspection_setup.category == "infrared"
 
 
-def test_a_2v2_lightweight_league_keeps_its_infrared_profile():
+def facet_a_2v2_lightweight_league_keeps_its_infrared_profile():
     league = LeagueFactory(name="Soccer Lightweight")
     LeagueInspectionFactory(league=league, category="infrared")
     run("--apply")
@@ -79,7 +80,7 @@ def test_a_2v2_lightweight_league_keeps_its_infrared_profile():
     assert league.inspection_setup.category == "infrared"
 
 
-def test_archived_tournaments_are_left_alone():
+def facet_archived_tournaments_are_left_alone():
     tournament = TournamentFactory(is_archived=True)
     league = LeagueFactory(tournament=tournament, name="Soccer Entry Lightweight")
     run("--apply")
@@ -87,7 +88,7 @@ def test_archived_tournaments_are_left_alone():
     assert league.name == "Soccer Entry Lightweight"
 
 
-def test_a_taken_name_is_skipped():
+def facet_a_taken_name_is_skipped():
     tournament = TournamentFactory()
     LeagueFactory(tournament=tournament, name="Soccer Entry Infrared", abbrev="A")
     old = LeagueFactory(tournament=tournament, name="Soccer Entry Lightweight", abbrev="B")
@@ -97,10 +98,29 @@ def test_a_taken_name_is_skipped():
     assert old.name == "Soccer Entry Lightweight"
 
 
-def test_current_names_and_other_leagues_are_untouched():
+def facet_current_names_and_other_leagues_are_untouched():
     LeagueFactory(name="Soccer Entry Infrared", abbrev="A")
     LeagueFactory(name="Hometown Cup", abbrev="B")
     output = run("--apply")
     assert "Renamed 0" in output
     assert set(League.objects.values_list("catalog_key", flat=True)) == {""}
     assert not LeagueInspection.objects.exists()
+
+
+@pytest.mark.django_db
+def test_scenarios(request):
+    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
+    with facet(request):  # dry_run_changes_nothing
+        facet_dry_run_changes_nothing()
+    with facet(request):  # apply_renames_sets_the_key_switches_the_category_and_keeps_the_code
+        facet_apply_renames_sets_the_key_switches_the_category_and_keeps_the_code()
+    with facet(request):  # a_recorded_inspection_keeps_the_profile_category
+        facet_a_recorded_inspection_keeps_the_profile_category()
+    with facet(request):  # a_2v2_lightweight_league_keeps_its_infrared_profile
+        facet_a_2v2_lightweight_league_keeps_its_infrared_profile()
+    with facet(request):  # archived_tournaments_are_left_alone
+        facet_archived_tournaments_are_left_alone()
+    with facet(request):  # a_taken_name_is_skipped
+        facet_a_taken_name_is_skipped()
+    with facet(request):  # current_names_and_other_leagues_are_untouched
+        facet_current_names_and_other_leagues_are_untouched()

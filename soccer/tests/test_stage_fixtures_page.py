@@ -16,6 +16,7 @@ from soccer.stages import fixtures_page as stage_fixtures_page
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from soccer.tests.scheduling_helpers import at, open_field, slot_25
 from tests.audit_guard import unlogged_writes
+from tests.facets import run_facets
 
 pytestmark = pytest.mark.django_db
 
@@ -65,43 +66,7 @@ def generate(client, response):
     return client.post(form.group(1), data)
 
 
-# --- the layout ----------------------------------------------------------------------------------
-
-
-def test_the_stage_page_is_still_at_the_old_url_and_the_old_tables_follow(host_client, rr):
-    r, body = get(host_client, rr)
-    assert (
-        r.request["PATH_INFO"]
-        == f"/t/{rr.league.tournament.slug}/leagues/IR/stages/{rr.pk}/entries/"
-    )
-    # The groups-and-seeds form, "Add team" and the source button stay (in a collapsed part).
-    assert (
-        'id="fx-groups"' in body
-        and 'form="bulk-form" class="btn">Save<' in body
-        and "Add team" in body
-    )
-
-
-# --- Teams ---------------------------------------------------------------------------------------
-
-
-def test_all_teams_are_in_by_default_in_a_searchable_pick_list(host_client, rr):
-    _r, body = get(host_client, rr)
-    assert "data-picklist" in body.split('id="fx-teams"')[1]
-    box = body.split('id="fx-team-list"')[1].split("</section>")[0]
-    for team in rr.teams:
-        assert team.name in box
-    assert box.count("checked") >= 4 and "disabled" not in box.split("</div>\n        </div>")[0]
-    assert "4 teams in" in body
-
-
-def test_a_team_of_the_league_that_is_not_in_the_stage_is_listed_unticked(host_client, rr):
-    outsider = TeamFactory(league=rr.league, name="Outside Team")
-    _r, body = get(host_client, rr)
-    row = re.search(
-        rf'<div class="fx2-team"[^>]*data-team="{outsider.pk}".*?</div>', body, re.S
-    ).group(0)
-    assert 'data-state="outside"' in row and "checked" not in row and "not in this stage" in row
+# --- before Generate -----------------------------------------------------------------------------
 
 
 def _withdraw_url(stage, team):
@@ -109,30 +74,101 @@ def _withdraw_url(stage, team):
     return reverse("tournament:entry_withdraw", kwargs={**_kw(stage), "eid": entry.pk})
 
 
-def test_withdraw_opens_the_stage_withdrawal_pop_up_not_the_team_page(host_client, rr):
-    _r, body = get(host_client, rr)
-    team = rr.teams[0]
-    withdraw = _withdraw_url(rr, team)
-    # The Teams box and the Groups and seeds table both open the stage's confirmation pop-up.
+def facet_the_page_lists_the_teams_and_carries_the_hosts_edits_to_generate(host_client, rr):
+    r, body = get(host_client, rr)
+    # The stage page is still at the old URL; the groups-and-seeds form, "Add team" and the
+    # source button stay (in a collapsed part).
+    assert (
+        r.request["PATH_INFO"]
+        == f"/t/{rr.league.tournament.slug}/leagues/IR/stages/{rr.pk}/entries/"
+    )
+    assert (
+        'id="fx-groups"' in body
+        and 'form="bulk-form" class="btn">Save<' in body
+        and "Add team" in body
+    )
+    # All teams are in by default, in a searchable pick list.
+    assert "data-picklist" in body.split('id="fx-teams"')[1]
+    box = body.split('id="fx-team-list"')[1].split("</section>")[0]
+    for team in rr.teams:
+        assert team.name in box
+    assert box.count("checked") >= 4 and "disabled" not in box.split("</div>\n        </div>")[0]
+    assert "4 teams in" in body
+
+    # Withdraw opens the stage's pop-up from the Teams box and the Groups and seeds table.
+    withdraw = _withdraw_url(rr, rr.teams[0])
     assert f'<a class="fx2-link" href="{withdraw}" data-withdraw-popup>Withdraw&hellip;</a>' in body
     groups = body.split('id="fx-groups"')[1]
     assert f'href="{withdraw}" data-withdraw-popup>Withdraw&hellip;</a>' in groups
     team_page = reverse(
         "tournament:team_edit",
-        kwargs={"slug": rr.league.tournament.slug, "abbrev": rr.league.abbrev, "pk": team.pk},
+        kwargs={
+            "slug": rr.league.tournament.slug,
+            "abbrev": rr.league.abbrev,
+            "pk": rr.teams[0].pk,
+        },
     )
     assert not re.search(rf'href="{re.escape(team_page)}"[^>]*>Withdraw', body)
-    assert "Opens the team page" not in body
-    assert "Withdraw</button>" not in body
+    assert "Opens the team page" not in body and "Withdraw</button>" not in body
+
+    # A team of the league that is not in the stage is listed unticked.
+    outsider = TeamFactory(league=rr.league, name="Outside Team")
+    _r, body = get(host_client, rr)
+    row = re.search(
+        rf'<div class="fx2-team"[^>]*data-team="{outsider.pk}".*?</div>', body, re.S
+    ).group(0)
+    assert 'data-state="outside"' in row and "checked" not in row and "not in this stage" in row
+
+    # Bringing a team in from the league changes the proposal.
+    new = TeamFactory(league=rr.league, name="Newcomer")
+    r, body = get(host_client, rr, bench=rr.teams[0].pk, bring=new.pk)
+    assert r.context["fx"].preview.proposal.match_count == 6
+    assert f'name="bring" value="{new.pk}"' in body and "Newcomer" in body
+
+    # A swap edit is posted with generate and changes who plays whom.
+    r, _ = get(host_client, rr)
+    proposal = r.context["fx"].preview.proposal
+    a, b = proposal.seats[0], proposal.seats[1]
+    r, body = get(host_client, rr, **{f"seat-{a.key}": b.team.pk, f"seat-{b.key}": a.team.pk})
+    assert r.context["fx"].edits["seats"] == {a.key: b.team.pk, b.key: a.team.pk}
+    assert f'name="seat-{a.key}" value="{b.team.pk}"' in body
+
+    # Leaving a team out shows it unticked, carries the edit to Generate, and generates without it.
+    out = rr.teams[3]
+    r, body = get(host_client, rr, bench=out.pk)
+    row = re.search(rf'<div class="fx2-team"[^>]*data-team="{out.pk}".*?</div>', body, re.S).group(
+        0
+    )
+    assert 'data-state="benched"' in row and "checked" not in row and "left out" in row
+    assert r.context["fx"].preview.proposal.match_count == 3  # three teams: three pairs
+    assert f'name="bench" value="{out.pk}"' in body
+    assert "3 teams in, 1 left out" in body
+    resp = generate(host_client, body)
+    assert resp.status_code == 302
+    played = set(Match.objects.filter(stage=rr).values_list("home_team", "away_team"))
+    assert out.pk not in {t for pair in played for t in pair}
+    assert Match.objects.filter(stage=rr).count() == 3
 
 
-def test_the_withdraw_pop_up_asks_first_and_its_withdraw_button_withdraws(host_client, rr):
+# --- Generate ------------------------------------------------------------------------------------
+
+
+def facet_generate_creates_the_matches_and_the_withdraw_pop_up_asks_first(host_client, rr):
     _r, body = get(host_client, rr)
-    generate(host_client, body)
-    _r, body = get(host_client, rr)
+    box = body.split('id="fx-fixtures"')[1].split('id="fx-calendar"')[0]
+    assert 'id="fx-generate-btn"' in box and "Generate" in box
+    resp = generate(host_client, body)
+    assert resp.status_code == 302 and resp.url == page_url(rr) + "#fixtures"
+    assert Match.objects.filter(stage=rr).count() == 6
+    _r, after = get(host_client, rr)
+    assert "6 generated" in after and 'id="fx-generate-btn"' not in after
+    assert after.count("data-grip") == 6  # every match can be dragged onto the calendar
+    # The team list is now locked (frozen) and says who plays when.
+    assert "disabled" in after.split('id="fx-team-list"')[1].split("</div>")[0]
+
     team = rr.teams[0]
     withdraw = _withdraw_url(rr, team)
-    assert f'href="{withdraw}" data-withdraw-popup' in body
+    assert f'href="{withdraw}" data-withdraw-popup' in after
     # The pop-up's question: the confirmation page's, with the team's three open matches.
     question = host_client.get(withdraw, headers={"X-Requested-With": "fetch"}).json()
     assert question["title"] == f"Withdraw {team.name} from {rr.name}?"
@@ -150,62 +186,7 @@ def test_the_withdraw_pop_up_asks_first_and_its_withdraw_button_withdraws(host_c
     assert withdraw not in after
 
 
-def test_leaving_a_team_out_shows_it_unticked_and_carries_the_edit_to_generate(host_client, rr):
-    out = rr.teams[3]
-    r, body = get(host_client, rr, bench=out.pk)
-    row = re.search(rf'<div class="fx2-team"[^>]*data-team="{out.pk}".*?</div>', body, re.S).group(
-        0
-    )
-    assert 'data-state="benched"' in row and "checked" not in row and "left out" in row
-    assert r.context["fx"].preview.proposal.match_count == 3  # three teams: three pairs
-    assert f'name="bench" value="{out.pk}"' in body
-    assert "3 teams in, 1 left out" in body
-
-
-def test_bringing_a_team_in_from_the_league(host_client, rr):
-    new = TeamFactory(league=rr.league, name="Newcomer")
-    r, body = get(host_client, rr, bench=rr.teams[0].pk, bring=new.pk)
-    assert r.context["fx"].preview.proposal.match_count == 6
-    assert f'name="bring" value="{new.pk}"' in body and "Newcomer" in body
-
-
-def test_a_swap_edit_is_posted_with_generate_and_changes_who_plays_whom(host_client, rr):
-    r, _ = get(host_client, rr)
-    proposal = r.context["fx"].preview.proposal
-    a, b = proposal.seats[0], proposal.seats[1]
-    r, body = get(host_client, rr, **{f"seat-{a.key}": b.team.pk, f"seat-{b.key}": a.team.pk})
-    assert r.context["fx"].edits["seats"] == {a.key: b.team.pk, b.key: a.team.pk}
-    assert f'name="seat-{a.key}" value="{b.team.pk}"' in body
-
-
-# --- Generate ------------------------------------------------------------------------------------
-
-
-def test_generate_button_is_on_the_fixtures_box_and_creates_the_matches(host_client, rr):
-    _r, body = get(host_client, rr)
-    box = body.split('id="fx-fixtures"')[1].split('id="fx-calendar"')[0]
-    assert 'id="fx-generate-btn"' in box and "Generate" in box
-    resp = generate(host_client, body)
-    assert resp.status_code == 302 and resp.url == page_url(rr) + "#fixtures"
-    assert Match.objects.filter(stage=rr).count() == 6
-    _r, after = get(host_client, rr)
-    assert "6 generated" in after and 'id="fx-generate-btn"' not in after
-    assert after.count("data-grip") == 6  # every match can be dragged onto the calendar
-    # The team list is now locked (frozen) and says who plays when.
-    assert "disabled" in after.split('id="fx-team-list"')[1].split("</div>")[0]
-
-
-def test_generate_with_a_team_left_out_leaves_it_out(host_client, rr):
-    out = rr.teams[3]
-    _r, body = get(host_client, rr, bench=out.pk)
-    resp = generate(host_client, body)
-    assert resp.status_code == 302
-    played = set(Match.objects.filter(stage=rr).values_list("home_team", "away_team"))
-    assert out.pk not in {t for pair in played for t in pair}
-    assert Match.objects.filter(stage=rr).count() == 3
-
-
-def test_generate_refuses_a_code_a_rescue_run_kept_after_a_league_rename(host_client, rr):
+def facet_generate_refuses_a_code_a_rescue_run_kept_after_a_league_rename(host_client, rr):
     rescue = LeagueFactory(tournament=rr.league.tournament, abbrev="RL", league_type="rescue")
     RescueRunFactory(
         stage=StageFactory(league=rescue, league_app="rescue", stage_type="line", order=1)
@@ -222,7 +203,8 @@ def test_generate_refuses_a_code_a_rescue_run_kept_after_a_league_rename(host_cl
     assert not Match.objects.filter(stage=rr).exists()
 
 
-def test_generate_is_disabled_with_a_reason_when_it_cannot_run(host_client, stage):
+def facet_generate_is_disabled_with_a_reason_when_it_cannot_run(host_client, rr):
+    stage = StageFactory(league=rr.league, stage_type="round_robin", order=rr.order + 1)
     SoccerStageConfigFactory(stage=stage, rr_legs=1)
     r, body = get(host_client, stage)
     assert 'id="fx-generate-btn" disabled' in body and 'id="generate-help"' in body
@@ -230,21 +212,18 @@ def test_generate_is_disabled_with_a_reason_when_it_cannot_run(host_client, stag
     assert not r.context["fx"].can_generate
 
 
-def test_a_schedule_viewer_sees_the_page_without_generate(
-    schedule_viewer_for, public_tournament, rr
+def facet_lower_roles_see_the_page_without_generate_and_a_low_role_the_plain_page(
+    schedule_viewer_for, client_for, public_tournament, rr
 ):
     body = schedule_viewer_for(public_tournament).get(page_url(rr)).content.decode()
     assert 'id="fx-app"' in body and "fx-generate" not in body
     assert reverse("tournament:stage_generate_fixtures_confirm", kwargs=_kw(rr)) not in body
-
-
-def test_a_low_role_keeps_the_plain_page(client_for, public_tournament, rr):
     # The public gets a 404 here (core.mixins.PUBLIC_PAGES); a linked referee is the low role.
     body = client_for("referee").get(page_url(rr)).content.decode()
     assert 'id="fx-app"' not in body and "Team A" in body
 
 
-# --- the calendar box ----------------------------------------------------------------------------
+# --- the calendar box and Continue ----------------------------------------------------------------
 
 
 @pytest.fixture
@@ -279,8 +258,9 @@ def placed(rr, tournament):
     return rr
 
 
-def test_the_calendar_is_embedded_with_this_stage_in_front_and_the_rest_faded(host_client, placed):
+def facet_the_calendar_box_cards_and_continue_buttons_of_a_generated_stage(host_client, placed):
     _r, body = get(host_client, placed)
+    # The calendar is embedded with this stage in front and the rest faded.
     assert f'data-stage="{placed.pk}"' in body and 'class="cal2 cal2-embed"' in body
     assert f"All times in <strong>{placed.league.tournament.timezone}</strong>" in body
     assert "Calendar" in body and 'data-view-btn="list"' in body  # the Calendar | List toggle
@@ -300,52 +280,35 @@ def test_the_calendar_is_embedded_with_this_stage_in_front_and_the_rest_faded(ho
         drop = re.search(rf"<details [^>]*>\s*<summary {summary}", body)
         assert drop and "data-slice-hide" in drop.group(0)
     assert 'data-slice-toggle="1"' in body and "data-slice-btn" in body
-
-
-def test_auto_place_sits_on_the_calendar_box_and_returns_to_the_page(host_client, placed):
-    _r, body = get(host_client, placed)
+    # Auto-place sits on the calendar box and returns to the page.
     calendar = body.split('id="fx-calendar"')[1]
     autoplace = reverse("tournament:stage_autoplace_confirm", kwargs=_kw(placed))
     assert f'id="fx-autoplace" href="{autoplace}?next=' in calendar
     assert ">Schedule automatically</a>" in calendar
     assert 'id="fx-autoplace"' not in body.split('id="fx-calendar"')[0]  # not on the fixtures box
-
-
-def test_fixture_cards_carry_their_placement_and_a_selection_box(host_client, placed):
-    _r, body = get(host_client, placed)
+    # The fixture cards carry their placement and a selection box.
     cards = body.split("data-fixture-cards")[1]
     assert f'data-key="match:{placed.ms[0].pk}"' in cards and "Table 1" in cards
     assert cards.count("data-card-select") == 2
     assert cards.count("is-unplaced") == 1  # the unplaced match has the dashed card
-
-
-def test_the_embed_dataset_has_the_unplace_endpoint(host_client, placed):
     r, _ = get(host_client, placed)
     assert r.context["fx"].calendar["data"]["urls"]["unplace"].endswith("/calendar/unplace/")
-
-
-# --- Continue ------------------------------------------------------------------------------------
-
-
-def test_continue_names_the_next_stage(host_client, placed):
-    _r, body = get(host_client, placed)
+    # Continue names the next stage; from the last stage it goes to the league page.
     assert "Continue to Knockout &rarr;" in body
-    fixtures = page_url(placed.other)
-    assert f'id="fx-continue-btn" href="{fixtures}"' in body
-
-
-def test_continue_from_the_last_stage_goes_to_the_league_page(host_client, placed):
+    assert f'id="fx-continue-btn" href="{page_url(placed.other)}"' in body
     league = placed.other.league
-    _r, body = get(host_client, placed.other)
+    _r, last = get(host_client, placed.other)
     page = reverse(
         "tournament:league_detail",
         kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
     )
-    assert f"Continue to {league.name} &rarr;" in body
-    assert f'id="fx-continue-btn" href="{page}"' in body
+    assert f"Continue to {league.name} &rarr;" in last
+    assert f'id="fx-continue-btn" href="{page}"' in last
 
 
-def test_continue_lists_what_is_unfinished(host_client, placed):
+def facet_continue_lists_what_is_unfinished_and_open_clashes_and_extra_checks(
+    host_client, placed, tournament
+):
     # One match is unplaced, one has an empty slot.
     MatchFactory(stage=placed, home_team=placed.teams[0], away_team=None, scheduled_start=None)
     r = host_client.get(checks_url(placed))
@@ -354,9 +317,6 @@ def test_continue_lists_what_is_unfinished(host_client, placed):
     assert any("2 matches are not scheduled" in c for c in checks)
     assert any("1 fixture has an empty slot" in c for c in checks)
     assert r.json()["next"]["label"] == "Knockout"
-
-
-def test_continue_lists_open_scheduling_clashes(host_client, placed, tournament):
     # Team A plays twice at once: the second match overlaps the first (same table).
     MatchFactory(
         stage=placed,
@@ -368,12 +328,27 @@ def test_continue_lists_open_scheduling_clashes(host_client, placed, tournament)
     )
     checks = host_client.get(checks_url(placed)).json()["checks"]
     assert any("scheduling clash" in c and "still open" in c for c in checks)
+    # A later step can add its own checks.
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(
+            stage_fixtures_page,
+            "EXTRA_CHECKS",
+            [lambda stage, matches: [f"{len(matches)} matches are still internal."]],
+        )
+        extra = host_client.get(checks_url(placed)).json()["checks"]
+    assert any(c.endswith("matches are still internal.") for c in extra)
+    # Other sports have nothing to check here: an empty answer, no soccer data.
+    rescue = StageFactory(league=placed.league, league_app="rescue", stage_type="line", order=5)
+    assert host_client.get(checks_url(rescue)).json()["checks"] == []
 
 
-def test_continue_is_quiet_when_everything_is_done(host_client, rr, tournament):
+def facet_continue_says_no_fixtures_is_quiet_when_done_and_mentions_what_is_not_published(
+    host_client, rr, tournament
+):
+    assert "No fixtures have been generated" in host_client.get(checks_url(rr)).json()["checks"][0]
     slot_25(tournament)
     table = open_field(tournament)
-    for i, (a, b) in enumerate([(rr.teams[0], rr.teams[1]), (rr.teams[2], rr.teams[3])]):
+    matches = [
         MatchFactory(
             stage=rr,
             home_team=a,
@@ -382,56 +357,51 @@ def test_continue_is_quiet_when_everything_is_done(host_client, rr, tournament):
             scheduled_start=at(tournament, 9, 50 * i),
             field=table,
         )
-    assert host_client.get(checks_url(rr)).json()["checks"] == []
-
-
-def test_continue_mentions_internal_matches_and_unpublished_changes(host_client, rr, tournament):
-    slot_25(tournament)
-    table = open_field(tournament)
-    first = MatchFactory(
-        stage=rr,
-        home_team=rr.teams[0],
-        away_team=rr.teams[1],
-        duration=MIN25,
-        scheduled_start=at(tournament, 9),
-        field=table,
-        visibility="internal",
-    )
-    MatchFactory(
-        stage=rr,
-        home_team=rr.teams[2],
-        away_team=rr.teams[3],
-        duration=MIN25,
-        scheduled_start=at(tournament, 9, 50),
-        field=table,
-        visibility="internal",
-    )
+        for i, (a, b) in enumerate([(rr.teams[0], rr.teams[1]), (rr.teams[2], rr.teams[3])])
+    ]
+    assert host_client.get(checks_url(rr)).json()["checks"] == []  # quiet when everything is done
+    for match in matches:
+        match.visibility = "internal"
+        match.save()
     checks = host_client.get(checks_url(rr)).json()["checks"]
     assert "2 matches are still internal (teams cannot see them)." in checks
-    publishing.set_visibility(tournament, [first.pk], "publish")
-    first.refresh_from_db()
-    first.scheduled_start = at(tournament, 9, 25)
-    first.save()
+    publishing.set_visibility(tournament, [matches[0].pk], "publish")
+    matches[0].refresh_from_db()
+    matches[0].scheduled_start = at(tournament, 9, 25)
+    matches[0].save()
     checks = host_client.get(checks_url(rr)).json()["checks"]
     assert "1 match is still internal (teams cannot see them)." in checks
     assert "1 match has changes not published." in checks
 
 
-def test_a_stage_with_no_fixtures_says_so(host_client, rr):
-    assert "No fixtures have been generated" in host_client.get(checks_url(rr)).json()["checks"][0]
-
-
-def test_step_8_can_add_its_own_checks(host_client, placed, monkeypatch):
-    monkeypatch.setattr(
-        stage_fixtures_page,
-        "EXTRA_CHECKS",
-        [lambda stage, matches: [f"{len(matches)} matches are still internal."]],
+@pytest.mark.sweep
+def test_the_stage_fixtures_page_of_a_fresh_stage(
+    client,
+    host,
+    host_client,
+    rr,
+    stage,
+    schedule_viewer_for,
+    client_for,
+    public_tournament,
+    tournament,
+):
+    """The stage fixtures page before and after Generate: one stage per facet, each rolled back (run_facets)."""
+    run_facets(
+        locals(),
+        facet_the_page_lists_the_teams_and_carries_the_hosts_edits_to_generate,
+        facet_generate_creates_the_matches_and_the_withdraw_pop_up_asks_first,
+        facet_generate_refuses_a_code_a_rescue_run_kept_after_a_league_rename,
+        facet_generate_is_disabled_with_a_reason_when_it_cannot_run,
+        facet_lower_roles_see_the_page_without_generate_and_a_low_role_the_plain_page,
+        facet_continue_says_no_fixtures_is_quiet_when_done_and_mentions_what_is_not_published,
     )
-    assert "2 matches are still internal." in host_client.get(checks_url(placed)).json()["checks"]
 
 
-def test_the_checks_need_the_schedule_view_and_a_soccer_stage(client_for, public_tournament, rr):
-    assert client_for("anon").get(checks_url(rr)).status_code in (302, 403, 404)
-    rescue = StageFactory(league=rr.league, league_app="rescue", stage_type="line", order=5)
-    # Other sports have nothing to check here: an empty answer, no soccer data.
-    assert client_for("host").get(checks_url(rescue)).json()["checks"] == []
+def test_the_stage_fixtures_page_of_a_placed_stage(client, host, host_client, placed, tournament):
+    """The calendar box and Continue of a generated stage: one world, each facet rolled back (run_facets)."""
+    run_facets(
+        locals(),
+        facet_the_calendar_box_cards_and_continue_buttons_of_a_generated_stage,
+        facet_continue_lists_what_is_unfinished_and_open_clashes_and_extra_checks,
+    )

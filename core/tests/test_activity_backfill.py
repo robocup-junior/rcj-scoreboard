@@ -65,7 +65,7 @@ def world(stage, scorer_client, scorer):
     return match
 
 
-def test_stripped_entries_get_the_tags_they_were_written_with(world):
+def _stripped_entries_get_the_tags_they_were_written_with(world):
     before = _strip()
     assert before and not _tagged()
     out = _run("--apply")
@@ -74,13 +74,13 @@ def test_stripped_entries_get_the_tags_they_were_written_with(world):
     assert "Re-tagged" in out
 
 
-def test_entries_of_an_older_tag_version_are_retagged(world):
+def _entries_of_an_older_tag_version_are_retagged(world):
     before = _strip(version=1)
     _run("--apply")
     assert _tagged() == before
 
 
-def test_a_dry_run_is_the_default_and_writes_nothing(world):
+def _a_dry_run_is_the_default_and_writes_nothing(world):
     _strip()
     snapshot = list(LogEntry.objects.order_by("pk").values_list("pk", "additional_data"))
     out = _run()
@@ -88,7 +88,7 @@ def test_a_dry_run_is_the_default_and_writes_nothing(world):
     assert list(LogEntry.objects.order_by("pk").values_list("pk", "additional_data")) == snapshot
 
 
-def test_a_second_run_changes_nothing(world):
+def _a_second_run_changes_nothing(world):
     _strip()
     _run("--apply")
     snapshot = list(LogEntry.objects.order_by("pk").values_list("pk", "additional_data"))
@@ -97,13 +97,13 @@ def test_a_second_run_changes_nothing(world):
     assert list(LogEntry.objects.order_by("pk").values_list("pk", "additional_data")) == snapshot
 
 
-def test_batches_cover_every_entry(world):
+def _batches_cover_every_entry(world):
     before = _strip()
     _run("--apply", batch=2)
     assert _tagged() == before
 
 
-def test_an_entry_for_a_deleted_match_still_names_its_teams(stage):
+def _an_entry_for_a_deleted_match_still_names_its_teams(stage):
     match = _scheduled_match(stage)
     teams = sorted([match.home_team_id, match.away_team_id])
     pk = match.pk
@@ -116,7 +116,7 @@ def test_an_entry_for_a_deleted_match_still_names_its_teams(stage):
     assert "could not be found" not in out
 
 
-def test_a_deleted_parent_is_read_from_its_own_entries(stage):
+def _a_deleted_parent_is_read_from_its_own_entries(stage):
     """A referee row whose match is gone has its ids from the match's create entry."""
     match = _scheduled_match(stage)
     assignment = soccer_factories.MatchRefereeFactory(match=match)
@@ -134,7 +134,7 @@ def test_a_deleted_parent_is_read_from_its_own_entries(stage):
     assert data["involves"]["league_ids"] == [stage_league]
 
 
-def test_unresolved_entries_are_reported_not_hidden(stage):
+def _unresolved_entries_are_reported_not_hidden(stage):
     team = factories.TeamFactory(league=stage.league)
     entry = log_change(team, action=UPDATE, changes={"name": ["a", "b"]})
     LogEntry.objects.filter(pk=entry.pk).update(
@@ -144,7 +144,7 @@ def test_unresolved_entries_are_reported_not_hidden(stage):
     assert "core.Team" in out
 
 
-def test_site_entries_and_untagged_models_are_left_alone(tournament):
+def _site_entries_and_untagged_models_are_left_alone(tournament):
     user = factories.UserFactory()
     site = LogEntry.objects.filter(additional_data__scope="site")
     assert site.exists()
@@ -154,7 +154,7 @@ def test_site_entries_and_untagged_models_are_left_alone(tournament):
     assert user
 
 
-def test_one_tournament_only(stage):
+def _one_tournament_only(stage):
     other = factories.TeamFactory()
     mine = factories.TeamFactory(league=stage.league)
     _strip()
@@ -170,7 +170,7 @@ def test_an_unknown_tournament_is_an_error():
         _run(tournament="no-such-tournament")
 
 
-def test_explicit_import_markers_survive(league):
+def _explicit_import_markers_survive(league):
     with audit_context(additional_data={"source": "import", "import": "teams"}):
         team = factories.TeamFactory(league=league)
     before = _strip()
@@ -184,7 +184,7 @@ def test_explicit_import_markers_survive(league):
     assert before
 
 
-def test_it_writes_even_for_an_archived_tournament(tournament, league):
+def _it_writes_even_for_an_archived_tournament(tournament, league):
     team = factories.TeamFactory(league=league)
     _strip()
     tournament.is_archived = True
@@ -194,7 +194,7 @@ def test_it_writes_even_for_an_archived_tournament(tournament, league):
     assert Team.objects.filter(pk=team.pk).exists()
 
 
-def test_an_entry_the_backfill_cannot_tag_stops_counting_as_pending(world):
+def _an_entry_the_backfill_cannot_tag_stops_counting_as_pending(world):
     from django.contrib.contenttypes.models import ContentType
 
     from core.activity.backfill import pending
@@ -213,3 +213,26 @@ def test_an_entry_the_backfill_cannot_tag_stops_counting_as_pending(world):
     _run("--apply")
     assert not pending(tournament_id=tournament_id).filter(pk=entry.pk).exists()
     assert entry.__class__.objects.get(pk=entry.pk).additional_data["tag_v"] == TAG_VERSION
+
+
+def test_the_backfill_retags_what_the_write_path_tagged(world):
+    _stripped_entries_get_the_tags_they_were_written_with(world)
+    _a_dry_run_is_the_default_and_writes_nothing(world)
+    _a_second_run_changes_nothing(world)
+    _entries_of_an_older_tag_version_are_retagged(world)
+    _batches_cover_every_entry(world)
+    _an_entry_the_backfill_cannot_tag_stops_counting_as_pending(world)
+
+
+def test_a_deleted_match_or_parent_is_read_from_its_own_entries(stage):
+    _an_entry_for_a_deleted_match_still_names_its_teams(stage)
+    _a_deleted_parent_is_read_from_its_own_entries(stage)
+
+
+@pytest.mark.sweep  # every line it runs is covered by the other tests of the file's area
+def test_the_backfill_reports_scopes_and_leaves_the_rest_alone(stage, tournament, league):
+    _unresolved_entries_are_reported_not_hidden(stage)
+    _site_entries_and_untagged_models_are_left_alone(tournament)
+    _one_tournament_only(stage)
+    _explicit_import_markers_survive(league)
+    _it_writes_even_for_an_archived_tournament(tournament, league)

@@ -35,7 +35,10 @@ def line(tournament):
     return {"league": league, "teams": teams, "opened": opened, "drafts": drafts}
 
 
-def test_the_setup_step_counts_runs_of_draft_stages_and_marks_them(host_client, tournament, line):
+def test_the_setup_step_and_the_calendar_panel_count_runs_of_draft_stages_and_mark_them(
+    host_client, tournament, line
+):
+    """One shared world for several facets of one scenario; a world costs more than a check."""
     url = reverse("tournament:setup_reminders", kwargs={"slug": tournament.slug})
     league = host_client.get(
         url, {"category": "match", "level": f"l:teams:{line['league'].pk}"}
@@ -47,8 +50,7 @@ def test_the_setup_step_counts_runs_of_draft_stages_and_marks_them(host_client, 
     opened = host_client.get(url, {"category": "match", "level": f"t:{line['teams'][0].pk}"}).json()
     assert opened["line"].endswith("(1)") and opened["draft"] == 0
 
-
-def test_the_calendar_panel_counts_and_marks_runs_of_draft_stages(host_client, tournament, line):
+    # the calendar panel
     draft, opened = line["drafts"][0], line["opened"]
     data = host_client.get(
         reverse("tournament:calendar_reminders", kwargs={"slug": tournament.slug}),
@@ -65,7 +67,9 @@ def test_the_calendar_panel_counts_and_marks_runs_of_draft_stages(host_client, t
     assert levels["discipline:rescue"]["draft"] == 2
 
 
+@pytest.mark.sweep
 def test_a_team_gets_no_reminder_for_a_run_until_its_stage_opens(world):
+    """One shared world for several facets of one scenario; a world costs more than a check."""
     league = LeagueFactory(tournament=world.tournament, league_type="rescue", abbrev="RL")
     team = TeamFactory(league=league)
     team.contacts.create(email="r@example.test", kind="mentor")

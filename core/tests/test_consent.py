@@ -45,92 +45,65 @@ def _shown(page) -> str:
 
 
 class TestApplying:
-    def test_an_application_is_refused_until_the_notice_is_confirmed(
+    @pytest.mark.sweep
+    def test_the_notice_is_confirmed_before_an_application_is_taken(
         self, client, volunteer, public_tournament, runner
     ):
+        form = _form(client, public_tournament)
+        assert not form["retain_data"].value()  # both boxes start unticked
+        assert not form["other_events"].value()
         # No tick, and a tick without the token of the words shown, are both no confirmation.
+        shown = _shown(client.get(volunteer_url(public_tournament)))
         for answers in ({}, {"privacy_notice": "on"}):
             refused = _send(client, public_tournament, runner, **answers)
             assert list(refused.context["form"].errors) == ["privacy_notice"]
             assert not Person.objects.exists()
 
-        _send(client, public_tournament, runner, tick=True)
-        person = Person.objects.get(user=volunteer)
-        assert person.privacy_notice.body == BUILT_IN_NOTICE
-        assert person.privacy_notice_at is not None
-
-    def test_a_tick_from_a_page_that_showed_other_words_is_refused(
-        self, client, volunteer, public_tournament, runner
-    ):
-        shown = _shown(client.get(volunteer_url(public_tournament)))
-        save_notice(public_tournament, NEW_WORDS, by=None)
-        refused = _send(client, public_tournament, runner, privacy_notice="on", shown_notice=shown)
-        assert "privacy_notice" in refused.context["form"].errors
-        assert NEW_WORDS in refused.content.decode()
-        assert not Person.objects.exists()
-
-        _send(client, public_tournament, runner, privacy_notice="on", shown_notice=_shown(refused))
-        assert Person.objects.get(user=volunteer).privacy_notice.body == NEW_WORDS
-
-    def test_both_boxes_start_unticked_and_each_is_stored_with_its_time(
-        self, client, volunteer, public_tournament, runner
-    ):
-        form = _form(client, public_tournament)
-        assert not form["retain_data"].value()
-        assert not form["other_events"].value()
-
-        before = timezone.now()
-        _send(client, public_tournament, runner, tick=True, retain_data="on")
-        person = Person.objects.get(user=volunteer)
-        assert person.retain_data_at >= before
-        assert person.other_events_at is None
-
-    def test_a_draft_keeps_the_boxes_but_not_the_confirmation(
-        self, client, volunteer, public_tournament, runner
-    ):
-        _send(
-            client,
-            public_tournament,
-            runner,
-            save_draft="1",
-            tick=True,
-            other_events="on",
-        )
+        # A draft keeps the boxes but not the confirmation.
+        _send(client, public_tournament, runner, save_draft="1", tick=True, other_events="on")
         assert "privacy_notice" not in draft_for(public_tournament, volunteer).data
         form = _form(client, public_tournament)
         assert form["other_events"].value()
         assert not form["retain_data"].value()
         assert not form["privacy_notice"].value()
 
-    @pytest.mark.parametrize("auto_approve", [True, False])
-    def test_a_join_link_asks_for_the_same_confirmation(
-        self, client, volunteer, tournament, auto_approve
-    ):
-        link = JoinLink.create_for(
-            tournament, auto_approve=auto_approve, roles=[referee_role(tournament)]
-        )
-        url = reverse("core:join_code", args=[link.code])
-        names = {"first_name": "Grace", "last_name": "Hopper"}
-
-        refused = client.post(url, names)
-        assert refused.context["form"].errors == {"privacy_notice": [REFUSED]}
+        # A tick from a page that showed other words is refused; the new words confirm.
+        save_notice(public_tournament, NEW_WORDS, by=None)
+        refused = _send(client, public_tournament, runner, privacy_notice="on", shown_notice=shown)
+        assert "privacy_notice" in refused.context["form"].errors
+        assert NEW_WORDS in refused.content.decode()
         assert not Person.objects.exists()
 
-        client.post(url, {**names, **TICK, "retain_data": "on"})
+        before = timezone.now()
+        _send(
+            client,
+            public_tournament,
+            runner,
+            privacy_notice="on",
+            shown_notice=_shown(refused),
+            retain_data="on",
+        )
         person = Person.objects.get(user=volunteer)
-        assert person.privacy_notice.body == BUILT_IN_NOTICE
-        assert person.retain_data_at is not None
+        assert person.privacy_notice.body == NEW_WORDS
+        assert person.retain_data_at >= before  # each box is stored with its time
         assert person.other_events_at is None
 
 
 class TestLater:
     """Someone who already has an application here sends the form again."""
 
-    def test_an_earlier_applicant_who_has_not_confirmed_must_tick_to_send_again(
+    @pytest.mark.sweep
+    def test_an_earlier_applicant_must_tick_until_the_notice_is_confirmed_and_again_if_it_changes(
         self, client, volunteer, public_tournament, runner
     ):
-        person = make_applicant(tournament=public_tournament, user=volunteer, status="approved")
-        assert _form(client, public_tournament).fields["privacy_notice"].required
+        since = timezone.now() - datetime.timedelta(days=3)
+        person = make_applicant(
+            tournament=public_tournament, user=volunteer, status="approved", retain_data_at=since
+        )
+        form = _form(client, public_tournament)
+        assert form.fields["privacy_notice"].required
+        assert form["retain_data"].value()  # sending again shows a ticked box ticked
+        assert not form["other_events"].value()
 
         refused = _send(client, public_tournament, runner)
         assert refused.context["form"].errors == {"privacy_notice": [REFUSED]}
@@ -142,6 +115,19 @@ class TestLater:
         person.refresh_from_db()
         assert person.wishes_changed_at is not None
         assert person.privacy_notice.body == BUILT_IN_NOTICE
+        # A confirmed notice is not asked again until its text changes.
+        form = _form(client, public_tournament)
+        assert "privacy_notice" not in form.fields
+        assert form.notice_confirmed_at == person.privacy_notice_at
+
+        save_notice(public_tournament, NEW_WORDS, by=None)
+        form = _form(client, public_tournament)
+        assert form.notice.body == NEW_WORDS
+        assert form.fields["privacy_notice"].required
+
+        # The words they confirmed are shown again: nothing to confirm.
+        save_notice(public_tournament, "", by=None)
+        assert "privacy_notice" not in _form(client, public_tournament).fields
 
     @pytest.mark.parametrize("page", ["volunteer_form", "join_link"])
     def test_someone_an_organizer_entered_must_tick_to_send_the_form(
@@ -180,36 +166,9 @@ class TestLater:
         assert person.user_id == volunteer.pk
         assert person.privacy_notice.body == BUILT_IN_NOTICE
 
-    def test_sending_again_shows_a_ticked_box_ticked(self, client, volunteer, public_tournament):
-        since = timezone.now() - datetime.timedelta(days=3)
-        make_applicant(
-            tournament=public_tournament, user=volunteer, status="approved", retain_data_at=since
-        )
-        form = _form(client, public_tournament)
-        assert form["retain_data"].value()
-        assert not form["other_events"].value()
-
-    def test_a_confirmed_notice_is_not_asked_again_until_its_text_changes(
-        self, client, volunteer, public_tournament, runner
-    ):
-        person = make_applicant(tournament=public_tournament, user=volunteer, status="approved")
-        _send(client, public_tournament, runner, tick=True)
-        person.refresh_from_db()
-        form = _form(client, public_tournament)
-        assert "privacy_notice" not in form.fields
-        assert form.notice_confirmed_at == person.privacy_notice_at
-
-        save_notice(public_tournament, NEW_WORDS, by=None)
-        form = _form(client, public_tournament)
-        assert form.notice.body == NEW_WORDS
-        assert form.fields["privacy_notice"].required
-
-        # The words they confirmed are shown again: nothing to confirm.
-        save_notice(public_tournament, "", by=None)
-        assert "privacy_notice" not in _form(client, public_tournament).fields
-
 
 class TestNoticeText:
+    @pytest.mark.sweep
     def test_the_tournaments_own_text_replaces_the_sites_and_a_blank_one_restores_it(
         self, client, host, volunteer, public_tournament
     ):
@@ -224,13 +183,11 @@ class TestNoticeText:
         client.post(_notice_url(public_tournament), {"body": "  "})
         client.force_login(volunteer)
         assert _form(client, public_tournament).notice.body == BUILT_IN_NOTICE
-
-    def test_the_sites_saved_text_replaces_the_built_in_one(
-        self, client, volunteer, public_tournament
-    ):
+        # The site's saved text replaces the built-in one.
         save_notice(None, "The site's own words.", by=None)
         assert _form(client, public_tournament).notice.body == "The site's own words."
 
+    @pytest.mark.sweep
     def test_the_built_in_text_kept_after_an_admins_text_does_not_replace_it(self, tournament):
         # A volunteer's form shows the built-in text; an admin saves the site's text before
         # their confirmation is stored, so the kept built-in row gets the higher id.
@@ -241,22 +198,20 @@ class TestNoticeText:
         assert person.privacy_notice.body == BUILT_IN_NOTICE
         assert current_notice(tournament).body == "The site's own words."
 
-    def test_saving_the_same_text_again_adds_no_version(self, host_client, public_tournament):
-        for _ in range(2):
-            host_client.post(_notice_url(public_tournament), {"body": "Our words."})
-        assert PrivacyNotice.objects.filter(tournament=public_tournament).count() == 1
-
-    def test_a_text_that_is_too_long_is_refused(self, host_client, public_tournament):
-        host_client.post(_notice_url(public_tournament), {"body": "x" * 10001})
-        assert not PrivacyNotice.objects.exists()
-
-    def test_a_line_break_counts_once_as_the_browser_counts_it(
+    def test_a_notice_text_is_saved_once_cut_at_the_limit_and_counted_as_the_browser_counts(
         self, host_client, public_tournament
     ):
+        for _ in range(2):
+            host_client.post(_notice_url(public_tournament), {"body": "Our words."})
+        assert PrivacyNotice.objects.filter(tournament=public_tournament).count() == 1  # no version
+        host_client.post(_notice_url(public_tournament), {"body": "x" * 10001})
+        assert PrivacyNotice.objects.filter(tournament=public_tournament).count() == 1  # too long
         # 9,999 characters as stored; the browser sends each break as two.
         host_client.post(_notice_url(public_tournament), {"body": "x\r\n" * 5000})
-        assert len(PrivacyNotice.objects.get(tournament=public_tournament).body) == 9999
+        notice = PrivacyNotice.objects.filter(tournament=public_tournament).latest("pk")
+        assert len(notice.body) == 9999
 
+    @pytest.mark.sweep
     def test_the_admin_measures_and_compares_the_sites_text_as_it_is_stored(self, admin_client):
         url = reverse("admin:core_privacynotice_add")
         text = "x\r\n" * 5000  # 9,999 characters as stored
@@ -284,6 +239,7 @@ class TestNoticeText:
         assert admin_client.post(url, {"body": "Both wrote this."}).status_code == 302
         assert PrivacyNotice.objects.get(tournament=None).body == "Both wrote this."
 
+    @pytest.mark.sweep
     def test_clearing_both_boxes_without_a_notice_supersedes_an_earlier_opt_in(
         self, client, volunteer, public_tournament, runner
     ):
@@ -299,6 +255,7 @@ class TestNoticeText:
         assert not form["other_events"].value()
 
 
+@pytest.mark.sweep
 def test_a_tournament_whose_notice_was_confirmed_can_be_deleted(tournament):
     save_notice(tournament, "Our words.", by=None)
     record_answers(make_applicant(tournament=tournament), notice=current_notice(tournament))

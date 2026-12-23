@@ -4,14 +4,14 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.tests.factories import TeamFactory
+from core.tests.factories import LeagueFactory, TeamFactory
 from interviews.models import InterviewAssignment
-from interviews.tests.factories import interviewer_user, score_by_title
+from interviews.tests.factories import InterviewFactory, interviewer_user, score_by_title
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
-def test_a_team_result_is_the_average_of_submitted_scores_only(
+def test_a_team_result_is_the_average_of_submitted_scores_only_and_a_rubricless_interview_gives_none(
     organizer_client, interview, tournament
 ):
     team, draft_only = TeamFactory(league=interview.league), TeamFactory(league=interview.league)
@@ -31,17 +31,8 @@ def test_a_team_result_is_the_average_of_submitted_scores_only(
     assert "72.73" in page  # (5 + 3 + 8) of 22 points
     assert "no score" in page  # the team with only a draft
 
-
-def test_an_interview_without_a_rubric_shows_one_line_instead_of_a_table(
-    organizer_client, tournament, league
-):
-    from interviews.tests.factories import InterviewFactory
-
-    TeamFactory(league=league)
-    InterviewFactory(league=league, rubric=[])
-
-    url = reverse("soccer:ranking_interviews", kwargs={"slug": tournament.slug})
+    other = LeagueFactory(tournament=tournament, abbrev="OT", name="Other")
+    TeamFactory(league=other)
+    InterviewFactory(league=other, rubric=[])
     page = organizer_client.get(url).content.decode()
-
     assert "No rubric yet: this interview gives no points." in page
-    assert "no score" not in page

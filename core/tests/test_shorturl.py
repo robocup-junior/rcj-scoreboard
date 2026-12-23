@@ -50,11 +50,13 @@ def _redirect_url(code):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_str_shows_name_and_public_path():
     link = ShortLinkFactory(name="Docs", code="docs")
     assert str(link) == "Docs (/s/docs/)"
 
 
+@pytest.mark.sweep
 def test_code_rejects_non_slug_characters():
     from django.core.exceptions import ValidationError
 
@@ -68,23 +70,27 @@ def test_code_rejects_non_slug_characters():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_list_anon_redirected_to_login(client):
     resp = client.get(_list_url())
     assert resp.status_code == 302
     assert reverse("accounts:login") in resp["Location"]
 
 
+@pytest.mark.sweep
 def test_list_non_superuser_forbidden(client):
     client.force_login(UserFactory())
     resp = client.get(_list_url())
     assert resp.status_code == 403
 
 
+@pytest.mark.sweep
 def test_create_anon_redirected_to_login(client):
     resp = client.get(_create_url())
     assert resp.status_code == 302
 
 
+@pytest.mark.sweep
 def test_edit_non_superuser_forbidden(client):
     link = ShortLinkFactory()
     client.force_login(UserFactory())
@@ -118,6 +124,7 @@ def test_create_superuser_creates_link_with_creator(client):
     assert link.created_by == admin
 
 
+@pytest.mark.sweep
 def test_create_duplicate_code_rejected_with_form_error_not_500(client):
     ShortLinkFactory(code="dup")
     client.force_login(_superuser())
@@ -130,6 +137,7 @@ def test_create_duplicate_code_rejected_with_form_error_not_500(client):
     assert ShortLink.objects.filter(code="dup").count() == 1
 
 
+@pytest.mark.sweep
 def test_create_invalid_code_rejected_with_form_error(client):
     client.force_login(_superuser())
     resp = client.post(
@@ -146,6 +154,7 @@ def test_create_invalid_code_rejected_with_form_error(client):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_edit_get_prefills_form(client):
     link = ShortLinkFactory(name="Old Name")
     client.force_login(_superuser())
@@ -167,6 +176,7 @@ def test_edit_post_updates_fields(client):
     assert link.target_url == "https://example.test/new"
 
 
+@pytest.mark.sweep
 def test_edit_post_duplicate_code_rejected(client):
     ShortLinkFactory(code="taken")
     other = ShortLinkFactory(code="mine")
@@ -194,6 +204,7 @@ def test_delete_superuser_removes_row(client):
     assert not ShortLink.objects.filter(pk=link.pk).exists()
 
 
+@pytest.mark.sweep
 def test_delete_get_not_allowed(client):
     link = ShortLinkFactory()
     client.force_login(_superuser())
@@ -213,6 +224,7 @@ def test_redirect_no_auth_required(client):
     assert resp["Location"] == "https://example.test/dest"
 
 
+@pytest.mark.sweep
 def test_redirect_increments_click_count(client):
     link = ShortLinkFactory(code="ctr")
     client.get(_redirect_url("ctr"))
@@ -226,6 +238,7 @@ def test_redirect_increments_click_count(client):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_list_has_copy_button_with_absolute_short_url(client):
     link = ShortLinkFactory(code="docs")
     client.force_login(_superuser())

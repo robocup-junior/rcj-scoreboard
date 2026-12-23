@@ -35,85 +35,85 @@ def make(source, rule, name="Setup", kind="blocked"):
     )
 
 
-def test_league_contact_kind_survives_without_named_people():
+def test_audience_rules_copy_portable_and_leave_people_and_lost_scope_behind():
+    """Slow: one copy of six audience rules, with people, teams and referees to resolve."""
+
     source, target = TournamentFactory(), TournamentFactory()
-    league = LeagueFactory(tournament=source)
+    league = LeagueFactory(tournament=source)  # a soccer league (the factory's default)
+    LeagueFactory(tournament=source, league_type="rescue")
     person = UserFactory()
     give_permission(person, source, "soccer.inspector")
+    # A league's contact kind survives, without the named people.
     rule = audience.from_values(
         [f"l:teams:{league.pk}", "c:soccer:mentor", f"u:{person.pk}"], source
     )
-    make(source, rule)
-    copy_setup(source, target)
-    copied = target.team_events.get()
-    team = TeamFactory(league=target.leagues.get())
-    team.contacts.create(kind="member", email="member@example.test")
-    team.contacts.create(kind="mentor", email="mentor@example.test")
-    reached = audience.resolve(target, audience_readers.effective(copied))
-    assert reached.teams == {team.pk}
-    assert reached.contacts["mentor"] == {(team.pk, "mentor@example.test")}
-    assert not reached.contacts["member"] and not reached.users
-    assert copied.audience["people"] == [] and not copied.staff_users.exists()
-    assert source.team_events.get().audience == rule
-
-
-@pytest.mark.parametrize("discipline", [None, "soccer"])
-def test_legacy_team_only_heads_and_contact_choices_are_preserved(discipline):
-    source, target = TournamentFactory(), TournamentFactory()
-    LeagueFactory(tournament=source, league_type="soccer")
-    LeagueFactory(tournament=source, league_type="rescue")
-    rule = audience.from_scope(disciplines=[discipline] if discipline else [])
-    rule["contacts"] = {"soccer": ["mentor"]}
-    make(source, rule)
-    copy_setup(source, target)
-    copied = target.team_events.get()
-    assert copied.audience == rule
-    teams = [TeamFactory(league=league) for league in target.leagues.all()]
-    reached = audience.resolve(target, copied.audience)
-    assert reached.teams == {
-        team.pk for team in teams if not discipline or team.league.league_type == discipline
-    }
-    assert not reached.referees and not reached.volunteers and not reached.users
-
-
-def test_explicit_team_events_and_people_only_events_are_not_copied():
-    source, target = TournamentFactory(), TournamentFactory()
-    team = TeamFactory(league=LeagueFactory(tournament=source))
-    person = UserFactory()
-    give_permission(person, source, "soccer.inspector")
-    make(source, audience.from_values([f"t:{team.pk}"], source), "Team-specific", "ceremony")
-    make(source, audience.from_values([f"u:{person.pk}"], source), "Named person", "ceremony")
-    report = copy_setup(source, target)
-    assert not target.team_events.exists()
-    assert any("named people" in line for line in report.dropped)
-
-
-def test_a_rule_whose_only_league_is_not_copied_is_dropped_and_reported():
-    source, target = TournamentFactory(), TournamentFactory()
-    league = LeagueFactory(tournament=source)
-    make(source, audience.from_values([f"l:teams:{league.pk}"], source))
-    report = CopyReport()
-    _copy_blocks(source, target, {}, {}, _shift(source, target), report)
-    assert not target.team_events.exists()
-    assert report.dropped == ["1 calendar item block(s) of leagues that are not copied"]
-
-
-def test_referee_group_remaps_its_league_without_copying_named_referees_or_volunteers():
-    source, target = TournamentFactory(), TournamentFactory()
-    league = LeagueFactory(tournament=source)
+    make(source, rule, "League contact")
+    # Legacy team-only heads and contact choices are preserved (all disciplines, or one).
+    legacy = {}
+    for discipline in (None, "soccer"):
+        legacy[discipline] = audience.from_scope(disciplines=[discipline] if discipline else [])
+        legacy[discipline]["contacts"] = {"soccer": ["mentor"]}
+        make(source, legacy[discipline], f"Legacy {discipline}")
+    # A referee group remaps its league without copying named referees or volunteers.
     old_ref = RefereeFactory(tournament=source)
     RefereeLeagueEligibilityFactory(referee=old_ref, league=league)
     volunteer = PersonFactory(tournament=source, league_type="soccer")
-    rule = audience.from_values(
-        [f"l:referees:{league.pk}", f"r:{old_ref.pk}", f"v:{volunteer.pk}"], source
+    make(
+        source,
+        audience.from_values(
+            [f"l:referees:{league.pk}", f"r:{old_ref.pk}", f"v:{volunteer.pk}"], source
+        ),
+        "Referee group",
+        kind="briefing",
     )
-    make(source, rule, kind="briefing")
-    copy_setup(source, target)
+    # Explicit team events and people-only events are not copied.
+    team = TeamFactory(league=league)
+    make(source, audience.from_values([f"t:{team.pk}"], source), "Team-specific", "ceremony")
+    make(source, audience.from_values([f"u:{person.pk}"], source), "Named person", "ceremony")
+
+    report = copy_setup(source, target)
+
+    assert {e.name for e in target.team_events.all()} == {
+        "League contact",
+        "Legacy None",
+        "Legacy soccer",
+        "Referee group",
+    }
+    assert any("named people" in line for line in report.dropped)
     assert not target.referees.exists() and not target.people.exists()
+    target_league = target.leagues.get(league_type="soccer")
+    mine = TeamFactory(league=target_league)
+    mine.contacts.create(kind="member", email="member@example.test")
+    mine.contacts.create(kind="mentor", email="mentor@example.test")
+    rescue_team = TeamFactory(league=target.leagues.get(league_type="rescue"))
+
+    copied = target.team_events.get(name="League contact")
+    reached = audience.resolve(target, audience_readers.effective(copied))
+    assert reached.teams == {mine.pk}
+    assert reached.contacts["mentor"] == {(mine.pk, "mentor@example.test")}
+    assert not reached.contacts["member"] and not reached.users
+    assert copied.audience["people"] == [] and not copied.staff_users.exists()
+    assert source.team_events.get(name="League contact").audience == rule
+
+    for discipline, expected in ((None, {mine.pk, rescue_team.pk}), ("soccer", {mine.pk})):
+        copied = target.team_events.get(name=f"Legacy {discipline}")
+        assert copied.audience == legacy[discipline]
+        reached = audience.resolve(target, copied.audience)
+        assert reached.teams == expected, discipline
+        assert not reached.referees and not reached.volunteers and not reached.users
+
     new_ref = RefereeFactory(tournament=target)
-    RefereeLeagueEligibilityFactory(referee=new_ref, league=target.leagues.get())
-    copied = target.team_events.get()
+    RefereeLeagueEligibilityFactory(referee=new_ref, league=target_league)
+    copied = target.team_events.get(name="Referee group")
     reached = audience.resolve(target, copied.audience)
     assert reached.referees == {new_ref.pk} and not reached.volunteers
     assert not copied.staff_referees.exists() and not copied.staff_users.exists()
     assert all(not section.get("people") for section in copied.audience["sections"])
+
+    # A block whose only league is not copied is dropped and reported.
+    lone, lone_target = TournamentFactory(), TournamentFactory()
+    make(lone, audience.from_values([f"l:teams:{LeagueFactory(tournament=lone).pk}"], lone))
+    lone_report = CopyReport()
+    _copy_blocks(lone, lone_target, {}, {}, _shift(lone, lone_target), lone_report)
+    assert not lone_target.team_events.exists()
+    assert lone_report.dropped == ["1 calendar item block(s) of leagues that are not copied"]

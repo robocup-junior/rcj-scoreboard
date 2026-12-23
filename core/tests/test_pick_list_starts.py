@@ -18,14 +18,13 @@ def _ticked(form, name):
     return [row for row in pick_rows(str(form[name]), name) if row[2]]
 
 
-def test_the_region_placeholder_starts_empty_and_an_empty_post_is_required():
+def test_a_placeholder_or_a_list_of_model_objects_starts_empty_and_asks(stage):
+    # The region placeholder starts empty, and an empty post is required.
     form = TournamentCreateForm(user=UserFactory(is_superuser=True))
     assert _ticked(form, "region") == []
     bound = TournamentCreateForm({}, user=UserFactory(is_superuser=True))
     assert "region" in bound.errors and _ticked(bound, "region") == []
-
-
-def test_a_stage_entry_starts_without_a_team_and_asks_for_one(stage):
+    # A stage entry starts without a team and asks for one.
     TeamFactory(league=stage.league)
     assert _ticked(StageEntryForm(stage=stage), "team") == []
     bound = StageEntryForm({"group": "1"}, stage=stage)

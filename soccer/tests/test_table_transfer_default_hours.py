@@ -9,13 +9,13 @@ from django.urls import reverse
 from core.calendar.hours import TournamentHours, effective_windows
 from core.tests.factories import FieldFactory
 from soccer.models import FieldAvailability, FieldHoursDay
+from soccer.tests.calendar_moves_helpers import Group, run_variants
 from soccer.tests.scheduling_helpers import at, scheduled_match, slot_25
 from tests.calendar_tokens import with_tokens
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
-@pytest.fixture
 def fields(tournament, league):
     tournament.end_date = tournament.start_date + dt.timedelta(days=2)
     tournament.day_starts_at, tournament.day_ends_at = dt.time(9), dt.time(18)
@@ -54,8 +54,7 @@ def window(field, day, start, end):
     )
 
 
-@pytest.mark.parametrize("mode", ["move", "copy"])
-def test_target_keeps_default_hours_around_transferred_piece_and_existing_matches(
+def _target_keeps_default_hours_around_transferred_piece_and_existing_matches(
     host_client, tournament, stage, fields, mode
 ):
     source, target = fields
@@ -74,8 +73,7 @@ def test_target_keeps_default_hours_around_transferred_piece_and_existing_matche
         assert match.field == target and match.scheduled_start == start
 
 
-@pytest.mark.parametrize("painted_first_day", [False, True])
-def test_move_closes_later_default_source_days_and_preserves_pre_cutover_hours(
+def _move_closes_later_default_source_days_and_preserves_pre_cutover_hours(
     host_client, tournament, stage, fields, painted_first_day
 ):
     source, target = fields
@@ -99,7 +97,7 @@ def test_move_closes_later_default_source_days_and_preserves_pre_cutover_hours(
     assert earlier.field == source and earlier.scheduled_start == at(tournament, 9)
 
 
-def test_copy_transfers_default_source_hours_without_deciding_or_changing_source(
+def _copy_transfers_default_source_hours_without_deciding_or_changing_source(
     host_client, tournament, fields
 ):
     source, target = fields
@@ -115,7 +113,7 @@ def test_copy_transfers_default_source_hours_without_deciding_or_changing_source
     assert all(effective_windows(source, day) == [(dt.time(9), dt.time(18))] for day in days)
 
 
-def test_days_before_the_cutover_remain_undecided_live_defaults(host_client, tournament, fields):
+def _days_before_the_cutover_remain_undecided_live_defaults(host_client, tournament, fields):
     source, target = fields
     first = tournament.start_date
     response = post_move(
@@ -128,7 +126,7 @@ def test_days_before_the_cutover_remain_undecided_live_defaults(host_client, tou
     assert effective_windows(source, tournament.end_date) == []
 
 
-def test_decided_target_windows_are_unioned_and_copy_retains_stored_source(
+def _decided_target_windows_are_unioned_and_copy_retains_stored_source(
     host_client, tournament, fields
 ):
     source, target = fields
@@ -143,7 +141,7 @@ def test_decided_target_windows_are_unioned_and_copy_retains_stored_source(
     assert not source.hours_days.exists()
 
 
-def test_preview_rolls_back_hours_decisions_and_match_moves(host_client, tournament, stage, fields):
+def _preview_rolls_back_hours_decisions_and_match_moves(host_client, tournament, stage, fields):
     source, target = fields
     match = scheduled_match(stage, field=source, start=at(tournament, 14))
     response = post_move(host_client, tournament, source, target, preview=True)
@@ -156,7 +154,7 @@ def test_preview_rolls_back_hours_decisions_and_match_moves(host_client, tournam
     assert not FieldHoursDay.objects.filter(field__in=fields).exists()
 
 
-def test_none_mode_and_unprivileged_caller_do_not_decide_default_days(
+def _none_mode_and_unprivileged_caller_do_not_decide_default_days(
     host_client, client, scorer, tournament, fields
 ):
     source, target = fields
@@ -169,7 +167,7 @@ def test_none_mode_and_unprivileged_caller_do_not_decide_default_days(
     assert not FieldHoursDay.objects.filter(field__in=fields).exists()
 
 
-def test_transfer_with_missing_match_token_is_refused(host_client, tournament, stage, fields):
+def _transfer_with_missing_match_token_is_refused(host_client, tournament, stage, fields):
     source, target = fields
     match = scheduled_match(stage, field=source, start=at(tournament, 14))
     url = reverse("tournament:calendar_move_column", kwargs={"slug": tournament.slug})
@@ -188,3 +186,47 @@ def test_transfer_with_missing_match_token_is_refused(host_client, tournament, s
     assert response.status_code == 409
     match.refresh_from_db()
     assert match.field == source
+
+
+def test_table_transfer_default_hours(host_client, tournament, stage, client, scorer, league, host):
+    """One world, each case a variant rolled back afterwards: building the world per test costs more than
+    most cases spend checking."""
+    run_variants(
+        [
+            Group(
+                "fields",
+                [
+                    (
+                        _target_keeps_default_hours_around_transferred_piece_and_existing_matches,
+                        {"mode": "move"},
+                    ),
+                    (
+                        _target_keeps_default_hours_around_transferred_piece_and_existing_matches,
+                        {"mode": "copy"},
+                    ),
+                    (
+                        _move_closes_later_default_source_days_and_preserves_pre_cutover_hours,
+                        {"painted_first_day": False},
+                    ),
+                    (
+                        _move_closes_later_default_source_days_and_preserves_pre_cutover_hours,
+                        {"painted_first_day": True},
+                    ),
+                    _copy_transfers_default_source_hours_without_deciding_or_changing_source,
+                    _days_before_the_cutover_remain_undecided_live_defaults,
+                    _decided_target_windows_are_unioned_and_copy_retains_stored_source,
+                    _preview_rolls_back_hours_decisions_and_match_moves,
+                    _none_mode_and_unprivileged_caller_do_not_decide_default_days,
+                    _transfer_with_missing_match_token_is_refused,
+                ],
+            ),
+        ],
+        host_client=host_client,
+        host=host,
+        tournament=tournament,
+        stage=stage,
+        client=client,
+        scorer=scorer,
+        league=league,
+        lazy={"fields": fields},
+    )

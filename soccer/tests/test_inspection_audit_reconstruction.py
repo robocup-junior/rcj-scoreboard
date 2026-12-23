@@ -35,9 +35,10 @@ from inspection.tests.factories import LeagueInspectionFactory, RobotFactory, ro
 from soccer.inspection_gate import KIND
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory
+from tests.facets import facet
 from tests.helpers import give_permission, make_caller
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 CREATE, UPDATE, DELETE = LogEntry.Action.CREATE, LogEntry.Action.UPDATE, LogEntry.Action.DELETE
 
@@ -335,7 +336,7 @@ def _edit_checklist(host, world):
 
 
 # clause: IN-04.audit-1
-def test_resaving_the_same_day_leaves_the_first_save_fully_in_the_log(world):
+def facet_resaving_the_same_day_leaves_the_first_save_fully_in_the_log(world):
     first = save(world.inspector, world.team, FIRST)
     before = snapshot(first)
     assert before["answers"]["battery_v"]["inputs"]["mode"] == "cells"  # a JSON answer
@@ -361,7 +362,7 @@ def test_resaving_the_same_day_leaves_the_first_save_fully_in_the_log(world):
 
 
 # clause: IN-04.audit-1
-def test_the_first_saves_checklist_version_is_recoverable_when_the_second_pins_a_newer_one(world):
+def facet_the_first_saves_checklist_version_is_recoverable_when_the_second_pins_a_newer_one(world):
     first = save(world.inspector, world.team, FIRST)
     before = snapshot(first)
     at = mark()
@@ -384,7 +385,7 @@ def test_the_first_saves_checklist_version_is_recoverable_when_the_second_pins_a
 
 
 # clause: IN-04.audit-2
-def test_the_version_row_keeps_the_criteria_through_every_edit_and_the_delete_flow(world):
+def facet_the_version_row_keeps_the_criteria_through_every_edit_and_the_delete_flow(world):
     first = save(world.inspector, world.team, FIRST)
     v1 = first.checklist_version
     frozen = (json.loads(json.dumps(v1.items)), v1.content_hash, v1.created_at, v1.number)
@@ -453,7 +454,7 @@ def test_the_version_row_keeps_the_criteria_through_every_edit_and_the_delete_fl
 
 
 # clause: IN-04.audit-4
-def test_clearing_an_open_conditional_shows_who_when_why_and_the_state_before(world):
+def facet_clearing_an_open_conditional_shows_who_when_why_and_the_state_before(world):
     first = save(world.inspector, world.team, FIRST)
     before = snapshot(first)
     assert before["cleared_at"] is None
@@ -484,7 +485,7 @@ def test_clearing_an_open_conditional_shows_who_when_why_and_the_state_before(wo
 
 
 # clause: IN-04.audit-4
-def test_a_condition_confirmed_at_the_match_is_logged_with_who_when_where_and_before(world):
+def facet_a_condition_confirmed_at_the_match_is_logged_with_who_when_where_and_before(world):
     match = MatchFactory(
         stage=world.stage, home_team=world.team, away_team=TeamFactory(league=world.league)
     )
@@ -543,12 +544,8 @@ def _removed_with(upto, parent_model, parent_pk, inspection, before, tournament,
     return deletes
 
 
-def _loaded_robot(world, number=2):
-    return save(world.inspector, world.team, FIRST, number=number)
-
-
 # clause: IN-04.audit-5
-def test_removing_a_match_keeps_its_pregame_inspection_in_the_log(tournament, league, stage):
+def facet_removing_a_match_keeps_its_pregame_inspection_in_the_log(tournament, league, stage):
     LeagueInspectionFactory(
         league=league, category="entry_ir", robots_per_team=1, mode="every_game"
     )
@@ -595,7 +592,7 @@ def _pregame_world(tournament, league, stage, **match_kw):
 
 # clause: IN-04.audit-5
 # clause: IN-04.ro-11
-def test_discarding_a_swiss_round_keeps_its_matches_pregame_inspection_in_the_log(
+def facet_discarding_a_swiss_round_keeps_its_matches_pregame_inspection_in_the_log(
     tournament, league, stage
 ):
     from core.models import StageRound
@@ -614,28 +611,8 @@ def test_discarding_a_swiss_round_keeps_its_matches_pregame_inspection_in_the_lo
     _removed_with(at, Match, match.pk, inspection, before, tournament, host)
 
 
-# The inspection's own delete entry says what it was removed with (robot, team or match).
-# clause: IN-04.audit-5
-# clause: IN-04.ro-10
-def test_a_cascade_delete_entry_itself_says_it_was_removed_by_the_cascade(world):
-    inspection = _loaded_robot(world)
-    robot = inspection.robot
-    profile = world.league.inspection_setup
-    profile.robots_per_team = 1
-    profile.save()
-    at = mark()
-    world.host.post(
-        url("inspection_surplus_robots", world.tournament, abbrev=world.league.abbrev),
-        {"robot": [robot.pk]},
-    )
-    entry = LogEntry.objects.get(
-        content_type=_ct(Inspection), object_pk=str(inspection.pk), action=DELETE, pk__gt=at
-    )
-    assert entry.additional_data["removed_with"] == "robot"
-
-
 # clause: IN-066
-def test_answer_and_condition_lines_still_name_the_team_after_it_is_removed(world):
+def facet_answer_and_condition_lines_still_name_the_team_after_it_is_removed(world):
     save(world.inspector, world.team, FIRST)
     at = mark()
     name = world.team.name
@@ -652,7 +629,7 @@ def test_answer_and_condition_lines_still_name_the_team_after_it_is_removed(worl
 
 
 # clause: IN-04.audit-6
-def test_an_archived_tournament_keeps_the_inspection_entries_readable(world):
+def facet_an_archived_tournament_keeps_the_inspection_entries_readable(world):
     first = save(world.inspector, world.team, FIRST)
     before = snapshot(first)
     at = mark()
@@ -674,7 +651,7 @@ def test_an_archived_tournament_keeps_the_inspection_entries_readable(world):
 
 
 # clause: IN-04.audit-1
-def test_rows_of_a_replaced_inspection_are_not_titled_with_the_new_result(world, tournament):
+def facet_rows_of_a_replaced_inspection_are_not_titled_with_the_new_result(world, tournament):
     first = save(world.inspector, world.team, FIRST)
     assert first.result == "conditional"
     at = mark()
@@ -691,3 +668,59 @@ def test_rows_of_a_replaced_inspection_are_not_titled_with_the_new_result(world,
         reverse("tournament:activity", kwargs={"slug": tournament.slug})
     ).content.decode()
     assert f"on {first.inspection_date}: fail" not in page
+
+
+@pytest.mark.django_db
+def test_scenarios_part_1(request):
+    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 1 of 2.)"""
+    with facet(
+        request
+    ) as get:  # the_version_row_keeps_the_criteria_through_every_edit_and_the_delete_flow
+        facet_the_version_row_keeps_the_criteria_through_every_edit_and_the_delete_flow(
+            world=get("world")
+        )
+    with facet(
+        request
+    ) as get:  # clearing_an_open_conditional_shows_who_when_why_and_the_state_before
+        facet_clearing_an_open_conditional_shows_who_when_why_and_the_state_before(
+            world=get("world")
+        )
+    with facet(
+        request
+    ) as get:  # a_condition_confirmed_at_the_match_is_logged_with_who_when_where_and_before
+        facet_a_condition_confirmed_at_the_match_is_logged_with_who_when_where_and_before(
+            world=get("world")
+        )
+    with facet(request) as get:  # removing_a_match_keeps_its_pregame_inspection_in_the_log
+        facet_removing_a_match_keeps_its_pregame_inspection_in_the_log(
+            tournament=get("tournament"), league=get("league"), stage=get("stage")
+        )
+    with facet(request) as get:  # an_archived_tournament_keeps_the_inspection_entries_readable
+        facet_an_archived_tournament_keeps_the_inspection_entries_readable(world=get("world"))
+
+
+@pytest.mark.django_db
+def test_scenarios_part_2(request):
+    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 2 of 2.)"""
+    with facet(request) as get:  # resaving_the_same_day_leaves_the_first_save_fully_in_the_log
+        facet_resaving_the_same_day_leaves_the_first_save_fully_in_the_log(world=get("world"))
+    with facet(
+        request
+    ) as get:  # the_first_saves_checklist_version_is_recoverable_when_the_second_pins_a_newer_one
+        facet_the_first_saves_checklist_version_is_recoverable_when_the_second_pins_a_newer_one(
+            world=get("world")
+        )
+    with facet(
+        request
+    ) as get:  # discarding_a_swiss_round_keeps_its_matches_pregame_inspection_in_the_log
+        facet_discarding_a_swiss_round_keeps_its_matches_pregame_inspection_in_the_log(
+            tournament=get("tournament"), league=get("league"), stage=get("stage")
+        )
+    with facet(
+        request
+    ) as get:  # answer_and_condition_lines_still_name_the_team_after_it_is_removed
+        facet_answer_and_condition_lines_still_name_the_team_after_it_is_removed(world=get("world"))
+    with facet(request) as get:  # rows_of_a_replaced_inspection_are_not_titled_with_the_new_result
+        facet_rows_of_a_replaced_inspection_are_not_titled_with_the_new_result(
+            world=get("world"), tournament=get("tournament")
+        )

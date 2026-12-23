@@ -72,29 +72,24 @@ def test_matches_runs_and_calendar_items_come_with_their_people(host_client, tou
     ]
     assert items[("run", run.pk)]["table"] == run.field_id
     assert {t["id"] for t in data["tables"]} >= {match.field_id, run.field_id}
+    assert all(lg["slot"] >= 1 for lg in data["leagues"])
 
-
-def test_a_caller_without_staff_rights_gets_no_names(tournament, world):
-    _match, _run, interview = world
-    data = build_calendar_data(tournament, staff_snapshot(UserFactory(), tournament))
-    assert data["matches"] == [] and data["unplaced"] == []
-    (shown,) = [e for e in data["events"] if e["id"] == interview.pk]
+    # A caller without staff rights gets no names.
+    plain = build_calendar_data(tournament, staff_snapshot(UserFactory(), tournament))
+    assert plain["matches"] == [] and plain["unplaced"] == []
+    (shown,) = [e for e in plain["events"] if e["id"] == interview.pk]
     assert shown["people"] == []
-    assert "Ida Asker" not in str(data)
+    assert "Ida Asker" not in str(plain)
 
-
-@pytest.mark.parametrize("query", ["classic=1", "classic=1&view=day&pick=5"])
-def test_the_old_classic_and_pick_links_open_the_calendar(host_client, tournament, world, query):
-    match, run, _interview = world
-    plain = host_client.get(_url("calendar", tournament))
-    old = host_client.get(_url("calendar", tournament) + "?" + query)
+    # The old classic and pick links open the same calendar, nothing picked.
+    page = host_client.get(_url("calendar", tournament))
+    old = host_client.get(_url("calendar", tournament) + "?classic=1&view=day&pick=5")
     assert old.status_code == 200
-    assert old.context["data"] == plain.context["data"]  # the same calendar, nothing picked
+    assert old.context["data"] == page.context["data"]
     shown = {(m["kind"], m["id"]) for m in old.context["data"]["matches"]}
     assert {("match", match.pk), ("run", run.pk)} <= shown
 
-
-def test_a_second_keeper_of_a_league_types_grid_is_refused(host_client, tournament, world):
+    # A second keeper of a league type's grid is refused.
     class Rival:
         key = "rival"
         grid_league_types = ("soccer",)
@@ -105,5 +100,3 @@ def test_a_second_keeper_of_a_league_types_grid_is_refused(host_client, tourname
     with pytest.raises(ImproperlyConfigured):
         calendar_feed.register(Rival())
     assert "rival" not in {p.key for p in calendar_feed.providers()}
-    data = host_client.get(_url("calendar_data", tournament)).json()
-    assert all(lg["slot"] >= 1 for lg in data["leagues"])

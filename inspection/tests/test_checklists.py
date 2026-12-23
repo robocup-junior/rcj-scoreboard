@@ -12,7 +12,10 @@ from inspection.tests.factories import criteria_for
 pytestmark = pytest.mark.django_db
 
 
-@pytest.mark.parametrize("template_key", ["entry_ir", "rescue_line"])
+@pytest.mark.sweep
+@pytest.mark.parametrize(
+    "template_key", ["entry_ir", pytest.param("rescue_line", marks=pytest.mark.sweep)]
+)
 def test_seeding_a_template_keeps_the_library_criterion_keys(tournament, template_key):
     checklist = seed_checklist(tournament, template_key)
     items = list(checklist.items.all())
@@ -24,6 +27,7 @@ def test_seeding_a_template_keeps_the_library_criterion_keys(tournament, templat
     assert [item.position for item in items] == list(range(len(items)))
 
 
+@pytest.mark.sweep
 def test_a_name_is_used_once_per_tournament(tournament):
     seed_checklist(tournament, "vision")
     with pytest.raises(ValueError, match="already has a checklist"):
@@ -32,6 +36,7 @@ def test_a_name_is_used_once_per_tournament(tournament):
     assert seed_checklist(TournamentFactory(), "vision").name == "Soccer Vision"
 
 
+@pytest.mark.sweep
 def test_a_version_appears_only_when_the_content_changed(tournament):
     checklist = seed_checklist(tournament, "infrared")
     first = checklist.current_version()
@@ -46,6 +51,7 @@ def test_a_version_appears_only_when_the_content_changed(tournament):
     assert ChecklistVersion.objects.filter(checklist=checklist).count() == 2
 
 
+@pytest.mark.sweep
 def test_editing_never_touches_an_earlier_version(tournament):
     checklist = seed_checklist(tournament, "infrared")
     first = checklist.current_version()
@@ -66,6 +72,7 @@ def test_a_version_is_immutable(tournament):
         version.save()
 
 
+@pytest.mark.sweep
 def test_switched_off_items_stay_in_the_content_but_not_in_the_checks(tournament):
     checklist = seed_checklist(tournament, "vision")
     item = checklist.items.get(key="ball_zone_ok")
@@ -77,6 +84,7 @@ def test_switched_off_items_stay_in_the_content_but_not_in_the_checks(tournament
     assert "ball_zone_ok" not in [i.key for i in checklist.active_items()]
 
 
+@pytest.mark.sweep
 def test_an_item_key_is_unique_within_its_checklist(tournament):
     checklist = seed_checklist(tournament, "vision")
     with pytest.raises(IntegrityError), transaction.atomic():
@@ -85,6 +93,7 @@ def test_an_item_key_is_unique_within_its_checklist(tournament):
     other.items.create(key="dimensions_ok", label="same key, another list", kind="bool")
 
 
+@pytest.mark.sweep
 def test_a_choice_item_keeps_its_answers_and_the_ones_that_pass(tournament):
     checklist = seed_checklist(tournament, "vision")
     kicker = checklist.items.get(key="kicker_compliant")

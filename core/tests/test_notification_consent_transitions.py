@@ -5,48 +5,22 @@ from urllib.parse import urlsplit
 
 import pytest
 from django.core import mail
+from django.core.cache import cache
 from django.urls import reverse
 
-from core.models import NotificationOptIn, OutboundEmail
+from core.models import OutboundEmail, TeamFollow
 from core.notifications import optin as optins
 from core.notifications import outbox
 from core.notifications.audience import FollowerPrefs, audience
 from core.notifications.planner import plan_tournament
 from core.tests.factories import FieldFactory, StageFactory, TeamFactory
 from core.tests.notification_follow_helpers import _clean as _clean
-from core.tests.notification_follow_helpers import at, confirm
+from core.tests.notification_follow_helpers import at, follow
 from core.tests.notification_follow_helpers import world as world
 from soccer.tests.factories import MatchFactory, RefereeFactory
 from tests.helpers import make_caller
 
-pytestmark = pytest.mark.django_db
-EMAIL = "v@example.test"
-
-
-def _queued(world, client, ordinary=""):
-    subscription = confirm(client, world, world.team)
-    assert outbox.drain(at(8)).sent == 1
-    mail.outbox.clear()
-    personal = None
-    if ordinary:
-        if ordinary == "contact":
-            world.team.contacts.create(email=EMAIL, kind="mentor")
-        else:
-            RefereeFactory(
-                tournament=world.tournament, person__email=EMAIL, person__user=None, active=True
-            )
-        personal = optins.record_optin(world.tournament, EMAIL, source="self")[0]
-    MatchFactory(
-        stage=StageFactory(league=world.league, status="open"),
-        home_team=world.team,
-        away_team=TeamFactory(league=world.league),
-        field=FieldFactory(tournament=world.tournament),
-        scheduled_start=at(14),
-    )
-    plan_tournament(world.tournament, at(8))
-    plan_tournament(world.tournament, at(13, 50))
-    reminder = OutboundEmail.objects.get(kind="reminder")
-    return subscription, personal, reminder
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 def _unsubscribe(client, message, surface, expected_path):
@@ -63,108 +37,125 @@ def _unsubscribe(client, message, surface, expected_path):
     assert client.post(path, {"List-Unsubscribe": "One-Click"}).status_code == 200
 
 
-# The role and the opt-out change the fallback together (a referee flag is dropped on opt-out);
-# the footer or header link is varied once, on the opted-out follow link.
-@pytest.mark.parametrize(
-    ("ordinary", "optout", "surface"),
-    [
-        ("contact", False, "footer"),
-        ("contact", True, "footer"),
-        ("referee", False, "footer"),
-        ("referee", True, "footer"),
-        ("contact", True, "header"),
-    ],
-)
-def test_waiting_ordinary_mail_becomes_private_if_it_falls_back_to_a_follow(
-    client, world, ordinary, optout, surface
-):
-    subscription, personal, reminder = _queued(world, client, ordinary)
-    assert reminder.for_referee is (ordinary == "referee")
-    if optout:
-        assert (
-            client.post(
-                reverse("core:notify_manage", args=[personal.manage_token]), {"action": "optout"}
-            ).status_code
-            == 200
+def _follow(client, world, email):
+    cache.clear()
+    assert follow(client, world, email).status_code == 302
+    subscription = TeamFollow.objects.get(team=world.team, email=email)
+    assert client.post(reverse("core:notify_confirm", args=[subscription.token])).status_code == 200
+    return subscription
+
+
+def test_waiting_mail_uses_the_recipients_current_privacy_and_unsubscribe_authority(client, world):
+    """One planned world, eight recipients (slow: a follow and a queued reminder each).
+
+    ``fallback``: ordinary mail that falls back to a follow when the person opts out;
+    ``gain``: follower mail whose recipient became an ordinary contact while it waited."""
+    fallback = {  # email -> (ordinary kind, personal opt-out, unsubscribe surface)
+        "contact-in@example.test": ("contact", False, "footer"),
+        "referee-in@example.test": ("referee", False, "footer"),
+        "referee-out@example.test": ("referee", True, "footer"),
+        "contact-out-header@example.test": ("contact", True, "header"),
+    }
+    gain = {  # email -> (becomes a contact, unsubscribe surface)
+        "follower-footer@example.test": (False, "footer"),
+        "gained-footer@example.test": (True, "footer"),
+        "gained-header@example.test": (True, "header"),
+    }
+    history = "history@example.test"
+    subscriptions = {e: _follow(client, world, e) for e in (*fallback, *gain, history)}
+    assert outbox.drain(at(8)).sent == len(subscriptions)
+    mail.outbox.clear()
+    personal = {}
+    for email, (ordinary, _optout, _surface) in fallback.items():
+        if ordinary == "contact":
+            world.team.contacts.create(email=email, kind="mentor")
+        else:
+            RefereeFactory(
+                tournament=world.tournament, person__email=email, person__user=None, active=True
+            )
+        personal[email] = optins.record_optin(world.tournament, email, source="self")[0]
+    world.team.contacts.create(email=history, kind="mentor")
+    personal[history] = optins.record_optin(world.tournament, history, source="self")[0]
+    MatchFactory(
+        stage=StageFactory(league=world.league, status="open"),
+        home_team=world.team,
+        away_team=TeamFactory(league=world.league),
+        field=FieldFactory(tournament=world.tournament),
+        scheduled_start=at(14),
+    )
+    plan_tournament(world.tournament, at(8))
+    plan_tournament(world.tournament, at(13, 50))
+    reminders = {e: OutboundEmail.objects.get(kind="reminder", to_email=e) for e in subscriptions}
+    for email, (ordinary, optout, _surface) in fallback.items():
+        assert reminders[email].for_referee is (ordinary == "referee"), email
+        if optout:
+            manage = reverse("core:notify_manage", args=[personal[email].manage_token])
+            assert client.post(manage, {"action": "optout"}).status_code == 200
+        recipient = audience(world.tournament)[email]
+        assert isinstance(recipient.optin, FollowerPrefs) is optout, email
+    for email, (becomes_contact, _surface) in gain.items():
+        assert reminders[email].payload["recipient_sports"] == {}
+        assert not reminders[email].for_referee
+        if becomes_contact:
+            stop = reverse("core:notify_follow", args=[subscriptions[email].token])
+            assert client.post(stop).status_code == 200
+            world.team.contacts.create(email=email, kind="mentor")
+            personal[email] = optins.record_optin(world.tournament, email, source="self")[0]
+            assert OutboundEmail.objects.filter(pk=reminders[email].pk, status="queued").exists()
+
+    assert outbox.drain(at(13, 51)).sent == len(subscriptions)
+
+    messages = {m.to[0]: m for m in mail.outbox}
+    for email, (_ordinary, optout, surface) in fallback.items():
+        reminder = reminders[email]
+        reminder.refresh_from_db()
+        client.force_login(make_caller("soccer.committee", world.tournament))
+        detail = reverse(
+            "tournament:mail_detail", kwargs={"slug": world.tournament.slug, "pk": reminder.pk}
         )
-    recipient = audience(world.tournament)[EMAIL]
-    assert isinstance(recipient.optin, FollowerPrefs) is optout
+        response = client.get(detail)
+        assert response.status_code == (404 if optout else 200), email
+        if optout:
+            assert subscriptions[email].token.encode() not in response.content, email
+            assert reminder.payload["recipient_sports"] == {} and not reminder.for_referee
+            expected = reverse("core:notify_follow", args=[subscriptions[email].token])
+        else:
+            assert subscriptions[email].token not in reminder.plain_body, email
+            expected = reverse("core:notify_manage", args=[personal[email].manage_token])
+        _unsubscribe(client, messages[email], surface, expected)
+        personal[email].refresh_from_db()
+        subscriptions[email].refresh_from_db()
+        assert not personal[email].active, email
+        assert subscriptions[email].active is not optout, email
+    for email, (becomes_contact, surface) in gain.items():
+        reminder = reminders[email]
+        reminder.refresh_from_db()
+        if becomes_contact:
+            assert subscriptions[email].token not in reminder.plain_body, email
+            assert not reminder.payload.get("follow_stops"), email
+            expected = reverse("core:notify_manage", args=[personal[email].manage_token])
+        else:
+            expected = reverse("core:notify_follow", args=[subscriptions[email].token])
+        assert reminder.payload["recipient_sports"] == {} and not reminder.for_referee, email
+        _unsubscribe(client, messages[email], surface, expected)
+        subscriptions[email].refresh_from_db()
+        assert not subscriptions[email].active, email
+        if becomes_contact:
+            personal[email].refresh_from_db()
+            assert not personal[email].active, email
 
-    assert outbox.drain(at(13, 51)).sent == 1
-
-    reminder.refresh_from_db()
-    client.force_login(make_caller("soccer.committee", world.tournament))
-    response = client.get(
-        reverse("tournament:mail_detail", kwargs={"slug": world.tournament.slug, "pk": reminder.pk})
-    )
-    assert response.status_code == (404 if optout else 200)
-    if optout:
-        assert subscription.token.encode() not in response.content
-        assert reminder.payload["recipient_sports"] == {} and not reminder.for_referee
-        expected = reverse("core:notify_follow", args=[subscription.token])
-    else:
-        assert subscription.token not in reminder.plain_body
-        expected = reverse("core:notify_manage", args=[personal.manage_token])
-    _unsubscribe(client, mail.outbox[0], surface, expected)
-    personal.refresh_from_db()
-    subscription.refresh_from_db()
-    assert not personal.active
-    assert subscription.active is not optout
-
-
-@pytest.mark.parametrize("gain_optin", [False, True])
-@pytest.mark.parametrize("surface", ["footer", "header"])
-def test_waiting_follower_mail_uses_new_personal_unsubscribe_authority(
-    client, world, gain_optin, surface
-):
-    subscription, _, reminder = _queued(world, client)
-    assert reminder.payload["recipient_sports"] == {} and not reminder.for_referee
-    personal = None
-    if gain_optin:
-        assert (
-            client.post(reverse("core:notify_follow", args=[subscription.token])).status_code == 200
-        )
-        world.team.contacts.create(email=EMAIL, kind="mentor")
-        personal = optins.record_optin(world.tournament, EMAIL, source="self")[0]
-        assert NotificationOptIn.objects.count() == 1
-        assert OutboundEmail.objects.filter(pk=reminder.pk, status="queued").exists()
-
-    assert outbox.drain(at(13, 51)).sent == 1
-
-    reminder.refresh_from_db()
-    expected = reverse(
-        "core:notify_manage" if gain_optin else "core:notify_follow",
-        args=[personal.manage_token if gain_optin else subscription.token],
-    )
-    if gain_optin:
-        assert subscription.token not in reminder.plain_body
-        assert not reminder.payload.get("follow_stops")
-    assert reminder.payload["recipient_sports"] == {} and not reminder.for_referee
-    _unsubscribe(client, mail.outbox[0], surface, expected)
-    subscription.refresh_from_db()
-    assert not subscription.active
-    if gain_optin:
-        personal.refresh_from_db()
-        assert not personal.active
-
-
-def test_personal_optout_does_not_rewrite_legitimate_sent_history(client, world):
-    subscription, personal, reminder = _queued(world, client, "contact")
-    assert outbox.drain(at(13, 51)).sent == 1
-    before = OutboundEmail.objects.values().get(pk=reminder.pk)
-    assert subscription.token not in before["plain_body"]
-    assert (
-        client.post(
-            reverse("core:notify_manage", args=[personal.manage_token]), {"action": "optout"}
-        ).status_code
-        == 200
-    )
-
+    # A personal opt-out does not rewrite legitimate sent history.
+    before = OutboundEmail.objects.values().get(pk=reminders[history].pk)
+    assert subscriptions[history].token not in before["plain_body"]
+    manage = reverse("core:notify_manage", args=[personal[history].manage_token])
+    assert client.post(manage, {"action": "optout"}).status_code == 200
     assert outbox.drain(at(13, 52)).sent == 0
-
-    assert OutboundEmail.objects.values().get(pk=reminder.pk) == before
+    assert OutboundEmail.objects.values().get(pk=reminders[history].pk) == before
     client.force_login(make_caller("soccer.committee", world.tournament))
-    response = client.get(
-        reverse("tournament:mail_detail", kwargs={"slug": world.tournament.slug, "pk": reminder.pk})
+    detail = reverse(
+        "tournament:mail_detail",
+        kwargs={"slug": world.tournament.slug, "pk": reminders[history].pk},
     )
-    assert response.status_code == 200 and subscription.token.encode() not in response.content
+    response = client.get(detail)
+    assert response.status_code == 200
+    assert subscriptions[history].token.encode() not in response.content
