@@ -336,7 +336,7 @@ def test_applying_writes_every_section_audited_recomputes_and_a_rerun_adds_nothi
     client.force_login(add_staff(tournament, "rescue.committee"))
     for action in ("auto_preview", "auto_apply"):
         resp = client.post(_url(tournament), {"action": action, "document": document.pk})
-        assert resp.status_code == 403, "another sport's committee"
+        assert resp.status_code == 404, "another sport's committee: as for no document"
     assert not ReviewAssignment.objects.exists()
     login_host(client, tournament)
     post = {"action": "auto_apply", "document": document.pk}
