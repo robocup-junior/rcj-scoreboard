@@ -226,7 +226,7 @@
     // A group of one block needs no heading of its own: the block's label says it. (A stretch group keeps its nav.)
     let head = g.members.length === 1 ? "" : `<h3 class="rj-gh">${esc(g.label)}</h3>`;
     if (repeat === "stretch") head = stretchHead(ctx, g);
-    const switched = shownId !== id
+    const switched = shownId !== id && !ctx.design // the edit view has its tabs
       ? `<div class="rj-banner rj-switched" role="status">Switched ${tile && ((s.flow || {}).switched || {})[F.switchKey(id, tile)] != null ? "this tile" : "the run"} to ${esc(g.label)} · ${btn(ctx, "Back", { a: "unswitch", slot: id, tile: tile || "" }, "rj-link rj-secondary", { aria: `Back to ${(M.group(b, id) || {}).label || id}` })}</div>`
       : "";
     const members = g.members.map((m) => M.block(b, m)).filter(Boolean);
