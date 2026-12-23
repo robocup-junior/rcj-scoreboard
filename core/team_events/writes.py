@@ -626,7 +626,7 @@ def discard_texts(event: TeamEvent, tz) -> tuple[str, str]:
     )
 
     def when(raw):
-        return f"{parse_datetime(raw).astimezone(tz):%a %H:%M}"
+        return f"{parse_datetime(raw).astimezone(tz):%a %H:%M %Z}"
 
     def tables(ids):
         return ", ".join(table_names.get(i, str(i)) for i in ids) or "no location"

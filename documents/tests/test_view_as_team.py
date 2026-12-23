@@ -1,6 +1,6 @@
 """View as team: staff open a team's portal and act as the team, under a banner."""
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from auditlog.models import LogEntry
@@ -14,7 +14,8 @@ from core.tests.factories import (
     add_member,
     make_rescue_league,
 )
-from documents.models import Submission
+from documents.deadlines import AOE_VALUE
+from documents.models import Document, Submission
 from documents.tests.factories import (
     REQUIRED_TEXT_QUESTION,
     DocumentFactory,
@@ -179,12 +180,16 @@ def test_host_late_submission_is_marked_late(client):
     assert submission.answers == {"q_text": "hello"}
 
 
-def test_closed_banner_line_after_deadline(client):
-    deadline = timezone.now() - timedelta(days=1)
-    tournament, _team, _contact, url = _setup(deadline=deadline)
+def test_closed_banner_names_the_deadline_in_the_zone_the_host_set_it_in(client):
+    deadline = datetime(2026, 11, 8, 11, 59, tzinfo=UTC)
+    tournament, team, _contact, url = _setup(deadline=deadline)
+    document = Document.objects.get(league=team.league)
+    document.deadline_zone = AOE_VALUE
+    document.save(update_fields=["deadline_zone"])
     client.force_login(_host(tournament))
 
     resp = client.get(url)
 
-    assert resp.context["view_as_team"]["closed_since"] == deadline
-    assert "Closed for teams since" in resp.content.decode()
+    html = resp.content.decode()
+    line = html.split("Closed for teams since ")[1].split("</div>")[0]
+    assert ">Sat 7 Nov 23:59 AoE</span>." in line

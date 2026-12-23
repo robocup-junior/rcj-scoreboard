@@ -265,7 +265,7 @@ def test_seeding_is_audited_and_undo_returns_the_day_to_the_default(
 @pytest.mark.parametrize(
     ("day", "hour", "text"),
     [
-        (27, 10, "09:00 → 10:00 CET"),
+        (27, 10, "Sat 09:00 → 10:00 CET"),
         (26, 9, "Sat 09:00 → Fri 09:00 CET"),
         (28, 9, "Sat 09:00 CET → Sun 09:00 CEST"),  # the clocks change on 28 March
     ],
