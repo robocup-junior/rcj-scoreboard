@@ -293,7 +293,9 @@ def test_only_submitted_interview_scores_are_in_with_the_result(tournament, leag
     assert by_pk[unassigned.pk]["fields"]["unassigned"] is True
     assert str(submitted.interviewer.pk) in [row["id"] for row in rows(files, "interviewers.csv")]
     (result,) = [
-        r for r in rows(files, "interview-results.csv") if r["interview_id"] == str(interview.pk)
+        r
+        for r in rows(files, "interview-results.csv")
+        if (r["interview_id"], r["team_id"]) == (str(interview.pk), str(team.pk))
     ]
     assert (result["scored"], result["expected"]) == ("1", "2")
     assert (result["points"], result["result"]) == ("20.00", "90.91")

@@ -205,10 +205,11 @@ def test_a_region_admin_creates_a_tournament(
         return client.post(CREATE_URL, _create_payload(region, slug=slug, **overrides))
 
     # The creator becomes host, and the create is audited.
-    response = create("t-host")
+    response = create("t-host", timezone="Asia/Tokyo")
     assert response["Location"] == "/t/t-host/leagues/select/"
     created = Tournament.objects.get(slug="t-host")
-    assert created.region == region
+    assert (created.region, created.timezone) == (region, "Asia/Tokyo")
+    assert created.setup_template == "" and created.day_starts_at is None  # no template chosen
     assert TournamentMembership.objects.filter(
         user=region_admin, tournament=created, role="host"
     ).exists()
@@ -233,9 +234,6 @@ def test_a_region_admin_creates_a_tournament(
     create("t-hours", start_from="rcj-standard", day_starts_at="08:00", day_ends_at="12:00")
     created = Tournament.objects.get(slug="t-hours")
     assert (created.day_starts_at, created.day_ends_at) == (datetime.time(8), datetime.time(12))
-    create("t-none", start_from="")
-    created = Tournament.objects.get(slug="t-none")
-    assert created.setup_template == "" and created.day_starts_at is None
     response = create("t-unknown", start_from="nope")
     assert response.status_code == 400
     assert "start_from" in response.context["form"].errors
@@ -269,9 +267,6 @@ def test_a_region_admin_creates_a_tournament(
     ticked = [t for t in re.findall(r'<input[^>]*name="timezone"[^>]*>', body) if " checked" in t]
     assert len(ticked) == 1 and f'value="{settings.TIME_ZONE}"' in ticked[0]
     assert b"region-timezones" not in client.get(CREATE_URL).content  # Global has no countries
-    create("t-tokyo", timezone="Asia/Tokyo")
-    created = Tournament.objects.get(slug="t-tokyo")
-    assert (created.region, created.timezone) == (region, "Asia/Tokyo")
 
     # The browser script gets the canonical zone of a legacy name, which validates as that zone.
     with monkeypatch.context() as patched:

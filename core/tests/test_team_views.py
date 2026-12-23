@@ -72,7 +72,7 @@ def test_rosters_gate_members_and_actions_per_caller(client_for, public_tourname
     name links to the schedule with no schedule button, no row delete button, ordering."""
     other = TeamFactory(league=league, name="Other")
     contact_user = UserFactory()
-    TeamContact.objects.create(team=team, email=contact_user.email, kind="mentor")
+    TeamContact.objects.create(team=other, email=contact_user.email, kind="mentor")
     contact = Client()
     contact.force_login(contact_user)
     # (caller, sees member fields or None when nobody asserts it): a referee is the low role
@@ -125,11 +125,13 @@ def test_team_list_all_orders_leagues_and_gates_each_league(
     host = client_for("host")
     league.name, league.order = "Ordered A", 1
     league.save()
-    rescue = LeagueFactory(
-        tournament=public_tournament, abbrev="RS", league_type="rescue", name="Ordered B", order=2
-    )
+    second = LeagueFactory(tournament=public_tournament, abbrev="LB", name="Ordered B", order=2)
     empty = LeagueFactory(tournament=public_tournament, abbrev="EM", name="Ordered C", order=3)
-    TeamFactory(league=rescue, name="Beta", mentor_name="Rescue Mentor")
+    rescue = LeagueFactory(
+        tournament=public_tournament, abbrev="RS", league_type="rescue", name="Rescue", order=4
+    )
+    TeamFactory(league=second, name="Beta")
+    TeamFactory(league=rescue, name="Rescuers", mentor_name="Rescue Mentor")
     TeamFactory(league=league, name="Alpha")
     TeamFactory(league=LeagueFactory(tournament=TournamentFactory()), name="Other-team")
     body = host.get(url).content.decode()

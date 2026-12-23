@@ -47,6 +47,17 @@ def test_an_events_publish_life_from_draft_to_changed_and_back(
     assert [e.name for e in events_for_team(team, public=False)] == ["New name"]
     assert {i.fp["start"] for i in team_event_items(tournament)} != before
 
+    # Adding a team tells that team only at publish.
+    other = TeamFactory(league=LeagueFactory(tournament=tournament), name="Beta")
+    row.teams.add(other)
+    assert {i.scope for i in team_event_items(tournament)} == {("team", team.pk)}
+    publish_events(tournament, [row])
+    assert {i.scope for i in team_event_items(tournament)} == {
+        ("team", team.pk),
+        ("team", other.pk),
+    }
+    row.refresh_from_db()
+
     # Saving through the service keeps the published state; the calendar marks it and the publish
     # page lists the change.
     data = {
@@ -75,16 +86,6 @@ def test_an_events_publish_life_from_draft_to_changed_and_back(
     assert what.startswith("changed:") and "renamed" in what
     publish_events(tournament, [row])
     row.refresh_from_db()
-
-    # Adding a team tells that team only at publish.
-    other = TeamFactory(league=LeagueFactory(tournament=tournament), name="Beta")
-    row.teams.add(other)
-    assert {i.scope for i in team_event_items(tournament)} == {("team", team.pk)}
-    publish_events(tournament, [row])
-    assert {i.scope for i in team_event_items(tournament)} == {
-        ("team", team.pk),
-        ("team", other.pk),
-    }
 
     # Unpublish takes it back to draft.
     publish_events(tournament, [row], "unpublish")

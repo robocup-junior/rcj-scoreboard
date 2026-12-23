@@ -82,12 +82,13 @@ def test_stageentry_clean_delete_semantics_and_field_league_links():
     tournament = TournamentFactory()
     field = FieldFactory(tournament=tournament)
     league = LeagueFactory(tournament=tournament)
+    foreign_field, foreign_league = FieldFactory(), LeagueFactory()
     for op in ("add", "set"):
         for reverse in (False, True):
             if reverse:
-                manager, same, foreign = league.fields, field, FieldFactory()
+                manager, same, foreign = league.fields, field, foreign_field
             else:
-                manager, same, foreign = field.leagues, league, LeagueFactory()
+                manager, same, foreign = field.leagues, league, foreign_league
             with pytest.raises(ValueError), transaction.atomic():
                 if op == "add":
                     manager.add(foreign)
