@@ -1,4 +1,4 @@
-/* A planner's preview on the small calendar (calendar/_mini.html, calendar_app.js in window mode):
+/* A planner's preview on the small calendar (calendar/_mini.html, calendar_core.js in window mode):
  * the interview Schedule tab (templates/interviews/schedule.html) and the Rescue stage's Runs page
  * (templates/rescue/run_overview.html). The planned slots are the proposed layer, every planned day
  * side by side, next to the location groups the page names. A drag there fires
@@ -40,7 +40,7 @@
     const to = Math.min(1440, Math.ceil((Math.max(...items.map((i) => i.end)) + MARGIN) / 15) * 15);
     const held = new Set(items.map((i) => i.tables[0]));
     const tables = cal.data().tables.filter((t) => held.has(t.id) || groups.includes(t.group)).map((t) => t.id);
-    // calendar_app.js puts an item in the lane when it holds no card column (cardsIn).
+    // calendar_core.js puts an item in the lane when it holds no card column (cardsIn).
     const lane = cal.data().events.some((e) => (e.venue || !(e.held || []).length) && e.segments.some((s) => days.includes(s.day)));
     cal.setProposed(items);
     cal.setWindow({ day: days[0], days, from, to, tables, lane });
