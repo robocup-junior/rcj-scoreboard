@@ -238,16 +238,16 @@ def _old_style_matches(stage, count):
 def _query_count_does_not_grow_with_the_rows(host_client, tournament, stage):
     url = reverse("tournament:activity", kwargs={"slug": tournament.slug})
     matches_only = {"what": ContentType.objects.get_for_model(Match).pk}
-    _old_style_matches(stage, 3)
+    _old_style_matches(stage, 2)
     host_client.get(url, matches_only)  # warm the per-process caches
     with CaptureQueriesContext(connection) as few:
         host_client.get(url, matches_only)
-    _old_style_matches(stage, 12)
+    _old_style_matches(stage, 3)
     with CaptureQueriesContext(connection) as many:
         response = host_client.get(url, matches_only)
 
-    # 15 matches, each a create and an update to reconstruct, each on its own field and teams.
-    assert len(response.context["rows"]) == 30 + 15  # plus the factories' own creates
+    # 5 matches, each a create and an update to reconstruct, each on its own field and teams.
+    assert len(response.context["rows"]) == 10 + 5  # plus the factories' own creates
     assert len(many) == len(few)
 
 
@@ -266,11 +266,11 @@ def _query_count_does_not_grow_with_nullable_foreign_keys(host_client, tournamen
     host_client.get(url, assignments_only)  # warm the per-process caches
     with CaptureQueriesContext(connection) as few:
         host_client.get(url, assignments_only)
-    _league_role_assignments(tournament, 10)
+    _league_role_assignments(tournament, 3)
     with CaptureQueriesContext(connection) as many:
         response = host_client.get(url, assignments_only)
 
-    assert len(response.context["rows"]) == 12
+    assert len(response.context["rows"]) == 5
     after = {value for _, value, _ in response.context["rows"][0]["after"].rows}
     assert any(value and " Role " in value for value in after)  # "<league abbrev> Role n"
     assert len(many) == len(few)

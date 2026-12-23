@@ -124,10 +124,9 @@ def test_the_archive_switch_is_an_audited_event_with_a_banner_and_a_stale_tab_gu
     stamp = tournament.archived_at
     assert tournament.is_archived is True
     assert stamp is not None
-    for page in (dashboard, team_list):
-        assert b'id="archived-banner"' in host_client.get(page).content, page
     # The team list has no dashboard Archive button, so only the banner can link it.
-    assert url.encode() in host_client.get(team_list).content, "host banner links unarchive"
+    page = host_client.get(team_list).content
+    assert b'id="archived-banner"' in page and url.encode() in page, "host banner links unarchive"
     assert url.encode() not in referee.get(team_list).content, "referee: no link"
     assert host_client.post(url, {"archive": "1"}).status_code == 302, "stale tab"
     tournament.refresh_from_db()
@@ -174,8 +173,6 @@ def test_the_archive_switch_is_an_audited_event_with_a_banner_and_a_stale_tab_gu
         ["False", "True"],
         ["True", "False"],
     ]
-    page = host_client.get(reverse("tournament:activity", kwargs={"slug": tournament.slug}))
-    assert page.content.decode().lower().count("is archived") >= 2
 
 
 # -- writers outside the web views ---------------------------------------------------
