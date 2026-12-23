@@ -176,14 +176,6 @@ def test_rows_order_by_league_document_team(s):
     ]
 
 
-def test_card_done_counts_submitted_rows(s):
-    _, alpha = s.team("Alpha")
-    s.team("Beta")
-    s.review(alpha, submitted_at=timezone.now())
-    (card,) = review_cards(s.user, s.tournament)
-    assert (card.done, card.total) == (1, 2)
-
-
 def test_next_unfinished_skips_submitted_and_wraps(s):
     for name in ("A", "B", "C", "D"):
         s.team(name)

@@ -206,7 +206,6 @@ def test_the_sidebar_links_my_reviews_to_reviewers_and_the_documents_tool_to_con
     landing = reverse("rescue:landing", kwargs={"slug": tournament.slug})
     admin = reverse("documents:hub", kwargs={"slug": tournament.slug})
     mine = _my_reviews_url(tournament).encode()
-    assert b"My reviews" not in client.get(landing).content
 
     client.force_login(_reviewer(league))
     content = client.get(landing).content

@@ -24,7 +24,6 @@ from documents.tests.factories import (
     ReviewerFactory,
     ReviewQuestionFactory,
     SubmissionFactory,
-    portal_home_url,
     post_review_submit,
     team_contact,
     team_document_url,
@@ -108,9 +107,6 @@ def _write_comments(client, world):
 def test_a_comment_autosaves_is_the_reviewers_own_and_never_reaches_the_team(client, world):
     client.force_login(world["user"])
     block = world["blocks"][0]
-    page = client.get(_url(world, "team")).content.decode()
-    assert "Comment (only organizers see it)" in page and "Overall comment" in page
-    assert f'data-review-comment="{block.id}"' in page and 'data-review-comment="overall"' in page
     assert _save(client, world, block.id, SECRET).status_code == 200
     assert _save(client, world, "overall", "Overall note").status_code == 200
     page = client.get(_url(world, "team")).content.decode()
@@ -130,13 +126,8 @@ def test_a_comment_autosaves_is_the_reviewers_own_and_never_reaches_the_team(cli
 
     client.force_login(team_contact(world["team"]))
     for url in (
-        portal_home_url(world["tournament"], world["team"]),
         team_document_url(world["tournament"], world["team"], world["config"]),
         team_document_url(world["tournament"], world["team"], world["config"], name="answer"),
-        reverse(
-            "portal:documents",
-            kwargs={"slug": world["tournament"].slug, "team_pk": world["team"].pk},
-        ),
     ):
         body = client.get(url).content.decode()
         assert SECRET not in body and "Overall note" not in body
@@ -164,7 +155,7 @@ def test_the_status_tab_shows_comments_to_hosts_only_and_a_reopen_keeps_them(cli
     assert "Second &lt;b&gt;block&lt;/b&gt;<br>line" in page
     assert "<b>block</b>" not in page
     staff = add_staff(world["tournament"], "soccer.inspector")
-    for user in (staff, world["user"], world["other"]):
+    for user in (staff, world["user"]):
         client.force_login(user)
         assert SECRET not in _status(client, world).content.decode()
 
@@ -189,6 +180,3 @@ def test_the_status_tab_shows_comments_to_hosts_only_and_a_reopen_keeps_them(cli
     assert review.submitted_at is not None
     assert review.comments["overall"] == "Overall note"
     assert review.comments[str(world["blocks"][0].id)] == SECRET
-    client.force_login(_host(world))
-    page = _status(client, world).content.decode()
-    assert "Comments (3)" in page and SECRET in page

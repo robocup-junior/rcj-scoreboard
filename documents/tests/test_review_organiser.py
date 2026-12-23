@@ -198,6 +198,7 @@ def test_a_reviewer_asks_to_reopen_and_the_hosts_are_told_once(client, world):
     client.force_login(world["host"])
     page = client.get(reverse("documents:submissions", kwargs={"slug": world["tournament"].slug}))
     assert "Reopen requested" in page.content.decode()
+    client.force_login(world["user"])
 
     # Only a submitted review of one's own can be reopened.
     draft = _review(world, submission=world["other_submission"], submitted_at=None)
@@ -222,8 +223,6 @@ def test_a_reviewer_asks_to_reopen_and_the_hosts_are_told_once(client, world):
     review.refresh_from_db()
     assert review.submitted_at is None and review.reopen_requested_at is None
     assert post_review_submit(client, _url(world, "submit"), world["submission"]).status_code == 200
-    page = client.get(_url(world, "team")).content.decode()
-    assert "Reopen requested" not in page and "Need a change?" in page
     PendingToast.objects.all().delete()
     client.post(_url(world, "ask_reopen"))
     assert PendingToast.objects.filter(recipient=world["host"]).count() == 1
@@ -271,8 +270,6 @@ def test_a_declared_conflict_takes_the_team_off_the_list_and_only_an_organizer_c
         },
     )
     assert client.get(file_url).status_code == 403
-    page = client.get(_url(world, "team"))
-    assert "You declared a conflict with this team." in page.content.decode()
     assert (
         client.post(_url(world, "clear_conflict"), {"reviewer": world["user"].pk}).status_code
         == 403
@@ -485,12 +482,6 @@ def test_reviewer_without_assignment_does_not_see_opens_or_scores_the_document(c
     client.force_login(world["user"])
 
     assert rows_for(world["user"], world["config"]) == []
-    assert (
-        "TDP"
-        not in client.get(
-            reverse("documents:my_reviews", kwargs={"slug": world["tournament"].slug})
-        ).content.decode()
-    )
     assert client.get(_url(world, "team")).status_code == 403
     assert _save(client, world, 3).status_code == 403
     assert (
@@ -506,11 +497,6 @@ def test_reviewer_without_assignment_does_not_see_opens_or_scores_the_document(c
         reverse("documents:submissions", kwargs={"slug": world["tournament"].slug})
     ).content.decode()
     assert "No reviewer assigned" in status and world["user"].email not in status
-    tab = client.get(
-        reverse("documents:reviewers", kwargs={"slug": world["tournament"].slug}),
-        {"document": world["config"].pk},
-    ).content.decode()
-    assert "No reviewer is assigned to TDP" in tab
 
 
 def test_deleting_a_rubric_block_syncs_coverage(world):

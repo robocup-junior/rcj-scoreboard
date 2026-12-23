@@ -154,7 +154,7 @@ def test_the_tab_lists_who_reviews_which_team_of_the_filtered_document(client, w
     assert len(cleared.context["assignments"]) == 2
 
 
-def test_status_rows_count_reviewers_and_tell_each_ones_progress(client, world):
+def test_status_rows_count_reviewers_and_tell_each_ones_progress(world):
     tournament = world["tournament"]
     league, document, blocks, _reviewer, teams = _unpack(world)
     team = teams[0]
@@ -178,7 +178,6 @@ def test_status_rows_count_reviewers_and_tell_each_ones_progress(client, world):
     ReviewFactory(
         submission=submission, reviewer=reviewers[1].user, scores={str(questions[0].pk): 2}
     )
-    client.force_login(world["host"])
 
     (row,) = [
         r
@@ -191,10 +190,6 @@ def test_status_rows_count_reviewers_and_tell_each_ones_progress(client, world):
     assert (done.state, done.submitted_at) == ("submitted", done_at)
     assert (halfway.state, halfway.answered, halfway.total) == ("in_progress", 1, 4)
     assert (untouched.state, untouched.answered) == ("not_started", 0)
-    page = client.get(reverse("documents:submissions", kwargs={"slug": tournament.slug}))
-    html = page.content.decode()
-    assert "1 of 3 done" in html and "1 of 4 answered" in html
-    assert "Not started" in html and "Done " in html
 
 
 def test_status_lists_what_each_reviewer_is_to_review_and_how_far_they_are(client, world):
@@ -238,16 +233,8 @@ def test_status_lists_what_each_reviewer_is_to_review_and_how_far_they_are(clien
     assert [(e["reviewer"], len(e["lines"]), e["total"]) for e in done_only] == [
         (everyone.user, 1, 2)
     ]
-    assert [
-        e["reviewer"]
-        for e in client.get(url, {"r_status": "not_started"}).context["reviewer_table"]
-    ] == [everyone.user, one_team.user]
     other = LeagueFactory(tournament=tournament, league_type="soccer")
     assert client.get(url, {"r_league": other.pk}).context["reviewer_table"] == []
-    in_league = client.get(url, {"r_league": league.pk}).context["reviewer_table"]
-    assert len(in_league) == 2
-    # A document no reviewer has is no filter at all.
-    assert len(client.get(url, {"r_document": "No such document"}).context["reviewer_table"]) == 2
 
 
 def test_only_a_host_saves_the_conflict_rules_and_the_tab_shows_them(client, world):

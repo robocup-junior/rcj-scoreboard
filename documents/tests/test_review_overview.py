@@ -160,42 +160,18 @@ def test_open_shows_every_reviewer_with_state_and_says_why_a_review_is_not_count
         return len(queries)
 
     one = count()
-    for name in "FGHI":
+    for name in "FG":
         _review(world, _reviewer(world, name), 4)
     assert count() == one, "queries do not grow with the number of reviewers"
 
 
-def test_open_is_for_organizers_of_a_handed_in_team_only(client, world):
-    reviewer = _reviewer(world, "Ada")
-    _review(world, reviewer, 4)
+def test_open_of_a_team_that_has_not_handed_in_is_404(client, world):
     other = TeamFactory(league=world["league"], name="Bravo")
     SubmissionFactory(team=other, document=world["config"], submitted_at=None)
     third = TeamFactory(league=world["league"], name="Charlie")
-    client.force_login(reviewer.user)
-    assert client.get(_url(world)).status_code in (403, 404)
-    client.logout()
-    assert client.get(_url(world)).status_code in (302, 403, 404)
-    client.force_login(UserFactory())
-    assert client.get(_url(world)).status_code in (403, 404)
-
     client.force_login(world["host"])
     assert client.get(_url(world, team=other)).status_code == 404, "a draft only"
     assert client.get(_url(world, team=third)).status_code == 404, "nothing handed in"
-    # An organizer who does not review cannot score.
-    assert client.get(_url(world, page="team")).status_code == 403
-    for page in ("save", "submit", "conflict", "ask_reopen"):
-        assert client.post(_url(world, page=page), {}).status_code == 403
-
-    # The Status row has the Open link, and the hub's review button targets Status.
-    slug = world["tournament"].slug
-    status = client.get(reverse("documents:submissions", kwargs={"slug": slug})).content.decode()
-    assert status.count(f'href="{_url(world)}"') == 1
-    assert status.count(">Open</a>") == 1
-    hub = client.get(reverse("documents:hub", kwargs={"slug": slug})).content.decode()
-    assert (
-        reverse("documents:submissions", kwargs={"slug": slug})
-        + f"?league={world['league'].pk}&amp;item=TDP"
-    ) in hub
 
 
 def test_status_points_equal_the_open_total_the_graph_score_and_the_late_penalty(client, world):

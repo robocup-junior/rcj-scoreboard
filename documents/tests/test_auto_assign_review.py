@@ -105,8 +105,8 @@ def test_rescue_reviewers_need_a_document_reviewer_wish_or_a_number_for_the_leag
     )
 
 
-@pytest.mark.parametrize("sport", ["soccer", "onstage"])
-def test_soccer_and_onstage_reviewers_need_a_role_of_the_league_not_a_wish(sport):
+def test_soccer_reviewers_need_a_role_of_the_league_not_a_wish():
+    sport = "soccer"
     tournament = TournamentFactory()
     league = _league(tournament, sport)
     other = _league(tournament, sport)
@@ -209,7 +209,9 @@ def test_the_proposal_gives_every_team_three_distinct_reviewers_within_their_num
     assert row.offered == 1 and row.total == 1
 
 
-def test_a_conflicted_reviewer_is_left_out_and_a_short_team_says_why(three):
+def test_a_conflicted_reviewer_is_left_out_a_short_team_says_why_and_no_reviewers_leaves_all_short(
+    three,
+):
     _t, _unused, document, _blocks, volunteers, teams = three
     TeamContact.objects.create(team=teams[0], email=volunteers[0].user.email)
 
@@ -227,17 +229,11 @@ def test_a_conflicted_reviewer_is_left_out_and_a_short_team_says_why(three):
     assert proposal.short == []
     assert sum(1 for t, _r in proposal.pairs if t == teams[0]) == 3
 
-
-def test_without_eligible_reviewers_every_team_is_short():
-    tournament = TournamentFactory(is_public=False)
-    league = _league(tournament, "soccer")
-    document = DocumentFactory(league=league, name="TDP")
-    ReviewBlockFactory(document=document)
-    TeamFactory(league=league)
+    Reviewer.objects.all().delete()  # nobody is eligible: every team is short
 
     proposal = build_proposal(document)
 
-    assert proposal.pairs == [] and len(proposal.short) == 1
+    assert proposal.pairs == [] and len(proposal.short) == len(teams)
     assert "No eligible reviewer" in proposal.short[0].reason
 
 

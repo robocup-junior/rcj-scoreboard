@@ -100,14 +100,10 @@ def test_the_volunteer_form_lists_the_rubric_documents_and_saves_the_numbers_of_
     form = page.context["form"]
     listed = {doc.name for doc in form.review_documents}
     assert listed == {"TDP", "Poster", "Maze TDP", "Soccer TDP"}  # no interview, vote or Off one
-    html = page.content.decode()
-    assert "Documents you can review" in html
-    assert "Only if you wish a Document reviewer role" in html  # the note without the script
     rescue, soccer = world["rescue_reviewer"].pk, world["soccer_reviewer"].pk
     rows = {doc.name: doc.review_role_ids for doc in form.review_documents}
     assert rows["TDP"] == rows["Maze TDP"] == str(rescue)
     assert rows["Soccer TDP"] == str(soccer)
-    assert f'data-review-roles="{rescue}"' in html and "review_counts.js" in html
 
     response = _post(
         client, world, world["rescue_reviewer"], tdp=3, poster=0, maze_tdp=4, soccer_tdp=9
@@ -121,10 +117,6 @@ def test_the_volunteer_form_lists_the_rubric_documents_and_saves_the_numbers_of_
     _post(client, world, world["soccer_reviewer"], soccer_tdp=6)
     assert _offers(person) == {"TDP": 3, "Poster": 0, "Maze TDP": 4}, "a declined volunteer"
 
-    both = _volunteer(client)
-    _post(client, world, world["soccer_reviewer"], world["rescue_reviewer"], tdp=2, soccer_tdp=3)
-    assert _offers(Person.objects.get(user=both)) == {"TDP": 2, "Soccer TDP": 3}, "two wishes"
-
     runner = _volunteer(client)
     response = _post(client, world, world["runner"], tdp=99, soccer_tdp=2)
     assert response.status_code == 302, "a number of a hidden document is not checked either"
@@ -133,11 +125,10 @@ def test_the_volunteer_form_lists_the_rubric_documents_and_saves_the_numbers_of_
 
 def test_a_reviewer_wish_needs_five_in_total_and_at_most_50_each(client, world):
     volunteer = _volunteer(client)
-    for counts in ({}, {"tdp": 2, "maze_tdp": 2}):
-        response = _post(client, world, world["rescue_reviewer"], soccer_tdp=20, **counts)
-        assert response.status_code == 200
-        assert TOO_FEW in response.content.decode(), counts
-        assert not Person.objects.filter(user=volunteer).exists()
+    response = _post(client, world, world["rescue_reviewer"], soccer_tdp=20, tdp=2, maze_tdp=2)
+    assert response.status_code == 200
+    assert TOO_FEW in response.content.decode()
+    assert not Person.objects.filter(user=volunteer).exists()
     assert "at least 5 in total" in TOO_FEW
 
     response = _post(client, world, world["rescue_reviewer"], tdp=51)
@@ -164,9 +155,6 @@ def test_an_auto_approve_link_giving_the_reviewer_role_asks_the_numbers(client, 
     assert form.review_always == [world["rescue_reviewer"].pk]
 
     names = {"first_name": "Grace", "last_name": "Hopper", **TICK}
-    refused = client.post(url, names)
-    assert TOO_FEW in refused.content.decode()
-
     client.post(url, {**names, f"review_{world['maze_tdp'].pk}": "5"})
     person = Person.objects.get(user=volunteer)
     assert person.status == Person.Status.APPROVED

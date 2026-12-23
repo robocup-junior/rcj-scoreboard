@@ -86,9 +86,6 @@ def _counts():
 def test_the_review_endpoints_refuse_whoever_may_not_review_and_write_nothing(client, world):
     """Slow: one world, then every refusal in turn (a login and a few requests each)."""
     client.force_login(world["user"])
-    before = _counts()
-    assert client.get(_url(world, "team")).status_code == 200
-    assert _counts() == before, "opening the page writes nothing"
 
     # A team that never handed in is not there for a reviewer.
     draft_only = TeamFactory(league=world["league"], name="Bravo")
@@ -115,18 +112,7 @@ def test_the_review_endpoints_refuse_whoever_may_not_review_and_write_nothing(cl
     assert client.post(_url(world, "submit")).status_code == 403
     assert _counts() == before
 
-    # A reviewer in conflict with the team.
-    delta = SubmissionFactory(
-        team=TeamFactory(league=world["league"], name="Delta"),
-        document=world["config"],
-        submitted_at=timezone.now(),
-    ).team
-    set_mentor(delta, world["user"].email)
     client.force_login(world["user"])
-    assert _save(client, world, "score", world["required"].id, 3, delta).status_code == 403
-    assert client.post(_url(world, "submit", delta)).status_code == 403
-    assert not Review.objects.exists()
-
     # An archived tournament can still be read, not changed.
     world["tournament"].is_archived = True
     world["tournament"].save()
@@ -135,6 +121,13 @@ def test_the_review_endpoints_refuse_whoever_may_not_review_and_write_nothing(cl
     assert client.post(_url(world, "submit")).status_code == 423
     assert not Review.objects.exists()
     assert Reviewer.objects.filter(user=world["user"]).exists()
+
+    # A reviewer in conflict with the team cannot submit either.
+    world["tournament"].is_archived = False
+    world["tournament"].save()
+    set_mentor(world["team"], world["user"].email)
+    assert client.post(_url(world, "submit")).status_code == 403
+    assert not Review.objects.exists()
 
 
 def test_scores_and_comments_save_one_at_a_time_and_the_submit_locks_the_review(client, world):

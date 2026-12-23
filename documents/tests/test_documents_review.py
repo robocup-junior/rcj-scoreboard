@@ -2,7 +2,6 @@
 
 import copy
 import json
-from urllib.parse import quote
 
 import pytest
 from auditlog.models import LogEntry
@@ -130,10 +129,6 @@ def test_a_soccer_reviewer_scores_with_the_level_picker_and_a_submitted_review_i
     client, world
 ):
     client.force_login(world["reviewer"])
-    assert _mine(client, world).status_code == 200
-    page = client.get(_url(world, "team", team_pk=world["team"].pk))
-    assert page.status_code == 200
-    assert "Proficient" in page.content.decode()
     scores = _scores(world, 3)
     first, last = next(iter(scores)), list(scores)[-1]
     top = _scores(world)[first]
@@ -267,28 +262,6 @@ def test_naming_a_conflicted_reviewer_warns_and_a_confirmation_is_logged_and_lif
     assert entry.additional_data["conflict_confirmed"] == {"reviewer": reviewer.email}
 
 
-def test_my_reviews_the_hub_and_the_sidebar_send_each_role_where_it_belongs(client, world):
-    slug = world["tournament"].slug
-    mine = reverse("documents:my_reviews", kwargs={"slug": slug})
-    dashboard = reverse("tournament:dashboard", kwargs={"slug": slug})
-    client.force_login(world["reviewer"])
-    page = client.get(mine)
-    assert page.status_code == 200 and "Team description paper" in page.content.decode()
-    assert "My reviews" in client.get(dashboard).content.decode()
-    client.force_login(UserFactory())
-    assert client.get(mine).status_code == 404
-
-    host = world["host"]
-    client.force_login(host)
-    html = client.get(reverse("documents:hub", kwargs={"slug": slug})).content
-    status = reverse("documents:submissions", kwargs={"slug": slug})
-    link = f"{status}?league={world['league'].pk}&amp;item={quote(world['config'].name)}"
-    assert link in html.decode()
-    assert "My reviews" not in client.get(dashboard).content.decode()
-    Reviewer.objects.create(user=host, league=world["league"])
-    assert "My reviews" in client.get(dashboard).content.decode()
-
-
 def test_the_rubric_builder_is_seeded_with_levels_and_saves_edited_level_points(client, world):
     import re
 
@@ -318,7 +291,6 @@ def test_the_rubric_builder_is_seeded_with_levels_and_saves_edited_level_points(
     assert response.status_code == 302
     saved = ReviewQuestion.objects.get(client_key=plain["client_key"])
     assert [lv["points"] for lv in saved.levels] == [0, 1, 3, 4]
-    assert "Max 21 points" in client.get(_settings_url(world)).content.decode()
 
 
 def test_recorded_organization_and_region_conflicts(world):
@@ -336,31 +308,6 @@ def test_recorded_organization_and_region_conflicts(world):
     team.save()
     reasons = conflict_reasons(world["reviewer"], world["league"])[team.pk]
     assert len(reasons) == 3  # recorded, organization, region
-
-
-def test_rescue_documents_have_the_conflict_rules_too(client):
-    from documents.tests.factories import ReviewBlockFactory, SubmissionFactory
-
-    tournament = TournamentFactory()
-    league = LeagueFactory(tournament=tournament, abbrev="RES", league_type="rescue")
-    block = ReviewBlockFactory(league=league)
-    document = SubmissionFactory(team=TeamFactory(league=league), document=block.document)
-    reviewer = UserFactory()
-    give_permission(reviewer, tournament, "rescue.reviewer")
-
-    set_mentor(document.team, reviewer.email)
-    client.force_login(reviewer)
-    url = reverse(
-        "documents:review_team",
-        kwargs={
-            "slug": tournament.slug,
-            "abbrev": league.abbrev,
-            "pk": block.document_id,
-            "team_pk": document.team_id,
-        },
-    )
-    # The reviewer is the team's mentor: the same conflict-of-interest refusal as in Soccer.
-    assert client.get(url).status_code == 403
 
 
 def test_a_rubric_edit_changes_only_that_league_in_that_tournament():

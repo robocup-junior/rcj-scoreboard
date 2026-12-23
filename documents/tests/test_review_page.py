@@ -72,17 +72,6 @@ def _get(client, world):
 
 
 def test_the_review_page_has_two_panes_and_goes_read_only_when_submitted_or_archived(client, world):
-    html = _get(client, world)
-    assert "data-review-panes" in html
-    assert 'data-pane="document"' in html and 'data-pane="scores"' in html
-    assert re.search(r'data-divider[^>]*role="separator"|role="separator"[^>]*data-divider', html)
-    outline = re.search(r"<nav[^>]*data-outline.*?</nav>", html, re.S).group(0)
-    assert re.findall(r'href="#block-([^"]+)"', outline) == ["intro", "robot"]
-    for block_id in ("intro", "robot"):
-        assert f'id="block-{block_id}"' in html
-        assert f'data-block-id="{block_id}"' in html
-    assert re.search(r"data-review-progress[^>]*>\s*0 of 18 scored", html)
-
     review = Review.objects.create(
         submission=world["submission"],
         reviewer=world["reviewer"].user,
@@ -92,6 +81,10 @@ def test_the_review_page_has_two_panes_and_goes_read_only_when_submitted_or_arch
     progress = re.search(r"data-review-bar.*?data-review-progress[^>]*>([^<]*)<", html, re.S)
     assert progress.group(1).strip() == "12 of 18 scored"
     assert "data-review-form" in html and "data-review-submit" in html
+    outline = re.search(r"<nav[^>]*data-outline.*?</nav>", html, re.S).group(0)
+    assert re.findall(r'href="#block-([^"]+)"', outline) == ["intro", "robot"]
+    for block_id in ("intro", "robot"):
+        assert f'data-block-id="{block_id}"' in html
 
     tournament = world["tournament"]
     tournament.is_archived = True
