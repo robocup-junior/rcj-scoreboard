@@ -815,6 +815,27 @@ msgstr ""
 "${my_page_url}</p>"
 
 # agent-translated
+#: core/mail/texts.py
+msgid "Your bed request is on the waiting list - ${tournament_name}"
+msgstr "Deine Anfrage für ein Bett steht auf der Warteliste - ${tournament_name}"
+
+# agent-translated
+#: core/mail/texts.py
+msgid ""
+"<p>Hi ${first_name},</p><p>You are still a volunteer at <strong>${tournament_name}</strong>. All"
+" beds in the volunteer accommodation are taken at the moment, so your bed request is on the "
+"waiting list.</p><p>Please book a room with free cancellation, or keep the one you have. If a "
+"bed becomes free, we write to you, and you can cancel the room.</p><p>See or change your bed "
+"request: ${my_page_url}</p>"
+msgstr ""
+"<p>Hallo ${first_name},</p><p>Du bist weiterhin Volunteer bei "
+"<strong>${tournament_name}</strong>. Im Moment sind alle Betten in der Unterkunft für Volunteers"
+" vergeben. Deine Anfrage für ein Bett steht deshalb auf der Warteliste.</p><p>Bitte buche ein "
+"Zimmer, das Du kostenlos stornieren kannst, oder behalte das, das Du schon hast. Wenn ein Bett "
+"frei wird, schreiben wir Dir, und Du kannst das Zimmer stornieren.</p><p>Deine Anfrage ansehen "
+"oder ändern: ${my_page_url}</p>"
+
+# agent-translated
 #: core/mail/volunteer_texts.py
 msgid "and"
 msgstr "und"
@@ -1394,13 +1415,23 @@ msgstr "Dein Bett ist bestätigt."
 
 # agent-translated
 #: core/people/checklist.py
-msgid "The organizers sent your request back."
-msgstr "Das Organisationsteam hat Dir Deine Anfrage zurückgeschickt."
+msgid "On the waiting list for a bed since %(day)s."
+msgstr "Seit %(day)s auf der Warteliste für ein Bett."
+
+# agent-translated
+#: core/people/checklist.py
+msgid "We write to you if one becomes free."
+msgstr "Wir schreiben Dir, wenn eines frei wird."
 
 # agent-translated
 #: core/people/checklist.py
 msgid "Change your request"
 msgstr "Anfrage ändern"
+
+# agent-translated
+#: core/people/checklist.py
+msgid "The organizers sent your request back."
+msgstr "Das Organisationsteam hat Dir Deine Anfrage zurückgeschickt."
 
 # agent-translated
 #: core/people/checklist.py
@@ -1777,6 +1808,12 @@ msgstr "bestätigt"
 msgctxt "bed request"
 msgid "sent back"
 msgstr "zurückgeschickt"
+
+# agent-translated
+#: core/views/accommodation.py
+msgctxt "bed request"
+msgid "on the waiting list"
+msgstr "auf der Warteliste"
 
 # agent-translated
 #: core/views/accommodation.py
@@ -2632,6 +2669,18 @@ msgid "The organizers sent your request back. Change it and save to ask again."
 msgstr ""
 "Das Organisationsteam hat Dir Deine Anfrage zurückgeschickt. Ändere sie und speichere, um noch "
 "einmal anzufragen."
+
+# agent-translated
+#: templates/people/_accommodation_section.html
+msgid ""
+"All beds are taken at the moment, so your bed request is on a waiting list. Your place as a "
+"volunteer does not depend on it. If you have booked a room yourself, please keep it until we "
+"write to you. You can still change your request: it keeps its place on the list."
+msgstr ""
+"Im Moment sind alle Betten vergeben. Deine Anfrage für ein Bett steht deshalb auf einer "
+"Warteliste. Dein Platz als Volunteer hängt nicht davon ab. Wenn Du selbst ein Zimmer gebucht "
+"hast, behalte es bitte, bis wir Dir schreiben. Du kannst Deine Anfrage weiterhin ändern: Sie "
+"behält ihren Platz auf der Liste."
 
 # agent-translated
 #: templates/people/_accommodation_section.html

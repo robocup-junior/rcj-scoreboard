@@ -665,6 +665,13 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   tab. The migration that reverts this one starts with a `RunPython` step that moves everyone on
   the waiting list back to Waiting (`waitlist` to `applied`) and writes its audit entry.
 
+## Notes for the bed waiting list release (#846, migration core 0032)
+
+- **Going back:** the old code does not know the bed request state `waitlist`, and its
+  accommodation page fails on such a request. The migration that reverts this one starts with a
+  `RunPython` step that sets those requests back to `asked`, clears `decided_by` and `decided_at`,
+  and writes its audit entry.
+
 ## Notes for the volunteer to-dos release (#723, migration core 0012)
 
 - **Deploy:** core `0012_volunteer_todo` adds response times, skip notes and timestamps for changes and
