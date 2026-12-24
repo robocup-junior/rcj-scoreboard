@@ -556,10 +556,12 @@ EXPECTED_GATES = {
         "core:organizer_request_create",
         "core:organizer_request_list",
         "core:organizer_request_review",
+        "core:jump",
         "core:sport_order",
         "core:whats_new",
     },
     "LoginRequiredVisibleMixin": {
+        "tournament:jump_search",
         "tournament:sidebar_pin",
         "tournament:my_matches",
         "tournament:my_matches_old",

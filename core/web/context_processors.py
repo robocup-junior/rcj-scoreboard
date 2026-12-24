@@ -5,12 +5,15 @@ import os
 import re
 import subprocess
 from functools import lru_cache
+from types import SimpleNamespace
 from urllib.parse import urlencode
 
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.messages import constants as message_constants
 from django.db.models import Count, OuterRef, Subquery
+from django.template import Context
+from django.template.loader import get_template
 from django.urls import reverse
 from django.utils import timezone
 
@@ -42,7 +45,6 @@ from core.scopes import (
 )
 from core.sports import STAGES_PREFETCH, page_sport, sport_tree
 from core.web import crumbs
-from core.web.nav import jump_target
 from core.web.nav_sections import SHARED_NAMESPACES, SHARED_VIEWS, resolve_section
 from core.web.saved_filters import PINS, preferences
 from inspection.nav import sports_holding
@@ -93,7 +95,8 @@ _EMPTY_NAV = {
     "nav_crumbs": [],
     # The soccer results desk in the topbar: never on a rescue page.
     "nav_show_results_desk": False,
-    "nav_jump_runs": False,
+    # The Ctrl K overlay finds matches or runs by number for this caller.
+    "nav_jump_lookup": False,
 }
 
 
@@ -404,10 +407,6 @@ def _tournament_context(user, slug, is_region_admin, request, match):
         # Sport-wide: a committee member has the results desk before the first soccer league
         # exists.
         "nav_soccer_caps": snapshot.caps(sport=League.Type.SOCCER),
-        "nav_jump_runs": (
-            JUDGE in snapshot.grants or Cap.RESULTS_ENTER in snapshot.caps(sport=League.Type.RESCUE)
-        )
-        and any(league.league_type == League.Type.RESCUE for league in leagues),
         "nav_my_matches_url": (
             reverse("tournament:my_matches", kwargs={"slug": slug})
             if is_referee or JUDGE in snapshot.grants
@@ -432,6 +431,10 @@ def _tournament_context(user, slug, is_region_admin, request, match):
     }
     ctx["nav_quick_results"] = Cap.RESULTS_ENTER in ctx["nav_soccer_caps"] and (
         ctx["nav_low_role"] or ctx["nav_has_soccer"]
+    )
+    ctx["nav_jump_lookup"] = Cap.RESULTS_ENTER in ctx["nav_soccer_caps"] or (
+        (JUDGE in snapshot.grants or Cap.RESULTS_ENTER in snapshot.caps(sport=League.Type.RESCUE))
+        and any(league.league_type == League.Type.RESCUE for league in leagues)
     )
     ctx["nav_in_sport_tree"] = any(group.current for group in ctx["nav_sports"])
     if membership_role is not None:
@@ -483,10 +486,23 @@ def nav(request):
             Cap.RESULTS_ENTER in ctx["nav_soccer_caps"]
             and page_sport(league, ctx["nav_section_key"]) != League.Type.RESCUE
         )
-        ctx["nav_jump_target"] = jump_target(
-            matches=Cap.RESULTS_ENTER in ctx["nav_soccer_caps"], runs=ctx["nav_jump_runs"]
-        )
     return ctx
+
+
+def sidebar_html(request, tournament) -> str:
+    """``_sidebar.html`` as the caller gets it on ``tournament``'s pages (None: outside one), for
+    the Ctrl K overlay (``core.web.jump_search``). Rendered without the request's context
+    processors, so it takes no toast off the queue."""
+    user = request.user
+    is_region_admin = RegionAdmin.objects.filter(user=user).exists()
+    ctx = {**_EMPTY_NAV, **_account_context(user, is_region_admin, request), "tournament": None}
+    if tournament is not None:
+        slug = tournament.slug
+        match = SimpleNamespace(view_name=None, namespace="tournament", kwargs={"slug": slug})
+        ctx.update(_tournament_context(user, slug, is_region_admin, request, match)[0])
+        ctx.update(tournament=tournament, current_tournament_slug=slug)
+    ctx.update(request=request)
+    return get_template("_sidebar.html").template.render(Context(ctx))
 
 
 _LEVEL_MAP = {

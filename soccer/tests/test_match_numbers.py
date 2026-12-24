@@ -89,7 +89,7 @@ def facet_the_number_url_resolves_and_the_old_code_url_redirects(stage, host_cli
     assert host_client.get(f"/t/{slug}/matches/NOPE%231/edit/").status_code == 404
 
 
-def facet_the_jump_box_takes_a_number_and_says_so_in_place(stage, host_client):
+def facet_the_number_lookup_takes_a_number_and_says_so_in_place(stage, host_client):
     match = MatchFactory(stage=stage)
     url = reverse("soccer:dashboard_jump_to_match", kwargs={"slug": stage.league.tournament.slug})
     ok = host_client.get(url, {"code": str(match.number)})
@@ -195,8 +195,8 @@ def test_scenarios(request, stage):
         facet_the_number_url_resolves_and_the_old_code_url_redirects(
             stage=stage, host_client=get("host_client")
         )
-    with facet(request, stage) as get:  # the_jump_box_takes_a_number_and_says_so_in_place
-        facet_the_jump_box_takes_a_number_and_says_so_in_place(
+    with facet(request, stage) as get:  # the_number_lookup_takes_a_number_and_says_so_in_place
+        facet_the_number_lookup_takes_a_number_and_says_so_in_place(
             stage=stage, host_client=get("host_client")
         )
     with facet(request, stage) as get:  # the_entry_row_popup_takes_a_number_or_a_code

@@ -231,7 +231,7 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
     white-space: nowrap;
   }
 }
-/* Laptop-width bars carry the shortcut hint; keep the jump box whole beside it. */
+/* Laptop-width bars carry the shortcut hint; keep the Jump to button whole beside it. */
 @media (min-width: 1024px) {
   .kbar { flex: none; }
 }
@@ -274,60 +274,39 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
     white-space: nowrap;
   }
 }
-/* Top-bar match-code jump (GET form); same height as .topbar-enter-results. */
+/* The button that opens the Ctrl K overlay (_jump_button.html); same height as
+   .topbar-enter-results. */
 .kbar {
   display: flex;
-  align-items: stretch;
+  align-items: center;
+  gap: 8px;
   height: 30px;
+  width: 200px;
   margin: 0;
+  padding: 0 6px 0 10px;
   border: 1px solid var(--line);
   background: var(--surface-2);
   border-radius: 6px;
-  overflow: hidden;
   color: var(--mute);
   font-family: 'Geist Mono', monospace;
   font-size: 12px;
-}
-.side-jump { display: none; }
-@media screen and (max-width: 760px) {
-  .side-jump { display: flex; margin: 8px; min-height: 36px; }
-  .side-jump input { min-width: 0; flex: 1; }
-  .side-jump .kbar-prefix { white-space: nowrap; }
-}
-.kbar:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(242, 98, 35, 0.15); }
-.kbar .kbar-prefix { display: inline-flex; align-items: center; padding: 0 4px 0 10px; }
-.kbar input {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  padding: 0 8px 0 4px;
-  width: 140px;
-  font: inherit;
-  color: var(--ink);
-  outline: none;
-}
-.kbar input::placeholder { color: var(--mute); }
-/* Shortcut hint; kbar.js unhides it with the platform's keys. Styled by the kbd rule. */
-.kbar .kbar-hint {
-  align-self: center;
-  margin-right: 6px;
-  white-space: nowrap;
-}
-.kbar:focus-within .kbar-hint { visibility: hidden; }
-.kbar button {
-  appearance: none;
-  border: 0;
-  border-left: 1px solid var(--line);
-  background: var(--surface);
-  padding: 0 10px;
-  font: inherit;
-  color: var(--ink-2);
+  text-align: left;
   cursor: pointer;
 }
-.kbar button:hover { color: var(--ink); }
+.kbar:hover { border-color: var(--line-2); color: var(--ink-2); }
+.kbar:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(242, 98, 35, 0.15); }
+.kbar .kbar-label { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kbar .kbar-hint { flex: none; white-space: nowrap; }
+.side-jump { display: none; }
+@media screen and (max-width: 760px) {
+  .side-jump { display: flex; flex: none; width: auto; margin: 8px; min-height: 36px; }
+  /* A page without a sidebar keeps the top bar's button, as its only one. */
+  .nosidebar .topbar .kbar { display: flex; width: auto; }
+  .nosidebar .topbar .kbar .kbar-label { display: none; }
+}
 .topbar-account { display: flex; align-items: center; gap: 8px; margin-left: 12px; min-width: 26px; }
 /* On a full wide bar the email gives way first (shrink 1000 vs the default 1), so the
-   crumbs and the jump box stay on one line; it truncates and the title names it.
+   crumbs and the Jump to button stay on one line; it truncates and the title names it.
    Once fewer than 10 characters would fit, the email wraps to a second line that the
    one-line, overflow-hidden box clips, leaving the avatar instead of a lone letter. */
 @media (min-width: 1200px) {

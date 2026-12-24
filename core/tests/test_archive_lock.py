@@ -502,6 +502,7 @@ ALLOWED = {
     "soccer:match_code_redirect": "redirects an old match code to its number; writes nothing",
     "soccer:match_code_redirect_path": "redirects an old match code to its number; writes nothing",
     "soccer:dashboard_jump_to_match": "looks a match code up and redirects; writes nothing",
+    "tournament:jump_search": "searches for the Ctrl K overlay; writes nothing",
     "tournament:venue_signs": "renders a PDF from the selected names and artwork without saving",
     "tournament:event_plan": "computes where calendar items would go; writes nothing",
     "tournament:event_probe": "computes the warnings of proposed calendar items; writes nothing",
@@ -610,6 +611,7 @@ ROOT = {
     "core:organizer_request_list": R_NONE,
     "core:organizer_request_review": R_NEW,  # approving creates a new tournament
     "core:sport_order": R_NONE,  # the user's own sidebar order, not tournament rows
+    "core:jump": R_NONE,  # the user's own recent places, not tournament rows
 }
 
 

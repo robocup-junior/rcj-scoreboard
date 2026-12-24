@@ -63,7 +63,40 @@
 }
 .match-popup-close:hover { background: var(--surface-2); color: var(--ink); }
 .match-popup-close:focus-visible { outline: 2px solid var(--accent); }
-/* A code that matched nothing, shown under the jump box that was used. */
+/* The Ctrl K overlay (_jump.html, jump_overlay.js). */
+.jump {
+  width: min(620px, calc(100vw - 16px)); max-height: 70vh; margin: 12vh auto auto; padding: 0;
+  background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: 0 18px 48px rgba(44, 26, 16, 0.22); overflow: hidden;
+}
+.jump[open] { display: flex; flex-direction: column; }
+.jump::backdrop { background: rgba(44, 26, 16, 0.32); }
+.jump-field { display: flex; align-items: center; gap: 10px; padding: 0 14px; border-bottom: 1px solid var(--line); }
+.jump-field .jump-glass { color: var(--mute); font-size: 16px; }
+.jump-field input { flex: 1; min-width: 0; height: 50px; border: 0; outline: none; background: transparent; font: inherit; font-size: 15px; color: var(--ink); }
+.jump-field input::placeholder { color: var(--mute); }
+.jump-close { padding: 2px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface-2); color: var(--mute); font: 11px 'Geist Mono', monospace; cursor: pointer; }
+.jump-list { list-style: none; margin: 0; padding: 6px; overflow-y: auto; }
+.jump-group { padding: 10px 10px 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--mute); }
+.jump-item { display: flex; align-items: baseline; gap: 10px; padding: 7px 10px; border-radius: 6px; cursor: pointer; }
+.jump-item.jump-sub { padding: 4px 10px 4px 38px; font-size: 13px; }
+.jump-icon { flex: none; width: 18px; text-align: center; color: var(--mute); }
+.jump-text { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; column-gap: 10px; align-items: baseline; }
+.jump-label { font-weight: 500; }
+.jump-sub .jump-label { font-weight: 400; }
+.jump-where, .jump-line { color: var(--mute); font-size: 12px; }
+.jump-line { flex-basis: 100%; }
+.jump-enter { flex: none; visibility: hidden; color: var(--mute); font-family: 'Geist Mono', monospace; font-size: 12px; }
+.jump-item[aria-selected="true"] { background: var(--accent-soft); }
+.jump-item[aria-selected="true"] .jump-enter { visibility: visible; }
+.jump-empty { padding: 18px 12px; color: var(--mute); }
+.jump-foot { display: flex; gap: 16px; padding: 8px 14px; border-top: 1px solid var(--line); color: var(--mute); font-size: 12px; }
+@media (max-width: 760px) {
+  .jump { max-height: calc(100vh - 16px); margin-top: 8px; }
+  .jump-foot { display: none; }
+}
+
+/* A number that matched no match, shown under the results page's field. */
 .jump-miss {
   z-index: 60; max-width: min(360px, calc(100vw - 16px));
   padding: 6px 10px; border-radius: 6px;

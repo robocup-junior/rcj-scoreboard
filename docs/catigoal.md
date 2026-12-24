@@ -106,7 +106,7 @@ gives it and is treated as the **actual** score, so:
   from CatiGoal's own table when CatiGoal did not cap. The replay report shows such a team's
   goals as a difference, which is the signal to check the league's cap.
 - The "points do not fit the score" and "score exactly at the cap" confirmations are for
-  hand entry (grid, match form, Ctrl+K popup, referee app warning). Import and replay do not
+  hand entry (grid, match form, results popup, referee app warning). Import and replay do not
   prompt; they write what the feed says.
 
 ## Replaying a past event (end-to-end check, #385)

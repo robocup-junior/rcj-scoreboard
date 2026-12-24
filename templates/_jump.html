@@ -1,0 +1,15 @@
+{# The Ctrl K overlay: a modal dialog, so focus stays in it and returns on close. #}
+<dialog id="jump" class="jump" aria-label="Jump to"
+        data-state-url="{% url 'core:jump' %}" data-method="{{ request.method }}"
+        {% if current_tournament_slug %}data-slug="{{ current_tournament_slug }}" data-search-url="{% url 'tournament:jump_search' slug=current_tournament_slug %}"{% endif %}>
+  <div class="jump-field">
+    <span class="jump-glass" aria-hidden="true">⌕</span>
+    <input type="text" id="jump-input" role="combobox" aria-expanded="true" aria-controls="jump-list"
+           aria-autocomplete="list" autocomplete="off" spellcheck="false" aria-label="Jump to"
+           placeholder="{% if not current_tournament_slug %}Jump to a page or tournament…{% elif nav_jump_lookup %}Jump to a page, match, run, team or person…{% else %}Jump to a page, team or person…{% endif %}">
+    <button type="button" class="jump-close" data-jump-close aria-label="Close">Esc</button>
+  </div>
+  <ul class="jump-list" id="jump-list" role="listbox" aria-label="Results"></ul>
+  <p class="visually-hidden" role="status" data-jump-status></p>
+  <div class="jump-foot" aria-hidden="true"><span>↑ ↓ move</span><span>↵ open</span><span>Esc close</span></div>
+</dialog>

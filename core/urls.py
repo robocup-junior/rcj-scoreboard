@@ -12,6 +12,7 @@ from core.views import (
     catigoal_import,
     changelog,
     join,
+    jump,
     onsite,
     organizer_request,
     sport,
@@ -25,6 +26,8 @@ urlpatterns = [
     path("ical/<str:token>.ics", ical_views.feed, name="ical_feed"),
     path("", tournament.HomeView.as_view(), name="home"),
     path("whats-new/", changelog.WhatsNewView.as_view(), name="whats_new"),
+    # The Ctrl K overlay: recent places, and the tournaments outside one.
+    path("jump/", jump.JumpStateView.as_view(), name="jump"),
     path("join/", join.JoinCodeEntryView.as_view(), name="join"),
     path("join/<str:code>/", join.JoinView.as_view(), name="join_code"),
     path(
