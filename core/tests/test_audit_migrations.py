@@ -22,6 +22,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 #: Data migrations that write no summary entry, each with its reason.
 EXEMPT_DATA_MIGRATIONS = {
+    "core/migrations/0022_language_codes.py": (
+        "stores spoken languages as codes instead of English names; every page still shows the names"
+    ),
     "core/migrations/0016_outboundemail_volunteer_person.py": (
         "links earlier volunteer mail to its volunteer in a new column no page shows, and sets "
         "its delete action on PostgreSQL"

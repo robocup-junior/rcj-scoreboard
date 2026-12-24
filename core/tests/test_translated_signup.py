@@ -62,7 +62,7 @@ def test_applying_in_german_stores_and_mails_english(client, german, public_tour
     assert response.status_code == 302
     person = Person.objects.get(user=german)
     assert person.languages == "de, en"
-    assert [wish["role_name"] for wish in person.preferred_roles] == [referee.name, "Runner"]
+    assert [wish["role_name"] for wish in person.preferred_roles] == [REFEREE_WISH, "Runner"]
     mail = OutboundEmail.objects.get(to_email=german.email)
     saved = MailTemplate.objects.get(
         tournament=public_tournament, purpose=MailTemplate.Purpose.APPLICATION_RECEIVED

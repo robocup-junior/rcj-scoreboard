@@ -26,7 +26,6 @@ def _convert(apps, table):
     Person.objects.bulk_update(changed, ["languages"], batch_size=_BATCH)
 
     Draft = apps.get_model("core", "ApplicationDraft")
-    drafts = []
     for draft in Draft.objects.filter(data__has_key="languages").iterator():
         stored = draft.data["languages"]
         if not isinstance(stored, list):
@@ -34,9 +33,8 @@ def _convert(apps, table):
         entries = _swap(stored, table)
         if entries != stored:
             draft.data = {**draft.data, "languages": entries}
-            drafts.append(draft)
-    # bulk_update leaves ``updated_at`` alone: the reminder counts from the volunteer's last save.
-    Draft.objects.bulk_update(drafts, ["data"], batch_size=_BATCH)
+            # Leaves ``updated_at`` alone: the reminder counts from the volunteer's last save.
+            draft.save(update_fields=["data"])
 
 
 def to_codes(apps, schema_editor):
