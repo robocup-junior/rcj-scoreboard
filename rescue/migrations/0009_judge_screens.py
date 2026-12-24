@@ -26,31 +26,39 @@ def drop_2027_label(apps, schema_editor):
             tile.save(update_fields=["labels"])
 
 
-def _library_rows_to_2027(apps, limit, exit_link, placement):
+OLD_VALUES = (300, None, "icon")
+NEW_VALUES = (480, {"input": "ticks1", "values": {}}, "fill")
+
+
+def _swap_library_values(apps, old, new):
     """The site library rows a default is found by and that a load never refreshes by itself: Maze
     2027 (main ships it with a 300 s limit), the zone exit (which links *Evac Exit*) and the Maze
-    checkpoint. Only the one value changes; tournament and stage copies are untouched."""
+    checkpoint. A value goes from ``old`` to ``new`` only while it still is ``old``, so what an admin
+    set stays; tournament and stage copies are untouched."""
+    (old_limit, old_link, old_place), (limit, link, place) = old, new
     RuleSet = apps.get_model("rescue", "RescueRuleSet")
     for row in RuleSet.objects.filter(tournament__isnull=True, name="Rescue Maze 2027"):
         for node in row.definition.get("nodes", []):
-            if node.get("id") == "time1":
+            if node.get("id") == "time1" and node["settings"].get("limit") == old_limit:
                 node["settings"]["limit"] = limit
                 row.save(update_fields=["definition"])
     ElementType = apps.get_model("rescue", "RescueElementType")
     for row in ElementType.objects.filter(stage__isnull=True, name="Evacuation zone exit"):
-        row.document["link"] = exit_link
-        row.save(update_fields=["document"])
+        if row.document.get("link") == old_link:
+            row.document["link"] = link
+            row.save(update_fields=["document"])
     for row in ElementType.objects.filter(stage__isnull=True, league="maze", name="Checkpoint"):
-        row.document["placement"] = placement
-        row.save(update_fields=["document"])
+        if row.document.get("placement") == old_place:
+            row.document["placement"] = place
+            row.save(update_fields=["document"])
 
 
 def update_library_rows(apps, schema_editor):
-    _library_rows_to_2027(apps, 480, {"input": "ticks1", "values": {}}, "fill")
+    _swap_library_values(apps, OLD_VALUES, NEW_VALUES)
 
 
 def restore_library_rows(apps, schema_editor):
-    _library_rows_to_2027(apps, 300, None, "icon")
+    _swap_library_values(apps, NEW_VALUES, OLD_VALUES)
 
 
 class Migration(migrations.Migration):
