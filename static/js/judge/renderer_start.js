@@ -122,8 +122,8 @@
     const back = !ctx.design && !ctx.frame && run.urls.schedule ? linkBtn(ctx, "← My schedule", run.urls.schedule, "") : "";
     // The committee's confirmed notes on the team.
     const notes = (run.notes || []).length ? `<div class="rj-banner rj-notes"><b>Team notes</b><ul>${run.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul></div>` : "";
-    return ctx.screen(`${U.head(ctx, run.team_name, U.runSub(run) + (run.scheduled_label ? ` · scheduled ${run.scheduled_label}` : ""), U.syncPill(ctx), back)}${U.lockedBanner(ctx)}${notes}${ctx.grid(ctx)}`);
+    return ctx.screen(`${U.head(run.team_name, U.runSub(run) + (run.scheduled_label ? ` · scheduled ${run.scheduled_label}` : ""), U.syncPill(ctx), back)}${U.lockedBanner(ctx)}${notes}${ctx.grid(ctx)}`);
   };
 
-  J.start = { REASONS, photoMissing };
+  J.start = { REASONS };
 })(window);

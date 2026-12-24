@@ -111,7 +111,7 @@ def _sources(expr):
     """Every source dict an expression of a score rule reads."""
     if not isinstance(expr, dict):
         return
-    for key in ("is", "isnot", "cmp"):
+    for key in ("is", "cmp"):
         if key in expr:
             yield expr[key]
     for key in ("all", "any"):

@@ -17,7 +17,6 @@
 
   const J = (root.RCJJudge = root.RCJJudge || {});
   const M = J.Model;
-  const U = J.util;
 
   const num = (v) => {
     if (v && typeof v === "object" && "n" in v) {
@@ -237,7 +236,7 @@
   }
 
   // The drawn signature or the typed name of a pad, with the fallback switch.
-  function padBlock(ctx, role, typedKey, textKey, drawnKey) {
+  function padBlock(ctx, role, typedKey, textKey) {
     const ui = ctx.s.ui || {};
     if (ctx.design) return `<div class="rj-pad rj-pad-none">Signature pad</div>`;
     if (ui[typedKey]) {
@@ -274,7 +273,7 @@
     if (done) return `<div class="rj-card"><h3>1. Judge signature ${ctx.pill("✓ Signed", "ok")}</h3><p>${ctx.esc(done.name)}</p>${signedLine(ctx, "judge")}</div>`;
     const ok = J.canSign["sign-judge"](ctx.s);
     return `<div class="rj-card"><h3>1. Judge signature</h3><div class="rj-label">Your name</div><input type="text" class="rj-input" data-in="judgeName" data-fk="judgeName" value="${ctx.esc(ui.judgeName || "")}" autocomplete="name">
-      <div class="rj-label" style="margin-top:12px">Your signature</div>${padBlock(ctx, "judge", "judgeTyped", "judgeTypedText", "judgeDrawn")}<div class="rj-gap">${ctx.btn(ctx, "Sign", { a: "sign-judge" }, "rj-main rj-fill rj-wide", { disabled: !ok })}</div></div>`;
+      <div class="rj-label" style="margin-top:12px">Your signature</div>${padBlock(ctx, "judge", "judgeTyped", "judgeTypedText")}<div class="rj-gap">${ctx.btn(ctx, "Sign", { a: "sign-judge" }, "rj-main rj-fill rj-wide", { disabled: !ok })}</div></div>`;
   };
 
   const captainSummary = (ctx) => {
@@ -323,7 +322,7 @@
     const nameField = `<div class="rj-label">${cannot ? "Name of the person speaking for the team" : "Captain's name"}</div><input type="text" class="rj-input" data-in="capName" data-fk="capName" value="${ctx.esc(ui.capName || "")}" autocomplete="off">`;
     const sign = cannot
       ? `${nameField}<div class="rj-label" style="margin-top:12px">Reason</div><input type="text" class="rj-input" data-in="capReason" data-fk="capReason" value="${ctx.esc(ui.capReason || "")}" placeholder="Why can the captain not sign?">`
-      : `${nameField}<div class="rj-label" style="margin-top:12px">Captain's signature</div>${padBlock(ctx, "captain", "capTyped", "capTypedText", "capDrawn")}`;
+      : `${nameField}<div class="rj-label" style="margin-top:12px">Captain's signature</div>${padBlock(ctx, "captain", "capTyped", "capTypedText")}`;
     return `<div class="rj-cap" role="dialog" aria-modal="true" aria-label="Captain: read the score and sign"><div class="rj-cap-in"><div class="rj-k">${ctx.esc(ctx.run.team_name)} · ${ctx.esc(ctx.run.round || "")}</div><div class="rj-big${sc.pending ? " is-pending" : ""}" role="status" aria-busy="${!!sc.pending}" data-score>${ctx.esc(scoreText(sc))}</div><div class="rj-k">${sc.pending ? "Checking the score…" : "points"}</div>${scoreFailed(ctx, sc)}${storedNote(ctx, sc)}<ol>${lines}</ol>
 ${captainMap(ctx)}
       <div class="rj-banner${left ? "" : " is-bad"}">${left ? `You have 1 minute to read this and sign. <span data-cap>${left}</span> s left` : "Time is up. Hand the tablet back to the judge."}</div>
@@ -345,7 +344,7 @@ ${captainMap(ctx)}
     const open = !ctx.design && ctx.s.ui && ctx.s.ui.capOpen && !run.locked;
     const next = ctx.design ? `<div class="rj-fold" role="separator"><span>Fold: Next: sign → sits here, signing is always below</span></div>` : `<div class="rj-next">${ctx.btn(ctx, run.locked ? "Signatures ↓" : "Next: sign →", { a: "sign-next" }, "rj-main rj-fill", { always: true })}</div>`;
     const prev = ctx.design ? "" : `<div class="rj-sign-up">${ctx.btn(ctx, "↑ Scoring", { a: "sign-prev" }, "rj-link rj-secondary", { always: true })}</div>`;
-    return `<div class="rj-zone rj-zone-score" role="region" tabindex="-1" aria-label="Scoring">${ctx.screen(`${ctx.head(ctx, "Review and sign", `${run.team_name} · ${ctx.runSub(run)}`, ctx.syncPill(ctx), back)}${ctx.lockedBanner(ctx)}${cap}${ctx.grid(ctx)}`)}${next}</div><section class="rj-zone rj-zone-sign${ctx.design ? " is-locked" : ""}" id="rj-sign" tabindex="-1" aria-label="Signing">${prev}${signCard(ctx)}</section>${open ? captainView(ctx) : ""}`;
+    return `<div class="rj-zone rj-zone-score" role="region" tabindex="-1" aria-label="Scoring">${ctx.screen(`${ctx.head("Review and sign", `${run.team_name} · ${ctx.runSub(run)}`, ctx.syncPill(ctx), back)}${ctx.lockedBanner(ctx)}${cap}${ctx.grid(ctx)}`)}${next}</div><section class="rj-zone rj-zone-sign${ctx.design ? " is-locked" : ""}" id="rj-sign" tabindex="-1" aria-label="Signing">${prev}${signCard(ctx)}</section>${open ? captainView(ctx) : ""}`;
   }
 
   // Signature pads are canvases: mounted after every draw, strokes live in RCJJudge.pads.

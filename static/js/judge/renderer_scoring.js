@@ -42,6 +42,6 @@
       ? `<div class="rj-strip" role="status"><span>✓ ${esc(s.ui.strip.text)}</span>${btn(ctx, "↶ Undo", { a: "undo" }, "rj-secondary")}</div>` : "";
     // On the judge's page one banner's height is always kept (the slot), so the page does not jump when a banner comes or goes.
     const banner = `${startNote}${over ? `<div class="rj-banner is-bad">✕ Time is up. Press End of run to record it.</div>` : ""}`;
-    return ctx.screen(`${U.head(ctx, run.team_name, U.runSub(run), U.syncPill(ctx), back)}${U.lockedBanner(ctx)}${ctx.design ? `${strip}${banner}` : `<div class="rj-slot">${strip || banner}</div>`}${ctx.grid(ctx)}`);
+    return ctx.screen(`${U.head(run.team_name, U.runSub(run), U.syncPill(ctx), back)}${U.lockedBanner(ctx)}${ctx.design ? `${strip}${banner}` : `<div class="rj-slot">${strip || banner}</div>`}${ctx.grid(ctx)}`);
   };
 })(window);

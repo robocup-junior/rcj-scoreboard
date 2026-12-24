@@ -1252,158 +1252,6 @@
    "expect": 1
   },
   {
-   "name": "an unset answer makes isnot false too",
-   "controls": {
-    "q": {
-     "label": "Q",
-     "kind": "yesno",
-     "per": "round"
-    },
-    "r": {
-     "label": "R",
-     "kind": "yesno",
-     "per": "run"
-    },
-    "t": {
-     "label": "T",
-     "kind": "yesno",
-     "per": "tile"
-    }
-   },
-   "score_rules": [
-    {
-     "id": "a",
-     "if": {
-      "isnot": {
-       "answer": "q"
-      },
-      "value": "yes"
-     },
-     "op": "add",
-     "input": "in_stretches",
-     "field": "lop",
-     "n": 2,
-     "scope": "stretch"
-    }
-   ],
-   "values": {},
-   "context": {
-    "rounds": [
-     {
-      "id": "cp:1",
-      "zone": false
-     },
-     {
-      "id": "cp:2",
-      "zone": true
-     },
-     {
-      "id": "last",
-      "zone": false
-     }
-    ],
-    "victims": 0,
-    "tiles": {},
-    "entered": [],
-    "raw": {
-     "round_name": "",
-     "limit": null,
-     "clock_seconds": null,
-     "clock_running": false
-    }
-   },
-   "key": [
-    "in_stretches",
-    "cp:1",
-    "lop"
-   ],
-   "tile": null,
-   "entered": 1,
-   "bounds": {
-    "min": 0,
-    "max": null
-   },
-   "expect": 1
-  },
-  {
-   "name": "isnot is true when the answer is another one",
-   "controls": {
-    "q": {
-     "label": "Q",
-     "kind": "yesno",
-     "per": "round"
-    },
-    "r": {
-     "label": "R",
-     "kind": "yesno",
-     "per": "run"
-    },
-    "t": {
-     "label": "T",
-     "kind": "yesno",
-     "per": "tile"
-    }
-   },
-   "score_rules": [
-    {
-     "id": "a",
-     "if": {
-      "isnot": {
-       "answer": "q"
-      },
-      "value": "yes"
-     },
-     "op": "add",
-     "input": "in_stretches",
-     "field": "lop",
-     "n": 2,
-     "scope": "stretch"
-    }
-   ],
-   "values": {
-    "q": {
-     "cp:1": false
-    }
-   },
-   "context": {
-    "rounds": [
-     {
-      "id": "cp:1",
-      "zone": false
-     },
-     {
-      "id": "cp:2",
-      "zone": true
-     },
-     {
-      "id": "last",
-      "zone": false
-     }
-    ],
-    "victims": 0,
-    "tiles": {},
-    "entered": [],
-    "raw": {
-     "round_name": "",
-     "limit": null,
-     "clock_seconds": null,
-     "clock_running": false
-    }
-   },
-   "key": [
-    "in_stretches",
-    "cp:1",
-    "lop"
-   ],
-   "tile": null,
-   "entered": 1,
-   "bounds": {
-    "min": 0,
-    "max": null
-   },
-   "expect": 3
-  },
-  {
    "name": "not turns an unset answer into true",
    "controls": {
     "q": {
@@ -4011,7 +3859,7 @@
     {
      "id": "a",
      "if": {
-      "isnot": {
+      "is": {
        "map": "zone"
       },
       "value": "yes"
@@ -4099,7 +3947,7 @@
     {
      "id": "a",
      "if": {
-      "isnot": {
+      "is": {
        "map": "kind"
       },
       "value": "black"

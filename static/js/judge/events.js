@@ -256,5 +256,5 @@
     return { state, log, apply, note, undo, redo, redoLabel, lastUndoable, adopt, flush, forget, lost, generation, stopped: () => stopped };
   }
 
-  J.Events = { create, lastSeq, giveUp };
+  J.Events = { create, giveUp };
 })(window);

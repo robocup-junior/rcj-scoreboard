@@ -128,6 +128,6 @@
   D.Model = {
     init: init, state: state, snapshot: snapshot, dirty: dirty, markSaved: markSaved, payload: payload,
     commit: commit, undo: undo, redo: redo, nextUndo: nextUndo, nextRedo: nextRedo,
-    findBlock: findBlock, findGroup: findGroup, newId: newId,
+    newId: newId,
   };
 })();

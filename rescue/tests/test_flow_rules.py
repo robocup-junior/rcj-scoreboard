@@ -321,7 +321,6 @@ def test_an_add_or_set_on_the_questions_own_row_leaves_one_mirror_rule_and_at_le
         {"if": {"is": {"answer": "ok"}, "value": "no"}},  # a per-run question on a stretch field
         {"if": {"all": [{"is": {"answer": "reached"}, "value": "no"}]}},
         {"if": {"not": {"is": {"answer": "reached"}, "value": "yes"}}},
-        {"if": {"isnot": {"answer": "reached"}, "value": "yes"}},
         {"if": {"is": {"map": "zone"}, "value": "yes"}},
         {"if": {"is": {"answer": "gone"}, "value": "no"}},
         {"scope": "tile"},

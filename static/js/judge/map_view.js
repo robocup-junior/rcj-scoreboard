@@ -164,7 +164,7 @@
     const layer = `${img}${cur ? frame(map, cur, z) : ""}${keys.map((k) => tileHtml(ctx, map, k, cur, readOnly)).join("")}`;
     const pop = !design && !readOnly && s.selected_row && tileOf(s.selected_row)[2] === z ? popup(ctx, s.selected_row) : "";
     const legend = design || readOnly ? "" : `<div class="rj-legend"><span>Tap a tile to score it. A tile with several things opens a list.</span>${b.league === "line" ? `<span class="rj-legend-frame">Orange frame: the stretch on show</span>` : ""}</div>`;
-    return `${floorBar(ctx, map, z)}<div class="rj-mapwrap"${(map.floors || 1) > 1 ? ` style="--rj-floors:52px"` : ""}><div class="rj-mapscroll" data-cols="${map.width}" data-tile="${rect(map, 0, 0).w}"><div class="rj-map" style="aspect-ratio:${w}/${h};--ar:${(w / h).toFixed(4)}">${layer}</div></div>${pop}</div>${legend}`;
+    return `${floorBar(ctx, map, z)}<div class="rj-mapwrap"${(map.floors || 1) > 1 ? ` style="--rj-floors:52px"` : ""}><div class="rj-mapscroll" data-tile="${rect(map, 0, 0).w}"><div class="rj-map" style="aspect-ratio:${w}/${h};--ar:${(w / h).toFixed(4)}">${layer}</div></div>${pop}</div>${legend}`;
   }
 
   // --- after a draw -------------------------------------------------------------------------------
@@ -189,7 +189,7 @@
 
   // The open list sits under its tile (above it when there is no room), inside the map's box (the screen
   // is scaled, so a fixed bottom sheet would not stay with the screen).
-  function placePopup(rootEl, ctx) {
+  function placePopup(rootEl) {
     const pop = rootEl.querySelector(".rj-tilepop");
     if (!pop) return;
     const wrap = pop.parentElement;
@@ -211,7 +211,7 @@
   J.afterRender = (rootEl, ctx) => {
     if (previous) previous(rootEl, ctx);
     fitMap(rootEl, ctx);
-    placePopup(rootEl, ctx);
+    placePopup(rootEl);
   };
 
   J.maps.view = view;

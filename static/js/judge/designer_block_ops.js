@@ -164,7 +164,7 @@
   }
 
   // The block stays a block, on no page: nothing places it for the organizer.
-  function removeMember(ctx, g, bid) {
+  function removeMember(g, bid) {
     g.members = g.members.filter(function (m) { return m !== bid; });
   }
 
@@ -204,9 +204,9 @@
 
   D.BlockOps = {
     block: block, group: group, groupOf: groupOf, linkKey: linkKey, choiceOf: choiceOf, choicesFor: choicesFor, fits: fits,
-    inferPer: inferPer, controlOf: controlOf, usedBy: usedBy, applyLink: applyLink, setLabel: setLabel, setKind: setKind,
+    controlOf: controlOf, applyLink: applyLink, setLabel: setLabel, setKind: setKind,
     addBlock: addBlock, deleteBlock: deleteBlock, orphaned: orphaned, addGroup: addGroup, addMember: addMember,
-    removeMember: removeMember, moveMember: moveMember, deleteGroup: deleteGroup, setHidden: setHidden, entriesOf: entriesOf,
+    removeMember: removeMember, moveMember: moveMember, deleteGroup: deleteGroup, setHidden: setHidden,
     where: where, whereRef: whereRef,
   };
 })();

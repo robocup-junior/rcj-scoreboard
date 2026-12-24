@@ -91,7 +91,7 @@
 
   // --- page header and banners (never a tile) -----------------------------------------------------
 
-  function head(ctx, title, sub, side, back) {
+  function head(title, sub, side, back) {
     return `<header class="rj-head"><div class="rj-head-main">${back || ""}<div><h1 class="rj-title">${esc(title)}</h1>${sub ? `<div class="rj-sub">${esc(sub)}</div>` : ""}</div></div><div class="rj-head-side">${side || ""}</div></header>`;
   }
   const runSub = (run) => [run.reference, run.round, run.field].filter(Boolean).join(" · ");
@@ -114,5 +114,5 @@
     return `<div class="rj-clock"><div class="rj-clock-row"><div><div class="rj-k">Elapsed</div><div class="rj-time" data-el>${mmss(el)}</div></div>${left == null ? "" : `<div><div class="rj-k">Time left</div><div class="rj-time" data-left>${mmss(left)}</div></div>`}${state ? `<div class="rj-clock-state">${state}</div>` : ""}${start}</div></div>`;
   }
 
-  J.util = { esc, two, mmss, lateText, elapsed, ended, running, limitReached, dataAttrs, btn, linkBtn, pill, stepper, syncHtml, syncPill, patchSync, head, runSub, lockedBanner, clockBlock };
+  J.util = { esc, two, mmss, lateText, elapsed, ended, limitReached, btn, linkBtn, pill, stepper, syncPill, patchSync, head, runSub, lockedBanner, clockBlock };
 })(window);

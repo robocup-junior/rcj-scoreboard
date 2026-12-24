@@ -5,7 +5,7 @@ the map holds succeeded: every element passage, victim and checkpoint is done, n
 progress, every stretch counts, the exit bonus is reached, every victim of the map is rescued. :func:`maximum_score` runs
 it through :func:`rescue.judge.values.build_values` and the rule graph's evaluator, the code a judge's
 run goes through, so the builder's number is the one a judge's perfect run would earn. Only the map
-builder uses it: the judge page has no "tick everything" any more (D125).
+builder uses it.
 A Line map's hazards come from its route (:mod:`rescue.maps.line_route`): once per direction.
 
 Calls the number rests on:

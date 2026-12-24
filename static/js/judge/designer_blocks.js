@@ -170,7 +170,7 @@
     }
 
     function act(a) {
-      var id = a.dataset.id, g;
+      var id = a.dataset.id;
       switch (a.dataset.act) {
         case "new-block": form = { t: "block", kind: "checkbox", label: "", link: api.library() ? "" : "__pick", hidden: false, err: "" }; api.select(null); return render();
         case "new-group": form = { t: "group", label: "", members: [], err: "" }; api.select(null); return render();
@@ -199,7 +199,7 @@
 
     function takeOut(id, m) {
       var g = O.group(api.doc(), id), i = g.members.indexOf(m), said = "Took " + labelOf(m) + " out of " + g.label + ".";
-      change("Take " + labelOf(m) + " out of " + g.label, function (x) { O.removeMember(x, O.group(x.doc, id), m); });
+      change("Take " + labelOf(m) + " out of " + g.label, function (x) { O.removeMember(O.group(x.doc, id), m); });
       var rest = main.querySelectorAll('[data-act="gm-del"][data-id="' + CSS.escape(id) + '"]');
       var n = rest[i] || rest[i - 1] || memberControl(id, '[data-f="g-add"]');
       if (n) n.focus();

@@ -7,7 +7,7 @@
 {% block tournament_heading %}Judge run {{ run.reference }}{% if run.team %} &middot; {{ run.team.name }}{% endif %}{% endblock %}
 {% block tournament_content %}
 {% if notice == "no_map" %}
-<div class="alert alert-warning" data-judge-no-map>
+<div class="alert alert-warning">
   <p class="mb-1"><strong>This run has no map yet</strong>, so it cannot be scored here.</p>
   <p class="mb-0">
     {% if can_assign_map %}
@@ -19,7 +19,7 @@
   </p>
 </div>
 {% else %}
-<div class="alert alert-warning" data-judge-no-rules>
+<div class="alert alert-warning">
   <p class="mb-0"><strong>This stage has no usable scoring rules yet.</strong> Choose them on the stage's Rules page, then open this judge page again.</p>
 </div>
 {% endif %}

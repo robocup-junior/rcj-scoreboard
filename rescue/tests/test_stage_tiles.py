@@ -120,6 +120,19 @@ def test_loading_the_tiles_writes_one_summary_entry_and_none_for_the_tiles(world
     assert summary.additional_data["tournament_id"] == stage.league.tournament_id
 
 
+def test_a_league_that_started_with_the_2026_rules_gets_tiles_from_a_fresh_library(world):
+    """A new stage takes its league's first stage's label, which may be a rule set no longer
+    bundled: the tiles loaded from the bundle carry it too."""
+    first = main_stage(world)
+    for link in RescueStageRules.objects.filter(stage__league=first.league):
+        link.tile_label = "Rescue Line 2026"
+        link.save(update_fields=["tile_label"])
+    library.load_bundled()
+    second = _run_stage(league=first.league, name="Final")
+    assert len(names(second)) == 82
+    assert stage_tiles.stage_label(second) == "Rescue Line 2026"
+
+
 # --- links the rules lack (11) ------------------------------------------------------------------
 
 

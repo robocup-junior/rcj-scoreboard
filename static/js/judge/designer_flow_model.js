@@ -16,7 +16,6 @@
     tiles: "For each tile the judge picks (from the map)",
     once: "Once for the whole run",
   };
-  var UNTIL = { end: "the map has no more to go through", sign: "Check and sign is pressed", never: "never (no exit)" };
   var SCOPE = { stretch: "this stretch", tile: "this tile", run: "the whole run" };
   var ACTS = {
     show: ["Screen", "Show"], hide: ["Screen", "Hide"], enable: ["Screen", "Enable"], disable: ["Screen", "Disable"],
@@ -49,7 +48,6 @@
   function group(doc, id) { return doc.groups.filter(function (g) { return g.id === id; })[0] || null; }
   function groupOf(doc, bid) { return doc.groups.filter(function (g) { return g.members.indexOf(bid) >= 0; })[0] || null; }
   function flowKeys(doc) { return ["run"].concat(doc.groups.map(function (g) { return g.id; })); }
-  function flowName(doc, key) { return key === "run" ? "Run flow" : "Group “" + ((group(doc, key) || {}).label || key) + "” flow"; }
 
   // The loop upstream of a node (the run flow's), or null.
   function upLoop(f, id, seen) {
@@ -252,13 +250,6 @@
     return true;
   }
 
-  function whyNot(a) {
-    if (a.type === "loop") return "A loop connects to an action.";
-    if (a.type === "src") return "A source connects to a logic node: is for a choice, compare for a number.";
-    if (a.type === "act") return "An action has nothing to connect to.";
-    return "A logic node connects to another logic node (and, or, not) or to an action.";
-  }
-
   // --- changing a flow (call inside api.commit) --------------------------------------------------
 
   function usedIds(doc) {
@@ -433,11 +424,11 @@
   function usesOfGroup(doc, gid) { return (doc.flows && doc.flows[gid] ? doc.flows[gid].nodes.length : 0); }
 
   D.Flow = {
-    OVER: OVER, UNTIL: UNTIL, SCOPE: SCOPE, ACTS: ACTS, OUT: OUT, REPEAT_WORDS: REPEAT_WORDS,
+    ACTS: ACTS, OUT: OUT, REPEAT_WORDS: REPEAT_WORDS,
     isScore: isScore, sources: sources, flowOf: flowOf, ensureFlow: ensureFlow, node: node, block: block, group: group, groupOf: groupOf,
-    flowKeys: flowKeys, flowName: flowName, repeatOf: repeatOf, perOf: perOf, condOptions: condOptions, nodeTitle: nodeTitle,
-    ruleSentences: ruleSentences, whenInfo: whenInfo, canLink: canLink, whyNot: whyNot, answerBlocks: answerBlocks,
-    scoreBlocks: scoreBlocks, scopesFor: scopesFor, lockedSet: lockedSet, fixNode: fixNode, fixConds: fixConds, addNode: addNode, connect: connect, disconnect: disconnect,
+    flowKeys: flowKeys, repeatOf: repeatOf, perOf: perOf, nodeTitle: nodeTitle,
+    ruleSentences: ruleSentences, whenInfo: whenInfo,
+    lockedSet: lockedSet, fixNode: fixNode, fixConds: fixConds, addNode: addNode, connect: connect, disconnect: disconnect,
     removeNode: removeNode, sharedWith: sharedWith, sharedText: sharedText, scoreActsLost: scoreActsLost, removeBlockRefs: removeBlockRefs, removeGroupRefs: removeGroupRefs, usesOfBlock: usesOfBlock,
     usesOfGroup: usesOfGroup, newNodeId: newNodeId,
   };

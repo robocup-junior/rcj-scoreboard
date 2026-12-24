@@ -27,6 +27,7 @@ from rescue.tests import fixture_io
 pytestmark = pytest.mark.django_db
 
 LINE, ENTRY = "Rescue Line 2027", "Rescue Line Entry 2026"
+OLD = "Rescue Line 2026"  # leagues that started before the 2027 rules
 
 
 def shape(kind="line", points=((10, 10), (100, 10)), width=15, colour="#000000"):
@@ -183,7 +184,7 @@ def test_the_bundled_tiles_load_once_as_the_demo_set_labelled_with_the_line_rule
     rule_library.load_bundled()
     assert {r.name for r in rule_library.library_rows()} >= {LINE, ENTRY}
     for design in rows:
-        assert design.builtin and design.labels == [LINE, ENTRY] and design.kind == "drawing"
+        assert design.builtin and design.labels == [OLD, LINE, ENTRY] and design.kind == "drawing"
     assert (rows.filter(role="start").count(), rows.filter(role="end").count()) == (1, 1)
     assert rows.get(name="tile-11").bundled_version == 2
 
@@ -592,15 +593,15 @@ def test_the_admin_page_edits_labels_links_and_deletes_tiles_and_keeps_the_shipp
     for row in (a, b, bystander):
         row.refresh_from_db()
     assert (a.labels, b.labels, bystander.labels) == (
-        [LINE, ENTRY, "Mine"],
+        [OLD, LINE, ENTRY, "Mine"],
         ["Mine"],
-        [LINE, ENTRY],
+        [OLD, LINE, ENTRY],
     )
     response = bulk(admin_client, [a, b, bystander], "label_remove", LINE)
     assert said(response)[-1:] == [f"Removed the label {LINE} from 2 tiles."]
     for row in (a, b, bystander):
         row.refresh_from_db()
-    assert (a.labels, b.labels, bystander.labels) == ([ENTRY, "Mine"], ["Mine"], [ENTRY])
+    assert (a.labels, b.labels, bystander.labels) == ([OLD, ENTRY, "Mine"], ["Mine"], [OLD, ENTRY])
     assert "Tick the tiles" in said(bulk(admin_client, [], "label_add", "Mine"))[-1]
     assert "Type the label first" in said(bulk(admin_client, [a], "label_add", "  "))[-1]
 

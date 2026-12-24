@@ -29,15 +29,6 @@ class _StageMixin(CapabilityRequiredMixin, StageScopedMixin):
     def _stage(self):
         return _require_map_stage(_require_rescue_stage(self.stage))
 
-    def elements_url(self, stage) -> str:
-        """Where the stage's own element types are edited: the Element types tab of its first map's
-        builder, or the Maps page while the stage has no map."""
-        kwargs = {"slug": self.tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk}
-        first = stage.rescue_maps.order_by("pk").first()
-        if first is None:
-            return reverse("rescue:stage_maps", kwargs=kwargs)
-        return reverse("rescue:stage_map_element_types", kwargs={**kwargs, "map_pk": first.pk})
-
     def stage_url(self, name: str) -> str:
         stage = self._stage()
         return reverse(
@@ -107,17 +98,12 @@ class StageJudgeScreenView(TournamentLockedPostMixin, _StageMixin, TemplateView)
             "tokens": designer_save.tokens(row, rule_set),
             "template": str(row.template_id) if row.template_id else "empty",
             "kept": designer_save.kept_controls(stage, rule_set),
-            "shared": rule_set.stage_links.count(),
             "readonly": self.tournament.is_archived,
             "csrf": get_token(self.request),
-            "stage_name": stage.name,
-            "rule_set_name": rule_set.name,
             "urls": {
                 "data": self.stage_url("rescue:stage_judge_screen_data"),
                 "flow_graph": self.stage_url("rescue:stage_judge_screen_data"),
                 "rules": self.stage_url("rescue:stage_rules"),
-                "elements": self.elements_url(stage),
-                "stage": self.stage_url("rescue:stage"),
             },
         }
 

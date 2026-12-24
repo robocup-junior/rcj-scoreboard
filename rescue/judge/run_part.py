@@ -59,23 +59,10 @@ def schedule_url(tournament) -> str:
     return reverse("tournament:my_matches", kwargs={"slug": tournament.slug})
 
 
-def urls(stage, run, caps) -> dict:
+def urls(stage, run) -> dict:
     league = stage.league
     out = {key: route(stage, run, name) for key, name in ROUTES.items()}
     out["schedule"] = schedule_url(league.tournament)
-    out["run_page"] = (
-        reverse(
-            "rescue:stage_run",
-            kwargs={
-                "slug": league.tournament.slug,
-                "abbrev": league.abbrev,
-                "pk": stage.pk,
-                "run_pk": run.pk,
-            },
-        )
-        if Cap.SCHEDULE_VIEW in caps
-        else None
-    )
     return out
 
 
@@ -145,7 +132,7 @@ def build(stage, run, caps, csrf: str) -> dict:
         "signatures": signatures,
         "result": result,
         "notes": [review.note for review in judge_notes(run)],
-        "urls": urls(stage, run, caps),
+        "urls": urls(stage, run),
         "csrf": csrf,
         "now_ms": int(time.time() * 1000),
     }

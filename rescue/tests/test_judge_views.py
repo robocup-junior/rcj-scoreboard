@@ -91,7 +91,6 @@ def test_the_bundle_carries_the_run_its_photos_the_gate_and_the_endpoints(
     assert run["notes"] == ["Check the wheels."]
     assert run["urls"]["draft"] == judge_url("draft", world.stage, world.run)
     assert run["urls"]["schedule"] == reverse("tournament:my_matches", args=[world.tournament.slug])
-    assert run["urls"]["run_page"] is None  # a judge without the Runs page gets no link to it
     for kind in ("team_photo", "robot_photo"):
         photo = client.get(run[kind])  # served to a judge, who may not inspect
         assert photo.status_code == 200 and b"".join(photo.streaming_content).startswith(b"\x89PNG")

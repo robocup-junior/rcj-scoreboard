@@ -128,13 +128,10 @@ def _read(src: dict, row: _Row, context: FlowContext, controls: dict, values: di
 
 def evaluate(expr: dict, read) -> bool:
     """Whether ``expr`` (see :mod:`rescue.rules.layout.score_rules`) holds, ``read(source)`` giving
-    each source's value. A source without a value makes ``is``, ``isnot`` and ``cmp`` false."""
+    each source's value. A source without a value makes ``is`` and ``cmp`` false."""
     if "is" in expr:
         value = read(expr["is"])
         return value is not None and value == expr["value"]
-    if "isnot" in expr:
-        value = read(expr["isnot"])
-        return value is not None and value != expr["value"]
     if "cmp" in expr:
         value = read(expr["cmp"])
         if not isinstance(value, int):

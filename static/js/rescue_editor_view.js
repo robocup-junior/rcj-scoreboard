@@ -258,7 +258,6 @@
     }
 
     view.drawInteraction = () => {
-      const doc = ed.doc;
       clear("interaction");
       const L = layer.interaction;
       L.style.pointerEvents = "none";

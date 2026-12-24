@@ -76,7 +76,6 @@ def test_the_designer_gets_every_bundled_template_and_its_preview_has_no_to_dos(
 
     assert page["template"] == row and page["rule_set"] is not None
     assert design["mode"] == "library" and design["facts"]["name"] == name
-    assert design["shared"] == 0  # no stage is re-scored by a template
     assert (
         design["facts"]["stage_count"] == 0
         and ["line", "Rescue Line"] in design["facts"]["league_choices"]
