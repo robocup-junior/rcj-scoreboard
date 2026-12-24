@@ -224,7 +224,9 @@ The tournament sidebar has three main sections, in this order (#284).
    choose, reorder, edit and delete leagues on the dashboard (#261).
 3. **Tournament management** holds the setup wizard, settings, the team list,
    the referee roster, People, Activity and the tournament-wide tools.
-   The folded header shows pending applications.
+   The folded header shows pending applications. Venue requirements (#858)
+   is linked here for the organizers and for the editors of a list; for an
+   editor who is nothing else in the tournament it is the section's only link.
 
 All three sections start open, including on tournament days. Each uses the
 sport tree's fold controls and remembers the choice in the browser. The

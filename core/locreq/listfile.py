@@ -1,0 +1,290 @@
+"""Load a whole list of venue requirements from a file.
+
+The organizers start a tournament's list from last year's: one JSON file with the item list
+and the tree of levels, leagues and competition areas with their lines. It loads only into a
+tournament that has no list yet. Every league and level gets a "last year's list" copy of what
+was loaded.
+
+The file::
+
+    {"label": "2026",
+     "types": [{"name": "Furniture", "items": ["Table", {"name": "Goal", "league_specific": true}]}],
+     "root": {"name": "RoboCup", "lines": [...], "children": [
+       {"kind": "level", "name": "Major", "children": [
+         {"kind": "league", "name": "Humanoid Soccer League", "short_name": "HSL",
+          "teams": [{"label": "Small", "teams_expected": 12, "members_per_team": "6"}],
+          "lines": [{"item": "Table", "quantity": "2", "basis": "team", "place": "team_area",
+                     "parts": [{"item": "Chair", "quantity": "4"}]}],
+          "children": [{"kind": "area", "name": "S-field", "count": 4, "divisions": ["Small"],
+                        "lines": [{"item": "Goal", "quantity": "2", "basis": "area",
+                                   "differences": [{"area": "Practice field", "quantity": "1"},
+                                                   {"field_no": 2, "not_needed": true}]}],
+                        "children": [{"kind": "area", "name": "Practice field"}]}]}]}]}}
+
+A line names its item; an item the ``types`` do not list is added as a league-specific one of
+the type "Other". A difference names an area right below the line's own, or with no ``area``
+it is for the line's own area and ``field_no`` picks one of them. Every other key of a node,
+team row, line or difference is the model field of the same name and may be left out.
+"""
+
+import json
+from decimal import Decimal, InvalidOperation
+
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
+
+from core.locreq import snapshots
+from core.locreq.models import (
+    ReqDifference,
+    ReqItem,
+    ReqItemType,
+    ReqLine,
+    ReqNode,
+    ReqSnapshot,
+    ReqTeamEstimate,
+)
+from core.locreq.totals import load
+
+MAX_BYTES = 2 * 1024 * 1024
+OTHER_TYPE = "Other"
+
+_NODE_KEYS = ("short_name", "count", "count_min", "length_m", "width_m")
+_TEAM_KEYS = ("registered_last_season", "teams_min", "teams_expected", "teams_max")
+_LINE_KEYS = ("specification", "per_n", "unit", "provider", "priority", "league_specific")
+_LINE_NUMBERS = ("quantity", "spare")
+_NODE_NUMBERS = ("length_m", "width_m")
+
+
+class ListFileError(ValueError):
+    """The file cannot be loaded; the message says where and why, for the person loading it."""
+
+
+def parse(raw: bytes) -> dict:
+    if len(raw) > MAX_BYTES:
+        raise ListFileError(f"The file is larger than {MAX_BYTES // (1024 * 1024)} MB.")
+    try:
+        data = json.loads(raw.decode("utf-8-sig"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise ListFileError("The file is not a JSON list file.") from exc
+    if not isinstance(data, dict) or not isinstance(data.get("root"), dict):
+        raise ListFileError('The file has no "root" level.')
+    return data
+
+
+def _number(value, where: str) -> Decimal | None:
+    if value is None or value == "":
+        return None
+    try:
+        return Decimal(str(value))
+    except InvalidOperation as exc:
+        raise ListFileError(f"{where}: {value!r} is not a number.") from exc
+
+
+def _checked(obj, where: str, exclude: tuple[str, ...]):
+    """Validate without the per-row lookups ``full_clean`` makes; the database checks the rest."""
+    try:
+        obj.clean_fields(exclude=exclude)
+        obj.clean()
+    except ValidationError as exc:
+        raise ListFileError(f"{where}: {' '.join(exc.messages)}") from exc
+    try:
+        with transaction.atomic():
+            obj.save()
+    except IntegrityError as exc:
+        raise ListFileError(
+            f"{where}: it is in the file twice, or a number is out of range."
+        ) from exc
+    return obj
+
+
+class _Loader:
+    def __init__(self, tournament, user):
+        self.tournament = tournament
+        self.user = user
+        self.items: dict[str, ReqItem] = {}
+        self.other: ReqItemType | None = None
+        self.counts = {"nodes": 0, "lines": 0, "items": 0}
+
+    def types(self, rows) -> None:
+        for position, row in enumerate(rows or []):
+            where = f"Item type {row.get('name', position + 1)!r}"
+            item_type = _checked(
+                ReqItemType(
+                    tournament=self.tournament, name=row.get("name", ""), position=position
+                ),
+                where,
+                ("tournament",),
+            )
+            if item_type.name == OTHER_TYPE:
+                self.other = item_type
+            for entry in row.get("items", []):
+                if isinstance(entry, str):
+                    entry = {"name": entry}
+                self._item(item_type, entry.get("name", ""), bool(entry.get("league_specific")))
+
+    def _item(self, item_type: ReqItemType, name: str, league_specific: bool) -> ReqItem:
+        item = ReqItem(
+            tournament=self.tournament, type=item_type, name=name, league_specific=league_specific
+        )
+        self.items[name] = _checked(item, f"Item {name!r}", ("tournament", "type"))
+        self.counts["items"] += 1
+        return item
+
+    def item(self, name: str) -> ReqItem:
+        if name in self.items:
+            return self.items[name]
+        if self.other is None:
+            self.other = _checked(
+                ReqItemType(tournament=self.tournament, name=OTHER_TYPE, position=1000),
+                f"Item type {OTHER_TYPE!r}",
+                ("tournament",),
+            )
+        return self._item(self.other, name, league_specific=True)
+
+    def node(self, row: dict, parent: ReqNode | None, position: int, path: str) -> ReqNode:
+        name = row.get("name", "")
+        where = f"{path} / {name}" if path else name or "The root level"
+        kind = row.get("kind", ReqNode.Kind.LEVEL) if parent else ReqNode.Kind.LEVEL
+        values = {key: row[key] for key in _NODE_KEYS if row.get(key) is not None}
+        for key in _NODE_NUMBERS:
+            if key in values:
+                values[key] = _number(values[key], where)
+        node = _checked(
+            ReqNode(
+                tournament=self.tournament,
+                parent=parent,
+                kind=kind,
+                name=name,
+                position=position,
+                **values,
+            ),
+            where,
+            ("tournament", "parent", "divisions"),
+        )
+        self.counts["nodes"] += 1
+        self._teams(node, row.get("teams", []), where)
+        if row.get("divisions"):
+            self._divisions(node, parent, row["divisions"], where)
+        lines = [
+            (self.line(node, line, None, index, where), line)
+            for index, line in enumerate(row.get("lines", []))
+        ]
+        children = {
+            child.get("name", ""): self.node(child, node, index, where)
+            for index, child in enumerate(row.get("children", []))
+        }
+        for line, line_row in lines:
+            for difference in line_row.get("differences", []):
+                self._difference(line, difference, node, children, where)
+        return node
+
+    def _difference(self, line: ReqLine, row: dict, node: ReqNode, children: dict, where: str):
+        where = f"{where}, line {line.item.name!r}, difference"
+        target = node
+        if row.get("area") is not None:
+            target = children.get(row["area"])
+            if target is None or not target.is_area:
+                raise ListFileError(f"{where}: no competition area {row['area']!r} right below.")
+        _checked(
+            ReqDifference(
+                line=line,
+                node=target,
+                field_no=row.get("field_no", 0),
+                quantity=_number(row.get("quantity"), where),
+                not_needed=bool(row.get("not_needed", False)),
+                updated_by=self.user,
+            ),
+            where,
+            ("line", "node", "updated_by"),
+        )
+
+    def _teams(self, node: ReqNode, rows, where: str) -> None:
+        for position, row in enumerate(rows):
+            values = {key: row[key] for key in _TEAM_KEYS if row.get(key) is not None}
+            members = _number(row.get("members_per_team"), where)
+            if members is not None:
+                values["members_per_team"] = members
+            _checked(
+                ReqTeamEstimate(node=node, label=row.get("label", ""), position=position, **values),
+                f"{where}, teams {row.get('label', '')!r}",
+                ("node",),
+            )
+
+    def _divisions(self, area: ReqNode, parent: ReqNode, labels, where: str) -> None:
+        league = parent
+        while league is not None and league.kind != ReqNode.Kind.LEAGUE:
+            league = league.parent
+        known = {e.label: e for e in league.team_estimates.all()} if league else {}
+        missing = [label for label in labels if label not in known]
+        if missing:
+            raise ListFileError(f"{where}: the league has no teams row {missing[0]!r}.")
+        area.divisions.set([known[label] for label in labels])
+
+    def line(self, node: ReqNode, row: dict, parent: ReqLine | None, position: int, where: str):
+        name = row.get("item", "")
+        where = f"{where}, line {name!r}"
+        if not name:
+            raise ListFileError(f"{where}: a line needs an item.")
+        item = self.item(name)
+        values = {key: row[key] for key in _LINE_KEYS if row.get(key) is not None}
+        values.setdefault("league_specific", item.league_specific)
+        for key in _LINE_NUMBERS:
+            number = _number(row.get(key), where)
+            if number is not None:
+                values[key] = number
+        if parent is None:
+            for key in ("reach", "place", "basis"):
+                if row.get(key) is not None:
+                    values[key] = row[key]
+            if node.is_area:
+                values.setdefault("place", ReqLine.Place.AREA)
+        line = _checked(
+            ReqLine(
+                node=node,
+                parent=parent,
+                item=item,
+                position=position,
+                created_by=self.user,
+                **values,
+            ),
+            where,
+            ("node", "parent", "item", "created_by"),
+        )
+        self.counts["lines"] += 1
+        if parent is None:
+            for index, part in enumerate(row.get("parts", [])):
+                self.line(node, part, line, index, where)
+        elif row.get("parts"):
+            raise ListFileError(f"{where}: a part cannot have parts of its own.")
+        return line
+
+
+def has_list(tournament) -> bool:
+    return ReqNode.objects.filter(tournament=tournament).exists()
+
+
+def start_empty(tournament) -> ReqNode:
+    """The root level alone, named after the tournament."""
+    return ReqNode.objects.create(
+        tournament=tournament, kind=ReqNode.Kind.LEVEL, name=tournament.name
+    )
+
+
+@transaction.atomic
+def load_file(tournament, data: dict, user) -> dict[str, int]:
+    """Create everything ``data`` (from :func:`parse`) describes; all of it or nothing.
+
+    The caller holds the tournament's row lock and has checked :func:`has_list`.
+    """
+    loader = _Loader(tournament, user)
+    try:
+        loader.types(data.get("types"))
+        loader.node(data["root"], None, 0, "")
+    except (AttributeError, TypeError, KeyError) as exc:
+        raise ListFileError("The file is not built like a list file.") from exc
+    label = str(data.get("label") or "Last year")[:80]
+    tree = load(tournament)
+    for node, _depth in tree.walk():
+        if not node.is_area and (tree.lines_of(node) or tree.areas(node)):
+            snapshots.take(tree, node, ReqSnapshot.Kind.LAST_YEAR, label, user)
+    return loader.counts

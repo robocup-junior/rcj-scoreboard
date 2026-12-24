@@ -1,0 +1,13 @@
+{% load locreq_tags %}
+{# One of the two ticks of an order row. Context: row, step, at (when it was ticked), word, can_tick. #}
+{% if at %}<span class="locreq-done">✓ {{ at|date:"j M Y" }}</span>{% elif not can_tick %}<span class="text-muted">Not yet</span>{% endif %}
+{% if can_tick %}
+  <form class="locreq-tick" method="post" action="{% url 'tournament:locreq_order' slug=tournament.slug %}">
+    {% csrf_token %}
+    <input type="hidden" name="key" value="{{ row.key }}">
+    <input type="hidden" name="step" value="{{ step }}">
+    <input type="hidden" name="token" value="{{ row.status|save_token }}">
+    {% if at %}<button class="btn btn-sm" type="submit" name="done" value="0" aria-label="Undo {{ word|lower }}: {{ row.name }}">Undo</button>
+    {% else %}<button class="btn btn-sm" type="submit" name="done" value="1" aria-label="{{ word }}: {{ row.name }}">{{ word }}</button>{% endif %}
+  </form>
+{% endif %}

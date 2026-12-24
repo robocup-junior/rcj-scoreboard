@@ -1,0 +1,28 @@
+/* Venue requirements (templates/locreq/). */
+
+/* The tree: a row is indented by its depth. */
+.locreq-tree td:first-child { padding-left: calc(.5rem + var(--depth, 0) * 1.25rem); }
+
+/* A part sits under its line. */
+.locreq-lines tr.locreq-part td:first-child { padding-left: 1.75rem; }
+.locreq-lines .locreq-note { font-size: 12px; color: var(--ink-2); }
+.locreq-lines td.locreq-actions { white-space: nowrap; text-align: right; }
+
+/* The lists of one page share their columns, so the numbers line up from list to list. On a
+   narrow screen the list keeps its width and scrolls sideways in its .table-responsive. */
+.locreq-own { table-layout: fixed; min-width: 46rem; }
+.locreq-own th:nth-child(2) { width: 17%; }
+.locreq-own th:nth-child(3) { width: 10%; }
+.locreq-own th:nth-child(4) { width: 7%; }
+.locreq-own th:nth-child(5) { width: 15rem; }
+
+/* "Change here": a small form that opens under its button. */
+.locreq-change > summary { list-style: none; display: inline-block; cursor: pointer; }
+.locreq-change > summary::-webkit-details-marker { display: none; }
+.locreq-change form { display: flex; flex-wrap: wrap; gap: 6px; align-items: end; justify-content: flex-end; margin-top: 6px; }
+.locreq-change input[type="number"] { width: 6.5rem; }
+
+/* The order list's two ticks. */
+.locreq-tick { display: inline; }
+.locreq-tick .btn { white-space: nowrap; }
+.locreq-done { color: var(--ok); }

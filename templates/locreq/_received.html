@@ -1,0 +1,37 @@
+{% load locreq_tags %}
+{% comment %}
+  Lines of the nodes above, as this node gets them. Context: rows (core.locreq.totals.Received),
+  label (the table's name), total_label, node, is_variant, can_change, single_numbers.
+{% endcomment %}
+<div class="table-responsive">
+<table class="table table-sm align-middle locreq-lines" aria-label="{{ label }}">
+  <thead><tr><th>Item</th><th>From</th><th>The line says</th><th>Here</th><th class="text-end">{{ total_label }}</th><th></th></tr></thead>
+  <tbody>
+    {% for r in rows %}
+      <tr id="line-{{ r.line.pk }}"{% if r.line.parent_id %} class="locreq-part"{% endif %}>
+        <td>{{ r.line.item.name }}{% if r.line.specification %} <span class="locreq-note">{{ r.line.specification }}</span>{% endif %}
+          {% if r.line.provider == "league" %} <span class="pill mute">league brings it</span>{% endif %}</td>
+        <td><a href="{% url 'tournament:locreq_node' slug=tournament.slug pk=r.owner.pk %}">{{ r.owner.short_name|default:r.owner.name }}</a></td>
+        <td>{{ r.line.counting }}</td>
+        <td>
+          {% if is_variant %}
+            {% if r.not_needed %}<span class="text-muted">counted above</span>{% else %}{{ r.quantity|amount:r.line.unit }} <span class="pill mute">its own</span>{% endif %}
+          {% elif r.not_needed %}<span class="pill mute">not needed</span>
+          {% else %}{{ r.quantity|amount:r.line.unit }}{% if r.differs %} <span class="pill mute">differs</span>{% endif %}{% endif %}
+          {% if r.set_by and r.set_by.pk != node.pk %}<div class="locreq-note">set by {{ r.set_by.name }}</div>{% endif %}
+          {% include "locreq/_singles.html" with line=r.line singles=r.singles %}
+        </td>
+        <td class="text-end mono">{{ r.total|amount:r.line.unit }}</td>
+        <td class="locreq-actions">
+          {% if can_change %}
+            <details class="locreq-change">
+              <summary class="btn btn-sm">Change here</summary>
+              {% include "locreq/_change_form.html" with line=r.line current=r.own value=r.quantity field_no=0 pick_number=False %}
+            </details>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>

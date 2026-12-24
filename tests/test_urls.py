@@ -53,6 +53,23 @@ GATES = (
 
 EXPECTED_GATES = {
     "RoleRequiredMixin(has_required_role=JumpView)": {"soccer:dashboard_jump_to_match"},
+    # Venue requirements: organizers and the editors of any level or league (core/locreq/access.py).
+    "RoleRequiredMixin(has_required_role=VenueMixin)": {
+        "tournament:locreq",
+        "tournament:locreq_difference",
+        "tournament:locreq_last_year",
+        "tournament:locreq_line_add",
+        "tournament:locreq_line_delete",
+        "tournament:locreq_line_edit",
+        "tournament:locreq_node",
+        "tournament:locreq_node_add",
+        "tournament:locreq_node_delete",
+        "tournament:locreq_node_edit",
+        "tournament:locreq_order",
+        "tournament:locreq_teams_add",
+        "tournament:locreq_teams_delete",
+        "tournament:locreq_teams_edit",
+    },
     "CapabilityRequiredMixin(GET=SCHEDULE_VIEW, POST=TOURNAMENT_SETTINGS)": {
         "tournament:event_categories",
     },
@@ -380,6 +397,11 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(TOURNAMENT_VOLUNTEERS_MANAGE)": {
         "tournament:applications_settings",
+        "tournament:locreq_item_add",
+        "tournament:locreq_item_edit",
+        "tournament:locreq_setup",
+        "tournament:locreq_type_add",
+        "tournament:locreq_type_edit",
         "tournament:person_delete",
         "tournament:application_delete",
         "tournament:onsite",

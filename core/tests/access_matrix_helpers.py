@@ -16,6 +16,15 @@ from django.urls import URLPattern, URLResolver, get_resolver
 
 from core.fields.types import add_type as add_field_type
 from core.ical.links import get_or_create_link
+from core.locreq import snapshots, totals
+from core.locreq.models import (
+    ReqItem,
+    ReqItemType,
+    ReqLine,
+    ReqNode,
+    ReqSnapshot,
+    ReqTeamEstimate,
+)
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
 from core.models import (
     BadgeKind,
@@ -339,6 +348,11 @@ class World:
     contact_kind: object  # a custom (deletable) contact kind
     badge_kind: object  # a custom (deletable) badge kind
     custom_badge: object  # an other badge of that kind
+    venue_node: object  # a league of the venue requirements; nobody is entered as its editor
+    venue_line: object  # a line of that league
+    venue_teams: object  # the team numbers of one of its divisions
+    venue_item: object  # an item of the tournament's item list
+    venue_type: object  # the type of that item
     item: dict  # sport -> a document of that sport's league (soccer's has a choice question)
     doc_type: object  # a tournament copy of a site template (for soccer)
     site_type: object  # a template of the site library
@@ -522,6 +536,7 @@ def build_world(public: bool) -> World:
             artwork=ContentFile(_PNG, name="artwork.png"),
         ),
         custom_badge=CustomBadge.objects.create(tournament=tournament, name="Robin", kind="press"),
+        **_venue(tournament),
         item=item,
         doc_type=doc_type,
         site_type=doc_type.source,
@@ -551,8 +566,34 @@ def build_world(public: bool) -> World:
     )
 
 
+def _venue(tournament) -> dict:
+    """A league of the venue requirements with one of everything its pages name, and what it
+    asked for last year."""
+    root = ReqNode.objects.create(tournament=tournament, kind=ReqNode.Kind.LEVEL, name="All")
+    league = ReqNode.objects.create(
+        tournament=tournament, parent=root, kind=ReqNode.Kind.LEAGUE, name="Soccer"
+    )
+    item_type = ReqItemType.objects.create(tournament=tournament, name="Furniture")
+    item = ReqItem.objects.create(tournament=tournament, type=item_type, name="Bench")
+    line = ReqLine.objects.create(node=league, item=item, quantity=2)
+    teams = ReqTeamEstimate.objects.create(node=league, label="Open", teams_expected=8)
+    snapshots.take(totals.load(tournament), league, ReqSnapshot.Kind.LAST_YEAR, "2026", None)
+    return {
+        "venue_node": league,
+        "venue_line": line,
+        "venue_teams": teams,
+        "venue_item": item,
+        "venue_type": item_type,
+    }
+
+
 # What a ``pk`` kwarg means, by where it sits in the pattern (first match wins).
 _PK_KINDS = [
+    ("/venue/items/<int:pk>/", "venue_item"),
+    ("/venue/item-types/<int:pk>/", "venue_type"),
+    ("/venue/lines/<int:pk>/", "venue_line"),
+    ("/venue/teams/<int:pk>/", "venue_teams"),
+    ("/venue/<int:pk>/", "venue_node"),
     ("/documents/types/<int:pk>/", "doc_type"),
     ("/documents/<int:pk>/", "item"),
     ("/interviews/templates/<int:pk>/", "interview_template"),
@@ -630,6 +671,11 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "contact_kind": world.contact_kind,
             "badge_kind": world.badge_kind,
             "custom_badge": world.custom_badge,
+            "venue_node": world.venue_node,
+            "venue_line": world.venue_line,
+            "venue_teams": world.venue_teams,
+            "venue_item": world.venue_item,
+            "venue_type": world.venue_type,
             "item": world.item[sport],
             "doc_type": world.doc_type,
             "interview": world.interview[sport],

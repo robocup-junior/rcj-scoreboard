@@ -1,0 +1,32 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static locreq_tags %}
+{% block page_title %}Order list · Venue requirements · {% endblock %}
+{% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">Order list</span>{% endblock %}
+{% block tournament_heading %}Order list{% endblock %}
+
+{% block tournament_content %}
+<link rel="stylesheet" href="{% static 'css/locreq.css' %}">
+{% include "_error_summary.html" %}
+<p class="text-muted">Everything the organizers provide, added up over all leagues. What a league brings itself is not on this list. {% if rows %}{{ acquired }} of {{ rows|length }} acquired, {{ set_up }} set up.{% endif %}</p>
+{% if not rows %}
+  <p class="text-muted">Nothing to order yet.</p>
+{% else %}
+<div class="table-responsive">
+<table class="table table-sm align-middle" aria-label="Order list">
+  <thead><tr><th>Item type</th><th>Item</th><th class="text-end">Total</th><th>For</th><th>Acquired</th><th>Set up</th></tr></thead>
+  <tbody>
+    {% for row in rows %}
+      <tr id="order-{{ row.key }}">
+        <td>{% ifchanged row.item.type_id %}{{ row.item.type.name }}{% endifchanged %}</td>
+        <td>{{ row.name }}</td>
+        <td class="text-end mono">{{ row.total|amount:row.unit }}</td>
+        <td class="small">{% for holder, share in row.share_list %}<a href="{% url 'tournament:locreq_node' slug=tournament.slug pk=holder.pk %}">{{ holder.short_name|default:holder.name }}</a> {{ share|plain }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
+        <td>{% include "locreq/_order_tick.html" with step="acquired" at=row.status.acquired_at word="Acquired" %}</td>
+        <td>{% include "locreq/_order_tick.html" with step="set_up" at=row.status.set_up_at word="Set up" %}</td>
+      </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% endblock %}

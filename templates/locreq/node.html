@@ -1,0 +1,133 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static locreq_tags %}
+{% block page_title %}{{ node.name }} · Venue requirements · {% endblock %}
+{# The trail has the section already; the top level is named like the tournament, so it is left out. #}
+{% block topbar_crumbs_extra %}{% for above in path|slice:"1:" %}<span class="sep">/</span><a href="{% url 'tournament:locreq_node' slug=tournament.slug pk=above.pk %}">{{ above.short_name|default:above.name }}</a>{% endfor %}<span class="sep">/</span><span class="cur">{{ node.short_name|default:node.name }}</span>{% endblock %}
+{% block tournament_heading %}{{ node.name }}{% endblock %}
+{% block tournament_actions %}
+  {% if has_last_year and league %}<a class="btn" href="{% url 'tournament:locreq_last_year' slug=tournament.slug pk=league.pk %}">Last year's list</a>{% endif %}
+  {% if can_build %}
+    <a class="btn" href="{% url 'tournament:locreq_node_edit' slug=tournament.slug pk=node.pk %}">Edit</a>
+    {% if path %}<a class="btn btn-outline-danger" href="{% url 'tournament:locreq_node_delete' slug=tournament.slug pk=node.pk %}">Delete</a>{% endif %}
+  {% endif %}
+{% endblock %}
+
+{% block tournament_content %}
+<link rel="stylesheet" href="{% static 'css/locreq.css' %}">
+{% include "_error_summary.html" %}
+
+<p class="text-muted">
+  {% if node.is_area %}
+    {{ node.count }} competition area{{ node.count|pluralize }}{% if node.count_min and node.count_min != node.count %}, at least {{ node.count_min }}{% endif %}{% if node.length_m and node.width_m %} · {{ node.length_m|plain }} m x {{ node.width_m|plain }} m each{% endif %}{% if divisions %} · for {% for division in divisions %}{{ division.label }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %} · {{ teams }} team{{ teams|pluralize }}.
+    {% if is_variant %}The same competition areas as {{ path|last }}, built another way. The lines of {{ path|last }} are not counted again here: a line only adds something where this page gives it its own number.{% endif %}
+  {% elif league %}
+    League · {{ areas }} competition area{{ areas|pluralize }} · {{ teams }} team{{ teams|pluralize }} expected, {{ members }} team member{{ members|pluralize }}.
+  {% else %}
+    Level · {{ areas }} competition area{{ areas|pluralize }} and {{ teams }} team{{ teams|pluralize }} below it.
+  {% endif %}
+  {% if not can_change %}You can read this page. Its editors change it.{% endif %}
+</p>
+
+{% if node.kind == "league" %}
+<section id="teams">
+  <h3 class="h5 mt-4">Teams</h3>
+  {% if estimates %}
+  <div class="table-responsive">
+  <table class="table table-sm align-middle" aria-label="Teams">
+    <thead><tr><th>Division</th><th class="text-end">Last season</th><th class="text-end">At least</th><th class="text-end">Expected</th><th class="text-end">At most</th><th class="text-end">Team members per team</th><th></th></tr></thead>
+    <tbody>
+      {% for estimate in estimates %}
+        <tr>
+          <td>{{ estimate.label|default:"All teams" }}</td>
+          <td class="text-end mono">{{ estimate.registered_last_season|default_if_none:"" }}</td>
+          <td class="text-end mono">{{ estimate.teams_min|default_if_none:"" }}</td>
+          <td class="text-end mono">{{ estimate.teams_expected }}</td>
+          <td class="text-end mono">{{ estimate.teams_max|default_if_none:"" }}</td>
+          <td class="text-end mono">{{ estimate.members_per_team|plain }}</td>
+          <td class="text-end text-nowrap">{% if can_change %}<a class="btn btn-sm" href="{% url 'tournament:locreq_teams_edit' slug=tournament.slug pk=estimate.pk %}">Edit</a> <a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:locreq_teams_delete' slug=tournament.slug pk=estimate.pk %}">Delete</a>{% endif %}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+    <p class="text-muted">No team numbers yet. Lines counted per team or per team member count nothing until there are some.</p>
+  {% endif %}
+  {% if can_change %}<p><a class="btn btn-sm" href="{% url 'tournament:locreq_teams_add' slug=tournament.slug pk=node.pk %}">Add team numbers</a></p>{% endif %}
+</section>
+{% endif %}
+
+<section id="lines">
+  {% for group in groups %}
+    <h3 class="h5 mt-4">{{ group.title }}</h3>
+    <div class="table-responsive">
+    <table class="table table-sm align-middle locreq-lines locreq-own" aria-label="{{ group.title }}">
+      <thead><tr><th>Item</th><th>Counting</th><th>Priority</th><th class="text-end">Total</th><th></th></tr></thead>
+      <tbody>
+        {% for row in group.rows %}
+          {% include "locreq/_line_row.html" with row=row part=False %}
+          {% for part in row.parts %}{% include "locreq/_line_row.html" with row=part part=True %}{% endfor %}
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% if can_change and not node.is_area %}<p><a class="btn btn-sm" href="{% url 'tournament:locreq_line_add' slug=tournament.slug pk=node.pk %}?reach={{ group.reach }}&amp;place={{ group.place }}">Add a line here</a></p>{% endif %}
+  {% empty %}
+    <h3 class="h5 mt-4">Lines</h3>
+    <p class="text-muted">No lines of its own yet.</p>
+  {% endfor %}
+  {% if can_change %}<p><a class="btn btn-primary" href="{% url 'tournament:locreq_line_add' slug=tournament.slug pk=node.pk %}">Add a line</a></p>{% endif %}
+</section>
+
+{% if received %}
+<section id="received">
+  <h3 class="h5 mt-4">{% if is_variant %}Lines of {{ path|last }}{% else %}From the levels above{% endif %}</h3>
+  <p class="text-muted">{% if is_variant %}Give a number where these competition areas need something of their own.{% elif can_change %}These lines come from above. Give your own number or say that a line is not needed here.{% else %}These lines come from above.{% endif %}</p>
+  {% include "locreq/_received.html" with rows=received label="Lines from above" total_label="Total here" %}
+</section>
+{% endif %}
+
+{% if passing %}
+<section id="passing">
+  <h3 class="h5 mt-4">Passing through from above</h3>
+  <p class="text-muted">These lines are counted below {{ node.name }}, not on it. A number given here holds for everything below {{ node.name }} that the line reaches.</p>
+  {% include "locreq/_received.html" with rows=passing label="Lines passing through" total_label="Total below" %}
+</section>
+{% endif %}
+
+{% if not is_variant %}
+<section id="below">
+  <h3 class="h5 mt-4">{% if node.kind == "league" %}Competition areas{% elif node.is_area %}The same areas built another way{% else %}Below {{ node.name }}{% endif %}</h3>
+  {% if node.is_area %}<p class="text-muted">For the same competition areas set up differently, for example for another division. The lines of {{ node.name }} are not counted again there.</p>{% endif %}
+  {% if below %}
+  <div class="table-responsive">
+  <table class="table table-sm align-middle locreq-tree" aria-label="Below {{ node.name }}">
+    <thead><tr><th>Name</th><th>Kind</th><th class="text-end">Competition areas</th><th class="text-end">Teams</th></tr></thead>
+    <tbody>
+      {% for row in below %}
+        <tr>
+          <td style="--depth: {{ row.depth }}"><a href="{% url 'tournament:locreq_node' slug=tournament.slug pk=row.node.pk %}">{{ row.node.name }}</a></td>
+          <td>{{ row.node.get_kind_display }}</td>
+          <td class="text-end mono">{{ row.areas|default:"" }}</td>
+          <td class="text-end mono">{{ row.teams|default:"" }}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% elif not node.is_area %}
+    <p class="text-muted">Nothing yet.</p>
+  {% endif %}
+  <p>
+    {% if node.kind == "level" and can_add_levels %}
+      <a class="btn btn-sm" href="{% url 'tournament:locreq_node_add' slug=tournament.slug pk=node.pk %}">Add a level</a>
+      <a class="btn btn-sm" href="{% url 'tournament:locreq_node_add' slug=tournament.slug pk=node.pk %}?kind=league">Add a league</a>
+    {% elif node.kind == "league" and can_change %}
+      <a class="btn btn-sm" href="{% url 'tournament:locreq_node_add' slug=tournament.slug pk=node.pk %}">Add a competition area</a>
+    {% elif node.is_area and can_change %}
+      <a class="btn btn-sm" href="{% url 'tournament:locreq_node_add' slug=tournament.slug pk=node.pk %}">Add another use of this area</a>
+    {% endif %}
+  </p>
+</section>
+{% endif %}
+{% endblock %}

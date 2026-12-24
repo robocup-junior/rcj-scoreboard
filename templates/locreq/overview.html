@@ -1,0 +1,34 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static %}
+{% block page_title %}Venue requirements · {% endblock %}
+{% block tournament_heading %}Venue requirements{% endblock %}
+{% block tournament_actions %}
+  {% if rows %}<a class="btn" href="{% url 'tournament:locreq_order' slug=tournament.slug %}">Order list</a>{% endif %}
+  {% if organizer %}<a class="btn" href="{% url 'tournament:locreq_setup' slug=tournament.slug %}">Set-up</a>{% endif %}
+{% endblock %}
+
+{% block tournament_content %}
+<link rel="stylesheet" href="{% static 'css/locreq.css' %}">
+{% if not rows %}
+  <p class="text-muted">There is no list yet.{% if organizer %} Start one or load a list file on the <a href="{% url 'tournament:locreq_setup' slug=tournament.slug %}">set-up page</a>.{% endif %}</p>
+{% else %}
+<p class="text-muted">What every league needs at the venue. A line on a level counts for every league or competition area below it; a league or a single competition area can give its own number. Open a row to read its lists. Lines counted per day count {{ days }} day{{ days|pluralize }}.</p>
+<div class="table-responsive">
+<table class="table table-sm align-middle locreq-tree" aria-label="Levels and leagues">
+  <thead><tr><th>Name</th><th>Kind</th><th class="text-end">Competition areas</th><th class="text-end">Teams</th><th class="text-end">Own lines</th><th>Editors</th></tr></thead>
+  <tbody>
+    {% for row in rows %}
+      <tr>
+        <td style="--depth: {{ row.depth }}"><a href="{% url 'tournament:locreq_node' slug=tournament.slug pk=row.node.pk %}">{{ row.node.name }}</a>{% if row.mine %} <span class="pill mute">you edit</span>{% endif %}</td>
+        <td>{{ row.node.get_kind_display }}</td>
+        <td class="text-end mono">{{ row.areas|default:"" }}</td>
+        <td class="text-end mono">{{ row.teams|default:"" }}</td>
+        <td class="text-end mono">{{ row.lines|default:"" }}</td>
+        <td>{{ row.editors|join:", " }}</td>
+      </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% endblock %}

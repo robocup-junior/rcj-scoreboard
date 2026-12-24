@@ -187,11 +187,30 @@ READ_ONLY = frozenset(
         "interviews:team",
         "interviews:my_interviews",
         "interviews:score",
+        "tournament:locreq",
+        "tournament:locreq_node",
+        "tournament:locreq_last_year",
     }
 )
 
 LOCKED = frozenset(
     {
+        "tournament:locreq_order",
+        "tournament:locreq_setup",
+        "tournament:locreq_item_add",
+        "tournament:locreq_item_edit",
+        "tournament:locreq_type_add",
+        "tournament:locreq_type_edit",
+        "tournament:locreq_difference",
+        "tournament:locreq_node_add",
+        "tournament:locreq_node_edit",
+        "tournament:locreq_node_delete",
+        "tournament:locreq_line_add",
+        "tournament:locreq_line_edit",
+        "tournament:locreq_line_delete",
+        "tournament:locreq_teams_add",
+        "tournament:locreq_teams_edit",
+        "tournament:locreq_teams_delete",
         "tournament:registration",
         "tournament:accommodation",
         "tournament:accommodation_blocks",

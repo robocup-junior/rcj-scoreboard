@@ -74,6 +74,7 @@ PRIVATE_NOTE = "private free-text note"
 ACCOUNT = "points to an account; the copy omits account details, audit.csv has the ID"
 SETUP = "venue or admin setup (screens, badges, calendar, permissions), not a competition record"
 MAIL = "message content, recipient addresses or delivery state"
+VENUE = "what the leagues ask the organizers to provide at the venue, not a competition record"
 TOKEN = "secret link code or access token"
 PERSONAL = "personal data of a volunteer or team member; the copy leaves out contact records"
 UPLOAD = "uploaded file; of the uploads, the copy keeps only the files teams handed in"
@@ -196,6 +197,22 @@ _LEFT_OUT = {
     "core.Enquiry": MAIL,
     "core.EnquiryMailbox": MAIL,
     "core.EnquiryMessage": MAIL,
+    "core.ReqNode": VENUE,
+    "core.ReqTeamEstimate": VENUE,
+    "core.ReqItemType": VENUE,
+    "core.ReqItem": VENUE,
+    "core.ReqLine": VENUE,
+    "core.ReqDifference": VENUE,
+    "core.ReqEditor": VENUE,
+    "core.ReqOrderStatus": VENUE,
+    "core.ReqSnapshot": VENUE,
+    "core.ReqNote": VENUE,
+    "core.ReqChangeset": VENUE,
+    "core.ReqChangesetAnswer": VENUE,
+    "core.ReqShareGroup": VENUE,
+    "core.ReqShareMember": VENUE,
+    "core.ReqHall": VENUE,
+    "core.ReqPlacement": VENUE,
     "core.PrivacyNotice": "privacy notice text volunteers agree to, not a competition record",
     "core.Checkin": PERSONAL,
     "core.CheckinPoint": SETUP,

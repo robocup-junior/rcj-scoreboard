@@ -1,0 +1,28 @@
+{% load locreq_tags %}
+{% comment %}
+  One line of this node, or one of its parts. Context: row (core.locreq.page.Row), part, node,
+  can_change, single_numbers.
+{% endcomment %}
+<tr id="line-{{ row.line.pk }}"{% if part %} class="locreq-part"{% endif %}>
+  <td>{{ row.line.item.name }}{% if row.line.specification %} <span class="locreq-note">{{ row.line.specification }}</span>{% endif %}
+    {% if row.line.league_specific %} <span class="pill mute">league-specific</span>{% endif %}
+    {% if row.line.provider == "league" %} <span class="pill mute">league brings it</span>{% endif %}
+    {% if row.spread %}
+      <div class="locreq-note">Counted at {{ row.spread.applying }} of {{ row.spread.reached|length }}{% if row.spread.differing %} · own number: {% for other, quantity in row.spread.differing %}<a href="{% url 'tournament:locreq_node' slug=tournament.slug pk=other.pk %}#line-{{ row.line.pk }}">{{ other.short_name|default:other.name }}</a> {{ quantity|plain }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}{% if row.spread.not_needed %} · not needed: {% for other in row.spread.not_needed %}<a href="{% url 'tournament:locreq_node' slug=tournament.slug pk=other.pk %}#line-{{ row.line.pk }}">{{ other.short_name|default:other.name }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}</div>
+    {% endif %}
+    {% for other, quantity in row.below %}
+      <div class="locreq-note"><a href="{% url 'tournament:locreq_node' slug=tournament.slug pk=other.pk %}#line-{{ row.line.pk }}">{{ other.name }}</a> adds {{ quantity|amount:row.line.unit }}</div>
+    {% endfor %}
+    {% if not part %}{% include "locreq/_singles.html" with line=row.line singles=row.singles %}{% endif %}
+  </td>
+  <td>{{ row.line.counting }}</td>
+  <td>{{ row.line.get_priority_display }}</td>
+  <td class="text-end mono">{{ row.total|amount:row.line.unit }}</td>
+  <td class="locreq-actions">
+    {% if can_change %}
+      {% if not part %}<a class="btn btn-sm" href="{% url 'tournament:locreq_line_add' slug=tournament.slug pk=node.pk %}?part_of={{ row.line.pk }}">Add a part</a>{% endif %}
+      <a class="btn btn-sm" href="{% url 'tournament:locreq_line_edit' slug=tournament.slug pk=row.line.pk %}">Edit</a>
+      <a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:locreq_line_delete' slug=tournament.slug pk=row.line.pk %}">Delete</a>
+    {% endif %}
+  </td>
+</tr>

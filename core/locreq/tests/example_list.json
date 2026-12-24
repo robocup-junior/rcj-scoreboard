@@ -1,0 +1,56 @@
+{
+  "label": "2026",
+  "types": [
+    {"name": "Furniture", "items": ["Table", "Chair"]},
+    {"name": "Power", "items": ["Socket", "Extension lead"]},
+    {"name": "League-specific prop", "items": [{"name": "Lamp", "league_specific": true}]}
+  ],
+  "root": {
+    "name": "Example Cup",
+    "lines": [
+      {"item": "Table", "quantity": "3", "place": "office",
+       "parts": [{"item": "Chair", "quantity": "2"}]},
+      {"item": "Socket", "quantity": "1", "basis": "team", "per_n": 2,
+       "reach": "leagues", "place": "team_area",
+       "parts": [{"item": "Extension lead", "quantity": "1"}]},
+      {"item": "Chair", "quantity": "2", "basis": "area", "reach": "areas"}
+    ],
+    "children": [
+      {"kind": "level", "name": "Junior", "children": [
+        {"kind": "league", "name": "Line", "short_name": "LN",
+         "teams": [
+           {"label": "Entry", "teams_expected": 7, "members_per_team": "2.5"},
+           {"label": "Open", "teams_expected": 4, "members_per_team": "3"}
+         ],
+         "lines": [
+           {"item": "Table", "quantity": "1", "basis": "team", "place": "team_area",
+            "spare": "2", "parts": [{"item": "Chair", "quantity": "3"}]},
+           {"item": "Water bottle", "quantity": "1", "basis": "member", "per_n": 4,
+            "provider": "league"},
+           {"item": "Socket", "quantity": "2", "basis": "day", "place": "office"}
+         ],
+         "children": [
+           {"kind": "area", "name": "Arena", "count": 4, "divisions": ["Entry"],
+            "lines": [
+              {"item": "Lamp", "quantity": "2", "basis": "area",
+               "differences": [
+                 {"area": "Finals", "quantity": "1"},
+                 {"field_no": 2, "not_needed": true},
+                 {"field_no": 3, "quantity": "5"}
+               ]},
+              {"item": "Socket", "quantity": "1", "basis": "team"}
+            ],
+            "children": [
+              {"kind": "area", "name": "Finals",
+               "lines": [{"item": "Chair", "quantity": "4"}]}
+            ]}
+         ]},
+        {"kind": "league", "name": "Soccer", "short_name": "SO",
+         "teams": [{"label": "All teams", "teams_expected": 10, "members_per_team": "4"}],
+         "children": [
+           {"kind": "area", "name": "Field", "count": 2, "length_m": "2.43", "width_m": "1.82"}
+         ]}
+      ]}
+    ]
+  }
+}

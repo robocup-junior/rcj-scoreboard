@@ -245,6 +245,27 @@ TAGS: dict[str, Tags] = {
     "core.Enquiry": _none(SETUP, "a question to the tournament"),
     "core.EnquiryMessage": _none(SETUP, "a message of one enquiry"),
     "core.EnquiryMailbox": _none(SETUP, "the mailbox the tournament reads for enquiries"),
+    **{
+        f"core.{name}": _none(SETUP, "venue requirements; their leagues are not Scoreboard leagues")
+        for name in (
+            "ReqNode",
+            "ReqTeamEstimate",
+            "ReqItemType",
+            "ReqItem",
+            "ReqLine",
+            "ReqDifference",
+            "ReqEditor",
+            "ReqOrderStatus",
+            "ReqSnapshot",
+            "ReqNote",
+            "ReqChangeset",
+            "ReqChangesetAnswer",
+            "ReqShareGroup",
+            "ReqShareMember",
+            "ReqHall",
+            "ReqPlacement",
+        )
+    },
     "core.TodoDismissal": _none(SETUP, "the to-do list is shared by the whole tournament"),
     "core.Screen": _none(SETUP, "a TV at the venue; its displays may show any league"),
     "core.ScreenGroup": _none(SETUP, "a TV group: TVs that show the same pages, tournament-wide"),

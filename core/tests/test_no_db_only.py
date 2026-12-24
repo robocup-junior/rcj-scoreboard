@@ -60,6 +60,10 @@ WRITERS: dict[str, str] = {
     "core.PlaceOverride": "soccer:place_override",
     "core.QualifyOverride": "soccer:place_override",
     "core.CalendarExportLink": "tournament:ical_link_create",
+    "core.ReqDifference": "tournament:locreq_difference",
+    "core.ReqEditor": "tournament:locreq_setup",
+    "core.ReqOrderStatus": "tournament:locreq_order",
+    "core.ReqSnapshot": "tournament:locreq_setup",  # loading a list file keeps last year's lists
     "core.ApplicationMarker": "tournament:application_delete",
     "core.Checkin": "tournament:onsite",  # the On site desk: Check in
     "core.VoucherIssue": "tournament:onsite",  # the On site desk: Give voucher
@@ -142,7 +146,15 @@ ADMIN_ONLY: dict[str, str] = {
 
 #: DBONLY.md (a) "Should have a screen": model -> (ledger rows, the wave-3 task that removes the
 #: gap). Expected failures until that task lands.
-PENDING: dict[str, tuple[str, str]] = {}
+PENDING: dict[str, tuple[str, str]] = {
+    "core.ReqNote": ("venue requirements", "#858 step 2: notes and questions on a list"),
+    "core.ReqChangeset": ("venue requirements", "#858 step 2: suggested changes"),
+    "core.ReqChangesetAnswer": ("venue requirements", "#858 step 2: suggested changes"),
+    "core.ReqShareGroup": ("venue requirements", "#858 step 3: leagues that share an item"),
+    "core.ReqShareMember": ("venue requirements", "#858 step 3: leagues that share an item"),
+    "core.ReqHall": ("venue requirements", "#858 step 4: the floor plan"),
+    "core.ReqPlacement": ("venue requirements", "#858 step 4: the floor plan"),
+}
 
 #: "Model.field" -> shown in at least one template (DBONLY.md (b)).
 SHOWN_FIELDS = (

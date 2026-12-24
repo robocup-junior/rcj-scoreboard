@@ -59,6 +59,7 @@ that many domains build on sits at the top level.
 | `fields/` | Locations: field (table) types, creating tables in batches, rooms by name. |
 | `standings_pdf/` | Standings downloads and venue signs share the PDF artwork and placement editor. |
 | `ical/` | Calendar export links and feeds. |
+| `locreq/` | Venue requirements: the levels, leagues and competition areas with their lines (`models`), adding them up (`totals`), the order list, the list file that starts a tournament's lists, and the pages. |
 | `web/` | Page chrome and view helpers: navigation, crumbs, widgets, CRUD bases. |
 | `forms/`, `views/`, `templatetags/` | Django forms, views and template tags, one module per area. |
 

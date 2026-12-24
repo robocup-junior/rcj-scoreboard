@@ -158,7 +158,7 @@
   </div>
   {% endif %}
 
-  {% if nav_is_staff and not nav_low_role or nav_people or "tournament.settings" in nav_caps or "tournament.activity.view" in nav_caps %}
+  {% if nav_is_staff and not nav_low_role or nav_people or nav_venue or "tournament.settings" in nav_caps or "tournament.activity.view" in nav_caps %}
   <div data-nav-node="setup">
     <button class="side-section side-toggle" type="button" aria-expanded="true" aria-controls="nav-setup">
       Tournament management
@@ -201,6 +201,12 @@
         </a>
       {% endif %}
 
+      {% endif %}
+
+      {% if nav_venue %}
+        <a class="side-item{% if nav_section_key == 'venue' %} active{% endif %}" href="{% url 'tournament:locreq' slug=tournament.slug %}">
+          <span class="icon">▧</span><span>Venue requirements</span>
+        </a>
       {% endif %}
 
       {# The folded People row shows the applications badge. #}

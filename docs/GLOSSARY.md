@@ -100,6 +100,13 @@ How to write a Banned cell:
 | venue screen | The unsaved screen at `/t/<slug>/screen/?…`: every league from the dashboard, one league from its page. The address holds what it shows, so nothing is stored. It stays for those two buttons, for room doors and for a display's preview and its link for visitors; to pick leagues and panels, create a display. The chooser that built one from a form of about 11 choices is gone. | - | Shape 28 (must-have 11) |
 | Qualified | A team that moves on to the next stage or knockout round. | - | user ruling 2026-12-17 |
 | Eliminated | A team that is out and plays no further knockout matches. | - | user ruling 2026-12-17 |
+| Venue requirements | The sidebar item and pages (`/t/<slug>/venue/`) where the leagues say what they need at the venue and the organizers read what to order. Built in levels: a level (for example Junior), a league, a competition area. A line entered at one level passes down to every league or competition area below it. | `LOC requirements` | #858, owner 2026-12 |
+| competition area | In the venue requirements, one kind of area a league competes on, with how many are built and their size (code: `ReqNode` of kind `area`). Not a table of the Fields page: those are the built ones that matches are scheduled on. Single ones are "no. 2". | - | #858, owner 2026-12 |
+| line | In the venue requirements, one item a league needs, with its number, what the number is counted by (fixed, per competition area, per team, per team member, per day) and who provides it. A line can have parts. | - | #858, owner 2026-12 |
+| difference | A league's or a competition area's own number for a line that came from above, or "not needed". It replaces the line's number there and nowhere else. | - | #858, owner 2026-12 |
+| editor | Someone entered for a level, league or competition area of the venue requirements, who changes its list and everything below it. Entered by the organizers; everyone who gets to the pages reads all lists. | - | #858, owner 2026-12 |
+| order list | Everything the organizers provide, added up by item, with two ticks each: acquired, and set up. League-specific items stay separate by league. | - | #858, owner 2026-12 |
+| list file | The JSON file the organizers load once to start a tournament's venue requirements from last year's lists. | - | #858, owner 2026-12 |
 
 ## Naming conflicts still open
 - "Cabinet" and "Shared files": the same thing has an organizer-facing and a team-facing name (MAT-6); the rename to Documents is a separate change.

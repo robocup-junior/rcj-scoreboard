@@ -1,0 +1,273 @@
+"""How the lines of the example list add up (the numbers: see ``conftest.py``)."""
+
+from decimal import Decimal
+
+import pytest
+from django.core.exceptions import ValidationError
+
+from core.locreq import order, page
+from core.locreq.models import ReqLine, ReqNode, ReqOrderStatus, ReqSnapshot
+from core.locreq.text import amount, counting, plain
+
+pytestmark = pytest.mark.django_db
+
+ROOT = "Example Cup"
+
+
+@pytest.mark.parametrize(
+    "node, fields, teams, members",
+    [
+        (ROOT, 6, 21, 70),  # Finals is Arena used another way: not six plus one
+        ("Line", 4, 11, 30),  # 7 x 2.5 = 17.5 people are 18, per division
+        ("Arena", 4, 7, 18),  # built for Entry alone
+        ("Finals", 1, 11, 30),  # no divisions named: the whole league
+        ("Soccer", 2, 10, 40),
+    ],
+)
+def test_what_a_line_is_counted_by(venue, node, fields, teams, members):
+    tree, node = venue.tree, venue.node(node)
+    assert (tree.fields(node), tree.teams(node), tree.members(node)) == (fields, teams, members)
+
+
+@pytest.mark.parametrize(
+    "node, item, part, total",
+    [
+        (ROOT, "Table", False, 3),  # once, here
+        (ROOT, "Chair", True, 6),  # 2 per table
+        (ROOT, "Socket", False, 11),  # 1 per 2 teams, rounded up in each league: 6 + 5
+        (ROOT, "Extension lead", True, 11),  # 1 per socket, in each league
+        (ROOT, "Chair", False, 12),  # 2 per area: Arena 8, Field 4, nothing for Finals
+        ("Line", "Table", False, 13),  # 11 teams and 2 spare
+        ("Line", "Chair", True, 39),  # 3 per table, the spare tables too
+        ("Line", "Water bottle", False, 8),  # 30 people, 1 per 4, rounded up
+        ("Line", "Socket", False, 10),  # 2 per day, 17 to 21 June
+        ("Arena", "Lamp", False, 10),  # 2 x two areas, none for no. 2, 5 for no. 3, 1 for Finals
+        ("Arena", "Socket", False, 7),  # per team of the area's divisions
+        ("Finals", "Chair", False, 4),  # its own line counts there alone
+    ],
+)
+def test_a_line_adds_up_over_everything_it_reaches(venue, node, item, part, total):
+    assert venue.total(node, item, part) == total
+
+
+@pytest.mark.parametrize(
+    "where, item, quantity, field_no, total",
+    [
+        ("Soccer", "Socket", 2, 0, 16),  # a league: 6 + 2 per 2 of 10 teams
+        ("Junior", "Socket", None, 0, 0),  # a level, for every league below it
+        ("Line", "Chair", 3, 0, 16),  # a league, for its areas: Arena 12, Field stays 4
+        ("Arena", "Chair", None, 0, 4),  # an area: not needed there
+        ("Field", "Chair", 5, 1, 15),  # one single area: 8 + 2 + 5
+        ("Field", "Chair", None, 2, 10),  # one single area needs none: 8 + 2
+        ("Finals", "Chair", 3, 0, 15),  # the area used another way adds its own number: 12 + 3
+    ],
+)
+def test_a_difference_replaces_the_number_where_it_is_set(
+    venue, where, item, quantity, field_no, total
+):
+    line = venue.line(ROOT, item)
+
+    venue.differ(where, line, quantity, field_no)
+
+    assert venue.tree.total(line) == total
+
+
+def test_the_nearest_difference_wins(venue):
+    socket = venue.line(ROOT, "Socket")
+    venue.differ("Junior", socket, None)
+
+    venue.differ("Line", socket, 1)
+
+    tree = venue.tree
+    assert tree.total_at(socket, venue.node("Line")) == 6
+    assert tree.total_at(socket, venue.node("Soccer")) == 0
+
+
+def test_a_part_of_a_line_that_is_not_needed_is_not_needed_either(venue):
+    venue.differ("Soccer", venue.line(ROOT, "Socket"), None)
+
+    assert venue.total(ROOT, "Extension lead", part=True) == 6
+
+
+@pytest.mark.parametrize(
+    "owner, item, node, field_no, can",
+    [
+        (ROOT, "Socket", "Soccer", 0, True),  # counted there
+        (ROOT, "Socket", "Junior", 0, True),  # on the way down
+        (ROOT, "Socket", ROOT, 0, False),  # its own node changes the line itself
+        (ROOT, "Socket", "Arena", 0, False),  # counted per league, not at an area
+        (ROOT, "Socket", "Soccer", 1, False),  # a league has no single areas
+        (ROOT, "Chair", "Line", 0, True),
+        (ROOT, "Chair", "Field", 2, True),
+        (ROOT, "Chair", "Field", 3, False),  # there are two
+        (ROOT, "Chair", "Finals", 0, True),  # an area below one the line is counted at
+        ("Arena", "Lamp", "Arena", 0, False),
+        ("Arena", "Lamp", "Arena", 4, True),  # a single area, at the line's own area too
+        ("Arena", "Socket", "Arena", 1, False),  # counted per team: no single areas
+        ("Line", "Table", "Arena", 0, False),  # needed at the league, here
+    ],
+)
+def test_where_a_line_can_differ(venue, owner, item, node, field_no, can):
+    line = venue.line(owner, item)
+
+    assert venue.tree.can_differ(line, venue.node(node), field_no) is can
+
+
+@pytest.mark.parametrize(
+    "node, received, passing",
+    [
+        ("Junior", [], ["Socket", "Extension lead", "Chair"]),
+        ("Line", ["Socket", "Extension lead"], ["Chair"]),
+        ("Arena", ["Chair"], []),
+        ("Finals", ["Chair", "Lamp", "Socket"], []),  # everything of the area it is a use of
+    ],
+)
+def test_the_lines_a_node_gets_from_above(venue, node, received, passing):
+    tree, node = venue.tree, venue.node(node)
+
+    assert [r.line.item.name for r in tree.received(node)] == received
+    assert [r.line.item.name for r in page.passing(tree, node)] == passing
+
+
+def test_a_line_says_who_differs_from_it(venue):
+    socket = venue.line(ROOT, "Socket")
+    venue.differ("Soccer", socket, 2)
+
+    spread = venue.tree.spread(socket)
+
+    assert spread.differing == [(venue.node("Soccer"), 2)]
+    assert (spread.applying, spread.not_needed) == (2, [])
+
+
+# --- the order list ------------------------------------------------------------------------
+
+
+def test_the_order_list_adds_up_what_the_organizers_provide(venue):
+    rows = order.order_rows(venue.tree)
+
+    # Line brings its water bottles itself; its lamps are its own, named after it.
+    assert [(row.name, row.total) for row in rows] == [
+        ("Chair", 61),
+        ("Table", 16),
+        ("Extension lead", 11),
+        ("Socket", 28),
+        ("LN lamp", 10),
+    ]
+    by_holder = {venue.tree.nodes[pk].name: share for pk, share in rows[0].shares.items()}
+    assert by_holder == {ROOT: 6, "Line": 51, "Soccer": 4}
+
+
+def test_a_tick_stays_with_its_row_of_the_order_list(venue):
+    lamp = venue.line("Arena", "Lamp")
+    status = ReqOrderStatus.objects.create(item=lamp.item, unit="pcs", node=venue.node("Line"))
+    ReqOrderStatus.objects.create(item=lamp.item, unit="pcs", node=venue.node("Soccer"))
+
+    rows = {row.name: row for row in order.order_rows(venue.tree)}
+
+    assert rows["LN lamp"].status == status
+    assert rows["Chair"].status is None
+
+
+# --- last year's list ----------------------------------------------------------------------
+
+
+def test_loading_keeps_a_copy_of_every_list_with_its_totals(venue):
+    copies = {s.node.name: s for s in ReqSnapshot.objects.select_related("node")}
+
+    assert set(copies) == {ROOT, "Line", "Soccer"}  # Junior has nothing of its own
+    assert {s.kind for s in copies.values()} == {ReqSnapshot.Kind.LAST_YEAR}
+    assert {s.label for s in copies.values()} == {"2026"}
+    line = copies["Line"].data
+    table = next(g for g in line["groups"] if g["title"] == "Team area")["lines"][0]
+    assert (table["item"], table["total"], table["counting"]) == (
+        "Table",
+        "13",
+        "1 per team, 2 spare",
+    )
+    assert [(p["item"], p["total"]) for p in table["parts"]] == [("Chair", "39")]
+    arena = line["areas"][0]
+    assert (arena["name"], arena["count"], arena["divisions"]) == ("Arena", 4, ["Entry"])
+    assert [a["name"] for a in arena["areas"]] == ["Finals"]
+    assert copies["Soccer"].data["areas"][0]["size"] == "2.43 x 1.82 m"
+
+
+# --- what the tree allows ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "parent, kind, allowed",
+    [
+        ("Junior", "level", True),
+        ("Junior", "league", True),
+        ("Junior", "area", False),
+        ("Line", "league", False),
+        ("Line", "area", True),
+        ("Arena", "area", True),
+        ("Finals", "area", False),  # two steps of areas, no more
+        (None, "league", False),  # the top is a level
+    ],
+)
+def test_what_can_sit_below_what(venue, parent, kind, allowed):
+    node = ReqNode(
+        tournament=venue.tournament, parent=parent and venue.node(parent), kind=kind, name="New"
+    )
+
+    if allowed:
+        node.clean()
+    else:
+        with pytest.raises(ValidationError):
+            node.clean()
+
+
+@pytest.mark.parametrize(
+    "node, reach, allowed",
+    [
+        (ROOT, "leagues", True),
+        ("Line", "areas", True),
+        ("Line", "leagues", False),
+        ("Arena", "areas", False),
+    ],
+)
+def test_how_far_a_line_reaches(venue, node, reach, allowed):
+    table = venue.line(ROOT, "Table").item
+    line = ReqLine(node=venue.node(node), item=table, reach=reach, place="office")
+
+    if allowed:
+        line.clean()
+    else:
+        with pytest.raises(ValidationError):
+            line.clean()
+
+
+def test_a_part_is_counted_where_its_line_is(venue):
+    socket = venue.line(ROOT, "Socket")
+    part = ReqLine(node=socket.node, parent=socket, item=socket.item, reach="here", place="office")
+
+    part.clean()
+
+    assert (part.reach, part.place, part.basis) == ("leagues", "team_area", "parent")
+
+
+# --- how numbers are written ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "number, text",
+    [(Decimal("2.00"), "2"), (Decimal("1.50"), "1.5"), (Decimal("100"), "100"), (None, "")],
+)
+def test_a_number_is_written_without_trailing_zeros(number, text):
+    assert plain(number) == text
+
+
+@pytest.mark.parametrize(
+    "args, text",
+    [
+        ((2, "team", 1, 0, "pcs"), "2 per team"),
+        ((1, "team", 4, 2, "pcs"), "1 per 4 teams, 2 spare"),
+        ((Decimal("4.5"), "fixed", 1, 0, "m"), "4.5 m in total"),
+        ((2, "parent", 1, 0, "pcs"), "2 per one"),
+    ],
+)
+def test_how_a_line_is_counted_in_words(args, text):
+    assert counting(*args) == text
+    assert amount(3, "m2") == "3 m²"

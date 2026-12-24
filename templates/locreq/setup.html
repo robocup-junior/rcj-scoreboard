@@ -1,0 +1,112 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static picklist_tags %}
+{% block page_title %}Set-up · Venue requirements · {% endblock %}
+{% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">Set-up</span>{% endblock %}
+{% block tournament_heading %}Venue requirements: set-up{% endblock %}
+
+{% block tournament_content %}
+<link rel="stylesheet" href="{% static 'css/locreq.css' %}">
+{% include "_error_summary.html" %}
+
+{% if not has_list %}
+<h3 class="h5 mt-4">Start the list</h3>
+<p class="text-muted">This tournament has no venue requirements yet. Load last year's list from a list file, or start with an empty list.</p>
+{% if can_edit %}
+<form method="post" enctype="multipart/form-data" class="panel mb-3">
+  {% csrf_token %}
+  <input type="hidden" name="action" value="load">
+  <div class="mb-2"><label class="form-label" for="list-file">List file</label>
+    <input type="file" class="form-control" id="list-file" name="list_file" accept=".json,application/json" required>
+    <div class="form-text">A JSON file of at most {{ max_megabytes }} MB. Every league gets its lines, and a copy of them as last year's list.</div></div>
+  <button class="btn btn-primary" type="submit">Load the file</button>
+</form>
+<form method="post">
+  {% csrf_token %}
+  <input type="hidden" name="action" value="start">
+  <button class="btn" type="submit">Start with an empty list</button>
+</form>
+{% endif %}
+{% else %}
+
+<section id="editors">
+<h3 class="h5 mt-4">Editors</h3>
+<p class="text-muted">An editor changes the lines of a level or league and of everything below it. Everyone named here reads all lists. Organizers read all lists too, and change lines only where they are editors.</p>
+<div class="table-responsive">
+<table class="table table-sm align-middle locreq-tree" aria-label="Editors">
+  <thead><tr><th>Level or league</th><th>Editors</th></tr></thead>
+  <tbody>
+    {% for row in rows %}
+      <tr>
+        <td style="--depth: {{ row.depth }}"><a href="{% url 'tournament:locreq_node' slug=tournament.slug pk=row.node.pk %}">{{ row.node.name }}</a></td>
+        <td>
+          {% for editor in row.editors %}
+            <form method="post" class="d-inline-block me-2">
+              {% csrf_token %}
+              <input type="hidden" name="action" value="editor_remove">
+              <input type="hidden" name="editor" value="{{ editor.pk }}">
+              {{ editor.user.get_full_name|default:editor.user.email }}{% if editor.user.get_full_name %} <span class="text-muted">{{ editor.user.email }}</span>{% endif %}
+              {% if can_edit %}<button class="btn btn-sm btn-outline-danger" type="submit" aria-label="Remove {{ editor.user.email }} from {{ row.node.name }}">Remove</button>{% endif %}
+            </form>
+          {% empty %}<span class="text-muted">None</span>{% endfor %}
+        </td>
+      </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% if can_edit %}
+<form method="post" class="panel d-flex flex-wrap gap-2 align-items-end" novalidate>
+  {% csrf_token %}
+  <input type="hidden" name="action" value="editor_add">
+  <div><span class="form-label d-block" id="editor-node-label">Level or league</span>
+    {% picklist "node" node_choices single=True label="Level or league" id="editor-node" %}</div>
+  <div><label class="form-label" for="editor-email">E-mail address</label>
+    <input class="form-control" type="email" id="editor-email" name="email" autocomplete="off"></div>
+  <button class="btn btn-primary" type="submit">Add editor</button>
+</form>
+{% endif %}
+</section>
+
+<section id="items">
+<h3 class="h5 mt-4">Items</h3>
+<p class="text-muted">The names the lines pick from. A league-specific item is ordered per league; every other item is added up over all leagues on the order list. An item that is switched off stays on its lines and can no longer be picked.</p>
+<div class="table-responsive">
+<table class="table table-sm align-middle" aria-label="Items">
+  <thead><tr><th>Item type</th><th>Item</th><th class="text-end">Lines</th><th></th></tr></thead>
+  <tbody>
+    {% for item in items %}
+      <tr>
+        <td>{% ifchanged item.type_id %}{{ item.type.name }}{% endifchanged %}</td>
+        <td>{{ item.name }}{% if item.league_specific %} <span class="pill mute">league-specific</span>{% endif %}{% if not item.is_active %} <span class="pill mute">switched off</span>{% endif %}</td>
+        <td class="text-end mono">{{ item.used }}</td>
+        <td class="text-end text-nowrap">{% if can_edit %}<a class="btn btn-sm" href="{% url 'tournament:locreq_item_edit' slug=tournament.slug pk=item.pk %}">Edit</a>{% endif %}</td>
+      </tr>
+    {% empty %}
+      <tr><td colspan="4" class="text-muted">No items yet.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% if can_edit %}<p><a class="btn btn-sm" href="{% url 'tournament:locreq_item_add' slug=tournament.slug %}">Add an item</a></p>{% endif %}
+
+<h3 class="h5 mt-4">Item types</h3>
+<div class="table-responsive">
+<table class="table table-sm align-middle" aria-label="Item types">
+  <thead><tr><th>Item type</th><th class="text-end">Items</th><th></th></tr></thead>
+  <tbody>
+    {% for type in types %}
+      <tr>
+        <td>{{ type.name }}</td>
+        <td class="text-end mono">{{ type.used }}</td>
+        <td class="text-end text-nowrap">{% if can_edit %}<a class="btn btn-sm" href="{% url 'tournament:locreq_type_edit' slug=tournament.slug pk=type.pk %}">Edit</a>{% endif %}</td>
+      </tr>
+    {% empty %}
+      <tr><td colspan="3" class="text-muted">No item types yet.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% if can_edit %}<p><a class="btn btn-sm" href="{% url 'tournament:locreq_type_add' slug=tournament.slug %}">Add an item type</a></p>{% endif %}
+</section>
+{% endif %}
+{% endblock %}
