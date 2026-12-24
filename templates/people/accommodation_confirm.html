@@ -1,12 +1,12 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static ui tz %}
+{% load static ui tz role_marks %}
 {# One request for a bed and the decision on it (core.views.accommodation.AccommodationConfirmView). Needs bed, roles, nights, proposed (other nights approved by one side), confirmed (the final nights when not those asked, or while a change waits), change, change_block and final_at (the change waiting for the international side, and when it is final on its own), change_rule (what saving a change of a final bed does), days and final_nights (for people/_nights_picker.html), block_name (not "block": inside a block tag that name is Django's own), full (the beds over if it is confirmed as it stands), local (the viewer confirms for the LOC), ask (the beds over the LOC confirms anyway: nothing was saved), beds_map (for js/accommodation_confirm.js), waits (whom a bed one side confirmed waits for), files, proof, pill, frozen, astray (where the bed is and the blocks the roles name, when the bed's block matches none of them: core.people.accommodation.beds_astray) and form (core.forms.accommodation.ConfirmForm). #}
 
 {% block title %}Confirm accommodation: {{ bed.person.full_name }} · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
 {% block tournament_content %}
 <p class="small mb-1"><a href="{% url 'tournament:accommodation' slug=tournament.slug %}">Accommodation</a></p>
-<h2 class="h4 mb-2">Confirm accommodation: {{ bed.person.full_name }}</h2>
+<h2 class="h4 mb-2">Confirm accommodation: {{ bed.person.full_name }}{% role_mark bed.person %}</h2>
 <p class="mb-1">{% if roles %}{{ roles }}. {% endif %}Asked for {{ nights|default:"no night" }}.{% if proposed %} Proposed: {{ proposed }}.{% elif confirmed %} {% if change %}Confirmed now{% else %}Confirmed{% endif %}: {{ confirmed }}.{% endif %}{% if block_name %} Block: {{ block_name }}.{% endif %} <span class="pill {{ pill.0 }}">{{ pill.1 }}</span></p>
 {% if change %}<p class="mb-1" id="accommodation-change">Change waiting: {{ change }}{% if change_block %}, in {{ change_block }}{% endif %}.</p>{% endif %}
 {% if full and not ask %}<div class="alert alert-warning small" role="alert">Confirmed as it stands, this bed goes over the beds: {{ full|join:"; " }}.{% if local %} You are asked before it is saved.{% else %} Only the LOC can confirm more beds than there are.{% endif %}</div>{% endif %}

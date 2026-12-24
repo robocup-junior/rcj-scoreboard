@@ -83,9 +83,10 @@ def default_day(tournament, dates: list[str]) -> str:
 class CalendarData:
     """Builds the dict for one tournament and one caller (``staff``)."""
 
-    def __init__(self, tournament, staff):
+    def __init__(self, tournament, staff, shortfalls=None):
         self.tournament = tournament
         self.staff = staff
+        self.shortfalls = shortfalls
         self.days = event_days(tournament)
         self.slug = tournament.slug
 
@@ -293,6 +294,7 @@ class CalendarData:
             all_leagues=self.all_leagues,
             locations=self._fields_raw,
             days=self.days,
+            shortfalls=self.shortfalls,
         )
 
     def build(self) -> dict:
@@ -350,8 +352,9 @@ class CalendarData:
         }
 
 
-def build_calendar_data(tournament, staff) -> dict:
-    return CalendarData(tournament, staff).build()
+def build_calendar_data(tournament, staff, shortfalls=None) -> dict:
+    """``shortfalls``: the caller's ``RoleShortfalls``, if the page needs them again."""
+    return CalendarData(tournament, staff, shortfalls).build()
 
 
 # --- the Fields & rooms page (``core.views.locations``): locations and venue-wide items --------

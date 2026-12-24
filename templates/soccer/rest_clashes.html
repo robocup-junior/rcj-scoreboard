@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load tz %}
+{% load tz role_marks %}
 {% block title %}Dangerously Close Scheduling · {{ stage.name }} · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 {% block topbar_crumbs %}<a href="{% url 'tournament:dashboard' slug=tournament.slug %}">{{ tournament.slug }}</a><span class="sep">/</span><a href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a><span class="sep">/</span><span class="cur">Rest clashes</span>{% endblock %}
 {% block tournament_heading %}{{ stage.name }}: dangerously close scheduling{% endblock %}
@@ -27,7 +27,7 @@
                   <td class="mono progress-nowrap">{% timezone tournament.timezone %}{{ option.start|date:"D j M H:i" }}{% endtimezone %}{% if option.recommended %} <span class="pill ok">Best</span>{% endif %}</td>
                   <td class="mono">{{ option.field.name }}</td>
                   <td>{% for line in option.reasons %}{{ line }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</td>
-                  <td>{% for ref in option.referees %}{{ ref }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">None free</span>{% endfor %}</td>
+                  <td>{% for ref in option.referees %}{{ ref }}{% role_mark ref %}{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">None free</span>{% endfor %}</td>
                   <td>
                     <form method="post">
                       {% csrf_token %}
