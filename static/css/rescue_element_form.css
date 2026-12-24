@@ -10,3 +10,10 @@
 .swatch-custom input[type="color"]::-webkit-color-swatch { border: 0; }
 .swatch-custom input[type="color"]::-moz-color-swatch { border: 0; }
 .element-preview { position: sticky; top: 1rem; }
+.option-picture { display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; font-weight: 700; }
+.option-picture img { width: 100%; height: 100%; object-fit: contain; }
+.option-rings { width: 1.75rem; height: 1.75rem; border-radius: 50%; background: radial-gradient(circle, #111827 0 20%, #dc2626 20% 40%, #facc15 40% 60%, #16a34a 60% 80%, #2563eb 80%); }
+.option-chars { width: 4rem; }
+[data-options] td { min-width: 3rem; }
+[data-options] input[data-key="name"] { min-width: 8rem; }
+[data-options] select { min-width: 8rem; }

@@ -286,7 +286,7 @@ def close_cards(page):
     expect(page.locator(".med-card")).to_have_count(0)
 
 
-def test_victims_sit_on_walls_and_their_cards_show_rings_and_states(host_page, smoke):
+def test_victims_sit_on_walls_and_their_cards_offer_the_options(host_page, smoke):
     page, _ = maze(host_page, smoke)
     # stage: a victim goes on the wall nearest the pointer and r turns it to a free one
     arm(page, "phi")
@@ -300,38 +300,42 @@ def test_victims_sit_on_walls_and_their_cards_show_rings_and_states(host_page, s
     drag(page, (3.05, 1.5), (3.5, 1.95))  # the dial's west notch, turned to the south
     assert elements(page, "phi")[1]["wall"] == "south"
     close_cards(page)
-    # stage: a generated target shows the state its rings make and a ring edit follows
+    # stage: a new target starts with the first option and its card draws the rings of the one picked
     arm(page, "cognitive")
     click(page, 1.5, 2.1)
     open_card(page, 1.5, 2.19)
-    page.locator('[data-generate="harmed"]').click()
-    first = elements(page, "cognitive")[0]["attrs"]["rings"]
-    assert rings_state(first, RINGS) == "harmed"
-    expect(page.locator(".rings-state")).to_have_attribute("data-state", "harmed")
-    page.locator('[data-generate="harmed"]').click()  # pressing again draws another
-    assert elements(page, "cognitive")[0]["attrs"]["rings"] != first
+    target = lambda: elements(page, "cognitive")[0]  # noqa: E731
+    assert target()["option"] == "harmed"
+    page.locator('.med-card [data-option="stable"]').click()
+    first = target()["attrs"]["rings"]
+    assert (target()["option"], rings_state(first, RINGS)) == ("stable", "stable")
+    expect(page.locator(".rings-state")).to_have_attribute("data-state", "Stable")
+    page.locator('.med-card [data-option="stable"]').click()  # picking it again draws another
+    assert target()["attrs"]["rings"] != first
+    # stage: a ring changed by hand picks the option the rings give
     page.locator('.rings-ring[data-ring="0"]').click()
-    page.locator('.rings-swatch[data-colour="B"]').click()
-    rings = elements(page, "cognitive")[0]["attrs"]["rings"]
-    assert rings[0] == "B"
-    expect(page.locator(".rings-state")).to_have_attribute("data-state", rings_state(rings, RINGS))
+    before = target()["attrs"]["rings"]
+    colour = next(c for c in "BGYRK" if rings_state([c, *before[1:]], RINGS) != "stable")
+    page.locator(f'.rings-swatch[data-colour="{colour}"]').click()
+    rings = target()["attrs"]["rings"]
+    assert rings[0] == colour and target()["option"] == rings_state(rings, RINGS)
+    expect(page.locator(f'.med-card [data-option="{target()["option"]}"]')).to_have_attribute(
+        "aria-pressed", "true"
+    )
     close_cards(page)
-    # stage: a victim's state offers unharmed and the element records it
+    # stage: the keyboard picks an option too and keeps its place
     arm(page, "smiley")
     click(page, 3.5, 2.1)
     open_card(page, 3.5, 2.19)
-    states = page.locator(".med-card .inspector-option[data-value]")
-    assert [b.get_attribute("data-value") for b in states.all()][-3:] == [
-        "harmed",
-        "stable",
-        "unharmed",
-    ]
-    page.locator('.med-card .inspector-option[data-value="unharmed"]').click()
-    assert elements(page, "smiley")[0]["attrs"]["state"] == "unharmed"
+    happy = page.locator('.med-card [data-option="unharmed"]')
+    happy.focus()
+    page.keyboard.press("Enter")
+    assert elements(page, "smiley")[0]["option"] == "unharmed"
+    expect(happy).to_be_focused()
 
 
 def test_info_cards_open_stack_drag_and_close(host_page, smoke):
-    page, _ = maze(host_page, smoke, placed=[("phi", 1, 0, 0, "north"), ("psi", 2, 2, 0, "north")])
+    page, _ = maze(host_page, smoke, placed=[("phi", 1, 0, 0, "north"), ("psi", 0, 2, 0, "north")])
     # stage: a click on an element opens a card and its x closes it
     open_card(page, 1.5, 0.19)
     expect(page.locator(".med-card")).to_have_count(1)
@@ -354,13 +358,13 @@ def test_info_cards_open_stack_drag_and_close(host_page, smoke):
     page.locator(".med-card-close").click()
     # stage: a press outside the map closes every open card
     open_card(page, 1.5, 0.19)
-    click(page, 2.5, 2.19)
+    click(page, 0.5, 2.19)
     expect(page.locator(".med-card")).to_have_count(2)
     page.locator("[data-tool-hint]").click()
     expect(page.locator(".med-card")).to_have_count(0)
     # stage: the card of a deleted element closes
     open_card(page, 1.5, 0.19)
-    click(page, 2.5, 2.19)
+    click(page, 0.5, 2.19)
     expect(page.locator(".med-card")).to_have_count(2)
     page.keyboard.press("Delete")  # the second one is selected
     expect(page.locator(".med-card")).to_have_count(1)

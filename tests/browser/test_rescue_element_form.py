@@ -4,9 +4,11 @@ placement turns off. What the form builds from a post is ``rescue/tests/test_ele
 and what the sanitiser keeps ``rescue/tests/test_icons_upload.py``'s."""
 
 from django.urls import reverse
+from playwright.sync_api import expect
 
 from core.tests.factories import UserFactory
 from rescue.models import RescueElementType
+from rescue.rules import library as rule_library
 from tests.browser.conftest import sign_in
 from tests.browser.picklist import pick
 
@@ -112,3 +114,33 @@ def test_a_maze_type_may_take_the_start_role_and_the_form_keeps_it(page, context
     assert row.document["role"] == "start"
     page.goto(reverse("rescue_elements:library_edit", kwargs={"pk": row.pk}))
     assert page.get_by_label("Start", exact=True).is_checked()
+
+
+def test_the_options_of_a_victim_type_are_a_table_with_an_icon_each(page, context, live_server):
+    rule_library.load_bundled()
+    new_type_form(page, context, live_server, league="maze")
+    page.get_by_label("Name", exact=True).fill("Hazmat")
+    page.get_by_text("On a tile edge", exact=True).click()
+    pick(page.locator("[data-element-form] [data-picklist]").nth(1), "Victims")
+    rows = page.locator("[data-option-row]")
+    expect(rows).to_have_count(2)  # one for each victim state of the rules
+    # stage: a row is added, named, given an uploaded icon and moved to the top
+    page.get_by_role("button", name="Add an option").click()
+    expect(page.locator(":focus")).to_have_attribute("aria-label", "Name of option 3")
+    page.keyboard.type("Decoy")
+    page.get_by_label("Name of option 1").click()  # leaving the box renames the row's controls
+    page.get_by_label("Victim state of option 3").select_option("__none__")
+    with page.expect_file_chooser() as chooser:
+        rows.nth(2).locator('[data-act="upload"]').click()
+    chooser.value.set_files({"name": "d.svg", "mimeType": "image/svg+xml", "buffer": ICON})
+    up = rows.nth(2).locator('[data-act="up"]')
+    up.focus()
+    page.keyboard.press("Enter")
+    expect(rows.nth(1).get_by_label("Name of option 2")).to_have_value("Decoy")
+    expect(rows.nth(1).locator('[data-act="up"]')).to_be_focused()  # the keyboard keeps its place
+    rows.nth(2).locator('[data-act="remove"]').click()
+    page.get_by_role("button", name="Save", exact=True).click()
+    page.wait_for_url("**/rescue-element-types/")
+    options = RescueElementType.objects.get(league="maze", name="Hazmat").document["options"]
+    assert [(o["name"], o["none"]) for o in options] == [("Harmed", False), ("Decoy", True)]
+    assert options[1]["icon"]["kind"] == "svg" and "script" not in options[1]["icon"]["value"]

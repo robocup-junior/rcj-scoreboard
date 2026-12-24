@@ -10,9 +10,9 @@ or a Note, each with the tiles to highlight (``tiles``, ``"x,y,z"`` keys; ``tile
   (``league_type``, D104) ends its route at the zone and may have no exit: an exit is a Must fix
   (as a Maze Entry map's refused elements are: the map says one thing and the league another, and
   the exit would silently do nothing).
-* :func:`maze_path_problems`: from the start every checkpoint and every victim is reachable
-  (:func:`rescue.maps.maze_linear.analyse`; a checkpoint is a type with the ``ends_stretch`` effect,
-  a victim one placed on a wall), and the robot can get back to the start from where it
+* :func:`maze_path_problems`: from the start every victim is reachable
+  (:func:`rescue.maps.maze_linear.analyse`; a victim is a type placed on a wall), and the robot can
+  get back to the start from where it
   has been: a To do, a Must fix when the rules pay an exit bonus (which asks the robot to stand on
   the start tile).
 
@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from collections import deque
 
-from rescue.elements.schema import effect, role_tiles
+from rescue.elements.schema import role_tiles
 from rescue.maps import floors, line_route, line_zone
 from rescue.maps.maze_linear import analyse
 from rescue.maps.tile_library import connections
@@ -364,23 +364,16 @@ def maze_path_problems(doc: dict, rule_set_layout=None, *, graph=None) -> list:
     types = {t["id"]: t for t in doc["types"]}
     reachable = {_spot(k) for k in analyse(doc).reachable}
     origin = starts[0]
-    for what, wanted in (
-        (
-            "checkpoint",
-            {_tile(e) for e in doc["elements"] if effect(types[e["type"]], "ends_stretch")},
-        ),
-        ("victim", {_tile(e) for e in doc["elements"] if _victim(types, e)}),
-    ):
-        lost = sorted(wanted - reachable, key=lambda s: s[::-1])
-        if lost:
-            found.append(
-                _problem(
-                    MUST,
-                    f"no-way-to-{what}",
-                    f"No way from the start to the {what} at {_names(lost)}.",
-                    lost,
-                )
+    wanted = {_tile(e) for e in doc["elements"] if _victim(types, e)}
+    if lost := sorted(wanted - reachable, key=lambda s: s[::-1]):
+        found.append(
+            _problem(
+                MUST,
+                "no-way-to-victim",
+                f"No way from the start to the victim at {_names(lost)}.",
+                lost,
             )
+        )
     forward = _open_edges(doc)
     back: dict[tuple, list[tuple]] = {}
     for here, there in forward.items():

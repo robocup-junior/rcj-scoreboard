@@ -68,7 +68,7 @@ def _row(layout: dict, node: dict, victim: dict, state: str, linear: bool) -> di
         key = field["key"]
         if key in victim["values"]:
             row[key] = victim["values"][key]
-        elif key == "state":
+        elif key == "state" and state is not None:
             row[key] = state
         elif entry.get(key) == "map-computed":
             row[key] = "linear" if linear else "floating"

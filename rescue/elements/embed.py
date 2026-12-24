@@ -14,16 +14,19 @@ audited re-score step. Every change of an embedded type goes through :func:`upda
 from __future__ import annotations
 
 import copy
+import random
 from collections import Counter
 
 from django.db import transaction
 from django.db.models import Q
 
 from core.activity.audit import audit_context
+from rescue.elements import options as element_options
 from rescue.elements import schema
 from rescue.maps import format as map_format
 from rescue.maps.elements import LINE
 from rescue.maps.maze_placement import default_attrs, has_wall, is_border
+from rescue.maps.rings import rings_state
 from rescue.models import RescueElementType, RescueMap, RescueRun
 
 
@@ -79,6 +82,8 @@ def type_changes(old: dict, new: dict) -> list[str]:
             out.append(
                 f"{schema.EFFECTS.get(name, name)}: {'yes' if was else 'no'} → {'yes' if now else 'no'}."
             )
+    if old.get("options") != new.get("options"):
+        out.append("The options changed.")
     before, after = ({f["key"]: f for f in t["fields"]} for t in (old, new))
     for key in before.keys() - after.keys():
         out.append(f"The field {before[key]['label']} was removed.")
@@ -148,6 +153,28 @@ def _fit_values(element: dict, element_type: dict) -> None:
             element["reset"] = {**element.get("reset", {}), key: value}
 
 
+def _fit_option(element: dict, element_type: dict) -> None:
+    """Give ``element`` an option its type has (the first, noted in ``reset``, when its own is gone;
+    a renamed or moved option keeps its id) and rings that give it."""
+    options = element_type.get("options") or []
+    if not options:
+        element.pop("option", None)
+        return
+    if element.get("option") not in [o["id"] for o in options]:
+        element["option"] = options[0]["id"]
+        element["reset"] = {**element.get("reset", {}), "option": element["option"]}
+    if (ring := element_options.ring_rule(element_type)) is None:
+        return
+    key, rule = ring
+    option = element_options.option_of(element_type, element)
+    if element_options.has_rings(option) and (
+        rings_state(element["attrs"].get(key), rule) != option["name"]
+    ):
+        drawn = element_options.rings_of(element_type, option, random.Random(element["id"]))
+        if drawn is not None:
+            element["attrs"][key] = drawn
+
+
 def update_embedded(doc: dict, type_id: str, source_doc: dict) -> dict:
     """``doc`` with its embedded type ``type_id`` replaced by ``source_doc`` (keeping the id and the
     source) and the elements of that type made to fit it, so the result is still a readable map.
@@ -157,7 +184,8 @@ def update_embedded(doc: dict, type_id: str, source_doc: dict) -> dict:
       wall first) or corner of its tile. A full tile: it shares the least used one, so no element is
       lost, and the Checks card reports the two as a Must fix.
     * A value the type no longer takes (a removed option, a narrower range, another kind): the field's
-      first option or default, marked in the element's ``reset`` for the Checks card.
+      first option or default, marked in the element's ``reset`` for the Checks card. The same for a
+      removed option of the type (:func:`_fit_option`).
 
     A map with judged runs must only get here through the re-score step."""
     old = next((t for t in doc["types"] if t["id"] == type_id), None)
@@ -177,6 +205,7 @@ def update_embedded(doc: dict, type_id: str, source_doc: dict) -> dict:
             if new["placement"] != old["placement"]:
                 _fit_place(doc, elements, element, new["placement"])
             _fit_values(element, new)
+            _fit_option(element, new)
     return {
         **doc,
         "types": [new if t["id"] == type_id else t for t in doc["types"]],

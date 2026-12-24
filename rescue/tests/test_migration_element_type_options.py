@@ -1,0 +1,116 @@
+"""``rescue.0011``: stored Maze types get their options, maps' placements name one, a Maze
+checkpoint loses "Ends a stretch" and an admin's library type is marked as changed. It runs with
+rows and with none."""
+
+import importlib
+
+import pytest
+from auditlog.models import LogEntry
+from django.db import connection
+from django.db.migrations.executor import MigrationExecutor
+
+from rescue.elements.schema import content_hash, validate_type
+from rescue.elements.seeds import seed_types
+from rescue.models import RescueElementType, RescueMap
+from rescue.tests.factories import RescueMapFactory
+from rescue.tests.views_helpers import _run_stage
+
+pytestmark = pytest.mark.django_db(transaction=True)
+
+BEFORE = [("rescue", "0009_judge_screens")]
+NAME = "rescue.0011_element_type_options"
+
+
+def migrate(targets):
+    MigrationExecutor(connection).migrate(targets)
+
+
+def old_type(id_):
+    """The bundled Maze type as it was stored before."""
+    seeds = importlib.import_module("rescue.migrations.0005_stage_element_types").SEEDS["maze"]
+    doc = next(d for d in seeds if d["id"] == id_)
+    return {**doc, "placement": "fill"} if id_ == "checkpoint" else doc
+
+
+def test_stored_types_and_placed_elements_move_to_options():
+    leaves = MigrationExecutor(connection).loader.graph.leaf_nodes("rescue")
+    stage = _run_stage()
+    ids = ("smiley", "cognitive", "checkpoint", "phi")
+    try:
+        migrate(BEFORE)
+        # what earlier tests loaded: the copies first, so no delete clears a "source"
+        RescueElementType.objects.filter(stage__isnull=False).delete()
+        RescueElementType.objects.all().delete()
+        rows = {
+            i: RescueElementType.objects.create(
+                league="maze",
+                group=old_type(i)["group"],
+                name=old_type(i)["name"],
+                document=old_type(i),
+            )
+            for i in ids
+        }
+        own = {**old_type("psi"), "colour": "#000000"}  # an admin changed it
+        edited = RescueElementType.objects.create(
+            league="maze", group=own["group"], name=own["name"], document=own
+        )
+        copy = RescueElementType.objects.create(
+            stage=stage,
+            source=rows["smiley"],
+            source_hash=content_hash_of(old_type("smiley")),
+            league="maze",
+            group=old_type("smiley")["group"],
+            name=old_type("smiley")["name"],
+            document=old_type("smiley"),
+        )
+        placed = [
+            ("smiley", {"state": "stable"}),
+            ("smiley", {}),
+            ("cognitive", {"rings": ["G", "Y", "Y", "Y", "Y"]}),
+            ("cognitive", {"rings": ["Y", "Y", "Y", "Y", "K"], "state": "fake"}),
+        ]
+        map_ = RescueMapFactory(stage=stage)
+        map_.definition = {
+            "types": [old_type("smiley"), old_type("cognitive"), old_type("checkpoint")],
+            "elements": [
+                {"id": f"e{n}", "type": t, "tile": [n, 0, 0], "wall": "north", "attrs": a}
+                for n, (t, a) in enumerate(placed)
+            ],
+        }
+        map_.save()
+        migrate(leaves)
+
+        seeds = seed_types("maze")
+        for i, row in rows.items():
+            row.refresh_from_db()
+            assert (validate_type(row.document), row.edited) == (seeds[i], False), i
+        edited.refresh_from_db()
+        assert edited.edited and edited.document["options"][0]["values"] == {"state": "stable"}
+        copy.refresh_from_db()
+        assert copy.source_hash == content_hash(rows["smiley"].document)  # still "not edited"
+        definition = RescueMap.objects.get(pk=map_.pk).definition
+        assert [(e["option"], "state" in e["attrs"]) for e in definition["elements"]] == [
+            ("stable", False),
+            ("unharmed", False),
+            ("stable", False),
+            ("fake", False),
+        ]
+        assert not definition["types"][2]["effects"]["ends_stretch"]
+        entry = LogEntry.objects.get(additional_data__migration=NAME)
+        assert entry.changes["element types with options"][1] == "1 types, 1 maps"
+    finally:
+        migrate(leaves)
+
+
+def content_hash_of(doc):
+    return importlib.import_module("rescue.migrations.0011_element_type_options").content_hash(doc)
+
+
+def test_it_runs_on_an_empty_database():
+    leaves = MigrationExecutor(connection).loader.graph.leaf_nodes("rescue")
+    try:
+        migrate(BEFORE)
+        migrate(leaves)
+        assert not LogEntry.objects.filter(additional_data__migration=NAME).exists()
+    finally:
+        migrate(leaves)

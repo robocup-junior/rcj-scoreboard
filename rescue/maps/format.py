@@ -369,11 +369,16 @@ def _elements(data, size, types, holes):
             )
         element["attrs"] = _attrs(raw.get("attrs"), f"Element {id_}")
         _check_attrs(element, element_type, f"Element {id_}")
+        if options := element_type.get("options"):
+            option = raw.get("option", options[0]["id"])
+            if option not in [o["id"] for o in options]:
+                raise MapFormatError(f"Element {id_}: its type has no option {option}.")
+            element["option"] = option
         # a value a type update put there stays marked until the organizer changes or keeps it
         reset = {
             key: value
             for key, value in _attrs(raw.get("reset"), f"Element {id_}: reset").items()
-            if element["attrs"].get(key) == value
+            if (element.get("option") if key == "option" else element["attrs"].get(key)) == value
         }
         if reset:
             element["reset"] = reset

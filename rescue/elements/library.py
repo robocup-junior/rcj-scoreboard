@@ -57,8 +57,8 @@ def free_name(taken, name: str) -> str:
 @transaction.atomic
 def load_bundled() -> int:
     """Add the bundled types missing from the library and restore the ones that differ from the
-    committee's (matched by league, group and name). Types an admin added or copied are not
-    touched. Returns how many rows were written."""
+    committee's (matched by league, group and name). Types an admin added, copied or changed
+    (``edited``) are not touched. Returns how many rows were written."""
     written = 0
     for league in LEAGUES:
         for doc in seeds.seed_types(league).values():
@@ -67,7 +67,7 @@ def load_bundled() -> int:
             ).first()
             if row is None:
                 row = RescueElementType()
-            elif row.document == doc:
+            elif row.edited or row.document == doc:
                 continue
             row.set_document(doc)
             row.save()
@@ -82,10 +82,11 @@ def ensure_loaded(league: str) -> None:
 
 
 def link_choices(league: str, tournament=None) -> list[dict]:
-    """The inputs a type of ``league`` may link to, in first seen order: ``{"id", "name", "fields"}``
-    with the choice fields (key, label, options) the map fills in (a victim's type and state), read
-    from each library rule set of the league (and the tournament's own, when given) through its
-    effective layout. An input of a rule set that adds one is a choice with no code."""
+    """The inputs a type of ``league`` may link to, in first seen order: ``{"id", "name", "list",
+    "fields"}`` with the choice fields (key, label, options) the map fills in (a victim's type and
+    state), read from each library rule set of the league (and the tournament's own, when given)
+    through its effective layout. ``list``: a List input, one row per element, so its types have
+    options. An input of a rule set that adds one is a choice with no code."""
     rule_sets = list(rule_library.library_rows().filter(league_type=league))
     if tournament is not None:
         rule_sets += RescueRuleSet.objects.filter(
@@ -104,9 +105,15 @@ def link_choices(league: str, tournament=None) -> list[dict]:
                 continue
             choice = found.setdefault(
                 node["id"],
-                {"id": node["id"], "name": node.get("label") or node["id"], "fields": []},
+                {
+                    "id": node["id"],
+                    "name": node.get("label") or node["id"],
+                    "list": False,
+                    "fields": [],
+                },
             )
             if elements:
+                choice["list"] = True
                 _merge_fields(choice, node, entry)
     return list(found.values())
 

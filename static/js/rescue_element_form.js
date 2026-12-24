@@ -1,11 +1,12 @@
-/* The element type form: the values a link fixes (and the cognitive target rings) appear for the
- * chosen input, typing icon characters or choosing an icon file picks that icon (the file box opens
+/* The element type form: the victim type and the options table appear for the chosen input,
+ * typing icon characters or choosing an icon file picks that icon (the file box opens
  * from "Upload SVG or PNG..."; "No icon" clears both), the colour picker is the last swatch and
  * picks itself, an effect or role that is valid on some placements only (data-placements, drawn from
  * the scope registries of rescue/elements/schema.py) is off with its reason while the placement says
  * otherwise, a live preview draws the type on an example tile after its placement, colour and icon,
- * the group's text box shows when "New group..." is picked, and the hand fields are a list of rows
- * (add, remove) kept in one hidden JSON input the server reads. */
+ * the group's text box shows when "New group..." is picked, and the options are a table of rows
+ * (add, move, remove; name, values in the rules, icon) kept in one hidden JSON input the server
+ * reads, each with its own file box. */
 (function () {
   "use strict";
   var form = document.querySelector("[data-element-form]");
@@ -15,15 +16,9 @@
   function showLinkValues() {
     var picked = form.querySelector('input[name="link_input"]:checked');
     var value = picked ? picked.value : "";
-    var any = false;
     form.querySelectorAll("[data-link-values]").forEach(function (box) {
-      var is = box.getAttribute("data-link-values") === value;
-      box.hidden = !is;
-      any = any || is;
+      box.hidden = box.getAttribute("data-link-values") !== value;
     });
-    // the rings are the state of a linked input that has fields to fix
-    var rings = form.querySelector("[data-link-rings]");
-    if (rings) rings.hidden = !any;
   }
   form.addEventListener("change", function (e) {
     if (e.target.name === "link_input") showLinkValues();
@@ -182,16 +177,22 @@
   });
   showNewGroup();
 
-  // --- hand fields -----------------------------------------------------------------------------
-  var holder = form.querySelector("[data-fields-editor]");
-  var store = form.querySelector('input[name="fields_json"]');
-  if (!holder || !store) return;
-  var KINDS = [["text", "Text"], ["number", "Number"], ["tick", "Yes / no"], ["choice", "Choice"]];
-  var known = KINDS.map(function (k) { return k[0]; });
-  var fields;
-  try { fields = JSON.parse(store.value || "[]"); } catch (e) { fields = []; }
+  // --- options ---------------------------------------------------------------------------------
+  var box = form.querySelector("[data-options]");
+  var store = form.querySelector('input[name="options_json"]');
+  var data = document.getElementById("element-option-table");
+  if (!box || !store || !data) return;
+  var table = JSON.parse(data.textContent);
+  var head = box.querySelector("[data-options-head]");
+  var body = box.querySelector("[data-options-body]");
+  var rows;
+  try { rows = JSON.parse(store.value || "[]"); } catch (e) { rows = []; }
+  var files = {}; // row id -> its <input type=file>, kept while the table is drawn again
+  var urls = {}; // row id -> object URL of the chosen file
+  var NONE = "__none__";
+  var serial = 0;
 
-  function save() { store.value = JSON.stringify(fields); }
+  function save() { store.value = JSON.stringify(rows); }
 
   function el(tag, attrs, children) {
     var node = document.createElement(tag);
@@ -203,58 +204,187 @@
     return node;
   }
 
-  function row(field, n) {
-    var box = el("div", { class: "border rounded p-2 mb-2", "data-field-row": "" });
-    if (known.indexOf(field.kind) < 0) {
-      box.appendChild(el("span", { text: (field.label || field.key) + " (a kind of field this site does not edit)", class: "me-3" }));
-    } else {
-      var label = el("input", { type: "text", class: "form-control", maxlength: "200", "aria-label": "Field " + (n + 1) + " name", placeholder: "Name of the field" });
-      label.value = field.label || "";
-      label.addEventListener("input", function () { field.label = label.value; save(); });
-      box.appendChild(el("div", { class: "mb-2" }, [label]));
-      var group = el("div", { class: "btn-group btn-group-sm mb-2", role: "group", "aria-label": "Kind of field " + (n + 1) });
-      KINDS.forEach(function (k) {
-        var b = el("button", { type: "button", class: "btn btn-outline-secondary" + (field.kind === k[0] ? " active" : ""), "aria-pressed": String(field.kind === k[0]), text: k[1] });
-        b.addEventListener("click", function () {
-          field.kind = k[0];
-          if (k[0] === "choice" && !field.options) field.options = [];
-          save(); render();
-        });
-        group.appendChild(b);
+  function columns() { return table.inputs[chosen("link_input")]; }
+
+  function newId() {
+    serial += 1;
+    return "o" + Date.now().toString(36) + serial;
+  }
+
+  function newRow(name, values) {
+    return { id: newId(), name: name, values: values, none: false, shown: "", text: "", sum: "other" };
+  }
+
+  function select(attrs, items, value) {
+    var node = el("select", Object.assign({ class: "form-select form-select-sm" }, attrs));
+    items.forEach(function (item) {
+      var o = el("option", { value: item[0], text: item[1] });
+      if (String(item[0]) === String(value)) o.selected = true;
+      node.appendChild(o);
+    });
+    return node;
+  }
+
+  // The picture of a row's icon, as the map draws it: a data URI, characters or rings.
+  function picture(row) {
+    var cell = el("span", { class: "option-picture", "aria-hidden": "true" });
+    var src = urls[row.id] || (row.shown === "keep" ? table.kept[row.id] : null);
+    table.icons.forEach(function (i) { if (i.key === row.shown) src = i.src; });
+    if (src) cell.appendChild(el("img", { src: src, alt: "" }));
+    else if (row.shown === "rings") cell.appendChild(el("span", { class: "option-rings" }));
+    else cell.textContent = row.shown === "text" ? row.text : initials(nameInput && nameInput.value);
+    return cell;
+  }
+
+  function iconChoices(row) {
+    var list = [["", "The type's icon"]].concat(table.icons.map(function (i) { return [i.key, i.label]; }));
+    list.push(["text", "Characters"]);
+    if (row.shown === "keep" || table.kept[row.id]) list.push(["keep", "Stored file"]);
+    if (row.shown === "upload") list.push(["upload", "Your file"]);
+    list.push(["rings", "Rings"]);
+    return list;
+  }
+
+  function fileBox(row) {
+    if (!files[row.id]) {
+      var input = el("input", { type: "file", class: "d-none", name: "option_file_" + row.id, accept: ".svg,.png,image/svg+xml,image/png", tabindex: "-1" });
+      input.addEventListener("change", function () {
+        if (urls[row.id]) URL.revokeObjectURL(urls[row.id]);
+        delete urls[row.id];
+        if (!input.files[0]) return;
+        urls[row.id] = URL.createObjectURL(input.files[0]);
+        row.shown = "upload";
+        draw();
       });
-      box.appendChild(group);
-      if (field.kind === "choice") {
-        var opts = el("textarea", { class: "form-control mb-2", rows: "3", "aria-label": "Options of field " + (n + 1), placeholder: "One option per line" });
-        opts.value = (field.options || []).join("\n");
-        opts.addEventListener("input", function () {
-          field.options = opts.value.split("\n").map(function (s) { return s.trim(); }).filter(Boolean);
-          save();
-        });
-        box.appendChild(opts);
-      }
-      var tick = el("input", { type: "checkbox", class: "form-check-input", id: "field-show-" + n });
-      tick.checked = !!field.show_on_map;
-      tick.addEventListener("change", function () { field.show_on_map = tick.checked; save(); });
-      box.appendChild(el("div", { class: "form-check d-inline-block me-3" }, [tick, el("label", { class: "form-check-label", for: "field-show-" + n, text: "Show on the map" })]));
+      files[row.id] = input;
     }
-    var remove = el("button", { type: "button", class: "btn btn-sm btn-outline-danger", text: "Remove" });
-    remove.addEventListener("click", function () { fields.splice(n, 1); save(); render(); });
-    box.appendChild(remove);
-    return box;
+    return files[row.id];
   }
 
-  function render() {
-    holder.textContent = "";
-    fields.forEach(function (f, n) { holder.appendChild(row(f, n)); });
-    if (!fields.length) holder.appendChild(el("div", { class: "form-text mb-2", text: "No hand fields yet." }));
+  function move(n, by) {
+    rows.splice(n + by, 0, rows.splice(n, 1)[0]);
   }
 
-  var add = form.querySelector("[data-add-field]");
-  if (add) add.addEventListener("click", function () {
-    fields.push({ label: "", kind: "text", show_on_map: false });
-    save(); render();
-    var inputs = holder.querySelectorAll('input[type="text"]');
-    if (inputs.length) inputs[inputs.length - 1].focus();
+  function button(text, label, off, act, run) {
+    var b = el("button", { type: "button", class: "btn btn-sm btn-outline-secondary", "aria-label": label, "data-act": act, text: text });
+    if (off) b.disabled = true;
+    b.addEventListener("click", run);
+    return b;
+  }
+
+  function line(row, n, cols) {
+    var called = row.name || "option " + (n + 1);
+    var tr = el("tr", { "data-option-row": row.id });
+    tr.appendChild(el("td", {}, [picture(row)]));
+    var name = el("input", { type: "text", class: "form-control form-control-sm", maxlength: "200", "aria-label": "Name of option " + (n + 1), "data-key": "name" });
+    name.value = row.name;
+    name.addEventListener("input", function () { row.name = name.value; save(); });
+    tr.appendChild(el("td", {}, [name]));
+    cols.forEach(function (col, c) {
+      var items = col.choices.concat([["", "Not in the rules"]]);
+      if (c === 0) items.push([NONE, "No victim"]);
+      var value = row.none ? (c === 0 ? NONE : "") : row.values[col.key] || "";
+      var pick = select({ "aria-label": col.label + " of " + called, "data-key": col.key }, items, value);
+      if (row.none && c > 0) pick.disabled = true;
+      pick.addEventListener("change", function () {
+        row.none = pick.value === NONE;
+        if (row.none) row.values = {};
+        else row.values[col.key] = pick.value;
+        draw();
+      });
+      tr.appendChild(el("td", {}, [pick]));
+    });
+    var shown = select({ "aria-label": "Icon of " + called, "data-key": "shown" }, iconChoices(row), row.shown);
+    shown.addEventListener("change", function () {
+      row.shown = shown.value;
+      var input = files[row.id];
+      if (input && row.shown !== "upload") {
+        input.value = "";
+        delete urls[row.id];
+      }
+      if (row.shown === "rings") {
+        var taken = rows.filter(function (o) { return o !== row && o.shown === "rings"; }).map(function (o) { return String(o.sum); });
+        row.sum = ["2", "1", "0", "other"].filter(function (s) { return taken.indexOf(s) < 0; })[0] || "other";
+      }
+      draw();
+    });
+    var icon = el("div", { class: "d-flex gap-1 align-items-center" }, [shown]);
+    if (row.shown === "text") {
+      var chars = el("input", { type: "text", class: "form-control form-control-sm option-chars", maxlength: "3", "aria-label": "Characters for " + called, "data-key": "text" });
+      chars.value = row.text;
+      chars.addEventListener("input", function () {
+        row.text = chars.value;
+        save();
+        tr.querySelector(".option-picture").textContent = row.text;
+      });
+      icon.appendChild(chars);
+    }
+    if (row.shown === "rings") {
+      var total = select({ "aria-label": "Ring total of " + called, "data-key": "sum" }, [["2", "total 2"], ["1", "total 1"], ["0", "total 0"], ["other", "any other total"]], row.sum);
+      total.addEventListener("change", function () {
+        rows.forEach(function (o) { // two options never share a total
+          if (o !== row && o.shown === "rings" && String(o.sum) === total.value) o.sum = row.sum;
+        });
+        row.sum = total.value;
+        draw();
+      });
+      icon.appendChild(total);
+    }
+    var input = fileBox(row);
+    icon.appendChild(button("Upload...", "Upload an icon for " + called, false, "upload", function () { input.click(); }));
+    icon.appendChild(input);
+    tr.appendChild(el("td", {}, [icon]));
+    tr.appendChild(el("td", {}, [el("div", { class: "d-flex gap-1" }, [
+      button("\u2191", "Move " + called + " up", n === 0, "up", function () { move(n, -1); draw(); }),
+      button("\u2193", "Move " + called + " down", n === rows.length - 1, "down", function () { move(n, 1); draw(); }),
+      button("\u2715", "Remove " + called, cols.length > 0 && rows.length === 1, "remove", function () { rows.splice(n, 1); draw(); }),
+    ])]));
+    return tr;
+  }
+
+  // Draw the table again; the focus stays on the same control of the same row.
+  function draw() {
+    var cols = columns();
+    box.hidden = !cols;
+    if (!cols) return;
+    var focus = body.contains(document.activeElement) ? document.activeElement : null;
+    var at = focus && {
+      row: focus.closest("[data-option-row]").getAttribute("data-option-row"),
+      key: focus.getAttribute("data-key"),
+      act: focus.getAttribute("data-act"),
+    };
+    var tr = el("tr", {});
+    ["", "Option"].concat(cols.map(function (c) { return c.label; }), ["Icon on the map", ""]).forEach(function (t) {
+      tr.appendChild(el("th", { scope: "col", text: t }));
+    });
+    head.replaceChildren(tr);
+    body.replaceChildren.apply(body, rows.map(function (row, n) { return line(row, n, cols); }));
+    save();
+    if (at) {
+      var again = body.querySelector('[data-option-row="' + at.row + '"] ' + (at.key ? '[data-key="' + at.key + '"]' : '[data-act="' + at.act + '"]'));
+      if (again && !again.disabled) again.focus();
+    }
+  }
+
+  box.querySelector("[data-add-option]").addEventListener("click", function () {
+    rows.push(newRow("", {}));
+    draw();
+    body.lastElementChild.querySelector('[data-key="name"]').focus();
   });
-  render();
+  // A list that has choice fields starts with one option for each choice of the first one.
+  function start() {
+    var cols = columns();
+    if (cols && cols.length && !rows.length) {
+      rows = cols[0].choices.map(function (c) {
+        var values = {};
+        values[cols[0].key] = c[0];
+        return newRow(c[1], values);
+      });
+    }
+    draw();
+  }
+  form.addEventListener("change", function (e) {
+    if (e.target.name === "link_input") start();
+  });
+  start();
 })();

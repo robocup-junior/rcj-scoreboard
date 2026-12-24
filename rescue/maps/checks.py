@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from rescue.elements import options as element_options
 from rescue.elements.schema import effect, role_tiles
 from rescue.maps import elements, line_placement
 from rescue.maps import format as map_format
@@ -177,30 +178,23 @@ def _victims(doc: dict, types: dict) -> list[MapProblem]:
     return found
 
 
-def _rings_field(element_type: dict) -> dict | None:
-    return next((f for f in element_type["fields"] if f["kind"] == "rings"), None)
-
-
 def _cognitive(doc: dict, types: dict) -> list[MapProblem]:
-    """The state of a cognitive target is its rings' (D70): rings that are no full pattern, a stored
-    state that is not what they make, and rings that make no state unless the target says fake."""
+    """A cognitive target's rings must give the option it has (D70)."""
     found = []
     for e in doc["elements"]:
-        field = _rings_field(types[e["type"]])
-        if field is None:
+        element_type = types[e["type"]]
+        ring = element_options.ring_rule(element_type)
+        option = element_options.option_of(element_type, e)
+        if ring is None or not element_options.has_rings(option):
             continue
-        rule, key = field["rings"], map_model.tile_key(e["tile"])
-        read = rings_state(e["attrs"].get(field["key"]), rule)
-        stored = e["attrs"].get(field.get("decides") or "state")
-        where = f"{types[e['type']]['name']} on {_tile_label(*e['tile'])}"
+        field, rule = ring
+        key = map_model.tile_key(e["tile"])
+        read = rings_state(e["attrs"].get(field), rule)
+        where = f"{element_type['name']} on {_tile_label(*e['tile'])}"
         if read is None:
             message = f"{where} has no full pattern of {rule['count']} rings."
-        elif stored is not None and stored != read:
-            message = f"{where} says it is {stored}, but its rings make it {read}."
-        elif read == rule["other"] and stored != read:
-            message = (
-                f"{where} has rings that make no state: mark it {read} on purpose, or change them."
-            )
+        elif read != option["name"]:
+            message = f"{where} is {option['name']}, but its rings do not give that."
         else:
             continue
         found.append(
@@ -270,8 +264,12 @@ def _type_updates(doc: dict, types: dict) -> list[MapProblem]:
             )
         if reset := e.get("reset"):
             labels = {f["key"]: f["label"] for f in t["fields"]}
+            names = {o["id"]: o["name"] for o in t.get("options") or ()}
             values = "; ".join(
-                f"{labels.get(k, k)} is now {_value_words(v)}" for k, v in reset.items()
+                f"it is now {names[v]}"
+                if k == "option"
+                else f"{labels.get(k, k)} is now {_value_words(v)}"
+                for k, v in reset.items()
             )
             found.append(
                 MapProblem(

@@ -111,13 +111,27 @@
       {% endfor %}
     </div>
     {% endfor %}
-    {% if form.cognitive_rings %}
-    <div class="mt-2 ms-3 ps-3 border-start" data-link-rings hidden>
-      <div class="form-check"><input class="form-check-input" type="checkbox" name="cognitive_rings" id="{{ form.cognitive_rings.id_for_label }}"{% if form.cognitive_rings.value %} checked{% endif %}><label class="form-check-label" for="{{ form.cognitive_rings.id_for_label }}">{{ form.cognitive_rings.label }}</label></div>
-      <div class="form-text mt-0">The state is read from five coloured rings.</div>
-    </div>
-    {% endif %}
   </div>
+
+  {% if option_table %}
+  {{ option_table|json_script:"element-option-table" }}
+  <div class="mb-3" data-options hidden><span class="form-label d-block">Options</span>
+    <div class="form-text mt-0 mb-2">What an organizer picks from on the map. A new element starts with the first one.</div>
+    {{ form.options_json }}
+    {% for err in form.options_json.errors %}<div class="invalid-feedback d-block" role="alert">{{ err }}</div>{% endfor %}
+    <div class="table-responsive"><table class="table table-sm align-middle mb-2">
+      <thead data-options-head></thead>
+      <tbody data-options-body></tbody>
+    </table></div>
+    <button type="button" class="btn btn-sm btn-outline-secondary" data-add-option>Add an option</button>
+    <span class="form-text ms-2">Your own icon: SVG or PNG, at most 64 KB.</span>
+  </div>
+  {% endif %}
+
+  {% if form.counted %}
+  <div class="form-check mb-3"><input class="form-check-input" type="checkbox" name="counted" id="{{ form.counted.id_for_label }}"{% if form.counted.value %} checked{% endif %}><label class="form-check-label" for="{{ form.counted.id_for_label }}">{{ form.counted.label }}</label>
+    <div class="form-text mt-0">One element can stand for several. The number is set on the map.</div></div>
+  {% endif %}
 
   {% if form.role %}
   <div class="mb-3"><span class="form-label d-block">Role</span>
@@ -140,13 +154,6 @@
   </div>
   {% endif %}
 
-  <div class="mb-1"><span class="form-label d-block">Hand fields</span>
-    {{ form.fields_json }}
-    <button type="button" class="btn btn-sm btn-outline-secondary mb-2" data-add-field>Add a field</button>
-    <div data-fields-editor></div>
-    <div class="form-text">Extra values each placement holds, such as a name or a number. They never score.</div>
-    {% for err in form.fields_json.errors %}<div class="invalid-feedback d-block">{{ err }}</div>{% endfor %}
-  </div>
   {% endcard %}
 
   <div class="d-flex flex-wrap gap-2">

@@ -152,20 +152,13 @@
     return out.filter((g) => g.type.placement !== "fill");
   }
 
-  // The state a glyph shows: a cognitive target's is worked out from its rings, never read.
-  function stateOf(type, e) {
-    const rf = E.draw.ringsField(type);
-    if (rf) return root.RCJRings.state(e.attrs[rf.key], rf.rings);
-    return e.attrs.state;
-  }
-
   // The `glyphs` of layout(), and the partners of the floor changes that lead to this floor (returned).
   function elements(layer, doc, floor, glyphs) {
     glyphs.forEach((g) => {
       const e = g.element;
       const node = S("g", { class: "med-el", "data-id": e.id, "data-type": e.type, "data-x": e.tile[0], "data-y": e.tile[1], transform: "translate(" + g.cx + " " + g.cy + ")" }, layer);
       node.style.pointerEvents = "none";
-      node.appendChild(E.draw.glyph(g.type, e, g.r, stateOf(g.type, e)));
+      node.appendChild(E.draw.glyph(g.type, e, g.r));
       if (g.type.id === D.FLOOR_CHANGE) {
         S("text", { y: g.r + 12, "text-anchor": "middle", "font-size": 12, "font-weight": 700, fill: g.type.colour }, node, "↕ " + (e.attrs.to + 1));
       }

@@ -7,7 +7,7 @@
  *   - a button selects the problem on the map and highlights its tiles;
  *   - an obvious problem has a Fix button, and the card a Fix all: remove a victim with no wall (or turn
  *     it to a wall that exists), clear a link the rule set doesn't have, snap a cognitive target's
- *     state to its rings. A fix is one undoable step. A value a type update reset has "Keep value"
+ *     option to its rings. A fix is one undoable step. A value a type update reset has "Keep value"
  *     instead, which only drops the note (Fix all leaves it: a person looks at each).
  *
  * Browser: window.RCJEditor.checks.
@@ -45,21 +45,16 @@
     "cognitive-rings": (doc, p) => {
       const e = doc.elements.find((x) => x.id === p.element);
       const type = e && D.typesOf(doc)[e.type];
-      const field = type && E.draw.ringsField(type);
-      if (!field) return false;
-      const rule = field.rings;
-      const key = field.decides || "state";
-      const read = root.RCJRings.state(e.attrs[field.key], rule);
-      if (read === null) {
-        e.attrs[field.key] = root.RCJRings.blank(rule);
-        delete e.attrs[key];
+      const ring = type && D.ringRule(type);
+      if (!ring) return false;
+      const read = D.optionOfRings(type, e.attrs[ring.key]);
+      if (read) {
+        e.option = read.id;
         return true;
       }
-      if (e.attrs[key] !== undefined && e.attrs[key] !== read) {
-        delete e.attrs[key];
-        return true;
-      }
-      return false;
+      const drawn = D.ringsOf(type, D.optionOf(type, e));
+      if (drawn) e.attrs[ring.key] = drawn;
+      return !!drawn;
     },
     "design-unavailable": (doc, p, env) => {
       let did = false;

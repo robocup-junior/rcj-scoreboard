@@ -1,10 +1,11 @@
 /*
  * What an info card shows (rescue_editor_cards.js holds the cards): the panel of a clicked element,
  * tile or block, drawn from the type's fields. An element shows its
- * type, where it sits (with the turn buttons for a wall or corner), the linked rule set input's
- * map-side fields (they appear on their own; a field the link fixes is hidden; `tile` is computed and
- * read only) and the type's own hand fields (text, number, yes/no, choice; a cognitive target's rings
- * with the generator). Effects come from the type, never from a name. A selected tile shows what is
+ * type, its options with their pictures (the rings of a cognitive target under them), where it sits
+ * (with the turn buttons for a wall or corner), the linked rule set input's map-side fields that no
+ * option gives (they appear on their own; a field the link fixes is hidden; `tile` is computed and
+ * read only) and the type's fields (how many; those of older types). Effects come from the type,
+ * never from a name. A selected tile shows what is
  * on it, why it is linear or floating (Maze) and its design (Line); a block shows what it holds.
  *
  * Browser: window.RCJEditor.inspector.
@@ -17,7 +18,6 @@
   const P = E.place;
   const L = E.line;
   const Sel = E.selection;
-  const FACE_WORDS = { harmed: "Sad: harmed", stable: "Neutral: stable", unharmed: "Happy: unharmed" };
 
   function el(tag, attrs, text) {
     const node = document.createElement(tag);
@@ -38,39 +38,24 @@
     return s ? s.charAt(0).toUpperCase() + s.slice(1) : "";
   }
 
-  function faceNode(state) {
-    const svg = E.draw.svg("svg", { viewBox: "-15 -15 30 30", class: "med-face-icon", "aria-hidden": "true" });
-    svg.appendChild(E.draw.face(state, 14));
-    return svg;
-  }
-
-  // The fields the inspector draws for an element of `type`: the type's own hand fields, and the
-  // linked input's map-side fields that the type does not fix and does not define itself.
+  // The fields the inspector draws for an element of `type`: the type's own (the rings are drawn
+  // with the options), and the linked input's map-side fields that the type does not fix, does not
+  // define itself and does not give with its options.
   function fieldsOf(ed, type) {
-    const own = type.fields.slice();
-    const have = new Set(own.map((f) => f.key));
+    const own = type.fields.filter((f) => f.kind !== "rings" || !D.ringRule(type));
+    const have = new Set(type.fields.map((f) => f.key));
+    (type.options || []).forEach((o) => Object.keys(o.values).forEach((k) => have.add(k)));
     const out = own.map((f) => ({ field: f, source: "hand" }));
     const link = type.link;
     const input = link && ed.env.inputs && ed.env.inputs[link.input];
     if (input) {
-      const decided = new Set(own.filter((f) => f.kind === "rings" && f.decides).map((f) => f.decides));
       input.fields.forEach((f) => {
-        if (have.has(f.key) || (link.values && f.key in link.values) || decided.has(f.key)) return;
+        if (have.has(f.key) || (link.values && f.key in link.values)) return;
         if (f.source === "map") out.push({ field: f, source: "input" });
         else if (f.source === "computed") out.push({ field: f, source: "computed" });
       });
     }
     return out;
-  }
-
-  function optionList(f, entry) {
-    let options = (f.options || []).map((o) => (typeof o === "string" ? { key: o, label: words(o) } : o));
-    // The state of a victim (a type linked to a list that has one) is harmed, stable or unharmed,
-    // whatever the rules list: they decide what an unharmed victim scores (usually no kits).
-    if (f.key === "state" && entry.source === "input" && !options.some((o) => o.key === "unharmed")) {
-      options = options.concat([{ key: "unharmed", label: "Unharmed" }]);
-    }
-    return options;
   }
 
   function mount(ed) {
@@ -96,7 +81,6 @@
       const group = el("div", { class: "inspector-choice", role: "group" });
       items.forEach((it) => {
         const b = el("button", { type: "button", class: "btn inspector-option", "aria-pressed": String(current === it.key), "data-value": it.key, disabled });
-        if (it.face) b.appendChild(faceNode(it.key));
         b.appendChild(document.createTextNode(it.label));
         b.addEventListener("click", () => onPick(it.key));
         group.appendChild(b);
@@ -116,10 +100,8 @@
         const text = !a.hasStart ? "worked out once there is a start tile" : a.linear.has(k) ? "Linear" : "Floating";
         return row(f.label, el("p", { class: "inspector-value", "data-computed": f.key }, text), "Worked out from the walls; you can't set it.");
       }
-      if (f.kind === "rings") return ringsControl(element, type, f);
       if (f.kind === "choice") {
-        const smiley = f.key === "state" && E.draw.isSmiley(type);
-        const items = optionList(f, entry).map((o) => ({ key: o.key, label: smiley ? FACE_WORDS[o.key] || o.label : o.label, face: smiley }));
+        const items = (f.options || []).map((o) => (typeof o === "string" ? { key: o, label: words(o) } : o));
         const current = value === undefined ? items[0] && items[0].key : value;
         return row(f.label, buttons(items, current, (k) => set(element, f.key, k), locked));
       }
@@ -145,46 +127,44 @@
       return row(f.label, el("p", { class: "inspector-value" }, value === undefined ? "—" : String(value)), "This site does not know this kind of field; it is kept as it is.");
     }
 
-    // The five rings, the state they make, the generator and the Fake mark.
-    function ringsControl(element, type, f) {
-      const rule = f.rings;
-      const decides = f.decides || "state";
-      const holder = el("div");
-      const pattern = Array.isArray(element.attrs[f.key]) ? element.attrs[f.key] : rings.blank(rule);
-      const writeRings = (next, mark) => {
-        ed.edit("rings", (d) => {
+    // The type's options, each with its picture: picking one draws its rings when it has any.
+    function optionsControl(element, type) {
+      const current = D.optionOf(type, element);
+      const ring = D.ringRule(type);
+      const group = el("div", { class: "inspector-choice", role: "group", "aria-label": "Option" });
+      type.options.forEach((o) => {
+        const b = el("button", { type: "button", class: "btn inspector-option", "aria-pressed": String(current.id === o.id), "data-option": o.id, disabled: ed.locked });
+        const picture = E.draw.svg("svg", { viewBox: "-16 -16 32 32", class: "inspector-picture", "aria-hidden": "true" });
+        const shown = { option: o.id, attrs: {} };
+        if (ring && D.hasRings(o)) shown.attrs[ring.key] = current.id === o.id ? element.attrs[ring.key] : D.ringsOf(type, o);
+        picture.appendChild(E.draw.glyph(type, shown, 14));
+        b.append(picture, o.name);
+        b.addEventListener("click", () => ed.edit("option", (d) => {
           const e = d.elements.find((x) => x.id === element.id);
-          e.attrs[f.key] = next;
-          const read = rings.state(next, rule);
-          // The state is always the rings'; only a deliberate Fake mark outlives a change.
-          if (mark !== undefined) {
-            if (mark) e.attrs[decides] = rule.other;
-            else delete e.attrs[decides];
-          } else if (read !== rule.other) {
-            delete e.attrs[decides];
-          }
-        });
-      };
-      const control = rings.mount(holder, {
-        rings: pattern, rule, disabled: ed.locked,
-        onChange: (next) => writeRings(next),
-        onDraw: (wanted, next) => writeRings(next, wanted === rule.other),
-      });
-      void control;
-      const read = rings.state(pattern, rule);
-      const wrap = row(f.label, holder);
-      if (read === rule.other && rule.other) {
-        const marked = element.attrs[decides] === rule.other;
-        const b = el("button", { type: "button", class: "btn inspector-option", "aria-pressed": String(marked), "data-mark-fake": "", disabled: ed.locked }, "Marked " + words(rule.other) + " on purpose");
-        b.addEventListener("click", () => ed.edit("mark", (d) => {
-          const e = d.elements.find((x) => x.id === element.id);
-          if (marked) delete e.attrs[decides];
-          else e.attrs[decides] = rule.other;
+          e.option = o.id;
+          if (ring && D.hasRings(o)) e.attrs[ring.key] = D.ringsOf(type, o, Math.random, e.attrs[ring.key]) || e.attrs[ring.key];
         }));
-        wrap.appendChild(b);
-        wrap.appendChild(el("p", { class: "inspector-note muted" }, marked ? "This target is meant to be no victim." : "These rings make no victim state: mark it " + rule.other + " on purpose, or change them."));
-      }
-      return wrap;
+        group.appendChild(b);
+      });
+      return row("Option", group);
+    }
+
+    // The five rings of the picked option; a ring changed by hand picks the option the rings give.
+    function ringsControl(element, type) {
+      const ring = D.ringRule(type);
+      if (!ring || !D.hasRings(D.optionOf(type, element))) return null;
+      const holder = el("div");
+      const pattern = Array.isArray(element.attrs[ring.key]) ? element.attrs[ring.key] : rings.blank(ring.rule);
+      rings.mount(holder, {
+        rings: pattern, rule: ring.rule, disabled: ed.locked,
+        onChange: (next) => ed.edit("rings", (d) => {
+          const e = d.elements.find((x) => x.id === element.id);
+          e.attrs[ring.key] = next;
+          const read = D.optionOfRings(type, next);
+          if (read) e.option = read.id;
+        }),
+      });
+      return row("Rings", holder, D.optionOfRings(type, pattern) ? "" : "No option has these rings: change them or pick an option again.");
     }
 
     // --- an element ----------------------------------------------------------------------------
@@ -203,6 +183,11 @@
       if (!type.link && type.id !== D.FLOOR_CHANGE) box.appendChild(el("p", { class: "inspector-note muted" }, "Map only: it scores nothing."));
       else if (type.link && ed.env.ruleSet && !(ed.env.inputs && ed.env.inputs[type.link.input])) {
         box.appendChild(el("p", { class: "inspector-unlinked" }, "Not linked: the rules of this stage have no input for it, so it scores nothing here."));
+      }
+      if (D.optionOf(type, element)) {
+        box.appendChild(optionsControl(element, type));
+        const five = ringsControl(element, type);
+        if (five) box.appendChild(five);
       }
       const k = D.whereKey(type);
       if (k) {

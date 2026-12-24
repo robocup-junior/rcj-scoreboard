@@ -99,18 +99,19 @@ def test_a_victim_needs_a_wall_to_hang_on(walls, edge, hangs):
 
 
 @pytest.mark.parametrize(
-    ("attrs", "expected"),
+    ("rings", "option", "expected"),
     [
-        ({"rings": HARMED, "state": "stable"}, "its rings make it harmed"),
-        ({"state": "harmed"}, "no full pattern"),
-        ({"rings": HARMED, "state": "harmed"}, None),
-        ({"rings": FAKE, "state": "fake"}, None),
-        ({"rings": FAKE}, "make no state"),  # a deliberate fake says so
+        (HARMED, "stable", "is Stable, but its rings do not give that"),
+        (None, "harmed", "no full pattern"),
+        (HARMED, "harmed", None),
+        (FAKE, "fake", None),
     ],
-    ids=["state disagrees", "no rings", "agrees", "fake agrees", "fake not said"],
+    ids=["another option", "no rings", "agrees", "fake agrees"],
 )
-def test_a_cognitive_target_says_what_its_rings_make_it(attrs, expected):
+def test_a_cognitive_targets_rings_give_its_option(rings, option, expected):
+    attrs = {"rings": rings} if rings else {}
     document = maze_document(placed=[("cognitive", 1, 0, 0, "north", attrs)])
+    next(e for e in document["elements"] if e["type"] == "cognitive")["option"] = option
     found = problems(document).get("cognitive-rings")
     assert (found is None) if expected is None else expected in found.message
 
@@ -394,10 +395,11 @@ def test_the_endpoint_prints_the_maps_cognitive_targets(host_client, tournament)
     stage = _maze_stage(tournament)
     document = maze_document(
         placed=[
-            ("cognitive", 1, 0, 0, "north", {"rings": HARMED, "state": "harmed"}),
-            ("cognitive", 2, 0, 0, "north", {"rings": FAKE, "state": "fake", "name": "Decoy"}),
+            ("cognitive", 1, 0, 0, "north", {"rings": HARMED}),
+            ("cognitive", 2, 0, 0, "north", {"rings": FAKE, "name": "Decoy"}),
         ]
     )
+    next(e for e in document["elements"] if e["attrs"].get("name") == "Decoy")["option"] = "fake"
     map_ = RescueMazeMapFactory(stage=stage, name="Final", definition=document)
     resp = host_client.get(pdf_url(tournament, stage, map_))
     assert resp.status_code == 200 and resp["Content-Type"] == "application/pdf"

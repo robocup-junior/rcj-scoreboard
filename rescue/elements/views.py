@@ -144,6 +144,7 @@ class TypeEditMixin:
             "link_groups": [
                 {**g, "fields": [form[name] for name in g["fields"]]} for g in form.link_groups
             ],
+            "option_table": form.option_table,
         }
 
     @staticmethod

@@ -1,14 +1,15 @@
 """The element type form (spec D61 to D64): one form for the site library and a stage's types.
 
 Three cards: Type (name, group), On the map (icon, colour, placement, with the type on an example
-tile), In the rules (link to a rule set input with the values it fixes, role, effects, hand fields).
+tile), In the rules (link to a rule set input with the victim type it fixes and its options, role,
+effects, and Line's "How many").
 It builds the type document and :func:`rescue.elements.schema.validate_type` has the last word: what
 the schema refuses is shown as a plain sentence at the top.
 
 Call (what is offered, D102): the type's league is fixed, so an option that can never apply to it is
-not on the form (:func:`rescue.elements.schema.effects_for`, :func:`roles_for`, the rings of
-:data:`rescue.elements.schema.FIELD_SCOPE`); one that applies only on some placements is there but
-off, with the reason, while the placement says otherwise (rescue_element_form.js).
+not on the form (:func:`rescue.elements.schema.effects_for`, :func:`roles_for`); one that applies only
+on some placements is there but off, with the reason, while the placement says otherwise
+(rescue_element_form.js).
 
 Call (group): the group is the pick list of this league's groups in the same place (the site library,
 or the stage's types) with a "New group..." row; picking it shows a text box, and its text
@@ -23,9 +24,12 @@ Call (role, D86): a Maze type may carry a role from :data:`rescue.elements.schem
 offers "No role" and each role as a button group. A Line type has no role field (Line has no element
 roles) and keeps whatever its document says.
 
-Call (hand fields): the ``rings`` kind (a cognitive target, the state read from five rings) is not
-in the hand field editor's kinds; it is the tick "Cognitive target rings" in the link's values, on a
-Maze type. A field of a kind this site does not know is kept as it is and shown read only.
+Call (options, shape 57): a Maze type linked to a List input has a table of options, kept as one
+hidden JSON input the page's script draws (and an upload per row, ``option_file_<id>``). A row gives
+the list's choice fields other than the victim type, which the type fixes, or says "No victim"; its
+icon is one of the site's, characters, an upload or the rings of a cognitive target. The rings field
+comes and goes with the rows that use it. Fields of a type the form does not edit (rows the rules
+lack, hand fields of older types) stay as stored.
 """
 
 from __future__ import annotations
@@ -40,18 +44,15 @@ from core.web.widgets import PickList
 from rescue.elements import embed, icons, icons_upload, library
 from rescue.elements.schema import (
     EFFECTS,
-    FIELD_SCOPE,
-    MAX_TEXT,
     PLACEMENTS,
     ROLES,
     ElementTypeError,
     content_hash,
     effects_for,
-    for_league,
     roles_for,
     validate_type,
 )
-from rescue.elements.seeds import COGNITIVE_RINGS
+from rescue.elements.seeds import COGNITIVE_RINGS, COUNT
 from rescue.models import RescueElementType
 
 #: The colours the form offers; a type that has another (a bundled one) keeps it as one more swatch.
@@ -76,8 +77,11 @@ PLACEMENT_LABELS = {
     "wall": "On a tile edge",
     "corner": "In a corner of a tile",
 }
-HAND_KINDS = (("text", "Text"), ("number", "Number"), ("tick", "Yes / no"), ("choice", "Choice"))
 RINGS_KEY = "rings"
+#: The link value the type fixes (a victim's type); the list's other choice fields are its options'.
+TYPE_KEY = "type"
+#: The ring totals an option with rings may stand for.
+RING_SUMS = (2, 1, 0, "other")
 #: The group pick list's value for "New group...": the text box next to it holds the name.
 NEW_GROUP = "__new__"
 #: The colour radio's value for the picker next to the swatches.
@@ -85,51 +89,15 @@ CUSTOM_COLOUR = "custom"
 NAME_MAX = RescueElementType._meta.get_field("name").max_length
 
 
-def _slug(text: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")[:40] or "field"
-
-
-def _hand_fields(raw: str) -> list[dict]:
-    """The posted hand field rows (JSON) as fields; a row without a key gets one from its name."""
+def _rows(raw: str) -> list[dict]:
+    """The posted option rows (JSON)."""
     try:
         rows = json.loads(raw or "[]")
     except json.JSONDecodeError:
-        raise forms.ValidationError("The fields are not readable; add them again.") from None
+        rows = None
     if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
-        raise forms.ValidationError("The fields are not readable; add them again.")
-    used = {f["key"] for f in rows if isinstance(f.get("key"), str)}
-    fields = []
-    for row in rows:
-        if row.get("kind") not in dict(HAND_KINDS):  # a kind this site lacks: kept as it is
-            fields.append(row)
-            continue
-        label = str(row.get("label") or "").strip()
-        if not label:
-            raise forms.ValidationError("Every field needs a name.")
-        key = row.get("key")
-        if not isinstance(key, str) or not key:
-            base, key, n = _slug(label), _slug(label), 1
-            while key in used:
-                n += 1
-                key = f"{base}_{n}"
-            used.add(key)
-        field = {
-            "key": key,
-            "label": label,
-            "kind": row["kind"],
-            "show_on_map": bool(row.get("show_on_map")),
-        }
-        if row["kind"] == "choice":
-            options = row.get("options") or []
-            if isinstance(options, str):
-                options = options.splitlines()
-            field["options"] = [o.strip() for o in options if isinstance(o, str) and o.strip()]
-            if any(len(o) > MAX_TEXT for o in field["options"]):  # a map could not hold it
-                raise forms.ValidationError(f"An option has at most {MAX_TEXT} characters.")
-        elif row["kind"] == "number":  # the page has no boxes for the range: keep the stored one
-            field |= {k: row[k] for k in ("min", "max") if row.get(k) is not None}
-        fields.append(field)
-    return fields
+        raise forms.ValidationError("The options are not readable; add them again.")
+    return rows
 
 
 class ElementTypeForm(forms.Form):
@@ -182,8 +150,8 @@ class ElementTypeForm(forms.Form):
         help_text="The rule set input a placement of this type feeds. Without one the type is "
         "only drawn on the map.",
     )
-    cognitive_rings = forms.BooleanField(required=False, label="Cognitive target rings")
-    fields_json = forms.CharField(required=False, widget=forms.HiddenInput)
+    counted = forms.BooleanField(required=False, label="How many")
+    options_json = forms.CharField(required=False, widget=forms.HiddenInput)
 
     def __init__(self, row: RescueElementType, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -204,8 +172,10 @@ class ElementTypeForm(forms.Form):
             self.fields["role"].choices = self._role_choices(doc.get("role", ""))
         else:
             del self.fields["role"]
-        if not for_league(FIELD_SCOPE, ["rings"], row.league, any_league=True):
-            del self.fields["cognitive_rings"]
+        if row.league != "line":
+            del self.fields["counted"]
+        if row.league != "maze":
+            del self.fields["options_json"]
         self.effect_rows = effects_for(row.league)
         self.effect_names = [e["name"] for e in self.effect_rows]
         for e in self.effect_rows:
@@ -279,28 +249,81 @@ class ElementTypeForm(forms.Form):
         return [("", "No link (map only)"), *offered]
 
     def _link_value_fields(self, link: dict) -> None:
-        """One button group per choice field of each input: Any, or one option the type fixes."""
+        """One button group per input that has a victim type: the type fixes one."""
         chosen = link.get("values") or {}
         self.link_groups = []
         for choice in self.choices:
-            groups = []
             for field in choice["fields"]:
+                if field["key"] != TYPE_KEY:
+                    continue
                 options = list(field["options"])
-                have = chosen.get(field["key"]) if link.get("input") == choice["id"] else None
+                have = chosen.get(TYPE_KEY) if link.get("input") == choice["id"] else None
                 if have is not None and have not in dict(options):
                     options.append((have, str(have)))
-                name = f"lv__{choice['id']}__{field['key']}"
+                name = f"lv__{choice['id']}__{TYPE_KEY}"
                 self.fields[name] = forms.ChoiceField(
-                    required=False,
-                    choices=[("", "Any"), *options],
-                    widget=forms.RadioSelect,
-                    label=field["label"],
+                    required=False, choices=options, widget=forms.RadioSelect, label=field["label"]
                 )
-                groups.append(name)
-            if groups:
                 self.link_groups.append(
-                    {"input": choice["id"], "name": choice["name"], "fields": groups}
+                    {"input": choice["id"], "name": choice["name"], "fields": [name]}
                 )
+
+    def _columns(self, choice: dict) -> list[dict]:
+        """The choice fields of a list input that its options give, each with what the rules list and
+        what a stored option holds."""
+        columns = []
+        for field in choice["fields"]:
+            if field["key"] == TYPE_KEY:
+                continue
+            offered = dict(field["options"])
+            for option in self.doc.get("options") or ():
+                if (have := option["values"].get(field["key"])) is not None:
+                    offered.setdefault(have, have)
+            columns.append(
+                {"key": field["key"], "label": field["label"], "choices": list(offered.items())}
+            )
+        return columns
+
+    @property
+    def option_table(self) -> dict | None:
+        """What the page's script needs to draw the options: the list inputs with their columns, the
+        site's icons and the stored uploaded ones."""
+        if "options_json" not in self.fields:
+            return None
+        colour = self.doc.get("colour", PALETTE[1])
+        return {
+            "inputs": {c["id"]: self._columns(c) for c in self.choices if c["list"]},
+            "icons": [
+                {
+                    "key": key,
+                    "label": icons.LABELS[key],
+                    "src": icons.data_uri({"kind": "svg", "value": svg}, colour),
+                }
+                for key, svg in icons.ICONS.items()
+            ],
+            "kept": {
+                o["id"]: icons.data_uri(o["icon"], colour)
+                for o in self.doc.get("options") or ()
+                if o["icon"] and self._is_custom(o["icon"])
+            },
+        }
+
+    def _option_row(self, option: dict) -> dict:
+        """A stored option as the script's row."""
+        icon = option["icon"] or {}
+        kind = icon.get("kind", "")
+        shown = kind
+        if kind in ("svg", "png"):
+            shown = "keep" if self._is_custom(icon) else icons.key_of(icon["value"])
+        return {
+            "id": option["id"],
+            "name": option["name"],
+            "values": option["values"],
+            "none": option["none"],
+            "shown": shown,
+            "text": icon.get("value", "") if kind == "text" else "",
+            "sum": icon.get("sum", "other"),
+        }
 
     def _initial(self, doc: dict) -> dict:
         icon = doc.get("icon")
@@ -317,8 +340,8 @@ class ElementTypeForm(forms.Form):
             "link_input": link.get("input", ""),
             "icon": "",
             "icon_text": "",
-            "cognitive_rings": any(f["kind"] == "rings" for f in doc.get("fields", [])),
-            "fields_json": json.dumps([f for f in doc.get("fields", []) if f["kind"] != "rings"]),
+            "counted": any(f["key"] == COUNT["key"] for f in doc.get("fields", [])),
+            "options_json": json.dumps([self._option_row(o) for o in doc.get("options") or ()]),
         }
         if icon:
             initial["icon"] = (
@@ -333,8 +356,8 @@ class ElementTypeForm(forms.Form):
             initial[f"effect_{name}"] = bool((doc.get("effects") or {}).get(name))
         for group in self.link_groups:
             for name in group["fields"]:
-                key = name.rsplit("__", 1)[1]
-                initial[name] = values.get(key, "") if link.get("input") == group["input"] else ""
+                have = values.get(TYPE_KEY) if link.get("input") == group["input"] else None
+                initial[name] = have or self.fields[name].choices[0][0]
         return initial
 
     @property
@@ -361,32 +384,101 @@ class ElementTypeForm(forms.Form):
             return self.doc.get("icon")
         return {"kind": "svg", "value": icons.ICONS[choice]} if choice in icons.ICONS else None
 
+    def _choice(self, input_id):
+        return next((c for c in self.choices if c["id"] == input_id), None)
+
     def _link(self, data):
         input_id = data.get("link_input")
         if not input_id:
             return None
-        group = next((g for g in self.link_groups if g["input"] == input_id), None)
-        offered = {n.rsplit("__", 1)[1] for n in (group["fields"] if group else ())}
+        choice = self._choice(input_id)
+        offered = {f["key"] for f in choice["fields"]} if choice else set()
         old = self.doc.get("link") or {}
         # Values of fields the form does not offer (the rules lack them now) stay as stored.
         values = {k: v for k, v in (old.get("values") or {}).items() if k not in offered}
         if old.get("input") != input_id:
             values = {}
-        for name in group["fields"] if group else ():
-            if data.get(name):
-                values[name.rsplit("__", 1)[1]] = data[name]
+        if fixed := data.get(f"lv__{input_id}__{TYPE_KEY}"):
+            values[TYPE_KEY] = fixed
         return {"input": input_id, "values": values}
 
-    def _fields(self, data) -> list[dict]:
+    def _options(self, data) -> list[dict]:
+        if "options_json" not in self.fields:
+            return []
+        input_id = data.get("link_input")
+        choice = self._choice(input_id)
+        if choice is None:  # the rules lack the input now: its options stay while the link does
+            same = input_id and (self.doc.get("link") or {}).get("input") == input_id
+            return self.doc.get("options", []) if same else []
+        if not choice["list"]:
+            return []
+        columns = self._columns(choice)
+        stored = {o["id"]: o for o in self.doc.get("options") or ()}
+        found = [self._option(row, columns, stored) for row in _rows(data.get("options_json"))]
+        if columns and not found:
+            raise forms.ValidationError("Add at least one option.")
+        return found
+
+    def _option(self, row: dict, columns: list[dict], stored: dict) -> dict:
+        name = str(row.get("name") or "").strip()
+        if not name:
+            raise forms.ValidationError("Every option needs a name.")
+        id_ = str(row.get("id") or "")
+        old = stored.get(id_) or {}
+        offered = {c["key"] for c in columns}
+        values = {k: v for k, v in (old.get("values") or {}).items() if k not in offered}
+        given = row.get("values") if isinstance(row.get("values"), dict) else {}
+        none = bool(row.get("none"))
+        if not none:
+            values |= {k: str(given[k]) for k in offered if given.get(k)}
+        return {
+            "id": id_,
+            "name": name,
+            "values": values,
+            "none": none,
+            "icon": self._option_icon(row, name, self.files.get(f"option_file_{id_}"), old),
+        }
+
+    def _option_icon(self, row: dict, name: str, upload, old: dict):
+        shown = row.get("shown")
+        if upload:
+            try:
+                return icons_upload.from_upload(upload.read(icons_upload.MAX_BYTES + 1))
+            except icons_upload.IconError as error:
+                raise forms.ValidationError(f"{name}: {error}") from None
+        if shown == "keep" and old.get("icon"):
+            return old["icon"]
+        if shown == "text":
+            text = str(row.get("text") or "").strip()
+            if not 0 < len(text) <= 3:
+                raise forms.ValidationError(f"{name}: type one to three characters.")
+            return {"kind": "text", "value": text}
+        if shown == "rings":
+            total = str(row.get("sum"))
+            total = next((s for s in RING_SUMS if str(s) == total), None)
+            if total is None:
+                raise forms.ValidationError(f"{name}: pick the ring total.")
+            return {"kind": "rings", "sum": total}
+        if shown in icons.ICONS:
+            return {"kind": "svg", "value": icons.ICONS[shown]}
+        if shown:
+            raise forms.ValidationError(f"{name}: choose an SVG or PNG file to upload.")
+        return None
+
+    def _fields(self, data, options: list[dict]) -> list[dict]:
         stored = self.doc.get("fields", [])
-        fields = _hand_fields(data.get("fields_json"))
-        if data.get("cognitive_rings"):
+        counted = self.row.league == "line"
+        fields = [
+            f for f in stored if f["kind"] != "rings" and not (counted and f["key"] == COUNT["key"])
+        ]
+        if data.get("counted"):  # the stored one keeps its range
+            fields.insert(0, next((f for f in stored if f["key"] == COUNT["key"]), COUNT))
+        if any((o["icon"] or {}).get("kind") == "rings" for o in options):
             rings = next((f for f in stored if f["kind"] == "rings"), None) or {
                 "key": RINGS_KEY,
                 "label": "Rings",
                 "kind": "rings",
                 "rings": COGNITIVE_RINGS,
-                "decides": "state",
             }
             fields.insert(0, rings)
         return fields
@@ -400,7 +492,9 @@ class ElementTypeForm(forms.Form):
             **{k: v for k, v in (old.get("effects") or {}).items() if k not in EFFECTS},
             **{name: bool(data.get(f"effect_{name}")) for name in self.effect_names},
         }
+        options = self._options(data)
         return {
+            "options": options,
             "id": old.get("id") or library.free_id(data["name"], league, row.stage),
             "name": data["name"].strip(),
             "group": data["group"],
@@ -411,7 +505,7 @@ class ElementTypeForm(forms.Form):
             "role": data["role"] if "role" in data else old.get("role", ""),
             "link": self._link(data),
             "effects": effects,
-            "fields": self._fields(data),
+            "fields": self._fields(data, options),
         }
 
     def clean_icon_file(self):
@@ -423,11 +517,6 @@ class ElementTypeForm(forms.Form):
             return icons_upload.from_upload(upload.read(icons_upload.MAX_BYTES + 1))
         except icons_upload.IconError as error:
             raise forms.ValidationError(str(error)) from None
-
-    def clean_fields_json(self):
-        value = self.cleaned_data["fields_json"]
-        _hand_fields(value)  # a readable list; the rest is checked with the document
-        return value
 
     def clean(self):
         data = super().clean()
@@ -445,13 +534,17 @@ class ElementTypeForm(forms.Form):
             if not data["group"]:
                 self.add_error("group_new", "Type the name of the new group.")
                 return data
+        group = next((g for g in self.link_groups if g["input"] == data.get("link_input")), None)
+        if group and not data.get(group["fields"][0]):
+            self.add_error(group["fields"][0], "Pick the victim type.")
+            return data
         if data.get("effect_zone_entrance") and data.get("effect_zone_exit"):
             self.add_error(None, "A type is the zone's entrance or its exit, not both.")
             return data
         try:
             self.cleaned_doc = validate_type(self.document())
         except forms.ValidationError as error:
-            self.add_error("fields_json", error)
+            self.add_error("options_json", error)
         except ElementTypeError as error:
             self.add_error(None, str(error))
         else:
@@ -469,9 +562,11 @@ class ElementTypeForm(forms.Form):
     def save(self) -> RescueElementType:
         """Store the type; a stage's type also goes into its maps without judged runs."""
         self.row.set_document(self.cleaned_doc)
+        # a stage's copy or a library type: "Update from the library" and the loading of the
+        # bundled types leave a changed one alone
         if (
             self.row.pk
-            and self.row.source_id
+            and (self.row.source_id or not self.row.stage_id)
             and content_hash(self.cleaned_doc) != content_hash(self.doc)
         ):
             self.row.edited = True

@@ -194,7 +194,7 @@ def test_a_type_with_a_choice_a_number_or_a_tick_field_checks_those_too():
 
 
 def test_a_placement_has_the_wall_or_corner_its_type_says():
-    wall = victim("w", "smiley", "north", {})
+    wall = {**victim("w", "smiley", "north", {}), "option": "harmed"}
     assert map_format.read(maze_with(types=with_types("smiley"), elements=[wall]))["elements"] == [
         wall
     ]

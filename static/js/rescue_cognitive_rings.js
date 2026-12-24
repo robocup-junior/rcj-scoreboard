@@ -66,11 +66,6 @@
     return found !== undefined ? found : rule.other || "";
   }
 
-  // Every state a pattern can give: the rule's states, then `other`.
-  function stateNames(rule) {
-    return Object.keys(rule.states).concat(rule.other ? [rule.other] : []);
-  }
-
   // All rings the colour worth nothing.
   function blank(rule) {
     const zero = Object.keys(rule.colours).find((c) => rule.colours[c] === 0) || Object.keys(rule.colours)[0];
@@ -146,14 +141,11 @@
 
   /*
    * Draw the rings control into `host`: the rings as nested buttons (click a ring, then pick its
-   * colour from the swatches below), the sum and the state they give, and the generator (a button per
-   * state: it draws a random pattern of that state, and pressing it again draws another).
-   * `options`: { rings (array), rule, disabled, rng, onChange(newRings), onDraw(state, newRings) }
-   * (onDraw is called instead of onChange for a drawn pattern). Returns { update(rings) }.
+   * colour from the swatches below), the sum and the state they give.
+   * `options`: { rings (array), rule, disabled, onChange(newRings) }. Returns { update(rings) }.
    */
   function mount(host, options) {
     const rule = options.rule;
-    const rng = options.rng || Math.random;
     const colours = Object.keys(rule.colours);
     let rings = options.rings.slice();
     let picked = null;
@@ -184,24 +176,7 @@
       picker.appendChild(swatch);
     });
     const readout = el("p", { class: "rings-readout", role: "status" });
-    const generator = el("div", { class: "rings-generator", role: "group", "aria-label": "Draw a pattern" });
-    generator.appendChild(el("span", { class: "rings-generator-label" }, "Draw one that is"));
-    stateNames(rule).forEach((s) => {
-      const button = el("button", { type: "button", class: "btn btn-sm", "data-generate": s }, words(s));
-      if (options.disabled) button.disabled = true;
-      button.addEventListener("click", () => draw(s));
-      generator.appendChild(button);
-    });
-    host.append(target, picker, readout, generator);
-
-    function draw(wanted) {
-      const next = pattern(wanted, rule, rng, rings);
-      if (!next) return;
-      rings = next;
-      paint();
-      if (options.onDraw) options.onDraw(wanted, next.slice());
-      else if (options.onChange) options.onChange(next.slice());
-    }
+    host.append(target, picker, readout);
 
     function change(next) {
       rings = next;
@@ -231,5 +206,5 @@
     return { update(next) { rings = next.slice(); paint(); } };
   }
 
-  return { PRINT, NAMES, total, state, stateNames, blank, pattern, colour, background, words, mount };
+  return { PRINT, NAMES, total, state, blank, pattern, colour, background, words, mount };
 });

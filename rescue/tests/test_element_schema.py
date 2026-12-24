@@ -151,7 +151,7 @@ def test_a_league_is_offered_exactly_the_effects_and_roles_its_type_may_have(lea
         offered_effects
         == {
             "line": {"ends_stretch", "zone_entrance", "zone_exit"},
-            "maze": {"no_entry", "ends_stretch"},
+            "maze": {"no_entry"},
         }[league]
     )
     assert offered_roles == ({"start"} if league == "maze" else set())
@@ -201,11 +201,9 @@ def test_the_seeds_say_what_the_algorithms_read_by_effect_and_link():
         line["zone_exit"]["effects"]["zone_exit"]
         and not line["zone_exit"]["effects"]["zone_entrance"]
     )
-    assert maze["phi"]["link"] == {
-        "input": "in_victims",
-        "values": {"state": "harmed", "type": "smiley"},
-    }
-    assert maze["cognitive"]["fields"][0]["decides"] == "state"
+    assert maze["phi"]["link"] == {"input": "in_victims", "values": {"type": "smiley"}}
+    assert [o["values"] for o in maze["phi"]["options"]] == [{"state": "harmed"}]
+    assert [o["id"] for o in maze["cognitive"]["options"] if o["none"]] == ["fake"]
     assert (
         maze["phi"]["group"] == "Maze victims 2026"
         and maze["smiley"]["group"] == "Maze victims 2027"
