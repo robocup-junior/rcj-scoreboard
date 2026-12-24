@@ -36,6 +36,7 @@ TEAMS = (
 
 def run_js(expression: str):
     script = (
+        "process.env.TZ = 'Europe/Berlin';"
         f"const T = require({json.dumps(str(settings.BASE_DIR / 'static/js/team_import.js'))});"
         f"const TEAMS = {json.dumps(TEAMS)};"
         f"console.log(JSON.stringify({expression}));"
@@ -106,9 +107,9 @@ def test_the_hint_counts_teams_added_since_the_import():
     )
     assert line["since"] == 2 and line["none"] == 0
     assert line["line"] == (
-        "20 teams imported from SE, SL on 5 Nov 14:20. 2 teams were added to the tournament since:"
+        "20 teams imported from SE, SL on 5 Nov 14:20 CET. 2 teams were added to the tournament since:"
     )
-    assert line["quiet"] == "20 teams imported from SE, SL on 5 Nov 14:20."
+    assert line["quiet"] == "20 teams imported from SE, SL on 5 Nov 14:20 CET."
     assert line["empty"] == 'No options yet. Use "Import teams…".'
 
 
@@ -122,5 +123,5 @@ def test_the_hint_names_the_filters_it_was_made_with():
     )
     assert (
         line
-        == '1 team imported from SE on 5 Nov 09:05, region Porto, organization containing "Aurora".'
+        == '1 team imported from SE on 5 Nov 09:05 CET, region Porto, organization containing "Aurora".'
     )

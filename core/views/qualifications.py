@@ -14,8 +14,8 @@ from core.archive_views import TournamentLockedPostMixin
 from core.forms.qualifications import QualificationForm
 from core.models import Qualification
 from core.people.qualification_service import apply_level_changes, held_or_asked
-from core.views.people import _SetupDeleteMixin, _SetupFormMixin, _SetupObjectMixin
 from core.views.role_gates import RoleEditGate
+from core.views.role_setup import _SetupDeleteMixin, _SetupFormMixin, _SetupObjectMixin
 from core.views.role_tabs import RolesTabsMixin
 from core.web.crud import ConfirmDeleteView
 

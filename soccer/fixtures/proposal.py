@@ -71,7 +71,7 @@ def describe_planned(match, tz) -> str:
     """Time, table and referee count of a planned row, for the preview and the flash."""
     bits = []
     if match.scheduled_start is not None:
-        bits.append(timezone.localtime(match.scheduled_start, tz).strftime("%a %H:%M"))
+        bits.append(timezone.localtime(match.scheduled_start, tz).strftime("%a %H:%M %Z"))
     if match.field_id:
         bits.append(match.field.name)
     if referees := MatchReferee.objects.filter(match=match).count():

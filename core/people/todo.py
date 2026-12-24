@@ -1,8 +1,9 @@
 """The volunteer to-dos of the tournament's list (Shape 9): one item for each application that
 waits for the viewer's decision, each enquiry that waits for a reply, each rejection notice
 nobody has sent, each request to retract an application, each accepted volunteer whose
-changed application nobody has looked at, and each bed whose hand-picked or confirmed block no
-longer matches its volunteer's roles.
+changed application nobody has looked at, each bed whose hand-picked or confirmed block no
+longer matches its volunteer's roles, and each accepted volunteer who does not meet what one of
+their roles asks for.
 
 An item is made only for a viewer who may act on it, by the rules of the page that acts on it:
 
@@ -16,21 +17,27 @@ An item is made only for a viewer who may act on it, by the rules of the page th
   (``decidable_applications``), who settle the change on the Accepted tab;
 - bed blocks: for the LOC (``core.people.accommodation.confirm_side``), whose domain the beds
   are, each bed it has yet to decide or has confirmed that a role change left in a block none
-  of the roles names (``core.people.accommodation.beds_astray``).
+  of the roles names (``core.people.accommodation.beds_astray``);
+- unmet requirements: for the organizers, and a sport's committee for its sport's roles; one
+  item per person (``core.people.role_shortfalls``, which also draws the "!" after the name).
 
 Each item is due by the tournament's response time for its kind (``core.people.response_times``);
-a held application is due when its hold ends, and a bed block has no due time (nothing records
-when the role changed). A dismissal is stored per viewer
-(``TodoItem.covers``): an organizer's dismissal hides nothing from a committee. A dismissed
+a held application is due when its hold ends, a bed block has no due time (nothing records
+when the role changed), and neither has an unmet requirement (accepting it is fine). A dismissal
+is stored per viewer
+(``TodoItem.covers``): an organizer's dismissal hides nothing from a committee. A committee
+dismisses only unmet requirements; the rest are the organizers' to dismiss. A dismissed
 enquiry comes back when the asker writes again. ``core.setup.todo.tournament_todo`` adds the
 items to those no single league owns; the dashboard's ``?todo=`` filter picks one of
-:data:`CATEGORIES`. A dismissed bed block comes back when the roles name other blocks.
+:data:`CATEGORIES`. A dismissed bed block comes back when the roles name other blocks, and a
+dismissed unmet requirement when the requirement or the person's value changes or another role
+falls short.
 
 Each item counts for the leagues of its application (``TodoItem.leagues``, the dashboard's tags
 and League filter): those the wishes name and every league of a sport they name without one of
 its leagues (a Referee wish: Soccer). A changed application also counts for the leagues wished
 for when it was accepted. An enquiry about a league counts for that sport's leagues; any other
-counts for the whole tournament.
+counts for the whole tournament. An unmet requirement counts for its roles' leagues.
 
 A new kind of item is a source function in :data:`_SOURCES`, an entry in :data:`CATEGORIES`, and
 its response time (``core.people.response_times.KINDS``) when something dates it.
@@ -40,6 +47,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from functools import cache, cached_property, partial
+from hashlib import sha256
 
 from django.db.models import F, Max, Q, Value
 from django.db.models.fields.json import KT
@@ -62,6 +70,7 @@ from core.people.approvers import (
 )
 from core.people.models import Person, share_leagues
 from core.people.rejection_notice import open_rejection_notices
+from core.people.role_shortfalls import RoleShortfalls
 from core.roles import Cap
 from core.setup.todo import PHASE_SETUP, TodoContext, TodoItem
 from core.web.saved_filters import ONCE_PARAM
@@ -80,6 +89,7 @@ CATEGORIES = (
     ("retractions", "Requests to retract"),
     ("changes", "Changed applications"),
     ("blocks", "Bed blocks to check"),
+    ("requirements", "Unmet role requirements"),
 )
 
 
@@ -178,12 +188,13 @@ def _item(
     hint: str,
     url: str,
     due: datetime | None,
-    cover="",
+    covers: tuple[str, ...] = ("",),
     leagues: tuple[League, ...] = (),
     sports: tuple[str, ...] = (),
+    own_dismissal: bool = False,
 ):
     # The viewer's id in the key a dismissal stores: an organizer's dismissal hides nothing from
-    # a committee that sees the same item.
+    # a committee that sees the same item. Several covers: dismissed while every one of them is.
     return ctx.item(
         key=f"{_PREFIX}{category}:{pk}",
         league=None,
@@ -197,9 +208,10 @@ def _item(
         due=due,
         done=False,
         step=f"volunteer_{category}",
-        covers=(f"{_PREFIX}u{ctx.user.pk}:{category}:{pk}{cover}",),
+        covers=tuple(f"{_PREFIX}u{ctx.user.pk}:{category}:{pk}{cover}" for cover in covers),
         leagues=leagues,
         sports=sports,
+        own_dismissal=own_dismissal,
         # Due on a tournament day: "During the event" rather than "Before the event".
         during_event=due is not None and due.astimezone(ctx.tz).date() >= ctx.tournament.start_date,
     )
@@ -296,7 +308,7 @@ def _enquiries(ctx: TodoContext, viewer: _Viewer):
                 url=viewer.url("mail_enquiry_detail", pk=enquiry.pk),
                 due=_due(ctx, "enquiries", since),
                 # Covers the asker's last message: writing again brings a dismissed item back.
-                cover=f":{enquiry.last_in}",
+                covers=(f":{enquiry.last_in}",),
                 **viewer.counts_for(
                     (),
                     {enquiry.sport}
@@ -459,10 +471,43 @@ def _blocks(ctx: TodoContext, viewer: _Viewer):
                 url=viewer.url("accommodation_confirm", pk=bed.person_id),
                 due=None,
                 # Covers the blocks: a dismissed item comes back when the roles name others.
-                cover=f":{block.pk}:{theirs}",
+                covers=(f":{block.pk}:{theirs}",),
+            ),
+        )
+
+
+def _requirements(ctx: TodoContext, viewer: _Viewer):
+    for short in RoleShortfalls(ctx.tournament, ctx.staff).by_person.values():
+        roles = " and ".join(role.label for role in short.roles)
+        yield (
+            short.since,
+            _item(
+                ctx,
+                "requirements",
+                short.person.pk,
+                title=f"{short.person.full_name} does not meet the requirements of {roles}",
+                hint=f"{short.text} Change the role, correct their details, or dismiss to accept it.",
+                url=viewer.url("person_edit", pk=short.person.pk),
+                due=None,
+                # One cover per warning, so solving one of two brings nothing back. A digest keeps the
+                # key short; it does not hide the age, which can be guessed from it.
+                covers=tuple(f":{sha256(text.encode()).hexdigest()[:16]}" for text in short.texts),
+                own_dismissal=True,
+                **viewer.counts_for(
+                    [role.league for role in short.roles if role.league_id],
+                    {role.sport for role in short.roles if role.sport and not role.league_id},
+                ),
             ),
         )
 
 
 #: Where the items come from, each a generator of ``(since, item)``.
-_SOURCES = (_applications, _enquiries, _notices, _retractions, _changes, _blocks)
+_SOURCES = (
+    _applications,
+    _enquiries,
+    _notices,
+    _retractions,
+    _changes,
+    _blocks,
+    _requirements,
+)

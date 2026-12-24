@@ -198,6 +198,13 @@ An "i" button that opens a short explanation in a popover, for help too long to 
 field: `<details class="info-tip"><summary aria-label="About …" title="About …">i</summary>
 <div class="info-tip-body">…</div></details>`. Put it in a card's `{% card_actions %}`.
 
+### `.role-mark`
+The amber "!" after the name of a volunteer who does not meet what one of their roles asks for,
+with the reason in a bubble on hover, focus or tap (`js/role_mark.js`). Write
+`{% load role_marks %}{% role_mark who %}` after the name, with a person, a referee or a user; it
+draws nothing for a viewer who may not see the reason. Use it wherever a page shows a volunteer's
+name to staff. In a calendar card it stands before the name, so a narrow card does not cut it off.
+
 ### `.side-item` / `.side-section` / `.side-sep`
 Sidebar primitives. Already baked into `_sidebar.html` — extend that
 partial rather than reaching for these directly.
@@ -578,6 +585,7 @@ No icon library is loaded. Use unicode characters for semantic icons:
 | `＋`  | Add                           |
 | `●`  | Active dot                    |
 | `○`  | Inactive dot                  |
+| `!`  | Role requirement not met (`.role-mark`) |
 
 ---
 
@@ -600,7 +608,9 @@ No icon library is loaded. Use unicode characters for semantic icons:
   `%Z` in Python) or once in the panel note (`All times Europe/Berlin`).
   `core.notifications.planner.fmt_when(value, tz)` prints
   `Sat 14 Mar 14:20 CET`, and a bare `{{ value }}` prints
-  `23 Oct 2026 14:20 CET`. For browser-local times, use
+  `23 Oct 2026 14:20 CET`; `{{ value|time }}` prints `14:20 CET`. A daily
+  hour (a `datetime.time`) has no zone: write `|time:"H:i"`. For
+  browser-local times, use
   `RCJLocalTime.whenText(value)`, or `clockText(value)` without the day.
 - Show a hand-in deadline in the zone the host set it in, which may be
   AoE (Anywhere on Earth, UTC-12). Use `{% deadline_label %}`

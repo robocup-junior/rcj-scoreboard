@@ -216,7 +216,7 @@ def _build(tournament, matches, runs, events) -> dict:
     return {
         "tz": tournament.timezone,
         "archived": tournament.is_archived,
-        "days": day_list(days),
+        "days": day_list(days, tournament.timezone),
         "from": first,
         "to": min(1440, max(-(-last // 60) * 60, first + 60)),
         "disciplines": [{"key": k, "label": label} for k, label in DISCIPLINES if k in present],
@@ -281,7 +281,7 @@ def page_context(tournament, data_url: str) -> dict:
     """The page's part of the read-only calendar (``calendar/_readonly.html``): the days and the
     first state. The items come from ``data_url`` (a view answering ``public_data`` or
     ``team_data``), so building the page reads no item."""
-    days = day_list(event_days(tournament))
+    days = day_list(event_days(tournament), tournament.timezone)
     day = default_day(tournament, [d["date"] for d in days])
     return {
         "data": {
