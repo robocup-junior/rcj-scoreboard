@@ -484,14 +484,7 @@ def commit_plan(plan, params, *, actor):
     if new_objs:
         # bulk_create skips Match.clean: a run keeps its code when its league is renamed, so
         # a soccer league that took the old code must not import a match onto it.
-        held = (
-            RescueRun.objects.filter(
-                tournament_id=tournament.pk, code__in=[m.code for m in new_objs]
-            )
-            .order_by("code")
-            .values_list("code", flat=True)
-            .first()
-        )
+        held = RescueRun.first_code_held(tournament.pk, [m.code for m in new_objs])
         if held is not None:
             raise ImportConflict(
                 f"Match code {held!r} is held by a Rescue run of this tournament; "

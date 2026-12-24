@@ -58,7 +58,10 @@ def post(client, tournament, **body):
     return client.post(url(tournament), json.dumps(body), content_type="application/json")
 
 
-def test_the_levels_a_selection_touches_with_what_is_in_effect(host_client, tournament, world):
+def test_the_reminders_panel_reads_previews_and_writes_each_level(
+    host_client, client_for, tournament, world
+):
+    # The levels a selection touches, with what is in effect.
     data = get(host_client, tournament, keys(world))
     assert data["selected"] == 3
     assert [c["label"] for c in data["categories"]] == ["Match", "Lunch"]
@@ -72,8 +75,85 @@ def test_the_levels_a_selection_touches_with_what_is_in_effect(host_client, tour
     )
     assert "Lunch: none" in tour["now"]
 
+    # The preview describes the change and writes nothing.
+    before = ReminderRule.objects.count()
+    response = post(
+        host_client,
+        tournament,
+        items=keys(world),
+        level={"type": "items"},
+        verb="remove",
+        rows=[],
+        preview=True,
+    )
+    bullets = response.json()["bullets"]
+    assert "fall back to nothing, not to the default" in bullets[0]
+    assert "3 selected items" in bullets[0]
+    response = post(
+        host_client,
+        tournament,
+        items=keys(world),
+        level={"type": "league", "league": world["league"].pk},
+        verb="replace",
+        rows=[10, 5],
+        preview=True,
+    )
+    assert "disable" in " ".join(response.json()["bullets"])
+    assert ReminderRule.objects.count() == before
 
-def test_replace_at_the_items_level_writes_item_rules(host_client, tournament, world):
+    # Bad rows and levels are refused.
+    for level, verb, rows in (
+        ({"type": "items"}, "add", [0]),
+        ({"type": "items"}, "add", ["x"]),
+        ({"type": "items"}, "add", [10**6]),
+        ({"type": "nowhere"}, "add", [5]),
+        ({"type": "items"}, "replace", []),
+        ({"type": "items"}, "replace", [{"at": "tomorrow"}]),
+    ):
+        response = post(
+            host_client, tournament, items=keys(world), level=level, verb=verb, rows=rows
+        )
+        assert response.status_code == 400, (level, verb, rows)
+    # A committee cannot set the tournament level.
+    committee = client_for("soccer.committee")
+    response = post(
+        committee,
+        tournament,
+        items=keys(world)[:1],
+        level={"type": "tournament"},
+        verb="add",
+        rows=[5],
+    )
+    assert response.status_code == 403
+
+    # Add keeps what is there; remove falls back to nothing.
+    first = [f"match:{world['matches'][0].pk}"]
+    post(host_client, tournament, items=first, level={"type": "items"}, verb="add", rows=[2])
+    rule = ReminderRule.objects.get(
+        tournament=tournament, item_key=f"soccer.match:{world['matches'][0].pk}"
+    )
+    assert [e["before"] for e in rule.reminders] == [15, 10, 5, 2]
+    post(host_client, tournament, items=first, level={"type": "items"}, verb="remove", rows=[])
+    rule.refresh_from_db()
+    assert rule.reminders == []
+
+    # A league level writes one rule per category.
+    response = post(
+        host_client,
+        tournament,
+        items=keys(world),
+        level={"type": "league", "league": world["league"].pk},
+        verb="replace",
+        rows=[30],
+    )
+    assert response.status_code == 200 and response.json()["written"] == 2
+    got = {
+        r.category: [e["before"] for e in r.reminders]
+        for r in ReminderRule.objects.filter(tournament=tournament, league=world["league"])
+    }
+    assert got == {"match": [30], "lunch": [30]}
+
+    # Replace at the items level writes item rules; a stale token is refused.
     old = get(host_client, tournament, keys(world))["reminder_token"]
     body = {
         "items": keys(world),
@@ -90,36 +170,40 @@ def test_replace_at_the_items_level_writes_item_rules(host_client, tournament, w
     effective = reminders.effective_with_source(reminders.load_rules(tournament), sel[0].target)
     assert 20 in effective.befores and 5 in effective.befores  # the tournament's floor stays
 
-
-def test_add_keeps_what_is_there_and_remove_falls_back_to_nothing(host_client, tournament, world):
-    items = [f"match:{world['matches'][0].pk}"]
-    post(host_client, tournament, items=items, level={"type": "items"}, verb="add", rows=[2])
+    # An "at" row saves on every level, and the bullets name it.
+    sel = keys(world)[:2]
+    day = tournament.start_date.isoformat()
+    at = datetime.datetime.combine(
+        tournament.start_date, datetime.time(7, 30), zoneinfo.ZoneInfo(tournament.timezone)
+    )
+    rows = [15, {"at": f"{day}T07:30"}]
+    for level in ({"type": "items"}, {"type": "league", "league": world["league"].pk}):
+        args = {"items": sel, "level": level, "verb": "replace", "rows": rows}
+        preview = post(host_client, tournament, **args, preview=True).json()
+        assert any(f"a reminder at {at:%a %H:%M %Z}" in b for b in preview["bullets"])
+        saved = post(host_client, tournament, **args)
+        assert saved.status_code == 200 and saved.json()["ok"]
     rule = ReminderRule.objects.get(
         tournament=tournament, item_key=f"soccer.match:{world['matches'][0].pk}"
     )
-    assert [e["before"] for e in rule.reminders] == [15, 10, 5, 2]
-    post(host_client, tournament, items=items, level={"type": "items"}, verb="remove", rows=[])
+    assert reminders._before(rule.reminders) == [15]
+    assert len(reminders._at(rule.reminders)) == 1
+    league_rule = ReminderRule.objects.get(
+        tournament=tournament, league=world["league"], category="match", item_key=""
+    )
+    assert len(reminders._at(league_rule.reminders)) == 1
+    # The panel reads them back as the rows' own datetime-local values.
+    assert get(host_client, tournament, sel)["levels"][0]["at"] == [f"{day}T07:30"]
+    # Add keeps the fixed times, and remove clears them.
+    post(host_client, tournament, items=first, level={"type": "items"}, verb="add", rows=[10])
+    rule.refresh_from_db()
+    assert 10 in reminders._before(rule.reminders) and len(reminders._at(rule.reminders)) == 1
+    post(host_client, tournament, items=first, level={"type": "items"}, verb="remove", rows=[])
     rule.refresh_from_db()
     assert rule.reminders == []
 
 
-def test_a_league_level_writes_one_rule_per_category(host_client, tournament, world):
-    response = post(
-        host_client,
-        tournament,
-        items=keys(world),
-        level={"type": "league", "league": world["league"].pk},
-        verb="replace",
-        rows=[30],
-    )
-    assert response.status_code == 200 and response.json()["written"] == 2
-    got = {
-        r.category: [e["before"] for e in r.reminders]
-        for r in ReminderRule.objects.filter(tournament=tournament, league=world["league"])
-    }
-    assert got == {"match": [30], "lunch": [30]}
-
-
+@pytest.mark.sweep  # every line it runs is covered by the other tests of the file's area
 def test_event_items_reach_league_and_discipline_rules(tournament, world):
     world["lunch"].kind = "interview"  # venue kinds (lunch) are never announced
     world["lunch"].save()
@@ -136,159 +220,3 @@ def test_event_items_reach_league_and_discipline_rules(tournament, world):
     assert items and all(
         i.discipline == "soccer" and i.league_id == world["league"].pk for i in items
     )
-
-
-def test_the_preview_describes_the_change_and_writes_nothing(host_client, tournament, world):
-    before = ReminderRule.objects.count()
-    response = post(
-        host_client,
-        tournament,
-        items=keys(world),
-        level={"type": "items"},
-        verb="remove",
-        rows=[],
-        preview=True,
-    )
-    bullets = response.json()["bullets"]
-    assert (
-        "fall back to nothing, not to the default" in bullets[0]
-        and "3 selected items" in bullets[0]
-    )
-    response = post(
-        host_client,
-        tournament,
-        items=keys(world),
-        level={"type": "league", "league": world["league"].pk},
-        verb="replace",
-        rows=[10, 5],
-        preview=True,
-    )
-    text = " ".join(response.json()["bullets"])
-    assert (
-        "disable the 15 minutes reminder for Match" in text.replace("15 minutes", "15 minutes")
-        or "disable" in text
-    )
-    assert ReminderRule.objects.count() == before
-
-
-def test_bad_rows_and_levels_are_refused(host_client, tournament, world):
-    for rows in ([0], ["x"], [10**6]):
-        response = post(
-            host_client,
-            tournament,
-            items=keys(world),
-            level={"type": "items"},
-            verb="add",
-            rows=rows,
-        )
-        assert response.status_code == 400
-    assert (
-        post(
-            host_client,
-            tournament,
-            items=keys(world),
-            level={"type": "nowhere"},
-            verb="add",
-            rows=[5],
-        ).status_code
-        == 400
-    )
-    assert (
-        post(
-            host_client,
-            tournament,
-            items=keys(world),
-            level={"type": "items"},
-            verb="replace",
-            rows=[],
-        ).status_code
-        == 400
-    )
-
-
-def test_a_committee_cannot_set_the_tournament_level(client_for, tournament, world):
-    committee = client_for("soccer.committee")
-    response = post(
-        committee,
-        tournament,
-        items=keys(world)[:1],
-        level={"type": "tournament"},
-        verb="add",
-        rows=[5],
-    )
-    assert response.status_code == 403
-
-
-# --- P-C13b: "Add at..." and the shared rows ---------------------------------------------------
-
-
-def test_an_at_row_saves_on_every_level_and_the_bullets_name_it(host_client, tournament, world):
-    sel = keys(world)[:2]
-    at = datetime.datetime.combine(
-        tournament.start_date, datetime.time(7, 30), zoneinfo.ZoneInfo(tournament.timezone)
-    )
-    for level in ({"type": "items"}, {"type": "league", "league": world["league"].pk}):
-        preview = post(
-            host_client,
-            tournament,
-            items=sel,
-            level=level,
-            verb="replace",
-            rows=[15, {"at": f"{tournament.start_date.isoformat()}T07:30"}],
-            preview=True,
-        ).json()
-        assert any(f"a reminder at {at:%a %H:%M %Z}" in b for b in preview["bullets"])
-        saved = post(
-            host_client,
-            tournament,
-            items=sel,
-            level=level,
-            verb="replace",
-            rows=[15, {"at": f"{tournament.start_date.isoformat()}T07:30"}],
-        )
-        assert saved.status_code == 200 and saved.json()["ok"]
-    rule = ReminderRule.objects.get(
-        tournament=tournament, item_key=f"soccer.match:{world['matches'][0].pk}"
-    )
-    assert reminders._before(rule.reminders) == [15]
-    assert len(reminders._at(rule.reminders)) == 1
-    league_rule = ReminderRule.objects.get(
-        tournament=tournament, league=world["league"], category="match", item_key=""
-    )
-    assert len(reminders._at(league_rule.reminders)) == 1
-    # The panel reads them back as the rows' own datetime-local values.
-    got = get(host_client, tournament, sel)
-    assert got["levels"][0]["at"] == [f"{tournament.start_date.isoformat()}T07:30"]
-
-
-def test_add_keeps_the_fixed_times_and_remove_clears_them(host_client, tournament, world):
-    sel = keys(world)[:1]
-    at = f"{tournament.start_date.isoformat()}T08:00"
-    post(
-        host_client,
-        tournament,
-        items=sel,
-        level={"type": "items"},
-        verb="replace",
-        rows=[{"at": at}],
-    )
-    post(host_client, tournament, items=sel, level={"type": "items"}, verb="add", rows=[10])
-    rule = ReminderRule.objects.get(
-        tournament=tournament, item_key=f"soccer.match:{world['matches'][0].pk}"
-    )
-    assert 10 in reminders._before(rule.reminders) and len(reminders._at(rule.reminders)) == 1
-    post(host_client, tournament, items=sel, level={"type": "items"}, verb="remove", rows=[])
-    rule.refresh_from_db()
-    assert rule.reminders == []
-
-
-def test_a_bad_fixed_time_is_refused(host_client, tournament, world):
-    response = post(
-        host_client,
-        tournament,
-        items=keys(world)[:1],
-        level={"type": "items"},
-        verb="replace",
-        rows=[{"at": "tomorrow"}],
-    )
-    assert response.status_code == 400

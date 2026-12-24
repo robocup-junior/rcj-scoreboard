@@ -509,7 +509,7 @@ class AdvanceConfirmView(
                 )
             )
         except FixtureGenerationError as exc:
-            return self._fail(report, "generate", str(exc))
+            return self._fail(report, "generate", " ".join(exc.messages))
         with suppress(AutoSeedError):
             discard_source_planned_rounds(target, actor=request.user)
         # A bracket planned ahead was filled by label: say which planned rows went or changed.

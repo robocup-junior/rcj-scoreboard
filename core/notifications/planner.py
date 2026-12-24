@@ -69,7 +69,7 @@ def fmt_when(value, tz: ZoneInfo) -> str:
         value = parse_datetime(value)
     if value is None:
         return "no time yet"
-    return value.astimezone(tz).strftime("%a %d %b %H:%M %Z")
+    return value.astimezone(tz).strftime("%a %-d %b %H:%M %Z")
 
 
 DEFAULT_SHORT_NOTICE_MINUTES = 60
@@ -183,7 +183,7 @@ CHANGED_SINCE = "Changed since your last notice"
 
 def _describe_change(state: NotifiedItemState, tz: ZoneInfo) -> tuple[str, dict | None]:
     """``(line, change)`` for one pending item. ``line`` is the plain text. ``change`` is set
-    when values changed: ``{"item": "Opening ceremony, Fri 09 Apr 09:00", "rows": [{"label",
+    when values changed: ``{"item": "Opening ceremony, Fri 9 Apr 09:00", "rows": [{"label",
     "old", "new"}]}``, which the HTML e-mail shows with the old value struck through and the
     new one in bold. A new, cancelled or removed item is one sentence and has no ``change``."""
     old, new, title = state.notified_fp, state.current_fp, state.title

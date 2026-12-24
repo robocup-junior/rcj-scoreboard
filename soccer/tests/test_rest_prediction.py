@@ -8,6 +8,7 @@ from core.setup.todo import TodoContext, league_todo
 from core.tests.factories import StageFactory, TeamFactory
 from soccer.schedule import autoplace as scheduling
 from soccer.schedule.report import UnplacedReason
+from soccer.tests.calendar_moves_helpers import run_variants
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, scheduled_match, slot_25
 
 pytestmark = pytest.mark.django_db
@@ -51,8 +52,7 @@ def _items(stage):
     return [i for i in league_todo(stage.league, ctx=ctx) if i.step == "rest_prediction"]
 
 
-@pytest.mark.parametrize(("final_minute", "predicted"), [(0, True), (50, False)])
-def test_predicts_what_auto_place_would_leave_for_rest(tournament, league, final_minute, predicted):
+def _predicts_what_auto_place_would_leave_for_rest(tournament, league, final_minute, predicted):
     # The semi fits between 09:25 and 10:00 only without rest; with the final at 10:50 there
     # is room for 25 minutes on both sides.
     final_at = at(tournament, 10, final_minute)
@@ -73,7 +73,7 @@ def test_predicts_what_auto_place_would_leave_for_rest(tournament, league, final
         assert report.unplaced == []
 
 
-def test_the_to_do_links_to_the_rest_clashes_and_goes_once_the_match_has_a_time(tournament, league):
+def _the_to_do_links_to_the_rest_clashes_and_goes_once_the_match_has_a_time(tournament, league):
     stage, semi, _final = _bracket(tournament, league, final_at=at(tournament, 10))
 
     (item,) = _items(stage)
@@ -89,7 +89,7 @@ def test_the_to_do_links_to_the_rest_clashes_and_goes_once_the_match_has_a_time(
     assert _items(stage) == []
 
 
-def test_without_auto_place_the_to_do_links_to_the_match_schedule(tournament, league):
+def _without_auto_place_the_to_do_links_to_the_match_schedule(tournament, league):
     stage, semi, _final = _bracket(tournament, league, final_at=at(tournament, 10))
     template = tournament.schedule_template
     template.autoplace_enabled = False
@@ -102,7 +102,7 @@ def test_without_auto_place_the_to_do_links_to_the_match_schedule(tournament, le
     )
 
 
-def test_league_page_and_dashboard_show_it_without_running_auto_place(
+def _league_page_and_dashboard_show_it_without_running_auto_place(
     host_client, tournament, league, monkeypatch
 ):
     _stage, semi, _final = _bracket(tournament, league, final_at=at(tournament, 10))
@@ -123,7 +123,7 @@ def test_league_page_and_dashboard_show_it_without_running_auto_place(
         assert title in response.content.decode()
 
 
-def test_no_rest_rule_or_a_round_robin_predicts_nothing(tournament, league):
+def _no_rest_rule_or_a_round_robin_predicts_nothing(tournament, league):
     stage, _semi, _final = _bracket(tournament, league, final_at=at(tournament, 10))
     template = tournament.schedule_template
     template.rest_threshold_minutes = 0
@@ -139,3 +139,29 @@ def test_no_rest_rule_or_a_round_robin_predicts_nothing(tournament, league):
     pending_match(group, sequence=2, home_team=team)
     scheduled_match(group, sequence=3, home_team=team, start=at(tournament, 9, 50))
     assert [item.stage for item in _items(stage)] == [stage]
+
+
+def test_rest_prediction(tournament, league, host_client, monkeypatch, host):
+    """One world, each case a variant rolled back afterwards: building the world per test costs more than
+    most cases spend checking."""
+    run_variants(
+        [
+            (
+                _predicts_what_auto_place_would_leave_for_rest,
+                {"final_minute": 0, "predicted": True},
+            ),
+            (
+                _predicts_what_auto_place_would_leave_for_rest,
+                {"final_minute": 50, "predicted": False},
+            ),
+            _the_to_do_links_to_the_rest_clashes_and_goes_once_the_match_has_a_time,
+            _without_auto_place_the_to_do_links_to_the_match_schedule,
+            _league_page_and_dashboard_show_it_without_running_auto_place,
+            _no_rest_rule_or_a_round_robin_predicts_nothing,
+        ],
+        tournament=tournament,
+        league=league,
+        host_client=host_client,
+        host=host,
+        monkeypatch=monkeypatch,
+    )

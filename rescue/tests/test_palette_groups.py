@@ -1,10 +1,14 @@
 """The groups the map builder's palette pick list offers (``palette_groups``): the library's types of
 the map's league and the map's own, grouped as the browser's palette groups them."""
 
+import pytest
+
 from rescue.elements.schema import BUILTIN_TYPES, FLOOR_CHANGE
 from rescue.elements.seeds import seed_types
 from rescue.maps import format as map_format
 from rescue.views.map_elements import _grouped, palette_groups
+
+pytestmark = pytest.mark.sweep
 
 
 def groups_of(league, own=()):

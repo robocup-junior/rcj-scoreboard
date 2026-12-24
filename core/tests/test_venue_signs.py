@@ -31,7 +31,9 @@ def _background(width):
     return ContentFile(template_png(_sheet(width)), name="artwork.png")
 
 
-def test_room_and_league_use_saved_artwork_or_a_one_off_upload(host_client, tournament, league):
+def test_room_and_league_use_saved_artwork_or_a_one_off_upload_and_stale_artwork_is_refused(
+    host_client, tournament, league
+):
     room = FieldFactory(tournament=tournament, group=Field.Group.ROOM, name="Interviews")
     FieldFactory(tournament=tournament, name="Practice")
     saved = StandingsTemplate.objects.create(
@@ -62,54 +64,34 @@ def test_room_and_league_use_saved_artwork_or_a_one_off_upload(host_client, tour
     assert saved.box == [10, 20, 80, 65]
     assert saved.filename == "results.pdf"
 
+    # A batch is refused when the artwork was replaced after the page opened.
+    opened = host_client.get(url).context["token"]
+    saved.background, saved.digest = _background(640), "replaced"
+    saved.save()
+    data.pop("artwork")
+    data["token"] = opened
+    data["sign"] = [f"league-{league.pk}"]
+    response = host_client.post(url, data)
+    assert response.status_code == 409
+    assert response.json()["stale"] is True
 
-def test_reject_batch_with_location_from_another_tournament(host_client, tournament):
+
+def test_a_bad_sign_batch_is_refused(host_client, tournament, league):
+    url = reverse("tournament:venue_signs", kwargs={"slug": tournament.slug})
+    # A location from another tournament.
     here = FieldFactory(tournament=tournament)
     elsewhere = FieldFactory()
-    url = reverse("tournament:venue_signs", kwargs={"slug": tournament.slug})
     response = host_client.post(
         url, {"action": "plain", "sign": [f"field-{here.pk}", f"field-{elsewhere.pk}"]}
     )
     assert response.status_code == 400
-
-
-@pytest.mark.parametrize(
-    "invalid", [{"font": "missing"}, {"name_color": "red"}, {"accent_color": "#01234g"}]
-)
-def test_bad_sign_style_is_refused(host_client, tournament, league, invalid):
-    url = reverse("tournament:venue_signs", kwargs={"slug": tournament.slug})
-    response = host_client.post(url, {"action": "plain", "sign": f"league-{league.pk}", **invalid})
-    assert response.status_code == 400
-
-
-def test_empty_selection_is_refused(host_client, tournament, league):
-    url = reverse("tournament:venue_signs", kwargs={"slug": tournament.slug})
+    # A bad font or colour.
+    for invalid in ({"font": "missing"}, {"name_color": "red"}, {"accent_color": "#01234g"}):
+        response = host_client.post(
+            url, {"action": "plain", "sign": f"league-{league.pk}", **invalid}
+        )
+        assert response.status_code == 400, invalid
+    # An empty selection.
     response = host_client.post(url, {"action": "plain"})
     assert response.status_code == 400
     assert response.json() == {"error": "Select at least one sign."}
-
-
-def test_signs_refuse_artwork_replaced_after_the_page_opened(host_client, tournament, league):
-    saved = StandingsTemplate.objects.create(
-        tournament=tournament,
-        filename="results.pdf",
-        background=_background(480),
-        digest="first",
-        box=[10, 20, 80, 65],
-    )
-    url = reverse("tournament:venue_signs", kwargs={"slug": tournament.slug})
-    opened = host_client.get(url).context["token"]
-    saved.background, saved.digest = _background(640), "replaced"
-    saved.save()
-    data = {
-        "sign": [f"league-{league.pk}"],
-        "action": "branded",
-        "token": opened,
-        "left": 5,
-        "top": 15,
-        "width": 90,
-        "height": 80,
-    }
-    response = host_client.post(url, data)
-    assert response.status_code == 409
-    assert response.json()["stale"] is True

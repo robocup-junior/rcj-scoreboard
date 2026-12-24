@@ -34,6 +34,7 @@ def _referee(tournament, user):
     )
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("auto", [True, False])
 def test_existing_referee_can_join_rescue(client, auto):
     tournament, _, _host, link, user = setup_link(client, "rescue", auto)

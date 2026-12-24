@@ -12,6 +12,7 @@ from django.views.generic import View
 
 from core.roles import Cap
 from documents.blocks import CABINET_LINK_RE, is_empty_answer, render_blocks
+from documents.deadlines import deadline_html
 from documents.forms import DocumentFileUploadForm
 from documents.models import Document, Submission, items_for_team
 from documents.portal import (
@@ -140,7 +141,9 @@ class DocumentFormView(TeamPortalMixin, View):
         past_deadline = document.is_late(config)
         if past_deadline and not document.is_editable(config):
             # Shut for teams since the deadline passed; staff still edit (View as team banner).
-            self.note_closed_for_teams(deadline)
+            self.note_closed_for_teams(
+                deadline_html(deadline, config.deadline_zone, self.tournament)
+            )
         blocks = prepare_form_blocks(
             config, self.team, self.tournament, render_blocks(config, document)
         )

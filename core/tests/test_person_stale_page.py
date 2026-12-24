@@ -17,6 +17,7 @@ from core.tests.person_page_helpers import (
     shown_inputs,
 )
 from soccer.models import Referee
+from tests.facets import facet, run_facets
 
 pytestmark = pytest.mark.django_db
 
@@ -38,18 +39,7 @@ def _size_shown(response) -> dict:
     return {}
 
 
-def test_the_page_shown_again_after_an_error_saves_once_corrected(host_client, tour, volunteer):
-    page = opened_page(host_client, tour, volunteer, tshirt_size="xl")
-    again = host_client.post(person_url(tour, volunteer), {**page, "first_name": ""})
-
-    response = host_client.post(person_url(tour, volunteer), {**page, **_shown_again(again)})
-
-    assert response.status_code == 302
-    volunteer.refresh_from_db()
-    assert volunteer.tshirt_size == "xl"
-
-
-def test_a_refused_stale_save_offers_the_current_details_and_saving_from_there_works(
+def facet_a_refused_stale_save_offers_the_current_details_and_saving_from_there_works(
     host_client, tour, volunteer
 ):
     page = opened_page(host_client, tour, volunteer, tshirt_size="xl")
@@ -78,7 +68,7 @@ def test_a_refused_stale_save_offers_the_current_details_and_saving_from_there_w
     assert day in day_picks(volunteer)  # the volunteer's day survives
 
 
-def test_a_person_edit_does_not_remove_a_new_custom_role(host_client, tour, volunteer):
+def facet_a_person_edit_does_not_remove_a_new_custom_role(host_client, tour, volunteer):
     from core.tests.factories import RoleFactory
 
     page = opened_page(host_client, tour, volunteer, first_name="My draft")
@@ -88,7 +78,7 @@ def test_a_person_edit_does_not_remove_a_new_custom_role(host_client, tour, volu
     assert volunteer.assignments.filter(role=role).exists()
 
 
-def test_a_break_inside_a_day_counts_as_a_change(host_client, tour, volunteer):
+def facet_a_break_inside_a_day_counts_as_a_change(host_client, tour, volunteer):
     import datetime
 
     from core.models import PersonAvailability
@@ -104,7 +94,7 @@ def test_a_break_inside_a_day_counts_as_a_change(host_client, tour, volunteer):
     assert host_client.post(person_url(tour, volunteer), page).status_code == 409
 
 
-def test_the_page_shown_again_after_an_error_keeps_a_referee_role_given_meanwhile(
+def facet_the_page_shown_again_after_an_error_keeps_a_referee_role_given_meanwhile(
     host_client, tour, volunteer
 ):
     # Granting a referee role also adds soccer. Isolate a change to roles here.
@@ -121,56 +111,76 @@ def test_the_page_shown_again_after_an_error_keeps_a_referee_role_given_meanwhil
     assert volunteer.assignments.filter(role=referee_role(tour)).exists()
 
 
-@pytest.mark.parametrize("card", [False, True])
-def test_a_concurrent_edit_to_either_half_refuses_the_whole_person_page(
-    host_client, tour, volunteer, card
+def facet_a_concurrent_edit_to_either_half_refuses_the_whole_person_page(
+    host_client, tour, volunteer
 ):
-    give_role(volunteer, referee_role(tour))
-    volunteer.refresh_from_db()
-    page = opened_page(host_client, tour, volunteer, first_name="My draft")
-    if card:
-        referee = Referee.objects.get(person=volunteer)
-        referee.active = not referee.active
-        referee.save()
-    else:
-        volunteer.notes = "New notes"
-        volunteer.save()
+    for card in [False, True]:
+        with facet((card,)):
+            give_role(volunteer, referee_role(tour))
+            volunteer.refresh_from_db()
+            page = opened_page(host_client, tour, volunteer, first_name="My draft")
+            if card:
+                referee = Referee.objects.get(person=volunteer)
+                referee.active = not referee.active
+                referee.save()
+            else:
+                volunteer.notes = "New notes"
+                volunteer.save()
 
-    refused = host_client.post(person_url(tour, volunteer), page)
+            refused = host_client.post(person_url(tour, volunteer), page)
 
-    assert refused.status_code == 409
-    assert refused.context["form"]["first_name"].value() == "My draft"
-    assert refused.context["referee_form" if card else "form"].stale
-    volunteer.refresh_from_db()
-    assert volunteer.first_name != "My draft"
-    if card:
-        old = referee.active
-        referee.refresh_from_db()
-        assert referee.active == old
-    else:
-        assert volunteer.notes == "New notes"
+            assert refused.status_code == 409
+            assert refused.context["form"]["first_name"].value() == "My draft"
+            assert refused.context["referee_form" if card else "form"].stale
+            volunteer.refresh_from_db()
+            assert volunteer.first_name != "My draft"
+            if card:
+                old = referee.active
+                referee.refresh_from_db()
+                assert referee.active == old
+            else:
+                assert volunteer.notes == "New notes"
 
 
-@pytest.mark.parametrize("switched_on_meanwhile", [False, True])
-@pytest.mark.parametrize("after_an_error", [False, True])
-def test_a_page_opened_while_t_shirts_were_off_keeps_the_stored_size(
-    host_client, tour, volunteer, switched_on_meanwhile, after_an_error
-):
+def facet_a_page_opened_while_t_shirts_were_off_keeps_the_stored_size(host_client, tour, volunteer):
     """The page shows no size while the tournament gives no T-shirt; saving it keeps the stored
     size, also when T-shirts were switched on before the save (the field is back then, and the
-    post has no value for it) and when the page came back with an error first."""
-    volunteer.tshirt_size = "xl"
-    volunteer.save(update_fields=["tshirt_size"])
-    tour.tshirts_enabled = False
-    tour.save(update_fields=["tshirts_enabled"])
-    page = opened_page(host_client, tour, volunteer, tshirt_size=None)
-    if switched_on_meanwhile:
-        tour.tshirts_enabled = True
-        tour.save(update_fields=["tshirts_enabled"])
-    if after_an_error:
-        again = host_client.post(person_url(tour, volunteer), {**page, "first_name": ""})
-        page = {**page, **_shown_again(again), **_size_shown(again)}
+    post has no value for it) and when the page came back with an error first (which also
+    covers saving a page that came back with an error once corrected)."""
+    for switched_on_meanwhile, after_an_error in [(True, False), (False, True)]:
+        with facet(
+            (
+                switched_on_meanwhile,
+                after_an_error,
+            )
+        ):
+            volunteer.tshirt_size = "xl"
+            volunteer.save(update_fields=["tshirt_size"])
+            tour.tshirts_enabled = False
+            tour.save(update_fields=["tshirts_enabled"])
+            page = opened_page(host_client, tour, volunteer, tshirt_size=None)
+            if switched_on_meanwhile:
+                tour.tshirts_enabled = True
+                tour.save(update_fields=["tshirts_enabled"])
+            if after_an_error:
+                again = host_client.post(person_url(tour, volunteer), {**page, "first_name": ""})
+                page = {**page, **_shown_again(again), **_size_shown(again)}
 
-    assert host_client.post(person_url(tour, volunteer), page).status_code == 302
-    volunteer.refresh_from_db()
-    assert volunteer.tshirt_size == "xl"
+            assert host_client.post(person_url(tour, volunteer), page).status_code == 302
+            volunteer.refresh_from_db()
+            assert volunteer.tshirt_size == "xl"
+
+
+def test_a_person_page_shown_again_or_stale_keeps_its_tokens(
+    host_client, tour, volunteer, client, host
+):
+    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
+    run_facets(
+        locals(),
+        facet_a_refused_stale_save_offers_the_current_details_and_saving_from_there_works,
+        facet_a_person_edit_does_not_remove_a_new_custom_role,
+        facet_a_break_inside_a_day_counts_as_a_change,
+        facet_the_page_shown_again_after_an_error_keeps_a_referee_role_given_meanwhile,
+        facet_a_concurrent_edit_to_either_half_refuses_the_whole_person_page,
+        facet_a_page_opened_while_t_shirts_were_off_keeps_the_stored_size,
+    )

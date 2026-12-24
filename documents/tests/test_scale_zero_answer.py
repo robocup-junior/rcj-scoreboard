@@ -28,6 +28,7 @@ BLOCKS = [
 ]
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(("answer", "shown"), [(0, "0"), (3, "3"), (None, "—"), ("", "—")])
 def test_reviewer_blocks_show_zero_and_dash_only_for_missing(answer, shown):
     blocks = [

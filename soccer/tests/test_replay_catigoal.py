@@ -142,6 +142,7 @@ def test_replay_keeps_supported_referee_counts(count):
     assert not [d for d in replay.report.differences if d.cause == "unsupported"]
 
 
+@pytest.mark.sweep
 def test_parse_standings_page():
     rows = parse_standings_html(_table([(7, 3, "2 / 1 / 0", 7, 9, 2, 1)]))
     assert rows == [
@@ -160,6 +161,7 @@ def test_parse_standings_page():
     assert parse_standings_html("<html>no field</html>") == []
 
 
+@pytest.mark.sweep
 def test_build_classifies_stages_and_recovers_missing_results(feed):
     data = build_replay_input(*feed)
 

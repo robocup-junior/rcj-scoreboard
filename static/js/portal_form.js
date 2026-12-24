@@ -68,11 +68,6 @@
     };
   }
 
-  function clockTime(iso) {
-    const when = new Date(iso);
-    return root.RCJLocalTime.clock(when) + " " + root.RCJLocalTime.zone(when);
-  }
-
   /**
    * The note under a question: "Changed by someone else" after a save that replaced another
    * editor's answer, or the server's reason for refusing an answer.
@@ -80,7 +75,7 @@
    */
   function createNotes(options) {
     const doc = options.doc;
-    const format = options.formatTime || clockTime;
+    const format = options.formatTime || root.RCJLocalTime.clockText;
 
     function open(qid, kind) {
       const note = options.noteFor(qid);
@@ -282,7 +277,7 @@
       on: {
         state: onState,
         saved: function (qid, data) {
-          lastSaved = clockTime(data.saved_at);
+          lastSaved = root.RCJLocalTime.clockText(data.saved_at);
           byId[qid].dataset.revision = data.revision;
           setAnswered(byId[qid], !isBlank(widgetValue(byId[qid])));
           form.dispatchEvent(new CustomEvent("portal:draft-saved"));

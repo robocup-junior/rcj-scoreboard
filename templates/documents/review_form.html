@@ -32,7 +32,7 @@
   {# Plain .alert (neutral): this is information, and the theme's #}
   {# .alert-info reads like an error under the green "Review submitted." #}
   <div class="alert">
-    You submitted this review on {% timezone tournament.timezone %}{{ review.submitted_at|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }}). A submitted review can no longer be changed.
+    You submitted this review on {% timezone tournament.timezone %}{{ review.submitted_at|date:"D j M Y H:i T" }}{% endtimezone %}. A submitted review can no longer be changed.
     {% if is_reviewer %}
       {% if review.reopen_requested_at %}
         <span class="pill warn">Reopen requested</span> The organizers were told.

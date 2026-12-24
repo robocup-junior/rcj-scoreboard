@@ -2,23 +2,28 @@
 set -euo pipefail
 
 # Run the Playwright browser smoke tests (tests/browser) inside the official Playwright image.
-# CI and local runs both use this script, so the image pin lives in one place. Needs docker or
-# podman; nothing is installed on the host. Extra arguments go to pytest:
+# For local runs. Needs docker or podman; nothing is installed on the host. Extra arguments go to
+# pytest:
 #
 #   scripts/browser-tests.sh -k enter_results
 #
 # Environment:
+#   BROWSER_WORKERS         pytest-xdist workers, each with its own database, live server and
+#                           browser (default 4). Pass `-n 0` for one process, e.g. with -s or --pdb.
+#   BROWSER_TRACE=1         Record a Playwright trace per test (about a third slower); a failure then
+#                           leaves <test>.trace.zip next to its screenshots. Without it a failure
+#                           leaves a screenshot and the HTML of every page.
 #   DATABASE_URL            Postgres to use. Unset: this script starts a throwaway postgres:16.
-#   BROWSER_TESTS_NETWORK   Container network for the test container (CI: the runner's own
-#                           network, so DATABASE_URL's container IP is reachable). Default: a
-#                           throwaway network created for this run (rootless podman's default
-#                           network gives containers no IP to reach each other on).
+#   BROWSER_TESTS_NETWORK   Container network for the test container. Set it when DATABASE_URL
+#                           is only reachable from that network. Default: a throwaway
+#                           network created for this run (rootless podman's default network
+#                           gives containers no IP to reach each other on).
 #   BROWSER_ARTIFACTS_DIR   Where failure screenshots and traces land (default test-results/browser).
 #   CONTAINER_RUNTIME       docker or podman (default: whichever is installed, docker first).
 #
-# The checkout is copied in with `docker cp`, not bind-mounted: the CI runner is itself a
-# container, so a bind-mount source path would be resolved on the Portainer host, where the
-# runner's workspace does not exist. Artifacts are copied back out the same way.
+# The checkout is copied in with `docker cp`, not bind-mounted, and artifacts are copied back out
+# the same way. CI does not use this script: its runner has no Docker, so the browser-smoke job in
+# ci.yml runs the same pytest command directly.
 
 # Keep in step with `playwright==` in pyproject.toml (dependency group "browser"): the image
 # ships the browsers for exactly that Playwright release.
@@ -65,29 +70,30 @@ if [ -z "${DATABASE_URL:-}" ]; then
     -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=rcj_scoreboard_ci \
     postgres:16 -c fsync=off -c synchronous_commit=off -c full_page_writes=off >/dev/null
   # TCP check: the first-boot init server answers on the unix socket only.
-  for _ in $(seq 1 60); do
+  for _ in $(seq 1 120); do
     "$RT" exec "$PG_CONTAINER" pg_isready -h 127.0.0.1 -U postgres -d rcj_scoreboard_ci \
       >/dev/null 2>&1 && break
-    sleep 2
+    sleep 1
   done
   "$RT" exec "$PG_CONTAINER" pg_isready -h 127.0.0.1 -U postgres -d rcj_scoreboard_ci
   DATABASE_URL="postgres://postgres:postgres@$(container_ip "$PG_CONTAINER"):5432/rcj_scoreboard_ci"
 fi
 
 # --shm-size instead of --ipc=host: Chromium needs more than the 64 MB default /dev/shm, and
-# host IPC would be shared with every other job on the runner.
+# host IPC would be shared with everything else on the host.
 "$RT" create --name "$RUN_CONTAINER" "${NET_ARGS[@]}" --shm-size=1g --workdir /work \
   -e DATABASE_URL="$DATABASE_URL" \
   -e BROWSER_ARTIFACTS_DIR=/work/test-results/browser \
+  -e BROWSER_WORKERS="${BROWSER_WORKERS:-4}" -e BROWSER_TRACE \
   -e UV_PYTHON_PREFERENCE=only-managed \
-  -e UV_CACHE_DIR=/uvcache -e UV_LINK_MODE=copy \
+  -e UV_CACHE_DIR=/uvcache -e UV_LINK_MODE=copy -e UV_PYTHON_INSTALL_DIR=/uvcache/python \
   -v rcj-browser-uv-cache:/uvcache \
   "$IMAGE" \
   bash -euc '
     pip install --quiet --break-system-packages "uv=='"$UV_VERSION"'"
     uv sync --frozen --group browser
     uv run --frozen --group browser pytest tests/browser -v -p no:cacheprovider \
-      -o addopts="" --create-db "$@"
+      -n "$BROWSER_WORKERS" --dist loadgroup -o addopts="" --create-db --no-migrations "$@"
   ' bash "$@" >/dev/null
 
 # Tracked plus untracked-but-not-ignored files: the working tree as it is, minus .venv etc.

@@ -18,10 +18,18 @@ from rescue.tests.rules_helpers import (
     stage_url,
 )
 from rescue.tests.views_helpers import _map_with_two_checkpoints, _run_stage
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
 SIGNED = RescueRun.Status.SIGNED
+
+
+def build_small():
+    return rules_stage()
+
+
+small = module_world(build_small)  # a stage on the small hand-built rules, built once
 
 
 def _fix_rules(stage, bonus="7"):
@@ -43,8 +51,9 @@ def _post(client, stage, data):
     return client.post(url, {"rules_hash": seen.context["rules_hash"], **data})
 
 
-def test_a_judged_run_re_scored_after_a_rule_fix_changes_and_leaves_an_audit_line(client):
-    stage = rules_stage()
+@pytest.mark.sweep
+def test_a_judged_run_re_scored_after_a_rule_fix_changes_and_leaves_an_audit_line(client, small):
+    stage = small
     host_client(client, stage.league.tournament)
     run = scored_run(stage)
     _fix_rules(stage)
@@ -75,10 +84,11 @@ def test_a_judged_run_re_scored_after_a_rule_fix_changes_and_leaves_an_audit_lin
     assert (done["rule_version"], done["after_signing"]) == (2, False)
 
 
+@pytest.mark.sweep
 def test_a_signed_run_is_re_scored_only_when_signed_runs_are_included_and_keeps_its_status(
-    client,
+    client, small
 ):
-    stage = rules_stage()
+    stage = small
     host_client(client, stage.league.tournament)
     run = _signed(stage)
     _fix_rules(stage)
@@ -99,8 +109,9 @@ def test_a_signed_run_is_re_scored_only_when_signed_runs_are_included_and_keeps_
     assert page.context["rescored"]["new"]["score"] == 27
 
 
-def test_a_run_corrected_by_hand_is_re_scored_only_with_signed_runs_included():
-    stage = rules_stage()
+@pytest.mark.sweep
+def test_a_run_corrected_by_hand_is_re_scored_only_with_signed_runs_included(small):
+    stage = small
     run = scored_run(stage)
     run.score = 99
     run.save()
@@ -111,8 +122,9 @@ def test_a_run_corrected_by_hand_is_re_scored_only_with_signed_runs_included():
     assert not rescore.after_signing(run)
 
 
-def test_selected_runs_are_re_scored_and_the_others_keep_their_scores(client):
-    stage = rules_stage()
+@pytest.mark.sweep
+def test_selected_runs_are_re_scored_and_the_others_keep_their_scores(client, small):
+    stage = small
     host_client(client, stage.league.tournament)
     first, second = scored_run(stage), scored_run(stage)
     _fix_rules(stage)
@@ -124,8 +136,8 @@ def test_selected_runs_are_re_scored_and_the_others_keep_their_scores(client):
     assert [r.run for r in rescore.plan(stage, run_ids=[second.pk])] == [second]
 
 
-def test_the_runs_pages_rescore_action_opens_the_confirm_page_for_the_ticked_runs(client):
-    stage = rules_stage()
+def test_the_runs_pages_rescore_action_opens_the_confirm_page_for_the_ticked_runs(client, small):
+    stage = small
     host_client(client, stage.league.tournament)
     run = scored_run(stage)
     resp = client.post(
@@ -135,8 +147,8 @@ def test_the_runs_pages_rescore_action_opens_the_confirm_page_for_the_ticked_run
     assert resp.url == f"{stage_url('rescue:stage_rescore', stage)}?runs={run.pk}"
 
 
-def test_no_show_and_runs_without_a_judge_log_are_listed_and_left_alone():
-    stage = rules_stage()
+def test_no_show_and_runs_without_a_judge_log_are_listed_and_left_alone(small):
+    stage = small
     scored = scored_run(stage)
     no_show = RescueRunFactory(
         stage=stage,
@@ -160,8 +172,8 @@ def test_no_show_and_runs_without_a_judge_log_are_listed_and_left_alone():
         assert run.score == score and "rescored" not in (run.judge_log or {})
 
 
-def test_a_judge_log_v2_is_re_scored_with_what_only_the_server_wrote_kept():
-    stage = rules_stage()
+def test_a_judge_log_v2_is_re_scored_with_what_only_the_server_wrote_kept(small):
+    stage = small
     run = scored_run(stage)
     run.judge_log = {
         "v": 2,

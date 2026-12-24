@@ -31,12 +31,12 @@ class Inputs(HTMLParser):
             self.inputs.append(dict(attrs))
 
 
-@pytest.mark.parametrize("restore", [False, True])
-def test_calendar_source_can_render_and_restore_saved_filter(host_client, tournament, restore):
+def test_calendar_source_can_render_and_restore_saved_filter(host_client, tournament):
     host_client.raise_request_exception = False
     response = host_client.get(url(tournament), {"source": "ical"})
-    if restore:
-        response = host_client.get(url(tournament))
+    assert response.status_code == 200
+    assert response.context["filter"].source == "ical"
+    response = host_client.get(url(tournament))  # restored
     assert response.status_code == 200
     assert response.context["filter"].source == "ical"
 
@@ -51,8 +51,21 @@ def make_object(kind, tournament, label):
     return FieldFactory(tournament=tournament, name=label)
 
 
-@pytest.mark.parametrize("kind", ["league", "team", "referee", "field"])
-def test_deleted_object_selection_survives_page_saved_filter_and_csv(host_client, tournament, kind):
+@pytest.mark.sweep
+def test_deleted_object_selection_survives_page_saved_filter_and_csv(host_client, tournament):
+    """Two kinds (a live-object filter and a person filter) in the default run: each kind costs
+    three page loads and an export; the other two share the code and run in the sweep."""
+    for kind in ("team", "referee"):
+        _deleted_object_selection_survives(host_client, tournament, kind)
+
+
+@pytest.mark.sweep
+def test_deleted_object_selection_survives_for_the_other_kinds(host_client, tournament):
+    for kind in ("league", "field"):
+        _deleted_object_selection_survives(host_client, tournament, kind)
+
+
+def _deleted_object_selection_survives(host_client, tournament, kind):
     tracked = make_object(kind, tournament, "Retained marker")
     historical_id = tracked.pk
     tracked.delete()
@@ -79,13 +92,15 @@ def test_deleted_object_selection_survives_page_saved_filter_and_csv(host_client
     assert "Retained marker" in exported and "Unrelated marker" not in exported
 
 
-@pytest.mark.parametrize("kind", ["league", "team", "referee", "field"])
-def test_foreign_historical_and_unknown_ids_do_not_become_local_selections(tournament, kind):
-    foreign = make_object(kind, TournamentFactory(), "Foreign marker")
-    foreign_id = foreign.pk
-    foreign.delete()
-    assert ActivityFilter.from_query({kind: str(foreign_id)}, tournament) == ActivityFilter()
-    assert ActivityFilter.from_query({kind: "9223372036854775807"}, tournament) == ActivityFilter()
+def test_foreign_historical_and_unknown_ids_do_not_become_local_selections(tournament):
+    foreign_tournament = TournamentFactory()
+    for kind in ("league", "team", "referee", "field"):
+        foreign = make_object(kind, foreign_tournament, "Foreign marker")
+        foreign_id = foreign.pk
+        foreign.delete()
+        assert ActivityFilter.from_query({kind: str(foreign_id)}, tournament) == ActivityFilter()
+        unknown = {kind: "9223372036854775807"}
+        assert ActivityFilter.from_query(unknown, tournament) == ActivityFilter()
 
 
 def test_mixed_live_deleted_and_foreign_selection_keeps_only_local_history(tournament, host_client):

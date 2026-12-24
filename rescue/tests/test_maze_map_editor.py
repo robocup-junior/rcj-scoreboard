@@ -28,8 +28,18 @@ from rescue.tests.views_helpers import (
     _map_import_url,
     _member,
 )
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
+
+
+def build_world():
+    """A tournament with a stage, built once for the module."""
+    tournament = TournamentFactory(is_public=False)
+    return tournament, _maze_stage(tournament)
+
+
+world = module_world(build_world)
 
 
 # ---------------------------------------------------------------------------
@@ -50,14 +60,14 @@ def post_editor(client, tournament, stage, map_, document, **overrides):
     )
 
 
-def new_map(**kwargs):
-    tournament = TournamentFactory(is_public=False)
-    stage = _maze_stage(tournament)
+def new_map(world, **kwargs):
+    tournament, stage = world
     return tournament, stage, RescueMazeMapFactory(stage=stage, **kwargs)
 
 
-def test_the_editor_stores_the_posted_document_with_the_form_fields_on_top(client):
-    tournament, stage, map_ = new_map(name="Old Name")
+@pytest.mark.sweep
+def test_the_editor_stores_the_posted_document_with_the_form_fields_on_top(client, world):
+    tournament, stage, map_ = new_map(world, name="Old Name")
     columns = (map_.live_victims, map_.dead_victims)
     document = {**maze_document(placed=[("phi", 1, 0, 0, "north")]), "name": "The document's"}
     resp = post_editor(
@@ -74,9 +84,10 @@ def test_the_editor_stores_the_posted_document_with_the_form_fields_on_top(clien
     assert (map_.live_victims, map_.dead_victims) == columns  # Line-only columns stay as they were
 
 
-def test_nothing_but_the_document_itself_blocks_a_save(client):
+@pytest.mark.sweep
+def test_nothing_but_the_document_itself_blocks_a_save(client, world):
     """A victim on a black tile is a Must fix check on the page, not a save error."""
-    tournament, stage, map_ = new_map()
+    tournament, stage, map_ = new_map(world)
     document = maze_document(placed=[("black", 1, 0, 0), ("phi", 1, 0, 0, "north")])
     assert post_editor(client, tournament, stage, map_, document).status_code in (302, 303)
 
@@ -93,9 +104,9 @@ def test_nothing_but_the_document_itself_blocks_a_save(client):
     ids=["no start", "off the map"],
 )
 def test_a_document_the_map_cannot_hold_is_refused_and_nothing_is_stored(
-    client, document, sentence
+    client, document, sentence, world
 ):
-    tournament, stage, map_ = new_map(name="Kept")
+    tournament, stage, map_ = new_map(world, name="Kept")
     resp = post_editor(client, tournament, stage, map_, document, name="Changed")
     assert resp.status_code == 400
     assert sentence in resp.content.decode().replace("&#x27;", "'")
@@ -103,8 +114,9 @@ def test_a_document_the_map_cannot_hold_is_refused_and_nothing_is_stored(
     assert map_.name == "Kept"
 
 
-def test_duplicating_carries_the_league_type(client):
-    tournament, stage, map_ = new_map(name="Original")
+@pytest.mark.sweep
+def test_duplicating_carries_the_league_type(client, world):
+    tournament, stage, map_ = new_map(world, name="Original")
     resp = post_editor(
         client,
         tournament,
@@ -119,8 +131,9 @@ def test_duplicating_carries_the_league_type(client):
     assert (duplicate.name, duplicate.definition["league_type"]) == ("Maze Final copy", "entry")
 
 
-def test_a_map_with_a_started_run_cannot_be_saved(client):
-    tournament, stage, map_ = new_map()
+@pytest.mark.sweep
+def test_a_map_with_a_started_run_cannot_be_saved(client, world):
+    tournament, stage, map_ = new_map(world)
     RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.RUNNING)
     resp = post_editor(client, tournament, stage, map_, maze_document())
     assert resp.status_code in (302, 303)
@@ -133,9 +146,9 @@ def test_a_map_with_a_started_run_cannot_be_saved(client):
 # ---------------------------------------------------------------------------
 
 
-def test_maze_map_export_is_the_document_and_imports_back_unchanged(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _maze_stage(tournament)
+@pytest.mark.sweep
+def test_maze_map_export_is_the_document_and_imports_back_unchanged(client, world):
+    tournament, stage = world
     map_ = RescueMazeMapFactory(
         stage=stage, name="Exported", width=2, length=2, definition=_maze_map_document()
     )
@@ -161,9 +174,9 @@ def test_maze_map_export_is_the_document_and_imports_back_unchanged(client):
     assert map_format.read(target.definition) == map_format.read(exported)
 
 
-def test_maze_map_import_rejects_a_line_map(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _maze_stage(tournament)
+@pytest.mark.sweep
+def test_maze_map_import_rejects_a_line_map(client, world):
+    tournament, stage = world
     map_ = RescueMazeMapFactory(stage=stage, width=1, length=1)
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
@@ -176,10 +189,10 @@ def test_maze_map_import_rejects_a_line_map(client):
     assert map_.name != "Line shaped"
 
 
-def test_maze_map_import_of_deeply_nested_json_is_refused_and_map_unchanged(client):
+@pytest.mark.sweep
+def test_maze_map_import_of_deeply_nested_json_is_refused_and_map_unchanged(client, world):
     """Nesting past the parser's recursion limit is a form error, not a 500."""
-    tournament = TournamentFactory(is_public=False)
-    stage = _maze_stage(tournament)
+    tournament, stage = world
     map_ = RescueMazeMapFactory(stage=stage, name="Old Map", width=1, length=1)
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 

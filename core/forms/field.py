@@ -329,10 +329,10 @@ def _run_label(run, tz) -> str:
     team = run.team.name if run.team_id else "no team"
     if run.start_time is None:
         return f"run {run.reference} ({team}, no time yet)"
-    return f"run {run.reference} ({team}, {run.start_time.astimezone(tz):%a %d %b %H:%M %Z})"
+    return f"run {run.reference} ({team}, {run.start_time.astimezone(tz):%a %-d %b %H:%M %Z})"
 
 
 def _match_label(match, tz) -> str:
     if match.scheduled_start is None:
         return f"{match.code} (no kickoff yet)"
-    return f"{match.code} ({match.scheduled_start.astimezone(tz):%a %d %b %H:%M %Z})"
+    return f"{match.code} ({match.scheduled_start.astimezone(tz):%a %-d %b %H:%M %Z})"

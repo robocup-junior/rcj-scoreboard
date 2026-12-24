@@ -52,6 +52,7 @@ def maze_map(*placed, size=2):
 # --- row sources ----------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_stretches_and_the_last_stretch_come_from_the_path_and_the_lack_of_progress_from_the_judge():
     values = build_values(
         layout_of(LINE),
@@ -65,6 +66,7 @@ def test_stretches_and_the_last_stretch_come_from_the_path_and_the_lack_of_progr
     assert values["list1"] == [{"tiles": 0, "lop": 1, "_void": ("tiles",)}]
 
 
+@pytest.mark.sweep
 def test_ticks_are_one_row_per_placed_element_and_a_weighted_item_repeats_per_copy():
     # out to a dead end and back: every tile is driven over in both directions
     definition = line_doc(
@@ -85,6 +87,7 @@ def test_ticks_are_one_row_per_placed_element_and_a_weighted_item_repeats_per_co
     assert values["in_speedbump"] == [{"done": False}] * 2  # once per tile and direction
 
 
+@pytest.mark.sweep
 def test_blue_tiles_and_victims_are_rows_of_their_placed_elements_in_cell_key_order():
     definition = maze_map(
         ("psi", 0, 0, 0, "north"),
@@ -105,6 +108,7 @@ def test_blue_tiles_and_victims_are_rows_of_their_placed_elements_in_cell_key_or
     assert values["in_checkpoint"] == [{"done": True}]
 
 
+@pytest.mark.sweep
 def test_the_victims_the_judge_adds_are_the_rows_of_the_added_source():
     inputs = {"in_order": [{"kind": "dead"}, {"kind": "live"}]}
     definition = line_map(victims={"live": 1, "dead": 1})
@@ -112,6 +116,7 @@ def test_the_victims_the_judge_adds_are_the_rows_of_the_added_source():
     assert values["in_order"] == [{"kind": "dead"}, {"kind": "live"}]
 
 
+@pytest.mark.sweep
 def test_derived_counts_come_from_the_other_entries_and_the_map():
     # one checkpoint before the zone's entrance, one after the exit: the evacuation stretch is the second
     definition = line_doc(
@@ -128,6 +133,7 @@ def test_derived_counts_come_from_the_other_entries_and_the_map():
     assert (values["in_lops_total"], values["in_evac_lop"], values["in_live"]) == (7, 2, 2)
 
 
+@pytest.mark.sweep
 def test_time_is_the_clock_and_a_count_is_what_was_entered():
     layout = layout_of(SIM)
     assert build_values(layout, SIM, None, {"in_score": 40}, clock=65) == {
@@ -140,6 +146,7 @@ def test_time_is_the_clock_and_a_count_is_what_was_entered():
 # --- map fields and judge fields -------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_a_map_field_cannot_be_entered_by_the_judge_but_a_judge_field_can():
     definition = maze_map(("phi", 0, 0, 0, "north"))
     entered = {"in_victims": {"phi@0,0,0#north": {"type": "other", "state": "stable", "kits": 2}}}
@@ -160,6 +167,7 @@ def test_a_cognitive_target_takes_its_state_from_its_rings_and_the_tile_kind_fro
     ]
 
 
+@pytest.mark.sweep
 def test_a_victims_list_without_a_tile_field_gets_no_tile_kind():
     layout = layout_of(MAZE)
     del layout["inputs"]["in_victims"]["fields"]["tile"]
@@ -168,6 +176,7 @@ def test_a_victims_list_without_a_tile_field_gets_no_tile_kind():
     assert "tile" not in row and row["state"] == "harmed"
 
 
+@pytest.mark.sweep
 def test_a_smiley_row_takes_its_state_from_the_attribute_the_organizer_set():
     definition = maze_map(("smiley", 0, 0, 0, "north"))
     victim = next(e for e in definition["elements"] if e["type"] == "smiley")
@@ -231,6 +240,7 @@ def test_a_type_linked_to_an_extra_ticks_input_puts_a_row_per_placed_element():
     assert values["in_tunnel"] == [{"done": False}, {"done": True}]
 
 
+@pytest.mark.sweep
 def test_a_type_that_fixes_values_of_a_victims_row_makes_rows_of_its_placed_elements():
     tau = {
         "id": "tau",
@@ -495,6 +505,7 @@ def test_a_control_the_layout_does_not_have_is_refused():
 # --- the service ----------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 @pytest.mark.django_db
 def test_compute_from_inputs_scores_under_the_current_version_and_stores_a_v2_log():
     stage = _run_stage()

@@ -233,6 +233,7 @@ def _has_path(label: str) -> bool:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_every_model_has_a_non_admin_write_path():
     problems = []
     for model in _project_models():
@@ -265,8 +266,7 @@ def test_the_registries_are_not_stale():
         problems.append(f"{label} is in PENDING but already has a path: delete the PENDING entry")
     for label in sorted(set(WRITERS) & set(ADMIN_ONLY)):
         problems.append(f"{label} is in both WRITERS and ADMIN_ONLY")
-    for table, name in ((ADMIN_ONLY, "ADMIN_ONLY"),):
-        problems += [f"{name} {k} has no reason" for k, v in table.items() if not v.strip()]
+    problems += [f"ADMIN_ONLY {k} has no reason" for k, v in ADMIN_ONLY.items() if not v.strip()]
     assert not problems, "\n" + "\n".join(problems)
 
 
@@ -313,6 +313,7 @@ def _shown(field: str) -> bool:
     return bool(re.search(rf"(?:\.|['\"]){re.escape(attr)}(?![\w])", _template_text()))
 
 
+@pytest.mark.sweep
 def test_shown_fields_are_real_fields():
     problems = []
     for entry in SHOWN_FIELDS:
@@ -326,6 +327,7 @@ def test_shown_fields_are_real_fields():
     assert not problems, "\n" + "\n".join(problems)
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("field", SHOWN_FIELDS)
 def test_stored_fields_are_shown_somewhere(field):
     shown = _shown(field)

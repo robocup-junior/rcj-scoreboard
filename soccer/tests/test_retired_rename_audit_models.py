@@ -13,7 +13,7 @@ from inspection.checklists import seed_checklist
 from inspection.models import InspectionPoint, LeagueInspection
 from inspection.tests.factories import InspectionPointFactory, LeagueInspectionFactory
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
 @pytest.mark.parametrize(

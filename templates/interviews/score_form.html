@@ -31,7 +31,7 @@
 {% endif %}
 {% if review.submitted_at %}
   <div class="alert" data-submitted>
-    You submitted this score on {% timezone tournament.timezone %}{{ review.submitted_at|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }}). A submitted score can no longer be changed.
+    You submitted this score on {% timezone tournament.timezone %}{{ review.submitted_at|date:"D j M Y H:i T" }}{% endtimezone %}. A submitted score can no longer be changed.
     {% if can_write %}
       {% if review.reopen_requested_at %}
         <span class="pill warn">Reopen requested</span> The organizers were told.

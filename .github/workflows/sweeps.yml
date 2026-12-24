@@ -1,7 +1,8 @@
 name: sweeps
 
-# The exhaustive archive-lock and access-matrix sweeps, the link crawls and the migration
-# tests (marked `sweep` by conftest.py) take more than twice the CPU of the whole ci.yml gate.
+# The exhaustive archive-lock and access-matrix sweeps, the link crawls, the migration tests and
+# the tests the default run leaves out (marked `sweep` by conftest.py or in the
+# test file) take far more CPU than the whole ci.yml gate.
 # They run nightly on main, after ci.yml. There is no "Run workflow" button: in a public
 # repository only code merged to main runs on the self-hosted runner.
 on:
@@ -20,8 +21,8 @@ concurrency:
 
 jobs:
   sweeps:
-    runs-on: [self-hosted, linux, x64, portainer, docker]
-    # ~11,500 CPU-seconds (~24 min on 8 idle workers); the nights that passed took 31-43 min, so 45
+    runs-on: [self-hosted, linux, x64, sandbox]
+    # ~13,000 CPU-seconds (~27 min on 8 idle workers); the nights that passed took 31-43 min, so 45
     # left no room: on 10 Dec the shared host was busy (first test 8 min after the step began,
     # usually 1) and the run was cancelled with 314 of 891 tests done.
     timeout-minutes: 90
@@ -30,28 +31,7 @@ jobs:
 
       # Same Postgres setup as the ci.yml tests job (see the comment there).
       - name: Start Postgres
-        run: |
-          NAME="rcj-ci-pg-sweeps-${{ github.run_id }}-${{ github.run_attempt }}"
-          echo "PG_CONTAINER=$NAME" >> "$GITHUB_ENV"
-          docker rm -f -v "$NAME" 2>/dev/null || true
-          NET=$(docker inspect "$(hostname)" \
-            --format '{{range $k, $v := .NetworkSettings.Networks}}{{println $k}}{{end}}' | head -n1)
-          docker run -d --name "$NAME" --network "$NET" \
-            --tmpfs /var/lib/postgresql/data \
-            -e POSTGRES_USER=postgres \
-            -e POSTGRES_PASSWORD=postgres \
-            -e POSTGRES_DB=rcj_scoreboard_ci \
-            postgres:16 -c fsync=off -c synchronous_commit=off -c full_page_writes=off
-          for i in $(seq 1 60); do
-            if docker exec "$NAME" pg_isready -h 127.0.0.1 -U postgres -d rcj_scoreboard_ci >/dev/null 2>&1; then
-              break
-            fi
-            sleep 2
-          done
-          docker exec "$NAME" pg_isready -h 127.0.0.1 -U postgres -d rcj_scoreboard_ci
-          PG_IP=$(docker inspect "$NAME" \
-            --format "{{(index .NetworkSettings.Networks \"$NET\").IPAddress}}")
-          echo "DATABASE_URL=postgres://postgres:postgres@$PG_IP:5432/rcj_scoreboard_ci" >> "$GITHUB_ENV"
+        run: ci-postgres start rcj_scoreboard_ci
 
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
         with:
@@ -66,7 +46,4 @@ jobs:
 
       - name: Stop Postgres
         if: always()
-        run: |
-          if [ -n "$PG_CONTAINER" ]; then
-            docker rm -f -v "$PG_CONTAINER" || true
-          fi
+        run: ci-postgres stop

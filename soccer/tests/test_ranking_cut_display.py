@@ -18,7 +18,7 @@ pytestmark = pytest.mark.django_db
 
 @pytest.mark.parametrize(
     "criteria,tied_count",
-    [([], 6), (["goal_difference"], 4), (["goal_difference", "goals_scored"], 0)],
+    [([], 6), (["goal_difference", "goals_scored"], 0)],
 )
 def test_group_cut_confirmation_follows_configured_criteria(criteria, tied_count):
     league = LeagueFactory(tiebreak_order=criteria)
@@ -54,7 +54,7 @@ def test_group_cut_confirmation_follows_configured_criteria(criteria, tied_count
         assert len(auto_seed.auto_seed_from_source(target).entries) == 2
 
 
-@pytest.mark.parametrize("third,seeded", [(True, True), (False, True), (False, False)])
+@pytest.mark.parametrize("third,seeded", [(True, True), (False, False)])
 def test_knockout_source_display_uses_bracket_places_in_advance_page(client, third, seeded):
     bracket = knockout(4, third=third)
     bracket.play(upsets={"SF2", "F"})

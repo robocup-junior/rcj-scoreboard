@@ -487,7 +487,7 @@ def _standings(archive, tournament, generated):
 
 def write_export(file, tournament):
     tz = tournament_tz(tournament)
-    stamp = "%d %b %Y %H:%M:%S %Z"
+    stamp = "%-d %b %Y %H:%M:%S %Z"
     generated = timezone.now().astimezone(tz).strftime(stamp)
     archived = tournament.archived_at
     teams = Team.objects.filter(league__tournament=tournament).order_by("league__order", "name")

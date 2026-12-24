@@ -151,60 +151,17 @@ Pre-commit hooks (`.pre-commit-config.yaml`, run by
 checks on every commit. CI does not run on pushes or pull requests: it runs
 once a night on `main` (`.github/workflows/ci.yml`), so run the gate above and
 `uv run pytest` before asking for a review, and record the run on Prehistoriq
-(see [CONTRIBUTING.md](CONTRIBUTING.md)). The exhaustive route sweeps, link crawls,
-the glossary scan and migration tests (marker `sweep`, set in `conftest.py`) are
-deselected by default and run nightly in
-`.github/workflows/sweeps.yml`; run them yourself with `-m sweep` after changing routes,
-permissions, navigation, user-facing wording or migrations.
+(see [CONTRIBUTING.md](CONTRIBUTING.md)). The sweep tier (marker `sweep`) is
+deselected by default and runs nightly in `.github/workflows/sweeps.yml`. It holds the
+exhaustive route sweeps, link crawls, the glossary scan and migration tests (set in
+`conftest.py`), exhaustive variants, and tests whose lines the default run already covers
+(marked in the test file; they only keep the default run short). Run it yourself with
+`-m sweep` after changing routes, permissions, navigation, user-facing wording or migrations,
+and for any code the default run covers only thinly.
 
-### Running only the affected tests
-
-While you work, `scripts/impact-run.sh` runs only the tests that your changes can affect:
-
-```sh
-bash scripts/impact-run.sh               # changes since the merge-base with origin/main
-bash scripts/impact-run.sh HEAD~3        # or since another commit: here, the last three
-bash scripts/impact-run.sh origin/main -x  # further arguments go to pytest
-```
-
-It needs a map of which code and templates each test uses. The first run for a merge-base
-records one: a full run with per-test coverage (about twice the normal time) in a temporary
-worktree at that commit, kept in `~/.cache/rcj-impact/maps/`. Later runs for the same base reuse
-it, from any worktree; a map this version of the tool cannot use is recorded again. Recording
-needs PostgreSQL, since some migrations use Postgres functions: it takes `DATABASE_URL` from the
-environment, else from the checkout's `.env`, and keeps no map in which most tests failed. The
-script waits while another pytest runs on the machine (`IMPACT_WAIT=0` skips that wait). On
-macOS and Linux it uses `python3` to lock the cache. Set `IMPACT_WORKERS` to limit workers for
-both recording and selection. A relative `IMPACT_CACHE` path starts in the directory where you
-run the script.
-
-The selected run compares your working tree (commits, edits and new files) with the base. It
-keeps the tests that ran a changed function or rendered a changed template, every test the map
-does not know (tests skipped while recording count as unknown), and changed test files in full.
-A changed decorator also selects, in full, the test files of the tests that ran its function: a
-test the decorator turned away never reached the function body. A change to a file that the
-`run = "all"` rule in `tests/impact_rules.toml` lists runs everything, and so does a selection of
-more than 60% of the tests. Other non-Python files follow the other rules there; a file no rule
-covers runs everything. A change in a file with a `functools.cache` function, or to a
-function called from module-level code or `AppConfig.ready`, selects more tests, and code run by
-a module- or session-scoped fixture counts for every test that requests it. The map is recorded
-under the `-m 'not sweep'` from `addopts`, so it holds no `sweep` test: they stay deselected as
-in a plain run, and with `-m ""` all of them run. Browser tests never run. The selection and
-what each changed file selected are written to `~/.cache/rcj-impact/state/`.
-
-The plugin also works without the script: `uv run pytest --impact-record -n auto` records
-`.impact/map.json.gz` on a clean checkout, `uv run pytest --impact -n auto` runs the tests
-affected since it, and `uv run python -m tests.impact select` prints the choice without running
-it. To add tests the map cannot know about, use `--impact-also <file, folder or test id>`,
-`--impact-also-k <expression>`, or a line in `.impact/extra.txt` (`-k <expression>` lines work
-there too).
-
-**A selected run is a progress signal, not a gate.** It can miss failures that coverage
-cannot see: code that runs at import time, behaviour reached through a name in a string, a
-template that no test in the suite renders, or a data file without a rule. CI runs the full
-suite only at night on `main`, so run it yourself before you ask for a review (CONTRIBUTING.md
-§ Run the checks yourself). When a selected run misses a failure, add a rule to
-`tests/impact_rules.toml`.
+The default run should stay short: before a pull request is finished, fold its new tests into
+the existing ones or move them to the sweeps ([docs/TESTING.md](docs/TESTING.md) says how, and
+how to cut the run when it grows).
 
 Test settings notes: `[tool.pytest_env]` in `pyproject.toml` pins a
 test secret key, `testserver` host, and the plain static-files backend
@@ -228,9 +185,15 @@ Playwright image through one script, with Docker or Podman and nothing installed
 ```sh
 scripts/browser-tests.sh                    # starts a throwaway Postgres, runs all four
 scripts/browser-tests.sh -k enter_results   # extra arguments go to pytest
+BROWSER_WORKERS=2 scripts/browser-tests.sh  # default 4 pytest-xdist workers; -n 0 for one process
 ```
 
-On failure, screenshots and Playwright traces land in `test-results/browser/`
+Each worker has its own database, live server and browser, so tests must not share state.
+The test database is built from the models (`--no-migrations`), so data that migrations seed
+is not there, nor are the triggers that migrations add; migrations are tested by the main suite.
+
+On failure, a screenshot and the HTML of every page land in `test-results/browser/`. Run with
+`BROWSER_TRACE=1` to record a Playwright trace as well
 (`npx playwright show-trace <file>.trace.zip`, or trace.playwright.dev).
 
 How it works: the script creates a container from
@@ -238,14 +201,15 @@ How it works: the script creates a container from
 `docker cp`, installs the dependencies with `uv sync --group browser`, and runs pytest. The
 tests use pytest-django's `live_server` and the factories in the same process as the browser,
 so the server, the browser and the seed data share one container and `localhost`; only Postgres
-is a second container, reached by IP on a shared network. The checkout is copied rather than
-bind-mounted because the CI runner is itself a container, so a bind-mount path would be
-resolved on the Portainer host. To bump Playwright, change `PLAYWRIGHT_VERSION` in the script
-and `playwright==` in the `browser` group of `pyproject.toml` together, then `uv lock`.
+is a second container, reached by IP on a shared network. To bump Playwright, change
+`PLAYWRIGHT_VERSION` in the script and `playwright==` in the `browser` group of
+`pyproject.toml` together, then `uv lock`.
 
 The nightly CI run on `main` runs this as the `browser-smoke` job in
 `.github/workflows/ci.yml`, with `continue-on-error: true` for now: a failure shows in the
-run but does not turn it red.
+run but does not turn it red. The CI runner has no Docker, so the job runs pytest directly and
+downloads Chromium and Firefox. The runner image has the system libraries they need, so a Playwright bump may
+also need a new `install-deps` version in robocup-junior/portainer-github-runner.
 
 ## Production deployment
 

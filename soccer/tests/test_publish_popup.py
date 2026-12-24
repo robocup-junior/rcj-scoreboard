@@ -2,6 +2,7 @@
 
 import datetime as dt
 import json
+import zoneinfo
 
 import pytest
 from django.urls import reverse
@@ -31,9 +32,9 @@ def post(client, u, payload):
     )
 
 
-def _soon_changed(w, minutes):
+def _changed(w, seq, minutes):
     """A published match whose working start is ``minutes`` from now (a moved match)."""
-    m = w.match(1, home_team=w.mine, away_team=w.rival)
+    m = w.match(seq, home_team=w.mine, away_team=w.rival)
     publish(w, m)
     resave(m, scheduled_start=timezone.now() + dt.timedelta(minutes=minutes))
     return m
@@ -43,72 +44,47 @@ def _baseline(w):
     plan_tournament(w.t, timezone.now())  # everyone is up to date with the published state
 
 
-def test_the_preview_lists_a_change_starting_within_the_warning_time_as_urgent(host_client, world):
-    m = _soon_changed(world, 15)
-    far = world.match(2, home_team=world.mine, away_team=world.third)
-    publish(world, far)
-    resave(far, scheduled_start=timezone.now() + dt.timedelta(hours=5))
-    r = host_client.get(url(world, "calendar_publish_preview"), {"matches": f"{m.pk},{far.pk}"})
+def test_the_preview_lists_urgent_changes_and_the_three_notice_buttons_do_what_they_say(
+    host_client, world
+):
+    urgent, far = _changed(world, 1, 15), _changed(world, 2, 300)
+    unchanged = world.match(3, home_team=world.mine, away_team=world.third)
+    publish(world, unchanged)
+    drop, now, unknown = _changed(world, 4, 300), _changed(world, 5, 300), _changed(world, 6, 300)
+    r = host_client.get(
+        url(world, "calendar_publish_preview"),
+        {"matches": f"{urgent.pk},{far.pk},{unchanged.pk}"},
+    )
     j = r.json()
     assert r.status_code == 200 and j["warning_minutes"] == 30
     by_id = {i["id"]: i for i in j["items"]}
-    assert by_id[m.pk]["urgent"] and by_id[m.pk]["what"].startswith("was moved to")
+    kickoff = urgent.scheduled_start.astimezone(zoneinfo.ZoneInfo(world.t.timezone))
+    assert by_id[urgent.pk]["urgent"]
+    assert by_id[urgent.pk]["what"] == f"was moved to {kickoff:%a %H:%M %Z}"
     assert not by_id[far.pk]["urgent"]
+    assert unchanged.pk not in by_id  # published and unchanged: nothing to list
 
-
-def test_the_preview_skips_what_is_published_and_unchanged(host_client, world):
-    m = world.match(1, home_team=world.mine, away_team=world.rival)
-    publish(world, m)
-    r = host_client.get(url(world, "calendar_publish_preview"), {"matches": str(m.pk)})
-    assert r.json()["items"] == []
-
-
-def test_wait_for_batching_queues_nothing_yet(host_client, world):
-    m = _soon_changed(world, 300)
+    publish_url = url(world, "calendar_publish")
     _baseline(world)
-    before = OutboundEmail.objects.filter(kind="change").count()
-    r = post(host_client, url(world, "calendar_publish"), {"verb": "publish", "matches": [m.pk]})
-    assert r.status_code == 200 and r.json()["ok"]
-    assert OutboundEmail.objects.filter(kind="change").count() == before
-
-
-def test_send_now_releases_the_change_notice_at_once(host_client, world):
-    m = _soon_changed(world, 300)
-    # published once, then moved: publish the move now
-    _baseline(world)
-    r = post(
-        host_client,
-        url(world, "calendar_publish"),
-        {"verb": "publish", "matches": [m.pk], "notice": "now"},
-    )
+    # Don't notify publishes and never mails it.
+    r = post(host_client, publish_url, {"verb": "publish", "matches": [drop.pk], "notice": "none"})
     assert r.status_code == 200, r.content
-    assert OutboundEmail.objects.filter(kind="change", to_email="mum@example.test").exists()
-
-
-def test_dont_notify_publishes_and_never_mails_it(host_client, world):
-    m = _soon_changed(world, 300)
-    _baseline(world)
-    r = post(
-        host_client,
-        url(world, "calendar_publish"),
-        {"verb": "publish", "matches": [m.pk], "notice": "none"},
-    )
-    assert r.status_code == 200, r.content
-    m.refresh_from_db()
-    assert m.publish_state != CHANGED
+    drop.refresh_from_db()
+    assert drop.publish_state != CHANGED
     later = timezone.now() + dt.timedelta(
         minutes=NotificationSettings.objects.get().batch_minutes + 5
     )
     plan_tournament(world.t, later)
     assert not OutboundEmail.objects.filter(kind="change").exists()
-
-
-def test_an_unknown_notice_is_refused(host_client, world):
-    m = _soon_changed(world, 300)
-    r = post(
-        host_client,
-        url(world, "calendar_publish"),
-        {"verb": "publish", "matches": [m.pk], "notice": "x"},
-    )
+    # Waiting for batching queues nothing yet.
+    r = post(host_client, publish_url, {"verb": "publish", "matches": [far.pk]})
+    assert r.status_code == 200 and r.json()["ok"]
+    assert not OutboundEmail.objects.filter(kind="change").exists()
+    # Send now releases the change notice at once.
+    r = post(host_client, publish_url, {"verb": "publish", "matches": [now.pk], "notice": "now"})
+    assert r.status_code == 200, r.content
+    assert OutboundEmail.objects.filter(kind="change", to_email="mum@example.test").exists()
+    # An unknown notice is refused.
+    r = post(host_client, publish_url, {"verb": "publish", "matches": [unknown.pk], "notice": "x"})
     assert r.status_code == 400
     assert publish_notice.NOTICES == ("batch", "now", "none") and publishing.PUBLISH

@@ -273,7 +273,8 @@ class TeamPortalMixin:
         )
 
     def note_closed_for_teams(self, since):
-        """The page's gate is shut for teams since ``since``: the View as team banner says so."""
+        """The page's gate is shut for teams since ``since`` (``deadline_html``): the View as team
+        banner says so."""
         if self.view_as_team is not None:
             self.view_as_team["closed_since"] = since
 

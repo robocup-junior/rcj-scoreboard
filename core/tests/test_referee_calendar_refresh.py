@@ -82,7 +82,7 @@ def refresh(world, data, mode):
     return response.json()
 
 
-def test_referee_paint_refresh_keeps_referee_data_and_undo_target(world):
+def test_a_referee_refresh_keeps_the_data_the_undo_target_the_mode_and_the_filters(world):
     data = embedded(world.client.get(world.url, {**world.params, "mode": "per"}))
     assert [column["name"] for column in data["tables"]] == ["Anna Berg"]
     day = world.tournament.start_date.isoformat()
@@ -117,8 +117,7 @@ def test_referee_paint_refresh_keeps_referee_data_and_undo_target(world):
     assert after["by"] == "people" and after["urls"]["paint"] == world.paint
     assert after["tables"][0]["windows"][day] == [[480, 780]]
 
-
-def test_referee_count_refresh_keeps_mode_filters_and_paint_endpoint(world):
+    # The count mode keeps its mode, filters and paint endpoint.
     data = embedded(world.client.get(world.url, {**world.params, "mode": "count"}))
     assert data["by"] == "people" and data["mode"] == "count"
     fresh = refresh(world, data, "count")

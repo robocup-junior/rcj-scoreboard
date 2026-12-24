@@ -27,7 +27,7 @@ def _what(match, tz) -> str:
         return "is new"
     keys = changed_fields(match.published_snapshot, snapshot_of(match))
     if keys == ["start"] and match.scheduled_start:
-        return f"was moved to {match.scheduled_start.astimezone(tz):%a %H:%M}"
+        return f"was moved to {match.scheduled_start.astimezone(tz):%a %H:%M %Z}"
     return "changed: " + ", ".join(FIELD_LABELS[k] for k in keys)
 
 
@@ -64,7 +64,7 @@ class CalendarPublishPreviewView(_Api):
                     "code": m.code.partition(":")[2] or m.code,
                     "public": f"{m.public_home_label} vs {m.public_away_label}",
                     "what": _what(m, tz),
-                    "start": start.astimezone(tz).strftime("%a %H:%M") if start else "",
+                    "start": start.astimezone(tz).strftime("%a %H:%M %Z") if start else "",
                     "minutes": minutes,
                     "urgent": minutes is not None and 0 <= minutes <= limit,
                     "table": m.field_id,
@@ -124,7 +124,7 @@ class CalendarPublishPreviewView(_Api):
                     "what": "is new"
                     if state == publish_state.DRAFT
                     else "changed: " + ", ".join(change_lines(e, tz) or ["details"]),
-                    "start": e.starts_at.astimezone(tz).strftime("%a %H:%M"),
+                    "start": e.starts_at.astimezone(tz).strftime("%a %H:%M %Z"),
                     "minutes": minutes,
                     "urgent": 0 <= minutes <= limit,
                     "table": None,

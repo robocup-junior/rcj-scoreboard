@@ -24,6 +24,7 @@ pytestmark = [
 ]
 
 
+@pytest.mark.sweep
 def test_auto_place_waits_for_a_block_being_saved_and_then_honours_it(tournament, league, stage):
     open_field(tournament)
     match = pending_match(stage, duration=None)

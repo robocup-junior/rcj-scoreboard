@@ -11,8 +11,9 @@ from soccer.models import Match
 from soccer.results.standings import Row, compute
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, feed_cut, report_match
 from tests.audit_guard import unlogged_writes
+from tests.facets import facet, run_facets
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 WIN, LOSS = 3, 0
 
@@ -51,7 +52,7 @@ def _stats(row):
     return (row.played, row.won, row.drawn, row.lost, row.goals_for, row.goals_against, row.points)
 
 
-def test_row_defaults_and_slots():
+def facet_row_defaults_and_slots():
     row = Row(team=None)
     assert _stats(row) == (0,) * 7
     assert (row.goal_diff, row.h2h_points, row.h2h_goal_diff, row.rank) == (0, 0, 0, 0)
@@ -61,77 +62,76 @@ def test_row_defaults_and_slots():
         row.typo = 1
 
 
-@pytest.mark.parametrize(
-    ("teams", "results", "order", "fallback", "h2h"),
-    [
-        pytest.param(
-            # A and B tie on (points, GD) against a non-tied bystander; A beat B.
-            {},
-            [
-                ("A", "B", 1, 0),
-                ("A", "C", 3, 0),
-                ("D", "A", 2, 0),
-                ("B", "C", 2, 0),
-                ("B", "D", 1, 0),
-                ("C", "D", 2, 1),
-            ],
-            "ABDC",
-            "",
-            {"A": (WIN, 1), "B": (LOSS, -1)},
-            id="h2h-points",
-        ),
-        pytest.param(
-            {},
-            [
-                ("A", "B", 2, 0),
-                ("B", "C", 2, 0),
-                ("C", "A", 1, 0),
-                ("A", "D", 1, 0),
-                ("B", "D", 2, 0),
-                ("C", "D", 3, 0),
-            ],
-            "ABCD",
-            "",
-            {"A": (WIN, 1), "B": (WIN, 0), "C": (WIN, -1)},
-            id="h2h-goal-diff",
-        ),
-        pytest.param(
-            # Without recursion the fallback would put C (start 4) above B (start 5).
-            {"A": {"start_number": 10}, "B": {"start_number": 5}, "C": {"start_number": 4}},
-            [
-                ("A", "B", 3, 0),
-                ("C", "A", 1, 0),
-                ("B", "C", 2, 0),
-                ("A", "D", 2, 0),
-                ("B", "D", 5, 0),
-                ("C", "D", 5, 0),
-            ],
-            "ABCD",
-            "",
-            {"A": (WIN, 2), "B": (WIN, -1), "C": (WIN, -1)},
-            id="h2h-recursion-on-smaller-subtie",
-        ),
-        pytest.param(
-            # NULL start_number / seed sort last; team id breaks the rest.
-            {"A": {"start_number": 5}, "B": {"seed": 1}},
-            [("A", "B", 1, 0), ("B", "C", 1, 0), ("C", "A", 1, 0)],
-            "ABC",
-            "BC",
-            None,
-            id="fallback-nulls-last",
-        ),
-        pytest.param(
-            # Both legs count towards H2H; symmetric legs stay tied.
-            {"A": {"start_number": 1}, "B": {"start_number": 2}},
-            [("A", "B", 2, 1), ("B", "A", 2, 1)],
-            "AB",
-            "B",
-            {"A": (WIN + LOSS, 0), "B": (WIN + LOSS, 0)},
-            id="two-legs-fallback",
-        ),
-    ],
-)
-def test_tiebreak_ladder(teams, results, order, fallback, h2h):
+LADDER = [
+    pytest.param(
+        # A and B tie on (points, GD) against a non-tied bystander; A beat B.
+        {},
+        [
+            ("A", "B", 1, 0),
+            ("A", "C", 3, 0),
+            ("D", "A", 2, 0),
+            ("B", "C", 2, 0),
+            ("B", "D", 1, 0),
+            ("C", "D", 2, 1),
+        ],
+        "ABDC",
+        "",
+        {"A": (WIN, 1), "B": (LOSS, -1)},
+        id="h2h-points",
+    ),
+    pytest.param(
+        {},
+        [
+            ("A", "B", 2, 0),
+            ("B", "C", 2, 0),
+            ("C", "A", 1, 0),
+            ("A", "D", 1, 0),
+            ("B", "D", 2, 0),
+            ("C", "D", 3, 0),
+        ],
+        "ABCD",
+        "",
+        {"A": (WIN, 1), "B": (WIN, 0), "C": (WIN, -1)},
+        id="h2h-goal-diff",
+    ),
+    pytest.param(
+        # Without recursion the fallback would put C (start 4) above B (start 5).
+        {"A": {"start_number": 10}, "B": {"start_number": 5}, "C": {"start_number": 4}},
+        [
+            ("A", "B", 3, 0),
+            ("C", "A", 1, 0),
+            ("B", "C", 2, 0),
+            ("A", "D", 2, 0),
+            ("B", "D", 5, 0),
+            ("C", "D", 5, 0),
+        ],
+        "ABCD",
+        "",
+        {"A": (WIN, 2), "B": (WIN, -1), "C": (WIN, -1)},
+        id="h2h-recursion-on-smaller-subtie",
+    ),
+    pytest.param(
+        # NULL start_number / seed sort last; team id breaks the rest.
+        {"A": {"start_number": 5}, "B": {"seed": 1}},
+        [("A", "B", 1, 0), ("B", "C", 1, 0), ("C", "A", 1, 0)],
+        "ABC",
+        "BC",
+        None,
+        id="fallback-nulls-last",
+    ),
+    pytest.param(
+        # Both legs count towards H2H; symmetric legs stay tied.
+        {"A": {"start_number": 1}, "B": {"start_number": 2}},
+        [("A", "B", 2, 1), ("B", "A", 2, 1)],
+        "AB",
+        "B",
+        {"A": (WIN + LOSS, 0), "B": (WIN + LOSS, 0)},
+        id="two-legs-fallback",
+    ),
+]
+
+
+def _ladder(teams, results, order, fallback, h2h):
     stage, by_name = _stage(*sorted({name for r in results for name in r[:2]}), **teams)
     _play(stage, by_name, *results)
     rows = compute(stage)
@@ -143,7 +143,7 @@ def test_tiebreak_ladder(teams, results, order, fallback, h2h):
         assert {name: got[name] for name in h2h} == h2h
 
 
-def test_bye_counts_as_a_ten_nil_win():
+def facet_bye_counts_as_a_ten_nil_win():
     stage, teams = _stage("A", "B")
     _bye(stage, teams["A"])
     row = _by_name(stage)["A"]
@@ -151,24 +151,23 @@ def test_bye_counts_as_a_ten_nil_win():
     assert row.goal_diff == 10
 
 
-@pytest.mark.parametrize(
-    ("status", "goals", "points", "home", "away"),
-    [
-        # W/D/L follows points on forfeits, even against partial-play goals.
-        (Match.Status.FORFEITED, (0, 0), (WIN, 0), (1, 1, 0, 0, 0, 0, WIN), (1, 0, 0, 1, 0, 0, 0)),
-        (Match.Status.FORFEITED, (3, 1), (0, WIN), (1, 0, 0, 1, 3, 1, 0), (1, 1, 0, 0, 1, 3, WIN)),
-        (
-            Match.Status.WITHDRAWN_FORFEIT,
-            (0, 0),
-            (WIN, 0),
-            (1, 1, 0, 0, 0, 0, WIN),
-            (1, 0, 0, 1, 0, 0, 0),
-        ),
-        # Explicit completed points override the auto points from goals.
-        (Match.Status.COMPLETED, (3, 0), (WIN, 0), (1, 1, 0, 0, 3, 0, WIN), (1, 0, 0, 1, 0, 3, 0)),
-    ],
-)
-def test_reported_points_drive_the_fold(status, goals, points, home, away):
+POINTS = [
+    # W/D/L follows points on forfeits, even against partial-play goals.
+    (Match.Status.FORFEITED, (0, 0), (WIN, 0), (1, 1, 0, 0, 0, 0, WIN), (1, 0, 0, 1, 0, 0, 0)),
+    (Match.Status.FORFEITED, (3, 1), (0, WIN), (1, 0, 0, 1, 3, 1, 0), (1, 1, 0, 0, 1, 3, WIN)),
+    (
+        Match.Status.WITHDRAWN_FORFEIT,
+        (0, 0),
+        (WIN, 0),
+        (1, 1, 0, 0, 0, 0, WIN),
+        (1, 0, 0, 1, 0, 0, 0),
+    ),
+    # Explicit completed points override the auto points from goals.
+    (Match.Status.COMPLETED, (3, 0), (WIN, 0), (1, 1, 0, 0, 3, 0, WIN), (1, 0, 0, 1, 0, 3, 0)),
+]
+
+
+def _reported_points(status, goals, points, home, away):
     stage, teams = _stage("A", "B")
     match = MatchFactory(stage=stage, home_team=teams["A"], away_team=teams["B"])
     report_match(match, *goals, status=status, home_points=points[0], away_points=points[1])
@@ -178,7 +177,7 @@ def test_reported_points_drive_the_fold(status, goals, points, home, away):
     assert (_stats(rows["A"]), _stats(rows["B"])) == (home, away)
 
 
-def test_withdrawn_team_stays_in_the_table():
+def facet_withdrawn_team_stays_in_the_table():
     stage, teams = _stage("A", "B")
     with unlogged_writes("test data: a withdrawn team"):
         StageEntry.objects.filter(team=teams["B"]).update(status=StageEntry.Status.WITHDRAWN)
@@ -190,7 +189,7 @@ def test_withdrawn_team_stays_in_the_table():
     assert _stats(rows["B"]) == (2, 0, 0, 2, 0, 3, LOSS)
 
 
-def test_group_filter_isolates_entries_and_matches():
+def facet_group_filter_isolates_entries_and_matches():
     stage = StageFactory()
     teams = {}
     for name, group in (("A", 1), ("B", 1), ("C", 2), ("D", 2)):
@@ -203,7 +202,7 @@ def test_group_filter_isolates_entries_and_matches():
     assert _by_name(stage, group=1)["A"].goals_for == 2
 
 
-def test_qualifies_follows_the_places_the_next_stage_takes():
+def facet_qualifies_follows_the_places_the_next_stage_takes():
     stage, teams = _stage("A", "B", "C")
     _play(stage, teams, ("A", "B", 2, 0), ("A", "C", 2, 0), ("B", "C", 2, 0))
     assert [row.qualifies for row in compute(stage)] == [False] * 3
@@ -212,7 +211,7 @@ def test_qualifies_follows_the_places_the_next_stage_takes():
     assert [row.qualifies for row in compute(stage)] == [True, True, False]
 
 
-def test_goals_decide_wdl_when_the_scheme_awards_no_points():
+def facet_goals_decide_wdl_when_the_scheme_awards_no_points():
     stage, teams = _stage("A", "B")
     league = stage.league
     league.points_win = league.points_draw = league.points_loss = 0
@@ -223,31 +222,68 @@ def test_goals_decide_wdl_when_the_scheme_awards_no_points():
     assert _stats(rows["B"]) == (1, 0, 0, 1, 0, 1, 0)
 
 
-class TestBulkPathShapes:
-    """Rows written with ``update()`` bypass Match.save(); compute must not crash or invent."""
+# Rows written with ``update()`` bypass Match.save(); compute must not crash or invent.
 
-    def test_completed_row_with_null_points_derives_them_from_goals(self):
-        stage, teams = _stage("A", "B")
-        [match] = _play(stage, teams, ("A", "B", 2, 1))
-        with unlogged_writes("test data: a result shape save() would refuse"):
-            Match.objects.filter(pk=match.pk).update(home_points=None, away_points=None)
-        rows = _by_name(stage)
-        assert (rows["A"].points, rows["B"].points) == (WIN, LOSS)
-        assert (rows["A"].won, rows["B"].lost) == (1, 1)
 
-    def test_forfeit_with_null_points_is_skipped_entirely(self):
-        stage, teams = _stage("A", "B")
-        match = MatchFactory(stage=stage, home_team=teams["A"], away_team=teams["B"])
-        report_match(
-            match, 0, 0, status=Match.Status.WITHDRAWN_FORFEIT, home_points=WIN, away_points=0
-        )
-        with unlogged_writes("test data: a result shape save() would refuse"):
-            Match.objects.filter(pk=match.pk).update(home_points=None, away_points=None)
-        assert {_stats(row) for row in compute(stage)} == {(0,) * 7}
+def facet_completed_row_with_null_points_derives_them_from_goals():
+    stage, teams = _stage("A", "B")
+    [match] = _play(stage, teams, ("A", "B", 2, 1))
+    with unlogged_writes("test data: a result shape save() would refuse"):
+        Match.objects.filter(pk=match.pk).update(home_points=None, away_points=None)
+    rows = _by_name(stage)
+    assert (rows["A"].points, rows["B"].points) == (WIN, LOSS)
+    assert (rows["A"].won, rows["B"].lost) == (1, 1)
 
-    def test_scored_row_with_a_null_team_is_skipped(self):
-        stage, teams = _stage("A", "B")
-        [match] = _play(stage, teams, ("A", "B", 3, 0))
-        with unlogged_writes("test data: a result shape save() would refuse"):
-            Match.objects.filter(pk=match.pk).update(away_team=None)
-        assert _stats(_by_name(stage)["A"]) == (0,) * 7
+
+def facet_forfeit_with_null_points_is_skipped_entirely():
+    stage, teams = _stage("A", "B")
+    match = MatchFactory(stage=stage, home_team=teams["A"], away_team=teams["B"])
+    report_match(match, 0, 0, status=Match.Status.WITHDRAWN_FORFEIT, home_points=WIN, away_points=0)
+    with unlogged_writes("test data: a result shape save() would refuse"):
+        Match.objects.filter(pk=match.pk).update(home_points=None, away_points=None)
+    assert {_stats(row) for row in compute(stage)} == {(0,) * 7}
+
+
+def facet_scored_row_with_a_null_team_is_skipped():
+    stage, teams = _stage("A", "B")
+    [match] = _play(stage, teams, ("A", "B", 3, 0))
+    with unlogged_writes("test data: a result shape save() would refuse"):
+        Match.objects.filter(pk=match.pk).update(away_team=None)
+    assert _stats(_by_name(stage)["A"]) == (0,) * 7
+
+
+def facet_tiebreak_ladder():
+    for case in LADDER:
+        with facet(case.id):
+            _ladder(*case.values)
+
+
+def facet_reported_points_drive_the_fold():
+    for case in POINTS:
+        with facet(repr(case[0])):
+            _reported_points(*case)
+
+
+def test_the_standings_part_1():
+    """Standings: one stage per facet, each rolled back (run_facets), so the per-test cost is paid once. (Part 1 of 2.)"""
+    run_facets(
+        locals(),
+        facet_bye_counts_as_a_ten_nil_win,
+        facet_group_filter_isolates_entries_and_matches,
+        facet_tiebreak_ladder,
+        facet_forfeit_with_null_points_is_skipped_entirely,
+    )
+
+
+def test_the_standings_part_2():
+    """Standings: one stage per facet, each rolled back (run_facets), so the per-test cost is paid once. (Part 2 of 2.)"""
+    run_facets(
+        locals(),
+        facet_row_defaults_and_slots,
+        facet_withdrawn_team_stays_in_the_table,
+        facet_qualifies_follows_the_places_the_next_stage_takes,
+        facet_goals_decide_wdl_when_the_scheme_awards_no_points,
+        facet_reported_points_drive_the_fold,
+        facet_completed_row_with_null_points_derives_them_from_goals,
+        facet_scored_row_with_a_null_team_is_skipped,
+    )

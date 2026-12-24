@@ -10,7 +10,7 @@ from core.mixins import RoleRequiredMixin
 from core.people.service import JUDGE
 from core.roles import Cap, Sport
 from core.scopes import leagues_for
-from core.web.nav import safe_next_url
+from core.web.nav import jump_target, safe_next_url
 from rescue.judge.schedule import judge_url
 from rescue.models import RUN_STAGE_TYPES, RescueRun
 from soccer.match_numbers import find_match, parse_number
@@ -29,11 +29,11 @@ class JumpView(RoleRequiredMixin, View):
 
     def _run_url(self, ref):
         runs = RescueRun.objects.filter(
-            stage__league__tournament=self.tournament,
+            tournament=self.tournament,
             stage__stage_type__in=RUN_STAGE_TYPES,
         ).select_related("stage__league")
         number = parse_number(ref)
-        runs = runs.filter(number=number) if number is not None else runs.filter(code=ref.upper())
+        runs = runs.filter(number=number) if number is not None else runs.filter(code__iexact=ref)
         # Like JudgeRunViewBase: results access in the run's league, or (with the judge role)
         # a seat on the run. Anything else is "no run", not the judge page's 403.
         allowed = Q(
@@ -67,13 +67,10 @@ class JumpView(RoleRequiredMixin, View):
                 return redirect(self.url("soccer:match_edit", number=match.number))
         if popup:
             raise Http404
-        kind = "match" if self.soccer else "run"
-        if (
-            self.soccer
-            and (self.rescue or self.judge)
-            and self.tournament.leagues.filter(league_type=Sport.RESCUE).exists()
-        ):
-            kind = "match or run"
+        runs = (self.rescue or self.judge) and (
+            not self.soccer or self.tournament.leagues.filter(league_type=Sport.RESCUE).exists()
+        )
+        kind = jump_target(matches=self.soccer, runs=runs)
         if not ref:
             messages.error(request, f"Enter a {kind} number.")
         else:

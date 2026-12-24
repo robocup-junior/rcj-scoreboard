@@ -13,6 +13,7 @@ from soccer.schedule import problems
 from soccer.schedule.autoplace import autoplace_stage, predict_autoplace
 from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
 from soccer.schedule.report import UnplacedReason
+from soccer.tests.calendar_moves_helpers import run_variants
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, scheduled_match
 
 pytestmark = pytest.mark.django_db
@@ -56,7 +57,7 @@ def overlaps(start, block_start, block_end, minutes=40):
 # --- the model ----------------------------------------------------------------------------
 
 
-def test_soft_is_a_valid_kind_with_no_grid_restart_and_not_one_per_day(tournament):
+def _soft_is_a_valid_kind_with_no_grid_restart_and_not_one_per_day(tournament):
     soft(tournament, T(12), T(13))
     soft(tournament, T(12), T(13), name="Another")  # not the one-lunch-a-day rule
     event = soft(tournament, T(14), T(15), grid_after="restart")
@@ -67,7 +68,7 @@ def test_soft_is_a_valid_kind_with_no_grid_restart_and_not_one_per_day(tournamen
 # --- auto-place ---------------------------------------------------------------------------
 
 
-def test_auto_place_avoids_a_soft_block_when_it_can(tournament, league, stage):
+def _auto_place_avoids_a_soft_block_when_it_can(tournament, league, stage):
     open_field(tournament, end=T(13))
     soft(tournament, T(10), T(10, 45))
     matches, report = place(stage, 4)
@@ -77,7 +78,7 @@ def test_auto_place_avoids_a_soft_block_when_it_can(tournament, league, stage):
     assert report.unplaced == []
 
 
-def test_a_soft_block_does_not_restart_the_grid(tournament, league, stage):
+def _a_soft_block_does_not_restart_the_grid(tournament, league, stage):
     open_field(tournament, end=T(13))
     soft(tournament, T(10), T(10, 45))
     matches, _ = place(stage, 4)
@@ -85,9 +86,7 @@ def test_a_soft_block_does_not_restart_the_grid(tournament, league, stage):
     assert minutes == [0, 0, 0, 0]  # still on the 09:00 + 40k grid
 
 
-def test_auto_place_uses_a_soft_block_with_a_warning_when_nothing_else_fits(
-    tournament, league, stage
-):
+def _auto_place_uses_a_soft_block_with_a_warning_when_nothing_else_fits(tournament, league, stage):
     open_field(tournament, end=T(10, 30))  # room for 09:00 and one more
     soft(tournament, T(9, 40), T(10, 30))
     matches, report = place(stage, 2)
@@ -99,7 +98,7 @@ def test_auto_place_uses_a_soft_block_with_a_warning_when_nothing_else_fits(
     assert report.placed_count == 2
 
 
-def test_first_pass_places_everything_it_can_outside_soft_blocks(tournament, league, stage):
+def _first_pass_places_everything_it_can_outside_soft_blocks(tournament, league, stage):
     """Pass 2 only takes what pass 1 could not: no match is warned needlessly."""
     open_field(tournament, end=T(10, 30))
     soft(tournament, T(9, 40), T(10, 30))
@@ -108,7 +107,7 @@ def test_first_pass_places_everything_it_can_outside_soft_blocks(tournament, lea
     assert first.warnings == ()
 
 
-def test_auto_place_never_uses_a_blocked_period_even_in_the_second_pass(tournament, league, stage):
+def _auto_place_never_uses_a_blocked_period_even_in_the_second_pass(tournament, league, stage):
     open_field(tournament, end=T(10, 30))
     hard(tournament, T(9, 40), T(10, 30))
     soft(tournament, T(9, 40), T(10, 30))
@@ -117,7 +116,7 @@ def test_auto_place_never_uses_a_blocked_period_even_in_the_second_pass(tourname
     assert [u.reason for u in report.unplaced] == [UnplacedReason.NO_VALID_SLOT]
 
 
-def test_a_soft_block_of_another_league_is_ignored(tournament, league, stage):
+def _a_soft_block_of_another_league_is_ignored(tournament, league, stage):
     from core.tests.factories import LeagueFactory
 
     open_field(tournament, end=T(10, 30))
@@ -126,7 +125,7 @@ def test_a_soft_block_of_another_league_is_ignored(tournament, league, stage):
     assert all(not p.warnings for p in report.placed)
 
 
-def test_a_dry_run_reports_the_same_warning(tournament, league, stage):
+def _a_dry_run_reports_the_same_warning(tournament, league, stage):
     open_field(tournament, end=T(10, 30))
     soft(tournament, T(9, 40), T(10, 30))
     for _ in range(2):
@@ -135,7 +134,7 @@ def test_a_dry_run_reports_the_same_warning(tournament, league, stage):
     assert any(p.warnings for p in report.placed)
 
 
-def test_the_report_panel_lists_matches_in_a_soft_block(tournament, league, stage):
+def _the_report_panel_lists_matches_in_a_soft_block(tournament, league, stage):
     from django.template.loader import render_to_string
 
     from soccer.importance import ImportanceContext
@@ -167,7 +166,7 @@ def _move(match, field, hour, minute=0):
     )
 
 
-def test_manual_move_into_a_soft_block_warns_then_confirms_and_logs(stage, host):
+def _manual_move_into_a_soft_block_warns_then_confirms_and_logs(stage, host):
     tournament = stage.league.tournament
     field = open_field(tournament)
     match = scheduled_match(stage, field=field, start=at(tournament, 12))
@@ -190,7 +189,7 @@ def test_manual_move_into_a_soft_block_warns_then_confirms_and_logs(stage, host)
     assert entry.changes_dict["confirmed_soft_block"][1] == "Lunch meeting (09:00-09:45)"
 
 
-def test_a_real_clash_is_not_waved_through_by_the_soft_confirmation(stage):
+def _a_real_clash_is_not_waved_through_by_the_soft_confirmation(stage):
     tournament = stage.league.tournament
     field = open_field(tournament)
     match = scheduled_match(stage, field=field, start=at(tournament, 12))
@@ -204,7 +203,7 @@ def test_a_real_clash_is_not_waved_through_by_the_soft_confirmation(stage):
 # --- the problem scan ---------------------------------------------------------------------
 
 
-def test_problem_scan_calls_soft_a_warning_and_blocked_an_error(tournament, stage):
+def _problem_scan_calls_soft_a_warning_and_blocked_an_error(tournament, stage):
     field = open_field(tournament)
     inside_soft = scheduled_match(stage, field=field, start=at(tournament, 9, 10))
     inside_hard = scheduled_match(stage, field=open_field(tournament), start=at(tournament, 11, 10))
@@ -217,7 +216,7 @@ def test_problem_scan_calls_soft_a_warning_and_blocked_an_error(tournament, stag
     assert found[inside_hard.pk].severity == "error"
 
 
-def test_v3_11_the_problem_scan_ignores_an_info_only_soft_block(tournament, stage):
+def _v3_11_the_problem_scan_ignores_an_info_only_soft_block(tournament, stage):
     scheduled_match(stage, field=open_field(tournament), start=at(tournament, 9, 10))
     block = soft(tournament, T(9), T(9, 45))
     assert [p.kind for p in problems.detect(tournament)] == [problems.SOFT_BLOCK]
@@ -229,7 +228,7 @@ def test_v3_11_the_problem_scan_ignores_an_info_only_soft_block(tournament, stag
 # --- the lunch cascade stays out of it ----------------------------------------------------
 
 
-def test_a_soft_block_is_not_a_lunch_window(tournament, league, stage):
+def _a_soft_block_is_not_a_lunch_window(tournament, league, stage):
     from soccer.schedule.occupancy import _build_preload
 
     soft(tournament, T(12), T(13), name="Lunch")
@@ -237,7 +236,7 @@ def test_a_soft_block_is_not_a_lunch_window(tournament, league, stage):
     assert state.lunches == [] and len(state.soft_blocks) == 1 and state.blocks == []
 
 
-def test_a_soft_confirmation_does_not_cover_a_blocked_period_it_never_showed(stage, host):
+def _a_soft_confirmation_does_not_cover_a_blocked_period_it_never_showed(stage, host):
     tournament = stage.league.tournament
     field = open_field(tournament)
     match = scheduled_match(stage, field=field, start=at(tournament, 12))
@@ -279,7 +278,7 @@ def _long_block(tournament, start, end, kind="blocked", **kwargs):
     )
 
 
-def test_v3_5_auto_place_keeps_out_of_an_overnight_block_that_ends_on_the_day(
+def _v3_5_auto_place_keeps_out_of_an_overnight_block_that_ends_on_the_day(
     tournament, league, stage
 ):
     open_field(tournament, end=T(13))
@@ -290,7 +289,7 @@ def test_v3_5_auto_place_keeps_out_of_an_overnight_block_that_ends_on_the_day(
     assert report.unplaced == []
 
 
-def test_v3_5_a_block_covers_every_day_it_spans_and_soft_ones_too(tournament, league, stage):
+def _v3_5_a_block_covers_every_day_it_spans_and_soft_ones_too(tournament, league, stage):
     from soccer.schedule.occupancy import _build_preload, _day_blocks, _day_soft_blocks
 
     _long_block(tournament, (-1, T(22)), (1, T(8)))
@@ -316,7 +315,7 @@ def test_v3_5_a_block_covers_every_day_it_spans_and_soft_ones_too(tournament, le
 # --- the labels (CONCEPT3-1 a): Avoid and Try to avoid on any event --------------------------
 
 
-def test_a_lunch_labelled_avoid_behaves_like_a_blocked_period(tournament, league, stage):
+def _a_lunch_labelled_avoid_behaves_like_a_blocked_period(tournament, league, stage):
     open_field(tournament, end=T(10, 30))
     make_event_block(
         tournament=tournament,
@@ -333,7 +332,7 @@ def test_a_lunch_labelled_avoid_behaves_like_a_blocked_period(tournament, league
     assert [u.reason for u in report.unplaced] == [UnplacedReason.NO_VALID_SLOT]
 
 
-def test_a_lunch_labelled_try_to_avoid_is_used_only_with_a_warning(tournament, league, stage):
+def _a_lunch_labelled_try_to_avoid_is_used_only_with_a_warning(tournament, league, stage):
     open_field(tournament, end=T(10, 30))
     make_event_block(
         tournament=tournament,
@@ -349,7 +348,7 @@ def test_a_lunch_labelled_try_to_avoid_is_used_only_with_a_warning(tournament, l
     assert len([p for p in report.placed if p.warnings]) == 1
 
 
-def test_the_problem_scan_reads_labels_not_the_category(tournament, stage):
+def _the_problem_scan_reads_labels_not_the_category(tournament, stage):
     match = scheduled_match(stage, field=open_field(tournament), start=at(tournament, 9, 10))
     block = hard(tournament, T(9), T(9, 45))
     assert [p.kind for p in problems.detect(tournament)] == [problems.BLOCKED_PERIOD]
@@ -362,3 +361,36 @@ def test_the_problem_scan_reads_labels_not_the_category(tournament, stage):
     assert [(p.kind, p.match.pk) for p in problems.detect(tournament)] == [
         (problems.SOFT_BLOCK, match.pk)
     ]
+
+
+def test_soft_blocks(tournament, league, stage, host):
+    """One world, each case a variant rolled back afterwards: building the world per test costs more than
+    most cases spend checking."""
+    run_variants(
+        [
+            _soft_is_a_valid_kind_with_no_grid_restart_and_not_one_per_day,
+            _auto_place_avoids_a_soft_block_when_it_can,
+            _a_soft_block_does_not_restart_the_grid,
+            _auto_place_uses_a_soft_block_with_a_warning_when_nothing_else_fits,
+            _first_pass_places_everything_it_can_outside_soft_blocks,
+            _auto_place_never_uses_a_blocked_period_even_in_the_second_pass,
+            _a_soft_block_of_another_league_is_ignored,
+            _a_dry_run_reports_the_same_warning,
+            _the_report_panel_lists_matches_in_a_soft_block,
+            _manual_move_into_a_soft_block_warns_then_confirms_and_logs,
+            _a_real_clash_is_not_waved_through_by_the_soft_confirmation,
+            _problem_scan_calls_soft_a_warning_and_blocked_an_error,
+            _v3_11_the_problem_scan_ignores_an_info_only_soft_block,
+            _a_soft_block_is_not_a_lunch_window,
+            _a_soft_confirmation_does_not_cover_a_blocked_period_it_never_showed,
+            _v3_5_auto_place_keeps_out_of_an_overnight_block_that_ends_on_the_day,
+            _v3_5_a_block_covers_every_day_it_spans_and_soft_ones_too,
+            _a_lunch_labelled_avoid_behaves_like_a_blocked_period,
+            _a_lunch_labelled_try_to_avoid_is_used_only_with_a_warning,
+            _the_problem_scan_reads_labels_not_the_category,
+        ],
+        tournament=tournament,
+        league=league,
+        stage=stage,
+        host=host,
+    )

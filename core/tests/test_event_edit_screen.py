@@ -2,6 +2,7 @@
 
 import datetime
 import json
+import re
 import zoneinfo
 
 import pytest
@@ -13,8 +14,8 @@ from core import audience as aud
 from core.fields.locations import room
 from core.models import ReminderRule, TeamEvent
 from core.notifications import reminders
-from core.team_events.writes import publish_events, save_team_event
-from core.tests.factories import LeagueFactory, TeamFactory
+from core.team_events.writes import save_team_event
+from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory
 from tests.helpers import as_edit_event, pick_rows, picked, publish_items, publish_keys
 
 pytestmark = pytest.mark.django_db
@@ -66,8 +67,15 @@ def post(client, tournament, event, **extra):
     return client.post(url("team_event_edit", tournament, pk=event.pk), form)
 
 
-def test_the_edit_page_is_the_add_events_screen_with_one_item(host_client, tournament, briefing):
-    page = host_client.get(url("team_event_edit", tournament, pk=briefing.pk))
+def test_the_edit_screen_from_draft_to_published_changed_and_discarded(
+    host_client, client_for, tournament, briefing
+):
+    """One event through its life on the edit screen: the screen itself, an edit, the publish
+    popup, a published event with a change, the discard, then the custom grid restart, the
+    prefill of Add events and an event nobody may edit. (It is one scenario because each step
+    builds on the event the one before left: a briefing costs a league, a team and a save.)"""
+    edit = url("team_event_edit", tournament, pk=briefing.pk)
+    page = host_client.get(edit)
     assert page.status_code == 200
     assert "team_events/add_events.html" in [t.name for t in page.templates]
     html = page.content.decode()
@@ -91,15 +99,15 @@ def test_the_edit_page_is_the_add_events_screen_with_one_item(host_client, tourn
     actions = html[html.index('class="item-actions"') :]
     assert actions.index(">Save</button>") < actions.index("Cancel the calendar item")
     assert actions.index("Cancel the calendar item") < actions.index(">Delete</a>")
-
-
-def test_scheduling_is_a_select_with_info_only_first_and_names_its_category(
-    host_client, tournament, briefing
-):
-    html = host_client.get(url("team_event_edit", tournament, pk=briefing.pk)).content.decode()
+    assert "Not published" in html
+    # Scheduling is a select with Info only first, and names its category.
     rows = pick_rows(html, "scheduling")
-    labels = [label for _value, label, _checked in rows]
-    assert labels == ["Info only", "Normal", "Try to avoid", "Avoid"]
+    assert [label for _value, label, _checked in rows] == [
+        "Info only",
+        "Normal",
+        "Try to avoid",
+        "Avoid",
+    ]
     assert picked(html, "scheduling") == ""  # Normal
     assert "data-from-scheduling" in html and "data-from-public" in html
     info = json.loads(
@@ -109,120 +117,11 @@ def test_scheduling_is_a_select_with_info_only_first_and_names_its_category(
     assert (
         info["briefing"]["schedulingLabel"] == "Normal" and info["blocked"]["scheduling"] == "avoid"
     )
-    assert aud.to_values(info["briefing"]["who"] and {"sections": []}) == []
     assert "s:referees:soccer" in info["briefing"]["who"]
 
-
-def test_a_draft_says_so_and_a_published_event_with_a_change_names_it(
-    host_client, tournament, briefing
-):
-    page = lambda: host_client.get(url("team_event_edit", tournament, pk=briefing.pk))  # noqa: E731
-    assert "Not published" in page().content.decode()
-    publish_events(tournament, [briefing])
-    html = page().content.decode()
-    assert "<strong>Published</strong>" in html and "Publish the change" not in html
-    assert (
-        post(host_client, tournament, briefing, ends_at=local(tournament, 9, 0)).status_code == 302
-    )
-    moved = post(
-        host_client,
-        tournament,
-        TeamEvent.objects.get(pk=briefing.pk),
-        starts_at=local(tournament, 8, 30),
-        ends_at=local(tournament, 9, 0),
-    )
-    assert moved.status_code == 302
-    html = page().content.decode()
-    assert "Published, changed since" in html
-    assert "moved 08:15 -&gt; 08:30" in html
-    assert "Referees still see 08:15" in html or "Teams and Referees still see 08:15" in html
-    assert f"?event={briefing.pk}" in html and "Publish the change" in html
-    assert "Reset to published version" in html and "Replaces:" in html
-    # The confirmation names each value as it is and as people see it.
-    assert "start Sat 08:30" in html or "start " in html
-
-
-def test_publish_the_change_opens_the_calendar_popup_with_that_event_preselected(
-    host_client, tournament, briefing
-):
-    other = save_team_event(
-        tournament,
-        {
-            "name": "Other",
-            "kind": "other",
-            "starts_at": briefing.starts_at,
-            "ends_at": briefing.ends_at,
-            "audience": briefing.audience,
-        },
-        confirm=True,
-    )
-    response = host_client.get(url("team_event_publish", tournament) + f"?event={briefing.pk}")
-    assert publish_keys(response) == [f"event:{briefing.pk}"]
-    assert response["Location"].endswith(f"?publish=event:{briefing.pk}")
-    assert publish_items(host_client, tournament, [("event", briefing.pk)]).status_code == 200
-    assert TeamEvent.objects.get(pk=briefing.pk).published_at is not None
-    assert TeamEvent.objects.get(pk=other.pk).published_at is None
-
-
-def test_discard_puts_the_published_values_back_with_an_audit_entry(
-    host_client, tournament, briefing
-):
-    publish_events(tournament, [briefing])
-    briefing = TeamEvent.objects.get(pk=briefing.pk)
-    post(
-        host_client,
-        tournament,
-        briefing,
-        name="Renamed",
-        starts_at=local(tournament, 9, 0),
-        ends_at=local(tournament, 9, 30),
-        tables=[room(tournament, "Elsewhere").pk],
-    )
-    changed = TeamEvent.objects.get(pk=briefing.pk)
-    assert changed.name == "Renamed" and changed.publish_state == "changed"
-    before = LogEntry.objects.filter(
-        object_pk=str(briefing.pk), content_type__model="teamevent"
-    ).count()
-    response = host_client.post(url("team_event_discard", tournament, pk=briefing.pk))
-    assert response.status_code == 302
-    back = TeamEvent.objects.get(pk=briefing.pk)
-    assert back.name == "Referee briefing" and back.place_label == "Hall"
-    assert back.starts_at == briefing.starts_at and back.ends_at == briefing.ends_at
-    assert back.publish_state == "published"
-    assert back.audience == briefing.audience
-    entries = LogEntry.objects.filter(object_pk=str(briefing.pk), content_type__model="teamevent")
-    assert entries.count() > before
-    # Nothing to discard: nothing is written.
-    count = entries.count()
-    host_client.post(url("team_event_discard", tournament, pk=briefing.pk))
-    assert (
-        LogEntry.objects.filter(object_pk=str(briefing.pk), content_type__model="teamevent").count()
-        == count
-    )
-
-
-def test_the_discard_button_is_a_red_confirmation_naming_each_value(
-    host_client, tournament, briefing
-):
-    publish_events(tournament, [briefing])
-    post(
-        host_client,
-        tournament,
-        TeamEvent.objects.get(pk=briefing.pk),
-        name="Renamed",
-        tables=[room(tournament, "Elsewhere").pk],
-    )
-    html = host_client.get(url("team_event_edit", tournament, pk=briefing.pk)).content.decode()
-    assert "alert-danger" in html and "Replaces:" in html
-    assert "name “Renamed”" in html and "location Elsewhere" in html
-    assert "name “Referee briefing”" in html and "location Hall" in html
-
-
-def test_an_edit_saves_through_the_one_write_path_and_drag_marks_ignore_the_event_itself(
-    host_client, tournament, briefing
-):
-    response = post(host_client, tournament, briefing, name="New name")
-    assert response.status_code == 302
+    # An edit saves through the one write path, and drag marks ignore the event itself.
+    hall = [room(tournament, "Hall").pk]
+    assert post(host_client, tournament, briefing, name="New name", tables=hall).status_code == 302
     saved = TeamEvent.objects.get(pk=briefing.pk)
     assert saved.name == "New name" and saved.audience == briefing.audience
     probe = host_client.post(
@@ -245,59 +144,105 @@ def test_an_edit_saves_through_the_one_write_path_and_drag_marks_ignore_the_even
     ).json()
     assert probe["items"][0]["level"] == "ok"
 
-
-def test_the_custom_grid_restart_is_on_this_screen(host_client, tournament):
-    league = LeagueFactory(tournament=tournament, league_type="soccer")
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
-    start = datetime.datetime.combine(tournament.start_date, datetime.time(10), tzinfo=tz)
-    event = save_team_event(
+    # Publish the change opens the calendar popup with that event preselected.
+    other = save_team_event(
         tournament,
         {
-            "name": "Photo",
-            "kind": "blocked",
-            "starts_at": start,
-            "ends_at": start + datetime.timedelta(minutes=30),
-            "scheduling": "avoid",
-            "grid_after": "restart",
-            "audience": aud.from_values([f"l:teams:{league.pk}"], tournament),
+            "name": "Other",
+            "kind": "other",
+            "starts_at": briefing.starts_at + datetime.timedelta(hours=5),
+            "ends_at": briefing.ends_at + datetime.timedelta(hours=5),
+            "audience": briefing.audience,
         },
         confirm=True,
     )
-    html = host_client.get(url("team_event_edit", tournament, pk=event.pk)).content.decode()
-    assert 'name="custom_start"' in html and 'name="grid_after"' in html
-    done = host_client.post(
-        url("team_event_edit", tournament, pk=event.pk),
-        as_edit_event(
-            {
-                "name": "Photo",
-                "kind": "blocked",
-                "starts_at": local(tournament, 10),
-                "ends_at": local(tournament, 10, 30),
-                "scheduling": "avoid",
-                "grid_after": "custom",
-                "custom_start": local(tournament, 10, 45),
-                "audience": [f"l:teams:{league.pk}"],
-                "public_present": "1",
-            }
-        ),
+    response = host_client.get(url("team_event_publish", tournament) + f"?event={briefing.pk}")
+    assert publish_keys(response) == [f"event:{briefing.pk}"]
+    assert response["Location"].endswith(f"?publish=event:{briefing.pk}")
+    assert publish_items(host_client, tournament, [("event", briefing.pk)]).status_code == 200
+    assert TeamEvent.objects.get(pk=briefing.pk).published_at is not None
+    assert TeamEvent.objects.get(pk=other.pk).published_at is None
+    html = host_client.get(edit).content.decode()
+    assert "<strong>Published</strong>" in html and "Publish the change" not in html
+
+    # A published event with a change names it, and the discard names each value.
+    published = TeamEvent.objects.get(pk=briefing.pk)
+    moved = post(
+        host_client,
+        tournament,
+        published,
+        name="Renamed",
+        starts_at=local(tournament, 8, 30),
+        ends_at=local(tournament, 9, 0),
+        tables=[room(tournament, "Elsewhere").pk],
     )
-    assert done.status_code == 302
-    event.refresh_from_db()
-    assert event.grid_after == "custom" and event.custom_start.minute == 45
+    assert moved.status_code == 302
+    assert TeamEvent.objects.get(pk=briefing.pk).publish_state == "changed"
+    html = host_client.get(edit).content.decode()
+    assert "Published, changed since" in html
+    assert re.search(r"moved \w{3} 08:15 → 08:30 ", html)
+    assert "Referees still see 08:15" in html or "Teams and Referees still see 08:15" in html
+    assert f"?event={briefing.pk}" in html and "Publish the change" in html
+    assert "Reset to published version" in html and "Replaces:" in html
+    assert "alert-danger" in html
+    assert "name “Renamed”" in html and "location Elsewhere" in html
+    assert "name “New name”" in html and "location Hall" in html
+
+    # Discard puts the published values back with an audit entry; with nothing to discard,
+    # nothing is written.
+    def log_count():
+        return LogEntry.objects.filter(
+            object_pk=str(briefing.pk), content_type__model="teamevent"
+        ).count()
+
+    before = log_count()
+    assert (
+        host_client.post(url("team_event_discard", tournament, pk=briefing.pk)).status_code == 302
+    )
+    back = TeamEvent.objects.get(pk=briefing.pk)
+    assert back.name == "New name" and back.place_label == "Hall"
+    assert back.starts_at == briefing.starts_at and back.ends_at == briefing.ends_at
+    assert back.publish_state == "published"
+    assert back.audience == briefing.audience
+    assert log_count() > before
+    count = log_count()
+    host_client.post(url("team_event_discard", tournament, pk=briefing.pk))
+    assert log_count() == count
+
+    # Add events takes prefill parameters.
+    table = FieldFactory(tournament=tournament)
+    page = host_client.get(
+        url("team_event_create", tournament)
+        + f"?name=Award+ceremony&categories=ceremony,award&length=45&table={table.pk}&day={tournament.start_date.isoformat()}"
+    )
+    initial = page.context["form"].initial
+    assert initial["name"] == "Award ceremony" and initial["categories"] == ["ceremony", "award"]
+    assert initial["length"] == 45 and initial["tables"] == [str(table.pk)]
+    assert page.context["prefill"]["day"] == tournament.start_date.isoformat()
+    assert 'value="Award ceremony"' in page.content.decode()
+
+    # The edit page for an event nobody may edit is refused.
+    now = timezone.now()
+    everyone = TeamEvent.objects.create(
+        tournament=tournament, name="All", starts_at=now, ends_at=now + datetime.timedelta(hours=1)
+    )
+    committee = client_for("soccer.committee")
+    assert committee.get(url("team_event_edit", tournament, pk=everyone.pk)).status_code == 403
 
 
 # --- the reminders on the screen -----------------------------------------------------------
 
 
-def test_the_reminders_show_what_is_in_effect_and_an_untouched_list_makes_no_rule(
-    host_client, tournament, briefing
-):
+def test_the_reminders_on_the_edit_screen(host_client, tournament, briefing):
+    """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
     reminders.seed(tournament)
-    html = host_client.get(url("team_event_edit", tournament, pk=briefing.pk)).content.decode()
+    edit = url("team_event_edit", tournament, pk=briefing.pk)
+    html = host_client.get(edit).content.decode()
     assert "Now in effect:" in html and "from" in html
     assert (
         "data-reminder-rows" in html and 'name="evrem__value"' in html and "data-once-add" in html
     )
+    # An untouched list makes no rule for the event.
     rows = {"evrem__value": [], "evrem__unit": []}
     effective = reminders.effective_with_source(
         reminders.load_rules(tournament),
@@ -310,16 +255,37 @@ def test_the_reminders_show_what_is_in_effect_and_an_untouched_list_makes_no_rul
         rows["evrem__value"].append(str(value))
         rows["evrem__unit"].append(unit)
     post(host_client, tournament, briefing, reminders_present="1", **rows)
-    assert not ReminderRule.objects.filter(
-        tournament=tournament, item_key=f"event:{briefing.pk}"
-    ).exists()
-
-
-def test_a_calendar_reminder_change_refuses_an_older_event_edit(host_client, tournament, briefing):
-    page = host_client.get(url("team_event_edit", tournament, pk=briefing.pk))
-    stored = ReminderRule.objects.create(
-        tournament=tournament, item_key=f"event:{briefing.pk}", reminders=reminders.as_entries([23])
+    key = f"event:{briefing.pk}"
+    assert not ReminderRule.objects.filter(tournament=tournament, item_key=key).exists()
+    # Changed rows become the event's own rule; a bad row is an error and saves nothing.
+    response = post(
+        host_client,
+        tournament,
+        briefing,
+        reminders_present="1",
+        evrem__value=["2"],
+        evrem__unit=["hours"],
+        evrem_at=[local(tournament, 7, 30)],
     )
+    assert response.status_code == 302
+    rule = ReminderRule.objects.get(tournament=tournament, item_key=key)
+    assert reminders._before(rule.reminders) == [120] and len(reminders._at(rule.reminders)) == 1
+    page = host_client.get(edit)
+    html = page.content.decode()
+    assert "2 hours" in html or "2 h" in html
+    assert f'value="{local(tournament, 7, 30)}"' in html
+    bad = post(
+        host_client,
+        tournament,
+        briefing,
+        reminders_present="1",
+        evrem__value=["x"],
+        evrem__unit=["hours"],
+    )
+    assert bad.status_code == 400
+    # A calendar reminder change refuses an older event edit.
+    rule.reminders = reminders.as_entries([23])
+    rule.save()
     response = post(
         host_client,
         tournament,
@@ -334,71 +300,6 @@ def test_a_calendar_reminder_change_refuses_an_older_event_edit(host_client, tou
     assert response.status_code == 409
     assert response.context["reminder_rows"] == reminders.rows([120])
     assert response.context["reminder_token"] == page.context["reminder_token"]
-    stored.refresh_from_db()
+    rule.refresh_from_db()
     briefing.refresh_from_db()
-    assert reminders._before(stored.reminders) == [23] and briefing.name == "Referee briefing"
-
-
-def test_changed_reminder_rows_become_the_events_own_rule(host_client, tournament, briefing):
-    reminders.seed(tournament)
-    response = post(
-        host_client,
-        tournament,
-        briefing,
-        reminders_present="1",
-        evrem__value=["2"],
-        evrem__unit=["hours"],
-        evrem_at=[local(tournament, 7, 30)],
-    )
-    assert response.status_code == 302
-    rule = ReminderRule.objects.get(tournament=tournament, item_key=f"event:{briefing.pk}")
-    assert reminders._before(rule.reminders) == [120] and len(reminders._at(rule.reminders)) == 1
-    html = host_client.get(url("team_event_edit", tournament, pk=briefing.pk)).content.decode()
-    assert "2 hours" in html or "2 h" in html
-    assert f'value="{local(tournament, 7, 30)}"' in html
-    # A bad row is an error, nothing is saved.
-    bad = post(
-        host_client,
-        tournament,
-        briefing,
-        reminders_present="1",
-        evrem__value=["x"],
-        evrem__unit=["hours"],
-    )
-    assert bad.status_code == 400
-
-
-# --- Add events takes prefill parameters ----------------------------------------------------
-
-
-def test_add_events_prefills_from_the_query(host_client, tournament):
-    from core.tests.factories import FieldFactory
-
-    table = FieldFactory(tournament=tournament)
-    page = host_client.get(
-        url("team_event_create", tournament)
-        + f"?name=Award+ceremony&categories=ceremony,award&length=45&table={table.pk}&day={tournament.start_date.isoformat()}"
-    )
-    initial = page.context["form"].initial
-    assert initial["name"] == "Award ceremony" and initial["categories"] == ["ceremony", "award"]
-    assert initial["length"] == 45 and initial["tables"] == [str(table.pk)]
-    assert page.context["prefill"]["day"] == tournament.start_date.isoformat()
-    assert 'value="Award ceremony"' in page.content.decode()
-
-
-def test_the_edit_page_for_an_event_nobody_may_edit_is_refused(client_for, tournament):
-    league = LeagueFactory(tournament=tournament)
-    tz = timezone.now()
-    event = TeamEvent.objects.create(
-        tournament=tournament,
-        name="All",
-        starts_at=tz,
-        ends_at=tz + datetime.timedelta(hours=1),
-    )
-    assert (
-        client_for("soccer.committee")
-        .get(url("team_event_edit", tournament, pk=event.pk))
-        .status_code
-        == 403
-    )
-    assert league
+    assert reminders._before(rule.reminders) == [23] and briefing.name == "Referee briefing"

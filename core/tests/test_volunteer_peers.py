@@ -10,6 +10,7 @@ from core.tests.factories import (
     TournamentMembershipFactory,
     UserFactory,
 )
+from tests.facets import run_facets
 from tests.helpers import give_permission, held_keys, permission_assignments
 
 pytestmark = pytest.mark.django_db
@@ -40,7 +41,7 @@ def _post(client, tournament, person, roles, shown=("soccer.inspector",)):
     )
 
 
-def test_a_volunteer_sees_everyone_with_columns_for_only_their_roles(client, tournament):
+def facet_a_volunteer_sees_everyone_with_columns_for_only_their_roles(client, tournament):
     me = _volunteer(tournament, "soccer.inspector")
     other = _volunteer(tournament, "soccer.inspector", "rescue.judge")
     client.force_login(me)
@@ -53,7 +54,7 @@ def test_a_volunteer_sees_everyone_with_columns_for_only_their_roles(client, tou
     assert "rescue.judge" not in html.split("data-approved-table")[1].split("</thead>")[0]
 
 
-def test_giving_a_role_you_hold_works(client, tournament):
+def facet_giving_a_role_you_hold_works(client, tournament):
     me = _volunteer(tournament, "soccer.inspector")
     other = _volunteer(tournament, "rescue.judge")
     client.force_login(me)
@@ -63,7 +64,7 @@ def test_giving_a_role_you_hold_works(client, tournament):
     assert grant.granted_by == me
 
 
-def test_a_role_you_do_not_hold_is_not_given(client, tournament):
+def facet_a_role_you_do_not_hold_is_not_given(client, tournament):
     me = _volunteer(tournament, "soccer.inspector")
     other = _volunteer(tournament, "soccer.inspector")
     client.force_login(me)
@@ -77,7 +78,7 @@ def test_a_role_you_do_not_hold_is_not_given(client, tournament):
     assert "rescue.judge" not in held_keys(tournament, other)
 
 
-def test_you_may_take_back_only_what_you_gave_or_your_own(client, tournament):
+def facet_you_may_take_back_only_what_you_gave_or_your_own(client, tournament):
     me = _volunteer(tournament, "soccer.inspector")
     stranger = _volunteer(tournament)
     mine = _volunteer(tournament, "soccer.inspector", granted_by=me)
@@ -92,7 +93,7 @@ def test_you_may_take_back_only_what_you_gave_or_your_own(client, tournament):
     assert not held_keys(tournament, me)
 
 
-def test_the_panel_greys_out_roles_you_cannot_take_back(client, tournament):
+def facet_the_panel_greys_out_roles_you_cannot_take_back(client, tournament):
     me = _volunteer(tournament, "soccer.inspector")
     stranger = _volunteer(tournament)
     theirs = _volunteer(tournament, "soccer.inspector", granted_by=stranger)
@@ -102,7 +103,7 @@ def test_the_panel_greys_out_roles_you_cannot_take_back(client, tournament):
     assert rows[me.pk]["cells"][0]["locked"] is False
 
 
-def test_nobody_else_may_use_it(client, tournament):
+def facet_nobody_else_may_use_it(client, tournament):
     tournament.volunteers_may_decide_requests = False
     tournament.save()
     me = _volunteer(tournament, "soccer.inspector")
@@ -115,7 +116,7 @@ def test_nobody_else_may_use_it(client, tournament):
     assert _post(client, tournament, other, []).status_code in (403, 404)
 
 
-def test_hosts_keep_the_grid_and_get_no_second_panel(client, tournament):
+def facet_hosts_keep_the_grid_and_get_no_second_panel(client, tournament):
     host = UserFactory()
     TournamentMembershipFactory(user=host, tournament=tournament, role="host")
     _volunteer(tournament, "soccer.inspector")
@@ -126,7 +127,7 @@ def test_hosts_keep_the_grid_and_get_no_second_panel(client, tournament):
     assert "data-approved-table" not in html
 
 
-def test_a_renamed_built_in_role_goes_by_its_name_on_the_panel_and_the_chip(client, tournament):
+def facet_a_renamed_built_in_role_goes_by_its_name_on_the_panel_and_the_chip(client, tournament):
     from core.people.service import permission_role
 
     me = _volunteer(tournament, "soccer.inspector")
@@ -141,3 +142,18 @@ def test_a_renamed_built_in_role_goes_by_its_name_on_the_panel_and_the_chip(clie
     assert ">Score desk</th>" in head
     assert 'data-role-label="Score desk"' in html
     assert response.context["role_label"] == "Score desk"
+
+
+def test_approved_volunteers_give_and_take_back_roles_they_hold(client, tournament):
+    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
+    run_facets(
+        locals(),
+        facet_a_volunteer_sees_everyone_with_columns_for_only_their_roles,
+        facet_giving_a_role_you_hold_works,
+        facet_a_role_you_do_not_hold_is_not_given,
+        facet_you_may_take_back_only_what_you_gave_or_your_own,
+        facet_the_panel_greys_out_roles_you_cannot_take_back,
+        facet_nobody_else_may_use_it,
+        facet_hosts_keep_the_grid_and_get_no_second_panel,
+        facet_a_renamed_built_in_role_goes_by_its_name_on_the_panel_and_the_chip,
+    )

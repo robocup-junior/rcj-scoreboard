@@ -1,11 +1,10 @@
 """View as team: staff open a team's portal and act as the team, under a banner."""
 
-from datetime import timedelta
+from datetime import UTC, datetime
 
 import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
-from django.utils import timezone
 
 from core.models import TournamentMembership
 from core.tests.factories import (
@@ -14,6 +13,7 @@ from core.tests.factories import (
     add_member,
     make_rescue_league,
 )
+from documents.deadlines import AOE_VALUE
 from documents.models import Submission
 from documents.tests.factories import (
     REQUIRED_TEXT_QUESTION,
@@ -25,6 +25,7 @@ from documents.tests.factories import (
     team_contact,
     team_document_url,
 )
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
@@ -35,23 +36,52 @@ def _host(tournament):
     return add_member(tournament, TournamentMembership.Role.HOST)
 
 
-def _setup(**submission_kwargs):
+def build():
     """A rescue team with a contact and a one-question document it has a draft of."""
     tournament = TournamentFactory(is_public=False)
     league = make_rescue_league(tournament)
     blocks = [{"block_id": "b1", "title": "Block", "questions": [dict(REQUIRED_TEXT_QUESTION)]}]
     document = DocumentFactory(league=league, blocks=blocks)
     team = TeamFactory(league=league)
-    SubmissionFactory(team=team, document=document, **submission_kwargs)
+    SubmissionFactory(team=team, document=document)
     return tournament, team, team_contact(team), team_document_url(tournament, team)
 
 
-def test_host_sees_banner_with_exact_copy(client):
-    tournament, team, _contact, url = _setup()
-    client.force_login(_host(tournament))
+world = module_world(build)
 
+
+def _save(client, url, value):
+    return portal_answer(client, url + "answer/", "q_text", value)
+
+
+def _submit(client, url):
+    return portal_submit(client, url + "submit/")
+
+
+def test_a_contact_writes_as_the_team_and_staff_view_and_write_as_it_under_a_banner(client, world):
+    tournament, team, contact, url = world
+    client.force_login(contact)
     resp = client.get(url)
+    assert resp.status_code == 200
+    assert "You are viewing as" not in resp.content.decode()
+    assert resp.context["view_as_team"] is None
+    assert _save(client, url, "hello").status_code == 200
+    assert _submit(client, url).status_code == 200
+    assert not LogEntry.objects.filter(additional_data__as_team=True).exists()
+    entry = LogEntry.objects.filter(additional_data__source="portal").first()
+    assert entry is not None and entry.actor == contact
+    assert Submission.objects.get(team=team).versions.get().saved_by is None
 
+    twin = _host(tournament)
+    team.contacts.create(email=twin.email, kind="member")
+    client.force_login(twin)
+    resp = client.get(url)
+    assert resp.status_code == 200
+    assert "You are viewing as" not in resp.content.decode(), "a host who is a contact is the team"
+
+    host = _host(tournament)
+    client.force_login(host)
+    resp = client.get(url)
     assert resp.status_code == 200
     assert _BANNER.format(team=team.name) in resp.content.decode()
     assert resp.context["view_as_team"]["team"] == team
@@ -59,47 +89,12 @@ def test_host_sees_banner_with_exact_copy(client):
     home = portal_home_url(tournament, team)
     assert "You are using your signed-in account." not in client.get(home).content.decode()
 
-
-def test_back_link_follows_a_safe_next_param_and_survives_other_portal_pages(client):
-    tournament, team, _contact, url = _setup()
-    client.force_login(_host(tournament))
     back = reverse("documents:hub", kwargs={"slug": tournament.slug})
-
     resp = client.get(url, {"next": back})
     assert resp.context["view_as_team"]["back_url"] == back
-    home = portal_home_url(tournament, team)
     assert client.get(home).context["view_as_team"]["back_url"] == back
-
     resp = client.get(url, {"next": "https://evil.example/x"})
     assert resp.context["view_as_team"]["back_url"] != "https://evil.example/x"
-
-
-def test_a_contact_sees_no_banner(client):
-    _tournament, _team, contact, url = _setup()
-    client.force_login(contact)
-
-    resp = client.get(url)
-
-    assert resp.status_code == 200
-    assert "You are viewing as" not in resp.content.decode()
-    assert resp.context["view_as_team"] is None
-
-
-def test_a_host_who_is_also_a_contact_is_the_team(client):
-    tournament, team, _contact, url = _setup()
-    host = _host(tournament)
-    team.contacts.create(email=host.email, kind="member")
-    client.force_login(host)
-
-    resp = client.get(url)
-
-    assert resp.status_code == 200
-    assert "You are viewing as" not in resp.content.decode()
-
-
-def test_the_banner_names_the_page_it_leads_back_to(client):
-    tournament, team, _contact, url = _setup()
-    client.force_login(_host(tournament))
     slug = tournament.slug
     cases = {
         reverse("tournament:team_list_all", kwargs={"slug": slug}): "Teams",
@@ -111,80 +106,29 @@ def test_the_banner_names_the_page_it_leads_back_to(client):
         html = client.get(url).content.decode()
         assert f'<a href="{back}">Back to {label}</a>' in html, back
 
-
-def _save(client, url, value):
-    return portal_answer(client, url + "answer/", "q_text", value)
-
-
-def _submit(client, url):
-    return portal_submit(client, url + "submit/")
-
-
-def test_view_as_team_banner_and_audit_actor(client):
-    tournament, team, _contact, url = _setup()
-    host = _host(tournament)
-    client.force_login(host)
-
-    page = client.get(url)
-    assert _BANNER.format(team=team.name) in page.content.decode()
-    assert _save(client, url, "hello").status_code == 200
-
-    entry = LogEntry.objects.filter(additional_data__as_team=True).first()
-    assert entry.additional_data["as_team"] is True
-    assert entry.actor == host
-
-
-def test_host_upload_is_audited_as_host_for_team(client):
-    tournament, team, _contact, url = _setup()
-    host = _host(tournament)
-    client.force_login(host)
-
-    assert _save(client, url, "hello").status_code == 200
+    assert _save(client, url, "by host").status_code == 200
     assert _submit(client, url).status_code == 200
-
     entries = LogEntry.objects.filter(additional_data__as_team=True)
     assert entries.exists()
     for entry in entries:
         assert entry.actor == host
+        assert entry.additional_data["as_team"] is True
         assert entry.additional_data["team"] == team.pk
         assert entry.additional_data["source"] == "portal"
-    assert Submission.objects.get(team=team).answers == {"q_text": "hello"}
-    assert Submission.objects.get(team=team).versions.get().saved_by == host
-
-
-def test_team_writes_are_not_marked_as_team(client):
-    _tournament, team, contact, url = _setup()
-    client.force_login(contact)
-
-    resp = _save(client, url, "hello")
-
-    assert resp.status_code == 200
-    assert _submit(client, url).status_code == 200
-    assert not LogEntry.objects.filter(additional_data__as_team=True).exists()
-    entry = LogEntry.objects.filter(additional_data__source="portal").first()
-    assert entry is not None and entry.actor == contact
-    assert Submission.objects.get(team=team).versions.get().saved_by is None
-
-
-def test_host_late_submission_is_marked_late(client):
-    deadline = timezone.now() - timedelta(days=1)
-    tournament, team, _contact, url = _setup(deadline=deadline)
-    client.force_login(_host(tournament))
-
-    assert _save(client, url, "hello").status_code == 200
-    assert _submit(client, url).status_code == 200
-
     submission = Submission.objects.get(team=team)
-    assert submission.late is True
-    assert submission.answers == {"q_text": "hello"}
+    assert submission.answers == {"q_text": "by host"}
+    assert submission.versions.order_by("pk").last().saved_by == host
 
-
-def test_closed_banner_line_after_deadline(client):
-    deadline = timezone.now() - timedelta(days=1)
-    tournament, _team, _contact, url = _setup(deadline=deadline)
-    client.force_login(_host(tournament))
-
-    resp = client.get(url)
-
-    assert resp.context["view_as_team"]["closed_since"] == deadline
-    assert "Closed for teams since" in resp.content.decode()
+    # The banner names the deadline in the zone the host set it in.
+    submission.document.deadline_zone = AOE_VALUE
+    submission.document.save(update_fields=["deadline_zone"])
+    submission.deadline = datetime(2026, 11, 8, 11, 59, tzinfo=UTC)
+    submission.save()
+    html = client.get(url).content.decode()
+    line = html.split("Closed for teams since ")[1].split("</div>")[0]
+    assert ">Sat 7 Nov 23:59 AoE</span>." in line
+    assert _save(client, url, "late").status_code == 200
+    assert _submit(client, url).status_code == 200
+    submission = Submission.objects.get(team=team)
+    assert submission.late is True, "a host's late submission is marked late"
+    assert submission.answers == {"q_text": "late"}

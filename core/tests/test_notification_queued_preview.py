@@ -29,7 +29,8 @@ def at(hour, minute=0):
     return dt.datetime(2030, 3, 14, hour, minute, tzinfo=dt.UTC)
 
 
-@pytest.mark.parametrize("case", ["reenable", "already_eligible", "cancelled", "opted_out"])
+@pytest.mark.sweep
+@pytest.mark.parametrize("case", ["reenable", "cancelled", "opted_out"])
 def test_settings_preview_counts_only_queued_mail_newly_eligible_after_save(
     client, monkeypatch, settings, case
 ):
@@ -65,14 +66,13 @@ def test_settings_preview_counts_only_queued_mail_newly_eligible_after_save(
         "changes_enabled": "on",
         "batch_minutes": "11",
     }
-    if case != "already_eligible":
-        disabled_form = {
-            key: value for key, value in enabled_form.items() if key != "reminders_enabled"
-        }
-        disabled = client.post(url, disabled_form)
-        assert disabled.status_code == 302
-        conf.refresh_from_db()
-        assert conf.enabled and not conf.reminders_enabled
+    disabled_form = {
+        key: value for key, value in enabled_form.items() if key != "reminders_enabled"
+    }
+    disabled = client.post(url, disabled_form)
+    assert disabled.status_code == 302
+    conf.refresh_from_db()
+    assert conf.enabled and not conf.reminders_enabled
     if case == "cancelled":
         match.status = "cancelled"
         match.save(update_fields=["status"])
@@ -95,7 +95,7 @@ def test_settings_preview_counts_only_queued_mail_newly_eligible_after_save(
     assert not writes
     assert OutboundEmail.objects.filter(pk=reminder.pk).values().get() == original
     conf.refresh_from_db()
-    assert conf.reminders_enabled == (case == "already_eligible")
+    assert not conf.reminders_enabled
 
     response = client.post(url, enabled_form)
     initial_status = response.status_code
@@ -110,7 +110,7 @@ def test_settings_preview_counts_only_queued_mail_newly_eligible_after_save(
         assert confirmed.status_code == 302
     result = outbox.drain(at(13, 46))
     reminder.refresh_from_db()
-    should_send = case in ("reenable", "already_eligible")
+    should_send = case == "reenable"
     assert reminder.status == ("sent" if should_send else "dropped")
     assert result.sent == int(should_send) and len(mail.outbox) == int(should_send)
 

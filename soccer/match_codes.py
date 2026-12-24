@@ -98,17 +98,13 @@ def rename_league(league, old: str):
             renamed.append((match, values))
 
     codes = {values["code"]: match.pk for match, values in renamed if "code" in values}
-    taken = min(
-        (
-            *Match.objects.filter(tournament_id=league.tournament_id, code__in=codes)
-            .exclude(pk__in=codes.values())
-            .values_list("code", flat=True),
-            *RescueRun.objects.filter(
-                tournament_id=league.tournament_id, code__in=codes
-            ).values_list("code", flat=True),
-        ),
-        default=None,
-    )
+    taken = (
+        Match.objects.filter(tournament_id=league.tournament_id, code__in=codes)
+        .exclude(pk__in=codes.values())
+        .order_by("code")
+        .values_list("code", flat=True)
+        .first()
+    ) or RescueRun.first_code_held(league.tournament_id, codes)
     if taken is not None:
         raise MatchCodeTaken(taken)
 

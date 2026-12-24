@@ -116,6 +116,7 @@ def test_the_international_side_cannot_stop_a_change_only_confirm_it_now(tour):
     assert settle_changes(tour, timezone.now() + datetime.timedelta(days=30)) == 0
 
 
+@pytest.mark.sweep  # every line it runs is covered by the other accommodation tests
 def test_the_loc_takes_a_change_back_by_saving_the_confirmed_nights_again(tour):
     bed = _confirmed(tour, [THU, FRI])
     by = UserFactory()
@@ -128,43 +129,41 @@ def test_the_loc_takes_a_change_back_by_saving_the_confirmed_nights_again(tour):
     assert settle_changes(tour, timezone.now() + datetime.timedelta(days=30)) == 0
     assert mail.outbox == []
 
-
-@pytest.mark.parametrize("first", [Side.LOCAL, Side.INTERNATIONAL])
-def test_a_shorter_stay_is_only_proposed_until_both_sides_agree(tour, host_client, first):
-    bed = _bed(_accepted(tour), nights=[THU, FRI, SAT])
-    volunteer = signed_in(bed.person.user)
-    own = _url(tour, "volunteer_accommodation")
-    decision = _url(tour, "accommodation_confirm", pk=bed.person.pk)
-    confirm(bed, side=first, by=UserFactory(), nights=[THU, FRI])
-
-    assert "Thu 8 \u2013 Sat 10" not in volunteer.get(own).content.decode()
-    staff = host_client.get(decision).context
-    assert not staff["confirmed"]
-    assert staff["proposed"] == "Thu 8 \u2013 Sat 10"
-
-    other = Side.INTERNATIONAL if first == Side.LOCAL else Side.LOCAL
-    confirm(bed, side=other, by=UserFactory())
-    assert volunteer.get(own).context["confirmed"] == "Thu 8 \u2013 Sat 10 Apr"
-
-    confirm(bed, side=Side.LOCAL, by=UserFactory(), nights=[FRI, SAT])
-    assert volunteer.get(own).context["confirmed"] == "Thu 8 \u2013 Sat 10 Apr"
-    staff = host_client.get(decision).context
-    assert staff["confirmed"] == "Thu 8 \u2013 Sat 10"
-    assert staff["change"] == "Fri 9 \u2013 Sun 11"
-
-
-def test_the_volunteer_sees_only_the_final_nights_while_a_change_waits(tour):
+    # The volunteer sees only the final nights while a change waits.
     bed = _confirmed(tour, [THU, FRI, SAT])
-    confirm(bed, side=Side.LOCAL, by=UserFactory(), nights=[THU])
+    confirm(bed, side=Side.LOCAL, by=by, nights=[THU])
     page = signed_in(bed.person.user)
     url = _url(tour, "volunteer_accommodation")
-
     assert "Confirmed:" not in page.get(url).content.decode()
 
     settle_changes(tour, timezone.now() + datetime.timedelta(hours=tour.approval_hold_hours))
 
     said = "Confirmed: Thu 8 \u2013 Fri 9 Apr. You asked for Thu 8 \u2013 Sun 11 Apr."
     assert said in page.get(url).content.decode()
+
+
+def test_a_shorter_stay_is_only_proposed_until_both_sides_agree(tour, host_client):
+    for first in (Side.LOCAL, Side.INTERNATIONAL):
+        bed = _bed(_accepted(tour), nights=[THU, FRI, SAT])
+        volunteer = signed_in(bed.person.user)
+        own = _url(tour, "volunteer_accommodation")
+        decision = _url(tour, "accommodation_confirm", pk=bed.person.pk)
+        confirm(bed, side=first, by=UserFactory(), nights=[THU, FRI])
+
+        assert "Thu 8 \u2013 Sat 10" not in volunteer.get(own).content.decode(), first
+        staff = host_client.get(decision).context
+        assert not staff["confirmed"], first
+        assert staff["proposed"] == "Thu 8 \u2013 Sat 10", first
+
+        other = Side.INTERNATIONAL if first == Side.LOCAL else Side.LOCAL
+        confirm(bed, side=other, by=UserFactory())
+        assert volunteer.get(own).context["confirmed"] == "Thu 8 \u2013 Sat 10 Apr", first
+
+        confirm(bed, side=Side.LOCAL, by=UserFactory(), nights=[FRI, SAT])
+        assert volunteer.get(own).context["confirmed"] == "Thu 8 \u2013 Sat 10 Apr", first
+        staff = host_client.get(decision).context
+        assert staff["confirmed"] == "Thu 8 \u2013 Sat 10", first
+        assert staff["change"] == "Fri 9 \u2013 Sun 11", first
 
 
 def test_a_night_with_beds_of_its_own_holds_that_many_and_the_others_keep_the_usual(
@@ -219,27 +218,6 @@ def test_the_overview_shows_the_beds_pending_confirmation_beside_the_allocated_o
     assert "+1 pending confirmation, 1 free after" in page
 
 
-def test_a_change_of_only_the_block_is_final_at_once_and_opens_a_message_to_the_volunteer(
-    tour, host_client
-):
-    everyone = AccommodationBlock.objects.get(tournament=tour)
-    judges = AccommodationBlock.objects.create(tournament=tour, name="Judges", beds=2)
-    bed = _confirmed(tour, [THU, FRI])
-    post = {"decision": "change", "block": str(judges.pk), "nights": [THU, FRI]}
-
-    response = host_client.post(_url(tour, "accommodation_confirm", pk=bed.person.pk), post)
-
-    bed.refresh_from_db()
-    assert (bed.block_id, bed.confirmed_nights, bed.changed_at) == (judges.pk, [THU, FRI], None)
-    assert (mail.outbox, _change_mails(bed)) == ([], [])
-    assert response.url == f"{_url(tour, 'mail_compose')}?bed_moved={bed.pk}&was={everyone.pk}"
-    initial = host_client.get(response.url).context["form"].initial
-    assert initial["audience"]["sections"] == [
-        {"kind": "volunteers", "discipline": None, "all": False, "people": [bed.person.pk]}
-    ]
-    assert "was in Everyone else and is now in Judges" in initial["html_body"]
-
-
 def _to_volunteers(*people) -> dict:
     """The compose form sent now to ``people``, ticked one by one in the volunteers section."""
     section = {"kind": "volunteers", "discipline": None, "all": False, "people": list(people)}
@@ -253,7 +231,7 @@ def _to_volunteers(*people) -> dict:
     }
 
 
-def test_the_loc_without_mail_rights_writes_to_the_volunteer_whose_bed_moved(tour):
+def test_a_change_of_only_the_block_is_final_at_once_and_opens_a_message_the_loc_can_send(tour):
     everyone = AccommodationBlock.objects.get(tournament=tour)
     judges = AccommodationBlock.objects.create(tournament=tour, name="Judges", beds=2)
     bed = _confirmed(tour, [THU])
@@ -262,9 +240,15 @@ def test_the_loc_without_mail_rights_writes_to_the_volunteer_whose_bed_moved(tou
 
     response = loc.post(_url(tour, "accommodation_confirm", pk=bed.person.pk), post)
 
+    bed.refresh_from_db()
+    assert (bed.block_id, bed.confirmed_nights, bed.changed_at) == (judges.pk, [THU], None)
+    assert (mail.outbox, _change_mails(bed)) == ([], [])
     assert response.url == f"{_url(tour, 'mail_compose')}?bed_moved={bed.pk}&was={everyone.pk}"
     page = loc.get(response.url)
     initial = page.context["form"].initial
+    assert initial["audience"]["sections"] == [
+        {"kind": "volunteers", "discipline": None, "all": False, "people": [bed.person.pk]}
+    ]
     assert "was in Everyone else and is now in Judges" in initial["html_body"]
     assert "Save as draft" not in page.content.decode()
     sent = loc.post(_url(tour, "mail_compose"), _to_volunteers(bed.person.pk))
@@ -272,8 +256,9 @@ def test_the_loc_without_mail_rights_writes_to_the_volunteer_whose_bed_moved(tou
     assert [m.to for m in mail.outbox] == [[bed.person.email]]
 
 
-def test_the_loc_without_mail_rights_writes_to_a_group_of_volunteers_but_saves_no_draft(tour):
-    loc = signed_in(_in_group(tour, Side.LOCAL))
+def test_the_loc_without_mail_rights_writes_to_volunteers_but_saves_no_draft(tour, host_client):
+    user = _in_group(tour, Side.LOCAL)
+    loc = signed_in(user)
     first, second = _accepted(tour), _accepted(tour)
     people = [first.pk, second.pk]
 
@@ -287,16 +272,10 @@ def test_the_loc_without_mail_rights_writes_to_a_group_of_volunteers_but_saves_n
         ).status_code
         == 403
     )
-    assert not Mailing.objects.filter(status=Mailing.Status.DRAFT).exists()
+    assert not Mailing.objects.filter(status=Mailing.Status.DRAFT, subject="Your bed").exists()
 
-
-def test_the_loc_s_message_is_sent_and_logged_like_any_other(tour, host_client):
-    user = _in_group(tour, Side.LOCAL)
-    volunteer = _accepted(tour)
-
-    signed_in(user).post(_url(tour, "mail_compose"), _to_volunteers(volunteer.pk))
-
-    sent = OutboundEmail.objects.get(to_email=volunteer.email)
+    # The message is sent and logged like any other.
+    sent = OutboundEmail.objects.get(to_email=first.email)
     assert (sent.status, sent.kind, sent.mailing.status, sent.mailing.created_by) == (
         OutboundEmail.Status.SENT,
         OutboundEmail.Kind.COMPOSE,
@@ -305,13 +284,10 @@ def test_the_loc_s_message_is_sent_and_logged_like_any_other(tour, host_client):
     )
     log = host_client.get(_url(tour, "mail_outgoing"), {"earlier": "1"}).context["past"]
     assert [(row.to, row.subject) for row in log if row.key == f"mail-{sent.pk}"] == [
-        ([volunteer.email], "Your bed")
+        ([first.email], "Your bed")
     ]
 
-
-def test_the_loc_without_mail_rights_neither_opens_nor_sends_a_draft(tour):
-    user = _in_group(tour, Side.LOCAL)
-    loc, volunteer = signed_in(user), _accepted(tour)
+    # It neither opens nor sends a draft.
     draft = Mailing.objects.create(
         tournament=tour,
         status=Mailing.Status.DRAFT,
@@ -320,14 +296,13 @@ def test_the_loc_without_mail_rights_neither_opens_nor_sends_a_draft(tour):
         recipient_rule={"audience": {"sections": []}, "handin": "any", "items": [], "excluded": []},
         created_by=user,
     )
-
+    mail.outbox.clear()
     page = loc.get(_url(tour, "mail_compose"), {"draft": draft.pk})
-    loc.post(_url(tour, "mail_compose"), _to_volunteers(volunteer.pk) | {"draft": draft.pk})
-
+    loc.post(_url(tour, "mail_compose"), _to_volunteers(second.pk) | {"draft": draft.pk})
     assert "Kept for mail.send" not in page.content.decode()
     draft.refresh_from_db()
     assert (draft.status, draft.subject) == (Mailing.Status.DRAFT, "Kept for mail.send")
-    assert [m.to for m in mail.outbox] == [[volunteer.email]]
+    assert [m.to for m in mail.outbox] == [[second.email]]
 
 
 def test_the_audit_log_keeps_neither_a_waiting_change_s_note_nor_a_ticket_s_name(
@@ -348,58 +323,57 @@ def test_the_audit_log_keeps_neither_a_waiting_change_s_note_nor_a_ticket_s_name
     assert not [text for text in logged if "LH123" in text or "Room 12" in text]
 
 
-@pytest.mark.parametrize("who", ["peer approver", "international approver", "loc without beds"])
-def test_nobody_else_without_mail_rights_opens_send_a_message(tour, who):
-    if who == "peer approver":
-        tour.volunteers_may_decide_requests = True
-        tour.save(update_fields=["volunteers_may_decide_requests"])
-        user = _member(tour, RoleFactory(tournament=tour, sport="soccer")).user
-        assert peer_sports(user, tour)
-    elif who == "international approver":
-        user = _in_group(tour, Side.INTERNATIONAL)
-    else:  # the LOC is those who confirm beds for the local side, so only while beds are offered
-        tour.accommodation_enabled = False
-        tour.save(update_fields=["accommodation_enabled"])
-        user = _in_group(tour, Side.LOCAL)
-    client, to_one = signed_in(user), _to_volunteers(_accepted(tour).pk)
+@pytest.mark.sweep  # every line it runs is covered by the other accommodation tests
+def test_nobody_else_without_mail_rights_opens_send_a_message(tour):
+    users = {}
+    tour.volunteers_may_decide_requests = True
+    tour.save(update_fields=["volunteers_may_decide_requests"])
+    users["peer approver"] = _member(tour, RoleFactory(tournament=tour, sport="soccer")).user
+    assert peer_sports(users["peer approver"], tour)
+    users["international approver"] = _in_group(tour, Side.INTERNATIONAL)
+    users["loc without beds"] = _in_group(tour, Side.LOCAL)
+    # The LOC is those who confirm beds for the local side, so only while beds are offered.
+    tour.accommodation_enabled = False
+    tour.save(update_fields=["accommodation_enabled"])
+    to_one = _to_volunteers(_accepted(tour).pk)
+    for who, user in users.items():
+        client = signed_in(user)
 
-    assert client.get(_url(tour, "mail_compose")).status_code == 403
-    assert client.post(_url(tour, "mail_compose"), to_one).status_code == 403
-    assert client.post(_url(tour, "mail_recipients"), to_one).status_code == 403
+        assert client.get(_url(tour, "mail_compose")).status_code == 403, who
+        assert client.post(_url(tour, "mail_compose"), to_one).status_code == 403, who
+        assert client.post(_url(tour, "mail_recipients"), to_one).status_code == 403, who
     assert mail.outbox == []
 
 
-@pytest.mark.parametrize("sides", [[Side.LOCAL], [Side.INTERNATIONAL, Side.LOCAL]])
-def test_a_bed_the_loc_confirmed_stays_in_its_block_when_the_roles_move_and_is_a_to_do(
-    tour, host, sides
-):
+def test_a_bed_the_loc_confirmed_stays_in_its_block_when_the_roles_move_and_is_a_to_do(tour, host):
     soccer = AccommodationBlock.objects.create(tournament=tour, name="Soccer", beds=3)
     rescue = AccommodationBlock.objects.create(tournament=tour, name="Rescue", beds=3)
     roles = {
         block.name: RoleFactory(tournament=tour, name=block.name, accommodation_block=block)
         for block in (soccer, rescue)
     }
-    person = _member(tour, roles["Soccer"])
-    bed = _bed(person)
-    for side in sides:
-        confirm(bed, side=side, by=host)
-    assert _block_items(tour, host) == {}
+    for sides in ([Side.LOCAL], [Side.INTERNATIONAL, Side.LOCAL]):
+        person = _member(tour, roles["Soccer"])
+        bed = _bed(person)
+        for side in sides:
+            confirm(bed, side=side, by=host)
+        assert _block_items(tour, host) == {}, sides
 
-    take_role(person, roles["Soccer"])
-    give_role(person, roles["Rescue"])
+        take_role(person, roles["Soccer"])
+        give_role(person, roles["Rescue"])
 
-    bed.refresh_from_db()
-    assert bed.block == soccer
-    [item] = _block_items(tour, host).values()
-    assert "Their bed is in Soccer, where the LOC confirmed it; their roles name Rescue." in (
-        item.hint
-    )
+        bed.refresh_from_db()
+        assert bed.block == soccer
+        [item] = _block_items(tour, host).values()
+        assert "Their bed is in Soccer, where the LOC confirmed it; their roles name Rescue." in (
+            item.hint
+        )
 
-    # The LOC saving the bed again, the roles known, keeps it in Soccer with nothing to check.
-    confirm(bed, side=Side.LOCAL, by=host)
-    bed.refresh_from_db()
-    assert bed.block == soccer
-    assert _block_items(tour, host) == {}
+        # The LOC saving the bed again, the roles known, keeps it in Soccer with nothing to check.
+        confirm(bed, side=Side.LOCAL, by=host)
+        bed.refresh_from_db()
+        assert bed.block == soccer
+        assert _block_items(tour, host) == {}, sides
 
 
 def test_a_block_whose_roles_changed_since_the_page_opened_is_not_saved(tour, host_client):

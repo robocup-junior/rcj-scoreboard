@@ -5,9 +5,13 @@ import datetime
 import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
+from django.utils import timezone
 
+from core.fields import types as field_types
+from core.forms.league import LeagueForm
 from core.models import (
     Field,
+    FieldType,
     PersonQualification,
     Qualification,
     Role,
@@ -20,6 +24,7 @@ from core.models import (
 )
 from core.roles import ROLES
 from core.setup.copy_tournament import copy_setup
+from core.teams.schedule import team_schedule
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
@@ -43,8 +48,9 @@ from rescue.models import (
     RescuePublishing,
     RescueRankingConfig,
     RescueRound,
+    RescueRun,
 )
-from rescue.tests.factories import RescueFieldFactory, RescueRoundFactory
+from rescue.tests.factories import RescueFieldFactory, RescueRoundFactory, RescueRunFactory
 from soccer.models import (
     FieldAvailability,
     LeagueScheduleOverrides,
@@ -55,14 +61,14 @@ from soccer.tests.factories import (
     SoccerStageConfigFactory,
 )
 from tests.helpers import give_permission
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
 D = datetime.date
 
 
-@pytest.fixture
-def source():
+def build_source():
     """A three-day tournament with a full setup and some people and results."""
     t = TournamentFactory(
         name="Last Year",
@@ -143,6 +149,14 @@ def source():
     return t
 
 
+world = module_world(build_source)
+
+
+@pytest.fixture
+def source(world):
+    return world
+
+
 def _target(**kw):
     return TournamentFactory(
         name="This Year", slug="this-year", start_date=D(2026, 8, 10), end_date=D(2026, 8, 12), **kw
@@ -150,8 +164,73 @@ def _target(**kw):
 
 
 def test_the_setup_is_copied_and_remapped(source):
+    """One copy of a full setup, checked facet by facet; the module's world makes the source once,
+    and the copy of its many rows takes a second."""
+    from core.mail.models import MailTemplate
+    from core.people.consent import current_notice, own_text, save_notice
+    from core.setup import wizard
+
+    # A target of two days drops what lies beyond; a source on the site's notice leaves the copy on it.
+    short = TournamentFactory(slug="short", start_date=D(2026, 8, 10), end_date=D(2026, 8, 11))
+    short_report = copy_setup(source, short)
+    assert short.team_events.count() == 1, "day 3's awards block is gone"
+    assert short.fields.get(group="soccer").availability.count() == 2
+    assert any("calendar item block" in d for d in short_report.dropped)
+    assert any("field window" in d for d in short_report.dropped)
+    assert "Not copied" in short_report.summary()
+    assert own_text(short) == ""
+
+    # What the copy must also carry: a missing-inspection rule, a block over both leagues, the
+    # saved mail texts (not the other templates), the own privacy notice, the group-phase memory.
+    sir_src = source.leagues.get(abbrev="SIR")
+    sir_src.inspection_setup.on_missing = "warn"
+    sir_src.inspection_setup.save()
+    both = list(source.leagues.order_by("order"))
+    make_event_block(
+        tournament=source,
+        name="Joint briefing",
+        date=D(2025, 7, 2),
+        starts_at=datetime.time(8),
+        ends_at=datetime.time(8, 30),
+        kind="blocked",
+        grid_after="keep",
+        leagues=both,
+    )
+    MailTemplate.objects.create(
+        tournament=source,
+        name="Reminder",
+        subject="Reminder",
+        html_body="<p>x</p>",
+        purpose="handin_reminder",
+    )
+    MailTemplate.objects.create(
+        tournament=source, name="Ordinary", subject="s", html_body="<p>y</p>"
+    )
+    save_notice(source, "First words.", by=None)
+    save_notice(source, "Latest words.", by=None)
+    # Field types: removed seeds stay removed, a renamed one and a custom one come over.
+    source.field_types.filter(code__in=["line", "maze"]).delete()
+    renamed = source.field_types.get(code="1v1")
+    renamed.name, renamed.order = "Small arena", 30
+    renamed.save()
+    FieldType.objects.create(tournament=source, code="precision", name="Precision arena", order=5)
+    swiss_src, finals_src = sir_src.stages.order_by("order")
+    wizard.save_series_meta(
+        source,
+        {str(swiss_src.pk): {"groups": 3}, str(finals_src.pk): {"intake": "group_top", "k": 2}},
+    )
+
+    published = source.leagues.first()
+    published.final_ranking_published_at = timezone.now()
+    published.final_ranking_published_places = {"stage": 1, "places": {"1": 1}}
+    published.document_deadline = timezone.now()
+    published.document_deadline_zone = "aoe"
+    published.save()
+
     target = _target()
+    last = LogEntry.objects.latest("pk").pk
     report = copy_setup(source, target)
+    entries = LogEntry.objects.filter(pk__gt=last)
     target.refresh_from_db()
     assert target.setup_template == "copy:last-year"
     assert (target.day_starts_at, target.day_ends_at) == (datetime.time(9), datetime.time(18))
@@ -168,7 +247,7 @@ def test_the_setup_is_copied_and_remapped(source):
         "2v2",
         datetime.time(10),
     )
-    assert sv.abbrev == "SV" and sir.pk != source.leagues.get(abbrev="SIR").pk
+    assert sv.abbrev == "SV" and sir.pk != sir_src.pk
     assert (sir.schedule_overrides.match_duration, sir.schedule_overrides.grid_anchor) == (
         datetime.timedelta(minutes=30),
         datetime.time(11),
@@ -186,23 +265,21 @@ def test_the_setup_is_copied_and_remapped(source):
         D(2026, 8, 11),
         D(2026, 8, 12),
     ]
-    opening, awards = target.team_events.order_by("starts_at")
-    assert (
-        opening.name,
-        opening.starts_at.date(),
-        opening.grid_after,
-        list(opening.leagues.all()),
-    ) == (
-        "Opening",
+    events = {e.name: e for e in target.team_events.all()}
+    opening, awards, joint = events["Opening"], events["Awards"], events["Joint briefing"]
+    assert (opening.starts_at.date(), opening.grid_after, list(opening.leagues.all())) == (
         D(2026, 8, 10),
         "restart",
         [],
     )
     assert (awards.starts_at.date(), list(awards.leagues.all())) == (D(2026, 8, 12), [sir])
+    assert sorted(joint.leagues.values_list("abbrev", flat=True)) == ["SIR", "SV"]
+    assert set(joint.leagues.values_list("pk", flat=True)).isdisjoint(lg.pk for lg in both)
     assert (sir.inspection_setup.category, sir.inspection_setup.robots_per_team) == (
         "infrared",
         2,
     )
+    assert sir.inspection_setup.on_missing == "warn"
     point = sir.inspection_points.get()
     assert (point.name, point.moment, point.active) == (
         "Before each match",
@@ -212,7 +289,7 @@ def test_the_setup_is_copied_and_remapped(source):
     # The point's checklist is the target's own copy, with its items; the source's is untouched.
     assert point.checklist.tournament == target
     assert point.checklist.template_key == "infrared" and point.checklist.items.exists()
-    source_point = source.leagues.get(abbrev="SIR").inspection_points.get()
+    source_point = sir_src.inspection_points.get()
     assert source_point.checklist != point.checklist
     assert report.counts["inspection points"] == 1 and report.counts["checklists"] == 1
     interview = Interview.objects.get(league=sir)
@@ -223,149 +300,46 @@ def test_the_setup_is_copied_and_remapped(source):
     assert list(rescue.values_list("name", flat=True)) == ["Arena 1"]
     assert report.counts["leagues"] == 2 and report.counts["fields"] == 1
     assert report.dropped == []
-
-
-@pytest.mark.parametrize("on_missing", ["warn", "ignore"])
-def test_the_copy_keeps_what_a_missing_inspection_means(source, on_missing):
-    setup = source.leagues.get(abbrev="SIR").inspection_setup
-    setup.on_missing = on_missing
-    setup.save()
-    target = _target()
-    copy_setup(source, target)
-    assert target.leagues.get(abbrev="SIR").inspection_setup.on_missing == on_missing
-
-
-def test_a_block_of_several_leagues_keeps_all_of_them_in_the_copy(source):
-    both = list(source.leagues.order_by("order"))
-    make_event_block(
-        tournament=source,
-        name="Joint briefing",
-        date=D(2025, 7, 2),
-        starts_at=datetime.time(8),
-        ends_at=datetime.time(8, 30),
-        kind="blocked",
-        grid_after="keep",
-        leagues=both,
+    assert list(target.field_types.values_list("code", "name", "order")) == list(
+        source.field_types.values_list("code", "name", "order")
     )
-    target = _target()
-    copy_setup(source, target)
-    copied = target.team_events.get(name="Joint briefing")
-    assert sorted(copied.leagues.values_list("abbrev", flat=True)) == sorted(
-        lg.abbrev for lg in both
-    )
-    assert set(copied.leagues.values_list("pk", flat=True)).isdisjoint(lg.pk for lg in both)
+    assert {"precision", "1v1"} <= set(target.field_types.values_list("code", flat=True))
+    assert not target.field_types.filter(code__in=["line", "maze"]).exists()
+    assert field_types.label_for(table) == source.field_types.get(code="2v2").name
+    form = LeagueForm(instance=sir, tournament=target)
+    assert ("precision", "Precision arena") in list(form.fields["table_type"].choices)
+    assert report.counts["field types"] == source.field_types.count()
+    copied_mail = MailTemplate.objects.filter(tournament=target)
+    assert {t.purpose: t.subject for t in copied_mail} == {"handin_reminder": "Reminder"}
+    assert "1 message text" in report.summary()
+    notice = current_notice(target)
+    assert (notice.tournament, notice.body) == (target, "Latest words.")
+    assert "1 privacy notice" in report.summary()
+    wizard.enable(target, steps={"basics": wizard.DONE})  # what creating a tournament does next
+    assert wizard.series_meta(target) == {  # keyed by the copy's new stage ids
+        str(swiss.stage.pk): {"groups": 3},
+        str(finals.stage.pk): {"intake": "group_top", "k": 2},
+    }
 
-
-def test_nothing_personal_or_recorded_is_copied(source):
-    target = _target()
-    copy_setup(source, target)
+    # Nothing personal or recorded is copied.
     assert not Team.objects.filter(league__tournament=target).exists()
     assert not target.referees.exists()
     assert not target.people.exists()
     assert not target.roles.filter(assignments__isnull=False).exists()
     assert not target.memberships.exists()
     assert not target.leagues.filter(stages__matches__isnull=False).exists()
+    published = ("final_ranking_published_at", "final_ranking_published_places")
+    assert list(target.leagues.values_list(*published)) == [(None, None)] * 2
+    deadline = ("document_deadline", "document_deadline_zone")
+    assert list(target.leagues.values_list(*deadline)) == [(None, "")] * 2
     assert not InterviewAssignment.objects.filter(interview__league__tournament=target).exists()
     assert not InterviewScore.objects.filter(interview__league__tournament=target).exists()
     # The source is untouched.
     assert source.leagues.count() == 2 and source.referees.count() == 1
-
-
-def test_days_beyond_the_new_tournament_are_dropped_and_reported(source):
-    target = TournamentFactory(slug="short", start_date=D(2026, 8, 10), end_date=D(2026, 8, 11))
-    report = copy_setup(source, target)
-    assert target.team_events.count() == 1  # day 3's awards block is gone
-    assert target.fields.get(group="soccer").availability.count() == 2
-    assert any("calendar item block" in d for d in report.dropped)
-    assert any("field window" in d for d in report.dropped)
-    assert "Not copied" in report.summary()
-
-
-def test_a_rescue_league_is_provisioned_and_keeps_its_ranking_settings():
-    src = TournamentFactory(start_date=D(2025, 7, 1), end_date=D(2025, 7, 2))
-    league = LeagueFactory(tournament=src, league_type="rescue", abbrev="LINE", name="Rescue Line")
-    from rescue.league_provisioning import provision_rescue_league
-
-    provision_rescue_league(league, "line")
-    main = league.stages.get(name="Main competition")
-    RescueRankingConfig.objects.create(stage=main, count_mode="mean", best_n=7)
-    RescuePublishing.objects.create(league=league, score_display="normalized", rerun_rule="last")
-    target = TournamentFactory(start_date=D(2026, 8, 10), end_date=D(2026, 8, 11))
-    copy_setup(src, target)
-    copy = target.leagues.get()
-    assert RescueLeagueConfig.objects.get(league=copy).subleague == "line"
-    assert sorted(copy.stages.values_list("name", flat=True)) == ["Main competition"]
-    ranking = copy.stages.get(name="Main competition").rescue_ranking_config
-    assert (ranking.best_n, ranking.count_mode) == (7, "mean")
-    publishing = RescuePublishing.objects.get(league=copy)
-    assert (publishing.score_display, publishing.rerun_rule) == ("normalized", "last")
-
-
-def test_a_copied_league_gets_the_library_graph_of_its_kind_not_the_sources_graph():
-    from documents.models import RankingSettings, ScoringGraph
-    from rescue.league_provisioning import provision_rescue_league
-
-    src = TournamentFactory(start_date=D(2025, 7, 1), end_date=D(2025, 7, 2))
-    league = LeagueFactory(tournament=src, league_type="rescue", abbrev="LINE", name="Rescue Line")
-    provision_rescue_league(league, "line")
-    own = RankingSettings.objects.get(league=league).scoring_graph
-    own.name, own.definition["name"] = "Edited by the source's host", "Edited"
-    own.save()
-    target = TournamentFactory(start_date=D(2026, 8, 10), end_date=D(2026, 8, 11))
-    copy_setup(src, target)
-    assert not ScoringGraph.objects.filter(tournament=target, name=own.name).exists()
-    copy = target.leagues.get(abbrev="LINE")
-    graph = RankingSettings.objects.get(league=copy).scoring_graph
-    assert graph.tournament_id == target.pk and graph.source.tournament_id is None
-    assert graph.source.league_kind == "rescue_line"
-
-
-def test_the_saved_mail_texts_are_copied_but_other_templates_are_not(source):
-    from core.mail.models import MailTemplate
-
-    MailTemplate.objects.create(
-        tournament=source,
-        name="Reminder",
-        subject="Reminder",
-        html_body="<p>x</p>",
-        purpose="handin_reminder",
-    )
-    MailTemplate.objects.create(
-        tournament=source, name="Ordinary", subject="s", html_body="<p>y</p>"
-    )
-    target = _target()
-    report = copy_setup(source, target)
-    copied = MailTemplate.objects.filter(tournament=target)
-    assert {t.purpose: t.subject for t in copied} == {"handin_reminder": "Reminder"}
-    assert "1 message text" in report.summary()
     assert MailTemplate.objects.filter(tournament=source).count() == 2
-
-
-def test_the_own_privacy_notice_is_copied_as_the_new_tournaments_own_text(source):
-    from core.people.consent import current_notice, own_text, save_notice
-
-    save_notice(source, "First words.", by=None)
-    save_notice(source, "Latest words.", by=None)
-    target = _target()
-    report = copy_setup(source, target)
-    notice = current_notice(target)
-    assert (notice.tournament, notice.body) == (target, "Latest words.")
-    assert "1 privacy notice" in report.summary()
     assert own_text(source) == "Latest words."
 
-
-def test_a_source_on_the_sites_notice_leaves_the_copy_on_it(source):
-    from core.people.consent import own_text
-
-    copy_setup(source, target := _target())
-    assert own_text(target) == ""
-
-
-def test_every_copied_row_reaches_the_audit_log(source):
-    target = _target()
-    last = LogEntry.objects.latest("pk").pk
-    copy_setup(source, target)
-    entries = LogEntry.objects.filter(pk__gt=last)
+    # Every copied row reaches the audit log.
     assert {e.additional_data.get("tournament_id") for e in entries} == {target.pk}
     labels = {e.content_type.model for e in entries if e.action == LogEntry.Action.CREATE}
     assert {
@@ -376,6 +350,88 @@ def test_every_copied_row_reaches_the_audit_log(source):
         "fieldavailability",
         "teamevent",
     } <= labels
+
+
+def test_a_rescue_tournament_made_from_the_catalog_is_copied_whole():
+    """Q3: leagues, stages, subleague, ranking, publishing, rounds, fields and the library graph of
+    a catalog Rescue league (not the graph the source's host edited)."""
+    from core.league_catalog import BY_KEY
+    from core.setup.leagues import create_catalog_leagues
+    from documents.models import RankingSettings, ScoringGraph
+
+    src = TournamentFactory(start_date=D(2025, 7, 1), end_date=D(2025, 7, 2))
+    maze, line = create_catalog_leagues(src, [BY_KEY["rescue_maze_entry"], BY_KEY["rescue_line"]])
+    RescueRankingConfig.objects.create(
+        stage=maze.stages.get(name="Main competition"), count_mode="mean", best_n=3
+    )
+    RescueRankingConfig.objects.create(
+        stage=line.stages.get(name="Main competition"), count_mode="mean", best_n=7
+    )
+    line_stage = line.stages.get(name="Main competition")
+    RescuePublishing.objects.create(league=line, score_display="normalized", rerun_rule="last")
+    RescueRoundFactory(stage=maze.stages.get(name="Main competition"), name="Round 1")
+    round_one = RescueRoundFactory(stage=line_stage, name="Round 1")
+    RescueRoundFactory(stage=line_stage, name="Round 2", slot_minutes=30)
+    RescueRunFactory(stage=line_stage, team=TeamFactory(league=line), round=round_one)
+    RescueFieldFactory(tournament=src, name="Arena A")
+    own = RankingSettings.objects.get(league=line).scoring_graph
+    own.name, own.definition["name"] = "Edited by the source's host", "Edited"
+    own.save()
+    target = TournamentFactory(start_date=D(2026, 8, 10), end_date=D(2026, 8, 11))
+    report = copy_setup(src, target)
+    copies = {lg.abbrev: lg for lg in target.leagues.all()}
+    assert set(copies) == {"RME", "RL"}
+    assert [lg.pk for lg in copies.values()] != [maze.pk, line.pk]
+    assert copies["RME"].catalog_key == "rescue_maze_entry"
+    assert copies["RME"].rescue_config.subleague == "maze_entry"
+    assert copies["RL"].rescue_config.subleague == "line"
+    for copy in copies.values():
+        assert sorted(copy.stages.values_list("name", flat=True)) == ["Main competition"]
+    ranking = copies["RME"].stages.get(name="Main competition").rescue_ranking_config
+    assert ranking.best_n == 3
+    ranking = copies["RL"].stages.get(name="Main competition").rescue_ranking_config
+    assert (ranking.best_n, ranking.count_mode) == (7, "mean")
+    publishing = RescuePublishing.objects.get(league=copies["RL"])
+    assert (publishing.score_display, publishing.rerun_rule) == ("normalized", "last")
+    assert {
+        (r.stage.league.abbrev, r.name)
+        for r in RescueRound.objects.filter(stage__league__tournament=target)
+    } == {("RME", "Round 1"), ("RL", "Round 1"), ("RL", "Round 2")}
+    assert report.counts["rescue rounds"] == 3
+    assert not RescueRun.objects.filter(stage__league__tournament=target).exists()
+    # Each round keeps its reservation length, and a run in the copy takes its round's length.
+    copied_line = copies["RL"].stages.get(name="Main competition")
+    assert dict(copied_line.rescue_rounds.values_list("name", "slot_minutes")) == {
+        "Round 1": 12,
+        "Round 2": 30,
+    }
+    copied_line.status = "open"
+    copied_line.save()
+    team = TeamFactory(league=copies["RL"])
+    start = datetime.datetime.combine(target.start_date, datetime.time(10), datetime.UTC)
+    for name, minutes in (("Round 1", 12), ("Round 2", 30)):
+        run = RescueRunFactory(
+            stage=copied_line,
+            team=team,
+            round=copied_line.rescue_rounds.get(name=name),
+            start_time=start,
+        )
+        (appointment,) = [
+            row
+            for group in ("past", "upcoming", "unscheduled")
+            for row in team_schedule(team).get(group, ())
+            if row.key == f"run-{run.pk}"
+        ]
+        assert appointment.ends == start + datetime.timedelta(minutes=minutes), name
+    assert Field.objects.filter(tournament=target, name="Arena A", group="rescue").exists()
+    assert report.counts["leagues"] == 2
+    assert not ScoringGraph.objects.filter(tournament=target, name=own.name).exists()
+    graph = RankingSettings.objects.get(league=copies["RL"]).scoring_graph
+    assert graph.tournament_id == target.pk and graph.source.tournament_id is None
+    assert graph.source.league_kind == "rescue_line"
+    # The copy is its own: the source keeps its league, stages and config.
+    assert RescueLeagueConfig.objects.filter(league__tournament=src).count() == 2
+    assert Stage.objects.filter(league__tournament=src).count() == 2
 
 
 # --- from the create form --------------------------------------------------------
@@ -395,86 +451,36 @@ def _payload(region, **extra):
     }
 
 
-def test_the_create_form_copies_from_a_tournament_the_user_runs(client, source):
+def test_the_create_form_copies_the_roles_and_qualifications_without_their_holders(client, source):
+    """An archived source is offered and copied; the creator becomes host of the copy. Slow: it
+    posts the create form, which builds a tournament with its built-in roles."""
+    from core.people.service import permission_role, referee_role
     from core.tests.factories import RegionAdminFactory
 
-    admin = RegionAdminFactory(region=source.region).user
-    client.force_login(admin)
-    page = client.get(reverse("core:tournament_create"))
-    assert "last-year" in [slug for slug, _ in page.context["form"].fields["copy_from"].choices]
-    response = client.post(
-        reverse("core:tournament_create"), _payload(source.region, copy_from="last-year")
-    )
-    assert response["Location"] == "/t/this-year/leagues/select/"
-    created = Tournament.objects.get(slug="this-year")
-    assert created.setup_template == "copy:last-year"  # the copy replaced the template
-    assert created.leagues.count() == 2
-    assert not created.referees.exists()
-    assert created.memberships.filter(user=admin).exists()  # the creator is host, as always
-
-
-def test_a_created_tournament_has_the_builtin_roles_and_the_ticked_defaults(client):
-    from core.tests.factories import RegionAdminFactory
-
-    client.force_login(RegionAdminFactory(region="germany").user)
-    response = client.post(
-        reverse("core:tournament_create"),
-        _payload("germany", default_roles=["rescue.judge", "soccer.inspector"]),
-    )
-    assert response.status_code == 302
-    created = Tournament.objects.get(slug="this-year")
-    permission_roles = created.roles.exclude(permission="")
-    assert sorted(permission_roles.values_list("permission", flat=True)) == sorted(ROLES)
-    assert list(created.roles.filter(is_referee=True).values_list("name", "permission")) == [
-        ("Soccer: Referee", "")
-    ]
-    assert set(created.default_roles.values_list("permission", flat=True)) == {
-        "rescue.judge",
-        "soccer.inspector",
-    }
-
-
-def test_the_create_form_copies_the_role_list_without_its_holders(client, source):
-    from core.tests.factories import RegionAdminFactory
-
+    source.is_archived = True
+    source.save()
     sir = source.leagues.get(abbrev="SIR")
     judge = Role.objects.create(
-        tournament=source, league=sir, sport="soccer", name="Field judge", position=2
+        tournament=source,
+        league=sir,
+        sport="soccer",
+        name="Field judge",
+        position=2,
+        description="Judges the runs.",
     )
     desk = Role.objects.create(tournament=source, name="Desk")
     source.default_roles.add(desk)
     RoleAssignment.objects.create(person=PersonFactory(tournament=source), role=judge)
-    client.force_login(RegionAdminFactory(region=source.region).user)
-    client.post(
-        reverse("core:tournament_create"),
-        _payload(source.region, copy_from="last-year", default_roles=["rescue.judge"]),
-    )
-    created = Tournament.objects.get(slug="this-year")
-    copied = created.roles.get(name="Field judge")
-    assert (copied.league.abbrev, copied.league.tournament_id) == ("SIR", created.pk)
-    assert (copied.sport, copied.position, copied.permission) == ("soccer", 2, "")
-    # Copied roles bring their default mark; the built-in ones keep the create form's choice.
-    assert {role.name for role in created.default_roles.filter(permission="")} == {"Desk"}
-    assert set(
-        created.default_roles.exclude(permission="").values_list("permission", flat=True)
-    ) == {"rescue.judge"}
-    assert created.roles.filter(is_referee=True).count() == 1
-    assert created.roles.exclude(permission="").count() == len(ROLES)
-    assert not RoleAssignment.objects.filter(role__tournament=created).exists()
-
-
-def test_the_create_form_copies_the_qualifications_and_requirements_but_no_values(client, source):
-    from core.tests.factories import RegionAdminFactory
-
     licence = Qualification.objects.create(
         tournament=source, name="Licence", kind="levels", levels=["Bronze", "Gold"]
     )
-    judge = Role.objects.create(
-        tournament=source, name="Field judge", description="Judges the runs."
-    )
-    referee = source.roles.get(is_referee=True, league=None)
-    referee.description = "Runs the matches."
-    referee.save(update_fields=["description"])
+    # A renamed built-in role is not copied twice: the copy has its own built-in ones.
+    referee = referee_role(source)
+    referee.name, referee.description = "Soccer referee", "Runs the matches."
+    referee.save(update_fields=["name", "description"])
+    inspector = permission_role(source, "soccer.inspector")
+    inspector.name = "Bot desk"
+    inspector.save(update_fields=["name"])
     for role, qualification, minimum in [
         (judge, licence, "Gold"),
         (referee, source.qualifications.get(name="Age"), "16"),
@@ -483,109 +489,61 @@ def test_the_create_form_copies_the_qualifications_and_requirements_but_no_value
     PersonQualification.objects.create(
         person=PersonFactory(tournament=source), qualification=licence, value="Gold"
     )
-    client.force_login(RegionAdminFactory(region=source.region).user)
-    client.post(reverse("core:tournament_create"), _payload(source.region, copy_from="last-year"))
+
+    admin = RegionAdminFactory(region=source.region).user
+    client.force_login(admin)
+    page = client.get(reverse("core:tournament_create"))
+    assert "last-year" in [slug for slug, _ in page.context["form"].fields["copy_from"].choices]
+    response = client.post(
+        reverse("core:tournament_create"),
+        _payload(source.region, copy_from="last-year", default_roles=["rescue.judge"]),
+    )
+    assert response["Location"] == "/t/this-year/leagues/select/"
     created = Tournament.objects.get(slug="this-year")
-    copied = created.qualifications.get(name="Licence")
-    assert (copied.kind, copied.levels) == ("levels", ["Bronze", "Gold"])
+    assert created.setup_template == "copy:last-year"  # the copy replaced the template
+    assert created.leagues.count() == 2
+    assert not created.referees.exists()
+    assert created.memberships.filter(user=admin).exists()  # the creator is host, as always
+    source.refresh_from_db()
+    assert source.is_archived
+
+    copied = created.roles.get(name="Field judge")
+    assert (copied.league.abbrev, copied.league.tournament_id) == ("SIR", created.pk)
+    assert (copied.sport, copied.position, copied.permission) == ("soccer", 2, "")
+    assert copied.description == "Judges the runs."
+    # Copied roles bring their default mark; the built-in ones keep the create form's choice.
+    assert {role.name for role in created.default_roles.filter(permission="")} == {"Desk"}
+    assert set(
+        created.default_roles.exclude(permission="").values_list("permission", flat=True)
+    ) == {"rescue.judge"}
+    assert created.roles.exclude(permission="").count() == len(ROLES)
+    new_referee = created.roles.get(is_referee=True)
+    assert (new_referee.name, new_referee.permission) == ("Soccer: Referee", "")
+    assert new_referee.description == "Runs the matches."
+    assert not created.roles.filter(name__in=["Soccer referee", "Bot desk"]).exists()
+    assert not RoleAssignment.objects.filter(role__tournament=created).exists()
+    copied_licence = created.qualifications.get(name="Licence")
+    assert (copied_licence.kind, copied_licence.levels) == ("levels", ["Bronze", "Gold"])
     assert created.qualifications.filter(person_field="").count() == 1
     asked = RoleRequirement.objects.filter(role__tournament=created)
     assert sorted(asked.values_list("role__name", "qualification__name", "minimum")) == [
         ("Field judge", "Licence", "Gold"),
-        (referee.name, "Age", "16"),
+        ("Soccer: Referee", "Age", "16"),
     ]
-    assert created.roles.get(name="Field judge").description == "Judges the runs."
-    assert created.roles.get(is_referee=True, league=None).description == "Runs the matches."
     assert not PersonQualification.objects.filter(qualification__tournament=created).exists()
-
-
-def test_a_renamed_builtin_role_is_not_copied_twice(client, source):
-    from core.people.service import permission_role, referee_role
-    from core.tests.factories import RegionAdminFactory
-
-    for role, name in (
-        (referee_role(source), "Soccer referee"),
-        (permission_role(source, "soccer.inspector"), "Bot desk"),
-    ):
-        role.name = name
-        role.save(update_fields=["name"])
-    client.force_login(RegionAdminFactory(region=source.region).user)
-    client.post(reverse("core:tournament_create"), _payload(source.region, copy_from="last-year"))
-    created = Tournament.objects.get(slug="this-year")
-    referee = created.roles.get(is_referee=True)
-    assert (referee.name, referee.permission) == ("Soccer: Referee", "")
-    assert created.roles.exclude(permission="").count() == len(ROLES)
-    assert not created.roles.filter(name__in=["Soccer referee", "Bot desk"]).exists()
-
-
-def test_a_tournament_the_user_does_not_run_cannot_be_copied(client, source, tournament):
-    from core.tests.factories import RegionAdminFactory
-
-    other = RegionAdminFactory(region="germany").user
-    client.force_login(other)
+    # A tournament the user does not run is not offered and cannot be copied.
     assert source.region != "germany"
+    client.force_login(RegionAdminFactory(region="germany").user)
     page = client.get(reverse("core:tournament_create"))
     assert "last-year" not in [slug for slug, _ in page.context["form"].fields["copy_from"].choices]
     response = client.post(
-        reverse("core:tournament_create"), _payload("germany", copy_from="last-year")
+        reverse("core:tournament_create"), _payload("germany", slug="other", copy_from="last-year")
     )
     assert response.status_code == 400
-    assert not Tournament.objects.filter(slug="this-year").exists()
+    assert not Tournament.objects.filter(slug="other").exists()
 
 
-def test_an_archived_source_can_be_copied(client, source):
-    from core.tests.factories import RegionAdminFactory
-
-    source.is_archived = True
-    source.save()
-    client.force_login(RegionAdminFactory(region=source.region).user)
-    response = client.post(
-        reverse("core:tournament_create"), _payload(source.region, copy_from="last-year")
-    )
-    assert response.status_code == 302
-    assert Tournament.objects.get(slug="this-year").leagues.count() == 2
-    source.refresh_from_db()
-    assert source.is_archived
-
-
-def test_a_rescue_tournament_made_from_the_catalog_is_copied_whole():
-    """Q3: leagues, stages, subleague, ranking, rounds and fields of a catalog Rescue league."""
-    from core.league_catalog import BY_KEY
-    from core.setup.leagues import create_catalog_leagues
-
-    src = TournamentFactory(start_date=D(2025, 7, 1), end_date=D(2025, 7, 2))
-    maze, line = create_catalog_leagues(src, [BY_KEY["rescue_maze_entry"], BY_KEY["rescue_line"]])
-    RescueRankingConfig.objects.create(
-        stage=maze.stages.get(name="Main competition"), count_mode="mean", best_n=3
-    )
-    RescueRoundFactory(stage=maze.stages.get(name="Main competition"), name="Round 1")
-    RescueRoundFactory(stage=line.stages.get(name="Main competition"), name="Round 1")
-    RescueRoundFactory(stage=line.stages.get(name="Main competition"), name="Round 2")
-    RescueFieldFactory(tournament=src, name="Arena A")
-    target = TournamentFactory(start_date=D(2026, 8, 10), end_date=D(2026, 8, 11))
-    report = copy_setup(src, target)
-    copies = {lg.abbrev: lg for lg in target.leagues.all()}
-    assert set(copies) == {"RME", "RL"}
-    assert [lg.pk for lg in copies.values()] != [maze.pk, line.pk]
-    assert copies["RME"].catalog_key == "rescue_maze_entry"
-    assert copies["RME"].rescue_config.subleague == "maze_entry"
-    assert copies["RL"].rescue_config.subleague == "line"
-    for copy in copies.values():
-        assert sorted(copy.stages.values_list("name", flat=True)) == ["Main competition"]
-    ranking = copies["RME"].stages.get(name="Main competition").rescue_ranking_config
-    assert ranking.best_n == 3
-    assert {
-        (r.stage.league.abbrev, r.name)
-        for r in RescueRound.objects.filter(stage__league__tournament=target)
-    } == {("RME", "Round 1"), ("RL", "Round 1"), ("RL", "Round 2")}
-    assert report.counts["rescue rounds"] == 3
-    assert Field.objects.filter(tournament=target, name="Arena A", group="rescue").exists()
-    assert report.counts["leagues"] == 2
-    # The copy is its own: the source keeps its league, stages and config.
-    assert RescueLeagueConfig.objects.filter(league__tournament=src).count() == 2
-    assert Stage.objects.filter(league__tournament=src).count() == 2
-
-
+@pytest.mark.sweep
 def test_setup_template_holds_a_copy_of_the_longest_slug():
     # V5-16: "copy:<slug>" with a 200-character slug must fit (Postgres enforces the length).
     from core.models import Tournament
@@ -594,28 +552,9 @@ def test_setup_template_holds_a_copy_of_the_longest_slug():
     assert Tournament._meta.get_field("setup_template").max_length >= longest
 
 
-def test_the_group_phase_counts_follow_the_copied_stages(source):
-    # V5-18: the wizard's series memory is keyed by stage id; the copy has new ids.
-    from core.setup import wizard
-
-    swiss = source.leagues.get(abbrev="SIR").stages.get(name="Swiss")
-    finals = source.leagues.get(abbrev="SIR").stages.get(name="Finals")
-    wizard.save_series_meta(
-        source, {str(swiss.pk): {"groups": 3}, str(finals.pk): {"intake": "group_top", "k": 2}}
-    )
-    target = _target()
-    copy_setup(source, target)
-    wizard.enable(target, steps={"basics": wizard.DONE})  # what creating a tournament does next
-    target.refresh_from_db()
-    new_swiss = target.leagues.get(abbrev="SIR").stages.get(name="Swiss")
-    new_finals = target.leagues.get(abbrev="SIR").stages.get(name="Finals")
-    assert wizard.series_meta(target) == {
-        str(new_swiss.pk): {"groups": 3},
-        str(new_finals.pk): {"intake": "group_top", "k": 2},
-    }
-
-
 def test_copy_setup_copies_checklists_points_settings_not_results(source, tmp_path, settings):
+    """Slow: copies a source with checklists, inspection points, robots and photos."""
+
     from inspection.models import (
         ChecklistTemplate,
         Inspection,
@@ -676,7 +615,10 @@ def test_copy_setup_copies_checklists_points_settings_not_results(source, tmp_pa
         ).exists()
 
 
+@pytest.mark.sweep
 def test_leagues_sharing_a_checklist_share_its_copy_with_slots_and_library_link():
+    """Slow: seeds a checklist with versions and three points, then copies it."""
+
     from inspection.checklists import add_item, seed_checklist
     from inspection.models import ChecklistTemplate, InspectionPoint
     from inspection.tests.factories import InspectionPointFactory

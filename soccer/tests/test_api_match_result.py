@@ -1,17 +1,14 @@
 import datetime as dt
 import logging
-import threading
 
 import pytest
 from auditlog.models import LogEntry
-from django.db import connection, transaction
 from django.db.models import F
-from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 from prometheus_client import REGISTRY
 
-from core.models import League, Tournament
+from core.models import Tournament
 from core.tests.factories import TeamFactory, UserFactory
 from inspection.tests.factories import LeagueInspectionFactory, RobotFactory
 from soccer.api import reconcile
@@ -19,24 +16,52 @@ from soccer.api import views as api_views
 from soccer.api.views import MatchResultAPIView, _legacy_request_hash, _request_hash
 from soccer.models import Match, MatchCapabilityToken, ResultSubmission
 from soccer.tests.factories import MatchFactory, ModuleFactory
-from soccer.tests.referee_api_helpers import mint_scorer_token
-from soccer.views import match_edit
+from soccer.tests.referee_api_helpers import make_submit, mint_scorer_token
 from tests.audit_guard import unlogged_writes
 from tests.helpers import entry_markers
+from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
 OLD_MAC, OTHER_MAC, NEW_MAC = "AA:BB:CC:DD:EE:01", "AA:BB:CC:DD:EE:02", "AA:BB:CC:DD:EF:01"
 
 
-@pytest.fixture
-def match():
-    return MatchFactory()
+def _build():
+    """One match and its minted scorer token; built once per module, each test gets a copy."""
+    match = MatchFactory()
+    return match, mint_scorer_token(match)
+
+
+def _build_with_modules():
+    """The same, with a profile fielding two robots (robot 1 on each side has one comm module)."""
+    match, minted = _build()
+    tournament = match.stage.league.tournament
+    LeagueInspectionFactory(league=match.stage.league, robots_per_team=2)
+    home = ModuleFactory(
+        tournament=tournament,
+        robot=RobotFactory(team=match.home_team, number=1),
+        mac_address=OLD_MAC,
+    )
+    away = ModuleFactory(
+        tournament=tournament,
+        robot=RobotFactory(team=match.away_team, number=1),
+        mac_address=OTHER_MAC,
+    )
+    return match, minted, (home, away)
+
+
+world = module_world(_build)
+modules_world = module_world(_build_with_modules)
 
 
 @pytest.fixture
-def minted(match):
-    return mint_scorer_token(match)
+def match(world):
+    return world[0]
+
+
+@pytest.fixture
+def minted(world):
+    return world[1]
 
 
 @pytest.fixture
@@ -52,23 +77,7 @@ def scorer(minted):
 @pytest.fixture
 def submit(client, match, minted):
     """POST a 2:1 result under key ``k1`` at the match's in-memory version; kwargs override."""
-
-    def send(**fields):
-        body = {
-            "home_goals": 2,
-            "away_goals": 1,
-            "version": match.version,
-            "idempotency_key": "k1",
-            **fields,
-        }
-        return client.post(
-            reverse("soccer_api:match_result"),
-            data=body,
-            content_type="application/json",
-            HTTP_AUTHORIZATION=f"Bearer {minted[1]}",
-        )
-
-    return send
+    return make_submit(client, match, minted)
 
 
 def _complete(match, reporter, **fields):
@@ -138,6 +147,7 @@ def test_non_object_json_body_is_422(client, minted):
 # -- happy path and replays --------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_comment_marks_only_the_matchs_teams(submit, match):
     other = TeamFactory(league=match.stage.league)
     resp = submit(comment="Loose bumper", comment_teams=[match.away_team_id, other.pk])
@@ -146,6 +156,7 @@ def test_comment_marks_only_the_matchs_teams(submit, match):
     assert (match.comment_about_home, match.comment_about_away) == (False, True)
 
 
+@pytest.mark.sweep
 def test_happy_path_completes_consumes_and_audits(submit, match, token, scorer):
     resp = submit()
     assert resp.status_code == 200
@@ -205,6 +216,7 @@ def test_propagated_placeholder_is_audited_as_coming_from_the_referee_app(
     _assert_from_the_referee_app(entry, token, match, scorer)
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("home, away", [(True, True), (True, False)])
 def test_confirmations_are_stored_echoed_and_audited(submit, match, home, away):
     resp = submit(home_confirmed=home, away_confirmed=away)
@@ -216,6 +228,7 @@ def test_confirmations_are_stored_echoed_and_audited(submit, match, home, away):
     assert entry.changes_dict["home_confirmed"] == ["False", "True"]
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("extra", [{}, {"home_confirmed": True}])
 def test_same_key_replay_returns_the_stored_response(submit, token, extra):
     first = submit(**extra)
@@ -225,6 +238,7 @@ def test_same_key_replay_returns_the_stored_response(submit, token, extra):
     assert ResultSubmission.objects.filter(token=token).count() == 1
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     "first, second",
     [
@@ -326,6 +340,7 @@ def test_archived_tournament_refuses_new_results(submit, match, token):
     assert not ResultSubmission.objects.filter(token=token).exists()
 
 
+@pytest.mark.sweep
 def test_archived_tournament_still_replays_an_accepted_result(submit, match):
     # The write landed before the archive; a retry that lost its reply must still hear 200.
     first = submit()
@@ -361,6 +376,7 @@ def test_archive_landing_after_auth_writes_nothing(submit, match, token, monkeyp
 # -- CAS misses and recovery -------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_stale_version_on_scheduled_row_is_409_conflict(submit, match, token):
     """Result CAS is strict: no stale-version tolerance for a still-scheduled row (#148)."""
     stale_version = match.version
@@ -434,6 +450,7 @@ def test_completed_elsewhere_is_409_terminal(
     assert token.consumed_at is None
 
 
+@pytest.mark.sweep
 def test_own_committed_but_unrecorded_write_is_recovered(submit, match, token, scorer, monkeypatch):
     _complete(match, scorer, home_confirmed=True)
     monkeypatch.setattr(
@@ -448,6 +465,7 @@ def test_own_committed_but_unrecorded_write_is_recovered(submit, match, token, s
     assert token.consumed_at is not None
 
 
+@pytest.mark.sweep
 @pytest.mark.parametrize("marked, recovered", [("away", True), ("home", False)])
 def test_recovery_needs_the_saved_comment_marks(submit, match, token, scorer, marked, recovered):
     _complete(match, scorer, comment="Loose bumper", comment_about_away=True)
@@ -491,193 +509,186 @@ def test_cas_miss_rechecks_a_concurrent_same_key_winner(submit, token, monkeypat
 # -- actual_modules reconciliation ---------------------------------------------------
 
 
-@pytest.fixture
-def modules(match):
-    """Profile fielding two robots; robot 1 on each side has one comm module."""
-    tournament = match.stage.league.tournament
-    LeagueInspectionFactory(league=match.stage.league, robots_per_team=2)
-    home = ModuleFactory(
-        tournament=tournament,
-        robot=RobotFactory(team=match.home_team, number=1),
-        mac_address=OLD_MAC,
+class TestActualModules:
+    """The profile and comm modules this class adds are not in the plain module world."""
+
+    @pytest.fixture
+    def world(self, modules_world):
+        return modules_world
+
+    @pytest.fixture
+    def modules(self, world):
+        return world[2]
+
+    @pytest.fixture
+    def reasons(self, caplog):
+        caplog.set_level(logging.INFO, logger="soccer.api.views")
+
+        def collect():
+            return [r.reason for r in caplog.records if r.name == "soccer.api.views"]
+
+        return collect
+
+    @pytest.mark.sweep
+    def test_reported_mac_updates_the_comm_module(self, submit, match, modules, reasons):
+        resp = submit(actual_modules=_modules_report())
+        assert resp.status_code == 200
+        modules[0].refresh_from_db()
+        assert modules[0].mac_address == NEW_MAC
+        assert "applied" in reasons()
+
+    @pytest.mark.sweep
+    def test_reconciled_mac_is_audited_as_coming_from_the_referee_app(
+        self, submit, match, modules, token, scorer
+    ):
+        assert submit(actual_modules=_modules_report()).status_code == 200
+        entry = LogEntry.objects.get_for_object(modules[0]).latest("id")
+        assert entry.changes_dict["mac_address"] == [OLD_MAC, NEW_MAC]
+        _assert_from_the_referee_app(entry, token, match, scorer)
+
+    @pytest.mark.parametrize(
+        "home_rows, expected, absent",
+        [
+            ([{"robot": "one", "mac": [], "connected": "yes"}], ["skipped_malformed_row"], []),
+            ([{"robot": 1, "mac": "not-a-mac", "connected": True}], ["skipped_invalid_mac"], []),
+            ([{"robot": 1, "mac": "", "connected": False}], ["skipped_empty_mac"], []),
+            ([{"robot": 1, "mac": OTHER_MAC, "connected": True}], ["skipped_duplicate_mac"], []),
+            ([{"robot": 1, "mac": OLD_MAC, "connected": True}], ["skipped_unchanged"], []),
+            (
+                [
+                    {"robot": 2, "mac": "", "connected": True},
+                    {"robot": 2, "mac": "not-a-mac", "connected": False},
+                ],
+                ["skipped_missing_robot", "skipped_missing_robot"],
+                ["skipped_empty_mac", "skipped_invalid_mac"],
+            ),
+        ],
     )
-    away = ModuleFactory(
-        tournament=tournament,
-        robot=RobotFactory(team=match.away_team, number=1),
-        mac_address=OTHER_MAC,
-    )
-    return home, away
+    def test_bad_rows_are_skipped_without_failing_the_score(
+        self, submit, match, modules, reasons, home_rows, expected, absent
+    ):
+        resp = submit(actual_modules={"home": home_rows, "away": []})
+        assert resp.status_code == 200
+        match.refresh_from_db()
+        assert match.status == Match.Status.COMPLETED
+        home, away = modules
+        home.refresh_from_db()
+        away.refresh_from_db()
+        assert (home.mac_address, away.mac_address) == (OLD_MAC, OTHER_MAC)
+        logged = reasons()
+        assert [r for r in logged if r in expected] == expected
+        assert not set(absent) & set(logged)
+        assert "skipped_save_error" not in logged
 
-
-@pytest.fixture
-def reasons(caplog):
-    caplog.set_level(logging.INFO, logger="soccer.api.views")
-
-    def collect():
-        return [r.reason for r in caplog.records if r.name == "soccer.api.views"]
-
-    return collect
-
-
-def test_reported_mac_updates_the_comm_module(submit, match, modules, reasons):
-    resp = submit(actual_modules=_modules_report())
-    assert resp.status_code == 200
-    modules[0].refresh_from_db()
-    assert modules[0].mac_address == NEW_MAC
-    assert "applied" in reasons()
-
-
-def test_reconciled_mac_is_audited_as_coming_from_the_referee_app(
-    submit, match, modules, token, scorer
-):
-    assert submit(actual_modules=_modules_report()).status_code == 200
-    entry = LogEntry.objects.get_for_object(modules[0]).latest("id")
-    assert entry.changes_dict["mac_address"] == [OLD_MAC, NEW_MAC]
-    _assert_from_the_referee_app(entry, token, match, scorer)
-
-
-@pytest.mark.parametrize(
-    "home_rows, expected, absent",
-    [
-        ([{"robot": "one", "mac": [], "connected": "yes"}], ["skipped_malformed_row"], []),
-        ([{"robot": 1, "mac": "not-a-mac", "connected": True}], ["skipped_invalid_mac"], []),
-        ([{"robot": 1, "mac": "", "connected": False}], ["skipped_empty_mac"], []),
-        ([{"robot": 1, "mac": OTHER_MAC, "connected": True}], ["skipped_duplicate_mac"], []),
-        ([{"robot": 1, "mac": OLD_MAC, "connected": True}], ["skipped_unchanged"], []),
-        (
-            [
-                {"robot": 2, "mac": "", "connected": True},
-                {"robot": 2, "mac": "not-a-mac", "connected": False},
-            ],
-            ["skipped_missing_robot", "skipped_missing_robot"],
-            ["skipped_empty_mac", "skipped_invalid_mac"],
-        ),
-    ],
-)
-def test_bad_rows_are_skipped_without_failing_the_score(
-    submit, match, modules, reasons, home_rows, expected, absent
-):
-    resp = submit(actual_modules={"home": home_rows, "away": []})
-    assert resp.status_code == 200
-    match.refresh_from_db()
-    assert match.status == Match.Status.COMPLETED
-    home, away = modules
-    home.refresh_from_db()
-    away.refresh_from_db()
-    assert (home.mac_address, away.mac_address) == (OLD_MAC, OTHER_MAC)
-    logged = reasons()
-    assert [r for r in logged if r in expected] == expected
-    assert not set(absent) & set(logged)
-    assert "skipped_save_error" not in logged
-
-
-def test_missing_ambiguous_and_unfielded_modules_are_skipped(submit, match, modules, reasons):
-    home = modules[0]
-    RobotFactory(team=match.home_team, number=2)
-    ModuleFactory(tournament=home.tournament, robot=home.robot, mac_address="AA:BB:CC:DD:EE:03")
-    resp = submit(
-        actual_modules={
-            "home": [
-                {"robot": 1, "mac": NEW_MAC, "connected": True},
-                {"robot": 2, "mac": "AA:BB:CC:DD:EF:02", "connected": False},
-                {"robot": 3, "mac": "AA:BB:CC:DD:EF:03", "connected": False},
-            ],
-            "away": [],
-        }
-    )
-    assert resp.status_code == 200
-    home.refresh_from_db()
-    assert home.mac_address == OLD_MAC
-    assert reasons()[-3:] == [
-        "skipped_ambiguous_module",
-        "skipped_no_module",
-        "skipped_unfielded_robot",
-    ]
-
-
-def test_rows_beyond_the_per_side_cap_are_dropped(submit, match, modules, reasons, caplog):
-    accepted = {"robot": 1, "mac": NEW_MAC, "connected": True}
-    home_rows = [
-        *([accepted] * 32),
-        {"robot": 1, "mac": "AA:BB:CC:DD:EF:02", "connected": True},
-        {"robot": "one", "mac": [], "connected": "yes"},
-    ]
-    resp = submit(actual_modules={"home": home_rows, "away": []})
-    assert resp.status_code == 200
-    modules[0].refresh_from_db()
-    assert modules[0].mac_address == NEW_MAC
-    logged = reasons()
-    assert logged.count("skipped_too_many_rows") == 1
-    assert "skipped_malformed_row" not in logged
-    overflow = [r for r in caplog.records if getattr(r, "reason", None) == "skipped_too_many_rows"]
-    assert overflow[0].side == "home"
-
-
-@pytest.mark.parametrize("later_by", ["sequence", "scheduled_start"])
-def test_report_older_than_a_later_submitted_match_is_skipped(
-    submit, match, modules, reasons, later_by
-):
-    later = {"sequence": match.sequence + 1, "scheduled_start": match.scheduled_start}
-    if later_by == "scheduled_start":
-        start = dt.datetime(2026, 1, 1, 10, 0, tzinfo=dt.UTC)
-        match.sequence, match.code, match.scheduled_start = 10, "", start
-        match.save(update_fields=["sequence", "code", "scheduled_start", "updated_at"])
-        later = {"sequence": 1, "scheduled_start": start + dt.timedelta(hours=1)}
-    later_match = MatchFactory(
-        stage=match.stage,
-        home_team=match.home_team,
-        away_team=TeamFactory(league=match.stage.league),
-        **later,
-    )
-    _store(mint_scorer_token(later_match)[0], "later-hash", key="later")
-
-    resp = submit(actual_modules=_modules_report())
-    assert resp.status_code == 200
-    modules[0].refresh_from_db()
-    assert modules[0].mac_address == OLD_MAC
-    assert "skipped_stale_report" in reasons()
-
-
-def test_replay_does_not_reconcile_again(submit, modules):
-    home = modules[0]
-    assert submit(actual_modules=_modules_report()).status_code == 200
-    home.mac_address = "AA:BB:CC:DD:EF:02"
-    home.save(update_fields=["mac_address", "updated_at"])
-    assert submit(actual_modules=_modules_report()).status_code == 200
-    home.refresh_from_db()
-    assert home.mac_address == "AA:BB:CC:DD:EF:02"
-
-
-def test_record_race_rechecks_the_hash_before_reconciling(submit, modules, monkeypatch):
-    def record_other_payload(self, token, idem, req_hash, status, out):
-        other_hash = _request_hash(
-            2,
-            1,
-            "",
-            actual_modules_present=True,
-            actual_modules=_modules_report("AA:BB:CC:DD:EF:02"),
+    def test_missing_ambiguous_and_unfielded_modules_are_skipped(
+        self, submit, match, modules, reasons
+    ):
+        home = modules[0]
+        RobotFactory(team=match.home_team, number=2)
+        ModuleFactory(tournament=home.tournament, robot=home.robot, mac_address="AA:BB:CC:DD:EE:03")
+        resp = submit(
+            actual_modules={
+                "home": [
+                    {"robot": 1, "mac": NEW_MAC, "connected": True},
+                    {"robot": 2, "mac": "AA:BB:CC:DD:EF:02", "connected": False},
+                    {"robot": 3, "mac": "AA:BB:CC:DD:EF:03", "connected": False},
+                ],
+                "away": [],
+            }
         )
-        prior = _store(token, other_hash, {"ok": True, "winner": "other"}, key=idem)
-        return prior, True
+        assert resp.status_code == 200
+        home.refresh_from_db()
+        assert home.mac_address == OLD_MAC
+        assert reasons()[-3:] == [
+            "skipped_ambiguous_module",
+            "skipped_no_module",
+            "skipped_unfielded_robot",
+        ]
 
-    monkeypatch.setattr(MatchResultAPIView, "_record", record_other_payload)
-    resp = submit(actual_modules=_modules_report())
-    assert resp.status_code == 409
-    assert resp.json()["reason"] == "idempotency_key_reused"
-    modules[0].refresh_from_db()
-    assert modules[0].mac_address == OLD_MAC
+    def test_rows_beyond_the_per_side_cap_are_dropped(
+        self, submit, match, modules, reasons, caplog
+    ):
+        accepted = {"robot": 1, "mac": NEW_MAC, "connected": True}
+        home_rows = [
+            *([accepted] * 32),
+            {"robot": 1, "mac": "AA:BB:CC:DD:EF:02", "connected": True},
+            {"robot": "one", "mac": [], "connected": "yes"},
+        ]
+        resp = submit(actual_modules={"home": home_rows, "away": []})
+        assert resp.status_code == 200
+        modules[0].refresh_from_db()
+        assert modules[0].mac_address == NEW_MAC
+        logged = reasons()
+        assert logged.count("skipped_too_many_rows") == 1
+        assert "skipped_malformed_row" not in logged
+        overflow = [
+            r for r in caplog.records if getattr(r, "reason", None) == "skipped_too_many_rows"
+        ]
+        assert overflow[0].side == "home"
 
+    @pytest.mark.parametrize("later_by", ["sequence", "scheduled_start"])
+    def test_report_older_than_a_later_submitted_match_is_skipped(
+        self, submit, match, modules, reasons, later_by
+    ):
+        later = {"sequence": match.sequence + 1, "scheduled_start": match.scheduled_start}
+        if later_by == "scheduled_start":
+            start = dt.datetime(2026, 1, 1, 10, 0, tzinfo=dt.UTC)
+            match.sequence, match.code, match.scheduled_start = 10, "", start
+            match.save(update_fields=["sequence", "code", "scheduled_start", "updated_at"])
+            later = {"sequence": 1, "scheduled_start": start + dt.timedelta(hours=1)}
+        later_match = MatchFactory(
+            stage=match.stage,
+            home_team=match.home_team,
+            away_team=TeamFactory(league=match.stage.league),
+            **later,
+        )
+        _store(mint_scorer_token(later_match)[0], "later-hash", key="later")
 
-def test_reconciliation_crash_still_returns_success(submit, modules, monkeypatch):
-    def crash(*args, **kwargs):
-        raise RuntimeError("boom")
+        resp = submit(actual_modules=_modules_report())
+        assert resp.status_code == 200
+        modules[0].refresh_from_db()
+        assert modules[0].mac_address == OLD_MAC
+        assert "skipped_stale_report" in reasons()
 
-    monkeypatch.setattr(reconcile, "reconcile_actual_modules", crash)
-    resp = submit(actual_modules=_modules_report())
-    assert resp.status_code == 200
-    assert resp.json()["ok"] is True
-    modules[0].refresh_from_db()
-    assert modules[0].mac_address == OLD_MAC
+    @pytest.mark.sweep
+    def test_replay_does_not_reconcile_again(self, submit, modules):
+        home = modules[0]
+        assert submit(actual_modules=_modules_report()).status_code == 200
+        home.mac_address = "AA:BB:CC:DD:EF:02"
+        home.save(update_fields=["mac_address", "updated_at"])
+        assert submit(actual_modules=_modules_report()).status_code == 200
+        home.refresh_from_db()
+        assert home.mac_address == "AA:BB:CC:DD:EF:02"
+
+    def test_record_race_rechecks_the_hash_before_reconciling(self, submit, modules, monkeypatch):
+        def record_other_payload(self, token, idem, req_hash, status, out):
+            other_hash = _request_hash(
+                2,
+                1,
+                "",
+                actual_modules_present=True,
+                actual_modules=_modules_report("AA:BB:CC:DD:EF:02"),
+            )
+            prior = _store(token, other_hash, {"ok": True, "winner": "other"}, key=idem)
+            return prior, True
+
+        monkeypatch.setattr(MatchResultAPIView, "_record", record_other_payload)
+        resp = submit(actual_modules=_modules_report())
+        assert resp.status_code == 409
+        assert resp.json()["reason"] == "idempotency_key_reused"
+        modules[0].refresh_from_db()
+        assert modules[0].mac_address == OLD_MAC
+
+    def test_reconciliation_crash_still_returns_success(self, submit, modules, monkeypatch):
+        def crash(*args, **kwargs):
+            raise RuntimeError("boom")
+
+        monkeypatch.setattr(reconcile, "reconcile_actual_modules", crash)
+        resp = submit(actual_modules=_modules_report())
+        assert resp.status_code == 200
+        assert resp.json()["ok"] is True
+        modules[0].refresh_from_db()
+        assert modules[0].mac_address == OLD_MAC
 
 
 # -- revocation ------------------------------------------------------------------------
@@ -728,6 +739,7 @@ def test_revoked_before_the_commit_writes_nothing(submit, match, token, monkeypa
     assert not ResultSubmission.objects.filter(token=token).exists()
 
 
+@pytest.mark.sweep
 def test_revocation_losing_the_commit_race_keeps_the_accepted_result(
     submit, match, token, monkeypatch
 ):
@@ -776,176 +788,6 @@ def test_recovery_refuses_a_revoked_token_before_propagating(
     assert not ResultSubmission.objects.filter(token=token).exists()
 
 
-@pytest.mark.django_db(transaction=True)
-@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores select_for_update.")
-class TestRevocationLocks:
-    """Real row-lock ordering between the result API and the revoke view."""
-
-    @staticmethod
-    def _thread(results, fn):
-        def run():
-            try:
-                results.append(fn())
-            finally:
-                connection.close()
-
-        thread = threading.Thread(target=run)
-        thread.start()
-        return thread
-
-    @staticmethod
-    def _signal(monkeypatch, owner, name, *, before=False):
-        """Set an event when ``owner.name`` is entered (``before``) or has returned."""
-        reached, real = threading.Event(), getattr(owner, name)
-
-        def wrapper(*args, **kwargs):
-            if before:
-                reached.set()
-            result = real(*args, **kwargs)
-            reached.set()
-            return result
-
-        monkeypatch.setattr(owner, name, wrapper)
-        return reached
-
-    def test_submission_waits_for_an_uncommitted_revocation(
-        self, submit, match, token, monkeypatch
-    ):
-        authenticated = self._signal(monkeypatch, api_views, "authenticate_capability_token")
-        results = []
-        with transaction.atomic():
-            # What the revoke view holds until it commits. The submission authenticates
-            # against the still-unrevoked row, then must block on the lock.
-            MatchCapabilityToken.objects.select_for_update().get(pk=token.pk)
-            _revoke(token)
-            thread = self._thread(results, lambda: submit().status_code)
-            assert authenticated.wait(timeout=30)
-            thread.join(timeout=1)
-            assert thread.is_alive()
-        thread.join(timeout=10)
-        assert results == [401]
-        match.refresh_from_db()
-        assert match.status == Match.Status.SCHEDULED
-
-    def test_revocation_waits_for_an_in_flight_commit(self, submit, match, token, monkeypatch):
-        in_commit, release = threading.Event(), threading.Event()
-        real_cas = api_views.commit_match_result_cas
-
-        def slow_commit(**kwargs):
-            in_commit.set()
-            release.wait(timeout=30)
-            return real_cas(**kwargs)
-
-        monkeypatch.setattr(api_views, "commit_match_result_cas", slow_commit)
-        # Entered, not returned: the revoke view takes the tournament row first (#213),
-        # which the in-flight commit holds, so it waits there rather than on the tokens.
-        league_locked = self._signal(
-            monkeypatch, match_edit, "_lock_league_for_tokens", before=True
-        )
-        host = Client()
-        host.force_login(UserFactory(is_superuser=True))
-        url = reverse(
-            "soccer:match_referee_app_revoke",
-            kwargs={"slug": match.stage.league.tournament.slug, "number": match.number},
-        )
-        submitted, revoked = [], []
-        submit_thread = self._thread(submitted, lambda: submit().status_code)
-        assert in_commit.wait(timeout=30)
-        revoke_thread = self._thread(revoked, lambda: host.post(url).status_code)
-        assert league_locked.wait(timeout=30)
-        revoke_thread.join(timeout=1)
-        assert revoke_thread.is_alive()
-        release.set()
-        submit_thread.join(timeout=10)
-        revoke_thread.join(timeout=10)
-        assert (submitted, revoked) == ([200], [302])
-        match.refresh_from_db()
-        assert match.status == Match.Status.COMPLETED
-        token.refresh_from_db()
-        assert token.consumed_at is not None
-        assert token.revoked_at is not None
-
-    def test_recovery_and_revocation_do_not_deadlock(
-        self, submit, match, token, scorer, monkeypatch
-    ):
-        _complete(match, scorer)
-        at_propagation, tournament_locked = threading.Event(), threading.Event()
-        real_propagate = api_views.resolve_downstream_placeholders_best_effort
-        real_lock = match_edit._lock_league_for_tokens
-
-        def gated_propagate(*args, **kwargs):
-            at_propagation.set()
-            # Before the fix, revoke can take the tournament while recovery holds
-            # the token. With consistent ordering it waits until recovery finishes.
-            tournament_locked.wait(timeout=5)
-            return real_propagate(*args, **kwargs)
-
-        def signal_tournament_locked(*args, **kwargs):
-            result = real_lock(*args, **kwargs)
-            tournament_locked.set()
-            return result
-
-        monkeypatch.setattr(
-            api_views, "resolve_downstream_placeholders_best_effort", gated_propagate
-        )
-        monkeypatch.setattr(match_edit, "_lock_league_for_tokens", signal_tournament_locked)
-        host = Client()
-        host.force_login(UserFactory(is_superuser=True))
-        url = reverse(
-            "soccer:match_referee_app_revoke",
-            kwargs={"slug": match.stage.league.tournament.slug, "number": match.number},
-        )
-        responses, errors = [], []
-
-        def recover():
-            try:
-                responses.append(submit())
-            except Exception as exc:
-                errors.append(exc)
-            finally:
-                connection.close()
-
-        thread = threading.Thread(target=recover)
-        thread.start()
-        try:
-            assert at_propagation.wait(timeout=30)
-            try:
-                revoke = host.post(url)
-            except Exception as exc:
-                errors.append(exc)
-        finally:
-            thread.join(timeout=30)
-        assert not thread.is_alive()
-        assert errors == []
-        assert revoke.status_code == 302
-        assert len(responses) == 1
-        assert responses[0].status_code == 200
-        assert responses[0].json()["propagation_failed"] is False
-        token.refresh_from_db()
-        assert token.consumed_at is not None
-        assert token.revoked_at is not None
-
-    def test_mint_waits_for_the_league_lock(self, match, monkeypatch):
-        entered = self._signal(monkeypatch, match_edit, "_lock_league_for_tokens", before=True)
-        host = Client()
-        host.force_login(UserFactory(is_superuser=True))
-        url = reverse(
-            "soccer:match_referee_app",
-            kwargs={"slug": match.stage.league.tournament.slug, "number": match.number},
-        )
-        results = []
-        with transaction.atomic():
-            # Held by the revoke view for its whole sweep.
-            League.objects.select_for_update().get(pk=match.stage.league_id)
-            thread = self._thread(results, lambda: host.post(url).status_code)
-            assert entered.wait(timeout=30)
-            thread.join(timeout=1)
-            assert thread.is_alive()
-        thread.join(timeout=10)
-        assert results == [200]
-        assert MatchCapabilityToken.objects.filter(match=match).count() == 1
-
-
 def test_score_at_the_goal_cap_saves_with_a_warning(submit, match):
     # #433: not blocking; the app can ask the referee whether the score was already cut down.
     resp = submit(home_goals=13, away_goals=3)
@@ -976,11 +818,13 @@ def test_device_time_is_stored_when_valid_and_ignored_otherwise(submit, match, s
     )
 
 
+@pytest.mark.sweep
 def test_a_retry_with_another_device_time_is_the_same_replay(submit, match):
     assert submit(device_submitted_at="2026-11-03T13:05:09Z").status_code == 200
     assert submit(device_submitted_at="2026-11-03T13:09:00Z").status_code == 200
 
 
+@pytest.mark.sweep
 def test_metrics_distinguish_committed_result_replay_and_conflict(
     submit, django_capture_on_commit_callbacks
 ):

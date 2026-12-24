@@ -305,6 +305,13 @@ class RescueRun(models.Model):
     def reference(self):
         return f"{self.number} · {self.code}"
 
+    @classmethod
+    def first_code_held(cls, tournament_id, codes) -> str | None:
+        """The first of ``codes`` that a run of the tournament holds. Matches and runs share the
+        codes, and a run keeps its code when its league is renamed."""
+        held = cls.objects.filter(tournament_id=tournament_id, code__in=codes)
+        return held.order_by("code").values_list("code", flat=True).first()
+
     @staticmethod
     @transaction.atomic
     def assign_references(stage, runs):
@@ -328,7 +335,7 @@ class RescueRun(models.Model):
             code
             for model in (RescueRun, Match)
             for code in model._base_manager.filter(
-                stage__league__tournament_id=tournament_id, code__startswith=prefix
+                tournament_id=tournament_id, code__startswith=prefix
             ).values_list("code", flat=True)
         }
         for offset, run in enumerate(runs):

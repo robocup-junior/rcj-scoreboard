@@ -26,6 +26,7 @@ from core.calendar.api_replies import (
     strong_confirmed,
 )
 from core.calendar.feed import Mover, register_mover
+from core.calendar.hours import move_text
 from core.concurrency import check_token
 from core.mixins import archived_response
 from core.models import Field
@@ -244,7 +245,7 @@ def resolve(api, request, body):
 
 
 def _slot(match, tz) -> str:
-    return f"{match.scheduled_start.astimezone(tz):%a %-d %b %H:%M}, {match.field.name}"
+    return f"{match.scheduled_start.astimezone(tz):%a %-d %b %H:%M %Z}, {match.field.name}"
 
 
 def _proposal(placement, tz) -> str:
@@ -253,7 +254,7 @@ def _proposal(placement, tz) -> str:
         f"{referee.person.full_name} ({role})" for referee, role in placement.assignments
     )
     return (
-        f"Proposed: {placement.start.astimezone(tz):%a %-d %b %H:%M}, {placement.field.name}"
+        f"Proposed: {placement.start.astimezone(tz):%a %-d %b %H:%M %Z}, {placement.field.name}"
         + (f"; referees {referees}" if referees else "")
         + "."
     )
@@ -417,11 +418,7 @@ def _ask_shift(result, minutes, tz_name, published=0, note=None):
     old, new = first.old_start.astimezone(tz), first.new_start.astimezone(tz)
     count = len(result.moves)
     warnings = [f"{c.match.code}: {c.message}" for c in result.collisions]
-    head = (
-        f"Move {count} match{'es' if count != 1 else ''}: {old:%a %H:%M} → {new:%a %H:%M}"
-        if old.date() != new.date()
-        else f"Move {count} match{'es' if count != 1 else ''}: {old:%a %H:%M} → {new:%H:%M}"
-    )
+    head = f"Move {count} match{'es' if count != 1 else ''}: {move_text(old, new)}"
     if warnings:
         head += f" · {len(warnings)} warning{'s' if len(warnings) != 1 else ''}"
     strong = result.level == registry.RED
@@ -516,7 +513,7 @@ def swap(api, request, body):
         tz = zoneinfo.ZoneInfo(api.tournament.timezone)
 
         def when(match):
-            return f"{match.scheduled_start.astimezone(tz):%H:%M}"
+            return f"{match.scheduled_start.astimezone(tz):%H:%M %Z}"
 
         lines = [
             f"{a.code} and {b.code} swap slots: {b.code} goes to {a.field} "

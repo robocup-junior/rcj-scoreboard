@@ -41,6 +41,7 @@ from core.scopes import (
 )
 from core.sports import STAGES_PREFETCH, page_sport, sport_tree
 from core.web import crumbs
+from core.web.nav import jump_target
 from core.web.nav_sections import SHARED_NAMESPACES, SHARED_VIEWS, resolve_section
 from core.web.saved_filters import PINS, preferences
 from inspection.nav import sports_holding
@@ -133,11 +134,11 @@ def scoped_slug(request):
     return None
 
 
-def _account_context(user, is_region_admin):
+def _account_context(user, is_region_admin, request):
     role_label = "site admin" if user.is_superuser else "region admin" if is_region_admin else None
     return {
         "nav_tournaments": list(
-            tournaments_visible_to(user).order_by("-start_date", "name", "id")[:10]
+            tournaments_visible_to(user, request).order_by("-start_date", "name", "id")[:10]
         ),
         "can_create_tournament": user.is_superuser or is_region_admin,
         "display_name": user.get_full_name() or user.email,
@@ -457,7 +458,7 @@ def nav(request):
     league = None
     if user is not None and user.is_authenticated:
         is_region_admin = RegionAdmin.objects.filter(user=user).exists()
-        ctx.update(_account_context(user, is_region_admin))
+        ctx.update(_account_context(user, is_region_admin, request))
         if getattr(match, "view_name", None) == "core:home":
             ctx["nav_hide_sidebar"] = not user_is_committee_anywhere(user)
     if staff_shell and user is not None and user.is_authenticated:
@@ -481,11 +482,9 @@ def nav(request):
             Cap.RESULTS_ENTER in ctx["nav_soccer_caps"]
             and page_sport(league, ctx["nav_section_key"]) != League.Type.RESCUE
         )
-        ctx["nav_jump_target"] = "match"
-        if ctx["nav_jump_runs"]:
-            ctx["nav_jump_target"] = (
-                "match or run" if Cap.RESULTS_ENTER in ctx["nav_soccer_caps"] else "run"
-            )
+        ctx["nav_jump_target"] = jump_target(
+            matches=Cap.RESULTS_ENTER in ctx["nav_soccer_caps"], runs=ctx["nav_jump_runs"]
+        )
     return ctx
 
 

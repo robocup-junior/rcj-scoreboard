@@ -6,6 +6,7 @@ from rescue.judge import log
 from rescue.run_writes import InvalidJudgeLog
 
 
+@pytest.mark.sweep
 def test_a_log_is_cleaned_to_its_sections_with_the_missing_ones_empty():
     cleaned = log.clean({"v": 2, "inputs": {"in_exit": True}, "score": 999, "breakdown": []})
     assert cleaned == {

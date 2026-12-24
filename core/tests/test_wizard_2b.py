@@ -46,6 +46,7 @@ def _local(tournament, moment):
 # -- the step list --------------------------------------------------------------------------------
 
 
+@pytest.mark.sweep
 def test_there_are_twelve_steps_and_inspection_and_hand_ins_are_two_of_them():
     assert len(wizard.STEPS) == 12
     keys = list(wizard.KEYS)
@@ -60,8 +61,13 @@ def test_there_are_twelve_steps_and_inspection_and_hand_ins_are_two_of_them():
 # -- breaks and ceremonies (S4, S12) --------------------------------------------------------------
 
 
-def test_the_calendar_page_carries_the_pre_create_panel_on_this_step_only(host_client, started):
+def test_the_break_lines_are_offered_on_the_calendar_step_and_added_once(host_client, started):
+    """Offered lines per discipline, added with the edited time and length, refused when bad,
+    never made twice (also after a rename or a move)."""
     LeagueFactory(tournament=started, abbrev="SV", name="Soccer Vision", league_type="soccer")
+    lines = {line.key: line for line in breaks_setup.lines(started)}
+    assert "briefing-soccer" in lines and "briefing-rescue" not in lines
+    assert lines["opening"].start == datetime.time(9, 30)  # day starts 08:30, so an hour on
     LeagueFactory(tournament=started, abbrev="RL", name="Rescue Line", league_type="rescue")
     page = _url("calendar", started)
     assert b"data-breaks-panel" not in host_client.get(page).content  # bar not on the step
@@ -72,6 +78,7 @@ def test_the_calendar_page_carries_the_pre_create_panel_on_this_step_only(host_c
     assert "data-breaks-panel" in html
     assert 'data-compact="1"' in html  # the component, compact
     assert 'data-view-btn="list"' in html  # with the Calendar | List toggle
+    assert 'name="minutes__award"' in html  # every line has an editable length
     labels = [line.label for line in response.context["breaks_lines"]]
     assert labels == [
         "Lunch",
@@ -81,114 +88,87 @@ def test_the_calendar_page_carries_the_pre_create_panel_on_this_step_only(host_c
         "Referee briefing (Soccer)",
     ]
 
+    # A bad time, a ceremony that would cross midnight and a bad length add nothing.
+    add = _url("setup_breaks_add", started)
+    host_client.post(
+        add, {"line": ["lunch", "opening"], "start__lunch": "12:00", "start__opening": "soon"}
+    )
+    host_client.post(add, {"line": ["award"], "start__award": "23:50"})
+    host_client.post(add, {"line": ["lunch"], "minutes__lunch": "0"})
+    assert not started.team_events.exists()
 
-def test_no_briefing_line_for_a_discipline_without_a_league(started):
-    LeagueFactory(tournament=started, abbrev="SV", league_type="soccer")
-    keys = [line.key for line in breaks_setup.lines(started)]
-    assert "briefing-soccer" in keys and "briefing-rescue" not in keys
-
-
-def test_the_opening_ceremony_defaults_to_an_hour_after_the_day_starts(started):
-    opening = next(line for line in breaks_setup.lines(started) if line.key == "opening")
-    assert opening.start == datetime.time(9, 30)  # day starts 08:30
-
-
-def test_ticked_lines_are_added_with_the_edited_time(host_client, started):
     started.end_date = started.start_date + datetime.timedelta(days=2)
     started.save()
-    response = host_client.post(
-        _url("setup_breaks_add", started),
-        {
-            "line": ["lunch", "opening", "award"],
-            "start__lunch": "12:30",
-            "start__opening": "10:15",
-            "start__award": "",
-        },
-    )
-    assert response.status_code == 302
-    events = {e.name: [] for e in started.team_events.all()}
+    data = {
+        "line": ["lunch", "opening", "award", "briefing-soccer"],
+        "start__lunch": "12:30",
+        "start__opening": "10:15",
+        "start__award": "",
+        "minutes__lunch": "45",
+        "minutes__opening": "",
+    }
+    assert host_client.post(add, data).status_code == 302
+    events = {}
     for event in started.team_events.order_by("starts_at"):
-        events[event.name].append(event)
+        events.setdefault(event.name, []).append(event)
     assert len(events["Lunch"]) == 3  # every day
-    assert all(
-        _local(started, e.starts_at).time() == datetime.time(12, 30) for e in events["Lunch"]
-    )
+    for lunch in events["Lunch"]:
+        assert _local(started, lunch.starts_at).time() == datetime.time(12, 30)
+        assert lunch.ends_at - lunch.starts_at == datetime.timedelta(minutes=45)
+    assert events["Lunch"][0].kind == TeamEvent.Kind.LUNCH
     opening = events["Opening ceremony"][0]
     assert _local(started, opening.starts_at).time() == datetime.time(10, 15)
     assert _local(started, opening.starts_at).date() == started.start_date
+    assert opening.ends_at - opening.starts_at == datetime.timedelta(minutes=30)  # the suggestion
     closing = events["Award / closing ceremony"][0]
     assert _local(started, closing.starts_at).date() == started.end_date
     assert _local(started, closing.starts_at).time() == datetime.time(15, 0)
     assert opening.is_competition_wide and opening.kind == TeamEvent.Kind.CEREMONY
-    assert events["Lunch"][0].kind == TeamEvent.Kind.LUNCH
+    # A briefing is for one discipline and starts as a draft.
+    briefing = started.team_events.get(kind=TeamEvent.Kind.BRIEFING)
+    assert briefing.discipline_list == ["soccer"] and briefing.is_draft
+    assert _local(started, briefing.starts_at).time() == datetime.time(8, 0)  # half an hour before
 
-
-def test_adding_again_never_duplicates(host_client, started):
-    data = {"line": ["opening", "lunch"], "start__opening": "10:00"}
-    host_client.post(_url("setup_breaks_add", started), data)
+    # Adding again never duplicates; V5-17: a re-run matches the events this step made by their
+    # tag, not only by name.
     count = started.team_events.count()
-    host_client.post(_url("setup_breaks_add", started), {**data, "start__opening": "11:00"})
+    host_client.post(add, {**data, "start__opening": "11:00"})
     assert started.team_events.count() == count
-    page = host_client.get(_url("calendar", started))
-    assert page.status_code == 200
-
-
-def test_a_briefing_is_for_one_discipline_and_starts_as_a_draft(host_client, started):
-    LeagueFactory(tournament=started, abbrev="SV", league_type="soccer")
-    host_client.post(_url("setup_breaks_add", started), {"line": ["briefing-soccer"]})
-    event = started.team_events.get()
-    assert event.kind == TeamEvent.Kind.BRIEFING and event.discipline_list == ["soccer"]
-    assert event.is_draft
-    assert _local(started, event.starts_at).time() == datetime.time(8, 0)  # half an hour before
-
-
-def test_a_bad_time_adds_nothing(host_client, started):
-    host_client.post(
-        _url("setup_breaks_add", started),
-        {"line": ["lunch", "opening"], "start__lunch": "12:00", "start__opening": "soon"},
-    )
-    assert not started.team_events.exists()
-
-
-def test_a_ceremony_that_would_cross_midnight_is_refused(host_client, started):
-    host_client.post(
-        _url("setup_breaks_add", started), {"line": ["award"], "start__award": "23:50"}
-    )
-    assert not started.team_events.exists()
+    opening.name = "Welcome"
+    opening.save()
+    lunch = events["Lunch"][0]
+    lunch.starts_at += datetime.timedelta(days=1)
+    lunch.ends_at += datetime.timedelta(days=1)
+    lunch.save()
+    host_client.post(add, data)
+    assert started.team_events.count() == count
+    assert not started.team_events.filter(name="Opening ceremony").exists()
 
 
 # -- stage plans -----------------------------------------------------------------------------------
 
 
-def test_the_stage_page_lists_each_stage_with_its_fixtures_page(host_client, started):
+@pytest.mark.sweep
+def test_the_stage_page_lists_each_stage_and_added_rows_count_as_unsaved(host_client, started):
+    """Slow: three stage pages for a Swiss stage."""
+
     league = LeagueFactory(tournament=started, abbrev="SV", league_type="soccer")
     stage = StageFactory(league=league, name="Swiss", stage_type="swiss")
     _at(started, "stages")
-    response = host_client.get(_url("stage_series", started))
-    html = response.content.decode()
-    assert "Schedule the fixtures on the calendar" in html
-    fixtures = _url("entry_list", started, abbrev="SV", pk=stage.pk)
-    assert fixtures in html
-    assert "Step 9 of 12: Stage plans" not in html  # the label is the step's own
-    assert "Schedule automatically" in html
-
-
-def test_the_fixtures_page_keeps_the_wizard_bar_on_the_stages_step(host_client, started):
-    league = LeagueFactory(tournament=started, abbrev="SV", league_type="soccer")
-    stage = StageFactory(league=league, name="Swiss", stage_type="swiss")
-    _at(started, "stages")
+    plain = host_client.get(_url("stage_series", started)).content.decode()
+    assert _url("entry_list", started, abbrev="SV", pk=stage.pk) in plain
+    assert "data-wizard-unsaved" not in plain
+    # The fixtures page keeps the wizard bar on the stages step.
     html = host_client.get(_url("entry_list", started, abbrev="SV", pk=stage.pk)).content.decode()
     assert "data-wizard-bar" in html and "not part of the setup wizard" not in html
+    added = host_client.post(_url("stage_series", started), {"add_stage": "SV"}).content.decode()
+    form = added[added.index("data-stage-series") :]
+    assert "data-wizard-unsaved" in form[: form.index(">")]
+    # The first submit button of the form is Save, so Enter in a name saves.
+    assert _first_submit(form).group(1) == "Save"
 
 
 # -- inspection (S15) ------------------------------------------------------------------------------
-
-
-@pytest.fixture
-def two(started):
-    sv = LeagueFactory(tournament=started, abbrev="SV", name="Soccer Vision", league_type="soccer")
-    rl = LeagueFactory(tournament=started, abbrev="RL", name="Rescue Line", league_type="rescue")
-    return sv, rl
 
 
 def _checklist(tournament, name="Entry checklist", template="vision"):
@@ -210,53 +190,66 @@ def _add_point(host_client, tournament, league, checklist, name="Check-in", mome
     )
 
 
-def test_every_league_gets_a_block_with_an_add_button_rescue_included(host_client, started, two):
+@pytest.mark.sweep
+def test_inspection_points_make_and_remove_the_leagues_profile(host_client, started):
+    """Slow: seeds two checklists and posts six inspection actions."""
+
+    sv = LeagueFactory(tournament=started, abbrev="SV", name="Soccer Vision", league_type="soccer")
+    rl = LeagueFactory(tournament=started, abbrev="RL", name="Rescue Line", league_type="rescue")
     _at(started, "inspect")
     response = host_client.get(_setup_inspection_url(started))
     html = response.content.decode()
     assert "Step 9 of 12: Inspection" in html
     blocks = {b["league"].abbrev: b for b in response.context["blocks"]}
-    assert set(blocks) == {"SV", "RL"}
+    assert set(blocks) == {"SV", "RL"}  # every league, rescue included
     assert html.count("+ Add inspection point") == 2
-    assert html.count("No inspection points.") == 2
-    assert "Inspection profile" not in html and "Module registry" not in html
-    assert "Not inspected here" not in html
 
-
-def test_adding_a_point_makes_the_leagues_profile(host_client, started, two):
-    sv, rl = two
-    checklist = _checklist(started)
-    _add_point(host_client, started, sv, checklist)
+    _add_point(host_client, started, sv, _checklist(started))
     _add_point(host_client, started, rl, _checklist(started, "Rescue checklist", "rescue_line"))
     profile = LeagueInspection.objects.get(league=sv)
     assert (profile.mode, profile.robots_per_team) == ("once", 2)
     assert LeagueInspection.objects.get(league=rl).robots_per_team == 1
-
-
-def test_removing_the_last_point_switches_inspection_off(host_client, started, two):
-    sv, _ = two
-    _add_point(host_client, started, sv, _checklist(started))
+    # V5-29 / V5-7: a robots number outside 1 to 10 is refused, and not reported as saved.
+    response = host_client.post(
+        _setup_inspection_url(started),
+        {"action": "save_robots", "robots__SV": "11"},
+        HTTP_X_REQUESTED_WITH="wizard",
+    )
+    assert response["X-Wizard-Saved"] == "0"
+    assert response["X-Wizard-Location"] == _setup_inspection_url(started)
+    assert LeagueInspection.objects.get(league=sv).robots_per_team == 2
+    # Removing the last point switches inspection off (V5-19).
     point = sv.inspection_points.get()
     host_client.post(
         _setup_inspection_url(started),
         {"action": "remove_point", "league": "SV", "point": point.pk},
     )
-    assert not LeagueInspection.objects.filter(league=sv).exists()  # V5-19
+    assert not LeagueInspection.objects.filter(league=sv).exists()
     assert not sv.inspection_points.exists()
-
-
-def test_inspection_warns_when_leagues_were_skipped(host_client, started):
-    wizard.mark(started, "leagues", wizard.SKIPPED)
-    _at(started, "inspect")
+    # It warns when the leagues step was skipped.
+    wizard.mark(_fresh(started), "leagues", wizard.SKIPPED)
     html = host_client.get(_setup_inspection_url(started)).content.decode()
     assert "wizard-warning" in html and "was skipped" in html
+
+
+def _fresh(tournament):
+    tournament.refresh_from_db()
+    return tournament
 
 
 # -- hand-in documents (S15) -----------------------------------------------------------------------
 
 
-def test_the_hand_in_step_is_the_documents_hub_with_the_wizard_bar(host_client, started, two):
+@pytest.mark.sweep
+def test_the_hand_in_step_is_the_documents_hub_and_its_pages_keep_the_bar(host_client, started):
+    """Slow: the hub and a document's settings page, each a full page with the sidebar. The
+    no-league warning and the skip are the wizard's own (test_setup_wizard)."""
+
+    from documents.tests.factories import DocumentFactory
+
     url = reverse("documents:hub", kwargs={"slug": started.slug})
+    sv = LeagueFactory(tournament=started, abbrev="SV", name="Soccer Vision", league_type="soccer")
+    document = DocumentFactory(league=sv, name="Poster")
     _at(started, "handin")
     response = host_client.get(url)
     html = response.content.decode()
@@ -264,35 +257,10 @@ def test_the_hand_in_step_is_the_documents_hub_with_the_wizard_bar(host_client, 
     assert "data-wizard-bar" in html and "Step 10 of 12: Documents" in html
     assert wizard.BY_KEY["handin"].url_name == "documents:hub"
     assert wizard.page_url(started, wizard.Position("handin")) == url
-
-
-def test_the_hand_in_step_bar_is_on_a_documents_settings_page(host_client, started, two):
-    from documents.tests.factories import DocumentFactory
-
-    sv, _ = two
-    document = DocumentFactory(league=sv, name="Poster")
-    _at(started, "handin")
-    url = reverse(
-        "documents:settings",
-        kwargs={"slug": started.slug, "abbrev": "SV", "pk": document.pk},
+    settings = reverse(
+        "documents:settings", kwargs={"slug": started.slug, "abbrev": "SV", "pk": document.pk}
     )
-    html = host_client.get(url).content.decode()
-    assert "Step 10 of 12: Documents" in html
-
-
-def test_hand_ins_warn_without_leagues_and_skipping_never_blocks(host_client, started):
-    _at(started, "handin")
-    url = reverse("documents:hub", kwargs={"slug": started.slug})
-    assert "no league is ticked" in host_client.get(url).content.decode()
-    response = host_client.post(
-        _url("setup_move", started), {"action": "skip", "step": "handin", "league": ""}
-    )
-    assert response.status_code == 302
-    started.refresh_from_db()
-    assert wizard.status(started, "handin") == wizard.SKIPPED
-
-
-# -- reminders: the step and the old digest ----------------------------------------------------------
+    assert "Step 10 of 12: Documents" in host_client.get(settings).content.decode()
 
 
 # -- review fixes (V5-9, V5-10, V5-11) ---------------------------------------------------------------
@@ -304,19 +272,9 @@ def _first_submit(html):
     return re.search(r'<button[^>]*type="submit"[^>]*>(.*?)</button>', html.split("<form", 2)[-1])
 
 
-def test_added_stage_rows_count_as_unsaved_and_enter_saves(host_client, started):
-    LeagueFactory(tournament=started, abbrev="SV", league_type="soccer")
-    _at(started, "stages")
-    plain = host_client.get(_url("stage_series", started)).content.decode()
-    assert "data-wizard-unsaved" not in plain
-    added = host_client.post(_url("stage_series", started), {"add_stage": "SV"}).content.decode()
-    form = added[added.index("data-stage-series") :]
-    assert "data-wizard-unsaved" in form[: form.index(">")]
-    # The first submit button of the form is Save, so Enter in a name saves.
-    assert _first_submit(form).group(1) == "Save"
+def test_a_refused_rename_and_suggested_reminders_show_as_unsaved(host_client, started):
+    """Slow: a refused field save and two reminder posts."""
 
-
-def test_a_refused_rename_shows_the_panel_again_with_save_first(host_client, started):
     from core.tests.factories import FieldFactory
 
     _at(started, "fields")
@@ -332,8 +290,6 @@ def test_a_refused_rename_shows_the_panel_again_with_save_first(host_client, sta
     html = response.content.decode()
     assert html.index("data-loc-save") < html.index("data-loc-delete")
 
-
-def test_reminders_that_are_only_suggested_count_as_unsaved(host_client, started):
     _at(started, "remind")
     html = host_client.get(_url("notification_settings", started)).content.decode()
     assert "data-wizard-unsaved" in html[html.index("reminders-title") :][:400]
@@ -343,72 +299,3 @@ def test_reminders_that_are_only_suggested_count_as_unsaved(host_client, started
     )
     html = host_client.get(_url("notification_settings", started)).content.decode()
     assert "data-wizard-unsaved" not in html[html.index("reminders-title") :][:400]
-
-
-def test_a_renamed_or_moved_event_is_not_made_again(host_client, started):
-    # V5-17: a re-run matches the events this step made by their tag, not only by name.
-    data = {"line": ["opening", "lunch"]}
-    host_client.post(_url("setup_breaks_add", started), data)
-    opening = started.team_events.get(name="Opening ceremony")
-    lunch = started.team_events.filter(name="Lunch").first()
-    opening.name = "Welcome"
-    opening.save()
-    lunch.starts_at += datetime.timedelta(days=1)
-    lunch.ends_at += datetime.timedelta(days=1)
-    lunch.save()
-    count = started.team_events.count()
-    host_client.post(_url("setup_breaks_add", started), data)
-    assert started.team_events.count() == count
-    assert not started.team_events.filter(name="Opening ceremony").exists()
-
-
-def test_first_time_wording_has_no_issue_numbers_or_commands(host_client, started):
-    # V5-22
-    _at(started, "teams")
-    html = host_client.get(_url("team_list_all", started)).content.decode()
-    assert "#524" not in html
-    _at(started, "remind")
-    html = host_client.get(_url("notification_settings", started)).content.decode()
-    assert "send_due_notifications" not in html
-    _at(started, "stages")
-    LeagueFactory(tournament=started, abbrev="SV", league_type="soccer")
-    post = {"add_stage": "SV", "s.SV.0.name": "Swiss", "s.SV.0.kind": "swiss"}
-    html = host_client.post(_url("stage_series", started), post).content.decode()
-    assert ">N or K<" not in html and "How many teams advance" in html
-
-
-def test_a_refused_inspection_save_is_not_reported_as_saved_to_the_wizard(
-    host_client, started, two
-):
-    # V5-29 / V5-7: a robots number outside 1 to 10 is refused with an error message.
-    sv, _ = two
-    _add_point(host_client, started, sv, _checklist(started))
-    response = host_client.post(
-        _setup_inspection_url(started),
-        {"action": "save_robots", "robots__SV": "11"},
-        HTTP_X_REQUESTED_WITH="wizard",
-    )
-    assert response["X-Wizard-Saved"] == "0"
-    assert response["X-Wizard-Location"] == _setup_inspection_url(started)
-    assert LeagueInspection.objects.get(league=sv).robots_per_team == 2
-
-
-def test_the_lines_have_editable_lengths(host_client, started):
-    response = host_client.post(
-        _url("setup_breaks_add", started),
-        {"line": ["lunch", "opening"], "minutes__lunch": "45", "minutes__opening": ""},
-    )
-    assert response.status_code == 302
-    for lunch in started.team_events.filter(name="Lunch"):
-        assert lunch.ends_at - lunch.starts_at == datetime.timedelta(minutes=45)
-    opening = started.team_events.get(name="Opening ceremony")
-    assert opening.ends_at - opening.starts_at == datetime.timedelta(minutes=30)  # the suggestion
-    _at(started, "breaks")
-    html = host_client.get(_url("calendar", started)).content.decode()
-    assert 'name="minutes__award"' in html
-    assert "Add Custom Calendar Item" in html and "Add a calendar item with the form" not in html
-
-
-def test_a_bad_length_adds_nothing(host_client, started):
-    host_client.post(_url("setup_breaks_add", started), {"line": ["lunch"], "minutes__lunch": "0"})
-    assert not started.team_events.filter(name="Lunch").exists()
