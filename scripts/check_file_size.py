@@ -28,9 +28,7 @@ EXCEPTIONS: dict[str, str] = {
 }
 
 # path -> its length when it was listed; it may shrink, not grow
-TO_SPLIT: dict[str, int] = {
-    "core/views/people.py": 1492,
-}
+TO_SPLIT: dict[str, int] = {}
 
 
 def _lines(path: Path) -> int:

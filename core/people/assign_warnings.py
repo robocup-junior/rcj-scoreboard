@@ -8,7 +8,8 @@ from core.people.role_tokens import assigned_tokens
 
 
 def gained_warnings(tournament, people, held) -> list[str]:
-    """Warnings for the roles each of ``people`` now holds and did not hold before the save.
+    """Warnings for the roles each of ``people`` now holds and did not hold before the save, each
+    starting with the person's name: they show on a list, away from the person.
 
     ``held`` maps each person's pk to the tokens it held then (``assigned_tokens``): a built-in
     role's permission key, or the role's pk for a custom or referee role."""
@@ -24,5 +25,5 @@ def gained_warnings(tournament, people, held) -> list[str]:
     notes = []
     for person in people:
         own = [role for role in roles if (role.permission or str(role.pk)) in gained[person.pk]]
-        notes += role_warnings(person, own)
+        notes += [f"{person.full_name}: {text}" for text in role_warnings(person, own)]
     return notes

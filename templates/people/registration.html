@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load ui picklist_tags tz %}
+{% load ui picklist_tags tz role_marks %}
 {# Each download link shares a single-use id with its confirmation. Previous downloads have their own confirmations. #}
 
 {% block tournament_content %}
@@ -43,7 +43,7 @@
     <tbody>
       {% for row, league in rows %}
       <tr id="registration-{{ row.person.pk }}">
-        <td class="stack-title">{{ row.person.full_name }}<div><small class="text-muted">{{ row.person.email }}</small></div></td>
+        <td class="stack-title">{{ row.person.full_name }}{% role_mark row.person %}<div><small class="text-muted">{{ row.person.email }}</small></div></td>
         <td data-label="League">{{ league }}</td>
         <td data-label="Country">{{ row.person.country.name|default:"—" }}</td>
         <td data-label="Asked">{% if row.person.registration_support %}Yes{% else %}Added{% if row.added_by %} by {{ row.added_by.email }}{% endif %}{% endif %}</td>
@@ -86,7 +86,7 @@
   {% if symposium %}
   <p class="card-intro">Everyone who said on the form they will attend the RoboCup Symposium, whether or not they asked for registration help.</p>
   <ul class="small mb-0">
-    {% for person in symposium %}<li>{{ person.full_name }}{% if person.status != "approved" %} <span class="text-muted">({{ person.get_status_display|lower }})</span>{% endif %}</li>{% endfor %}
+    {% for person in symposium %}<li>{{ person.full_name }}{% role_mark person %}{% if person.status != "approved" %} <span class="text-muted">({{ person.get_status_display|lower }})</span>{% endif %}</li>{% endfor %}
   </ul>
   {% else %}
   <p class="small text-muted mb-0">Nobody said they will attend yet.</p>

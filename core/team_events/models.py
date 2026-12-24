@@ -310,7 +310,7 @@ class TeamEvent(models.Model):
         self._loaded_kind = self.kind
 
     def __str__(self):
-        return f"{self.name} ({self.starts_at:%Y-%m-%d %H:%M})"
+        return f"{self.name} ({self.starts_at:%-d %b %Y %H:%M %Z})"
 
     def save(self, *args, **kwargs):
         self.apply_default_scheduling()

@@ -283,9 +283,11 @@ def build_data(
     may_paint=False,
     per_url="",
     base=None,
+    shortfalls=None,
 ):
     """The calendar page's data (``base``, else built) with people as the columns, or, for
     ``count``, one pseudo column and a block per constant count of available referees.
+    ``shortfalls``: the ``RoleShortfalls`` ``base`` was built with.
 
     Per person: the referees passing the filters (their hours painted as a location's), then
     everyone seated on a shown match, run or calendar item (unless the filters name referees);
@@ -294,8 +296,10 @@ def build_data(
     filters: a count block links to it with ``&referee=`` for each referee it counts."""
     from core.calendar.page import Copies, band_events, build_calendar_data, column, event_cards
     from core.people import seats as people
+    from core.people.role_shortfalls import RoleShortfalls
 
-    data = base if base is not None else build_calendar_data(tournament, staff)
+    shortfalls = shortfalls or RoleShortfalls(tournament, staff)
+    data = base if base is not None else build_calendar_data(tournament, staff, shortfalls)
     tz = _tz(tournament)
     referees = filter_referees(
         tournament, league_ids=league_ids, experience=experience, q=q, only=only
@@ -395,6 +399,9 @@ def build_data(
         others.items(), key=lambda kv: (kv[1][0], kv[1][1].casefold())
     ):
         columns[key] = {**column(key, name, group[1], group[2]), "roles": roles}
+    for key, text in shortfalls.by_seat.items():
+        if key in columns:
+            columns[key]["mark"] = text
 
     copies = Copies()
     missing = []

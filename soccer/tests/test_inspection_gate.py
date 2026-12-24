@@ -102,7 +102,9 @@ def facet_occasions_today_lists_the_teams_matches_of_the_day_in_time_order(stage
     cancelled.save()
     keys = [o.key for o in HOOKS.occasions_today(team, day)]
     assert keys == [KIND.key(early), KIND.key(late)]
-    assert HOOKS.occasions_today(team, day)[0].label.endswith("at 09:00")
+    assert HOOKS.occasions_today(team, day)[0].label.endswith(
+        f"at 09:00 {early.scheduled_start:%Z}"
+    )
 
 
 class TestOccasionError:

@@ -246,19 +246,19 @@ def team_event_overlaps(placement, state, tz, *, teams_and_table=True, referees=
                 if start < e_end and e_start < end:
                     found.append(
                         f"the {label.lower()} team is in {name} ({e_start.astimezone(tz):%H:%M}-"
-                        f"{e_end.astimezone(tz):%H:%M})"
+                        f"{e_end.astimezone(tz):%H:%M %Z})"
                     )
         for e_start, e_end, name in state.field_events.get(placement.field.pk, []):
             if start < e_end and e_start < end:
                 found.append(
                     f"{placement.field.name} is held by {name} ({e_start.astimezone(tz):%H:%M}-"
-                    f"{e_end.astimezone(tz):%H:%M})"
+                    f"{e_end.astimezone(tz):%H:%M %Z})"
                 )
         # A band across the table (P-C4): a lunch window of the match's league. A warning.
         from soccer.schedule.occupancy import lunch_overlaps
 
         found += [
-            f"Lunch ({s.astimezone(tz):%H:%M}-{e.astimezone(tz):%H:%M})"
+            f"Lunch ({s.astimezone(tz):%H:%M}-{e.astimezone(tz):%H:%M %Z})"
             for s, e in lunch_overlaps(match, start, state)
         ]
     if referees:
@@ -267,7 +267,7 @@ def team_event_overlaps(placement, state, tz, *, teams_and_table=True, referees=
                 if start < e_end and e_start < end:
                     found.append(
                         f"{ref} runs {name} "
-                        f"({e_start.astimezone(tz):%H:%M}-{e_end.astimezone(tz):%H:%M})"
+                        f"({e_start.astimezone(tz):%H:%M}-{e_end.astimezone(tz):%H:%M %Z})"
                     )
     return found
 
@@ -303,7 +303,7 @@ def _staffing_changes(placement) -> bool:
 
 def _block_label(block, tz):
     start, end = block.start.astimezone(tz), block.end.astimezone(tz)
-    return f"{block.name} ({start:%H:%M}-{end:%H:%M})"
+    return f"{block.name} ({start:%H:%M}-{end:%H:%M %Z})"
 
 
 def off_grid_label(placement, state) -> str | None:
@@ -326,7 +326,7 @@ def off_grid_label(placement, state) -> str | None:
     minutes = int(grid.step.total_seconds() // 60)
     return registry.sentence(
         OFF_GRID,
-        time=f"{local:%H:%M}",
+        time=f"{local:%H:%M %Z}",
         league=league.abbrev,
         anchor=f"{anchor:%H:%M}",
         minutes=minutes,

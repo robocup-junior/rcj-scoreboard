@@ -24,7 +24,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from core.tests.volunteer_import_helpers import post_confirm
-from core.views.people import _session_key_for
+from core.views.people_import import _session_key_for
 from tests.facets import run_facets
 from tests.helpers import give_permission, held_keys, permission_assignments
 
