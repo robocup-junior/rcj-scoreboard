@@ -307,14 +307,14 @@ def drop_unfit(stage, run) -> tuple[RescueRun, list]:
 
 
 def result_of(run, log: dict) -> dict:
-    breakdown = log.get("breakdown", [])
     return {
         "score": run.score,
         "raw_score": run.raw_score,
         "time_seconds": run.time_seconds,
-        "breakdown": points.rows(run.rule_version.definition, breakdown)
+        # ticked in the rule set as it is now, not in the version the run was scored with
+        "breakdown": points.rows(run.rule_version.rule_set.definition, log.get("breakdown", []))
         if run.rule_version_id
-        else breakdown,
+        else [],
     }
 
 

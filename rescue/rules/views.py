@@ -290,6 +290,10 @@ class RescueEditorMixin(EditorMixin):
 
     template_name = "rescue/rule_set_editor.html"
 
+    def reads_score_ticks(self, item):
+        # Simulation has no map builder and no judge screen: nothing lists its scores.
+        return item.league_type in (RescueRuleSet.League.LINE, RescueRuleSet.League.MAZE)
+
     def used_by_names(self, item):
         return library.used_by(item)
 

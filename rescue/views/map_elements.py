@@ -10,6 +10,7 @@ from rescue.elements import embed
 from rescue.elements.library import site_rows, types_for_stage
 from rescue.elements.schema import BUILTIN_TYPES, FLOOR_CHANGE
 from rescue.elements.seeds import seed_types
+from rescue.judge import points
 from rescue.judge.perfect import MaximumScoreError, maximum_score
 from rescue.maps import format as map_format
 from rescue.maps import model as map_model
@@ -88,7 +89,8 @@ def _maximum(rule_set, document):
         return None
     if found is None:
         return None
-    return {"score": found["score"], "rule_set": rule_set.name, "breakdown": found["breakdown"]}
+    breakdown = points.rows(rule_set.definition, found["breakdown"])
+    return {"score": found["score"], "rule_set": rule_set.name, "breakdown": breakdown}
 
 
 def _maze_cards(stage, document, rule_set, layout, graph):

@@ -18,6 +18,7 @@ from rescue.maps.taps import judge_taps
 from rescue.rules import library
 from rescue.rules.layout.starter import starter
 from rescue.rules.models import RescueStageRules
+from rescue.rules.service import rule_set_for
 from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory
 from rescue.tests.line_map_helpers import line_doc
 from rescue.tests.maze_map_editor_helpers import _maze_stage, maze_document, use_rule_set
@@ -306,7 +307,7 @@ def test_the_maximum_and_the_route_problems_join_the_cards_when_they_exist(
 
     def maximum(rule_set, document):
         calls.append(rule_set.name)
-        return {"score": 120, "breakdown": [{"label": "Victims", "value": 100}]}
+        return {"score": 120, "breakdown": [{"node": "v", "label": "Victims", "value": 100}]}
 
     monkeypatch.setattr(map_elements, "maximum_score", maximum)
     monkeypatch.setattr(map_elements, "MaximumScoreError", Gone)
@@ -315,13 +316,26 @@ def test_the_maximum_and_the_route_problems_join_the_cards_when_they_exist(
         "maze_path_problems",
         lambda *a, **k: [MapProblem("note", "far", "Tile 2 is far.", "2,0,0", tiles=("2,0,0",))],
     )
-    _stage, _map, url, resp = maze_page(host_client, tournament)
+    stage, _map, url, resp = maze_page(host_client, tournament)
     cards = resp.context["cards"]
-    assert cards["maximum"] == {
-        "score": 120,
-        "rule_set": calls[0],
-        "breakdown": [{"label": "Victims", "value": 100}],
-    }
+    # no node ticked: the final score alone
+    assert cards["maximum"] == {"score": 120, "rule_set": calls[0], "breakdown": []}
+    assert "How it adds up" not in resp.content.decode()
+    rule_set = rule_set_for(stage)
+    node = next(n for n in rule_set.definition["nodes"] if n["type"] == "multiply")
+    node["show_score"] = True
+    rule_set.save()
+    monkeypatch.setattr(
+        map_elements,
+        "maximum_score",
+        lambda *a: {
+            "score": 120,
+            "breakdown": [{"node": node["id"], "label": "Victims", "value": 1}],
+        },
+    )
+    resp = host_client.get(url)
+    assert resp.context["cards"]["maximum"]["breakdown"][0]["label"] == "Victims"
+    assert "How it adds up" in resp.content.decode()
     assert "far" in [p.code for p in cards["problems"]]
     monkeypatch.setattr(map_elements, "maximum_score", lambda *a: (_ for _ in ()).throw(Gone()))
     assert host_client.get(url).context["cards"]["maximum"] is None

@@ -37,6 +37,7 @@ from core.rule_graph.catalogue import (
 )
 from core.rule_graph.check import Problem, analyse, errors, port_kinds
 from core.rule_graph.dryrun import graph_analysis
+from core.rule_graph.evaluate import can_be_listed
 from core.rule_graph.fields import read_settings
 from core.rule_graph.model import content_hash
 from core.rule_graph.summary import summaries_json, type_lines_json
@@ -133,6 +134,14 @@ def ports_json(graph: dict, rows: list[str], allowed: tuple[str, ...]) -> dict:
     }
 
 
+def _edit_token(definition) -> str:
+    """What a Save compares: the rules and the display ticks, which the content hash leaves out, so
+    two editors cannot undo each other's ticks."""
+    digest = content_hash(definition)
+    ticked = graph_model.shown_nodes(definition)
+    return content_hash([digest, sorted(ticked)]) if ticked else digest
+
+
 def _wires(count: int) -> str:
     return f"{count} wire{'' if count == 1 else 's'}"
 
@@ -172,6 +181,10 @@ class EditorMixin:
         found, rows = graph_analysis(graph)
         self._rows = (graph, rows)  # the editor draws Rows links from the same walk
         return found
+
+    def reads_score_ticks(self, item) -> bool:
+        """Whether something reads the "display this score" ticks of ``item``'s graph."""
+        return False
 
     def rows_of(self, graph) -> list[str]:
         """The row nodes of ``graph``, from the last ``problems_of`` of this very graph in this request."""
@@ -261,7 +274,7 @@ class EditorMixin:
             rule_set=rule_set,
             old_format=stored is None,
             graph_text=json.dumps(graph, separators=(",", ":")),
-            base_hash=content_hash(rule_set.definition) if base_hash is None else base_hash,
+            base_hash=_edit_token(rule_set.definition) if base_hash is None else base_hash,
             problems=[p.as_json() for p in found],
             problem_card=self.problem_card,
             rg_data={
@@ -320,11 +333,13 @@ class EditorMixin:
                 "rule_graph/_graph_connect_form.html",
                 editor_forms.connect_popup(node, graph),
             )
+        found = self.problems_of(rule_set, graph)
         popup = editor_forms.node_popup(
             node,
             graph,
-            self.problems_of(rule_set, graph),
+            found,
             self.field_choices(rule_set, node, graph),
+            show_tick=self.reads_score_ticks(rule_set) and can_be_listed(node, self.rows_of(graph)),
         )
         return render(request, "rule_graph/_graph_node_form.html", popup)
 
@@ -361,6 +376,11 @@ class EditorMixin:
             return JsonResponse({"ok": True, "item": {**item, **changed}})
         before = copy.deepcopy(item)
         item.update(changed)
+        if self.reads_score_ticks(rule_set) and graph_model.SHOW in values:
+            if values[graph_model.SHOW] is True:
+                item[graph_model.SHOW] = True
+            else:
+                item.pop(graph_model.SHOW, None)
         link_ids = [x["id"] for x in graph["links"]]
         notes = list(self.after_apply(rule_set, item, graph, before))
         gone = drop_vanished_links(graph, item["id"])
@@ -383,7 +403,7 @@ class EditorMixin:
             # The library editor has no tournament lock: two Saves at the same moment must not both
             # pass the check against the row they read, so the row is locked and read again here.
             current = type(rule_set).objects.select_for_update().get(pk=rule_set.pk)
-            stale = not token_matches(content_hash(current.definition), posted)
+            stale = not token_matches(_edit_token(current.definition), posted)
             if not stale:
                 graph_model.normalize_binds(graph)
                 found = self.problems_of(current, graph)
@@ -401,10 +421,13 @@ class EditorMixin:
             rule_set.save(update_fields=["definition", "updated_at"])
             messages.success(request, self.saved_message())
         else:
-            if stored != graph:  # only moved nodes: keep the layout, no new version
+            if stored != graph:  # only moved nodes or ticks: keep them, no new version
                 rule_set.definition = graph
                 rule_set.save(update_fields=["definition", "updated_at"])
-            messages.info(request, "Nothing to save: there are no changes.")
+            if stored and graph_model.shown_nodes(stored) != graph_model.shown_nodes(graph):
+                messages.success(request, "Saved. No score changes.")
+            else:
+                messages.info(request, "Nothing to save: there are no changes.")
 
     def do_try(self, request, rule_set, graph):
         graph_model.normalize_binds(graph)

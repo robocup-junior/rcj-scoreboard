@@ -13,6 +13,7 @@ from django.db import IntegrityError, transaction
 
 from core.rule_graph import check as graph_check
 from core.rule_graph import dryrun
+from core.rule_graph import model as graph_model
 from core.web.library_copy import library_copy_name
 from rescue.rules.models import RescueRuleSet
 
@@ -34,7 +35,8 @@ def library_rows():
 @transaction.atomic
 def load_bundled(only: str = "") -> int:
     """Add or update the bundled rule sets in the site library (matched by name). Returns how many
-    rows were written (``only``: just the one named so). Tournament copies are never touched."""
+    rows were written (``only``: just the one named so). Tournament copies are never touched, and a
+    library row keeps the display ticks set on it."""
     data = json.loads(BUNDLED.read_text(encoding="utf-8"))
     written = 0
     for entry in data["rule_sets"]:
@@ -49,6 +51,11 @@ def load_bundled(only: str = "") -> int:
         row = RescueRuleSet.objects.filter(
             tournament__isnull=True, name=entry["name"], archived=False
         ).first()
+        if row is not None:  # the bundle's rules, the site admin's ticks
+            ticked = graph_model.shown_nodes(row.definition)
+            for n in fields["definition"]["nodes"]:
+                if n["id"] in ticked:
+                    n[graph_model.SHOW] = True
         if row is None:
             RescueRuleSet.objects.create(name=entry["name"], **fields)
             written += 1

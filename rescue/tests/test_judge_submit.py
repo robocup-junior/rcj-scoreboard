@@ -8,15 +8,16 @@ from auditlog.models import LogEntry
 from django.utils import timezone
 
 from core.activity.audit import REDACTED
+from core.rule_graph import model
 from core.rule_graph.evaluate import evaluate
 from rescue.constants import RESCUE_STAGE_TYPE_MAZE
-from rescue.judge import points, signing
+from rescue.judge import flow, signing
 from rescue.judge.models import RunSignature
 from rescue.judge.values import build_values
 from rescue.maps import model as map_model
 from rescue.models import RescueRun
 from rescue.rules.layout import model as layout_model
-from rescue.rules.rescore import plan
+from rescue.rules.rescore import plan, stale_count
 from rescue.rules.service import rule_set_for
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from rescue.tests.judge_views_helpers import LOG, JudgedRun, png_url, saved, send
@@ -151,14 +152,31 @@ def test_submit_with_both_signatures_signs_and_locks_the_run_with_the_computed_s
     run = world.refresh()
     assert answer["status"] == "signed" and run.status == RescueRun.Status.SIGNED
     assert (run.score, run.raw_score, run.time_seconds) == (result.score, result.raw_score, 120)
-    assert answer["result"]["score"] == result.score and answer["result"]["breakdown"]
+    assert answer["result"]["score"] == result.score and answer["result"]["breakdown"] == []
     assert run.rule_version == rule_set_for(world.stage).current_version()
     assert run.judge_log["submitted"]["by"]["id"] == world.judge.pk
-    # the answer carries only the rows that give points; the log keeps every step
-    assert answer["result"]["breakdown"] == points.rows(
-        run.rule_version.definition, run.judge_log["breakdown"]
-    )
     assert world.post("submit", {"log": LOG}).status_code == 409  # a second submit
+
+
+def test_a_signed_runs_list_follows_a_new_tick_without_a_new_version_or_a_stale_run(client):
+    world = JudgedRun(client)
+    world.started()
+    world.sign_both()
+    world.post("submit", {"log": LOG})
+    run = world.refresh()
+    before = (run.score, run.rule_version, stale_count(world.stage))
+    assert flow.result_of(run, run.judge_log)["breakdown"] == []  # no node ticked: no list
+
+    rule_set = rule_set_for(world.stage)
+    noted = run.judge_log["breakdown"][0]["node"]
+    model.node(rule_set.definition, noted)[model.SHOW] = True
+    rule_set.save()
+
+    run = world.refresh()
+    assert [r["node"] for r in flow.result_of(run, run.judge_log)["breakdown"]] == [noted]
+    assert rule_set.current_version() == before[1]
+    assert (run.score, run.rule_version, stale_count(world.stage)) == before
+    assert expected(run, LOG).score == run.score
 
 
 def test_a_captain_who_could_not_sign_leaves_the_run_scored_with_the_reason_and_still_locked(

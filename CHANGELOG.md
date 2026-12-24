@@ -2,6 +2,9 @@
 
 ## 2026-12-24
 
+### Changed
+- **Rescue** The score lists in the map builder and on the judge screen show only the scores you tick in the rule builder. Until you tick one, they show the final score alone.
+
 ### Added
 - **People** A person's page keeps showing which requirements of their roles they do not meet.
 - **Dashboard** A volunteer who does not meet a role's requirement is a to-do until it is solved or dismissed.

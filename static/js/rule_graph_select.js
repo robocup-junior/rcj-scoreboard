@@ -152,6 +152,7 @@
       var c = copyOf(n);
       c.id = RG.newId(n.type);
       if (c.binds) c.binds = "";
+      delete c.show_score; // a new node starts unticked
       ids[n.id] = c.id;
       if (n.pos) c.pos = { x: n.pos.x + OFFSET, y: n.pos.y + OFFSET };
       RG.state.ports[c.id] = copyOf(RG.state.ports[n.id] || []); // drawn at once; the next check replaces them

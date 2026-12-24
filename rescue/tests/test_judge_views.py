@@ -200,7 +200,7 @@ def test_corrections_stop_once_the_captain_signed_but_events_still_pass(client):
 def test_the_preview_scores_the_log_and_stores_nothing(client):
     world = JudgedRun(client, status=RUNNING)
     answer = world.post("preview", {"log": LOG}).json()
-    assert answer["time_seconds"] == 120 and answer["breakdown"]
+    assert answer["time_seconds"] == 120 and answer["breakdown"] == []  # no node ticked
     assert world.refresh().judge_log == {} and world.run.score == 0
     # a run scored by hand or on an older page keeps its number until the judge enters something
     world.run.status, world.run.score = RescueRun.Status.SCORED, 120
