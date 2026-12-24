@@ -491,8 +491,9 @@ entered in it before are not carried over.
 The bundled Rescue rule sets are now the 2027 ones. Rule sets, judge screen templates and tournament
 copies already stored stay as they are. `migrate` updates the site library's "Rescue Maze 2027"
 limit, the zone exit's link and the Maze checkpoint, and labels the library Line tiles for 2027. A
-tournament that keeps its 2026 rules and adds a stage gets the 2027 rules for it: choose the other
-stages' rule set on its Rules page.
+new stage takes the rule set of its league's first stage, so a league on 2026 rules stays on them; a
+league without a stage starts on 2027. A stage switched to the 2027 rules on its Rules page needs its
+element types, then the types in its maps, updated from the site library, or Evac Exit is not offered.
 
 ## Notes for the map builder release (#666)
 

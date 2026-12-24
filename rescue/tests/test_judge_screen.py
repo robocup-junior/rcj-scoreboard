@@ -245,6 +245,9 @@ def test_the_default_arrangement_never_overlaps_or_leaves_the_grid_whatever_the_
 
 
 def test_a_template_copied_into_a_stage_links_by_id_and_leaves_the_rest_not_linked():
+    old = json.loads(json.dumps(LINE).replace('"list1"', '"in_last"'))  # pre 2026-12-09 name
+    lop = screen.link_by_id("list1.lop", "counter", targets(old))
+    assert lop == {"input": "in_last", "field": "lop"}
     layout = line_screen()
     assert all(b["link"] is None for b in layout["blocks"])  # a template links nothing
     linked = screen.link(layout, targets())

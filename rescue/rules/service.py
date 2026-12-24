@@ -142,14 +142,30 @@ def ensure_stage_rules(stage) -> RescueStageRules | None:
         return link
     if link:  # the stage changed its type: the old league's rules no longer fit
         link.delete()
-    site = library.default_for(stage.stage_type, wanted_variant(stage))
-    if site is None:
-        return None
-    tournament = stage.league.tournament
-    copy = RescueRuleSet.objects.filter(
-        tournament=tournament, source=site, archived=False
-    ).first() or library.copy_one(site, tournament)
-    label = site.name if stage.stage_type == RESCUE_STAGE_TYPE_LINE else ""
+    variant = wanted_variant(stage)
+    # A league keeps one rule set: a new stage takes the one its first stage scores with.
+    sibling = (
+        RescueStageRules.objects.select_related("rule_set")
+        .filter(
+            stage__league=stage.league,
+            rule_set__league_type=stage.stage_type,
+            rule_set__variant=variant,
+            rule_set__archived=False,
+        )
+        .order_by("stage_id")
+        .first()
+    )
+    if sibling:
+        copy, label = sibling.rule_set, sibling.tile_label
+    else:
+        site = library.default_for(stage.stage_type, variant)
+        if site is None:
+            return None
+        tournament = stage.league.tournament
+        copy = RescueRuleSet.objects.filter(
+            tournament=tournament, source=site, archived=False
+        ).first() or library.copy_one(site, tournament)
+        label = site.name if stage.stage_type == RESCUE_STAGE_TYPE_LINE else ""
     link, made = RescueStageRules.objects.get_or_create(
         stage=stage, defaults={"rule_set": copy, "tile_label": label}
     )

@@ -2,9 +2,11 @@
 error and no note but its known unbound inputs (their scores are the rules' own data, not pinned
 here); loading, copies and the default."""
 
+import importlib
 import json
 
 import pytest
+from django.apps import apps
 from django.urls import reverse
 
 from core.rule_graph import model
@@ -249,3 +251,18 @@ def test_loading_the_bundle_updates_a_changed_rule_set_in_place_and_leaves_the_o
     assert RescueRuleSet.objects.filter(name=LINE, tournament__isnull=True).count() == 1
     other.refresh_from_db()
     assert other.updated_at == stamp
+
+
+@pytest.mark.sweep
+@pytest.mark.parametrize(("limit", "after"), [(300, 480), (240, 240)])
+def test_0009_changes_a_library_value_only_while_it_is_still_the_old_one(limit, after):
+    migration = importlib.import_module("rescue.migrations.0009_judge_screens")
+    row = library.default_for("maze")
+    time = next(n for n in row.definition["nodes"] if n["id"] == "time1")
+    time["settings"]["limit"] = limit
+    row.save()
+    migration.update_library_rows(apps, None)
+    row.refresh_from_db()
+    assert (
+        next(n for n in row.definition["nodes"] if n["id"] == "time1")["settings"]["limit"] == after
+    )

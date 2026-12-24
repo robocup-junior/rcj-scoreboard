@@ -392,6 +392,8 @@ def link_by_id(ident: str, kind: str, targets: Targets) -> dict | None:
     base, _, key = ident.partition(".")
     if key:
         candidates.append({"input": base, "field": key})
+        if base == "list1":  # Line 2026 rules made before 2026-12-09 call that list in_last
+            candidates.append({"input": "in_last", "field": key})
     candidates += [{"input": ident}, {"control": ident}, {"element_type": ident}]
     return next((c for c in candidates if fits(kind, c, targets)), None)
 

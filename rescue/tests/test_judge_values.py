@@ -7,7 +7,7 @@ import json
 import pytest
 
 from core.rule_graph.evaluate import evaluate
-from rescue.judge.rows import line_stretches
+from rescue.judge.rows import Placed, line_stretches
 from rescue.judge.values import build_values
 from rescue.maps import format as map_format
 from rescue.models import RescueRun
@@ -618,3 +618,13 @@ def test_entry_counts_the_last_stretch_without_a_zone_and_scores_a_zone_map_as_b
     for exit_ in (False, True):
         inputs = {"in_exit": exit_}
         assert total(ENTRY, zoned, inputs) == total(_with_exit_gate(ENTRY), zoned, inputs)
+
+
+def test_a_zone_door_the_route_drives_over_twice_gives_one_row():
+    doc = line_doc(
+        ["h* h h h"], {(0, 0): {"zone_entrance": "south"}, (2, 0): {"zone_exit": "south"}}
+    )
+    placed = Placed("line", doc, {})
+    item = {"input": "out", "type": "zone_exit", "count": 1}
+    placed._path = [{"key": "2,0,0", "items": [{**item, "direction": d}]} for d in (1, 2)]
+    assert [r["id"] for r in placed.of_input("out")] == ["zone_exit@2,0,0#1"]
