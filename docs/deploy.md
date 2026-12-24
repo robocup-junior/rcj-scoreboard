@@ -486,6 +486,14 @@ and the app then fails on the missing columns and table. Such a database (the Po
 stack, local demos) is wiped (`down -v`) and migrated fresh; the days and referee availability
 entered in it before are not carried over.
 
+## Notes for the judge screens release (#762)
+
+The bundled Rescue rule sets are now the 2027 ones. Rule sets, judge screen templates and tournament
+copies already stored stay as they are. `migrate` updates the site library's "Rescue Maze 2027"
+limit, the zone exit's link and the Maze checkpoint, and labels the library Line tiles for 2027. A
+tournament that keeps its 2026 rules and adds a stage gets the 2027 rules for it: choose the other
+stages' rule set on its Rules page.
+
 ## Notes for the map builder release (#666)
 
 Rescue `0002_map_builder_tiles_element_types_layouts` drops `RescueMap.duration_seconds` (unused: a

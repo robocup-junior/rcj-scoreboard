@@ -26,6 +26,33 @@ def drop_2027_label(apps, schema_editor):
             tile.save(update_fields=["labels"])
 
 
+def _library_rows_to_2027(apps, limit, exit_link, placement):
+    """The site library rows a default is found by and that a load never refreshes by itself: Maze
+    2027 (main ships it with a 300 s limit), the zone exit (which links *Evac Exit*) and the Maze
+    checkpoint. Only the one value changes; tournament and stage copies are untouched."""
+    RuleSet = apps.get_model("rescue", "RescueRuleSet")
+    for row in RuleSet.objects.filter(tournament__isnull=True, name="Rescue Maze 2027"):
+        for node in row.definition.get("nodes", []):
+            if node.get("id") == "time1":
+                node["settings"]["limit"] = limit
+                row.save(update_fields=["definition"])
+    ElementType = apps.get_model("rescue", "RescueElementType")
+    for row in ElementType.objects.filter(stage__isnull=True, name="Evacuation zone exit"):
+        row.document["link"] = exit_link
+        row.save(update_fields=["document"])
+    for row in ElementType.objects.filter(stage__isnull=True, league="maze", name="Checkpoint"):
+        row.document["placement"] = placement
+        row.save(update_fields=["document"])
+
+
+def update_library_rows(apps, schema_editor):
+    _library_rows_to_2027(apps, 480, {"input": "ticks1", "values": {}}, "fill")
+
+
+def restore_library_rows(apps, schema_editor):
+    _library_rows_to_2027(apps, 300, None, "icon")
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -95,4 +122,5 @@ class Migration(migrations.Migration):
             constraint=models.UniqueConstraint(condition=models.Q(('withdrawn_at__isnull', True)), fields=('run', 'role'), name='rescue_run_signature_role_uniq'),
         ),
         migrations.RunPython(label_tiles_for_2027, drop_2027_label),
+        migrations.RunPython(update_library_rows, restore_library_rows),
     ]
