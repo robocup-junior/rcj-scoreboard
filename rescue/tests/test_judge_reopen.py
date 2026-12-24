@@ -202,3 +202,34 @@ def test_a_simulation_run_cannot_be_reopened(client):
         },
     )
     assert client.post(url, {"reason": "x"}).status_code == 404
+
+
+def test_staff_moving_a_judged_simulation_run_back_to_running_leaves_its_log_alone(client):
+    from rescue.tests.views_helpers import _run_stage, _simulation_run
+
+    stage = _run_stage(stage_type="simulation")
+    log = {"manual_entry": True, "score": 50}
+    run = _simulation_run(stage, status=RescueRun.Status.SCORED, score=50, judge_log=log)
+    tournament = stage.league.tournament
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    url = reverse(
+        "rescue:stage_run_edit",
+        kwargs={
+            "slug": tournament.slug,
+            "abbrev": stage.league.abbrev,
+            "pk": stage.pk,
+            "run_pk": run.pk,
+        },
+    )
+    data = {
+        "team": run.team_id or "",
+        "field": run.field_id,
+        "status": RescueRun.Status.RUNNING,
+        "score": 50,
+        "time_seconds": run.time_seconds,
+        "adjustment": 0,
+        "version": client.get(url).context["run_version"],
+    }
+    assert client.post(url, data).status_code == 302
+    run.refresh_from_db()
+    assert (run.status, run.judge_log) == (RescueRun.Status.RUNNING, log)

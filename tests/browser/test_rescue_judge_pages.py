@@ -2,6 +2,7 @@
 start check, and the layout on a tablet and a phone. What the server does with a log is tested
 beside the views (rescue/tests/test_judge_views.py); nothing here checks a score by itself."""
 
+import json
 import re
 from itertools import pairwise
 
@@ -10,7 +11,7 @@ from playwright.sync_api import expect
 
 from rescue.models import RescueRun
 from rescue.rules.service import time_limit
-from rescue.tests.judge_views_helpers import saved
+from rescue.tests.judge_views_helpers import LOG, saved
 from rescue.tests.line_map_helpers import line_doc
 from tests.browser.judge_pages import (
     FRESH,
@@ -237,6 +238,36 @@ def test_unsent_entries_that_lost_to_another_tablet_are_said_not_kept(page, judg
     assert judged.put(other).status_code == 200
     page.unroute("**/judge/draft/")
     page.reload()
+    expect(page.get_by_role("dialog")).to_contain_text("were not kept")
+
+
+def keep_copy(page, judged, **copy):
+    """What the tablet remembers of the run, then a reload."""
+    log = {"v": 2, "start": {}, "clock": {}, "inputs": {}, "controls": {}, **copy}
+    page.evaluate(
+        "([k, v]) => sessionStorage.setItem(k, v)",
+        [f"rcj-judge-log:{judged.run.pk}", json.dumps(log)],
+    )
+    page.reload()
+
+
+def test_a_reset_run_drops_a_tablets_acknowledged_entries(page, judged):
+    judged.started(FRESH)  # no events: staff reset the run and another tablet advanced it
+    open_page(page, judged, "scoring")
+    keep_copy(page, judged, events=[{"seq": 1, "label": "Before the reset", "at": "old"}], acked=1)
+    expect(page.locator(".rj-sync")).to_have_class(re.compile("ok"))
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    key = f"rcj-judge-log:{judged.run.pk}"
+    assert page.evaluate("(k) => sessionStorage.getItem(k)", key) is None
+    assert saved(judged.refresh())["events"] == []
+
+
+def test_a_locked_run_says_a_tablets_unsent_entries_were_not_kept(page, judged):
+    judged.started()
+    judged.sign_both()
+    assert judged.post("submit", {"log": LOG}).status_code == 200
+    open_page(page, judged, "review")
+    keep_copy(page, judged, events=[*LOG["events"], {"seq": 2, "at": "unsent"}], acked=1)
     expect(page.get_by_role("dialog")).to_contain_text("were not kept")
 
 
