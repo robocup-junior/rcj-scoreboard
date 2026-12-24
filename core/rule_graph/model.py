@@ -11,6 +11,9 @@ VERSION = 4
 #: The ``league`` of a scoring graph (one per league); judging graphs use their league.
 SCORING_SCOPES = ("ranking",)
 
+#: The node key "display this score". Not part of the rules: ``canonical`` leaves it out.
+SHOW = "show_score"
+
 
 #: Per graph scope (``graph["league"]``): ``{binds name: node type}``, the judge-screen fields a node can
 #: be filled from. The sport that has a judge screen registers its own at start-up (``rescue.apps``).
@@ -81,6 +84,8 @@ def _shape_problem(graph: dict) -> str:
             return f"Node {number} has no valid position."
         if not isinstance(n.get("open", False), bool):
             return f"Node {number} has a folded state that is not yes or no."
+        if not isinstance(n.get(SHOW, False), bool):
+            return f"Node {number} has a display state that is not yes or no."
     for number, link in enumerate(graph["links"], 1):
         ends = (link.get("from"), link.get("to"))
         if not isinstance(link.get("id"), str) or not isinstance(link.get("type", ""), str):
@@ -135,15 +140,25 @@ def links_from(graph: dict, node_id) -> list[dict]:
     return [link for link in graph["links"] if _end(link, "from").get("node") == node_id]
 
 
+def shown_nodes(definition) -> set[str]:
+    """The ids of the nodes whose score is ticked to be displayed; empty for anything that is not
+    a rule graph."""
+    if not is_graph(definition):
+        return set()
+    return {n["id"] for n in definition.get("nodes") or () if n.get(SHOW)}
+
+
 def canonical(graph) -> object:
-    """A deep copy without any node ``pos`` or ``open`` (UI state): moving a node or folding its ports
-    must not change the content hash. It reads nothing, so a stored graph of any shape has one."""
+    """A deep copy without any node ``pos`` or ``open`` (UI state) or display tick: none of them
+    changes a score, so none may change the content hash. It reads nothing, so a stored graph of any
+    shape has one."""
     out = copy.deepcopy(graph)
     nodes = out.get("nodes") if isinstance(out, dict) else None
     for n in nodes if isinstance(nodes, list) else []:
         if isinstance(n, dict):
             n.pop("pos", None)
             n.pop("open", None)
+            n.pop(SHOW, None)
     return out
 
 

@@ -289,6 +289,7 @@ class RescueEditorMixin(EditorMixin):
     """The rule graph editor for Rescue rule sets: the stages that use it, and "Try these changes"."""
 
     template_name = "rescue/rule_set_editor.html"
+    score_ticks = True
 
     def used_by_names(self, item):
         return library.used_by(item)

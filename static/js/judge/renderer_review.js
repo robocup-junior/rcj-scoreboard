@@ -230,7 +230,7 @@
       : ((ctx.s.result || {}).breakdown || []).map((x) => [x.label, num(x.value)]);
     const value = ctx.design ? "112" : scoreText(sc);
     const lines = (list) => `<table class="rj-lines">${list.map(([k, v]) => `<tr><td>${ctx.esc(k)}</td><td>${ctx.esc(v)}</td></tr>`).join("")}</table>`;
-    const table = !rows.length ? "" : lines(rows); // every step, the build-up to the total last; the tile scrolls when they do not fit
+    const table = !rows.length ? "" : lines(rows); // the displayed scores, in the order they add up; the tile scrolls when they do not fit
     // A locked run shows what was stored for it: nothing is calculated again.
     const head = sc.error ? "The server could not check this score" : sc.pending ? "Checking with the server…" : ctx.run && ctx.run.locked ? "Stored result" : "Checked by the server ✓";
     return `<div class="rj-card rj-scorecard"><div class="rj-scorehead"><div class="rj-big${sc.pending ? " is-pending" : ""}" role="status" aria-live="polite" aria-busy="${!!sc.pending}" data-score>${ctx.esc(value)}</div><div><div class="rj-k">points</div><div class="rj-k">${head}</div></div></div>${scoreFailed(ctx, sc)}${storedNote(ctx, sc)}${table}</div>`;
@@ -324,7 +324,7 @@
     const sign = cannot
       ? `${nameField}<div class="rj-label" style="margin-top:12px">Reason</div><input type="text" class="rj-input" data-in="capReason" data-fk="capReason" value="${ctx.esc(ui.capReason || "")}" placeholder="Why can the captain not sign?">`
       : `${nameField}<div class="rj-label" style="margin-top:12px">Captain's signature</div>${padBlock(ctx, "captain", "capTyped", "capTypedText", "capDrawn")}`;
-    return `<div class="rj-cap" role="dialog" aria-modal="true" aria-label="Captain: read the score and sign"><div class="rj-cap-in"><div class="rj-k">${ctx.esc(ctx.run.team_name)} · ${ctx.esc(ctx.run.round || "")}</div><div class="rj-big${sc.pending ? " is-pending" : ""}" role="status" aria-busy="${!!sc.pending}" data-score>${ctx.esc(scoreText(sc))}</div><div class="rj-k">${sc.pending ? "Checking the score…" : "points"}</div>${scoreFailed(ctx, sc)}${storedNote(ctx, sc)}<ol>${lines}</ol>
+    return `<div class="rj-cap" role="dialog" aria-modal="true" aria-label="Captain: read the score and sign"><div class="rj-cap-in"><div class="rj-k">${ctx.esc(ctx.run.team_name)} · ${ctx.esc(ctx.run.round || "")}</div><div class="rj-big${sc.pending ? " is-pending" : ""}" role="status" aria-busy="${!!sc.pending}" data-score>${ctx.esc(scoreText(sc))}</div><div class="rj-k">${sc.pending ? "Checking the score…" : "points"}</div>${scoreFailed(ctx, sc)}${storedNote(ctx, sc)}${lines ? `<ol>${lines}</ol>` : ""}
 ${captainMap(ctx)}
       <div class="rj-banner${left ? "" : " is-bad"}">${left ? `You have 1 minute to read this and sign. <span data-cap>${left}</span> s left` : "Time is up. Hand the tablet back to the judge."}</div>
       <div class="rj-card">${answer}</div><div class="rj-card">${sign}</div>${ctx.btn(ctx, "Done · hand the tablet back", { a: "captain-sign" }, "rj-main rj-fill rj-wide", { disabled: !ok })}${ctx.btn(ctx, "Cancel", { a: "captain-close" }, "rj-link rj-secondary")}</div></div>`;

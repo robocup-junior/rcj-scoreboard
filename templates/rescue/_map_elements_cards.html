@@ -77,16 +77,18 @@
   {% if cards.maximum %}
     <section class="panel" aria-labelledby="map-maximum-title">
       <div class="panel-head"><h3 class="panel-title" id="map-maximum-title">Maximum score with {{ cards.maximum.rule_set }}: <strong>{{ cards.maximum.score }}</strong></h3></div>
-      <div class="panel-body">
-        <details>
-          <summary>How it adds up</summary>
-          <ul class="map-elements-types">
-            {% for b in cards.maximum.breakdown %}
-              <li>{{ b.label }}: <strong>{{ b.value }}</strong></li>
-            {% endfor %}
-          </ul>
-        </details>
-      </div>
+      {% if cards.maximum.breakdown %}
+        <div class="panel-body">
+          <details>
+            <summary>How it adds up</summary>
+            <ul class="map-elements-types">
+              {% for b in cards.maximum.breakdown %}
+                <li>{{ b.label }}: <strong>{{ b.value }}</strong></li>
+              {% endfor %}
+            </ul>
+          </details>
+        </div>
+      {% endif %}
     </section>
   {% endif %}
 </div>

@@ -118,7 +118,9 @@ def test_the_captain_reads_that_submit_replaces_a_stored_score(page, judged):
     note = "Stored score: 120. Submit replaces it with 78."
     expect(page.locator(".rj-scorecard")).to_contain_text(note)
     judge_signs(page)
-    expect(open_captain(page)).to_contain_text(note)
+    captain = open_captain(page)
+    expect(captain).to_contain_text(note)
+    expect(captain.locator("ol")).to_have_count(0)  # no ticked node: no list, not an empty one
 
 
 def test_a_name_being_composed_is_not_redrawn_under_the_keyboard(page, judged):

@@ -292,10 +292,28 @@ def connect_popup(node: dict, graph: dict) -> dict:
     }
 
 
-def node_popup(node: dict, graph: dict, found: list[Problem], choices: dict | None = None) -> dict:
+SHOW_FIELD = Field(
+    model.SHOW,
+    "Display this score",
+    "tick",
+    help="Unticked, it is an intermediate score: it counts, and is listed nowhere.",
+)
+
+
+def node_popup(
+    node: dict,
+    graph: dict,
+    found: list[Problem],
+    choices: dict | None = None,
+    *,
+    show_tick: bool = False,
+) -> dict:
+    """``show_tick``: the pop-up also asks whether the node's score is displayed."""
     spec = NODE_TYPES.get(node["type"])
     fields = fields_for(node, choices)
     fields_view, general = _field_views(fields, current_values(node), found, node["id"])
+    if show_tick:
+        fields_view.append(_field_view(SHOW_FIELD, {model.SHOW: node.get(model.SHOW)}, []))
     return {
         "node": node,
         "type_label": spec.label if spec else node["type"],

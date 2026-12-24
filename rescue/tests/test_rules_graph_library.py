@@ -266,3 +266,23 @@ def test_0009_changes_a_library_value_only_while_it_is_still_the_old_one(limit, 
     assert (
         next(n for n in row.definition["nodes"] if n["id"] == "time1")["settings"]["limit"] == after
     )
+
+
+def test_loading_the_bundle_keeps_the_admins_ticks_and_update_from_library_carries_them():
+    library.load_bundled(only=LINE)
+    site = library.library_rows().get(name=LINE)
+    copy = library.copy_to_tournament([site], _run_stage().league.tournament)[0]
+    assert model.shown_nodes(copy.definition) == set()  # the bundle ships unticked
+    model.node(site.definition, "pp_gap.out")[model.SHOW] = True
+    site.save()
+
+    assert library.load_bundled(only=LINE) == 0  # a tick is no difference from the bundle
+    set_node(site.definition, "pp_gap.out", label="Edited")
+    site.save()
+    assert library.load_bundled(only=LINE) == 1
+    site.refresh_from_db()
+    assert model.shown_nodes(site.definition) == {"pp_gap.out"}
+
+    copy.source = site
+    library.update_from_library(copy)
+    assert model.shown_nodes(copy.definition) == {"pp_gap.out"}
