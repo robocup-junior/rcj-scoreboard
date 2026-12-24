@@ -24,6 +24,7 @@ from rescue.rules.layout.score_rules import amount_key
 SOURCE_KEYS = {
     "m_kind": {"map": "kind"},
     "m_zone": {"map": "zone"},
+    "m_has_zone": {"map": "has_zone"},
     "m_victims": {"map": "victims"},
     "m_linear": {"map": "linear"},
     "r_clock": {"run": "clock"},

@@ -25,6 +25,7 @@ SOURCES: dict[str, dict[str, tuple[str, ...] | None]] = {
     "map": {
         "kind": ("normal", "blue", "black"),
         "zone": YES_NO,
+        "has_zone": YES_NO,
         "victims": None,
         "linear": ("linear", "floating"),
     },

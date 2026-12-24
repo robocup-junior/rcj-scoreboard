@@ -703,7 +703,7 @@ def test_the_clock_and_the_stretches_tile_are_placed_independently_and_neither_c
     moved = line_screen()
     clock, strip = _scoring(moved)["f:sc_clock"], _scoring(moved)["f:sc_stretches"]
     clock.update(y=8, h=152, w=248)
-    strip.update(x=680, y=424, w=248, h=64)
+    strip.update(x=680, y=456, w=248, h=64)
     read = _scoring(screen.read(moved, league="line"))
     assert (read["f:sc_clock"], read["f:sc_stretches"]) == (
         clock,

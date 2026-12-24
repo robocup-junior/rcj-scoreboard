@@ -89,6 +89,12 @@ def _round_controls(graph: dict, inputs: dict) -> dict:
             "checkpoint": True,  # the stretch's own question: the judge screen's round dots follow it
             "fills": fills,
         },
+        model.FINISHED: {
+            "label": "Reached the end",
+            "kind": "yesno",
+            "per": "round",
+            "fills": None,
+        },
     }
 
 

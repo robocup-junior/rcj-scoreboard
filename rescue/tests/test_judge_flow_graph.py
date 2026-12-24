@@ -326,7 +326,7 @@ def test_a_pop_up_for_a_node_that_is_not_there_is_a_400(draft, action):
 @pytest.mark.parametrize(
     ("league", "offered", "left_out"),
     [
-        ("line", {"src_m_zone", "src_r_last"}, {"src_m_kind", "src_m_linear"}),
+        ("line", {"src_m_zone", "src_m_has_zone", "src_r_last"}, {"src_m_kind", "src_m_linear"}),
         ("maze", {"src_m_kind", "src_m_linear"}, {"src_m_zone", "src_r_last"}),
     ],
 )

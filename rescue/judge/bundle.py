@@ -92,7 +92,7 @@ def inputs_part(targets: screen.Targets, doc: dict | None) -> dict:
     return out
 
 
-def _rounds(doc: dict, entry: bool) -> list[dict]:
+def round_tiles(doc: dict, entry: bool) -> list[tuple[str, list[str]]]:
     """The stretches of a Line map with the tiles of each, in route order."""
     path = map_model.line_path(doc, entry=entry)
     rounds, start = [], 0
@@ -104,7 +104,7 @@ def _rounds(doc: dict, entry: bool) -> list[dict]:
     return rounds
 
 
-def _zone_round(doc: dict, rounds: list) -> str | None:
+def zone_round(doc: dict, rounds: list) -> str | None:
     """The stretch that holds the evacuation zone: the last one that passes the tile before the zone
     (where the line ends); the last stretch when the map has a zone and the route never names it."""
     if not line_zone.has_zone(doc):
@@ -150,8 +150,9 @@ def _map_part(targets: screen.Targets, doc: dict, league: str, entry: bool, map_
         by_input = {}
         for ident in targets.rounds():
             by_input[targets.inputs[ident]["rows"]] = ident
-        zone = _zone_round(doc, _rounds(doc, entry))
-        for rid, tiles in _rounds(doc, entry):
+        by_round = round_tiles(doc, entry)
+        zone = zone_round(doc, by_round)
+        for rid, tiles in by_round:
             source = "last_stretch" if rid == "last" else "stretches"
             rounds.append(
                 {

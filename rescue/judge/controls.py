@@ -115,6 +115,8 @@ def _read(src: dict, row: _Row, context: FlowContext, controls: dict, values: di
             return _yes(row.zone) if stretch else None
         case "last":
             return _yes(row.last) if stretch else None
+        case "has_zone":
+            return _yes(any(r.zone for r in context.rounds))
         case "victims":
             return context.victims
         case "kind" | "linear":

@@ -24,6 +24,9 @@ class LayoutFormatError(ValueError):
 #: The control that asks the judge whether a stretch's checkpoint was reached: only a stretch answered
 #: Yes counts its tiles (:mod:`rescue.judge.values`).
 CHECKPOINT = "reached"
+#: The control that asks whether the robot reached the end of the course, on a map without an
+#: evacuation zone (and so without an exit tick): only Yes counts the last stretch's tiles.
+FINISHED = "finished"
 
 
 def graph_hash(graph) -> str:
@@ -96,7 +99,7 @@ def scoring_part(layout: dict) -> dict:
         part = {"fills": c.get("fills"), "when": when}
         if cid in read:
             part["per"] = c.get("per")
-        if part["fills"] or when or cid in read or cid == CHECKPOINT:
+        if part["fills"] or when or cid in read or cid in (CHECKPOINT, FINISHED):
             controls[cid] = part
     part = {"controls": controls, "inputs": layout.get("inputs", {})}
     if rules:

@@ -12,7 +12,16 @@ from django.urls import reverse
 
 from core.rule_graph.catalogue import list_fields
 from rescue.elements import copies
-from rescue.judge import bundle, flow_checks, flow_share, flows, review_fit, screen, tiles
+from rescue.judge import (
+    bundle,
+    flow_checks,
+    flow_share,
+    flows,
+    review_fit,
+    screen,
+    stretch_checks,
+    tiles,
+)
 from rescue.judge.flow_share import bare_rules
 from rescue.maps import model as map_model
 from rescue.rules.layout import check as layout_check
@@ -224,6 +233,8 @@ def checks(
     league: str,
     docs: Sequence[dict] = (),
     type_urls: dict[str, str] | None = None,
+    *,
+    entry: bool = False,
 ) -> list[dict]:
     """Must fix / To do / Note of a linked ``layout`` under ``targets`` (``league``: ``line`` or
     ``maze``; ``docs``: the stage's map documents, ``type_urls``: :func:`_type_urls`):
@@ -236,6 +247,8 @@ def checks(
     gets here: :func:`screen.read` refuses it first."""
     found = label_checks(layout) + flow_checks.flow_checks(layout, league=league, targets=targets)
     found += _rule_problems(layout, targets, league)
+    if league == "line":
+        found += stretch_checks.checks(layout, targets, docs, entry=entry, type_urls=type_urls)
     holders = {}
     for b in layout["blocks"]:
         if b["link"] and "control" in b["link"]:
@@ -387,7 +400,14 @@ def state(stage, draft: dict | None = None, map_pk: int | None = None) -> dict:
         "time_inputs": time_inputs(targets),
         "rounds": targets.rounds(),
         "rule_targets": rule_targets(targets),
-        "checks": checks(built["screen"], targets, built["league"], docs, _type_urls(stage))
+        "checks": checks(
+            built["screen"],
+            targets,
+            built["league"],
+            docs,
+            _type_urls(stage),
+            entry=built["entry"],
+        )
         + review_checks(stage, built["screen"], targets)
         + _others_note(stage, built["screen"], targets, built["score_rules"])
         + (draft or {}).get("blocked", []),

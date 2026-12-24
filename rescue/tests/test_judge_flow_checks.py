@@ -6,10 +6,11 @@ import json
 
 import pytest
 
-from rescue.judge import bundle, designer_state, flow_checks, flows, screen
+from rescue.judge import bundle, designer_state, flow_checks, flows, screen, stretch_checks
 from rescue.rules import library
 from rescue.rules.layout.starter import starter
 from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory
+from rescue.tests.line_map_helpers import line_doc
 from rescue.tests.maze_map_editor_helpers import _maze_map_document, _maze_stage
 from rescue.tests.views_helpers import _map_with_two_checkpoints, _run_stage
 
@@ -520,3 +521,68 @@ def test_a_run_flow_switch_on_a_map_fact_takes_the_tile_of_the_group_the_run_flo
     assert flows.root_slot(doc, "sc_last") == "sc_stretch"
     assert flows.repeat_of(doc, "sc_last") == "stretch" and "sc_last" in flows.shown_groups(doc)
     assert {"in_order", "in_exit"} <= screen.placed_blocks(doc)
+
+
+# --- stretches nobody can answer ----------------------------------------------------------------
+
+#: A course that goes on after its last checkpoint, without a zone and with one before the first
+#: checkpoint (so the zone stretch ends in a checkpoint).
+FLAT = line_doc(["h* h h h"], {(1, 0): {"checkpoint": True}})
+ZONED = line_doc(["h* h h h"], {(0, 0): {"zone_entrance": "south"}, (1, 0): {"checkpoint": True}})
+
+
+def _without(doc, block):
+    doc["blocks"] = [b for b in doc["blocks"] if b["id"] != block]
+    for group in doc["groups"]:
+        group["members"] = [m for m in group["members"] if m != block]
+    for flow in doc["flows"].values():
+        gone = {n["id"] for n in flow["nodes"] if n.get("tgt") == f"b:{block}"}
+        flow["nodes"] = [n for n in flow["nodes"] if n["id"] not in gone]
+        flow["links"] = [x for x in flow["links"] if x["to"] not in gone]
+
+
+def _switch_the_zone_stretch(doc):
+    add_node(doc, "run", id="z", type="src", key="m_zone")
+    add_node(doc, "run", id="zy", type="cond", val="yes")
+    add_node(doc, "run", id="s2", type="act", do="switch", tgt="g:sc_last", scope="tile")
+    wire(doc, "run", "z", "zy")
+    wire(doc, "run", "zy", "s2")
+
+
+@pytest.mark.parametrize(
+    ("change", "flat", "zoned"),
+    [
+        (lambda d: None, [], []),
+        (
+            lambda d: _without(d, "finished"),
+            [("without an evacuation zone", "Reached the end", "grp:sc_stretch#members")],
+            [],
+        ),
+        (
+            lambda d: _without(d, "reached"),
+            [("ending in a checkpoint", "Checkpoint reached", "grp:sc_stretch#members")],
+            [("evacuation zone stretch", "Checkpoint reached", "grp:sc_stretch#members")],
+        ),
+        (
+            _switch_the_zone_stretch,
+            [],
+            [("evacuation zone stretch", "a switch draws another group", "node:run:s2")],
+        ),
+        (
+            lambda d: next(b for b in d["blocks"] if b["id"] == "in_exit").update(
+                start_hidden=True
+            ),
+            [],
+            [("The last stretch", "Exit bonus reached", "blk:in_exit#hidden")],
+        ),
+    ],
+)
+def test_a_stretch_whose_question_cannot_be_answered_is_a_must_fix(change, flat, zoned):
+    doc, targets = line()
+    change(doc)
+    for course, expected in ((FLAT, flat), (ZONED, zoned)):
+        found = stretch_checks.checks(doc, targets, [course])
+        assert [c["sel"] for c in found] == [sel for _, _, sel in expected], found
+        for check, (kind, question, _) in zip(found, expected, strict=True):
+            assert check["level"] == "must"
+            assert kind in check["text"] and question in check["text"], check["text"]

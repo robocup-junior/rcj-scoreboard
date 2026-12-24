@@ -88,7 +88,7 @@
     const clock = s.clock || {};
     const now = c.now != null ? c.now : Date.now();
     return {
-      map: { kind: c.tile ? tileFact(b, c.tile, "kind") : undefined, linear: c.tile ? tileFact(b, c.tile, "linear") : undefined, zone: !!(r && r.zone), victims: ((b.map && b.map.facts) || {}).victims },
+      map: { kind: c.tile ? tileFact(b, c.tile, "kind") : undefined, linear: c.tile ? tileFact(b, c.tile, "linear") : undefined, zone: !!(r && r.zone), hasZone: rounds.some((x) => x.zone), victims: ((b.map && b.map.facts) || {}).victims },
       run: {
         clock: !!clock.started_ms && clock.seconds == null,
         left: b.limit == null ? undefined : Math.max(0, b.limit - secondsIn(b, s, now)),
@@ -104,6 +104,7 @@
       case "answer": return answer(b, s, n.block, c);
       case "m_kind": return f.map.kind;
       case "m_zone": return f.map.zone ? "yes" : "no";
+      case "m_has_zone": return f.map.hasZone ? "yes" : "no";
       case "m_victims": return f.map.victims;
       case "m_linear": return f.map.linear;
       case "r_clock": return f.run.clock ? "yes" : "no";
@@ -442,6 +443,7 @@
       }
       switch (name) {
         case "zone": return row.scope === "stretch" ? yn(!!row.round.zone) : undefined;
+        case "has_zone": return yn(M().rounds(b).some((r) => r.zone));
         case "last": return row.scope === "stretch" ? yn(row.last) : undefined;
         case "victims": return ((b.map && b.map.facts) || {}).victims || 0;
         case "kind": case "linear": return row.tile != null ? tileFact(b, row.tile, name) : undefined;

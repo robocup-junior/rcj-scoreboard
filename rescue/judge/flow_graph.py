@@ -60,6 +60,7 @@ _SOURCES = [
     ("src_other", "Answer in another group", {"type": "src", "key": "answer", "other": True}),
     ("src_m_kind", "This tile's kind", {"type": "src", "key": "m_kind"}),
     ("src_m_zone", "Stretch holds the zone", {"type": "src", "key": "m_zone"}),
+    ("src_m_has_zone", "Map has a zone", {"type": "src", "key": "m_has_zone"}),
     ("src_m_victims", "Victims on the map", {"type": "src", "key": "m_victims"}),
     ("src_m_linear", "Tile is linear / floating", {"type": "src", "key": "m_linear"}),
     ("src_r_clock", "Clock running", {"type": "src", "key": "r_clock"}),

@@ -30,7 +30,7 @@ from core.rule_graph.evaluate import NodeError, evaluate
 from core.rule_graph.model import GraphFormatError
 from rescue.judge.log import VERSION, InvalidJudgeLog, field_bounds
 from rescue.judge.rows import Placed
-from rescue.judge.values import EXIT_BIND, build_values, map_count, row_ids
+from rescue.judge.values import build_values, exit_ticks, map_count, row_ids
 from rescue.maps.model import has_zone
 from rescue.rules.layout.starter import INPUT_TYPES
 
@@ -73,6 +73,7 @@ def perfect_inputs(layout: dict, graph: dict, doc: dict | None, *, entry: bool =
     nodes = {n["id"]: n for n in graph["nodes"] if n.get("type") in INPUT_TYPES}
     try:
         ids = row_ids(layout, graph, doc, entry=entry)
+        exits = exit_ticks(nodes, placed.types)
         inputs: dict = {}
         for node_id, spec in (layout.get("inputs") or {}).items():
             node, enter = nodes.get(node_id), spec.get("enter")
@@ -83,7 +84,7 @@ def perfect_inputs(layout: dict, graph: dict, doc: dict | None, *, entry: bool =
                     inputs[node_id] = _ticks(placed, node_id)
                 case "tick" if enter in ("panel", "flow"):
                     # leaving the zone needs a zone to leave
-                    inputs[node_id] = node.get("binds") != EXIT_BIND or bool(doc and has_zone(doc))
+                    inputs[node_id] = node_id not in exits or bool(doc and has_zone(doc))
                 case "count" | "capped" if enter == "panel":
                     inputs[node_id] = 0
                 case "list":

@@ -59,3 +59,24 @@ def test_points_that_pass_through_a_round_are_listed():
     b.link("total.out", "final.score")
     rows = points.rows(b.graph, evaluate(b.graph, {}).breakdown)
     assert [r["label"] for r in rows] == ["a points", "rounded points", "Total"]
+
+
+def test_a_number_times_a_sum_of_priced_rows_keeps_the_rows():
+    b = GraphBuilder("line", "Factor")
+    for name, value in (("c1", "2"), ("c2", "3"), ("price", "10"), ("factor", "2")):
+        b.add(name, "number", value=value)
+    b.add("n1", "add", "a count")
+    b.add("n2", "add", "another count")
+    b.add("a", "multiply", "a points")
+    b.add("b", "multiply", "b points")
+    b.add("all", "add", "All points")
+    b.add("twice", "multiply", "Twice")
+    b.link("c1.value", "n1.terms")
+    b.link("c2.value", "n2.terms")
+    b.many(["n1.out", "price.value"], "a.factors")
+    b.many(["n2.out", "price.value"], "b.factors")
+    b.many(["a.out", "b.out"], "all.terms")
+    b.many(["all.out", "factor.value"], "twice.factors")
+    b.link("twice.out", "final.score")
+    rows = points.rows(b.graph, evaluate(b.graph, {}).breakdown)
+    assert [r["label"] for r in rows] == ["a points", "b points", "All points", "Twice"]

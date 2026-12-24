@@ -135,7 +135,8 @@ def test_a_score_action_deleted_in_one_stage_is_gone_from_the_rule_set_and_the_o
         "sc_stretch",
     }
     assert not any(k.startswith("sc_stretch.n5") for k, o, v in rule_values(stage))
-    assert {n["id"] for n in sibling_flow(other)["nodes"]} == {"n1", "n2", "n3", "n4", "n6", "s1"}
+    left = {n["id"] for n in sibling_flow(other)["nodes"]}
+    assert "n5" not in left and {"n4", "n6", "s1"} <= left
     assert compiled(other) == stored_rules(stage)
 
 

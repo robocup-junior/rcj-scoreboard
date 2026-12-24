@@ -63,6 +63,13 @@ HELP = {
         ["Stretch", "Value"],
         [["Stretch 1", "No"], ["Stretch 2", "No"], ["Stretch 3", "Yes"]],
     ),
+    "src_m_has_zone": _fact(
+        "Whether the map has an evacuation zone at all. It comes from the map.",
+        "Yes or No.",
+        "A map without a zone: the last stretch asks Reached the end.",
+        ["Map", "Value"],
+        [["A map with an evacuation zone", "Yes"], ["A map without one", "No"]],
+    ),
     "src_m_victims": _fact(
         "The number of victims placed on the map. It comes from the map.",
         "A number. Wire it to a compare node.",

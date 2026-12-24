@@ -31,7 +31,7 @@ from rescue.judge import controls as controls_module
 from rescue.judge.log import InvalidJudgeLog, bounds, field_bounds, number
 from rescue.judge.rows import Placed, line_stretches, maze_victims
 from rescue.maps import model as map_model
-from rescue.rules.layout.model import CHECKPOINT
+from rescue.rules.layout.model import CHECKPOINT, FINISHED
 from rescue.rules.layout.starter import INPUT_TYPES
 
 #: The bind of the tick that says the robot finished (and left the evacuation zone).
@@ -39,6 +39,17 @@ EXIT_BIND = "line.exit"
 
 #: What a layout's ``limit`` names (``map.<count>``) in the map's ``victims``.
 MAP_COUNTS = {"map.live_victims": "live", "map.dead_victims": "dead"}
+
+
+def exit_ticks(nodes: dict, types: dict) -> set[str]:
+    """The tick inputs that say the robot finished (and left the evacuation zone): the one bound
+    as the exit, and any that an element type with the zone exit effect links."""
+    linked = {(t.get("link") or {}).get("input") for t in types.values() if effect(t, "zone_exit")}
+    return {
+        i
+        for i, n in nodes.items()
+        if n["type"] == "tick" and (n.get("binds") == EXIT_BIND or i in linked)
+    }
 
 
 def _container(value, kind):
@@ -143,13 +154,14 @@ class _Reader:
         return tuple(tiles)
 
     def finished(self) -> bool:
-        """The exit tick (the input bound to ``line.exit``) is set: the last stretch was reached."""
-        for node_id, node in self.nodes.items():
-            spec = (self.layout.get("inputs") or {}).get(node_id)
-            if node.get("binds") == EXIT_BIND and spec:
+        """An exit tick is set: the last stretch was reached."""
+        for node_id in exit_ticks(self.nodes, self.placed.types):
+            if spec := (self.layout.get("inputs") or {}).get(node_id):
                 if spec.get("enter") == "map":
-                    return any(row["done"] for row in self.ticks(node_id, spec))
-                return self.inputs.get(node_id) is True
+                    if any(row["done"] for row in self.ticks(node_id, spec)):
+                        return True
+                elif self.inputs.get(node_id) is True:
+                    return True
         return False
 
     def reached(self, row_id: str, out: dict) -> bool:
@@ -157,7 +169,12 @@ class _Reader:
         if self.all_reached:
             return True
         if row_id == "last":
-            return self.finished()
+            if self.finished():
+                return True
+            # a map with an evacuation zone has its exit tick; only one without is asked
+            if self.definition and map_model.has_zone(self.definition):
+                return False
+            return (self.controls.get(FINISHED) or {}).get("last") is True
         answer = (self.controls.get(CHECKPOINT) or {}).get(row_id)
         return answer is True or out.get("reached") is True
 
@@ -322,7 +339,8 @@ def build_values(
     ``controls`` values (``clock_running`` and ``round_name`` (the run's round): facts for the score rules; the clock fills the Time input ``clock_input``, or every Time input the layout
     has the clock enter when None). ``entry``: Line Entry (one ramp per run of ramp tiles). Inputs the layout
     has no entry for get no value (the graph scores them as nothing entered). A Line stretch counts
-    its tiles only when its checkpoint was answered Yes (the last one: when the exit is ticked);
+    its tiles only when its checkpoint was answered Yes (the last one: when an exit is ticked, or
+    on a map without an evacuation zone when *Reached the end* was answered Yes);
     ``all_reached`` counts every stretch (the map's maximum). Raises
     :class:`InvalidJudgeLog`."""
     reader = _Reader(

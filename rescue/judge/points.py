@@ -29,6 +29,19 @@ def rows(graph: dict, breakdown: list[dict]) -> list[dict]:
         feeds.setdefault(link["to"]["node"], []).append(link["from"])
     kept: dict[str, str | None] = {}  # node id -> the node it is a term of
     seen: set[str] = set()
+    priced: dict[str, bool] = {}
+
+    def _priced(node_id: str) -> bool:
+        """Whether ``node_id`` holds points: a price times something lies in it, as opposed to a
+        count, which only says how many times a price applies."""
+        if node_id not in priced:
+            priced[node_id] = False  # a circle ends here
+            sources = _sources(node_id) if nodes[node_id]["type"] in _CARRIES else []
+            priced[node_id] = (
+                nodes[node_id]["type"] == "multiply"
+                and any(nodes[s]["type"] == "number" for s in sources)
+            ) or any(_priced(s) for s in sources)
+        return priced[node_id]
 
     def _sources(node_id: str) -> list[str]:
         """The nodes that feed ``node_id``, looking through the rounds, which are never listed."""
@@ -49,7 +62,7 @@ def rows(graph: dict, breakdown: list[dict]) -> list[dict]:
             return
         seen.add(node_id)
         if kind == "multiply" and any(nodes[s]["type"] == "number" for s in sources):
-            sources = []  # a price times a count: the count is not points
+            sources = [s for s in sources if _priced(s)]  # a price times a count: not points
         live = [s for s in sources if s in noted]
         if kind in ("max", "min", "if"):
             # one of two that tie: only one of them is what was taken

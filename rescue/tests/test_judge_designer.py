@@ -5,13 +5,14 @@ to a score in the evaluator's tests."""
 
 import pytest
 
+from core.tests.factories import TournamentFactory
 from rescue.elements.schema import validate_type
 from rescue.judge import bundle, designer_state, screen
 from rescue.judge.models import RescueJudgeScreen, RescueJudgeScreenTemplate
 from rescue.models import RescueElementType
 from rescue.rules.models import RescueStageRules
 from rescue.rules.service import rule_set_for
-from rescue.tests.factories import RescueMapFactory
+from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory
 from rescue.tests.judge_designer_helpers import (
     DATA,
     DESIGNER,
@@ -25,6 +26,7 @@ from rescue.tests.judge_designer_helpers import (
     use_template,
 )
 from rescue.tests.line_map_helpers import design, line_doc
+from rescue.tests.maze_map_editor_helpers import _maze_map_document, _maze_stage
 from rescue.tests.rules_helpers import host_client, stage_url
 from rescue.tests.views_helpers import (
     _map_with_two_checkpoints,
@@ -357,7 +359,10 @@ def test_a_tournament_keeps_a_limited_number_of_its_own_templates(client, monkey
 
 
 def test_choosing_the_empty_judge_screen_replaces_the_blocks_and_forgets_the_template(client):
-    stage = _run_stage()
+    # an empty Line screen asks nothing, so no stretch could ever count: the Save is refused
+    refused = use_template(client, _run_stage(), "empty")
+    assert refused.status_code == 400 and "Checkpoint reached" in refused.json()["error"]
+    stage = _maze_stage(TournamentFactory(is_public=False))
     assert use_template(client, stage, "empty").status_code == 200
     row = RescueJudgeScreen.objects.get(stage=stage)
     assert row.template is None and row.layout["blocks"] == []
@@ -378,8 +383,8 @@ def test_a_field_every_stretch_has_is_one_target_for_a_rule_and_a_rule_is_writte
 
 
 def test_an_empty_screen_takes_a_new_group_and_a_block_in_it(client):
-    stage = _run_stage()
-    RescueMapFactory(stage=stage, definition=_map_with_two_checkpoints())
+    stage = _maze_stage(TournamentFactory(is_public=False))
+    RescueMazeMapFactory(stage=stage, definition=_maze_map_document())
     rule_set = rule_set_for(stage)
     rule_set.year = 2031  # matches no template: the screen starts empty
     rule_set.save()

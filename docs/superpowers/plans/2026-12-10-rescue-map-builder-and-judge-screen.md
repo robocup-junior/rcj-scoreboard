@@ -259,3 +259,8 @@ Spec: D148-D150. Code: `renderer_review.js` `entries`, `flow_eval.js` `tileSlots
 ## Round 24: map-driven switches, the points breakdown, scoring only what was entered
 
 Spec: D151-D154. Code: `flow_eval.js` `stateGroup`/`drawnGroup`, `renderer_review.js` `tileGroups` (`gone(r)`), `rescue/judge/points.py` (preview and `flow.result_of`), `values.py` `reached`/`finished` and `core/rule_graph/nodes.py` `VOID`, `perfect.py` (`all_reached`), `api.py` preview. `closes_later` and the "Robot moved on / The run ended here" question are gone. Open: the last stretch of a Line map without an evacuation zone cannot be marked reached on the judge screen. Demo: run 160 re-scores to 54 (stored 69, not re-scored), R1 maximum 480, empty maps 5.
+
+
+## Round 25: main merged; stretches nobody can answer; Reached the end
+
+Spec: D155-D157. `origin/main` merged (no new Rescue migration; `0009_judge_screens` keeps its number; the old Line and Maze judge tests main had consolidated stay deleted with their pages). Code: `rescue/judge/stretch_checks.py`, `values.py` `exit_ticks` / `reached`, control `finished`, map fact `m_has_zone`, `points.py`. Limits: a stored rule layout saved by an earlier head of this branch has no `finished` control, so a no-zone map gets the Must fix there with no way to add it (none exists outside demos); the review's nit (an old stored layout still lists *The run ended here* in the designer) is left.

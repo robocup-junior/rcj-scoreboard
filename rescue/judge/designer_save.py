@@ -21,13 +21,14 @@ from django.utils import timezone
 from core.models import tournament_tz
 from rescue.judge import designer_state, flow_rules, flow_share, flows, screen
 from rescue.judge.models import RescueJudgeScreen, RescueJudgeScreenTemplate
+from rescue.maps import model as map_model
 from rescue.rules import library, rescore
 from rescue.rules.layout import check as layout_check
 from rescue.rules.layout import model as layout_model
 from rescue.rules.layout import score_rules
-from rescue.rules.layout.model import CHECKPOINT
+from rescue.rules.layout.model import CHECKPOINT, FINISHED
 from rescue.rules.models import RescueRuleSet, RescueStageRules, version_hash
-from rescue.rules.service import clock_node, rule_set_for
+from rescue.rules.service import clock_node, rule_set_for, wanted_variant
 
 CONTROL_ID = re.compile(r"[A-Za-z0-9_.-]{1,60}")
 MAX_CONTROLS = 60
@@ -84,7 +85,7 @@ def clean_controls(posted, stored: dict, nodes: dict, layout: dict) -> dict:
             "when": [],
         }
     for cid, old in stored.items():
-        if cid not in out and (old.get("fills") or cid == CHECKPOINT):
+        if cid not in out and (old.get("fills") or cid in (CHECKPOINT, FINISHED)):
             raise Refused(
                 f"“{old.get('label', cid)}” is needed by the rules and cannot be removed."
             )
@@ -284,9 +285,10 @@ def save(stage, payload: dict) -> Saved:
 
 
 def _refuse_must_fix(stage, layout: dict, targets: screen.Targets, doing: str) -> None:
-    must = [
-        c for c in designer_state.checks(layout, targets, stage.stage_type) if c["level"] == "must"
-    ]
+    docs = [map_model.load(m) for m in stage.rescue_maps.order_by("pk")]
+    entry = wanted_variant(stage) == "entry"
+    checks = designer_state.checks(layout, targets, stage.stage_type, docs, entry=entry)
+    must = [c for c in checks if c["level"] == "must"]
     if must:
         raise Refused(must[0]["text"] + f" Fix it before {doing}.")
 

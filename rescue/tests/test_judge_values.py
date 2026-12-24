@@ -385,6 +385,38 @@ def test_a_line_stretch_counts_its_tiles_only_when_the_judge_said_it_was_reached
     assert sorted(k for k, r in rows.items() if r["tiles"]) == sorted(counted)
 
 
+def last_stretch_tiles(graph, doc, inputs, controls) -> int:
+    layout = layout_of(graph)
+    layout["inputs"]["list1"] = {
+        "enter": "panel",
+        "rows": "last_stretch",
+        "fields": {"tiles": "map", "lop": "judge"},
+    }
+    return build_values(layout, graph, doc, inputs, controls=controls)["list1"][0]["tiles"]
+
+
+@pytest.mark.parametrize(("zone", "counts"), [({}, True), ({"zone_entrance": "south"}, False)])
+def test_reached_the_end_counts_the_last_stretch_only_on_a_map_without_a_zone(zone, counts):
+    doc = line_doc(["h* h h h"], {(0, 0): zone, (1, 0): {"checkpoint": True}})
+    answered = {"finished": {"last": True}}
+    assert bool(last_stretch_tiles(LINE, doc, {}, answered)) is counts
+    assert not last_stretch_tiles(LINE, doc, {}, {"finished": {"last": False}})
+
+
+def test_an_exit_tick_not_bound_as_the_exit_counts_when_the_zone_exit_type_links_it():
+    graph = copy.deepcopy(LINE)
+    next(n for n in graph["nodes"] if n["id"] == "in_exit")["binds"] = ""
+    doc = line_doc(
+        ["h* h h h"],
+        {(0, 0): {"zone_entrance": "south"}, (2, 0): {"zone_exit": "south"}},
+    )
+    assert not last_stretch_tiles(graph, doc, {"in_exit": True}, {})
+    for kind in doc["types"]:
+        if kind["id"] == "zone_exit":
+            kind["link"] = {"input": "in_exit", "values": {}}
+    assert last_stretch_tiles(graph, doc, {"in_exit": True}, {})
+
+
 def test_an_unanswered_stretch_scores_nothing_although_the_field_wants_one_tile_at_least():
     start = evaluate(LINE, build_values(layout_of(LINE), LINE, line_map(), {}))
     assert start.score == 5  # showed up, nothing else

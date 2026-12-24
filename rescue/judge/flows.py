@@ -68,6 +68,13 @@ SOURCES = {
         "cat": "Map fact (from the map)",
         "leagues": LINE,
     },
+    "m_has_zone": {
+        "label": "The map has an evacuation zone",
+        "type": "enum",
+        "options": YES_NO,
+        "cat": "Map fact (from the map)",
+        "leagues": LINE,
+    },
     "m_victims": {
         "label": "Number of victims on the map",
         "type": "num",
