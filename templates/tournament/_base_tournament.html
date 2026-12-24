@@ -32,7 +32,7 @@
     {% if tournament.is_archived %}
       <div id="archived-banner" class="alert alert-secondary" role="status">
         {% timezone tournament.timezone %}
-        {% blocktranslate trimmed with date=tournament.archived_at|date:"Y-m-d" %}
+        {% blocktranslate trimmed with date=tournament.archived_at|date:"DATE_FORMAT" %}
         <strong>Archived</strong> on {{ date }} — this tournament is read-only.
         {% endblocktranslate %}
         {% endtimezone %}

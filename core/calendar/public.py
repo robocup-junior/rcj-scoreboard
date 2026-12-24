@@ -5,7 +5,7 @@ published matches as published (``soccer.publish.snapshot``), runs of Rescue sta
 and published calendar items as published (``core.team_events.service``; for the public only the
 ``public`` ones that are not cancelled). No people, links, hours, conflicts or staff text: an item
 carries what its pop-up shows (what, when, where, teams or league, cancelled, a result). The dict
-has the keys of ``core.calendar.page`` that ``static/js/calendar_app.js`` reads, so the same
+has the keys of ``core.calendar.page`` that ``static/js/calendar_*.js`` read, so the same
 script draws it in its read-only mode (``templates/calendar/_readonly.html``).
 """
 
@@ -216,7 +216,7 @@ def _build(tournament, matches, runs, events) -> dict:
     return {
         "tz": tournament.timezone,
         "archived": tournament.is_archived,
-        "days": day_list(days),
+        "days": day_list(days, tournament.timezone),
         "from": first,
         "to": min(1440, max(-(-last // 60) * 60, first + 60)),
         "disciplines": [{"key": k, "label": label} for k, label in DISCIPLINES if k in present],
@@ -281,7 +281,7 @@ def page_context(tournament, data_url: str) -> dict:
     """The page's part of the read-only calendar (``calendar/_readonly.html``): the days and the
     first state. The items come from ``data_url`` (a view answering ``public_data`` or
     ``team_data``), so building the page reads no item."""
-    days = day_list(event_days(tournament))
+    days = day_list(event_days(tournament), tournament.timezone)
     day = default_day(tournament, [d["date"] for d in days])
     return {
         "data": {

@@ -37,12 +37,12 @@ from core.team_events.service import (
 WARNING_LIMIT = 25
 
 
-def _hhmm(moment, tz) -> str:
-    return f"{moment.astimezone(tz):%H:%M}"
+def _clock(moment, tz) -> str:
+    return f"{moment.astimezone(tz):%H:%M %Z}"
 
 
 def _span_label(start, end, tz) -> str:
-    return f"{_hhmm(start, tz)}-{_hhmm(end, tz)}"
+    return f"{start.astimezone(tz):%H:%M}-{_clock(end, tz)}"
 
 
 def _clash(a_start, a_end, b_start, b_end) -> bool:
@@ -218,14 +218,14 @@ def overlap_warnings(
                         EventWarning(
                             STAFF_GAME,
                             f"{person.name}'s team {names[team_id]} has a Rescue run "
-                            f"at {_hhmm(run.start, tz)}",
+                            f"at {_clock(run.start, tz)}",
                         )
                     )
             if team_id in probe.team_ids:
                 out.append(
                     EventWarning(
                         TEAM_RUN,
-                        f"{names[team_id]} has a Rescue run at {_hhmm(run.start, tz)}",
+                        f"{names[team_id]} has a Rescue run at {_clock(run.start, tz)}",
                     )
                 )
         for event in events:

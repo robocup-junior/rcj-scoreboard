@@ -347,7 +347,7 @@ class OccasionKind:
             start = self.start(obj)
             if start is not None:
                 tz = tournament_tz(obj.stage.league.tournament)
-                label += f" at {start.astimezone(tz):%H:%M}"
+                label += f" at {start.astimezone(tz):%H:%M %Z}"
             out[obj.pk] = Occasion(self.key(obj), label, start)
         return out
 

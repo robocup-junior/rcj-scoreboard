@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load ui %}
+{% load ui role_marks %}
 
 {% block page_title %}Reviewers · Documents · {% endblock %}
 {% block tournament_heading %}Documents{% endblock %}
@@ -62,7 +62,7 @@
           <tbody>
             {% for row in proposal.reviewers %}
               <tr>
-                <td>{{ row.volunteer.full_name }} <span class="muted">{{ row.reviewer.user.email }}</span></td>
+                <td>{{ row.volunteer.full_name }}{% role_mark row.volunteer %} <span class="muted">{{ row.reviewer.user.email }}</span></td>
                 <td>{% if row.offered is None %}<span class="muted">no amount entered</span>{% else %}{{ row.offered }}{% endif %}</td>
                 <td>{% for line in row.wishes %}{{ line }}{% if not forloop.last %}<br>{% endif %}{% empty %}<span class="muted">None</span>{% endfor %}</td>
                 <td>{{ row.existing }}</td>

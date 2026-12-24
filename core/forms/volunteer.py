@@ -4,7 +4,7 @@
 assigned roles (built-in and custom, addressed by token), the days and times they can help, an
 opt-in login account and how many of each document they can review (``documents.review_offers``).
 The view pins ``tournament`` and calls :meth:`VolunteerForm.sync_related` after save,
-inside its transaction; assignments go through ``core.people.service.assign_roles``, which turns a
+inside its transaction; assignments go through ``core.people.role_tokens.assign_roles``, which turns a
 staff role into an assignment of the role carrying that permission.
 """
 
@@ -24,24 +24,27 @@ from core.models import League, Person, Role, VolunteerEvent
 from core.people.accommodation import astray_pks, astray_warnings
 from core.people.applications import HOST_OR_COMMITTEE, offered_roles
 from core.people.approval_models import ApprovalMode
+from core.people.assign_warnings import gained_warnings
 from core.people.availability import availability_problems, save_days, uncovered_assignments
 from core.people.default_roles import default_keys_given_by, may_move_account
 from core.people.models import next_external_id
 from core.people.qualification_service import save_values
 from core.people.referee_loss import referee_loss_to_confirm
-from core.people.service import (
-    BUILTIN_BY_LABEL,
-    account_for_email,
+from core.people.role_tokens import (
     assign_roles,
     assigned_tokens,
-    builtin_role_names,
     editable_options,
     group_options,
     guarded_tokens,
     league_label,
+    role_names,
+)
+from core.people.service import (
+    BUILTIN_BY_LABEL,
+    account_for_email,
+    builtin_role_names,
     may_edit_roles,
     review_drop_warning,
-    role_names,
     set_account,
 )
 from core.roles import ROLES
@@ -144,7 +147,7 @@ class VolunteerRoleForm(_AcceptanceTextMixin, _TournamentPinnedForm):
 
     A custom role that means one of the staff roles can be replaced by it
     (``merge_into``): its holders get the staff role and this role is deleted, applied
-    by the view through ``core.people.service.merge_into_builtin``. A built-in role (one carrying a
+    by the view through ``core.people.role_tokens.merge_into_builtin``. A built-in role (one carrying a
     permission, or the referee role) only gets a new name or position: what it carries
     (``permission``, ``is_referee``), its sport and league stay. Organizers only.
     """
@@ -393,7 +396,9 @@ class VolunteerForm(
         label="Their assigned matches outside these hours",
     )
 
-    bed_warnings = ()  # said after saving: a role change left a hand-picked bed block astray
+    # Said after saving: what the newly given roles ask for that the person lacks, and a
+    # hand-picked bed block that a role change left astray.
+    role_notes = ()
 
     class Meta:
         model = Person
@@ -778,7 +783,7 @@ class VolunteerForm(
     def sync_related(self, volunteer, *, granted_by) -> list[str]:
         """Write the proxy fields; called inside the view's transaction.
 
-        Returns the staff role keys newly granted (``core.people.service.assign_roles``).
+        Returns the staff role keys newly granted (``core.people.role_tokens.assign_roles``).
         """
         data = self.cleaned_data
         volunteer.experience.set(data["experience"])
@@ -791,10 +796,14 @@ class VolunteerForm(
         save_offers(volunteer, self.review_values(self.review_documents))
         save_values(volunteer, self.qualification_values())
         astray = astray_pks(volunteer.tournament, [volunteer])
+        held = assigned_tokens([volunteer])
         newly_granted = assign_roles(
             volunteer, data["assigned_roles"], by=granted_by, shown=self._shown, scope=self._scope
         )
-        self.bed_warnings = astray_warnings(volunteer.tournament, [volunteer], astray)
+        self.role_notes = [
+            *gained_warnings(volunteer.tournament, [volunteer], held),
+            *astray_warnings(volunteer.tournament, [volunteer], astray),
+        ]
         if self._unlink and volunteer.user_id is not None:
             set_account(volunteer, None)
         return newly_granted

@@ -1,4 +1,4 @@
-/* The tournament calendar (calendar/app.html, static/js/calendar_app.js). Tokens come from rcj-theme.css. */
+/* The tournament calendar (calendar/app.html, static/js/calendar_*.js). Tokens come from rcj-theme.css. */
 .cal2 { --rh: 1.5px; --hatch: rgba(120, 100, 90, .35); display: grid; gap: .7rem; }
 .cal2 [hidden] { display: none !important; }
 .cal2.sliced [data-slice-hide] { display: none !important; }
@@ -141,7 +141,8 @@
 .cal2-bandlbl > span { background: hsl(var(--eh) var(--es) 96%); color: hsl(var(--eh) var(--es) 28%); border: 1px solid hsl(var(--eh) var(--es) 45% / .7); border-radius: 99px; padding: 2px .55rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: calc(100% - 8px); }
 .cal2-lh.narrow { font-size: .56rem; padding: 1px 1px 0; }
 .cal2-lh.narrow > span { overflow-wrap: anywhere; }
-.cal2 .cal2-card .cal2-q { display: inline; }
+.cal2 .cal2-card .cal2-q, .cal2 .cal2-card .role-mark { display: inline; }
+.cal2 .cal2-card .role-mark { margin: 0 .25em 0 0; }
 /* The selection bar: every button the same size, one badge style for every count. */
 .cal2-selbar > .btn, .cal2-bulk > .btn { white-space: nowrap; height: 2rem; width: 7.5rem; display: inline-flex; align-items: center; justify-content: center; gap: .35rem; padding: 0 .5rem; font-size: .85rem; line-height: 1; }
 /* Publish sits in the tools beside Select all, always there; its count says how many are selected. */
@@ -316,7 +317,7 @@
 .cal2-m.outside { outline: 2px dashed var(--danger, #b00020); outline-offset: -2px; background-image: repeating-linear-gradient(45deg, rgba(176,0,32,.12) 0 6px, transparent 6px 12px); }
 [data-item-box] [hidden] { display: none !important; }
 
-/* The Fields & rooms page (templates/locations/page.html, VENUE in calendar_app.js): the calendar
+/* The Fields & rooms page (templates/locations/page.html, VENUE in calendar_core.js): the calendar
    with a panel beside it when both fit, under it otherwise; column headers open a location. */
 .cal2-venue [data-venue-hide] { display: none !important; }
 .cal2-show { display: inline-flex; align-items: center; gap: .4rem; }

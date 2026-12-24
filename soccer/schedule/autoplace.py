@@ -296,7 +296,7 @@ def _unplaced_without_slot(match, state, not_before, *, referees=(), allow_soft=
             "field_name": pitch.name,
             "events": names,
             "message": f"only fits during a calendar item: {', '.join(names) or 'an unnamed calendar item'} "
-            f"({start:%H:%M} on {pitch.name})",
+            f"({start:%H:%M %Z} on {pitch.name})",
         },
     )
 
@@ -346,7 +346,7 @@ def _attempt_match(
                 "field_name": without_rest[1].name,
                 "not_before_iso": not_before.isoformat() if not_before else "",
                 "message": f"{registry.get(registry.TEAM_REST).only_fits} "
-                f"({without_rest[0]:%H:%M} on {without_rest[1].name})",
+                f"({without_rest[0]:%H:%M %Z} on {without_rest[1].name})",
             },
         )
     start, field = _steer_for_lunch(
@@ -549,7 +549,7 @@ def _event_overlaps(match, outcome, state) -> list[str]:
         f"{match.code}: "
         + registry.sentence(
             registry.TEAM_EVENT_OVERLAP,
-            what=f"Lunch ({s.astimezone(tz):%H:%M}-{e.astimezone(tz):%H:%M})",
+            what=f"Lunch ({s.astimezone(tz):%H:%M}-{e.astimezone(tz):%H:%M %Z})",
         )
         for s, e in lunch_overlaps(match, outcome.start, state)
     ]
@@ -569,7 +569,7 @@ def _event_notes(match, outcome, state, not_before, *, allow_soft) -> list[str]:
             if names:
                 notes.append(
                     f"{match.code} kept clear of {', '.join(names)} "
-                    f"(would have started {free[0].astimezone(tz):%H:%M} on {free[1].name})"
+                    f"(would have started {free[0].astimezone(tz):%H:%M %Z} on {free[1].name})"
                 )
     return notes
 

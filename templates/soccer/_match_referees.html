@@ -1,4 +1,4 @@
-{% load picklist_tags %}
+{% load picklist_tags role_marks %}
 <section class="card mb-3">
   <div class="card-header">Referees</div>
   <div class="card-body">
@@ -18,7 +18,7 @@
       <ul class="list-unstyled mb-3">
         {% for item in referee_section.assignees %}
           <li class="d-flex flex-wrap align-items-center gap-2 mb-1">
-            <span>{{ item.mr.referee }} — {{ item.mr.get_role_display }}</span>
+            <span>{{ item.mr.referee }}{% role_mark item.mr.referee %} — {{ item.mr.get_role_display }}</span>
             {% for warning in item.warnings %}
               <span class="text-warning small">⚠ {{ warning }}</span>
             {% endfor %}
@@ -58,7 +58,7 @@
     {% if referee_section.conflicted %}
       <ul class="list-unstyled small text-muted mt-2 mb-0" aria-label="Referees with a conflict of interest">
         {% for choice in referee_section.conflicted %}
-          <li>{{ choice.referee }}: {{ choice.conflict }}. Assigning them asks you to confirm.</li>
+          <li>{{ choice.referee }}{% role_mark choice.referee %}: {{ choice.conflict }}. Assigning them asks you to confirm.</li>
         {% endfor %}
       </ul>
     {% endif %}

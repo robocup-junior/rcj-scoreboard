@@ -4,7 +4,7 @@
   {% if retract_person.retraction_requested_at %}
     {% timezone tournament.timezone %}
     <div class="alert alert-info mb-0" role="status">
-      {% blocktranslate trimmed with date=retract_person.retraction_requested_at|date:"Y-m-d" %}
+      {% blocktranslate trimmed with date=retract_person.retraction_requested_at|date:"DATE_FORMAT" %}
       You asked the organizers on {{ date }} to retract your application. They delete it; until then it stays as it is.
       {% endblocktranslate %}
       <form method="post" action="{% url 'tournament:volunteer_retract' slug=tournament.slug %}" class="d-inline">

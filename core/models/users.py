@@ -74,7 +74,8 @@ class User(AbstractUser):
     nav_sport_order = models.JSONField(default=list, blank=True)
 
     # The language chosen in the language menu; empty until they choose one (core/i18n/choice.py).
-    language = models.CharField(max_length=20, blank=True, default="")
+    # db_default: the previous release can still add accounts while a deploy runs.
+    language = models.CharField(max_length=20, blank=True, default="", db_default="")
 
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS: ClassVar[list[str]] = []

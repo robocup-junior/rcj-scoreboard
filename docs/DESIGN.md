@@ -198,6 +198,13 @@ An "i" button that opens a short explanation in a popover, for help too long to 
 field: `<details class="info-tip"><summary aria-label="About …" title="About …">i</summary>
 <div class="info-tip-body">…</div></details>`. Put it in a card's `{% card_actions %}`.
 
+### `.role-mark`
+The amber "!" after the name of a volunteer who does not meet what one of their roles asks for,
+with the reason in a bubble on hover, focus or tap (`js/role_mark.js`). Write
+`{% load role_marks %}{% role_mark who %}` after the name, with a person, a referee or a user; it
+draws nothing for a viewer who may not see the reason. Use it wherever a page shows a volunteer's
+name to staff. In a calendar card it stands before the name, so a narrow card does not cut it off.
+
 ### `.side-item` / `.side-section` / `.side-sep`
 Sidebar primitives. Already baked into `_sidebar.html` — extend that
 partial rather than reaching for these directly.
@@ -369,7 +376,7 @@ The review page and the organizer's Open view put the team's document and the sc
 
 ### Calendar
 
-One calendar for every sport (`templates/calendar/_component.html`, `static/js/calendar_app.js`).
+One calendar for every sport (`templates/calendar/_component.html`; its script is four files, `static/js/calendar_core.js`, `calendar_grid.js`, `calendar_drag.js` and `calendar_app.js`, loaded in that order by `templates/calendar/_scripts.html`).
 
 - **Toolbar**: one filter card. Left: the filters (Day drop-down with Whole tournament, Calendar | List, Show by, Leagues, Field types, Teams, then the published chips "Not published", "Published" and "Published, changed since" (the publish-state words), which grey everything not in a state switched on; Fields & rooms: Day, Show and Field types). Right: the note "Hold Ctrl or Cmd and click to select or unselect calendar items." (it stays out when the tools fold), then the tools as normal-size buttons (Select all (reads Unselect all while everything that can be selected is, and then clears the selection), Publish ▾, Blocks | Every match, Select area, Open & closed times…, Calendar item categories, Calendar links, Default grid size), then the accent `+ Add item` (`+ Add fields`) and the `i` button with the help texts and the legend; the tools wrap below on narrow screens and fold behind one `Tools ▾` button on phones (Select all and Publish ▾ stay beside it). Open & closed times… toggles painting; each stroke saves at once (the note offers Undo). Publish ▾ is always there: its count says how many are selected, and with nothing selected it offers "Select what waits to be published". Selection actions (the count, Shift…, Reminders…, Unplace) appear only while something is selected; Publish, Shift and Reminders open centred modals, and Publish ▾ lists the public placeholder settings only when a selected match still has an open side.
 - **Columns**: "Show by" picks Location, People or Team. By location, columns are grouped under their location group (Soccer fields, Rescue fields, Rooms, Other locations).
@@ -578,6 +585,7 @@ No icon library is loaded. Use unicode characters for semantic icons:
 | `＋`  | Add                           |
 | `●`  | Active dot                    |
 | `○`  | Inactive dot                  |
+| `!`  | Role requirement not met (`.role-mark`) |
 
 ---
 
@@ -600,7 +608,9 @@ No icon library is loaded. Use unicode characters for semantic icons:
   `%Z` in Python) or once in the panel note (`All times Europe/Berlin`).
   `core.notifications.planner.fmt_when(value, tz)` prints
   `Sat 14 Mar 14:20 CET`, and a bare `{{ value }}` prints
-  `23 Oct 2026 14:20 CET`. For browser-local times, use
+  `23 Oct 2026 14:20 CET`; `{{ value|time }}` prints `14:20 CET`. A daily
+  hour (a `datetime.time`) has no zone: write `|time:"H:i"`. For
+  browser-local times, use
   `RCJLocalTime.whenText(value)`, or `clockText(value)` without the day.
 - Show a hand-in deadline in the zone the host set it in, which may be
   AoE (Anywhere on Earth, UTC-12). Use `{% deadline_label %}`

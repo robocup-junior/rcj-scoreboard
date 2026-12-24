@@ -975,8 +975,8 @@ msgstr "Deine Anfrage wurde abgelehnt, deshalb gibt es nichts zurückzuziehen."
 #: core/people/retract.py
 msgid "The organizers added you, so only they change or remove you."
 msgstr ""
-"Das Organisationsteam hat Dich eingetragen, deshalb kann nur das Organisationsteam Dich ändern "
-"oder entfernen."
+"Das Organisationsteam hat Dich eingetragen, deshalb kann nur das Organisationsteam Deinen "
+"Eintrag ändern oder löschen."
 
 # agent-translated
 #: core/views/accommodation.py

@@ -62,7 +62,7 @@ def test_applying_in_german_stores_and_mails_english(client, german, public_tour
     assert response.status_code == 302
     person = Person.objects.get(user=german)
     assert person.languages == "de, en"
-    assert [wish["role_name"] for wish in person.preferred_roles] == [referee.name, "Runner"]
+    assert [wish["role_name"] for wish in person.preferred_roles] == [REFEREE_WISH, "Runner"]
     mail = OutboundEmail.objects.get(to_email=german.email)
     saved = MailTemplate.objects.get(
         tournament=public_tournament, purpose=MailTemplate.Purpose.APPLICATION_RECEIVED
@@ -92,7 +92,7 @@ def test_the_pages_after_applying_open_in_german(client, german, public_tourname
 
 @pytest.mark.django_db
 def test_the_migration_turns_stored_names_into_codes_and_back(public_tournament):
-    migration = importlib.import_module("core.migrations.0022_language_codes")
+    migration = importlib.import_module("core.migrations.0023_language_codes")
     person = make_applicant(tournament=public_tournament, languages="German, English, Elvish")
     draft = ApplicationDraft.objects.create(
         tournament=public_tournament,
