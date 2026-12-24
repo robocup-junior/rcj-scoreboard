@@ -631,6 +631,8 @@ EXPECTED_GATES = {
         "core:backup_start",
         "core:backup_status",
         "core:mail_sending",
+        "core:question_list",
+        "core:question_detail",
         "inspection:library",
         "inspection:library_edit",
         "rescue_rules:library",
@@ -677,6 +679,7 @@ EXPECTED_GATES = {
         "apple_app_site_association",
         "core:ical_feed",  # the export token in the URL is the whole credential
         "core:home",
+        "core:contact",
         "core:volunteer_list",
         "core:join",
         "core:join_code",

@@ -17,6 +17,7 @@ from core.mail.language import language_of_address
 from core.mail.models import OutboundEmail
 from core.mail.views import send_outbound_email
 from core.mail.volunteer_texts import page_url
+from core.people.applications import held_sports
 from core.people.models import Person
 
 #: The longest message kept, in characters. A longer one is cut, and says so.
@@ -55,6 +56,22 @@ def person_with_address(tournaments, email: str) -> Person | None:
     return None
 
 
+def subject_about(about: str) -> str:
+    """The subject of a question about a checklist step; empty takes the message's start."""
+    return f"Question about: {about}" if about else ""
+
+
+def league_of(person: Person | None, category: str) -> dict:
+    """``category`` and ``sport`` of a question by ``person``. One about "Something else" belongs
+    to their league when the roles they hold are all in one; staff can change that."""
+    sports = (
+        held_sports(person) if person is not None and category == Enquiry.Category.GENERAL else ()
+    )
+    if len(sports) != 1:
+        return {"category": category, "sport": ""}
+    return {"category": Enquiry.Category.LEAGUE, "sport": next(iter(sports))}
+
+
 def _add(enquiry, kind, body, **fields) -> EnquiryMessage:
     message = EnquiryMessage.objects.create(enquiry=enquiry, kind=kind, body=body, **fields)
     enquiry.last_message_at = message.created_at
@@ -77,7 +94,8 @@ def open_enquiry(
     message_id: str = "",
     attachments_dropped: int = 0,
 ) -> Enquiry:
-    """A new enquiry with its first message. ``person`` is who asked, when we know them;
+    """A new enquiry with its first message; ``tournament`` None is a question for the site
+    admins. ``person`` is who asked, when we know them;
     ``asker`` the account of a volunteer who asked signed in."""
     body = clean_text(body)
     subject = clean_line(subject, 200) or clean_line(body, 80) or "(no subject)"
@@ -123,6 +141,11 @@ def add_inbound(
         enquiry.status = Enquiry.Status.OPEN
     enquiry.save(update_fields=["awaits_staff", "status", "last_message_at"])
     return message
+
+
+def add_reply(enquiry, author, body: str) -> EnquiryMessage:
+    """A reply that was already sent. The caller saves ``enquiry``."""
+    return _add(enquiry, EnquiryMessage.Kind.REPLY, body, author=author)
 
 
 def add_note(enquiry, author, body: str) -> EnquiryMessage:

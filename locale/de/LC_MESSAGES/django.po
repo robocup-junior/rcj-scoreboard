@@ -74,6 +74,65 @@ msgid "D j M"
 msgstr "D j. M"
 
 # agent-translated
+#: core/enquiries/forms.py
+msgid "Which tournament is it about?"
+msgstr "Um welches Turnier geht es?"
+
+# agent-translated
+#: core/enquiries/forms.py
+msgid ""
+"Pick “None / other” for a general question, for example how to become a volunteer or trouble "
+"with signing in."
+msgstr ""
+"Wähle „Keines / anderes“ für eine allgemeine Frage, zum Beispiel wie Du Volunteer wirst oder "
+"wenn die Anmeldung nicht klappt."
+
+# agent-translated
+#: core/enquiries/forms.py
+msgid "What is it about?"
+msgstr "Worum geht es?"
+
+# agent-translated
+#: core/enquiries/forms.py
+msgid "Your name"
+msgstr "Dein Name"
+
+# agent-translated
+#: core/enquiries/forms.py
+msgid "Your e-mail address"
+msgstr "Deine E-Mail-Adresse"
+
+# agent-translated
+#: core/enquiries/forms.py
+msgid "Your message"
+msgstr "Deine Nachricht"
+
+# agent-translated
+#: core/enquiries/forms.py
+msgid "Website (leave this empty)"
+msgstr "Website (bitte leer lassen)"
+
+# agent-translated
+#: core/enquiries/forms.py templates/enquiries/contact.html
+msgid "None / other"
+msgstr "Keines / anderes"
+
+# agent-translated
+#: core/enquiries/public_views.py
+msgid "You sent too many messages. Try again in an hour."
+msgstr "Du hast zu viele Nachrichten gesendet. Versuche es in einer Stunde noch einmal."
+
+# agent-translated
+#: core/enquiries/public_views.py
+msgid "Sent. The answer comes by e-mail to %(email)s and shows on this page."
+msgstr "Gesendet. Die Antwort kommt per E-Mail an %(email)s und steht auf dieser Seite."
+
+# agent-translated
+#: core/enquiries/public_views.py
+msgid "Sent. The answer comes by e-mail."
+msgstr "Gesendet. Die Antwort kommt per E-Mail."
+
+# agent-translated
 #: core/enquiries/questions.py
 msgid "Answered"
 msgstr "Beantwortet"
@@ -82,6 +141,28 @@ msgstr "Beantwortet"
 #: core/enquiries/questions.py
 msgid "Waiting for an answer"
 msgstr "Wartet auf eine Antwort"
+
+# agent-translated
+#: core/enquiries/questions.py core/people/checklist.py
+#: templates/people/_accommodation_section.html templates/people/_application_cards.html
+#: templates/people/volunteer_form.html
+msgid "Accommodation"
+msgstr "Unterkunft"
+
+# agent-translated
+#: core/enquiries/questions.py
+msgid "Registration"
+msgstr "Registrierung"
+
+# agent-translated
+#: core/enquiries/questions.py
+msgid "Visa letter"
+msgstr "Einladungsschreiben für das Visum"
+
+# agent-translated
+#: core/enquiries/questions.py
+msgid "Something else"
+msgstr "Etwas anderes"
 
 # agent-translated
 #: core/enquiries/service.py
@@ -95,6 +176,13 @@ msgid "Please do not answer this e-mail. To write to %(tournament)s again, use %
 msgstr ""
 "Bitte antworte nicht auf diese E-Mail. Wenn Du %(tournament)s noch einmal schreiben möchtest, "
 "nimm %(link)s"
+
+# agent-translated
+#: core/enquiries/site.py
+msgid "Please do not answer this e-mail. To write to us again, use %(link)s"
+msgstr ""
+"Bitte antworte nicht auf diese E-Mail. Wenn Du uns noch einmal schreiben möchtest, nutze "
+"%(link)s"
 
 # agent-translated
 #: core/forms/accommodation.py
@@ -1509,12 +1597,6 @@ msgid "Your RoboCup registration, which may be free for accepted volunteers."
 msgstr "Deine RoboCup-Registrierung, die für angenommene Volunteers eventuell kostenlos ist."
 
 # agent-translated
-#: core/people/checklist.py templates/people/_accommodation_section.html
-#: templates/people/_application_cards.html templates/people/volunteer_form.html
-msgid "Accommodation"
-msgstr "Unterkunft"
-
-# agent-translated
 #: core/people/checklist.py
 msgid "A bed on the nights you need one."
 msgstr "Ein Bett für die Nächte, in denen Du eins brauchst."
@@ -2166,9 +2248,9 @@ msgid "Loser %(match)s"
 msgstr "Verlierer %(match)s"
 
 # agent-translated
-#: templates/_crumbs.html templates/_sidebar.html templates/join/form.html
-#: templates/join/invalid.html templates/join/requested.html templates/join/slot_manager.html
-#: templates/people/volunteer_list.html
+#: templates/_crumbs.html templates/_sidebar.html templates/enquiries/contact.html
+#: templates/join/form.html templates/join/invalid.html templates/join/requested.html
+#: templates/join/slot_manager.html templates/people/volunteer_list.html
 msgid "Home"
 msgstr "Startseite"
 
@@ -2332,6 +2414,11 @@ msgid "Site links"
 msgstr "Links zur Website"
 
 # agent-translated
+#: templates/base.html templates/enquiries/contact.html templates/people/volunteer_form.html
+msgid "Contact"
+msgstr "Kontakt"
+
+# agent-translated
 #: templates/base.html
 msgid "Map builders"
 msgstr "Karten-Editoren"
@@ -2428,6 +2515,93 @@ msgid ""
 msgstr ""
 "Gerade gibt es zu viele Anmeldeversuche. Deshalb können wir keinen Link an Adressen schicken, "
 "die noch kein Konto haben. Wenn Du keinen Link bekommst, versuch es später noch einmal."
+
+# agent-translated
+#: templates/enquiries/contact.html
+msgid "Ask the organizers of a tournament, or RoboCupJunior in general."
+msgstr "Frag das Organisationsteam eines Turniers oder RoboCupJunior allgemein."
+
+# agent-translated
+#: templates/enquiries/contact.html
+msgid "%(name)s is archived and takes no more questions."
+msgstr "%(name)s ist archiviert und nimmt keine Fragen mehr an."
+
+# agent-translated
+#: templates/enquiries/contact.html templates/people/_application_cards.html
+msgid "Not sent"
+msgstr "Nicht abgeschickt"
+
+# agent-translated
+#: templates/enquiries/contact.html templates/people/_application_cards.html
+msgid "Fix the problems below and send again."
+msgstr "Behebe die Probleme unten und schick das Formular noch einmal ab."
+
+# agent-translated
+#: templates/enquiries/contact.html
+msgid "You ask about the step “%(about)s”."
+msgstr "Du fragst zum Schritt „%(about)s“."
+
+# agent-translated
+#: templates/enquiries/contact.html
+msgid "The answer comes by e-mail to %(email)s and shows on this page."
+msgstr "Die Antwort kommt per E-Mail an %(email)s und steht auf dieser Seite."
+
+# agent-translated
+#: templates/enquiries/contact.html
+msgid "The answer comes by e-mail."
+msgstr "Die Antwort kommt per E-Mail."
+
+# agent-translated
+#: templates/enquiries/contact.html
+msgid ""
+"The people who manage volunteers at the tournament read your message, your name and your e-mail "
+"address. With “None / other” it is the administrators of this site, who may pass it to a "
+"tournament."
+msgstr ""
+"Deine Nachricht, Deinen Namen und Deine E-Mail-Adresse lesen die Personen, die beim Turnier die "
+"Volunteers betreuen. Bei „Keines / anderes“ lesen sie die Administrator*innen dieser Seite, die "
+"sie an ein Turnier weitergeben können."
+
+# agent-translated
+#: templates/enquiries/contact.html
+msgctxt "button"
+msgid "Send"
+msgstr "Senden"
+
+# agent-translated
+#: templates/enquiries/contact.html
+msgid "Your earlier questions"
+msgstr "Deine bisherigen Fragen"
+
+# agent-translated
+#: templates/enquiries/contact.html
+msgctxt "author of a message"
+msgid "You"
+msgstr "Du"
+
+# agent-translated
+#: templates/enquiries/contact.html
+msgid "Answer from the organizers"
+msgstr "Antwort vom Organisationsteam"
+
+# agent-translated
+#: templates/enquiries/contact.html
+msgctxt "to a question"
+msgid "Answer"
+msgstr "Antwort"
+
+# agent-translated
+#: templates/enquiries/contact.html templates/people/_questions.html
+msgid "You have not asked anything yet."
+msgstr "Du hast noch nichts gefragt."
+
+# agent-translated
+#: templates/enquiries/contact.html
+msgid ""
+"Already have an account? <a href=\"%(sign_in_url)s\">Sign in</a> to see your earlier questions."
+msgstr ""
+"Du hast schon ein Konto? <a href=\"%(sign_in_url)s\">Melde Dich an</a>, um Deine bisherigen "
+"Fragen zu sehen."
 
 # agent-translated
 #: templates/join/form.html templates/join/requested.html templates/join/slot_manager.html
@@ -2750,16 +2924,6 @@ msgstr ""
 
 # agent-translated
 #: templates/people/_application_cards.html
-msgid "Not sent"
-msgstr "Nicht abgeschickt"
-
-# agent-translated
-#: templates/people/_application_cards.html
-msgid "Fix the problems below and send again."
-msgstr "Behebe die Probleme unten und schick das Formular noch einmal ab."
-
-# agent-translated
-#: templates/people/_application_cards.html
 msgid "When you can help"
 msgstr "Wann Du helfen kannst"
 
@@ -3010,11 +3174,6 @@ msgstr "Deine Fragen"
 
 # agent-translated
 #: templates/people/_questions.html
-msgid "You have not asked anything yet."
-msgstr "Du hast noch nichts gefragt."
-
-# agent-translated
-#: templates/people/_questions.html
 msgid "Ask the organizers a question"
 msgstr "Dem Organisationsteam eine Frage stellen"
 
@@ -3228,11 +3387,6 @@ msgstr "Volunteer"
 msgctxt "volunteer application"
 msgid "Application"
 msgstr "Bewerbung"
-
-# agent-translated
-#: templates/people/volunteer_form.html
-msgid "Contact form"
-msgstr "Kontaktformular"
 
 # agent-translated
 #: templates/people/volunteer_form.html

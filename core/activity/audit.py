@@ -277,13 +277,16 @@ def _cache_tournament_id(sender, instance, **kwargs):
 
 
 def _refuse_tournament_move(sender, instance, raw=False, **kwargs):
-    """A row keeps its tournament for life, so its audit trail never splits."""
+    """A row keeps its tournament for life, so its audit trail never splits. A row that had none
+    may be given one: nothing was logged about it before."""
     path = _SCOPES[sender]
     if raw or instance.pk is None or path == "self":
         return
     attname = sender._meta.get_field(path.split("__")[0]).attname
     stored = sender._base_manager.filter(pk=instance.pk).values_list(attname, path).first()
     if stored is None or stored[0] == getattr(instance, attname):
+        return
+    if stored[1] is None and sender in _UNSCOPED_ROWS:
         return
     if stored[1] != tournament_id_for(instance):
         raise AuditScopeError(f"{sender.__name__} {instance.pk} cannot move tournaments")

@@ -3,9 +3,10 @@
 - Organizers see every enquiry.
 - A volunteer's question (asked signed in, from the checklist) goes to everyone who manages
   volunteers, whatever it is about.
-- An enquiry about a league (the contact form or an e-mail put in that category) goes to those
+- An enquiry about a league (staff put it in that category, or the asker's roles are all in it) goes to those
   who manage volunteers in that league.
 - Every other enquiry goes to everyone who manages volunteers.
+- A question without a tournament ("None / other" on the contact page) goes to the site admins.
 """
 
 from django.db.models import F, Max, Q
@@ -20,6 +21,7 @@ WHO_SEES = (
     ("League", "The people who manage volunteers in that league"),
     ("Accommodation", "Everyone who manages volunteers"),
     ("Registration", "Everyone who manages volunteers"),
+    ("Visa letter", "Everyone who manages volunteers"),
     ("General", "Everyone who manages volunteers"),
 )
 
@@ -90,6 +92,16 @@ def waiting_count(slug: str, staff) -> int:
     """How many enquiries of the tournament ``slug`` that ``staff`` sees wait for an answer
     (the sidebar's number)."""
     return awaiting_reply(_seen(Enquiry.objects.filter(tournament__slug=slug), staff)).count()
+
+
+def without_tournament():
+    """The questions sent with "None / other", for the site admins."""
+    return Enquiry.objects.filter(tournament__isnull=True)
+
+
+def site_waiting_count() -> int:
+    """How many of them wait for an answer (the sidebar's number)."""
+    return awaiting_reply(without_tournament()).count()
 
 
 def assignment_scopes(enquiry) -> dict:

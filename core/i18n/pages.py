@@ -11,6 +11,7 @@ VIEWS = frozenset(
         "accounts:login_sent",
         "accounts:verify",
         "core:volunteer_list",
+        "core:contact",
         "core:join_code",
         "tournament:volunteer_form",
         "tournament:volunteer_retract",
@@ -34,6 +35,7 @@ TEMPLATES = (
     "people/volunteer_data.html",
     "people/volunteer_form.html",
     "people/volunteer_list.html",
+    "enquiries/contact.html",
     "notifications/email/message.html",
     "notifications/email/message.txt",
     # Python renders these two, so no include leads to them.
@@ -49,8 +51,11 @@ PYTHON = (
     "core/affiliation.py::ORGANIZATIONS_HELP,OrganizationsField,validate_organizations,"
     "validate_regions,add_regions_fields,clean_regions_fields",
     "core/calendar/hours.py",
+    "core/enquiries/forms.py::ContactForm",
+    "core/enquiries/public_views.py",
     "core/enquiries/questions.py",
     "core/enquiries/service.py::_footer",
+    "core/enquiries/site.py::_footer",
     "core/forms/accommodation.py::VolunteerAccommodationForm",
     "core/forms/availability.py",
     "core/forms/consent.py",

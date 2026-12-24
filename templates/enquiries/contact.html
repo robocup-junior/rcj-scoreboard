@@ -1,30 +1,75 @@
-{% extends "tournament/_base_tournament.html" %}
-{# The public contact form (core.enquiries.public_views.ContactView). The "website" field is a trap for programs: it sits off screen and a message that fills it is dropped. #}
+{% extends "base.html" %}
+{# The contact page (core.enquiries.public_views.ContactView). The "website" field is a trap for programs: it sits off screen and a message that fills it is dropped. Text people wrote is shown as text, never as HTML. #}
+{% load i18n ui tz %}
 
-{% block title %}Contact · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+{% block title %}{% translate "Contact" %} · RCJ Scoreboard{% endblock %}
 
-{% block tournament_content %}
-<div class="page" style="max-width:720px">
-  <h2 class="h4 mb-2">Contact {{ tournament.name }}</h2>
-  {% if tournament.is_archived %}
-    <p class="text-muted">{{ tournament.name }} is archived. The contact form is closed.</p>
-  {% else %}
-  <p>Write to the organizers. We answer by e-mail. Your answer to that e-mail reaches the same people.</p>
-  <form method="post" novalidate>
+{% block topbar_crumbs %}
+  <a href="/">{% translate "Home" %}</a><span class="sep">/</span><span class="cur">{% translate "Contact" %}</span>
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div>
+    <h1>{% translate "Contact" %}</h1>
+    <div class="sub">{% translate "Ask the organizers of a tournament, or RoboCupJunior in general." %}</div>
+  </div>
+</div>
+
+<div class="page" style="max-width:760px">
+  {% if closed %}
+    <div class="alert alert-info">{% blocktranslate trimmed with name=closed.name %}{{ name }} is archived and takes no more questions.{% endblocktranslate %}</div>
+  {% endif %}
+  <form method="post" novalidate class="mb-4">
     {% csrf_token %}
-    {% include "_error_summary.html" with title="Not sent" intro="Fix the problems below and send again." %}
-    {% include "tournament/_form_field.html" with field=form.name %}
-    {% include "tournament/_form_field.html" with field=form.email %}
+    {% translate "Not sent" as not_sent %}
+    {% translate "Fix the problems below and send again." as fix_it %}
+    {% include "_error_summary.html" with title=not_sent intro=fix_it %}
+    {% include "tournament/_form_field.html" with field=form.tournament %}
+    {% if about %}<p>{% blocktranslate trimmed %}You ask about the step “{{ about }}”.{% endblocktranslate %}</p>{% endif %}
     {% include "tournament/_form_field.html" with field=form.category %}
-    <div data-contact-league>{% include "tournament/_form_field.html" with field=form.sport %}</div>
-    {% include "tournament/_form_field.html" with field=form.subject %}
+    {% if not user.is_authenticated %}
+      {% include "tournament/_form_field.html" with field=form.name %}
+      {% include "tournament/_form_field.html" with field=form.email %}
+    {% endif %}
     {% include "tournament/_form_field.html" with field=form.message %}
     <div style="position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden" aria-hidden="true">
       {% include "tournament/_form_field.html" with field=form.website %}
     </div>
-    <p class="form-text">A league question goes to the organizers of that league. Every other message goes to the people who manage volunteers. They see your name, your e-mail address and your message.</p>
-    <button type="submit" class="btn btn-primary">Send</button>
+    <p class="form-text">
+      {% if user.is_authenticated %}{% blocktranslate trimmed with email=user.email %}The answer comes by e-mail to {{ email }} and shows on this page.{% endblocktranslate %}
+      {% else %}{% translate "The answer comes by e-mail." %}{% endif %}
+      {% translate "The people who manage volunteers at the tournament read your message, your name and your e-mail address. With “None / other” it is the administrators of this site, who may pass it to a tournament." %}
+    </p>
+    <button type="submit" class="btn btn-primary">{% translate "Send" context "button" %}</button>
   </form>
+
+  {% if user.is_authenticated %}
+    {% translate "Your earlier questions" as earlier_title %}
+    {% card title=earlier_title id="questions" heading=2 %}
+      {% for row in questions %}
+        {% timezone row.enquiry.tournament.timezone|default:"UTC" %}
+        <div class="{% if not forloop.first %}border-top pt-3 mt-3{% endif %}" id="question-{{ row.enquiry.pk }}" data-question="{{ row.enquiry.pk }}">
+          <p class="small text-muted mb-1">
+            {% if row.enquiry.tournament %}{{ row.enquiry.tournament.name }}{% else %}{% translate "None / other" %}{% endif %}
+            · {{ row.topic }} · {{ row.enquiry.created_at|date:"DATE_FORMAT" }}
+            <span class="pill {% if row.waits %}warn{% else %}ok{% endif %}">{{ row.status }}</span>
+          </p>
+          <p class="mb-2">{{ row.question|linebreaksbr }}</p>
+          {% for message in row.later %}
+            <div class="ps-3 mt-2">
+              <p class="small text-muted mb-1">{% if not message.answer %}{% translate "You" context "author of a message" %}{% elif row.enquiry.tournament %}{% translate "Answer from the organizers" %}{% else %}{% translate "Answer" context "to a question" %}{% endif %}, {{ message.message.created_at|date:"DATE_FORMAT" }}</p>
+              <p class="mb-0">{{ message.message.body|linebreaksbr }}</p>
+            </div>
+          {% endfor %}
+        </div>
+        {% endtimezone %}
+      {% empty %}
+        <p class="text-muted mb-0">{% translate "You have not asked anything yet." %}</p>
+      {% endfor %}
+    {% endcard %}
+  {% else %}
+    <p class="small mt-3">{% blocktranslate trimmed %}Already have an account? <a href="{{ sign_in_url }}">Sign in</a> to see your earlier questions.{% endblocktranslate %}</p>
   {% endif %}
 </div>
 {% endblock %}

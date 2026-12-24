@@ -35,7 +35,7 @@
             <td data-label="{% translate "What it unlocks" %}"><div class="stack-cell">{{ row.step.unlocks }}</div></td>
             <td data-label="{% translate "Actions" %}" class="text-end"><div class="stack-cell">
               {% if row.action %}<a class="btn btn-sm btn-outline-secondary" href="{{ row.action.0 }}">{{ row.action.1 }}</a>{% endif %}
-              <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:volunteer_ask' slug=tournament.slug %}?step={{ row.step.key }}">{% translate "Ask a question about this" %}<span class="visually-hidden">: {{ row.step.label }}</span></a>
+              <a class="btn btn-sm btn-outline-secondary" href="{% url 'core:contact' %}?tournament={{ tournament.slug }}&amp;step={{ row.step.key }}">{% translate "Ask a question about this" %}<span class="visually-hidden">: {{ row.step.label }}</span></a>
             </div></td>
           </tr>
         {% endfor %}

@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{# One question without a tournament (core.enquiries.site_views.QuestionDetailView). Text people wrote is shown as text, never as HTML. #}
+{% load ui %}
+
+{% block title %}{{ question.subject }} · Questions · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  <a href="{% url 'core:home' %}">Home</a><span class="sep">/</span><a href="{% url 'core:question_list' %}">Questions</a><span class="sep">/</span><span class="cur">{{ question.subject }}</span>
+{% endblock %}
+
+{% block content %}
+<div class="main-head"><div>
+    <h1>{{ question.subject }}</h1>
+    <p class="text-muted mb-0">{% if question.from_name %}{{ question.from_name }}, {% endif %}{{ question.from_email }} · {{ question.category_label }} · {{ question.created_at|date:"j M Y, H:i T" }} · {% if question.asker_id %}asked while signed in{% else %}not signed in, so the address is not proven{% endif %}</p>
+</div></div>
+<div class="page" style="max-width:760px">
+
+  {% for message in thread %}
+    {% if message.kind == "in" %}{% firstof "Question" as message_title %}{% else %}{% firstof "Answer" as message_title %}{% endif %}
+    {% card title=message_title heading=2 %}
+      <p class="small mb-1"><strong>{% if message.kind == "in" %}{{ message.from_email }}{% elif message.author %}{{ message.author.get_full_name|default:message.author.email }}{% else %}Site admin{% endif %}</strong>
+        {% if message.kind == "out" %}<span class="pill ok">reply by e-mail</span>{% endif %}
+        <span class="muted">{{ message.created_at|date:"j M Y, H:i T" }}</span></p>
+      <p class="mb-0">{{ message.body|linebreaksbr }}</p>
+    {% endcard %}
+  {% endfor %}
+
+  {% if question.awaits_staff %}
+  {% card title="Hand to a tournament" id="hand-over" heading=2 %}
+    <form method="post" novalidate>
+      {% csrf_token %}
+      {% include "_error_summary.html" with form=hand_over_form title="Not handed over" intro="Fix the problem below." %}
+      {% include "tournament/_form_field.html" with field=hand_over_form.tournament %}
+      {% include "tournament/_form_field.html" with field=hand_over_form.note %}
+      <p class="form-text">It becomes a normal enquiry of that tournament and a to-do for its organizers. {{ question.from_name|default:question.from_email }} gets the answer from them and is not told about the hand-over.</p>
+      <button type="submit" name="action" value="hand_over" class="btn btn-primary">Hand over</button>
+    </form>
+  {% endcard %}
+  {% endif %}
+
+  {% card title="Answer it yourself" id="answer" heading=2 %}
+    <form method="post" novalidate>
+      {% csrf_token %}
+      {% include "_error_summary.html" with form=reply_form title="Not sent" intro="Your text is still below." %}
+      {% include "tournament/_form_field.html" with field=reply_form.body %}
+      <p class="form-text">Goes to {{ question.from_email }}.</p>
+      <button type="submit" name="action" value="reply" class="btn btn-primary">Send and mark as done</button>
+    </form>
+  {% endcard %}
+
+  <form method="post" data-confirm="Delete this question and its answers? This cannot be undone." data-confirm-label="Delete the question">
+    {% csrf_token %}
+    <button type="submit" name="action" value="delete" class="btn btn-outline-danger btn-sm">Delete the question</button>
+  </form>
+</div>
+{% endblock %}
