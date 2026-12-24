@@ -11,6 +11,7 @@ from rescue.judge.models import RunSignature
 from rescue.models import RescueRun, RunNoteReview
 from rescue.rules.rescore import plan
 from rescue.rules.service import time_limit
+from rescue.run_writes import bare_log
 from rescue.tests.factories import RescueRunFactory
 from rescue.tests.judge_views_helpers import LOG, JudgedRun, judge_url, saved, send
 from rescue.tests.views_helpers import _run_stage, _simulation_run, _staff
@@ -292,7 +293,7 @@ def test_no_show_takes_the_whole_run_time_scores_zero_and_locks(client, status, 
     world.put({**LOG, "clock": clock})
     assert world.post("no_show").json()["next"]
     run = world.refresh()
-    assert (run.status, run.score, run.raw_score, run.judge_log) == (
+    assert (run.status, run.score, run.raw_score, bare_log(run.judge_log)) == (
         NO_SHOW,
         0,
         0,

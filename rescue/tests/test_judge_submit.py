@@ -276,7 +276,11 @@ def test_a_bulk_not_started_takes_the_signatures_so_the_run_can_be_judged_again(
     assert RunSignature.every.filter(run=run).count() == 2  # withdrawn, not deleted
     changed = {**LOG, "inputs": {**LOG["inputs"], "in_exit": False}}
     assert world.advance().status_code == 200
-    assert world.put(changed).status_code == 200
+    # a page from before the reset is refused, on every way of writing
+    assert world.put(changed).json()["error"] == "reset"
+    assert world.post("sign", JUDGE).json()["error"] == "reset"
+    assert world.post("submit", {"log": changed}).json()["error"] in ("reset", "signatures_missing")
+    assert world.put({**changed, "generation": 1}).status_code == 200
 
 
 def test_the_map_picture_url_carries_a_version_that_changes_with_the_map(client):

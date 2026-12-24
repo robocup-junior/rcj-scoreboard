@@ -39,7 +39,7 @@ from rescue.rules.service import (
     stored_payload,
     unusable_reason,
 )
-from rescue.run_writes import NO_SHOW_LOG, InvalidJudgeLog, is_submitted
+from rescue.run_writes import NO_SHOW_LOG, InvalidJudgeLog, bare_log, is_submitted
 
 #: The longest reason a host may give for re-scoring.
 REASON_MAX = 500
@@ -138,7 +138,7 @@ def plan(stage, *, run_ids=None, judged=False, include_signed=False, maps=None) 
             if run.score or run.time_seconds:
                 why = (
                     "Judged on a retired judge page: kept"
-                    if log and log != NO_SHOW_LOG and not by_hand
+                    if bare_log(log) not in ({}, NO_SHOW_LOG) and not by_hand
                     else "No judge log: scored by hand or imported"
                 )
                 rows.append(Row(run, None, why))

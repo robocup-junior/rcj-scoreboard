@@ -11,6 +11,7 @@ from playwright.sync_api import expect
 
 from rescue.models import RescueRun
 from rescue.rules.service import time_limit
+from rescue.run_writes import status_change
 from rescue.tests.judge_views_helpers import LOG, saved
 from rescue.tests.line_map_helpers import line_doc
 from tests.browser.judge_pages import (
@@ -162,6 +163,11 @@ def test_a_type_named_with_markup_is_drawn_as_text_on_the_map_and_runs_nothing(p
     assert page.evaluate("window.__xss") is None
 
 
+def staff_reset(judged):
+    run = judged.refresh()
+    status_change(run, RescueRun.Status.PENDING)
+
+
 def test_the_tablets_copy_does_not_come_back_when_staff_reset_the_run(page, judged):
     judged.started(FRESH)
     open_page(page, judged, "scoring")
@@ -171,9 +177,7 @@ def test_the_tablets_copy_does_not_come_back_when_staff_reset_the_run(page, judg
         re.compile("ok")
     )  # the server has it: only the tablet's copy is left
     # someone else finished the run and staff reset it to Not started: the server's draft is empty
-    run = judged.refresh()
-    run.status, run.judge_log = RescueRun.Status.PENDING, {}
-    run.save()
+    staff_reset(judged)
 
     open_page(page, judged, "start")  # the tablet's copy has the checks done; the server's is empty
     expect(page.get_by_role("button", name="Confirm all")).to_be_visible()
@@ -251,9 +255,11 @@ def keep_copy(page, judged, **copy):
     page.reload()
 
 
-def test_a_reset_run_drops_a_tablets_acknowledged_entries(page, judged):
-    judged.started(FRESH)  # no events: staff reset the run and another tablet advanced it
+def test_a_run_reset_and_restarted_at_once_drops_a_tablets_copy(page, judged):
+    judged.started(FRESH)
     open_page(page, judged, "scoring")
+    staff_reset(judged)
+    assert judged.advance().status_code == 200  # restarted at once, with no event logged
     events = [{"seq": n, "label": "Before the reset", "at": "old"} for n in (1, 2)]
     keep_copy(page, judged, events=events, acked=1)  # the second never reached the server
     expect(page.locator(".rj-sync")).to_have_class(re.compile("ok"))
@@ -263,12 +269,22 @@ def test_a_reset_run_drops_a_tablets_acknowledged_entries(page, judged):
     assert saved(judged.refresh())["events"] == []
 
 
-def test_a_save_confirmed_as_the_page_was_drawn_is_not_taken_for_a_reset(page, judged):
+@pytest.mark.console_errors_ok("the refused save is a 409 in the console")
+def test_a_page_left_open_through_a_reset_saves_nothing_over_the_new_run(page, judged):
     judged.started(FRESH)
     open_page(page, judged, "scoring")
-    now = page.evaluate("Date.now()")  # the reload read the run before the save was stored
-    events = [{"seq": 1, "label": "Just saved", "at": now}]
-    keep_copy(page, judged, events=events, acked=1, ackedAt=now)
+    staff_reset(judged)
+    assert judged.advance().status_code == 200
+    page.get_by_role("button", name="Yes, reached").first.click()
+    expect(page.get_by_role("dialog")).to_contain_text("Staff reset this run")
+    assert saved(judged.refresh())["events"] == []
+
+
+def test_a_reload_that_reads_the_run_before_a_save_lands_keeps_the_tap(page, judged):
+    judged.started(FRESH)
+    open_page(page, judged, "scoring")
+    events = [{"seq": 1, "label": "Just saved", "at": 1}]
+    keep_copy(page, judged, events=events, acked=1)  # confirmed, not yet in what the page read
     expect(page.locator(".rj-sync")).to_have_class(re.compile("ok"))
     settled(page)
     assert [e["label"] for e in saved(judged.refresh())["events"]] == ["Just saved"]

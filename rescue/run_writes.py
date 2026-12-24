@@ -48,6 +48,25 @@ def _withdraw_signatures(run, reason: str) -> None:
     RunSignature.withdraw(run, reason)
 
 
+def generation(log) -> int:
+    """How often the run's judge entries were wiped: a tablet's copy from before the last wipe is
+    not the run's any more."""
+    return log.get("generation", 0) if isinstance(log, dict) else 0
+
+
+def bare_log(log):
+    """The judge log without the wipe counter: what says whether anything was judged."""
+    if not isinstance(log, dict):
+        return log
+    return {k: v for k, v in log.items() if k != "generation"}
+
+
+def _wipe(run, marker: dict) -> None:
+    """Replace the judge log with ``marker``; wiping judged entries counts one more generation."""
+    count = generation(run.judge_log) + (bare_log(run.judge_log) not in ({}, NO_SHOW_LOG))
+    run.judge_log = {**marker, "generation": count} if count else dict(marker)
+
+
 def set_no_show(run, *, save=True):
     """Mark ``run`` a no-show: a played run with score 0 that took the whole run time (the rules'
     limit; 0 when they set none), locked for the judge UIs like a signed one. The caller holds the
@@ -58,7 +77,7 @@ def set_no_show(run, *, save=True):
     run.status = RescueRun.Status.NO_SHOW
     run.score = run.raw_score = 0
     run.time_seconds = time_limit(run.stage_id) or 0
-    run.judge_log = dict(NO_SHOW_LOG)
+    _wipe(run, NO_SHOW_LOG)
     run.rule_version = None
     _withdraw_signatures(run, "The run was set to No show")
     if save:
@@ -67,16 +86,18 @@ def set_no_show(run, *, save=True):
 
 def clear_no_show(run) -> None:
     """Drop the no-show marker of a run staff moved out of NO_SHOW (the 0 score stays)."""
-    if run.judge_log == NO_SHOW_LOG:
-        run.judge_log = {}
+    if bare_log(run.judge_log) == NO_SHOW_LOG:
+        count = generation(run.judge_log)
+        run.judge_log = {"generation": count} if count else {}
 
 
 def has_result(run) -> bool:
     """Whether the run carries a result: a score, a time or a judge log of a judged run (a
     no-show's marker and its time, the run limit, are not one)."""
-    if run.judge_log == NO_SHOW_LOG:
+    log = bare_log(run.judge_log)
+    if log == NO_SHOW_LOG:
         return bool(run.score or run.raw_score)
-    return bool(run.score or run.raw_score or run.time_seconds or run.judge_log)
+    return bool(run.score or run.raw_score or run.time_seconds or log)
 
 
 def reset_result(run) -> None:
@@ -84,7 +105,7 @@ def reset_result(run) -> None:
     run's place on the schedule (time, field, map, judges), its team and round, the adjustment and
     the comment stay (staff set them, not the judge)."""
     run.score = run.raw_score = run.time_seconds = 0
-    run.judge_log = {}
+    _wipe(run, {})
     run.rule_version = None
     _withdraw_signatures(run, "The result was cleared (the run was set to Not started)")
 

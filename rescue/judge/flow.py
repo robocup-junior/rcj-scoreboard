@@ -22,7 +22,7 @@ from rescue.judge.values import entered, fitting
 from rescue.maps import model as map_model
 from rescue.models import RescueRun
 from rescue.rules.service import compute_from_inputs, rule_set_for, wanted_variant
-from rescue.run_writes import judge_locked, lock_run
+from rescue.run_writes import generation, judge_locked, lock_run
 
 #: What the browser's log never carries but a stored one may: the scorer's output and the
 #: re-scores, and the server's own sections (``log.SERVER_SECTIONS``).
@@ -138,6 +138,18 @@ def flow_log(run, raw, flow_inputs=()) -> dict:
     return _with_flow_inputs(run, current(run), judge_log.clean(raw), flow_inputs)
 
 
+def require_generation(run, sent: dict) -> None:
+    """Refuse a page whose entries (``sent``) are from before the run was last wiped."""
+    mine = sent.get("generation") if isinstance(sent, dict) else None
+    current_one = generation(run.judge_log)
+    if (mine if isinstance(mine, int) else 0) < current_one:
+        raise JudgeError(
+            "reset",
+            "Staff reset this run, so nothing from this page was saved. Reload to start from the "
+            "run as it is now.",
+        )
+
+
 def save_draft(run, raw, flow_inputs=()) -> int:
     """Store the browser's log (``raw``) as the run's draft and return the stored event number.
 
@@ -147,6 +159,7 @@ def save_draft(run, raw, flow_inputs=()) -> int:
     for a run that is Not started (staff reset it under an open page); once the captain has signed, a change to the
     entries, controls or clock is refused (``captain_signed``)."""
     new = judge_log.clean(raw)
+    require_generation(run, raw)
     old = current(run)
     # The page only ever appends events, so the stored ones are the start of any newer log.
     if new["events"][: len(old["events"])] != old["events"]:
@@ -319,6 +332,7 @@ def submit(run, raw, user, flow_inputs=()) -> dict:
         raise JudgeError("signatures_missing", "The captain has not answered or signed yet.")
     old = current(run)
     cleaned = _with_flow_inputs(run, old, judge_log.clean(raw), flow_inputs)
+    require_generation(run, raw)
     fields = {}
     if hand_scored(run, cleaned, flow_inputs):  # score, time and rules version stay as they are
         log = {**old, **cleaned, "hand_scored": True}

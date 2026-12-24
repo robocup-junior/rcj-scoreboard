@@ -325,7 +325,7 @@
     signing = true;
     try {
       if (!(await events.flush())) return notSaved();
-      const result = await post(run.urls.sign, body);
+      const result = await post(run.urls.sign, { ...body, generation: events.generation });
       state.signatures = result.signatures;
       if (done) done();
       draw();

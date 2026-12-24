@@ -8,7 +8,8 @@ the score are derived, so a re-score gets the same number from the same log; ``b
 ``earned`` are written next to them by the scorer.
 
 What only the server decides sits in sections the browser never writes (:data:`SERVER_SECTIONS`:
-``submitted`` ``{by, at}``, ``reopened`` ``[{by, at, reason}]`` and ``hand_scored``, set when Submit kept a
+``submitted`` ``{by, at}``, ``reopened`` ``[{by, at, reason}]``, ``generation`` (how often the entries were
+wiped, :func:`rescue.run_writes.generation`) and ``hand_scored``, set when Submit kept a
 score staff entered): :func:`clean` drops them from a
 browser's log and :func:`server_part` carries the stored ones over.
 """
@@ -39,7 +40,7 @@ SECTIONS = {
     "events": list,
 }
 #: Written by the server's views and never read from a browser's log.
-SERVER_SECTIONS = ("submitted", "reopened", "hand_scored")
+SERVER_SECTIONS = ("submitted", "reopened", "hand_scored", "generation")
 
 
 def is_v2(log) -> bool:

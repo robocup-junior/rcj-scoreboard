@@ -65,7 +65,7 @@ def test_the_status_transition_rules(world):
             0,
             0,
             0,
-            {},
+            {"generation": 1},  # the wipe is counted: tablets drop their copy
         )
         assert (judged.adjustment, judged.comment) == (-10, "re-run allowed")  # staff's, kept
     assert plan_status(run(S.RUNNING), S.PENDING) == (None, False)  # no result: no warning
@@ -148,7 +148,7 @@ def test_set_status_moves_what_may_move_names_the_rest_and_refuses_what_it_canno
     )
 
     scored.refresh_from_db(), no_show.refresh_from_db(), signed.refresh_from_db()
-    assert (scored.status, scored.score, scored.judge_log) == (S.PENDING, 0, {})
+    assert (scored.status, scored.score, scored.judge_log) == (S.PENDING, 0, {"generation": 1})
     assert (no_show.status, no_show.judge_log) == (S.PENDING, {})
     assert (signed.status, signed.score) == (S.SIGNED, 70)
     said = _said(response)

@@ -130,6 +130,7 @@ def build(stage, run, caps, csrf: str) -> dict:
     return {
         "id": run.pk,
         "reference": run.reference,
+        "generation": draft.get("generation", 0),
         "team_name": run.team.name if run.team_id else "",
         "team_photo": team_photo,
         "robot_photo": robot_photo,

@@ -162,6 +162,7 @@ class JudgeSignView(JudgeJsonView):
     def post(self, request, *args, **kwargs):
         run = self.locked_run()  # the URL's ids are refused before the body is read
         body = self.body()
+        flow.require_generation(run, body)
         flow.require_started(run)
         log = flow.current(run)
         # a hand-typed score has its time on the run, not in the log
