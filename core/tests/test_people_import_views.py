@@ -28,7 +28,7 @@ def facet_the_import_never_creates_a_role_named_like_a_built_in(tournament, voca
     league or not."""
     from django.core.exceptions import ValidationError
 
-    from core.views.people import PeopleImportConfirmView
+    from core.views.people_import import PeopleImportConfirmView
 
     keeper = permission_role(tournament, "soccer.inspector")
     keeper.name = "Score desk"
@@ -165,9 +165,9 @@ def facet_import_rolls_back_everything_when_a_row_dies(host_client, tournament, 
         {"first_name": "Alan", "last_name": "Turing", "email": "alan@example.org"},
     )
 
-    from core.views import people as people_views
+    from core.views import people_import
 
-    original = people_views.PeopleImportConfirmView.apply_row
+    original = people_import.PeopleImportConfirmView.apply_row
 
     def explode(self, row):
         if row["data"]["email"] == "alan@example.org":
@@ -175,7 +175,7 @@ def facet_import_rolls_back_everything_when_a_row_dies(host_client, tournament, 
         return original(self, row)
 
     with monkeypatch.context() as patch:
-        patch.setattr(people_views.PeopleImportConfirmView, "apply_row", explode)
+        patch.setattr(people_import.PeopleImportConfirmView, "apply_row", explode)
         _confirm(host_client, tournament)
 
     assert Person.objects.count() == 0

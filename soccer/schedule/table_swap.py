@@ -228,7 +228,7 @@ def run_swap(
                         "table_swap": [
                             "",
                             f"{len(plan.moved)} match(es) moved to {target.name} from "
-                            f"{since.astimezone(tz):%Y-%m-%d %H:%M}"
+                            f"{since.astimezone(tz):%-d %b %Y %H:%M %Z}"
                             + (f"; hours {mode}" if mode != AVAILABILITY_NONE else ""),
                         ]
                     },

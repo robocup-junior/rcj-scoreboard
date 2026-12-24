@@ -88,10 +88,10 @@ def _queue_reopen_toast(match, actor, reporter_id) -> bool:
     if reporter_id == actor.id:
         return False
     tz = tournament_tz(match.stage.league.tournament)
-    local_hhmm = timezone.now().astimezone(tz).strftime("%H:%M")
+    clock = timezone.now().astimezone(tz).strftime("%H:%M %Z")
     PendingToast.objects.create(
         recipient_id=reporter_id,
         level=PendingToast.Level.WARNING,
-        text=f"Match {match.code} was reopened by {actor.email} ({local_hhmm}). Needs re-submission.",
+        text=f"Match {match.code} was reopened by {actor.email} ({clock}). Needs re-submission.",
     )
     return True

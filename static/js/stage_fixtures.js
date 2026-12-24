@@ -104,7 +104,7 @@
   function whereText(D, m) {
     const day = D.days.find((d) => d.date === m.day);
     const table = D.tables.find((t) => t.id === m.table);
-    return (day ? day.short.slice(0, 3) : '') + ' ' + hhmm(m.start) + (table ? ' ' + (table.short || table.name) : '');
+    return (day ? day.short.slice(0, 3) : '') + ' ' + hhmm(m.start) + (day ? ' ' + day.zone : '') + (table ? ' ' + (table.short || table.name) : '');
   }
   function syncCards() {
     const c = cal();

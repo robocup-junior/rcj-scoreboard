@@ -3,12 +3,14 @@
 Stages of ``test_the_dashboard_the_match_edit_form_and_the_stage_fixtures_work_in_a_browser``
 (the host on one tournament): the dialog's search box (Enter does not accept), Clear on a pick list
 (a native change), the top-bar jump box (popup for soccer, navigation for rescue), the dashboard
-alert (earliest review first), the forfeit side's reveal, the withdraw pop-up.
+alert (earliest review first), the forfeit side's reveal, the withdraw pop-up,
+the zone on a fixture card.
 
 Also: the match panel's importance list and the referee planner's stage list draw their rows as
 narrow boxes."""
 
 from datetime import timedelta
+from zoneinfo import ZoneInfo
 
 from django.urls import reverse
 from django.utils import timezone
@@ -114,6 +116,20 @@ def test_the_dashboard_the_match_edit_form_and_the_stage_fixtures_work_in_a_brow
     expect(status_picker.locator("[data-pl-pop-btn]")).to_have_attribute("aria-expanded", "false")
     pick(status_picker, "Scheduled")
     expect(side).to_be_hidden()
+
+    # The Fixtures page redraws its cards from the calendar's data: the time names the zone.
+    placed = smoke.matches[1]
+    placed.field.short_name = "F9"
+    placed.field.save()
+    page.goto(
+        reverse(
+            "tournament:entry_list",
+            kwargs={"slug": slug, "abbrev": smoke.league.abbrev, "pk": placed.stage.pk},
+        )
+    )
+    local = placed.scheduled_start.astimezone(ZoneInfo(smoke.tournament.timezone))
+    card = page.locator(f'[data-match="{placed.pk}"] [data-where]')
+    expect(card).to_have_text(f"{local:%a %H:%M %Z} F9")
 
     # Withdraw on a stage's Fixtures page asks in a pop-up; Cancel changes nothing, the pop-up's
     # Withdraw withdraws the team and comes back to the Fixtures page.

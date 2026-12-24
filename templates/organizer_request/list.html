@@ -31,7 +31,7 @@
           <tr data-href="{% url 'core:organizer_request_review' pk=r.pk %}">
             <td><a class="row-link" href="{% url 'core:organizer_request_review' pk=r.pk %}">{{ r.name }}</a></td>
             <td>{{ r.get_region_display }}</td>
-            <td class="mono">{{ r.start_date|date:"Y-m-d" }} → {{ r.end_date|date:"Y-m-d" }}</td>
+            <td class="mono">{{ r.start_date|date:"j M Y" }} → {{ r.end_date|date:"j M Y" }}</td>
             <td>{{ r.requester.email }}</td>
           </tr>
         {% endfor %}
@@ -58,7 +58,7 @@
               {% endif %}
             </td>
             <td>{{ r.get_region_display }}</td>
-            <td class="mono">{{ r.start_date|date:"Y-m-d" }} → {{ r.end_date|date:"Y-m-d" }}</td>
+            <td class="mono">{{ r.start_date|date:"j M Y" }} → {{ r.end_date|date:"j M Y" }}</td>
             <td>
               {% if r.status == "approved" %}<span class="pill ok">approved</span>
               {% elif r.status == "declined" %}<span class="pill danger">declined</span>
