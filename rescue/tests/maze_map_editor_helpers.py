@@ -75,7 +75,6 @@ def _document_post_data(document, **overrides):
     data = {
         "action": "save",
         "name": document["name"],
-        "league_type": document.get("league_type", "standard"),
         "definition_json": json.dumps(document),
     }
     data.update(overrides)

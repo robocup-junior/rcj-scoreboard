@@ -15,7 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from rescue.elements.schema import effect, role_tiles
-from rescue.maps import elements
+from rescue.maps import elements, line_placement
 from rescue.maps import format as map_format
 from rescue.maps import model as map_model
 from rescue.maps.maze_linear import analyse
@@ -344,9 +344,34 @@ def check_maze(doc: dict, layout: dict | None, graph: dict | None) -> list[MapPr
 
 
 def _geometry(doc: dict) -> list[MapProblem]:
+    starts = [(t["x"], t["y"], t["z"]) for t in line_placement.start_tiles(doc)]
+    found = []
     if doc["start"] is None:
-        return [MapProblem(TODO, "no-start", "No start tile: the path can't be followed yet.")]
-    return []
+        found.append(MapProblem(TODO, "no-start", "No start tile: the path can't be followed yet."))
+    elif not starts:  # a locked map, or one not saved since: the builder drops a start set by hand
+        spot = tuple(doc["start"][k] for k in "xyz")
+        key = map_model.key(*spot)
+        found.append(
+            MapProblem(
+                NOTE,
+                "start-by-hand",
+                f"No start tile on the map: the start was set by hand on {_tile_label(*spot)}.",
+                tile=key,
+                tiles=(key,),
+            )
+        )
+    if len(starts) > 1:
+        keys = tuple(map_model.key(*spot) for spot in starts)
+        found.append(
+            MapProblem(
+                MUST,
+                "many-starts",
+                f"{len(starts)} start tiles ({', '.join(_tile_name(k) for k in keys)}): a map has one.",
+                tile=keys[1],
+                tiles=keys,
+            )
+        )
+    return found
 
 
 def _line_victims(doc: dict, layout: dict) -> list[MapProblem]:

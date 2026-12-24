@@ -144,32 +144,11 @@
     ["change", "live"].forEach((n) => ed.on(n, syncCounts));
     syncCounts();
 
-    const route = page.querySelector("[data-line-route]");
+    const end = page.querySelector("[data-line-end]");
     function renderRoute() {
-      if (!route) return;
+      if (!end) return;
       const r = ed.derived("route", (d) => E.route.route(d));
-      const end = page.querySelector("[data-line-end]");
-      if (end) end.textContent = { goal: "The line reaches the end tile.", zone: "The line ends at the evacuation zone's entrance.", left: "The line is left before the end.", loop: "The route loops.", none: "The start tile has no line yet." }[r.end];
-      route.replaceChildren();
-      const dirs = E.route.directions(r.passages);
-      r.passages.forEach((p, i) => {
-        const li = document.createElement("li");
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "line-passage";
-        const n = document.createElement("span");
-        n.className = "line-passage-n";
-        n.textContent = String(p.n + 1);
-        const text = document.createElement("span");
-        text.textContent = "(" + (p.tile[0] + 1) + ", " + (p.tile[1] + 1) + ") " + (p.enter || "start") + " → " + (p.exit || "end") + (p.checkpoint ? " · checkpoint" : "") + (dirs[i] ? " · direction " + (dirs[i] + 1) : "");
-        b.append(n, text);
-        b.addEventListener("click", () => {
-          ed.setFloor(p.tile[2]);
-          ed.select({ kind: "region", z: p.tile[2], x0: p.tile[0], y0: p.tile[1], x1: p.tile[0], y1: p.tile[1] });
-        });
-        li.appendChild(b);
-        route.appendChild(li);
-      });
+      end.textContent = !ed.doc.start ? "No start tile yet." : { goal: "The line reaches the end tile.", zone: "The line ends at the evacuation zone's entrance.", left: "The line is left before the end.", loop: "The route loops.", none: "The start tile has no line yet." }[r.end];
     }
     ["change", "live"].forEach((n) => ed.on(n, renderRoute));
     renderRoute();
@@ -219,6 +198,20 @@
     const baseSaved = ed.markSaved.bind(ed);
     ed.dirty = () => baseDirty() || formState() !== savedForm;
     ed.markSaved = () => { baseSaved(); savedForm = formState(); };
+
+    // Save map is off while nothing changed; the pill beside it says which it is.
+    const save = page.querySelector("[data-builder-save]");
+    const state = page.querySelector("[data-builder-state]");
+    function syncSave() {
+      if (!state) return; // locked and public pages have none
+      const dirty = ed.dirty();
+      save.disabled = !dirty;
+      state.textContent = dirty ? "Unsaved changes" : env.savedAt ? "Saved " + env.savedAt : "No changes";
+      state.className = "pill " + (dirty ? "warn" : env.savedAt ? "ok" : "mute");
+    }
+    ed.on("change", syncSave);
+    [name, live, dead].forEach((f) => { if (f) f.addEventListener("input", syncSave); });
+    syncSave();
 
     // The map on screen with the form's fields in it: what is posted, exported and kept as a draft.
     ed.snapshot = documentToPost;

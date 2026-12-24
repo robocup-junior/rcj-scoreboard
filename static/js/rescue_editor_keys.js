@@ -76,7 +76,7 @@
 
     function pasteAt(clip, x, y) {
       let rect = null;
-      if (ed.edit("paste", (d) => { rect = Sel.put(d, clip, x, y, ed.floor, false); })) {
+      if (ed.edit("paste", (d) => { rect = Sel.put(d, clip, x, y, ed.floor); })) {
         ed.select({ kind: "region", z: rect.z, x0: rect.x0, y0: rect.y0, x1: rect.x1, y1: rect.y1 });
         ed.setTool("select");
       }

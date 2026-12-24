@@ -3,7 +3,7 @@
  * grouped, as chips to arm (the number keys pick the n-th chip); arming one the map does not hold yet
  * embeds a copy of it (with its source and hash) first. For a Line map also the tile designs, filtered
  * by the "Labels" pick list (it starts on `environment.tileLabels`; a design with none of the ticked
- * labels is left out, and with nothing ticked every design is offered). The "Element groups" pick list hides the groups that are not ticked; the hidden
+ * labels is left out, and with nothing ticked every design is offered) and by the name typed in the search box. The "Element groups" pick list hides the groups that are not ticked; the hidden
  * names are kept in this browser per map kind (localStorage), so a new group shows up by default.
  *
  * Browser: window.RCJEditor.palette.
@@ -123,14 +123,20 @@
       if (ed.doc.league === "line") renderDesigns();
     }
 
+    const search = host.querySelector("[data-tile-search]");
+
     function renderDesigns() {
       const designs = host.querySelector("[data-palette-designs]");
       if (!designs) return;
       designs.replaceChildren();
       const palette = ed.env.palette || {};
       const wanted = ed.env.tileLabels || [];
-      const ids = Object.keys(palette).filter((k) => !wanted.length || (palette[k].labels || []).some((l) => wanted.includes(l)));
-      if (!ids.length) designs.appendChild(el("p", { class: "muted" }, ed.env.public ? "No tile has these labels." : "No tile of this stage has these labels. The Tile set tab copies them from the site library."));
+      const labelled = Object.keys(palette).filter((k) => !wanted.length || (palette[k].labels || []).some((l) => wanted.includes(l)));
+      const query = search.value.trim().toLowerCase();
+      const ids = labelled.filter((k) => (palette[k].name || k).toLowerCase().includes(query));
+      if (!labelled.length) designs.appendChild(el("p", { class: "muted" }, ed.env.public ? "No tile has these labels." : "No tile of this stage has these labels. The Tile set tab copies them from the site library."));
+      else if (!ids.length) designs.appendChild(el("p", { class: "muted" }, "No tile name matches."));
+      else if (query) designs.appendChild(el("p", { class: "muted" }, ids.length + " of " + labelled.length + " tiles"));
       ids.forEach((id, i) => {
         const d = palette[id];
         const b = el("button", { type: "button", class: "btn med-chip med-design-chip", "data-design": id, "aria-pressed": String(ed.armedDesign === id), title: d.name });
@@ -158,6 +164,22 @@
       if (typesBox) typesBox.hidden = tile;
       const designsBox = host.querySelector("[data-palette-designs-box]");
       if (designsBox) designsBox.hidden = !tile;
+    }
+
+    if (search) {
+      const clear = host.querySelector("[data-tile-search-clear]");
+      const changed = () => {
+        search.classList.toggle("set", !!search.value);
+        clear.hidden = !search.value;
+        renderDesigns();
+      };
+      const empty = () => { search.value = ""; changed(); search.focus(); };
+      search.addEventListener("input", changed);
+      clear.addEventListener("click", empty);
+      search.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") ev.preventDefault(); // it would submit the builder's form
+        else if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); empty(); }
+      });
     }
 
     // The label filter (Line): which designs the palette offers. It is not part of the map.

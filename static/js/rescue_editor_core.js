@@ -36,7 +36,8 @@
       marks: { elements: new Set(), tiles: new Set(), problems: [] },
       locked: !!env.locked,
       version: 0,
-      savedText: D.stable(doc),
+      // `unsaved`: the page shows something the stored map does not (rescue/views/maps.py).
+      savedText: env.unsaved ? "" : D.stable(doc),
       history,
       drag: null,
     };
@@ -75,6 +76,11 @@
       return true;
     }
 
+    // A Line map's start follows its start tiles after every edit (a paste, a floor taken off).
+    function syncStart() {
+      if (ed.doc.league === "line") E.line.syncStart(ed.doc);
+    }
+
     // One undoable change: fn(document) may throw a PlacementError (the map is left as it was and the
     // sentence is shown). Returns whether the map changed.
     ed.edit = (label, fn) => {
@@ -83,6 +89,7 @@
       let result;
       try {
         result = fn(ed.doc);
+        syncStart();
       } catch (error) {
         if (!(error instanceof D.PlacementError)) throw error;
         swapIn(before);
@@ -110,6 +117,7 @@
       const keep = JSON.stringify(ed.doc);
       try {
         fn(ed.doc);
+        syncStart();
       } catch (error) {
         if (!(error instanceof D.PlacementError)) throw error;
         swapIn(keep);
@@ -170,7 +178,10 @@
     ed.replace = (next, label) => {
       if (!guard()) return;
       history.record(JSON.stringify(ed.doc));
+      // An older draft can hold the other league type: a league's map keeps its own.
+      if (!env.public) next.league_type = ed.doc.league_type;
       ed.doc = next;
+      syncStart();
       ed.version += 1;
       if (ed.floor >= next.size.floors) ed.floor = 0;
       ed.selection = null;

@@ -1,6 +1,5 @@
 """Rescue map views: list, editor, import/export, save-as and the scoresheet PDF."""
 
-import copy
 import io
 import json
 from contextlib import suppress
@@ -13,13 +12,14 @@ from django.db.models import Count, ProtectedError
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.http import content_disposition_header
 from django.views.generic import TemplateView, View
 
 from core.activity.audit import import_context
 from core.archive import lock_tournament
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
-from core.models import Stage
+from core.models import Stage, tournament_tz
 from core.numbering import natural_name_key
 from core.roles import Cap
 from core.scopes import tournaments_editable_by
@@ -65,6 +65,11 @@ def _editor_url(tournament, stage, map_):
             "map_pk": map_.pk,
         },
     )
+
+
+def _saved_key(map_):
+    """Session key of the time a map was just saved at, for the editor's "Saved" pill."""
+    return f"rescue-map-saved:{map_.pk}"
 
 
 def _map_has_locked_runs(map_):
@@ -226,7 +231,9 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
         if form.is_valid():
             if request.POST.get("action") == "duplicate":
                 return self._duplicate(request, stage, form.save(commit=False))
-            form.save()
+            saved = form.save()
+            when = timezone.localtime(saved.updated_at, tournament_tz(self.tournament))
+            request.session[_saved_key(map_)] = when.strftime("%H:%M %Z")
             messages.success(request, "Map saved.")
             return back_to_editor
         return render(
@@ -239,7 +246,8 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
     def _duplicate(self, request, stage, source):
         """A new map from ``source`` (the form's unsaved edits, or the saved map when it is locked)."""
         with suppress(map_format.MapFormatError):  # a stored definition that is no map stays
-            source.definition = embed.up_to_date(map_format.read(source.definition), stage)
+            document = embed.up_to_date(map_format.read(source.definition), stage)
+            source.definition = map_model.for_stage(document, stage)
         source.pk = None
         source.stage = stage
         source.name = _unique_map_name(stage, f"{source.name} copy")
@@ -274,22 +282,36 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
             else Stage.objects.none()
         )
         locked = _map_has_locked_runs(map_)
-        document = {
+        stored = {
             **map_model.load(map_),
             "name": map_.name,
             "finished": map_.is_finished,
         }
+        document = stored if locked else map_model.for_stage(stored, stage)
         # A stale form stops before its league-specific clean() runs. Only give
         # the builder a draft that passes the same document check as an import.
         if form.is_bound and (draft := form.cleaned_data.get("definition_json")):
             with suppress(map_format.MapFormatError):
-                document = map_format.read({**draft, "league": stage.stage_type})
+                document = map_model.for_stage(
+                    map_format.read({**draft, "league": stage.stage_type}), stage
+                )
         if is_maze:
             builder = maze_builder_context(stage, document, map_row=map_, locked=locked)
         else:
             builder = line_builder_context(
                 stage, document, map_row=map_, locked=locked, user=self.request.user
             )
+        builder["builder_environment"].update(
+            # Whether the page differs from the stored map: a draft that was not saved, or a start
+            # or league type the map is shown with but does not hold yet.
+            unsaved=form.is_bound
+            or (
+                not locked
+                and map_format.is_map(map_.definition)
+                and map_model.outdated(stored, stage)
+            ),
+            savedAt="" if form.is_bound else self.request.session.pop(_saved_key(map_), ""),
+        )
         return {
             "tournament": self.tournament,
             "league": stage.league,
@@ -412,7 +434,7 @@ class RescueMapImportView(CapabilityRequiredMixin, StageScopedMixin, View):
             map_.live_victims, map_.dead_victims = (
                 document["victims"][k] for k in ("live", "dead")
             )
-        document = embed.up_to_date(document, stage)
+        document = map_model.for_stage(embed.up_to_date(document, stage), stage)
         map_.definition = {**document, "finished": False}  # ready comes from the check (D95)
         try:
             with import_context("rescue_map_json"), transaction.atomic():
@@ -483,6 +505,7 @@ class RescueMapSaveAsView(CapabilityRequiredMixin, StageScopedMixin, View):
                 "(wrong map type, or it already has runs).",
             )
             return back_to_editor
+        document = map_model.load(map_)
         new_map = RescueMap.objects.create(
             stage=target_stage,
             name=_unique_map_name(target_stage, new_name),
@@ -491,7 +514,7 @@ class RescueMapSaveAsView(CapabilityRequiredMixin, StageScopedMixin, View):
             height=map_.height,
             live_victims=map_.live_victims,
             dead_victims=map_.dead_victims,
-            definition=copy.deepcopy(map_.definition),
+            definition=map_model.for_stage(document, target_stage),
         )
         messages.success(request, f'Saved a copy as "{new_map.name}" in {target_stage}.')
         return redirect(

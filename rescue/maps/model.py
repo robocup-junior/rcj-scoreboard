@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import copy
 
-from rescue.maps import floors, line_route, line_zone
+from rescue.maps import floors, line_placement, line_route, line_zone
 from rescue.maps import format as map_format
 from rescue.maps.tile_library import connections
 
@@ -33,6 +33,25 @@ def load(map_row) -> dict:
             length=map_row.length,
             floors=map_row.height,
         )
+
+
+def for_stage(doc: dict, stage) -> dict:
+    """``doc`` (a read map document) as an unlocked map of ``stage`` holds it: the league type of the
+    stage's league and, on a Line map, the start on its first start tile. A locked map is left as it
+    was judged."""
+    config = getattr(stage.league, "rescue_config", None)
+    entry = bool(config) and config.subleague.endswith("_entry")
+    doc = {**doc, "league_type": "entry" if entry else "standard"}
+    if doc["league"] == "line":
+        line_placement.sync_start(doc)
+    return map_format.read(doc)
+
+
+def outdated(doc: dict, stage) -> bool:
+    """Whether an unlocked map has another start or league type stored than :func:`for_stage` gives:
+    it has not been saved since these came from the start tiles and the league."""
+    current = for_stage(doc, stage)
+    return any(doc.get(k) != current.get(k) for k in ("start", "league_type"))
 
 
 def with_routes(doc: dict) -> dict:

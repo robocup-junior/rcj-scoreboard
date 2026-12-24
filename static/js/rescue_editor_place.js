@@ -1,5 +1,5 @@
 /*
- * Placing on a map document: walls, the start tile, floor changes, element types and elements. The
+ * Placing on a map document: walls, floor changes, element types and elements. The
  * twin of rescue/maps/maze_placement.py (same rules, same sentences), proven on the Python's shared
  * fixture rescue/tests/fixtures/maze_placement.json. Every function edits the document in place and
  * throws a PlacementError with the sentence the editor shows.
@@ -156,7 +156,6 @@
       const beside = w.side === "north" ? [w.x, w.y - 1] : [w.x - 1, w.y];
       return !(on([w.x, w.y]) || on(beside));
     });
-    if (doc.start && on([doc.start.x, doc.start.y])) doc.start = null;
     if (doc.tiles) doc.tiles = doc.tiles.filter((t) => !(t.x === x && t.y === y));
   }
 
@@ -167,7 +166,6 @@
     doc.holes = doc.holes.map((h) => [h[0] + dx, h[1] + dy]);
     doc.walls.forEach((w) => { w.x += dx; w.y += dy; });
     doc.elements.forEach((e) => { e.tile = [e.tile[0] + dx, e.tile[1] + dy, e.tile[2]]; });
-    if (doc.start) { doc.start.x += dx; doc.start.y += dy; }
     if (doc.tiles) doc.tiles.forEach((t) => { t.x += dx; t.y += dy; });
   }
 
@@ -256,10 +254,6 @@
     if (doc.tiles) {
       doc.tiles = doc.tiles.filter((t) => t.z !== z);
       doc.tiles.forEach((t) => { t.z = down(t.z); });
-    }
-    if (doc.start) {
-      if (doc.start.z === z) doc.start = null;
-      else doc.start.z = down(doc.start.z);
     }
     doc.size.floors -= 1;
     renameIds(doc);

@@ -178,10 +178,6 @@
 .line-grid .maze-badge, .line-grid .maze-badges { z-index: 2; }
 .maze-badge.restart { top: 1px; left: 16px; background: var(--danger); }
 .maze-badge.level { top: 1px; right: 1px; background: #0891b2; }
-.line-route { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; max-height: 60vh; overflow: auto; }
-.line-passage { display: flex; flex-wrap: wrap; gap: 0 6px; width: 100%; padding: 2px 4px; border: 0; border-radius: 4px; background: transparent; color: var(--ink); font-size: 12px; text-align: left; cursor: pointer; }
-.line-passage:hover { background: var(--surface-2); }
-.line-passage-n { min-width: 1.8em; font: 700 12px 'Geist Mono', monospace; }
 
 /* The inspector and the rings control. */
 .inspector-title { margin: 0 0 2px; }

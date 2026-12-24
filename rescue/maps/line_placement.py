@@ -1,5 +1,6 @@
 """Placing on a Line map document: tiles from the tile set, turning and mirroring them, elements,
-floor changes, the start tile and walls.
+floor changes, the start (the first start-role tile)
+and walls.
 
 Every function edits a document (:mod:`rescue.maps.format`) in place and raises
 :class:`rescue.maps.elements.PlacementError` with the sentence the builder shows. Elements and floor
@@ -65,6 +66,7 @@ def place_tile(doc: dict, palette: dict, design_id: str, tile) -> dict:
     else:
         old["design"] = design_id
     _prune_designs(doc)
+    sync_start(doc)
     return tile_at(doc, (x, y, z))
 
 
@@ -83,27 +85,28 @@ def mirror_tile(doc: dict, tile) -> bool:
 
 
 def remove_tile(doc: dict, tile) -> None:
-    """Take the tile off the map with what is placed on it and its start mark."""
+    """Take the tile off the map with what is placed on it."""
     found = tile_at(doc, spot_of(doc, tile))
     if found is None:
         raise PlacementError("There is no tile there.")
     spot = [found["x"], found["y"], found["z"]]
     doc["tiles"].remove(found)
     doc["elements"] = [e for e in doc["elements"] if e["tile"] != spot]
-    mark = doc["start"]
-    if mark and [mark["x"], mark["y"], mark["z"]] == spot:
-        doc["start"] = None
     _prune_designs(doc)
+    sync_start(doc)
 
 
-def set_start(doc: dict, tile) -> None:
-    """Make ``tile`` the start tile; the tile must be placed."""
-    found = _existing(doc, tile)
-    doc["start"] = {"x": found["x"], "y": found["y"], "z": found["z"]}
+def start_tiles(doc: dict) -> list[dict]:
+    """The tiles whose design has the start role, in tile order (floor, row, column)."""
+    designs = doc["tile_set"]["designs"]
+    found = [t for t in doc["tiles"] if designs.get(t["design"], {}).get("role") == "start"]
+    return sorted(found, key=lambda t: (t["z"], t["y"], t["x"]))
 
 
-def clear_start(doc: dict) -> None:
-    doc["start"] = None
+def sync_start(doc: dict) -> None:
+    """The map's start is its first start tile: no other way sets it."""
+    first = next(iter(start_tiles(doc)), None)
+    doc["start"] = first and {k: first[k] for k in ("x", "y", "z")}
 
 
 # --- elements -------------------------------------------------------------------------------
