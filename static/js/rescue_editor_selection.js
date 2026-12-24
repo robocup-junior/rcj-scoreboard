@@ -77,7 +77,7 @@
     clip.tiles.forEach((t) => spots.push([t.dx, t.dy]));
     spots.forEach(([dx, dy]) => {
       if (!D.inside(doc, px + dx, py + dy, z)) {
-        throw new PlacementError(D.isHole(doc, px + dx, py + dy) ? "That would put part of it on a tile that is taken out of the map." : "That would put part of it off the map.");
+        throw new PlacementError(D.isHole(doc, px + dx, py + dy) ? gettext("That would put part of it on a tile that is taken out of the map.") : gettext("That would put part of it off the map."));
       }
     });
     const edges = clip.walls.map((w) => ({ x: px + w.dx, y: py + w.dy, z, side: w.side }));
@@ -108,7 +108,7 @@
     clearBlock(doc, r, false);
     const nx = r.x0 + dx;
     const ny = r.y0 + dy;
-    if (nx < 0 || ny < 0 || nx + clip.w > doc.size.width || ny + clip.h > doc.size.length) throw new PlacementError("That would move part of it off the map.");
+    if (nx < 0 || ny < 0 || nx + clip.w > doc.size.width || ny + clip.h > doc.size.length) throw new PlacementError(gettext("That would move part of it off the map."));
     put(doc, clip, nx, ny, r.z, true);
     return { z: r.z, x0: nx, y0: ny, x1: nx + clip.w - 1, y1: ny + clip.h - 1 };
   }

@@ -11,8 +11,8 @@
 
   const E = (root.RCJEditor = root.RCJEditor || {});
   const P = E.place;
-  const GROUP = "My types";
-  const KINDS = [["text", "Text"], ["number", "Number"], ["tick", "Yes / no"], ["choice", "Choice"]];
+  const GROUP = "My types"; // not translated: it is written into the map file
+  const KINDS = [["text", gettext("Text")], ["number", gettext("Number")], ["tick", gettext("Yes / no")], ["choice", gettext("Choice")]];
 
   function el(tag, attrs, text) {
     const node = document.createElement(tag);
@@ -81,19 +81,19 @@
       holder.replaceChildren();
       fields.forEach((f, n) => {
         const row = el("div", { class: "border rounded p-2 mb-2", "data-nt-field": "" });
-        const label = el("input", { type: "text", class: "form-control form-control-sm mb-2", maxlength: "200", "aria-label": "Field " + (n + 1) + " name", placeholder: "Name of the field" });
+        const label = el("input", { type: "text", class: "form-control form-control-sm mb-2", maxlength: "200", "aria-label": interpolate(gettext("Name of field %(number)s"), { number: n + 1 }, true), placeholder: gettext("Name of the field") });
         label.value = f.label;
         label.addEventListener("input", () => { f.label = label.value; });
         row.appendChild(label);
-        const kinds = el("div", { class: "btn-group btn-group-sm mb-2", role: "group", "aria-label": "Kind of field " + (n + 1) });
+        const kinds = el("div", { class: "btn-group btn-group-sm mb-2", role: "group", "aria-label": interpolate(gettext("Kind of field %(number)s"), { number: n + 1 }, true) });
         KINDS.forEach(([kind, text]) => {
-          const b = el("button", { type: "button", class: "btn btn-outline-secondary" + (f.kind === kind ? " active" : ""), "aria-pressed": String(f.kind === kind) }, text);
+          const b = el("button", { type: "button", class: "btn btn-outline-secondary" + (f.kind === kind ? " active" : ""), "aria-pressed": String(f.kind === kind) }, text); // not translated
           b.addEventListener("click", () => { f.kind = kind; renderFields(); });
           kinds.appendChild(b);
         });
         row.appendChild(kinds);
         if (f.kind === "choice") {
-          const options = el("textarea", { class: "form-control form-control-sm mb-2", rows: "3", "aria-label": "Options of field " + (n + 1), placeholder: "One option per line" });
+          const options = el("textarea", { class: "form-control form-control-sm mb-2", rows: "3", "aria-label": interpolate(gettext("Options of field %(number)s"), { number: n + 1 }, true), placeholder: gettext("One option per line") });
           options.value = f.options;
           options.addEventListener("input", () => { f.options = options.value; });
           row.appendChild(options);
@@ -101,8 +101,8 @@
         const show = el("input", { type: "checkbox", class: "form-check-input", id: "nt-show-" + n });
         show.checked = f.show;
         show.addEventListener("change", () => { f.show = show.checked; });
-        const showLabel = el("label", { class: "form-check-label me-3", for: "nt-show-" + n }, "Show on the map");
-        const remove = el("button", { type: "button", class: "btn btn-sm" }, "Remove");
+        const showLabel = el("label", { class: "form-check-label me-3", for: "nt-show-" + n }, gettext("Show on the map"));
+        const remove = el("button", { type: "button", class: "btn btn-sm" }, gettext("Remove"));
         remove.addEventListener("click", () => { fields.splice(n, 1); renderFields(); });
         row.append(show, " ", showLabel, remove);
         holder.appendChild(row);
@@ -119,18 +119,18 @@
     box.querySelector("[data-nt-create]").addEventListener("click", () => {
       error.hidden = true;
       const title = name.value.trim();
-      if (!title) return fail("Give the type a name.");
-      if (ed.doc.types.some((t) => t.name.toLowerCase() === title.toLowerCase())) return fail("This map already has a type called " + title + ".");
+      if (!title) return fail(gettext("Give the type a name."));
+      if (ed.doc.types.some((t) => t.name.toLowerCase() === title.toLowerCase())) return fail(interpolate(gettext("This map already has a type called %(name)s."), { name: title }, true));
       const keys = new Set();
       const hand = [];
       for (const f of fields) {
         const label = f.label.trim();
-        if (!label) return fail("Give every field a name.");
+        if (!label) return fail(gettext("Give every field a name."));
         const field = { key: slug(label, keys), label, kind: f.kind, show_on_map: f.show };
         keys.add(field.key);
         if (f.kind === "choice") {
           field.options = f.options.split("\n").map((s) => s.trim()).filter(Boolean);
-          if (!field.options.length) return fail("The field " + label + " needs at least one option, one per line.");
+          if (!field.options.length) return fail(interpolate(gettext("The field %(name)s needs at least one option, one per line."), { name: label }, true));
         }
         hand.push(field);
       }
@@ -148,7 +148,7 @@
       fields = [];
       renderFields();
       box.open = false;
-      ed.say(title + " is on this map's list now. Pick a tile, wall or corner to place it.");
+      ed.say(interpolate(gettext("%(type)s is on this map's list now. Pick a tile, wall or corner to place it."), { type: title }, true));
     });
     showRole();
     renderFields();

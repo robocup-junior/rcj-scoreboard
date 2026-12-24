@@ -62,6 +62,9 @@ import json
 import math
 import re
 
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_noop
+
 from rescue.elements import schema
 from rescue.maps import line_route
 from rescue.maps.tile_library import connections, drawing, sets
@@ -73,7 +76,7 @@ SIDES = ("north", "east", "south", "west")
 WALL_SIDES = ("north", "west")
 CORNERS = ("ne", "se", "sw", "nw")
 LEAGUE_TYPES = ("standard", "entry")
-OLDER = "This map is in an older format; redraw it."
+OLDER = gettext_noop("This map is in an older format; redraw it.")
 
 MAX_SIDE, MAX_FLOORS = 100, 10
 MAX_VICTIMS = 1_000
@@ -390,22 +393,23 @@ def _start(value, size, what, holes):
 def read(data) -> dict:
     """``data`` (decoded JSON) as a canonical map document, or :class:`MapFormatError`."""
     if not is_map(data):
-        raise MapFormatError("This is not a map file of this site (format rcj-rescue-map).")
+        raise MapFormatError(_("This is not a map file of this site (format rcj-rescue-map)."))
     version = data.get("version")
     if version == 1:
-        raise MapFormatError(OLDER)
+        raise MapFormatError(_(OLDER))
     if isinstance(version, bool) or not isinstance(version, int) or version != VERSION:
         raise MapFormatError(
-            f"This map file is version {version}; this site reads version {VERSION}."
+            _("This map file is version %(version)s; this site reads version %(ours)s.")
+            % {"version": version, "ours": VERSION}
         )
     league = data.get("league")
     if league not in LEAGUES:
-        raise MapFormatError("The map's league must be line or maze.")
-    raw_size = _dict(data.get("size"), "The map's size")
+        raise MapFormatError("The map's league must be line or maze.")  # not translated
+    raw_size = _dict(data.get("size"), "The map's size")  # not translated
     size = (
-        _int(raw_size.get("width"), "The map's width", 1, MAX_SIDE),
-        _int(raw_size.get("length"), "The map's length", 1, MAX_SIDE),
-        _int(raw_size.get("floors", 1), "The map's floors", 1, MAX_FLOORS),
+        _int(raw_size.get("width"), "The map's width", 1, MAX_SIDE),  # not translated
+        _int(raw_size.get("length"), "The map's length", 1, MAX_SIDE),  # not translated
+        _int(raw_size.get("floors", 1), "The map's floors", 1, MAX_FLOORS),  # not translated
     )
     holes_list = _holes(data, size)
     holes = {tuple(h) for h in holes_list}
@@ -415,7 +419,7 @@ def read(data) -> dict:
         "format": FORMAT,
         "version": VERSION,
         "league": league,
-        "name": _text(data.get("name", ""), "The map's name", empty=True),
+        "name": _text(data.get("name", ""), "The map's name", empty=True),  # not translated
         "finished": bool(data.get("finished")),
         "size": {"width": size[0], "length": size[1], "floors": size[2]},
         "holes": holes_list,
@@ -424,17 +428,18 @@ def read(data) -> dict:
     designs, tiles = {}, {}
     league_type = data.get("league_type", "standard")
     if league_type not in LEAGUE_TYPES:
-        raise MapFormatError("The map's league type must be standard or entry.")
+        raise MapFormatError("The map's league type must be standard or entry.")  # not translated
     doc["league_type"] = league_type
     if league == "line":
-        doc["start"] = _start(data.get("start"), size, "The start tile", holes)
+        doc["start"] = _start(data.get("start"), size, "The start tile", holes)  # not translated
         tile_set = _tile_set(data)
         designs = tile_set["designs"]
         tiles = _line_tiles(data, size, designs, holes)
-        victims = _dict(data.get("victims") or {}, "The map's victims")
+        victims = _dict(data.get("victims") or {}, "The map's victims")  # not translated
+        live, dead = victims.get("live", 0), victims.get("dead", 0)
         doc["victims"] = {
-            "live": _int(victims.get("live", 0), "The live victims", 0, MAX_VICTIMS),
-            "dead": _int(victims.get("dead", 0), "The dead victims", 0, MAX_VICTIMS),
+            "live": _int(live, "The live victims", 0, MAX_VICTIMS),  # not translated
+            "dead": _int(dead, "The dead victims", 0, MAX_VICTIMS),  # not translated
         }
         doc["tile_set"] = tile_set
         doc["tiles"] = [tiles[k] for k in sorted(tiles, key=lambda k: (k[2], k[1], k[0]))]
@@ -468,9 +473,9 @@ def export(doc: dict) -> str:
 def load_text(text: str) -> dict:
     """The map document in ``text`` (an uploaded file), or :class:`MapFormatError`."""
     if len(text) > MAX_BYTES:
-        raise MapFormatError("This map file is too large to read.")
+        raise MapFormatError(_("This map file is too large to read."))
     try:
         data = json.loads(text)
     except ValueError, RecursionError:
-        raise MapFormatError("This file is not a map file: it is not valid JSON.") from None
+        raise MapFormatError(_("This file is not a map file: it is not valid JSON.")) from None
     return read(data)

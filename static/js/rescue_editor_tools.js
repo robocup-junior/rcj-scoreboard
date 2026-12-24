@@ -26,13 +26,13 @@
   const Sel = E.selection;
 
   const TOOLS = {
-    select: { key: "s", label: "Select", hint: "Click a tile or an element to inspect it. Drag over tiles to select a block, then drag the block to move it." },
-    hand: { key: "h", label: "Hand", hint: "Drag to move the map. Space-drag does the same with any tool. Wheel or pinch zooms." },
-    shape: { key: "x", label: "Shape", hint: "Click a tile to take it out of the map, or back in. Click the + at the border to add a row or column; Shift+click a border tile to remove its row or column." },
-    wall: { key: "l", label: "Wall", hint: "Drag along tile edges to draw walls; hold Shift for one straight run. Click an edge to switch it." },
-    eraser: { key: "e", label: "Eraser", hint: "Click or drag over a wall, an element, a fill or a tile to take it away; a drag keeps to what it started on." },
-    element: { key: "v", label: "Element", hint: "Pick a type, then click: icons go on the tile, victims on the wall nearest to your pointer, corner markers in the nearest corner." },
-    tile: { key: "t", label: "Tile", hint: "Pick a design, then click a tile to place it; click it again to turn it a quarter. R turns, M mirrors the selected tile." },
+    select: { key: "s", hint: gettext("Click a tile or an element to inspect it. Drag over tiles to select a block, then drag the block to move it.") },
+    hand: { key: "h", hint: gettext("Drag to move the map. Space-drag does the same with any tool. Wheel or pinch zooms.") },
+    shape: { key: "x", hint: gettext("Click a tile to take it out of the map, or back in. Click the + at the border to add a row or column; Shift+click a border tile to remove its row or column.") },
+    wall: { key: "l", hint: gettext("Drag along tile edges to draw walls; hold Shift for one straight run. Click an edge to switch it.") },
+    eraser: { key: "e", hint: gettext("Click or drag over a wall, an element, a fill or a tile to take it away; a drag keeps to what it started on.") },
+    element: { key: "v", hint: gettext("Pick a type, then click: icons go on the tile, victims on the wall nearest to your pointer, corner markers in the nearest corner.") },
+    tile: { key: "t", hint: gettext("Pick a design, then click a tile to place it; click it again to turn it a quarter. R turns, M mirrors the selected tile.") },
   };
   const DRAG_PX = 4;
   const REACH = 0.28; // how near (in tiles) the pointer must be to an edge to mean it
@@ -48,7 +48,7 @@
     const type = D.typesOf(doc)[typeId];
     if (doc.league === "line") {
       if (typeId === D.FLOOR_CHANGE) {
-        if (!L.tileAt(doc, D.spotOf(doc, tile))) throw new D.PlacementError("Place a tile there first.");
+        if (!L.tileAt(doc, D.spotOf(doc, tile))) throw new D.PlacementError(gettext("Place a tile there first."));
         return P.place(doc, typeId, tile, null);
       }
       return L.placeElement(doc, typeId, tile, type && type.placement !== "icon" ? where : undefined);
@@ -301,7 +301,7 @@
       const t = typeOf(ed, ed.armed);
       const tile = tileOf(pick);
       if (!t || !tile) {
-        if (!t) ed.say("Pick a type in the list first.", true);
+        if (!t) ed.say(gettext("Pick a type in the list first."), true);
         return null;
       }
       if (ed.selection && ed.selection.kind === "element") {
@@ -327,7 +327,7 @@
     function tileAction(tile, first) {
       const design = ed.armedDesign;
       if (!design) {
-        ed.say("Pick a design in the list first.", true);
+        ed.say(gettext("Pick a design in the list first."), true);
         return;
       }
       const palette = ed.env.palette;
@@ -368,7 +368,7 @@
         if (tile[1] === 0) borders.push(["north", pick.fy]);
         if (tile[1] === d.size.length - 1) borders.push(["south", 1 - pick.fy]);
         if (!borders.length) {
-          ed.say("Only a row or column at the border can be taken off: Shift+click a tile on the edge of the map.", true);
+          ed.say(gettext("Only a row or column at the border can be taken off: Shift+click a tile on the edge of the map."), true);
           return null;
         }
         const side = borders.sort((a, b) => a[1] - b[1])[0][0];

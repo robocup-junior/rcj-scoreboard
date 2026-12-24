@@ -78,8 +78,8 @@ msgid "Every soccer match by day, with fields and referees. Prints cleanly."
 msgstr ""
 
 # same-as-parent
-#: core/calendar/hours.py core/calendar/page.py
-#: soccer/views/public_schedule.py templates/soccer/schedule.html
+#: core/calendar/hours.py core/calendar/page.py soccer/views/public_schedule.py
+#: templates/soccer/schedule.html
 msgctxt "date format"
 msgid "D j M"
 msgstr ""
@@ -161,8 +161,7 @@ msgid "A league"
 msgstr ""
 
 # same-as-parent
-#: core/enquiries/forms.py core/people/checklist.py
-#: templates/people/volunteer_accommodation.html
+#: core/enquiries/forms.py core/people/checklist.py templates/people/volunteer_accommodation.html
 #: templates/people/volunteer_form.html
 msgid "Accommodation"
 msgstr ""
@@ -236,9 +235,7 @@ msgstr ""
 # agent-translated
 #: core/enquiries/public_views.py
 msgid "You sent too many messages. Try again in an hour."
-msgstr ""
-"Sie haben zu viele Nachrichten geschickt. Versuchen Sie es in einer Stunde "
-"noch einmal."
+msgstr "Sie haben zu viele Nachrichten geschickt. Versuchen Sie es in einer Stunde noch einmal."
 
 # same-as-parent
 #: core/enquiries/public_views.py
@@ -247,30 +244,23 @@ msgstr ""
 
 # agent-translated
 #: core/enquiries/public_views.py
-msgid ""
-"Sent your question. The answer comes by e-mail to %(email)s and shows on "
-"this page."
+msgid "Sent your question. The answer comes by e-mail to %(email)s and shows on this page."
 msgstr ""
-"Ihre Frage ist gesendet. Die Antwort kommt per E-Mail an %(email)s und steht"
-" dann auch auf dieser Seite."
+"Ihre Frage ist gesendet. Die Antwort kommt per E-Mail an %(email)s und steht dann auch auf "
+"dieser Seite."
 
 # agent-translated
 #: core/enquiries/service.py
-msgid ""
-"You can answer this e-mail. Your answer reaches the same people at "
-"%(tournament)s."
+msgid "You can answer this e-mail. Your answer reaches the same people at %(tournament)s."
 msgstr ""
-"Sie können auf diese E-Mail antworten. Ihre Antwort erreicht dieselben Leute"
-" bei %(tournament)s."
+"Sie können auf diese E-Mail antworten. Ihre Antwort erreicht dieselben Leute bei %(tournament)s."
 
 # agent-translated
 #: core/enquiries/service.py
-msgid ""
-"Please do not answer this e-mail. To write to %(tournament)s again, use "
-"%(link)s"
+msgid "Please do not answer this e-mail. To write to %(tournament)s again, use %(link)s"
 msgstr ""
-"Bitte antworten Sie nicht auf diese E-Mail. Wenn Sie %(tournament)s noch "
-"einmal schreiben möchten, nehmen Sie %(link)s"
+"Bitte antworten Sie nicht auf diese E-Mail. Wenn Sie %(tournament)s noch einmal schreiben "
+"möchten, nehmen Sie %(link)s"
 
 # same-as-parent
 #: core/forms/accommodation.py
@@ -321,17 +311,15 @@ msgstr ""
 #: core/forms/accommodation.py
 msgid "The list of files has changed. Check the files and try again."
 msgstr ""
-"Die Liste der Dateien hat sich geändert. Prüfen Sie die Dateien und "
-"versuchen Sie es noch einmal."
+"Die Liste der Dateien hat sich geändert. Prüfen Sie die Dateien und versuchen Sie es noch "
+"einmal."
 
 # agent-translated
 #: core/forms/accommodation.py
-msgid ""
-"A PDF or a photo of your ticket or booking. Up to %(files)s files, %(size)s "
-"MB each."
+msgid "A PDF or a photo of your ticket or booking. Up to %(files)s files, %(size)s MB each."
 msgstr ""
-"Ein PDF oder ein Foto Ihres Tickets oder Ihrer Buchung. Bis zu %(files)s "
-"Dateien mit je höchstens %(size)s MB."
+"Ein PDF oder ein Foto Ihres Tickets oder Ihrer Buchung. Bis zu %(files)s Dateien mit je "
+"höchstens %(size)s MB."
 
 # same-as-parent
 #: core/forms/accommodation.py
@@ -403,12 +391,10 @@ msgstr "Bestätigen Sie, dass Sie den Datenschutzhinweis gelesen haben."
 # agent-translated
 #: core/forms/consent.py
 msgctxt "consent"
-msgid ""
-"The privacy notice changed while you had this page open. Read it again and "
-"confirm it."
+msgid "The privacy notice changed while you had this page open. Read it again and confirm it."
 msgstr ""
-"Der Datenschutzhinweis hat sich geändert, während Sie diese Seite offen "
-"hatten. Lesen Sie ihn noch einmal und bestätigen Sie ihn."
+"Der Datenschutzhinweis hat sich geändert, während Sie diese Seite offen hatten. Lesen Sie ihn "
+"noch einmal und bestätigen Sie ihn."
 
 # same-as-parent
 #: core/forms/dietary.py
@@ -418,13 +404,12 @@ msgstr ""
 # agent-translated
 #: core/forms/dietary.py
 msgid ""
-"Pick every one that applies, so the catering can plan. Only the organizers "
-"and those who manage the volunteers see it; the caterer gets counts without "
-"names."
+"Pick every one that applies, so the catering can plan. Only the organizers and those who manage "
+"the volunteers see it; the caterer gets counts without names."
 msgstr ""
-"Wählen Sie alles aus, was auf Sie zutrifft, damit die Küche planen kann. Nur"
-" das Organisationsteam und die Personen, die die Volunteers betreuen, sehen "
-"es. Das Catering bekommt Zahlen ohne Namen."
+"Wählen Sie alles aus, was auf Sie zutrifft, damit die Küche planen kann. Nur das "
+"Organisationsteam und die Personen, die die Volunteers betreuen, sehen es. Das Catering bekommt "
+"Zahlen ohne Namen."
 
 # same-as-parent
 #: core/forms/dietary.py
@@ -510,9 +495,7 @@ msgstr "Rollen, die Sie gern übernehmen würden"
 # agent-translated
 #: core/forms/join.py
 msgid "Add the roles you'd like, best first."
-msgstr ""
-"Fügen Sie die Rollen hinzu, die Sie gern übernehmen würden, die liebste "
-"zuerst."
+msgstr "Fügen Sie die Rollen hinzu, die Sie gern übernehmen würden, die liebste zuerst."
 
 # same-as-parent
 #: core/forms/join.py core/people/checklist.py
@@ -542,11 +525,8 @@ msgstr ""
 
 # agent-translated
 #: core/forms/join.py
-msgid ""
-"For example your experience, or something the organizers should change."
-msgstr ""
-"Zum Beispiel Ihre Erfahrung oder etwas, das das Organisationsteam ändern "
-"soll."
+msgid "For example your experience, or something the organizers should change."
+msgstr "Zum Beispiel Ihre Erfahrung oder etwas, das das Organisationsteam ändern soll."
 
 # same-as-parent
 #: core/forms/qualification_fields.py
@@ -565,21 +545,18 @@ msgstr "Ihre Schule oder Ihr Verein"
 
 # agent-translated
 #: core/forms/referee_card.py
-msgid ""
-"Separate several with semicolons. We use it so you don't referee your own "
-"teams."
+msgid "Separate several with semicolons. We use it so you don't referee your own teams."
 msgstr ""
-"Trennen Sie mehrere mit Semikolons. Wir brauchen die Angabe, damit Sie nicht"
-" bei Ihren eigenen Teams pfeifen."
+"Trennen Sie mehrere mit Semikolons. Wir brauchen die Angabe, damit Sie nicht bei Ihren eigenen "
+"Teams pfeifen."
 
 # agent-translated
 #: core/forms/referee_card.py
 msgid ""
-"The RoboCupJunior region you belong to. Only the organizers and the Soccer "
-"committee see this."
+"The RoboCupJunior region you belong to. Only the organizers and the Soccer committee see this."
 msgstr ""
-"Die RoboCupJunior-Region, zu der Sie gehören. Nur das Organisationsteam und "
-"das Soccer-Komitee sehen das."
+"Die RoboCupJunior-Region, zu der Sie gehören. Nur das Organisationsteam und das Soccer-Komitee "
+"sehen das."
 
 # agent-translated
 #: core/forms/referee_card.py
@@ -604,19 +581,16 @@ msgstr "Ligen, in denen Sie am liebsten pfeifen würden"
 # agent-translated
 #: core/forms/referee_card.py
 msgid "You get matches here first. Picking one also adds it above."
-msgstr ""
-"Hier bekommen Sie zuerst Spiele. Was Sie hier auswählen, wird auch oben "
-"hinzugefügt."
+msgstr "Hier bekommen Sie zuerst Spiele. Was Sie hier auswählen, wird auch oben hinzugefügt."
 
 # agent-translated
 #: core/forms/referee_card.py
 msgid ""
-"Tick the leagues you offer to referee. The organizers decide on it; you join"
-" as a volunteer now either way."
+"Tick the leagues you offer to referee. The organizers decide on it; you join as a volunteer now "
+"either way."
 msgstr ""
-"Kreuzen Sie die Ligen an, in denen Sie pfeifen möchten. Das "
-"Organisationsteam entscheidet darüber. Volunteer werden Sie in jedem Fall "
-"sofort."
+"Kreuzen Sie die Ligen an, in denen Sie pfeifen möchten. Das Organisationsteam entscheidet "
+"darüber. Volunteer werden Sie in jedem Fall sofort."
 
 # agent-translated
 #: core/forms/referee_card.py
@@ -625,12 +599,10 @@ msgstr "Teams, bei denen Sie nicht pfeifen dürfen"
 
 # agent-translated
 #: core/forms/referee_card.py
-msgid ""
-"For example your own school's or a relative's team. You won't get their "
-"matches."
+msgid "For example your own school's or a relative's team. You won't get their matches."
 msgstr ""
-"Zum Beispiel das Team Ihrer eigenen Schule oder von Verwandten. Sie bekommen"
-" keine Spiele dieser Teams."
+"Zum Beispiel das Team Ihrer eigenen Schule oder von Verwandten. Sie bekommen keine Spiele dieser"
+" Teams."
 
 # same-as-parent
 #: core/forms/referee_card.py
@@ -640,15 +612,14 @@ msgstr ""
 # same-as-parent
 #: core/forms/referee_card.py
 msgid ""
-"Teams not registered yet, clubs, family: anything the list above cannot "
-"name. Only the organizers and the Soccer committee read it."
+"Teams not registered yet, clubs, family: anything the list above cannot name. Only the "
+"organizers and the Soccer committee read it."
 msgstr ""
 
 # agent-translated
 #: core/forms/referee_card.py
 msgid "Pick at least one league you can or want to referee."
-msgstr ""
-"Wählen Sie mindestens eine Liga aus, in der Sie pfeifen können oder möchten."
+msgstr "Wählen Sie mindestens eine Liga aus, in der Sie pfeifen können oder möchten."
 
 # same-as-parent
 #: core/forms/retract.py
@@ -681,7 +652,7 @@ msgid "Try to avoid"
 msgstr ""
 
 # same-as-parent
-#: core/ical/blocks.py
+#: core/ical/blocks.py templates/rescue/_map_elements_cards.html
 msgid "Note"
 msgstr ""
 
@@ -703,9 +674,7 @@ msgstr ""
 # agent-translated
 #: core/ical/links.py
 msgid "Language saved. Your calendar app shows it the next time it updates."
-msgstr ""
-"Sprache gespeichert. Ihre Kalender-App zeigt sie bei der nächsten "
-"Aktualisierung."
+msgstr "Sprache gespeichert. Ihre Kalender-App zeigt sie bei der nächsten Aktualisierung."
 
 # same-as-parent
 #: core/ical/links.py
@@ -723,8 +692,7 @@ msgid "Referee"
 msgstr ""
 
 # same-as-parent
-#: core/ical/views.py templates/_sidebar.html
-#: templates/people/volunteer_form.html
+#: core/ical/views.py templates/_sidebar.html templates/people/volunteer_form.html
 #: templates/tournament/_dashboard_public.html
 msgid "My schedule"
 msgstr ""
@@ -748,25 +716,23 @@ msgstr "Ihre Bewerbung als Volunteer ist angekommen - ${tournament_name}"
 #: core/mail/texts.py
 msgid ""
 "<p>Hi ${first_name},</p><p>Thank you for applying to volunteer at "
-"<strong>${tournament_name}</strong>. We will let you know when it is "
-"decided.</p>"
+"<strong>${tournament_name}</strong>. We will let you know when it is decided.</p>"
 msgstr ""
 "<p>Hallo ${first_name},</p><p>danke, dass Sie sich als Volunteer für "
-"<strong>${tournament_name}</strong> beworben haben. Wir melden uns, sobald "
-"darüber entschieden ist.</p>"
+"<strong>${tournament_name}</strong> beworben haben. Wir melden uns, sobald darüber entschieden "
+"ist.</p>"
 
 # agent-translated
 #: core/mail/texts.py
-msgid ""
-"A volunteer application waits for your confirmation - ${tournament_name}"
+msgid "A volunteer application waits for your confirmation - ${tournament_name}"
 msgstr "Eine Bewerbung wartet auf Ihre Bestätigung - ${tournament_name}"
 
 # same-as-parent
 #: core/mail/texts.py
 msgid ""
 "<p>Hi,</p><p>${first_name} ${last_name} was approved to volunteer at "
-"<strong>${tournament_name}</strong>. A volunteer of the other side has to "
-"confirm it before it stands.</p>"
+"<strong>${tournament_name}</strong>. A volunteer of the other side has to confirm it before it "
+"stands.</p>"
 msgstr ""
 
 # agent-translated
@@ -777,13 +743,13 @@ msgstr "Sie sind Volunteer bei ${tournament_name}"
 # agent-translated
 #: core/mail/texts.py
 msgid ""
-"<p>Hi ${first_name},</p><p>Your application to volunteer at "
-"<strong>${tournament_name}</strong> was approved.</p><p>Your volunteer page,"
-" where you see and change what you sent: ${my_page_url}</p>"
+"<p>Hi ${first_name},</p><p>Your application to volunteer at <strong>${tournament_name}</strong> "
+"was approved.</p><p>Your volunteer page, where you see and change what you sent: "
+"${my_page_url}</p>"
 msgstr ""
 "<p>Hallo ${first_name},</p><p>Ihre Bewerbung als Volunteer für "
-"<strong>${tournament_name}</strong> wurde angenommen.</p><p>Auf Ihrer "
-"Volunteer-Seite sehen und ändern Sie Ihre Angaben: ${my_page_url}</p>"
+"<strong>${tournament_name}</strong> wurde angenommen.</p><p>Auf Ihrer Volunteer-Seite sehen und "
+"ändern Sie Ihre Angaben: ${my_page_url}</p>"
 
 # agent-translated
 #: core/mail/texts.py
@@ -793,14 +759,12 @@ msgstr "Sie haben eine Rolle bei ${tournament_name}"
 # agent-translated
 #: core/mail/texts.py
 msgid ""
-"<p>Hi ${first_name},</p><p>You were given a role at "
-"<strong>${tournament_name}</strong>: ${role_names}.</p><p>Sign in with this "
-"e-mail address and open ${my_page_url}</p>"
+"<p>Hi ${first_name},</p><p>You were given a role at <strong>${tournament_name}</strong>: "
+"${role_names}.</p><p>Sign in with this e-mail address and open ${my_page_url}</p>"
 msgstr ""
-"<p>Hallo ${first_name},</p><p>Sie haben bei "
-"<strong>${tournament_name}</strong> eine Rolle bekommen: "
-"${role_names}.</p><p>Melden Sie sich mit dieser E-Mail-Adresse an und öffnen"
-" Sie ${my_page_url}</p>"
+"<p>Hallo ${first_name},</p><p>Sie haben bei <strong>${tournament_name}</strong> eine Rolle "
+"bekommen: ${role_names}.</p><p>Melden Sie sich mit dieser E-Mail-Adresse an und öffnen Sie "
+"${my_page_url}</p>"
 
 # agent-translated
 #: core/mail/texts.py
@@ -814,8 +778,8 @@ msgid ""
 "<strong>${tournament_name}</strong>. We cannot take you on this time.</p>"
 msgstr ""
 "<p>Hallo ${first_name},</p><p>danke, dass Sie sich als Volunteer für "
-"<strong>${tournament_name}</strong> beworben haben. Dieses Mal können wir "
-"Sie leider nicht aufnehmen.</p>"
+"<strong>${tournament_name}</strong> beworben haben. Dieses Mal können wir Sie leider nicht "
+"aufnehmen.</p>"
 
 # agent-translated
 #: core/mail/texts.py
@@ -826,12 +790,10 @@ msgstr "Bewerbungen warten auf Ihre Entscheidung - ${tournament_name}"
 #: core/mail/texts.py
 msgid ""
 "<p>Hi,</p><p>${waiting}</p><p>You decide on the dashboard of "
-"<strong>${tournament_name}</strong>: <a "
-"href=\"${my_page_url}\">${my_page_url}</a></p>"
+"<strong>${tournament_name}</strong>: <a href=\"${my_page_url}\">${my_page_url}</a></p>"
 msgstr ""
 "<p>Hallo,</p><p>${waiting}</p><p>Sie entscheiden auf der Übersicht von "
-"<strong>${tournament_name}</strong>: <a "
-"href=\"${my_page_url}\">${my_page_url}</a></p>"
+"<strong>${tournament_name}</strong>: <a href=\"${my_page_url}\">${my_page_url}</a></p>"
 
 # same-as-parent
 #: core/mail/texts.py
@@ -841,8 +803,8 @@ msgstr ""
 # same-as-parent
 #: core/mail/texts.py
 msgid ""
-"<p>Hi,</p><p>A new comment was added to the application from ${first_name} "
-"${last_name} in <strong>${tournament_name}</strong>.</p>"
+"<p>Hi,</p><p>A new comment was added to the application from ${first_name} ${last_name} in "
+"<strong>${tournament_name}</strong>.</p>"
 msgstr ""
 
 # agent-translated
@@ -857,8 +819,7 @@ msgid ""
 "<strong>${tournament_name}</strong> but have not sent it yet.</p>"
 msgstr ""
 "<p>Hallo ${first_name},</p><p>Sie haben eine Bewerbung als Volunteer für "
-"<strong>${tournament_name}</strong> angefangen, aber noch nicht "
-"abgeschickt.</p>"
+"<strong>${tournament_name}</strong> angefangen, aber noch nicht abgeschickt.</p>"
 
 # same-as-parent
 #: core/mail/texts.py
@@ -868,14 +829,13 @@ msgstr ""
 # agent-translated
 #: core/mail/texts.py
 msgid ""
-"<p>Hi ${first_name},</p><p>The privacy notice of "
-"<strong>${tournament_name}</strong> changed since you confirmed it. Read the"
-" new text and confirm it on your page \"Your data\": ${my_page_url}</p>"
+"<p>Hi ${first_name},</p><p>The privacy notice of <strong>${tournament_name}</strong> changed "
+"since you confirmed it. Read the new text and confirm it on your page \"Your data\": "
+"${my_page_url}</p>"
 msgstr ""
-"<p>Hallo ${first_name},</p><p>der Datenschutzhinweis von "
-"<strong>${tournament_name}</strong> hat sich geändert, seit Sie ihn "
-"bestätigt haben. Lesen Sie den neuen Text und bestätigen Sie ihn auf Ihrer "
-"Seite „Ihre Daten“: ${my_page_url}</p>"
+"<p>Hallo ${first_name},</p><p>der Datenschutzhinweis von <strong>${tournament_name}</strong> hat"
+" sich geändert, seit Sie ihn bestätigt haben. Lesen Sie den neuen Text und bestätigen Sie ihn "
+"auf Ihrer Seite „Ihre Daten“: ${my_page_url}</p>"
 
 # agent-translated
 #: core/mail/texts.py
@@ -885,14 +845,12 @@ msgstr "Sie sind für den RoboCup angemeldet - ${tournament_name}"
 # agent-translated
 #: core/mail/texts.py
 msgid ""
-"<p>Hi ${first_name},</p><p>You are registered in Cvent, the RoboCup "
-"registration system, as a volunteer of "
-"<strong>${tournament_name}</strong>.</p><p>Your volunteer page: "
-"${my_page_url}</p>"
+"<p>Hi ${first_name},</p><p>You are registered in Cvent, the RoboCup registration system, as a "
+"volunteer of <strong>${tournament_name}</strong>.</p><p>Your volunteer page: ${my_page_url}</p>"
 msgstr ""
-"<p>Hallo ${first_name},</p><p>Sie sind in Cvent, dem Anmeldesystem des "
-"RoboCup, als Volunteer für <strong>${tournament_name}</strong> "
-"angemeldet.</p><p>Ihre Volunteer-Seite: ${my_page_url}</p>"
+"<p>Hallo ${first_name},</p><p>Sie sind in Cvent, dem Anmeldesystem des RoboCup, als Volunteer "
+"für <strong>${tournament_name}</strong> angemeldet.</p><p>Ihre Volunteer-Seite: "
+"${my_page_url}</p>"
 
 # agent-translated
 #: core/mail/texts.py
@@ -902,14 +860,12 @@ msgstr "Ihr Bett ist bestätigt - ${tournament_name}"
 # agent-translated
 #: core/mail/texts.py
 msgid ""
-"<p>Hi ${first_name},</p><p>Your bed at <strong>${tournament_name}</strong> "
-"is confirmed for ${nights}.</p><p>Any note from the organizers is on your "
-"accommodation page: ${my_page_url}</p>"
+"<p>Hi ${first_name},</p><p>Your bed at <strong>${tournament_name}</strong> is confirmed for "
+"${nights}.</p><p>Any note from the organizers is on your accommodation page: ${my_page_url}</p>"
 msgstr ""
-"<p>Hallo ${first_name},</p><p>Ihr Bett bei "
-"<strong>${tournament_name}</strong> ist bestätigt für "
-"${nights}.</p><p>Hinweise des Organisationsteams stehen auf Ihrer Seite zur "
-"Unterkunft: ${my_page_url}</p>"
+"<p>Hallo ${first_name},</p><p>Ihr Bett bei <strong>${tournament_name}</strong> ist bestätigt für"
+" ${nights}.</p><p>Hinweise des Organisationsteams stehen auf Ihrer Seite zur Unterkunft: "
+"${my_page_url}</p>"
 
 # same-as-parent
 #: core/mail/volunteer_texts.py
@@ -964,20 +920,18 @@ msgstr ""
 # agent-translated
 #: core/notifications/archive_prompt.py
 msgid ""
-"Your tournament ended 30 days ago. If the results are final, you can make "
-"the tournament read-only."
+"Your tournament ended 30 days ago. If the results are final, you can make the tournament read-"
+"only."
 msgstr ""
-"Ihr Turnier ist seit 30 Tagen vorbei. Wenn die Ergebnisse endgültig sind, "
-"können Sie es schreibgeschützt machen."
+"Ihr Turnier ist seit 30 Tagen vorbei. Wenn die Ergebnisse endgültig sind, können Sie es "
+"schreibgeschützt machen."
 
 # agent-translated
 #: core/notifications/archive_prompt.py
-msgid ""
-"You can download a copy from Settings. Nothing changes until you confirm the"
-" archive."
+msgid "You can download a copy from Settings. Nothing changes until you confirm the archive."
 msgstr ""
-"Unter Settings können Sie eine Kopie herunterladen. Es ändert sich nichts, "
-"bis Sie das Archivieren bestätigen."
+"Unter Settings können Sie eine Kopie herunterladen. Es ändert sich nichts, bis Sie das "
+"Archivieren bestätigen."
 
 # same-as-parent
 #: core/notifications/archive_prompt.py
@@ -1010,8 +964,7 @@ msgid "Opponent to be decided"
 msgstr ""
 
 # same-as-parent
-#: core/notifications/items.py soccer/fixtures/labels.py
-#: templates/league/detail.html
+#: core/notifications/items.py soccer/fixtures/labels.py templates/league/detail.html
 msgid "TBD"
 msgstr ""
 
@@ -1023,28 +976,25 @@ msgstr ""
 # agent-translated
 #: core/notifications/optin.py
 msgid ""
-"You will get reminders and change notices about your matches by email, "
-"because you asked for them."
+"You will get reminders and change notices about your matches by email, because you asked for "
+"them."
 msgstr ""
-"Sie bekommen Erinnerungen und Änderungen zu Ihren Spielen per E-Mail, weil "
-"Sie darum gebeten haben."
+"Sie bekommen Erinnerungen und Änderungen zu Ihren Spielen per E-Mail, weil Sie darum gebeten "
+"haben."
 
 # agent-translated
 #: core/notifications/optin.py
 msgid ""
-"You will get reminders and change notices about your matches by email, "
-"because an organizer recorded your agreement."
+"You will get reminders and change notices about your matches by email, because an organizer "
+"recorded your agreement."
 msgstr ""
-"Sie bekommen Erinnerungen und Änderungen zu Ihren Spielen per E-Mail, weil "
-"das Organisationsteam Ihre Zustimmung eingetragen hat."
+"Sie bekommen Erinnerungen und Änderungen zu Ihren Spielen per E-Mail, weil das Organisationsteam"
+" Ihre Zustimmung eingetragen hat."
 
 # agent-translated
 #: core/notifications/optin.py
-msgid ""
-"You can stop them at any time with the link below; it needs no sign-in."
-msgstr ""
-"Über den Link unten können Sie sie jederzeit abbestellen, ohne sich "
-"anzumelden."
+msgid "You can stop them at any time with the link below; it needs no sign-in."
+msgstr "Über den Link unten können Sie sie jederzeit abbestellen, ohne sich anzumelden."
 
 # same-as-parent
 #: core/notifications/optin.py
@@ -1054,12 +1004,11 @@ msgstr ""
 # agent-translated
 #: core/notifications/optin.py
 msgid ""
-"To see your own schedule, sign in with this email address: you get a sign-in"
-" link by email, there is no password."
+"To see your own schedule, sign in with this email address: you get a sign-in link by email, "
+"there is no password."
 msgstr ""
-"Um Ihren eigenen Zeitplan zu sehen, melden Sie sich mit dieser E-Mail-"
-"Adresse an: Sie bekommen einen Anmeldelink per E-Mail, ein Passwort gibt es "
-"nicht."
+"Um Ihren eigenen Zeitplan zu sehen, melden Sie sich mit dieser E-Mail-Adresse an: Sie bekommen "
+"einen Anmeldelink per E-Mail, ein Passwort gibt es nicht."
 
 # same-as-parent
 #: core/notifications/optin.py
@@ -1094,11 +1043,11 @@ msgstr "Sie können nur Ihre eigenen Benachrichtigungen ändern."
 # agent-translated
 #: core/notifications/views.py
 msgid ""
-"If this address can receive e-mail, we have sent it a confirmation link. "
-"Following starts once you open it."
+"If this address can receive e-mail, we have sent it a confirmation link. Following starts once "
+"you open it."
 msgstr ""
-"Wenn diese Adresse E-Mails empfangen kann, haben wir ihr einen "
-"Bestätigungslink geschickt. Das Folgen beginnt, sobald Sie ihn öffnen."
+"Wenn diese Adresse E-Mails empfangen kann, haben wir ihr einen Bestätigungslink geschickt. Das "
+"Folgen beginnt, sobald Sie ihn öffnen."
 
 # agent-translated
 #: core/notifications/views.py
@@ -1156,7 +1105,7 @@ msgid "Briefing"
 msgstr ""
 
 # same-as-parent
-#: core/notifications/wording.py
+#: core/notifications/wording.py rescue/views/map_elements.py
 msgid "Other"
 msgstr ""
 
@@ -1218,8 +1167,7 @@ msgstr "Sie einem Team folgen"
 # agent-translated
 #: core/notifications/wording.py
 msgid "an organizer added your address to the schedule emails"
-msgstr ""
-"das Organisationsteam Ihre Adresse für E-Mails zum Zeitplan eingetragen hat"
+msgstr "das Organisationsteam Ihre Adresse für E-Mails zum Zeitplan eingetragen hat"
 
 # agent-translated
 #: core/notifications/wording.py
@@ -1258,8 +1206,7 @@ msgstr ""
 
 # same-as-parent
 #: core/notifications/wording.py soccer/views/public_schedule.py
-#: templates/soccer/_schedule_filter_controls.html
-#: templates/soccer/schedule.html
+#: templates/soccer/_schedule_filter_controls.html templates/soccer/schedule.html
 msgid "Field"
 msgstr ""
 
@@ -1319,12 +1266,11 @@ msgstr ""
 # agent-translated
 #: core/notifications/wording.py
 msgid ""
-"If that was you, confirm below and you will get reminders and change notices"
-" about the team's schedule. If not, ignore this message."
+"If that was you, confirm below and you will get reminders and change notices about the team's "
+"schedule. If not, ignore this message."
 msgstr ""
-"Wenn Sie das waren, bestätigen Sie es unten. Sie bekommen dann Erinnerungen "
-"und Änderungen zum Zeitplan des Teams. Wenn nicht, ignorieren Sie diese "
-"Nachricht."
+"Wenn Sie das waren, bestätigen Sie es unten. Sie bekommen dann Erinnerungen und Änderungen zum "
+"Zeitplan des Teams. Wenn nicht, ignorieren Sie diese Nachricht."
 
 # same-as-parent
 #: core/notifications/wording.py
@@ -1357,12 +1303,11 @@ msgstr ""
 # agent-translated
 #: core/people/applications.py
 msgid ""
-"The organizers declined your earlier application to volunteer at this "
-"tournament, so it can't be sent again. Contact the organizers."
+"The organizers declined your earlier application to volunteer at this tournament, so it can't be"
+" sent again. Contact the organizers."
 msgstr ""
-"Das Organisationsteam hat Ihre frühere Bewerbung als Volunteer bei diesem "
-"Turnier abgelehnt. Sie können sie deshalb nicht noch einmal schicken. Wenden"
-" Sie sich an das Organisationsteam."
+"Das Organisationsteam hat Ihre frühere Bewerbung als Volunteer bei diesem Turnier abgelehnt. Sie"
+" können sie deshalb nicht noch einmal schicken. Wenden Sie sich an das Organisationsteam."
 
 # same-as-parent
 #: core/people/applications.py
@@ -1371,18 +1316,12 @@ msgstr ""
 
 # agent-translated
 #: core/people/approvers.py
-msgid ""
-"%(count)s application is waiting for your approval. It has waited "
-"%(waited)s."
+msgid "%(count)s application is waiting for your approval. It has waited %(waited)s."
 msgid_plural ""
-"%(count)s applications are waiting for your approval. The oldest has waited "
-"%(waited)s."
-msgstr[0] ""
-"%(count)s Bewerbung wartet auf Ihre Entscheidung. Sie wartet seit "
-"%(waited)s."
+"%(count)s applications are waiting for your approval. The oldest has waited %(waited)s."
+msgstr[0] "%(count)s Bewerbung wartet auf Ihre Entscheidung. Sie wartet seit %(waited)s."
 msgstr[1] ""
-"%(count)s Bewerbungen warten auf Ihre Entscheidung. Die älteste wartet seit "
-"%(waited)s."
+"%(count)s Bewerbungen warten auf Ihre Entscheidung. Die älteste wartet seit %(waited)s."
 
 # same-as-parent
 #: core/people/approvers.py
@@ -1518,8 +1457,7 @@ msgstr ""
 # agent-translated
 #: core/people/checklist.py
 msgid "Once you are accepted, the organizers register you in Cvent."
-msgstr ""
-"Sobald Sie angenommen sind, registriert Sie das Organisationsteam in Cvent."
+msgstr "Sobald Sie angenommen sind, registriert Sie das Organisationsteam in Cvent."
 
 # same-as-parent
 #: core/people/checklist.py
@@ -1624,8 +1562,7 @@ msgstr ""
 # agent-translated
 #: core/people/checklist.py
 msgid "You know how your data is used. Nothing else depends on it."
-msgstr ""
-"Sie wissen, wie Ihre Daten verwendet werden. Sonst hängt nichts davon ab."
+msgstr "Sie wissen, wie Ihre Daten verwendet werden. Sonst hängt nichts davon ab."
 
 # same-as-parent
 #: core/people/checklist.py
@@ -1645,9 +1582,7 @@ msgstr ""
 # agent-translated
 #: core/people/checklist.py
 msgid "Your RoboCup registration, which may be free for accepted volunteers."
-msgstr ""
-"Ihre RoboCup-Registrierung, die für angenommene Volunteers eventuell "
-"kostenlos ist."
+msgstr "Ihre RoboCup-Registrierung, die für angenommene Volunteers eventuell kostenlos ist."
 
 # agent-translated
 #: core/people/checklist.py
@@ -1662,32 +1597,27 @@ msgstr "Ein T-Shirt in Ihrer Größe."
 # same-as-parent
 #: core/people/consent.py
 msgctxt "consent"
-msgid ""
-"Retain my data and my volunteering record for easier sign up in the future"
+msgid "Retain my data and my volunteering record for easier sign up in the future"
 msgstr ""
 
 # same-as-parent
 #: core/people/consent.py
 msgctxt "consent"
-msgid ""
-"Notify me of other RoboCup and related events that are looking for "
-"volunteers"
+msgid "Notify me of other RoboCup and related events that are looking for volunteers"
 msgstr ""
 
 # agent-translated
 #: core/people/consent.py
 msgctxt "consent"
 msgid ""
-"Both are your choice, and you can change them until the tournament is "
-"archived; after that you can only withdraw them. Without \"Retain my data\","
-" your personal details are blanked when the tournament is archived; your "
-"name and the roles you had stay in its records."
+"Both are your choice, and you can change them until the tournament is archived; after that you "
+"can only withdraw them. Without \"Retain my data\", your personal details are blanked when the "
+"tournament is archived; your name and the roles you had stay in its records."
 msgstr ""
-"Beides ist Ihre Entscheidung. Sie können sie ändern, bis das Turnier "
-"archiviert wird. Danach können Sie sie nur noch widerrufen. Ohne „Meine "
-"Daten aufbewahren“ werden Ihre persönlichen Angaben gelöscht, wenn das "
-"Turnier archiviert wird. Ihr Name und die Rollen, die Sie hatten, bleiben in"
-" den Unterlagen des Turniers."
+"Beides ist Ihre Entscheidung. Sie können sie ändern, bis das Turnier archiviert wird. Danach "
+"können Sie sie nur noch widerrufen. Ohne „Meine Daten aufbewahren“ werden Ihre persönlichen "
+"Angaben gelöscht, wenn das Turnier archiviert wird. Ihr Name und die Rollen, die Sie hatten, "
+"bleiben in den Unterlagen des Turniers."
 
 # agent-translated
 #: core/people/consent.py
@@ -1890,12 +1820,11 @@ msgstr ""
 # agent-translated
 #: core/people/retract.py templates/people/_retract.html
 msgid ""
-"You've already helped at this tournament, so your application can't be "
-"retracted. Ask the organizers to change it."
+"You've already helped at this tournament, so your application can't be retracted. Ask the "
+"organizers to change it."
 msgstr ""
-"Sie haben bei diesem Turnier schon geholfen, deshalb können Sie Ihre "
-"Bewerbung nicht mehr zurückziehen. Bitten Sie das Organisationsteam, sie zu "
-"ändern."
+"Sie haben bei diesem Turnier schon geholfen, deshalb können Sie Ihre Bewerbung nicht mehr "
+"zurückziehen. Bitten Sie das Organisationsteam, sie zu ändern."
 
 # agent-translated
 #: core/people/retract.py
@@ -1911,8 +1840,8 @@ msgstr "Ihre Anfrage wurde abgelehnt, deshalb gibt es nichts zurückzuziehen."
 #: core/people/retract.py
 msgid "The organizers added you, so only they change or remove you."
 msgstr ""
-"Das Organisationsteam hat Sie eingetragen, deshalb kann nur das "
-"Organisationsteam Ihren Eintrag ändern oder löschen."
+"Das Organisationsteam hat Sie eingetragen, deshalb kann nur das Organisationsteam Ihren Eintrag "
+"ändern oder löschen."
 
 # same-as-parent
 #: core/publish/state.py
@@ -1990,8 +1919,7 @@ msgid "from yesterday, %(time)s"
 msgstr ""
 
 # same-as-parent
-#: core/templatetags/saved_filter_extras.py
-#: templates/people/volunteer_form.html
+#: core/templatetags/saved_filter_extras.py templates/people/volunteer_form.html
 msgctxt "date format"
 msgid "j M"
 msgstr ""
@@ -2044,9 +1972,7 @@ msgstr "Sie brauchen kein Bett: Ihre Anfrage und der Nachweis sind gelöscht."
 # agent-translated
 #: core/views/accommodation.py
 msgid "Nothing saved. Tick \"I need a bed\" to ask for one."
-msgstr ""
-"Nichts gespeichert. Kreuzen Sie „Ich brauche ein Bett“ an, um eins "
-"anzufragen."
+msgstr "Nichts gespeichert. Kreuzen Sie „Ich brauche ein Bett“ an, um eins anzufragen."
 
 # same-as-parent
 #: core/views/accommodation.py
@@ -2060,35 +1986,27 @@ msgstr "Ihre Anfrage ist gespeichert."
 
 # agent-translated
 #: core/views/accommodation.py
-msgid ""
-"Your proof of travel is missing. The organizers see this when they confirm "
-"your bed."
-msgstr ""
-"Ihr Reisenachweis fehlt. Das Organisationsteam sieht das, wenn es Ihr Bett "
-"bestätigt."
+msgid "Your proof of travel is missing. The organizers see this when they confirm your bed."
+msgstr "Ihr Reisenachweis fehlt. Das Organisationsteam sieht das, wenn es Ihr Bett bestätigt."
 
 # agent-translated
 #: core/views/application_retract.py
 msgid "You sent too many requests. Try again in an hour."
-msgstr ""
-"Sie haben zu viele Anfragen geschickt. Versuchen Sie es in einer Stunde noch"
-" einmal."
+msgstr "Sie haben zu viele Anfragen geschickt. Versuchen Sie es in einer Stunde noch einmal."
 
 # agent-translated
 #: core/views/application_retract.py
 msgid "You cancelled your request to retract your application."
-msgstr ""
-"Sie ziehen Ihre Bewerbung doch nicht zurück. Die Anfrage ist abgebrochen."
+msgstr "Sie ziehen Ihre Bewerbung doch nicht zurück. Die Anfrage ist abgebrochen."
 
 # agent-translated
 #: core/views/application_retract.py
 msgid ""
-"Your request to retract your application went to the organizers. They delete"
-" it; until then you can cancel the request here."
+"Your request to retract your application went to the organizers. They delete it; until then you "
+"can cancel the request here."
 msgstr ""
-"Das Organisationsteam hat Ihre Anfrage bekommen, Ihre Bewerbung "
-"zurückzuziehen, und löscht sie. Bis dahin können Sie die Anfrage hier "
-"abbrechen."
+"Das Organisationsteam hat Ihre Anfrage bekommen, Ihre Bewerbung zurückzuziehen, und löscht sie. "
+"Bis dahin können Sie die Anfrage hier abbrechen."
 
 # same-as-parent
 #: core/views/auth.py
@@ -2103,12 +2021,11 @@ msgstr "Ihr Anmeldelink für das RCJ Scoreboard"
 # agent-translated
 #: core/views/auth.py
 msgid ""
-"Click the link below to sign in. The link works only in the browser where "
-"you requested it, and expires in 1 hour."
+"Click the link below to sign in. The link works only in the browser where you requested it, and "
+"expires in 1 hour."
 msgstr ""
-"Klicken Sie auf den Link unten, um sich anzumelden. Der Link funktioniert "
-"nur in dem Browser, in dem Sie ihn angefordert haben, und läuft nach 1 "
-"Stunde ab."
+"Klicken Sie auf den Link unten, um sich anzumelden. Der Link funktioniert nur in dem Browser, in"
+" dem Sie ihn angefordert haben, und läuft nach 1 Stunde ab."
 
 # agent-translated
 #: core/views/auth.py
@@ -2124,18 +2041,16 @@ msgstr "Wenn Sie Zugriff brauchen, fragen Sie einen Site-Admin."
 #: core/views/errors.py
 msgid "To get access, ask a site admin to make your account a region admin."
 msgstr ""
-"Wenn Sie Zugriff brauchen, bitten Sie einen Site-Admin, Ihr Konto zum "
-"Region-Admin zu machen."
+"Wenn Sie Zugriff brauchen, bitten Sie einen Site-Admin, Ihr Konto zum Region-Admin zu machen."
 
 # agent-translated
 #: core/views/errors.py
 msgid ""
-"To get access, ask an organizer of the tournament or your region admin to "
-"give your account the role it needs. Site admins can grant any role."
+"To get access, ask an organizer of the tournament or your region admin to give your account the "
+"role it needs. Site admins can grant any role."
 msgstr ""
-"Wenn Sie Zugriff brauchen, bitten Sie das Organisationsteam des Turniers "
-"oder Ihren Region-Admin, Ihrem Konto die nötige Rolle zu geben. Site-Admins "
-"können jede Rolle vergeben."
+"Wenn Sie Zugriff brauchen, bitten Sie das Organisationsteam des Turniers oder Ihren Region-"
+"Admin, Ihrem Konto die nötige Rolle zu geben. Site-Admins können jede Rolle vergeben."
 
 # same-as-parent
 #: core/views/errors.py
@@ -2155,8 +2070,7 @@ msgstr ""
 # agent-translated
 #: core/views/join.py
 msgid "The 8-character code your organizer shared, e.g. 7KQ2M9XA."
-msgstr ""
-"Der Code mit 8 Zeichen, den Sie vom Organisationsteam haben, z. B. 7KQ2M9XA."
+msgstr "Der Code mit 8 Zeichen, den Sie vom Organisationsteam haben, z. B. 7KQ2M9XA."
 
 # same-as-parent
 #: core/views/join.py
@@ -2175,12 +2089,10 @@ msgstr "Sie sind jetzt bei %(tournament)s als Schiedsrichter*in dabei."
 
 # agent-translated
 #: core/views/join.py
-msgid ""
-"You joined %(tournament)s as a volunteer. Your offer to referee waits for "
-"the organizers."
+msgid "You joined %(tournament)s as a volunteer. Your offer to referee waits for the organizers."
 msgstr ""
-"Sie sind jetzt bei %(tournament)s als Volunteer dabei. Über Ihr Angebot zu "
-"pfeifen entscheidet noch das Organisationsteam."
+"Sie sind jetzt bei %(tournament)s als Volunteer dabei. Über Ihr Angebot zu pfeifen entscheidet "
+"noch das Organisationsteam."
 
 # agent-translated
 #: core/views/join.py
@@ -2189,26 +2101,18 @@ msgstr "Sie sind jetzt bei %(tournament)s als Volunteer dabei."
 
 # agent-translated
 #: core/views/join.py core/views/volunteer_form.py
-msgid ""
-"You are already a volunteer at %(tournament)s. Your details were updated."
-msgstr ""
-"Sie sind bei %(tournament)s schon Volunteer. Ihre Angaben sind aktualisiert."
+msgid "You are already a volunteer at %(tournament)s. Your details were updated."
+msgstr "Sie sind bei %(tournament)s schon Volunteer. Ihre Angaben sind aktualisiert."
 
 # agent-translated
 #: core/views/join.py
 msgid "Request sent. You will get an email once it is decided."
-msgstr ""
-"Anfrage abgeschickt. Sie bekommen eine E-Mail, sobald darüber entschieden "
-"ist."
+msgstr "Anfrage abgeschickt. Sie bekommen eine E-Mail, sobald darüber entschieden ist."
 
 # agent-translated
 #: core/views/join.py
-msgid ""
-"These days were left as they were: %(days)s. Ask the organizers to change "
-"them."
-msgstr ""
-"Diese Tage sind unverändert: %(days)s. Bitten Sie das Organisationsteam, sie"
-" zu ändern."
+msgid "These days were left as they were: %(days)s. Ask the organizers to change them."
+msgstr "Diese Tage sind unverändert: %(days)s. Bitten Sie das Organisationsteam, sie zu ändern."
 
 # same-as-parent
 #: core/views/team.py templates/team/_filter_controls.html
@@ -2226,39 +2130,35 @@ msgid "Choose a team"
 msgstr ""
 
 # same-as-parent
-#: core/views/tournament.py templates/_team_card.html
-#: templates/_tournament_card.html
+#: core/views/tournament.py templates/_team_card.html templates/_tournament_card.html
 msgid "Live now"
 msgstr ""
 
 # same-as-parent
-#: core/views/tournament.py templates/_team_card.html
-#: templates/_tournament_card.html
+#: core/views/tournament.py templates/_team_card.html templates/_tournament_card.html
 msgid "Upcoming · tomorrow"
 msgstr ""
 
 # same-as-parent
-#: core/views/tournament.py templates/_team_card.html
-#: templates/_tournament_card.html
+#: core/views/tournament.py templates/_team_card.html templates/_tournament_card.html
 msgid "Upcoming · in %(days)s day"
 msgid_plural "Upcoming · in %(days)s days"
 msgstr[0] ""
 msgstr[1] ""
 
 # same-as-parent
-#: core/views/tournament.py templates/_team_card.html
-#: templates/_tournament_card.html
+#: core/views/tournament.py templates/_team_card.html templates/_tournament_card.html
 msgid "Finished"
 msgstr ""
 
 # agent-translated
 #: core/views/volunteer_data.py
 msgid ""
-"%(tournament)s is archived: you can withdraw a choice, but not make a new "
-"one or confirm the notice."
+"%(tournament)s is archived: you can withdraw a choice, but not make a new one or confirm the "
+"notice."
 msgstr ""
-"%(tournament)s ist archiviert: Sie können eine Zustimmung widerrufen, aber "
-"keine neue geben und den Hinweis nicht mehr bestätigen."
+"%(tournament)s ist archiviert: Sie können eine Zustimmung widerrufen, aber keine neue geben und "
+"den Hinweis nicht mehr bestätigen."
 
 # agent-translated
 #: core/views/volunteer_data.py
@@ -2282,12 +2182,10 @@ msgstr ""
 
 # agent-translated
 #: core/views/volunteer_form.py
-msgid ""
-"Request sent. The organizers will review it, and you will get an email once "
-"they decide."
+msgid "Request sent. The organizers will review it, and you will get an email once they decide."
 msgstr ""
-"Anfrage abgeschickt. Das Organisationsteam prüft sie, und Sie bekommen eine "
-"E-Mail, sobald es entschieden hat."
+"Anfrage abgeschickt. Das Organisationsteam prüft sie, und Sie bekommen eine E-Mail, sobald es "
+"entschieden hat."
 
 # same-as-parent
 #: core/web/landing.py
@@ -2320,15 +2218,14 @@ msgstr ""
 
 # same-as-parent
 #: core/web/nav_sections.py templates/_filter_league_name.html
-#: templates/soccer/_schedule_filter_controls.html
-#: templates/sport/overview.html templates/tournament/_dashboard_public.html
+#: templates/soccer/_schedule_filter_controls.html templates/sport/overview.html
+#: templates/tournament/_dashboard_public.html
 msgid "Leagues"
 msgstr ""
 
 # same-as-parent
-#: core/web/nav_sections.py templates/soccer/schedule.html
-#: templates/sport/overview.html templates/team/list.html
-#: templates/team/list_all.html
+#: core/web/nav_sections.py templates/soccer/schedule.html templates/sport/overview.html
+#: templates/team/list.html templates/team/list_all.html
 msgid "Teams"
 msgstr ""
 
@@ -2361,17 +2258,15 @@ msgstr[0] ""
 msgstr[1] ""
 
 # same-as-parent
-#: core/web/saved_filters.py templates/_filter_league_name.html
-#: templates/league/detail.html templates/team/list.html
-#: templates/team/list_all.html
+#: core/web/saved_filters.py templates/_filter_league_name.html templates/league/detail.html
+#: templates/rescue/_map_builder.html templates/rescue/public/_new_type.html
+#: templates/team/list.html templates/team/list_all.html
 msgid "Name"
 msgstr ""
 
 # same-as-parent
-#: core/web/saved_filters.py soccer/views/public_schedule.py
-#: templates/_filter_league_name.html
-#: templates/soccer/_schedule_filter_controls.html
-#: templates/soccer/schedule.html
+#: core/web/saved_filters.py soccer/views/public_schedule.py templates/_filter_league_name.html
+#: templates/soccer/_schedule_filter_controls.html templates/soccer/schedule.html
 msgid "League"
 msgstr ""
 
@@ -2411,8 +2306,8 @@ msgstr ""
 # same-as-parent
 #: documents/deadlines.py
 msgid ""
-"AoE is Anywhere on Earth (UTC-12): the deadline passes once every place on "
-"Earth has reached that date and time."
+"AoE is Anywhere on Earth (UTC-12): the deadline passes once every place on Earth has reached "
+"that date and time."
 msgstr ""
 
 # same-as-parent
@@ -2433,8 +2328,7 @@ msgstr ""
 
 # same-as-parent
 #: documents/forms.py
-msgid ""
-"Invalid file extension for this question (expected one of %(extensions)s)."
+msgid "Invalid file extension for this question (expected one of %(extensions)s)."
 msgstr ""
 
 # same-as-parent
@@ -2458,8 +2352,7 @@ msgid "Submissions"
 msgstr ""
 
 # same-as-parent
-#: documents/portal.py templates/portal/files.html
-#: templates/portal/overview.html
+#: documents/portal.py templates/portal/files.html templates/portal/overview.html
 msgid "Handouts"
 msgstr ""
 
@@ -2545,12 +2438,12 @@ msgstr "Wählen Sie %(choices)s Sekunden."
 # agent-translated
 #: documents/portal.py
 msgid ""
-"Only the organizers can replace or turn off a team's calendar link, because "
-"other people may be subscribed to it. Ask them if it has leaked."
+"Only the organizers can replace or turn off a team's calendar link, because other people may be "
+"subscribed to it. Ask them if it has leaked."
 msgstr ""
-"Nur das Organisationsteam kann den Kalenderlink eines Teams ersetzen oder "
-"ausschalten, weil ihn auch andere abonniert haben können. Sagen Sie dort "
-"Bescheid, wenn der Link in falsche Hände geraten ist."
+"Nur das Organisationsteam kann den Kalenderlink eines Teams ersetzen oder ausschalten, weil ihn "
+"auch andere abonniert haben können. Sagen Sie dort Bescheid, wenn der Link in falsche Hände "
+"geraten ist."
 
 # same-as-parent
 #: documents/portal_api.py
@@ -2582,8 +2475,7 @@ msgstr ""
 msgid "%(count)s document you review changed: %(tournament)s"
 msgid_plural "%(count)s documents you review changed: %(tournament)s"
 msgstr[0] "%(count)s Dokument, das Sie prüfen, wurde geändert: %(tournament)s"
-msgstr[1] ""
-"%(count)s Dokumente, die Sie prüfen, wurden geändert: %(tournament)s"
+msgstr[1] "%(count)s Dokumente, die Sie prüfen, wurden geändert: %(tournament)s"
 
 # same-as-parent
 #: documents/review_digest.py
@@ -2602,12 +2494,10 @@ msgstr "Sie bei diesem Turnier Dokumente prüfen"
 
 # agent-translated
 #: documents/review_offers.py
-msgid ""
-"As a Document reviewer, enter how many documents you can review: at least 5 "
-"in total."
+msgid "As a Document reviewer, enter how many documents you can review: at least 5 in total."
 msgstr ""
-"Geben Sie für die Dokumentenprüfung an, wie viele Dokumente Sie prüfen "
-"können: insgesamt mindestens 5."
+"Geben Sie für die Dokumentenprüfung an, wie viele Dokumente Sie prüfen können: insgesamt "
+"mindestens 5."
 
 # agent-translated
 #: documents/submit.py
@@ -2632,9 +2522,7 @@ msgstr ""
 # agent-translated
 #: documents/submit.py
 msgid "Enter a full link starting with http:// or https://."
-msgstr ""
-"Geben Sie einen vollständigen Link ein, der mit http:// oder https:// "
-"beginnt."
+msgstr "Geben Sie einen vollständigen Link ein, der mit http:// oder https:// beginnt."
 
 # same-as-parent
 #: documents/submit.py
@@ -2649,8 +2537,8 @@ msgstr ""
 # same-as-parent
 #: documents/submit.py
 msgid ""
-"The whole document may have at most %(limit)s characters; with this answer "
-"it would have %(total)s."
+"The whole document may have at most %(limit)s characters; with this answer it would have "
+"%(total)s."
 msgstr ""
 
 # agent-translated
@@ -2667,12 +2555,8 @@ msgstr ""
 #: documents/submit.py
 msgid "This question takes at most %(count)s file; remove one first."
 msgid_plural "This question takes at most %(count)s files; remove one first."
-msgstr[0] ""
-"Bei dieser Frage ist höchstens %(count)s Datei erlaubt; entfernen Sie zuerst"
-" eine."
-msgstr[1] ""
-"Bei dieser Frage sind höchstens %(count)s Dateien erlaubt; entfernen Sie "
-"zuerst eine."
+msgstr[0] "Bei dieser Frage ist höchstens %(count)s Datei erlaubt; entfernen Sie zuerst eine."
+msgstr[1] "Bei dieser Frage sind höchstens %(count)s Dateien erlaubt; entfernen Sie zuerst eine."
 
 # agent-translated
 #: documents/submit.py
@@ -2682,11 +2566,11 @@ msgstr "Es gibt noch nichts abzugeben: Beantworten Sie mindestens eine Frage."
 # agent-translated
 #: documents/submit.py
 msgid ""
-"Shorten your written answers: the whole document may have at most %(limit)s "
-"characters, it has %(total)s."
+"Shorten your written answers: the whole document may have at most %(limit)s characters, it has "
+"%(total)s."
 msgstr ""
-"Kürzen Sie Ihre Antworten: Das ganze Dokument darf höchstens %(limit)s "
-"Zeichen haben, es hat %(total)s."
+"Kürzen Sie Ihre Antworten: Das ganze Dokument darf höchstens %(limit)s Zeichen haben, es hat "
+"%(total)s."
 
 # same-as-parent
 #: documents/models/document.py templates/portal/document.html
@@ -2719,6 +2603,353 @@ msgid "Run"
 msgstr ""
 
 # same-as-parent
+#: rescue/forms.py
+msgid "League type"
+msgstr ""
+
+# same-as-parent
+#: rescue/elements/schema.py
+msgid "Blocks the tile"
+msgstr ""
+
+# same-as-parent
+#: rescue/elements/schema.py
+msgid "Ends a stretch"
+msgstr ""
+
+# same-as-parent
+#: rescue/elements/schema.py
+msgid "Evacuation zone entrance"
+msgstr ""
+
+# same-as-parent
+#: rescue/elements/schema.py
+msgid "Evacuation zone exit"
+msgstr ""
+
+# same-as-parent
+#: rescue/elements/schema.py
+msgid "The robot treats it as walled all round."
+msgstr ""
+
+# same-as-parent
+#: rescue/elements/schema.py
+msgid "The route is cut into stretches here."
+msgstr ""
+
+# same-as-parent
+#: rescue/elements/schema.py
+msgid "The line ends here, on the tile before the zone; the edge faces the gap."
+msgstr ""
+
+# same-as-parent
+#: rescue/elements/schema.py
+msgid "The line begins again here, on the tile before the exit gap; the edge faces the gap."
+msgstr ""
+
+# same-as-parent
+#: rescue/elements/schema.py
+msgid "Start: the route begins on this tile (one per map)"
+msgstr ""
+
+# same-as-parent
+#: rescue/elements/schema.py
+msgid "Start"
+msgstr ""
+
+# same-as-parent
+#: rescue/elements/schema.py
+msgid "Only for a type placed as an icon or as a fill."
+msgstr ""
+
+# same-as-parent
+#: rescue/elements/schema.py
+msgid "Only for a type placed on a tile edge."
+msgstr ""
+
+# same-as-parent
+#: rescue/maps/checks.py rescue/maps/path_checks.py
+msgid "(%(x)s, %(y)s, floor %(floor)s)"
+msgstr ""
+
+# same-as-parent
+#: rescue/maps/checks.py
+msgid "a %(type)s"
+msgstr ""
+
+# same-as-parent
+#: rescue/maps/checks.py
+msgid "a tile that changes floor"
+msgstr ""
+
+# same-as-parent
+#: rescue/maps/checks.py
+msgid ""
+"%(type)s on %(tile)s hangs next to %(beyond)s on %(across)s: a victim may not (rule 4.4.6.1)."
+msgstr ""
+
+# same-as-parent
+#: rescue/maps/checks.py
+msgid "%(type)s on %(tile)s is on %(own)s: a victim may not (rule 4.4.6.1)."
+msgstr ""
+
+# same-as-parent
+#: rescue/maps/checks.py
+msgid ""
+"%(type)s on %(tile)s is on %(own)s and hangs next to %(beyond)s on %(across)s: a victim may not "
+"(rule 4.4.6.1)."
+msgstr ""
+
+# same-as-parent
+#: rescue/maps/checks.py
+msgid "%(type)s on %(tile)s has no wall to hang on."
+msgstr ""
+
+# same-as-parent
+#: rescue/maps/checks.py
+msgid "%(type)s on %(tile)s has no full pattern of %(count)s rings."
+msgstr ""
+
+# same-as-parent
+#: rescue/maps/checks.py
+msgid "%(type)s on %(tile)s says it is %(stored)s, but its rings make it %(read)s."
+msgstr ""
+
+# agent-translated
+#: rescue/maps/checks.py
+msgid ""
+"%(type)s on %(tile)s has rings that make no state: mark it %(read)s on purpose, or change them."
+msgstr ""
+"Die Ringe von %(type)s auf %(tile)s ergeben keinen Zustand: Markieren Sie es absichtlich als "
+"%(read)s oder ändern Sie die Ringe."
+
+# same-as-parent
+#: rescue/maps/checks.py
+msgid "%(type)s on %(tile)s is not allowed in Rescue Maze Entry."
+msgstr ""
+
+# same-as-parent
+#: rescue/maps/checks.py
+msgid "%(count)s tile can't be reached from the start: %(names)s."
+msgid_plural "%(count)s tiles can't be reached from the start: %(names)s."
+msgstr[0] ""
+msgstr[1] ""
+
+# same-as-parent
+#: rescue/maps/checks.py
+msgid "No start tile: linear and floating tiles can't be worked out yet."
+msgstr ""
+
+# same-as-parent
+#: rescue/maps/checks.py
+msgid "%(count)s start tiles (%(names)s): a map has one."
+msgstr ""
+
+# same-as-parent
+#: rescue/maps/checks.py
+msgid "No start tile: the path can't be followed yet."
+msgstr ""
+
+# agent-translated
+#: rescue/maps/format.py
+msgid "This map is in an older format; redraw it."
+msgstr "Diese Karte hat ein älteres Format. Zeichnen Sie sie neu."
+
+# same-as-parent
+#: rescue/maps/format.py
+msgid "This is not a map file of this site (format rcj-rescue-map)."
+msgstr ""
+
+# same-as-parent
+#: rescue/maps/format.py
+msgid "This map file is version %(version)s; this site reads version %(ours)s."
+msgstr ""
+
+# same-as-parent
+#: rescue/maps/format.py
+msgid "This map file is too large to read."
+msgstr ""
+
+# same-as-parent
+#: rescue/maps/format.py
+msgid "This file is not a map file: it is not valid JSON."
+msgstr ""
+
+# same-as-parent
+#: rescue/maps/path_checks.py
+msgid ""
+"The line does not leave the start tile %(tile)s: its tile has no line from any side that leads "
+"to a tile."
+msgstr ""
+
+# same-as-parent
+#: rescue/maps/path_checks.py
+msgid ""
+"The route loops without ending: after tile %(tile)s it drives the same way over a tile again."
+msgstr ""
+
+# same-as-parent
+#: rescue/maps/path_checks.py
+msgid ""
+"The line is left at tile %(tile)s: it leads to no tile, or to one whose line does not join it."
+msgstr ""
+
+# same-as-parent
+#: rescue/maps/path_checks.py
+msgid "The route does not reach the evacuation zone."
+msgstr ""
+
+# same-as-parent
+#: rescue/maps/path_checks.py
+msgid "The route does not reach the exit: the line does not begin again on its tile."
+msgstr ""
+
+# same-as-parent
+#: rescue/maps/path_checks.py
+msgid "The route does not reach the end tile."
+msgstr ""
+
+# same-as-parent
+#: rescue/maps/path_checks.py
+msgid "The exit has no entrance."
+msgstr ""
+
+# same-as-parent
+#: rescue/maps/path_checks.py
+msgid "The map has two evacuation zone entrances: keep one."
+msgstr ""
+
+# same-as-parent
+#: rescue/maps/path_checks.py
+msgid "An Entry map has no zone exit: the line ends at the evacuation zone's entrance."
+msgstr ""
+
+# same-as-parent
+#: rescue/maps/path_checks.py
+msgid "The map has two evacuation zone exits: keep one."
+msgstr ""
+
+# agent-translated
+#: rescue/maps/path_checks.py
+msgid "The evacuation zone has no exit: place the exit marker on the tile before its exit gap."
+msgstr ""
+"Die Evakuierungszone hat keinen Ausgang: Setzen Sie die Ausgangsmarkierung auf die Kachel vor "
+"der Ausgangslücke."
+
+# same-as-parent
+#: rescue/maps/path_checks.py
+msgid "The exit is not next to the evacuation zone: its edge must face the zone's exit gap."
+msgstr ""
+
+# same-as-parent
+#: rescue/maps/path_checks.py
+msgid "The evacuation zone has no walls yet."
+msgstr ""
+
+# same-as-parent
+#: rescue/maps/path_checks.py
+msgid ""
+"The evacuation zone is not closed: its walls leave a gap besides its entrance and exit, so the "
+"zone reaches tile %(tile)s (it must stay outside)."
+msgstr ""
+
+# same-as-parent
+#: rescue/maps/path_checks.py
+msgid "%(count)s wall encloses no evacuation zone: %(tiles)s."
+msgid_plural "%(count)s walls enclose no evacuation zone: %(tiles)s."
+msgstr[0] ""
+msgstr[1] ""
+
+# same-as-parent
+#: rescue/maps/path_checks.py
+msgid ""
+"The tiles %(one)s and %(other)s don't meet: their lines leave the edge they share at different "
+"places."
+msgstr ""
+
+# same-as-parent
+#: rescue/maps/path_checks.py
+msgid ""
+"The dead end at tile %(tile)s has no way out: turning round leads back onto a stretch that ends."
+msgstr ""
+
+# same-as-parent
+#: rescue/maps/path_checks.py
+msgid "%(count)s tile is not on the route and not connected to it: %(tiles)s."
+msgid_plural "%(count)s tiles are not on the route and not connected to it: %(tiles)s."
+msgstr[0] ""
+msgstr[1] ""
+
+# same-as-parent
+#: rescue/maps/path_checks.py
+msgid "No way from the start to the checkpoint at %(tiles)s."
+msgstr ""
+
+# same-as-parent
+#: rescue/maps/path_checks.py
+msgid "No way from the start to the victim at %(tiles)s."
+msgstr ""
+
+# same-as-parent
+#: rescue/maps/path_checks.py
+msgid ""
+"No way back to the start from tile %(tile)s: the exit bonus needs the robot to stand on the "
+"start tile."
+msgstr ""
+
+# same-as-parent
+#: rescue/maps/path_checks.py
+msgid "No way back to the start from tile %(tile)s."
+msgstr ""
+
+# same-as-parent
+#: rescue/public/views.py
+msgid "This map is too large."
+msgstr ""
+
+# agent-translated
+#: rescue/public/views.py
+msgid "Too many checks just now; try again in a minute."
+msgstr "Gerade zu viele Prüfungen. Versuchen Sie es in einer Minute noch einmal."
+
+# agent-translated
+#: rescue/public/views.py
+msgid "Too many pictures just now; try again in a minute."
+msgstr "Gerade zu viele Bilder. Versuchen Sie es in einer Minute noch einmal."
+
+# same-as-parent
+#: rescue/public/views.py
+msgid "That is not a floor."
+msgstr ""
+
+# same-as-parent
+#: rescue/public/views.py
+msgid "This map has no such floor."
+msgstr ""
+
+# same-as-parent
+#: rescue/public/views.py
+msgid "This map is too large for a picture."
+msgstr ""
+
+# agent-translated
+#: rescue/public/views.py
+msgid "Too many pages just now; try again in a minute."
+msgstr "Gerade zu viele Seiten. Versuchen Sie es in einer Minute noch einmal."
+
+# same-as-parent
+#: rescue/views/map_elements.py
+msgid "Checks: %(must)s must fix, %(todo)s to do, %(notes)s note."
+msgid_plural "Checks: %(must)s must fix, %(todo)s to do, %(notes)s notes."
+msgstr[0] ""
+msgstr[1] ""
+
+# same-as-parent
+#: rescue/views/map_elements.py
+msgid "Built in"
+msgstr ""
+
+# same-as-parent
 #: soccer/calendar/ical.py
 msgctxt "referee role"
 msgid "Main"
@@ -2747,8 +2978,8 @@ msgid "Soccer: %(home)s v %(away)s (%(league)s)"
 msgstr ""
 
 # same-as-parent
-#: soccer/calendar/ical.py templates/base.html
-#: templates/calendar/_readonly_list.html templates/soccer/schedule.html
+#: soccer/calendar/ical.py templates/base.html templates/calendar/_readonly_list.html
+#: templates/soccer/schedule.html
 msgid "Match"
 msgstr ""
 
@@ -2840,9 +3071,8 @@ msgstr ""
 # same-as-parent
 #: soccer/results/scoring.py
 msgid ""
-"The league counts at most %(cap)s goals of difference per match in the "
-"standings, so a bigger win counts as a smaller one there. The actual score "
-"is kept."
+"The league counts at most %(cap)s goals of difference per match in the standings, so a bigger "
+"win counts as a smaller one there. The actual score is kept."
 msgstr ""
 
 # same-as-parent
@@ -2947,8 +3177,7 @@ msgstr ""
 
 # same-as-parent
 #: soccer/views/public_schedule.py templates/calendar/_export.html
-#: templates/calendar/_readonly.html
-#: templates/soccer/_schedule_filter_controls.html
+#: templates/calendar/_readonly.html templates/soccer/_schedule_filter_controls.html
 msgid "Day"
 msgstr ""
 
@@ -2975,11 +3204,11 @@ msgstr "Ihrem Konto fehlt die Rolle, die diese Seite verlangt."
 # agent-translated
 #: templates/403.html
 msgid ""
-"You are signed in as <strong>%(email)s</strong>. If that is the wrong "
-"account, sign out and sign in with the right one."
+"You are signed in as <strong>%(email)s</strong>. If that is the wrong account, sign out and sign"
+" in with the right one."
 msgstr ""
-"Sie sind als <strong>%(email)s</strong> angemeldet. Wenn das das falsche "
-"Konto ist, melden Sie sich ab und mit dem richtigen wieder an."
+"Sie sind als <strong>%(email)s</strong> angemeldet. Wenn das das falsche Konto ist, melden Sie "
+"sich ab und mit dem richtigen wieder an."
 
 # same-as-parent
 #: templates/403_csrf.html
@@ -2994,13 +3223,12 @@ msgstr ""
 # agent-translated
 #: templates/403_csrf.html
 msgid ""
-"Your browser didn’t send the security cookie this page needs, so the request"
-" was blocked. This usually isn’t your fault: it happens when the cookie "
-"couldn’t be stored."
+"Your browser didn’t send the security cookie this page needs, so the request was blocked. This "
+"usually isn’t your fault: it happens when the cookie couldn’t be stored."
 msgstr ""
-"Ihr Browser hat das Sicherheits-Cookie nicht mitgeschickt, das diese Seite "
-"braucht. Deshalb wurde die Anfrage blockiert. Meistens liegt das nicht an "
-"Ihnen, sondern daran, dass das Cookie nicht gespeichert werden konnte."
+"Ihr Browser hat das Sicherheits-Cookie nicht mitgeschickt, das diese Seite braucht. Deshalb "
+"wurde die Anfrage blockiert. Meistens liegt das nicht an Ihnen, sondern daran, dass das Cookie "
+"nicht gespeichert werden konnte."
 
 # agent-translated
 #: templates/403_csrf.html
@@ -3009,12 +3237,10 @@ msgstr "Probieren Sie der Reihe nach:"
 
 # agent-translated
 #: templates/403_csrf.html
-msgid ""
-"Make sure the address bar shows <strong>https://</strong> (not http://), "
-"then reload."
+msgid "Make sure the address bar shows <strong>https://</strong> (not http://), then reload."
 msgstr ""
-"Prüfen Sie, ob in der Adresszeile <strong>https://</strong> steht (nicht "
-"http://), und laden Sie die Seite neu."
+"Prüfen Sie, ob in der Adresszeile <strong>https://</strong> steht (nicht http://), und laden Sie"
+" die Seite neu."
 
 # agent-translated
 #: templates/403_csrf.html
@@ -3025,8 +3251,7 @@ msgstr "Prüfen Sie, ob Cookies für diese Website erlaubt sind."
 #: templates/403_csrf.html
 msgid "Go back, reload the previous page, and submit the form again."
 msgstr ""
-"Gehen Sie zurück, laden Sie die vorige Seite neu und schicken Sie das "
-"Formular noch einmal ab."
+"Gehen Sie zurück, laden Sie die vorige Seite neu und schicken Sie das Formular noch einmal ab."
 
 # same-as-parent
 #: templates/403_csrf.html
@@ -3046,15 +3271,15 @@ msgstr ""
 # same-as-parent
 #: templates/404.html
 msgid ""
-"There is no page at this address. The link may be old, or the tournament or "
-"item it pointed to may have been removed."
+"There is no page at this address. The link may be old, or the tournament or item it pointed to "
+"may have been removed."
 msgstr ""
 
 # same-as-parent
 #: templates/_crumbs.html templates/_sidebar.html templates/home.html
-#: templates/join/enter_code.html templates/join/form.html
-#: templates/join/invalid.html templates/join/requested.html
-#: templates/join/slot_manager.html
+#: templates/join/enter_code.html templates/join/form.html templates/join/invalid.html
+#: templates/join/requested.html templates/join/slot_manager.html
+#: templates/rescue/public/service_home.html
 msgid "Home"
 msgstr ""
 
@@ -3151,8 +3376,7 @@ msgid "Quick access"
 msgstr ""
 
 # same-as-parent
-#: templates/_sidebar.html templates/base.html
-#: templates/tournament/_dashboard_public.html
+#: templates/_sidebar.html templates/base.html templates/tournament/_dashboard_public.html
 msgid "Enter results"
 msgstr ""
 
@@ -3188,8 +3412,8 @@ msgid "Modules"
 msgstr ""
 
 # same-as-parent
-#: templates/_sidebar.html templates/calendar/_readonly.html
-#: templates/portal/overview.html templates/tournament/_dashboard_public.html
+#: templates/_sidebar.html templates/calendar/_readonly.html templates/portal/overview.html
+#: templates/tournament/_dashboard_public.html
 msgid "Calendar"
 msgstr ""
 
@@ -3205,16 +3429,13 @@ msgstr ""
 
 # agent-translated
 #: templates/_stale_form.html
-msgid ""
-"Your draft is below. Compare it with the latest version and apply your "
-"changes there."
+msgid "Your draft is below. Compare it with the latest version and apply your changes there."
 msgstr ""
-"Unten steht Ihr Entwurf. Vergleichen Sie ihn mit der neuesten Version und "
-"übernehmen Sie Ihre Änderungen dort."
+"Unten steht Ihr Entwurf. Vergleichen Sie ihn mit der neuesten Version und übernehmen Sie Ihre "
+"Änderungen dort."
 
 # same-as-parent
-#: templates/_team_card.html templates/_tournament_card.html
-#: templates/tournament/dashboard.html
+#: templates/_team_card.html templates/_tournament_card.html templates/tournament/dashboard.html
 msgid "Archived"
 msgstr ""
 
@@ -3304,7 +3525,8 @@ msgid "Site links"
 msgstr ""
 
 # same-as-parent
-#: templates/base.html
+#: templates/base.html templates/rescue/public/builder.html
+#: templates/rescue/public/service_home.html
 msgid "Map builders"
 msgstr ""
 
@@ -3314,7 +3536,7 @@ msgid "Source"
 msgstr ""
 
 # same-as-parent
-#: templates/base.html
+#: templates/base.html templates/rescue/_map_builder.html
 msgid "Close"
 msgstr ""
 
@@ -3330,12 +3552,8 @@ msgstr ""
 
 # agent-translated
 #: templates/home.html
-msgid ""
-"Your tournaments, what is waiting for you, and every public RoboCupJunior "
-"tournament."
-msgstr ""
-"Ihre Turniere, was auf Sie wartet und alle öffentlichen RoboCupJunior-"
-"Turniere."
+msgid "Your tournaments, what is waiting for you, and every public RoboCupJunior tournament."
+msgstr "Ihre Turniere, was auf Sie wartet und alle öffentlichen RoboCupJunior-Turniere."
 
 # same-as-parent
 #: templates/home.html templates/accounts/_auth_page.html
@@ -3349,11 +3567,8 @@ msgstr ""
 
 # agent-translated
 #: templates/home.html
-msgid ""
-"Follow schedules, results and standings live; pick a tournament to start."
-msgstr ""
-"Verfolgen Sie Zeitpläne, Ergebnisse und Tabellen live. Wählen Sie dazu ein "
-"Turnier aus."
+msgid "Follow schedules, results and standings live; pick a tournament to start."
+msgstr "Verfolgen Sie Zeitpläne, Ergebnisse und Tabellen live. Wählen Sie dazu ein Turnier aus."
 
 # same-as-parent
 #: templates/home.html
@@ -3404,11 +3619,11 @@ msgstr ""
 # agent-translated
 #: templates/home.html
 msgid ""
-"Your request to join <strong>%(tournament)s</strong> is waiting for an "
-"organizer; you get an email when it is decided."
+"Your request to join <strong>%(tournament)s</strong> is waiting for an organizer; you get an "
+"email when it is decided."
 msgstr ""
-"Ihre Anfrage für <strong>%(tournament)s</strong> liegt beim "
-"Organisationsteam. Sie bekommen eine E-Mail, sobald darüber entschieden ist."
+"Ihre Anfrage für <strong>%(tournament)s</strong> liegt beim Organisationsteam. Sie bekommen eine"
+" E-Mail, sobald darüber entschieden ist."
 
 # agent-translated
 #: templates/home.html
@@ -3458,8 +3673,7 @@ msgid "Your requests"
 msgstr "Ihre Anfragen"
 
 # agent-translated
-#: templates/accounts/_account_row.html
-#: templates/people/_application_cards.html
+#: templates/accounts/_account_row.html templates/people/_application_cards.html
 #: templates/people/volunteer_data.html templates/people/volunteer_form.html
 msgid "Your data"
 msgstr "Ihre Daten"
@@ -3472,21 +3686,17 @@ msgstr ""
 # agent-translated
 #: templates/accounts/login.html
 msgid ""
-"Sign in or register to join a tournament as a referee. Enter your email — "
-"we'll send you a one-time sign-in link that brings you back to the join "
-"form."
+"Sign in or register to join a tournament as a referee. Enter your email — we'll send you a one-"
+"time sign-in link that brings you back to the join form."
 msgstr ""
-"Melden Sie sich an oder registrieren Sie sich, um bei einem Turnier als "
-"Schiedsrichter*in mitzumachen. Geben Sie Ihre E-Mail-Adresse ein. Wir "
-"schicken Ihnen einen einmaligen Anmeldelink, der Sie zum Anmeldeformular "
-"zurückbringt."
+"Melden Sie sich an oder registrieren Sie sich, um bei einem Turnier als Schiedsrichter*in "
+"mitzumachen. Geben Sie Ihre E-Mail-Adresse ein. Wir schicken Ihnen einen einmaligen Anmeldelink,"
+" der Sie zum Anmeldeformular zurückbringt."
 
 # agent-translated
 #: templates/accounts/login.html
 msgid "Enter your email — we'll send you a one-time sign-in link."
-msgstr ""
-"Geben Sie Ihre E-Mail-Adresse ein. Wir schicken Ihnen einen einmaligen "
-"Anmeldelink."
+msgstr "Geben Sie Ihre E-Mail-Adresse ein. Wir schicken Ihnen einen einmaligen Anmeldelink."
 
 # same-as-parent
 #: templates/accounts/login.html
@@ -3506,17 +3716,15 @@ msgstr ""
 # agent-translated
 #: templates/accounts/login_invalid.html
 msgid ""
-"This sign-in link is invalid or expired. Links work only in the browser "
-"where you requested them, are single-use, and expire after 1 hour. If you "
-"requested it in this same browser, make sure the address shows "
-"<strong>https://</strong> and that cookies are enabled — the link relies on "
-"a cookie set when you requested it."
+"This sign-in link is invalid or expired. Links work only in the browser where you requested "
+"them, are single-use, and expire after 1 hour. If you requested it in this same browser, make "
+"sure the address shows <strong>https://</strong> and that cookies are enabled — the link relies "
+"on a cookie set when you requested it."
 msgstr ""
-"Dieser Anmeldelink ist ungültig oder abgelaufen. Ein Link funktioniert nur "
-"einmal, nur in dem Browser, in dem Sie ihn angefordert haben, und nur eine "
-"Stunde lang. Wenn Sie ihn in diesem Browser angefordert haben, prüfen Sie "
-"bitte, ob die Adresse mit <strong>https://</strong> beginnt und Cookies "
-"erlaubt sind. Der Link braucht ein Cookie, das beim Anfordern gesetzt wurde."
+"Dieser Anmeldelink ist ungültig oder abgelaufen. Ein Link funktioniert nur einmal, nur in dem "
+"Browser, in dem Sie ihn angefordert haben, und nur eine Stunde lang. Wenn Sie ihn in diesem "
+"Browser angefordert haben, prüfen Sie bitte, ob die Adresse mit <strong>https://</strong> "
+"beginnt und Cookies erlaubt sind. Der Link braucht ein Cookie, das beim Anfordern gesetzt wurde."
 
 # same-as-parent
 #: templates/accounts/login_invalid.html
@@ -3536,12 +3744,11 @@ msgstr ""
 # agent-translated
 #: templates/accounts/login_sent.html
 msgid ""
-"Too many sign-in requests right now, so no link can be sent to an address "
-"that has no account yet. If you do not receive one, try again later."
+"Too many sign-in requests right now, so no link can be sent to an address that has no account "
+"yet. If you do not receive one, try again later."
 msgstr ""
-"Gerade gibt es zu viele Anmeldeversuche. Deshalb können wir keinen Link an "
-"Adressen schicken, die noch kein Konto haben. Wenn Sie keinen Link bekommen,"
-" versuchen Sie es später noch einmal."
+"Gerade gibt es zu viele Anmeldeversuche. Deshalb können wir keinen Link an Adressen schicken, "
+"die noch kein Konto haben. Wenn Sie keinen Link bekommen, versuchen Sie es später noch einmal."
 
 # same-as-parent
 #: templates/calendar/_export.html templates/calendar/_readonly.html
@@ -3556,12 +3763,11 @@ msgstr ""
 # agent-translated
 #: templates/calendar/_export.html
 msgid ""
-"This calendar includes unpublished items. Change the calendar filters first "
-"to include hidden or dimmed items."
+"This calendar includes unpublished items. Change the calendar filters first to include hidden or"
+" dimmed items."
 msgstr ""
-"Dieser Kalender enthält unveröffentlichte Einträge. Ändern Sie zuerst die "
-"Filter des Kalenders, wenn auch ausgeblendete oder abgeblendete Einträge "
-"enthalten sein sollen."
+"Dieser Kalender enthält unveröffentlichte Einträge. Ändern Sie zuerst die Filter des Kalenders, "
+"wenn auch ausgeblendete oder abgeblendete Einträge enthalten sein sollen."
 
 # same-as-parent
 #: templates/calendar/_export.html
@@ -3589,9 +3795,8 @@ msgid "Download CSV"
 msgstr ""
 
 # same-as-parent
-#: templates/calendar/_export.html templates/enquiries/ask.html
-#: templates/join/enter_code.html templates/people/_application_cards.html
-#: templates/people/volunteer_accommodation.html
+#: templates/calendar/_export.html templates/enquiries/ask.html templates/join/enter_code.html
+#: templates/people/_application_cards.html templates/people/volunteer_accommodation.html
 #: templates/people/volunteer_retract.html templates/portal/document.html
 msgctxt "button"
 msgid "Cancel"
@@ -3635,11 +3840,9 @@ msgstr ""
 
 # agent-translated
 #: templates/calendar/_readonly.html
-msgid ""
-"Click an item for its details. All times in <strong>%(timezone)s</strong>."
+msgid "Click an item for its details. All times in <strong>%(timezone)s</strong>."
 msgstr ""
-"Klicken Sie auf einen Eintrag, um mehr zu sehen. Alle Zeiten in "
-"<strong>%(timezone)s</strong>."
+"Klicken Sie auf einen Eintrag, um mehr zu sehen. Alle Zeiten in <strong>%(timezone)s</strong>."
 
 # same-as-parent
 #: templates/calendar/_readonly_list.html
@@ -3692,14 +3895,13 @@ msgstr ""
 # agent-translated
 #: templates/enquiries/ask.html
 msgid "Fix the problem below and send again."
-msgstr ""
-"Beheben Sie das Problem unten und senden Sie die Nachricht noch einmal."
+msgstr "Beheben Sie das Problem unten und senden Sie die Nachricht noch einmal."
 
 # same-as-parent
 #: templates/enquiries/ask.html
 msgid ""
-"The people who manage volunteers at %(tournament)s read this. The answer "
-"comes by e-mail to %(email)s and shows on this page."
+"The people who manage volunteers at %(tournament)s read this. The answer comes by e-mail to "
+"%(email)s and shows on this page."
 msgstr ""
 
 # same-as-parent
@@ -3709,9 +3911,7 @@ msgstr ""
 
 # agent-translated
 #: templates/enquiries/ask.html templates/people/volunteer_checklist.html
-msgid ""
-"Writing for someone else? Use the <a href=\"%(contact_url)s\">contact "
-"form</a>."
+msgid "Writing for someone else? Use the <a href=\"%(contact_url)s\">contact form</a>."
 msgstr ""
 "Sie schreiben für jemand anderen? Nehmen Sie das <a "
 "href=\"%(contact_url)s\">Kontaktformular</a>."
@@ -3766,29 +3966,26 @@ msgstr ""
 # agent-translated
 #: templates/enquiries/contact.html
 msgid ""
-"Write to the organizers. We answer by e-mail. Your answer to that e-mail "
-"reaches the same people."
+"Write to the organizers. We answer by e-mail. Your answer to that e-mail reaches the same "
+"people."
 msgstr ""
-"Schreiben Sie dem Organisationsteam. Wir antworten per E-Mail. Wenn Sie auf "
-"diese E-Mail antworten, erreichen Sie dieselben Personen."
+"Schreiben Sie dem Organisationsteam. Wir antworten per E-Mail. Wenn Sie auf diese E-Mail "
+"antworten, erreichen Sie dieselben Personen."
 
 # agent-translated
 #: templates/enquiries/contact.html templates/people/_application_cards.html
 msgid "Fix the problems below and send again."
-msgstr ""
-"Beheben Sie die Probleme unten und schicken Sie das Formular noch einmal ab."
+msgstr "Beheben Sie die Probleme unten und schicken Sie das Formular noch einmal ab."
 
 # agent-translated
 #: templates/enquiries/contact.html
 msgid ""
-"A league question goes to the organizers of that league. Every other message"
-" goes to the people who manage volunteers. They see your name, your e-mail "
-"address and your message."
+"A league question goes to the organizers of that league. Every other message goes to the people "
+"who manage volunteers. They see your name, your e-mail address and your message."
 msgstr ""
-"Eine Frage zu einer Liga geht an das Organisationsteam dieser Liga. Alle "
-"anderen Nachrichten gehen an die Personen, die sich um die Volunteers "
-"kümmern. Diese Personen sehen Ihren Namen, Ihre E-Mail-Adresse und Ihre "
-"Nachricht."
+"Eine Frage zu einer Liga geht an das Organisationsteam dieser Liga. Alle anderen Nachrichten "
+"gehen an die Personen, die sich um die Volunteers kümmern. Diese Personen sehen Ihren Namen, "
+"Ihre E-Mail-Adresse und Ihre Nachricht."
 
 # same-as-parent
 #: templates/enquiries/contact.html
@@ -3809,22 +4006,20 @@ msgstr "Ihren Zeitplan in Ihren Kalenderlink aufnehmen"
 # agent-translated
 #: templates/ical/_personal_link.html
 msgid ""
-"your team's calendar link (the one above). It stops working at once, and "
-"every calendar subscribed to it stops updating until it is given the new "
-"link."
+"your team's calendar link (the one above). It stops working at once, and every calendar "
+"subscribed to it stops updating until it is given the new link."
 msgstr ""
-"den Kalenderlink Ihres Teams (oben). Er funktioniert sofort nicht mehr, und "
-"kein Kalender, der ihn abonniert hat, wird noch aktualisiert, bis er den "
-"neuen Link bekommt."
+"den Kalenderlink Ihres Teams (oben). Er funktioniert sofort nicht mehr, und kein Kalender, der "
+"ihn abonniert hat, wird noch aktualisiert, bis er den neuen Link bekommt."
 
 # agent-translated
 #: templates/ical/_personal_link.html
 msgid ""
-"your team's calendar link (the one above). It stops working at once, and "
-"every calendar subscribed to it stops updating."
+"your team's calendar link (the one above). It stops working at once, and every calendar "
+"subscribed to it stops updating."
 msgstr ""
-"den Kalenderlink Ihres Teams (oben). Er funktioniert sofort nicht mehr, und "
-"kein Kalender, der ihn abonniert hat, wird noch aktualisiert."
+"den Kalenderlink Ihres Teams (oben). Er funktioniert sofort nicht mehr, und kein Kalender, der "
+"ihn abonniert hat, wird noch aktualisiert."
 
 # same-as-parent
 #: templates/ical/_personal_link.html
@@ -3839,41 +4034,38 @@ msgstr ""
 # agent-translated
 #: templates/ical/_personal_link.html
 msgid ""
-"your calendar link (the one above). It stops working at once, and every "
-"calendar subscribed to it stops updating until it is given the new link."
+"your calendar link (the one above). It stops working at once, and every calendar subscribed to "
+"it stops updating until it is given the new link."
 msgstr ""
-"Ihren Kalenderlink (oben). Er funktioniert sofort nicht mehr, und kein "
-"Kalender, der ihn abonniert hat, wird noch aktualisiert, bis er den neuen "
-"Link bekommt."
+"Ihren Kalenderlink (oben). Er funktioniert sofort nicht mehr, und kein Kalender, der ihn "
+"abonniert hat, wird noch aktualisiert, bis er den neuen Link bekommt."
 
 # agent-translated
 #: templates/ical/_personal_link.html
 msgid ""
-"your calendar link (the one above). It stops working at once, and every "
-"calendar subscribed to it stops updating."
+"your calendar link (the one above). It stops working at once, and every calendar subscribed to "
+"it stops updating."
 msgstr ""
-"Ihren Kalenderlink (oben). Er funktioniert sofort nicht mehr, und kein "
-"Kalender, der ihn abonniert hat, wird noch aktualisiert."
+"Ihren Kalenderlink (oben). Er funktioniert sofort nicht mehr, und kein Kalender, der ihn "
+"abonniert hat, wird noch aktualisiert."
 
 # agent-translated
 #: templates/ical/_personal_link.html
 msgid ""
-"Anyone with this link can see your team's times, so don't post it. It is "
-"never sent by e-mail. If it gets out, make a new one."
+"Anyone with this link can see your team's times, so don't post it. It is never sent by e-mail. "
+"If it gets out, make a new one."
 msgstr ""
-"Wer diesen Link hat, sieht die Zeiten Ihres Teams. Veröffentlichen Sie ihn "
-"deshalb nicht. Er wird nie per E-Mail verschickt. Wenn er in falsche Hände "
-"gerät, erstellen Sie einen neuen."
+"Wer diesen Link hat, sieht die Zeiten Ihres Teams. Veröffentlichen Sie ihn deshalb nicht. Er "
+"wird nie per E-Mail verschickt. Wenn er in falsche Hände gerät, erstellen Sie einen neuen."
 
 # agent-translated
 #: templates/ical/_personal_link.html
 msgid ""
-"Anyone with this link can see your times, so don't post it. It is never sent"
-" by e-mail. If it gets out, make a new one."
+"Anyone with this link can see your times, so don't post it. It is never sent by e-mail. If it "
+"gets out, make a new one."
 msgstr ""
-"Wer diesen Link hat, sieht Ihre Zeiten. Veröffentlichen Sie ihn deshalb "
-"nicht. Er wird nie per E-Mail verschickt. Wenn er in falsche Hände gerät, "
-"erstellen Sie einen neuen."
+"Wer diesen Link hat, sieht Ihre Zeiten. Veröffentlichen Sie ihn deshalb nicht. Er wird nie per "
+"E-Mail verschickt. Wenn er in falsche Hände gerät, erstellen Sie einen neuen."
 
 # same-as-parent
 #: templates/ical/_personal_link.html
@@ -3923,27 +4115,24 @@ msgstr ""
 # agent-translated
 #: templates/ical/_personal_link.html
 msgid ""
-"This link is shared with everyone who subscribed, so only the organizers can"
-" replace it or turn it off. Ask them if it has leaked."
+"This link is shared with everyone who subscribed, so only the organizers can replace it or turn "
+"it off. Ask them if it has leaked."
 msgstr ""
-"Diesen Link nutzen alle, die ihn abonniert haben. Deshalb kann ihn nur das "
-"Organisationsteam ersetzen oder ausschalten. Sagen Sie dort Bescheid, wenn "
-"er in falsche Hände geraten ist."
+"Diesen Link nutzen alle, die ihn abonniert haben. Deshalb kann ihn nur das Organisationsteam "
+"ersetzen oder ausschalten. Sagen Sie dort Bescheid, wenn er in falsche Hände geraten ist."
 
 # agent-translated
 #: templates/ical/_personal_link.html
-msgid ""
-"Get your team's times in your phone or desktop calendar, kept up to date."
+msgid "Get your team's times in your phone or desktop calendar, kept up to date."
 msgstr ""
-"Holen Sie sich die Zeiten Ihres Teams in den Kalender auf Handy oder "
-"Computer. Sie bleiben dort aktuell."
+"Holen Sie sich die Zeiten Ihres Teams in den Kalender auf Handy oder Computer. Sie bleiben dort "
+"aktuell."
 
 # agent-translated
 #: templates/ical/_personal_link.html
 msgid "Get your times in your phone or desktop calendar, kept up to date."
 msgstr ""
-"Holen Sie sich Ihre Zeiten in den Kalender auf Handy oder Computer. Sie "
-"bleiben dort aktuell."
+"Holen Sie sich Ihre Zeiten in den Kalender auf Handy oder Computer. Sie bleiben dort aktuell."
 
 # same-as-parent
 #: templates/ical/_personal_link.html
@@ -3969,16 +4158,14 @@ msgstr ""
 # agent-translated
 #: templates/join/enter_code.html
 msgid ""
-"Enter the join code your organizer shared. You will sign in, then add your "
-"name and the leagues you can referee."
+"Enter the join code your organizer shared. You will sign in, then add your name and the leagues "
+"you can referee."
 msgstr ""
-"Geben Sie den Beitrittscode ein, den Sie vom Organisationsteam haben. Danach"
-" melden Sie sich an und geben Ihren Namen und die Ligen an, in denen Sie "
-"pfeifen können."
+"Geben Sie den Beitrittscode ein, den Sie vom Organisationsteam haben. Danach melden Sie sich an "
+"und geben Ihren Namen und die Ligen an, in denen Sie pfeifen können."
 
 # same-as-parent
-#: templates/join/form.html templates/join/requested.html
-#: templates/join/slot_manager.html
+#: templates/join/form.html templates/join/requested.html templates/join/slot_manager.html
 msgid "Join %(tournament)s"
 msgstr ""
 
@@ -4012,12 +4199,8 @@ msgstr ""
 
 # agent-translated
 #: templates/join/form.html
-msgid ""
-"You are joining as <strong>%(email)s</strong> through the link "
-"<strong>%(link)s</strong>."
-msgstr ""
-"Sie treten als <strong>%(email)s</strong> über den Link "
-"<strong>%(link)s</strong> bei."
+msgid "You are joining as <strong>%(email)s</strong> through the link <strong>%(link)s</strong>."
+msgstr "Sie treten als <strong>%(email)s</strong> über den Link <strong>%(link)s</strong> bei."
 
 # agent-translated
 #: templates/join/form.html
@@ -4026,11 +4209,10 @@ msgstr "Sie treten als <strong>%(email)s</strong> bei."
 
 # agent-translated
 #: templates/join/form.html
-msgid ""
-"You are added to the referee list at once and can be assigned to matches."
+msgid "You are added to the referee list at once and can be assigned to matches."
 msgstr ""
-"Sie kommen sofort auf die Liste der Schiedsrichter*innen und können für "
-"Spiele eingeteilt werden."
+"Sie kommen sofort auf die Liste der Schiedsrichter*innen und können für Spiele eingeteilt "
+"werden."
 
 # agent-translated
 #: templates/join/form.html
@@ -4045,12 +4227,11 @@ msgstr "Damit schicken Sie eine Anfrage, die noch genehmigt werden muss."
 # agent-translated
 #: templates/join/form.html
 msgid ""
-"This sends a request. Once someone approves it you are on the referee list "
-"and can be assigned to matches, and you get an email."
+"This sends a request. Once someone approves it you are on the referee list and can be assigned "
+"to matches, and you get an email."
 msgstr ""
-"Damit schicken Sie eine Anfrage. Sobald sie genehmigt ist, stehen Sie auf "
-"der Liste der Schiedsrichter*innen, können für Spiele eingeteilt werden und "
-"bekommen eine E-Mail."
+"Damit schicken Sie eine Anfrage. Sobald sie genehmigt ist, stehen Sie auf der Liste der "
+"Schiedsrichter*innen, können für Spiele eingeteilt werden und bekommen eine E-Mail."
 
 # agent-translated
 #: templates/join/form.html
@@ -4075,12 +4256,12 @@ msgstr ""
 # agent-translated
 #: templates/join/invalid.html
 msgid ""
-"Too many join codes from your network did not match a tournament. Please "
-"wait an hour and try again, or ask your organizer for the link."
+"Too many join codes from your network did not match a tournament. Please wait an hour and try "
+"again, or ask your organizer for the link."
 msgstr ""
-"Aus Ihrem Netzwerk kamen zu viele Beitrittscodes, zu denen es kein Turnier "
-"gibt. Bitte warten Sie eine Stunde und versuchen Sie es noch einmal, oder "
-"fragen Sie das Organisationsteam nach dem Link."
+"Aus Ihrem Netzwerk kamen zu viele Beitrittscodes, zu denen es kein Turnier gibt. Bitte warten "
+"Sie eine Stunde und versuchen Sie es noch einmal, oder fragen Sie das Organisationsteam nach dem"
+" Link."
 
 # same-as-parent
 #: templates/join/invalid.html
@@ -4090,12 +4271,11 @@ msgstr ""
 # agent-translated
 #: templates/join/invalid.html
 msgid ""
-"The code may be mistyped, or the organizer may have turned joining off or "
-"replaced the link. Ask them for the current link or QR code."
+"The code may be mistyped, or the organizer may have turned joining off or replaced the link. Ask"
+" them for the current link or QR code."
 msgstr ""
-"Vielleicht enthält der Code einen Tippfehler, oder das Organisationsteam hat"
-" den Beitritt abgeschaltet oder den Link ersetzt. Fragen Sie dort nach dem "
-"aktuellen Link oder QR-Code."
+"Vielleicht enthält der Code einen Tippfehler, oder das Organisationsteam hat den Beitritt "
+"abgeschaltet oder den Link ersetzt. Fragen Sie dort nach dem aktuellen Link oder QR-Code."
 
 # same-as-parent
 #: templates/join/invalid.html
@@ -4116,19 +4296,17 @@ msgstr ""
 # agent-translated
 #: templates/join/requested.html
 msgid ""
-"Your request through the link <strong>%(link)s</strong> is on the wait list."
-" You get an email as soon as it is decided."
+"Your request through the link <strong>%(link)s</strong> is on the wait list. You get an email as"
+" soon as it is decided."
 msgstr ""
-"Ihre Anfrage über den Link <strong>%(link)s</strong> steht auf der "
-"Warteliste. Sie bekommen eine E-Mail, sobald darüber entschieden ist."
+"Ihre Anfrage über den Link <strong>%(link)s</strong> steht auf der Warteliste. Sie bekommen eine"
+" E-Mail, sobald darüber entschieden ist."
 
 # agent-translated
 #: templates/join/requested.html
-msgid ""
-"Your request is on the wait list. You get an email as soon as it is decided."
+msgid "Your request is on the wait list. You get an email as soon as it is decided."
 msgstr ""
-"Ihre Anfrage steht auf der Warteliste. Sie bekommen eine E-Mail, sobald "
-"darüber entschieden ist."
+"Ihre Anfrage steht auf der Warteliste. Sie bekommen eine E-Mail, sobald darüber entschieden ist."
 
 # same-as-parent
 #: templates/join/requested.html
@@ -4137,30 +4315,25 @@ msgstr ""
 
 # same-as-parent
 #: templates/join/slot_manager.html
-msgid ""
-"This join link does not work: the tournament takes its people from the slot "
-"manager."
+msgid "This join link does not work: the tournament takes its people from the slot manager."
 msgstr ""
 
 # agent-translated
 #: templates/join/slot_manager.html
 msgid ""
-"Nobody joins %(tournament)s through a join link or a code. Ask your "
-"organizer where to sign up."
+"Nobody joins %(tournament)s through a join link or a code. Ask your organizer where to sign up."
 msgstr ""
-"Bei %(tournament)s kann niemand über einen Beitrittslink oder Code "
-"beitreten. Fragen Sie das Organisationsteam, wo Sie sich anmelden können."
+"Bei %(tournament)s kann niemand über einen Beitrittslink oder Code beitreten. Fragen Sie das "
+"Organisationsteam, wo Sie sich anmelden können."
 
 # same-as-parent
-#: templates/league/_standings_panel.html
-#: templates/soccer/standings/_soccer_card.html
+#: templates/league/_standings_panel.html templates/soccer/standings/_soccer_card.html
 #: templates/soccer/standings/host.html
 msgid "Final ranking"
 msgstr ""
 
 # same-as-parent
-#: templates/league/_standings_panel.html
-#: templates/soccer/standings/_soccer_card.html
+#: templates/league/_standings_panel.html templates/soccer/standings/_soccer_card.html
 msgid "Ranking so far"
 msgstr ""
 
@@ -4180,15 +4353,13 @@ msgid "Ranking"
 msgstr ""
 
 # same-as-parent
-#: templates/league/_standings_panel.html
-#: templates/soccer/standings/_soccer_card.html
+#: templates/league/_standings_panel.html templates/soccer/standings/_soccer_card.html
 msgid "The ranking shows here once it is published."
 msgstr ""
 
 # same-as-parent
 #: templates/league/_standings_panel.html templates/soccer/standings/full.html
-#: templates/soccer/standings/host.html
-#: templates/tournament/_dashboard_public.html
+#: templates/soccer/standings/host.html templates/tournament/_dashboard_public.html
 msgid "Standings"
 msgstr ""
 
@@ -4339,9 +4510,7 @@ msgstr ""
 
 # same-as-parent
 #: templates/notifications/_toggle.html
-msgid ""
-"Reminders come shortly before each match. We record when emails are sent and"
-" opened."
+msgid "Reminders come shortly before each match. We record when emails are sent and opened."
 msgstr ""
 
 # same-as-parent
@@ -4355,16 +4524,13 @@ msgid "Follow a team"
 msgstr ""
 
 # agent-translated
-#: templates/notifications/confirm.html
-#: templates/notifications/follow_manage.html
+#: templates/notifications/confirm.html templates/notifications/follow_manage.html
 #: templates/notifications/manage.html
 msgid "Too many requests from your network. Please try again later."
-msgstr ""
-"Zu viele Anfragen aus Ihrem Netzwerk. Versuchen Sie es später noch einmal."
+msgstr "Zu viele Anfragen aus Ihrem Netzwerk. Versuchen Sie es später noch einmal."
 
 # same-as-parent
-#: templates/notifications/confirm.html
-#: templates/notifications/follow_manage.html
+#: templates/notifications/confirm.html templates/notifications/follow_manage.html
 msgid "This link is not valid any more."
 msgstr ""
 
@@ -4376,20 +4542,18 @@ msgstr ""
 # agent-translated
 #: templates/notifications/confirm.html
 msgid "You now follow %(team)s. Every message has a link to stop."
-msgstr ""
-"Sie folgen jetzt %(team)s. In jeder Nachricht steht ein Link zum Beenden."
+msgstr "Sie folgen jetzt %(team)s. In jeder Nachricht steht ein Link zum Beenden."
 
 # agent-translated
 #: templates/notifications/confirm.html
 msgid ""
-"Follow <strong>%(team)s</strong> at %(tournament)s by email as "
-"<strong>%(email)s</strong>? You get a reminder before each match and a note "
-"when it moves. We record when these emails are sent and opened."
+"Follow <strong>%(team)s</strong> at %(tournament)s by email as <strong>%(email)s</strong>? You "
+"get a reminder before each match and a note when it moves. We record when these emails are sent "
+"and opened."
 msgstr ""
-"<strong>%(team)s</strong> bei %(tournament)s per E-Mail an "
-"<strong>%(email)s</strong> folgen? Sie bekommen vor jedem Spiel eine "
-"Erinnerung und eine Nachricht, wenn es verschoben wird. Wir speichern, wann "
-"diese E-Mails gesendet und geöffnet werden."
+"<strong>%(team)s</strong> bei %(tournament)s per E-Mail an <strong>%(email)s</strong> folgen? "
+"Sie bekommen vor jedem Spiel eine Erinnerung und eine Nachricht, wenn es verschoben wird. Wir "
+"speichern, wann diese E-Mails gesendet und geöffnet werden."
 
 # same-as-parent
 #: templates/notifications/confirm.html
@@ -4439,12 +4603,11 @@ msgstr ""
 # agent-translated
 #: templates/notifications/manage.html
 msgid ""
-"This link is not valid any more. If you still get emails you do not want, "
-"reply to one of them or ask the tournament organizers."
+"This link is not valid any more. If you still get emails you do not want, reply to one of them "
+"or ask the tournament organizers."
 msgstr ""
-"Dieser Link ist nicht mehr gültig. Wenn Sie weiterhin E-Mails bekommen, die "
-"Sie nicht möchten, antworten Sie auf eine davon oder fragen Sie das "
-"Organisationsteam des Turniers."
+"Dieser Link ist nicht mehr gültig. Wenn Sie weiterhin E-Mails bekommen, die Sie nicht möchten, "
+"antworten Sie auf eine davon oder fragen Sie das Organisationsteam des Turniers."
 
 # same-as-parent
 #: templates/notifications/manage.html
@@ -4454,17 +4617,14 @@ msgstr ""
 # same-as-parent
 #: templates/notifications/manage.html
 msgid ""
-"This tournament is archived, so emails cannot be switched on again. You can "
-"still stop them."
+"This tournament is archived, so emails cannot be switched on again. You can still stop them."
 msgstr ""
 
 # agent-translated
 #: templates/notifications/manage.html
-msgid ""
-"You get emails about your matches for this tournament. Choose what you want:"
+msgid "You get emails about your matches for this tournament. Choose what you want:"
 msgstr ""
-"Sie bekommen bei diesem Turnier E-Mails zu Ihren Spielen. Wählen Sie aus, "
-"welche Sie möchten:"
+"Sie bekommen bei diesem Turnier E-Mails zu Ihren Spielen. Wählen Sie aus, welche Sie möchten:"
 
 # same-as-parent
 #: templates/notifications/manage.html
@@ -4477,10 +4637,8 @@ msgid "Notices when a match is moved or cancelled"
 msgstr ""
 
 # same-as-parent
-#: templates/notifications/manage.html
-#: templates/people/_application_cards.html
-#: templates/people/volunteer_accommodation.html
-#: templates/people/volunteer_data.html
+#: templates/notifications/manage.html templates/people/_application_cards.html
+#: templates/people/volunteer_accommodation.html templates/people/volunteer_data.html
 msgctxt "button"
 msgid "Save"
 msgstr ""
@@ -4503,17 +4661,15 @@ msgstr ""
 # agent-translated
 #: templates/notifications/manage.html
 msgid ""
-"We record when these emails are sent and whether they were opened, so the "
-"organizers can tell that you were informed. See the data protection notes of"
-" this site."
+"We record when these emails are sent and whether they were opened, so the organizers can tell "
+"that you were informed. See the data protection notes of this site."
 msgstr ""
-"Wir speichern, wann diese E-Mails gesendet und ob sie geöffnet wurden. So "
-"sieht das Organisationsteam, dass Sie informiert wurden. Mehr dazu steht in "
-"den Datenschutzhinweisen dieser Website."
+"Wir speichern, wann diese E-Mails gesendet und ob sie geöffnet wurden. So sieht das "
+"Organisationsteam, dass Sie informiert wurden. Mehr dazu steht in den Datenschutzhinweisen "
+"dieser Website."
 
 # agent-translated
-#: templates/notifications/email/message.html
-#: templates/notifications/email/message.txt
+#: templates/notifications/email/message.html templates/notifications/email/message.txt
 msgid "You get this because %(why)s (%(tournament)s)."
 msgstr "Sie bekommen diese E-Mail, weil %(why)s (%(tournament)s)."
 
@@ -4528,15 +4684,14 @@ msgid "Change what you get, or stop these emails."
 msgstr ""
 
 # agent-translated
-#: templates/notifications/email/message.html
-#: templates/notifications/email/message.txt
+#: templates/notifications/email/message.html templates/notifications/email/message.txt
 msgid ""
-"We record when this message is sent and whether it was opened, so the "
-"organizers can tell that you were informed. Opens are approximate."
+"We record when this message is sent and whether it was opened, so the organizers can tell that "
+"you were informed. Opens are approximate."
 msgstr ""
-"Wir speichern, wann diese Nachricht gesendet und ob sie geöffnet wurde, "
-"damit das Organisationsteam sieht, dass Sie informiert wurden. Ob sie "
-"geöffnet wurde, lässt sich nicht sicher feststellen."
+"Wir speichern, wann diese Nachricht gesendet und ob sie geöffnet wurde, damit das "
+"Organisationsteam sieht, dass Sie informiert wurden. Ob sie geöffnet wurde, lässt sich nicht "
+"sicher feststellen."
 
 # same-as-parent
 #: templates/notifications/email/message.txt
@@ -4594,8 +4749,7 @@ msgstr "Sie haben diesen Hinweis am %(date)s bestätigt."
 #: templates/people/_consent_fields.html
 msgctxt "consent"
 msgid "This notice changed since you confirmed it on %(date)s."
-msgstr ""
-"Dieser Hinweis hat sich geändert, seit Sie ihn am %(date)s bestätigt haben."
+msgstr "Dieser Hinweis hat sich geändert, seit Sie ihn am %(date)s bestätigt haben."
 
 # agent-translated
 #: templates/people/_consent_fields.html
@@ -4613,8 +4767,8 @@ msgstr ""
 #: templates/people/_consent_record.html
 msgctxt "consent"
 msgid ""
-"Nothing is recorded: the application is older than the privacy notice, or "
-"the organizers entered it."
+"Nothing is recorded: the application is older than the privacy notice, or the organizers entered"
+" it."
 msgstr ""
 
 # same-as-parent
@@ -4669,12 +4823,11 @@ msgstr ""
 #: templates/people/_marker_notice.txt
 msgctxt "consent"
 msgid ""
-"If you retract your application or don't show up, the organizers of this "
-"tournament keep your name, e-mail, the date and the reason you gave."
+"If you retract your application or don't show up, the organizers of this tournament keep your "
+"name, e-mail, the date and the reason you gave."
 msgstr ""
-"Wenn Sie Ihre Bewerbung zurückziehen oder nicht erscheinen, bewahrt das "
-"Organisationsteam dieses Turniers Ihren Namen, Ihre E-Mail-Adresse, das "
-"Datum und den von Ihnen genannten Grund auf."
+"Wenn Sie Ihre Bewerbung zurückziehen oder nicht erscheinen, bewahrt das Organisationsteam dieses"
+" Turniers Ihren Namen, Ihre E-Mail-Adresse, das Datum und den von Ihnen genannten Grund auf."
 
 # same-as-parent
 #: templates/people/_referee_card.html
@@ -4704,17 +4857,16 @@ msgstr ""
 # agent-translated
 #: templates/people/_referee_card.html
 msgid "Only if you picked %(role)s; otherwise leave this empty."
-msgstr ""
-"Nur wenn Sie %(role)s ausgewählt haben. Sonst lassen Sie das hier leer."
+msgstr "Nur wenn Sie %(role)s ausgewählt haben. Sonst lassen Sie das hier leer."
 
 # agent-translated
 #: templates/people/_retract.html
 msgid ""
-"You asked the organizers on %(date)s to retract your application. They "
-"delete it; until then it stays as it is."
+"You asked the organizers on %(date)s to retract your application. They delete it; until then it "
+"stays as it is."
 msgstr ""
-"Sie haben das Organisationsteam am %(date)s gebeten, Ihre Bewerbung "
-"zurückzuziehen. Es löscht sie. Bis dahin bleibt sie, wie sie ist."
+"Sie haben das Organisationsteam am %(date)s gebeten, Ihre Bewerbung zurückzuziehen. Es löscht "
+"sie. Bis dahin bleibt sie, wie sie ist."
 
 # same-as-parent
 #: templates/people/_retract.html
@@ -4744,21 +4896,19 @@ msgstr ""
 # agent-translated
 #: templates/people/_review_counts.html
 msgid ""
-"A Document reviewer scores teams' documents with a rubric. For each "
-"document, enter how many teams' hand-ins of it you can review (each takes "
-"about 30 minutes): at least %(minimum)s in total."
+"A Document reviewer scores teams' documents with a rubric. For each document, enter how many "
+"teams' hand-ins of it you can review (each takes about 30 minutes): at least %(minimum)s in "
+"total."
 msgstr ""
-"Bei der Dokumentenprüfung bewerten Sie Dokumente von Teams nach einem "
-"Bewertungsbogen. Geben Sie für jedes Dokument an, von wie vielen Teams Sie "
-"es prüfen können (je etwa 30 Minuten): insgesamt mindestens %(minimum)s."
+"Bei der Dokumentenprüfung bewerten Sie Dokumente von Teams nach einem Bewertungsbogen. Geben Sie"
+" für jedes Dokument an, von wie vielen Teams Sie es prüfen können (je etwa 30 Minuten): "
+"insgesamt mindestens %(minimum)s."
 
 # agent-translated
 #: templates/people/_review_counts.html
-msgid ""
-"Only if you wish a Document reviewer role; otherwise leave these blank."
+msgid "Only if you wish a Document reviewer role; otherwise leave these blank."
 msgstr ""
-"Nur wenn Sie sich eine Rolle in der Dokumentenprüfung wünschen. Sonst lassen"
-" Sie das hier leer."
+"Nur wenn Sie sich eine Rolle in der Dokumentenprüfung wünschen. Sonst lassen Sie das hier leer."
 
 # same-as-parent
 #: templates/people/_slot_manager_line.html
@@ -4767,9 +4917,7 @@ msgstr ""
 
 # same-as-parent
 #: templates/people/_slot_manager_line.html
-msgid ""
-"Volunteers apply in the slot manager <span class=\"muted\">(link "
-"coming)</span>."
+msgid "Volunteers apply in the slot manager <span class=\"muted\">(link coming)</span>."
 msgstr ""
 
 # same-as-parent
@@ -4783,8 +4931,7 @@ msgid "Volunteer link"
 msgstr ""
 
 # same-as-parent
-#: templates/people/_volunteer_link.html
-#: templates/tournament/_dashboard_invite.html
+#: templates/people/_volunteer_link.html templates/tournament/_dashboard_invite.html
 msgid "Copy"
 msgstr ""
 
@@ -4792,8 +4939,8 @@ msgstr ""
 #: templates/people/_volunteer_link.html
 msgid "Print the QR code or share the link with people who might help."
 msgstr ""
-"Drucken Sie den QR-Code aus oder geben Sie den Link an Leute weiter, die "
-"vielleicht helfen möchten."
+"Drucken Sie den QR-Code aus oder geben Sie den Link an Leute weiter, die vielleicht helfen "
+"möchten."
 
 # same-as-parent
 #: templates/people/volunteer_accommodation.html
@@ -4802,12 +4949,9 @@ msgstr ""
 
 # agent-translated
 #: templates/people/volunteer_accommodation.html
-msgid ""
-"Once you are accepted as a volunteer of %(tournament)s, you can ask for a "
-"bed here."
+msgid "Once you are accepted as a volunteer of %(tournament)s, you can ask for a bed here."
 msgstr ""
-"Sobald Sie als Volunteer bei %(tournament)s angenommen sind, können Sie hier"
-" ein Bett anfragen."
+"Sobald Sie als Volunteer bei %(tournament)s angenommen sind, können Sie hier ein Bett anfragen."
 
 # agent-translated
 #: templates/people/volunteer_accommodation.html
@@ -4826,25 +4970,22 @@ msgstr "Bestätigt: %(confirmed)s. Angefragt haben Sie %(asked)s."
 
 # agent-translated
 #: templates/people/volunteer_accommodation.html
-msgid ""
-"The organizers sent your request back. Change it and save to ask again."
+msgid "The organizers sent your request back. Change it and save to ask again."
 msgstr ""
-"Das Organisationsteam hat Ihnen Ihre Anfrage zurückgeschickt. Ändern Sie sie"
-" und speichern Sie, um noch einmal anzufragen."
+"Das Organisationsteam hat Ihnen Ihre Anfrage zurückgeschickt. Ändern Sie sie und speichern Sie, "
+"um noch einmal anzufragen."
 
 # agent-translated
 #: templates/people/volunteer_accommodation.html
 msgid ""
-"Each tick between two days is the night from the evening of the first to the"
-" morning of the second. Filled in from the days you said you can help: the "
-"night after each of them. Change them if you arrive earlier or leave later. "
-"Changing the nights of a confirmed bed asks for it again."
+"Each tick between two days is the night from the evening of the first to the morning of the "
+"second. Filled in from the days you said you can help: the night after each of them. Change them"
+" if you arrive earlier or leave later. Changing the nights of a confirmed bed asks for it again."
 msgstr ""
-"Jedes Häkchen zwischen zwei Tagen steht für die Nacht vom Abend des ersten "
-"bis zum Morgen des zweiten Tages. Ausgefüllt ist jeweils die Nacht nach den "
-"Tagen, an denen Sie helfen können. Ändern Sie die Nächte, wenn Sie früher "
-"ankommen oder später abreisen. Wenn Sie die Nächte eines bestätigten Bettes "
-"ändern, wird es neu angefragt."
+"Jedes Häkchen zwischen zwei Tagen steht für die Nacht vom Abend des ersten bis zum Morgen des "
+"zweiten Tages. Ausgefüllt ist jeweils die Nacht nach den Tagen, an denen Sie helfen können. "
+"Ändern Sie die Nächte, wenn Sie früher ankommen oder später abreisen. Wenn Sie die Nächte eines "
+"bestätigten Bettes ändern, wird es neu angefragt."
 
 # same-as-parent
 #: templates/people/volunteer_accommodation.html
@@ -4854,25 +4995,23 @@ msgstr ""
 # agent-translated
 #: templates/people/volunteer_accommodation.html
 msgid ""
-"Show that you travel to the tournament: a train or flight ticket, or a "
-"booking. Upload a file, give a link, or both. Only the organizers who "
-"confirm beds see it. It is deleted when you no longer need a bed, and when "
-"the tournament is archived."
+"Show that you travel to the tournament: a train or flight ticket, or a booking. Upload a file, "
+"give a link, or both. Only the organizers who confirm beds see it. It is deleted when you no "
+"longer need a bed, and when the tournament is archived."
 msgstr ""
-"Zeigen Sie uns, dass Sie zum Turnier reisen: mit einem Zug- oder Flugticket "
-"oder einer Buchung. Laden Sie eine Datei hoch, geben Sie einen Link an oder "
-"beides. Nur die Personen im Organisationsteam, die Betten bestätigen, sehen "
-"den Nachweis. Er wird gelöscht, wenn Sie kein Bett mehr brauchen und wenn "
-"das Turnier archiviert wird."
+"Zeigen Sie uns, dass Sie zum Turnier reisen: mit einem Zug- oder Flugticket oder einer Buchung. "
+"Laden Sie eine Datei hoch, geben Sie einen Link an oder beides. Nur die Personen im "
+"Organisationsteam, die Betten bestätigen, sehen den Nachweis. Er wird gelöscht, wenn Sie kein "
+"Bett mehr brauchen und wenn das Turnier archiviert wird."
 
 # agent-translated
 #: templates/people/volunteer_accommodation.html
 msgid ""
-"Your proof of travel is missing. You can still save. The organizers see this"
-" note when they confirm your bed."
+"Your proof of travel is missing. You can still save. The organizers see this note when they "
+"confirm your bed."
 msgstr ""
-"Ihr Reisenachweis fehlt. Sie können trotzdem speichern. Das "
-"Organisationsteam sieht diesen Hinweis, wenn es Ihr Bett bestätigt."
+"Ihr Reisenachweis fehlt. Sie können trotzdem speichern. Das Organisationsteam sieht diesen "
+"Hinweis, wenn es Ihr Bett bestätigt."
 
 # same-as-parent
 #: templates/people/volunteer_accommodation.html
@@ -4883,11 +5022,11 @@ msgstr ""
 # agent-translated
 #: templates/people/volunteer_accommodation.html
 msgid ""
-"Untick \"I need a bed\" and save to withdraw your request: its proof of "
-"travel is deleted with it."
+"Untick \"I need a bed\" and save to withdraw your request: its proof of travel is deleted with "
+"it."
 msgstr ""
-"Entfernen Sie das Häkchen bei „Ich brauche ein Bett“ und speichern Sie, um "
-"Ihre Anfrage zurückzuziehen. Dann wird auch der Reisenachweis gelöscht."
+"Entfernen Sie das Häkchen bei „Ich brauche ein Bett“ und speichern Sie, um Ihre Anfrage "
+"zurückzuziehen. Dann wird auch der Reisenachweis gelöscht."
 
 # agent-translated
 #: templates/people/volunteer_checklist.html
@@ -4926,8 +5065,7 @@ msgid "What it unlocks"
 msgstr ""
 
 # same-as-parent
-#: templates/people/volunteer_checklist.html templates/team/list.html
-#: templates/team/list_all.html
+#: templates/people/volunteer_checklist.html templates/team/list.html templates/team/list_all.html
 msgid "Actions"
 msgstr ""
 
@@ -4944,12 +5082,11 @@ msgstr ""
 # agent-translated
 #: templates/people/volunteer_checklist.html
 msgid ""
-"More steps appear here when the organizers need more from you. A question "
-"goes to the people who manage volunteers at %(tournament)s."
+"More steps appear here when the organizers need more from you. A question goes to the people who"
+" manage volunteers at %(tournament)s."
 msgstr ""
-"Hier erscheinen weitere Schritte, wenn das Organisationsteam mehr von Ihnen "
-"braucht. Eine Frage geht an die Personen, die bei %(tournament)s die "
-"Volunteers betreuen."
+"Hier erscheinen weitere Schritte, wenn das Organisationsteam mehr von Ihnen braucht. Eine Frage "
+"geht an die Personen, die bei %(tournament)s die Volunteers betreuen."
 
 # same-as-parent
 #: templates/people/volunteer_checklist.html
@@ -4958,12 +5095,10 @@ msgstr ""
 
 # agent-translated
 #: templates/people/volunteer_data.html
-msgid ""
-"You have no volunteer application at %(tournament)s, so there is nothing to "
-"change here."
+msgid "You have no volunteer application at %(tournament)s, so there is nothing to change here."
 msgstr ""
-"Sie haben bei %(tournament)s keine Bewerbung als Volunteer, deshalb gibt es "
-"hier nichts zu ändern."
+"Sie haben bei %(tournament)s keine Bewerbung als Volunteer, deshalb gibt es hier nichts zu "
+"ändern."
 
 # same-as-parent
 #: templates/people/volunteer_data.html templates/people/volunteer_form.html
@@ -4974,28 +5109,27 @@ msgstr ""
 #: templates/people/volunteer_data.html
 msgctxt "consent"
 msgid "The privacy notice of %(tournament)s and your two choices."
-msgstr ""
-"Der Datenschutzhinweis von %(tournament)s und Ihre beiden Entscheidungen."
+msgstr "Der Datenschutzhinweis von %(tournament)s und Ihre beiden Entscheidungen."
 
 # agent-translated
 #: templates/people/volunteer_data.html
 msgctxt "consent"
 msgid ""
-"What you entered when you applied is on <a "
-"href=\"%(nav_my_application_url)s\">your application</a>."
+"What you entered when you applied is on <a href=\"%(nav_my_application_url)s\">your "
+"application</a>."
 msgstr ""
-"Was Sie bei der Bewerbung angegeben haben, steht in <a "
-"href=\"%(nav_my_application_url)s\">Ihrer Bewerbung</a>."
+"Was Sie bei der Bewerbung angegeben haben, steht in <a href=\"%(nav_my_application_url)s\">Ihrer"
+" Bewerbung</a>."
 
 # agent-translated
 #: templates/people/volunteer_data.html
 msgctxt "consent"
 msgid ""
-"%(tournament)s is archived: you can withdraw a choice here, but not make a "
-"new one or confirm the notice."
+"%(tournament)s is archived: you can withdraw a choice here, but not make a new one or confirm "
+"the notice."
 msgstr ""
-"%(tournament)s ist archiviert: Sie können hier eine Zustimmung widerrufen, "
-"aber keine neue geben und den Hinweis nicht mehr bestätigen."
+"%(tournament)s ist archiviert: Sie können hier eine Zustimmung widerrufen, aber keine neue geben"
+" und den Hinweis nicht mehr bestätigen."
 
 # agent-translated
 #: templates/people/volunteer_data.html
@@ -5006,12 +5140,10 @@ msgstr "Datenschutzhinweis und Ihre Entscheidungen"
 # agent-translated
 #: templates/people/volunteer_data.html
 msgctxt "consent"
-msgid ""
-"You have not confirmed this notice. Nothing depends on it; you can confirm "
-"it here."
+msgid "You have not confirmed this notice. Nothing depends on it; you can confirm it here."
 msgstr ""
-"Sie haben diesen Hinweis nicht bestätigt. Es hängt nichts davon ab. Sie "
-"können ihn hier bestätigen."
+"Sie haben diesen Hinweis nicht bestätigt. Es hängt nichts davon ab. Sie können ihn hier "
+"bestätigen."
 
 # agent-translated
 #: templates/people/volunteer_data.html
@@ -5028,34 +5160,29 @@ msgstr ""
 # agent-translated
 #: templates/people/volunteer_data.html
 msgctxt "consent"
-msgid ""
-"Without \"Retain my data\", your personal details are blanked when the "
-"tournament is archived."
+msgid "Without \"Retain my data\", your personal details are blanked when the tournament is archived."
 msgstr ""
-"Ohne „Meine Daten aufbewahren“ werden Ihre persönlichen Angaben gelöscht, "
-"wenn das Turnier archiviert wird."
+"Ohne „Meine Daten aufbewahren“ werden Ihre persönlichen Angaben gelöscht, wenn das Turnier "
+"archiviert wird."
 
 # agent-translated
 #: templates/people/volunteer_data.html
 msgctxt "consent"
 msgid ""
-"To have your data corrected or deleted, <a href=\"%(ask_url)s\">ask the "
-"organizers</a>, or <a href=\"%(retract_url)s\">ask them to delete your whole"
-" application</a>."
+"To have your data corrected or deleted, <a href=\"%(ask_url)s\">ask the organizers</a>, or <a "
+"href=\"%(retract_url)s\">ask them to delete your whole application</a>."
 msgstr ""
-"Wenn Ihre Daten berichtigt oder gelöscht werden sollen, <a "
-"href=\"%(ask_url)s\">fragen Sie das Organisationsteam</a> oder <a "
-"href=\"%(retract_url)s\">bitten Sie es, Ihre ganze Bewerbung zu löschen</a>."
+"Wenn Ihre Daten berichtigt oder gelöscht werden sollen, <a href=\"%(ask_url)s\">fragen Sie das "
+"Organisationsteam</a> oder <a href=\"%(retract_url)s\">bitten Sie es, Ihre ganze Bewerbung zu "
+"löschen</a>."
 
 # agent-translated
 #: templates/people/volunteer_data.html
 msgctxt "consent"
-msgid ""
-"To have your data corrected or deleted, <a href=\"%(ask_url)s\">ask the "
-"organizers</a>."
+msgid "To have your data corrected or deleted, <a href=\"%(ask_url)s\">ask the organizers</a>."
 msgstr ""
-"Wenn Ihre Daten berichtigt oder gelöscht werden sollen, <a "
-"href=\"%(ask_url)s\">fragen Sie das Organisationsteam</a>."
+"Wenn Ihre Daten berichtigt oder gelöscht werden sollen, <a href=\"%(ask_url)s\">fragen Sie das "
+"Organisationsteam</a>."
 
 # same-as-parent
 #: templates/people/volunteer_form.html
@@ -5081,30 +5208,27 @@ msgstr ""
 
 # agent-translated
 #: templates/people/volunteer_form.html
-msgid ""
-"A question before you apply? <a href=\"%(contact_url)s\">Write to the "
-"organizers</a>."
+msgid "A question before you apply? <a href=\"%(contact_url)s\">Write to the organizers</a>."
 msgstr ""
-"Sie haben eine Frage, bevor Sie sich bewerben? <a "
-"href=\"%(contact_url)s\">Schreiben Sie dem Organisationsteam</a>."
+"Sie haben eine Frage, bevor Sie sich bewerben? <a href=\"%(contact_url)s\">Schreiben Sie dem "
+"Organisationsteam</a>."
 
 # agent-translated
 #: templates/people/volunteer_form.html
 msgid ""
-"%(tournament)s takes volunteer applications in the slot manager. If you were"
-" given a join link or code, use that instead."
+"%(tournament)s takes volunteer applications in the slot manager. If you were given a join link "
+"or code, use that instead."
 msgstr ""
-"Bei %(tournament)s bewerben sich Volunteers im Slot Manager. Wenn Sie einen "
-"Beitrittslink oder Code bekommen haben, nehmen Sie stattdessen den."
+"Bei %(tournament)s bewerben sich Volunteers im Slot Manager. Wenn Sie einen Beitrittslink oder "
+"Code bekommen haben, nehmen Sie stattdessen den."
 
 # agent-translated
 #: templates/people/volunteer_form.html
 msgid ""
-"You have sent too many volunteer requests in the last hour. Please wait a "
-"while and try again."
+"You have sent too many volunteer requests in the last hour. Please wait a while and try again."
 msgstr ""
-"Sie haben in der letzten Stunde zu viele Anfragen als Volunteer geschickt. "
-"Bitte warten Sie eine Weile und versuchen Sie es noch einmal."
+"Sie haben in der letzten Stunde zu viele Anfragen als Volunteer geschickt. Bitte warten Sie eine"
+" Weile und versuchen Sie es noch einmal."
 
 # agent-translated
 #: templates/people/volunteer_form.html
@@ -5146,11 +5270,11 @@ msgstr ""
 # agent-translated
 #: templates/people/volunteer_form.html
 msgid ""
-"Sent %(date)s. The organizers have not decided yet. You will get an email at"
-" <strong>%(email)s</strong> once they do."
+"Sent %(date)s. The organizers have not decided yet. You will get an email at "
+"<strong>%(email)s</strong> once they do."
 msgstr ""
-"Am %(date)s abgeschickt. Das Organisationsteam hat noch nicht entschieden. "
-"Sie bekommen dann eine E-Mail an <strong>%(email)s</strong>."
+"Am %(date)s abgeschickt. Das Organisationsteam hat noch nicht entschieden. Sie bekommen dann "
+"eine E-Mail an <strong>%(email)s</strong>."
 
 # same-as-parent
 #: templates/people/volunteer_form.html
@@ -5173,12 +5297,11 @@ msgstr ""
 # agent-translated
 #: templates/people/volunteer_form.html
 msgid ""
-"Your application of %(date)s was not accepted, so you cannot send it again. "
-"Contact the organizers if you have questions."
+"Your application of %(date)s was not accepted, so you cannot send it again. Contact the "
+"organizers if you have questions."
 msgstr ""
-"Ihre Bewerbung vom %(date)s wurde nicht angenommen, deshalb können Sie sie "
-"nicht noch einmal schicken. Wenden Sie sich an das Organisationsteam, wenn "
-"Sie Fragen haben."
+"Ihre Bewerbung vom %(date)s wurde nicht angenommen, deshalb können Sie sie nicht noch einmal "
+"schicken. Wenden Sie sich an das Organisationsteam, wenn Sie Fragen haben."
 
 # agent-translated
 #: templates/people/volunteer_form.html
@@ -5187,12 +5310,10 @@ msgstr "Sie sind Volunteer bei %(tournament)s."
 
 # agent-translated
 #: templates/people/volunteer_form.html
-msgid ""
-"Send the form again to change anything in it: the organizers see what "
-"changed."
+msgid "Send the form again to change anything in it: the organizers see what changed."
 msgstr ""
-"Schicken Sie das Formular noch einmal ab, um etwas daran zu ändern. Das "
-"Organisationsteam sieht, was sich geändert hat."
+"Schicken Sie das Formular noch einmal ab, um etwas daran zu ändern. Das Organisationsteam sieht,"
+" was sich geändert hat."
 
 # same-as-parent
 #: templates/people/volunteer_form.html
@@ -5202,42 +5323,36 @@ msgstr ""
 # agent-translated
 #: templates/people/volunteer_form.html
 msgid ""
-"%(tournament)s is not taking volunteer requests right now. If you were given"
-" a join link or code, use that instead."
+"%(tournament)s is not taking volunteer requests right now. If you were given a join link or "
+"code, use that instead."
 msgstr ""
-"%(tournament)s nimmt gerade keine Anfragen von Volunteers an. Wenn Sie einen"
-" Beitrittslink oder Code bekommen haben, nehmen Sie stattdessen den."
+"%(tournament)s nimmt gerade keine Anfragen von Volunteers an. Wenn Sie einen Beitrittslink oder "
+"Code bekommen haben, nehmen Sie stattdessen den."
+
+# agent-translated
+#: templates/people/volunteer_form.html
+msgid "Already sent a request? <a href=\"%(login_url)s?next=%(next)s\">Sign in to see it</a>."
+msgstr ""
+"Sie haben schon eine Anfrage geschickt? <a href=\"%(login_url)s?next=%(next)s\">Melden Sie sich "
+"an, um sie zu sehen</a>."
 
 # agent-translated
 #: templates/people/volunteer_form.html
 msgid ""
-"Already sent a request? <a href=\"%(login_url)s?next=%(next)s\">Sign in to "
-"see it</a>."
+"Ask the organizers of %(tournament)s to add you as a volunteer. You are signed in as "
+"<strong>%(email)s</strong>; you will get an email there once they decide."
 msgstr ""
-"Sie haben schon eine Anfrage geschickt? <a "
-"href=\"%(login_url)s?next=%(next)s\">Melden Sie sich an, um sie zu "
-"sehen</a>."
+"Bitten Sie das Organisationsteam von %(tournament)s, Sie als Volunteer aufzunehmen. Sie sind als"
+" <strong>%(email)s</strong> angemeldet und bekommen dort eine E-Mail, sobald entschieden ist."
 
 # agent-translated
 #: templates/people/volunteer_form.html
 msgid ""
-"Ask the organizers of %(tournament)s to add you as a volunteer. You are "
-"signed in as <strong>%(email)s</strong>; you will get an email there once "
-"they decide."
+"Applications closed on %(date)s. You can still send your application, but it is late and the "
+"organizers may not consider it."
 msgstr ""
-"Bitten Sie das Organisationsteam von %(tournament)s, Sie als Volunteer "
-"aufzunehmen. Sie sind als <strong>%(email)s</strong> angemeldet und bekommen"
-" dort eine E-Mail, sobald entschieden ist."
-
-# agent-translated
-#: templates/people/volunteer_form.html
-msgid ""
-"Applications closed on %(date)s. You can still send your application, but it"
-" is late and the organizers may not consider it."
-msgstr ""
-"Die Bewerbungsfrist ist am %(date)s abgelaufen. Sie können Ihre Bewerbung "
-"noch abschicken, aber sie ist verspätet, und das Organisationsteam "
-"berücksichtigt sie vielleicht nicht."
+"Die Bewerbungsfrist ist am %(date)s abgelaufen. Sie können Ihre Bewerbung noch abschicken, aber "
+"sie ist verspätet, und das Organisationsteam berücksichtigt sie vielleicht nicht."
 
 # same-as-parent
 #: templates/people/volunteer_form.html
@@ -5247,11 +5362,9 @@ msgstr ""
 
 # agent-translated
 #: templates/people/volunteer_form.html
-msgid ""
-"This is a draft, saved on %(date)s. Nobody can read it until you send it."
+msgid "This is a draft, saved on %(date)s. Nobody can read it until you send it."
 msgstr ""
-"Das ist ein Entwurf, gespeichert am %(date)s. Niemand kann ihn lesen, bis "
-"Sie ihn abschicken."
+"Das ist ein Entwurf, gespeichert am %(date)s. Niemand kann ihn lesen, bis Sie ihn abschicken."
 
 # same-as-parent
 #: templates/people/volunteer_form.html
@@ -5271,19 +5384,17 @@ msgstr ""
 # agent-translated
 #: templates/people/volunteer_retract.html
 msgid ""
-"This asks the organizers of %(tournament)s to delete your application: its "
-"wishes, answers, days and notes, your roles and your referee record with its"
-" leagues and conflicts. The matches, runs, reviews, interviews and calendar "
-"items you were still to do are freed. Your account stays. Until they delete "
-"it, your application stays as it is and you can cancel the request."
+"This asks the organizers of %(tournament)s to delete your application: its wishes, answers, days"
+" and notes, your roles and your referee record with its leagues and conflicts. The matches, "
+"runs, reviews, interviews and calendar items you were still to do are freed. Your account stays."
+" Until they delete it, your application stays as it is and you can cancel the request."
 msgstr ""
-"Damit bitten Sie das Organisationsteam von %(tournament)s, Ihre Bewerbung zu"
-" löschen: ihre Wünsche, Antworten, Tage und Anmerkungen, Ihre Rollen und "
-"Ihren Eintrag als Schiedsrichter*in mit Ligen und Interessenkonflikten. "
-"Spiele, Läufe, Bewertungen, Interviews und Kalendereinträge, die Sie noch "
-"vor sich haben, werden wieder frei. Ihr Konto bleibt bestehen. Bis das "
-"Organisationsteam sie löscht, bleibt Ihre Bewerbung, wie sie ist, und Sie "
-"können die Anfrage abbrechen."
+"Damit bitten Sie das Organisationsteam von %(tournament)s, Ihre Bewerbung zu löschen: ihre "
+"Wünsche, Antworten, Tage und Anmerkungen, Ihre Rollen und Ihren Eintrag als Schiedsrichter*in "
+"mit Ligen und Interessenkonflikten. Spiele, Läufe, Bewertungen, Interviews und Kalendereinträge,"
+" die Sie noch vor sich haben, werden wieder frei. Ihr Konto bleibt bestehen. Bis das "
+"Organisationsteam sie löscht, bleibt Ihre Bewerbung, wie sie ist, und Sie können die Anfrage "
+"abbrechen."
 
 # same-as-parent
 #: templates/portal/_stay_up_to_date.html
@@ -5291,8 +5402,7 @@ msgid "Stay up to date"
 msgstr ""
 
 # same-as-parent
-#: templates/portal/_stay_up_to_date.html
-#: templates/tournament/_dashboard_notify.html
+#: templates/portal/_stay_up_to_date.html templates/tournament/_dashboard_notify.html
 msgid "Email reminders"
 msgstr ""
 
@@ -5313,8 +5423,7 @@ msgid "Remove %(name)s"
 msgstr ""
 
 # same-as-parent
-#: templates/portal/_upload_file.html
-#: templates/widgets/_ranked_picker_item.html
+#: templates/portal/_upload_file.html templates/widgets/_ranked_picker_item.html
 msgctxt "button"
 msgid "Remove"
 msgstr ""
@@ -5322,11 +5431,10 @@ msgstr ""
 # agent-translated
 #: templates/portal/_view_as_banner.html
 msgid ""
-"You are viewing as %(team)s. Anything you do here is saved for %(team)s and "
-"recorded as you."
+"You are viewing as %(team)s. Anything you do here is saved for %(team)s and recorded as you."
 msgstr ""
-"Sie sehen die Seite wie %(team)s. Was Sie hier tun, wird für %(team)s "
-"gespeichert und unter Ihrem Namen protokolliert."
+"Sie sehen die Seite wie %(team)s. Was Sie hier tun, wird für %(team)s gespeichert und unter "
+"Ihrem Namen protokolliert."
 
 # same-as-parent
 #: templates/portal/_view_as_banner.html
@@ -5361,19 +5469,16 @@ msgstr ""
 # agent-translated
 #: templates/portal/document.html
 msgid ""
-"The deadline has passed. Your hand-in is still accepted and marked late, "
-"with a %(penalty)s%% penalty."
+"The deadline has passed. Your hand-in is still accepted and marked late, with a %(penalty)s%% "
+"penalty."
 msgstr ""
-"Die Frist ist abgelaufen. Ihre Abgabe wird noch angenommen und als verspätet"
-" markiert, mit %(penalty)s%% Abzug."
+"Die Frist ist abgelaufen. Ihre Abgabe wird noch angenommen und als verspätet markiert, mit "
+"%(penalty)s%% Abzug."
 
 # agent-translated
 #: templates/portal/document.html
-msgid ""
-"The deadline has passed. Your hand-in is still accepted and marked late."
-msgstr ""
-"Die Frist ist abgelaufen. Ihre Abgabe wird noch angenommen und als verspätet"
-" markiert."
+msgid "The deadline has passed. Your hand-in is still accepted and marked late."
+msgstr "Die Frist ist abgelaufen. Ihre Abgabe wird noch angenommen und als verspätet markiert."
 
 # same-as-parent
 #: templates/portal/document.html
@@ -5417,8 +5522,7 @@ msgstr ""
 
 # same-as-parent
 #: templates/portal/document.html
-msgid ""
-"<span data-words>0</span> words &middot; aim for %(least)s&ndash;%(most)s"
+msgid "<span data-words>0</span> words &middot; aim for %(least)s&ndash;%(most)s"
 msgstr ""
 
 # same-as-parent
@@ -5461,12 +5565,10 @@ msgstr ""
 
 # agent-translated
 #: templates/portal/document.html
-msgid ""
-"The form closed before these answers were saved. Copy them before you leave "
-"this page."
+msgid "The form closed before these answers were saved. Copy them before you leave this page."
 msgstr ""
-"Das Formular wurde geschlossen, bevor diese Antworten gespeichert waren. "
-"Kopieren Sie sie, bevor Sie die Seite verlassen."
+"Das Formular wurde geschlossen, bevor diese Antworten gespeichert waren. Kopieren Sie sie, bevor"
+" Sie die Seite verlassen."
 
 # same-as-parent
 #: templates/portal/document.html
@@ -5537,18 +5639,16 @@ msgstr ""
 
 # same-as-parent
 #: templates/portal/documents.html
-msgid ""
-"Nothing to submit yet. The organizers will add it here when it is ready."
+msgid "Nothing to submit yet. The organizers will add it here when it is ready."
 msgstr ""
 
 # agent-translated
 #: templates/portal/files.html
 msgid ""
-"Handouts and files from the organizers, for everyone, your sport, your "
-"league or just your team."
+"Handouts and files from the organizers, for everyone, your sport, your league or just your team."
 msgstr ""
-"Unterlagen und Dateien vom Organisationsteam: für alle, für Ihre Sportart, "
-"für Ihre Liga oder nur für Ihr Team."
+"Unterlagen und Dateien vom Organisationsteam: für alle, für Ihre Sportart, für Ihre Liga oder "
+"nur für Ihr Team."
 
 # same-as-parent
 #: templates/portal/files.html
@@ -5561,7 +5661,7 @@ msgid "No handouts yet."
 msgstr ""
 
 # same-as-parent
-#: templates/portal/overview.html
+#: templates/portal/overview.html templates/rescue/_map_elements_cards.html
 msgid "To do"
 msgstr ""
 
@@ -5596,6 +5696,811 @@ msgstr ""
 #: templates/portal/overview.html
 msgid "Nothing is scheduled yet."
 msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "A draft of this map is kept in this browser. It is from:"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Restore draft"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Discard"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Live victims"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Dead victims"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "no rule set: the site's element types"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Undo (Ctrl+Z)"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Undo"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Redo (Ctrl+Y)"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Redo"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Guide"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "A picture of this floor of the map"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "The cognitive targets of the map, printed at size, each labelled with its state"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Cognitive targets (PDF)"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Import JSON"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Map file to import"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "New map"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Export JSON"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "A picture of the saved map, floor by floor with ?floor="
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "The cognitive targets of the saved map, printed at size, each labelled with its state"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Duplicate"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Save As"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Save map"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "This map was checked. Saving makes it Draft until it is checked again."
+msgstr ""
+
+# agent-translated
+#: templates/rescue/_map_builder.html
+msgid ""
+"This map lives in your browser only; nothing is stored on the server. Your last map comes back "
+"when you return to this page on this browser. <strong>Export JSON</strong> keeps it as a file; "
+"<strong>Import JSON</strong> opens one."
+msgstr ""
+"Diese Karte liegt nur in Ihrem Browser; auf dem Server wird nichts gespeichert. Ihre letzte "
+"Karte ist wieder da, wenn Sie diese Seite in diesem Browser noch einmal öffnen. Mit <strong>JSON"
+" exportieren</strong> sichern Sie sie als Datei, mit <strong>JSON importieren</strong> öffnen "
+"Sie eine."
+
+# agent-translated
+#: templates/rescue/_map_builder.html
+msgid ""
+"<strong>This map has judged runs, so it can't be changed.</strong> Duplicate it to change the "
+"map or place elements."
+msgstr ""
+"<strong>Zu dieser Karte gibt es schon gewertete Läufe, deshalb lässt sie sich nicht "
+"ändern.</strong> Duplizieren Sie sie, um die Karte zu ändern oder Elemente zu setzen."
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Duplicate map"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Tools"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgctxt "map tool"
+msgid "Select"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgctxt "map tool"
+msgid "Hand"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgctxt "map tool"
+msgid "Shape"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgctxt "map tool"
+msgid "Wall"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgctxt "map tool"
+msgid "Eraser"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgctxt "map tool"
+msgid "Element"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgctxt "map tool"
+msgid "Tile"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Floors, route and types"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Floors and types"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Floors (PgUp, PgDn)"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Floating tiles shown"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Route"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "The tiles the line passes, in order"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "What to place"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Types"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Element groups"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "groups"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Tiles"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Tile labels"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "labels"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Edit the tile set"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Open the tile library"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "The map"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "How the %(kind)s map builder works"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Chapters"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Drawing"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Walls"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Elements"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Floors"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html templates/rescue/_map_elements_cards.html
+msgid "Checks"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Shortcuts"
+msgstr ""
+
+# agent-translated
+#: templates/rescue/_map_builder.html
+msgid ""
+"<strong>Basic drawing.</strong> Pick a tool with its button or its key. The line under the tools"
+" says what the tool does. Zoom with the wheel or two fingers, move the map with the Hand tool "
+"(H) or by dragging with Space held, and press 0 to fit it to the window. <em>Select</em> picks a"
+" tile, an element or a block of tiles; drag a block to move it. <em>Shape</em> (X) takes tiles "
+"out of the map, so it need not be a rectangle, and adds a row or column where you click the + at"
+" the border."
+msgstr ""
+"<strong>Grundlagen.</strong> Wählen Sie ein Werkzeug über seinen Knopf oder seine Taste. Die "
+"Zeile unter den Werkzeugen sagt, was es tut. Zoomen Sie mit dem Mausrad oder zwei Fingern, "
+"verschieben Sie die Karte mit dem Werkzeug „Hand“ (H) oder durch Ziehen bei gedrückter "
+"Leertaste, und drücken Sie 0, um sie ins Fenster einzupassen. <em>Auswählen</em> wählt eine "
+"Kachel, ein Element oder einen Block von Kacheln; einen Block verschieben Sie durch Ziehen. "
+"<em>Form</em> (X) nimmt Kacheln aus der Karte, sodass sie kein Rechteck sein muss, und fügt eine"
+" Zeile oder Spalte an, wenn Sie auf das + am Rand klicken."
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Walls."
+msgstr ""
+
+# agent-translated
+#: templates/rescue/_map_builder.html
+msgid ""
+"Drag along tile edges with the Wall tool (L); the outer wall is drawn for you and can't be "
+"changed. Hold Shift for one straight run. A click on an edge switches it. The Eraser (E) takes "
+"away walls, elements and fills; a drag keeps to what it started on. A tile that floats is "
+"hatched: select it to see which chain of walls is not joined to the outer wall."
+msgstr ""
+"Ziehen Sie mit dem Werkzeug „Wand“ (L) an Kachelkanten entlang; die Außenwand ist schon da und "
+"lässt sich nicht ändern. Mit gedrückter Umschalttaste entsteht eine gerade Strecke. Ein Klick "
+"auf eine Kante setzt oder entfernt die Wand. Der Radierer (E) entfernt Wände, Elemente und "
+"Füllungen; beim Ziehen entfernt er nur die Art, mit der Sie angefangen haben. Schwebende Kacheln"
+" sind schraffiert: Wählen Sie eine aus, um zu sehen, welche Kette von Wänden nicht mit der "
+"Außenwand verbunden ist."
+
+# agent-translated
+#: templates/rescue/_map_builder.html
+msgid ""
+"Drag along tile edges with the Wall tool (L); the outer wall is drawn for you. The evacuation "
+"zone is just walls: close it with them and put an Evacuation zone entrance on the wall the line "
+"comes in by (and an exit where it begins again); the closed zone is tinted. Shift draws one "
+"straight run, the Eraser (E) takes walls away."
+msgstr ""
+"Ziehen Sie mit dem Werkzeug „Wand“ (L) an Kachelkanten entlang; die Außenwand ist schon da. Die "
+"Evakuierungszone besteht nur aus Wänden: Schließen Sie sie damit und setzen Sie den Eingang der "
+"Evakuierungszone an die Wand, an der die Linie hineinführt (und einen Ausgang dort, wo sie "
+"wieder beginnt); die geschlossene Zone wird eingefärbt. Mit der Umschalttaste entsteht eine "
+"gerade Strecke, der Radierer (E) entfernt Wände."
+
+# agent-translated
+#: templates/rescue/_map_builder.html
+msgid ""
+"<strong>Elements.</strong> Pick a type in the list, then use the Element tool (V). Types that "
+"sit on a wall or in a corner go where you point; with one selected, turn it with R or drag the "
+"dial round its tile. Every type the map can use is in the list; the map keeps its own copy of "
+"the ones you place. Untick a group in <em>Element groups</em> to hide its types from the list "
+"(this browser remembers it for every %(kind)s map). With the Select tool (S) a click on an "
+"element or a tile opens a small card beside it showing what you can set: a victim's state, a "
+"cognitive target's rings (click a ring, pick a colour, or draw one for a state) and the fields "
+"the type has. Drag a card by its title to move it; open several to compare; close one with its "
+"x, or all of them with a click outside the map."
+msgstr ""
+"<strong>Elemente.</strong> Wählen Sie einen Typ aus der Liste und nehmen Sie dann das Werkzeug "
+"„Element“ (V). Typen für Wände oder Ecken landen dort, wohin Sie zeigen; ein ausgewähltes "
+"Element drehen Sie mit R oder am Drehring um seine Kachel. In der Liste stehen alle Typen, die "
+"die Karte verwenden kann; von den gesetzten behält die Karte eine eigene Kopie. Nehmen Sie bei "
+"<em>Elementgruppen</em> das Häkchen einer Gruppe weg, um ihre Typen in der Liste auszublenden "
+"(dieser Browser merkt es sich für alle %(kind)s-Karten). Mit dem Werkzeug „Auswählen“ (S) öffnet"
+" ein Klick auf ein Element oder eine Kachel daneben eine kleine Karteikarte mit allem, was sich "
+"einstellen lässt: der Zustand eines Opfers, die Ringe eines Cognitive Targets (Ring anklicken, "
+"Farbe wählen oder ein Muster für einen Zustand zeichnen lassen) und die Felder des Typs. "
+"Verschieben Sie eine Karteikarte an ihrem Titel, öffnen Sie mehrere zum Vergleichen und "
+"schließen Sie eine über ihr x oder alle mit einem Klick neben die Karte."
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid ""
+"The Tile tool (T) places a design from the tile set; R turns the selected tile and M mirrors it,"
+" and the numbers on the tiles are the route."
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Tile types such as the black tile are placed one tile per click."
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid ""
+"<strong>Floors.</strong> PageUp and PageDown change floor. A floor change element leads to "
+"another floor: the same tile on that floor is linked to it automatically and shown there, never "
+"stored twice. The numbered tabs on the left switch floor; <em>+ floor</em> adds one on top, and "
+"<em>Remove floor</em> takes off the one you are on, asking first when anything is on it. The "
+"floors above it come down one, and Undo brings it back."
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid ""
+"<strong>Checks.</strong> Must fix, To do and Note. A problem with an element marks it on the map"
+" with a dashed ring; its button selects it. Fix does the obvious thing (take a victim off a "
+"missing wall, clear a link the rules don't have), Fix all does every such problem at once, and "
+"Undo takes it back."
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Keyboard shortcuts"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "The tools"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "<kbd>1</kbd> to <kbd>9</kbd>"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "The n-th type in the list"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgctxt "key"
+msgid "Shift"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Turn the selection right, left; mirror a tile"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Turn the selection right, left"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgctxt "key"
+msgid "Ctrl"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Undo, redo (one stack for everything)"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Copy, cut, paste, duplicate a block"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgctxt "key"
+msgid "Delete"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgctxt "key"
+msgid "Esc"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Delete the selection · clear the selection and the tool's pick"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgctxt "key"
+msgid "Enter"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Nudge a block, or move the cursor · use the tool on the cursor's tile"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgctxt "key"
+msgid "PgUp"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgctxt "key"
+msgid "PgDn"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Floor up, down"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "<kbd>Space</kbd>-drag"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Zoom in, out, fit · pan"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_builder.html
+msgid "Import and overwrite"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_elements_cards.html
+msgid "What the judge taps on this map"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_elements_cards.html
+msgid "There are no rules to read this map with yet."
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_elements_cards.html
+msgctxt "after a count of elements"
+msgid "placed"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_elements_cards.html
+msgid "Under these rules the judge taps nothing on the map."
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_elements_cards.html
+msgid "Stretches"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_elements_cards.html
+msgid "Last stretch"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_elements_cards.html
+msgid "Up to checkpoint %(number)s"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_elements_cards.html
+msgid "(the evacuation zone)"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_elements_cards.html
+msgid "%(n)s tile"
+msgid_plural "%(n)s tiles"
+msgstr[0] ""
+msgstr[1] ""
+
+# same-as-parent
+#: templates/rescue/_map_elements_cards.html
+msgid "Victims"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_elements_cards.html
+msgid "Victims and what each pays"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_elements_cards.html
+msgid "Tile"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_elements_cards.html
+msgid "Victim"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_elements_cards.html
+msgid "Tile type"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_elements_cards.html templates/soccer/standings/_table.html
+msgid "Points"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_elements_cards.html
+msgid "not worked out"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_elements_cards.html
+msgid "(%(points)s on a floating tile)"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_elements_cards.html
+msgid "(%(points)s on a linear tile)"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_elements_cards.html
+msgid "No victims are placed."
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_elements_cards.html
+msgid "Must fix"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_elements_cards.html
+msgid "Open the rules"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_elements_cards.html
+msgid "Nothing to fix."
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_elements_cards.html
+msgid "Maximum score with %(rule_set)s:"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/_map_elements_cards.html
+msgid "How it adds up"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/public/_new_type.html
+msgid "New type"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/public/_new_type.html
+msgid "Where it goes"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/public/_new_type.html
+msgid "On a tile"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/public/_new_type.html
+msgid "Paints a tile"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/public/_new_type.html
+msgid "On a tile edge"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/public/_new_type.html
+msgid "In a corner"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/public/_new_type.html
+msgctxt "element type"
+msgid "Role"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/public/_new_type.html
+msgid "(what the route reads, for a whole tile only)"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/public/_new_type.html
+msgid "No role"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/public/_new_type.html
+msgid "Colour"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/public/_new_type.html
+msgid "What it does"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/public/_new_type.html
+msgid "Fields to fill in on each one"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/public/_new_type.html
+msgid "Add a field"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/public/_new_type.html
+msgid ""
+"A type you make here scores nothing: it is not linked to any rules. It is kept in the map and "
+"its export."
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/public/_new_type.html
+msgid "Add to this map"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/public/builder.html templates/rescue/public/service_home.html
+msgid "Rescue %(kind)s map builder"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/public/builder.html templates/rescue/public/service_home.html
+msgid "rescue · no sign-in"
+msgstr ""
+
+# agent-translated
+#: templates/rescue/public/service_home.html
+msgid ""
+"Draw a RoboCupJunior Rescue map, keep it as a file and take it home. You don't need an account "
+"or a tournament."
+msgstr ""
+"Zeichnen Sie eine Karte für RoboCupJunior Rescue, sichern Sie sie als Datei und nehmen Sie sie "
+"mit nach Hause. Sie brauchen weder ein Konto noch ein Turnier."
+
+# agent-translated
+#: templates/rescue/public/service_home.html
+msgid ""
+"Lay out tiles, the evacuation zone with its walls and the elements on them, and see the route "
+"the line takes. Your map is kept in your browser; nothing is stored on this server."
+msgstr ""
+"Legen Sie Kacheln, die Evakuierungszone mit ihren Wänden und die Elemente darauf an und sehen "
+"Sie, welche Route die Linie nimmt. Ihre Karte bleibt in Ihrem Browser; auf diesem Server wird "
+"nichts gespeichert."
+
+# same-as-parent
+#: templates/rescue/public/service_home.html
+msgid "Build a %(kind)s map"
+msgstr ""
+
+# agent-translated
+#: templates/rescue/public/service_home.html
+msgid ""
+"Draw walls and floors and place victims, checkpoints and tiles, with the checks a maze needs. "
+"Your map is kept in your browser; nothing is stored on this server."
+msgstr ""
+"Zeichnen Sie Wände und Etagen und setzen Sie Opfer, Checkpoints und Kacheln, mit den Prüfungen, "
+"die ein Labyrinth braucht. Ihre Karte bleibt in Ihrem Browser; auf diesem Server wird nichts "
+"gespeichert."
+
+# same-as-parent
+#: templates/rescue/public/service_home.html
+msgid "Rescue Simulation worlds"
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/public/service_home.html
+msgid ""
+"Simulation worlds are built in the Erebus World Editor, which belongs to the simulator and "
+"always matches its version."
+msgstr ""
+
+# same-as-parent
+#: templates/rescue/public/service_home.html
+msgid "Open the Erebus World Editor"
+msgstr ""
+
+# agent-translated
+#: templates/rescue/public/service_home.html
+msgid ""
+"A map you export is a file you can import into a tournament's Maps page, here or on another "
+"scoreboard, and open again in these builders."
+msgstr ""
+"Eine exportierte Karte ist eine Datei. Sie können sie auf der Kartenseite („Maps“) eines "
+"Turniers importieren, hier oder auf einem anderen Scoreboard, und in diesen Editoren wieder "
+"öffnen."
 
 # same-as-parent
 #: templates/soccer/_schedule_filter_controls.html
@@ -5684,17 +6589,16 @@ msgstr ""
 # same-as-parent
 #: templates/soccer/standings/_cap_note.html
 msgid ""
-"Goals in this table are the counted ones: a match counts for at most %(cap)s"
-" goals of difference, so a bigger win is rounded down (for example "
-"%(example)s). Goal-based tiebreaks use these counted goals too. Match pages "
-"show the actual score."
+"Goals in this table are the counted ones: a match counts for at most %(cap)s goals of "
+"difference, so a bigger win is rounded down (for example %(example)s). Goal-based tiebreaks use "
+"these counted goals too. Match pages show the actual score."
 msgstr ""
 
 # same-as-parent
 #: templates/soccer/standings/_cap_note.html
 msgid ""
-"Teams are ordered by %(criteria)s. Teams still level share the place and are"
-" listed by start number."
+"Teams are ordered by %(criteria)s. Teams still level share the place and are listed by start "
+"number."
 msgstr ""
 
 # same-as-parent
@@ -5759,10 +6663,8 @@ msgid "Place"
 msgstr ""
 
 # same-as-parent
-#: templates/soccer/standings/_ranking_table.html
-#: templates/soccer/standings/_rescue_card.html
-#: templates/soccer/standings/_rescue_overall_card.html
-#: templates/soccer/standings/_table.html
+#: templates/soccer/standings/_ranking_table.html templates/soccer/standings/_rescue_card.html
+#: templates/soccer/standings/_rescue_overall_card.html templates/soccer/standings/_table.html
 msgid "Team"
 msgstr ""
 
@@ -5935,11 +6837,6 @@ msgstr ""
 
 # same-as-parent
 #: templates/soccer/standings/_table.html
-msgid "Points"
-msgstr ""
-
-# same-as-parent
-#: templates/soccer/standings/_table.html
 msgctxt "standings column"
 msgid "Pts"
 msgstr ""
@@ -5957,8 +6854,8 @@ msgstr ""
 # same-as-parent
 #: templates/soccer/standings/_table.html
 msgid ""
-"Level on %(criteria)s, so the place is shared; this team is listed after the"
-" one above by start number / seed / id"
+"Level on %(criteria)s, so the place is shared; this team is listed after the one above by start "
+"number / seed / id"
 msgstr ""
 
 # same-as-parent
@@ -5989,8 +6886,7 @@ msgstr ""
 
 # same-as-parent
 #: templates/soccer/standings/full.html
-msgid ""
-"Nothing published yet. Standings appear here once results are published."
+msgid "Nothing published yet. Standings appear here once results are published."
 msgstr ""
 
 # same-as-parent
@@ -6070,12 +6966,8 @@ msgstr ""
 
 # agent-translated
 #: templates/team/_schedule.html
-msgid ""
-"Your calendar items will appear here when an organizer publishes the "
-"schedule."
-msgstr ""
-"Ihre Termine erscheinen hier, sobald das Organisationsteam den Zeitplan "
-"veröffentlicht."
+msgid "Your calendar items will appear here when an organizer publishes the schedule."
+msgstr "Ihre Termine erscheinen hier, sobald das Organisationsteam den Zeitplan veröffentlicht."
 
 # same-as-parent
 #: templates/team/_schedule.html
@@ -6196,8 +7088,7 @@ msgstr ""
 # agent-translated
 #: templates/team/schedule.html
 msgid "Get an email before each match and when times change."
-msgstr ""
-"Sie bekommen vor jedem Spiel eine E-Mail und auch, wenn sich Zeiten ändern."
+msgstr "Sie bekommen vor jedem Spiel eine E-Mail und auch, wenn sich Zeiten ändern."
 
 # agent-translated
 #: templates/team/schedule.html
@@ -6238,28 +7129,23 @@ msgstr ""
 
 # same-as-parent
 #: templates/team/schedule.html
-msgid ""
-"Every message has a stop link. We record when these emails are sent and "
-"opened."
+msgid "Every message has a stop link. We record when these emails are sent and opened."
 msgstr ""
 
 # same-as-parent
-#: templates/tournament/_base_tournament.html
-#: templates/tournament/dashboard.html
+#: templates/tournament/_base_tournament.html templates/tournament/dashboard.html
 msgctxt "above the page heading"
 msgid "tournament"
 msgstr ""
 
 # same-as-parent
-#: templates/tournament/_base_tournament.html
-#: templates/tournament/dashboard.html
+#: templates/tournament/_base_tournament.html templates/tournament/dashboard.html
 msgctxt "tournament"
 msgid "public"
 msgstr ""
 
 # same-as-parent
-#: templates/tournament/_base_tournament.html
-#: templates/tournament/dashboard.html
+#: templates/tournament/_base_tournament.html templates/tournament/dashboard.html
 msgctxt "tournament"
 msgid "private"
 msgstr ""
@@ -6358,8 +7244,8 @@ msgstr ""
 #: templates/tournament/_dashboard_public.html
 msgid "See what the TVs at the venue show: pick a display and press Show."
 msgstr ""
-"Sehen Sie sich an, was die Bildschirme vor Ort zeigen: Wählen Sie eine "
-"Anzeige aus und drücken Sie auf „Zeigen“."
+"Sehen Sie sich an, was die Bildschirme vor Ort zeigen: Wählen Sie eine Anzeige aus und drücken "
+"Sie auf „Zeigen“."
 
 # same-as-parent
 #: templates/tournament/_dashboard_public.html
@@ -6404,12 +7290,10 @@ msgstr ""
 
 # agent-translated
 #: templates/tournament/_dashboard_public.html
-msgid ""
-"Scan the QR code or open the link, sign in and tell the organizers how you "
-"can help."
+msgid "Scan the QR code or open the link, sign in and tell the organizers how you can help."
 msgstr ""
-"Scannen Sie den QR-Code oder öffnen Sie den Link, melden Sie sich an und "
-"sagen Sie dem Organisationsteam, wobei Sie helfen können."
+"Scannen Sie den QR-Code oder öffnen Sie den Link, melden Sie sich an und sagen Sie dem "
+"Organisationsteam, wobei Sie helfen können."
 
 # same-as-parent
 #: templates/tournament/archived.html
@@ -6418,8 +7302,7 @@ msgstr ""
 
 # same-as-parent
 #: templates/tournament/archived.html
-msgid ""
-"This tournament is archived and read-only, so that change was not saved."
+msgid "This tournament is archived and read-only, so that change was not saved."
 msgstr ""
 
 # same-as-parent
@@ -6482,11 +7365,10 @@ msgstr ""
 # agent-translated
 #: templates/widgets/ranked_picker.html
 msgid ""
-"Number the ones you want: 1 for your first choice, 2 for the next, and leave"
-" the others blank."
+"Number the ones you want: 1 for your first choice, 2 for the next, and leave the others blank."
 msgstr ""
-"Nummerieren Sie Ihre Wünsche: 1 für den liebsten, 2 für den nächsten und so "
-"weiter. Lassen Sie die anderen leer."
+"Nummerieren Sie Ihre Wünsche: 1 für den liebsten, 2 für den nächsten und so weiter. Lassen Sie "
+"die anderen leer."
 
 # same-as-parent
 #: templates/widgets/ranked_picker.html
@@ -6496,6 +7378,4 @@ msgstr ""
 # agent-translated
 #: templates/widgets/ranked_picker.html
 msgid "Nothing picked yet. Use <strong>Add</strong> next to a role."
-msgstr ""
-"Noch nichts ausgewählt. Nehmen Sie <strong>Hinzufügen</strong> neben einer "
-"Rolle."
+msgstr "Noch nichts ausgewählt. Nehmen Sie <strong>Hinzufügen</strong> neben einer Rolle."

@@ -26,8 +26,7 @@ msgstr "Diese Antwort konnte nicht gespeichert werden."
 #: static/js/calendar_app.js
 msgid "The calendar could not be loaded. Reload the page to try again."
 msgstr ""
-"Der Kalender konnte nicht geladen werden. Lade die Seite neu, um es noch "
-"einmal zu versuchen."
+"Der Kalender konnte nicht geladen werden. Lade die Seite neu, um es noch einmal zu versuchen."
 
 # agent-translated
 #: static/js/calendar_app.js
@@ -352,11 +351,9 @@ msgstr "Navigationsmenü öffnen"
 
 # agent-translated
 #: static/js/nav.js
-msgid ""
-"Switch the language? What you entered on this page and did not save is lost."
+msgid "Switch the language? What you entered on this page and did not save is lost."
 msgstr ""
-"Sprache wechseln? Was Du auf dieser Seite eingegeben und nicht gespeichert "
-"hast, geht verloren."
+"Sprache wechseln? Was Du auf dieser Seite eingegeben und nicht gespeichert hast, geht verloren."
 
 # agent-translated
 #: static/js/nights_picker.js
@@ -447,12 +444,10 @@ msgstr "(leer)"
 
 # agent-translated
 #: static/js/portal_form.js
-msgid ""
-"Changed by someone else. Your save at %(time)s replaced their answer "
-"(%(answer)s)."
+msgid "Changed by someone else. Your save at %(time)s replaced their answer (%(answer)s)."
 msgstr ""
-"Von jemand anderem geändert. Beim Speichern um %(time)s hast Du die Antwort "
-"der anderen Person ersetzt (%(answer)s)."
+"Von jemand anderem geändert. Beim Speichern um %(time)s hast Du die Antwort der anderen Person "
+"ersetzt (%(answer)s)."
 
 # agent-translated
 #: static/js/portal_form.js
@@ -477,8 +472,7 @@ msgstr "Nicht gespeicherte Änderungen …"
 # agent-translated
 #: static/js/portal_form.js
 msgid "Not saved. Check your connection; trying again shortly."
-msgstr ""
-"Nicht gespeichert. Prüf Deine Verbindung; gleich folgt ein neuer Versuch."
+msgstr "Nicht gespeichert. Prüf Deine Verbindung; gleich folgt ein neuer Versuch."
 
 # agent-translated
 #: static/js/portal_form.js
@@ -503,8 +497,7 @@ msgstr "Änderungen werden laufend gespeichert."
 # agent-translated
 #: static/js/portal_form.js
 msgid "Your unsaved text stays on screen so you can copy it."
-msgstr ""
-"Dein nicht gespeicherter Text bleibt stehen, damit Du ihn kopieren kannst."
+msgstr "Dein nicht gespeicherter Text bleibt stehen, damit Du ihn kopieren kannst."
 
 # agent-translated
 #: static/js/portal_form.js
@@ -519,9 +512,7 @@ msgstr "%(n)s von %(max)s ausgewählt."
 # agent-translated
 #: static/js/portal_form.js
 msgid "Could not keep the autosave delay."
-msgstr ""
-"Die Wartezeit bis zum automatischen Speichern konnte nicht übernommen "
-"werden."
+msgstr "Die Wartezeit bis zum automatischen Speichern konnte nicht übernommen werden."
 
 # agent-translated
 #: static/js/portal_submit.js
@@ -537,33 +528,25 @@ msgstr[1] "Noch %(n)s Minuten."
 
 # agent-translated
 #: static/js/portal_submit.js
-msgid ""
-"After the deadline you can still submit, marked late, with a %(penalty)s "
-"penalty."
+msgid "After the deadline you can still submit, marked late, with a %(penalty)s penalty."
 msgstr ""
-"Nach der Frist kannst Du noch abgeben. Die Abgabe wird als verspätet "
-"markiert, mit %(penalty)s Abzug."
+"Nach der Frist kannst Du noch abgeben. Die Abgabe wird als verspätet markiert, mit %(penalty)s "
+"Abzug."
 
 # agent-translated
 #: static/js/portal_submit.js
 msgid "After the deadline you can still submit, marked late."
-msgstr ""
-"Nach der Frist kannst Du noch abgeben. Die Abgabe wird als verspätet "
-"markiert."
+msgstr "Nach der Frist kannst Du noch abgeben. Die Abgabe wird als verspätet markiert."
 
 # agent-translated
 #: static/js/portal_submit.js
 msgid "Only submitted answers count: press Submit before %(deadline)s."
-msgstr ""
-"Nur abgegebene Antworten zählen: Klick vor %(deadline)s auf „Abgeben“."
+msgstr "Nur abgegebene Antworten zählen: Klick vor %(deadline)s auf „Abgeben“."
 
 # agent-translated
 #: static/js/portal_submit.js
-msgid ""
-"Your submitted version counts; changes after the deadline are not kept."
-msgstr ""
-"Deine abgegebene Fassung zählt; Änderungen nach der Frist werden nicht "
-"übernommen."
+msgid "Your submitted version counts; changes after the deadline are not kept."
+msgstr "Deine abgegebene Fassung zählt; Änderungen nach der Frist werden nicht übernommen."
 
 # agent-translated
 #: static/js/portal_submit.js
@@ -583,38 +566,35 @@ msgstr "Du kannst sie noch bis %(deadline)s ändern."
 # agent-translated
 #: static/js/portal_submit.js
 msgid ""
-"The deadline passed on %(deadline)s. Your hand-in is still accepted, marked "
-"late, with a %(penalty)s penalty."
+"The deadline passed on %(deadline)s. Your hand-in is still accepted, marked late, with a "
+"%(penalty)s penalty."
 msgstr ""
-"Die Frist ist am %(deadline)s abgelaufen. Deine Abgabe wird noch angenommen "
-"und als verspätet markiert, mit %(penalty)s Abzug."
+"Die Frist ist am %(deadline)s abgelaufen. Deine Abgabe wird noch angenommen und als verspätet "
+"markiert, mit %(penalty)s Abzug."
+
+# agent-translated
+#: static/js/portal_submit.js
+msgid "The deadline passed on %(deadline)s. Your hand-in is still accepted, marked late."
+msgstr ""
+"Die Frist ist am %(deadline)s abgelaufen. Deine Abgabe wird noch angenommen und als verspätet "
+"markiert."
 
 # agent-translated
 #: static/js/portal_submit.js
 msgid ""
-"The deadline passed on %(deadline)s. Your hand-in is still accepted, marked "
-"late."
+"You can still change it until %(deadline)s. After that a hand-in is still accepted, marked late,"
+" with a %(penalty)s penalty."
 msgstr ""
-"Die Frist ist am %(deadline)s abgelaufen. Deine Abgabe wird noch angenommen "
-"und als verspätet markiert."
+"Du kannst sie noch bis %(deadline)s ändern. Danach wird eine Abgabe noch angenommen und als "
+"verspätet markiert, mit %(penalty)s Abzug."
 
 # agent-translated
 #: static/js/portal_submit.js
 msgid ""
-"You can still change it until %(deadline)s. After that a hand-in is still "
-"accepted, marked late, with a %(penalty)s penalty."
+"You can still change it until %(deadline)s. After that a hand-in is still accepted, marked late."
 msgstr ""
-"Du kannst sie noch bis %(deadline)s ändern. Danach wird eine Abgabe noch "
-"angenommen und als verspätet markiert, mit %(penalty)s Abzug."
-
-# agent-translated
-#: static/js/portal_submit.js
-msgid ""
-"You can still change it until %(deadline)s. After that a hand-in is still "
-"accepted, marked late."
-msgstr ""
-"Du kannst sie noch bis %(deadline)s ändern. Danach wird eine Abgabe noch "
-"angenommen und als verspätet markiert."
+"Du kannst sie noch bis %(deadline)s ändern. Danach wird eine Abgabe noch angenommen und als "
+"verspätet markiert."
 
 # agent-translated
 #: static/js/portal_submit.js
@@ -624,13 +604,9 @@ msgstr "Pflichtantworten fehlen"
 # agent-translated
 #: static/js/portal_submit.js
 msgid "%(n)s required question has no answer yet. Answer it, then submit."
-msgid_plural ""
-"%(n)s required questions have no answer yet. Answer them, then submit."
-msgstr[0] ""
-"%(n)s Pflichtfrage hat noch keine Antwort. Beantworte sie und gib dann ab."
-msgstr[1] ""
-"%(n)s Pflichtfragen haben noch keine Antwort. Beantworte sie und gib dann "
-"ab."
+msgid_plural "%(n)s required questions have no answer yet. Answer them, then submit."
+msgstr[0] "%(n)s Pflichtfrage hat noch keine Antwort. Beantworte sie und gib dann ab."
+msgstr[1] "%(n)s Pflichtfragen haben noch keine Antwort. Beantworte sie und gib dann ab."
 
 # agent-translated
 #: static/js/portal_submit.js
@@ -665,12 +641,11 @@ msgstr "Nach dem Abgeben sieht die Dokumentenprüfung diese Fassung."
 # agent-translated
 #: static/js/portal_submit.js
 msgid ""
-"Your session ended, so nothing was changed. Sign in again, then try again; "
-"your answers on this page are kept."
+"Your session ended, so nothing was changed. Sign in again, then try again; your answers on this "
+"page are kept."
 msgstr ""
-"Deine Sitzung ist abgelaufen, deshalb wurde nichts geändert. Melde Dich neu "
-"an und versuch es noch einmal; Deine Antworten auf dieser Seite bleiben "
-"erhalten."
+"Deine Sitzung ist abgelaufen, deshalb wurde nichts geändert. Melde Dich neu an und versuch es "
+"noch einmal; Deine Antworten auf dieser Seite bleiben erhalten."
 
 # agent-translated
 #: static/js/portal_submit.js
@@ -709,19 +684,15 @@ msgstr "Die Frist ist abgelaufen."
 
 # agent-translated
 #: static/js/portal_submit.js
-msgid ""
-"The deadline has passed. You can still submit, marked late, with a "
-"%(penalty)s penalty."
+msgid "The deadline has passed. You can still submit, marked late, with a %(penalty)s penalty."
 msgstr ""
-"Die Frist ist abgelaufen. Du kannst noch abgeben; die Abgabe wird als "
-"verspätet markiert, mit %(penalty)s Abzug."
+"Die Frist ist abgelaufen. Du kannst noch abgeben; die Abgabe wird als verspätet markiert, mit "
+"%(penalty)s Abzug."
 
 # agent-translated
 #: static/js/portal_submit.js
 msgid "The deadline has passed. You can still submit, marked late."
-msgstr ""
-"Die Frist ist abgelaufen. Du kannst noch abgeben; die Abgabe wird als "
-"verspätet markiert."
+msgstr "Die Frist ist abgelaufen. Du kannst noch abgeben; die Abgabe wird als verspätet markiert."
 
 # agent-translated
 #: static/js/portal_submit.js
@@ -745,20 +716,18 @@ msgstr "Nicht abgegeben"
 
 # agent-translated
 #: static/js/portal_submit.js
-msgid ""
-"A file or image is still uploading. Wait until it finishes, then submit."
+msgid "A file or image is still uploading. Wait until it finishes, then submit."
 msgstr ""
-"Eine Datei oder ein Bild wird noch hochgeladen. Warte, bis das fertig ist, "
-"und gib dann ab."
+"Eine Datei oder ein Bild wird noch hochgeladen. Warte, bis das fertig ist, und gib dann ab."
 
 # agent-translated
 #: static/js/portal_submit.js
 msgid ""
-"Some answers are not saved yet. Check your connection and the answers marked"
-" below, then try again."
+"Some answers are not saved yet. Check your connection and the answers marked below, then try "
+"again."
 msgstr ""
-"Einige Antworten sind noch nicht gespeichert. Prüf Deine Verbindung und die "
-"unten markierten Antworten und versuch es noch einmal."
+"Einige Antworten sind noch nicht gespeichert. Prüf Deine Verbindung und die unten markierten "
+"Antworten und versuch es noch einmal."
 
 # agent-translated
 #: static/js/portal_submit.js
@@ -773,9 +742,7 @@ msgstr "Die Abgabe hat nicht geklappt. Versuch es noch einmal."
 # agent-translated
 #: static/js/portal_submit.js
 msgid "Something went wrong. Your answers are kept; try again."
-msgstr ""
-"Etwas ist schiefgegangen. Deine Antworten bleiben erhalten; versuch es noch "
-"einmal."
+msgstr "Etwas ist schiefgegangen. Deine Antworten bleiben erhalten; versuch es noch einmal."
 
 # agent-translated
 #: static/js/portal_upload.js
@@ -803,7 +770,7 @@ msgid "Replace"
 msgstr "Ersetzen"
 
 # agent-translated
-#: static/js/portal_upload.js
+#: static/js/portal_upload.js static/js/rescue_editor_newtype.js
 msgid "Remove"
 msgstr "Entfernen"
 
@@ -825,9 +792,7 @@ msgstr "Diese Datei ist zu groß (%(size)s). Erlaubt sind höchstens %(limit)s."
 # agent-translated
 #: static/js/portal_upload.js
 msgid "Your session ended. Sign in again, then upload the file again."
-msgstr ""
-"Deine Sitzung ist abgelaufen. Melde Dich neu an und lade die Datei noch "
-"einmal hoch."
+msgstr "Deine Sitzung ist abgelaufen. Melde Dich neu an und lade die Datei noch einmal hoch."
 
 # agent-translated
 #: static/js/portal_upload.js
@@ -837,16 +802,12 @@ msgstr "Das Hochladen hat nicht geklappt. Versuch es noch einmal."
 # agent-translated
 #: static/js/portal_upload.js
 msgid "The upload failed. Check your connection and try again."
-msgstr ""
-"Das Hochladen hat nicht geklappt. Prüf Deine Verbindung und versuch es noch "
-"einmal."
+msgstr "Das Hochladen hat nicht geklappt. Prüf Deine Verbindung und versuch es noch einmal."
 
 # agent-translated
 #: static/js/portal_upload.js
 msgid "Your session ended. Sign in again, then remove the file again."
-msgstr ""
-"Deine Sitzung ist abgelaufen. Melde Dich neu an und entferne die Datei noch "
-"einmal."
+msgstr "Deine Sitzung ist abgelaufen. Melde Dich neu an und entferne die Datei noch einmal."
 
 # agent-translated
 #: static/js/portal_upload.js
@@ -856,9 +817,7 @@ msgstr "Die Datei konnte nicht entfernt werden."
 # agent-translated
 #: static/js/portal_upload.js
 msgid "The file could not be removed. Check your connection and try again."
-msgstr ""
-"Die Datei konnte nicht entfernt werden. Prüf Deine Verbindung und versuch es"
-" noch einmal."
+msgstr "Die Datei konnte nicht entfernt werden. Prüf Deine Verbindung und versuch es noch einmal."
 
 # agent-translated
 #: static/js/ranked_picker.js
@@ -883,9 +842,7 @@ msgstr "Der Server hat mit %(status)s geantwortet."
 # agent-translated
 #: static/js/rcj.js
 msgid "Could not reach the server. Nothing was changed; try again."
-msgstr ""
-"Der Server ist nicht erreichbar. Nichts wurde geändert. Versuch es noch "
-"einmal."
+msgstr "Der Server ist nicht erreichbar. Nichts wurde geändert. Versuch es noch einmal."
 
 # agent-translated
 #: static/js/rcj.js
@@ -921,8 +878,7 @@ msgstr "OK"
 # agent-translated
 #: static/js/rcj.js
 msgid "That kept asking for confirmation. Nothing was changed."
-msgstr ""
-"Es wurde immer wieder nach einer Bestätigung gefragt. Nichts wurde geändert."
+msgstr "Es wurde immer wieder nach einer Bestätigung gefragt. Nichts wurde geändert."
 
 # agent-translated
 #: static/js/rcj.js static/js/rich_text_editor.js
@@ -933,9 +889,7 @@ msgstr "Speichern"
 # agent-translated
 #: static/js/rcj.js
 msgid "The saved page could not be displayed. Reload to see it."
-msgstr ""
-"Die gespeicherte Seite konnte nicht angezeigt werden. Lade sie neu, um sie "
-"zu sehen."
+msgstr "Die gespeicherte Seite konnte nicht angezeigt werden. Lade sie neu, um sie zu sehen."
 
 # agent-translated
 #: static/js/rcj.js
@@ -959,6 +913,1201 @@ msgstr "Weiter"
 msgctxt "button"
 msgid "Cancel"
 msgstr "Abbrechen"
+
+# agent-translated
+#: static/js/rescue_cognitive_rings.js
+msgid "Black"
+msgstr "Schwarz"
+
+# agent-translated
+#: static/js/rescue_cognitive_rings.js
+msgid "Red"
+msgstr "Rot"
+
+# agent-translated
+#: static/js/rescue_cognitive_rings.js
+msgid "Yellow"
+msgstr "Gelb"
+
+# agent-translated
+#: static/js/rescue_cognitive_rings.js
+msgid "Green"
+msgstr "Grün"
+
+# agent-translated
+#: static/js/rescue_cognitive_rings.js
+msgid "Blue"
+msgstr "Blau"
+
+# agent-translated
+#: static/js/rescue_cognitive_rings.js
+msgid "Rings, from the centre outwards"
+msgstr "Ringe, von innen nach außen"
+
+# agent-translated
+#: static/js/rescue_cognitive_rings.js
+msgid "Colour of the chosen ring"
+msgstr "Farbe des gewählten Rings"
+
+# agent-translated
+#: static/js/rescue_cognitive_rings.js
+msgid "Draw a pattern"
+msgstr "Muster zeichnen"
+
+# agent-translated
+#: static/js/rescue_cognitive_rings.js
+msgid "Draw one that is"
+msgstr "Ein Muster zeichnen für"
+
+# agent-translated
+#: static/js/rescue_cognitive_rings.js
+msgid "Ring %(ring)s: %(colour)s, %(value)s"
+msgstr "Ring %(ring)s: %(colour)s, %(value)s"
+
+# agent-translated
+#: static/js/rescue_cognitive_rings.js
+msgid "Ring %(ring)s: %(colour)s, %(value)s. Click to choose its colour"
+msgstr "Ring %(ring)s: %(colour)s, %(value)s. Klicken, um die Farbe zu wählen"
+
+# agent-translated
+#: static/js/rescue_cognitive_rings.js
+msgid "Sum %(sum)s:"
+msgstr "Summe %(sum)s:"
+
+# agent-translated
+#: static/js/rescue_cognitive_rings.js
+msgid "No pattern"
+msgstr "Kein Muster"
+
+# agent-translated
+#: static/js/rescue_editor_builder.js
+msgid "%(count)s tile with elements"
+msgid_plural "%(count)s tiles with elements"
+msgstr[0] "%(count)s Kachel mit Elementen"
+msgstr[1] "%(count)s Kacheln mit Elementen"
+
+# agent-translated
+#: static/js/rescue_editor_builder.js static/js/rescue_editor_inspector.js
+msgid "%(count)s wall"
+msgid_plural "%(count)s walls"
+msgstr[0] "%(count)s Wand"
+msgstr[1] "%(count)s Wände"
+
+# agent-translated
+#: static/js/rescue_editor_builder.js
+msgid "%(count)s placed tile"
+msgid_plural "%(count)s placed tiles"
+msgstr[0] "%(count)s gesetzte Kachel"
+msgstr[1] "%(count)s gesetzte Kacheln"
+
+# agent-translated
+#: static/js/rescue_editor_builder.js static/js/rescue_editor_inspector.js
+msgid "Floor %(floor)s"
+msgstr "Etage %(floor)s"
+
+# agent-translated
+#: static/js/rescue_editor_builder.js
+msgid "+ floor"
+msgstr "+ Etage"
+
+# agent-translated
+#: static/js/rescue_editor_builder.js
+msgid "Remove floor %(floor)s"
+msgstr "Etage %(floor)s entfernen"
+
+# agent-translated
+#: static/js/rescue_editor_builder.js
+msgid "Removing floor %(floor)s also removes what is on it: %(contents)s. Undo brings it back."
+msgstr ""
+"Mit Etage %(floor)s verschwindet auch, was darauf ist: %(contents)s. „Rückgängig“ holt alles "
+"zurück."
+
+# agent-translated
+#: static/js/rescue_editor_builder.js
+msgid "Keep it"
+msgstr "Behalten"
+
+# agent-translated
+#: static/js/rescue_editor_builder.js
+msgid "The line reaches the end tile."
+msgstr "Die Linie erreicht die Zielkachel."
+
+# agent-translated
+#: static/js/rescue_editor_builder.js
+msgid "The line ends at the evacuation zone's entrance."
+msgstr "Die Linie endet am Eingang der Evakuierungszone."
+
+# agent-translated
+#: static/js/rescue_editor_builder.js
+msgid "The line is left before the end."
+msgstr "Die Linie bricht vor dem Ende ab."
+
+# agent-translated
+#: static/js/rescue_editor_builder.js
+msgid "The route loops."
+msgstr "Die Route läuft im Kreis."
+
+# agent-translated
+#: static/js/rescue_editor_builder.js
+msgid "The start tile has no line yet."
+msgstr "Die Startkachel hat noch keine Linie."
+
+# agent-translated
+#: static/js/rescue_editor_builder.js
+msgctxt "route"
+msgid "start"
+msgstr "Start"
+
+# agent-translated
+#: static/js/rescue_editor_builder.js
+msgctxt "route"
+msgid "end"
+msgstr "Ende"
+
+# agent-translated
+#: static/js/rescue_editor_builder.js
+msgctxt "route"
+msgid "checkpoint"
+msgstr "Checkpoint"
+
+# agent-translated
+#: static/js/rescue_editor_builder.js
+msgctxt "route"
+msgid "direction %(number)s"
+msgstr "Richtung %(number)s"
+
+# agent-translated
+#: static/js/rescue_editor_cards.js
+msgid "Info"
+msgstr "Info"
+
+# agent-translated
+#: static/js/rescue_editor_cards.js
+msgid "Close"
+msgstr "Schließen"
+
+# agent-translated
+#: static/js/rescue_editor_checks.js
+msgid "There is nothing to fix there."
+msgstr "Da gibt es nichts zu beheben."
+
+# agent-translated
+#: static/js/rescue_editor_checks.js
+msgid "Fixed %(count)s problem."
+msgid_plural "Fixed %(count)s problems."
+msgstr[0] "%(count)s Problem behoben."
+msgstr[1] "%(count)s Probleme behoben."
+
+# agent-translated
+#: static/js/rescue_editor_checks.js
+msgid "Nothing could be fixed by itself."
+msgstr "Nichts ließ sich automatisch beheben."
+
+# agent-translated
+#: static/js/rescue_editor_checks.js
+msgid "Fix"
+msgstr "Beheben"
+
+# agent-translated
+#: static/js/rescue_editor_checks.js
+msgid "Fix all (%(count)s)"
+msgstr "Alle beheben (%(count)s)"
+
+# agent-translated
+#: static/js/rescue_editor_checks.js
+msgid "The checks can't be worked out: %(reason)s"
+msgstr "Die Prüfungen lassen sich nicht berechnen: %(reason)s"
+
+# agent-translated
+#: static/js/rescue_editor_core.js
+msgid "This map has judged runs, so it can't be changed. Duplicate it to change it."
+msgstr ""
+"Zu dieser Karte gibt es schon gewertete Läufe, deshalb lässt sie sich nicht ändern. Dupliziere "
+"sie, um sie zu ändern."
+
+# agent-translated
+#: static/js/rescue_editor_core.js
+msgid "Nothing to undo."
+msgstr "Nichts rückgängig zu machen."
+
+# agent-translated
+#: static/js/rescue_editor_core.js
+msgid "Nothing to redo."
+msgstr "Nichts zu wiederholen."
+
+# agent-translated
+#: static/js/rescue_editor_doc.js
+msgctxt "tile edge"
+msgid "north"
+msgstr "Norden"
+
+# agent-translated
+#: static/js/rescue_editor_doc.js
+msgctxt "tile edge"
+msgid "east"
+msgstr "Osten"
+
+# agent-translated
+#: static/js/rescue_editor_doc.js
+msgctxt "tile edge"
+msgid "south"
+msgstr "Süden"
+
+# agent-translated
+#: static/js/rescue_editor_doc.js
+msgctxt "tile edge"
+msgid "west"
+msgstr "Westen"
+
+# agent-translated
+#: static/js/rescue_editor_doc.js
+msgctxt "tile corner"
+msgid "ne"
+msgstr "NO"
+
+# agent-translated
+#: static/js/rescue_editor_doc.js
+msgctxt "tile corner"
+msgid "se"
+msgstr "SO"
+
+# agent-translated
+#: static/js/rescue_editor_doc.js
+msgctxt "tile corner"
+msgid "sw"
+msgstr "SW"
+
+# agent-translated
+#: static/js/rescue_editor_doc.js
+msgctxt "tile corner"
+msgid "nw"
+msgstr "NW"
+
+# agent-translated
+#: static/js/rescue_editor_doc.js
+msgid "That is not a tile."
+msgstr "Das ist keine Kachel."
+
+# agent-translated
+#: static/js/rescue_editor_doc.js static/js/rescue_editor_place.js
+msgid "That is not a tile of this map."
+msgstr "Das ist keine Kachel dieser Karte."
+
+# agent-translated
+#: static/js/rescue_editor_draft.js
+msgid "This browser has no room to keep a draft. Save the map to keep your work."
+msgstr ""
+"Dieser Browser hat keinen Platz für einen Entwurf. Speichere die Karte, um Deine Arbeit zu "
+"behalten."
+
+# agent-translated
+#: static/js/rescue_editor_draft.js
+msgid "Your last map, from %(when)s, is open again. It is kept in this browser only."
+msgstr "Deine letzte Karte (%(when)s) ist wieder offen. Sie liegt nur in diesem Browser."
+
+# agent-translated
+#: static/js/rescue_editor_draft.js
+msgid "The draft is back. Save the map to keep it."
+msgstr "Der Entwurf ist wieder da. Speichere die Karte, um ihn zu behalten."
+
+# agent-translated
+#: static/js/rescue_editor_draft.js
+msgid "The draft is gone."
+msgstr "Der Entwurf ist weg."
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "Sad: harmed"
+msgstr "Traurig: harmed"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "Neutral: stable"
+msgstr "Neutral: stable"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "Happy: unharmed"
+msgstr "Fröhlich: unharmed"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "North wall"
+msgstr "Nordwand"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "East wall"
+msgstr "Ostwand"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "South wall"
+msgstr "Südwand"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "West wall"
+msgstr "Westwand"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "Start tile"
+msgstr "Startkachel"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "End tile"
+msgstr "Zielkachel"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "Unharmed"
+msgstr "Unharmed"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "worked out once there is a start tile"
+msgstr "wird bestimmt, sobald es eine Startkachel gibt"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgctxt "map tile"
+msgid "Linear"
+msgstr "Linear"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgctxt "map tile"
+msgid "Floating"
+msgstr "Schwebend"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "Worked out from the walls; you can't set it."
+msgstr "Ergibt sich aus den Wänden und lässt sich nicht einstellen."
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "Yes"
+msgstr "Ja"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "No"
+msgstr "Nein"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "Shown on the map."
+msgstr "Wird auf der Karte angezeigt."
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "This site does not know this kind of field; it is kept as it is."
+msgstr "Diese Website kennt diese Feldart nicht; das Feld bleibt, wie es ist."
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "Marked %(state)s on purpose"
+msgstr "Absichtlich als %(state)s markiert"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "This target is meant to be no victim."
+msgstr "Dieses Target soll kein Opfer sein."
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "These rings make no victim state: mark it %(state)s on purpose, or change them."
+msgstr ""
+"Diese Ringe ergeben keinen Zustand eines Opfers: Markiere es absichtlich als %(state)s oder "
+"ändere die Ringe."
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "This element's type is not on the map any more."
+msgstr "Den Typ dieses Elements gibt es auf der Karte nicht mehr."
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "Tile %(x)s, %(y)s, floor %(floor)s"
+msgstr "Kachel %(x)s, %(y)s, Etage %(floor)s"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js static/js/rescue_editor_keys.js
+msgid "Tile %(x)s, %(y)s"
+msgstr "Kachel %(x)s, %(y)s"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "Map only: it scores nothing."
+msgstr "Nur auf der Karte: gibt keine Punkte."
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "Not linked: the rules of this stage have no input for it, so it scores nothing here."
+msgstr ""
+"Nicht verknüpft: Die Regeln dieser Phase haben keine Eingabe dafür, deshalb gibt es hier keine "
+"Punkte."
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "On the wall"
+msgstr "An der Wand"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "In the corner"
+msgstr "In der Ecke"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "Turn it with R, or drag the dial round the tile."
+msgstr "Drehen mit R oder am Drehring um die Kachel."
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "Delete"
+msgstr "Löschen"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "Leads to"
+msgstr "Führt zu"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid ""
+"The same tile on the other floor is linked to it automatically: it is shown there, never stored "
+"twice."
+msgstr ""
+"Dieselbe Kachel auf der anderen Etage ist automatisch damit verbunden: Sie wird dort angezeigt, "
+"aber nie doppelt gespeichert."
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "This is the start tile"
+msgstr "Das ist die Startkachel"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "Make this the start tile"
+msgstr "Zur Startkachel machen"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "Make this tile change floor"
+msgstr "Hier einen Etagenwechsel setzen"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js static/js/rescue_editor_line.js
+#: static/js/rescue_editor_tools.js
+msgid "Place a tile there first."
+msgstr "Setze dort zuerst eine Kachel."
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "This tile is the other end of the floor change on floor %(floor)s."
+msgstr "Diese Kachel ist das andere Ende des Etagenwechsels auf Etage %(floor)s."
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "No tile here. Pick a design and use the Tile tool."
+msgstr "Hier ist keine Kachel. Wähle ein Motiv und nimm das Werkzeug „Kachel“."
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "Design"
+msgstr "Motiv"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "%(role)s: exactly one connection."
+msgstr "%(role)s: genau ein Anschluss."
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "Turned %(degrees)s°, mirrored"
+msgstr "Um %(degrees)s° gedreht, gespiegelt"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "Turned %(degrees)s°"
+msgstr "Um %(degrees)s° gedreht"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "Turn right (R)"
+msgstr "Nach rechts drehen (R)"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "Turn left (Shift+R)"
+msgstr "Nach links drehen (Umschalt+R)"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "Mirror (M)"
+msgstr "Spiegeln (M)"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "Take the tile off"
+msgstr "Kachel entfernen"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "not available with the current rule set"
+msgstr "mit dem aktuellen Regelwerk nicht verfügbar"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "What the tile gives the rules"
+msgstr "Was die Kachel den Regeln liefert"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "Printed on the tile; it comes from the tile library."
+msgstr "Ist auf die Kachel gedruckt und kommt aus der Kachelbibliothek."
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "One floor"
+msgstr "Eine Etage"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "Taken out of the map. Use the Shape tool to put it back."
+msgstr "Aus der Karte genommen. Mit dem Werkzeug „Form“ kommt sie zurück."
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "On this tile"
+msgstr "Auf dieser Kachel"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "%(width)s × %(length)s tiles"
+msgstr "%(width)s × %(length)s Kacheln"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "%(count)s element"
+msgid_plural "%(count)s elements"
+msgstr[0] "%(count)s Element"
+msgstr[1] "%(count)s Elemente"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "%(count)s tile"
+msgid_plural "%(count)s tiles"
+msgstr[0] "%(count)s Kachel"
+msgstr[1] "%(count)s Kacheln"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "Copy (Ctrl+C)"
+msgstr "Kopieren (Strg+C)"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "Cut (Ctrl+X)"
+msgstr "Ausschneiden (Strg+X)"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "Duplicate (Ctrl+D)"
+msgstr "Duplizieren (Strg+D)"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "Drag the block to move it, or nudge it with the arrow keys."
+msgstr "Ziehe den Block, um ihn zu verschieben, oder rücke ihn mit den Pfeiltasten."
+
+# agent-translated
+#: static/js/rescue_editor_keys.js
+msgid "Tile %(x)s, %(y)s (taken out of the map)"
+msgstr "Kachel %(x)s, %(y)s (aus der Karte genommen)"
+
+# agent-translated
+#: static/js/rescue_editor_keys.js
+msgid "Select a block of tiles first (the Select tool)."
+msgstr "Wähle zuerst einen Block von Kacheln aus (Werkzeug „Auswählen“)."
+
+# agent-translated
+#: static/js/rescue_editor_keys.js
+msgid "Copied %(width)s × %(length)s tiles."
+msgstr "%(width)s × %(length)s Kacheln kopiert."
+
+# agent-translated
+#: static/js/rescue_editor_keys.js
+msgid "Nothing copied yet."
+msgstr "Noch nichts kopiert."
+
+# agent-translated
+#: static/js/rescue_editor_keys.js
+msgid "Select a block of tiles first."
+msgstr "Wähle zuerst einen Block von Kacheln aus."
+
+# agent-translated
+#: static/js/rescue_editor_keys.js
+msgid "There is no room beside the block for a copy."
+msgstr "Neben dem Block ist kein Platz für eine Kopie."
+
+# agent-translated
+#: static/js/rescue_editor_keys.js static/js/rescue_editor_tools.js
+msgid "Pick a type in the list first."
+msgstr "Wähle zuerst einen Typ aus der Liste."
+
+# agent-translated
+#: static/js/rescue_editor_keys.js static/js/rescue_editor_tools.js
+msgid "Pick a design in the list first."
+msgstr "Wähle zuerst ein Motiv aus der Liste."
+
+# agent-translated
+#: static/js/rescue_editor_line.js
+msgid "That tile is not in the tile set."
+msgstr "Diese Kachel gehört nicht zum Kachelsatz."
+
+# agent-translated
+#: static/js/rescue_editor_line.js
+msgid "There is no tile there."
+msgstr "Dort ist keine Kachel."
+
+# agent-translated
+#: static/js/rescue_editor_line.js static/js/rescue_editor_place.js
+msgid "That element type is not known here."
+msgstr "Dieser Elementtyp ist hier nicht bekannt."
+
+# agent-translated
+#: static/js/rescue_editor_line.js static/js/rescue_editor_place.js
+msgid "%(type)s is already placed there."
+msgstr "%(type)s ist dort schon gesetzt."
+
+# agent-translated
+#: static/js/rescue_editor_line.js
+msgid "%(type)s can't be placed more often on one tile."
+msgstr "%(type)s lässt sich nicht öfter auf eine Kachel setzen."
+
+# agent-translated
+#: static/js/rescue_editor_line.js static/js/rescue_editor_place.js
+msgid "There is no %(type)s there."
+msgstr "Dort gibt es kein Element „%(type)s“."
+
+# agent-translated
+#: static/js/rescue_editor_line.js static/js/rescue_editor_place.js
+msgid "Choose a tile edge."
+msgstr "Wähle eine Kachelkante."
+
+# agent-translated
+#: static/js/rescue_editor_line.js
+msgid "The outer edge of the map can't have a wall."
+msgstr "Am äußeren Rand der Karte kann keine Wand stehen."
+
+# agent-translated
+#: static/js/rescue_editor_newtype.js
+msgid "Text"
+msgstr "Text"
+
+# agent-translated
+#: static/js/rescue_editor_newtype.js
+msgid "Number"
+msgstr "Zahl"
+
+# agent-translated
+#: static/js/rescue_editor_newtype.js
+msgid "Yes / no"
+msgstr "Ja / nein"
+
+# agent-translated
+#: static/js/rescue_editor_newtype.js
+msgid "Choice"
+msgstr "Auswahl"
+
+# agent-translated
+#: static/js/rescue_editor_newtype.js
+msgid "Name of field %(number)s"
+msgstr "Name von Feld %(number)s"
+
+# agent-translated
+#: static/js/rescue_editor_newtype.js
+msgid "Name of the field"
+msgstr "Name des Feldes"
+
+# agent-translated
+#: static/js/rescue_editor_newtype.js
+msgid "Kind of field %(number)s"
+msgstr "Art von Feld %(number)s"
+
+# agent-translated
+#: static/js/rescue_editor_newtype.js
+msgid "Options of field %(number)s"
+msgstr "Optionen von Feld %(number)s"
+
+# agent-translated
+#: static/js/rescue_editor_newtype.js
+msgid "One option per line"
+msgstr "Eine Option pro Zeile"
+
+# agent-translated
+#: static/js/rescue_editor_newtype.js
+msgid "Show on the map"
+msgstr "Auf der Karte anzeigen"
+
+# agent-translated
+#: static/js/rescue_editor_newtype.js
+msgid "Give the type a name."
+msgstr "Gib dem Typ einen Namen."
+
+# agent-translated
+#: static/js/rescue_editor_newtype.js
+msgid "This map already has a type called %(name)s."
+msgstr "Diese Karte hat schon einen Typ namens %(name)s."
+
+# agent-translated
+#: static/js/rescue_editor_newtype.js
+msgid "Give every field a name."
+msgstr "Gib jedem Feld einen Namen."
+
+# agent-translated
+#: static/js/rescue_editor_newtype.js
+msgid "The field %(name)s needs at least one option, one per line."
+msgstr "Das Feld %(name)s braucht mindestens eine Option, eine pro Zeile."
+
+# agent-translated
+#: static/js/rescue_editor_newtype.js
+msgid "%(type)s is on this map's list now. Pick a tile, wall or corner to place it."
+msgstr ""
+"%(type)s steht jetzt in der Liste dieser Karte. Klicke zum Setzen auf eine Kachel, Wand oder "
+"Ecke."
+
+# agent-translated
+#: static/js/rescue_editor_palette.js
+msgid "on a tile edge"
+msgstr "an einer Kachelkante"
+
+# agent-translated
+#: static/js/rescue_editor_palette.js
+msgid "in a corner"
+msgstr "in einer Ecke"
+
+# agent-translated
+#: static/js/rescue_editor_palette.js
+msgid "on a tile"
+msgstr "auf einer Kachel"
+
+# agent-translated
+#: static/js/rescue_editor_palette.js
+msgid "paints a tile"
+msgstr "färbt eine Kachel"
+
+# agent-translated
+#: static/js/rescue_editor_palette.js
+msgid "Built in"
+msgstr "Eingebaut"
+
+# agent-translated
+#: static/js/rescue_editor_palette.js
+msgid "Other"
+msgstr "Andere"
+
+# agent-translated
+#: static/js/rescue_editor_palette.js
+msgid "map only"
+msgstr "nur auf der Karte"
+
+# agent-translated
+#: static/js/rescue_editor_palette.js
+msgid "No group picked."
+msgstr "Keine Gruppe gewählt."
+
+# agent-translated
+#: static/js/rescue_editor_palette.js
+msgid "No tile has these labels."
+msgstr "Keine Kachel hat diese Labels."
+
+# agent-translated
+#: static/js/rescue_editor_palette.js
+msgid ""
+"No tile of this stage has these labels. The Tile set tab copies them from the site library."
+msgstr ""
+"Keine Kachel dieser Phase hat diese Labels. Im Reiter „Tile set“ lassen sie sich aus der "
+"Bibliothek der Website kopieren."
+
+# agent-translated
+#: static/js/rescue_editor_place.js
+msgid "There is already an element on the %(side)s edge."
+msgstr "An der Kante im %(side)s ist schon ein Element."
+
+# agent-translated
+#: static/js/rescue_editor_place.js
+msgid "There is already an element on the %(side)s corner."
+msgstr "In der Ecke %(side)s ist schon ein Element."
+
+# agent-translated
+#: static/js/rescue_editor_place.js
+msgid "The outer wall can't be changed."
+msgstr "Die Außenwand lässt sich nicht ändern."
+
+# agent-translated
+#: static/js/rescue_editor_place.js
+msgid "%(type)s is built in and can't be changed."
+msgstr "%(type)s ist eingebaut und lässt sich nicht ändern."
+
+# agent-translated
+#: static/js/rescue_editor_place.js
+msgid "Choose a tile edge for %(type)s."
+msgstr "Wähle eine Kachelkante für %(type)s."
+
+# agent-translated
+#: static/js/rescue_editor_place.js
+msgid "Choose a tile corner for %(type)s."
+msgstr "Wähle eine Kachelecke für %(type)s."
+
+# agent-translated
+#: static/js/rescue_editor_place.js
+msgid "Rescue Maze Entry has no ramps, stairs or blue tiles."
+msgstr "In Rescue Maze Entry gibt es keine Rampen, Treppen oder blauen Kacheln."
+
+# agent-translated
+#: static/js/rescue_editor_place.js
+msgid "Rescue Maze Entry has no victims on the map."
+msgstr "In Rescue Maze Entry gibt es keine Opfer auf der Karte."
+
+# agent-translated
+#: static/js/rescue_editor_place.js
+msgid "%(type)s can't share a tile with another tile type."
+msgstr "%(type)s kann sich keine Kachel mit einem anderen Kacheltyp teilen."
+
+# agent-translated
+#: static/js/rescue_editor_place.js
+msgid "%(type)s can't go on a %(other)s."
+msgstr "%(type)s kann nicht auf eine Kachel mit „%(other)s“."
+
+# agent-translated
+#: static/js/rescue_editor_place.js
+msgid "This map has one floor only."
+msgstr "Diese Karte hat nur eine Etage."
+
+# agent-translated
+#: static/js/rescue_editor_place.js
+msgid "That floor is not on this map."
+msgstr "Diese Etage gibt es auf der Karte nicht."
+
+# agent-translated
+#: static/js/rescue_editor_place.js
+msgid "A floor change leads to another floor."
+msgstr "Ein Etagenwechsel führt auf eine andere Etage."
+
+# agent-translated
+#: static/js/rescue_editor_place.js
+msgid "The map keeps at least one tile."
+msgstr "Die Karte behält mindestens eine Kachel."
+
+# agent-translated
+#: static/js/rescue_editor_place.js
+msgid "The map keeps at least one column."
+msgstr "Die Karte behält mindestens eine Spalte."
+
+# agent-translated
+#: static/js/rescue_editor_place.js
+msgid "The map keeps at least one row."
+msgstr "Die Karte behält mindestens eine Zeile."
+
+# agent-translated
+#: static/js/rescue_editor_place.js
+msgid "A map has at most 100 columns."
+msgstr "Eine Karte hat höchstens 100 Spalten."
+
+# agent-translated
+#: static/js/rescue_editor_place.js
+msgid "A map has at most 100 rows."
+msgstr "Eine Karte hat höchstens 100 Zeilen."
+
+# agent-translated
+#: static/js/rescue_editor_place.js
+msgid "A map has at most 10 floors."
+msgstr "Eine Karte hat höchstens 10 Etagen."
+
+# agent-translated
+#: static/js/rescue_editor_place.js
+msgid "The map keeps at least one floor."
+msgstr "Die Karte behält mindestens eine Etage."
+
+# agent-translated
+#: static/js/rescue_editor_place.js
+msgid "There is no such element."
+msgstr "Dieses Element gibt es nicht."
+
+# agent-translated
+#: static/js/rescue_editor_place.js
+msgid "This element has no direction."
+msgstr "Dieses Element hat keine Richtung."
+
+# agent-translated
+#: static/js/rescue_editor_place.js
+msgid "Choose a tile corner."
+msgstr "Wähle eine Kachelecke."
+
+# agent-translated
+#: static/js/rescue_editor_public.js
+msgid "The map is exported. Import it here, or on a tournament's Maps page, to open it again."
+msgstr ""
+"Die Karte ist exportiert. Zum erneuten Öffnen importierst Du sie hier oder auf der Kartenseite "
+"(„Maps“) eines Turniers."
+
+# agent-translated
+#: static/js/rescue_editor_public.js
+msgid "This file is too large to be a map."
+msgstr "Diese Datei ist zu groß für eine Karte."
+
+# agent-translated
+#: static/js/rescue_editor_public.js
+msgid "The file could not be checked. Are you online?"
+msgstr "Die Datei konnte nicht geprüft werden. Bist Du online?"
+
+# agent-translated
+#: static/js/rescue_editor_public.js
+msgid "This file can't be opened: %(reason)s"
+msgstr "Diese Datei lässt sich nicht öffnen: %(reason)s"
+
+# agent-translated
+#: static/js/rescue_editor_public.js
+msgid "This is a line map. Open the line builder for it."
+msgstr "Das ist eine Line-Karte. Öffne dafür den Line-Editor."
+
+# agent-translated
+#: static/js/rescue_editor_public.js
+msgid "This is a maze map. Open the maze builder for it."
+msgstr "Das ist eine Maze-Karte. Öffne dafür den Maze-Editor."
+
+# agent-translated
+#: static/js/rescue_editor_public.js
+msgid "Opened %(name)s."
+msgstr "%(name)s ist geöffnet."
+
+# agent-translated
+#: static/js/rescue_editor_public.js
+msgid ""
+"The map on screen has changes you have not exported. Opening this file replaces it. You can undo"
+" that with Undo."
+msgstr ""
+"Die angezeigte Karte hat Änderungen, die Du nicht exportiert hast. Diese Datei ersetzt sie beim "
+"Öffnen. Mit „Rückgängig“ kannst Du das zurücknehmen."
+
+# agent-translated
+#: static/js/rescue_editor_public.js
+msgid "Open the file"
+msgstr "Datei öffnen"
+
+# agent-translated
+#: static/js/rescue_editor_public.js
+msgid "A new map."
+msgstr "Eine neue Karte."
+
+# agent-translated
+#: static/js/rescue_editor_public.js
+msgid ""
+"Start a new map? The map on screen is kept only in this browser; what you have not exported is "
+"lost."
+msgstr ""
+"Neue Karte beginnen? Die angezeigte Karte liegt nur in diesem Browser; was Du nicht exportiert "
+"hast, geht verloren."
+
+# agent-translated
+#: static/js/rescue_editor_public.js
+msgid "Start a new map"
+msgstr "Neue Karte beginnen"
+
+# agent-translated
+#: static/js/rescue_editor_public.js
+msgid "That could not be made. Are you online?"
+msgstr "Das konnte nicht erstellt werden. Bist Du online?"
+
+# agent-translated
+#: static/js/rescue_editor_selection.js
+msgid "That would put part of it on a tile that is taken out of the map."
+msgstr "Ein Teil davon läge auf einer Kachel, die aus der Karte genommen ist."
+
+# agent-translated
+#: static/js/rescue_editor_selection.js
+msgid "That would put part of it off the map."
+msgstr "Ein Teil davon läge außerhalb der Karte."
+
+# agent-translated
+#: static/js/rescue_editor_selection.js
+msgid "That would move part of it off the map."
+msgstr "Ein Teil davon würde aus der Karte geschoben."
+
+# agent-translated
+#: static/js/rescue_editor_tools.js
+msgid ""
+"Click a tile or an element to inspect it. Drag over tiles to select a block, then drag the block"
+" to move it."
+msgstr ""
+"Klicke auf eine Kachel oder ein Element, um es anzusehen. Ziehe über Kacheln, um einen Block "
+"auszuwählen, und dann am Block, um ihn zu verschieben."
+
+# agent-translated
+#: static/js/rescue_editor_tools.js
+msgid "Drag to move the map. Space-drag does the same with any tool. Wheel or pinch zooms."
+msgstr ""
+"Ziehe, um die Karte zu verschieben. Mit gedrückter Leertaste geht das bei jedem Werkzeug. "
+"Mausrad oder zwei Finger zoomen."
+
+# agent-translated
+#: static/js/rescue_editor_tools.js
+msgid ""
+"Click a tile to take it out of the map, or back in. Click the + at the border to add a row or "
+"column; Shift+click a border tile to remove its row or column."
+msgstr ""
+"Klicke auf eine Kachel, um sie aus der Karte zu nehmen oder zurückzuholen. Klicke auf das + am "
+"Rand, um eine Zeile oder Spalte anzufügen; Umschalt+Klick auf eine Randkachel entfernt ihre "
+"Zeile oder Spalte."
+
+# agent-translated
+#: static/js/rescue_editor_tools.js
+msgid ""
+"Drag along tile edges to draw walls; hold Shift for one straight run. Click an edge to switch "
+"it."
+msgstr ""
+"Ziehe an Kachelkanten entlang, um Wände zu zeichnen; mit gedrückter Umschalttaste entsteht eine "
+"gerade Strecke. Ein Klick auf eine Kante setzt oder entfernt die Wand."
+
+# agent-translated
+#: static/js/rescue_editor_tools.js
+msgid ""
+"Click or drag over a wall, an element, a fill or a tile to take it away; a drag keeps to what it"
+" started on."
+msgstr ""
+"Klicke auf eine Wand, ein Element, eine Füllung oder eine Kachel oder ziehe darüber, um sie zu "
+"entfernen; beim Ziehen verschwindet nur die Art, mit der Du angefangen hast."
+
+# agent-translated
+#: static/js/rescue_editor_tools.js
+msgid ""
+"Pick a type, then click: icons go on the tile, victims on the wall nearest to your pointer, "
+"corner markers in the nearest corner."
+msgstr ""
+"Wähle einen Typ und klicke dann: Symbole landen auf der Kachel, Opfer an der Wand, die dem "
+"Zeiger am nächsten ist, Eckmarkierungen in der nächsten Ecke."
+
+# agent-translated
+#: static/js/rescue_editor_tools.js
+msgid ""
+"Pick a design, then click a tile to place it; click it again to turn it a quarter. R turns, M "
+"mirrors the selected tile."
+msgstr ""
+"Wähle ein Motiv und klicke auf eine Kachel, um es zu setzen; ein weiterer Klick dreht es um eine"
+" Vierteldrehung. R dreht, M spiegelt die ausgewählte Kachel."
+
+# agent-translated
+#: static/js/rescue_editor_tools.js
+msgid ""
+"Only a row or column at the border can be taken off: Shift+click a tile on the edge of the map."
+msgstr ""
+"Nur eine Zeile oder Spalte am Rand lässt sich entfernen: Umschalt+Klick auf eine Kachel am Rand "
+"der Karte."
+
+# agent-translated
+#: static/js/rescue_editor_view.js
+msgid "The map. Arrow keys move the cursor, Enter uses the tool."
+msgstr "Die Karte. Die Pfeiltasten bewegen den Cursor, Enter benutzt das Werkzeug."
+
+# agent-translated
+#: static/js/rescue_editor_view.js
+msgid "Zoom"
+msgstr "Zoom"
+
+# agent-translated
+#: static/js/rescue_editor_view.js
+msgid "Zoom in"
+msgstr "Vergrößern"
+
+# agent-translated
+#: static/js/rescue_editor_view.js
+msgid "Zoom out"
+msgstr "Verkleinern"
+
+# agent-translated
+#: static/js/rescue_editor_view.js
+msgctxt "zoom button"
+msgid "Fit"
+msgstr "Einpassen"
+
+# agent-translated
+#: static/js/rescue_editor_view.js
+msgid "Fit the map to the window"
+msgstr "Karte ins Fenster einpassen"
+
+# agent-translated
+#: static/js/rescue_maze_overlay.js
+msgid "No start tile: linear and floating tiles can't be worked out yet."
+msgstr "Keine Startkachel: Lineare und schwebende Kacheln lassen sich noch nicht bestimmen."
+
+# agent-translated
+#: static/js/rescue_maze_overlay.js
+msgid "%(linear)s linear · %(floating)s floating · %(black)s black · %(unreachable)s unreachable"
+msgstr ""
+"%(linear)s linear · %(floating)s schwebend · %(black)s schwarz · %(unreachable)s nicht "
+"erreichbar"
+
+# agent-translated
+#: static/js/rescue_maze_overlay.js
+msgid "%(linear)s linear · %(floating)s floating · %(black)s black"
+msgstr "%(linear)s linear · %(floating)s schwebend · %(black)s schwarz"
+
+# agent-translated
+#: static/js/rescue_maze_overlay.js
+msgid "There is no start tile yet, so linear and floating tiles can't be worked out."
+msgstr ""
+"Es gibt noch keine Startkachel, deshalb lassen sich lineare und schwebende Kacheln nicht "
+"bestimmen."
+
+# agent-translated
+#: static/js/rescue_maze_overlay.js
+msgid ""
+"Robots may not enter this tile: it counts as walled on all four sides, so its walls are part of "
+"a chain."
+msgstr ""
+"Roboter dürfen diese Kachel nicht befahren: Sie zählt als auf allen vier Seiten ummauert, ihre "
+"Wände gehören also zu einer Kette."
+
+# agent-translated
+#: static/js/rescue_maze_overlay.js
+msgid "A robot cannot reach this tile from the start: walls close it off."
+msgstr "Ein Roboter kann diese Kachel vom Start aus nicht erreichen: Wände schließen sie ab."
+
+# agent-translated
+#: static/js/rescue_maze_overlay.js
+msgid "Linear: a wall next to it is joined, wall to wall, to the outer wall."
+msgstr "Linear: Eine Wand daneben ist Wand für Wand mit der Außenwand verbunden."
+
+# agent-translated
+#: static/js/rescue_maze_overlay.js
+msgid "Floating: no wall touches it or stands next to it, so nothing joins it to the outer wall."
+msgstr ""
+"Schwebend: Keine Wand berührt sie oder steht neben ihr, deshalb verbindet sie nichts mit der "
+"Außenwand."
+
+# agent-translated
+#: static/js/rescue_maze_overlay.js
+msgid ""
+"Floating: the wall next to it is not joined to the outer wall. Close the gap, or join it to a "
+"wall that is, and the tile turns linear. The chain is marked on the map."
+msgid_plural ""
+"Floating: the %(count)s walls next to it make a chain that is not joined to the outer wall. "
+"Close the gap, or join it to a wall that is, and the tile turns linear. The chain is marked on "
+"the map."
+msgstr[0] ""
+"Schwebend: Die Wand daneben ist nicht mit der Außenwand verbunden. Schließe die Lücke oder "
+"verbinde sie mit einer Wand, die es ist, dann wird die Kachel linear. Die Kette ist auf der "
+"Karte markiert."
+msgstr[1] ""
+"Schwebend: Die %(count)s Wände daneben bilden eine Kette, die nicht mit der Außenwand verbunden "
+"ist. Schließe die Lücke oder verbinde sie mit einer Wand, die es ist, dann wird die Kachel "
+"linear. Die Kette ist auf der Karte markiert."
 
 # agent-translated
 #: static/js/rich_text_editor.js

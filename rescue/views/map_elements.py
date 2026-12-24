@@ -5,6 +5,8 @@ so the cards read the document alone; the types a page offers are the stage's ow
 import copy
 
 from django.urls import reverse
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_noop, ngettext
 
 from rescue.elements import embed
 from rescue.elements.library import site_rows, types_for_stage
@@ -62,7 +64,12 @@ def _cards(stage, taps, problems, maximum=None):
         "taps": taps,
         "problems": problems,
         "maximum": maximum,
-        "summary": f"Checks: {counts[MUST]} must fix, {counts[TODO]} to do, {counts[NOTE]} note{'' if counts[NOTE] == 1 else 's'}.",
+        "summary": ngettext(
+            "Checks: %(must)s must fix, %(todo)s to do, %(notes)s note.",
+            "Checks: %(must)s must fix, %(todo)s to do, %(notes)s notes.",
+            counts[NOTE],
+        )
+        % {"must": counts[MUST], "todo": counts[TODO], "notes": counts[NOTE]},
         "rules_todo": RULES_TODO,
         "public": stage is None,
         "rules_url": ""
@@ -133,6 +140,10 @@ def _grouped(groups: list[dict], league: str) -> dict:
     return {"defaults": [t for g in groups for t in g["types"]], "library": groups}
 
 
+#: The groups this site names itself; every other group name is text of the type's author.
+_OWN_GROUPS = (gettext_noop("Built in"), gettext_noop("Other"))
+
+
 def palette_groups(document: dict, library: dict) -> list[str]:
     """The group names the palette lists, in the order it lists them: the map's own types first, then
     the library's that the map does not hold, each under its group or ``Built in`` (the floor change)
@@ -151,7 +162,8 @@ def palette_groups(document: dict, library: dict) -> list[str]:
 def _group_picker(document: dict, library: dict) -> dict:
     """The context of the palette's group pick list: its choices and, ticked by default, all of them."""
     names = palette_groups(document, library)
-    return {"palette_group_choices": [(g, g) for g in names], "palette_groups": names}
+    choices = [(name, _(name) if name in _OWN_GROUPS else name) for name in names]
+    return {"palette_group_choices": choices, "palette_groups": names}
 
 
 def _fresh(doc: dict) -> bool:

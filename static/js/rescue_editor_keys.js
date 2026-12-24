@@ -60,18 +60,19 @@
       let y = Math.max(0, Math.min(ed.doc.size.length - 1, c[1] + dy));
       view.cursor = [x, y, ed.floor];
       view.drawInteraction();
-      ed.say("Tile " + (x + 1) + ", " + (y + 1) + (D.isHole(ed.doc, x, y) ? " (taken out of the map)" : ""));
+      const text = D.isHole(ed.doc, x, y) ? gettext("Tile %(x)s, %(y)s (taken out of the map)") : gettext("Tile %(x)s, %(y)s");
+      ed.say(interpolate(text, { x: x + 1, y: y + 1 }, true));
     }
 
     function copy(cut) {
       const r = region();
       if (!r) {
-        ed.say("Select a block of tiles first (the Select tool).", true);
+        ed.say(gettext("Select a block of tiles first (the Select tool)."), true);
         return;
       }
       memory = writeClip(Sel.collect(ed.doc, r));
       if (cut) ed.edit("cut", (d) => Sel.wipe(d, r));
-      else ed.say("Copied " + (r.x1 - r.x0 + 1) + " × " + (r.y1 - r.y0 + 1) + " tiles.");
+      else ed.say(interpolate(gettext("Copied %(width)s × %(length)s tiles."), { width: r.x1 - r.x0 + 1, length: r.y1 - r.y0 + 1 }, true));
     }
 
     function pasteAt(clip, x, y) {
@@ -85,7 +86,7 @@
     function paste() {
       const clip = memory || readClip();
       if (!clip) {
-        ed.say("Nothing copied yet.", true);
+        ed.say(gettext("Nothing copied yet."), true);
         return;
       }
       const hover = ed.hoverNow && ed.hoverNow();
@@ -96,7 +97,7 @@
     function duplicate() {
       const r = region();
       if (!r) {
-        ed.say("Select a block of tiles first.", true);
+        ed.say(gettext("Select a block of tiles first."), true);
         return;
       }
       const clip = Sel.collect(ed.doc, r);
@@ -105,7 +106,7 @@
       const spots = [[r.x0 + w, r.y0], [r.x0, r.y0 + h], [r.x0 - w, r.y0], [r.x0, r.y0 - h], [r.x0 + 1, r.y0 + 1]];
       const spot = spots.find(([x, y]) => x >= 0 && y >= 0 && x + w <= ed.doc.size.width && y + h <= ed.doc.size.length);
       if (!spot) {
-        ed.say("There is no room beside the block for a copy.", true);
+        ed.say(gettext("There is no room beside the block for a copy."), true);
         return;
       }
       pasteAt(clip, spot[0], spot[1]);
@@ -172,7 +173,7 @@
         case "select": ed.select({ kind: "region", z: ed.floor, x0: tile[0], y0: tile[1], x1: tile[0], y1: tile[1] }); break;
         case "element": {
           const t = ed.type(ed.armed);
-          if (!t) { ed.say("Pick a type in the list first.", true); break; }
+          if (!t) { ed.say(gettext("Pick a type in the list first."), true); break; }
           let id = null;
           const where = t.placement === "wall" ? D.SIDES[0] : t.placement === "corner" ? D.CORNERS[0] : null;
           const free = where && (t.placement === "wall" ? D.SIDES : D.CORNERS).find((w) => !D.elementsOn(ed.doc, tile).some((e) => D.whereOf(e) === w));
@@ -181,7 +182,7 @@
           break;
         }
         case "tile":
-          if (!ed.armedDesign) { ed.say("Pick a design in the list first.", true); break; }
+          if (!ed.armedDesign) { ed.say(gettext("Pick a design in the list first."), true); break; }
           ed.edit("tile", (d) => {
             const found = L.tileAt(d, tile);
             if (found && found.design === ed.armedDesign) L.rotateTile(d, tile, 1);
@@ -243,7 +244,7 @@
         ed.emit("tool");
         return;
       }
-      if (ev.key === "Delete" || ev.key === "Backspace") { ev.preventDefault(); remove(); return; }
+      if (ev.key === "Delete" || ev.key === "Backspace") { ev.preventDefault(); remove(); return; } // not translated
       if (ev.key === "PageUp") { ev.preventDefault(); ed.setFloor(ed.floor + 1); return; }
       if (ev.key === "PageDown") { ev.preventDefault(); ed.setFloor(ed.floor - 1); return; }
       const onMap = ev.target.closest && ev.target.closest(".med-stage") && !ev.target.closest(".med-card");

@@ -63,7 +63,7 @@
       }
     });
     shapes.filter((s) => s.kind === "marker").forEach((s) => {
-      const m = svg("g", { transform: "translate(" + s.points[0][0] + " " + s.points[0][1] + ") rotate(" + s.angle + ")" }, g);
+      const m = svg("g", { transform: "translate(" + s.points[0][0] + " " + s.points[0][1] + ") rotate(" + s.angle + ")" }, g); // not translated
       svg("rect", { x: -MARKER_MM / 2, y: -MARKER_MM / 2, width: MARKER_MM, height: MARKER_MM, fill: s.colour }, m);
     });
     return g;
@@ -73,8 +73,8 @@
   // tile of `size` units: mirrored left to right first, then turned clockwise.
   function placement(px, py, size, rotation, mirror) {
     const k = size / TILE_MM;
-    let t = "translate(" + px + " " + py + ") scale(" + k + ")";
-    if (rotation) t += " rotate(" + rotation + " 150 150)";
+    let t = "translate(" + px + " " + py + ") scale(" + k + ")"; // not translated
+    if (rotation) t += " rotate(" + rotation + " 150 150)"; // not translated
     if (mirror) t += " translate(300 0) scale(-1 1)";
     return t;
   }

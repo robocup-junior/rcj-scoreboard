@@ -53,7 +53,10 @@
   }
 
   function mount(ed, host, page) {
-    const where = { wall: "on a tile edge", corner: "in a corner", icon: "on a tile", fill: "paints a tile" };
+    const where = { wall: gettext("on a tile edge"), corner: gettext("in a corner"), icon: gettext("on a tile"), fill: gettext("paints a tile") };
+    // The two groups this site makes up; the others are named in the map.
+    const BUILT_IN = "Built in"; // not translated: the name in the map
+    const ownGroups = { [BUILT_IN]: gettext("Built in"), Other: gettext("Other") };
 
     function chip(type, n) {
       const b = el("button", { type: "button", class: "btn med-chip", "data-arm": type.id, "aria-pressed": String(ed.armed === type.id) });
@@ -61,7 +64,7 @@
       b.appendChild(swatch(type));
       const label = el("span", { class: "med-chip-label" });
       label.appendChild(el("span", { class: "med-chip-name" }, type.name));
-      label.appendChild(el("span", { class: "med-chip-sub muted" }, where[type.placement] + (type.link ? "" : " · map only")));
+      label.appendChild(el("span", { class: "med-chip-sub muted" }, where[type.placement] + (type.link ? "" : " · " + gettext("map only"))));
       b.appendChild(label);
       if (n < 9) b.appendChild(el("kbd", {}, String(n + 1)));
       b.addEventListener("click", () => {
@@ -77,7 +80,7 @@
       const have = new Set(ed.doc.types.map((t) => t.id));
       const all = ed.doc.types.concat((ed.env.library || []).flatMap((g) => g.types).filter((t) => !have.has(t.id)));
       all.forEach((t) => {
-        const g = t.group || (t.id === D.FLOOR_CHANGE ? "Built in" : "Other");
+        const g = t.group || (t.id === D.FLOOR_CHANGE ? BUILT_IN : "Other"); // not translated
         (out.get(g) || out.set(g, []).get(g)).push(t);
       });
       return Array.from(out.entries());
@@ -113,10 +116,10 @@
       holder.replaceChildren();
       let n = 0;
       const shown = groups().filter(([name]) => !hidden.has(name));
-      if (!shown.length) holder.appendChild(el("p", { class: "muted" }, "No group picked."));
+      if (!shown.length) holder.appendChild(el("p", { class: "muted" }, gettext("No group picked.")));
       shown.forEach(([name, list]) => {
         const box = el("div", { class: "med-group", "data-group": name });
-        box.appendChild(el("p", { class: "med-group-name" }, name));
+        box.appendChild(el("p", { class: "med-group-name" }, ownGroups[name] || name));
         list.forEach((t) => box.appendChild(chip(t, n++)));
         holder.appendChild(box);
       });
@@ -130,7 +133,7 @@
       const palette = ed.env.palette || {};
       const wanted = ed.env.tileLabels || [];
       const ids = Object.keys(palette).filter((k) => !wanted.length || (palette[k].labels || []).some((l) => wanted.includes(l)));
-      if (!ids.length) designs.appendChild(el("p", { class: "muted" }, ed.env.public ? "No tile has these labels." : "No tile of this stage has these labels. The Tile set tab copies them from the site library."));
+      if (!ids.length) designs.appendChild(el("p", { class: "muted" }, ed.env.public ? gettext("No tile has these labels.") : gettext("No tile of this stage has these labels. The Tile set tab copies them from the site library.")));
       ids.forEach((id, i) => {
         const d = palette[id];
         const b = el("button", { type: "button", class: "btn med-chip med-design-chip", "data-design": id, "aria-pressed": String(ed.armedDesign === id), title: d.name });
