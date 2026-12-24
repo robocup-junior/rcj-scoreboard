@@ -20,7 +20,6 @@ from rescue.tests.line_map_helpers import line_doc
 from rescue.tests.rules_helpers import stage_url
 from tests.browser.judge_pages import (
     FRESH,
-    laid_out,
     maze_world,
     new_run,
     no_advance,
@@ -287,12 +286,18 @@ def test_the_judge_map_is_the_editors_with_no_removed_tile_and_no_line_at_a_line
     judge = page.evaluate(DRAWN, "#judge-app svg.rj-img")
     assert judge["ground"][0].count("M") == 6  # eight cells, two of them removed
     assert judge["border"] == 0 and len(judge["tiles"]) == 4 == len(judge["routeNumbers"])
-    expect(tile(page, "Speed bump")).to_be_visible()
-    laid_out(page)
-    button = tile(page, "Speed bump").bounding_box()
-    under = page.locator('#judge-app .med-tile[data-x="1"][data-y="0"]').bounding_box()
-    for at, size in (("x", "width"), ("y", "height")):
-        assert abs((button[at] + button[size] / 2) - (under[at] + under[size] / 2)) < 2
+    # in one call: the page redraws when its fonts arrive, and a box read between two calls is gone
+    page.wait_for_function(
+        """() => {
+          const centre = (s) => {
+            const r = document.querySelector(s)?.getBoundingClientRect();
+            return r?.width ? [r.x + r.width / 2, r.y + r.height / 2] : null;
+          };
+          const button = centre('#judge-app [data-a="tile"][aria-label^="Speed bump"]');
+          const under = centre('#judge-app .med-tile[data-x="1"][data-y="0"]');
+          return button && under && button.every((v, i) => Math.abs(v - under[i]) < 2);
+        }"""
+    )
 
     host = Client()
     host.force_login(judged.host)
