@@ -25,7 +25,8 @@ Each item is due by the tournament's response time for its kind (``core.people.r
 a held application is due when its hold ends, a bed block has no due time (nothing records
 when the role changed), and neither has an unmet requirement (accepting it is fine). A dismissal
 is stored per viewer
-(``TodoItem.covers``): an organizer's dismissal hides nothing from a committee. A dismissed
+(``TodoItem.covers``): an organizer's dismissal hides nothing from a committee. A committee
+dismisses only unmet requirements; the rest are the organizers' to dismiss. A dismissed
 enquiry comes back when the asker writes again. ``core.setup.todo.tournament_todo`` adds the
 items to those no single league owns; the dashboard's ``?todo=`` filter picks one of
 :data:`CATEGORIES`. A dismissed bed block comes back when the roles name other blocks, and a
@@ -190,6 +191,7 @@ def _item(
     covers: tuple[str, ...] = ("",),
     leagues: tuple[League, ...] = (),
     sports: tuple[str, ...] = (),
+    own_dismissal: bool = False,
 ):
     # The viewer's id in the key a dismissal stores: an organizer's dismissal hides nothing from
     # a committee that sees the same item. Several covers: dismissed while every one of them is.
@@ -209,6 +211,7 @@ def _item(
         covers=tuple(f"{_PREFIX}u{ctx.user.pk}:{category}:{pk}{cover}" for cover in covers),
         leagues=leagues,
         sports=sports,
+        own_dismissal=own_dismissal,
         # Due on a tournament day: "During the event" rather than "Before the event".
         during_event=due is not None and due.astimezone(ctx.tz).date() >= ctx.tournament.start_date,
     )
@@ -489,6 +492,7 @@ def _requirements(ctx: TodoContext, viewer: _Viewer):
                 # One cover per warning, so solving one of two brings nothing back. A digest: the
                 # stored key must not tell the person's age.
                 covers=tuple(f":{sha256(text.encode()).hexdigest()[:16]}" for text in short.texts),
+                own_dismissal=True,
                 **viewer.counts_for(
                     [role.league for role in short.roles if role.league_id],
                     {role.sport for role in short.roles if role.sport and not role.league_id},

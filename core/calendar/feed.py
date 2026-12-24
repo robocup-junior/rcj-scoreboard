@@ -51,6 +51,8 @@ class FeedContext:
     locations: tuple | list = ()
     #: The tournament's days.
     days: tuple | list = ()
+    #: The caller's ``RoleShortfalls``, when the page reads them for more than the feed.
+    shortfalls: RoleShortfalls | None = None
 
     @cached_property
     def tz(self) -> zoneinfo.ZoneInfo:
@@ -72,7 +74,7 @@ class FeedContext:
     @cached_property
     def role_marks(self) -> dict[str, str]:
         """``{SeatPerson.key: text}`` of the "!" after a name (``core.people.role_shortfalls``)."""
-        return RoleShortfalls(self.tournament, self.staff).by_seat
+        return (self.shortfalls or RoleShortfalls(self.tournament, self.staff)).by_seat
 
     def people(self, needs, assigned) -> list[dict]:
         """The item's people (``core.people.service.staffing``): nothing for a caller who does not see

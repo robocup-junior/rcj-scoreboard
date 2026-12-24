@@ -16,6 +16,7 @@ from django.core.cache import cache
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from core.forms.volunteer import VolunteerForm as PersonForm
@@ -32,7 +33,10 @@ from core.people.join_links import discipline_label, discipline_roles
 from core.people.models import EnglishLevel, Person
 from core.people.qualifications import YES
 from core.people.role_rules import warnings_for
+from core.people.role_shortfalls import RoleShortfalls
 from core.people.service import assign_role, assigned_tokens
+from core.scopes import staff_snapshot
+from core.templatetags.role_marks import role_mark_of_referee
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
@@ -716,13 +720,54 @@ def facet_the_calendar_marks_a_referee_who_falls_short(host_client, host, tourna
     assert "this person has 14" in text
 
 
-def test_who_sees_that_a_person_falls_short_of_a_role(host_client, host, tournament, chair):
+def facet_a_mark_is_found_by_account_by_referee_id_and_on_the_referee_calendar(
+    host_client, host, tournament, chair, rf
+):
+    person = _young_judge(tournament, host)
+    person.user = UserFactory()
+    person.save(update_fields=["user"])
+    _refereed_match(tournament, person)
+    referee = person.referee
+    text = "IR Judge asks for Age 16 or more; this person has 14."
+
+    shortfalls = RoleShortfalls(tournament, staff_snapshot(host, tournament))
+    assert shortfalls.of(person.user) == shortfalls.of(referee) == text
+    assert shortfalls.of(chair) == ""
+
+    def mark(user):  # the referee plan's
+        request = rf.get("/")
+        request.user = user
+        return role_mark_of_referee({"request": request, "tournament": tournament}, referee.pk)
+
+    assert text in mark(host)
+    assert mark(chair) == ""  # the role is of no sport
+
+    url = _url("calendar_data", tournament)
+    data = host_client.get(url, {"by": "people"}).json()
+    [column] = [table for table in data["tables"] if table["id"] == f"referee:{referee.pk}"]
+    assert column["mark"] == text
+    client = Client()
+    client.force_login(chair)
+    assert text not in client.get(url, {"by": "people"}).content.decode()
+
+
+def facet_the_people_calendar_reads_the_shortfalls_once(host_client, host, tournament):
+    _refereed_match(tournament, _young_judge(tournament, host))
+    with CaptureQueriesContext(connection) as queries:
+        host_client.get(_url("calendar_data", tournament), {"by": "people"})
+    reads = [q for q in queries if 'FROM "core_rolerequirement"' in q["sql"]]
+    assert len(reads) == 1
+
+
+def test_who_sees_that_a_person_falls_short_of_a_role(host_client, host, tournament, chair, rf):
     """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
     run_facets(
         locals(),
         facet_a_persons_page_warns_about_the_roles_they_hold_until_they_meet_them,
         facet_the_mark_after_a_name_shows_only_to_those_who_decide_on_the_role,
         facet_the_calendar_marks_a_referee_who_falls_short,
+        facet_a_mark_is_found_by_account_by_referee_id_and_on_the_referee_calendar,
+        facet_the_people_calendar_reads_the_shortfalls_once,
     )
 
 

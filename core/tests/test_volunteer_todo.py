@@ -728,6 +728,37 @@ def facet_an_accepted_shortfall_comes_back_only_when_something_new_falls_short(
     assert not _volunteer_items(tournament, host)[key].dismissed
 
 
+def facet_a_committee_member_dismisses_and_restores_their_own_requirements_item(
+    tournament, host, client
+):
+    person = PersonFactory(tournament=tournament, status=Person.Status.APPROVED, age=14)
+    judge = _role_asking_age(tournament, "IR Judge", "16", sport="soccer")
+    assign_role(person, judge, by=host)
+    applicant = make_applicant(tournament=tournament)  # Referee: the soccer committee decides
+    committee = make_caller("soccer.committee", tournament)
+    client.force_login(committee)
+    key = _key("requirements", person)
+
+    def rows():
+        panel = client.get(_url("dashboard", tournament)).context["todo_panel"]
+        return {row.item.key: row for _, _, group in panel.groups for row in group}
+
+    assert rows()[key].can_dismiss
+    _dismiss(client, tournament, key)
+    assert key not in rows()
+    assert not _volunteer_items(tournament, host)[key].dismissed
+
+    assert client.post(_url("todo_restore", tournament), {"key": key}).status_code == 302
+    assert key in rows()
+
+    # Another committee does not see it, and other volunteer items stay the organizers' to dismiss.
+    other = _key("applications", applicant)
+    assert not rows()[other].can_dismiss
+    assert client.post(_url("todo_dismiss", tournament), {"key": other}).status_code == 403
+    client.force_login(make_caller("rescue.committee", tournament))
+    assert client.post(_url("todo_dismiss", tournament), {"key": key}).status_code == 400
+
+
 def test_the_volunteer_to_dos_of_applications_enquiries_and_notices(
     tournament, host, host_client, monkeypatch, client
 ):
@@ -756,4 +787,5 @@ def test_the_volunteer_to_dos_of_applications_enquiries_and_notices(
         facet_a_follow_up_on_a_tournament_day_keeps_the_assignee,
         facet_a_person_short_of_their_roles_is_one_item_for_those_who_decide_on_them,
         facet_an_accepted_shortfall_comes_back_only_when_something_new_falls_short,
+        facet_a_committee_member_dismisses_and_restores_their_own_requirements_item,
     )

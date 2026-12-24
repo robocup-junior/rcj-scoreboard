@@ -19,14 +19,15 @@ from functools import cached_property
 from django.db.models import Prefetch
 
 from core.people.models import Person, Role, RoleAssignment
+from core.people.role_edit import committee_sports
 from core.people.role_rules import requirements_prefetch, warnings_for
-from core.roles import Cap, Sport
+from core.roles import Cap
 
 
 def decides_on(staff):
     """``role -> bool``: whether the holder of ``staff`` may see a warning of the role."""
     organizer = Cap.TOURNAMENT_VOLUNTEERS_MANAGE in staff.caps()
-    sports = {sport.value for sport in Sport if Cap.VOLUNTEERS_MANAGE in staff.caps(None, sport)}
+    sports = committee_sports(staff)
     return lambda role: organizer or role.decided_by_sport in sports
 
 
