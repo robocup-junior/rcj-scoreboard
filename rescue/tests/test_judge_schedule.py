@@ -7,7 +7,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import Stage
-from core.people.service import JUDGE
+from core.people.seats import JUDGE
 from core.tests.factories import TournamentFactory, UserFactory
 from rescue.judge import schedule
 from rescue.judge.models import RunSignature

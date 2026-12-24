@@ -29,7 +29,7 @@ from core.mixins import (
 from core.models import League
 from core.notifications.optin import own_toggle
 from core.people.models import Person
-from core.people.service import JUDGE
+from core.people.seats import JUDGE
 from core.referees.schedule import (
     partition_assignments,
     published_assignments,

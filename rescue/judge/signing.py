@@ -12,7 +12,7 @@ import io
 from django.utils import timezone
 from PIL import Image, UnidentifiedImageError
 
-from core.people.service import user_names
+from core.people.seats import user_names
 from rescue.judge.models import RunSignature
 
 PREFIX = "data:image/png;base64,"

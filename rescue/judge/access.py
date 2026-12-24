@@ -9,7 +9,7 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404
 
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
-from core.people.service import JUDGE
+from core.people.seats import JUDGE
 from core.roles import Cap
 from rescue.models import MAP_STAGE_TYPES, RescueRun, RunPerson
 from rescue.views.guards import _require_rescue_stage

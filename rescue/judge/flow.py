@@ -12,7 +12,7 @@ from auditlog.context import disable_auditlog
 from django.db import transaction
 from django.utils import timezone
 
-from core.people.service import user_names
+from core.people.seats import user_names
 from inspection.rules import block_message
 from rescue.inspection_gate import KIND
 from rescue.judge import log as judge_log

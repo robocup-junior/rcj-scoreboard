@@ -14,7 +14,7 @@ from django.views.generic import View
 from core.activity.audit import audit_context
 from core.archive import locks_tournament
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
-from core.people.service import user_names
+from core.people.seats import user_names
 from core.roles import Cap
 from rescue.judge import bundle, flow
 from rescue.judge.models import RunSignature

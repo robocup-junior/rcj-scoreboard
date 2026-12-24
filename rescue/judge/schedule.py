@@ -10,7 +10,7 @@ from django.db.models import F
 from django.urls import reverse
 
 from core.models import Stage
-from core.people.service import JUDGE
+from core.people.seats import JUDGE
 from rescue import run_writes
 from rescue.judge.models import RunSignature
 from rescue.models import RescueRun
