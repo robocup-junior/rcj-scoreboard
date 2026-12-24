@@ -468,8 +468,8 @@ def test_scenarios(request, stage):
             ("SOC#2:F", "Final"),
             ("SOC#2:SF2", "Semi-finals"),
             ("SOC#2:QF4", "Quarter-finals"),
-            ("SOC#2:X", "X"),
-            ("NOCOLON", "NOCOLON"),
+            ("SOC#2:145", None),
+            ("NOCOLON", None),
         ],
     ):
         with facet(request, stage) as get:  # se_round_label

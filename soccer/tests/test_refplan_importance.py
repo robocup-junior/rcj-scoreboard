@@ -11,6 +11,7 @@ from soccer.importance import (
     match_importances,
 )
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS
+from soccer.schedule.rest_resolution import _standing_lookup
 from soccer.tests.factories import MatchFactory, feed_cut, make_soccer_stage, report_match
 from tests.facets import facet
 
@@ -53,7 +54,7 @@ def facet_knockout_tiers_by_round_and_all_important():
 # points + 3 * remaining. Clinched: fewer than 2 others can reach the floor. Eliminated:
 # 2 others are already above the ceiling.
 def _outlook(points, remaining, qualifiers=2):
-    return _Outlook(qualifiers, points, remaining, win=3, loss=0)
+    return _Outlook(qualifiers, qualifiers, points, remaining, win=3, loss=0)
 
 
 def facet_a_team_that_has_clinched_is_not_flipped():
@@ -124,6 +125,26 @@ def facet_last_round_near_the_cut_is_important():
     a_d, b_c = (match_importance(m, ctx) for m in left)
     assert a_d.value == b_c.value == DECISIVE_SCORE
     assert a_d.important and "can decide who qualifies" in a_d.why
+
+
+def facet_the_last_round_of_a_group_is_judged_by_the_places_the_group_fills():
+    """A10: two groups of four, the first four go through, so two of each group."""
+    stage, _ = make_soccer_stage("round_robin")
+    feed_cut(stage, 4)
+    groups = {}
+    for group in (1, 2):
+        t = groups[group] = [TeamFactory(league=stage.league) for _ in range(4)]
+        for team in t:
+            StageEntryFactory(stage=stage, team=team, group=group)
+        # A 6, B 3, C 3, D 0; A-D and B-C are left.
+        results = {(0, 1): (1, 0), (0, 2): (1, 0), (1, 3): (1, 0), (2, 3): (1, 0)}
+        _play(stage, t, results, group=group)
+    t = groups[1]
+    second_third = MatchFactory(stage=stage, group=1, home_team=t[1], away_team=t[2])
+    MatchFactory(stage=stage, group=1, home_team=t[0], away_team=t[3])
+    assert match_importance(second_third).value == DECISIVE_SCORE
+    # The rest options count from the same line: third of the group's four, one place below it.
+    assert _standing_lookup(stage)[t[2].pk] == (3, 4, 1)
 
 
 def facet_last_round_after_the_teams_are_settled_is_not_important():
@@ -226,6 +247,8 @@ def test_scenarios(request):
         facet_a_match_decides_nothing_when_everybody_qualifies()
     with facet(request):  # last_round_near_the_cut_is_important
         facet_last_round_near_the_cut_is_important()
+    with facet(request):  # the_last_round_of_a_group_is_judged_by_the_places_the_group_fills
+        facet_the_last_round_of_a_group_is_judged_by_the_places_the_group_fills()
     with facet(request):  # last_round_after_the_teams_are_settled_is_not_important
         facet_last_round_after_the_teams_are_settled_is_not_important()
     with facet(request):  # an_early_round_is_not_important

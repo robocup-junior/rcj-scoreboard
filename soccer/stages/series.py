@@ -33,15 +33,16 @@ stages after it (P05a). Saved, it is remembered in the series memory like the gr
 from __future__ import annotations
 
 import dataclasses
-import math
 import re
 from dataclasses import dataclass, field
 
 from auditlog.models import LogEntry
 from django.db import transaction
-from django.db.models import Count
+from django.db.models import Count, Exists, OuterRef
 
 from core.activity.audit import created_changes, log_bulk
+from core.concurrency import snapshot_token
+from core.ids import parse_pk
 from core.models import Stage, StageEntry
 from core.setup import wizard
 from soccer.fixtures import generate_fixtures
@@ -61,6 +62,7 @@ from soccer.models import (
     parse_knockout_choice,
     plays_third_place,
 )
+from soccer.stages.format_suggestions import swiss_rounds_for
 from soccer.stages.intake import capacity as intake_capacity
 
 SWISS = "swiss"
@@ -206,8 +208,8 @@ def parse_rows(post, abbrev: str) -> list[Row]:
             return post.get(f"s.{abbrev}.{i}.{name}", default).strip()
 
         def number(name, default=None, i=i):
-            raw = get(name)
-            return int(raw) if raw.isdigit() else default
+            value = parse_pk(get(name))
+            return default if value is None else value
 
         stage_id = number("id")
         kind = get("kind", SWISS)
@@ -644,13 +646,13 @@ class CopyPreview:
 def copy_sources(league) -> list:
     """The leagues the series can be copied from: the other leagues of the tournament of the same
     discipline (a Soccer league copies from Soccer leagues) that have stages."""
-    return [
-        other
-        for other in league.tournament.leagues.filter(league_type=league.league_type)
+    return list(
+        league.tournament.leagues.filter(
+            Exists(Stage.objects.filter(league=OuterRef("pk"))), league_type=league.league_type
+        )
         .exclude(pk=league.pk)
         .order_by("order", "name")
-        if other.stages.exists()
-    ]
+    )
 
 
 def row_label(row: Row) -> str:
@@ -668,6 +670,11 @@ def edited(league, rows: list[Row]) -> bool:
     """Whether posted ``rows`` differ from what the page shows for ``league`` untouched: its
     saved stages, or the pre-filled first row of a league with none."""
     return _plan(rows) != _plan(rows_for(league) or [next_row([])])
+
+
+def edit_token(league, saved: list[Row]) -> str:
+    """Snapshot of what the page shows and saves for ``league``; ``saved`` is its ``rows_for``."""
+    return snapshot_token(league, _plan(saved))
 
 
 def _plan(rows: list[Row]) -> tuple:
@@ -795,7 +802,7 @@ def suggested_rounds(team_count: int) -> int:
     """Swiss rounds for ``team_count`` teams: enough to separate them, never a forced rematch."""
     if team_count < 2:
         return DEFAULT_SWISS_ROUNDS
-    return max(1, min(math.ceil(math.log2(team_count)) + 1, team_count - 1))
+    return swiss_rounds_for(team_count)
 
 
 __all__ = [
@@ -819,6 +826,7 @@ __all__ = [
     "copy_series",
     "copy_sources",
     "count_entries",
+    "edit_token",
     "edited",
     "finals_for",
     "knockout_choices",

@@ -13,8 +13,9 @@ from core.standings_pdf.render import Table
 from soccer.models import AwardScore, Match
 from soccer.results import place_overrides
 from soccer.results.award_ranking import award_ranking
-from soccer.results.overall import final_ranking_context
+from soccer.results.overall import final_ranking_context, final_ranking_ready
 from soccer.results.scoring import counted_note_context
+from soccer.results.stage_ranking import Rankings
 from soccer.stages import run_state
 
 
@@ -40,7 +41,22 @@ def shown_stages(leagues) -> dict[int, list]:
     return shown
 
 
-def _standings_context(league, stage, caps=frozenset()):
+class LeaguePage:
+    """What the cards of one page share: the league's stages and their rankings, each loaded and
+    worked out once."""
+
+    def __init__(self, league, caps):
+        self.league, self.caps = league, caps
+        self.stages = list(league.stages.select_related("soccer_config").order_by("order"))
+        self.rankings = Rankings()
+
+    def card(self, stage) -> dict:
+        stage = next(s for s in self.stages if s.pk == stage.pk)
+        context = _standings_context(self.league, stage, self.caps, self)
+        return {"league": self.league, "caps": self.caps, **context}
+
+
+def _standings_context(league, stage, caps, page):
     """Page context of one stage's table."""
     context = {"stage": stage, "ranking": None}
     context.update(final_ranking_context(league, caps))
@@ -49,20 +65,14 @@ def _standings_context(league, stage, caps=frozenset()):
             league.goal_diff_cap if league.league_type == "soccer" else None, league
         )
     )
-    state = run_state.get_stage_run_state(stage)
+    state = run_state.get_stage_run_state(stage, stages=page.stages, rankings=page.rankings)
     context["run_state"] = state
     context["has_results"] = any(state.by_status.get(s) for s in Match.REPORTED_STATUSES)
     matches = Match.objects.filter(stage=stage)
     context["last_updated_at"] = matches.aggregate(m=Max("updated_at"))["m"]
-    # The league's last stage with every match closed: its table is the final ranking (W-32).
-    last = Stage.objects.filter(league=league).order_by("-order").first()
-    context["final_ready"] = bool(
-        last is not None
-        and last.pk == stage.pk
-        and state.total
-        and not state.blocking_count
-        and context["has_results"]
-    )
+    # The league's last stage, once it is played out: its table is the final ranking (W-32).
+    last = page.stages[-1]
+    context["final_ready"] = last.pk == stage.pk and final_ranking_ready(league)
     # The wording "Final ranking" is the declaration: published by hand (D-V4-14); a points
     # table itself stays public as the live standings.
     context["is_final_table"] = context["final_ready"] and context["final_visible"]
@@ -72,6 +82,9 @@ def _standings_context(league, stage, caps=frozenset()):
         shown and last and last.pk == stage.pk and league.final_ranking_published_at is None
     )
     context["overall_rows"] = place_overrides.apply_to_standings(state.standings_overall, shown)
+    context["can_override"] = Cap.SCHEDULE_EDIT in caps and not league.tournament.is_archived
+    # Read before the marks shown below: a save in between makes the token old, never too new.
+    marks = place_overrides.qualify_current(stage) if context["can_override"] and state.cut else {}
     context["overall_rows"], context["qual_ids"] = place_overrides.apply_qualification(
         context["overall_rows"], state.cut, caps, stage
     )
@@ -89,7 +102,15 @@ def _standings_context(league, stage, caps=frozenset()):
     context["ranking_internal"] = state.final_ranking is not None and not context["final_published"]
     if state.final_ranking is not None and not context["ranking_hidden"]:
         context["ranking"] = place_overrides.apply_to_ranking(state.final_ranking, shown)
-    context["can_override"] = Cap.SCHEDULE_EDIT in caps and not league.tournament.is_archived
+    if context["can_override"]:
+        rows = context["ranking"].rows if context["ranking"] else context["overall_rows"]
+        teams = [row.team for row in rows]
+        context["place_tokens"] = {
+            team.pk: place_overrides.place_token(team, shown.get(team.pk)) for team in teams
+        }
+        context["qualify_tokens"] = {
+            team.pk: place_overrides.qualify_token(team, marks.get(team.pk)) for team in teams
+        }
     context["override_url"] = reverse(
         "soccer:place_override",
         kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
@@ -102,12 +123,9 @@ def _standings_context(league, stage, caps=frozenset()):
     return context
 
 
-def _soccer_card(league, stage, caps) -> dict:
-    return {"league": league, "caps": caps, **_standings_context(league, stage, caps)}
-
-
 def _league_cards(league, caps):
-    cards = [_soccer_card(league, s, caps) for s in shown_stages([league])[league.pk]]
+    page = LeaguePage(league, caps)
+    cards = [page.card(stage) for stage in shown_stages([league])[league.pk]]
     return sorted(cards, key=lambda card: not card["is_final_table"])
 
 
@@ -137,7 +155,7 @@ class StageStandingsView(PublicOrMemberMixin, SoccerStageMixin, StageScopedMixin
     template_name = "soccer/standings/host.html"
 
     def get_context_data(self, **kwargs):
-        card = _soccer_card(self.league, self.stage, self.staff.caps(self.league))
+        card = LeaguePage(self.league, self.staff.caps(self.league)).card(self.stage)
         return super().get_context_data(card=card, **kwargs)
 
 
@@ -212,7 +230,7 @@ def pdf_tables(league, stage, caps, *, overall):
     if overall:
         yield _award_table(league)
         return
-    cards = [_soccer_card(league, stage, caps)] if stage else _league_cards(league, caps)
+    cards = [LeaguePage(league, caps).card(stage)] if stage else _league_cards(league, caps)
     for card in cards:
         state = card["run_state"]
         if not state.total:

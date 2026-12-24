@@ -22,6 +22,7 @@ from soccer.stages.format_suggestions import (
     swiss_matches,
     swiss_rounds_for,
 )
+from soccer.stages.series import suggested_rounds
 
 
 def _by_key(suggestions):
@@ -69,7 +70,7 @@ def test_swiss_rounds_is_ceil_log2_plus_one(n, rounds):
 @pytest.mark.sweep
 @pytest.mark.parametrize("n", [2, 3, 4])
 def test_swiss_rounds_are_capped_to_avoid_forced_rematches(n):
-    assert swiss_rounds_for(n) == max_rounds_for(n)
+    assert suggested_rounds(n) == swiss_rounds_for(n) == max_rounds_for(n)
 
 
 @pytest.mark.sweep

@@ -28,6 +28,7 @@ from soccer.services.auto_seed import (
     source_played_matches,
     source_ranking,
 )
+from soccer.stages.intake import cut_place
 from soccer.stages.run_state import CutInfo
 from soccer.stages.run_state import IneligibilityReason as Reason
 
@@ -123,6 +124,7 @@ def advance_state(target: Stage) -> AdvanceState:
         nonqualifying_team_ids=tuple(row.team.pk for row in plan.rows if row.team.pk not in ticked),
         tied_team_ids=tuple(t.pk for t in plan.tied_run) if plan.snapshot else (),
         tie_at_cut=plan.snapshot is not None,
+        line_after=cut_place(config, plan.capacity) if plan.capacity else None,
     )
     state.is_eligible = True
     return state

@@ -23,10 +23,11 @@ from soccer.models import (
     Match,
     SoccerStageConfig,
 )
-from soccer.results.standings import compute
+from soccer.results.place_overrides import set_qualify
 from soccer.services.advance import advance_state
 from soccer.services.auto_seed import auto_seed_from_source, selection_plan
-from soccer.stages.intake import capacity, cut_for, places_label, second_cut_for
+from soccer.services.stage_source import expected_team_ids, source_status
+from soccer.stages.intake import capacity, cut_for, group_lines, places_label, second_cut_for
 from soccer.stages.run_state import get_stage_run_state
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from tests.facets import run_facets
@@ -102,7 +103,6 @@ def facet_receivers_cut_the_source_at_their_own_places_and_follow_the_hosts_pick
     assert set(run.cut.nonqualifying_team_ids) == {t.pk for t in teams[:4]}
     finals = _receiver(league, source, 2, "Finals", 1, 4)
     assert cut_for(source) == 4
-    assert [row.qualifies for row in compute(source)] == [True] * 4 + [False] * 4
 
     # The advance pick list pre-ticks the receiver's places.
     plan = selection_plan(consolation)
@@ -125,10 +125,8 @@ def facet_receivers_cut_the_source_at_their_own_places_and_follow_the_hosts_pick
     auto_seed_from_source(consolation, selected_team_ids=chosen)
     assert _names(consolation) == ["T1", "T5", "T6", "T7"]
 
-    # The hint names how many qualify of the places; a withdrawal is not ticked.
-    assert get_stage_run_state(source).fewer_qualify == ""
+    # A withdrawal is not ticked.
     _withdraw(source, teams[1])
-    assert get_stage_run_state(source).fewer_qualify == "Fewer qualify than planned: 3 of 4."
     plan = selection_plan(finals)
     assert [row.team.name for row in plan.suggested] == ["T1", "T3", "T4"]
     assert "4 qualify, 1 withdrawn (T2)" in plan.note
@@ -148,6 +146,24 @@ def facet_receivers_cut_the_source_at_their_own_places_and_follow_the_hosts_pick
     html = host_client.get(page).content.decode()
     assert "advance/preview/" in html and "data-next-step-hint" in html
     assert "3 withdrawn" in html
+
+
+def facet_the_teams_advance_entered_are_the_expected_ones(league, swiss8):
+    """A13: an organizer's marks and a withdrawal decide who qualifies, on the Fixtures page too."""
+    source, teams = swiss8
+    finals = _receiver(league, source, 2, "Finals", 1, 4, stage_type=STAGE_TYPE_ROUND_ROBIN)
+    set_qualify(source, teams[2], False, "Jury", UserFactory())
+    set_qualify(source, teams[4], True, "Jury", UserFactory())
+    _withdraw(source, teams[1])
+    assert expected_team_ids(finals) == ({teams[i].pk for i in (0, 3, 4)}, source)
+    status = source_status(finals)
+    assert "Swiss has 3 teams for the 4 places" in status.notice
+    auto_seed_from_source(finals)
+    assert _names(finals) == ["T1", "T4", "T5"]
+    assert source_status(finals).notice is None
+    # Another team instead of one that qualified is still named.
+    auto_seed_from_source(finals, selected_team_ids=[teams[i].pk for i in (0, 3, 5)])
+    assert source_status(finals).notice
 
 
 def _edit(host_client, league, stage, source, **extra):
@@ -226,6 +242,15 @@ def facet_capacity_is_one_rule_for_knockouts_and_other_stages():
     assert capacity("round_robin", None, None, rows) == 8
 
 
+def facet_groups_are_cut_place_by_place():
+    """``(sure, possible)`` places per group."""
+    assert group_lines(4, {1: 4, 2: 4}) == {1: (2, 2), 2: (2, 2)}
+    assert group_lines(4, {1: 3, 2: 3, 3: 3}) == {1: (1, 2), 2: (1, 2), 3: (1, 2)}
+    assert group_lines(2, {1: 3, 2: 3, 3: 3}) == {1: (0, 1), 2: (0, 1), 3: (0, 1)}
+    assert group_lines(6, {1: 6, 2: 2}) == {1: (4, 4), 2: (2, 2)}  # a full group sends no more
+    assert group_lines(9, {1: 3, 2: 2}) == {1: (3, 3), 2: (2, 2)}
+
+
 def facet_a_left_out_stage_draws_the_second_cut_line_after_its_last_place_and_its_row(
     league, swiss8
 ):
@@ -252,6 +277,8 @@ def test_the_stage_intake(client, host, host_client, league, swiss8):
     run_facets(
         locals(),
         facet_receivers_cut_the_source_at_their_own_places_and_follow_the_hosts_picks,
+        facet_the_teams_advance_entered_are_the_expected_ones,
+        facet_groups_are_cut_place_by_place,
         facet_a_stage_edit_derives_its_places_and_the_reset_lists_the_pick_list,
         facet_capacity_is_one_rule_for_knockouts_and_other_stages,
         facet_a_left_out_stage_draws_the_second_cut_line_after_its_last_place_and_its_row,

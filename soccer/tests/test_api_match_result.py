@@ -450,6 +450,15 @@ def test_completed_elsewhere_is_409_terminal(
     assert token.consumed_at is None
 
 
+@pytest.mark.parametrize("status", [Match.Status.FORFEITED, Match.Status.CANCELLED])
+def test_a_match_closed_without_a_game_is_409_terminal(submit, match, status):
+    with unlogged_writes("stands in for a concurrent writer"):
+        Match.objects.filter(pk=match.pk).update(status=status)
+    resp = submit()
+    assert resp.status_code == 409
+    assert (resp.json()["reason"], resp.json()["current"]["status"]) == ("terminal", status)
+
+
 @pytest.mark.sweep
 def test_own_committed_but_unrecorded_write_is_recovered(submit, match, token, scorer, monkeypatch):
     _complete(match, scorer, home_confirmed=True)

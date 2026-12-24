@@ -109,7 +109,12 @@ def apply_draft(draft, match_ids, actor, *, confirm_moves: bool = False) -> Appl
                 if any(
                     referee is None
                     or not _ref_eligible_for_slot(
-                        referee, match, match.scheduled_start, duration, state
+                        referee,
+                        match,
+                        match.scheduled_start,
+                        duration,
+                        state,
+                        avoid_own_events=True,
                     )
                     for referee in additions
                 ):

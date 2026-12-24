@@ -14,6 +14,7 @@ from soccer.fixtures.single_elim import (
     bracket_round_count,
     plan_knockout,
     plan_single_elim,
+    round_bucket,
 )
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, SUPPORTED_SE_BRACKET_SIZES, Match
 from soccer.tests.factories import MatchRefereeFactory, make_soccer_stage
@@ -27,6 +28,16 @@ def _labels(plan):
 
 def _seeds(plan):
     return [(spec.home_seed, spec.away_seed) for spec in plan]
+
+
+@pytest.mark.parametrize(
+    "label, bucket",
+    [("F", "F"), ("3RD", "3RD"), ("PO", "PO"), ("SF2", "SF"), ("R16:3", "R16")]
+    # An import numbers its matches, and a code can be typed by hand.
+    + [(label, None) for label in ("145", "F1", "R", "")],
+)
+def test_round_bucket_knows_the_rounds_and_nothing_else(label, bucket):
+    assert round_bucket(label) == bucket
 
 
 class TestBracketPlan:

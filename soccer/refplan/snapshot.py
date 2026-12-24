@@ -27,6 +27,7 @@ from soccer.models import (
 )
 from soccer.referees.conflicts import conflict_map
 from soccer.refplan.model import LunchWindow, PlanInput, PMatch, PRef, Weights
+from soccer.schedule.occupancy import referee_event_spans
 from soccer.schedule.timing import effective_match_duration, referee_staffing_for
 
 SCOPE_ALL, SCOPE_DAY, SCOPE_STAGE = "all", "day", "stage"
@@ -214,7 +215,8 @@ def build_snapshot(tournament, scope: dict, mode: str) -> Snapshot:
             {"referee": row.referee_id, "role": row.role, "pinned": row.pinned, "kept": keep}
         )
 
-    # What each referee does outside the scope: busy times and a head start on the count.
+    # What each referee does outside the scope: busy times (other matches, calendar items,
+    # Rescue runs they judge) and, for the matches, a head start on the count.
     outside = (
         MatchReferee.objects.filter(match__stage__league__tournament=tournament)
         .exclude(match_id__in=match_ids)
@@ -233,6 +235,8 @@ def build_snapshot(tournament, scope: dict, mode: str) -> Snapshot:
             (start, start + effective_match_duration(row.match))
         )
         fixed_count[row.referee_id] = fixed_count.get(row.referee_id, 0) + 1
+    for ref_id, spans_of_ref in referee_event_spans(tournament).items():
+        busy.setdefault(ref_id, []).extend((start, end) for start, end, _name in spans_of_ref)
 
     lunch = [
         LunchWindow(row.starts_at.astimezone(tz), row.ends_at.astimezone(tz), league_id)

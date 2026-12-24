@@ -506,7 +506,7 @@ class Match(models.Model):
             from soccer.match_numbers import next_number
 
             self.number = next_number(self.stage.league.tournament_id)
-        else:
+        elif not self._has_stored_number():
             from soccer.models.schedule import ScheduleTemplate
 
             tournament_id = self.stage.league.tournament_id
@@ -514,6 +514,17 @@ class Match(models.Model):
             ScheduleTemplate.objects.filter(
                 tournament_id=tournament_id, last_match_number__lt=self.number
             ).update(last_match_number=self.number)
+
+    def _has_stored_number(self) -> bool:
+        """The row already holds this number in this tournament, so the counter counted it."""
+        return (
+            self.pk is not None
+            and type(self)
+            ._base_manager.filter(
+                pk=self.pk, tournament_id=self.stage.league.tournament_id, number=self.number
+            )
+            .exists()
+        )
 
     def _validation_errors(self):
         """``{field: [messages]}``; lists so several problems on one field accumulate."""
@@ -523,14 +534,17 @@ class Match(models.Model):
             errors.setdefault(field, []).append(message)
 
         prev = (
-            type(self)._base_manager.filter(pk=self.pk).values_list("status", flat=True).first()
+            type(self)
+            ._base_manager.filter(pk=self.pk)
+            .values("status", "tournament_id", "code", "number")
+            .first()
             if self.pk is not None
             else None
         )
-        if prev is not None and self.status not in self.allowed_next_statuses(prev):
+        if prev is not None and self.status not in self.allowed_next_statuses(prev["status"]):
             err(
                 "status",
-                f"Transition {prev}→{self.status} is not allowed. "
+                f"Transition {prev['status']}→{self.status} is not allowed. "
                 "Use the reopen endpoint for completed/forfeited rows; cancelled is terminal.",
             )
 
@@ -543,8 +557,12 @@ class Match(models.Model):
         if stage is not None:
             self._record_fk_errors(err, stage)
             self._record_stage_round_errors(err, stage)
-            self._record_code_uniqueness(err, stage)
-            self._record_number_uniqueness(err, stage)
+            # A code and number the row already holds were checked when it got them.
+            kept = prev if prev and prev["tournament_id"] == stage.league.tournament_id else {}
+            if kept.get("code") != (self.code or self._generate_code()):
+                self._record_code_uniqueness(err, stage)
+            if kept.get("number") != self.number:
+                self._record_number_uniqueness(err, stage)
         return errors
 
     def _record_reporter_errors(self, err, label):

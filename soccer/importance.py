@@ -10,12 +10,15 @@ A match is *important* when its value is at least ``IMPORTANT_AT``. The default 
 - a Swiss, round-robin or group match that can still decide who qualifies: ``DECISIVE_SCORE``;
 - any other Swiss, round-robin or group match: 0.2 to 0.4 (later Swiss rounds count more).
 
-"Can still decide who qualifies" is read from the standings and the stage's number of
-qualifiers (the places the next stage takes, ``soccer.stages.intake.cut_for``). From the points on the table and each
+"Can still decide who qualifies" is read from the table the next stage takes its teams from
+(``soccer.stages.intake.cut_tables``: the group's own table with the places that group fills, or
+the overall one) and its number N of qualifiers. From the points on the table and each
 team's remaining matches, a team's final points lie between a floor (it loses everything) and
 a ceiling (it wins everything). A team is *clinched* when fewer than N other teams could still
 reach its floor, and *eliminated* when at least N other teams are already above its ceiling;
-ties count as undecided, because the tie-breakers are not known yet. A match is decisive when
+ties count as undecided, because the tie-breakers are not known yet. Where the best of the
+groups' next places go through as well, a team in that place is undecided until the end: N is the
+sure places for *clinched* and one more for *eliminated*. A match is decisive when
 one of its teams is neither clinched nor eliminated now, and winning this match would clinch
 it or losing it would eliminate it. So an early round never is (nobody can be settled by one
 result), and the last rounds are for the teams near the cut. A team that is already settled,
@@ -99,7 +102,8 @@ class Importance:
 class _Outlook:
     """What a stage (or group) table says about the qualification cut."""
 
-    qualifiers: int
+    sure: int  # places that qualify
+    possible: int  # places that may (``intake.CutTable``)
     points: dict[int, int]  # team id -> points now
     remaining: dict[int, int]  # team id -> matches still to play
     win: int
@@ -116,22 +120,22 @@ class _Outlook:
         )
 
     def clinched(self, team: int, fixed: dict[int, tuple[int, int]] | None = None) -> bool:
-        """Fewer than N others can still reach the team's floor (a tie counts as reaching it)."""
+        """Fewer than ``sure`` others can still reach the team's floor (a tie counts as reaching it)."""
         fixed = fixed or {}
         floor = self._range(team, fixed)[0]
         threats = sum(
             1 for other in self.points if other != team and self._range(other, fixed)[1] >= floor
         )
-        return threats < self.qualifiers
+        return threats < self.sure
 
     def eliminated(self, team: int, fixed: dict[int, tuple[int, int]] | None = None) -> bool:
-        """At least N others are strictly above the team's ceiling whatever happens."""
+        """At least ``possible`` others are strictly above the team's ceiling whatever happens."""
         fixed = fixed or {}
         ceiling = self._range(team, fixed)[1]
         ahead = sum(
             1 for other in self.points if other != team and self._range(other, fixed)[0] > ceiling
         )
-        return ahead >= self.qualifiers
+        return ahead >= self.possible
 
     def can_flip(
         self, team: int, opponent: int | None = None, remaining: int | None = None
@@ -160,38 +164,53 @@ class _Outlook:
 class ImportanceContext:
     """Per-stage facts the value needs, loaded once and shared by every match of the stage."""
 
-    _stage_facts: dict[int, tuple[str, int | None, int | None]] = field(default_factory=dict)
+    _stage_facts: dict[int, tuple] = field(default_factory=dict)
+    _cut_tables: dict[int, dict] = field(default_factory=dict)
     _outlooks: dict[tuple[int, int | None], _Outlook | None] = field(default_factory=dict)
 
-    def stage_facts(self, stage) -> tuple[str, int | None, int | None]:
-        """``(stage_type, total Swiss rounds or None, qualifiers or None)``."""
+    def stage_facts(self, stage) -> tuple[str, int | None, SoccerStageConfig | None]:
+        """``(stage_type, total Swiss rounds or None, the receiver whose cut counts or None)``."""
         if stage.pk not in self._stage_facts:
-            from soccer.stages.intake import cut_for
+            from soccer.stages.intake import cut_receiver
 
             rounds = (
                 SoccerStageConfig.objects.filter(stage=stage)
                 .values_list("swiss_rounds", flat=True)
                 .first()
             )
-            qualifiers = cut_for(stage)
-            self._stage_facts[stage.pk] = (stage.stage_type, rounds, qualifiers)
+            self._stage_facts[stage.pk] = (stage.stage_type, rounds, cut_receiver(stage))
         return self._stage_facts[stage.pk]
 
     def outlook(self, stage, group: int | None) -> _Outlook | None:
-        """The table facts of the stage (or group), or None when there is no cut to read."""
+        """The facts of the table a match of ``group`` counts in, or None when there is no cut
+        to read."""
+        tables = self._tables(stage)
+        if group not in tables:
+            group = None  # one table decides for the whole stage
         key = (stage.pk, group)
         if key not in self._outlooks:
-            self._outlooks[key] = self._load_outlook(stage, group)
+            table = tables.get(group)
+            self._outlooks[key] = self._load_outlook(stage, group, table) if table else None
         return self._outlooks[key]
 
-    def _load_outlook(self, stage, group):
+    def _tables(self, stage) -> dict:
+        """The stage's ``intake.cut_tables``; empty without a cut."""
         from soccer.results import standings
+        from soccer.stages.intake import cut_tables
 
-        stage_type, swiss_total, qualifiers = self.stage_facts(stage)
-        if not qualifiers or stage_type == STAGE_TYPE_SINGLE_ELIM:
-            return None
-        rows = standings.compute(stage, group)
-        if len(rows) <= qualifiers:
+        if stage.pk not in self._cut_tables:
+            stage_type, _, receiver = self.stage_facts(stage)
+            self._cut_tables[stage.pk] = (
+                {}
+                if receiver is None or stage_type == STAGE_TYPE_SINGLE_ELIM
+                else cut_tables(receiver, standings.compute_tables(stage))
+            )
+        return self._cut_tables[stage.pk]
+
+    def _load_outlook(self, stage, group, table):
+        stage_type, swiss_total, _ = self.stage_facts(stage)
+        rows = table.rows
+        if len(rows) <= table.sure:
             return None  # everybody advances: nothing to decide
         entries = stage.entries.filter(status=StageEntry.Status.ACTIVE)
         if group is not None:
@@ -224,7 +243,8 @@ class ImportanceContext:
             remaining[team] = left
         scheme = stage.league.scoring()
         return _Outlook(
-            qualifiers=qualifiers,
+            sure=table.sure,
+            possible=table.possible,
             points={row.team.pk: row.points for row in rows},
             remaining=remaining,
             win=scheme.points_win,
@@ -244,7 +264,8 @@ def match_importance(match, ctx: ImportanceContext | None = None) -> Importance:
         label = match.code.split(":", 1)[-1]
         bucket = round_bucket(label)
         value = KNOCKOUT_SCORES.get(bucket, KNOCKOUT_OTHER)
-        return Importance(value, KNOCKOUT_NAMES.get(bucket, f"Knockout round {bucket}"))
+        why = f"Knockout round {bucket}" if bucket else "Knockout match"
+        return Importance(value, KNOCKOUT_NAMES.get(bucket, why))
     index = None
     if stage_type == STAGE_TYPE_SWISS:
         index = match.stage_round.index if match.stage_round_id else 1

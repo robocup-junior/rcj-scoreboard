@@ -143,8 +143,8 @@ def _notice_choices_handle_immediately_due_changes(
     monkeypatch.setattr(timezone, "now", lambda: now)
     host_client.force_login(host)
     monkeypatch.setattr(
-        "core.notifications.planner.short_notice_minutes",
-        lambda conf: 0 if reason == "reminder" else 30,
+        "soccer.models.ScheduleTemplate.short_notice_minutes",
+        0 if reason == "reminder" else 30,
     )
     if reason == "urgent":
         for rule in ReminderRule.objects.filter(tournament=world.t):

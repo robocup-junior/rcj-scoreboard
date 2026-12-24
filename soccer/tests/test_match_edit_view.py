@@ -240,6 +240,15 @@ def facet_validation_errors(scorer_client, scorer, league, match, monkeypatch):
         assert match.status == Match.Status.SCHEDULED
         assert match.version == 0
 
+    for status in ("completed", "forfeited"):
+        with facet(scorer_client):  # no result while a team is still to come from another match
+            waiting = MatchFactory(stage=match.stage, home_team=None, away_placeholder="Winner")
+            response = _post(scorer_client, waiting, status=status, forfeit_side="home")
+            assert response.status_code == 400
+            assert "status" in response.context["form"].errors
+            waiting.refresh_from_db()
+            assert waiting.status == Match.Status.SCHEDULED
+
     with facet(scorer_client, match):  # a forged status outside the allowed choices
         _write_elsewhere(match, scorer, version=0)
         match.refresh_from_db()

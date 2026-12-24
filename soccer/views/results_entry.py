@@ -5,7 +5,6 @@ from __future__ import annotations
 import datetime
 from contextlib import suppress
 from itertools import groupby
-from operator import attrgetter
 from urllib.parse import urlencode
 
 from django.http import Http404, JsonResponse
@@ -53,7 +52,7 @@ from soccer.views.progress import SCORE_SEPARATOR
 
 
 def annotate_entry_rows(tournament, rows, tz):
-    """Per-row ``row_state``, ``is_submittable``, ``time_label``, result text and soft
+    """Per-row ``row_state``, ``is_submittable``, ``local_start``, result text and soft
     inspection flags.
 
     ``row_state`` is ``enterable`` (scheduled, both teams), ``waiting`` (scheduled, a team
@@ -73,8 +72,7 @@ def annotate_entry_rows(tournament, rows, tz):
         m.result_label = result_text(m, cap, separator=SCORE_SEPARATOR) if has_result else ""
         m.result_rule = result_rule(m, cap)
         m.status_display = m.get_status_display()
-        local = m.scheduled_start.astimezone(tz) if m.scheduled_start else None
-        m.time_label = local.strftime("%H:%M") if local else "Unscheduled"
+        m.local_start = m.scheduled_start.astimezone(tz) if m.scheduled_start else None
     submittable = [m for m in rows if m.is_submittable]
     clearances = KIND.clearances(submittable, today=today)
     # The pre-kick-off gate, per robot: the marker links to the match page's panel.
@@ -235,11 +233,15 @@ class MatchResultsEntryView(CapabilityRequiredMixin, View):
 
     @staticmethod
     def _time_groups(rows):
-        """Consecutive rows sharing a ``time_label`` (rows arrive ordered by start)."""
-        return [
-            {"label": label, "matches": list(group)}
-            for label, group in groupby(rows, key=attrgetter("time_label"))
-        ]
+        """Consecutive rows starting at the same time (rows arrive ordered by start); the label
+        names the day when the list has matches of several days."""
+        days = {m.local_start.date() for m in rows if m.local_start}
+        layout = "%a %-d %b %H:%M %Z" if len(days) > 1 else "%H:%M %Z"
+
+        def label(m):
+            return m.local_start.strftime(layout) if m.local_start else "Unscheduled"
+
+        return [{"label": text, "matches": list(group)} for text, group in groupby(rows, key=label)]
 
 
 class MatchResultJSONView(MatchMixin, CapabilityRequiredMixin, View):

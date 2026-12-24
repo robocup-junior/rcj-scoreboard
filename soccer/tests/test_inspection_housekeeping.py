@@ -70,6 +70,15 @@ class TestRename:
         robot.refresh_from_db()
         assert robot.name == ""
 
+    def test_a_rename_over_a_newer_name_is_refused(self, inspector_client, team):
+        robot = RobotFactory(team=team, number=1, name="Old")
+        [section] = inspector_client.get(robot_url(team)).context["sections"][:1]
+        data = {"robot": 1, "token": section["name_token"]}
+        assert inspector_client.post(rename_url(team), {**data, "name": "A"}).status_code == 302
+        assert inspector_client.post(rename_url(team), {**data, "name": "B"}).status_code == 409
+        robot.refresh_from_db()
+        assert robot.name == "A"
+
     @pytest.mark.sweep
     @pytest.mark.django_db
     def test_scenarios(self, request, team):

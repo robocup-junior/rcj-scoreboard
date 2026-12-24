@@ -1,6 +1,7 @@
 """Swiss fixture generator: one round at a time, standings -> bye -> DFS pairing.
 
-No-rematch is a hard invariant; a dead end raises rather than falling back.
+No-rematch is a hard invariant; a dead end raises rather than falling back. So a pairing is
+only taken when the planned rounds after it can still be played without a rematch.
 """
 
 import logging
@@ -69,37 +70,40 @@ def plan_swiss_round(stage, config, roster=None, *, keep_planned=False) -> Fixtu
     where = f"Swiss round {next_index} for stage {stage.name!r}"
 
     ranked = _rank_roster(stage, roster, first_round=next_index == 1)
-    bye_team = None
-    if len(ranked) % 2 == 1:
-        bye_team = select_bye(ranked, prior_bye_team_ids=prior_bye_team_ids(stage))
-        if bye_team is None:
-            raise FixtureGenerationError(
-                f"{where}: all remaining active teams have already received a bye; "
-                f"host must intervene (drop a team, or finish the Swiss stage early)."
-            )
+    prior_byes = prior_bye_team_ids(stage)
+    if len(ranked) % 2 == 1 and select_bye(ranked, prior_bye_team_ids=prior_byes) is None:
+        raise FixtureGenerationError(
+            f"{where}: all remaining active teams have already received a bye; "
+            f"host must intervene (drop a team, or finish the Swiss stage early)."
+        )
 
-    to_pair = [team for team in ranked if team is not bye_team]
     played_pairs = _played_pairs(stage)
     try:
-        pairing = _dfs_pair(to_pair, played_pairs)
+        paired = pair_teams(
+            ranked,
+            played_pairs,
+            prior_bye_team_ids=prior_byes,
+            rounds_left=config.swiss_rounds - next_index,
+        )
     except _DfsBudgetExceeded as exc:
         logger.error(
             "Swiss DFS budget exhausted for stage %s round %s; N=%d, prior pairs=%d.",
             stage.pk,
             next_index,
-            len(to_pair),
+            len(ranked),
             len(played_pairs),
         )
         raise FixtureGenerationError(
             f"{where}: pairing search exceeded its iteration budget (likely a corrupted "
             f"played-pairs set). Contact an operator to inspect the stage's match rows."
         ) from exc
-    if pairing is None:
+    if paired is None:
         raise FixtureGenerationError(
             f"{where}: cannot be paired without rematches. Options: finish the "
             f"stage early, add teams, or reduce swiss_rounds."
         )
 
+    bye_team, pairing = paired
     pairs = list(_home_away(pairing))
     # A round planned ahead (#378): its pending rows take the pairings, keeping their times,
     # tables and referees; rows beyond what is needed go, pairings beyond the rows get new ones.
@@ -421,26 +425,78 @@ class _DfsBudgetExceeded(Exception):
     pass
 
 
-def _dfs_pair(teams_by_rank, played_pairs):
-    """Nearest-rank-first DFS pairing; ``None`` if no rematch-free pairing exists."""
+def pair_teams(ranked, played_pairs, *, prior_bye_team_ids, rounds_left):
+    """``(bye team or None, pairs)`` of one round for ``ranked``; ``None`` if every pairing holds
+    a rematch or a second bye.
+
+    The lowest-ranked team without a bye rests and the others are paired nearest rank first,
+    unless the ``rounds_left`` planned rounds could then not all be played without a rematch:
+    then it is the next choice in that order after which they can, or after which most can (a
+    team left, or more rounds are planned than the teams have opponents).
+    """
     budget = [_DFS_PAIR_CALL_LIMIT]
-
-    def go(subteams):
-        if budget[0] <= 0:
-            raise _DfsBudgetExceeded()
-        budget[0] -= 1
-        if not subteams:
-            return []
-        top, rest = subteams[0], subteams[1:]
-        for i, candidate in enumerate(rest):
-            if frozenset({top.pk, candidate.pk}) in played_pairs:
-                continue
-            sub = go(rest[:i] + rest[i + 1 :])
-            if sub is not None:
-                return [(top, candidate), *sub]
+    team_by_pk = {team.pk: team for team in ranked}
+    teams = tuple(team_by_pk)
+    best, playable = None, 0
+    try:
+        for bye, pairs in _rounds(teams, played_pairs, prior_bye_team_ids, budget):
+            if best is None:
+                best = bye, pairs
+            played, byes = played_pairs.union(map(frozenset, pairs)), prior_bye_team_ids | {bye}
+            while playable < rounds_left and _can_play(teams, played, byes, playable + 1, budget):
+                best, playable = (bye, pairs), playable + 1
+            if playable >= rounds_left:
+                break
+    except _DfsBudgetExceeded:
+        if best is None:
+            raise
+    if best is None:
         return None
+    bye, pairs = best
+    return team_by_pk.get(bye), [(team_by_pk[a], team_by_pk[b]) for a, b in pairs]
 
-    return go(teams_by_rank)
+
+def _rounds(teams, played_pairs, byes, budget):
+    """Every ``(bye, pairs)`` round of the ranked team ids ``teams`` without a rematch or a
+    second bye (``byes`` had one), the lowest-ranked bye first."""
+    resting = [team for team in reversed(teams) if team not in byes] if len(teams) % 2 else [None]
+    for bye in resting:
+        playing = tuple(team for team in teams if team != bye)
+        for pairs in _pairings(playing, played_pairs, budget, set()):
+            yield bye, pairs
+
+
+def _pairings(teams, played_pairs, budget, dead_ends):
+    """Every rematch-free pairing of the team ids ``teams``, nearest rank first. ``dead_ends``
+    collects the rests that have none, so each is searched once."""
+    if budget[0] <= 0:
+        raise _DfsBudgetExceeded()
+    budget[0] -= 1
+    if not teams:
+        yield []
+        return
+    if teams in dead_ends:
+        return
+    top, rest = teams[0], teams[1:]
+    found = False
+    for i, candidate in enumerate(rest):
+        if frozenset({top, candidate}) in played_pairs:
+            continue
+        for others in _pairings(rest[:i] + rest[i + 1 :], played_pairs, budget, dead_ends):
+            found = True
+            yield [(top, candidate), *others]
+    if not found:
+        dead_ends.add(teams)
+
+
+def _can_play(teams, played_pairs, byes, rounds, budget) -> bool:
+    """Whether ``teams`` can play ``rounds`` more rounds without a rematch or a second bye."""
+    return not rounds or any(
+        _can_play(
+            teams, played_pairs.union(map(frozenset, pairs)), byes | {bye}, rounds - 1, budget
+        )
+        for bye, pairs in _rounds(teams, played_pairs, byes, budget)
+    )
 
 
 def select_bye(active_ranked, *, prior_bye_team_ids):

@@ -427,6 +427,10 @@ class MatchResultAPIView(View):
             return _json(409, ok=False, reason="consumed", current=current_state(current))
 
         match = token.match
+        # Decided elsewhere, whatever the payload holds; unless it is our own unrecorded write.
+        if match.status != Match.Status.SCHEDULED:
+            response = self._recover_after_cas_miss(token, match, sub)
+            return response if response is not None else self._classify_failure(match)
         # Informational only: the app may still send a score for a blocked robot's team.
         warning = block_message(KIND.block(match))
         payload = completion_payload(

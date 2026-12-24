@@ -20,6 +20,7 @@ _SINGLE_ELIM_RE = re.compile(
 )
 # Abbreviations only as the whole name (optional leg number): QF, SF 2, GF, KO, RO16.
 _SINGLE_ELIM_ABBREV_RE = re.compile(r"^(?:(?:qf|sf|gf|ko)\s*\d*|ro\s*\d+)$", re.I)
+_EARLIER_FINAL_RE = re.compile(r"semi|quarter|\d\s*/\s*\d")  # not the final itself
 _ROUND_ROBIN_RE = re.compile(r"group|round[- ]robin|pool|prelim|division|league")
 
 
@@ -47,6 +48,15 @@ def classify_stage(name):
     if _ROUND_ROBIN_RE.search(low) or low == "rr" or low.startswith("stage"):
         return ROUND_ROBIN, None
     return UNKNOWN, None
+
+
+def final_set(stage_name, group_name):
+    """1 or 2 for the " 1. Set" and " 2. Set" of a "Finals" stage, else None."""
+    low = stage_name.lower()
+    if "final" not in low or _EARLIER_FINAL_RE.search(low):
+        return None
+    m = re.fullmatch(r"\s*([12])\.\s*set\s*", group_name or "", re.I)
+    return int(m.group(1)) if m else None
 
 
 def group_name_to_int(group_name):

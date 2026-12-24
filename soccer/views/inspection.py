@@ -12,6 +12,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.generic import TemplateView, View
 
 from core.archive_views import TournamentLockedPostMixin
+from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
 from core.models import League, Team
 from core.roles import Cap, Sport
@@ -171,7 +172,10 @@ class RobotModuleAttachView(_RobotScopedMixin, View):
             messages.error(request, "Pick a module to assign.")
             return self.redirect_to_robot()
         module = get_object_or_404(
-            Module, pk=request.POST.get("module_pk"), tournament=self.tournament, robot__isnull=True
+            Module,
+            pk=parse_pk(request.POST.get("module_pk")),
+            tournament=self.tournament,
+            robot__isnull=True,
         )
         module.robot = self.robot
         module.save()
@@ -252,9 +256,9 @@ class ModuleRegistryView(_ModuleFormView):
                 | Q(team__name__icontains=text)
                 | Q(robot__team__name__icontains=text)
             )
-            number = text.lstrip("#")
-            if number.isdigit():
-                match |= Q(robot__number=int(number))
+            number = parse_pk(text.lstrip("#"))
+            if number is not None:
+                match |= Q(robot__number=number)
             modules = modules.filter(match)
         if values.get("assigned") == "yes":
             modules = modules.filter(robot__isnull=False)

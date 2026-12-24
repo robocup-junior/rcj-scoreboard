@@ -114,6 +114,29 @@ class TestMatches:
                 expected = (1, 1)
             assert (m.home_points, m.away_points) == expected
 
+    def test_the_sets_of_a_finals_stage_are_the_final_and_the_third_place_match(self):
+        matches, _ = _matches("RCJE26")
+        labels = {m.sequence: m.round_label for m in matches if m.round_label}
+        assert labels == {
+            **dict.fromkeys((181, 230, 296, 264), "F"),
+            **dict.fromkeys((182, 231, 297, 265), "3RD"),
+        }
+        # Two sets of one pair are games of one final.
+        fixture = feed("RCJE26")
+        final = next(m for m in fixture.matches if m.number == 181)
+        rows = [
+            dataclasses.replace(m, team1_id=final.team1_id, team2_id=final.team2_id)
+            if m.number == 182
+            else m
+            for m in fixture.matches
+        ]
+        matches, _ = plan_matches(
+            dataclasses.replace(fixture, matches=rows),
+            plan_stages(fixture),
+            ImportParams(region_slug="x"),
+        )
+        assert {m.round_label for m in matches if m.sequence in (181, 182)} == {""}
+
     def test_tied_knockout_stays_a_fixture(self):
         fixture = feed("RCJE26")
         stages = plan_stages(fixture)

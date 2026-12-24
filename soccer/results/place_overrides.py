@@ -16,6 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 from core.activity.audit import audit_context
+from core.concurrency import snapshot_token
 from core.models import PlaceOverride, QualifyOverride, Stage
 from core.roles import Cap
 
@@ -57,6 +58,13 @@ def shown_for(stage: Stage, caps) -> dict[int, Shown]:
         t: Shown(o.place, o.reason if host else "")  # the reason is for organizers
         for t, o in rows.items()
     }
+
+
+def place_token(team, override: Shown | PlaceOverride | None) -> str:
+    """The stale-save token of the team's place set by hand (None: not set), as a host sees it."""
+    return snapshot_token(
+        team, {"place": [override.place, override.reason] if override is not None else None}
+    )
 
 
 def apply_to_standings(rows, shown: dict[int, Shown]):
@@ -182,6 +190,13 @@ def qualify_current(stage: Stage) -> dict[int, QualifyOverride]:
     return {o.team_id: o for o in QualifyOverride.objects.filter(stage=stage)}
 
 
+def qualify_token(team, override: QualifyOverride | None) -> str:
+    """The stale-save token of the team's qualification mark (None: not marked)."""
+    return snapshot_token(
+        team, {"qualifies": [override.qualifies, override.reason] if override is not None else None}
+    )
+
+
 def apply_qualification(rows, cut, caps, stage):
     """``(rows, qualifying ids)``: the computed cut with the organizers' marks in. Rows get the
     mark, the computed value and (for hosts) the reason. Nothing is changed without a cut."""
@@ -199,7 +214,10 @@ def apply_qualification(rows, cut, caps, stage):
         if o is None:
             out.append(row)
             continue
-        ids.add(row.team.pk) if o.qualifies else ids.discard(row.team.pk)
+        if o.qualifies and row.team.pk not in cut.withdrawn_team_ids:
+            ids.add(row.team.pk)
+        else:
+            ids.discard(row.team.pk)
         out.append(
             replace(
                 row,

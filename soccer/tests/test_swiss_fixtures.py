@@ -1,6 +1,8 @@
 """Swiss round generator; guards shared with RR/SE live in test_fixtures_dispatcher."""
 
+import random
 from collections import Counter
+from types import SimpleNamespace
 
 import pytest
 from django.db.models.deletion import RestrictedError
@@ -16,6 +18,7 @@ from soccer.fixtures import (
 )
 from soccer.fixtures.swiss import _played_pairs
 from soccer.models import STAGE_TYPE_SWISS, Match
+from soccer.models.config import max_rounds_for
 from soccer.tests.factories import MatchFactory, make_soccer_stage
 from soccer.tests.swiss_fixtures_helpers import _play
 from tests.audit_guard import unlogged_writes
@@ -43,6 +46,38 @@ def _state(stage):
         StageRound.objects.filter(stage=stage).count(),
         Match.objects.filter(stage=stage).count(),
     )
+
+
+@pytest.mark.parametrize(
+    "size, rounds, leaves_after",
+    [(n, max_rounds_for(n), None) for n in range(4, 12)] + [(6, 4, 2)],
+)
+def test_no_planned_round_dead_ends_whatever_the_results(size, rounds, leaves_after):
+    """Ten stages with random results; in the last case one of six teams leaves after round 2,
+    and only the right byes keep the two rounds after it playable."""
+    rng = random.Random(size)
+    for _ in range(10):
+        points, played, byes = dict.fromkeys(range(size), 0), set(), set()
+        for index in range(rounds):
+            if index == leaves_after:
+                del points[rng.randrange(size)]
+            ranked = [
+                SimpleNamespace(pk=pk) for pk in sorted(points, key=lambda pk: (-points[pk], pk))
+            ]
+            paired = swiss.pair_teams(
+                ranked, played, prior_bye_team_ids=byes, rounds_left=rounds - index - 1
+            )
+            assert paired is not None, f"round {index + 1} cannot be paired"
+            bye, pairs = paired
+            ids = {frozenset((home.pk, away.pk)) for home, away in pairs}
+            assert len(ids) == len(points) // 2 and not ids & played
+            played |= ids
+            if bye is not None:
+                assert bye.pk not in byes
+                byes.add(bye.pk)
+                points[bye.pk] += 3
+            for home, away in pairs:
+                points[rng.choice((home, away)).pk] += 3
 
 
 def facet_the_guards_refuse_what_cannot_be_paired():

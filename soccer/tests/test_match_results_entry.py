@@ -6,6 +6,7 @@ from html.parser import HTMLParser
 
 import pytest
 from auditlog.models import LogEntry
+from django.http import QueryDict
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
@@ -16,6 +17,7 @@ from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.services.match_writes import (
     commit_match_result_cas,
     completion_payload,
+    parse_confirmed,
     resolve_downstream_placeholders_best_effort,
 )
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
@@ -141,6 +143,27 @@ def facet_grid_next_match_day_looks_at_scored_matches_too(scorer_client, tournam
     content = scorer_client.get(_grid_url(tournament), {"date": _today(tournament).isoformat()})
 
     assert f"?date={later.isoformat()}" in content.content.decode()
+
+
+def facet_grid_groups_the_matches_of_each_day_apart(scorer_client, tournament, stage):
+    """A11: the same hour on two days is two groups, each naming its day and the zone."""
+    tournament.timezone = "Europe/Berlin"
+    tournament.save(update_fields=["timezone"])
+    first, second = dt.date(2026, 11, 6), dt.date(2026, 11, 7)
+    for day in (first, first, second):
+        MatchFactory(stage=stage, scheduled_start=_at(tournament, day))
+    MatchFactory(stage=stage, scheduled_start=None)
+
+    def groups(**params):
+        found = scorer_client.get(_grid_url(tournament), params).context["time_groups"]
+        return [(group["label"], len(group["matches"])) for group in found]
+
+    assert groups() == [
+        ("Fri 6 Nov 10:00 CET", 2),
+        ("Sat 7 Nov 10:00 CET", 1),
+        ("Unscheduled", 1),
+    ]
+    assert groups(date=second.isoformat()) == [("10:00 CET", 1)]
 
 
 def facet_grid_order_is_stable_across_a_save(scorer_client, tournament, stage):
@@ -510,6 +533,15 @@ def facet_grid_without_rows_has_no_counter(scorer_client, tournament):
     assert _counter(scorer_client, tournament)[0] is None
 
 
+@pytest.mark.parametrize(
+    "body",
+    [QueryDict("confirm=points&confirm=cap"), {"confirm": ["points", "cap"]}],
+    ids=["form", "json"],
+)
+def test_every_confirmed_warning_is_read(body):
+    assert parse_confirmed(body) == ["points", "cap"]
+
+
 def facet_commit_cas_takes_stage_lock(scorer, match, monkeypatch):
     # Serialises with stage unfreeze so it cannot wipe the row mid-save.
     calls = []
@@ -589,6 +621,10 @@ def test_scenarios_part_2(request, tournament):
         )
     with facet(request, tournament) as get:  # grid_order_is_stable_across_a_save
         facet_grid_order_is_stable_across_a_save(
+            scorer_client=get("scorer_client"), tournament=tournament, stage=get("stage")
+        )
+    with facet(request, tournament) as get:  # grid_groups_the_matches_of_each_day_apart
+        facet_grid_groups_the_matches_of_each_day_apart(
             scorer_client=get("scorer_client"), tournament=tournament, stage=get("stage")
         )
     with facet(request, tournament) as get:  # date_filter_uses_tournament_timezone

@@ -24,7 +24,7 @@ from soccer.models import (
 )
 from soccer.results.standings import Row
 from soccer.services import AutoSeedError, AutoSeedTieAtCut, ConfirmedCutSnapshot
-from soccer.services.auto_seed import _detect_cut_tie, auto_seed_from_source, target_capacity
+from soccer.services.auto_seed import _detect_cut_tie, auto_seed_from_source, qualification
 from soccer.tests.auto_seed_helpers import _link, _source, _target
 from soccer.tests.factories import SoccerStageConfigFactory, report_match
 from tests.audit_guard import unlogged_writes
@@ -261,7 +261,7 @@ def test_any_target_type_takes_the_ranked_source_teams():
         knockout_format="single_round",
         third_place_match=False,
     )
-    assert target_capacity(single_round, source, [None] * 6) == 4
+    assert qualification(single_round, source).capacity == 4
     assert [name for name, _ in names(single_round)] == ["T1", "T2", "T3", "T4"]
 
     entry = source.entries.get(team=teams[0])

@@ -26,6 +26,7 @@ from soccer.schedule.dependencies import _dependency_ceiling
 from soccer.schedule.occupancy import _build_preload
 from soccer.schedule.report import UnplacedReason
 from soccer.schedule.timing import effective_match_duration, referees_per_match_for, rest_gap
+from soccer.stages.intake import cut_receiver, cut_tables
 
 MAX_OPTIONS = 5
 _NUDGE = datetime.timedelta(minutes=1)
@@ -40,7 +41,8 @@ class TeamHit:
     back_to_back: int
     rank: int | None
     of: int | None
-    # Places between the team and the qualification line; ``None`` without a cut.
+    # Places between the team and the qualification line (0: on a place that may qualify);
+    # ``None`` without a cut.
     distance: int | None
 
 
@@ -74,16 +76,24 @@ def _gaps(intervals, start, end):
     return min(before, default=None), min(after, default=None)
 
 
-def _distance(rank, num_qualifiers):
-    if num_qualifiers is None:
-        return None
-    return num_qualifiers - rank + 1 if rank <= num_qualifiers else rank - num_qualifiers
+def _distance(rank, table):
+    if rank <= table.sure:
+        return table.sure - rank + 1
+    return max(rank - table.possible, 0)
 
 
 def _standing_lookup(stage):
-    rows = standings.compute(stage)
-    num_q = standings._num_qualifiers(stage)
-    return {row.team.pk: (row.rank, len(rows), _distance(row.rank, num_q)) for row in rows}
+    """``{team id: (rank, of, distance)}`` in the table the team qualifies from: its group's own,
+    when the next stage takes the groups one by one."""
+    tables = standings.compute_tables(stage)
+    receiver = cut_receiver(stage)
+    if receiver is None:
+        return {row.team.pk: (row.rank, len(tables.overall), None) for row in tables.overall}
+    return {
+        row.team.pk: (row.rank, len(table.rows), _distance(row.rank, table))
+        for table in cut_tables(receiver, tables).values()
+        for row in table.rows
+    }
 
 
 def _hits(match, start, state, standing):

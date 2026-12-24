@@ -133,6 +133,8 @@ class MatchResultForm(TokenFormMixin, forms.ModelForm):
             for field in ("home_goals", "away_goals"):
                 if cleaned.get(field) is None:
                     self.add_error(field, "Required for this status.")
+            if not (self.instance.home_team_id and self.instance.away_team_id):
+                self.add_error("status", "Set both teams first.")
         if (cleaned.get("home_points") is None) != (cleaned.get("away_points") is None):
             self.add_error("home_points", "Enter both points, or leave both empty.")
         if status != Match.Status.COMPLETED:

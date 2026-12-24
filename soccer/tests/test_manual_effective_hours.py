@@ -36,7 +36,7 @@ def _mixed_league_swap_checks_each_leagues_hours(tournament, reverse, surface):
     changes = calendar_moves.swap_changes(b, a) if reverse else calendar_moves.swap_changes(a, b)
     if surface == "preview":
         assert {
-            pk for pk, kind, _ in calendar_moves.hard_problems(changes) if kind == OUTSIDE_WINDOW
+            pk for pk, kind in calendar_moves.evaluate(changes).accepted if kind == OUTSIDE_WINDOW
         } == {a.pk, b.pk}
     else:
         # Accepting the first match's warning cannot waive the second match's own hours.
@@ -63,7 +63,7 @@ def _manual_move_and_detection_distinguish_closed_from_unset(tournament, league,
     match = scheduled_match(stage, field=table, start=at(tournament, 9))
     changes = [ScheduleChange(match, match.version, at(tournament, 10), table)]
     outside = [
-        kind for _, kind, _ in calendar_moves.hard_problems(changes) if kind == OUTSIDE_WINDOW
+        kind for _, kind in calendar_moves.evaluate(changes).accepted if kind == OUTSIDE_WINDOW
     ]
     detected = [p for p in schedule_problems.detect(tournament) if p.kind == OUTSIDE_WINDOW]
     if state == "unset":

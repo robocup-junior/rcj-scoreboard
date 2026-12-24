@@ -7,7 +7,13 @@ from core.models import Stage
 from core.setup import setup_templates
 from core.tests.factories import LeagueFactory
 from soccer.models import SoccerStageConfig
-from soccer.stages.plan import StageSpec, check_plan, create_stage_plan, specs_from_template
+from soccer.stages.plan import (
+    StageSpec,
+    check_plan,
+    create_stage_plan,
+    knockout_spec,
+    specs_from_template,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -65,8 +71,15 @@ def test_a_plan_whose_qualifiers_do_not_fill_the_knockout_is_refused_and_makes_n
         StageSpec("K", "single_elim", se_bracket_size=6),
         StageSpec("K", "single_elim", se_bracket_size=5, knockout_format="page_playoff"),
         StageSpec("K", "single_elim", se_bracket_size=8, knockout_format="final_third"),
+        StageSpec("K", "single_elim", se_bracket_size=2, knockout_format="single_round"),
     ],
 )
 def test_an_invalid_knockout_size_is_refused(spec):
     with pytest.raises(ValidationError):
         check_plan([spec])
+
+
+def test_a_single_round_knockout_is_created_without_a_third_place_match():
+    specs = [knockout_spec("Quarter-finals", "single_round", 8)]
+    config = create_stage_plan(LeagueFactory(), specs)[0].soccer_config
+    assert (config.se_bracket_size, config.third_place_match) == (8, False)

@@ -3,9 +3,7 @@
 The one place the format suggestions (#341) and the setup wizard (#310) make stages, so a plan
 made by either is edited the same way on the stage pages afterwards.
 
-Only the stages and their configs are made here. Planned knockout slots (the pending matches
-of #378 B5c) are created by the same call once that work is on this branch: it is the single
-place to call ``plan_single_elim`` from, so the wizard and the suggestions get it together.
+Only the stages and their configs are made here, no matches.
 """
 
 from dataclasses import dataclass
@@ -18,6 +16,8 @@ from soccer.models import (
     KNOCKOUT_BRACKET,
     KNOCKOUT_FINAL_THIRD,
     KNOCKOUT_PAGE_PLAYOFF,
+    KNOCKOUT_SINGLE_ROUND,
+    SINGLE_ROUND_SIZES,
     SOCCER_LEAGUE_APP,
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
@@ -43,7 +43,7 @@ def knockout_spec(name: str, knockout_format: str | None, size: int) -> StageSpe
     """A knockout stage taking ``size`` teams in ``knockout_format`` (None: a plain bracket).
 
     A page playoff of 3 has no third-place match (the 2nd and 3rd play for the final); of 4 it
-    has one.
+    has one. A single round never has one.
     """
     fmt = knockout_format or KNOCKOUT_BRACKET
     return StageSpec(
@@ -51,7 +51,8 @@ def knockout_spec(name: str, knockout_format: str | None, size: int) -> StageSpe
         STAGE_TYPE_SINGLE_ELIM,
         se_bracket_size=size,
         knockout_format=fmt,
-        third_place_match=not (fmt == KNOCKOUT_PAGE_PLAYOFF and size == 3),
+        third_place_match=fmt != KNOCKOUT_SINGLE_ROUND
+        and not (fmt == KNOCKOUT_PAGE_PLAYOFF and size == 3),
     )
 
 
@@ -66,6 +67,7 @@ def check_plan(specs) -> None:
                 KNOCKOUT_BRACKET: spec.se_bracket_size in SUPPORTED_SE_BRACKET_SIZES,
                 KNOCKOUT_PAGE_PLAYOFF: spec.se_bracket_size in (3, 4),
                 KNOCKOUT_FINAL_THIRD: spec.se_bracket_size == 4,
+                KNOCKOUT_SINGLE_ROUND: spec.se_bracket_size in SINGLE_ROUND_SIZES,
             }.get(getattr(spec, "knockout_format", KNOCKOUT_BRACKET), False)
             if not ok:
                 raise ValidationError(f"{spec.name}: {spec.se_bracket_size} is not a valid size.")

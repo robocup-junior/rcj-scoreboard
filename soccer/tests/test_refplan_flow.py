@@ -12,7 +12,10 @@ from django.urls import reverse
 
 from core.archive import TournamentArchived
 from core.models import TeamEvent
-from core.tests.factories import make_event_block
+from core.tests.factories import UserFactory, make_event_block
+from rescue.models import RunPerson
+from rescue.tests.factories import RescueRunFactory
+from rescue.tests.views_helpers import _run_stage
 from soccer.models import Match, MatchReferee, RefereePlanDraft
 from soccer.referees.assignments import assign_referee
 from soccer.refplan import solve
@@ -603,6 +606,33 @@ def facet_matches_outside_the_chosen_scope_keep_their_referees_busy(world):
     assert added == [free.pk]
 
 
+def facet_a_referee_on_a_calendar_item_or_judging_a_run_is_not_planned_then(world, host):
+    match = world.match(0)
+    on_item, judge, free = world.referee(5), world.referee(4.5), world.referee(1)
+    hour = datetime.timedelta(hours=1)
+
+    def staffed_by(referee, name):
+        item = TeamEvent.objects.create(
+            tournament=world.tournament,
+            name=name,
+            starts_at=world.day - hour / 2,
+            ends_at=world.day + hour,
+        )
+        item.staff_referees.add(referee)
+
+    staffed_by(on_item, "Technical challenge")
+    judge.person.user = UserFactory()
+    judge.person.save()
+    run = RescueRunFactory(stage=_run_stage(world.tournament), start_time=world.day)
+    RunPerson.objects.create(run=run, user=judge.person.user)
+    draft = run_plan(world.tournament, world.scope, FILL, workers=1)
+    assert [a["referee"] for a in draft.result["matches"][str(match.pk)]["add"]] == [free.pk]
+
+    staffed_by(free, "Briefing")  # since the plan
+    outcome = apply_draft(draft, [match.pk], host)
+    assert outcome.applied == [] and outcome.refused
+
+
 def facet_a_scope_with_too_many_matches_is_refused_with_advice(world, monkeypatch, host_client):
     world.match(0)
     world.match(1)
@@ -682,6 +712,12 @@ def test_scenarios_part_1(request, world):
         )
     with facet(request, world) as get:  # matches_outside_the_chosen_scope_keep_their_referees_busy
         facet_matches_outside_the_chosen_scope_keep_their_referees_busy(world=world)
+    with facet(
+        request, world
+    ) as get:  # a_referee_on_a_calendar_item_or_judging_a_run_is_not_planned_then
+        facet_a_referee_on_a_calendar_item_or_judging_a_run_is_not_planned_then(
+            world=world, host=get("host")
+        )
     with facet(
         request, world
     ) as get:  # the_planner_prefers_a_referee_who_wants_the_league_to_one_who_only_can

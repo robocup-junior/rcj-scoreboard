@@ -9,6 +9,8 @@ the pair out and its writers store it in ``SoccerStageConfig.takes_from_place`` 
 standings cut line follows from them.
 """
 
+from dataclasses import dataclass
+
 
 def derive_places(*, size, left_out, earlier_to) -> tuple[int, int | None]:
     """``(first, last)`` for a receiver: ``size`` is the knockout size (``None``: not a
@@ -70,23 +72,79 @@ def take(config, rows, capacity):
     return rows[first - 1 : first - 1 + capacity]
 
 
+def takes_group_by_group(target) -> bool:
+    """Whether ``target`` takes a group phase's teams place by place (the groups' winners, then
+    the runners-up, then the best of the next place; S04) instead of from one overall table.
+
+    A knockout always does, whatever an older save stored for it. Another receiver follows its
+    intake: explicit best N uses the overall standings; legacy stages and ``None`` (no target)
+    keep the group order."""
+    from core.setup import wizard
+    from soccer.models import STAGE_TYPE_SINGLE_ELIM
+
+    if target is None or target.stage_type == STAGE_TYPE_SINGLE_ELIM:
+        return True
+    info = wizard.series_meta(target.league.tournament).get(str(target.pk), {})
+    return info.get("intake") != "best_n"
+
+
 def cut_place(config, capacity) -> int:
     """The last place taken: where the cut line falls in the source standings."""
     return places(config)[0] - 1 + capacity
 
 
-def cut_for(source) -> int | None:
-    """The cut line drawn on ``source``'s standings: the last place taken by the stage that
-    starts at the top (else the first receiver), or ``None`` when no stage takes a fixed
-    number of teams."""
+def cut_receiver(source):
+    """The config of the stage whose cut ``source``'s standings show: the one that starts at the
+    top (else the first receiver), or ``None`` when no stage takes a fixed number of teams."""
     from soccer.models import SoccerStageConfig
 
-    receiver = (
+    return (
         SoccerStageConfig.objects.filter(seed_source_stage=source, takes_to_place__isnull=False)
         .order_by("takes_from_place", "stage__order")
         .first()
     )
+
+
+def cut_for(source) -> int | None:
+    """The last place taken by ``cut_receiver``: the cut line on ``source``'s standings."""
+    receiver = cut_receiver(source)
     return receiver.takes_to_place if receiver else None
+
+
+@dataclass(frozen=True)
+class CutTable:
+    """A table (``standings.Row``s) teams qualify from, with its line. The first ``sure`` places
+    qualify, places after ``possible`` do not; between the two it depends on the other groups
+    (the best runners-up)."""
+
+    rows: list
+    sure: int
+    possible: int
+
+
+def group_lines(cut: int, sizes: dict) -> dict:
+    """``{group: (sure, possible)}``: how many teams of each group the first ``cut`` places hold
+    when the groups are cut place by place (all winners, then all runners-up, ...). ``sizes`` is
+    the number of teams per group; a full group sends nobody more, so the others may."""
+    lines = dict.fromkeys(sizes, (0, 0))
+    place, left = 1, cut
+    while left > 0 and (members := [g for g, size in sizes.items() if size >= place]):
+        sure = place if left >= len(members) else place - 1
+        lines.update(dict.fromkeys(members, (sure, place)))
+        left -= len(members)
+        place += 1
+    return lines
+
+
+def cut_tables(receiver, tables) -> dict[int | None, CutTable]:
+    """The tables ``receiver`` (a ``cut_receiver``) takes its teams from, by group; under
+    ``None`` the overall table, when the groups are not cut one by one. ``tables`` are the
+    source's ``standings.StageTables``."""
+    cut = receiver.takes_to_place
+    if not tables.by_group or not takes_group_by_group(receiver.stage):
+        return {None: CutTable(tables.overall, cut, cut)}
+    lines = group_lines(cut, {group: len(rows) for group, rows in tables.by_group.items()})
+    return {group: CutTable(rows, *lines[group]) for group, rows in tables.by_group.items()}
 
 
 def second_cut_for(source) -> int | None:

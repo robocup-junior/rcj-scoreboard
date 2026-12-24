@@ -37,6 +37,7 @@ from soccer.schedule.changes import (
     _fresh_changes,
     _lock_schedule,
     change_schedule,
+    change_state,
     swap_match_slots,
 )
 from soccer.schedule.occupancy import _build_preload, _day_blocks, _grid_for
@@ -87,16 +88,10 @@ class Verdict:
         return not (self.refused or self.hard or self.soft)
 
 
-def hard_problems(changes) -> list[tuple[int, str | None, str]]:
-    """``(match pk, kind, message)`` for every hard problem of the changes, each match checked
-    in order against the others' new slots (as ``change_schedule`` does). ``kind`` None is a
-    problem no confirmation accepts. Raises ``ScheduleChangeError`` for a stale or unknown row."""
-    placements = _fresh_changes(changes)
-    state = _build_preload(
-        placements[0].match.stage,
-        exclude_match_ids=[p.match.pk for p in placements],
-        include_all_fields=True,
-    )
+def hard_problems(placements, state) -> list[tuple[int, str | None, str]]:
+    """``(match pk, kind, message)`` for every hard problem of the placements, each match checked
+    in order against the others' new slots (as ``change_schedule`` does), which it adds to
+    ``state``. ``kind`` None is a problem no confirmation accepts."""
     found = []
     for placement in placements:
         for kind, message in placement_problems(placement, state, allow_unconfigured_field=True):
@@ -119,7 +114,9 @@ def evaluate(changes, *, confirmed_kinds=frozenset(), swap_hint=True) -> Verdict
     ``swap_hint`` adds "drop it on the other one to swap" to a clash on the table."""
     verdict = Verdict()
     try:
-        hard = hard_problems(changes)
+        placements = _fresh_changes(changes)
+        state = change_state(placements)
+        hard = hard_problems(placements, state.copy())
     except ScheduleChangeError as exc:
         verdict.refused, verdict.stale = list(exc.errors), exc.stale
         return verdict
@@ -140,6 +137,7 @@ def evaluate(changes, *, confirmed_kinds=frozenset(), swap_hint=True) -> Verdict
             confirmed_kinds=confirmed_kinds,
             accepted_problems=verdict.accepted,
             check_grid=True,
+            state=state,
         )
     except ScheduleChangeError as exc:
         if exc.needs_confirm:

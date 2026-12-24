@@ -2,40 +2,37 @@
 
 from __future__ import annotations
 
-import dataclasses
 import enum
 from collections import Counter
 from dataclasses import dataclass, field
 
-from core.models import TIEBREAK_CRITERIA, League, Stage, StageEntry
-from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, Match, SoccerStageConfig
+from core.models import TIEBREAK_CRITERIA, League, Stage
+from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match, SoccerStageConfig
 from soccer.results import stage_ranking as ranking
 from soccer.results import standings
-from soccer.services.auto_seed import _detect_cut_tie, seed_candidates, target_capacity
-from soccer.stages.intake import places, second_cut_for
+from soccer.services.auto_seed import qualification
+from soccer.stages.intake import second_cut_for
 
 
 class IneligibilityReason(enum.StrEnum):
-    """Why the next stage can't be seeded; gates and order mirror ``auto_seed_from_source``."""
+    """Why a stage can't be seeded (``services.advance.advance_state``); gates and order mirror
+    ``auto_seed_from_source``."""
 
-    NO_NEXT_STAGE = "no_next_stage"
     TARGET_NO_CONFIG = "target_no_config"
     TARGET_NO_BRACKET_SIZE = "target_no_bracket_size"
     TARGET_NO_SEED_SOURCE = "target_no_seed_source"
-    TARGET_SEED_SOURCE_OTHER_STAGE = "target_seed_source_other_stage"
     TARGET_SOURCE_INVARIANTS_BROKEN = "target_source_invariants_broken"
     TARGET_HAS_MATCHES = "target_has_matches"
     TARGET_HAS_PIPELINE_ENTRIES = "target_has_pipeline_entries"
     TARGET_FROZEN = "target_frozen"
     SOURCE_INCOMPLETE = "source_incomplete"
-    #: Raised by ``services.advance.advance_state`` only: nothing played, so nothing to rank.
+    #: Nothing played, so nothing to rank.
     SOURCE_NO_RESULTS = "source_no_results"
-    SOURCE_STANDINGS_UNORDERED = "source_standings_unordered"
 
 
 @dataclass(frozen=True)
 class CutInfo:
-    """Projected cut at the seed-linked target's capacity."""
+    """Who qualifies for the seed-linked target, and where its cut falls."""
 
     capacity: int
     qualifying_team_ids: tuple[int, ...]
@@ -47,6 +44,10 @@ class CutInfo:
     decided_by: str = ""
     #: The last place the "left out" stages take, drawn as a second dotted line (or ``None``).
     second_after: int | None = None
+    #: The place the cut line is drawn after; ``None`` when no single line shows the cut.
+    line_after: int | None = None
+    #: They never qualify, whatever mark an organizer sets.
+    withdrawn_team_ids: frozenset[int] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -60,152 +61,72 @@ class StageRunState:
     standings_overall: list[standings.Row]
     standings_by_group: dict[int, list[standings.Row]] = field(default_factory=dict)
     next_stage: Stage | None = None
-    next_stage_eligible: bool = False
-    ineligibility_reason: IneligibilityReason | None = None
-    #: "Fewer qualify than planned: 3 of 4." (informational; never blocks Advance).
-    fewer_qualify: str = ""
     cut: CutInfo | None = None
     #: Knockout stages only: places, in place of a points table.
     final_ranking: ranking.FinalRanking | None = None
 
 
-def get_stage_run_state(stage: Stage) -> StageRunState:
-    counts = _match_counts(stage)
-    is_complete = counts["blocking_count"] == 0
-    # Eligibility and cut must see exactly what auto_seed sees: unfiltered by stage type.
-    seed_source_rows = standings.compute(stage)
-    standings_overall, standings_by_group = _ui_standings_for(stage, seed_source_rows)
-    next_stage = (
-        Stage.objects.filter(league=stage.league, order__gt=stage.order).order_by("order").first()
-    )
-    reason = _eligibility_reason(stage, next_stage, is_complete, seed_source_rows)
+def get_stage_run_state(
+    stage: Stage, *, stages: list[Stage] | None = None, rankings: ranking.Rankings | None = None
+) -> StageRunState:
+    """``stages`` (the league's, in order) and ``rankings`` are what a page showing several
+    stages has loaded already, so that it loads each of them once."""
+    rankings = rankings or ranking.Rankings()
+    knockout = stage.stage_type == STAGE_TYPE_SINGLE_ELIM
+    # A knockout shows its ranking instead of a points table.
+    tables = standings.StageTables([], {}) if knockout else rankings.tables(stage)
+    if stages is None:
+        stages = Stage.objects.filter(league=stage.league, order__gt=stage.order).order_by("order")
+    next_stage = next((other for other in stages if other.order > stage.order), None)
+    counts = match_counts(stage)
     return StageRunState(
         stage=stage,
         **counts,
-        is_complete=is_complete,
-        standings_overall=standings_overall,
-        standings_by_group=standings_by_group,
+        is_complete=counts["blocking_count"] == 0,
+        standings_overall=tables.overall,
+        standings_by_group=tables.by_group,
         next_stage=next_stage,
-        next_stage_eligible=next_stage is not None and reason is None,
-        ineligibility_reason=reason,
-        fewer_qualify=fewer_qualify_hint(stage, next_stage, seed_source_rows),
-        cut=_compute_cut(stage, next_stage, seed_source_rows),
-        final_ranking=(
-            ranking.final_ranking(stage) if stage.stage_type == STAGE_TYPE_SINGLE_ELIM else None
-        ),
+        cut=_compute_cut(stage, next_stage, rankings),
+        final_ranking=rankings.final(stage) if knockout else None,
     )
 
 
-def _eligibility_reason(source, target, source_is_complete, rows) -> IneligibilityReason | None:
-    if target is None:
-        return IneligibilityReason.NO_NEXT_STAGE
+def _compute_cut(source, target, rankings) -> CutInfo | None:
+    """The cut into the next stage, when that stage takes its teams from ``source``. Also there
+    when supply is short: whoever qualifies is marked."""
     config: SoccerStageConfig | None = getattr(target, "soccer_config", None)
-    if config is None:
-        return IneligibilityReason.TARGET_NO_CONFIG
-    # DB-unreachable today (config constraint / same-league next stage); kept for auto_seed parity.
-    if target.stage_type == STAGE_TYPE_SINGLE_ELIM and config.se_bracket_size is None:
-        return IneligibilityReason.TARGET_NO_BRACKET_SIZE
-    if config.seed_source_stage_id is None:
-        return IneligibilityReason.TARGET_NO_SEED_SOURCE
-    if config.seed_source_stage_id != source.id:
-        return IneligibilityReason.TARGET_SEED_SOURCE_OTHER_STAGE
-    if config.seed_source_stage.league_id != target.league_id:
-        return IneligibilityReason.TARGET_SOURCE_INVARIANTS_BROKEN
-    if Match.objects.filter(stage=target).exists():
-        return IneligibilityReason.TARGET_HAS_MATCHES
-    if target.entries.filter(
-        status__in=[StageEntry.Status.ADVANCED, StageEntry.Status.ELIMINATED]
-    ).exists():
-        return IneligibilityReason.TARGET_HAS_PIPELINE_ENTRIES
-    if target.entries.filter(frozen_at__isnull=False).exists():
-        return IneligibilityReason.TARGET_FROZEN
-    if not source_is_complete:
-        return IneligibilityReason.SOURCE_INCOMPLETE
-    if not _is_rank_ascending(rows):
-        return IneligibilityReason.SOURCE_STANDINGS_UNORDERED
-    # Fewer qualifiers than places never blocks: the host picks replacements or continues
-    # (``fewer_qualify_hint``).
-    return None
-
-
-def fewer_qualify_hint(source, target, rows) -> str:
-    """ "Fewer qualify than planned: 3 of 4." when the stage ``target`` takes fewer ticked
-    qualifiers than places (a withdrawal, a short source), else ``""``."""
-    config = getattr(target, "soccer_config", None) if target is not None else None
     if config is None or config.seed_source_stage_id != source.id:
-        return ""
-    if target.stage_type == STAGE_TYPE_SINGLE_ELIM and config.se_bracket_size is None:
-        return ""
-    from soccer.services.auto_seed import selection_plan
-
-    plan = selection_plan(target, source)
-    if not plan.capacity or len(plan.suggested) >= plan.capacity:
-        return ""
-    return f"Fewer qualify than planned: {len(plan.suggested)} of {plan.capacity}."
-
-
-def _is_rank_ascending(rows: list[standings.Row]) -> bool:
-    return all(row.rank == i for i, row in enumerate(rows, start=1))
-
-
-def _compute_cut(source, target, source_standings) -> CutInfo | None:
-    """Also computed when supply is short, so the advance preview can show current qualifiers."""
-    if target is None:
         return None
-    config: SoccerStageConfig | None = getattr(target, "soccer_config", None)
-    if config is None or (
-        target.stage_type == STAGE_TYPE_SINGLE_ELIM and config.se_bracket_size is None
-    ):
-        return None
-    if config.seed_source_stage_id != source.id or not _is_rank_ascending(source_standings):
-        return None
-    candidates = seed_candidates(target, source, source_standings)
-    info = cut_at(
-        candidates, target_capacity(target, source, candidates), offset=places(config)[0] - 1
-    )
-    return dataclasses.replace(info, second_after=second_cut_for(source))
-
-
-def cut_at(rows: list[standings.Row], capacity: int, offset: int = 0) -> CutInfo:
-    """The cut of ranked ``rows`` at ``capacity`` places after the first ``offset`` ones (a
-    stage that takes places 5-8 has offset 4); no tie is reported when under-supplied."""
-    tied_teams = _detect_cut_tie(rows, n=offset + capacity)
+    found = qualification(target, source, rankings)
+    ids = tuple(row.team.pk for row in found.qualifying)
+    # The overall table is not in seeding order when the groups are cut one by one: no line goes
+    # through it then, the qualified teams are only marked.
+    one_line = not found.by_group
     return CutInfo(
-        capacity=capacity,
-        qualifying_team_ids=tuple(r.team.id for r in rows[offset : offset + capacity]),
-        nonqualifying_team_ids=tuple(r.team.id for r in rows[:offset] + rows[offset + capacity :]),
-        tied_team_ids=tuple(t.id for t in tied_teams),
-        tie_at_cut=bool(tied_teams),
-        decided_by=_cut_decider(rows, offset + capacity),
+        capacity=found.capacity or len(ids),
+        qualifying_team_ids=ids,
+        nonqualifying_team_ids=tuple(r.team.pk for r in found.rows if r.team.pk not in ids),
+        tied_team_ids=tuple(team.pk for team in found.tied),
+        tie_at_cut=bool(found.tied),
+        decided_by=cut_decider(found.rows, found.cut) if one_line else "",
+        second_after=second_cut_for(source) if one_line else None,
+        line_after=(found.cut or None) if one_line else None,
+        withdrawn_team_ids=found.withdrawn,
     )
 
 
 _CRITERION_NAMES = {**TIEBREAK_CRITERIA, "seed": "start number / seed (a forced tiebreak)"}
 
 
-def _cut_decider(rows, capacity) -> str:
-    if capacity < 1 or len(rows) <= capacity:
+def cut_decider(rows: list[standings.Row], cut: int) -> str:
+    """What separates place ``cut`` from the next one, in words; empty when it is points or
+    nothing is cut."""
+    if cut < 1 or len(rows) <= cut:
         return ""
-    return _CRITERION_NAMES.get(rows[capacity - 1].separated_by, "")
+    return _CRITERION_NAMES.get(rows[cut - 1].separated_by, "")
 
 
-def _ui_standings_for(
-    stage: Stage, overall_rows: list[standings.Row]
-) -> tuple[list[standings.Row], dict[int, list[standings.Row]]]:
-    """Single-elim: none; Swiss: overall only; round-robin: overall plus one list per group."""
-    if stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
-        return [], {}
-    if stage.stage_type != STAGE_TYPE_ROUND_ROBIN:
-        return overall_rows, {}
-    groups = sorted(
-        StageEntry.objects.filter(stage=stage, group__isnull=False)
-        .values_list("group", flat=True)
-        .distinct()
-    )
-    return overall_rows, {g: standings.compute(stage, group=g) for g in groups}
-
-
-def _match_counts(stage: Stage) -> dict:
+def match_counts(stage: Stage) -> dict:
     """Totals exclude byes; only SCHEDULED blocks (a host closed out cancelled / withdrawn).
 
     Swiss rounds planned ahead and not paired yet are left out, as Advance leaves them out.

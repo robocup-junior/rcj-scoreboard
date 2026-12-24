@@ -2,10 +2,11 @@
 
 from django.contrib import messages
 from django.http import Http404
-from django.shortcuts import redirect
+from django.shortcuts import redirect, render
 from django.views.generic import View
 
 from core.archive import locks_tournament
+from core.concurrency import FORM_STALE, posted_token_matches
 from core.mixins import (
     CapabilityRequiredMixin,
     LeagueScopedMixin,
@@ -14,6 +15,7 @@ from core.mixins import (
 )
 from core.models import League
 from core.roles import Cap
+from core.web.nav import safe_next_url
 from soccer.results import overall as overall_results
 from soccer.results import place_overrides
 
@@ -25,10 +27,7 @@ class _PublishView(CapabilityRequiredMixin, LeagueScopedMixin, View):
         return self.request.POST.get("action") != "unpublish"
 
     def _back(self):
-        nxt = self.request.POST.get("next", "")
-        return redirect(
-            nxt if nxt.startswith("/") and not nxt.startswith("//") else self._default_back()
-        )
+        return redirect(safe_next_url(self.request) or self._default_back())
 
 
 class FinalRankingPublishView(_PublishView):
@@ -43,6 +42,13 @@ class FinalRankingPublishView(_PublishView):
             raise Http404
         publish = self._wants_published()
         league = League.objects.select_for_update().get(pk=self.league.pk)
+        if publish and not overall_results.final_ranking_ready(league):
+            messages.error(
+                request,
+                f"The last stage of {league.name} is not finished yet, so there is no final "
+                "ranking to publish. Nothing was changed.",
+            )
+            return self._back()
         if overall_results.set_final_ranking_published(league, publish):
             messages.success(
                 request,
@@ -57,14 +63,35 @@ class FinalRankingPublishView(_PublishView):
         return self._back()
 
 
-class PlaceOverrideView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, View):
-    """Set or reset a team's shown place in a stage's table, with a required reason."""
-
+class _StageOverrideView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, View):
     required_caps = Cap.SCHEDULE_EDIT
     http_method_names = ["post", "options"]
 
     def _back(self):
         return redirect(self.url("soccer:stage_standings", pk=self.stage.pk))
+
+    def _stale(self, team, label, value):
+        """The 409 page: someone changed this team's override since the form was opened."""
+        reset = self.request.POST.get("action") == "reset"
+        draft = {
+            "Team": team.name,
+            label: "Reset to computed" if reset else value,
+            "Reason": self.request.POST.get("reason", ""),
+        }
+        return render(
+            self.request,
+            "crud/conflict.html",
+            {
+                "error": FORM_STALE,
+                "settings": draft,
+                "latest_url": self.url("soccer:stage_standings", pk=self.stage.pk),
+            },
+            status=409,
+        )
+
+
+class PlaceOverrideView(_StageOverrideView):
+    """Set or reset a team's shown place in a stage's table, with a required reason."""
 
     @locks_tournament
     def post(self, request, *args, **kwargs):
@@ -73,6 +100,9 @@ class PlaceOverrideView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
         except ValueError, self.league.teams.model.DoesNotExist:
             messages.error(request, "Choose a team of this league. Nothing was changed.")
             return self._back()
+        current = place_overrides.current(self.stage).get(team.pk)
+        if not posted_token_matches(place_overrides.place_token(team, current), request.POST):
+            return self._stale(team, "Place", request.POST.get("place", ""))
         if request.POST.get("action") == "reset":
             if place_overrides.reset_override(self.stage, team):
                 messages.success(request, f"{team.name} is back to the computed place.")
@@ -96,14 +126,8 @@ class PlaceOverrideView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
         return self._back()
 
 
-class QualifyOverrideView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, View):
+class QualifyOverrideView(_StageOverrideView):
     """Mark a team qualified or not against the computed cut, with a required reason, or reset."""
-
-    required_caps = Cap.SCHEDULE_EDIT
-    http_method_names = ["post", "options"]
-
-    def _back(self):
-        return redirect(self.url("soccer:stage_standings", pk=self.stage.pk))
 
     @locks_tournament
     def post(self, request, *args, **kwargs):
@@ -112,6 +136,12 @@ class QualifyOverrideView(CapabilityRequiredMixin, SoccerStageMixin, StageScoped
         except ValueError, self.league.teams.model.DoesNotExist:
             messages.error(request, "Choose a team of this league. Nothing was changed.")
             return self._back()
+        current = place_overrides.qualify_current(self.stage).get(team.pk)
+        if not posted_token_matches(place_overrides.qualify_token(team, current), request.POST):
+            choice = {"yes": "Qualified", "no": "Not qualified"}.get(
+                request.POST.get("qualifies"), ""
+            )
+            return self._stale(team, "Qualification", choice)
         if request.POST.get("action") == "reset":
             if place_overrides.reset_qualify(self.stage, team):
                 messages.success(request, f"{team.name} is back to the computed cut.")

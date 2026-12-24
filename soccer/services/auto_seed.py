@@ -2,7 +2,7 @@
 
 import logging
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
 from typing import NamedTuple
 
@@ -25,7 +25,7 @@ from soccer.models import (
 )
 from soccer.results import stage_ranking as ranking
 from soccer.results import standings
-from soccer.stages.intake import capacity, cut_place, places, take
+from soccer.stages.intake import capacity, cut_place, places, take, takes_group_by_group
 
 logger = logging.getLogger(__name__)
 
@@ -74,26 +74,9 @@ class ConfirmedCutSnapshot(NamedTuple):
     qualifying_ids: frozenset[int]
 
 
-def _is_grouped(source: Stage) -> bool:
-    """A round-robin stage whose entries sit in groups (the wizard's group phase)."""
-    return (
-        source.stage_type == STAGE_TYPE_ROUND_ROBIN
-        and source.entries.filter(group__isnull=False).exists()
-    )
-
-
-def _group_first(target: Stage | None) -> bool:
-    """A knockout takes its teams tier by tier (the groups' winners, then the runners-up, then
-    the best of the next place; S04), whatever an older save stored for it. Another receiver
-    follows its intake: explicit best N uses overall standings; legacy/targetless callers keep
-    group order."""
-    if target is None or target.stage_type == STAGE_TYPE_SINGLE_ELIM:
-        return True
-    info = wizard.series_meta(target.league.tournament).get(str(target.pk), {})
-    return info.get("intake") != "best_n"
-
-
-def source_ranking(source: Stage, target: Stage | None = None):
+def source_ranking(
+    source: Stage, target: Stage | None = None, rankings: ranking.Rankings | None = None
+):
     """The source's teams in the order they are seeded.
 
     A knockout is ranked by its bracket placement (``ranking.stage_ranking``: the third-place
@@ -101,16 +84,19 @@ def source_ranking(source: Stage, target: Stage | None = None):
     knockout are renumbered to that order, and a row sharing the place of the one above it is
     marked ``resolved_by_fallback`` (level, as the tie at the cut is read from that flag).
     """
-    if _is_grouped(source) and _group_first(target):
-        return _grouped_ranking(source)
-    rows = standings.compute(source)
+    rankings = rankings or ranking.Rankings()
+    tables = rankings.tables(source)
+    if tables.by_group and takes_group_by_group(target):
+        return _grouped_ranking(tables.by_group)
+    rows = tables.overall
     if source.stage_type != STAGE_TYPE_SINGLE_ELIM:
         return rows
+    rows = [replace(row) for row in rows]  # renumbered below; the tables stay as they are
     by_team = {row.team.pk: row for row in rows}
     place_of: dict[int, int] = {}
     display_place_of: dict[int, int | None] = {}
     ordered = []
-    for placed in ranking.stage_ranking(source):
+    for placed in rankings.final(source).rows:
         row = by_team.get(placed.team.pk)
         if row is None or row.team.pk in place_of:
             continue
@@ -132,28 +118,21 @@ def source_ranking(source: Stage, target: Stage | None = None):
     return ordered
 
 
-def _grouped_ranking(source: Stage):
+def _grouped_ranking(by_group: dict[int, list[standings.Row]]):
     """The rows of a group phase: every group ranked on its own, then the groups' firsts,
     seconds and so on one after the other, so "places 1..K x groups" are exactly the top K of
     each group. Within one place, the better record (points, goal difference, goals scored)
     goes first. Two rows of one place come from different groups, so nothing else compares
     them: rows with an equal place and record are level (marked ``resolved_by_fallback``), as
     only the team id orders them. The group's own flag stays in ``group_fallback`` (the tie
-    inside a group is read from it, see ``_detect_group_cut_ties``)."""
-    groups = sorted(
-        set(source.entries.values_list("group", flat=True)), key=lambda g: (g is None, g)
-    )
-    if any(g is not None for g in groups):
-        # A team added without a group has no place in any group's ranking; ``compute`` with
-        # ``group=None`` would rank every team again (V5-6).
-        groups = [g for g in groups if g is not None]
-    place_in_group: dict[int, int] = {}
-    rows = []
-    for group in groups:
-        for row in standings.compute(source, group=group):
-            place_in_group[row.team.pk] = row.rank
-            row.group_fallback = row.resolved_by_fallback
-            rows.append(row)
+    inside a group is read from it, see ``_detect_group_cut_ties``). A team without a group has no
+    place in any group's ranking, so it is left out (V5-6)."""
+    rows = [
+        replace(row, group_fallback=row.resolved_by_fallback)
+        for table in by_group.values()
+        for row in table
+    ]
+    place_in_group = {row.team.pk: row.rank for row in rows}
 
     def record(r):
         return (place_in_group[r.team.pk], -r.points, -r.goal_diff, -r.goals_for)
@@ -215,32 +194,84 @@ def _detect_group_cut_ties(rows, group_of, *, cut, across=()):
     return tied
 
 
-def candidate_rows(stage_type: str, source: Stage, rows: list[standings.Row]):
-    """The source rows that may be seeded into a stage of ``stage_type``.
-
-    A bracket keeps withdrawn teams in its pool, as the host confirms them on the tie page;
-    Swiss and round-robin targets only take teams still playing.
-    """
-    if stage_type == STAGE_TYPE_SINGLE_ELIM:
-        return rows
-    withdrawn = set(
-        source.entries.filter(status=StageEntry.Status.WITHDRAWN).values_list("team_id", flat=True)
-    )
-    return [row for row in rows if row.team.pk not in withdrawn]
-
-
 def capacity_for(stage_type: str, se_bracket_size, config, candidates: list) -> int:
     """How many teams a stage takes from its source (``soccer.stages.intake.capacity``)."""
     return capacity(stage_type, se_bracket_size, config, candidates)
 
 
-def seed_candidates(target: Stage, source: Stage, rows: list[standings.Row]):
-    return candidate_rows(target.stage_type, source, rows)
+@dataclass(frozen=True)
+class Qualification:
+    """Which teams qualify from a stage for the one after it, by the results alone.
+
+    The one answer behind the marks on the standings page (``run_state``) and the teams Advance
+    pre-ticks (``selection_plan``); both put the organizers' qualified / not qualified marks on
+    top. A withdrawn team never qualifies, and nobody takes its place automatically.
+    """
+
+    #: The source's teams in the order they are seeded (``source_ranking``).
+    rows: list[standings.Row]
+    #: How many places the target takes; ``None`` for every team from the first place on.
+    capacity: int | None
+    #: The rows in those places, withdrawn teams included.
+    top: list[standings.Row]
+    withdrawn: frozenset[int]
+    #: The last place taken (0 without a fixed number of places).
+    cut: int
+    #: Teams level at the cut, which only the forced order separates.
+    tied: list[Team]
+    #: Every group is ranked on its own and cut place by place, not in one table.
+    by_group: bool
+    #: Names of group-phase teams left out of ``rows`` because they have no group (Q54 a).
+    no_group: list[str]
+
+    @property
+    def qualifying(self) -> list[standings.Row]:
+        return [row for row in self.top if row.team.pk not in self.withdrawn]
 
 
-def target_capacity(target: Stage, source: Stage, candidates: list) -> int:
+def qualification(
+    target: Stage, source: Stage, rankings: ranking.Rankings | None = None
+) -> Qualification:
+    """The teams ``target`` takes from ``source``. ``target`` needs its ``soccer_config``."""
     config = target.soccer_config
-    return capacity_for(target.stage_type, config.se_bracket_size, config, candidates)
+    rankings = rankings or ranking.Rankings()
+    rows = source_ranking(source, target, rankings)
+    by_group = bool(rankings.tables(source).by_group) and takes_group_by_group(target)
+    # One read of the entries for the withdrawn teams and the teams without a group.
+    entries = list(source.entries.values_list("team_id", "status", "group", "team__name"))
+    first, last = places(config)
+    if target.stage_type == STAGE_TYPE_SINGLE_ELIM or last is not None:
+        capacity = capacity_for(target.stage_type, config.se_bracket_size, config, rows)
+        top = take(config, rows, capacity)
+        cut = cut_place(config, capacity)
+    else:
+        capacity, cut = None, 0
+        top = rows[first - 1 :]  # no last place: every team that still plays qualifies
+    # The cut falls on the source ranks as they are (a withdrawn qualifier is not replaced), so
+    # the tie is looked for there, not after the withdrawn teams are removed.
+    tied = _detect_cut_tie(rows, n=cut)
+    no_group = []
+    if by_group:
+        if cut:
+            # The tie between groups and the one inside a group can overlap: show both.
+            group_of = {team_id: group for team_id, _s, group, _n in entries}
+            inside = _detect_group_cut_ties(rows, group_of, cut=cut, across=tied)
+            rank = {row.team.pk: row.rank for row in rows}
+            tied = sorted({t.pk: t for t in [*tied, *inside]}.values(), key=lambda t: rank[t.pk])
+        # ``_grouped_ranking`` leaves these out; named in the pick list's order (by name).
+        no_group = [name for name, _id in sorted((n, t) for t, _s, g, n in entries if g is None)]
+    return Qualification(
+        rows=rows,
+        capacity=capacity,
+        top=top,
+        withdrawn=frozenset(
+            team_id for team_id, status, _g, _n in entries if status == StageEntry.Status.WITHDRAWN
+        ),
+        cut=cut,
+        tied=tied,
+        by_group=by_group,
+        no_group=no_group,
+    )
 
 
 @dataclass(frozen=True)
@@ -325,19 +356,8 @@ def selection_plan(target: Stage, source: Stage | None = None) -> SelectionPlan:
         config = _target_config(target)
         source = config.seed_source_stage
     _assert_source_invariants(target, source)
-    rows = source_ranking(source, target)
-    # One read of the entries for the withdrawn teams and the teams without a group.
-    entries = list(source.entries.values_list("team_id", "status", "group", "team__name"))
-    withdrawn = {
-        team_id for team_id, status, _g, _n in entries if status == StageEntry.Status.WITHDRAWN
-    }
-    first, last = places(config)
-    if target.stage_type == STAGE_TYPE_SINGLE_ELIM or last is not None:
-        capacity = capacity_for(target.stage_type, config.se_bracket_size, config, rows)
-        top = take(config, rows, capacity)
-    else:
-        capacity = None
-        top = rows[first - 1 :]  # no last place: every team that still plays qualifies
+    found = qualification(target, source)
+    rows, top, withdrawn = found.rows, found.top, found.withdrawn
     # An organizer's qualified / not qualified mark on the computed cut is followed here; Advance
     # still lets the host tick anyone.
     from soccer.results.place_overrides import qualify_forced
@@ -360,32 +380,25 @@ def selection_plan(target: Stage, source: Stage | None = None) -> SelectionPlan:
     choices += [
         QualifierChoice(t, None, False, False, False) for t in others.order_by("name", "pk")
     ]
-    cut = cut_place(config, capacity) if capacity else 0
-    # The cut falls on the source ranks as they are (a withdrawn qualifier is not replaced, see
-    # ``suggested``), so the tie is looked for there, not after the withdrawn teams are removed.
-    tied = _detect_cut_tie(rows, n=cut)
-    if cut and _is_grouped(source) and _group_first(target):
-        # The tie between groups and the one inside a group can overlap: show both.
-        group_of = dict(source.entries.values_list("team_id", "group"))
-        inside = _detect_group_cut_ties(rows, group_of, cut=cut, across=tied)
-        rank = {row.team.pk: row.rank for row in rows}
-        tied = sorted({t.pk: t for t in [*tied, *inside]}.values(), key=lambda t: rank[t.pk])
     snapshot = None
-    if capacity and tied:
+    if found.capacity and found.tied:
         snapshot = ConfirmedCutSnapshot(
-            cut_position=cut,
-            tied_ids=frozenset(t.pk for t in tied),
+            cut_position=found.cut,
+            tied_ids=frozenset(t.pk for t in found.tied),
             qualifying_ids=frozenset(ticked),
         )
-    no_group = []
-    in_groups = source.stage_type == STAGE_TYPE_ROUND_ROBIN and any(
-        g is not None for _t, _s, g, _n in entries
-    )
-    if in_groups and _group_first(target):
-        # ``_grouped_ranking`` leaves these out; named in the pick list's order (by name).
-        no_group = [name for name, _id in sorted((n, t) for t, _s, g, n in entries if g is None)]
     return SelectionPlan(
-        target, source, config, rows, capacity, suggested, lost, choices, snapshot, tied, no_group
+        target,
+        source,
+        config,
+        rows,
+        found.capacity,
+        suggested,
+        lost,
+        choices,
+        snapshot,
+        found.tied,
+        found.no_group,
     )
 
 
@@ -506,8 +519,8 @@ def _seed_selection(
     target, source, config, selected_team_ids, actor, tied_at_cut=(), keep_seed_order=None
 ):
     _assert_source_settled(source)
-    rows = source_ranking(source, target)
-    # Mirrors run_state's SOURCE_STANDINGS_UNORDERED gate.
+    suggestion = selection_plan(target, source)
+    rows = suggestion.rows
     if [row.rank for row in rows] != list(range(1, len(rows) + 1)):
         raise AutoSeedError(
             "standings.compute() returned rows out of rank order; auto-seed refuses "
@@ -524,7 +537,6 @@ def _seed_selection(
             if row.team.pk not in kept:
                 slotted.insert(min(position, len(slotted)), row)
         resolved = slotted
-    suggestion = selection_plan(target, source)
     pre_ticked = {row.team.pk: row.team.name for row in suggestion.suggested}
     withdrawn = _withdrawn_ids(source)
     data = _selection_audit(pre_ticked, resolved, withdrawn, [row.team.pk for row in resolved])

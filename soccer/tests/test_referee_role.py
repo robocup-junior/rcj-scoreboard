@@ -6,6 +6,7 @@ from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
+from core.models import OutboundEmail
 from core.people.models import Person, Role, RoleAssignment
 from core.people.service import assign_role, referee_role, unassign_role
 from core.tests.factories import LeagueFactory, PersonFactory, StageFactory, UserFactory
@@ -313,7 +314,7 @@ def facet_importing_the_referee_role_makes_a_referee_without_a_mail(client_for, 
     assert person.referee.league_eligibilities.get().league == league
     assert not Role.objects.filter(tournament=tournament, name="Referee", is_referee=False).exists()
     # The referee role carries no permission set: no sign-in mail for it.
-    assert not [m for m in mail.outbox if m.to == ["ada@example.org"]]
+    assert not OutboundEmail.objects.filter(to_email="ada@example.org").exists()
 
 
 def facet_the_volunteer_form_gives_the_referee_role_without_a_mail(client_for, tournament):
@@ -338,7 +339,7 @@ def facet_the_volunteer_form_gives_the_referee_role_without_a_mail(client_for, t
     assert response.status_code == 302
     assert Referee.objects.filter(person__email="ada@example.org").exists()
     # The referee role carries no permission set: no sign-in mail for it.
-    assert not [m for m in mail.outbox if m.to == ["ada@example.org"]]
+    assert not OutboundEmail.objects.filter(to_email="ada@example.org").exists()
 
 
 def facet_approving_a_referee_sends_only_the_approval_mail(client_for, tournament):

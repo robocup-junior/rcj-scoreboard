@@ -46,7 +46,7 @@ from core.people.service import referee_by_name
 from core.regions import region_for_country
 from soccer.catigoal.replay_input import FORMAT
 from soccer.fixtures import FixtureGenerationError, generate_fixtures
-from soccer.fixtures.swiss import _dfs_pair, select_bye
+from soccer.fixtures.swiss import pair_teams
 from soccer.models import (
     FINAL_THIRD_SIZE,
     KNOCKOUT_FINAL_THIRD,
@@ -476,7 +476,10 @@ class Replay:
             self.report.counts[lg.abbrev]["pairing_equal"] += 1
         else:
             pos = {t.pk: i for i, t in enumerate(cg_rank_before, start=1)}
-            simulated, sim_bye = _simulate_pairing(cg_rank_before, played_before, lg.prior_byes)
+            rounds_left = stage.soccer_config.swiss_rounds - round_.index
+            simulated, sim_bye = _simulate_pairing(
+                cg_rank_before, played_before, lg.prior_byes, rounds_left
+            )
             ranking_explains = simulated == want and (sim_bye == (cg_bye.pk if cg_bye else None))
             same_ranking = [t.pk for t in sb_rank_before] == [t.pk for t in cg_rank_before]
             if ranking_explains and not same_ranking:
@@ -863,14 +866,12 @@ def _bye_goals(spec):
     return 10
 
 
-def _simulate_pairing(ranked, played_pairs, prior_byes):
+def _simulate_pairing(ranked, played_pairs, prior_byes, rounds_left):
     """The scoreboard's Swiss rule applied to an arbitrary ranking (no database)."""
-    bye = None
-    teams = list(ranked)
-    if len(teams) % 2:
-        bye = select_bye(teams, prior_bye_team_ids=prior_byes)
-        teams = [t for t in teams if t is not bye]
-    pairing = _dfs_pair(teams, played_pairs) or []
+    paired = pair_teams(
+        ranked, played_pairs, prior_bye_team_ids=prior_byes, rounds_left=rounds_left
+    )
+    bye, pairing = paired or (None, [])
     return {frozenset((a.pk, b.pk)) for a, b in pairing}, (bye.pk if bye else None)
 
 

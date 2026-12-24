@@ -32,15 +32,19 @@ from soccer.catigoal.planner import build_plan
 from soccer.catigoal.presenter import plan_to_context
 from soccer.catigoal.snapshot import load_snapshot
 from soccer.models import (
+    FINAL_THIRD_SIZE,
+    KNOCKOUT_FINAL_THIRD,
     Match,
     MatchReferee,
     Referee,
     RefereeLeagueEligibility,
 )
+from soccer.referees.assignments import set_pinned
 from soccer.results import standings
 from soccer.tests.catigoal_committer_helpers import REPUBLISHED, _republish
 from soccer.tests.catigoal_committer_helpers import _import as _import
 from soccer.tests.catigoal_fixtures import feed
+from soccer.tests.factories import MatchRefereeFactory, RefereeFactory
 from tests.audit_guard import unlogged_writes
 from tests.world import module_world
 
@@ -141,7 +145,18 @@ def test_imported_stages_are_first_class_soccer_stages(rcji25):
             planned.swiss_rounds = 9
     commit_plan(plan, params, actor=rcji25)
     swiss.soccer_config.refresh_from_db()
+    assert swiss.soccer_config.swiss_rounds == 9, "the feed has more rounds"
+
+    # The format is the host's: a refresh of the feed's 7 rounds and plain finals keeps it.
+    finals = _match("rcji25", 94).stage.soccer_config
+    finals.knockout_format, finals.se_bracket_size = KNOCKOUT_FINAL_THIRD, FINAL_THIRD_SIZE
+    finals.save()
+    _import(rcji25, "RCJI25", feed("RCJI25"))
+    swiss.soccer_config.refresh_from_db()
+    finals.refresh_from_db()
     assert swiss.soccer_config.swiss_rounds == 9
+    assert finals.se_bracket_size == FINAL_THIRD_SIZE
+    assert _match("rcji25", 94).code == "OPEN#3:F", "the feed says which match is the final"
 
 
 def _versions(slug="rcje26"):
@@ -311,6 +326,49 @@ def test_officials_are_bound_matched_and_never_duplicated(rcji25):
     nora = people.get(first_name="Nora")
     assert RoleAssignment.objects.filter(person=nora, role__is_referee=True).exists()
     assert not PersonAvailability.objects.exists()
+
+
+def test_a_refresh_changes_only_the_officials_the_feed_changed(rcje26):
+    """The feed has 007 (main) and Team 051 on match 1."""
+    match = _match("rcje26", 1)
+    feed_main = match.match_referees.get(role=MatchReferee.Role.MAIN)
+    feed_assistant = match.match_referees.get(role=MatchReferee.Role.ASSISTANT)
+    added = MatchRefereeFactory(
+        match=match,
+        referee=RefereeFactory(tournament=match.tournament),
+        role=MatchReferee.Role.RESERVE,
+    )
+
+    def refresh(day, *names, **fields):
+        if names:
+            fields["referees"] = [{"first_name": f, "last_name": last} for f, last in names]
+        edit = _republish(1, f"2099-01-{day:02d}T10:00:00", **fields)
+        _reimport(rcje26, edit_matches=edit)
+        return {mr.referee_id: mr.role for mr in MatchReferee.objects.filter(match=match)}
+
+    kept = {feed_main.referee_id: "main", added.referee_id: "reserve"}
+    _reimport(rcje26)  # an unchanged feed
+    assert match.match_referees.count() == 3
+    feed_assistant.delete()
+    assert refresh(2, start="2099-01-01T09:00:00") == kept, "a new time, the same officials"
+
+    # The feed drops both for Nora: the pinned one stays, and stays the main referee.
+    set_pinned(match, feed_main.pk, True, actor=rcje26)
+    officials = refresh(3, ("Nora", "Newby"))
+    nora = Referee.objects.get(person__last_name="Newby")
+    assert officials == {**kept, nora.pk: "assistant"}
+    assert refresh(4, ("Olga", "Other")).keys() == {
+        *kept,
+        Referee.objects.get(person__last_name="Other").pk,
+    }
+
+    # Once the match is played here, its officials are of record.
+    match.refresh_from_db()
+    match.status, match.home_goals, match.away_goals = Match.Status.COMPLETED, 7, 1
+    match.reported_by, match.reported_at = rcje26, timezone.now()
+    match.save()
+    before = set(match.match_referees.values_list("referee", flat=True))
+    assert refresh(5, ("Nora", "Newby")).keys() == before
 
 
 class TestStageResync:

@@ -434,6 +434,29 @@ class TestRobotsPerTeam:
         self.save(host_client, tournament, IR=4, SE=99)
         assert set(LeagueInspection.objects.values_list("robots_per_team", flat=True)) == {2}
 
+    def facet_a_save_over_a_newer_one_is_refused(self, host_client, league):
+        LeagueInspectionFactory(league=league, robots_per_team=2)
+
+        def shown():
+            blocks = host_client.get(settings_url(league.tournament)).context["blocks"]
+            return next(b["settings"] for b in blocks if b["league"] == league)
+
+        def save(token, robots, on_missing):
+            data = {"token__IR": token, "robots__IR": robots, "on_missing__IR": on_missing}
+            return command(host_client, league.tournament, action="save_robots", **data)
+
+        token = shown()["token"]
+        assert save(token, 3, "block").status_code == 302
+        # The form saves itself on every change: a second change before the page is back is no
+        # conflict with the first.
+        assert save(token, 3, "warn").status_code == 302
+        refused = save(token, 4, "warn")
+        assert refused.status_code == 409
+        draft = next(b["settings"] for b in refused.context["blocks"] if b["league"] == league)
+        assert (draft["robots_per_team"], draft["token"]) == ("4", token)
+        assert "Inspection setup for" in draft["conflict"][0]
+        assert shown()["robots_per_team"] == 3
+
     def facet_rescue_keeps_its_one_robot(self, host_client, tournament):
         rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
         LeagueInspectionFactory(league=rescue, robots_per_team=1, category="rescue_line")
@@ -461,6 +484,10 @@ class TestRobotsPerTeam:
         with facet(request, league) as get:  # one_bad_number_saves_nothing
             self.facet_one_bad_number_saves_nothing(
                 host_client=get("host_client"), tournament=get("tournament"), league=league
+            )
+        with facet(request, league) as get:  # a_save_over_a_newer_one_is_refused
+            self.facet_a_save_over_a_newer_one_is_refused(
+                host_client=get("host_client"), league=league
             )
         with facet(request, league) as get:  # rescue_keeps_its_one_robot
             self.facet_rescue_keeps_its_one_robot(

@@ -28,6 +28,7 @@ from soccer.catigoal.stages import (
     SWISS,
     UNKNOWN,
     classify_stage,
+    final_set,
     group_name_to_int,
     is_interview,
 )
@@ -127,6 +128,23 @@ def _stage_index(stages):
     return idx
 
 
+def _round_labels(feed):
+    """``{match number: "F" or "3RD"}`` for the "Finals" of the feed: CatiGoal lists the final as
+    "1. Set" and the match for third place as "2. Set"."""
+    finals = defaultdict(list)
+    for m in feed.matches:
+        if (number := final_set(m.league_stage, m.group_name)) is not None:
+            finals[m.league_name, m.league_stage].append((number, m))
+    labels = {}
+    for rows in finals.values():
+        teams = [cid for _, m in rows for cid in (m.team1_id, m.team2_id) if cid is not None]
+        # Sets that share a team are several games of one final, not two places.
+        if len(set(teams)) == len(teams) and len({number for number, _ in rows}) == len(rows):
+            played = [(number, m) for number, m in rows if m.team2_id is not None]  # not a bye
+            labels |= {m.number: "F" if number == 1 else "3RD" for number, m in played}
+    return labels
+
+
 def plan_matches(feed, stages, params):
     """``(matches, [(warning_kind, message)])``.
 
@@ -134,6 +152,7 @@ def plan_matches(feed, stages, params):
     """
     abbrev_of = {lg.name: lg.abbrev for lg in feed.leagues}
     idx = _stage_index(stages)
+    round_labels = _round_labels(feed)
     matches, warnings = [], []
 
     for m in feed.matches:
@@ -160,6 +179,7 @@ def plan_matches(feed, stages, params):
             last_published=m.last_published,
             stage_round_index=rnd if stage.stage_type == SWISS else None,
             group=group_name_to_int(m.group_name),
+            round_label=round_labels.get(m.number, ""),
             referees=m.referees,
         )
         if m.team2_id is None:

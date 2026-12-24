@@ -4,6 +4,7 @@ from django.utils import timezone
 from django.views.generic import TemplateView
 
 from core.mixins import LeagueScopedMixin, PublicOrMemberMixin
+from core.numbering import natural_name_key
 from soccer.models import Match
 from soccer.publish.snapshot import published_view
 from soccer.schedule.timing import effective_match_duration
@@ -64,7 +65,9 @@ def group_by_field(matches, limit):
         _, rows = buckets.setdefault(match.field_id, (match.field, []))
         if len(rows) < limit:
             rows.append(match)
-    return sorted(buckets.values(), key=lambda b: (b[0] is None, b[0].name if b[0] else ""))
+    return sorted(
+        buckets.values(), key=lambda b: (b[0] is None, natural_name_key(b[0]) if b[0] else ())
+    )
 
 
 class NextMatchesView(PublicOrMemberMixin, TemplateView):

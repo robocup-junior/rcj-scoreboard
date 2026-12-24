@@ -44,7 +44,7 @@ from soccer.schedule.problems import outside_hours
 from soccer.schedule.rest_prediction import predicted_rest_problems
 from soccer.services.advance import advance_state
 from soccer.stages import series
-from soccer.stages.withdrawals import open_matches_of
+from soccer.stages.withdrawals import with_open_matches
 
 
 @dataclass
@@ -96,13 +96,8 @@ def _outside_dates(tournament, stages, tz) -> list:
 
 
 def _withdrawn_with_open_matches(stages) -> list:
-    out = []
     entries = StageEntry.objects.filter(stage__in=stages, status=StageEntry.Status.WITHDRAWN)
-    for entry in entries.select_related("team", "stage"):
-        matches = open_matches_of(entry.team_id, entry.stage)
-        if matches:
-            out.append((entry, matches))
-    return out
+    return with_open_matches(entries.select_related("team", "stage"))
 
 
 @dataclass
@@ -967,14 +962,24 @@ def _join_names(names) -> str:
 
 
 def _shared_places(stage) -> list[tuple[int, list[str]]]:
-    """``[(place, [team names])]`` for each place several teams of a finished ranking hold."""
-    from soccer.results.stage_ranking import stage_ranking
+    """``[(place, [team names])]`` for each place several teams of a finished ranking hold, until
+    an organizer has set the places by hand."""
+    from soccer.results import place_overrides
+    from soccer.results.stage_ranking import final_ranking
 
-    by_place: dict[int, list[str]] = {}
-    for row in stage_ranking(stage):
-        if row.shared and row.place is not None:
-            by_place.setdefault(row.place, []).append(row.team.name)
-    return [(place, names) for place, names in sorted(by_place.items()) if len(names) > 1]
+    ranking = place_overrides.apply_to_ranking(
+        final_ranking(stage), place_overrides.shown_for(stage, {Cap.SCHEDULE_EDIT})
+    )
+    by_place: dict[int, list] = {}
+    for row in ranking.rows:
+        if row.place is not None:
+            by_place.setdefault(row.place, []).append(row)
+    # ``shared`` is the computed tie: a place set by hand no longer has it.
+    return [
+        (place, [row.team.name for row in rows])
+        for place, rows in sorted(by_place.items())
+        if len(rows) > 1 and any(row.shared for row in rows)
+    ]
 
 
 def _seeded_from(target: Stage, source: Stage) -> bool:

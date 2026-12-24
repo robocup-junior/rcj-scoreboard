@@ -8,7 +8,12 @@ from soccer.fixtures import generate_round_robin, generate_single_elim
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.results.stage_ranking import final_ranking, stage_ranking
 from soccer.services.auto_seed import auto_seed_from_source
-from soccer.tests.factories import SoccerStageConfigFactory, make_soccer_stage, report_match
+from soccer.tests.factories import (
+    MatchFactory,
+    SoccerStageConfigFactory,
+    make_soccer_stage,
+    report_match,
+)
 from soccer.tests.ranking_helpers import Knockout, S, knockout
 from tests.audit_guard import unlogged_writes
 from tests.facets import run_facets
@@ -193,6 +198,26 @@ def facet_final_and_third_place_mirrors_the_german_open_finals_and_a_cancelled_t
     assert ko.places() == [(1, 2), (2, 1), (3, 4), (4, 3)]
 
 
+def facet_a_reopened_semi_final_leaves_the_final_ranking_readable():
+    """The final's teams come from another stage; one of them is playing there again."""
+    semis = _semis()
+    semis.play()
+    final = StageFactory(
+        league=semis.stage.league, stage_type=STAGE_TYPE_SINGLE_ELIM, order=semis.stage.order + 1
+    )
+    SoccerStageConfigFactory(
+        stage=final, se_bracket_size=2, third_place_match=False, seed_source_stage=semis.stage
+    )
+    auto_seed_from_source(final)
+    generate_single_elim(final)
+    with unlogged_writes("test data: a reopened match"):
+        semis.stage.matches.filter(code__endswith=":SF1").update(
+            status=S.SCHEDULED, home_goals=None, away_goals=None, home_points=None, away_points=None
+        )
+    rows = final_ranking(final).rows
+    assert [r.how for r in rows[:2]] == ["Still playing"] * 2
+
+
 def _semis(**kw):
     return knockout(4, third=False, knockout_format="single_round", **kw)
 
@@ -246,6 +271,28 @@ def facet_a_single_round_ranks_winners_above_losers_each_half_in_the_prior_order
     ]
 
 
+def facet_a_match_whose_code_names_no_round_ranks_its_winner_above_its_loser():
+    stage, entries = make_soccer_stage(STAGE_TYPE_SINGLE_ELIM, entries=4, se_bracket_size=2)
+    one, two, three, four = (entry.team for entry in entries)
+
+    def ranking():
+        return [(r.place, r.team, r.how.split(" ·")[0]) for r in final_ranking(stage).rows]
+
+    imported = MatchFactory(stage=stage, code="X#2:145", home_team=one, away_team=two)
+    report_match(imported, 0, 5)
+    # The only match of the stage is its final.
+    assert ranking()[:2] == [(1, two, "Won the final"), (2, one, "Lost the final")]
+
+    by_hand = MatchFactory(stage=stage, code="F1", home_team=three, away_team=four)
+    report_match(by_hand, 1, 0)
+    assert ranking() == [
+        (1, two, f"Won match {imported.number}"),
+        (2, three, f"Won match {by_hand.number}"),
+        (3, one, f"Lost match {imported.number}"),
+        (4, four, f"Lost match {by_hand.number}"),
+    ]
+
+
 def facet_teams_that_the_earlier_stage_could_not_separate_share_a_place():
     with unlogged_writes("test data: entries without a seed"):
         ko = _semis(seeded=False)
@@ -264,6 +311,7 @@ def test_the_final_ranking_part_1():
         facet_forfeit_winners_follow_the_points_and_a_cancelled_final_is_ordered_by_seed,
         facet_a_team_with_a_bye_ranks_by_the_round_it_lost_in,
         facet_a_page_playoff_of_three_decides_first_to_third,
+        facet_a_match_whose_code_names_no_round_ranks_its_winner_above_its_loser,
         facet_a_single_round_ranks_winners_above_losers_each_half_in_the_prior_order,
         facet_teams_that_the_earlier_stage_could_not_separate_share_a_place,
     )
@@ -277,6 +325,7 @@ def test_the_final_ranking_part_2():
         facet_no_matches_gives_an_empty_ranking,
         facet_teams_that_did_not_qualify_follow_in_source_order_and_losers_follow_the_source_ranking,
         facet_a_round_robin_source_uses_the_overall_rank,
+        facet_a_reopened_semi_final_leaves_the_final_ranking_readable,
         facet_stage_ranking_shares_a_place_when_the_standings_cannot_separate_teams,
         facet_a_page_playoff_of_four_adds_a_third_place_match_and_stays_open_until_played,
         facet_final_and_third_place_mirrors_the_german_open_finals_and_a_cancelled_third_place,

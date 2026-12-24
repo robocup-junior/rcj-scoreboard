@@ -235,6 +235,15 @@ def short_notice(placement, now=None) -> bool:
     return now <= placement.start < now + threshold
 
 
+def change_state(placements):
+    """The occupancy the ``placements`` are checked against: everything but their own matches."""
+    return _build_preload(
+        placements[0].match.stage,
+        exclude_match_ids=[p.match.pk for p in placements],
+        include_all_fields=True,
+    )
+
+
 def _apply_changes(
     changes,
     *,
@@ -244,13 +253,11 @@ def _apply_changes(
     accepted_problems=frozenset(),
     check_grid=False,
     check_five_minutes=False,
+    state=None,
 ):
     placements = _fresh_changes(changes)
-    state = _build_preload(
-        placements[0].match.stage,
-        exclude_match_ids=[p.match.pk for p in placements],
-        include_all_fields=True,
-    )
+    if state is None:
+        state = change_state(placements)
     errors = []
     rest_short = {}
     soon = set()
@@ -542,6 +549,7 @@ def change_schedule(
     expected_versions=None,
     check_grid=False,
     check_five_minutes=False,
+    state=None,
 ):
     """All selected rows change together, or none do. Preview follows the same checks.
 
@@ -555,7 +563,8 @@ def change_schedule(
     other matches the change was checked against (a ripple's flagged ones); one that moved since
     is refused as stale. ``check_grid`` also warns about a changed start that is off its
     league's slot grid; ``check_five_minutes`` about one that is off the 5-minute grid (a shift
-    by any number of minutes), which a host may confirm.
+    by any number of minutes), which a host may confirm. ``state`` is the ``change_state`` a
+    preview already loaded for these changes; a write always reads its own under the lock.
     """
     kwargs = {
         "confirmed_kinds": frozenset(confirmed_kinds),
@@ -565,7 +574,7 @@ def change_schedule(
         "check_five_minutes": check_five_minutes,
     }
     if not persist:
-        return _apply_changes(changes, persist=False, **kwargs)
+        return _apply_changes(changes, persist=False, state=state, **kwargs)
     if not changes:
         raise ScheduleChangeError(["Select at least one match."])
     with transaction.atomic(), actor_context(actor):

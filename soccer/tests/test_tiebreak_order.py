@@ -12,7 +12,8 @@ from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory
 from soccer.models import Match
 from soccer.results import stage_ranking as ranking
 from soccer.results.standings import compute
-from soccer.stages.run_state import cut_at
+from soccer.services.auto_seed import _detect_cut_tie
+from soccer.stages.run_state import cut_decider
 from soccer.tests.factories import MatchFactory, report_match
 from tests.facets import run_facets
 
@@ -99,29 +100,21 @@ def facet_a_changed_order_recounts_the_same_games():
 
 def facet_cut_names_the_criterion_that_decided_it():
     stage, _rows = _never_met(["goal_difference", "goals_scored", "head_to_head"])
-    info = cut_at(compute(stage), 1)
-    assert info.decided_by == "goals scored"
-    assert not info.tie_at_cut
+    rows = compute(stage)
+    assert cut_decider(rows, 1) == "goals scored"
+    assert not _detect_cut_tie(rows, n=1)
+    # The next cut falls between B and the teams below, which points alone separate.
+    assert cut_decider(rows, 2) == "" and not _detect_cut_tie(rows, n=2)
     default_stage, _ = _never_met(None)
-    tied = cut_at(compute(default_stage), 1)
-    assert tied.tie_at_cut
-    assert "start number" in tied.decided_by
-
-
-def facet_cut_after_offset_names_the_criterion_at_its_own_boundary():
-    # A and B are level on points and goal difference; A scored more. The cut for places
-    # 2 only (offset 1) falls between B and the teams below, which points alone separate.
-    stage, _rows = _never_met(["goal_difference", "goals_scored", "head_to_head"])
-    info = cut_at(compute(stage), 1, offset=1)
-    assert info.qualifying_team_ids == (compute(stage)[1].team.id,)
-    assert info.decided_by == ""
-    assert not info.tie_at_cut
+    tied = compute(default_stage)
+    assert _detect_cut_tie(tied, n=1)
+    assert "start number" in cut_decider(tied, 1)
 
 
 def facet_cut_decided_by_points_needs_no_note():
     stage, teams = _stage(names="AB")
     _play(stage, teams, ("A", "B", 2, 0))
-    assert cut_at(compute(stage), 1).decided_by == ""
+    assert cut_decider(compute(stage), 1) == ""
 
 
 def facet_bye_value_is_a_league_setting():
@@ -259,7 +252,6 @@ def test_the_tiebreak_order():
         facet_points_only_leaves_everyone_level_on_points_sharing_a_place,
         facet_a_changed_order_recounts_the_same_games,
         facet_cut_names_the_criterion_that_decided_it,
-        facet_cut_after_offset_names_the_criterion_at_its_own_boundary,
         facet_cut_decided_by_points_needs_no_note,
         facet_bye_value_is_a_league_setting,
         facet_validation_and_form_field,

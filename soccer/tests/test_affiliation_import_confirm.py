@@ -10,6 +10,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
 from core.models import Team
+from core.tests.team_import_views_helpers import _confirm_preview
 from soccer.models import MatchReferee, Referee
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
 
@@ -80,8 +81,7 @@ def _upload_teams(client, league, team, organizations):
 
 
 def _confirm_teams(client, league, **data):
-    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev}
-    return client.post(reverse("tournament:team_import_confirm", kwargs=kwargs), data, follow=True)
+    return _confirm_preview(client, league, data, follow=True)
 
 
 def _flash(response):

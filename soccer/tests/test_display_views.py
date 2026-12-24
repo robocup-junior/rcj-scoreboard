@@ -115,6 +115,9 @@ def test_display_selection_helpers(tournament, league, stage):
     c = at(10, stage=stage, field=None)
     groups = group_by_field([b, *busy, c], limit=2)
     assert groups == [(v1, busy[:2]), (v2, [b]), (None, [c])]
+    fields = [FieldFactory(tournament=tournament, name=f"Field {n}") for n in (10, 9)]
+    rows = [at(10, stage=stage, field=field) for field in fields]
+    assert [field.name for field, _rows in group_by_field(rows, limit=2)] == ["Field 9", "Field 10"]
 
 
 def test_view_groups_now_playing_by_field_and_scopes_a_league(

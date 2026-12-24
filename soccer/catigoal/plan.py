@@ -95,6 +95,7 @@ class PlannedMatch:
     field_name: str | None = None
     stage_round_index: int | None = None
     group: int | None = None
+    round_label: str = ""  # "F" or "3RD" where the feed says which place the match decides
     referees: tuple = ()  # ordered (first_name, last_name); first = main official
 
 

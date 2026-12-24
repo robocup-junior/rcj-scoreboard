@@ -15,10 +15,21 @@ from django.utils import timezone
 
 from core.archive import lock_tournament
 from core.roles import Cap
+from core.stage_summary import fixture_summaries
 
 
 def final_ranking_published(league) -> bool:
     return league.final_ranking_published_at is not None
+
+
+def final_ranking_ready(league) -> bool:
+    """The league's last stage is played out (every match closed, every Swiss round paired and
+    reported), so its ranking is the final one."""
+    last = league.stages.order_by("-order").first()
+    if last is None:
+        return False
+    summary = fixture_summaries([last], with_changes=False).get(last.pk)
+    return summary is not None and summary.is_complete
 
 
 def final_ranking_context(league, caps) -> dict:

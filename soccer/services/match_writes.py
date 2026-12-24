@@ -359,12 +359,9 @@ def parse_optional_points(body, errors):
 
 
 def parse_confirmed(body) -> list[str]:
-    """Warning codes the caller says it confirmed (``confirm`` list, or comma-separated)."""
-    raw = body.get("confirm") if hasattr(body, "get") else None
-    if isinstance(raw, str):
-        raw = raw.split(",")
-    if hasattr(body, "getlist") and not isinstance(raw, list):
-        raw = body.getlist("confirm")
+    """Warning codes the caller says it confirmed: the ``confirm`` list of a ``parse_json_body``
+    body, a JSON object or a form post (one ``confirm`` field per code)."""
+    raw = body.getlist("confirm") if hasattr(body, "getlist") else body.get("confirm")
     if not isinstance(raw, list):
         return []
     return [c.strip() for c in raw if isinstance(c, str) and c.strip()]

@@ -211,6 +211,8 @@ def build_next_round_plan(stage, edits=None, edit_error="") -> NextRoundPlan:
         )
 
     preview = build_preview(stage, edits or FixtureEdits(), checks) if checks.passes else None
+    if preview is not None:  # the pairing can need another bye than the lowest-ranked team
+        bye = preview.proposal.team_at("bye")
 
     return NextRoundPlan(
         preview=preview,

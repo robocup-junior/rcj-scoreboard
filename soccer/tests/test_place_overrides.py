@@ -240,6 +240,39 @@ def _advance_pre_ticks_follow_the_qualification_override(client, cut_stage, host
     assert {c.team.name for c in plan.choices if c.ticked} == {"Bravo", "Charlie"}
 
 
+def _a_form_opened_before_another_hosts_override_is_refused(client, cut_stage, host):
+    stage, _target = cut_stage
+    client.force_login(host)
+    alpha = _team(stage, "Alpha")
+    kw = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk}
+    page = client.get(reverse("soccer:stage_standings", kwargs=kw))
+    card, html = page.context["card"], page.content.decode()
+    for tokens in (card["place_tokens"], card["qualify_tokens"]):
+        assert f'name="token" value="{tokens[alpha.pk]}"' in html
+    _set(client, stage, "Alpha", 2, reason="First host")
+    _qualify(client, stage, "Alpha", "no", reason="First host")
+    for route, key, value, tokens in (
+        ("soccer:place_override", "place", "3", card["place_tokens"]),
+        ("soccer:qualify_override", "qualifies", "yes", card["qualify_tokens"]),
+    ):
+        posted = {"team": alpha.pk, key: value, "reason": "Second host", "token": tokens[alpha.pk]}
+        for action in ("set", "reset"):
+            stale = client.post(reverse(route, kwargs=kw), {**posted, "action": action})
+            assert stale.status_code == 409, (route, action)
+            assert stale.context["settings"]["Reason"] == "Second host"
+    assert PlaceOverride.objects.get().reason == QualifyOverride.objects.get().reason
+    assert PlaceOverride.objects.get().reason == "First host"
+    # The page opened after that save has the current tokens.
+    card = client.get(reverse("soccer:stage_standings", kwargs=kw)).context["card"]
+    for route, tokens in (
+        ("soccer:place_override", card["place_tokens"]),
+        ("soccer:qualify_override", card["qualify_tokens"]),
+    ):
+        reset = {"team": alpha.pk, "action": "reset", "token": tokens[alpha.pk]}
+        assert client.post(reverse(route, kwargs=kw), reset).status_code == 302
+    assert not PlaceOverride.objects.exists() and not QualifyOverride.objects.exists()
+
+
 # --- Award gameplay points -------------------------------------------------------------------
 
 
@@ -310,6 +343,7 @@ def test_place_overrides(client, public_tournament, league, host, stage):
                 [
                     _qualification_override_set_show_audit_reset,
                     _advance_pre_ticks_follow_the_qualification_override,
+                    _a_form_opened_before_another_hosts_override_is_refused,
                     _the_qualification_list_starts_empty_and_an_empty_set_hits_the_guard,
                 ],
             ),

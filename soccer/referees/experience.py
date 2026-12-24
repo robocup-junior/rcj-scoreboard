@@ -3,10 +3,6 @@
 The per-tournament threshold (``RefereePlanSettings.experienced_threshold``, default 3.0)
 drives every "experienced" label and rule: the referee page, the planner, and the
 auto-placer's workload tie-break. Nothing else may hard-code the number.
-
-This file is identical on the referee-planner stack (#443..#481) and on the #388/#471
-stack, so either merges first. The settings model exists only on the first stack; until
-both are merged, the other one answers with the default.
 """
 
 from decimal import Decimal

@@ -74,6 +74,7 @@ def stage_matches(stage: Stage) -> list[Match]:
     return list(
         Match.objects.filter(stage=stage, is_bye=False)
         .select_related("stage_round", "home_team", "away_team", "field")
+        .prefetch_related("match_referees__referee__person")  # read by ``publish_state``
         .order_by("sequence", "id")
     )
 

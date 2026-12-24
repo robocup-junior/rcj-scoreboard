@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from itertools import groupby
 
 from core.models import Stage, StageEntry, Team
-from soccer.models import Match
+from soccer.models import STAGE_TYPE_ROUND_ROBIN, Match
 from soccer.results.scoring import counted_goals
 
 
@@ -26,7 +26,6 @@ class Row:
     h2h_points: int = 0
     h2h_goal_diff: int = 0
     rank: int = 0
-    qualifies: bool = False
     resolved_by_fallback: bool = False
     #: A group phase's merged ranking: the flag as it was within the row's own group.
     group_fallback: bool = False
@@ -47,30 +46,57 @@ class Row:
     qual_reason: str = ""
 
 
-def compute(stage: Stage, group: int | None = None) -> list[Row]:
-    """Rows in rank order (always a total order); withdrawn entries stay in the table."""
-    entries = stage.entries.filter(
-        status__in={StageEntry.Status.ACTIVE, StageEntry.Status.WITHDRAWN}
-    ).select_related("team")
-    matches = stage.matches.filter(status__in=Match.REPORTED_STATUSES).select_related(
-        "home_team", "away_team"
-    )
-    if group is not None:
-        entries = entries.filter(group=group)
-        matches = matches.filter(group=group)
+@dataclass(frozen=True)
+class StageTables:
+    """A stage's tables: every team together, and each group of a round robin by its number."""
 
-    rows = {e.team_id: Row(team=e.team) for e in entries}
-    matches = list(matches)
+    overall: list[Row]
+    by_group: dict[int, list[Row]]
+
+
+def compute(stage: Stage) -> list[Row]:
+    """Rows in rank order (always a total order); withdrawn entries stay in the table."""
+    return _table(stage, *_load(stage))
+
+
+def compute_tables(stage: Stage) -> StageTables:
+    """``compute`` for the stage and for each of its groups, from one load."""
+    entries, matches = _load(stage)
+    groups = set()
+    if stage.stage_type == STAGE_TYPE_ROUND_ROBIN:
+        groups = {e.group for e in entries if e.group is not None}
+    return StageTables(
+        _table(stage, entries, matches),
+        {
+            group: _table(
+                stage,
+                [e for e in entries if e.group == group],
+                [m for m in matches if m.group == group],
+            )
+            for group in sorted(groups)
+        },
+    )
+
+
+def _load(stage):
+    entries = list(
+        stage.entries.filter(
+            status__in={StageEntry.Status.ACTIVE, StageEntry.Status.WITHDRAWN}
+        ).select_related("team")
+    )
+    matches = list(stage.matches.filter(status__in=Match.REPORTED_STATUSES))
     _annotate_effective_points(matches, stage.league.scoring())
+    return entries, matches
+
+
+def _table(stage, entries, matches) -> list[Row]:
+    rows = {e.team_id: Row(team=e.team) for e in entries}
     _fold_match_stats(rows, matches)
     ranked = _rank_partition(
         list(rows.values()), _index_h2h(matches), list(stage.league.scoring().tiebreak_order)
     )
-
-    num_q = _num_qualifiers(stage)
     for i, row in enumerate(ranked, start=1):
         row.rank = i
-        row.qualifies = num_q is not None and i <= num_q
         # The fallback marks a row that was level with the row above on every criterion.
         row.place = ranked[i - 2].place if row.resolved_by_fallback and i > 1 else i
     counts = Counter(row.place for row in ranked)
@@ -284,10 +310,3 @@ def _fallback_key(r):
 
 def _group_consecutive(rows, key):
     return [list(group) for _, group in groupby(rows, key=key)]
-
-
-def _num_qualifiers(stage):
-    """The cut line on this stage's standings, from what the stages it feeds take."""
-    from soccer.stages.intake import cut_for
-
-    return cut_for(stage)

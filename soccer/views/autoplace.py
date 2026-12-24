@@ -55,7 +55,7 @@ _UNPLACED_REASON_LABELS = {
 SESSION_KEY_PREFIX = "autoplace_report_"
 TIME_FORMAT = "D j M H:i T"  # as on Progress: "Fri 1 May 10:30 CEST"
 
-# ``action`` values the confirm page can post besides a plain Auto-place.
+# ``action`` values the confirm page can post besides a plain run.
 ACTION_RESET = "reset"
 ACTION_WITHOUT_REFEREES = "without_referees"
 ACTION_USE_DEFAULT_REFEREES = "default_referees"
@@ -391,10 +391,10 @@ def _pending_rounds(stage) -> list[tuple[int, int]]:
     return rounds if len(rounds) > 1 else []
 
 
-def build_plan(stage, round_index: int | None = None) -> AutoplacePlan:
-    """Pure read; the dry-run preview only runs once every precondition passes.
+def check_plan(stage, round_index: int | None = None) -> AutoplacePlan:
+    """The counts and the preconditions of a run, without the dry-run preview (pure read).
 
-    ``round_index`` limits what is placed (and previewed) to one round of the stage.
+    ``round_index`` limits what is placed to one round of the stage.
     """
     tournament = stage.league.tournament
     matches = Match.objects.filter(stage=stage)
@@ -517,12 +517,20 @@ def build_plan(stage, round_index: int | None = None) -> AutoplacePlan:
             "available, and listed as understaffed."
         )
         checks.warn("Referee availability present", plan.understaffed_warning)
-    if not checks.passes:
+    return plan
+
+
+def build_plan(stage, round_index: int | None = None) -> AutoplacePlan:
+    """``check_plan`` with the preview; the dry run only happens once every precondition passes."""
+    plan = check_plan(stage, round_index)
+    if not plan.preconditions.passes:
         return plan
 
     # No ValueError guard: every input predict_autoplace rejects is gated above, and a
     # drift should 500 loudly rather than show a green button that fails on POST.
-    preview = predict_autoplace(stage, round_index=round_index)
+    preview = predict_autoplace(stage, round_index=plan.selected_round)
+    tournament = stage.league.tournament
+    quiet_staffing = _no_referees_yet(tournament)
     ctx = ImportanceContext()
     plan.proposed_placed = [
         _proposed_row(p, tournament.timezone, ctx, quiet_staffing=quiet_staffing)
@@ -536,7 +544,7 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
     template_name = "stage/autoplace_confirm.html"
     title = "Schedule automatically"
     error_title = "Automatic scheduling failed."
-    submit_label = "Auto-place"
+    submit_label = "Schedule automatically"
     post_url_name = "tournament:stage_autoplace_confirm"
     session_key_prefix = SESSION_KEY_PREFIX
 
@@ -570,13 +578,14 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
         try:
             with transaction.atomic():
                 # A stale confirm page must not run what the checks now refuse, plain or reset.
-                if refused := self._refuse(reset=reset):
+                plan = self._check_under_lock()
+                if refused := self._refuse(plan, reset=reset):
                     return refused
                 result = autoplace_stage(
                     self.stage,
                     mode=ACTION_RESET if reset else "fill",
                     actor=request.user,
-                    round_index=self.build_plan().selected_round,
+                    round_index=plan.selected_round,
                 )
                 lines = [
                     f"{p.match.code}: "
@@ -600,8 +609,7 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
                         changes={"confirmed_short_notice": ["", str(placement.start)]},
                     )
         except ScheduleChangeError as exc:
-            # Leaving the transaction rolls back the whole fill/reset before asking.
-            plan = self.build_plan()
+            # Leaving the transaction rolled back the whole fill/reset, so ``plan`` holds again.
             ctx = ImportanceContext()
             plan.proposed_placed = [
                 _proposed_row(p, self.tournament.timezone, ctx) for p in result.placed
@@ -659,8 +667,8 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
         # Progress shows what was placed and what's next; no flash, the report panel says it.
         return redirect(self.url("soccer:stage_progress"))
 
-    def _refuse(self, *, reset: bool):
-        """The error page when a run may not go ahead, checked under the locks the run takes.
+    def _check_under_lock(self) -> AutoplacePlan:
+        """The checks of a run, read under the locks the run takes.
 
         A field window, referee or setting changed after the page loaded must not let a run
         place with what is gone (or a reset clear a schedule it cannot rebuild). The referee
@@ -680,14 +688,17 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
         )
         if template is not None:
             tournament.schedule_template = template  # the plan and the reset both read this one
-        plan = self.build_plan()
+        return check_plan(self.stage, self.round_index)
+
+    def _refuse(self, plan: AutoplacePlan, *, reset: bool):
+        """The error page when ``plan`` says a run may not go ahead."""
         if reset:
             if plan.can_reset:
                 return None
+            # Without a plan: the page builds one with the preview of a plain run.
             return self.render_error(
                 "Nothing was cleared: the schedule can only be re-run once every match "
-                "has a time and the checks below pass.",
-                plan=plan,
+                "has a time and the checks below pass."
             )
         if plan.preconditions.passes:
             return None

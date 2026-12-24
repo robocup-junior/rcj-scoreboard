@@ -348,6 +348,10 @@ def _a_refused_placement_leaves_the_match_unplaced(client, host, tournament, cla
     stale = client.post(_url(stage), _place_post(stage, second, option, version=second.version + 5))
     assert stale.status_code == 409
 
+    for field, status in (("match", 404), ("field", 400)):
+        bad_id = client.post(_url(stage), _place_post(stage, second, option, **{field: "x"}))
+        assert bad_id.status_code == status, field
+
     # A slot the page never offered is refused too.
     forged = client.post(
         _url(stage), _place_post(stage, second, option, start=at(tournament, 9, 5).isoformat())

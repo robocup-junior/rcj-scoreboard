@@ -36,7 +36,7 @@ from soccer.catigoal.dto import parse_duration
 from soccer.catigoal.plan import FIELD_NOT_USABLE, Action, ImportWarning, field_not_usable_message
 from soccer.catigoal.stages import ROUND_ROBIN, SINGLE_ELIM, SWISS
 from soccer.match_numbers import assign_numbers
-from soccer.models import Match, MatchReferee, SoccerStageConfig
+from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match, MatchReferee, SoccerStageConfig
 from soccer.models.config import SOCCER_LEAGUE_APP
 from soccer.publish.snapshot import snapshot_of
 
@@ -63,8 +63,13 @@ def _parse_dt(value, tzname):
     return datetime.datetime.fromisoformat(value).replace(tzinfo=zoneinfo.ZoneInfo(tzname))
 
 
+def _feed_ref(match_external_ref):
+    """What the last import recorded of a match's feed row; empty for a match added here."""
+    return (match_external_ref or {}).get("catigoal") or {}
+
+
 def _catigoal_number(match_external_ref):
-    return ((match_external_ref or {}).get("catigoal") or {}).get("number")
+    return _feed_ref(match_external_ref).get("number")
 
 
 def _apply_changes(obj, values):
@@ -79,7 +84,11 @@ def _apply_changes(obj, values):
 
 
 def _ensure_soccer_config(stage, ps):
-    """Create or resync the stage's SoccerStageConfig from the planned value."""
+    """Create the stage's SoccerStageConfig from the planned value.
+
+    An existing one is the host's: a refresh only raises ``swiss_rounds`` to cover the rounds
+    the feed has.
+    """
     field_name = _CONFIG_FIELD.get(ps.stage_type)
     if field_name is None:
         return
@@ -87,9 +96,11 @@ def _ensure_soccer_config(stage, ps):
     config, created = SoccerStageConfig.objects.get_or_create(
         stage=stage, defaults={field_name: value}
     )
-    if not created and getattr(config, field_name) != value:
-        setattr(config, field_name, value)
-        config.save(update_fields=[field_name])
+    if created or ps.stage_type != SWISS or config.swiss_rounds is None:
+        return
+    if config.swiss_rounds < value:
+        config.swiss_rounds = value
+        config.save(update_fields=["swiss_rounds"])
 
 
 def _find_renamed_stage(lg, ps, planned_seqs, planned_names):
@@ -232,57 +243,56 @@ def _sync_stages(plan, league_by_abbrev):
     return stage_by_key, round_by_stage_idx
 
 
-def _sync_match_referees(plan, stage_by_key, referee_by_name, actor):
-    """Diff each match's officials against the feed (first = main, rest assistants).
+def _official_roles(referee_pks):
+    """``{referee pk: role}`` of a feed row's officials: the first is the main referee."""
+    main, assistant = MatchReferee.Role.MAIN, MatchReferee.Role.ASSISTANT
+    return {pk: assistant if i else main for i, pk in enumerate(dict.fromkeys(referee_pks))}
 
-    Bulk writes on purpose: MatchReferee.clean() checks availability/eligibility
-    rows the import never creates. Byes get no officials. Returns the pks of the
-    matches whose officials changed.
+
+def _sync_match_referees(syncs, actor):
+    """Apply what the feed changed in the officials of ``syncs``: ``(match, want, before)`` rows,
+    the feed's ``{referee pk: role}`` now and at the last import (``None``: not recorded).
+
+    Only the feed's own changes are applied. An assignment made here stays, a pinned one is
+    never touched, and an official taken off here is not put back. Bulk writes on purpose:
+    MatchReferee.clean() checks availability/eligibility rows the import never creates.
+    Returns the pks of the matches whose officials changed.
     """
-    stage_pks = {stage.pk for stage in stage_by_key.values()}
-    match_by_key = {
-        (m.stage_id, m.sequence): m
-        for m in Match.objects.filter(stage_id__in=stage_pks).select_related("stage__league")
-    }
-    match_by_pk = {m.pk: m for m in match_by_key.values()}
-
-    desired = {}  # match_pk -> {referee_pk: role}
-    for pm in plan.matches:
-        match = match_by_key.get((stage_by_key[pm.stage_key].pk, pm.sequence))
-        if match is None or match.is_bye:
-            continue
-        want = {}
-        for i, name in enumerate(pm.referees):
-            ref = referee_by_name.get(tuple(name))
-            if ref is not None:
-                want[ref.pk] = MatchReferee.Role.MAIN if i == 0 else MatchReferee.Role.ASSISTANT
-        desired[match.pk] = want
-
+    syncs = [(match, want, before) for match, want, before in syncs if want != before]
     existing = defaultdict(dict)
-    for mr in MatchReferee.objects.filter(match_id__in=desired.keys()):
+    for mr in MatchReferee.objects.filter(match__in=[match for match, _, _ in syncs]):
         existing[mr.match_id][mr.referee_id] = mr
 
     to_create, to_update, to_delete = [], [], []
-    changed = set()
     old_roles = {}
-    for match_pk, want in desired.items():
-        current = existing.get(match_pk, {})
-        if {ref_pk: mr.role for ref_pk, mr in current.items()} != want:
-            changed.add(match_pk)
-        to_delete += [mr.pk for ref_pk, mr in current.items() if ref_pk not in want]
-        for ref_pk, role in want.items():
-            mr = current.get(ref_pk)
+    for match, want, before in syncs:
+        current, before = existing[match.pk], before or {}
+        dropped = [
+            mr for pk, mr in current.items() if pk in before and pk not in want and not mr.pinned
+        ]
+        to_delete += dropped
+        # A main referee chosen here stays the only one.
+        main_here = any(
+            mr.role == MatchReferee.Role.MAIN and (mr.pinned or pk not in want)
+            for pk, mr in current.items()
+            if mr not in dropped
+        )
+        for pk, role in want.items():
+            if role == before.get(pk):
+                continue
+            if main_here:
+                role = MatchReferee.Role.ASSISTANT
+            mr = current.get(pk)
             if mr is None:
-                to_create.append(
-                    MatchReferee(match=match_by_pk[match_pk], referee_id=ref_pk, role=role)
-                )
-            elif mr.role != role:
+                if pk not in before:
+                    to_create.append(MatchReferee(match=match, referee_id=pk, role=role))
+            elif mr.role != role and not mr.pinned:
                 old_roles[mr.pk] = mr.role
                 mr.role = role
                 to_update.append(mr)
 
     if to_delete:
-        MatchReferee.objects.filter(pk__in=to_delete).delete()
+        MatchReferee.objects.filter(pk__in=[mr.pk for mr in to_delete]).delete()
     if to_create:
         MatchReferee.objects.bulk_create(to_create, batch_size=500)
         log_bulk(to_create, action=LogEntry.Action.CREATE, actor=actor, changes_for=created_changes)
@@ -294,7 +304,7 @@ def _sync_match_referees(plan, stage_by_key, referee_by_name, actor):
             actor=actor,
             changes_for=lambda mr: {"role": [old_roles[mr.pk], str(mr.role)]},
         )
-    return changed
+    return {mr.match_id for mr in (*to_create, *to_update, *to_delete)}
 
 
 @transaction.atomic
@@ -381,6 +391,12 @@ def commit_plan(plan, params, *, actor):
 
     usable_field_pks = {}  # league pk -> pks of its Field.usable_by fields
     new_objs = []
+    official_syncs = []  # (match, the feed's {referee pk: role}, the same at the last import)
+    round_codes = set(
+        Match.objects.filter(
+            tournament=tournament, stage__stage_type=STAGE_TYPE_SINGLE_ELIM
+        ).values_list("code", flat=True)
+    )
     warnings = []
     bookkeeping_only = set()  # pks counted as SKIP that a referee change may promote
     counts = {Action.CREATE: 0, Action.UPDATE: 0, Action.SKIP: 0}
@@ -417,7 +433,13 @@ def commit_plan(plan, params, *, actor):
             reported_by=actor if completed else None,
             reported_at=now if completed else None,
         )
-        ref = {"slug": cat_slug, "number": pm.sequence, "last_published": pm.last_published}
+        officials = {} if pm.is_bye else _official_roles(referee_by_name[n].pk for n in pm.referees)
+        ref = {
+            "slug": cat_slug,
+            "number": pm.sequence,
+            "last_published": pm.last_published,
+            "referees": list(officials),
+        }
         ext = {"catigoal": ref}
         if pm.action == Action.UPDATE:
             # Lock the row: live scoring writes via the match CAS path, not the tournament lock.
@@ -430,10 +452,18 @@ def commit_plan(plan, params, *, actor):
                 continue
             # A result played here is ours: only an unplayed fixture takes the feed's fields.
             incoming = {}
+            before = _feed_ref(obj.external_ref).get("referees")
             if obj.status == Match.Status.SCHEDULED and not obj.is_bye and not pm.is_bye:
                 incoming = {**fixture, **(result if completed else {})}
+                official_syncs.append(
+                    (obj, officials, None if before is None else _official_roles(before))
+                )
                 if refused:
                     warnings.append(_field_refused(pm, league))
+            elif before is None:  # the officials stay as they are, and so does their record
+                del ref["referees"]
+            else:
+                ref["referees"] = before
             if _apply_changes(obj, incoming):
                 # An import only updates the working values; the published snapshot stays
                 # (P-5), so a changed match reads "published, with unpublished changes".
@@ -458,6 +488,11 @@ def commit_plan(plan, params, *, actor):
         code = f"{stage.league.abbrev}#{stage.order}:{pm.sequence:02d}" + (
             ":BYE" if pm.is_bye else ""
         )
+        # The final and the third-place match carry the code of a bracket planned here.
+        if pm.round_label:
+            round_code = f"{stage.league.abbrev}#{stage.order}:{pm.round_label}"
+            if round_code not in round_codes:
+                code = round_code
         imported = Match(
             stage=stage,
             tournament_id=stage.league.tournament_id,
@@ -480,6 +515,7 @@ def commit_plan(plan, params, *, actor):
             k: v for k, v in snapshot_of(imported).items() if k != "referees"
         }
         new_objs.append(imported)
+        official_syncs.append((imported, officials, {}))
         counts[Action.CREATE] += 1
     if new_objs:
         # bulk_create skips Match.clean: a run keeps its code when its league is renamed, so
@@ -496,9 +532,7 @@ def commit_plan(plan, params, *, actor):
 
     # Officials live in MatchReferee, so a referee-only change updates the row
     # without touching Match.version.
-    promoted = len(
-        bookkeeping_only & _sync_match_referees(plan, stage_by_key, referee_by_name, actor)
-    )
+    promoted = len(bookkeeping_only & _sync_match_referees(official_syncs, actor))
     counts[Action.UPDATE] += promoted
     counts[Action.SKIP] -= promoted
 

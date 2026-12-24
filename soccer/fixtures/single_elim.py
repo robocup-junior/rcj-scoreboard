@@ -1,6 +1,7 @@
 """Single-elim (seeded bracket) fixture generator."""
 
 import logging
+import re
 import zoneinfo
 from typing import NamedTuple
 
@@ -49,18 +50,19 @@ WINNER_PREFIX = "Winner of "
 RUNNERUP_PREFIX = "Runner-up of "
 
 
-def round_bucket(label: str) -> str:
-    """Round kind of an SE match label: ``QF3 -> QF``, ``R16:3 -> R16``, ``F -> F``."""
-    if label.startswith(("QF", "SF")):
-        return label[:2]
-    if label.startswith("R") and ":" in label:
-        return label.split(":", 1)[0]
-    return label
+_ROUND_LABEL = re.compile(r"(F|3RD|PO)|(QF|SF)\d*|(R\d+)(?::\d+)?")
+
+
+def round_bucket(label: str) -> str | None:
+    """Round kind of an SE match label: ``QF3 -> QF``, ``R16:3 -> R16``, ``F -> F``; ``None`` for
+    a label that names no round (a match numbered by an import, or a code typed by hand)."""
+    found = _ROUND_LABEL.fullmatch(label)
+    return found and found[found.lastindex]
 
 
 def bracket_round_count(labels) -> int:
     """Rounds in a bracket from its match labels; the third-place match shares the final's."""
-    return len({round_bucket(label) for label in labels if label != "3RD"})
+    return len({round_bucket(label) for label in labels} - {"3RD", None})
 
 
 _SECTION_NAMES = {
@@ -72,11 +74,10 @@ _SECTION_NAMES = {
 }
 
 
-def _section(label: str) -> str:
+def round_title(label: str) -> str | None:
+    """Heading of the round a match label belongs to; ``None`` when it names no round."""
     bucket = round_bucket(label)
-    if bucket in _SECTION_NAMES:
-        return _SECTION_NAMES[bucket]
-    return f"Round of {bucket[1:]}" if bucket.startswith("R") else bucket
+    return bucket and (_SECTION_NAMES.get(bucket) or f"Round of {bucket[1:]}")
 
 
 def is_planned_row(match) -> bool:
@@ -165,7 +166,7 @@ def propose_single_elim(stage, config, roster=None) -> FixtureProposal:
             ProposedMatch(
                 sequence=sequence,
                 code=code,
-                section=_section(spec.label),
+                section=round_title(spec.label),
                 home_seat=f"s{spec.home_seed}" if spec.home_seed else None,
                 away_seat=f"s{spec.away_seed}" if spec.away_seed else None,
                 home_placeholder=spec.home_placeholder,
@@ -300,7 +301,7 @@ def team_count_problem(knockout_format, t, size=None):
     if knockout_format == KNOCKOUT_SINGLE_ROUND and size is not None and t != size:
         # Every team plays the round, so the count must fill it (no byes in one round).
         return (
-            f"{_section(_round_labels(size)[0])} needs exactly {size} teams (has {t}). "
+            f"{round_title(_round_labels(size)[0])} needs exactly {size} teams (has {t}). "
             "Add or withdraw teams, or pick another knockout."
         )
     return None

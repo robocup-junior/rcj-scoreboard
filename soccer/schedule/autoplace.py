@@ -369,9 +369,12 @@ def _attempt_match(
             if boundary > start
         }
     )
+    tried_until = start
     for boundary in boundaries:
         if len(assignments) >= n_referees_per_match:
             break
+        if boundary <= tried_until:
+            continue  # the search from here ends at the slot already tried
         later = _earliest_slot(
             match,
             state,
@@ -382,6 +385,7 @@ def _attempt_match(
         if later is None:
             break
         later_start, later_field = later
+        tried_until = later_start
         later_assignments = _pick_referees(
             match, later_start, state, n_referees_per_match, allow_soft=allow_soft
         )

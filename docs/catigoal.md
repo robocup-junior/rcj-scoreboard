@@ -72,6 +72,13 @@ up feed changes:
   sync fixture fields (teams, time, venue, officials, …) while the
   local row is still in the `scheduled` state. Once a result has
   been reported in this app, a re-import leaves it alone.
+- **Officials** follow the feed only where the feed changes them on a
+  match that is still scheduled. A referee assigned here stays, a pinned
+  assignment is never changed, and an official taken off here is not put
+  back.
+- The **stage format** (rounds, legs, bracket) is set when the stage is
+  created. A refresh leaves it as you set it, and only raises the number
+  of Swiss rounds when the feed has more.
 - Hand-added local matches are never touched, but a full import into
   a tournament that has them requires the explicit
   `--replace-imported` / merge acknowledgement (the refresh button
@@ -89,8 +96,8 @@ row the refresh did change (e.g. a team reassignment), that result is
 rejected with a 409 conflict like any other stale write (#205, #148).
 The preview's match **Update** count is an upper bound: it counts every
 row CatiGoal re-published, and the committed result reports the rows
-that turned out unchanged as skipped. The bookkeeping-only write leaves
-no audit entry and does not touch `updated_at`.
+that turned out unchanged as skipped. The bookkeeping-only write has an
+audit entry like any other change, but does not touch `updated_at`.
 
 ## Goal cap: actual vs counted scores (#433)
 

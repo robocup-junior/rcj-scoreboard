@@ -28,7 +28,7 @@
       {% if c.has_results %}<div class="panel-empty">The ranking shows here once it is published.</div>{% endif %}
     {% elif c.ranking and c.has_results %}
       <div class="panel-subhead">{% if c.ranking.complete and c.is_final_table %}Final ranking{% else %}Ranking so far{% endif %}{% if c.ranking_internal %} <span class="pill mute" data-ranking-internal>internal</span>{% endif %}</div>
-      {% include "soccer/standings/_ranking_table.html" with ranking=c.ranking can_override=c.can_override override_url=c.override_url csrf_token=csrf_token only %}
+      {% include "soccer/standings/_ranking_table.html" with ranking=c.ranking can_override=c.can_override override_url=c.override_url place_tokens=c.place_tokens csrf_token=csrf_token only %}
     {% elif c.has_results or c.overall_rows %}
       {% if c.is_final_table %}<div class="panel-subhead">Final ranking <span class="muted">· this is the last stage, so this table decides the places</span></div>{% endif %}
       {% for group_num, group_rows in run_state.standings_by_group.items %}
@@ -36,7 +36,7 @@
         {% include "soccer/standings/_table.html" with rows=group_rows cut=None tie_phrase=c.tie_phrase only %}
         {% if forloop.last %}<div class="panel-subhead">Overall</div>{% endif %}
       {% endfor %}
-      {% include "soccer/standings/_table.html" with rows=c.overall_rows cut=run_state.cut qual_ids=c.qual_ids qualify_url=c.qualify_url tie_phrase=c.tie_phrase can_override=c.can_override override_url=c.override_url csrf_token=csrf_token only %}
+      {% include "soccer/standings/_table.html" with rows=c.overall_rows cut=run_state.cut qual_ids=c.qual_ids qualify_url=c.qualify_url tie_phrase=c.tie_phrase can_override=c.can_override override_url=c.override_url place_tokens=c.place_tokens qualify_tokens=c.qualify_tokens csrf_token=csrf_token only %}
       {% include "soccer/standings/_cap_note.html" with goal_diff_cap=c.goal_diff_cap cap_example=c.cap_example tie_phrase=c.tie_phrase only %}
     {% endif %}
   {% endif %}

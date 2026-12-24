@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime
 import zoneinfo
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from core.calendar.busy import holding_matches, holds
 from core.calendar.hours import TournamentHours, tournament_days
@@ -84,6 +84,19 @@ class SchedulingState:
     # Match importance (soccer.importance), loaded once per stage and shared by every match.
     importance_ctx: ImportanceContext = field(default_factory=ImportanceContext)
 
+    def copy(self) -> SchedulingState:
+        """The same snapshot with occupancy of its own, so ``add_placement`` leaves this one."""
+
+        def own(occupancy):
+            return {key: list(spans) for key, spans in occupancy.items()}
+
+        return replace(
+            self,
+            field_occupancy=own(self.field_occupancy),
+            team_occupancy=own(self.team_occupancy),
+            ref_occupancy=own(self.ref_occupancy),
+        )
+
     def add_placement(self, placement: PlannedPlacement) -> None:
         match, field = placement.match, placement.field
         span = (placement.start, placement.start + effective_match_duration(match))
@@ -121,8 +134,8 @@ def _ref_eligible_for_slot(
     """In-memory mirror of ``MatchReferee.clean``; keep the two in step.
 
     ``ignore_conflicts`` is for a referee whose conflict was confirmed on assignment.
-    ``avoid_own_events`` (auto-place only) also refuses a referee who runs a team event
-    then; a hand edit asks to confirm that instead (``team_event_overlaps``).
+    ``avoid_own_events`` (auto-place and the referee planner) also refuses a referee who runs
+    a team event then; a hand edit asks to confirm that instead (``team_event_overlaps``).
     """
     if not ref.active:
         return False
@@ -320,6 +333,13 @@ def _with_run_seats(ref_events: dict, run_seats: dict) -> dict:
         ref_id: sorted([*ref_events.get(ref_id, ()), *run_seats.get(ref_id, ())])
         for ref_id in ref_events.keys() | run_seats.keys()
     }
+
+
+def referee_event_spans(tournament) -> dict[int, list]:
+    """``{referee id: [(start, end, name), ...]}``: what keeps each referee busy besides matches,
+    the calendar items they are on and the Rescue runs they judge."""
+    held = holds(tournament, everything=True)
+    return _with_run_seats(staff_event_spans(tournament), _run_seat_spans(tournament, held))
 
 
 def _span(match) -> Interval:

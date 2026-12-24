@@ -392,7 +392,8 @@ def facet_module_registry(client, host, tournament, profile, team):
         assert Module.objects.filter(tournament=tournament).count() == 2
         response = client.post(attach, {}, follow=True)  # an empty assign says so
         assert response.status_code == 200 and "Pick a module to assign" in html(response)
-        assert client.post(attach, {"module_pk": "999999"}).status_code == 404
+        for missing in ("999999", "x"):
+            assert client.post(attach, {"module_pk": missing}).status_code == 404
 
     with facet(client):  # the module routes of a rescue league are 404
         rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")

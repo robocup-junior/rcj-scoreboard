@@ -103,7 +103,7 @@ class StageProgressView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
 
     def get_context_data(self, **kwargs):
         stage = self.stage
-        state = run_state.get_stage_run_state(stage)
+        counts = run_state.match_counts(stage)
         caps = self.staff.caps(self.league)
         can_schedule = Cap.SCHEDULE_EDIT in caps
         # Internal matches are for schedule editors; a schedule viewer sees the published ones (Q6).
@@ -120,15 +120,15 @@ class StageProgressView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
         return super().get_context_data(
             autoplace_report=report,
             autoplace_fixes=autoplace.unplaced_fixes(stage, report) if report else [],
-            run_state=state,
-            reported_count=state.total - state.blocking_count,
+            run_state=counts,
+            reported_count=counts["total"] - counts["blocking_count"],
             sections=sections,
             unscheduled_count=unplaced_count(matches),
             rerunnable_count=rerunnable_count(matches),
             # Only read by the no-fixtures empty state, which picks the next setup step.
             active_entry_count=(
                 stage.entries.filter(status=StageEntry.Status.ACTIVE).count()
-                if state.total == 0
+                if counts["total"] == 0
                 else None
             ),
             # Matches added to a published round wait for "Publish this one too?".
