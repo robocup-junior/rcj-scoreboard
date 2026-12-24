@@ -17,6 +17,7 @@ from core.views import (
     organizer_request,
     sport,
     tournament,
+    volunteer_list,
 )
 
 app_name = "core"
@@ -26,6 +27,7 @@ urlpatterns = [
     path("ical/<str:token>.ics", ical_views.feed, name="ical_feed"),
     path("", tournament.HomeView.as_view(), name="home"),
     path("whats-new/", changelog.WhatsNewView.as_view(), name="whats_new"),
+    path("volunteer/", volunteer_list.VolunteerListView.as_view(), name="volunteer_list"),
     path("join/", join.JoinCodeEntryView.as_view(), name="join"),
     path("join/<str:code>/", join.JoinView.as_view(), name="join_code"),
     path(
