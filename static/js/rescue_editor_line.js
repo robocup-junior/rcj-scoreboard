@@ -51,7 +51,7 @@
     Object.keys(design.paths || {}).sort().forEach((k) => { paths[k] = design.paths[k]; });
     const links = (design.links || []).filter((l) => l.count);
     return {
-      name: design.name || "", kind: "drawing", role: design.role || "normal", shapes,
+      name: design.name || "", role: design.role || "normal", shapes,
       edges: design.edges || [], routes: design.routes || [], links, paths, source: design.source || "",
     };
   }

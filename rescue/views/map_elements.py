@@ -239,7 +239,7 @@ def maze_builder_context(stage, document, *, map_row, locked) -> dict:
 def _palette_entry(d: dict) -> dict:
     """A tile design as the browser's palette draws and places it."""
     return {
-        **{k: d[k] for k in ("id", "name", "kind", "role", "shapes", "edges", "links")},
+        **{k: d[k] for k in ("id", "name", "role", "shapes", "edges", "links")},
         "paths": d["paths"],
         "labels": d["labels"],
         "routes": connections.design_routes(connections.document_design(d)),

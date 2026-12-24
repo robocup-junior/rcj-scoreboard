@@ -40,7 +40,6 @@ from rescue.maps.tile_library import (
 from rescue.models import RescueTileDesign
 
 SPEC_KEY = "rescue_tiles_site"
-KINDS = dict(RescueTileDesign.Kind.choices)
 LABEL_MAX = 120
 
 
@@ -50,21 +49,18 @@ def preview_svg(design: RescueTileDesign):
 
 
 def filter_spec(key: str, labels) -> FilterSpec:
-    """The filter bar of a tile list (the library's or a stage's): ``kind`` and ``label`` lists."""
+    """The filter bar of a tile list (the library's or a stage's): a ``label`` list."""
     return FilterSpec(
         key=key,
-        fields={"kind": multi_cleaner(set(KINDS)), "label": multi_cleaner(set(labels))},
-        multi=frozenset({"kind", "label"}),
+        fields={"label": multi_cleaner(set(labels))},
+        multi=frozenset({"label"}),
     )
 
 
 def shown_designs(tiles, values: dict):
     """The ``tiles`` (a queryset) a filter shows (``values``: the filter state's cleaned values,
-    ``kind`` and ``label`` lists): the library page lists them and the PDF export prints them."""
-    shown = stage_tiles.with_labels(tiles, values.get("label"))
-    if "kind" in values:
-        shown = shown.filter(kind__in=values["kind"])
-    return shown
+    a ``label`` list): the library page lists them and the PDF export prints them."""
+    return stage_tiles.with_labels(tiles, values.get("label"))
 
 
 def clean_label(raw: str) -> str:
@@ -116,7 +112,6 @@ class TileLibraryView(SiteAdminRequiredMixin, TemplateView):
             rows=rows,
             pdf_url=f"{reverse('rescue_tiles:library_pdf')}?"
             + urlencode({**state.raw, ONCE_PARAM: 1}),
-            kind_choices=list(KINDS.items()),
             label_choices=list(labels.items()),
             **filter_bar_context(
                 spec,
@@ -124,7 +119,7 @@ class TileLibraryView(SiteAdminRequiredMixin, TemplateView):
                 shown=len(rows),
                 total=everything.count(),
                 noun="tile",
-                choices=(("kind", "Kind", KINDS), ("label", "Label", labels)),
+                choices=(("label", "Label", labels),),
             ),
         )
 
@@ -339,7 +334,7 @@ def preview_response(request):
     except (ValueError, KeyError, TypeError, drawing.DrawingError) as error:
         message = str(error) if isinstance(error, drawing.DrawingError) else "Not a drawing."
         return JsonResponse({"error": message}, status=400)
-    design = {"kind": "drawing", "shapes": shapes, "role": body.get("role", "normal")}
+    design = {"shapes": shapes, "role": body.get("role", "normal")}
     return JsonResponse(
         {
             "svg": drawing.to_svg(shapes),
@@ -370,7 +365,7 @@ class DesignNewView(DesignEditView):
 
     @cached_property
     def design(self):
-        return RescueTileDesign(kind=RescueTileDesign.Kind.DRAWING, shapes=drawing.EMPTY)
+        return RescueTileDesign(shapes=drawing.EMPTY)
 
 
 class DesignPreviewView(SiteAdminRequiredMixin, View):

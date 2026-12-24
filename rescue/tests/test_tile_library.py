@@ -183,7 +183,7 @@ def test_the_bundled_tiles_load_once_as_the_demo_set_labelled_with_the_line_rule
     rule_library.load_bundled()
     assert {r.name for r in rule_library.library_rows()} >= {LINE, ENTRY}
     for design in rows:
-        assert design.builtin and design.labels == [LINE, ENTRY] and design.kind == "drawing"
+        assert design.builtin and design.labels == [LINE, ENTRY]
     assert (rows.filter(role="start").count(), rows.filter(role="end").count()) == (1, 1)
     assert rows.get(name="tile-11").bundled_version == 2
 
@@ -206,7 +206,7 @@ def test_the_bundled_tiles_load_once_as_the_demo_set_labelled_with_the_line_rule
     assert "in_victims" not in offered and "in_time" not in offered  # lists and the clock
 
     page = reverse("rescue_tiles:library")  # the admin page lists them and says it is loaded
-    body = admin_client.get(page, {"kind": "drawing"}).content.decode()
+    body = admin_client.get(page).content.decode()
     assert "<td>tile-11_2" in body and "Gap" in body
     assert said(admin_client.post(page, {"action": "load"}, follow=True)) == [
         "The bundled tiles are already loaded."
@@ -303,7 +303,7 @@ def test_a_renamed_shipped_tile_is_found_by_its_id_not_added_again(monkeypatch, 
 
 
 def test_a_new_shipped_tile_never_takes_the_name_of_a_tile_you_made(monkeypatch, tmp_path):
-    RescueTileDesign.objects.create(name="One", kind="drawing", shapes=[ACROSS])
+    RescueTileDesign.objects.create(name="One", shapes=[ACROSS])
     ship(monkeypatch, tmp_path, ("t-1", 1, "One", [ACROSS]))
     assert library.load_bundled() == library.Loaded(added=1)
     assert RescueTileDesign.objects.get(bundled_id="t-1").name == "One (2)"
@@ -343,7 +343,7 @@ def _check_converted(entries):
         name = entry["name"]
         shapes = drawing.canonical_shapes(entry["shapes"])
         assert shapes == entry["shapes"] and entry["iou"] >= 0.9, name
-        design = {"kind": "drawing", "role": entry["role"], "shapes": shapes}
+        design = {"role": entry["role"], "shapes": shapes}
         assert connections.check_design(design) == [], name
         if name in PICTURE_WINS:  # the committee's paths disagree with the picture: it wins
             continue
@@ -367,7 +367,7 @@ def test_every_converted_tile_meets_the_pictures_edge_points_and_routes_and_has_
 @pytest.mark.sweep
 def test_where_the_pictures_and_the_committees_paths_disagree_the_picture_wins():
     by_name = {e["name"]: e for e in BUNDLED_TILES}
-    sides = lambda e: {p["side"] for p in connections.design_edges({"kind": "drawing", **e})}  # noqa: E731
+    sides = lambda e: {p["side"] for p in connections.design_edges({**e})}  # noqa: E731
     assert sides(by_name["tile-41"]) == {"north", "east", "west"}  # the stem reaches the top
     assert sides(by_name["tile-55"]) == {"south"} and by_name["tile-55"]["role"] == "start"
     assert sides(by_name["exit"]) == {"south"} and by_name["exit"]["role"] == "end"
@@ -379,9 +379,8 @@ def test_copying_a_drawing_keeps_its_shapes_and_the_copy_is_not_builtin():
     )
     assert drawn.builtin
     copy = library.copy_in_library(drawn)
-    assert (copy.name, copy.kind, copy.builtin, copy.links) == (
+    assert (copy.name, copy.builtin, copy.links) == (
         "Copy of tile-0",
-        "drawing",
         False,
         [],
     )
@@ -393,16 +392,14 @@ def test_copying_a_drawing_keeps_its_shapes_and_the_copy_is_not_builtin():
 
 @pytest.mark.sweep
 def test_saving_a_drawing_with_a_loose_end_is_refused_with_the_problem():
-    row = RescueTileDesign(
-        name="loose", kind="drawing", shapes=[shape(points=((0, 150), (130, 150)))]
-    )
+    row = RescueTileDesign(name="loose", shapes=[shape(points=((0, 150), (130, 150)))])
     with pytest.raises(ValidationError, match="ends inside the tile"):
         row.full_clean(exclude=["paths"])
 
 
 @pytest.mark.sweep
 def test_a_valid_drawing_gets_its_edge_points_when_it_is_checked():
-    row = RescueTileDesign(name="straight", kind="drawing", shapes=[ACROSS])
+    row = RescueTileDesign(name="straight", shapes=[ACROSS])
     row.full_clean(exclude=["paths"])
     assert row.edges == [{"side": "east", "at": 150}, {"side": "west", "at": 150}]
 
@@ -474,13 +471,12 @@ def test_a_link_with_no_count_is_one_and_a_zero_count_is_no_link():
 def test_a_palette_design_carries_shapes_edges_links_and_the_documents_sides():
     row = RescueTileDesign(
         name="Across",
-        kind="drawing",
         shapes=drawing.canonical_shapes([ACROSS]),
         links=[{"input": "in_gap", "count": 1}],
     )
     row.pk = 7
     shown = palette.entry(row)
-    assert shown["id"] == "lib-7" and shown["role"] == "normal" and shown["kind"] == "drawing"
+    assert shown["id"] == "lib-7" and shown["role"] == "normal"
     assert shown["edges"] == [{"side": "east", "at": 150}, {"side": "west", "at": 150}]
     assert shown["links"] == [{"input": "in_gap", "count": 1}]
     assert shown["paths"] == {"east": "west", "west": "east"} and shown["svg"].startswith("<svg")
@@ -629,7 +625,7 @@ def test_a_new_drawing_is_saved_with_its_edge_points_and_can_be_edited(admin_cli
         assert response.status_code == 200 and not RescueTileDesign.objects.exists(), shapes
     assert post_drawing(admin_client, new, [ACROSS]).status_code == 302
     tile = RescueTileDesign.objects.get(name="my tile")
-    assert tile.kind == "drawing" and tile.paths == {}
+    assert tile.paths == {}
     assert tile.edges == [{"side": "east", "at": 150}, {"side": "west", "at": 150}]
     edit = reverse("rescue_tiles:library_edit", kwargs={"pk": tile.pk})
     down = shape(points=((150, 0), (150, 300)))
@@ -716,7 +712,7 @@ def test_the_route_reads_the_hand_of_a_marker_turned_off_the_axes():
         "points": [spot["point"]],
         "angle": spot["angle"] + 10,  # still heading down, a little turned
     }
-    routes = connections.design_routes({"kind": "drawing", "shapes": [bar, stem, slanted]})
+    routes = connections.design_routes({"shapes": [bar, stem, slanted]})
     assert {
         "enter": connections.point("north", 150),
         "exit": connections.point("west", 150),
@@ -732,7 +728,7 @@ def test_a_snapped_marker_is_read_by_the_route_as_the_hand_it_names():
     assert spot["side"] == "right"
     marker = {"kind": "marker", "colour": drawing.MARKER_GREEN, **{k: spot[k] for k in ("angle",)}}
     marker["points"] = [spot["point"]]
-    routes = connections.design_routes({"kind": "drawing", "shapes": [bar, stem, marker]})
+    routes = connections.design_routes({"shapes": [bar, stem, marker]})
     assert {
         "enter": connections.point("north", 150),
         "exit": connections.point("west", 150),

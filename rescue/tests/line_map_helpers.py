@@ -163,7 +163,6 @@ def library_designs(stage=None):
         key: RescueTileDesign.objects.create(
             stage=stage,
             name=name,
-            kind=RescueTileDesign.Kind.DRAWING,
             shapes=drawn(paths),
             links=links,
             labels=[label] if label else [],

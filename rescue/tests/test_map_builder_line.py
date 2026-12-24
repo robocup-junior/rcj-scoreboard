@@ -87,7 +87,6 @@ def line_page(client, tournament, doc=None, *, stage, **map_fields):
 def test_a_library_design_becomes_a_palette_design_with_the_documents_sides():
     design = RescueTileDesign.objects.create(
         name="Corner",
-        kind=RescueTileDesign.Kind.DRAWING,
         shapes=drawn({"west": "south", "south": "west"}),
     )
     shown = palette.entry(design)
@@ -99,7 +98,6 @@ def test_a_library_design_becomes_a_palette_design_with_the_documents_sides():
 def test_a_drawn_design_brings_its_picture_and_the_paths_worked_out_from_its_strokes():
     design = RescueTileDesign.objects.create(
         name="Drawn",
-        kind=RescueTileDesign.Kind.DRAWING,
         shapes=DRAWN["strokes"],
         links=[{"input": "in_gap", "count": 1}],
     )
@@ -110,9 +108,7 @@ def test_a_drawn_design_brings_its_picture_and_the_paths_worked_out_from_its_str
 
 
 def test_a_placed_drawn_design_is_embedded_with_its_strokes_and_paths_and_the_file_reads_back():
-    design = RescueTileDesign.objects.create(
-        name="Drawn", kind=RescueTileDesign.Kind.DRAWING, shapes=DRAWN["strokes"]
-    )
+    design = RescueTileDesign.objects.create(name="Drawn", shapes=DRAWN["strokes"])
     shown = palette.entry(design)
     doc = map_format.read(
         {
@@ -141,7 +137,6 @@ def test_the_palette_offers_the_stages_own_tiles_and_its_filter_starts_on_their_
     mine = library_designs(stage)
     elsewhere = RescueTileDesign.objects.create(
         name="Library only",
-        kind=RescueTileDesign.Kind.DRAWING,
         shapes=DRAWN["strokes"],
         labels=["Other"],
     )
@@ -163,7 +158,6 @@ def test_a_map_embedding_a_library_tile_finds_the_stages_copy_under_the_same_id(
 ):
     site = RescueTileDesign.objects.create(
         name="Corner",
-        kind=RescueTileDesign.Kind.DRAWING,
         shapes=drawn({"west": "south", "south": "west"}),
         labels=["L"],
     )

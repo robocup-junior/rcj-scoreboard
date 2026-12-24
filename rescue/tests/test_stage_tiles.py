@@ -9,6 +9,7 @@ from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
 from django.urls import reverse
 
+from core.models import UserPreference
 from core.rule_graph import model as graph_model
 from core.setup.copy_tournament import copy_setup
 from core.tests.factories import TournamentFactory
@@ -45,7 +46,6 @@ world = module_world(build_tournament)
 def site_tile(name, labels, **extra):
     return RescueTileDesign.objects.create(
         name=name,
-        kind=extra.pop("kind", "drawing"),
         shapes=[ACROSS],
         labels=labels,
         **extra,
@@ -139,7 +139,7 @@ def test_a_rule_change_makes_links_to_missing_inputs_none_and_later_changes_add_
     assert len(entries(RescueStageRules, changes__has_key="tiles")) == len(changes)
 
     # a tile copied in under rules made from scratch arrives without links
-    found = stage_tiles.plan(stage, ["Later"], [])
+    found = stage_tiles.plan(stage, ["Later"])
     stage_tiles.apply(stage, found, "Later")
     copy = mine(stage).get(name="Late")
     assert (copy.links, copy.lost_links) == ([], GAP)
@@ -166,7 +166,7 @@ def test_update_adds_missing_tiles_updates_unchanged_copies_and_keeps_edited_one
     two.name = "Dos"
     two.save()
     new = site_tile("Four", [LINE])
-    found = stage_tiles.plan(stage, [LINE], [])
+    found = stage_tiles.plan(stage, [LINE])
     logged = entries(RescueTileDesign).count()
     assert (found.add, [c.name for c, _ in found.refresh], found.kept) == (
         [new],
@@ -177,10 +177,10 @@ def test_update_adds_missing_tiles_updates_unchanged_copies_and_keeps_edited_one
     assert done == "1 added, 1 updated, 1 kept with their edits."
     assert names(stage) == ["Four", "Mine", "Three", "Uno"]
     assert not mine(stage).get(name="Uno").edited and mine(stage).get(name="Three").source == three
-    assert stage_tiles.plan(stage, [LINE], []).changes == 0
+    assert stage_tiles.plan(stage, [LINE]).changes == 0
     # only the labels filtered: another label
-    assert stage_tiles.plan(stage, ["Other"], []).add == [other]
-    assert stage_tiles.plan(stage, ["Nothing"], []).changes == 0
+    assert stage_tiles.plan(stage, ["Other"]).add == [other]
+    assert stage_tiles.plan(stage, ["Nothing"]).changes == 0
     assert (
         entries(RescueTileDesign).count() == logged
     )  # one summary entry for the lot, not per tile
@@ -200,7 +200,7 @@ def test_copying_a_tournament_keeps_each_stages_tiles_with_their_edits(world):
     kept.save()
     mine(stage).get(name="Drop").delete()
     drawn = RescueTileDesign.objects.create(
-        stage=stage, name="Drawn", kind="drawing", shapes=[ACROSS], labels=[LINE]
+        stage=stage, name="Drawn", shapes=[ACROSS], labels=[LINE]
     )
     copy_setup(source, target)
     twin = target.leagues.get().stages.get(name="Main competition")
@@ -249,7 +249,7 @@ def test_the_tab_lists_the_stages_tiles_starting_on_its_label_and_an_empty_filte
     response = client.get(url)
     assert shown(response) == ["Gap", "Straight"] and response.context["plan"].changes == 0
     assert response.context["start_label"] == LINE
-    empty = client.get(url, {"label": "Other", "kind": ""})
+    empty = client.get(url, {"label": "Other"})
     assert shown(empty) == [] and [t.name for t in empty.context["plan"].add] == ["Other kind"]
     assert "No tile here matches the filter" in empty.content.decode()
     # Update from the site library copies the library's matching tiles in
@@ -323,7 +323,7 @@ def test_a_tile_name_is_unique_in_the_stage_a_relinked_tile_clears_its_note_and_
     )
     assert response.status_code == 302
     drawn = mine(stage).get(name="Mine")
-    assert (drawn.source, drawn.kind, drawn.labels) == (None, "drawing", [LINE])
+    assert (drawn.source, drawn.labels) == (None, [LINE])
     preview = client.post(
         page("map_tile_preview", stage, map_),
         json.dumps({"shapes": [ACROSS]}),
@@ -398,3 +398,17 @@ def test_the_export_downloads_a_pdf_of_the_tiles_the_tab_shows_and_names_its_pag
         chosen = {o["key"]: o for o in context["export_options"]}[key]["variants"][scale or "1"]
         assert response.content.decode("latin-1").count("/Type /Page ") == chosen["pages"] == pages
         assert chosen["file"] in response["Content-Disposition"] and context["export_count"] == 2
+
+
+def test_a_saved_filter_or_url_that_names_a_kind_still_opens(tab):
+    client, stage, _map, url = tab
+    pref = UserPreference.objects.create(
+        user_id=client.session["_auth_user_id"],
+        tournament=stage.league.tournament,
+        key=f"rescue_stage_tiles_{stage.pk}",
+        value={"kind": "drawing", "label": "Other"},
+    )
+    assert client.get(url).context["filter_raw"] == {"label": "Other"}
+    pref.refresh_from_db()
+    assert pref.value == {"label": "Other"}
+    assert client.get(url, {"kind": "drawing"}).status_code == 200

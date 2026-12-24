@@ -1,7 +1,7 @@
 """The Tile set tab of the Line map builder: a stage's own tiles, for whoever may configure the league.
 
 The list, the tile form and the drawing preview are the site library's (``views``), on the stage's
-tiles; "Update from the site library" brings in the library's tiles of the labels and kinds filtered.
+tiles; "Update from the site library" brings in the library's tiles of the labels filtered.
 Every edit of a tile is logged on the tournament's Activity page; loading or updating many at once
 writes one summary entry (:mod:`rescue.maps.tile_library.stage_tiles`).
 """
@@ -27,7 +27,6 @@ from core.web.saved_filters import ONCE_PARAM, filter_bar_context, resolve_filte
 from rescue.constants import RESCUE_STAGE_TYPE_LINE
 from rescue.maps.tile_library import drawing, library, sets, stage_tiles, tile_set_pdf
 from rescue.maps.tile_library.views import (
-    KINDS,
     DesignFormPage,
     filter_spec,
     preview_response,
@@ -113,7 +112,7 @@ class StageTilesView(StageTilesMixin, TemplateView):
         spec, state, known = self.spec_and_state()
         everything = stage_tiles.rows(stage)
         shown = shown_designs(everything, state.values).select_related("source")
-        found = stage_tiles.plan(stage, state.values.get("label"), state.values.get("kind"))
+        found = stage_tiles.plan(stage, state.values.get("label"))
         names = {c["id"]: c["name"] for c in stage_tiles.link_inputs(stage)}
 
         def link_text(links):
@@ -141,7 +140,6 @@ class StageTilesView(StageTilesMixin, TemplateView):
             **kwargs,
             **self.frame(),
             rows=rows,
-            kind_choices=list(KINDS.items()),
             label_choices=list(known.items()),
             start_label=stage_tiles.stage_label(stage),
             plan=found,
@@ -162,7 +160,7 @@ class StageTilesView(StageTilesMixin, TemplateView):
                 shown=len(rows),
                 total=everything.count(),
                 noun="tile",
-                choices=(("kind", "Kind", KINDS), ("label", "Label", known)),
+                choices=(("label", "Label", known),),
             ),
         )
 
@@ -174,8 +172,7 @@ class StageTilesView(StageTilesMixin, TemplateView):
         mine = stage_tiles.rows(stage)
         if action == "update_all":
             labels = [v for v in request.POST.getlist("label") if v]
-            kinds = [v for v in request.POST.getlist("kind") if v in KINDS]
-            found = stage_tiles.plan(stage, labels, kinds)
+            found = stage_tiles.plan(stage, labels)
             if not found.changes:
                 messages.info(
                     request,
@@ -243,7 +240,6 @@ class StageTileEditView(StageTilesMixin, DesignFormPage, FormView):
         start = stage_tiles.stage_label(stage)
         return RescueTileDesign(
             stage=stage,
-            kind=RescueTileDesign.Kind.DRAWING,
             shapes=drawing.EMPTY,
             labels=[start] if start else [],
         )

@@ -32,10 +32,10 @@ from rescue.rules.models import RescueRuleSet
 
 BUNDLED = Path(__file__).with_name("rcj-line-tiles.json")
 #: What "edited" looks at: the fields the editor changes (never the tags, never what is derived).
-CONTENT = ("name", "kind", "role", "shapes", "links")
+CONTENT = ("name", "role", "shapes", "links")
 #: Fields a tile once had that the hash still counts, as these values: a tile's hash is stored (its
 #: ``bundled_hash``, a stage copy's ``source_hash``), so it must not change.
-_HASHED_ONCE = {"image": "", "paths": {}}
+_HASHED_ONCE = {"kind": "drawing", "image": "", "paths": {}}
 
 
 def library_rows():
@@ -147,7 +147,6 @@ def load_bundled() -> Loaded:
     for entry in data["tiles"]:
         fields = {
             "name": entry["name"],
-            "kind": RescueTileDesign.Kind.DRAWING,
             "role": entry.get("role", RescueTileDesign.Role.NORMAL),
             "links": entry["links"],
             "shapes": drawing.canonical_shapes(entry["shapes"]),
@@ -195,7 +194,7 @@ def relabel(designs, label: str, *, add: bool) -> int:
 
 
 def copy_of(design: RescueTileDesign, siblings, **where) -> RescueTileDesign:
-    """A new drawing design "Copy of <name>" with the links, role, labels and shapes of ``design``,
+    """A new design "Copy of <name>" with the links, role, labels and shapes of ``design``,
     named freely among ``siblings`` (the tiles of the library or stage it goes to; ``where`` says
     which: ``stage=...``)."""
     return RescueTileDesign.objects.create(
@@ -204,7 +203,6 @@ def copy_of(design: RescueTileDesign, siblings, **where) -> RescueTileDesign:
             design.name,
             RescueTileDesign._meta.get_field("name").max_length,
         ),
-        kind=RescueTileDesign.Kind.DRAWING,
         role=design.role,
         shapes=design.shapes,
         edges=design.edges,

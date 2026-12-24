@@ -33,7 +33,7 @@ from rescue.rules.models import RescueStageRules
 #: Why the bulk writes below skip the per-row entries (``core.activity.audit.summarized``).
 SUMMARY_REASON = "loading or updating a stage's tiles, or a rule change, logs one summary entry"
 #: What a copy takes from its library tile; the links go through :func:`sets.link_attrs`.
-COPIED = ("name", "kind", "role", "shapes", "edges", "paths")
+COPIED = ("name", "role", "shapes", "edges", "paths")
 
 
 def rows(stage):
@@ -208,11 +208,9 @@ class Plan:
         return len(self.add) + len(self.refresh)
 
 
-def plan(stage, labels, kinds) -> Plan:
-    """The plan for the library tiles of ``labels`` and ``kinds`` (empty: every one)."""
+def plan(stage, labels) -> Plan:
+    """The plan for the library tiles of ``labels`` (empty: every one)."""
     sites = with_labels(library.library_rows(), labels)
-    if kinds:
-        sites = sites.filter(kind__in=kinds)
     copies = {t.source_id: t for t in rows(stage) if t.source_id}
     found = Plan()
     for site in sites:

@@ -22,7 +22,7 @@
   {% if rows %}
   <div class="table-wrap">
     <table class="table table-sm table-borderless align-middle" data-sortable id="tile-designs" aria-label="Line tiles">
-      <thead><tr><th scope="col"><input type="checkbox" data-select-rows="tiles" aria-label="Tick every tile shown"></th><th>Picture</th><th>Name</th><th>Kind</th><th>Role</th><th>Links</th><th>Labels</th><th></th></tr></thead>
+      <thead><tr><th scope="col"><input type="checkbox" data-select-rows="tiles" aria-label="Tick every tile shown"></th><th>Picture</th><th>Name</th><th>Role</th><th>Links</th><th>Labels</th><th></th></tr></thead>
       <tbody>
         {% for row in rows %}
         {% with d=row.design %}
@@ -30,7 +30,6 @@
           <td><input type="checkbox" name="tiles" value="{{ d.pk }}" form="tiles-bulk" aria-label="Tick {{ d.name }}"></td>
           <td style="width:5rem"><span class="d-inline-block" style="width:64px;height:64px">{{ row.svg }}</span></td>
           <td>{{ d.name }}{% if d.builtin %} <span class="muted">(ships with the app)</span>{% endif %}</td>
-          <td>{{ d.get_kind_display }}</td>
           <td>{{ d.get_role_display }}</td>
           <td>{% for name, count in row.links %}{{ name }}{% if count != 1 %} × {{ count }}{% endif %}{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">none</span>{% endfor %}</td>
           <td>{% for label in d.labels %}<span class="pill mute">{{ label }}</span> {% empty %}<span class="muted">none</span>{% endfor %}</td>
