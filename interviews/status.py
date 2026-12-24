@@ -1,12 +1,13 @@
 """Where the scoring of an interview stands: each interviewer's state and total per team, for
 the Status tab, the team page and the progress on the Interviews tab."""
 
+from collections import Counter
 from decimal import Decimal
 
 from documents.graphs.rubric import scores_for_interview
 from documents.scoring import is_scored, question_top
-from interviews.models import InterviewAssignment, InterviewScore
-from interviews.scoring import counting_scores_qs
+from interviews.models import InterviewScore
+from interviews.scoring import assignments_qs, counting_scores_qs
 
 STATES = {
     "not_started": "Not started",
@@ -58,10 +59,10 @@ def team_rows(interview) -> list[dict]:
         (s.team_id, s.interviewer_id): s for s in InterviewScore.objects.filter(interview=interview)
     }
     assigned: dict[int, list] = {}
-    for row in InterviewAssignment.objects.filter(interview=interview).select_related(
-        "interviewer"
-    ):
+    counting: Counter = Counter()  # team pk -> interviewers without a declared conflict
+    for row in assignments_qs([interview]).select_related("interviewer"):
         assigned.setdefault(row.team_id, []).append(row.interviewer)
+        counting[row.team_id] += not row.conflict_declared
     results = scores_for_interview(interview)
     rows = []
     for team in interview.league.teams.order_by("name"):
@@ -84,7 +85,7 @@ def team_rows(interview) -> list[dict]:
             {
                 "team": team,
                 "entries": entries,
-                "short": len(entries) < interview.interviewers_per_team,
+                "short": counting[team.pk] < interview.interviewers_per_team,
                 "result": results[team.pk],
             }
         )

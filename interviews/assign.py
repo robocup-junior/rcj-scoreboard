@@ -16,8 +16,9 @@ from core.models import User
 from core.people.service import held_permissions
 from core.roles import interviewer_role
 from documents.auto_assign import Candidate, plan
-from documents.conflicts import conflict_reasons
+from documents.conflicts import conflicts_of_users
 from interviews.models import InterviewAssignment, InterviewScore
+from interviews.scoring import assignments_qs
 
 
 def _declared_conflicts(interview) -> dict[int, set[int]]:
@@ -53,9 +54,11 @@ def eligible_interviewers(interview, *, by_hand=False) -> dict:
     league = interview.league
     teams = list(league.teams.all())
     declared = _declared_conflicts(interview)
+    users = interviewer_users(league, by_hand=by_hand)
+    conflicts = conflicts_of_users(users, league.tournament, teams)
     eligible = {}
-    for user in interviewer_users(league, by_hand=by_hand):
-        conflicted = set(conflict_reasons(user, league, teams)) | declared.get(user.pk, set())
+    for user in users:
+        conflicted = set(conflicts[user.pk]) | declared.get(user.pk, set())
         eligible[user] = {team.pk for team in teams if team.pk not in conflicted}
     return eligible
 
@@ -72,21 +75,20 @@ def build_proposal(interview) -> Proposal:
     one does not count)."""
     teams = list(interview.league.teams.order_by("name", "pk"))
     eligible = eligible_interviewers(interview)
-    declared = _declared_conflicts(interview)
     allowed_of = {user.pk: allowed for user, allowed in eligible.items()}
     existing: dict[int, set[int]] = {team.pk: set() for team in teams}
-    for team_pk, user_pk, confirmed in InterviewAssignment.objects.filter(
-        interview=interview
-    ).values_list("team_id", "interviewer_id", "conflict_confirmed"):
-        if user_pk not in allowed_of:  # assigned by hand without the role: conflicts still apply
-            reasons = conflict_reasons(User.objects.get(pk=user_pk), interview.league, teams)
-            allowed_of[user_pk] = {team.pk for team in teams if team.pk not in reasons}
-        if (
-            team_pk in existing
-            and team_pk not in declared.get(user_pk, ())
-            and (team_pk in allowed_of[user_pk] or confirmed)
+    assigned = list(
+        assignments_qs([interview]).filter(conflict_declared=False).select_related("interviewer")
+    )
+    # Assigned by hand without the role: conflicts still apply.
+    by_hand = {row.interviewer for row in assigned if row.interviewer_id not in allowed_of}
+    for user_pk, reasons in conflicts_of_users(by_hand, interview.league.tournament, teams).items():
+        allowed_of[user_pk] = {team.pk for team in teams if team.pk not in reasons}
+    for row in assigned:
+        if row.team_id in existing and (
+            row.team_id in allowed_of[row.interviewer_id] or row.conflict_confirmed
         ):
-            existing[team_pk].add(user_pk)
+            existing[row.team_id].add(row.interviewer_id)
     # No offered amount: an interviewer may take every team of the league.
     candidates = [
         Candidate(key=user.pk, name=user.get_full_name() or user.email, cap=len(teams))

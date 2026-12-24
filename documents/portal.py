@@ -10,7 +10,7 @@ exist.
 import contextlib
 import json
 from datetime import datetime
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 from django.contrib import messages
 from django.contrib.auth.views import redirect_to_login
@@ -31,7 +31,7 @@ from core.teams.contacts import linked_teams
 from core.web.nav import safe_next_url
 from core.web.ui import tab_items
 from documents.file_serving import file_kind
-from documents.models import Document, Submission, items_for_team
+from documents.models import Document, Submission, items_for_team, newest_version_prefetch
 from documents.submit import status_of
 
 _VIEW_AS_TEAM_CAPS = (Cap.TEAM_RESOURCES, Cap.DOCS_CONFIGURE)
@@ -116,7 +116,7 @@ def answer_file_info(tournament, team, config, stored) -> dict:
         "portal:answer_file",
         kwargs={"slug": tournament.slug, "team_pk": team.pk, "pk": config.pk},
     )
-    url = f"{base}?question_id={stored.question_id}&file={stored.pk}"
+    url = f"{base}?{urlencode({'question_id': stored.question_id, 'file': stored.pk})}"
     return {
         "id": stored.pk,
         "name": stored.original_name,
@@ -135,7 +135,7 @@ def document_rows(team):
     drafts = {
         s.document_id: s
         for s in Submission.objects.filter(team=team, document__in=configs).prefetch_related(
-            "files", "versions"
+            "files", newest_version_prefetch()
         )
     }
     tournament = team.league.tournament

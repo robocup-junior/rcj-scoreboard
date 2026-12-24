@@ -2,7 +2,7 @@
 // against a fake fetch: retries with backoff, network errors, auth, 409 and independent items.
 const path = require('node:path');
 const {createAutosave} = require(path.resolve(__dirname, '../../../static/js/autosave.js'));
-const {buildSend, statusText, rangeFor, keyToScore, submitDialog, showRangesDefault} = require(path.resolve(__dirname, '../../../static/js/review_form.js'));
+const {buildSend, statusText, rangeFor, keyToScore, createHold, submitDialog, showRangesDefault} = require(path.resolve(__dirname, '../../../static/js/review_form.js'));
 
 function make(replies) {
   const calls = [];
@@ -135,6 +135,17 @@ const tick = () => new Promise(r => setTimeout(r, 0));
     oneAlone: keyToScore('1', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]),
     tenOffScale: keyToScore('0', six, '1'),
   };
+  // A held first digit is saved after the wait, unless another score was picked meanwhile.
+  const heldAfterWait = replaced => {
+    const saved = []; const timers = [];
+    const hold = createHold({setTimer: fn => timers.push(fn), clearTimer: () => {}, save: radio => saved.push(radio.value)});
+    const one = {value: '1', checked: true};
+    hold.hold(one);
+    one.checked = !replaced;
+    timers[0]();
+    return saved;
+  };
+  out.held = {kept: heldAfterWait(false), replaced: heldAfterWait(true)};
   const two = submitDialog({missing: [{title: 'Q1', block_title: 'Robot'}, {title: 'Q2', block_title: 'Team'}], progress: {scored: 3, total: 5}});
   const none = submitDialog({missing: [], progress: {scored: 5, total: 5}});
   out.dialog = {two, none};

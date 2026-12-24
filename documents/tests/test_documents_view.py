@@ -190,6 +190,29 @@ def test_the_hub_rows_inline_cells_and_deadline_bar_on_a_seeded_league(
     assert "but no reviewers" not in html and "Hand-in links not sent yet" not in html
 
 
+@pytest.mark.parametrize("action", ["set_requirement", "set_deadline", "bulk_deadline"])
+def test_a_hub_save_over_a_newer_one_is_refused(client, tournament, league, host, hub_url, action):
+    seed_item(league, "poster")
+    poster = document_of(league, "poster")
+    page = client.get(hub_url)
+    cell = page.context["rows"][0]["cells"][0]
+    edit = {
+        "set_requirement": {"requirement": "off", "token": cell["requirement_token"]},
+        "set_deadline": {"date": "2026-11-06", "token": cell["deadline_token"]},
+        "bulk_deadline": _bar(tournament, [poster.pk])
+        | {f"token-item-{poster.pk}": cell["deadline_token"]},
+    }[action]
+    newer = datetime.datetime(2026, 10, 1, 12, 0, tzinfo=datetime.UTC)
+    poster.requirement, poster.default_deadline = "required", newer
+    poster.save()
+
+    response = client.post(hub_url, {"action": action, "item": poster.pk} | edit)
+
+    assert response.status_code == 409 and response.context["settings"]
+    poster.refresh_from_db()
+    assert (poster.requirement, poster.default_deadline) == ("required", newer)
+
+
 def test_the_bar_sets_and_clears_a_league_default_that_a_new_document_can_override(
     client, tournament, league, host, hub_url
 ):

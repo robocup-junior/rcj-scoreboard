@@ -9,12 +9,7 @@ from __future__ import annotations
 
 from core.web.widgets import PickGroup
 from documents.graphs.bundled import ROLE, TEMPLATE_ROLE
-from documents.graphs.parts import (
-    DOCUMENT,
-    INTERVIEW,
-    parts_of,
-    question_rows,
-)
+from documents.graphs.parts import parts_of, question_rows
 from documents.models import Document
 from interviews.models import Interview
 
@@ -69,10 +64,11 @@ def name_of(item) -> str:
     return item.name or f"{type(item).__name__} {item.pk}"
 
 
-def assessed_choices(league, node, graph) -> list:
+def assessed_choices(league, node, graph, parts=None) -> list:
     """Documents, then interviews, as grouped options; an item that does not count says so, one
     another node already stands for says so; a stored pick the league lost shows first."""
-    counting = {p.key for p in parts_of(league)}
+    parts = parts_of(league) if parts is None else parts
+    counting = {p.key for p in parts}
     used = _used(graph, node)
     items = items_of(league)
     groups = []
@@ -87,9 +83,10 @@ def assessed_choices(league, node, graph) -> list:
     return [none_option(node), *_removed(node, items), *groups]
 
 
-def competition_choices(league, node, graph) -> list:
+def competition_choices(league, node, graph, parts=None) -> list:
     """The league's run stages and Technical Challenge (Rescue) or the gameplay place (Soccer)."""
-    parts = [p for p in parts_of(league) if p.kind not in (DOCUMENT, INTERVIEW)]
+    parts = parts_of(league) if parts is None else parts
+    parts = [p for p in parts if not p.judged]
     used = _used(graph, node)
     options = [(p.key, _label(p.label, p.key, True, used)) for p in parts]
     return [none_option(node), *_removed(node, {p.key for p in parts}), *options]

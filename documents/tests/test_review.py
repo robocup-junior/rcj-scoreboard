@@ -231,6 +231,7 @@ def test_validate_payload_rejects_missing_or_duplicate_keys_and_titles(mutate, n
         (5, 5),  # least == most
         ("1", 6),  # non-int least
         (1, "6"),  # non-int most
+        (0, 101),  # more points than a form can show
     ],
 )
 def test_validate_payload_rejects_bad_scale_bounds(least, most):
@@ -291,6 +292,11 @@ def test_validate_payload_rejects_fractional_or_non_finite_level_points(points):
         _rubric([{"label": "No", "points": 0}, {"label": "Half", "points": points}])
     )
     assert any("whole numbers" in e for e in errors)
+
+
+def test_validate_payload_rejects_levels_over_too_many_points():
+    errors = validate_review_blocks_payload(_rubric([{"points": 0}, {"points": 5, "to": 10**9}]))
+    assert any("at most 100 points" in e for e in errors)
 
 
 @pytest.mark.sweep

@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 from django.urls import reverse
 
-from documents.conflicts import conflict_reasons
+from documents.conflicts import conflicts_of_users
 from documents.models import (
     Document,
     Review,
@@ -129,10 +129,8 @@ def _cards(user, documents) -> list[ReviewCard]:
         for _, team_id, confirmed in rows
         if confirmed and team_id is not None
     }
-    conflicts = {}  # league id -> {team id: reasons}
-    for league_id, league in {d.league_id: d.league for d in live}.items():
-        teams = [s.team for s in submissions if s.team.league_id == league_id]
-        conflicts[league_id] = conflict_reasons(user, league, teams)
+    teams = {s.team_id: s.team for s in submissions}.values()
+    conflicts = conflicts_of_users([user], documents[0].tournament, teams)[user.pk]
 
     rows_by_document = defaultdict(list)
     for submission in submissions:
@@ -140,10 +138,7 @@ def _cards(user, documents) -> list[ReviewCard]:
             continue
         document = by_id[submission.document_id]
         team = submission.team
-        if (
-            conflicts[document.league_id].get(team.pk)
-            and (document.pk, team.pk) not in confirmed_teams
-        ):
+        if conflicts.get(team.pk) and (document.pk, team.pk) not in confirmed_teams:
             continue
         review = reviews.get(submission.pk)
         if review is not None and review.conflict_declared_at:

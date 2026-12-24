@@ -61,6 +61,9 @@ class PartValues:
     judged: dict = field(default_factory=dict)
     #: The keys of the run stages (not the Technical Challenge): what "All run stages" averages.
     runs: list = field(default_factory=list)
+    #: ``{part key: the run stage's ranking}`` (``rescue.ranking_stages.stage_ranking``): the
+    #: Overall ranking's tie-breakers read it too.
+    rankings: dict = field(default_factory=dict)
     #: ``{team id: {typed-in key: Fraction}}`` (``AwardScore``).
     hand: dict = field(default_factory=dict)
     #: ``{team id: [part key, ...]}``: what the team has no value in, as the old rankings flagged it.
@@ -82,14 +85,16 @@ def values(league, parts, team_ids=None) -> PartValues:
     """Every part's input values per team and what each team lacks."""
     team_ids = list(league.teams.values_list("pk", flat=True)) if team_ids is None else team_ids
     out = PartValues()
-    from rescue.ranking_stages import stage_values
+    from rescue.ranking_stages import stage_ranking, stage_values
     from soccer.results.gameplay import gameplay_places
 
     for part in parts:
         if part.kind == RUN:
             out.runs.append(part.key)
+            out.rankings[part.key] = stage_ranking(part.stage)
         if part.kind in (RUN, CHALLENGE):
-            out.scores[part.key] = {t: stage_value(v) for t, v in stage_values(part.stage).items()}
+            found = stage_values(part.stage, out.rankings.get(part.key))
+            out.scores[part.key] = {t: stage_value(v) for t, v in found.items()}
         elif part.kind == GAMEPLAY:
             out.scores[part.key] = {t: Fraction(p) for t, p in gameplay_places(league).items()}
         else:

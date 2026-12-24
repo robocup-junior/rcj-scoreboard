@@ -26,7 +26,7 @@ from core.web.saved_filters import (
     sport_key,
 )
 from documents.auto_assign import TARGET, apply_proposal, build_proposal
-from documents.conflicts import RULES, conflict_reasons, save_rules, switched_off
+from documents.conflicts import RULES, conflicts_of_users, save_rules, switched_off
 from documents.coverage import (
     RemovalPreview,
     no_longer_count,
@@ -107,11 +107,11 @@ class AssignmentActions:
         # Conflicts of interest first, for the whole batch: one unconfirmed pair stops it.
         confirmed_pairs = set()
         unconfirmed = []
+        real_teams = [t for t in teams if t is not None]
+        found = conflicts_of_users([r.user for r in reviewers], self.tournament, real_teams)
         for reviewer in reviewers:
-            real_teams = [t for t in teams if t is not None]
-            found = conflict_reasons(reviewer.user, config.league, real_teams) if real_teams else {}
             for team in real_teams:
-                reasons = found.get(team.pk, [])
+                reasons = found[reviewer.user_id].get(team.pk, [])
                 if not reasons:
                     continue
                 if request.POST.get("confirm_conflict") == "1":
@@ -164,8 +164,11 @@ class AssignmentActions:
         elif created_count:
             messages.success(request, f"Added {created_count} assignment(s).")
         if created_count and teams == [None]:
+            found = conflicts_of_users(
+                [r.user for r in reviewers], self.tournament, config.league.teams.all()
+            )
             for reviewer in reviewers:
-                skipped = len(conflict_reasons(reviewer.user, config.league, None))
+                skipped = len(found[reviewer.user_id])
                 if skipped:
                     messages.info(
                         request,

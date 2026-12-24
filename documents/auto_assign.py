@@ -16,7 +16,7 @@ from django.db import transaction
 from core.activity.audit import audit_context, created_changes, log_bulk, not_yet_logged
 from core.models import User
 from core.people.models import Person, share_leagues
-from documents.conflicts import conflict_reasons
+from documents.conflicts import conflicts_of_users
 from documents.models import Review, ReviewAssignment, ReviewBlock, Reviewer
 from documents.review_offers import live_offers, reviewer_role_sports, wished_league_ids
 
@@ -259,8 +259,8 @@ def _existing(config, conflicted, declared) -> dict:
     every team. A reviewer with a conflict of interest the host did not confirm, or one they
     declared themselves, is left out of that team (they are skipped there), so they do not
     count toward the target. ``conflicted`` (``{reviewer pk: {team pk: reasons}}``) is what the
-    caller already computed; the others are computed here. ``declared``: as
-    ``_declared_conflicts``."""
+    caller already computed; the others (assigned without the role) are computed here.
+    ``declared``: as ``_declared_conflicts``."""
     rows = list(
         ReviewAssignment.objects.filter(review_block__document=config).values_list(
             "reviewer_id", "team_id", "conflict_confirmed", "reviewer__user"
@@ -269,15 +269,14 @@ def _existing(config, conflicted, declared) -> dict:
     teams = list(config.league.teams.all())
     league_teams = [t.pk for t in teams]
     user_of = {r[0]: r[3] for r in rows}  # reviewer pk -> user pk
-    users = {}
-    skipped = {}  # reviewer pk -> team pks they are conflicted with
-    for reviewer_pk, user_pk in user_of.items():
-        reasons = conflicted.get(reviewer_pk) if conflicted else None
-        if reasons is None:
-            if not users:
-                users = User.objects.in_bulk(set(user_of.values()))
-            reasons = conflict_reasons(users[user_pk], config.league, teams)
-        skipped[reviewer_pk] = set(reasons)
+    others = {reviewer_pk: u for reviewer_pk, u in user_of.items() if reviewer_pk not in conflicted}
+    of_user = conflicts_of_users(
+        User.objects.in_bulk(set(others.values())).values() if others else (),
+        config.league.tournament,
+        teams,
+    )
+    # reviewer pk -> team pks they are conflicted with
+    skipped = {pk: set(conflicted.get(pk, of_user.get(u))) for pk, u in user_of.items()}
     confirmed = {(r[0], r[1]) for r in rows if r[2] and r[1] is not None}
     covered: dict = {team: set() for team in league_teams}
     for reviewer_id, team_id, _confirmed, _user in rows:
@@ -304,9 +303,9 @@ def build_proposal(config) -> Proposal:
         if offered.get(volunteer.pk)
     ]
     no_amount = sum(volunteer.pk not in offered for _reviewer, volunteer in pairs)
-    conflicted: dict = {}  # reviewer pk -> {team pk: reasons}
-    for reviewer, _volunteer in pairs:
-        conflicted[reviewer.pk] = conflict_reasons(reviewer.user, league, teams)
+    of_user = conflicts_of_users([r.user for r, _volunteer in pairs], league.tournament, teams)
+    # reviewer pk -> {team pk: reasons}
+    conflicted = {reviewer.pk: of_user[reviewer.user_id] for reviewer, _volunteer in pairs}
     declared = _declared_conflicts(config)
     for reviewer, _volunteer in pairs:
         for team_pk in declared.get(reviewer.user_id, ()):

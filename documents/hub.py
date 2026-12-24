@@ -16,6 +16,7 @@ from django.utils.functional import cached_property
 from django.views.generic import TemplateView
 
 from core.archive import locks_tournament
+from core.concurrency import Stale, posted_token_matches, snapshot_token
 from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin
 from core.models import League, tournament_tz
@@ -94,6 +95,23 @@ class DocumentsTabMixin(CapabilityRequiredMixin):
         return ctx
 
 
+def _requirement_token(config) -> str:
+    """The requirement of a row as the hub shows it (``core.concurrency``)."""
+    return snapshot_token(config, config.requirement)
+
+
+def _deadline_token(row) -> str:
+    """The deadline the hub shows of a document, or of a league's new documents."""
+    if isinstance(row, League):
+        return snapshot_token(row, [row.document_deadline, row.document_deadline_zone])
+    return snapshot_token(row, [row.default_deadline, row.deadline_zone])
+
+
+def _bar_field(row) -> str:
+    """The name of the hidden input that carries ``row``'s token with the deadline bar."""
+    return f"token-{'default' if isinstance(row, League) else 'item'}-{row.pk}"
+
+
 def _save_default(league, deadline, zone):
     league.document_deadline = deadline
     league.document_deadline_zone = zone
@@ -164,6 +182,8 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
                 "on_time_kept": kept_on_time.get(config.pk, 0),
                 "changed": bool(type_differences(config, type_values)),
                 "custom": config.type_id is None,
+                "requirement_token": _requirement_token(config),
+                "deadline_token": _deadline_token(config),
                 "deadline_date": deadline_date(config, self.tournament),
                 "no_deadline": config.is_on and not config.default_deadline,
                 "rubric_missing": scored_no_rubric,
@@ -187,6 +207,7 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
                 {
                     "league": league,
                     "cells": cells,
+                    "default_token": _deadline_token(league),
                     "default_label": deadline_html(
                         league.document_deadline, league.document_deadline_zone, self.tournament
                     ),
@@ -246,6 +267,12 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
         if action == "clear_default":
             for league in self.leagues():
                 if str(league.pk) == request.POST.get("league"):
+                    refused = self._refused(
+                        [(league, _deadline_token(league), "token")],
+                        {"Default for new documents": "No deadline"},
+                    )
+                    if refused:
+                        return refused
                     _save_default(league, None, "")
                     messages.success(request, f"Cleared the default for {league.abbrev}.")
                     return self._back()
@@ -253,6 +280,17 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
         if action == "bulk_deadline":
             return self._bulk_deadline(request)
         raise Http404
+
+    def _refused(self, rows, draft):
+        """The 409 page when somebody saved one of ``rows`` (``(object, its token now, the posted
+        field)``) since the hub was loaded, with the host's ``draft`` (label -> text); else
+        ``None``."""
+        post = self.request.POST
+        changed = [row for row, token, name in rows if not posted_token_matches(token, post, name)]
+        if not changed:
+            return None
+        context = {"error": str(Stale(*changed)), "settings": draft}
+        return render(self.request, "crud/conflict.html", context, status=409)
 
     def _scoped_items(self):
         """The documents of the leagues the caller configures."""
@@ -270,6 +308,12 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
         value = request.POST.get("requirement")
         if config is None or value not in dict(Document.Requirement.choices):
             raise Http404
+        refused = self._refused(
+            [(config, _requirement_token(config), "token")],
+            {f"Requirement of {config.name}": Document.Requirement(value).label},
+        )
+        if refused:
+            return refused
         config.requirement = value
         config.save(update_fields=["requirement"])
         return self._back()
@@ -282,6 +326,12 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
             raise Http404
         back = self._back()
         date_text = (request.POST.get("date") or "").strip()
+        refused = self._refused(
+            [(config, _deadline_token(config), "token")],
+            {f"Deadline of {config.name}": date_text or "No deadline"},
+        )
+        if refused:
+            return refused
         if not date_text:
             config.default_deadline = None
         else:
@@ -330,6 +380,16 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
             for lg in defaults
         ]
         saved_zone = stored_zone(zone, self.tournament)
+        tokens = {_bar_field(row): _deadline_token(row) for row in [*configs, *defaults]}
+        refused = self._refused(
+            [(row, tokens[_bar_field(row)], _bar_field(row)) for row in [*configs, *defaults]],
+            {
+                "Deadline": deadline_text(deadline, saved_zone, self.tournament),
+                "For": ", ".join(name for name, _old, _zone in targets),
+            },
+        )
+        if refused:
+            return refused
         replaced = [
             (name, deadline_text(old, old_zone, self.tournament))
             for name, old, old_zone in targets
@@ -353,6 +413,7 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
                     "new": deadline_text(deadline, saved_zone, self.tournament),
                     "defaults": defaults,
                     "ids": [c.pk for c in configs],
+                    "tokens": tokens,
                     "date": post.get("date"),
                     "time": post.get("time"),
                     "zone": zone,

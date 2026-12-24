@@ -83,7 +83,10 @@ def test_the_file_upload_follows_the_question_settings(name, size, question, ok)
         ({"type": "choice", "options": [], "teams_as_options": "yes"}, "teams_as_options"),
         ({"type": "input", "hint": 5}, "hint"),
         ({"type": "url", "hint": ["x"]}, "hint"),
-        *(({"type": t}, "type") for t in ("picture", "movie", "pdf", "zip", "select")),
+        ({"type": "choice", "options": [{"key": ["x"], "label": "X"}]}, "option 1"),
+        ({"type": "scale", "scale": {"least": 0, "most": 101}}, "at most 100 points"),
+        ({"type": "input", "question_id": "a&b/c"}, "question_id"),
+        *(({"type": t}, "type") for t in ("picture", "movie", "pdf", "zip", "select", ["input"])),
     ],
 )
 def test_a_malformed_question_is_rejected(question, message):

@@ -7,7 +7,6 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import NamedTuple
 
-from django.db.models import OuterRef, Prefetch, Subquery
 from django.urls import reverse
 from django.utils.http import urlencode
 from django.views.generic import TemplateView
@@ -22,7 +21,7 @@ from core.web.saved_filters import (
     resolve_filters,
     sport_key,
 )
-from documents.conflicts import conflict_reasons
+from documents.conflicts import conflicts_of_users
 from documents.graphs import overall
 from documents.graphs.rubric import breakdowns
 from documents.hub import DocumentsTabMixin
@@ -34,7 +33,7 @@ from documents.models import (
     Reviewer,
     ReviewQuestion,
     Submission,
-    SubmissionVersion,
+    newest_version_prefetch,
 )
 from documents.nav import STATUS_LIST, STATUS_REVIEWERS_LIST
 from documents.review_todo import review_state
@@ -144,12 +143,11 @@ _NO_REVIEW = ReviewFacts({}, None, {})
 
 
 class _ReviewerProgressIndex:
-    """Everything the per-reviewer progress of the documents ``configs`` needs, read in four
-    queries (assignments, rubric blocks with their questions, reviews, and the teams' conflicts
-    per reviewer and league), whatever the number of rows."""
+    """Everything the per-reviewer progress of the documents ``configs`` needs (assignments,
+    rubric blocks with their questions, reviews, and the reviewers' conflicts with the teams), read
+    in a fixed number of queries, whatever the number of rows and reviewers."""
 
-    def __init__(self, configs, teams_by_league, reviews):
-        self.teams_by_league = teams_by_league
+    def __init__(self, tournament, configs, teams_by_league, reviews):
         self.reviews = reviews  # {(submission pk, user pk): ReviewFacts}
         blocks = ReviewBlock.objects.filter(document__in=configs).prefetch_related("questions")
         self.blocks = {b.pk: b for b in blocks}
@@ -168,15 +166,15 @@ class _ReviewerProgressIndex:
             self.assigned[document_id][a.team_id][a.reviewer].add(a.review_block_id)
             if a.conflict_confirmed:
                 self.confirmed.add((document_id, a.team_id, a.reviewer.pk))
-        self._conflicts = {}
-
-    def _conflict_of(self, config, user, team) -> str:
-        key = (user.pk, config.league_id)
-        if key not in self._conflicts:
-            self._conflicts[key] = conflict_reasons(
-                user, config.league, self.teams_by_league.get(config.league_id, [])
-            )
-        return "; ".join(self._conflicts[key].get(team.pk, []))
+        users = {
+            reviewer.user_id: reviewer.user
+            for by_team in self.assigned.values()
+            for reviewers in by_team.values()
+            for reviewer in reviewers
+        }
+        self.conflicts = conflicts_of_users(
+            users.values(), tournament, [t for teams in teams_by_league.values() for t in teams]
+        )
 
     def _comments_of(self, config, comments) -> list[tuple[str, str]]:
         """``[(block title or "Overall", text)]`` in rubric order, empty comments left out."""
@@ -205,7 +203,7 @@ class _ReviewerProgressIndex:
             user = reviewer.user
             ordered = sorted(block_ids, key=self.block_order.__getitem__)
             question_ids = [str(q.pk) for b in ordered for q in self.blocks[b].questions.all()]
-            reasons = self._conflict_of(config, user, team)
+            reasons = "; ".join(self.conflicts[user.pk].get(team.pk, []))
             confirmed = (config.pk, team.pk, reviewer.pk) in self.confirmed
             row = self.reviews.get((submission.pk, user.pk)) if submission else None
             facts = row or _NO_REVIEW
@@ -258,17 +256,7 @@ def submission_rows(tournament, leagues, *, with_reviewers=False) -> list[Submis
         .select_related("document", "team")
         .prefetch_related(
             "files",
-            # Only the newest version is read (``Submission.submitted_version``).
-            Prefetch(
-                "versions",
-                queryset=SubmissionVersion.objects.filter(
-                    pk=Subquery(
-                        SubmissionVersion.objects.filter(submission=OuterRef("submission"))
-                        .order_by("-saved_at", "-pk")
-                        .values("pk")[:1]
-                    )
-                ),
-            ),
+            newest_version_prefetch(),
         )
     }
     # "Reviewed": at least one reviewer has submitted their review of the hand-in.
@@ -320,7 +308,7 @@ def submission_rows(tournament, leagues, *, with_reviewers=False) -> list[Submis
             if c.league_id not in evaluations:
                 evaluations[c.league_id] = overall.evaluate(c.league)
             graph_scores[c.pk] = breakdowns(c, evaluations[c.league_id])
-    index = _ReviewerProgressIndex(configs, teams, reviews) if with_reviewers else None
+    index = _ReviewerProgressIndex(tournament, configs, teams, reviews) if with_reviewers else None
     rows = []
     for config in configs:
         for team in teams[config.league_id]:

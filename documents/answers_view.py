@@ -1,7 +1,7 @@
 """The Answers tab: for each document with a choice question, the votes per option and each
 team's vote with its other answers (the "Why?"). Only submitted versions count, never drafts."""
 
-from django.db.models import Count, OuterRef, Prefetch, Subquery
+from django.db.models import Count
 from django.views.generic import TemplateView
 
 from core.models import Team
@@ -16,7 +16,7 @@ from core.web.saved_filters import (
 )
 from documents.blocks import choice_keys, choice_labels, is_empty_answer, shown_answer
 from documents.hub import DocumentsTabMixin
-from documents.models import Document, Submission, SubmissionVersion
+from documents.models import Document, Submission, newest_version_prefetch
 from documents.nav import ANSWERS_LIST
 
 
@@ -39,19 +39,7 @@ def _submitted_answers(config):
     submissions = (
         Submission.objects.filter(document=config, submitted_at__isnull=False)
         .select_related("team")
-        .prefetch_related(
-            # Only the newest version is read (``Submission.submitted_version``).
-            Prefetch(
-                "versions",
-                queryset=SubmissionVersion.objects.filter(
-                    pk=Subquery(
-                        SubmissionVersion.objects.filter(submission=OuterRef("submission"))
-                        .order_by("-saved_at", "-pk")
-                        .values("pk")[:1]
-                    )
-                ),
-            )
-        )
+        .prefetch_related(newest_version_prefetch())
         .order_by("team__name")
     )
     return [(s.team, version.answers) for s in submissions if (version := s.submitted_version())]

@@ -173,9 +173,7 @@ def team_deadline_texts(teams, tournament) -> dict:
     earliest deadline (the team's own extension counts) among the documents the team still
     has to hand in (never submitted, or changed since), in the zone it was set in; a fallback
     when none has one. Four queries however many teams."""
-    from django.db.models import OuterRef, Prefetch, Subquery
-
-    from documents.models import Document, Submission, SubmissionVersion
+    from documents.models import Document, Submission, newest_version_prefetch
 
     teams = list(teams)
     configs: dict = {}
@@ -187,16 +185,7 @@ def team_deadline_texts(teams, tournament) -> dict:
             team__in=teams, document__in=[c for cs in configs.values() for c in cs]
         ).prefetch_related(
             "files",
-            Prefetch(
-                "versions",
-                queryset=SubmissionVersion.objects.filter(
-                    pk=Subquery(
-                        SubmissionVersion.objects.filter(submission=OuterRef("submission"))
-                        .order_by("-saved_at", "-pk")
-                        .values("pk")[:1]
-                    )
-                ),
-            ),
+            newest_version_prefetch(),
         )
     }
     result = {}

@@ -221,14 +221,15 @@ def _why(node, part, made, counting, named) -> tuple[str, str, str]:
     return "", "", ""
 
 
-def unlinked_problems(graph, league) -> list[Problem]:
+def unlinked_problems(graph, league, parts=None) -> list[Problem]:
     """Errors for the document, interview and competition nodes of a league's graph that are not
     linked to a part of the league: set to None, naming a position the league has no part for, or
     naming a template it has no single counting document of. The node stays; it adds 0 points for
     every team and never stops the ranking or a Save. Making the document links it the next time
     the graph is read."""
     made = made_from(league)
-    counting = {(p.kind, p.item.pk) for p in parts_of(league) if p.judged}
+    parts = parts_of(league) if parts is None else parts
+    counting = {(p.kind, p.item.pk) for p in parts if p.judged}
     named = Counter(_part(n) for n in graph["nodes"] if n["type"] in ITEMS)
     problems = []
     for node in graph["nodes"]:

@@ -2,6 +2,8 @@
 *interviewers per team* (``interviews.assign``); single assignments are added and removed by
 hand, a conflict of interest only with a ticked confirmation (logged)."""
 
+from collections import Counter
+
 from django.contrib import messages
 from django.db import transaction
 from django.http import Http404
@@ -11,12 +13,13 @@ from django.views.generic import TemplateView
 from core.activity.audit import audit_context
 from core.archive_views import TournamentLockedPostMixin
 from core.ids import parse_pk
-from documents.conflicts import conflict_reasons
+from documents.conflicts import conflicts_of_users
 from interviews.assign import apply_proposal, build_proposal, interviewer_users
 from interviews.forms import AssignForm
 from interviews.hub import InterviewsTabMixin, LeagueFilterMixin, interview_slots
 from interviews.models import InterviewAssignment
 from interviews.nav import ASSIGNMENTS_LIST
+from interviews.scoring import assignments_qs
 
 
 def _name(user) -> str:
@@ -45,7 +48,7 @@ class AssignmentsView(
             if interview is not None:
                 assigned: dict[int, list] = {}
                 for row in (
-                    InterviewAssignment.objects.filter(interview=interview)
+                    assignments_qs([interview])
                     .select_related("interviewer")
                     .order_by("interviewer__first_name", "interviewer__last_name")
                 ):
@@ -53,16 +56,18 @@ class AssignmentsView(
                 by_hand = interviewer_users(league, by_hand=True)
                 interviewers = interviewer_users(league)
                 holders = {user.pk for user in by_hand}  # the committee may score too
+                counting: Counter = Counter()  # team pk -> interviewers without a declared conflict
                 for rows in assigned.values():
                     for row in rows:
                         row.lapsed = row.interviewer_id not in holders
+                        counting[row.team_id] += not row.conflict_declared
                 card.update(
                     rows=[
                         {
                             "team": team,
                             "assignments": assigned.get(team.pk, []),
-                            "short": len(assigned.get(team.pk, []))
-                            < interview.interviewers_per_team,
+                            "counting": counting[team.pk],
+                            "short": counting[team.pk] < interview.interviewers_per_team,
                         }
                         for team in teams
                     ],
@@ -122,7 +127,7 @@ class AssignmentsView(
             return self.back(interview)
         users, teams = form.cleaned_data["interviewer"], list(form.cleaned_data["team"])
         confirm = request.POST.get("confirm_conflict") == "1"
-        conflicts = {user.pk: conflict_reasons(user, league, teams) for user in users}
+        conflicts = conflicts_of_users(users, league.tournament, teams)
         unconfirmed = [
             f"{_name(user)} has a conflict of interest with {team.name} ({'; '.join(reasons)})"
             for user in users

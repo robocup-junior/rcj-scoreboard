@@ -6,7 +6,7 @@ tournament (``DocumentSettings.conflicts_off``); all are on by default.
 """
 
 from core.affiliation import organization_keys, regions_overlap
-from core.teams.contacts import linked_teams
+from core.teams.contacts import linked_team_ids
 
 RULES = {
     "contacts": "The reviewer is a contact of the team",
@@ -40,42 +40,60 @@ def save_rules(tournament, on) -> None:
         row.save(update_fields=["conflicts_off"])
 
 
+def conflicts_of_users(users, tournament, teams) -> dict[int, dict[int, list[str]]]:
+    """``{user pk: {team pk: [reason, ...]}}``: the ``teams`` of ``tournament`` each of ``users``
+    may not review (every user has an entry). At most four queries, whatever the number of users,
+    teams and leagues: use it instead of ``conflict_reasons`` in a loop."""
+    from soccer.models import Referee, RefereeTeamConflict
+
+    users = list(users)
+    found: dict[int, dict[int, list[str]]] = {user.pk: {} for user in users}
+    teams = list(teams)
+    if not users or not teams:
+        return found
+    rules = set(active_rules(tournament))
+
+    def flag(user_id, team_id, rule):
+        found[user_id].setdefault(team_id, []).append(RULES[rule])
+
+    ids = {team.pk for team in teams}
+    if "contacts" in rules:
+        for user_id, team_ids in linked_team_ids(users, ids).items():
+            for team_id in team_ids:
+                flag(user_id, team_id, "contacts")
+    referees = {}  # referee pk -> Referee
+    if rules & {"recorded", "organization", "region"}:
+        referees = {
+            r.pk: r
+            for r in Referee.objects.filter(
+                tournament=tournament, person__user__in=users
+            ).select_related("person")
+        }
+    if "recorded" in rules and referees:
+        for referee_id, team_id in RefereeTeamConflict.objects.filter(
+            referee__in=referees, team_id__in=ids
+        ).values_list("referee_id", "team_id"):
+            flag(referees[referee_id].person.user_id, team_id, "recorded")
+    if referees and rules & {"organization", "region"}:
+        keys = {team.pk: organization_keys(team.organizations) for team in teams}
+        for referee in referees.values():
+            organizations = organization_keys(referee.organizations)
+            for team in teams:
+                if "organization" in rules and organizations & keys[team.pk]:
+                    flag(referee.person.user_id, team.pk, "organization")
+                if "region" in rules and regions_overlap(referee.regions or [], team.regions):
+                    flag(referee.person.user_id, team.pk, "region")
+    return found
+
+
 def conflict_reasons(user, league, teams=None) -> dict[int, list[str]]:
     """``{team_id: [reason, ...]}`` for the teams of ``league`` ``user`` may not review.
 
     A fixed number of queries, whatever the number of teams. ``teams`` narrows the check."""
-    from soccer.models import Referee, RefereeTeamConflict
-
     if not getattr(user, "is_authenticated", False):
         return {}
-    rules = set(active_rules(league.tournament))
-    teams = list(teams if teams is not None else league.teams.all())
-    reasons: dict[int, list[str]] = {}
-
-    def flag(team_id, text):
-        reasons.setdefault(team_id, []).append(text)
-
-    ids = {team.pk for team in teams}
-    if "contacts" in rules:
-        for team_id in linked_teams(user).filter(pk__in=ids).values_list("pk", flat=True):
-            flag(team_id, RULES["contacts"])
-    referees = []
-    if rules & {"recorded", "organization", "region"}:
-        referees = list(Referee.objects.filter(tournament=league.tournament, person__user=user))
-    if "recorded" in rules and referees:
-        for team_id in RefereeTeamConflict.objects.filter(
-            referee__in=referees, team_id__in=ids
-        ).values_list("team_id", flat=True):
-            flag(team_id, RULES["recorded"])
-    if referees and rules & {"organization", "region"}:
-        organizations = frozenset().union(*(organization_keys(r.organizations) for r in referees))
-        regions = [code for r in referees for code in (r.regions or [])]
-        for team in teams:
-            if "organization" in rules and organizations & organization_keys(team.organizations):
-                flag(team.pk, RULES["organization"])
-            if "region" in rules and regions_overlap(regions, team.regions):
-                flag(team.pk, RULES["region"])
-    return reasons
+    teams = teams if teams is not None else league.teams.all()
+    return conflicts_of_users([user], league.tournament, teams)[user.pk]
 
 
 def is_conflicted(user, document, team) -> list[str]:

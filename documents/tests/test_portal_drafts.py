@@ -345,6 +345,22 @@ def test_a_blank_form_is_not_submitted_and_a_late_submit_takes_the_penalty(
     assert submission.versions.get().late is True
     assert status_of(submission)["key"] == "late"
 
+    # With an extension, a new submit is on time: no late mark, and only a typed penalty stays.
+    submission.deadline = timezone.now() + timedelta(days=1)
+    submission.save()
+    _save(client, team, "q_scale", 2)
+    assert _post(client, team, "submit", {}).json()["late"] is False
+    submission = _submission(team)
+    assert (submission.late, submission.penalty_percent) == (False, 0)
+    assert status_of(submission)["key"] == "submitted"
+
+    submission.late, submission.penalty_percent = True, 35
+    submission.save()
+    _save(client, team, "q_scale", 3)
+    assert _post(client, team, "submit", {}).status_code == 200
+    submission = _submission(team)
+    assert (submission.late, submission.penalty_percent) == (False, 35)
+
 
 def test_the_gates_of_the_endpoints_and_what_staff_do_as_the_team(client, team, config, contact):
     assert _post(client, team, "share", {"public": "yes"}).status_code == 400

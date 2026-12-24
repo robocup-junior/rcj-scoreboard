@@ -101,6 +101,32 @@
     return scale.indexOf(n) !== -1 ? n : null;
   }
 
+  /** The score a digit key selected whose save waits for a second digit (KEY_WAIT_MS). When
+   * another score was picked or the score was reset meanwhile, nothing is saved for it.
+   * o: {setTimer, clearTimer, save(radio)} */
+  function createHold(o) {
+    var held = null; // {radio, timer}
+    function drop() {
+      if (held) o.clearTimer(held.timer);
+      held = null;
+    }
+    function release() {
+      if (!held) return;
+      var radio = held.radio;
+      drop();
+      if (radio.checked) o.save(radio);
+    }
+    return {
+      radio: function () { return held && held.radio; },
+      hold: function (radio) {
+        drop();
+        held = { radio: radio, timer: o.setTimer(release, KEY_WAIT_MS) };
+      },
+      release: release,
+      drop: drop,
+    };
+  }
+
   /** What the Submit pop-up says. o: {missing: [{title, block_title}], progress: {scored, total},
    * title (optional, the page's data-submit-title)} -> {title, body, lines, action, cancel, blocked} */
   function submitDialog(o) {
@@ -133,6 +159,7 @@
     statusText: statusText,
     rangeFor: rangeFor,
     keyToScore: keyToScore,
+    createHold: createHold,
     submitDialog: submitDialog,
     showRangesDefault: showRangesDefault,
   };
@@ -293,14 +320,11 @@
     // The digit typed last, per question. A digit that can start a larger score (1 of 10) selects
     // at once but is saved only after KEY_WAIT_MS, so a second digit can still make it 10.
     var typed = { question: null, key: "", at: 0 };
-    var held = null; // {radio, timer}: a selected score whose save waits for a second digit
-    function releaseHeld() {
-      if (!held) return;
-      clearTimeout(held.timer);
-      var radio = held.radio;
-      held = null;
-      radio.dispatchEvent(new Event("change", { bubbles: true }));
-    }
+    var held = createHold({
+      setTimer: function (fn, ms) { return setTimeout(fn, ms); },
+      clearTimer: function (id) { clearTimeout(id); },
+      save: function (radio) { radio.dispatchEvent(new Event("change", { bubbles: true })); },
+    });
     form.addEventListener("keydown", function (e) {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       var t = e.target;
@@ -314,9 +338,9 @@
       if (points === null && same) points = keyToScore(e.key, scale, "");
       if (points === null) return;
       e.preventDefault();
-      var again = held && held.radio.closest(".review-question") === question;
-      if (held && !again) releaseHeld(); // another question: save the held score now
-      if (again) { clearTimeout(held.timer); held = null; }
+      var again = held.radio() && questionOf(held.radio()) === question;
+      if (again) held.drop();
+      else held.release(); // another question: save the held score now
       typed = { question: question, key: e.key, at: Date.now() };
       var radio = radios[scale.indexOf(points)];
       if (radio.checked && !again) return;
@@ -325,7 +349,7 @@
       var more = scale.some(function (n) { return n > 9 && String(n).charAt(0) === e.key; });
       if (more && !same) {
         showRange(question);
-        held = { radio: radio, timer: setTimeout(releaseHeld, KEY_WAIT_MS) };
+        held.hold(radio);
       } else {
         radio.dispatchEvent(new Event("change", { bubbles: true }));
       }
@@ -333,7 +357,7 @@
     form.addEventListener("focusin", function (e) {
       if (typed.question && e.target.closest && questionOf(e.target) !== typed.question) {
         typed = { question: null, key: "", at: 0 };
-        releaseHeld();
+        held.release();
       }
     });
 
@@ -354,7 +378,7 @@
       }
     });
     window.addEventListener("pagehide", function () {
-      releaseHeld();
+      held.release();
       leaving = true;
       saver.flushAll();
     });
@@ -420,7 +444,7 @@
     function submitReview(button) {
       if (busy || closed || !root.rcj || !root.rcj.dialog) return;
       busy = true;
-      releaseHeld();
+      held.release();
       var andNext = button.hasAttribute("data-and-next");
       var buttons = document.querySelectorAll("[data-review-submit]");
       function off(disabled) { buttons.forEach(function (b) { b.disabled = disabled || closed; }); }

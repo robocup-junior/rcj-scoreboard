@@ -43,7 +43,8 @@ class ScoringEditorMixin(EditorMixin):
         return "Saved. Scores follow the new graph straight away."
 
     def league_of_item(self, item):
-        """The league a graph scores (``None`` for a library graph, which has no parts)."""
+        """The league a graph scores (``None`` for a library graph, which has no parts); a page
+        with one also has ``league_parts``."""
         return None
 
     def field_choices(self, item, node, graph):
@@ -55,9 +56,9 @@ class ScoringEditorMixin(EditorMixin):
                 return {"part": templates.library_choices(item, node, graph)}
             return None
         if node["type"] == "assessed":
-            return {"part": choices.assessed_choices(league, node, graph)}
+            return {"part": choices.assessed_choices(league, node, graph, self.league_parts)}
         if node["type"] == "competition":
-            return {"part": choices.competition_choices(league, node, graph)}
+            return {"part": choices.competition_choices(league, node, graph, self.league_parts)}
         return None
 
     def stored_graph(self, rule_set):
@@ -82,8 +83,8 @@ class ScoringEditorMixin(EditorMixin):
                 for sentence in upgrade.typed_in_links(raw)[1]
             ]
         if league := self.league_of_item(item):
-            found = [*found, *overall.part_problems(graph, overall.parts_of(league))]
-            found += templates.unlinked_problems(graph, league)
+            found = [*found, *overall.part_problems(graph, self.league_parts)]
+            found += templates.unlinked_problems(graph, league, self.league_parts)
         else:
             found = [*found, *templates.library_problems(graph)]
         return found
@@ -93,7 +94,7 @@ class ScoringEditorMixin(EditorMixin):
         league = self.league_of_item(item)
         if league is None:
             return HttpResponseBadRequest("This graph has no league.")
-        graph = overall.sync_parts(graph, overall.parts_of(league))
+        graph = overall.sync_parts(graph, self.league_parts)
         return self.page(item, graph=graph, base_hash=request.POST.get("base_hash", ""))
 
     def do_try(self, request, item, graph):
@@ -138,6 +139,11 @@ class ScoringGraphEditMixin(RankingPageMixin, ScoringEditorMixin):
         return league
 
     @cached_property
+    def league_parts(self) -> list:
+        """The parts of the league, read once per request: nothing posted here changes them."""
+        return overall.parts_of(self.graph_league)
+
+    @cached_property
     def item(self) -> ScoringGraph:
         """The league's own graph. A league from before graphs came with the league that has none
         yet: a Save makes it (``ensure_graph``); a read only looks (``read_graph``)."""
@@ -152,7 +158,9 @@ class ScoringGraphEditMixin(RankingPageMixin, ScoringEditorMixin):
         """The stored graph as the league is scored with it: a node that names a template is bound
         to the league's document made from it once there is one. It is stored by the next Save."""
         graph = super().stored_graph(rule_set)
-        return adopt.bind(graph, self.graph_league) if graph is not None else None
+        return (
+            adopt.bind(graph, self.graph_league, self.league_parts) if graph is not None else None
+        )
 
     def league_of_item(self, item):
         return self.graph_league
@@ -204,7 +212,7 @@ class ScoringGraphEditMixin(RankingPageMixin, ScoringEditorMixin):
         missing = [
             label
             for label, _status, node in overall.part_status(
-                league, json.loads(kwargs["graph_text"])
+                league, json.loads(kwargs["graph_text"]), self.league_parts
             )
             if not node
         ]
@@ -243,13 +251,14 @@ def _graph_text(league, own) -> str:
 
 def _problem_count(league, own) -> int:
     """The errors of the league's graph plus the notes about its parts."""
-    graph = adopt.bind(own.definition, league)
+    parts = overall.parts_of(league)
+    graph = adopt.bind(own.definition, league, parts)
     try:
         found = errors(check(graph_model.read(graph)))
     except graph_model.GraphFormatError:
         return 1
-    notes = overall.part_problems(graph, overall.parts_of(league))
-    return len(found) + len(notes) + len(templates.unlinked_problems(graph, league))
+    notes = overall.part_problems(graph, parts)
+    return len(found) + len(notes) + len(templates.unlinked_problems(graph, league, parts))
 
 
 class ScoringGraphListMixin(RankingPageMixin):

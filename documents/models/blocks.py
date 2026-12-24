@@ -16,6 +16,10 @@ DEFAULT_MAX_FILE_MB = 20
 #: them up front.
 QUESTION_ID_MAX_LENGTH = 64
 
+#: The longest scale or range of rubric levels, last minus first (0 to 100 fits): the forms show
+#: a button per point.
+SCALE_SPAN_MAX = 100
+
 #: How much of ``question_id`` goes into an upload's storage directory.
 #: FileField's default ``max_length`` is 100, and a 64-char id plus the
 #: tournament/team prefix would leave no room for the filename (Django's
@@ -36,8 +40,10 @@ def _choice_shape_errors(qprefix, question):
         return [f"{qprefix}: 'options' must be an array."]
     seen = set()
     for k, option in enumerate(options):
-        if not isinstance(option, dict) or not option.get("key") or not option.get("label"):
-            errors.append(f"{qprefix}, option {k + 1}: requires non-empty 'key' and 'label'.")
+        if not isinstance(option, dict) or not all(
+            isinstance(option.get(name), str) and option[name] for name in ("key", "label")
+        ):
+            errors.append(f"{qprefix}, option {k + 1}: requires non-empty text 'key' and 'label'.")
             continue
         if option["key"] in seen:
             errors.append(f"{qprefix}, option {k + 1}: duplicate key '{option['key']}'.")
@@ -85,11 +91,13 @@ def validate_blocks_shape(blocks):
     not mutate ``blocks``. Every block needs a unique string ``block_id`` +
     ``title`` + a ``questions`` array; every question needs a unique string
     ``question_id`` + a ``type`` in ``DOCUMENT_QUESTION_TYPES`` + ``title``,
-    plus type-specific shape (``scale`` needs ``scale.least < scale.most``,
-    ``file`` needs ``formats``, ``choice`` an ``options`` array of ``{key, label}``).
+    plus type-specific shape (``scale`` needs ``scale.least < scale.most``, at most
+    ``SCALE_SPAN_MAX`` apart, ``file`` needs ``formats``, ``choice`` an ``options`` array of
+    ``{key, label}``).
 
-    Block/question ids are minted by whoever authors the JSON; any non-empty string of at most
-    ``QUESTION_ID_MAX_LENGTH`` characters works.
+    Block/question ids are minted by whoever authors the JSON. A question id has at most
+    ``QUESTION_ID_MAX_LENGTH`` letters, digits, ``_`` and ``-``: it is part of links, element ids
+    and upload folders.
     """
     errors = []
     if not isinstance(blocks, list):
@@ -134,13 +142,17 @@ def validate_blocks_shape(blocks):
                 errors.append(
                     f"{qprefix}: 'question_id' must be at most {QUESTION_ID_MAX_LENGTH} characters."
                 )
+            elif not re.fullmatch(r"[A-Za-z0-9_-]+", question_id):
+                errors.append(
+                    f"{qprefix}: 'question_id' may have only letters, digits, '_' and '-'."
+                )
             elif question_id in seen_question_ids:
                 errors.append(f"{qprefix}: duplicate question_id '{question_id}'.")
             else:
                 seen_question_ids.add(question_id)
 
             qtype = question.get("type")
-            if qtype not in DOCUMENT_QUESTION_TYPES:
+            if not isinstance(qtype, str) or qtype not in DOCUMENT_QUESTION_TYPES:
                 errors.append(
                     f"{qprefix}: invalid 'type' {qtype!r} "
                     f"(must be one of {sorted(DOCUMENT_QUESTION_TYPES)})."
@@ -161,6 +173,8 @@ def validate_blocks_shape(blocks):
                         f"{qprefix}: 'scale' questions require "
                         "{'least': int, 'most': int} with least < most."
                     )
+                elif scale["most"] - scale["least"] > SCALE_SPAN_MAX:
+                    errors.append(f"{qprefix}: a scale may span at most {SCALE_SPAN_MAX} points.")
 
             if qtype == "file":
                 errors += _file_shape_errors(qprefix, question)

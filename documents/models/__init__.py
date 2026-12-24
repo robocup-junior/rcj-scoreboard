@@ -41,6 +41,7 @@ from documents.models.submission import (
     SubmissionImage,
     SubmissionVersion,
     _generate_answer_image_key,
+    newest_version_prefetch,
     submission_file_path,
     submission_image_path,
 )
@@ -73,6 +74,7 @@ __all__ = [
     "drop_reviewer_rows",
     "items_for_team",
     "move_reviewer_rows",
+    "newest_version_prefetch",
     "reviewer_league_ids",
     "submission_file_path",
     "submission_image_path",

@@ -10,7 +10,7 @@ from django.utils import timezone
 
 from core.models import Person, TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
-from documents.conflicts import conflict_reasons
+from documents.conflicts import RULES, conflict_reasons, conflicts_of_users
 from documents.models import (
     Review,
     ReviewAssignment,
@@ -310,6 +310,14 @@ def test_recorded_organization_and_region_conflicts(world):
     team.save()
     reasons = conflict_reasons(world["reviewer"], world["league"])[team.pk]
     assert len(reasons) == 3  # recorded, organization, region
+
+    # Several users at once: each gets only their own reasons.
+    contact = UserFactory()
+    team.contacts.create(email=contact.email.upper())
+    assert conflicts_of_users([world["reviewer"], contact], world["tournament"], [team]) == {
+        world["reviewer"].pk: {team.pk: reasons},
+        contact.pk: {team.pk: [RULES["contacts"]]},
+    }
 
 
 @pytest.mark.sweep

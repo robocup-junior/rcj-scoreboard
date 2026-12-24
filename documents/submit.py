@@ -266,9 +266,11 @@ def submit(submission, user, *, share=None):
     """Hand in the draft: check the required questions, then keep it as a new version and stamp
     ``submitted_at`` (the one place that does). ``user`` is the staff member submitting as the
     team, ``None`` for a contact. A submit after the deadline is marked late with the
-    document's penalty. ``share`` (when not ``None``) sets ``Submission.public``. Submitting a
-    draft that equals the last version again (a double click) adds no version. A newer version
-    (not the first) hands the reviews on it back to their reviewers (``reopen_reviews``)."""
+    document's penalty; a later one on time (the team got an extension) clears both, but keeps a
+    penalty that is not the document's: a host typed it. ``share`` (when not ``None``) sets
+    ``Submission.public``. Submitting a draft that equals the last version again (a double click)
+    adds no version. A newer version (not the first) hands the reviews on it back to their
+    reviewers (``reopen_reviews``)."""
     missing = required_missing(submission)
     if missing:
         return SubmitResult(missing)
@@ -293,9 +295,11 @@ def submit(submission, user, *, share=None):
         )
     late = submission.is_late(config, at=now)
     if late:
-        submission.late = True
         submission.penalty_percent = max(submission.penalty_percent, config.late_penalty_percent)
-        fields += ["late", "penalty_percent"]
+    elif submission.late and submission.penalty_percent == config.late_penalty_percent:
+        submission.penalty_percent = 0
+    submission.late = late
+    fields += ["late", "penalty_percent"]
     submission.submitted_at = now
     submission.save(update_fields=[*fields, "submitted_at"])
     version = submission.record_version(saved_by=user, late=late, at=now)

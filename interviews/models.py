@@ -20,8 +20,8 @@ from core.roles import INTERVIEWER_ROLE_KEYS, ROLES
 
 
 class InterviewSettings(models.Model):
-    """The settings of an interview, and a template's defaults for them. Length, teams per
-    interview, mixing and buffers are stored and shown; scheduling reads them later."""
+    """The settings of an interview, and a template's defaults for them. The Schedule tab
+    (``interviews.schedule``) plans with the length, teams per interview, mixing and buffers."""
 
     interviewers_per_team = models.PositiveSmallIntegerField(
         default=2, validators=[MinValueValidator(1), MaxValueValidator(10)]

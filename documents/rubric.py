@@ -10,6 +10,7 @@ from core.richtext import sanitize_host_html
 from documents.blocks import builder_can_load
 from documents.coverage import sync_coverage
 from documents.models import ReviewBlock, ReviewQuestion
+from documents.models.blocks import SCALE_SPAN_MAX
 from documents.scoring import level_ranges
 
 
@@ -118,6 +119,11 @@ def validate_review_blocks_payload(blocks):
                 errors.append(
                     f"{qprefix}: 'scale_least'/'scale_most' must be integers with least < most."
                 )
+            elif most - least > SCALE_SPAN_MAX:
+                errors.append(
+                    f"{qprefix}: 'scale_least'/'scale_most' may span at most "
+                    f"{SCALE_SPAN_MAX} points."
+                )
 
             levels = question.get("levels")
             if levels is not None:
@@ -159,6 +165,12 @@ def validate_review_blocks_payload(blocks):
                     )
                 ):
                     errors.append(f"{qprefix}: two level ranges overlap.")
+                elif levels and (
+                    level_ranges(levels)[-1][1] - level_ranges(levels)[0][0] > SCALE_SPAN_MAX
+                ):
+                    errors.append(
+                        f"{qprefix}: the levels may span at most {SCALE_SPAN_MAX} points."
+                    )
 
     return errors
 
