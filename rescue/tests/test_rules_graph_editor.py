@@ -206,7 +206,6 @@ def test_apply_reads_a_compare_op_and_lookup_rows_and_refuses_an_empty_lookup(cl
     assert link["ok"] and link["item"]["settings"] == {"label": "x"}
 
 
-@pytest.mark.sweep
 def test_only_a_calculating_node_asks_to_display_its_score_and_saving_the_tick_is_no_new_rules(
     client, world
 ):
@@ -227,6 +226,7 @@ def test_only_a_calculating_node_asks_to_display_its_score_and_saving_the_tick_i
     assert post(client, url, graph, "save", base_hash=opened_with).status_code == 409
 
 
+@pytest.mark.sweep
 def test_connect_refuses_a_loop_with_the_reason(client, world):
     _stage, _rule_set, url, _ = editor(client, world)
     b = GraphBuilder("line", "Loop")

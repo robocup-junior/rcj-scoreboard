@@ -164,8 +164,6 @@ class EditorMixin:
     #: Whether the page has the Problems card under the canvas. A site library editor has none: the
     #: nodes carry their problems and a refused Save lists the ones that stop it.
     problem_card = True
-    #: Whether something reads the "display this score" ticks of this page's graphs.
-    score_ticks = False
     #: Further posted actions of a page: each is a ``do_<name>(request, item, graph)`` method.
     extra_actions: tuple[str, ...] = ()
 
@@ -183,6 +181,10 @@ class EditorMixin:
         found, rows = graph_analysis(graph)
         self._rows = (graph, rows)  # the editor draws Rows links from the same walk
         return found
+
+    def reads_score_ticks(self, item) -> bool:
+        """Whether something reads the "display this score" ticks of ``item``'s graph."""
+        return False
 
     def rows_of(self, graph) -> list[str]:
         """The row nodes of ``graph``, from the last ``problems_of`` of this very graph in this request."""
@@ -337,7 +339,7 @@ class EditorMixin:
             graph,
             found,
             self.field_choices(rule_set, node, graph),
-            show_tick=self.score_ticks and can_be_listed(node, self.rows_of(graph)),
+            show_tick=self.reads_score_ticks(rule_set) and can_be_listed(node, self.rows_of(graph)),
         )
         return render(request, "rule_graph/_graph_node_form.html", popup)
 
@@ -374,7 +376,7 @@ class EditorMixin:
             return JsonResponse({"ok": True, "item": {**item, **changed}})
         before = copy.deepcopy(item)
         item.update(changed)
-        if self.score_ticks and graph_model.SHOW in values:
+        if self.reads_score_ticks(rule_set) and graph_model.SHOW in values:
             if values[graph_model.SHOW] is True:
                 item[graph_model.SHOW] = True
             else:
