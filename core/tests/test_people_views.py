@@ -492,7 +492,7 @@ def facet_create_writes_profile_preferences_and_assignments(host_client, tournam
             "notes": "",
             "preferences": "Maze judge, else referee",
             "disciplines": ["rescue"],
-            "experience": [vocabulary["event"].pk],
+            "past_tournaments": ["volunteer|2023|RoboCup Bordeaux"],
             "assigned_roles": [vocabulary["maze"].pk],
         },
     )
@@ -501,7 +501,7 @@ def facet_create_writes_profile_preferences_and_assignments(host_client, tournam
     assert (volunteer.gender, volunteer.age, volunteer.league_type) == ("female", 31, "rescue")
     assert volunteer.preferences == "Maze judge, else referee"
     assert [a.role for a in volunteer.assignments.all()] == [vocabulary["maze"]]
-    assert list(volunteer.experience.all()) == [vocabulary["event"]]
+    assert volunteer.past_tournaments == [vocabulary["event"]]
 
 
 HEADER = ",".join(COLUMN_ORDER)

@@ -231,7 +231,7 @@ def people_links(
     items = []
     if Cap.VOLUNTEERS_MANAGE in caps:
         items.append(("Everyone", "people", ("person_", "people_import"), ""))
-    applications = ("application", "past_event_")
+    applications = ("application",)
     if Cap.STAFF_GRANT in caps and (not slot_manager or application_count):
         items.append(("Volunteer applications", "applications", applications, ""))
     elif slot_manager and Cap.TOURNAMENT_VOLUNTEERS_MANAGE in caps:

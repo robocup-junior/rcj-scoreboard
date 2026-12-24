@@ -20,8 +20,8 @@ from core.tests.factories import (
     PersonFactory,
     TournamentFactory,
     UserFactory,
-    VolunteerEventFactory,
     make_applicant,
+    past_entry,
 )
 from core.tests.volunteer_form_helpers import TICK, volunteer_url
 from core.tests.volunteer_form_helpers import volunteer as volunteer
@@ -49,6 +49,7 @@ DETAILS = {
     "referee_answers_decided": {"organizations": ["RCJ"]},
     "application_decided": {"note": "I judged in 2023"},
     "dietary": ["vegan"],
+    "past_tournaments": [past_entry()],
     "dietary_note": "No nuts",
     "other_limitations": "Hard of hearing",
     "symposium_attending": True,
@@ -72,7 +73,6 @@ def _volunteer_with_everything(tournament, stage):
         **{f"person__{name}": value for name, value in DETAILS.items()},
     )
     person = referee.person
-    person.experience.add(VolunteerEventFactory(tournament=tournament))
     first_aid = Qualification.objects.create(tournament=tournament, name="First aid", kind="yes_no")
     PersonQualification.objects.create(person=person, qualification=first_aid, value="yes")
     match = MatchFactory(stage=stage, scheduled_start=at(tournament, 9))
@@ -112,6 +112,7 @@ def _assert_details_blanked(person):
         "referee_answers_decided": {},
         "application_decided": {},
         "dietary": [],
+        "past_tournaments": [],
         "other_limitations": "",
         "symposium_attending": False,
         "travelling_with_team": False,
@@ -124,7 +125,6 @@ def _assert_details_blanked(person):
 
 def _assert_blanked(person):
     _assert_details_blanked(person)
-    assert not person.experience.exists()
     assert not person.availability.exists()
     assert not person.qualification_values.exists()
     decision = person.application_decisions.get()  # the decision stays, what it quoted goes

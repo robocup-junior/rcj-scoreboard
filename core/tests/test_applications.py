@@ -21,7 +21,6 @@ from core.tests.factories import (
     PersonFactory,
     RoleFactory,
     UserFactory,
-    VolunteerEventFactory,
     make_applicant,
 )
 from core.tests.test_approval_rules import group_member
@@ -738,19 +737,16 @@ def test_ranked_wishes_and_languages_show_on_the_applications_page(host_client, 
     assert "German, English" in row
 
 
-def _settings_tab_lists_past_tournaments_for_organizers_only(host_client, tournament):
-    VolunteerEventFactory(tournament=tournament, name="German Open", year=2025)
+def _settings_tab_is_for_organizers_only(host_client, tournament):
     url = _url("applications_settings", tournament)
     body = host_client.get(url).content.decode()
-    assert "German Open" in body and 'name="volunteers_may_decide_requests"' in body
+    assert 'name="volunteers_may_decide_requests"' in body
     assert body.count(f'href="{url}"') == 1  # the tab
     assert "Settings" in host_client.get(_url("applications", tournament)).content.decode()
     chair = _client(make_caller("soccer.committee", tournament))
     assert chair.get(url).status_code == 403
     tabs = chair.get(_url("applications", tournament)).content.decode()
     assert f'href="{url}"' not in tabs
-    # The Roles page no longer loads them.
-    assert "volunteer_events" not in host_client.get(_url("roles", tournament)).context
 
 
 @pytest.mark.sweep
@@ -768,5 +764,5 @@ def test_the_applications_pages_and_decisions(host_client, host, tournament):
         _filter_pick_lists_match_any_picked_value,
         _approving_without_the_picker_grants_no_committee_role,
         _the_picker_offers_committee_roles_unticked,
-        _settings_tab_lists_past_tournaments_for_organizers_only,
+        _settings_tab_is_for_organizers_only,
     )

@@ -5,6 +5,7 @@ from django import forms
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import pgettext_lazy
 
+from core.forms.past_tournaments import PastTournamentsField
 from core.forms.spoken import SpokenLanguagesField
 from core.people.models import EnglishLevel, Person
 from core.people.profile import ANSWERS, NAMES
@@ -58,6 +59,7 @@ class AboutYouFields(forms.Form):
         widget=PickList(noun=pgettext_lazy("after a number", "languages selected"), rows=8),
         help_text=_("Every language you speak besides English."),
     )
+    past_tournaments = PastTournamentsField()
 
 
 class ProfileForm(AboutYouFields):

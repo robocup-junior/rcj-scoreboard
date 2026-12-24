@@ -15,7 +15,15 @@ from core.people.models import Person
 from core.regions import region_choices
 
 #: The answers a profile and an application share, under the same names on both.
-ANSWERS = ("gender", "region", "age", "english_proficiency", "languages", "tshirt_size")
+ANSWERS = (
+    "gender",
+    "region",
+    "age",
+    "english_proficiency",
+    "languages",
+    "past_tournaments",
+    "tshirt_size",
+)
 NAMES = ("first_name", "last_name")
 
 
@@ -32,6 +40,7 @@ class VolunteerProfile(models.Model):
         max_length=12, choices=Person.English.choices, blank=True, default=""
     )
     languages = models.CharField(max_length=200, blank=True, default="")
+    past_tournaments = models.JSONField(default=list, db_default=[], blank=True)
     tshirt_size = models.CharField(
         max_length=4, choices=Person.TShirt.choices, blank=True, default=""
     )

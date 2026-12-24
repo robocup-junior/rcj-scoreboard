@@ -186,10 +186,10 @@
     <p class="form-text mt-0">Only organizers see this.</p>
     {% include "tournament/_form_field.html" with field=form.notes %}
     {% include "tournament/_form_field.html" with field=form.preferences %}
-    {% include "tournament/_form_field.html" with field=form.experience %}
+    {% include "tournament/_form_field.html" with field=form.past_tournaments %}
   {% endcard %}{% else %}{% card title="Preferences and experience" id="notes" %}
     {% include "tournament/_form_field.html" with field=form.preferences %}
-    {% include "tournament/_form_field.html" with field=form.experience %}
+    {% include "tournament/_form_field.html" with field=form.past_tournaments %}
   {% endcard %}{% endif %}
 
   {% if "link_account" in form.fields or known_accounts %}

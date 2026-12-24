@@ -92,7 +92,9 @@ def person_page_data(person, card=None, **fields) -> dict:
         "languages": split_languages(person.languages),
         "notes": person.notes,
         "preferences": person.preferences,
-        "experience": list(person.experience.values_list("pk", flat=True)),
+        "past_tournaments": [
+            f"{past['role']}|{past['year']}|{past['name']}" for past in person.past_tournaments
+        ],
         "disciplines": person.discipline_list,
         "assigned_roles": sorted(assigned_tokens([person])[person.pk]),
         "confirm_availability": "keep",  # a day left out goes; its matches stay assigned

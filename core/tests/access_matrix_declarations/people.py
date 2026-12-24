@@ -53,9 +53,6 @@ CAPABILITIES = {
             "qualification_create",
             "qualification_edit",
             "qualification_delete",
-            "past_event_create",
-            "past_event_edit",
-            "past_event_delete",
             "applications_settings",
         )
     },

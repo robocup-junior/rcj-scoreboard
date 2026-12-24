@@ -472,6 +472,56 @@ msgid "Enter the name of the team."
 msgstr "Gib den Namen des Teams ein."
 
 # agent-translated
+#: core/forms/past_tournaments.py
+msgid "Participant"
+msgstr "Teilnehmer*in"
+
+# agent-translated
+#: core/forms/past_tournaments.py
+msgid "Volunteer"
+msgstr "Volunteer"
+
+# agent-translated
+#: core/forms/past_tournaments.py
+msgid "Organizer / committee"
+msgstr "Organisation / Komitee"
+
+# agent-translated
+#: core/forms/past_tournaments.py
+msgid "RoboCup tournaments you have been to"
+msgstr "RoboCup-Turniere, bei denen Du warst"
+
+# agent-translated
+#: core/forms/past_tournaments.py
+msgid "Choose what you were at each one. Leave the others on “Off”."
+msgstr "Wähle für jedes Turnier, was Du dort warst. Lass die anderen auf „Aus“."
+
+# agent-translated
+#: core/forms/past_tournaments.py
+msgid "You can list %(max)s tournaments at most."
+msgstr "Du kannst höchstens %(max)s Turniere angeben."
+
+# agent-translated
+#: core/forms/past_tournaments.py
+msgid "Enter the name of the tournament you want to add."
+msgstr "Gib den Namen des Turniers ein, das Du hinzufügen möchtest."
+
+# agent-translated
+#: core/forms/past_tournaments.py
+msgid "The name of a tournament can have %(max)s characters at most."
+msgstr "Der Name eines Turniers kann höchstens %(max)s Zeichen haben."
+
+# agent-translated
+#: core/forms/past_tournaments.py
+msgid "Enter the year of the tournament, from %(first)s to %(last)s."
+msgstr "Gib das Jahr des Turniers ein, von %(first)s bis %(last)s."
+
+# agent-translated
+#: core/forms/past_tournaments.py
+msgid "Choose what you were at the tournament you want to add."
+msgstr "Wähle, was Du bei dem Turnier warst, das Du hinzufügen möchtest."
+
+# agent-translated
 #: core/forms/profile.py
 msgid "Not at all"
 msgstr "Gar nicht"
@@ -3802,6 +3852,53 @@ msgstr "%(choice)s hinzufügen"
 # agent-translated
 #: templates/widgets/_ranked_picker_item.html
 msgctxt "button"
+msgid "Add"
+msgstr "Hinzufügen"
+
+# agent-translated
+#: templates/widgets/past_tournaments.html
+msgctxt "past tournament"
+msgid "Off"
+msgstr "Aus"
+
+# agent-translated
+#: templates/widgets/past_tournaments.html
+msgid "Search the tournaments"
+msgstr "Turniere durchsuchen"
+
+# agent-translated
+#: templates/widgets/past_tournaments.html
+msgid "Search, for example 2019 or German Open"
+msgstr "Suche, zum Beispiel nach 2019 oder German Open"
+
+# agent-translated
+#: templates/widgets/past_tournaments.html
+msgid "Tournaments, newest first"
+msgstr "Turniere, neueste zuerst"
+
+# agent-translated
+#: templates/widgets/past_tournaments.html
+msgid "No tournament on the list matches. You can add it below."
+msgstr "Kein Turnier auf der Liste passt. Du kannst es unten hinzufügen."
+
+# agent-translated
+#: templates/widgets/past_tournaments.html
+msgid "Not on the list? Its name"
+msgstr "Nicht auf der Liste? Name des Turniers"
+
+# agent-translated
+#: templates/widgets/past_tournaments.html
+msgid "Year"
+msgstr "Jahr"
+
+# agent-translated
+#: templates/widgets/past_tournaments.html
+msgid "You were"
+msgstr "Du warst"
+
+# agent-translated
+#: templates/widgets/past_tournaments.html
+msgctxt "past tournament"
 msgid "Add"
 msgstr "Hinzufügen"
 

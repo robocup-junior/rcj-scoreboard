@@ -88,6 +88,7 @@ __all__ = [
     "NotifierStatus",
     "OrganizerRequest",
     "OutboundEmail",
+    "PastTournament",
     "PendingToast",
     "Person",
     "PersonAvailability",
@@ -125,7 +126,6 @@ __all__ = [
     "User",
     "UserManager",
     "UserPreference",
-    "VolunteerEvent",
     "VoucherIssue",
     "_leagues_error",
     "default_tiebreak_order",
@@ -214,9 +214,9 @@ from core.people.models import (  # noqa: E402
     PersonAvailability,
     Role,
     RoleAssignment,
-    VolunteerEvent,
 )
 from core.people.onsite_models import Checkin, CheckinPoint, VoucherIssue  # noqa: E402
+from core.people.past_tournaments import PastTournament  # noqa: E402
 from core.people.profile import VolunteerProfile  # noqa: E402
 from core.people.qualifications import (  # noqa: E402
     PersonQualification,
@@ -242,6 +242,8 @@ audit_register_site(ShortLink, exclude_fields=["click_count"])
 # A backup run sits above any tournament (#769). Only a site admin's "Back up now" writes an
 # entry: backup_nightly saves its runs with the audit log off, as the runs are the record.
 audit_register_site(BackupRun)
+# The list of RoboCup tournaments volunteers choose from; only site admins change it.
+audit_register_site(PastTournament)
 # Message templates are audited per tournament (user OK 2026-11-07, ML-09 b). The built-in rows
 # without a tournament write no entry; W3-M2-fu copies them into every tournament.
 audit_register(MailTemplate, tournament="tournament", unscoped_rows=True)
@@ -321,7 +323,6 @@ audit_register(
     mask_fields=["value"],
     mask_callable="core.activity.audit.redact_for_audit",
 )
-audit_register(VolunteerEvent, tournament="tournament")
 audit_register(RoleAssignment, tournament="person__tournament")
 # When a volunteer can help is masked like the rest of their details (#692); its row reads as
 # the person's name alone (``PersonAvailability.__str__``).
@@ -386,24 +387,31 @@ audit_register(
 # A volunteer's profile belongs to their account, so its entries have no tournament.
 audit_register_site(
     VolunteerProfile,
-    mask_fields=["gender", "region", "age", "english_proficiency", "languages", "tshirt_size"],
+    mask_fields=[
+        "gender",
+        "region",
+        "age",
+        "english_proficiency",
+        "languages",
+        "past_tournaments",
+        "tshirt_size",
+    ],
     mask_callable="core.activity.audit.redact_for_audit",
 )
 # A person's personal data (contact address, gender, region, age, country, English level, languages,
 # T-shirt size, dietary requirements, other limitations, the ID in the source system, the past tournaments they
-# worked at) and what they wrote (notes, preferences, wishes, application note, the referee
+# have been to) and what they wrote (notes, preferences, wishes, application note, the referee
 # card's answers and the copies the deciders last decided on) is masked like a referee's notes:
 # the trail says it was set, changed or cleared, never what it says (#692). So the log keeps
 # none of what archiving blanks (``core.people.retention``); the name stays readable.
 audit_register(
     Person,
     tournament="tournament",
-    m2m_fields={"experience"},
     mask_fields=[
         "email",
         "tshirt_size",
         "preferred_roles",
-        "experience",
+        "past_tournaments",
         "gender",
         "age",
         "country",

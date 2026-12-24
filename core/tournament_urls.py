@@ -303,21 +303,6 @@ people_patterns = [
         name="qualification_delete",
     ),
     path(
-        "past-tournaments/new/",
-        role_setup.PastEventCreateView.as_view(),
-        name="past_event_create",
-    ),
-    path(
-        "past-tournaments/<int:pk>/edit/",
-        role_setup.PastEventUpdateView.as_view(),
-        name="past_event_edit",
-    ),
-    path(
-        "past-tournaments/<int:pk>/delete/",
-        role_setup.PastEventDeleteView.as_view(),
-        name="past_event_delete",
-    ),
-    path(
         "applications/",
         applications.ApplicationListView.as_view(tab="waiting"),
         name="applications",

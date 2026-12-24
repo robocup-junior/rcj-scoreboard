@@ -435,8 +435,7 @@ def shows_held(view, held: int) -> bool:
 
 class ApplicationSettingsView(CapabilityRequiredMixin, TemplateView):
     """The Settings tab of Volunteer applications (organizers): who may decide applications
-    (saved by ``core.views.staff.JoinSettingsView``), the tournament's own privacy notice and
-    the past tournaments a volunteer can tick."""
+    (saved by ``core.views.staff.JoinSettingsView``) and the tournament's own privacy notice."""
 
     template_name = "people/applications_settings.html"
     required_caps = Cap.TOURNAMENT_VOLUNTEERS_MANAGE
@@ -448,7 +447,6 @@ class ApplicationSettingsView(CapabilityRequiredMixin, TemplateView):
                 instance=self.tournament, fields=["volunteers_may_decide_requests"]
             ),
             tabs=application_tabs(self, "settings"),
-            volunteer_events=self.tournament.volunteer_events.all(),
             is_organizer=organizer,
             rules_form=ApplicationRulesForm(instance=self.tournament) if organizer else None,
             times_form=ResponseTimesForm(instance=self.tournament) if organizer else None,

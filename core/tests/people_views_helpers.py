@@ -3,7 +3,7 @@
 import pytest
 from django.urls import reverse
 
-from core.tests.factories import LeagueFactory, RoleFactory, UserFactory, VolunteerEventFactory
+from core.tests.factories import LeagueFactory, RoleFactory, UserFactory, past_entry
 from tests.helpers import give_permission
 
 
@@ -33,7 +33,7 @@ def vocabulary(tour):
         "soccer": soccer,
         "maze": RoleFactory(tournament=tour, league=rescue, name="Maze Judge"),
         "timekeeper": RoleFactory(tournament=tour, league=soccer, name="Timekeeper"),
-        "event": VolunteerEventFactory(tournament=tour, name="RoboCup Bordeaux", year=2023),
+        "event": past_entry("RoboCup Bordeaux", 2023),
     }
 
 

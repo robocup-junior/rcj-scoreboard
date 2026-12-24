@@ -158,6 +158,7 @@ def application_parts(person) -> dict:
             person.age,
             person.english_proficiency,
             person.languages,
+            person.past_tournaments,
             person.dietary,
             person.dietary_note,
             person.other_limitations,

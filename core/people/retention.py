@@ -5,7 +5,7 @@ Those who ticked it keep everything.
 What goes: the contact address and the id of the system a CSV came from, gender, age, country,
 region, English level, languages, T-shirt size, dietary requirements, other limitations, the symposium answer, the notes,
 preferences, application note and retraction reason, the wishes and referee answers (and the
-copies a decider last saw), the past tournaments they worked at, when they can help, their custom
+copies a decider last saw), the past tournaments they have been to, when they can help, their custom
 qualifications, the warnings recorded with their decisions (they quote those values), and the
 note and times of their request for a bed. What stays: the name, the
 sign-in account, the status and roles they had, the referee record and the matches it is on,
@@ -44,6 +44,7 @@ from core.people.qualifications import PersonQualification
 
 #: The blanked fields and their blank values (callables: a fresh empty list or dict each time).
 BLANK = {
+    "past_tournaments": list,
     "external_id": "",
     "email": "",
     "gender": "",
@@ -88,8 +89,7 @@ def people_to_blank(tournament):
     """The people an archive of ``tournament`` would blank: no "Retain my data", and something
     left to blank."""
     has_details = (
-        Q(experience__isnull=False)
-        | Q(availability__isnull=False)
+        Q(availability__isnull=False)
         | Q(qualification_values__isnull=False)
         | Q(application_decisions__in=_decisions_with_warnings())
         | UNRETAINED_DETAILS
@@ -131,7 +131,6 @@ def blank_unretained_people(tournament, actor=None) -> Blanked:
             for name, blank in BLANK.items():
                 setattr(person, name, blank() if callable(blank) else blank)
             person.save(update_fields=list(BLANK))
-            person.experience.clear()
         PersonAvailability.objects.filter(person__in=people).delete()
         PersonQualification.objects.filter(person__in=people).delete()
         blank_details(people)
