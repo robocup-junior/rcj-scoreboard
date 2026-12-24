@@ -819,10 +819,10 @@ urlpatterns = [
     path("volunteer/data/", volunteer_data.VolunteerDataView.as_view(), name="volunteer_data"),
     path(
         "volunteer/ask/",
-        enquiry_public_views.VolunteerAskView.as_view(),
+        enquiry_public_views.VolunteerAskRedirectView.as_view(),
         name="volunteer_ask",
     ),
-    path("contact/", enquiry_public_views.ContactView.as_view(), name="contact"),
+    path("contact/", enquiry_public_views.ContactRedirectView.as_view(), name="contact"),
     path("mail/enquiries/", enquiry_views.EnquiryListView.as_view(), name="mail_enquiries"),
     path(
         "mail/enquiries/mailbox/",

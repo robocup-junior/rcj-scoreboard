@@ -681,6 +681,13 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   `RunPython` step that sets those requests back to `asked`, clears `decided_by` and `decided_at`,
   and writes its audit entry.
 
+## Notes for the contact page release (#847, migration core 0033)
+
+- **Going back:** the old code shows questions without a tournament nowhere, and leaves them
+  alone. The migration that reverts this one makes `Enquiry.tournament` required again and fails
+  while such questions exist: hand them to a tournament or delete them on Questions first. It
+  also sets enquiries of the category `visa` to `general`.
+
 ## Notes for the volunteer to-dos release (#723, migration core 0012)
 
 - **Deploy:** core `0012_volunteer_todo` adds response times, skip notes and timestamps for changes and

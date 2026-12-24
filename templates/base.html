@@ -159,6 +159,7 @@
 
       <footer class="site-footer">
         <nav class="site-footer-links" aria-label="{% translate "Site links" %}">
+          <a href="{% url 'core:contact' %}{% if tournament.slug %}?tournament={{ tournament.slug }}{% endif %}">{% translate "Contact" %}</a>
           <a href="{% url 'rescue_public:home' %}">{% translate "Map builders" %}</a>
           <a href="https://github.com/robocup-junior/rcj-scoreboard"
              target="_blank" rel="noopener">{% translate "Source" %}</a>

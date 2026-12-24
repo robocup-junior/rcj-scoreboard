@@ -282,7 +282,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
             self._consume_decision_toast(shown)
         kwargs.setdefault("as_referee", self.as_referee)
         if self.request.user.is_authenticated:
-            kwargs.setdefault("questions", earlier_questions(self.tournament, self.request.user))
+            kwargs.setdefault("questions", earlier_questions(self.request.user, self.tournament))
         if self.takes_part and not (kwargs.get("closed") and self.tournament.is_archived):
             kwargs = {**kwargs, **self._sections(person)}
         if person is not None and retractable(person):

@@ -22,8 +22,11 @@
 - **People** The card of a tournament you volunteer at says how many things you still have to do, and leads to your volunteer page. The tournament page shows whether you are accepted, and as what.
 - **People** Volunteer applications have a waiting list, for people you may take later. It starts with the longest wait, and you can approve, veto or put someone back to Waiting from there. The volunteer gets an e-mail and sees it on their volunteer page.
 - **People** Beds have a waiting list of their own. Put a request on it when the beds are taken: the volunteer gets an e-mail, their application stays as it is, and you confirm a bed for them when one becomes free.
+- **People** One contact page for everybody, linked at the bottom of every page. Ask a tournament, or choose "None / other" for a general question. Signed in, you see all your earlier questions and the answers there.
+- **Site admins** General questions from the contact page are on Questions. Answer them there, or hand them to a tournament.
 
 ### Changed
+- **People** The contact form and "Ask the organizers a question" are now the contact page. Old links still work. It asks for no subject and no league any more: a question by someone whose roles are all in one league goes to that league.
 - **People** A volunteer has one page per tournament with their application, checklist, accommodation, questions and "Retract your application". Sections with something to do are open. Old links still work.
 - **People** With one application in a current tournament, the site opens on your volunteer page. With several, it opens on Home.
 - **People** The volunteer application starts with the days and the T-shirt size and asks in plainer words, for example "How well do you speak English?".

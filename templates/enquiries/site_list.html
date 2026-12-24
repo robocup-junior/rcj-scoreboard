@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{# Questions without a tournament (core.enquiries.site_views.QuestionListView). #}
+
+{% block title %}Questions · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  <a href="{% url 'core:home' %}">Home</a><span class="sep">/</span><span class="cur">Questions</span>
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div>
+    <h1>Questions</h1>
+    <p class="text-muted">Questions sent with “None / other” on the <a href="{% url 'core:contact' %}">contact page</a>. Answer them here, or hand them to a tournament. Every site admin gets an e-mail about a new one.</p>
+  </div>
+</div>
+<div class="page">
+  {% if questions %}
+  <div class="table-wrap">
+    <table class="table table-sm align-middle stack">
+      <thead>
+        <tr>
+          <th scope="col">Question</th>
+          <th scope="col">From</th>
+          <th scope="col">Topic</th>
+          <th scope="col">Sent</th>
+          <th scope="col" class="text-end">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for question in questions %}
+          <tr data-question="{{ question.pk }}">
+            <td class="stack-title">
+              <a href="{% url 'core:question_detail' pk=question.pk %}">{{ question.subject }}</a>
+              {% if question.awaits_staff %}<span class="pill warn">waits for an answer</span>{% else %}<span class="pill ok">answered</span>{% endif %}
+            </td>
+            <td data-label="From"><div class="stack-cell">{{ question.from_name|default:question.from_email }}{% if question.from_name %} <span class="muted small">{{ question.from_email }}</span>{% endif %}</div></td>
+            <td data-label="Topic"><div class="stack-cell">{{ question.category_label }}</div></td>
+            <td data-label="Sent"><div class="stack-cell">{{ question.created_at|date:"j M Y, H:i T" }}</div></td>
+            <td data-label="Actions" class="text-end"><div class="stack-cell"><a class="btn btn-sm btn-outline-secondary" href="{% url 'core:question_detail' pk=question.pk %}">Open<span class="visually-hidden">: {{ question.subject }}</span></a></div></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if total > page %}<p class="form-text">{{ page }} of {{ total }} are shown, those that wait for an answer first.</p>{% endif %}
+  {% else %}
+    <p class="text-muted">No questions.</p>
+  {% endif %}
+</div>
+{% endblock %}

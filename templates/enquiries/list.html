@@ -9,7 +9,7 @@
   <h2 class="h4 mb-0">Enquiries</h2>
   {% if is_organizer %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:mail_enquiry_mailbox' slug=tournament.slug %}">Mailbox settings</a>{% endif %}
 </div>
-<p class="small mb-2">Questions from volunteers, messages from the <a href="{% url 'tournament:contact' slug=tournament.slug %}">contact form</a>{% if mailbox.address %} and e-mails to {{ mailbox.address }}{% endif %}.</p>
+<p class="small mb-2">Questions from volunteers, messages from the <a href="{% url 'core:contact' %}?tournament={{ tournament.slug }}">contact page</a>{% if mailbox.address %} and e-mails to {{ mailbox.address }}{% endif %}.</p>
 {% page_tabs tabs label="Enquiries by status" %}
 
 <form method="get" class="fbar-row d-flex flex-wrap gap-2 align-items-end mb-3">
@@ -79,6 +79,6 @@
     {% else %}Mailbox {{ mailbox.address }} has not been read yet.{% endif %}
   </p>
 {% else %}
-  <p class="form-text">No mailbox is read for {{ tournament.name }}. Enquiries come from the contact form and from volunteers' questions.</p>
+  <p class="form-text">No mailbox is read for {{ tournament.name }}. Enquiries come from the contact page.</p>
 {% endif %}
 {% endblock %}

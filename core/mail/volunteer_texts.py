@@ -88,9 +88,13 @@ def address(who) -> str:
 
 
 def page_url(tournament, page: str) -> str:
-    """The full address of ``page`` (a route name) of ``tournament``: on the public address,
-    else on the one the request that sends the mail came in on."""
-    path = reverse(page, kwargs={"slug": tournament.slug})
+    """The full address of ``page`` (a route name) of ``tournament``."""
+    return full_url(reverse(page, kwargs={"slug": tournament.slug}))
+
+
+def full_url(path: str) -> str:
+    """``path`` on the public address, else on the one the request that sends the mail came in
+    on."""
     try:
         return absolute_url(path)
     except BaseUrlMissing:

@@ -124,9 +124,14 @@ def link_sports(link) -> frozenset[str]:
 def person_sports(person) -> set[str]:
     """The sports ``person`` belongs to: their wishes and join link (``wished_sports``), their
     disciplines, the sports of the roles they hold, and soccer for a referee record."""
+    return person.wished_sports() | set(person.discipline_list) | held_sports(person)
+
+
+def held_sports(person) -> set[str]:
+    """The sports of the roles ``person`` holds, and soccer for a referee record."""
     from soccer.models import Referee
 
-    sports = person.wished_sports() | set(person.discipline_list)
+    sports = set()
     for assignment in person.assignments.select_related("role__league"):
         role = assignment.role
         sports.add(role.sport or (role.league.league_type if role.league_id else ""))

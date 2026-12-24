@@ -75,6 +75,8 @@ _MAX_REQUESTS = 2500
 
 # route name -> why it is not a screen to link to. Growing this needs the user's OK.
 UNLINKED: dict[str, str] = {
+    "tournament:contact": "redirect to the contact page, for links in e-mails already sent",
+    "tournament:volunteer_ask": "redirect to the contact page, for bookmarks",
     "tournament:saved_screen": (
         "a TV's own address: the Displays page lists it with Copy link and Open for organizers, "
         "who open it on the TV"
@@ -246,25 +248,6 @@ _STAGE_PAGES_UNLINKED = (
 # route name -> (the test ids it is exempt for, the decision). Unlike ``UNLINKED`` this hides the
 # route for the named callers only, so a staff gap on the same route still fails.
 UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
-    "tournament:contact": (
-        (
-            "anon-public",
-            "inactive_host-public",
-            "inactive_superuser-public",
-            "onstage.judge-private",
-            "onstage.reviewer-private",
-            "rescue.inspector-private",
-            "rescue.interviewer-private",
-            "rescue.judge-private",
-            "rescue.reviewer-private",
-            "reviewer_row-private",
-            "reviewer_row-public",
-            "soccer.inspector-private",
-            "soccer.interviewer-private",
-            "soccer.reviewer-private",
-        ),
-        "volunteer-only form (owner 2026-12-15, #691): linked only from the volunteer pages",
-    ),
     "soccer:next_matches": _DISPLAYS_CARD,
     "soccer:league_next_matches": _DISPLAYS_CARD,
     "tournament:team_list": _TEAMS_FIELDS_REMOVED,
@@ -590,7 +573,6 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
         )
         for name in (
             "tournament:volunteer_checklist",
-            "tournament:volunteer_ask",
             "tournament:volunteer_accommodation",
         )
     },
