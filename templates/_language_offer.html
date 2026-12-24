@@ -1,0 +1,14 @@
+{% load i18n %}
+{# Shown until the visitor picks a language: the page stays English unless they say so. #}
+<div class="alert alert-info language-offer">
+  <form method="post" action="{% url 'core:set_language' %}">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    {% language language_offer %}
+      {# Translators: put the name of your own language here in place of English. #}
+      <span lang="{{ language_offer }}">{% translate "You can also read this page in English." %}</span>
+      <button type="submit" class="btn btn-sm btn-primary" name="language" value="{{ language_offer }}" lang="{{ language_offer }}">{% translate "Switch the language" %}</button>
+    {% endlanguage %}
+    <button type="submit" class="btn btn-sm btn-outline-secondary" name="language" value="en" translate="no">Stay in English</button>
+  </form>
+</div>

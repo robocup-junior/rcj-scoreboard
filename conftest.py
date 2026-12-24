@@ -20,6 +20,10 @@ def pytest_configure():
     # PBKDF2 costs ~0.28 s per make_password; the login views hash on every POST.
     settings.PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 
+    from core.i18n.catalogs import compile_all
+
+    compile_all(only_stale=True)
+
 
 # The sweep tier is what the nightly `sweeps` workflow (`-m sweep`) runs; `addopts` deselects it
 # from the default run (`-m "not sweep"`). It holds three kinds of test:

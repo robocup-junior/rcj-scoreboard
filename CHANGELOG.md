@@ -1,5 +1,10 @@
 # What changed
 
+## 2026-12-24
+
+### Added
+- **Languages** The sign-in pages can be read in German. The language menu is in the top bar, and your account remembers the choice.
+
 ## 2026-12-14
 
 ### Added

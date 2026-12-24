@@ -73,6 +73,9 @@ class User(AbstractUser):
     # groups into; see core.sports.ordered_sports. Sports missing here keep their default slot.
     nav_sport_order = models.JSONField(default=list, blank=True)
 
+    # The language chosen in the language menu; empty until they choose one (core/i18n/choice.py).
+    language = models.CharField(max_length=20, blank=True, default="")
+
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS: ClassVar[list[str]] = []
 

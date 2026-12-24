@@ -24,11 +24,13 @@ from django.db import IntegrityError, transaction
 from django.http import HttpResponse, HttpResponseRedirect
 from django.shortcuts import render
 from django.urls import reverse
+from django.utils.translation import gettext, gettext_noop
 from django.views.decorators.http import require_http_methods
 from django_ratelimit.core import is_ratelimited
 from django_ratelimit.decorators import ratelimit
 from sesame.utils import get_query_string, get_user
 
+from core.i18n.choice import keep_on_account
 from core.people.service import link_people
 from core.ratelimit import client_ip
 from core.web.landing import post_login_url
@@ -43,7 +45,7 @@ SESSION_NEXT_KEY = "login_next"
 _CHALLENGE_RE = re.compile(r"[A-Za-z0-9_-]+")
 
 # Same text on every POST outcome so responses cannot enumerate registered emails.
-_GENERIC_SENT_MESSAGE = "If that email is registered, a sign-in link has been sent."
+_GENERIC_SENT_MESSAGE = gettext_noop("If that email is registered, a sign-in link has been sent.")
 
 
 def _normalise_email(raw):
@@ -125,9 +127,9 @@ def _send_login_link(request, user, email) -> bool:
     )
     try:
         send_mail(
-            subject="Your RCJ Scoreboard sign-in link",
+            subject="Your RCJ Scoreboard sign-in link",  # not translated: mails are English
             message=(
-                "Click the link below to sign in. The link works only in the "
+                "Click the link below to sign in. The link works only in the "  # not translated
                 "browser where you requested it, and expires in 1 hour.\n\n"
                 f"{verify_url}\n"
             ),
@@ -157,7 +159,7 @@ def login_view(request):
         )
     if getattr(request, "limited", False):
         return HttpResponse(
-            "Too many sign-in requests. Please try again later.",
+            gettext("Too many sign-in requests. Please try again later."),
             status=429,
             content_type="text/plain",
         )
@@ -196,7 +198,7 @@ def login_sent(request):
     return render(
         request,
         "accounts/login_sent.html",
-        {"message": _GENERIC_SENT_MESSAGE, "new_accounts_busy": busy},
+        {"message": gettext(_GENERIC_SENT_MESSAGE), "new_accounts_busy": busy},
     )
 
 
@@ -223,6 +225,7 @@ def verify_view(request):
     next_url = request.session.pop(SESSION_NEXT_KEY, None)
     login(request, user)
     link_people(user)
+    keep_on_account(request, user)
     if next_url:
         return HttpResponseRedirect(next_url)
     return HttpResponseRedirect(post_login_url(user))

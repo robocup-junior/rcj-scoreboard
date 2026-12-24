@@ -1,0 +1,209 @@
+"""Languages: every text on a translated page is marked and translated, and visitors get the
+language they chose (core/i18n)."""
+
+import polib
+import pytest
+from django.urls import reverse
+from django.utils import translation
+
+from core.i18n import catalogs, choice, scan
+from core.tests.factories import UserFactory
+
+LOGIN = "/accounts/login/"
+GERMAN = {"HTTP_ACCEPT_LANGUAGE": "de-AT,de;q=0.9,en;q=0.5"}
+
+
+def test_every_text_is_marked_and_translated():
+    found = scan.unmarked() + catalogs.check()
+    assert not found, (
+        "Mark the texts, run `manage.py translations update` and fill in locale/ "
+        "(docs/TRANSLATING.md):\n" + "\n".join(found)
+    )
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "<p>Your nights</p>",
+        '<input placeholder="Your name">',
+        '<button data-confirm="Delete it?">x</button>',
+        '{% include "a.html" with label="Save" %}',
+        '{{ value|default:"Not given" }}',
+        '<div translate="no">RCJ</div>Leftover text',
+    ],
+)
+def test_the_scan_finds_unmarked_texts_in_templates(source):
+    assert list(scan.template_texts(source))
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        '<p>{% translate "Your nights" %}</p>',
+        "{% blocktranslate %}<b>Your</b> nights{% endblocktranslate %}",
+        '{% include "a.html" with label=_("Save") %}',
+        '<p translate="no" title="Our name">The <br>Name</p>',
+        "{# A comment #}<script>const label = 'Some text';</script>",
+        '<a href="/x" class="Big" data-id="x7">&nbsp;&middot; 3</a>',
+    ],
+)
+def test_the_scan_accepts_marked_texts_in_templates(source):
+    assert not list(scan.template_texts(source))
+
+
+def test_the_scan_reads_python_and_scripts():
+    python = '"""A docstring here."""\nx = f"Saved {n}"\ny = _("Saved")\nlogger.info("Went well")\n'
+    assert list(scan.python_texts(python)) == [(2, "Saved {}")]
+    script = "// Some comment\na = 'Saved'; b = gettext('Saved' + ' twice'); c = ' your time';"
+    assert [text for _, text in scan.script_texts(script)] == ["Saved", " your time"]
+
+
+def test_texts_are_collected_with_context_plural_and_note():
+    source = '# Translators: a bed\nx = npgettext("bed", "One " "night", "%(n)s nights", n)\n'
+    assert list(catalogs.collect(source, "a.py")) == [("bed", "One night", "%(n)s nights", "a bed")]
+    assert not list(catalogs.collect("gettext(name)", "a.py"))
+    with pytest.raises(catalogs.NotLiteral, match=r"a\.py:1"):
+        list(catalogs.collect('gettext(f"Hi {name}")', "a.py"))
+
+
+def _entry(msgid, msgstr="", **more):
+    return polib.POEntry(msgid=msgid, msgstr=msgstr, occurrences=[("a.py", "")], **more)
+
+
+def _messages(*entries):
+    return {(entry.msgctxt, entry.msgid): entry for entry in entries}
+
+
+def _catalog(*entries):
+    catalog = polib.POFile()
+    catalog.metadata = {"Plural-Forms": "nplurals=2; plural=(n != 1);"}
+    catalog.extend(entries)
+    return catalog
+
+
+def test_a_changed_text_keeps_its_translation_as_a_proposal():
+    old = _catalog(_entry("Save your answers", "Antworten speichern"), _entry("Gone", "Weg"))
+    messages = _messages(_entry("Save your answers now"))
+    (entry,) = catalogs.merge(old, messages)
+    assert (entry.msgstr, entry.previous_msgid) == ("Antworten speichern", "Save your answers")
+    assert entry.fuzzy and catalogs.is_agent_made(entry) and not catalogs.shown(entry)
+    assert "the English changed" in next(catalogs.problems(_catalog(entry), messages, "de"))
+    # Another run leaves the proposal as it is.
+    (again,) = catalogs.merge(_catalog(entry), messages)
+    assert again.fuzzy and again.previous_msgid == "Save your answers"
+
+
+@pytest.mark.parametrize(
+    ("entry", "wrong"),
+    [
+        (_entry("Hi %(name)s", "Hallo %(name)s"), False),
+        (_entry("Hi %(name)s", "Hallo"), True),
+        (_entry("Hi <b>you</b>", "Hallo <b>Du"), True),
+        (
+            _entry(
+                "%(n)s night", msgid_plural="%(n)s nights", msgstr_plural={0: "Eine", 1: "%(n)s"}
+            ),
+            True,
+        ),
+        (
+            _entry(
+                "One night", msgid_plural="%(n)s nights", msgstr_plural={0: "%(n)s N", 1: "%(n)s N"}
+            ),
+            False,
+        ),
+        (
+            _entry("One night", msgid_plural="%(n)s nights", msgstr_plural={0: "Eine", 1: "Viele"}),
+            True,
+        ),
+    ],
+)
+def test_a_translation_keeps_placeholders_and_tags(entry, wrong):
+    assert catalogs.lost_placeholders(entry) is wrong
+
+
+def test_consent_texts_stay_english_until_a_person_approves_them():
+    entry = _entry("I agree", "Ich stimme zu", msgctxt="consent", tcomment="agent-translated")
+    assert not catalogs.shown(entry)
+    assert not list(catalogs.problems(_catalog(entry), _messages(entry), "de"))
+    entry.tcomment = ""
+    assert catalogs.shown(entry)
+
+
+@pytest.mark.django_db
+def test_the_browser_language_is_offered_but_not_applied(client):
+    html = client.get(LOGIN, **GERMAN).content.decode()
+    assert '<html lang="en">' in html
+    assert "Du kannst diese Seite auch auf Deutsch lesen." in html
+    assert "language-offer" not in client.get(LOGIN).content.decode()
+
+
+@pytest.mark.django_db
+def test_a_visitor_chooses_a_language_and_the_account_remembers_it(client):
+    response = client.post(reverse("core:set_language"), {"language": "de", "next": LOGIN})
+    assert response.url == LOGIN
+    page = client.get(LOGIN, **GERMAN)
+    html = page.content.decode()
+    assert '<html lang="de">' in html and "Anmeldelink schicken" in html
+    assert "language-offer" not in html
+    assert "Cookie" in page["Vary"]
+    # A page that is not translated yet stays English as a whole.
+    assert '<html lang="en">' in client.get(reverse("rescue_public:home")).content.decode()
+    assert translation.get_language() == "en"
+
+
+@pytest.mark.django_db
+def test_the_account_language_wins_over_the_cookie(client):
+    user = UserFactory()
+    client.force_login(user)
+    client.post(reverse("core:set_language"), {"language": "de"})
+    user.refresh_from_db()
+    assert user.language == "de"
+    client.cookies["django_language"] = "en"
+    assert '<html lang="de">' in client.get(reverse("accounts:login_sent")).content.decode()
+
+
+@pytest.mark.django_db
+def test_staying_in_english_ends_the_offer(client):
+    client.post(reverse("core:set_language"), {"language": "en"})
+    assert "language-offer" not in client.get(LOGIN, **GERMAN).content.decode()
+
+
+@pytest.mark.django_db
+def test_signing_in_keeps_the_chosen_language_unless_the_account_has_one(rf):
+    request = rf.get("/")
+    request.COOKIES["django_language"] = "de"
+    new, settled = UserFactory(), UserFactory(language="en")
+    for user in (new, settled):
+        choice.keep_on_account(request, user)
+        user.refresh_from_db()
+    assert (new.language, settled.language) == ("de", "en")
+
+
+@pytest.mark.django_db
+def test_unknown_languages_and_foreign_addresses_are_refused(client):
+    url = reverse("core:set_language")
+    assert client.post(url, {"language": "xx"}).status_code == 400
+    assert client.get(url).status_code == 405
+    assert client.post(url, {"language": "de", "next": "https://evil.example/"}).url == "/"
+
+
+def test_scripts_get_their_texts_in_the_chosen_language(client):
+    version = catalogs.script_version("de")
+    url = reverse("core:script_catalog", kwargs={"language": "de", "version": version})
+    response = client.get(url)
+    assert "Navigationsmen" in response.content.decode()
+    assert "immutable" in response["Cache-Control"]
+    unknown = reverse("core:script_catalog", kwargs={"language": "xx", "version": version})
+    assert client.get(unknown).status_code == 404
+
+
+def test_german_dates():
+    from datetime import UTC, datetime
+
+    from django.utils import formats
+
+    moment = datetime(2026, 5, 3, 14, 5, tzinfo=UTC)
+    with translation.override("de"):
+        assert formats.date_format(moment, "DATE_FORMAT") == "3. Mai 2026"
+        assert formats.date_format(moment, "DATETIME_FORMAT") == "3. Mai 2026 14:05 UTC"
+        assert formats.get_format("DATE_INPUT_FORMATS")[0] == "%Y-%m-%d"

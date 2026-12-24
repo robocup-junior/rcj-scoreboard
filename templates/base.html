@@ -1,6 +1,6 @@
-{% load static publish_reminder publish_bar %}
+{% load static i18n publish_reminder publish_bar %}{% get_current_language as page_language %}
 <!doctype html>
-<html lang="en">
+<html lang="{{ page_language }}">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -16,6 +16,8 @@
     <link rel="stylesheet" href="{% static 'css/rcj-map-editors.css' %}">
     <link rel="stylesheet" href="{% static 'css/rcj-components.css' %}">
     <link rel="stylesheet" href="{% static 'css/public.css' %}">
+    {% if language_script %}<script src="{% url 'core:script_catalog' language=page_language version=language_script %}" defer></script>{% endif %}
+    <script src="{% static 'js/i18n.js' %}" defer></script>
     <script src="{% static 'js/local_time.js' %}" defer></script>
   </head>
   <body>
@@ -25,32 +27,32 @@
         {% block nav_toggle %}
         {% if request.user.is_authenticated and not nav_hide_sidebar %}
           <button type="button" class="nav-toggle"
-                  aria-label="Open navigation menu"
+                  aria-label="{% translate "Open navigation menu" %}"
                   aria-controls="app-sidebar" aria-expanded="false">
             <span aria-hidden="true">☰</span>
           </button>
         {% endif %}
         {% endblock %}
-        <div class="brand">
+        <div class="brand" translate="no">
           <span class="brand-mark" aria-hidden="true">R</span>
           <a class="brand-name" href="/">rcj</a>
           <span class="brand-slash mono">/</span>
           <span class="brand-sub">scoreboard</span>
         </div>
 
-        <nav class="crumbs" aria-label="Breadcrumb" data-swap-crumbs>
+        <nav class="crumbs" aria-label="{% translate "Breadcrumb" %}" data-swap-crumbs>
           {% block topbar_crumbs %}{% endblock %}
         </nav>
 
         <div class="topbar-spacer"></div>
         {% if mail_test_mode %}
           <span class="pill danger" id="test-mode-strip" role="status"
-                title="This server is set up for testing: messages are marked as sent but never delivered. A server setting controls it: production sets the environment variable RCJ_PRODUCTION=1."><span class="test-mode-long">Sending notifications &amp; e-mails disabled</span><span class="test-mode-short" aria-hidden="true">Test mode</span></span>
+                translate="no" title="This server is set up for testing: messages are marked as sent but never delivered. A server setting controls it: production sets the environment variable RCJ_PRODUCTION=1."><span class="test-mode-long">Sending notifications &amp; e-mails disabled</span><span class="test-mode-short" aria-hidden="true">Test mode</span></span>
         {% endif %}
 
         {% block topbar_extra %}
           {% if nav_show_results_desk %}
-            <a class="btn btn-sm btn-outline-primary topbar-enter-results" title="Enter results"
+            <a class="btn btn-sm btn-outline-primary topbar-enter-results" title="{% translate "Enter results" %}"
                href="{% url 'soccer:results_entry' slug=current_tournament_slug %}">
               <svg class="topbar-enter-results-icon" width="14" height="14" viewBox="0 0 16 16"
                    fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"
@@ -58,7 +60,7 @@
                 <rect x="2.5" y="2.5" width="11" height="11" rx="2.5"/>
                 <path d="M5.6 8.2l1.7 1.7 3.2-3.5"/>
               </svg>
-              <span class="topbar-enter-results-label">Enter results</span>
+              <span class="topbar-enter-results-label">{% translate "Enter results" %}</span>
             </a>
           {% endif %}
         {% endblock %}
@@ -67,7 +69,7 @@
           {% block topbar_jump %}
             {% if nav_show_results_desk or nav_jump_runs %}
               {% url 'soccer:dashboard_jump_to_match' slug=current_tournament_slug as jump_url %}
-              <form class="kbar" role="search" aria-label="Jump to {{ nav_jump_target }}" method="get"
+              <form class="kbar" role="search" translate="no" aria-label="Jump to {{ nav_jump_target }}" method="get"
                     action="{{ jump_url }}"
                     {% if nav_show_results_desk and nav_jump_runs %}data-popup-url="{{ jump_url }}?popup=1&amp;code=__CODE__" data-jump-target="{{ nav_jump_target }}"
                     {% elif nav_show_results_desk %}data-popup-url="{% url 'soccer:match_entry_row' slug=current_tournament_slug ref='__CODE__' %}"{% endif %}>
@@ -93,24 +95,25 @@
           <div class="topbar-actions">
             <form method="post" action="{% url 'accounts:logout' %}" class="logout-form">
               {% csrf_token %}
-              <button type="submit" class="btn btn-sm btn-outline-secondary">Sign out</button>
+              <button type="submit" class="btn btn-sm btn-outline-secondary">{% translate "Sign out" %}</button>
             </form>
           </div>
         {% else %}
           <div class="topbar-actions">
             {# ``next`` only from tournament pages: other paths (e.g. /r/<token>/) may carry secrets. #}
             <a class="btn btn-sm btn-outline-primary"
-               href="{% url 'accounts:login' %}{% if request.resolver_match.namespace == 'tournament' or request.resolver_match.namespace == 'soccer' %}?next={{ request.get_full_path|urlencode }}{% endif %}">Sign in</a>
+               href="{% url 'accounts:login' %}{% if request.resolver_match.namespace == 'tournament' or request.resolver_match.namespace == 'soccer' %}?next={{ request.get_full_path|urlencode }}{% endif %}">{% translate "Sign in" %}</a>
           </div>
         {% endif %}
+        {% if language_menu %}{% include "_language_menu.html" %}{% endif %}
       </header>
 
       {% block sidebar %}
       {% if request.user.is_authenticated and not nav_hide_sidebar %}
-        <aside class="sidebar" id="app-sidebar" tabindex="-1" aria-label="Primary navigation">
+        <aside class="sidebar" id="app-sidebar" tabindex="-1" aria-label="{% translate "Primary navigation" %}">
           {% if nav_jump_runs %}
             {# The top bar has no room for Jump to on phones. #}
-            <form class="kbar side-jump" role="search" aria-label="Jump to {{ nav_jump_target }}" method="get"
+            <form class="kbar side-jump" role="search" translate="no" aria-label="Jump to {{ nav_jump_target }}" method="get"
                   action="{% url 'soccer:dashboard_jump_to_match' slug=current_tournament_slug %}">
               {% if request.method == "GET" %}<input type="hidden" name="next" value="{{ request.get_full_path }}">{% endif %}
               <span class="kbar-prefix" aria-hidden="true">Jump to</span>
@@ -124,9 +127,9 @@
           </div>
           <a class="side-item side-release{% if request.resolver_match.view_name == 'core:whats_new' %} active{% endif %}"
              href="{% url 'core:whats_new' %}"{% if request.resolver_match.view_name == 'core:whats_new' %} aria-current="page"{% endif %}>
-            <span class="icon" aria-hidden="true">✦</span><span>What's new</span>
+            <span class="icon" aria-hidden="true">✦</span><span>{% translate "What's new" %}</span>
             {% if deployed_commit_short %}
-              <span class="mono" title="Deployed commit {{ deployed_commit_full }}"><span class="visually-hidden">Version </span>{{ deployed_commit_short }}</span>
+              <span class="mono" title="{% blocktranslate %}Deployed commit {{ deployed_commit_full }}{% endblocktranslate %}"><span class="visually-hidden">{% translate "Version" %} </span>{{ deployed_commit_short }}</span>
             {% endif %}
           </a>
         </aside>
@@ -135,6 +138,7 @@
       {% endblock %}
 
       <main class="main">
+        {% if language_offer %}{% include "_language_offer.html" %}{% endif %}
         {% if messages %}
           <div class="messages-wrap">
             {% for message in messages %}
@@ -154,19 +158,19 @@
       </main>
 
       <footer class="site-footer">
-        <nav class="site-footer-links" aria-label="Site links">
-          <a href="{% url 'rescue_public:home' %}">Map builders</a>
+        <nav class="site-footer-links" aria-label="{% translate "Site links" %}">
+          <a href="{% url 'rescue_public:home' %}">{% translate "Map builders" %}</a>
           <a href="https://github.com/robocup-junior/rcj-scoreboard"
-             target="_blank" rel="noopener">Source</a>
+             target="_blank" rel="noopener">{% translate "Source" %}</a>
           <a href="https://junior.robocup.org"
-             target="_blank" rel="noopener">RoboCup Junior</a>
+             target="_blank" rel="noopener" translate="no">RoboCup Junior</a>
         </nav>
 
         {% if deployed_commit_short %}
           <a class="site-footer-commit mono"
              href="https://github.com/robocup-junior/rcj-scoreboard/commit/{{ deployed_commit_full }}"
              target="_blank" rel="noopener"
-             title="Deployed commit {{ deployed_commit_full }}">{{ deployed_commit_short }}</a>
+             title="{% blocktranslate %}Deployed commit {{ deployed_commit_full }}{% endblocktranslate %}">{{ deployed_commit_short }}</a>
         {% endif %}
       </footer>
     </div>
@@ -177,9 +181,9 @@
       {# The Ctrl+K match popup (kbar.js): a results-entry row for one match. Its Tab order is #}
       {# home score, away score, Save; the close button comes last in the DOM. #}
       <dialog id="match-popup" class="match-popup" aria-labelledby="match-popup-title">
-        <h2 id="match-popup-title" class="match-popup-title" tabindex="-1">Match</h2>
+        <h2 id="match-popup-title" class="match-popup-title" tabindex="-1">{% translate "Match" %}</h2>
         <div id="match-popup-body" class="match-popup-body"></div>
-        <button type="button" class="match-popup-close" data-popup-close aria-label="Close">&times;</button>
+        <button type="button" class="match-popup-close" data-popup-close aria-label="{% translate "Close" %}">&times;</button>
       </dialog>
       <script src="{% static 'js/match_stepper.js' %}" defer></script>
       <script src="{% static 'js/reveal_when.js' %}" defer></script>

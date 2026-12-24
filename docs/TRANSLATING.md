@@ -1,0 +1,35 @@
+# Translating the scoreboard
+
+English is written in the source. Other languages live in `locale/<language>/LC_MESSAGES/`:
+`django.po` for pages, `djangojs.po` for scripts. A translation is live once its pull request is
+merged and deployed.
+
+## When you add or change a text
+
+1. Mark it: `{% translate %}` or `{% blocktranslate %}` in a template, `gettext()` or
+   `gettext_lazy()` in Python, `gettext()` in a script. Mark whole sentences with placeholders,
+   never fragments that code joins together.
+2. Run `python manage.py translations update`. New texts appear empty. A text whose English
+   changed keeps its old translation, marked `fuzzy`, with the earlier English beside it.
+3. Fill in the translations. Remove the `fuzzy` flag once a translation fits the new English. Put
+   `# agent-translated` above every translation an agent wrote.
+4. Run `python manage.py translations check`. `core/tests/test_translations.py` runs the same
+   check: it fails for a missing or outdated translation and for a text nobody marked.
+
+A person who reviewed a translation removes its `# agent-translated` line. Privacy and consent
+texts (context `consent`) are shown in English until that line is gone.
+
+## When you translate another page
+
+Mark its texts, then add its view, template, Python and script files to `core/i18n/pages.py`.
+Pages that are not listed there are shown in English as a whole, dates included.
+
+## When you add a language
+
+1. Add it to `LANGUAGES` in `rcj_scoreboard/settings.py`, named in its own words.
+2. Give it date formats in `rcj_scoreboard/formats/<language>/formats.py` (copy `de`).
+3. Run `python manage.py translations update` and translate the new files.
+
+## German
+
+Informal, with a capital: Du, Dir, Dich, Dein. Names of stages and leagues stay as they are.

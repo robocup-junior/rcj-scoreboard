@@ -680,6 +680,8 @@ EXPECTED_GATES = {
         "core:join_code",
         "core:mail_click",
         "core:mail_open",
+        "core:script_catalog",
+        "core:set_language",
         "core:notify_manage",
         "core:notify_confirm",
         "core:notify_follow",

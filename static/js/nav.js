@@ -37,7 +37,7 @@
     if (open === app.classList.contains("nav-open")) return;
     app.classList.toggle("nav-open", open);
     toggle.setAttribute("aria-expanded", open ? "true" : "false");
-    toggle.setAttribute("aria-label", open ? "Close navigation menu" : "Open navigation menu");
+    toggle.setAttribute("aria-label", open ? gettext("Close navigation menu") : gettext("Open navigation menu"));
     setBackgroundInert(open);
     if (open) {
       (sidebar.querySelector("a, button, [tabindex]") || sidebar).focus();

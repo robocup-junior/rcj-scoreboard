@@ -1,0 +1,86 @@
+"""Which language a visitor reads: the one saved on their account, else the one this browser
+chose before, else English. The browser's own preference is only offered, never applied."""
+
+from django.conf import settings
+from django.utils import translation
+from django.utils.cache import patch_vary_headers
+from django.utils.translation.trans_real import parse_accept_lang_header
+
+from core.i18n import catalogs, pages
+
+ENGLISH = "en"
+
+
+def supported(code) -> str:
+    return code if code in dict(settings.LANGUAGES) else ""
+
+
+def chosen(request) -> str:
+    """The language this visitor picked, or "" when they never did."""
+    user = request.user
+    saved = supported(user.language) if user.is_authenticated else ""
+    return saved or supported(request.COOKIES.get(settings.LANGUAGE_COOKIE_NAME))
+
+
+def offered(request) -> str:
+    """The browser's language, when we have it and the visitor has not chosen one yet."""
+    if chosen(request):
+        return ""
+    for code, _priority in parse_accept_lang_header(request.headers.get("Accept-Language", "")):
+        try:
+            found = translation.get_supported_language_variant(code)
+        except LookupError:
+            continue
+        return "" if found == ENGLISH else found
+    return ""
+
+
+def set_cookie(response, request, code):
+    response.set_cookie(
+        settings.LANGUAGE_COOKIE_NAME,
+        code,
+        max_age=365 * 24 * 3600,
+        secure=request.is_secure(),
+        httponly=True,
+        samesite="Lax",
+    )
+
+
+def keep_on_account(request, user):
+    """At sign-in: the language chosen before it becomes the account's, unless it has one."""
+    code = supported(request.COOKIES.get(settings.LANGUAGE_COOKIE_NAME))
+    if code and not user.language:
+        user.language = code
+        user.save(update_fields=["language"])
+
+
+class LanguageMiddleware:
+    """Switches the listed pages to the visitor's language; everything else stays English."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        with translation.override(ENGLISH):
+            response = self.get_response(request)
+        if getattr(request, "translated_page", False):
+            patch_vary_headers(response, ["Accept-Language", "Cookie"])
+        return response
+
+    def process_view(self, request, _view, _args, _kwargs):
+        if request.resolver_match.view_name in pages.VIEWS:
+            request.translated_page = True
+            translation.activate(chosen(request) or ENGLISH)
+
+
+def languages(request):
+    """Context processor: the language menu and the offer, on translated pages only."""
+    if not getattr(request, "translated_page", False):
+        return {}
+    current = translation.get_language()
+    return {
+        "language_menu": settings.LANGUAGES,
+        "language_current": current,
+        "language_offer": offered(request),
+        "language_script": "" if current == ENGLISH else catalogs.script_version(current),
+    }

@@ -1,0 +1,192 @@
+#
+msgid ""
+msgstr ""
+"Language: de\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+# agent-translated
+#: core/views/auth.py
+msgid "If that email is registered, a sign-in link has been sent."
+msgstr "Wenn diese E-Mail-Adresse registriert ist, haben wir einen Anmeldelink geschickt."
+
+# agent-translated
+#: core/views/auth.py
+msgid "Too many sign-in requests. Please try again later."
+msgstr "Zu viele Anmeldeversuche. Bitte versuch es später noch einmal."
+
+# agent-translated
+#: templates/_dialog.html
+msgid "Cancel"
+msgstr "Abbrechen"
+
+# agent-translated
+#: templates/_dialog.html
+msgid "Continue"
+msgstr "Weiter"
+
+# agent-translated
+#: templates/_language_menu.html
+msgid "Language"
+msgstr "Sprache"
+
+# agent-translated
+#. put the name of your own language here in place of English.
+#: templates/_language_offer.html
+msgid "You can also read this page in English."
+msgstr "Du kannst diese Seite auch auf Deutsch lesen."
+
+# agent-translated
+#: templates/_language_offer.html
+msgid "Switch the language"
+msgstr "Auf Deutsch umstellen"
+
+# agent-translated
+#: templates/base.html
+msgid "Open navigation menu"
+msgstr "Navigationsmenü öffnen"
+
+# agent-translated
+#: templates/base.html
+msgid "Breadcrumb"
+msgstr "Navigationspfad"
+
+# agent-translated
+#: templates/base.html
+msgid "Enter results"
+msgstr "Ergebnisse eintragen"
+
+# agent-translated
+#: templates/base.html
+msgid "Sign out"
+msgstr "Abmelden"
+
+# agent-translated
+#: templates/base.html templates/accounts/login.html
+msgid "Sign in"
+msgstr "Anmelden"
+
+# agent-translated
+#: templates/base.html
+msgid "Primary navigation"
+msgstr "Hauptnavigation"
+
+# agent-translated
+#: templates/base.html
+msgid "What's new"
+msgstr "Was ist neu"
+
+# agent-translated
+#: templates/base.html
+msgid "Deployed commit %(deployed_commit_full)s"
+msgstr "Installierter Commit %(deployed_commit_full)s"
+
+# agent-translated
+#: templates/base.html
+msgid "Version"
+msgstr "Version"
+
+# agent-translated
+#: templates/base.html
+msgid "Site links"
+msgstr "Links zur Website"
+
+# agent-translated
+#: templates/base.html
+msgid "Map builders"
+msgstr "Karten-Editoren"
+
+# agent-translated
+#: templates/base.html
+msgid "Source"
+msgstr "Quellcode"
+
+# agent-translated
+#: templates/base.html
+msgid "Match"
+msgstr "Spiel"
+
+# agent-translated
+#: templates/base.html
+msgid "Close"
+msgstr "Schließen"
+
+# agent-translated
+#: templates/accounts/_auth_page.html
+msgid "welcome"
+msgstr "willkommen"
+
+# agent-translated
+#: templates/accounts/login.html
+msgid "Sign in or register"
+msgstr "Anmelden oder registrieren"
+
+# agent-translated
+#: templates/accounts/login.html
+msgid ""
+"Sign in or register to join a tournament as a referee. Enter your email — we'll send you a one-"
+"time sign-in link that brings you back to the join form."
+msgstr ""
+"Melde Dich an oder registriere Dich, um bei einem Turnier als Schiedsrichter*in mitzumachen. Gib"
+" Deine E-Mail-Adresse ein. Wir schicken Dir einen einmaligen Anmeldelink, der Dich zum "
+"Anmeldeformular zurückbringt."
+
+# agent-translated
+#: templates/accounts/login.html
+msgid "Enter your email — we'll send you a one-time sign-in link."
+msgstr "Gib Deine E-Mail-Adresse ein. Wir schicken Dir einen einmaligen Anmeldelink."
+
+# agent-translated
+#: templates/accounts/login.html
+msgid "Email"
+msgstr "E-Mail"
+
+# agent-translated
+#: templates/accounts/login.html
+msgid "Send me a sign-in link"
+msgstr "Anmeldelink schicken"
+
+# agent-translated
+#: templates/accounts/login_invalid.html
+msgid "Sign-in link invalid"
+msgstr "Anmeldelink ungültig"
+
+# agent-translated
+#: templates/accounts/login_invalid.html
+msgid ""
+"This sign-in link is invalid or expired. Links work only in the browser where you requested "
+"them, are single-use, and expire after 1 hour. If you requested it in this same browser, make "
+"sure the address shows <strong>https://</strong> and that cookies are enabled — the link relies "
+"on a cookie set when you requested it."
+msgstr ""
+"Dieser Anmeldelink ist ungültig oder abgelaufen. Ein Link funktioniert nur einmal, nur in dem "
+"Browser, in dem Du ihn angefordert hast, und nur eine Stunde lang. Wenn Du ihn in diesem Browser"
+" angefordert hast, prüf bitte, ob die Adresse mit <strong>https://</strong> beginnt und Cookies "
+"erlaubt sind. Der Link braucht ein Cookie, das beim Anfordern gesetzt wurde."
+
+# agent-translated
+#: templates/accounts/login_invalid.html
+msgid "Request a new link"
+msgstr "Neuen Link anfordern"
+
+# agent-translated
+#: templates/accounts/login_sent.html
+msgid "Check your email"
+msgstr "Schau in Dein E-Mail-Postfach"
+
+# agent-translated
+#: templates/accounts/login_sent.html
+msgid "The link expires in 1 hour and works only in this browser."
+msgstr "Der Link gilt eine Stunde und funktioniert nur in diesem Browser."
+
+# agent-translated
+#: templates/accounts/login_sent.html
+msgid ""
+"Too many sign-in requests right now, so no link can be sent to an address that has no account "
+"yet. If you do not receive one, try again later."
+msgstr ""
+"Gerade gibt es zu viele Anmeldeversuche. Deshalb können wir keinen Link an Adressen schicken, "
+"die noch kein Konto haben. Wenn Du keinen Link bekommst, versuch es später noch einmal."
+
