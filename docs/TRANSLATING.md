@@ -16,7 +16,34 @@ merged and deployed.
 4. Run `python manage.py translations check`. `core/tests/test_translations.py` runs the same
    check: it fails for a missing or outdated translation and for a text nobody marked.
 
-A person who reviewed a translation removes its `# agent-translated` line. Privacy and consent
+## When you write or review translations
+
+Create a page that shows every text beside pictures of the places that use it:
+
+```bash
+uv run --group browser python scripts/translation_page
+```
+
+It writes `translations.html`, one file that opens without a server. It runs the tests that open
+the translated pages and takes the pictures from them, which takes some minutes; the usual test
+run does nothing of this. `--same-pictures` keeps the pictures and only reads the translations
+again. The browser is installed once with `uv run --group browser playwright install chromium`.
+
+An agent looks at the pictures before it writes a translation: they are in
+`.translation-page/pictures/`, and `index.json` there says where each text stands on them.
+
+Reviewers need only the page. They correct or confirm translations, download
+`translations.json` and send it back. Then:
+
+```bash
+python manage.py translations apply translations.json --branch i18n/reviewed-german
+```
+
+This commits the reviewed texts on a new branch and removes their `# agent-translated` lines. It
+refuses a text that lost a placeholder such as `{date}`, and one whose English changed in the
+meantime.
+
+Without the page, a person who reviewed a translation removes its `# agent-translated` line. Privacy and consent
 texts (context `consent`) are shown in English until that line is gone.
 
 ## When you translate another page
