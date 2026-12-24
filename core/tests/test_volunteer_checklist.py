@@ -1,4 +1,4 @@
-"""A volunteer's checklist (``/t/<slug>/volunteer/checklist/``): the state of each step as the
+"""A volunteer's checklist (on ``/t/<slug>/volunteer/``): the state of each step as the
 application moves on, and the T-shirt step that the tournament's switch adds or removes. The
 privacy step is open in every row here; core/tests/test_consent_pages.py closes it."""
 
@@ -11,6 +11,7 @@ from django.db.migrations.operations import AddField
 from django.urls import reverse
 
 from core.models import Tournament
+from core.people.checklist import checklist
 from core.people.drafts import save_draft
 from core.tests.factories import make_applicant
 from core.tests.volunteer_form_helpers import volunteer as volunteer
@@ -20,7 +21,7 @@ pytestmark = pytest.mark.django_db
 
 
 def _checklist(client, tournament):
-    url = reverse("tournament:volunteer_checklist", kwargs={"slug": tournament.slug})
+    url = reverse("tournament:volunteer_form", kwargs={"slug": tournament.slug})
     return client.get(url)
 
 
@@ -30,7 +31,6 @@ def _states(page):
 
 def facet_each_step_shows_where_the_volunteer_stands(client, volunteer, public_tournament):
     for applied, expected, done in [
-        (None, {"application": "todo", "accepted": "waiting", "tshirt": "todo"}, 0),
         (
             {"status": "applied", "tshirt_size": "m"},
             {"application": "done", "accepted": "waiting", "tshirt": "done"},
@@ -41,11 +41,6 @@ def facet_each_step_shows_where_the_volunteer_stands(client, volunteer, public_t
             {"application": "done", "accepted": "done", "tshirt": "done"},
             3,
         ),
-        (
-            {"status": "declined"},
-            {"application": "done", "accepted": "closed", "tshirt": "todo"},
-            1,
-        ),
     ]:
         with facet(
             (
@@ -54,8 +49,7 @@ def facet_each_step_shows_where_the_volunteer_stands(client, volunteer, public_t
                 done,
             )
         ):
-            if applied is not None:
-                make_applicant(tournament=public_tournament, user=volunteer, **applied)
+            make_applicant(tournament=public_tournament, user=volunteer, **applied)
             page = _checklist(client, public_tournament)
             assert _states(page) == {**expected, "privacy": "todo"}
             assert page.context["done"] == done
@@ -65,8 +59,6 @@ def facet_each_step_shows_where_the_volunteer_stands(client, volunteer, public_t
 
 
 def facet_checklist_uses_the_tournament_day_at_midnight(public_tournament, volunteer):
-    from core.people.checklist import checklist
-
     public_tournament.timezone = "Asia/Tokyo"
     make_applicant(
         tournament=public_tournament,
@@ -80,9 +72,9 @@ def facet_checklist_uses_the_tournament_day_at_midnight(public_tournament, volun
     assert "2 Jul 2026" in rows["accepted"]
 
 
-def facet_a_saved_draft_is_named_as_not_yet_sent(client, volunteer, public_tournament):
+def facet_a_saved_draft_is_named_as_not_yet_sent(volunteer, public_tournament):
     save_draft(public_tournament, volunteer, {"first_name": "Grace"})
-    row = _checklist(client, public_tournament).context["rows"][0]
+    row = checklist(public_tournament, volunteer)[0]
     assert (row["step"].key, row["state"]) == ("application", "todo")
     assert "draft" in row["detail"].lower()
 
@@ -94,12 +86,20 @@ def facet_a_tournament_without_t_shirts_has_no_t_shirt_step(client, volunteer, p
     page = _checklist(client, public_tournament)
     assert _states(page) == {"application": "done", "privacy": "todo", "accepted": "done"}
     assert page.context["done"] == 2
-    assert "T-shirt" not in page.content.decode()
+    assert "volunteer/ask/?step=tshirt" not in page.content.decode()
 
 
 def facet_another_tournaments_application_does_not_count(client, volunteer, public_tournament):
     make_applicant(user=volunteer, status="approved")  # a different tournament
-    assert _states(_checklist(client, public_tournament))["application"] == "todo"
+    assert checklist(public_tournament, volunteer)[0]["state"] == "todo"
+    assert _checklist(client, public_tournament).context.get("rows") is None
+
+
+def facet_a_declined_applicant_has_no_checklist(client, volunteer, public_tournament):
+    make_applicant(tournament=public_tournament, user=volunteer, status="declined")
+    rows = {row["step"].key: row["state"] for row in checklist(public_tournament, volunteer)}
+    assert rows["accepted"] == "closed"
+    assert _checklist(client, public_tournament).context.get("rows") is None
 
 
 @pytest.mark.sweep
@@ -142,4 +142,5 @@ def test_the_volunteer_checklist_follows_the_application(client, volunteer, publ
         facet_a_saved_draft_is_named_as_not_yet_sent,
         facet_a_tournament_without_t_shirts_has_no_t_shirt_step,
         facet_another_tournaments_application_does_not_count,
+        facet_a_declined_applicant_has_no_checklist,
     )

@@ -44,7 +44,7 @@
       {% endcard %}
       <div class="d-flex gap-2 mb-4 form-actions">
         <button type="submit" class="btn btn-primary">{% translate "Save" context "button" %}</button>
-        {% if sees_tournament %}<a class="btn btn-outline-secondary" href="{% url 'tournament:volunteer_checklist' slug=tournament.slug %}">{% translate "Your checklist" %}</a>{% endif %}
+        {% if sees_tournament %}<a class="btn btn-outline-secondary" href="{% url 'tournament:volunteer_form' slug=tournament.slug %}">{% translate "Your application" %}</a>{% endif %}
       </div>
     </form>
     {% translate "What is recorded" context "consent" as recorded_title %}

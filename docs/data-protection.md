@@ -86,7 +86,9 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   2026-11-20), the English level, up to three ranked wishes, `tshirt_size`, `languages` and
   `application_note`, an answer for each qualification the tournament adds (#683,
   `PersonQualification` rows, deleted with the application), plus `wishes_changed_at` (when an
-  approved person last changed their wishes). All of it is optional except the names and
+  approved person last changed their wishes), `application_changed_at` and
+  `application_changed_parts` (when a sent application was last changed, and the names of the
+  changed sections, never the old or new answers). All of it is optional except the names and
   (without a join link) the first wish. The
   Volunteer applications page is for organizers and committee members only (`staff.grant`): it
   shows the applicant's e-mail, days and times, T-shirt size, languages and note (never gender).
@@ -104,7 +106,8 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   excerpt of up to 80 characters, and no role warnings. In the audit log the e-mail, gender,
   age, English level, languages, the wishes, the T-shirt size, the days and times, the note, the
   qualification values and the referee card's answers (and the copies the deciders last decided
-  on) are masked; `wishes_changed_at` is stored as written. The fields are kept with the
+  on) are masked; `wishes_changed_at`, `application_changed_at` and `application_changed_parts`
+  are stored as written. The fields are kept with the
   tournament like the rest of the person. A person's notes are for organizers only: the person's
   page (the only page of a person, with the Referee card for a referee) shows them to organizers alone.
 - **Mail open and click tracking continues on archived tournaments.** Decided 2026-10-29:
@@ -379,7 +382,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
 
 - **Accommodation and proof of travel** (Shape 4, decided by the owner). While a tournament
   offers beds, a volunteer asks for one in their application (the nights and a free note) or, once
-  accepted, on their accommodation page, where they also give a proof of travel (files, a link, or
+  accepted, on their volunteer page, where they also give a proof of travel (files, a link, or
   both, with an optional note). Only those who ask give a proof; a missing one only warns.
   - *Who sees it:* the volunteer, and those who confirm beds: whoever manages all volunteers
     and, while the tournament offers beds, the members of an approver group

@@ -586,8 +586,9 @@ def record_application(
     their values (``core.forms.qualification_fields``), ``""`` where not given.
 
     A declined (vetoed) person raises :class:`Rejected`: they apply again only once an approver
-    lifts the veto. A held person stays held,
-    with its hold and approval (only its details and wishes change). An approved person stays
+    lifts the veto. An application that is still waiting is replaced by this one and keeps the
+    day it was first sent (``applied_at``, ``applied_late``) and its join link when none is
+    passed; a held one stays held, with its hold and approval. An approved person stays
     approved, with name, decision, ``applied_at`` and roles unchanged: the application only adds
     to their wishes and replaces the details (with the note), referee answers, availability,
     review numbers and qualification values they filled in (a blank one keeps the stored value,
@@ -646,13 +647,17 @@ def record_application(
             assignment.role.is_referee for assignment in person.assignments.select_related("role")
         )
     else:
+        waits = person.pk is not None and person.applied_at is not None
+        if waits and join_link is None:
+            join_link = person.join_link
         person.first_name, person.last_name = first_name, last_name
         if person.status != Person.Status.HELD:
-            # A held one keeps its hold and approval; a waiting one starts over.
+            # A held one keeps its hold and approval.
             person.status = Person.Status.APPLIED
             person.decided_by = person.decided_at = person.wishes_changed_at = None
-            person.applied_at = timezone.now()
-            person.applied_late = applications_closed(tournament)
+            if not waits:
+                person.applied_at = timezone.now()
+                person.applied_late = applications_closed(tournament)
         person.preferred_roles = [{**pick, "rank": n} for n, pick in enumerate(picks, start=1)]
         if leagues or referee:
             # ``offer``, not ``referee``: a Soccer referee wish ticked on a link that enlists no

@@ -1,12 +1,6 @@
-{% extends "tournament/_base_tournament.html" %}
-{% load i18n %}
-{# A volunteer's checklist (core.views.volunteer_checklist, core.people.checklist): one row per step, with what it unlocks and a way to ask about it. #}
-
-{% block title %}{% translate "Your checklist" %} · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
-
-{% block tournament_content %}
-<div class="page">
-  <h2 class="h4 mb-2">{% translate "Your checklist" %}</h2>
+{# A volunteer's checklist on their page (core.views.volunteer_form, core.people.checklist): one row per step, with what it unlocks and a way to ask about it. Needs rows and done. #}
+{% load i18n ui %}
+{% card title=_("Your checklist") id="checklist" heading=2 %}
   <p>
     {% blocktranslate with tournament=tournament.name %}This is what {{ tournament }} needs from you.{% endblocktranslate %}
     {% if done == 1 %}
@@ -40,7 +34,7 @@
             <td data-label="{% translate "State" context "checklist" %}"><div class="stack-cell"><span class="pill {{ row.tone }}">{{ row.state_label }}</span> <span class="small">{{ row.detail }}</span></div></td>
             <td data-label="{% translate "What it unlocks" %}"><div class="stack-cell">{{ row.step.unlocks }}</div></td>
             <td data-label="{% translate "Actions" %}" class="text-end"><div class="stack-cell">
-              {% if row.action %}<a class="btn btn-sm btn-outline-secondary" href="{% url row.action.0 slug=tournament.slug %}">{{ row.action.1 }}</a>{% endif %}
+              {% if row.action %}<a class="btn btn-sm btn-outline-secondary" href="{{ row.action.0 }}">{{ row.action.1 }}</a>{% endif %}
               <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:volunteer_ask' slug=tournament.slug %}?step={{ row.step.key }}">{% translate "Ask a question about this" %}<span class="visually-hidden">: {{ row.step.label }}</span></a>
             </div></td>
           </tr>
@@ -51,10 +45,4 @@
   <p class="form-text">{% blocktranslate trimmed with tournament=tournament.name %}
     More steps appear here when the organizers need more from you. A question goes to the people who manage volunteers at {{ tournament }}.
   {% endblocktranslate %}</p>
-  <p><a href="{% url 'tournament:volunteer_ask' slug=tournament.slug %}">{% translate "Ask a question about something else" %}</a></p>
-  {% url 'tournament:contact' slug=tournament.slug as contact_url %}
-  <p class="small">{% blocktranslate trimmed %}
-    Writing for someone else? Use the <a href="{{ contact_url }}">contact form</a>.
-  {% endblocktranslate %}</p>
-</div>
-{% endblock %}
+{% endcard %}

@@ -1,13 +1,8 @@
-{# The bed request on the volunteer application: whether they stay with their team, the bed, and the nights between the days, which are the ones of "When you can help" (js/bed_request.js keeps them in step). Needs form (core.forms.join.VolunteerForm, offers_beds). An accepted volunteer changes the request on their own page. #}
-{% load i18n static form_extras %}{% translate "D j" context "date format" as short_format %}
-{% if form.asks_bed %}{% include "people/_bed_note.html" %}{% endif %}
-<div class="team-ask" data-team-ask role="group" aria-labelledby="team-ask-question">
-  <p id="team-ask-question">{{ form.staying_with_team.label }}</p>
-  {% for choice in form.staying_with_team %}<label for="{{ choice.id_for_label }}">{{ choice.tag }} {{ choice.choice_label }}</label>{% endfor %}
-  {% include "people/_field_errors.html" with field=form.staying_with_team %}
-  {% if form.asks_bed %}<p class="team-closed" aria-live="polite"><span data-team-closed hidden>{% translate "You cannot request a bed, because you stay with your team." %}</span></p>{% endif %}
-</div>
-{% if form.asks_bed %}
+{# The bed request on the volunteer application: whether they stay with their team, the bed, and the nights between the days, which are the ones of "When you can help" (js/bed_request.js keeps them in step). Needs form (core.forms.join.VolunteerForm, asks_bed). #}
+{% load i18n static %}{% translate "D j" context "date format" as short_format %}
+<script src="{% static 'js/nights_picker.js' %}" defer></script>
+{% include "people/_bed_note.html" %}
+{% include "people/_team_ask.html" %}
 <fieldset data-bed-request>
   {% include "people/_check.html" with field=form.wants_bed %}
   <div data-bed-details>
@@ -23,8 +18,3 @@
     {% include "tournament/_form_field.html" with field=form.bed_note %}
   </div>
 </fieldset>
-{% else %}
-<p class="mb-0"><a href="{% url 'tournament:volunteer_accommodation' slug=form.bed_page_slug %}">{% translate "Request or change your bed on your accommodation page" %}</a></p>
-{% endif %}
-<script src="{% static 'js/nights_picker.js' %}" defer></script>
-<script src="{% static 'js/bed_request.js' %}" defer></script>

@@ -133,7 +133,7 @@ def test_the_loc_takes_a_change_back_by_saving_the_confirmed_nights_again(tour):
     bed = _confirmed(tour, [THU, FRI, SAT])
     confirm(bed, side=Side.LOCAL, by=by, nights=[THU])
     page = signed_in(bed.person.user)
-    url = _url(tour, "volunteer_accommodation")
+    url = _url(tour, "volunteer_form")
     assert "Confirmed:" not in page.get(url).content.decode()
 
     settle_changes(tour, timezone.now() + datetime.timedelta(hours=tour.approval_hold_hours))
@@ -146,7 +146,7 @@ def test_a_shorter_stay_is_only_proposed_until_both_sides_agree(tour, host_clien
     for first in (Side.LOCAL, Side.INTERNATIONAL):
         bed = _bed(_accepted(tour), nights=[THU, FRI, SAT])
         volunteer = signed_in(bed.person.user)
-        own = _url(tour, "volunteer_accommodation")
+        own = _url(tour, "volunteer_form")
         decision = _url(tour, "accommodation_confirm", pk=bed.person.pk)
         confirm(bed, side=first, by=UserFactory(), nights=[THU, FRI])
 
@@ -157,10 +157,14 @@ def test_a_shorter_stay_is_only_proposed_until_both_sides_agree(tour, host_clien
 
         other = Side.INTERNATIONAL if first == Side.LOCAL else Side.LOCAL
         confirm(bed, side=other, by=UserFactory())
-        assert volunteer.get(own).context["confirmed"] == "Thu 8 \u2013 Sat 10 Apr", first
+        assert (
+            volunteer.get(own).context["bed_section"]["confirmed"] == "Thu 8 \u2013 Sat 10 Apr"
+        ), first
 
         confirm(bed, side=Side.LOCAL, by=UserFactory(), nights=[FRI, SAT])
-        assert volunteer.get(own).context["confirmed"] == "Thu 8 \u2013 Sat 10 Apr", first
+        assert (
+            volunteer.get(own).context["bed_section"]["confirmed"] == "Thu 8 \u2013 Sat 10 Apr"
+        ), first
         staff = host_client.get(decision).context
         assert staff["confirmed"] == "Thu 8 \u2013 Sat 10", first
         assert staff["change"] == "Fri 9 \u2013 Sun 11", first

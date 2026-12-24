@@ -115,6 +115,7 @@ def test_the_form_shows_the_card_and_the_referee_role_is_a_soccer_role(
         "travel-times",
         "anything-else",
         "your-data",
+        "questions",
     ]
     # Any signed-in account opens the application; a team's school is not public.
     assert "Alpha" in html and "Beta" in html and "Gymnasium Nord" not in html

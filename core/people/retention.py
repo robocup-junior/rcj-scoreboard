@@ -54,6 +54,8 @@ BLANK = {
     "preferences": "",
     "languages": "",
     "tshirt_size": "",
+    "application_changed_at": None,
+    "application_changed_parts": list,
     "dietary": list,
     "dietary_note": "",
     "symposium_attending": False,

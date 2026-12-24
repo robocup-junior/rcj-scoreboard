@@ -45,6 +45,9 @@
         {{ marker.verb }} on {{ marker.created_at|date:"j M Y" }}.{% if marker.reason %} Reason: &ldquo;{{ marker.reason }}&rdquo;{% endif %}
       </div>
     {% endfor %}
+    {% if object.application_changed_at %}
+      <p class="small text-muted mb-2" data-changed>They last changed their application on {{ object.application_changed_at|date:"j M Y, H:i T" }}{% if change_line %}: {{ change_line }}{% endif %}.</p>
+    {% endif %}
     {% if object.status == "applied" or object.status == "held" %}
       <div class="alert alert-info py-2" role="status">Waiting for approval: decide on <a href="{% url 'tournament:applications' slug=tournament.slug %}#person-{{ object.pk }}">Volunteer applications</a>.</div>
     {% endif %}

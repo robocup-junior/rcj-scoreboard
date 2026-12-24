@@ -24,7 +24,8 @@ EXCEPTIONS = {
     "tournament:accommodation_confirm": _CONFIRMERS,
     "tournament:volunteer_accommodation": Rule(
         lambda c, w: c.sees(w.tournament.is_public),
-        "whoever can see the tournament: the caller's own request, if they may ask (a private "
+        "whoever can see the tournament: the caller's own request, if they may ask; opened, "
+        "it leads to the section of the volunteer page (a private "
         "tournament is a 404 for the rest; test_accommodation.py)",
         denied=Outcome.NOT_FOUND,
     ),

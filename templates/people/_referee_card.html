@@ -1,4 +1,4 @@
-{% load i18n static ui %}
+{% load i18n static ui form_extras %}
 {% comment %} The Refereeing card of the volunteer form (core.forms.referee_card): what a referee tells the
   organizers about themselves. static/js/referee_card.js shows the card (``#referee-card``) only while
   the Soccer referee role is picked in the ranked picker (always, when the join link enlists
@@ -6,7 +6,7 @@
   shows with a note, and the server asks for the fields only when the wish is posted. Needs ``form``.
   {% endcomment %}
 {% if form.has_card %}
-{% card title=_("Refereeing") id="referee-card" %}
+{% card title=_("Refereeing") id="referee-card" collapsible=folds collapsed=open_sections|folded:"referee-card" %}
 <div data-referee-card
      data-picker="{% if "wish_roles" in form.fields %}{{ form.wish_roles.html_name }}{% endif %}"
      data-roles="{{ form.card_role_ids|join:' ' }}"{% if form.card_always %} data-always{% endif %}

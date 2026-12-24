@@ -61,8 +61,8 @@ def test_a_bed_asked_with_the_application_waits_for_the_acceptance(
     assert not open_requests(tour).exists()
     confirm = _page(tour, "accommodation_confirm", pk=person.pk)
     assert host_client.get(confirm).status_code == 302
-    own = client.get(_page(tour, "volunteer_accommodation")).content.decode()
-    assert "You asked for a bed with your application" in own
+    form = client.get(volunteer_url(tour)).context["form"]
+    assert (form["wants_bed"].value(), form["nights"].value()) == (True, nights[:1])
 
     person.status = Person.Status.APPROVED
     person.save(update_fields=["status"])
@@ -98,14 +98,14 @@ def test_the_bed_needs_a_night_and_goes_when_the_box_or_the_team_says_so(
         person.delete()
 
 
-def test_an_accepted_volunteer_on_a_join_link_is_sent_to_the_bed_page(volunteer, tour, runner):
+def test_an_accepted_volunteer_on_a_join_link_is_sent_to_their_own_page(volunteer, tour, runner):
     PersonFactory(tournament=tour, user=volunteer, status=Person.Status.APPROVED)
     link = JoinLink.objects.create(tournament=tour, label="Runners", code="RUNNERS2")
 
     page = signed_in(volunteer).get(reverse("core:join_code", args=[link.code]))
 
     assert page.status_code == 200
-    assert _page(tour, "volunteer_accommodation") in page.content.decode()
+    assert f'{volunteer_url(tour)}#accommodation"' in page.content.decode()
 
 
 def test_every_night_is_offered_and_those_between_help_days_are_ticked(

@@ -302,9 +302,11 @@ class VolunteerForm(
             del self.fields["tshirt_size"]
         self.offers_beds = tournament.accommodation_enabled
         self._add_bed_request(tournament, person)
-        self.localize_times(tournament)
-        for name in ("arrival", "departure"):
-            self.initial[f"{name}_unknown"] = not self.initial.get(f"{name}_at")
+        self.asks_times = "arrival_at" in self.fields
+        if self.asks_times:
+            self.localize_times(tournament)
+            for name in ("arrival", "departure"):
+                self.initial[f"{name}_unknown"] = not self.initial.get(f"{name}_at")
         if tournament.asks_dietary and dietary_section_present(self):
             self.fields.update(dietary_fields(own=True))
         if registration_offered(tournament):
@@ -325,7 +327,10 @@ class VolunteerForm(
             # The link gives its roles at once: nobody would read wishes.
             del self.fields["wish_roles"]
         else:
-            self.fields["wish_roles"].required = join_link is None
+            # Someone who came through a join link named no wishes, and need not to change the rest.
+            self.fields["wish_roles"].required = join_link is None and not (
+                person is not None and person.join_link_id
+            )
             self.fields["wish_roles"].widget.hints = {
                 str(role.pk): text
                 for role in wishable
@@ -368,7 +373,7 @@ class VolunteerForm(
         volunteer changes their request on the volunteer page instead (``asks_bed``)."""
         accepted = person is not None and person.status == Person.Status.APPROVED
         self.asks_bed = self.offers_beds and not accepted
-        self.bed_page_slug = tournament.slug  # a join link's page has no ``tournament``
+        self.volunteer_page_slug = tournament.slug  # a join link's page has no ``tournament``
         if not self.offers_beds:
             del self.fields["staying_with_team"]
         elif isinstance(self.initial.get("staying_with_team"), bool):
@@ -376,6 +381,10 @@ class VolunteerForm(
         if not self.asks_bed:
             for name in BED_FIELDS:
                 del self.fields[name]
+            if self.offers_beds:
+                # Asked with their bed, which has a form of its own.
+                for name in TRAVEL_TIMES:
+                    del self.fields[name]
             return
         bed = request_of(person) if person is not None else None
         self.fields["nights"].choices = [

@@ -89,6 +89,7 @@ from core.people.retract import application_email, markers_by_email
 from core.people.role_tokens import GENERAL_GROUP_LABEL
 from core.people.slot_manager import SlotManagerNoticeMixin
 from core.people.todo import open_count
+from core.people.updates import change_line
 from core.people.wish_groups import wish_groups
 from core.roles import SPORTS_ORDERED, Cap, Sport
 from core.scopes import staff_snapshot
@@ -288,6 +289,7 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
         )
         for person in people:
             person.bed_nights = night_words(beds.get(person.pk) or [], long=True)
+            person.change_line = change_line(person, referee_reader=self.sees_referee_answers)
             person.review_offers_shown = offers.get(person.pk, [])
             person.ranked_wishes = shown_wishes(person)
             person.availability_lines = availability_lines(person.day_picks)

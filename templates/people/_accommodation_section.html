@@ -1,28 +1,11 @@
-{% extends "tournament/_base_tournament.html" %}
-{% load i18n static ui %}
-{# A volunteer's request for a bed (core.views.accommodation.VolunteerAccommodationView): the nights, a note, arrival and departure, and the proof of travel. Needs person, approved, bed, pill, confirmed (the confirmed nights when not those asked), days (for people/_nights_picker.html), files, proof and form (core.forms.accommodation.VolunteerAccommodationForm; None when they may not ask). #}
-
-{% block title %}{% translate "Accommodation" %} · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
-
-{% block tournament_content %}
-<div class="page">
-<h2 class="h4 mb-2">{% translate "Accommodation" %}</h2>
-{% if not tournament.accommodation_enabled %}
-<p>{% blocktranslate with tournament=tournament.name %}{{ tournament }} does not offer beds to volunteers.{% endblocktranslate %}</p>
-{% elif not approved %}
-{% if bed %}<p>{% blocktranslate trimmed %}
-  You asked for a bed with your application: {{ asked }}. The organizers decide about it once you are accepted as a volunteer.
-{% endblocktranslate %}</p>{% else %}
-<p>{% blocktranslate trimmed with tournament=tournament.name %}
-  You can ask for a bed in your application. Once you are accepted as a volunteer of {{ tournament }}, you can also do it here.
-{% endblocktranslate %}</p>{% endif %}
-{% else %}
-<form method="post" enctype="multipart/form-data">
+{# The accommodation section of an accepted volunteer's page: the bed with its nights and a note, arrival and departure, and the proof of travel, saved on their own (core.views.volunteer_sections.VolunteerAccommodationView). Needs form (core.forms.accommodation.VolunteerAccommodationForm), bed, pill, confirmed (the confirmed nights when not those asked), asked, days, files, proof (core.views.volunteer_page.bed_context) and open_sections. #}
+{% load i18n static ui form_extras %}
+<form method="post" action="{% url 'tournament:volunteer_accommodation' slug=tournament.slug %}" enctype="multipart/form-data">
   {% csrf_token %}
-  {% for error in form.non_field_errors %}<div class="alert alert-danger small" role="alert">{{ error }}</div>{% endfor %}
-
-  {% card title=_("Your bed") id="accommodation-bed" %}
+  {% card title=_("Accommodation") id="accommodation" collapsible=True collapsed=open_sections|folded:"accommodation" %}
     {% if pill %}{% card_pills %}<span class="pill {{ pill.0 }}">{{ pill.1 }}</span>{% endcard_pills %}{% endif %}
+    {% include "_error_summary.html" %}
+    <h3 class="h6 mb-1" id="accommodation-bed">{% translate "Your bed" %}</h3>
     {% if bed.decision_note %}<p class="small mb-2">{% blocktranslate with note=bed.decision_note %}Note from the organizers: {{ note }}{% endblocktranslate %}</p>{% endif %}
     {% if confirmed %}<p class="small mb-2">{% blocktranslate %}Confirmed: {{ confirmed }}. You asked for {{ asked }}.{% endblocktranslate %}</p>{% endif %}
     {% if bed.state == "rework" %}<p class="small mb-2">{% translate "The organizers sent your request back. Change it and save to ask again." %}</p>{% endif %}
@@ -42,13 +25,11 @@
       {{ form.note }}
       {% include "people/_field_errors.html" with field=form.note %}
     </div>
-  {% endcard %}
 
-  {% card title=_("Arrival and departure") id="travel-times" %}
+    <h3 class="h6 mt-3 mb-1" id="travel-times">{% translate "Arrival and departure" %}</h3>
     {% include "people/_travel_times.html" %}
-  {% endcard %}
 
-  {% card title=_("Proof of travel") id="accommodation-proof" %}
+    <h3 class="h6 mt-3 mb-1" id="accommodation-proof">{% translate "Proof of travel" %}</h3>
     <p class="card-intro">{% blocktranslate trimmed %}
       Show that you travel to the tournament: a train or flight ticket, or a booking. Upload a file, give a link, or both. Only the organizers who confirm beds see it. It is deleted when you no longer need a bed, and when the tournament is archived.
     {% endblocktranslate %}</p>
@@ -70,16 +51,12 @@
       {% include "people/_field_errors.html" %}
     </div>
     {% endif %}{% endfor %}
-  {% endcard %}
 
-  <button class="btn btn-sm btn-primary" type="submit">{% translate "Save" context "button" %}</button>
-  <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:volunteer_checklist' slug=tournament.slug %}">{% translate "Cancel" context "button" %}</a>
-  <p class="small text-muted mt-2">{% blocktranslate trimmed %}
+    <button class="btn btn-sm btn-primary" type="submit">{% translate "Save" context "button" %}</button>
+    <p class="small text-muted mt-2 mb-0">{% blocktranslate trimmed %}
     Untick "I need a bed" and save to withdraw your request: its proof of travel is deleted with it.
   {% endblocktranslate %}</p>
+  {% endcard %}
 </form>
 <script src="{% static 'js/nights_picker.js' %}" defer></script>
 <script src="{% static 'js/travel_times.js' %}" defer></script>
-{% endif %}
-</div>
-{% endblock %}

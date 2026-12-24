@@ -567,6 +567,19 @@ class Person(models.Model):
         related_name="+",
     )
     decided_at = models.DateTimeField(null=True, blank=True)
+    application_changed_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="When the volunteer last sent their application again with something changed.",
+    )
+    application_changed_parts = models.JSONField(
+        default=list,
+        blank=True,
+        db_default=models.Value([], models.JSONField()),
+        help_text=(
+            "The parts that change touched (core.people.updates.PARTS), without their values."
+        ),
+    )
     # db_default on the NOT NULL columns 0007 adds: the previous release leaves them out of its
     # INSERT while a revert is deployed (docs/deploy.md).
     applied_late = models.BooleanField(

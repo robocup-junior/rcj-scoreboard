@@ -78,7 +78,7 @@ def test_the_blocks_tab_says_the_unblocked_beds_night_by_night_and_the_nights_pi
 
     # Stage 2 (a volunteer): the nights picker says the ticked nights as stays.
     _sign_in(context, live_server, person.user)
-    page.goto(_url("volunteer_accommodation", tour))
+    page.goto(_url("volunteer_form", tour) + "#accommodation")
     picker = page.locator("[data-nights-picker]")
 
     def bar(night):

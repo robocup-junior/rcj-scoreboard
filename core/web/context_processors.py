@@ -261,7 +261,7 @@ def people_links(
 
 def has_application_page(user, slug, is_referee) -> bool:
     """Whether ``/volunteer/`` shows ``user`` more than a closed notice: a referee, an applied
-    person always, an approved one while the tournament is public and not archived, a declined
+    person always, an approved one while the tournament is not archived, a declined
     one only while requests are open."""
     if is_referee:
         return True
@@ -272,7 +272,7 @@ def has_application_page(user, slug, is_referee) -> bool:
         return False
     tournament = person.tournament
     if person.status == Person.Status.APPROVED:
-        return tournament.is_public and not tournament.is_archived
+        return not tournament.is_archived
     waiting = person.status in (Person.Status.APPLIED, Person.Status.HELD)
     return waiting or tournament.accepts_volunteer_requests
 

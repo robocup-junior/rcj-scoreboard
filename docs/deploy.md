@@ -245,6 +245,14 @@ accommodation pages fail on this schema: before a rollback run `python manage.py
 with this image. That copies the times back for volunteers with a bed request; the times of the
 others, and the three new answers, are lost.
 
+## Notes for the volunteer page release (#843, migration core 0030_volunteer_application_changes)
+
+Adds `application_changed_at` and `application_changed_parts` to `core_person`. After a rollback
+leave the schema in place: the previous image ignores the columns.
+The addresses `/volunteer/checklist/`, `/volunteer/accommodation/` and `/volunteer/retract/` redirect
+to the matching section of `/volunteer/`; the accommodation address still takes the uploads, so the
+upload limit above stays.
+
 ## Notes for the Cvent registration release (Prehistoriq shape 7)
 
 This release tracks where an accepted volunteer of an international tournament stands with their

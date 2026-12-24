@@ -14,6 +14,9 @@ Three parts can be *updated*, and the person is marked while any is:
   Soccer committee decides): a row per field that differs from that copy **and** from the record,
   "record -> their application", with *Use this* (fills the Referee card in the browser) and
   *Keep current*. Saving the page as an organizer or the Soccer committee advances the copy.
+
+Besides that, whoever reads an application sees when the volunteer last sent it again and which
+parts changed (:data:`PARTS`, :func:`record_change`, :func:`change_line`), waiting or accepted.
 """
 
 import json
@@ -24,6 +27,20 @@ from django.utils.crypto import salted_hmac
 
 from core.affiliation import regions_text
 from core.people.models import REFEREE_WISH, Person
+
+#: The parts of an application a volunteer can change, as staff read them.
+PARTS = {
+    "days": "Days",
+    "tshirt": "T-shirt size",
+    "about": "About them",
+    "wishes": "Wishes",
+    "referee": "Referee answers",
+    "reviews": "Document reviews",
+    "bed": "Bed request",
+    "travel": "Arrival and departure",
+    "registration": "Registration and visa",
+    "note": "Note",
+}
 
 #: The buttons a row offers, and the field *Use this* fills in the browser.
 KEEP, TAKE = "keep", "take"
@@ -113,6 +130,72 @@ def shown_state(person) -> dict[str, str]:
         "answers": _digest(person, "answers", person.referee_answers or {}),
         "note": _digest(person, "note", person.application_note or ""),
     }
+
+
+def application_parts(person) -> dict:
+    """What ``person``'s application says now, part by part, to compare before and after a
+    change."""
+    from core.forms.qualification_fields import initial_values
+    from core.people.accommodation import request_of
+    from core.people.availability import day_picks
+    from core.people.referee_answers import normalized_answers
+    from documents.review_offers import offer_counts
+
+    bed = request_of(person)
+    return {
+        "days": (
+            day_picks(person),
+            person.availability_note,
+            person.travelling_with_team,
+            person.team_name,
+        ),
+        "tshirt": person.tshirt_size,
+        "about": (
+            person.first_name,
+            person.last_name,
+            person.gender,
+            person.age,
+            person.english_proficiency,
+            person.languages,
+            person.dietary,
+            person.dietary_note,
+            initial_values(person),
+        ),
+        "wishes": [_wish_key(wish) for wish in person.preferred_roles or []],
+        "referee": normalized_answers(person.referee_answers),
+        "reviews": offer_counts(person),
+        "bed": (person.staying_with_team, (bed.nights, bed.note) if bed else None),
+        # Not the "I don't know yet": the form shows it for a time never asked for, too.
+        "travel": (person.arrival_at, person.departure_at),
+        "registration": (
+            person.registration_support,
+            person.symposium_attending,
+            person.visa_letter,
+        ),
+        "note": person.application_note,
+    }
+
+
+def record_change(person, before: dict) -> list[str]:
+    """Note on ``person`` which parts differ from ``before`` (:func:`application_parts`) and when;
+    nothing when none does. Returns the keys."""
+    after = application_parts(Person.objects.get(pk=person.pk))
+    changed = [key for key in PARTS if after[key] != before[key]]
+    if changed:
+        person.application_changed_at = timezone.now()
+        person.application_changed_parts = changed
+        person.save(update_fields=["application_changed_at", "application_changed_parts"])
+    return changed
+
+
+def change_line(person, *, referee_reader: bool) -> str:
+    """The parts of the last change, for staff: "Days, T-shirt size". The referee answers are
+    named only to those who may read them."""
+    return ", ".join(
+        PARTS[key]
+        for key in person.application_changed_parts
+        if key in PARTS and (referee_reader or key != "referee")
+    )
 
 
 def _wish_key(wish) -> tuple:

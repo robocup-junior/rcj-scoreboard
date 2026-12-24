@@ -64,14 +64,14 @@ def _html(response) -> str:
 def test_a_volunteers_request_waits_for_the_organizers_and_can_be_cancelled(tour, volunteer, me):
     """One shared world for several facets of one scenario; a world costs more than a check
     (slow: a volunteer with every role and record, and a dozen page loads)."""
-    assert "Retract application</a>" in _page(me, tour).content.decode()
-    form = me.get(_url(tour))
-    assert form.status_code == 200 and NOTICE in _html(form)
+    assert "Retract application</button>" in _page(me, tour).content.decode()
+    assert NOTICE in _html(_page(me, tour))
+    assert me.get(_url(tour)).url.endswith("/volunteer/#retract")
 
     # a reason longer than a note is refused once
     response = me.post(_url(tour), {"reason": "x" * 1001})
     assert response.status_code == 200
-    assert len(response.context["form"].errors["reason"]) == 1
+    assert len(response.context["retract_form"].errors["reason"]) == 1
     volunteer.refresh_from_db()
     assert volunteer.retraction_requested_at is None
 
@@ -91,7 +91,7 @@ def test_a_volunteers_request_waits_for_the_organizers_and_can_be_cancelled(tour
     assert not ApplicationMarker.objects.exists()
     page = _page(me, tour).content.decode()
     assert "to retract your application. They delete it" in page
-    assert "Cancel the request" in page and "Retract application</a>" not in page
+    assert "Cancel the request" in page and "Retract application</button>" not in page
     toasts = list(PendingToast.objects.filter(text__contains="asked to retract their application"))
     told = [toast.recipient_id for toast in toasts]
     # A referee: the organizers and the Soccer committee hear it; a Rescue judge's committee too.
@@ -126,7 +126,7 @@ def test_a_volunteers_request_waits_for_the_organizers_and_can_be_cancelled(tour
     assert response.status_code == 302
     volunteer.refresh_from_db()
     assert volunteer.retraction_requested_at is None and volunteer.retraction_reason == ""
-    assert "Retract application</a>" in _page(me, tour).content.decode()
+    assert "Retract application</button>" in _page(me, tour).content.decode()
     assert me.post(_url(tour), {"reason": ""}).status_code == 302
     volunteer.refresh_from_db()
     assert volunteer.retraction_requested_at is not None and volunteer.retraction_reason == ""
@@ -150,7 +150,7 @@ def test_only_an_application_that_may_go_can_be_retracted(tour, volunteer, me):
 
     # a declined person cannot retract
     client = signed_in(person.user)
-    assert "Retract application</a>" not in _page(client, tour).content.decode()
+    assert "Retract application</button>" not in _page(client, tour).content.decode()
     assert client.post(_url(tour), {"reason": ""}).status_code == 302
     person.refresh_from_db()
     assert person.retraction_requested_at is None
@@ -168,7 +168,7 @@ def test_only_an_application_that_may_go_can_be_retracted(tour, volunteer, me):
     soccer_match(tour, volunteer.referee, status=Match.Status.COMPLETED)
     html = _html(_page(me, tour))
     assert "You've already helped at this tournament" in html
-    assert "Retract application</a>" not in html
+    assert "Retract application</button>" not in html
     assert me.post(_url(tour), {"reason": ""}).status_code == 302
     volunteer.refresh_from_db()
     assert volunteer.retraction_requested_at is None

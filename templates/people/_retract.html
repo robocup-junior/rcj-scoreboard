@@ -1,6 +1,6 @@
-{# Retract application (core.people.retract): the link to the request form, the pending request with its Cancel, or why there is none. Needs tournament, retract_offered, can_retract and retract_person. #}
-{% load i18n tz %}
-{% if retract_offered %}<div class="mt-4" data-retract>
+{# Retract application (core.people.retract), the last section of the volunteer page: the request to the organizers with an optional reason, the pending request with its Cancel, or why there is none. Needs tournament, can_retract, retract_person, retract_form and open_sections. #}
+{% load i18n tz ui form_extras %}
+{% if retract_offered %}{% card title=_("Retract your application") id="retract" collapsible=True collapsed=open_sections|folded:"retract" %}
   {% if retract_person.retraction_requested_at %}
     {% timezone tournament.timezone %}
     <div class="alert alert-info mb-0" role="status">
@@ -14,9 +14,20 @@
     </div>
     {% endtimezone %}
   {% elif can_retract %}
-    <a class="btn btn-outline-danger btn-sm" href="{% url 'tournament:volunteer_retract' slug=tournament.slug %}">{% translate "Retract application" %}</a>
-    <span class="form-text ms-2">{% translate "Asks the organizers to delete your application." %}</span>
+  <p>
+    {% blocktranslate trimmed with tournament=tournament.name %}
+    This asks the organizers of {{ tournament }} to delete your application: its wishes, answers, days and notes, your roles and your referee record with its leagues and conflicts. The matches, runs, reviews, interviews and calendar items you were still to do are freed. Your account stays.
+    Until they delete it, your application stays as it is and you can cancel the request.
+    {% endblocktranslate %}
+  </p>
+  <form method="post" action="{% url 'tournament:volunteer_retract' slug=tournament.slug %}" novalidate>
+    {% csrf_token %}
+    {% include "_error_summary.html" with form=retract_form %}
+    {% include "tournament/_form_field.html" with field=retract_form.reason %}
+    <p class="form-text" data-marker-notice>{% include "people/_marker_notice.txt" %}</p>
+    <button type="submit" class="btn btn-outline-danger btn-sm">{% translate "Retract application" %}</button>
+  </form>
   {% else %}
     <p class="form-text mb-0">{% translate "You've already helped at this tournament, so your application can't be retracted. Ask the organizers to change it." %}</p>
   {% endif %}
-</div>{% endif %}
+{% endcard %}{% endif %}
