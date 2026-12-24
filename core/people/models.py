@@ -31,6 +31,7 @@ from django_countries.fields import CountryField
 
 from core.people.approval_models import Side
 from core.people.spoken import language_names
+from core.regions import region_choices
 from core.roles import ROLES, Sport
 
 
@@ -241,7 +242,7 @@ def validate_preferred_roles(value):
 class Person(models.Model):
     """A person at this tournament: a volunteer, or someone applying to be one.
 
-    Holds personal data (gender, age, country, languages, the application note). Gender and age
+    Holds personal data (gender, region, age, country, languages, the application note). Gender and age
     show on the People pages (organizers and the sport's committee), never on applications;
     Volunteer applications shows languages and the note to the
     organizers and committee members who may decide the application, and the dashboard shows
@@ -304,6 +305,10 @@ class Person(models.Model):
     gender = models.CharField(max_length=10, choices=Gender.choices, blank=True, default="")
     age = models.PositiveSmallIntegerField(
         null=True, blank=True, validators=[MinValueValidator(10), MaxValueValidator(120)]
+    )
+    #: The RCJ region they belong to.
+    region = models.CharField(
+        max_length=50, choices=region_choices, blank=True, default="", db_default=""
     )
     country = CountryField(blank=True)
     english_proficiency = models.CharField(

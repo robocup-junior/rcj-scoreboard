@@ -50,6 +50,7 @@ from core.people.default_roles import (
 from core.people.join_links import forget_default
 from core.people.models import Person
 from core.people.names import shown_role_label
+from core.people.profile import keep_answers, profile_answers
 from core.people.service import REFEREE_SUMMARY, assignable_roles, referee_role
 from core.people.slot_manager import NoJoinLinksMixin, slot_manager_url
 from core.ratelimit import client_ip
@@ -250,8 +251,9 @@ class JoinView(FormView):
             **(initial_values(person) if person else {}),
         }
         if person is None:
-            # Someone new here ticks the two boxes as they did at their last tournament.
-            initial.update(earlier_answers(user, self.tournament))
+            # Someone new here starts from their profile, and ticks the two boxes as they did at
+            # their last tournament.
+            initial.update(profile_answers(user), **earlier_answers(user, self.tournament))
         else:
             # An empty dietary section is stored as a clearing, so the form starts from the answers.
             # So do the note about the days and the team. The Cvent boxes start as stored, so an
@@ -272,6 +274,7 @@ class JoinView(FormView):
             join_tournament=self.tournament,
             link=self.link,
             link_roles=link_role_labels(self.link),
+            from_profile=self.own_person is None and bool(profile_answers(self.request.user)),
             **kwargs,
         )
 
@@ -382,6 +385,8 @@ class JoinView(FormView):
             qualifications=form.qualification_values(),
         )
         record_answers(person, **form.consent_answers())
+        if self.own_person is None:
+            keep_answers(self.request.user, form.cleaned_data)
         record_bed_request(person, form.bed_request())
         self.availability_kept = getattr(person, "availability_kept", [])
         return person
@@ -415,6 +420,8 @@ class JoinView(FormView):
             qualifications=form.qualification_values(),
         )
         record_answers(person, **form.consent_answers())
+        if self.own_person is None:
+            keep_answers(self.request.user, form.cleaned_data)
         record_bed_request(person, form.bed_request())
         self.availability_kept = getattr(person, "availability_kept", [])
         return person.referee if link.gives_referee else None

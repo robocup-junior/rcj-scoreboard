@@ -154,6 +154,7 @@ def application_parts(person) -> dict:
             person.first_name,
             person.last_name,
             person.gender,
+            person.region,
             person.age,
             person.english_proficiency,
             person.languages,

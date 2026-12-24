@@ -31,6 +31,7 @@ FIELD_SECTIONS = {
             "first_name",
             "last_name",
             "gender",
+            "region",
             "age",
             "english_proficiency",
             "languages",

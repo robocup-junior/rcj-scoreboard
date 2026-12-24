@@ -511,6 +511,7 @@ def add_role_picks(user, tournament, people, kinds) -> list[Person]:
 #: The application fields a volunteer fills in besides names and wishes, stored as sent.
 DETAILS = (
     "gender",
+    "region",
     "age",
     "english_proficiency",
     "tshirt_size",

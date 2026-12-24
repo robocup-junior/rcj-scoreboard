@@ -52,7 +52,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   are kept at their original resolution.
 - **Masked fields in the audit log.** The log records that a value was set, changed or
   cleared, never what it was, for: referee notes, a person's personal fields (e-mail, gender,
-  age, country, English level, T-shirt size, notes, preferences, languages, dietary
+  age, country, region, English level, T-shirt size, notes, preferences, languages, dietary
   requirements, other limitations, the symposium answer, the wishes, the application note, the note about their days, the team they
   travel with and whether they stay with it, the arrival and departure times, the visa letter answer, the retraction reason), the past tournaments they worked at, the days and
   times they can help, the person's values of the tournament's own qualifications
@@ -83,7 +83,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   (people phase 1): the former volunteer, volunteer request and staff grant records of one
   human merge into one `Person` row per tournament (the referee hangs on it). The volunteer
   form stores on that row what the volunteer sends: names, gender and age (both kept, see
-  2026-11-20), the English level, up to three ranked wishes, `tshirt_size`, `languages` and
+  2026-11-20), the region (one of the RoboCupJunior regions), the English level, up to three ranked wishes, `tshirt_size`, `languages` and
   `application_note`, an answer for each qualification the tournament adds (#683,
   `PersonQualification` rows, deleted with the application), plus `wishes_changed_at` (when an
   approved person last changed their wishes), `application_changed_at` and
@@ -91,7 +91,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   changed sections, never the old or new answers). All of it is optional except the names and
   (without a join link) the first wish. The
   Volunteer applications page is for organizers and committee members only (`staff.grant`): it
-  shows the applicant's e-mail, days and times, T-shirt size, languages and note (never gender).
+  shows the applicant's e-mail, region, days and times, T-shirt size, languages and note (never gender).
   Age, English level and qualification values show only in a role's warning (#683): under a
   pre-ticked role, after approving, and after giving a role on the People list or by saving the
   person, when the person falls short of what the role asks. For a role they hold, the same
@@ -104,7 +104,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   volunteers or referees who may decide (where the organizers allow it) decide only on the
   tournament dashboard, which shows the name, the referee offer, the wished leagues and a note
   excerpt of up to 80 characters, and no role warnings. In the audit log the e-mail, gender,
-  age, English level, languages, the wishes, the T-shirt size, the days and times, the note, the
+  age, region, English level, languages, the wishes, the T-shirt size, the days and times, the note, the
   qualification values and the referee card's answers (and the copies the deciders last decided
   on) are masked; `wishes_changed_at`, `application_changed_at` and `application_changed_parts`
   are stored as written. The fields are kept with the
@@ -154,6 +154,18 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   their own events trail), only organizers see follower addresses, and they are deleted when the
   tournament is archived (with the site switch on, see 2026-12-17). Follow mails are
   tracked like all notification mail.
+- **The volunteer profile** ([#848](https://github.com/robocup-junior/rcj-scoreboard/issues/848)):
+  one row per account (`VolunteerProfile`) with gender, region, age, English level, languages and
+  T-shirt size, so that a new application starts with them. All of it is optional.
+  - *When it is written:* when the volunteer saves the profile page, or sends a new application
+    with "Retain my data" ticked or with a profile already there. The application says so.
+    Changing a sent application leaves the profile alone, and the other way round.
+  - *Who sees it:* only the volunteer. Organizers see the answers on the application.
+  - *How long:* until the volunteer deletes it on the page, or the account is deleted. Archiving
+    a tournament leaves it. In the audit log its answers are masked.
+  - *Filters:* the applications list can be filtered by region and by age group. It shows the
+    region and never the age; organizers and the sport committees, who open this list, see the
+    age on the person's page.
 - **Sport committees see volunteers' age, gender and preferences** on their sport's volunteer
   page. Decided 2026-10-29, intended: they plan the volunteers.
 
@@ -239,7 +251,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     volunteers". To send either form, a volunteer must tick that they have read the notice,
     unless they already confirmed the text the tournament shows now. This applies to someone
     who already has a record at the tournament too, whether they applied themselves or the
-    organizers entered them with their e-mail address. The page "Your data" offers the same
+    organizers entered them with their e-mail address. "Your data" on the profile page offers the same
     tick without requiring it.
   - *What is kept:* on the volunteer's record of that tournament: which text of the notice they
     confirmed and when, and since when each box is ticked. Every saved text of a notice is kept
@@ -254,7 +266,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     (the Archive page or the Django admin) blanks the
     personal details of every volunteer there without "Retain my data", including people the
     organizers entered or imported, under the tournament row lock in the same transaction.
-    Blanked: the contact address, the id from an imported CSV, gender, age, country, English
+    Blanked: the contact address, the id from an imported CSV, gender, age, country, region, English
     level, languages, T-shirt size, dietary requirements, other limitations, the symposium answer, notes,
     preferences, the application
     note, the retraction reason, the wishes, the referee answers (and the copies a decider last saw), the past

@@ -50,6 +50,7 @@ from core.people.default_roles import grant_default_roles
 from core.people.drafts import delete_draft, draft_for, save_draft
 from core.people.models import Person
 from core.people.names import shown_role_name
+from core.people.profile import keep_answers, profile_answers
 from core.people.retract import can_retract, retractable
 from core.people.service import set_status
 from core.people.slot_manager import slot_manager_url
@@ -224,11 +225,12 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         initial = self._sent_initial(user, person)
         if person is not None:
             return initial
-        # A new applicant picks up where their saved draft left off, and else ticks the two
-        # boxes as they did at their last tournament.
+        # A new applicant picks up where their saved draft left off, and else starts from their
+        # profile and ticks the two boxes as they did at their last tournament.
         draft = draft_for(self.tournament, user)
         if draft is not None:
-            return {**initial, **draft.data}
+            return {**profile_answers(user), **initial, **draft.data}
+        initial = {**profile_answers(user), **initial}
         if self.applicant is not None:
             return initial
         return {**earlier_answers(user, self.tournament), **initial}
@@ -267,6 +269,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         kwargs.setdefault("past_closing", applications_closed(self.tournament))
         if person is None and self.request.user.is_authenticated:
             kwargs.setdefault("draft", draft_for(self.tournament, self.request.user))
+            kwargs.setdefault("from_profile", bool(profile_answers(self.request.user)))
         if person is not None and person.status == Person.Status.DECLINED:
             kwargs.setdefault("denied_request", person)
         if person is not None and person.status == Person.Status.APPROVED:
@@ -363,6 +366,8 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
                     qualifications=form.qualification_values(),
                 )
                 record_answers(person, **form.consent_answers())
+                if earlier is None:
+                    keep_answers(user, form.cleaned_data)
                 record_bed_request(person, form.bed_request())
                 delete_draft(tournament, user)
                 if changing:

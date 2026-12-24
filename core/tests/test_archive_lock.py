@@ -530,6 +530,7 @@ ROOT = {
     "core:mail_sending": R_NONE,
     # An archived tournament is not among the choices, and writing to one takes its lock
     # (core/enquiries/tests).
+    "core:profile": R_NONE,  # your account's answers; an application keeps its own
     "core:contact": R_NONE,
     "core:question_list": R_NONE,
     "core:question_detail": R_NONE,

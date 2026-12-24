@@ -61,6 +61,9 @@ EXEMPT_DATA_MIGRATIONS = {
     "core/migrations/0030_enquiry_without_tournament.py": (
         "sets the delete action of the enquiries' tournament again on PostgreSQL; no row changes"
     ),
+    "core/migrations/0034_volunteer_profile.py": (
+        "sets the delete action of the new profile table on PostgreSQL; no row changes"
+    ),
     "core/migrations/0012_volunteer_todo.py": (
         "dates the enquiries assigned before it to the migration in the new assigned_at, which "
         "no page shows"

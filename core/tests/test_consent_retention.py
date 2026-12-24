@@ -36,6 +36,7 @@ DETAILS = {
     "gender": "female",
     "age": 31,
     "country": "AT",
+    "region": "austria",
     "english_proficiency": "fluent",
     "notes": "Arrives Friday",
     "preferences": "Maze judge",

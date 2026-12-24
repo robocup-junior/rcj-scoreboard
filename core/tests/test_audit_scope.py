@@ -42,6 +42,7 @@ def test_site_scope_is_only_the_allowlist():
         == {
             "core.User",
             "core.RegionAdmin",
+            "core.VolunteerProfile",  # #848: a volunteer's own answers, masked
             "core.OrganizerRequest",
             "core.ShortLink",  # user OK 2026-11-07, ML-09 b
             "core.BackupRun",  # #769, needs the user's OK before merge
@@ -511,6 +512,7 @@ def test_volunteer_personal_data_stays_masked(tournament):
             "gender",
             "age",
             "country",
+            "region",
             "english_proficiency",
             "notes",
             "preferences",

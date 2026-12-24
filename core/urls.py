@@ -21,6 +21,7 @@ from core.views import (
     tournament,
     volunteer_list,
 )
+from core.views.profile import ProfileView
 
 app_name = "core"
 
@@ -104,6 +105,7 @@ urlpatterns = [
     path("backups/start/", backup_views.BackupStartView.as_view(), name="backup_start"),
     # The site's default check-in points, copied by each tournament that turns check-in on.
     path("checkin-points/", onsite.SiteCheckinPointsView.as_view(), name="checkin_points"),
+    path("profile/", ProfileView.as_view(), name="profile"),
     path("contact/", ContactView.as_view(), name="contact"),
     # Questions sent there without a tournament (site admins).
     path("questions/", enquiry_site_views.QuestionListView.as_view(), name="question_list"),
